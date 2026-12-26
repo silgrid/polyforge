@@ -358,7 +358,7 @@ test('the command palette stands on the composer when the keyboard goes from und
 
 test('团队消息 slides the same, without the navigation bar\'s strip over the keyboard @phone-390-only', async ({ page }) => {
   await page.addInitScript(inset => { (window as unknown as App).__pfNavInset = inset; }, bar);
-  const messages = Array.from({ length: 30 }, (_, n) => ({ id: `m${n}`, text: `第 ${n} 条消息`, createdAt: '2026-12-23T10:00:00Z', mine: n % 2 === 0 }));
+  const messages = Array.from({ length: 30 }, (_, n) => ({ id: `m${n}`, text: `第 ${n} 条消息`, createdAt: `2026-12-23T10:${10 + n}:00Z`, mine: n % 2 === 0 }));
   await page.route('**/api/team-messages?*', route => route.fulfill({ json: { owner: 'me', contacts: [{ id: 'zhou', name: '周遥' }], projects: [],
     conversations: [{ id: 'c1', kind: 'direct', peer: 'zhou', name: '周遥', unread: 0, last: messages.at(-1) }] } }));
   await page.route('**/api/team-messages/c1?*', route => route.fulfill({ json: { messages, unread: 0, newestSeq: 30 } }));
@@ -378,7 +378,9 @@ test('团队消息 slides the same, without the navigation bar\'s strip over the
   smooth(close, false);
   together(close);
   expect(close.after).toEqual(open.before);
-  // A finger has moved in the list, which no longer keeps itself at its end: the slide does.
+  // A finger has moved in the list, which no longer keeps itself at its end: the slide does, without the browser's own
+  // scroll anchoring to put it right.
+  await page.locator('.team-messages-stream').evaluate(list => { (list as HTMLElement).style.overflowAnchor = 'none'; });
   await page.locator('.team-messages-stream').dispatchEvent('pointerdown');
   const touched = await slide(page, keyboard, parts);
   smooth(touched, true);
