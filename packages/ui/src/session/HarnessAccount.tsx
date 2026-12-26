@@ -173,7 +173,10 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
     if (!enabled || busy.current) return;
     try { await send(action); } catch (error) {
       // The host's refusal says why; a request that never got an answer leaves the input's fate unknown.
-      if (alive.current) setFailed({ on, message: action.action === 'input' && error instanceof TypeError ? '无法确认输入是否送达，请刷新。' : errorText(error) });
+      if (!alive.current) return;
+      setFailed({ on, message: action.action === 'input' && error instanceof TypeError ? '无法确认输入是否送达，请刷新。' : errorText(error) });
+      // Refused, the list here can be out of date: another page may have changed it.
+      refresh(current => current + 1);
     }
   }
   // A harness with one account takes no account in its actions.

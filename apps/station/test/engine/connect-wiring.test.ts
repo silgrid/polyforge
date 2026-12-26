@@ -6,20 +6,48 @@ import test from 'node:test';
 import { topics } from '@polyforge/events';
 import { TokenRegistry } from '@polyforge/identity';
 import { connect, memberMailboxPort } from '@polyforge/execution';
-import type { Adapter } from '@polyforge/session/service';
+import { createClaudeAdapter, createPiAdapter, TaskSlots, type Adapter } from '@polyforge/session/service';
+import { claudeAccounts } from '../../../../test/fixtures/claude-accounts.mts';
+import { later } from '../../../../test/fixtures/teardown.ts';
 import { owner, stationServices } from '../../src/services.ts';
 
 const tick = (ms = 10) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
+async function prepare(root: string) {
+  for (const dir of ['data', 'config', 'lanes/lane']) await mkdir(join(root, dir), { recursive: true });
+  await writeFile(join(root, 'config', 'config.toml'), `[hub.default]\nserver = "http://127.0.0.1:9"\n[workspace."${root}"]\nname = "ws"\nproject.demo.hub = "default"\n`, { mode: 0o600 });
+}
+
+/** An engine of one Cell whose AIHub has nothing to say. */
+function engine(root: string, claudeBin = 'claude', models: string[] = []) {
+  const dataDir = join(root, 'data'), configDir = join(root, 'config'), factory = join(root, 'lanes');
+  const client = {
+    getProjectSettings: async () => ({ settings: {}, settings_rev: 1 }),
+    getWorkItem: async () => ({ id: 'wi', project: 'demo', status: 'ready' }),
+    getWorkItemRaw: async () => Buffer.from('{}'),
+  };
+  const live = { getStepTimeout: () => 60_000_000_000n, getStallWindow: () => 0n, getDefaultModels: () => models,
+    getClaudeBin: () => claudeBin, getAgentLanguage: () => 'zh', getStallWindowMs: () => 0 };
+  const plan = {
+    projects: () => ['demo'], workspaces: () => [root], workspaceFor: () => root, projectsOf: () => ['demo'],
+    matchWorkspace: () => root,
+  };
+  const cfg = {
+    dataDir, machineID: 'm', configPath: join(configDir, 'config.toml'), hostDataDir: join(root, 'host'),
+    workflowsDir: factory, hubMaxConcurrentJobs: 2, gitRemoteBase: join(root, 'remote'), harnessRoot: '',
+    operatorAgentDir: '', operatorAgentDirExplicit: false, socketPath: join(root, 's'),
+    supervision: { silenceWindowMs: 0, toolWindowMs: 0, stepTimeoutMs: 0, stallWindowMs: 0, modelErrorGraceMs: 0, revalidateEveryMs: 0 },
+  };
+  return {
+    profile: 'default', cfg, hub: client, live, plan: () => plan, core: { effectiveKey: 'fixture-key', pendingServer: '', ports: { hostPauseRefusal: () => null } },
+    executionDisabled: () => false, execDisabledRefusal: () => null,
+    sessionVerify: async () => ({ matches: false, status: 'ready' }),
+  } as never;
+}
+
 test('connect wires member failures, directory members, ended-ticket cleanup, fixed-address project lookup, ledger step mapping and rechecks', async t => {
   const root = await mkdtemp(join(tmpdir(), 'connect-wiring-'));
-  const dataDir = join(root, 'data');
-  const configDir = join(root, 'config');
-  const factory = join(root, 'lanes');
-  await mkdir(dataDir, { recursive: true });
-  await mkdir(configDir, { recursive: true });
-  await mkdir(join(factory, 'lane'), { recursive: true });
-  await writeFile(join(configDir, 'config.toml'), `[workspace."${root}"]\nname = "ws"\nproject.demo.hub = "default"\n`, { mode: 0o600 });
+  await prepare(root);
   const adapter: Adapter = {
     available: async () => true,
     async start(input) {
@@ -35,28 +63,7 @@ test('connect wires member failures, directory members, ended-ticket cleanup, fi
     },
   };
   const station = stationServices({ state: join(root, 'state'), workspace: root, adapters: { pi: adapter, claude: adapter } });
-  const client = {
-    getProjectSettings: async () => ({ settings: {}, settings_rev: 1 }),
-    getWorkItem: async () => ({ id: 'wi', project: 'demo', status: 'ready' }),
-    getWorkItemRaw: async () => Buffer.from('{}'),
-  };
-  const live = { getStepTimeout: () => 60_000_000_000n, getStallWindow: () => 0n, getDefaultModels: () => [],
-    getClaudeBin: () => 'claude', getAgentLanguage: () => 'zh', getStallWindowMs: () => 0 };
-  const plan = {
-    projects: () => ['demo'], workspaces: () => [root], workspaceFor: () => root, projectsOf: () => ['demo'],
-    matchWorkspace: () => root,
-  };
-  const cfg = {
-    dataDir, machineID: 'm', configPath: join(configDir, 'config.toml'), hostDataDir: join(root, 'host'),
-    workflowsDir: factory, hubMaxConcurrentJobs: 2, gitRemoteBase: join(root, 'remote'), harnessRoot: '',
-    operatorAgentDir: '', operatorAgentDirExplicit: false, socketPath: join(root, 's'),
-    supervision: { silenceWindowMs: 0, toolWindowMs: 0, stepTimeoutMs: 0, stallWindowMs: 0, modelErrorGraceMs: 0, revalidateEveryMs: 0 },
-  };
-  const c = {
-    profile: 'default', cfg, hub: client, live, plan: () => plan, core: {},
-    executionDisabled: () => false, execDisabledRefusal: () => null,
-    sessionVerify: async () => ({ matches: false, status: 'ready' }),
-  } as never;
+  const c = engine(root);
   const rechecked = t.mock.fn();
   station.recheckTicket = (profile: string, wi: string) => { rechecked(profile, wi); };
   const expired: { hub: string; project: string; wi: string }[] = [];
@@ -107,6 +114,25 @@ test('connect wires member failures, directory members, ended-ticket cleanup, fi
   await connection.guard.apply('wi1', { kind: 'decision', action: 'fail', why: 'done' }, connection.guard.get('wi1'));
   await tick();
   assert.deepEqual(expired, [{ hub: 'default', project: 'demo', wi: 'wi1' }]);
+});
+
+test('a task the engine runs takes the Claude Code account in use on its host', { timeout: 60_000 }, async t => {
+  const h = claudeAccounts(t);
+  await prepare(h.root);
+  const b = await h.add('B');
+  await h.use(b);
+  const adapter = createClaudeAdapter(() => h.binary, h.state);
+  const station = stationServices({ state: h.state, workspace: h.root, adapters: { pi: createPiAdapter(), claude: adapter } });
+  const connection = connect(engine(h.root, h.binary, ['claude:fixture']), station as never, new TokenRegistry(), new TaskSlots(station.slots),
+    { env: { HOME: h.home, PATH: process.env.PATH } }, (async () => undefined) as never);
+  later(t, () => connection.stop());
+  const { id } = await connection.tasks.spawn({ project: 'demo', prompt: 'look around' });
+  const over = async () => { const task = await connection.tasks.show(id); return task.state === 'running' ? undefined : task; };
+  let task = await over();
+  for (const end = Date.now() + 20_000; !task && Date.now() < end; task = await over()) await tick();
+  assert.equal(task?.error ?? '', '');
+  assert.deepEqual(h.prompts().map(([, signIn]) => signIn), ['login of B']);
+  assert.equal(h.starts()[0]!.configDir, h.dir(b));
 });
 
 test('connect member mailbox maps woken and current step sessions to fixed addresses', () => {

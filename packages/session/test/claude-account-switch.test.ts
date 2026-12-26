@@ -132,18 +132,19 @@ test('while the old process goes, a deletion is refused and leaves the session u
     await h.say(id, 'one');
     await h.use(b);
     h.tell('slow');
-    const next = h.say(id, 'two');
-    void next.catch(() => {});
+    const next = h.service.admit({ id, text: 'two', source: 'user' });
+    assert.ok(!(next instanceof Promise) && next.outcome === 'accepted');
+    const { submitted, done } = next.turn;
     await h.until('the old process to be closing', () => h.rows().some(row => row.event === 'closing'));
     if (stop) await h.service.close(id);
     else await assert.rejects(h.service.erase(user, { id, removeWorktrees: false }), { httpStatus: 409 });
     h.tell('gone');
     if (stop) {
-      await assert.rejects(next);
-      await h.until('the old process to be gone', () => { try { process.kill(h.starts()[0]!.pid, 0); return false; } catch { return true; } });
+      // Settled only once the prompt is given up: no start comes after it.
+      await assert.rejects(submitted, { httpStatus: 409 });
       assert.equal(h.starts().length, 1);
     } else {
-      await next;
+      await done;
       await h.until('the session to be free', () => !h.service.busy(id));
       await h.say(id, 'three');
       assert.deepEqual(h.prompts(), [['one', asDefault], ['two', asB], ['three', asB]]);

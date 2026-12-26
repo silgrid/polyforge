@@ -58,6 +58,18 @@ test('two accounts and a gateway: each its own quota, one in use, which can be n
   expect(host.posts).toEqual([{ action: 'enable', account: 'work' }, { action: 'sign-out' }]);
 });
 
+test('a refusal reads the accounts again: another page had taken this one into use', async ({ page }) => {
+  const host = await serveAccounts(page, { rows: [main, work], quotas: { default: used(42, 63), work: used(12, 29) } });
+  const { row, menu } = await openAccounts(page);
+  await expect(row('默认账号').getByText('使用中', { exact: true })).toBeVisible();
+  host.inUse = 'work';
+  host.refuse = '正在使用的账号不能退出登录或移除，请先启用另一个。';
+  await menu('工作账号', '退出登录');
+  await expect(row('工作账号').getByText('使用中', { exact: true })).toBeVisible();
+  await expect(row('默认账号').getByRole('button', { name: '启用 默认账号', exact: true })).toBeVisible();
+  await expect(row('工作账号').getByRole('alert')).toHaveText(host.refuse);
+});
+
 test('改名 and 移除: the name is changed in place, a removal asks first and says it only leaves the list', async ({ page }) => {
   const host = await serveAccounts(page, { rows: [main, work], quotas: { default: used(42, 63), work: used(12, 29) } });
   const { row, menu } = await openAccounts(page);

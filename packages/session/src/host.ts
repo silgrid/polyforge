@@ -781,8 +781,7 @@ export class SessionHost {
     turn.writePending = true;
     turn.buffered = [];
     try {
-      const running = slot.runtime ?? (slot.starting && await slot.starting);
-      if (running) slot = await this.onAccountInUse(slot, running, turn);
+      if (slot.runtime) slot = await this.onAccountInUse(slot, slot.runtime, turn);
       const runtime = slot.runtime ?? await (slot.starting ?? this.start(slot, stateDir));
       const ahead = preface && await preface();
       if (this.slot !== slot || this.turn !== turn) throw failure(409, 'Session is not running.', { accepted: false, reason: 'not-running' });
