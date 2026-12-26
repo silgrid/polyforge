@@ -16,9 +16,8 @@ const boxes = async (page: Page, selector: string): Promise<Box[]> => page.locat
   .filter(rect => rect.width > 0 && rect.height > 0)
   .map(rect => ({ x: rect.x, y: rect.y, width: rect.width, height: rect.height })));
 
-async function openCard(page: Page, folded: boolean) {
-  await page.addInitScript(({ folded, prepared }) => {
-    if (folded) localStorage.setItem('polyforge.rail-collapsed', '1');
+async function openCard(page: Page) {
+  await page.addInitScript(({ prepared }) => {
     const noop = () => {};
     Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
       version: '0.3.0-test',
@@ -29,7 +28,7 @@ async function openCard(page: Page, folded: boolean) {
         onUpdateChange: noop, check: noop,
       },
     }) });
-  }, { folded, prepared });
+  }, { prepared });
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密钥').fill('fixture-secret');
@@ -65,7 +64,7 @@ test.beforeEach(async ({ request }) => { expect((await request.post('/__fixture/
 
 test('the update card stays inside the left sidebar', async ({ page }) => {
   const viewport = page.viewportSize()!;
-  await openCard(page, false);
+  await openCard(page);
   const railBox = (await rail(page).boundingBox())!;
   const defaultBox = await expectUsable(page, viewport);
   expect(defaultBox.x).toBeGreaterThanOrEqual(railBox.x);
@@ -91,7 +90,11 @@ test('the update card stays inside the left sidebar', async ({ page }) => {
 });
 
 test('without an open sidebar the update card leaves the composer and the toolbar free', async ({ page }) => {
-  await openCard(page, true);
+  await openCard(page);
+  await page.evaluate(() => localStorage.setItem('polyforge.rail-collapsed', '1'));
+  await page.reload();
+  await expect(card(page)).toBeVisible({ timeout: 15_000 });
+  await expect(composer(page)).toBeVisible();
   for (const [label, viewport] of [['folded', page.viewportSize()!], ['narrow-700', { width: 700, height: 800 }]] as const) {
     if (label === 'narrow-700') await page.setViewportSize(viewport);
     await expect(card(page)).toBeVisible();
