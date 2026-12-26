@@ -34,7 +34,7 @@
 .native-host-update-warning {
   margin: 3px -8px 0;
   color: var(--red);
-  font-size: clamp(10px, calc((100cqw + 16px) / 19.2), calc(11px * var(--pf-ui-scale, 1)));
+  font-size: clamp(calc(9px * var(--pf-ui-scale, 1)), 5.7cqw, calc(11px * var(--pf-ui-scale, 1)));
 }
 .native-host-update-status {
   margin-top: 4px;
