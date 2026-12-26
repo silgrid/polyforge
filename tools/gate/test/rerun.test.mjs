@@ -116,8 +116,9 @@ function gate(t, { item = ['G2', 'e2e', 'netns'], first = acceptanceLog, limit }
     ['group', item[0], 'tree', 'always'].join('\t'), ['item', item[0], item[1], 'cmd', item[2], 'sh test/e2e-parallel.sh'].join('\t'),
     'queue\tbefore\tprep', `lane\tone\t${item[0]}`));
   // run N of the harness is red when STATE/red has the line N; the whole package's red run prints STATE/first; a rerun
-  // hangs when STATE/hang exists
+  // hangs when STATE/hang exists; every run first does what STATE/leave says
   put(join(root, 'test/e2e-parallel.sh'), `n=$(($(cat "$STATE/n" 2>/dev/null || echo 0) + 1)); echo "$n" > "$STATE/n"
+[ ! -e "$STATE/leave" ] || sh "$STATE/leave"
 if [ -n "\${E2E_RUN:-}" ] && [ -e "$STATE/hang" ]; then sleep 600 & echo $! > "$STATE/hang"; wait; fi
 if grep -qx "$n" "$STATE/red"; then
   [ -n "\${E2E_RUN:-}" ] || cat "$STATE/first"
@@ -200,6 +201,34 @@ test('a second run into the same directory does not take the first one\'s flaky 
   assert.equal(again.code, 1, again.log);
   assert.deepEqual(again.record.map((f) => [f[2], f[4]]), [['1', 'run']]);
   assert.equal(existsSync(join(first.out, 'flaky.tsv')), false);
+});
+
+test('a green gate keeps only its logs and results', (t) => {
+  const g = gate(t);
+  const heavy = ['g8/source', 'g8/desktop', 'g8/precheck', 'g8/verify/test-results', 'e2e-kill9.shards', 'e2e-entry.shards', 'cache', 'bin'];
+  const logs = ['g8/snapshot.log', 'g8/precheck.log', 'g8/verify/test-browser.log'];
+  writeFileSync(join(g.state, 'leave'), text('cd "$GATE_OUT"', ...heavy.map((dir) => `mkdir -p ${dir}; echo x > ${dir}/file`),
+    ...logs.map((log) => `echo x > ${log}`)));
+  const left = ({ out }) => heavy.filter((dir) => existsSync(join(out, dir)));
+  const kept = ({ out }) => { for (const file of [...logs, 'G2.e2e.log', 'codes.tsv', 'groups.tsv']) assert.ok(existsSync(join(out, file)), file); };
+
+  const red = g.run([1, 2]);
+  assert.equal(red.code, 1, red.log);
+  assert.deepEqual(left(red), heavy, 'a red one is looked into');
+  const flaky = g.run([1], '--no-reuse');
+  assert.equal(flaky.code, 0, flaky.log);
+  assert.deepEqual(left(flaky), heavy, 'and so is a flaky one');
+
+  const green = g.run([], '--no-reuse');
+  assert.equal(green.code, 0, green.log);
+  assert.deepEqual(left(green), []);
+  kept(green);
+  assert.deepEqual(green.record.map((f) => f.slice(1, 5)), [['G2.e2e', '0', join(green.out, 'G2.e2e.log'), 'run']]);
+  assert.equal(g.verify().status, 0);
+  const partial = g.run([], '--no-reuse', '--groups', 'G2');
+  assert.equal(partial.code, 0, partial.log);
+  assert.deepEqual(left(partial), []);
+  kept(partial);
 });
 
 test('reruns that do not end within the limit are red, and nothing of them stays behind', (t) => {
