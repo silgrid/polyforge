@@ -54,8 +54,8 @@ import { isRemoteId, LOCAL_ID, RemoteWorkstations } from './remote-workstations.
 import type { RemoteRecord } from './remote-workstations.ts';
 import { themeSourceCache } from './theme-source-cache.ts';
 import {
-  isThemeSource, isWindowCanvas, WINDOW_FULL_SCREEN, WINDOW_FULL_SCREEN_CHANGED, WINDOW_THEME_SOURCE, windowBackground, windowChrome,
-  windowOptions,
+  isThemeSource, isWindowCanvas, WINDOW_FULL_SCREEN, WINDOW_FULL_SCREEN_CHANGED, WINDOW_GLASS_RAIL, WINDOW_THEME_SOURCE, windowBackground,
+  windowChrome, windowOptions,
 } from './window-chrome.ts';
 import type { ThemeSource } from './window-chrome.ts';
 import { createPreviewWindows, oncePerSecond } from './preview-windows.ts';
@@ -561,7 +561,7 @@ function mainStage(): Stage {
   });
   // A new window starts with the launcher's page, which has no canvas of its own.
   windowCanvas = undefined;
-  const current = createStage(window, windowBackground(nativeTheme.shouldUseDarkColors));
+  const current = createStage(window, windowBackground(nativeTheme.shouldUseDarkColors), process.platform);
   const view = new WebContentsView({ webPreferences: { ...isolatedPreferences, preload: join(__dirname, '../preload/index.js') } });
   const contents = view.webContents;
   // The launcher's own dialogs link out to Tailscale's login site; the system browser takes those, nothing else.
@@ -1528,6 +1528,10 @@ ipcMain.on(WINDOW_THEME_SOURCE, (event, theme: unknown, canvas: unknown) => {
   host.theme = theme;
   host.canvas = isWindowCanvas(canvas) ? canvas : undefined;
   if (currentHost() === host) applyTheme(theme, host.canvas);
+});
+ipcMain.on(WINDOW_GLASS_RAIL, event => {
+  const host = senderHost(event);
+  if (host) stage?.glassRail(host.view);
 });
 // A host page has a 「设置…」 listener now, or none any more.
 ipcMain.on(CLIENT_SETTINGS.ready, (event, ready: unknown) => {

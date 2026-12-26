@@ -2,7 +2,7 @@
 // shows hosts that upgrade later than it does. A name leaves this list (and the bridge) only once no supported host
 // runs a page that calls it; a new member joins it.
 const PAGE_CALLS: Record<string, readonly string[]> = {
-  windowChrome: ['onFullScreenChange'],
+  windowChrome: ['glassRail', 'onFullScreenChange'],
   linuxSandbox: [],
   setThemeSource: [],
   workstations: ['abort', 'add', 'generateKey', 'list', 'localAction', 'onChange', 'open', 'refresh', 'remove', 'reportConnection', 'signInAgain', 'test', 'update'],
