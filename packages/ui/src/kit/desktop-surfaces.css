@@ -265,4 +265,4 @@ html[data-shell='android'] [data-keyboard-slide] [data-slide] { will-change: tra
   max-height: calc(100dvh - 24px - var(--pf-keyboard-inset, 0px) - env(safe-area-inset-top, 0px) - var(--pf-safe-bottom));
 }
 /* The Android app says the height once: the dialog glides there as the keyboard does. */
-html[data-shell='android'] .desktop-dialog[open] { transition: inset-block-end 285ms cubic-bezier(0.2, 0, 0, 1); }
+html[data-shell='android'] .desktop-dialog[open] { transition: 285ms cubic-bezier(0.2, 0, 0, 1); transition-property: inset-block-end, max-height; }

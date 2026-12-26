@@ -378,7 +378,7 @@ test('团队消息 slides the same, without the navigation bar\'s strip over the
   smooth(close, false);
   together(close);
   expect(close.after).toEqual(open.before);
-  // A finger has moved in the list, which no longer keeps itself at its end: the slide does, without the browser's own
+  // A finger has moved in the list, which then stops keeping itself at its end: the slide does, without the browser's own
   // scroll anchoring to put it right.
   await page.locator('.team-messages-stream').evaluate(list => { (list as HTMLElement).style.overflowAnchor = 'none'; });
   await page.locator('.team-messages-stream').dispatchEvent('pointerdown');
@@ -444,6 +444,8 @@ test('a dialog opened from over the keyboard glides down after it, without a jum
   });
   expect(tops.at(-1)! - tops[0]!).toBeGreaterThan(20);
   expect(new Set(tops.map(Math.round)).size, 'places on the way').toBeGreaterThan(5);
+  // It grows into the room the keyboard leaves, never up over the screen's edge first.
+  for (const [n, top] of tops.entries()) if (n) expect(top).toBeGreaterThanOrEqual(tops[n - 1]! - 1);
 });
 
 test('in a browser 18 heights of the keyboard render no message of a 480-message session, and scroll the field in once @phone-390-only', async ({ page }) => {
