@@ -51,7 +51,8 @@ func TestDaemonRestartRecoveryArchivesTreeHash(t *testing.T) { // suite: kill9
 	d := newSessionDaemon(t, inst)
 	const model = "pi:fixture-gateway/model-a"
 	w33StepModels(t, d, model)
-	wi := inst.newWI(t, "Resume the interrupted task tree", []map[string]any{treeAttempt(map[string]any{"park": true}), treeAttempt(nil), w222Env("review")}, nil)
+	hold := t.TempDir()
+	wi := inst.newWI(t, "Resume the interrupted task tree", []map[string]any{treeAttempt(map[string]any{"park": true}), treeAttempt(nil), holdAction("review", hold)}, nil)
 	dir := submitGatePlan(t, d, wi)
 	waitGateStart(t, dir)
 	waitUntil(t, 60*time.Second, "fix never reached the in-flight checkpoint", func() bool {
@@ -68,11 +69,13 @@ func TestDaemonRestartRecoveryArchivesTreeHash(t *testing.T) { // suite: kill9
 	}
 	d.crash()
 	restartSameDaemon(t, d, "restart.log")
-	waitDispatchRun(t, dir, 240*time.Second)
-	inst.waitWIStatus(t, wi, "done", 90*time.Second)
+	waitHeld(t, hold, 240*time.Second)
 	starts := dispatchSequence(t, dir, []string{model, model, model}, []string{"station_restart"})
 	if starts[0].Session != before.Session || starts[1].Session != before.Session {
 		t.Fatalf("interrupted session was not resumed: %+v", starts)
 	}
 	treeArchive(t, dir, starts[:2])
+	releaseHold(t, hold)
+	waitDispatchRun(t, dir, 60*time.Second)
+	inst.waitWIStatus(t, wi, "done", 90*time.Second)
 }

@@ -307,17 +307,20 @@ func TestReleaseLaneRunsTheProceduresItself(t *testing.T) {
 	if calls[1]["argv"] != "--verify "+v29Version || calls[1]["step"] != "verify" {
 		t.Errorf("the second call is not verify's `--verify V`: %v", calls[1])
 	}
-	wantCwd := filepath.Join(capDir, "repos", v29Repo)
+	// The clone goes when the ticket closes: only the capsule's own link can be resolved.
+	realDir, err := filepath.EvalSymlinks(capDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantCwd := filepath.Join(realDir, "repos", v29Repo)
 	// the station takes the pf a step calls from its own PATH, the link
 	// itself (never its target: a linked pf under test stays <bin>/pf;
 	// apps/station/src/engine/station.ts), and the harness puts the
 	// pf under test first there (engine_host_test.go stationPath)
 	pfDir, harnessDir := filepath.Dir(inst.pfPath), filepath.Dir(inst.fakepiPath)
 	for i, c := range calls {
-		if got, _ := filepath.EvalSymlinks(c["cwd"]); got != wantCwd {
-			if want, _ := filepath.EvalSymlinks(wantCwd); got != want {
-				t.Errorf("call %d ran in %q, want the owner repo %q", i, c["cwd"], wantCwd)
-			}
+		if c["cwd"] != wantCwd {
+			t.Errorf("call %d ran in %q, want the owner repo %q", i, c["cwd"], wantCwd)
 		}
 		// the step's PATH is the daemon's pf directory, the harness binary's
 		// directory and the command PATH, each entry once; the fake harness
