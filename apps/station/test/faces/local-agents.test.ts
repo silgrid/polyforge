@@ -1,10 +1,16 @@
-// carries: apps/station/src/faces/local.ts packages/workspace/src/data-scope.ts
+// carries: apps/station/src/faces/local.ts apps/station/src/services.ts packages/messaging/src/drafts.ts packages/workspace/src/data-scope.ts
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { PfRefusal, type api } from '@polyforge/contract/host';
 import { createDirectory, type DirectoryInput } from '@polyforge/messaging';
+import type { Adapter } from '@polyforge/session/service';
 import type { Pair } from '@polyforge/workspace';
 import { localPages, type AgentSearch, type LocalPagePorts } from '../../src/faces/local.ts';
+import { owner, stationServices } from '../../src/services.ts';
 import { serveRoute, stubScope } from '../data-routes.ts';
 import { signedIn } from './host-pages.ts';
 
@@ -62,6 +68,72 @@ test('the page hands a chat to a session, reads every draft and marks one done',
   assert.deepEqual(await raw('/api/message-drafts'), { status: 200, body: { drafts: [draft] } });
   assert.deepEqual(await raw('/api/message-drafts/draft_1/done', { method: 'POST' }), { status: 200, body: { draft: { ...draft, state: 'done' } } });
   assert.deepEqual(seen, [handed, 'draft_1']);
+});
+
+test('a chat\'s images reach the session with its question, read once and only when the session is free', { timeout }, async t => {
+  const state = await mkdtemp(join(tmpdir(), 'station-draft-images-'));
+  const prompts: { text: string; images: unknown }[] = [], settle = new Map<string, () => void>(), read: string[] = [];
+  const adapter: Adapter = { available: async () => true, async start({ id, onEvent, onExit }) {
+    settle.set(id, () => onEvent({ type: 'agent_settled' }));
+    return { async prompt(text, images) { prompts.push({ text, images }); onEvent({ type: 'agent_start' }); }, async deliver() { assert.fail('never into a running reply'); },
+      async abort() { onEvent({ type: 'agent_settled' }); }, close() { onExit(); } };
+  } };
+  const services = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } }, undefined, () => {});
+  const { sessions, drafts } = services;
+  t.after(async () => {
+    services.hubs.clear();
+    for (const id of sessions.hosts.keys()) await sessions.stop(owner, { id });
+    await rm(state, { recursive: true, force: true });
+  });
+  let answer = Promise.withResolvers<void>();
+  const client = { async getMessageImage(message: string, image: string) {
+    read.push(`${message} ${image}`);
+    await answer.promise;
+    return { mime: 'image/png', data: Buffer.from('png') };
+  } };
+  services.hubs.set('default', { client, guard: { view: () => undefined, list: () => [] } } as never);
+  const until = async (held: () => boolean, what: string) => {
+    for (const end = Date.now() + 15_000; !held(); await delay(10)) assert.ok(Date.now() < end, what);
+  };
+  const { sessionId: session } = await sessions.ensure(owner, { harness: 'pi', cwd: state });
+  const { raw } = await serve(t, { drafts });
+  const ask = async (n: number): Promise<string> => {
+    const { status, body } = await raw('/api/message-drafts', { method: 'POST', body: { profile: 'default', conversation: `conv_${n}`, group: false, name: '张三', session,
+      messages: [{ id: `msg_${n}`, from: '张三', text: '[图片]', images: [`img_${String(n).padStart(12, '0')}`] }] } });
+    assert.equal(status, 200);
+    return body.draft.id;
+  };
+  const turn = (text: string) => { const running = sessions.turn(owner, { id: session, text }); running.catch(() => {}); return running; };
+  sessions.hostFor(sessions.store.sessions.get(session)!);
+  void turn('手上的事');
+  await until(() => prompts.length === 1, 'the session is busy');
+  const dropped = await ask(1), asked = await ask(2);
+  assert.equal((await raw(`/api/message-drafts/${dropped}/done`, { method: 'POST' })).status, 200);
+  await delay(50);
+  assert.deepEqual(read, [], 'nothing is read for a session that is busy');
+  settle.get(session)!();
+  await until(() => read.length === 1, 'the images of the draft still wanted are read');
+  // Something else enters the session while the image is on its way.
+  void turn('插进来的事');
+  await until(() => prompts.length === 2, 'the session is busy again');
+  answer.resolve();
+  await delay(50);
+  assert.equal(prompts.length, 2);
+  settle.get(session)!();
+  await until(() => prompts.length === 3, 'the question reaches the session');
+  assert.ok(prompts[2]!.text.includes(asked));
+  assert.match(prompts[2]!.text, /（这条消息带的图：图 1）/);
+  assert.deepEqual(prompts[2]!.images, [{ type: 'image', mimeType: 'image/png', data: Buffer.from('png').toString('base64') }]);
+  assert.deepEqual(read, ['msg_2 img_000000000002'], 'read once, and never for a draft its owner stopped');
+  settle.get(session)!();
+
+  answer = Promise.withResolvers();
+  const stopped = await ask(3);
+  await until(() => read.length === 2, 'its image is on its way');
+  await raw(`/api/message-drafts/${stopped}/done`, { method: 'POST' });
+  answer.resolve();
+  await delay(50);
+  assert.equal(prompts.length, 3, 'a draft stopped meanwhile is not asked');
 });
 
 test('with several AIHubs connected the answer names the one it read', { timeout }, async t => {
