@@ -328,7 +328,8 @@ Nine standing rules, binding on every polyforge session:
    mem_IbqTum3Y50sf; execution work (code changes) never takes this path: rule 7 routes it
    into the lifecycle). With none, propose
    filing one first (`pf file create`) and never proceed silently — carry on only on
-   the user's EXPLICIT override ("just edit it, no ticket"). `pf doctor`'s
+   the user's EXPLICIT override ("just edit it, no ticket" — delivery mechanics only; code
+   work, 「你直接改」 included, still gets a ticket: rule 7). `pf doctor`'s
    "workspace repo clones" warning surfaces uncovered changes in clones and their
    linked worktrees regardless of who made them (the doctor cannot attribute
    authorship; owner ruling 13 named the two guards: this rule and the doctor row).
@@ -357,7 +358,8 @@ Nine standing rules, binding on every polyforge session:
    Filing does not grill: a ticket may be filed as a bare idea; to chat a ticket clear
    — the questions, the plan, the acceptance and the owner's 「可以跑」 — use the
    `ticket-talk` skill (`skills/ticket-talk/SKILL.md`). Before `pf submit`, run
-   the acceptance check of `verbs/submit.md` — and, beside it, its plan review: no
+   the acceptance check of `verbs/submit.md` — and, beside it, its plan review
+   (not for `--session`: no plan review, no `pf file review`): no
    criterion under `## Acceptance` / `## 验收` means stop and settle the acceptance
    through `ticket-talk`; a ticket still in `draft` has not passed its review — your own
    read-only sub-agent looks for holes, and `pf file review <id>` records the conclusion.

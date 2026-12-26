@@ -188,6 +188,10 @@ section and hands the review in with `pf file review <id>`.
 A `draft` with neither mark waits for its plan review; a `needs_owner` one has
 been reviewed and waits for the owner's 「可以跑」, then `pf submit <id>`.
 
+A ticket whose workflow is `session` is never marked 「未分析」 and gets no
+analysis or plan review, a `draft` included: when the owner says to start it,
+`pf submit <id> --session`.
+
 A row whose dependency blocker (a `waiting_for` entry without `via`) is
 parked for a person has the STATUS cell `<status> (前置被搁置)` and, in the
 merged `--json` document, `"blocker_parked": true`: it waits until someone
