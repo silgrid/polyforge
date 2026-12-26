@@ -102,12 +102,13 @@ export async function shrinkImage(file: File): Promise<PreparedImage> {
     const picture = await createImageBitmap(file).catch(() => {
       throw new Error(`浏览器打不开「${name}」：文件已损坏，或格式不支持。请换成 PNG 或 JPEG。`);
     });
-    const scale = Math.min(1, Math.sqrt(mostPixels / (picture.width * picture.height)));
-    if (!type || scale < 1 || file.size > plainBytes) {
-      const copy = await redraw(picture, scale);
-      if (!type || copy.size < file.size) sent = copy;
-    }
-    picture.close();
+    try {
+      const scale = Math.min(1, Math.sqrt(mostPixels / (picture.width * picture.height)));
+      if (!type || scale < 1 || file.size > plainBytes) {
+        const copy = await redraw(picture, scale);
+        if (!type || copy.size < file.size) sent = copy;
+      }
+    } finally { picture.close(); }
   }
   const data = await readBase64(sent);
   return { mimeType: imageMime(data)!, data, size: sent.size, name };
