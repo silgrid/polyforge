@@ -1,8 +1,7 @@
 // carries: packages/ui/src/session/TurnActivity.tsx, packages/ui/src/session/session-view.css, packages/ui/src/session/SessionTools.tsx
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
-import { emit, open } from './session-quiet.ts';
-import { send } from './session-turn-error.ts';
+import { emit, open, routeHistory } from './session-quiet.ts';
 
 // At every phone width the bottom at-work line stays one line: a long command description is cut with an ellipsis,
 // its time stays whole, and nothing in the thread slides sideways.
@@ -10,8 +9,10 @@ import { send } from './session-turn-error.ts';
 const line = (page: Page) => page.locator('.session-working');
 const toolKey = '00000000-0000-4000-8000-000000000721';
 async function startTurn(page: Page, request: APIRequestContext) {
+  await routeHistory(page, 'seed-pi', () => []);
+  await emit(request, 'seed-pi', { type: 'agent_start' });
   await open(page, /^Pi 历史/);
-  await send(page, '重新打一个包');
+  await expect(page.locator('.session-state')).toHaveText('运行中');
   await emit(request, 'seed-pi', { type: 'tool_execution_start', toolCallId: 'work-1', toolName: 'Bash', toolKey,
     args: { command: 'cd /tmp/clean && ./build-android.sh --release --all-channels', description: '把整个安卓应用从干净目录重新打一遍并核对所有签名与渠道包' },
     startedAt: Date.now() - 125_000 });
