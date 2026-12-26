@@ -7,10 +7,10 @@ import './native-host-update-card.css';
 
 // The steps of hostop upgrade in order; the bar moves with the step of the last event.
 const steps = ['preflight', 'host-files', 'pause', 'stop', 'snapshot', 'select', 'migrate', 'start', 'publish', 'verify', 'commit'];
-const stepText: Record<string, string> = { pause: '等待主机空闲', stop: '停止服务', snapshot: '备份数据', select: '切换版本', migrate: '迁移数据', start: '启动服务', verify: '验证', commit: '完成' };
-const done: Record<string, string> = { committed: '主机已更新。', 'rolled-back': '更新未完成，主机已回到原版本。', failed: '更新失败，请在主机管理里查看步骤。' };
+const stepText: Record<string, string> = { pause: '等待空闲', stop: '停止服务', snapshot: '备份数据', select: '切换版本', migrate: '迁移数据', start: '启动服务', verify: '正在确认新版本运行正常', commit: '完成' };
+const done: Record<string, string> = { committed: '主机已更新。', 'rolled-back': '更新未完成，已回到原版本。', failed: '更新失败，请到主机管理查看步骤。' };
 
-/** What the bar shows: the package's download, then the operation's step, its position and the verification countdown; no value while the download's total is unknown. */
+/** What the bar shows: the package's download, then the operation's step and its position; no value while the download's total is unknown. */
 export function upgradeProgress(progress: NativeProgress): { text: string; value?: number } {
   if (progress.download) {
     const { received, total } = progress.download;
@@ -18,16 +18,15 @@ export function upgradeProgress(progress: NativeProgress): { text: string; value
   }
   const last = progress.events.at(-1);
   const step = last?.step ?? 'preflight';
-  if (step.startsWith('undo-') || step === 'cancel') return { text: '正在回到原版本…', value: 1 };
+  if (step.startsWith('undo-') || step === 'cancel') return { text: '正在回退…', value: 1 };
   const index = Math.max(0, steps.indexOf(step));
-  const remaining = step === 'verify' && last?.ev === 'wait' ? /stable-ms-remaining=(\d+)/.exec(last.detail ?? '')?.[1] : undefined;
-  const text = remaining !== undefined ? `验证中，还剩 ${Math.ceil(Number(remaining) / 1000)} 秒` : `${stepText[step] ?? '准备'}…`;
+  const text = `${stepText[step] ?? '准备'}…`;
   return { text, value: (index + 1) / steps.length };
 }
 
 type Props = { candidate: NativePrepared | null; progress?: NativeProgress | null; onUpgrade: () => Promise<void>; onLater: () => void; refreshBlocked?: string; onRefresh?: () => void };
 
-/** The lower-left card: a prepared host version waiting for the user's click, then that upgrade's progress. */
+/** The host update card: a prepared host version waiting for the user's click, then that upgrade's progress. */
 export function NativeHostUpdateCard({ candidate, progress, onUpgrade, onLater, refreshBlocked, onRefresh }: Props) {
   const inFlight = useRef(false);
   const [starting, setStarting] = useState(false);
@@ -48,7 +47,7 @@ export function NativeHostUpdateCard({ candidate, progress, onUpgrade, onLater, 
   if (progress) {
     const bar = upgradeProgress(progress);
     return <section className="native-host-update-card" aria-label="主机更新">
-      <h2>{terminal ? '主机更新' : '主机正在更新'}</h2>
+      <h2>{terminal ? '主机更新' : '更新中'}</h2>
       <p className="native-host-update-summary" role="status">{terminal ?? progress.reason ?? bar.text}</p>
       {!terminal && bar.value === undefined && <progress aria-label="主机更新进度" />}
       {!terminal && bar.value !== undefined && <span className="native-host-update-progress" role="progressbar" aria-label="主机更新进度" aria-valuemin={0} aria-valuemax={1}
@@ -61,15 +60,14 @@ export function NativeHostUpdateCard({ candidate, progress, onUpgrade, onLater, 
     </section>;
   }
   if (starting) return <section className="native-host-update-card" aria-label="主机更新">
-    <p role="status">正在启动更新…</p>
+    <p role="status">正在启动…</p>
     <progress aria-label="主机更新进度" />
   </section>;
-  const { version, source } = candidate!;
-  const channel = source.channel === 'dev' ? '开发频道' : `${source.channel} 频道`;
+  const { version } = candidate!;
   return <section className="native-host-update-card" aria-label="主机有新版本">
-    <h2>主机有新版本</h2>
-    <p className="native-host-update-summary">可更新至 {version}（{channel}）</p>
-    <p>更新会暂停并重启主机服务。</p>
+    <h2>主机可更新</h2>
+    <p className="native-host-update-summary">新版本：{version}</p>
+    <p data-tone="warning">更新会重启主机服务</p>
     {failed && <p className="native-host-update-status" role="status">{failed}</p>}
     <div className="native-host-update-actions">
       <button type="button" className="native-host-update-later" onClick={onLater}>稍后</button>

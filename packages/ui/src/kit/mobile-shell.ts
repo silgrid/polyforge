@@ -67,7 +67,8 @@ export const desktopOnlyText = '请在电脑或平板上操作。';
  * What a back press (Android's back button or gesture, the iPhone app's left-edge swipe) closes, top first after the page's modal dialogs, popovers and menus (found in the DOM): the
  * navigation drawer (drawn over everything else), a level inside the right panel (the files panel's editor back to the
  * file, the file back to the tree), the right panel, a detail's 「返回列表」 (`[data-back-action]`, found in the DOM), a data page
- * (工单, 记忆) back to the conversations, and an open conversation back to the session list.
+ * (工单, 记忆) back to the conversations, a 网页 tab a link opened back to that link's session, and an open conversation
+ * back to the session list.
  */
 export type BackRank = 'drawer' | 'panel-level' | 'panel' | 'detail' | 'page' | 'session';
 const ranks: readonly BackRank[] = ['drawer', 'panel-level', 'panel', 'detail', 'page', 'session'];

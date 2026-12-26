@@ -7,7 +7,7 @@ export const minPaneHeight = 230;
 
 export type Axis = 'columns' | 'rows';
 /**
- * A 网页 tab (desktop only): a page of the host's preview origin in an iframe of the host page (WebTab.tsx). One per
+ * A 网页 tab: a page of the host's preview origin in an iframe of the host page (WebTab.tsx). One per
  * `base` (preview-link.ts previewTarget): a dev server's port, `/preview/<port>`, or a static page's folder or file,
  * `/files/<workspace>/<name>`. Its id — `web:<port>`, `web:<base>` — never names a session (session ids are
  * [A-Za-z0-9_-]). `path` is the page's place under `base`, `title` its document's title or the base's name, `loads` how

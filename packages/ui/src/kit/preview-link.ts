@@ -5,8 +5,8 @@
 // open through the page's own host in a new tab (SafeSessionMarkdown.tsx): the path is relative, so the browser, the
 // phone and the Mac app each reach it through the address they reach the host by. Unlike file paths (file-link.ts),
 // plain text is scanned for these. A workspace's static page, /files/<workspace>/…, is such a link too: the host serves
-// it from that workspace's www/ on its preview origin (packages/files/src/www.ts). Both kinds open in a 网页 tab on a
-// desktop (previewTarget).
+// it from that workspace's www/ on its preview origin (packages/files/src/www.ts). Both kinds open in a 网页 tab
+// (previewTarget), on a phone a static page only.
 import type { Parent, PhrasingContent, Root, RootContent } from 'mdast';
 
 /** Who started a listener (端口): a session by id, the host's terminal, a step by its work item. */

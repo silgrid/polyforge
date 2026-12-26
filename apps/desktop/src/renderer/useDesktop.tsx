@@ -28,7 +28,7 @@ import { rightSidebarMax, rightSidebarMin, shownRightSidebarWidth } from '@polyf
 import { openInFilesFailure, probeSessionPath, resolveOpenInFiles, targetLine } from '@polyforge/ui/kit/browser';
 import type { FileReveal, FilesWorkspace, OpenInFiles } from '@polyforge/ui/kit/browser';
 import type { SidebarSide } from '@polyforge/ui/kit/components';
-import { draftWith, initialPaneLayout, isSessionTab, listPanes, reducePanes, restorePaneLayout, savePaneLayout, webTab } from '@polyforge/ui/session/model';
+import { draftWith, initialPaneLayout, isSessionTab, isWebTab, listPanes, reducePanes, restorePaneLayout, savePaneLayout, webTab } from '@polyforge/ui/session/model';
 import { applyDocumentPreferences, terminalPreferences } from '@polyforge/ui/kit/state';
 import { useHighDpi } from '@polyforge/ui/kit/browser';
 import { useClientState } from '@polyforge/ui/kit/state';
@@ -202,6 +202,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const [phonePanel, setPhonePanel] = useState<Drawer>('closed');
   // The drawer a back press opened from a conversation: the next back press leaves the app instead of closing it.
   const navFromBack = useRef(false);
+  // Which session's link opened a 网页 tab, by the tab's id: where a back press goes.
+  const webTabOpeners = useRef(new Map<string, string>());
   // Each center page remembers its own side panel; an unset page uses its default (see `panel`).
   const drawers: Partial<Record<CenterPage, Drawer>> = {
     conversation: clientState.conversationPanel, memory: clientState.memoryPanel, 'work-items': clientState.workItemsPanel,
@@ -252,6 +254,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     currentConnectionKey.current = undefined;
     clientStore.detach();
     setConnection(undefined);
+    setPreviewOrigin(undefined);
     dispatchPanes({ type: 'reset' });
     setComposers(undefined);
     setTeamUnread(0);
@@ -639,8 +642,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   });
 
   // A phone app's back gesture (mobile-shell.ts handleBack), after the dialogs, popovers and menus: the drawer (its
-  // 已归档 list first), an overlaid side panel, a detail's 「返回列表」, a data page, then a conversation opens the
-  // session list, from which the next press leaves the app.
+  // 已归档 list first), an overlaid side panel, a detail's 「返回列表」, a data page, a 网页 tab a link opened, then a
+  // conversation opens the session list, from which the next press leaves the app.
   useBackLayer('drawer', mobileNav, () => {
     if (archiveOpen) setShowArchived(false);
     else if (navFromBack.current) return false;
@@ -651,6 +654,14 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   useBackLayer('session', onConversationPage && viewport <= 760 && Boolean(session) && !mobileNav, () => {
     navFromBack.current = true;
     setMobileNav(true);
+  });
+  // Back to the session the link was in; its tab closed meanwhile, the tab beside shows.
+  useBackLayer('session', isWebTab(shownTab) && !mobileNav, () => {
+    const opener = webTabOpeners.current.get(shownTab!.id);
+    if (!opener) return false;
+    dispatchPanes({ type: 'close-tab', pane: selected!.id, id: shownTab!.id });
+    const row = panes.flatMap(pane => pane.tabs).find(tab => tab.id === opener);
+    if (row) dispatchPanes({ type: 'open', row });
   });
 
   function updateSessionComposer(key: string, id: string, update: (current: ComposerState) => ComposerState) {
@@ -804,19 +815,22 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
 
   /**
    * The host's preview origin, as the rail's 端口 reads it with the port list (PreviewDialog.tsx): 网页 tabs load their
-   * page there, another origin than this page, so they open on a desktop — a browser or the Mac app, whose bridges sit
-   * on this page's window — when the host names one, never on a phone (web-tab-context.ts).
+   * page there, another origin than this page, whose window has the apps' bridges, so they open when the host names one
+   * (web-tab-context.ts). The iPhone app frames the host's own origin only: there is none in it. On a phone a tab opens
+   * before the origin is read too, and waits for it: a page of its own would be a browser's, without the login.
    */
-  const [previewOrigin, setPreviewOrigin] = useState<string | null>();
-  const webTabs = !phone && !!previewOrigin;
+  const [readOrigin, setPreviewOrigin] = useState<string | null>();
+  const previewOrigin = phoneShell() === 'ios' ? null : readOrigin;
+  const webTabs = phone ? previewOrigin !== null : !!previewOrigin;
 
   /**
-   * A dev server's page or a static one in a 网页 tab (desktop only; web-tab-context.ts OpenWebTab). `stay`: an open tab
-   * keeps the page it is on (a row of 端口, which names the port alone).
+   * A dev server's page or a static one in a 网页 tab (web-tab-context.ts OpenWebTab). `stay`: an open tab keeps the
+   * page it is on (a row of 端口, which names the port alone).
    */
   async function openWebTab(address: string, stay = false) {
     const row = webTab(address);
     if (!webTabs || !row || !(await setCenterPage('conversation'))) return;
+    if (session) webTabOpeners.current.set(row.id, session.id);
     dispatchPanes({ type: 'open', row });
     if (!stay) dispatchPanes({ type: 'web-page', id: row.id, path: row.path, reload: true });
   }

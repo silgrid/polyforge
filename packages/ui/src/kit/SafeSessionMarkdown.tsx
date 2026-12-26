@@ -14,6 +14,7 @@ import { ImageZoom } from './ImageZoom.tsx';
 import { markdownImage } from './image-zoom.ts';
 import { MarkdownDiagram } from './MarkdownDiagram.tsx';
 import { atPreviewOrigin, previewHref, previewTarget, remarkPreviewLinks } from './preview-link.ts';
+import { usePhone } from './mobile-shell.ts';
 import { OpenWebTabContext, PreviewOriginContext } from './web-tab-context.ts';
 import { remarkWorkRefs } from './work-ref.ts';
 import './code-highlight.css';
@@ -108,16 +109,18 @@ function MarkdownLink({ href, title, children }: { href?: string; title?: string
 }
 
 /**
- * A preview address (preview-link.ts): the host's /preview/<port>/ or a static page — at its preview origin on a desktop
- * whose host names one, else through the address the page uses. On a desktop a plain click opens it in a 网页 tab
- * (WebTab.tsx); with ⌘, Ctrl or Shift, a middle click, for a file no tab shows, and on a phone, in a page of its own.
+ * A preview address (preview-link.ts): the host's /preview/<port>/ or a static page — at its preview origin when the
+ * host names one, else through the address the page uses. A plain click opens it in a 网页 tab (WebTab.tsx); with ⌘, Ctrl
+ * or Shift, a middle click, and for a file no tab shows, in a page of its own. On a phone a port has no tab and keeps
+ * the host's address: the Android app opens that one itself.
  */
 function PreviewLink({ href, title, children }: { href: string; title?: string; children?: ReactNode }) {
   const openWebTab = useContext(OpenWebTabContext);
   const origin = useContext(PreviewOriginContext);
-  const inTab = openWebTab && previewTarget(href) ? openWebTab : undefined;
+  const apart = usePhone() && !href.startsWith('/files/');
+  const inTab = !apart && openWebTab && previewTarget(href) ? openWebTab : undefined;
   const address = previewHref(href);
-  return <a href={address && atPreviewOrigin(address, origin)} title={title ?? (inTab ? '在网页标签打开预览' : '经主机打开预览')} target="_blank" rel="noopener noreferrer"
+  return <a href={address && atPreviewOrigin(address, apart ? undefined : origin)} title={title ?? (inTab ? '在网页标签打开预览' : '经主机打开预览')} target="_blank" rel="noopener noreferrer"
     className="session-preview-link" onClick={event => {
       if (!inTab || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();

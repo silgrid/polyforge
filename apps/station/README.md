@@ -24,7 +24,7 @@ Bundle 不带 Pi 和 Claude Code。设置页的「安装 / 更新」把它们正
 
 页面的「网页」标签从主机的**预览来源**载入开发服务器的页面：同一个主机名换一个端口，所以开发页与主机页不同源，开发页脚本碰不到主机页面的窗口（Mac 应用的应用桥在上面），也不能用主人的登录调主机的 API（polyforge#333）。预览来源由 hostop 写进 `station.env` 的 `PF_STATION_PREVIEW_ORIGIN`：原生 Linux 主机是同一对外地址的页面端口＋1（见 [docs/reference/config.md](../../docs/reference/config.md) 的 Native Linux station）；Mac 本机主机开了对外访问后是 ts.net 地址的 `:8443`。station 按请求的 Host 区分它，在那里只答开发页和网页标签的外壳页，见[主机服务说明](service.md)「预览来源」。
 
-预览端口和主机端口一样要在防火墙放行；经 SSH 隧道访问时也要多转一个端口，且两边端口号相同（浏览器带的 Host 要与 `PF_STATION_PREVIEW_ORIGIN` 一致）。没转时网页标签里会说预览端口连不上，并给「在新窗口打开」。
+预览端口和主机端口一样要在防火墙放行；经 SSH 隧道访问时也要多转一个端口，且两边端口号相同（浏览器带的 Host 要与 `PF_STATION_PREVIEW_ORIGIN` 一致）。没转时网页标签里会说预览端口连不上，并给「在新窗口打开」（安卓应用里没有这个按钮，只有「重试」）。
 
 ## 浏览器端到端测试
 
