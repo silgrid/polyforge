@@ -691,7 +691,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     /** The status read is due: 2.5 s after the last one while the session runs or a queued message waits to go (a record view also checks an idle Step until a run ends), 30 s otherwise. */
     function syncDue() {
       const retryDue = retryWaiting.current && Date.now() >= retryAt.current;
-      return Date.now() - lastSync >= (current.running || nextToSend(outbox.list(id)) || (record && !recordEnded) ? 2_500 : retryWaiting.current ? (retryDue ? 0 : 2_500) : 30_000);
+      return Date.now() - lastSync >= (current.running || (record && !recordEnded) ? 2_500
+        : retryWaiting.current ? (retryDue ? 0 : 2_500) : nextToSend(outbox.list(id)) ? 2_500 : 30_000);
     }
 
     /** Ends the watch without reporting a stream failure (a Step's record view falls back to history). */
