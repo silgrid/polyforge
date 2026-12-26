@@ -1,4 +1,4 @@
-import { terminalWorkItemStatuses, workItemDisplayStatuses } from '@polyforge/contract';
+import { terminalWorkItemStatuses, workflowLabel, workItemDisplayStatuses } from '@polyforge/contract';
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -93,7 +93,7 @@ const types = [plainType, 'Epic', '集成', '发布', '登记'];
 function workType(row: WorkRow): string {
   if (row.childCount || row.bundle === 'epic') return 'Epic';
   if (!row.bundle) return '登记';
-  return laneTypes.get(row.bundle) ?? row.bundle;
+  return laneTypes.get(row.bundle) ?? workflowLabel(row.bundle)!;
 }
 const activeStatus = (value: string) => runningStatuses.includes(value);
 const allSelected = (labels: readonly string[]) => statusLabels.every(label => labels.includes(label));
@@ -281,7 +281,7 @@ function ItemDetail({ section, row, workspace, onList, onRead, onOpenRunning, ca
       <dl className="work-fields">
         <dt>项目</dt><dd>{item.project || '未指定'}</dd>
         {profile && <><dt>AIHub</dt><dd>{profile}</dd></>}
-        {!task && item.bundle && <><dt>工作流</dt><dd>{item.bundle}</dd></>}
+        {!task && item.bundle && <><dt>工作流</dt><dd>{workflowLabel(item.bundle)}</dd></>}
         {!task && item.currentStep && <><dt>当前步骤</dt><dd>{stepLabel(item.currentStep)}</dd></>}
         {task && item.model && <><dt>模型</dt><dd title={item.model}>{candidateLabel(item.model, catalogs)}</dd></>}
         {task && elapsed !== undefined && <><dt>用时</dt><dd>{formatDuration(elapsed)}{runningTask(item.status) && '（运行中）'}</dd></>}

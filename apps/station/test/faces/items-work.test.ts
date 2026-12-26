@@ -521,6 +521,32 @@ test('a ready ticket says what keeps it from starting, or that auto_run starts i
     wi_l5: ['queued', '等 polyforge#8 做完：都改 core'], wi_l7: ['queued', '前置票 polyforge#9 已失败'] });
 });
 
+test('a main session\'s ticket says who does it', async t => {
+  const project = 'polyforge', words = '由主会话做，在会话里说一声就开始';
+  const held = (n: number, state = 'held') => ({ wi: `wi_m${n}`, project, slug: `${project}#${n}`, state });
+  const item = (n: number, extra: Record<string, unknown> = {}) => ({ ...row, id: `wi_m${n}`, slug: `${project}#${n}`, status: 'ready', bundle_name: 'session', created_at: rowCreated, ...extra });
+  const items = [item(1), item(2, { bundle_name: 'develop' }), item(3, { status: 'needs_owner' }), item(4, { status: 'running' }),
+    item(5, { status: 'paused' }), item(6, { status: 'running', bundle_name: 'develop' })];
+  // The project starts its ready tickets by itself, and its queue lists both ready ones.
+  const f = await fixture(t, { facts: { ...emptyLocalCardFacts(), manual: [held(4), held(5, 'paused'), held(6)],
+    queues: [{ project, auto: true, tickets: [{ wi: 'wi_m1' }, { wi: 'wi_m2' }] }] } });
+  const replies = { queue: { json: { items } }, 'ops status': { json: { queue: {}, jobs: [] } } };
+  await f.replies(replies);
+  const { cards } = (await f.raw(`${prefix}/cards`)).body, list = (await f.raw(`${prefix}/work-items?project=${project}`)).body.items;
+  const shown: Record<string, unknown> = {};
+  for (const card of cards) {
+    await f.replies({ ...replies, 'file show': { json: items.find(({ id }) => id === card.wi) } });
+    const { item: detail } = (await f.raw(`${prefix}/work-items/${card.wi}?profile=fixture-cell`)).body;
+    const row = list.find(({ id }: { id: string }) => id === card.wi);
+    assert.deepEqual([row.displayStatus, row.currentStep, detail.displayStatus, detail.displayReason, detail.currentStep],
+      [card.status, card.step, card.status, card.reason, card.step], card.wi);
+    shown[card.wi] = [card.status, card.reason, card.step];
+  }
+  assert.deepEqual(shown, { wi_m1: ['ready', words, undefined], wi_m2: ['queued', '轮到时自动开跑', undefined],
+    wi_m3: ['awaiting_analysis', words, undefined], wi_m4: ['running', undefined, 'session'], wi_m5: ['paused', undefined, undefined],
+    wi_m6: ['running', undefined, 'session'] });
+});
+
 test('a finished ticket that waits on its owner reads 「等你核对」 on its card, in the list, in its detail and by that filter; an AIHub that does not send the field leaves it 「就绪」', async t => {
   const f = await fixture(t, { facts: { ...emptyLocalCardFacts(), ...readQueues('polyforge') } });
   const item = (n: number, extra: Record<string, unknown>) => ({ ...row, id: `wi_c${n}`, slug: `polyforge#${n}`, status: 'ready', bundle_name: null, ...extra });
@@ -547,6 +573,19 @@ test('a finished ticket that waits on its owner reads 「等你核对」 on its 
     shown: { wi_c1: check, wi_c2: ['ready', 'queue', none, true], wi_c3: ['ready', 'queue', undefined, undefined], wi_c4: ['awaiting_analysis', 'queue', undefined, true] },
     checks: ['wi_c1'], ready: ['wi_c2', 'wi_c3'] });
   assert.deepEqual(await show([item(1, {})]), { shown: { wi_c1: ['ready', 'queue', none, true] }, checks: [], ready: ['wi_c1'] });
+});
+
+test('a ticket a session holds says so though an earlier run of it lies on this host', async t => {
+  const project = 'polyforge';
+  const f = await fixture(t, { facts: { ...emptyLocalCardFacts(), manual: [{ wi, project, slug: row.slug, state: 'held' }],
+    runs: [{ wi, project, slug: row.slug, status: 'needs_owner', awaiting: 'owner', returnedToDraft: false, claimed: false, ownerPaused: false, step: 'review' }] } });
+  // The watch answers with the earlier run's snapshot.
+  await f.replies({ queue: { json: { items: [{ ...row, status: 'running' }] } }, 'file show': { json: { ...row, status: 'running' } },
+    'ops status': { json: { queue: {}, jobs: [{ work_item_id: wi, slug: row.slug, status: 'running' }] } },
+    watch: { json: { known: true, work_item: wi, slug: row.slug, events: [], execution: { workflow_status: 'needs_owner', current_step: 'review', steps: {} } } } });
+  const card = (await f.raw(`${prefix}/cards`)).body.cards[0], listed = (await f.raw(`${prefix}/work-items?project=${project}`)).body.items[0];
+  const { item } = (await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`)).body;
+  assert.deepEqual([card.step, listed.currentStep, item.currentStep], ['session', 'session', 'session']);
 });
 
 test('the queue cards of a project nothing runs in carry their facts in the host order, and a list with more than 200 is named', async t => {
@@ -908,6 +947,7 @@ test('the watch says why a work item has no steps here, from pf\'s real answers,
     ['queued registration ticket', { status: 'ready', bundle_name: null }, '登记工单只作记录，不会执行，没有执行步骤。'],
     ['wrapped registration ticket', { status: 'done', bundle_name: null }, '登记工单只作记录，不会执行，没有执行步骤。'],
     ['canceled, no capsule', { status: 'canceled', bundle_name: 'develop' }, '工单已取消，本机没有它的执行记录。'],
+    ['queued, never claimed', { status: 'ready', bundle_name: 'session' }, '这张票由主会话做，没有执行步骤。'],
     ['wrapped, no capsule', { status: 'done', bundle_name: 'develop' }, '本机没有此工单的执行记录：它在其他机器上执行，或本机的记录已清理。'],
   ];
   for (const [name, item, note] of cases) {
@@ -1692,6 +1732,7 @@ test('「核对通过，关票」 closes a ticket that waits for the check with 
   // [what the ticket reads as, the AIHub's answer to the close, the reply's status, its words]; no answer: nothing is sent.
   const cases: [string, Record<string, unknown>, unknown, number, string][] = [
     ['with a workflow', { ...checked, bundle_name: 'develop' }, undefined, 409, '这张票带着工作流，由工作流收尾，不能在这里关'],
+    ['worked by the main session', { ...checked, bundle_name: 'session' }, undefined, 409, '这张票由主会话做，由会话收尾，不能在这里关'],
     ['the mark cleared', { ...checked, waiting_on: null }, undefined, 409, changed],
     ['back to a draft', { ...checked, status: 'draft' }, undefined, 409, changed],
     ['canceled meanwhile', { ...checked, status: 'canceled', waiting_on: null }, undefined, 409, changed],

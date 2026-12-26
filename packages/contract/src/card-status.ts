@@ -77,7 +77,10 @@ export type LocalCardFacts = {
 };
 export const emptyLocalCardFacts = (): LocalCardFacts => ({ runs: [], manual: [], submitted: [], questions: [] });
 export type CardStatusFacts = {
-  aiStatus?: string; versionTicket?: boolean; submitted?: Pick<LocalSubmittedFacts, 'waiting' | 'reason' | 'failed'>;
+  aiStatus?: string; versionTicket?: boolean;
+  /** The main session works it by hand (session-lane.ts): the host never starts it. */
+  bySession?: boolean;
+  submitted?: Pick<LocalSubmittedFacts, 'waiting' | 'reason' | 'failed'>;
   /** A ready ticket: its workflow, its predecessors not done, and its place in the project's queue on this host. */
   ready?: Pick<LocalQueueFacts, 'auto' | 'closed' | 'unread'> & {
     workflow: boolean; blockers: readonly Blocker[];
@@ -152,8 +155,9 @@ export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined 
   if (facts.manualState === 'paused') return { status: 'paused', group: 'running' };
   if (facts.submitted?.failed) return { status: 'start_failed', group: 'queue', reason: facts.submitted.failed, retry: 'submit' };
   if (facts.submitted) return { status: 'queued', group: 'queue', ...(facts.submitted.reason ? { reason: facts.submitted.reason } : {}) };
-  if (facts.ready) return readyState(facts.ready);
-  if (facts.aiStatus === 'needs_owner') return { status: 'awaiting_analysis', group: 'queue' };
+  const talk = facts.bySession ? { reason: '由主会话做，在会话里说一声就开始' } : undefined;
+  if (facts.ready) return talk ? { status: 'ready', group: 'queue', ...talk } : readyState(facts.ready);
+  if (facts.aiStatus === 'needs_owner') return { status: 'awaiting_analysis', group: 'queue', ...talk };
   if (facts.aiStatus === 'ready' || facts.aiStatus === 'draft') return { status: facts.aiStatus, group: 'queue' };
   if (facts.aiStatus === 'parked' && !local) return { status: 'parked', group: 'waiting' };
   return undefined;

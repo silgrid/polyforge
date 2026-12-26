@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { candidateString, contextUsage as readContextUsage, isCandidateParts, object as record,
-  emptyLocalCardFacts, deriveCardStatus, deriveWorkItemState, displayStatusReads, workItemDisplayStatuses,
+  emptyLocalCardFacts, deriveCardStatus, deriveWorkItemState, displayStatusReads, sessionLane, workedBySession, workItemDisplayStatuses,
   type Blocker, type CardRow, type CardsTruncated, type CardStatusFacts, type ContextUsage, type LocalCardFacts, type PrepAction, type Service, type SubmitReply, type SubmitStage,
   type WorkItemDisplayStatus } from '@polyforge/contract';
 import { count } from '@polyforge/hub/host';
@@ -479,6 +479,7 @@ export function watchNote(raw: Data | undefined, item: WorkRow): string | undefi
   if (raw.known) return raw.execution === undefined ? '工单已开始执行，还没有步骤记录。' : undefined;
   if (raw.queued === true) return '工单已提交到本机，等待开始执行。';
   if (!item.bundle_name) return '登记工单只作记录，不会执行，没有执行步骤。';
+  if (workedBySession(item.bundle_name)) return '这张票由主会话做，没有执行步骤。';
   switch (line(raw.hub_status, 64) ?? item.status) {
     case 'draft': case 'needs_owner': case 'ready': return '还没有开始执行。';
     case 'running': case 'paused': case 'parked': case 'wrapping': return '此工单由其他机器执行，本机看不到它的执行步骤。';
@@ -584,7 +585,7 @@ async function closeChecked({ hub }: OpContext, wi: string) {
   if (status === wistatus.StatusDone && !bundle_name) return project;
   if (status !== wistatus.StatusReady || bundle_name || waiting_on !== 'owner') {
     throw worded(new PfError('CORE-409', 'the ticket does not wait for its owner\'s check'),
-      bundle_name ? '这张票带着工作流，由工作流收尾，不能在这里关' : changed);
+      workedBySession(bundle_name) ? '这张票由主会话做，由会话收尾，不能在这里关' : bundle_name ? '这张票带着工作流，由工作流收尾，不能在这里关' : changed);
   }
   try { await hub.wrapWorkItem(wi, { note: '所有者核对通过' }); } catch (error) {
     const refusal = asPfError(error);
@@ -930,6 +931,12 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     }
   }
 
+  /**
+   * The current step of a ticket a session of this host works by hand, whatever its workflow and any earlier run of it here;
+   * a paused one has none. */
+  const heldStep = (wi: string, project: string, facts: LocalCardFacts) =>
+    facts.manual.some(row => row.wi === wi && row.project === project && row.state !== 'paused') ? { currentStep: sessionLane } : {};
+
   function cardFactsFor(item: { id: string; status: string; project: string; version?: string; bundle_name?: string; waitsOnOwner?: boolean; blockers?: readonly Blocker[] },
     facts: LocalCardFacts): CardStatusFacts {
     const same = (row: { wi: string; project: string }) => row.wi === item.id && row.project === item.project;
@@ -945,7 +952,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
       ...(run.failWhy ? { failWhy: run.failWhy } : {}), ...(run.reworkWhy ? { reworkWhy: run.reworkWhy } : {}),
       ...(run.finishReason ? { finishReason: run.finishReason } : {}), ...(run.gated ? { gated: true } : {}), ...(run.butler ? { butler: run.butler } : {}) };
     return {
-      aiStatus: item.status, versionTicket: Boolean(item.version),
+      aiStatus: item.status, versionTicket: Boolean(item.version), bySession: workedBySession(item.bundle_name),
       submitted, ...(ready ? { ready } : {}), hasQuestion: facts.questions.includes(item.id),
       ...(manual ? { manualState: manual.state === 'paused' ? 'paused' as const : 'executing' as const } : {}),
       ...(runFacts ? { run: runFacts } : {}),
@@ -1038,7 +1045,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
         const state = deriveCardStatus(cardFactsFor(row ?? { id: wi, status: '', project, ...(slug ? { slug } : {}) }, facts));
         if (!state) continue;
         const job = jobs.get(wi);
-        const step = job?.currentStep ?? (run && !run.returnedToDraft && state.group !== 'queue' ? run.step : undefined);
+        const step = heldStep(wi, project, facts).currentStep ?? job?.currentStep ?? (run && !run.returnedToDraft && state.group !== 'queue' ? run.step : undefined);
         const waiting = state.status === 'queued' && submitted ? (submitted.waiting ? 'waiting' : submitted.reason ? undefined : 'taking') : undefined;
         out.push({
           key: `wi:${cell.profile}:${wi}`, wi, profile: cell.profile, workspace: workspaceOf.get(`${cell.profile}\n${project}`) ?? cell.cwd,
@@ -1121,7 +1128,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
       const job = jobs.get(JSON.stringify([item.profile, item.id, item.slug]));
       const facts = factsByProfile.get(item.profile) ?? emptyLocalCardFacts();
       const { blockers: _blockers, waitsOnOwner: _waits, ...shown } = item;
-      const withStep = { ...shown, ...(job?.currentStep ? { currentStep: job.currentStep } : {}) };
+      const withStep = { ...shown, ...(job?.currentStep ? { currentStep: job.currentStep } : {}), ...heldStep(item.id, item.project, facts) };
       return { ...withStep, displayStatus: deriveWorkItemState(cardFactsFor(item, facts)).status };
     }).filter(item => view === 'all' || displays.includes(item.displayStatus));
     const report = failureReport(page.failures, workUnavailable);
@@ -1407,8 +1414,9 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
         const reason = listed ? undefined : predates ? 'AIHub 的版本还没有运行记录' : pfMessage(read);
         const noteFields = listed ? (notes ? { notes } : {}) : { notesError: reason ? `${notesUnavailable}：${reason}。` : `${notesUnavailable}。` };
         const { blockers: _blockers, waitsOnOwner: _waits, ...shown } = item;
-        const { status: displayStatus, reason: displayReason } = deriveWorkItemState(cardFactsFor(item, (await localFacts(cell)).facts));
-        return { item: { ...shown, ...(content !== undefined ? { content } : {}), ...(comments ? { comments } : {}), ...noteFields,
+        const { facts } = await localFacts(cell);
+        const { status: displayStatus, reason: displayReason } = deriveWorkItemState(cardFactsFor(item, facts));
+        return { item: { ...shown, ...heldStep(item.id, item.project, facts), ...(content !== undefined ? { content } : {}), ...(comments ? { comments } : {}), ...noteFields,
           displayStatus, ...(displayReason ? { displayReason } : {}) } };
       }
     }

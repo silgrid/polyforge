@@ -1,3 +1,4 @@
+import { sessionLane } from '@polyforge/contract';
 import type { NoteKind, WorkComment, WorkNote } from '@polyforge/contract';
 import { dateMinute } from '../kit/format.ts';
 import { FoldedMarkdown } from '../kit/FoldedMarkdown.tsx';
@@ -54,7 +55,7 @@ export function WorkRunNotes({ notes, error, retry }: { notes?: readonly WorkNot
           <strong>{note.title}</strong>
           <span className="work-run-note-state" data-state={note.state}>{noteStates[note.state] ?? note.state}</span>
         </div>
-        <p className="work-run-note-meta">{[note.step && `步骤 ${note.step}`, note.round && `第 ${note.round} 轮`, dateMinute(note.notedAt)]
+        <p className="work-run-note-meta">{[note.step === sessionLane ? '会话记的' : note.step && `步骤 ${note.step}`, note.round && `第 ${note.round} 轮`, dateMinute(note.notedAt)]
           .filter(Boolean).join(' · ')}</p>
         {note.body && <p className="work-run-note-body">{note.body}</p>}
         {note.evidence && <pre className="work-run-note-evidence" role="region" tabIndex={0} aria-label="证据">{note.evidence}</pre>}

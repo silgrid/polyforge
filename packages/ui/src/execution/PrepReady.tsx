@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { cardStatuses, errorText, startable, submitRefusal } from '@polyforge/contract';
+import { cardStatuses, errorText, startable, submitRefusal, workedBySession } from '@polyforge/contract';
 import type { CardRow, PrepAction, SubmitReply, SubmitStage, TicketBrief, TicketReview, WorkRow } from '@polyforge/contract';
 import { HostError, hostJson, writeRefused } from '@polyforge/ui/kit/browser';
 import { Button, ErrorDetail, SafeSessionMarkdown, toast, useClosed } from '@polyforge/ui/kit/components';
@@ -148,7 +148,7 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
   const [state, setState] = useState<Partial<Failure> & { sending?: true; accepted?: true; answered?: WorkRow }>({});
   const shown = useRef(item);
   shown.current = item;
-  const name = item.slug ?? item.id;
+  const name = item.slug ?? item.id, bySession = workedBySession(item.bundle);
   const reread = state.answered !== item;
   const display = item.displayStatus ?? item.status, reason = item.displayReason;
   // A draft and a ticket to be confirmed ask for that first, whatever became of an earlier start.
@@ -189,7 +189,7 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
   const { review } = item;
 
   if (!asks && display === 'ready' && reason) return <div className="work-callout work-prep-decision" role="group" aria-label="还不能开跑">
-    <strong>已经就绪，现在还不能开跑</strong><p>{reason}</p></div>;
+    <strong>{bySession ? '已经就绪' : '已经就绪，现在还不能开跑'}</strong><p>{reason}</p></div>;
   if (queued && reason) return <div className="work-callout work-prep-decision" role="group" aria-label="排队中"><p>{reason}</p></div>;
   if (hidden) return null;
   if (failed) return <div className="work-callout work-prep-decision" role="group" aria-label="没跑起来">
@@ -202,7 +202,7 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
   </div>;
   if (item.status === 'draft') return <div className="work-callout work-prep-decision" role="group" aria-label="还没聊清楚">
     <strong>还没聊清楚</strong>
-    <p>先在会话里说清要做什么、怎么算做完，审查一遍后再由你确认开跑。</p>
+    <p>{bySession ? '由主会话做，在会话里说一声就开始。' : '先在会话里说清要做什么、怎么算做完，审查一遍后再由你确认开跑。'}</p>
     {review && (review.verdict === 'revise' || review.verdict === 'reject') && <Review review={review} />}
     <div ref={box} className="work-prep-actions">{chat ?? <span>现在还不能新建会话，稍后这里会出现「在会话里聊」。</span>}
       <PrepFailure state={failure} /></div>
@@ -216,9 +216,10 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
         <strong>前置票没有完成</strong><SafeSessionMarkdown text={predecessor} /></section>}
       {review && <Review review={review} />}
       {!item.bundle && <p>这张票还没有工作流，不能开跑：先在会话里审查一次，审查通过时会绑上。</p>}
-      {item.bundle && item.approval && <p>这张票是 AI 建的，点「确认并开跑」也表示你同意做这件事。</p>}
+      {bySession && <p>{reason}</p>}
+      {item.bundle && !bySession && item.approval && <p>这张票是 AI 建的，点「确认并开跑」也表示你同意做这件事。</p>}
       <div ref={box} className="work-prep-actions">
-        {item.bundle && run('确认并开跑')}
+        {item.bundle && !bySession && run('确认并开跑')}
         {chat}
         <PrepFailure state={failure} />
       </div>

@@ -4,7 +4,7 @@
 import { candidateName, candidateText } from '@polyforge/ui/kit/state';
 import { relativeTime as formattedRelativeTime } from '../kit/session-time.ts';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
-import { cardGroups, cardStatuses, terminalWorkItemStatuses, workItemDisplayStatuses, workItemStatuses } from '@polyforge/contract';
+import { cardGroups, cardStatuses, sessionLane, terminalWorkItemStatuses, workItemDisplayStatuses, workItemStatuses } from '@polyforge/contract';
 import './labels.css';
 
 // Lane step ids are project-neutral; an id without a label shows as is.
@@ -13,6 +13,8 @@ const stepLabels = new Map([
   ['publish', '发布 PR'], ['publish-pr', '发布 PR'], ['merge', '合并'], ['fix', '修复'], ['evidence', '证据'],
   ['collect', '收集'], ['repair', '修复'], ['revert', '回退'], ['full-gate', '完整门禁'], ['close', '收尾'],
   ['release', '发布版本'], ['deploy', '部署'], ['verify-children', '核对子工单'],
+  // No lane's step: a session works the ticket by hand.
+  [sessionLane, '会话在做'],
 ]);
 export const stepLabel = (name: string) => stepLabels.get(name) ?? name;
 

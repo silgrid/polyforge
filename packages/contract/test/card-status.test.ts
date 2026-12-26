@@ -70,6 +70,19 @@ test('「开跑」 is offered on a ready ticket alone that nothing blocks where 
   assert.deepEqual(deriveCardStatus(submitted), { status: 'start_failed', group: 'queue', reason: 'clone failed', retry: 'submit' });
   assert.deepEqual([true, false].map(waiting => deriveWorkItemState({ submitted: { waiting } })), [{ status: 'queued', reason: '等空位' }, { status: 'queued', reason: '正在开跑' }]);
 });
+test('a ready main session\'s ticket cannot be started', () => {
+  const reason = '由主会话做，在会话里说一声就开始';
+  // Neither auto_run nor anything the queue says of it changes that.
+  for (const over of [{}, { auto: true, listed: {} }, { auto: true, listed: { reason: '等空位' } }, { closed: '项目设置不合法' }, { read: false }]) {
+    const facts: CardStatusFacts = { ...ready(over), bySession: true };
+    assert.deepEqual(deriveCardStatus(facts), { status: 'ready', group: 'queue', reason });
+    assert.deepEqual(deriveWorkItemState(facts), { status: 'ready', reason });
+    assert.equal(startable('ready', reason), false);
+  }
+  assert.deepEqual(deriveCardStatus({ aiStatus: 'needs_owner', bySession: true }), { status: 'awaiting_analysis', group: 'queue', reason });
+  assert.deepEqual(deriveCardStatus({ aiStatus: 'draft', bySession: true }), { status: 'draft', group: 'queue' });
+  assert.deepEqual(deriveCardStatus({ aiStatus: 'running', bySession: true, manualState: 'executing' }), { status: 'running', group: 'running' });
+});
 test('「等你核对」 is a ready ticket without a workflow that waits on its owner; without any one of the three it is not', () => {
   const words = '已经做完，等你核对；核对通过后关票';
   for (const isReady of [true, false]) for (const workflow of [true, false]) for (const waitsOnOwner of [true, false]) {

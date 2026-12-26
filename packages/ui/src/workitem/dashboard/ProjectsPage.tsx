@@ -1,6 +1,7 @@
 // 项目 (design v1 §5.2, v2 §7): every project the key may read, and one project's members, repos, latest work
 // items, where this host maps it and what of it runs now. Read-only: changes are 「去设置 › 项目」.
 import type { DashboardOverview, DashboardProjectDetail, ProjectRole, Row } from '@polyforge/contract';
+import { workflowLabel } from '@polyforge/contract';
 import { statusLabel } from '../labels.tsx';
 import { countText } from './model.ts';
 import { GapNote, ItemName, Loading, ReadError, SettingsJump, Tag } from './parts.tsx';
@@ -48,7 +49,7 @@ function Detail({ profile, name, overview, onItem, token }: {
       <h4 className="dash-card-head" id="dash-project-recent">最近工单（{recent.length}）</h4>
       {recent.length ? <ul className="dash-rows">{recent.map(row => <li key={row.id}>
         <button type="button" className="dash-row" onClick={() => onItem(row)}>
-          <span className="dash-row-main"><span className="dash-row-name"><ItemName row={row} /></span><small>{row.bundle ?? '—'}</small></span>
+          <span className="dash-row-main"><span className="dash-row-name"><ItemName row={row} /></span><small>{workflowLabel(row.bundle) ?? '—'}</small></span>
           <span className="dash-row-tags"><Tag>{statusLabel(row.status)}</Tag></span>
         </button></li>)}</ul> : <p className="dash-empty">还没有工单。</p>}
     </section>}

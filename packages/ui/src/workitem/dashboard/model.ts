@@ -2,7 +2,7 @@
 // cannot have yet and when they come, and how a page of rows is counted, sorted and grouped. No React, no request —
 // the page's own module, moved with it from kit/dashboard (the tab ids the client state keeps stayed there).
 import type { AttentionReason, DashboardLens, DashboardLiveJob, DashboardStatus, Row, RowLive } from '@polyforge/contract';
-import { harnessFacts, isCandidateHarness } from '@polyforge/contract';
+import { harnessFacts, isCandidateHarness, workflowLabel } from '@polyforge/contract';
 import { formatDuration } from '../../kit/format.ts';
 
 /**
@@ -155,7 +155,7 @@ export type Grouping = (typeof groupings)[number]['id'];
 export function groupValue(row: Row, by: Exclude<Grouping, 'none'>, label: (step: string) => string = step => step): string | undefined {
   switch (by) {
     case 'project': return row.project;
-    case 'bundle': return row.bundle;
+    case 'bundle': return workflowLabel(row.bundle);
     case 'machine': return machineLabel(row);
     case 'step': return row.live?.step ? label(row.live.step) : undefined;
     case 'harness': return row.live?.harness ? harnessName(row.live.harness) : undefined;

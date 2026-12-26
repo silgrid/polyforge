@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { JobDetail } from '@polyforge/contract';
 import type { DashboardItem, DashboardProject, Row } from '@polyforge/contract';
-import { jobDetail, listFailure, workflowSteps } from '@polyforge/contract';
+import { jobDetail, listFailure, workflowLabel, workflowSteps } from '@polyforge/contract';
 import { dateMinute } from '@polyforge/ui/kit/browser';
 import { HostError } from '@polyforge/ui/kit/browser';
 import { statusLabel, stepLabel } from '../labels.tsx';
@@ -87,7 +87,7 @@ export function ItemDetail({ phone = false, profile, row, now, project, onBack, 
   const bound = Boolean(project?.bound.length);
   // A field without a value is left out (UI-COPY R3: no 「—」 row).
   const fields = ([
-    ['项目', shown.project], ['工作流', shown.bundle ?? '—'], ['优先级', shown.priority ?? '—'], ['提单人', shown.reporter ?? '—'],
+    ['项目', shown.project], ['工作流', workflowLabel(shown.bundle) ?? '—'], ['优先级', shown.priority ?? '—'], ['提单人', shown.reporter ?? '—'],
     ['认领者', shown.assignee ?? '—'], ['创建', at(shown.createdAt)], ['更新', at(shown.updatedAt)], ['认领机器', machineLabel(shown) ?? '—'],
     ['开始', at(shown.startedAt)], ['已运行', sinceText(shown.startedAt, now) ?? '—'],
     ['当前步骤', (shown.live && stepText(shown.live, stepLabel)) ?? unreportedText(shown) ?? '—'],
