@@ -25,6 +25,7 @@ import { later } from '../../../test/fixtures/teardown.ts';
 
 
 const T = { timeout: 30_000 };
+const noState = '/nonexistent-test-state';
 const fixture = new URL('../src/adapters/fixtures/acp.mjs', import.meta.url);
 
 async function tmp(t: TestContext, prefix = 'pf-agy-'): Promise<string> {
@@ -113,10 +114,10 @@ test('the public Antigravity facts keep task off; command/policy/default mode ar
   assert.equal(harnessFacts.antigravity, antigravityFacts);
   assert.equal(antigravityFacts.command, 'agy');
   assert.equal(antigravityFacts.install, 'agy');
-  assert.deepEqual(antigravityFacts.account, { signOut: true, ownerOnly: true, several: false });
+  assert.deepEqual(antigravityFacts.account, { signOut: true, ownerOnly: true, several: true });
   assert.equal(antigravityFacts.uses.task, false, 'task tool restriction stays closed');
   assert.equal(antigravityDefaultMode, 'default');
-  const reg = createAntigravityRegistration(() => '/fake/agy');
+  const reg = createAntigravityRegistration(() => '/fake/agy', noState);
   assert.equal(reg.id, 'antigravity');
   assert.deepEqual(reg.args, ['acp']);
   assert.equal(reg.policy, antigravityPolicy);
@@ -221,7 +222,7 @@ test('ACP adapter enforces policy at start and permission request: off refused e
   const root = await tmp(t);
   const cwd = join(root, 'work'); const stateDir = join(root, 'state'); const bin = join(root, 'acp.mjs');
   await mkdir(cwd); await mkdir(stateDir); await copyFile(fixture, bin); await chmod(bin, 0o755);
-  const adapter = createAntigravityAdapter(() => bin);
+  const adapter = createAntigravityAdapter(() => bin, noState);
   const started: { close(): unknown }[] = [];
   later(t, async () => { for (const r of started) await Promise.resolve(r.close()).catch(() => {}); });
   const launch = async (over: Record<string, unknown> = {}) => {
@@ -261,7 +262,7 @@ test('agy ACP permission picks only once-options and cancels persistent-only off
   const savedLog = process.env.S4_ACP_FIXTURE_LOG;
   process.env.S4_ACP_FIXTURE_LOG = fx.log;
   later(t, () => { if (savedLog === undefined) delete process.env.S4_ACP_FIXTURE_LOG; else process.env.S4_ACP_FIXTURE_LOG = savedLog; });
-  const adapter = createAntigravityAdapter(() => fx.bin);
+  const adapter = createAntigravityAdapter(() => fx.bin, noState);
   const launched: { close(): unknown }[] = [];
   later(t, async () => { for (const runtime of launched) await Promise.resolve(runtime.close()).catch(() => {}); });
   const settle = async (runtime: { options?(): { busy?: boolean } }, events: Record<string, any>[]) => {
@@ -310,7 +311,7 @@ test('agy ACP cached usage aliases accumulate across processes without double co
   later(t, () => { for (const [key, value] of Object.entries(saved)) {
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
   } });
-  const adapter = createAntigravityAdapter(() => fx.bin);
+  const adapter = createAntigravityAdapter(() => fx.bin, noState);
   const run = async (state: string) => {
     const events: Record<string, any>[] = [];
     const runtime = await adapter.start({ id: `agy-usage-${state}`, cwd: fx.cwd, stateDir: join(fx.root, state),
@@ -333,7 +334,7 @@ test('agy ACP config option projection keeps strength model IDs', async t => {
   later(t, () => { for (const [key, value] of Object.entries(saved)) {
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
   } });
-  const adapter = createAntigravityAdapter(() => fx.bin);
+  const adapter = createAntigravityAdapter(() => fx.bin, noState);
   const start = (state: string, requested?: { model: { id: string } }) => adapter.start({
     id: `agy-model-${state}`, cwd: fx.cwd, stateDir: join(fx.root, state), access: presets['allow-all'],
     ...(requested ? { requested } : {}), onEvent() {}, onExit() {},
@@ -367,7 +368,7 @@ test('agy ACP spawn environment filters station secrets, keeps the Step whitelis
   later(t, () => { for (const [key, value] of Object.entries(saved)) {
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
   } });
-  const adapter = createAntigravityAdapter(() => fx.bin);
+  const adapter = createAntigravityAdapter(() => fx.bin, noState);
   const launches = async () => (await readFile(fx.log, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean)
     .map(line => JSON.parse(line) as Record<string, any>).filter(entry => entry.kind === 'launch');
   const launch = async (state: string, over: Record<string, unknown> = {}) => {
@@ -404,7 +405,7 @@ test('agy ACP spawn environment filters station secrets, keeps the Step whitelis
 
 test('ACP catalog projects availableModels into a Catalog and returns null without models', async t => {
   const fx = await acpFixture(t);
-  const adapter = createAntigravityAdapter(() => fx.bin);
+  const adapter = createAntigravityAdapter(() => fx.bin, noState);
   assert.deepEqual(await adapter.catalog!(fx.cwd), {
     models: [
       { id: 'acp-fixture-model', name: 'ACP Fixture Model' },
@@ -419,7 +420,7 @@ test('ACP catalog projects availableModels into a Catalog and returns null witho
 test('agy catalog cleans only the session it created with the official clean command', async t => {
   const fx = await acpFixture(t);
   saveEnv(t, { S4_ACP_FIXTURE_LOG: fx.log });
-  const adapter = createAntigravityAdapter(() => fx.bin);
+  const adapter = createAntigravityAdapter(() => fx.bin, noState);
   assert.deepEqual(await adapter.catalog!(fx.cwd), {
     models: [
       { id: 'acp-fixture-model', name: 'ACP Fixture Model' },
@@ -439,7 +440,7 @@ test('agy catalog cleans only the session it created with the official clean com
 test('agy catalog still cleans the created session when the model list is empty', async t => {
   const fx = await acpFixture(t);
   saveEnv(t, { S4_ACP_FIXTURE_LOG: fx.log, S4_ACP_FIXTURE_NO_MODELS: '1' });
-  assert.equal(await createAntigravityAdapter(() => fx.bin).catalog!(fx.cwd), null);
+  assert.equal(await createAntigravityAdapter(() => fx.bin, noState).catalog!(fx.cwd), null);
   const { created, cleanups } = await cleanupRun(fx.log, 'cleanup after an empty model list');
   assert.equal(cleanups.length, 1);
   assert.deepEqual(cleanups[0]!.args, ['conversations', 'clean', '--yes', created]);
@@ -448,7 +449,7 @@ test('agy catalog still cleans the created session when the model list is empty'
 test('agy catalog still cleans the created session when the agent exits right after session/new', async t => {
   const fx = await acpFixture(t);
   saveEnv(t, { S4_ACP_FIXTURE_LOG: fx.log, S4_ACP_FIXTURE_CLOSE_STDIN_AFTER: 'session/new' });
-  const got = await createAntigravityAdapter(() => fx.bin).catalog!(fx.cwd);
+  const got = await createAntigravityAdapter(() => fx.bin, noState).catalog!(fx.cwd);
   assert.ok(got === null || (got.models.length === 2 && got.defaultModel?.id === 'acp-fixture-model'));
   const { created, cleanups } = await cleanupRun(fx.log, 'cleanup after the agent closed stdin');
   assert.equal(cleanups.length, 1);
@@ -459,7 +460,7 @@ test('agy catalog still cleans the created session when the agent exits right af
 test('agy catalog does not clean when initialize fails before a session is created', async t => {
   const fx = await acpFixture(t);
   saveEnv(t, { S4_ACP_FIXTURE_LOG: fx.log, S4_ACP_FIXTURE_INIT_ERROR: 'refuse' });
-  assert.equal(await createAntigravityAdapter(() => fx.bin).catalog!(fx.cwd), null);
+  assert.equal(await createAntigravityAdapter(() => fx.bin, noState).catalog!(fx.cwd), null);
   await new Promise(resolve => setTimeout(resolve, 150));
   const entries = await fixtureEntries(fx.log);
   assert.ok(entries.some(entry => entry.kind === 'launch'));
@@ -474,7 +475,7 @@ test('agy catalog returns the model list before a failing cleanup ends and logs 
     S4_ACP_FIXTURE_CLEANUP_DELAY_MS: '300', S4_ACP_FIXTURE_CLEANUP_MARKER: marker });
   const warns: string[] = [];
   t.mock.method(console, 'warn', (...args: unknown[]) => { warns.push(args.map(String).join(' ')); });
-  assert.deepEqual(await createAntigravityAdapter(() => fx.bin).catalog!(fx.cwd), {
+  assert.deepEqual(await createAntigravityAdapter(() => fx.bin, noState).catalog!(fx.cwd), {
     models: [
       { id: 'acp-fixture-model', name: 'ACP Fixture Model' },
       { id: 'acp-fixture-alt', name: 'ACP Fixture Alternate' },
@@ -494,7 +495,7 @@ test('agy catalog returns the model list while a hanging cleanup is killed at it
   saveEnv(t, { S4_ACP_FIXTURE_LOG: fx.log, S4_ACP_FIXTURE_CLEANUP_HANG: '1' });
   const warns: string[] = [];
   t.mock.method(console, 'warn', (...args: unknown[]) => { warns.push(args.map(String).join(' ')); });
-  const adapter = createAntigravityAdapter(() => fx.bin, undefined, { cleanupTimeoutMs: 1500 });
+  const adapter = createAntigravityAdapter(() => fx.bin, noState, undefined, { cleanupTimeoutMs: 1500 });
   const started = Date.now();
   assert.deepEqual(await adapter.catalog!(fx.cwd), {
     models: [

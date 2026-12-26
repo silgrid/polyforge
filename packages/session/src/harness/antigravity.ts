@@ -5,6 +5,7 @@ import { harnessFacts, type HarnessFacts } from '@polyforge/contract';
 import { sessionMarker } from '@polyforge/contract/host';
 import { createAcpAdapter, type AcpCatalogCleanup, type AcpPolicy, type SelectAcp } from '../adapters/acp.ts';
 import { antigravityPolicy } from '../access/antigravity.ts';
+import { agyAccount } from '../agy-account.ts';
 import { launchEnvironment } from '../driver.ts';
 import { agyStepEnv } from '../runtime/proc/stepenv.ts';
 import { runCommand } from './account/command-sign-in.ts';
@@ -43,8 +44,8 @@ const acpPolicy: AcpPolicy = {
 };
 
 /** Removes the one session a model catalog read created; a failure logs one line and is not retried. */
-export function agyCatalogCleanup({ sessionId, command, cwd, env, timeoutMs }: AcpCatalogCleanup): void {
-  const { result } = runCommand(command, ['conversations', 'clean', '--yes', sessionId], {
+export function agyCatalogCleanup({ sessionId, command, cwd, env, accountArgs, timeoutMs }: AcpCatalogCleanup): void {
+  const { result } = runCommand(command, [...accountArgs, 'conversations', 'clean', '--yes', sessionId], {
     env, cwd, timeout: timeoutMs, signal: new AbortController().signal,
   });
   void result.then(({ code }) => {
@@ -54,21 +55,21 @@ export function agyCatalogCleanup({ sessionId, command, cwd, env, timeoutMs }: A
   });
 }
 
-/** The adapter factory: inject the selected agy command and the vendor ACP policy. */
-export function createAntigravityAdapter(select: SelectAcp, available?: () => boolean | Promise<boolean>,
+/** The adapter factory: inject the selected agy command and the vendor ACP policy. `state`: the host's state directory. */
+export function createAntigravityAdapter(select: SelectAcp, state: string, available?: () => boolean | Promise<boolean>,
   options: { cleanupTimeoutMs?: number } = {}) {
   return createAcpAdapter(select, {
-    args: ['acp'], policy: acpPolicy, cleanupSession: agyCatalogCleanup,
+    args: ['acp'], account: () => agyAccount(state), policy: acpPolicy, cleanupSession: agyCatalogCleanup,
     ...(options.cleanupTimeoutMs !== undefined ? { cleanupTimeoutMs: options.cleanupTimeoutMs } : {}),
     ...(available ? { available } : {}),
   });
 }
 
 /** One registration assembly for factories and tests. */
-export function createAntigravityRegistration(select: SelectAcp): AntigravityRegistration {
+export function createAntigravityRegistration(select: SelectAcp, state: string): AntigravityRegistration {
   return {
     id: antigravityId, command: agyCommand, args: Object.freeze(['acp']), facts: antigravityFacts,
     policy: antigravityPolicy, defaultMode: antigravityDefaultMode, modes: antigravityModes,
-    systemPromptAppend: AntigravitySystemPromptAppend, adapter: createAntigravityAdapter(select),
+    systemPromptAppend: AntigravitySystemPromptAppend, adapter: createAntigravityAdapter(select, state),
   };
 }

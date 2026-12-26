@@ -220,12 +220,12 @@ test('Harness rows: installed, missing (去安装), all missing is 需要处理'
   const agy = (version?: string, version_error?: string) => byId(healthRows({ doctor: { ok: true, checks: [],
     harnesses: { antigravity: { found: true, ...(version ? { version } : {}), ...(version_error ? { version_error } : {}) } } } }),
     'harness:antigravity')!;
-  const low = agy('1.5.30', '已安装的 Antigravity 1.5.30 低于最低支持版本 1.5.31。');
-  assert.deepEqual([low.status, low.summary, low.detail], ['warn', '版本不符合要求，见原文。', '已安装的 Antigravity 1.5.30 低于最低支持版本 1.5.31。']);
+  const low = agy('1.6.0', '已安装的 Antigravity 1.6.0 低于最低支持版本 1.6.1。');
+  assert.deepEqual([low.status, low.summary, low.detail], ['warn', '版本不符合要求，见原文。', '已安装的 Antigravity 1.6.0 低于最低支持版本 1.6.1。']);
   const unreported = agy(undefined, 'Antigravity 的命令没有报告受支持的版本。');
   assert.deepEqual([unreported.status, unreported.detail], ['warn', 'Antigravity 的命令没有报告受支持的版本。']);
-  const supported = agy('1.5.31');
-  assert.deepEqual([supported.status, supported.summary, supported.detail, supported.title], ['pass', '已安装 1.5.31', undefined, 'Harness：Antigravity']);
+  const supported = agy('1.6.1');
+  assert.deepEqual([supported.status, supported.summary, supported.detail, supported.title], ['pass', '已安装 1.6.1', undefined, 'Harness：Antigravity']);
 });
 
 test('the state and install disks: above 70% 提醒, from 95% 需要处理', () => {

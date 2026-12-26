@@ -2,6 +2,7 @@
 // so an answer of another shape is a failed query.
 import { object } from '@polyforge/contract';
 import type { QuotaMeter } from '@polyforge/contract';
+import { agyAccountArgs } from '../../agy-account.ts';
 import { agyCommandEnv } from '../../runtime/proc/env.ts';
 import { quotaAnswer, windowReading } from './command.ts';
 import type { QuotaSource } from './index.ts';
@@ -27,5 +28,6 @@ export function antigravityMeters(stdout: string): QuotaMeter[] {
 /** `select`: the Antigravity command to run; none when it answers undefined. */
 export const antigravityQuota = (select: () => string | undefined): QuotaSource => ({
   interval: 60,
-  read: async (_account, { signal }) => antigravityMeters(await quotaAnswer(select(), ['usage', '--json'], { env: agyCommandEnv(), signal })),
+  read: async ({ id }, { signal }) =>
+    antigravityMeters(await quotaAnswer(select(), [...agyAccountArgs(id), 'usage', '--json'], { env: agyCommandEnv(), signal })),
 });

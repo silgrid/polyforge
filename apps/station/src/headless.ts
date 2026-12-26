@@ -14,7 +14,7 @@ export function headless(launch: EngineLaunch, opts: EngineOptions) {
   const adapters: Record<Harness, Adapter> = {
     pi: createPiAdapter(() => launch.piBin || 'pi', undefined, undefined, undefined, roots),
     claude: createClaudeAdapter(() => launch.claudeBin || 'claude', state),
-    antigravity: createAntigravityAdapter(() => opts.env?.PF_STATION_AGY || 'agy'),
+    antigravity: createAntigravityAdapter(() => opts.env?.PF_STATION_AGY || 'agy', state),
   };
   return stationServices({ workspace: opts.cwd, state, adapters }, undefined, opts.log);
 }

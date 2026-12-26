@@ -29,7 +29,7 @@ test('harness facts cover every closed id and every use', { timeout: 5_000 }, ()
   assert.equal(isCandidateHarness('codex'), false);
   assert.equal(harnessFacts.antigravity.install, 'agy');
   assert.deepEqual([harnessFacts.pi.account, harnessFacts.claude.account, harnessFacts.antigravity.account],
-    [false, { signOut: true, ownerOnly: false, several: true }, { signOut: true, ownerOnly: true, several: false }]);
+    [false, { signOut: true, ownerOnly: false, several: true }, { signOut: true, ownerOnly: true, several: true }]);
   assert.equal(harnessFacts.antigravity.uses.task, false);
   assert.deepEqual([harnessFacts.antigravity.features.fork, harnessFacts.antigravity.features.subagents, harnessFacts.antigravity.effortFlag],
     [false, false, null]);

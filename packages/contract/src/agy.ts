@@ -2,7 +2,7 @@
 // installer and the session harness both import them without depending on each other.
 
 /** The minimum release of the Antigravity command. */
-export const minimumAgyVersion = '1.5.31';
+export const minimumAgyVersion = '1.6.1';
 
 /** The port the host's installer satisfies; session never imports host. */
 export type AgyInstallInput = {
@@ -21,7 +21,7 @@ export type AgyInstaller = {
 // Antigravity's managed command environment. The daemon allow-list is deliberately unchanged: these two switches are
 // explicit additions on every managed agy launch (interactive sessions and the butler, steps, tasks, login/status/logout,
 // version probes and the model catalog), never inherited merely because the daemon has them. Antigravity keeps its
-// login in files under the shared HOME, so interactive sessions, the butler, steps and tasks all see the same login and
+// login in files under the shared HOME, so interactive sessions, the butler, steps and tasks all see the same logins and
 // no token is copied; the same HOME also means its global instructions, plugins, hooks and skills are visible to runs,
 // including steps, unless a future release provides a narrower isolation.
 export const agyManagedEnv: Readonly<Record<string, string>> = Object.freeze({
