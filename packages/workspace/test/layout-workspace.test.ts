@@ -267,6 +267,45 @@ test('TestScratchCategoryCtimeArrival: a backdated-mtime arrival is not stale (i
   }
 });
 
+// --- the early stop of the age scan ---
+
+test('a batch is not walked past its first fresh entry', (t) => {
+  const ws = tempDir(t);
+  const now = nowSec();
+  const old = now - 30n * DAY;
+  const names = Array.from({ length: 51 }, (_, i) => `f${String(i).padStart(2, '0')}`);
+  const batch = (name: string, at: (file: string) => bigint): void => {
+    const p = path.join(ws, ScratchDir, ScratchRawDir, name);
+    for (const f of names) {
+      writeFile(path.join(p, f), 'x');
+      chtimes(path.join(p, f), at(f));
+    }
+    chtimes(p, old);
+  };
+  // a ctime cannot be backdated: count the paths looked at, judge by mtime alone
+  let seen = 0;
+  mtimeOnly(t);
+  scratchSeams.changeTime = () => {
+    seen++;
+    return ZeroTimeNs;
+  };
+  const scan = (prune: boolean) => {
+    seen = 0;
+    return scratch(ws, now, prune);
+  };
+
+  batch('first-fresh', (f) => (f === 'f00' ? now - HOUR : old));
+  assert.deepEqual(scan(false), { stale: [], stray: [], skipped: [] });
+  assert.ok(seen <= 2, `looked at ${seen} paths of a batch whose first file is fresh`);
+
+  batch('last-fresh', (f) => (f === 'f50' ? now - HOUR : old));
+  batch('last-at-the-boundary', (f) => (f === 'f50' ? now - RawMaxAge : old));
+  batch('all-old', () => old);
+  assert.deepEqual(scan(false), { stale: ['raw/all-old'], stray: [], skipped: [] });
+  assert.deepEqual(scan(true), { stale: ['raw/all-old'], stray: [], skipped: [] });
+  assert.deepEqual(fs.readdirSync(path.join(ws, ScratchDir, ScratchRawDir)).sort(), ['first-fresh', 'last-at-the-boundary', 'last-fresh']);
+});
+
 // --- TestScratchCategorySymlinks ---
 
 test('TestScratchCategorySymlinks: a symlinked scratch refused; symlinked categories and batches are strays; the replacement race loses to the re-scan', (t) => {

@@ -53,17 +53,15 @@ export function lstat(path: string): Stats {
   }
 }
 
-/** What a WalkDir callback answers: nothing, skip this directory, or stop with an error. */
-export const SkipDir = Symbol('SkipDir');
-export type WalkAnswer = void | typeof SkipDir | Error;
+/** What a WalkDir callback answers: nothing, or stop with an error. */
+export type WalkAnswer = void | Error;
 
 /**
  * filepath.WalkDir: root first, then each directory's entries in lexical
  * order; symlinks are reported, never followed. fn sees (path, entry,
  * err): err non-null when root's lstat or a directory's read failed (for a
  * directory read failure fn is called a second time with the entry and
- * the error, as Go does). An Error answer stops the walk and is returned;
- * SkipDir on a directory skips it.
+ * the error, as Go does). An Error answer stops the walk and is returned.
  */
 export function walkDir(root: string, fn: (path: string, e: DirEntry | null, err: Error | null) => WalkAnswer): Error | null {
   let st: Stats;
@@ -80,25 +78,16 @@ export function walkDir(root: string, fn: (path: string, e: DirEntry | null, err
 
 function walk(path: string, d: DirEntry, fn: (path: string, e: DirEntry | null, err: Error | null) => WalkAnswer): WalkAnswer {
   const a = fn(path, d, null);
-  if (a !== undefined || !d.isDir) {
-    if (a === SkipDir && d.isDir) return undefined;
-    return a;
-  }
+  if (a !== undefined || !d.isDir) return a;
   let ents: DirEntry[];
   try {
     ents = readDir(path);
   } catch (e) {
-    const b = fn(path, d, e as Error);
-    if (b === SkipDir && d.isDir) return undefined;
-    if (b !== undefined) return b;
-    return undefined;
+    return fn(path, d, e as Error);
   }
   for (const c of ents) {
     const r = walk(join(path, c.name), c, fn);
-    if (r !== undefined) {
-      if (r === SkipDir) break;
-      return r;
-    }
+    if (r !== undefined) return r;
   }
   return undefined;
 }
