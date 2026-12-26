@@ -3,7 +3,9 @@
 // countFails).
 //
 // Exit codes: 0 every check passes, 1 any check fails, 2 usage errors.
-// --json emits doctorReport (report.ts). The human output is the default
+// --json emits doctorReport (report.ts). --page is the health page's: the
+// checks it shows, a JSON line each as it ends, then a line with the
+// cells. The human output is the default
 // Cell's full report, then one section per named Cell under a header
 // naming the Cell and its file. `--profile` narrows nothing: the doctor
 // always examines every Cell. The verb loads the config
@@ -28,16 +30,16 @@ import { type FlagSet } from '../../kernel/flag.ts';
 import { out, padRunes } from '../../render/index.ts';
 import { runDoctorChecks, type DoctorReport, type DoctorCheck, type DoctorSection } from '@polyforge/host';
 
-/** Check and item order follows the report; profile and harness maps use sorted keys. */
-export function reportJSON(report: DoctorReport): string {
-  const checks = report.checks?.map(check => new OrderedObject([
-    ['name', check.name], ['status', check.status], ['detail', check.detail], ['cell', check.cell || undefined],
-    ['items', check.items?.length ? check.items.map(item => new OrderedObject([
-      ['subject', item.subject || undefined], ['name', item.name], ['status', item.status],
-      ['detail', item.detail || undefined], ['hint', item.hint || undefined],
-    ])) : undefined],
-  ])) ?? null;
-  const cells = Object.entries(report.cells ?? {}).map(([name, cell]) => {
+const checkObject = (check: DoctorCheck) => new OrderedObject([
+  ['name', check.name], ['status', check.status], ['detail', check.detail], ['cell', check.cell || undefined],
+  ['items', check.items?.length ? check.items.map(item => new OrderedObject([
+    ['subject', item.subject || undefined], ['name', item.name], ['status', item.status],
+    ['detail', item.detail || undefined], ['hint', item.hint || undefined],
+  ])) : undefined],
+]);
+
+function cellsObject(report: DoctorReport['cells']) {
+  const cells = Object.entries(report ?? {}).map(([name, cell]) => {
     const harnesses = Object.entries(cell.harnesses ?? {}).map(([id, status]) =>
       [id, new GoRawJSON(marshal(wire.HarnessStatus, status))]);
     return [name, new OrderedObject([
@@ -45,8 +47,13 @@ export function reportJSON(report: DoctorReport): string {
       ['execution_disabled', cell.execution_disabled || undefined], ['probe_error', cell.probe_error || undefined],
     ])];
   });
+  return cells.length ? Object.fromEntries(cells) : undefined;
+}
+
+/** Check and item order follows the report; profile and harness maps use sorted keys. */
+export function reportJSON(report: DoctorReport): string {
   return encodeDocument(new OrderedObject([
-    ['ok', report.ok], ['checks', checks], ['cells', cells.length ? Object.fromEntries(cells) : undefined],
+    ['ok', report.ok], ['checks', report.checks?.map(checkObject) ?? null], ['cells', cellsObject(report.cells)],
   ]));
 }
 
@@ -75,8 +82,9 @@ export function renderHuman(checks: readonly DoctorCheck[], sections: readonly D
 }
 
 export const doctorVerb: Verb = {
-  usage: 'pf doctor [--prune-scratch] [--prune-capsules] [--prune-rebuildables] [--json]',
+  usage: 'pf doctor [--prune-scratch] [--prune-capsules] [--prune-rebuildables] [--page] [--json]',
   setup(fs: FlagSet) {
+    fs.bool('page', false, "for the host's health page: run only the checks it shows and print each as one JSON line when it ends, then a line with the cells");
     fs.bool(
       'prune-scratch',
       false,
@@ -96,6 +104,7 @@ export const doctorVerb: Verb = {
   async run(cli: CliContext, fs: FlagSet, pos: string[]) {
     if (pos.length !== 0) throw new Error(`doctor: unexpected arguments [${pos.join(' ')}]`);
     const flag = (name: string) => fs.lookup(name)?.value.string() === 'true';
+    const page = flag('page');
     const token = stationToken(cli.env);
     const { checks, sections, cells } = await runDoctorChecks({
       configPath: cli.configPath, env: cli.env, extensionsPointer,
@@ -113,12 +122,14 @@ export const doctorVerb: Verb = {
       scratch: flag('prune-scratch'),
       capsules: flag('prune-capsules'),
       rebuildables: flag('prune-rebuildables'),
-    });
+    }, page ? check => out(cli, encodeDocument(checkObject(check))) : undefined);
     const all = [...checks];
     for (const s of sections) all.push(...s.checks);
     const fails = countFails(all);
     const ok = fails === 0;
-    if (cli.json) {
+    if (page) {
+      out(cli, encodeDocument({ cells: cells && cellsObject(cells) }));
+    } else if (cli.json) {
       const doc: DoctorReport = { ok, checks: all };
       if (cells !== null) doc.cells = cells;
       out(cli, reportJSON(doc));

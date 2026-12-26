@@ -360,8 +360,11 @@ export interface PruneFlags {
   rebuildables: boolean;
 }
 
-/** The report and all probes use one public snapshot, including the socket shared by every hub. */
-export async function runDoctorChecks(ports: DoctorPorts, prune: PruneFlags): Promise<{ checks: DoctorCheck[]; sections: DoctorSection[]; cells: Record<string, DoctorCellHarnesses> | null }> {
+/**
+ * The report and all probes use one public snapshot, including the socket shared by every hub. With `page` only the
+ * checks the health page shows (the titled ones) run, and it gets each as it ends.
+ */
+export async function runDoctorChecks(ports: DoctorPorts, prune: PruneFlags, page?: (check: DoctorCheck) => void): Promise<{ checks: DoctorCheck[]; sections: DoctorSection[]; cells: Record<string, DoctorCellHarnesses> | null }> {
   const { env, configPath } = ports;
   const path = configPath || defaultConfigPath(env);
   const checks: DoctorCheck[] = [];
@@ -369,6 +372,11 @@ export async function runDoctorChecks(ports: DoctorPorts, prune: PruneFlags): Pr
   const dirs = new Map<string, string[]>();
   const firstCell = new Map<string, string>();
   const runs: DoctorRun[] = [];
+  const ladder = page ? doctorChecks.filter(d => d.title) : doctorChecks;
+  const add = (rows: DoctorCheck[], check: DoctorCheck) => {
+    rows.push(check);
+    page?.(check);
+  };
   try {
     const document = configFile(path).read();
     const daemonSocket = env.PF_DAEMON_SOCKET || resolveHost(document.host, env).socket;
@@ -389,23 +397,23 @@ export async function runDoctorChecks(ports: DoctorPorts, prune: PruneFlags): Pr
       });
     }
   } catch (err) {
-    checks.push({ name: configName, status: 'fail', detail: `${errorText(err)} — ${ports.extensionsPointer}` });
-    for (const d of doctorChecks) checks.push({ name: d.name, status: 'skip', detail: 'config-dependent check not run: the config could not be loaded' });
+    add(checks, { name: configName, status: 'fail', detail: `${errorText(err)} — ${ports.extensionsPointer}` });
+    for (const d of ladder) add(checks, { name: d.name, status: 'skip', detail: 'config-dependent check not run: the config could not be loaded' });
     return { checks, sections, cells: null };
   }
   for (const r of runs) {
     const { profile, cell, cfg } = r;
     const rows: DoctorCheck[] = profile ? [] : checks;
     if (profile) sections.push({ profile, path, checks: rows });
-    rows.push({ name: configName, cell, status: 'pass', detail: `loaded from ${path}` });
+    add(rows, { name: configName, cell, status: 'pass', detail: `loaded from ${path}` });
     [r.sockOK, r.sockMsg, r.status] = profile
       ? await probeCellStatus(cfg.daemonSocket, profile, ports)
       : await probeDaemonSocket(cfg.daemonSocket, ports);
     [r.reachOK, r.reachMsg] = await probeServerReach(r);
     if (profile && !r.sockOK) r.reachMsg = r.sockMsg;
-    for (const d of doctorChecks) {
+    for (const d of ladder) {
       if (profile && d.scope !== 'cell') continue;
-      rows.push(checkOf(d.name, d.scope === 'cell' ? cell : undefined, await health.run(d, r)));
+      add(rows, checkOf(d.name, d.scope === 'cell' ? cell : undefined, await health.run(d, r)));
     }
   }
   const cells: Record<string, DoctorCellHarnesses> = {};
