@@ -1,6 +1,6 @@
 // carries: apps/desktop/src/renderer/native-host-update-card.css, apps/desktop/src/renderer/NativeHostUpdateCard.tsx, apps/desktop/src/renderer/app-shell.css, apps/desktop/src/renderer/pages/SessionNavigation.tsx
 import { expect, test, type Page } from '@playwright/test';
-import { candidate, expectAtRailFoot, expectMark, fakeHostUpdate, interrupted, navButton, offer, openHostPage, summary, unfold } from './host-update-fixture.ts';
+import { at, candidate, expectAtRailFoot, expectMark, fakeHostUpdate, interrupted, navButton, offer, openHostPage, progress, summary, unfold } from './host-update-fixture.ts';
 
 // The host update card belongs to the left sidebar: it floats at its foot over the list, never outside it; while the
 // sidebar is folded, or a narrow window's is closed, the button that opens it has a dot.
@@ -78,5 +78,17 @@ for (const [label, size] of [['the folded sidebar', { width: 1440, height: 900 }
     await expectMark(button, '主机更新中断', true);
     await button.click();
     await expect(summary(page)).toHaveText('更新中断，请用电脑到主机管理续跑。');
+    // Done, but a draft holds the refresh: the closed sidebar still asks for it.
+    host.progress = at('verify');
+    await page.reload();
+    if (!folds) await button.click();
+    await rail(page).getByTitle('Pi 历史', { exact: true }).first().click();
+    await page.getByRole('textbox', { name: '消息', exact: true }).fill('还没发的草稿');
+    if (folds) await page.getByRole('button', { name: '收起侧栏', exact: true }).click();
+    await expectMark(button, '主机更新中');
+    host.progress = progress('committed');
+    await expectMark(button, '主机已更新，请手动刷新');
+    await button.click();
+    await expect(rail(page).getByRole('button', { name: '手动刷新', exact: true })).toBeVisible();
   });
 }

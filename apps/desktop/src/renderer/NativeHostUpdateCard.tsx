@@ -26,12 +26,12 @@ export function upgradeProgress(progress: NativeProgress): { text: string; value
 
 type Props = { candidate: NativePrepared | null; progress?: NativeProgress | null; onUpgrade: () => Promise<void>; onLater: () => void; refreshBlocked?: string; onRefresh?: () => void };
 
-/** What the closed sidebar's button says of the update, beside its dot; nothing once it is done. */
-const marks: Record<string, string> = { offer: '主机可更新', running: '主机更新中', waiting: '主机更新中', interrupted: '主机更新中断', failed: '主机更新失败', 'rolled-back': '主机更新未完成' };
+/** What the closed sidebar's button says of the update, beside its dot; nothing once it is done and the page refreshed. */
+const marks: Record<string, string> = { offer: '主机可更新', running: '主机更新中', waiting: '主机更新中', blocked: '主机已更新，请手动刷新', interrupted: '主机更新中断', failed: '主机更新失败', 'rolled-back': '主机更新未完成' };
 
 /** The dot on the button that opens the sidebar while the card in it is out of sight. */
 export function HostUpdateDot({ mark }: { mark: string }) {
-  return <span className="host-update-dot" data-trouble={mark !== marks.offer && mark !== marks.running || undefined} aria-hidden="true" />;
+  return <span className="host-update-dot" data-trouble={[marks.interrupted, marks.failed, marks['rolled-back']].includes(mark) || undefined} aria-hidden="true" />;
 }
 
 /** The host update card, afloat at the sidebar's foot: a newer host version waiting for the user's click, then that upgrade's progress. */
@@ -207,7 +207,7 @@ export function NativeHostUpdate({ bridge, hostKey, onMark, reloadPage = () => w
   }, [bridge, hostKey, running]);
 
   const shown = candidate && candidate.version !== hidden ? candidate : null;
-  const mark = marks[progress ? progress.interrupted ? 'interrupted' : progress.status : shown ? 'offer' : ''];
+  const mark = marks[progress ? progress.interrupted ? 'interrupted' : refreshBlocked ? 'blocked' : progress.status : shown ? 'offer' : ''];
   useEffect(() => { onMark?.(mark); return () => onMark?.(undefined); }, [onMark, mark]);
   return <NativeHostUpdateCard key={hostKey ?? ''} candidate={shown} progress={progress}
     refreshBlocked={refreshBlocked} onRefresh={() => void requestRefresh(scopeRef.current)} onLater={() => {
