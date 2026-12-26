@@ -190,8 +190,8 @@ test('the scratch row says what keep takes', () => {
   const said = (found: HealthRow) => [found.title, found.status, found.summary];
   assert.deepEqual(said(row('pass')), ['临时目录', 'pass', '正常']);
   assert.deepEqual(said(row('pass', 1.2 * 2 ** 30)), ['临时目录', 'pass', '正常。长期目录 scratch/keep 占 1.2 GB，不会自动清。']);
-  assert.deepEqual(said(row('warn')), ['临时目录', 'warn', '临时目录里有放错位置的内容，见原文。']);
-  assert.deepEqual(said(row('warn', 1.2 * 2 ** 30)), ['临时目录', 'warn', '临时目录里有放错位置的内容，见原文。长期目录 scratch/keep 占 1.2 GB，不会自动清。']);
+  assert.deepEqual(said(row('warn')), ['临时目录', 'warn', '临时目录里有放错位置或清不掉的内容，见原文。']);
+  assert.deepEqual(said(row('warn', 1.2 * 2 ** 30)), ['临时目录', 'warn', '临时目录里有放错位置或清不掉的内容，见原文。长期目录 scratch/keep 占 1.2 GB，不会自动清。']);
 });
 
 test('a project\'s tools, one part each: a hint\'s command is copied, any other says its hint', () => {

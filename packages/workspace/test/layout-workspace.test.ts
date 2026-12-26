@@ -318,6 +318,16 @@ test('TestScratchCategoryCtimeArrival: a backdated-mtime arrival is not stale (i
   }
 });
 
+test('a backdated-mtime arrival is not stale on a Mac either', (t) => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  t.after(() => Object.defineProperty(process, 'platform', platform));
+  Object.defineProperty(process, 'platform', { ...platform, value: 'darwin' });
+  const ws = tempDir(t);
+  scratchBatch(ws, ScratchRawDir + '/arrival', nowSec() - 30n * DAY);
+  assert.deepEqual(scratch(ws, BigInt(Date.now()) * 1_000_000n, true).stale, []);
+  assert.ok(!enoent(path.join(ws, ScratchDir, ScratchRawDir, 'arrival')), 'prune removed a fresh arrival');
+});
+
 // --- the early stop of the age scan ---
 
 test('a batch is not walked past its first fresh entry', (t) => {

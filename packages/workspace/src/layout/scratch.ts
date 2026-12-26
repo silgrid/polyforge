@@ -49,16 +49,11 @@ export interface ScratchReport {
   skipped: string[];
 }
 
-/** changeTime (ctime_linux.go / ctime_other.go): the inode change time on linux, the zero time elsewhere. */
-function changeTime(st: fs.BigIntStats): bigint {
-  return process.platform === 'linux' ? st.ctimeNs : ZeroTimeNs;
-}
-
 /**
- * Go's ChangeTime variable: a seam only so tests — which cannot backdate a
+ * The inode change time, a seam only so tests — which cannot backdate a
  * ctime — can judge by mtime alone (return ZeroTimeNs).
  */
-export const scratchSeams: { changeTime: (st: fs.BigIntStats) => bigint } = { changeTime };
+export const scratchSeams: { changeTime: (st: fs.BigIntStats) => bigint } = { changeTime: (st) => st.ctimeNs };
 
 /** scratch/'s one category table: each fixed subdirectory and how long one of its batches is kept (ns). */
 const scratchCategories: readonly { dir: string; age: bigint }[] = [
