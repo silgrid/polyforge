@@ -33,7 +33,7 @@ func TestClaimRecallHitsRelevantMemory(t *testing.T) {
 	const goal = "w177: fix the flaky provider retry ladder in the daemon"
 	wi := inst.newWIContent(t, goal, content+"\n"+v1AcceptanceContent, nil, nil)
 	d := newSessionDaemon(t, inst)
-	dir := submitAcceptedSession(t, d, wi)
+	dir := submitAcceptedSession(t, d, wi, map[string]any{"id": "fix"})
 	snapPath := filepath.Join(dir, "runtime-state", "recalled-memories.json")
 	var snap struct {
 		Query string `json:"query"`

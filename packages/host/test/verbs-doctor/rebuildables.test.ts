@@ -335,7 +335,7 @@ test('TestW145PruneKeepsSetAsideCapsuleWithUnmergedCommits', T, async () => {
   age(gitDir);
   const row = find((await doctorJSON(m.env, '--prune-capsules')).doc, 'capsule retention');
   exists(true, capsuleDir, join(repoDir, '.git'), gitDir);
-  assert.ok(row.detail.includes(`${capsuleDir} (demo: commits on no remote-tracking ref (unreadable fresher .repo view: `), row.detail);
+  assert.ok(row.detail.includes(`${capsuleDir} (demo: commits on no remote-tracking ref)`), row.detail);
 });
 
 /** Go w20RetentionFixture: two Cells (default, alpha), one station whose /aihub answers per Cell. */

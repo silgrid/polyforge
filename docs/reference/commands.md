@@ -164,7 +164,9 @@ What each group covers:
   built-ins are read-only and change with the host.
 - **Diagnostics:** `pf doctor` examines every Cell and reports configuration,
   workspace, connection and harness health. Every Cell of the machine may be unbound. See [the doctor checks](../../skills/polyforge/verbs/doctor.md#the-checks)
-  for the individual probes and explicit prune options. `pf version` reports
+  for the individual probes and explicit prune options. The host itself runs
+  `pf doctor --prune-scratch --prune-repos` once a day; `--prune-repos` removes only
+  the `repos/` of done, failed and canceled tickets untouched for 14 days. `pf version` reports
   the build. `pf help extensions` indexes [extension points](../extending.md).
 - **Process:** `pf aihub` passes arguments to the bundled Go AIHub, including
   the local initialization, migration and snapshot operations below.

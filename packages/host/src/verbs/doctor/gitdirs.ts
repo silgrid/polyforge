@@ -5,14 +5,16 @@
 // of that Cell's workspaces. The runtime never deletes them; this row
 // reports them and `--prune-capsules` slims (a wrapped work item's capsule,
 // to artifacts/ + capsule.json) or deletes (the rest) exactly the ones it
-// calls reclaimable or retired.
+// calls reclaimable or retired. `--prune-repos` takes only repos/, from the
+// capsules of every terminal work item, a live failed or canceled one's too,
+// by the same rules.
 //
 // An entry is prunable only when ALL hold: its work item's aihub state is
 // terminal (a live capsule: wrapped only); its newest change is older than
 // 14 days; the station answers GET /status and names no job for it; and,
 // for a capsule, no task-repo clone under repos/ carries an uncommitted
 // change or a commit neither its own nor the workspace's .repo/<name>
-// remote-tracking refs carry — such a capsule is kept whole, with the work
+// remote-tracking refs carry (unpushedWork) — such a capsule is kept whole, with the work
 // item's git dirs. aihub unreachable, an unknown work item or an unreadable
 // entry is "unknown": counted, never deleted. The station down prunes
 // nothing. Local facts come first, so the run reads only what a verdict
@@ -20,13 +22,13 @@
 // a terminal work item's entry is walked.
 
 import { existsSync, lstatSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { AihubClient } from '@polyforge/hub';
 import { CapsuleJSON, DirArtifacts, DirRepos, CapsuleIdentity as Identity, projectOfRef } from '@polyforge/contract/host';
 import { decode, wistatus } from '../../../../contract/index.ts';
-import { isRepoClone, repoCloneDir } from '@polyforge/workspace';
+import { removeRepos, unpushedWork } from '@polyforge/workspace';
 import { missing, pathError, readDir, walkDir } from './gofs.ts';
-import { ownsCapsule, proxyClient, type DoctorRun, type Env } from './ladder.ts';
+import { ownsCapsule, proxyClient, type DoctorRun } from './ladder.ts';
 import { probeGit } from './proc.ts';
 import { capRows, fmtSize, startStation, type Row } from './report.ts';
 
@@ -317,61 +319,6 @@ export async function workItemStates(client: AihubClient, projects: readonly str
   return states;
 }
 
-/**
- * Go sceneHoldsUnmergedWork: why a capsule must not be pruned — one of its
- * task-repo clones carries an uncommitted change or a commit no fresh
- * remote-tracking ref carries; an unreadable repos/ or clone keeps it too.
- */
-export async function sceneHoldsUnmergedWork(env: Env, capsuleDir: string): Promise<{ reason: string; keep: boolean }> {
-  const reposDir = join(capsuleDir, DirRepos);
-  let entries;
-  try {
-    entries = readDir(reposDir);
-  } catch (e) {
-    if (missing(e)) return { reason: '', keep: false };
-    return { reason: 'repos/ unreadable: ' + (e as Error).message, keep: true };
-  }
-  // <ws>/capsules/<name>: <ws>/.repo/<name> is the clone the workspace keeps fetched
-  const ws = dirname(dirname(capsuleDir));
-  for (const e of entries) {
-    if (!e.isDir) continue;
-    const clone = join(reposDir, e.name);
-    if (!isRepoClone(clone)) continue;
-    const r = await cloneHoldsUnmergedWork(env, clone, repoCloneDir(ws, e.name));
-    if (r.keep) return { reason: e.name + ': ' + r.reason, keep: true };
-  }
-  return { reason: '', keep: false };
-}
-
-/** Go cloneHoldsUnmergedWork: why one task-repo clone must not be pruned (read-only, no fetch). */
-async function cloneHoldsUnmergedWork(env: Env, clone: string, upstream: string): Promise<{ reason: string; keep: boolean }> {
-  let dirty: string;
-  try {
-    dirty = await probeGit(env, clone, 'status', '--porcelain');
-  } catch (e) {
-    return { reason: (e as Error).message, keep: true };
-  }
-  if (dirty.trim() !== '') return { reason: 'uncommitted changes', keep: true };
-  let unpushed: string;
-  try {
-    unpushed = await probeGit(env, clone, 'rev-list', '--all', '--not', '--remotes');
-  } catch (e) {
-    return { reason: (e as Error).message, keep: true };
-  }
-  const shas = unpushed.split(/\s+/).filter((s) => s !== '');
-  if (shas.length === 0) return { reason: '', keep: false };
-  let left: string;
-  try {
-    left = await probeGit(env, upstream, 'rev-list', '--count', ...shas, '--not', '--remotes');
-  } catch (e) {
-    return { reason: 'commits on no remote-tracking ref (unreadable fresher .repo view: ' + (e as Error).message + ')', keep: true };
-  }
-  const t = left.trim();
-  const n = /^[+-]?[0-9]+$/.test(t) ? Number(t) : NaN;
-  if (Number.isNaN(n) || n > 0) return { reason: 'commits on no remote-tracking ref', keep: true };
-  return { reason: '', keep: false };
-}
-
 /** The live job set of a run's status. */
 export function liveJobs(r: DoctorRun): Set<string> {
   return new Set(r.status.jobs.map((j) => j.work_item_id));
@@ -380,10 +327,11 @@ export function liveJobs(r: DoctorRun): Set<string> {
 /**
  * Go capsuleRetentionCheck: every class's count, the size of the
  * reclaimable and retired ones and, with --prune-capsules, slims or removes
- * those.
+ * those; with --prune-repos, removes the old terminal ones' repos/.
  */
 export async function capsuleRetentionCheck(r: DoctorRun, dataDir: string, now: Date): Promise<Row> {
   const nowMs = now.getTime();
+  const git = (dir: string, ...args: string[]) => probeGit(r.env, dir, ...args);
   const { dirs, errs } = scanRetainedDirs(dataDir, r.present, (ws, p) => ownsCapsule(r, ws, p));
   const live = liveJobs(r);
   const classes: string[] = new Array(dirs.length).fill('');
@@ -399,16 +347,20 @@ export async function capsuleRetentionCheck(r: DoctorRun, dataDir: string, now: 
   });
   let states = new Map<string, string>();
   if (r.reachOK && owners.length > 0) states = await workItemStates(proxyClient(r), r.cfg.mapping.projects(), owners);
+  const holdsRepos = (d: RetainedDir) => d.capsule && existsSync(join(d.path, DirRepos));
+  const oldRepos: RetainedDir[] = [];
   for (let i = 0; i < dirs.length; i++) {
     if (classes[i] !== '') continue;
     let d = dirs[i]!;
     const state = states.get(d.wi) ?? '';
-    if (prunableOwner(d, state)) {
+    const reposGo = r.pruneRepos && r.sockOK && terminalState(state) && holdsRepos(d);
+    if (prunableOwner(d, state) || reposGo) {
       d.slim = d.capsule && state === wistatus.StatusDone;
       d = gitdirsSeams.measureEntry(d); // only an entry a prune may act on is walked
       dirs[i] = d;
     }
     classes[i] = classifyRetained(d, state, live, nowMs);
+    if (reposGo && keepLocally(d, live, nowMs) === null) oldRepos.push(d);
   }
   // a prune must not delete work no remote carries: such a capsule is kept,
   // and so are the work item's git dirs
@@ -417,11 +369,11 @@ export async function capsuleRetentionCheck(r: DoctorRun, dataDir: string, now: 
   for (let i = 0; i < dirs.length; i++) {
     if (classes[i] !== retReclaimable && classes[i] !== retRetired) continue;
     const d = dirs[i]!;
-    const h = await sceneHoldsUnmergedWork(r.env, d.path);
-    if (h.keep) {
+    const reason = await unpushedWork(d.path, git);
+    if (reason !== '') {
       classes[i] = retRetained;
-      keptScene.set(d.wi, h.reason);
-      kept.push(d.path + ' (' + h.reason + ')');
+      keptScene.set(d.wi, reason);
+      kept.push(d.path + ' (' + reason + ')');
     }
   }
   for (let i = 0; i < dirs.length; i++) {
@@ -455,7 +407,7 @@ export async function capsuleRetentionCheck(r: DoctorRun, dataDir: string, now: 
   const allErrs = [...errs];
   if (doomed.length > 0 && !r.pruneCapsules) {
     status = 'warn';
-    detail += '; `pf doctor --prune-capsules` slims or removes the reclaimable and retired ones (nothing was deleted)';
+    detail += '; `pf doctor --prune-capsules` slims or removes the reclaimable and retired ones' + (r.pruneRepos ? '' : ' (nothing was deleted)');
   } else if (doomed.length > 0 && !r.sockOK) {
     status = 'warn';
     detail += `; nothing pruned: the daemon does not answer GET /status, so its live jobs are unknown — ${startStation} and re-run`;
@@ -483,6 +435,25 @@ export async function capsuleRetentionCheck(r: DoctorRun, dataDir: string, now: 
     if (slimmed.length > 0) detail += `; slimmed ${slimmed.length} to artifacts/ + capsule.json: ${slimmed.join('; ')}`;
   } else if (r.pruneCapsules) {
     detail += '; nothing to prune';
+  }
+  if (r.pruneRepos) {
+    const cleared: string[] = [];
+    const held: string[] = [];
+    for (const d of oldRepos.filter(holdsRepos)) { // a capsule prune can have taken it already
+      const reason = await unpushedWork(d.path, git);
+      if (reason !== '') {
+        held.push(`${d.path} (${reason})`);
+        continue;
+      }
+      try {
+        await removeRepos(d.path);
+        cleared.push(d.path);
+      } catch (e) {
+        allErrs.push(`${d.path}: ${(e as Error).message}`);
+      }
+    }
+    detail += cleared.length > 0 ? `; repositories removed from ${cleared.length}: ${cleared.join('; ')}` : '; no repositories to remove';
+    if (held.length > 0) detail += '; repositories kept: ' + held.join('; ');
   }
   const links = r.pruneCapsules && r.sockOK ? pruneCapsuleLinks(dataDir, live) : [];
   if (links.length > 0) detail += '; links to missing capsules removed: ' + links.join('; ');

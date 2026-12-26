@@ -11,12 +11,12 @@ import (
 )
 
 // These callers need the actual submit reply, not only a successful exit.
-func submitAcceptedSession(t *testing.T, d *v1Daemon, wi string) string {
+func submitAcceptedSession(t *testing.T, d *v1Daemon, wi string, fix map[string]any) string {
 	t.Helper()
 	writePlanExtra(t, d.inst, wi, nil, nil, map[string]any{
 		"session_turn": true,
 		"by_step": map[string][]map[string]any{
-			"fix":    {{"id": "fix"}},
+			"fix":    {fix},
 			"review": {{"id": "review"}},
 		},
 	})
@@ -113,7 +113,9 @@ func TestDefaultInstallSmoke(t *testing.T) { // suite: kill9
 	inst, remote := newV1InstallTaskRepo(t)
 	wi := inst.newWI(t, "smoke the default install end to end", nil, nil)
 	d := newSessionDaemon(t, inst)
-	capDir := submitAcceptedSession(t, d, wi)
+	hold := t.TempDir()
+	capDir := submitAcceptedSession(t, d, wi, holdAction("fix", hold))
+	waitHeld(t, hold, 60*time.Second)
 	waitUntil(t, 30*time.Second, "the job never started running", func() bool {
 		for _, j := range d.status(t).Jobs {
 			if j.WorkItemID == wi && j.Status == "running" {
@@ -155,6 +157,7 @@ func TestDefaultInstallSmoke(t *testing.T) { // suite: kill9
 	if _, err := os.Stat(filepath.Join(capDir, "lane", "LANE.md")); err != nil {
 		t.Fatalf("materialized bundle missing: %v", err)
 	}
+	releaseHold(t, hold)
 	sessions := checkSealedSession(t, d, wi, capDir, 60*time.Second)
 	inst.waitWIStatus(t, wi, "done", 60*time.Second)
 	if sess2 := inst.sessionOf(t, wi); sess2.Fingerprint != "" {

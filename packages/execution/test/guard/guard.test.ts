@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { renameSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { setImmediate as tick } from 'node:timers/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -62,6 +62,20 @@ test('discard stops the current session before quarantine and never replays it o
   assert.deepEqual(events, ['run.opened', 'step.started']);
   assert.equal(progress, 0);
   assert.deepEqual(await readFile(join(archived, 'ledger.jsonl')), ledger);
+  await fresh.close();
+});
+
+test('a start leaves an ended ticket as old as it was', async t => {
+  const { g, root, options } = await fixture(t);
+  await g.open('w', lane, {});
+  await g.apply('w', { kind: 'decision', action: 'fail', why: 'dropped' }, g.get('w'));
+  await g.close();
+  const dir = join(root, 'w'), old = new Date('2026-01-01T00:00:00Z');
+  for (const path of [join(dir, 'run.json'), dir]) await utimes(path, old, old);
+  const fresh = new Guard(options);
+  await fresh.recover();
+  assert.equal(fresh.get('w').status, 'fail');
+  for (const path of [join(dir, 'run.json'), dir]) assert.deepEqual((await stat(path)).mtime, old, path);
   await fresh.close();
 });
 

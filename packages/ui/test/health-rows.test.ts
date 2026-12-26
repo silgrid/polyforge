@@ -184,6 +184,16 @@ test('checks of one title on one connection are one row', () => {
   assert.deepEqual(engine('fail', false).map(row => [row.title, row.status, row.summary]), [['服务', 'fail', '执行引擎没有回答，请检查主机服务。']]);
 });
 
+test('the scratch row says what keep takes', () => {
+  const row = (status: 'pass' | 'warn', bytes?: number) => healthRows({ doctor: { checks: [{ name: 'workspace scratch', status, detail: 'x',
+    ...(bytes ? { items: [{ name: 'scratch/keep bytes', status: 'pass' as const, detail: String(bytes) }] } : {}) }] } })[0]!;
+  const said = (found: HealthRow) => [found.title, found.status, found.summary];
+  assert.deepEqual(said(row('pass')), ['临时目录', 'pass', '正常']);
+  assert.deepEqual(said(row('pass', 1.2 * 2 ** 30)), ['临时目录', 'pass', '正常。长期目录 scratch/keep 占 1.2 GB，不会自动清。']);
+  assert.deepEqual(said(row('warn')), ['临时目录', 'warn', '临时目录里有放错位置或清不掉的内容，见原文。']);
+  assert.deepEqual(said(row('warn', 1.2 * 2 ** 30)), ['临时目录', 'warn', '临时目录里有放错位置或清不掉的内容，见原文。长期目录 scratch/keep 占 1.2 GB，不会自动清。']);
+});
+
 test('a project\'s tools, one part each: a hint\'s command is copied, any other says its hint', () => {
   const rows = healthRows({ doctor: { checks: [structuredClone(prerequisites) as never] } });
   const row = byId(rows, 'doctor:host prerequisites:default')!;

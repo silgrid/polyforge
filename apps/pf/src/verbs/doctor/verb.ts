@@ -82,13 +82,18 @@ export function renderHuman(checks: readonly DoctorCheck[], sections: readonly D
 }
 
 export const doctorVerb: Verb = {
-  usage: 'pf doctor [--prune-scratch] [--prune-capsules] [--prune-rebuildables] [--page] [--json]',
+  usage: 'pf doctor [--prune-scratch] [--prune-repos] [--prune-capsules] [--prune-rebuildables] [--page] [--json]',
   setup(fs: FlagSet) {
     fs.bool('page', false, "for the host's health page: run only the checks it shows and print each as one JSON line when it ends, then a line with the cells");
     fs.bool(
       'prune-scratch',
       false,
       "remove the mapped workspaces' stale scratch batches (raw/ past 3 days, tasks/ and sessions/ past 14 days); entries outside the categories are only ever reported (default: report only)",
+    );
+    fs.bool(
+      'prune-repos',
+      false,
+      "remove only repos/ from the capsules, live or set aside, of wrapped, failed or canceled work items untouched for more than 14 days, unless a clone holds unpushed work; the records stay (default: remove nothing; never while the daemon is down)",
     );
     fs.bool(
       'prune-capsules',
@@ -120,6 +125,7 @@ export const doctorVerb: Verb = {
         udsTransport({ socket, profile, token, timeoutMs }), 'GET', '/status', harnesses ? { query: 'harnesses=1' } : {}),
     }, {
       scratch: flag('prune-scratch'),
+      repos: flag('prune-repos'),
       capsules: flag('prune-capsules'),
       rebuildables: flag('prune-rebuildables'),
     }, page ? check => out(cli, encodeDocument(checkObject(check))) : undefined);

@@ -221,6 +221,7 @@ test('TestDoctorUsageErrorExit2', T, async () => {
   assert.equal(bogus.code, 2);
   assert.ok(bogus.stderr.startsWith('flag provided but not defined: -bogus\nUsage of pf doctor:\n  -page\n'), bogus.stderr);
   assert.equal((await runPf(['doctor', '--prune-git-dirs'], {})).code, 2, 'renamed to --prune-capsules, no alias');
+  for (const flag of ['page', 'prune-capsules', 'prune-rebuildables', 'prune-repos', 'prune-scratch']) assert.ok(bogus.stderr.includes(`\n  -${flag}\n`), flag);
   // the cut flags are gone (cut-list: K-1, D7, Y3, doctor_layout)
   for (const f of ['--harness', '--prune-chat-state', '--fix-harness-prompts', '--fix-install-layout']) assert.equal((await runPf(['doctor', f], {})).code, 2, f);
   const extra = await runPf(['doctor', 'x', 'y'], {});

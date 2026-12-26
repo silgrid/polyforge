@@ -71,7 +71,8 @@ step 5): the sub-agent writes no ticket, and no task prepares one.
   (batch JSON, logs, downloaded archives, history exports) into the raw
   batch — and nowhere else in the workspace. The directories are kept
   by the layout's retention: raw 3 days, tasks 14 days, whole
-  directories, `pf doctor --prune-scratch` reclaims them.
+  directories, the host's daily cleaning reclaims them. What must outlast
+  that goes to `scratch/keep/`.
 - The task process carries `PF_TASK_ID` (with `PF_DAEMON_ID`) and its
   dispatch token `PF_TASK_TOKEN`: the station refuses every mutating
   unix-socket request carrying that token with `DAEMON-403`, and `pf`

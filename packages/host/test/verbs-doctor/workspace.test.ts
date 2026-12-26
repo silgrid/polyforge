@@ -121,7 +121,7 @@ test('scratch batches are judged by age alone: old and new directory names alike
   batch('sessions/20261120T080424Z-old-name-stale', 15);
   batch('sessions/2026-11-20-080424-new-name-stale', 15);
   row = find((await doctorJSON(env)).doc, 'workspace scratch');
-  assert.equal(row.status, 'warn');
+  assert.equal(row.status, 'pass', 'the host cleans once a day: a batch past its retention alone is no warning');
   for (const rel of ['sessions/20261120T080424Z-old-name-stale', 'sessions/2026-11-20-080424-new-name-stale']) assert.ok(row.detail.includes(join(ws, 'scratch', rel)), rel);
   for (const rel of ['sessions/20261207T080424Z-old-name-fresh', 'sessions/2026-12-07-080424-new-name-fresh', 'raw/20261207T080424Z-src-abcd0123', 'raw/2026-12-07-080424-src-abcd0123']) {
     assert.ok(!row.detail.includes(join(ws, 'scratch', rel)), rel);
@@ -196,6 +196,53 @@ test('TestDoctorScratchPrunesPerRetention', T, async () => {
   for (const p of ['scratch/raw/new-b/data.bin', 'scratch/tasks/new-t/data.bin', 'scratch/sessions/new-s/data.bin', 'scratch/loose.log', 'scratch/unknown-dir/keep.txt', 'scratch/raw', 'scratch/tasks', 'scratch/sessions', 'keep-me.log']) {
     statSync(join(ws, p));
   }
+});
+
+test('a batch the daily cleaning leaves behind is a warning', T, async () => {
+  mtimeOnly();
+  const { env, ws } = doctorWorkspace();
+  init(ws);
+  const batch = (name: string, ageDays: number) => {
+    const p = join(ws, 'scratch', 'raw', name);
+    const at = new Date(Date.now() - ageDays * DAY);
+    touch(join(p, 'data.bin'), at);
+    utimesSync(p, at, at);
+    return p;
+  };
+  const due = batch('due', 4);
+  let row = find((await doctorJSON(env)).doc, 'workspace scratch');
+  assert.equal(row.status, 'pass', row.detail);
+  const left = batch('left', 6);
+  row = find((await doctorJSON(env)).doc, 'workspace scratch');
+  assert.equal(row.status, 'warn');
+  assert.ok(row.detail.includes(due) && row.detail.includes(`the daily cleaning left 1 of them behind: ${left}`), row.detail);
+  row = find((await doctorJSON(env, '--prune-scratch')).doc, 'workspace scratch');
+  assert.equal(row.status, 'pass', row.detail);
+});
+
+test('the scratch row names the size of keep', T, async () => {
+  mtimeOnly();
+  const { env, ws } = doctorWorkspace();
+  init(ws);
+  const keep = join(ws, 'scratch', 'keep');
+  const scratchRow = async (...args: string[]) => (await doctorJSON(env, ...args)).doc.checks.find((c) => c.name === 'workspace scratch')! as { status: string; detail: string; items?: unknown[] };
+  let row = await scratchRow();
+  assert.deepEqual([row.status, row.items], ['pass', undefined]);
+  assert.ok(!row.detail.includes(keep), row.detail);
+
+  touch(join(keep, 'gate.sh'), new Date(Date.now() - 30 * DAY));
+  mkdirSync(join(keep, 'data', 'deep'), { recursive: true });
+  writeFileSync(join(keep, 'data', 'deep', 'dump.bin'), Buffer.alloc(3 * 1024));
+  symlinkSync('/etc', join(keep, 'elsewhere'));
+  row = await scratchRow('--prune-scratch');
+  assert.deepEqual([row.status, row.items], ['pass', [{ name: 'scratch/keep bytes', status: 'pass', detail: '3073' }]]);
+  assert.ok(row.detail.includes(`${keep} holds 3.0 KiB`), row.detail);
+  statSync(join(keep, 'gate.sh'));
+
+  touch(join(ws, 'scratch', 'loose.log'), new Date());
+  row = await scratchRow();
+  assert.equal(row.status, 'warn');
+  assert.ok(row.detail.includes(join(ws, 'scratch', 'loose.log')) && row.detail.includes(`${keep} holds 3.0 KiB`), row.detail);
 });
 
 test('TestDoctorScratchSymlinkNeverPruned', T, async () => {

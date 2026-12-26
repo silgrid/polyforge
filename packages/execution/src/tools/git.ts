@@ -168,8 +168,9 @@ async function land(options: ToolOptions, run: Run, repo: Repo, human: boolean, 
     commit = merged.commit;
     checks = merged.checks;
   }
+  // The merge happened on the forge; the close, offline, tells by origin/<target> that this clone's commits are pushed.
+  const target = await fetchBase(repo, signal);
   if (human) {
-    const target = await fetchBase(repo, signal);
     const side = await ref(repo, `${commit}^2`).catch(() => '');
     if (side !== head || !await ancestor(repo, commit, target)) throw new Error('Merged contents differ: expected verified head as second parent on target');
   }
