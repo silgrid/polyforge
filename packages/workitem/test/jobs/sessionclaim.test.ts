@@ -7,9 +7,10 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AihubError, AihubTransportError } from '@polyforge/hub';
+import { sessionLane } from '@polyforge/contract';
 import { GoRawJSON } from '@polyforge/kernel';
 import {
-  ClaimClaiming, ClaimHeld, ClaimPaused, ClaimWrapping, SessionClaims, SessionClaimsFile, SessionStep, type SessionHub,
+  ClaimClaiming, ClaimHeld, ClaimPaused, ClaimWrapping, SessionClaims, SessionClaimsFile, type SessionHub,
 } from '../../src/jobs/sessionclaim.ts';
 
 const T = { timeout: 10_000 };
@@ -181,7 +182,7 @@ test('a ready work item is claimed for the session: held here, the secret on dis
   assert.equal((await stat(join(dir, SessionClaimsFile))).mode & 0o777, 0o600);
   assert.deepEqual((await onDisk(dir)).map((x) => [x.work_item_id, x.state, x.session_id === claim.session_id]), [['wi_1', ClaimHeld, true]]);
   const mark = hub.calls.find((x) => x.op === 'attrs')!.arg;
-  assert.deepEqual([mark.key, mark.value.step, mark.value.machine], ['current_step', SessionStep, 'mach_a']);
+  assert.deepEqual([mark.key, mark.value.step, mark.value.machine], ['current_step', sessionLane, 'mach_a']);
   assert.ok(s.taking('wi_1') && s.holds('wi_1'));
   assert.equal((await s.claim('wi_1')).session_id, c.session_id, 'claiming a held one again answers the same claim');
 });
@@ -361,7 +362,7 @@ test('wrap: wrapping, the open notes marked, done — and the claim is gone', T,
   await s.claim('alpha#1');
   await s.note('wi_1', { kind: '待确认', title: 'kept the old flag', body: 'why', evidence: 'go test → 0' });
   const note = hub.calls.find((x) => x.op === 'note')!.arg;
-  assert.deepEqual([note.kind, note.step, note.round, note.noted_at], ['question', SessionStep, 0, '2026-12-07T10:00:00Z']);
+  assert.deepEqual([note.kind, note.step, note.round, note.noted_at], ['question', sessionLane, 0, '2026-12-07T10:00:00Z']);
   await s.wrap('wi_1');
   const ends = hub.ops().filter((o) => o.startsWith('end:') || o === 'mark');
   assert.deepEqual(ends, ['end:wrapping', 'mark', 'end:done']);
