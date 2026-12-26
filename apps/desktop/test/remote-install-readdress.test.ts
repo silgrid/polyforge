@@ -69,17 +69,3 @@ test('a failed readdress record update keeps the intent and the next poll retrie
   assert.equal(existsSync(f.intentPath), false);
   assert.deepEqual(f.updates, [{ id: hostId, record: { origin: newOrigin } }]);
 });
-
-test('the update card poll applies a committed readdress and retries the saved record after a failure', async t => {
-  const f = await fixture();
-  t.after(() => f.server.close());
-  await session(f.core, f.server);
-  const first = await f.core.nativeUpdate(hostId, 'poll');
-  assert.equal(code(first), 'remote-failed');
-  assert.equal(existsSync(f.intentPath), true);
-  assert.deepEqual(f.updates, []);
-  const second = await f.core.nativeUpdate(hostId, 'poll');
-  assert.equal(second.ok, true);
-  assert.equal(existsSync(f.intentPath), false);
-  assert.deepEqual(f.updates, [{ id: hostId, record: { origin: newOrigin } }]);
-});

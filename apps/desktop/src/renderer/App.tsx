@@ -47,6 +47,8 @@ import './app-shell.css';
 import { SessionNavigation } from './pages/SessionNavigation.tsx';
 import { SettingsPageView } from './pages/SettingsPageView.tsx';
 import { remoteInstallBridge } from './client-workstations.ts';
+import { hostUpdateHttp } from './host-update-http.ts';
+import { NativeHostUpdate } from './NativeHostUpdateCard.tsx';
 import { readableTitle, sendQueue } from '@polyforge/ui/session/model';
 import { useDesktop, deskTools, phoneTools, panelLabels, panelIcons, workspaceTags } from './useDesktop.tsx';
 import { useChatAsking, useRoundTaking } from './session-chooser.tsx';
@@ -105,8 +107,6 @@ const DebugPanel = lazyView(() => import('@polyforge/ui/host/debug').then(module
     </section>);
 const AddHostDialog = lazyView(() => import('./settings/AddHostDialog.tsx').then(module => module.AddHostDialog),
   ({ onClose }, failed) => <LoadDialog view={WORKSTATION_COPY.dialog.addTitle} failed={failed} onClose={onClose} />);
-const NativeHostUpdate = lazyView(() => import('./NativeHostUpdateCard.tsx').then(module => module.NativeHostUpdate),
-  () => null);
 const NativeManageWindow = lazyView(() => import('./settings/NativeManageWindow.tsx').then(module => module.NativeManageWindow),
   // The loading stand-in's static title; the name arrives with the window.
   ({ onClose }, failed) => <LoadDialog view="管理主机" failed={failed} onClose={onClose} />);
@@ -166,6 +166,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
     openHostDialog, signIn, addedWorkspace, openSettings, closeMobileNav, setPanel, setTheme, togglePanel, closePanel,
     previewOrigin, webTabs, openWebTab, resizeSidebar, openSession, configure, closeConnect, refresh, readList, eraseSession,
     recordFork, forkFrom, continueSession, newSession, switchHarness, all } = state;
+  // The Mac's own host is updated by the app, any other by itself; which one this page shows is known with the app's host list.
+  const hostUpdate = hosts?.current?.local ? (nativeAvailable ? nativeRemote : undefined)
+    : connection && (!hosts || hosts.rows) ? hostUpdateHttp : undefined;
   const outbox = sendQueue();
   // The sessions behind another tab of their pane whose next queued message has yet to go, as one string: a stable snapshot.
   const queuedBehind = useSyncExternalStore(outbox.subscribe, () => panes.flatMap(pane => pane.tabs.flatMap(tab => {
@@ -460,7 +463,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
       entryDown={liveCheckRow.status !== 'online' || link.down}
       onManage={() => { const row = liveCheckRow; setHostCheck(undefined); void openNativeManage(row); }}
       onStarted={() => hosts?.refresh()} onClose={() => setHostCheck(undefined)} />}
-    {typeof nativeRemote?.update === 'function' && nativeAvailable && <NativeHostUpdate key={connection?.key ?? origin} bridge={nativeRemote} hostKey={connection?.key ?? origin} />}
+    {hostUpdate && <NativeHostUpdate key={connection?.key ?? origin} bridge={hostUpdate} hostKey={connection?.key ?? origin} />}
     {dialog === 'choose' && connection && <Dialog title="在当前窗格打开会话" onClose={() => setDialog(undefined)}
       footer={<Button kind="primary" disabled={!canCreate} onClick={() => newSession(dialogPane.current)}>新建会话</Button>}>
       <SessionPicker rows={pickable} removedWorkspaceTitle={removedWorkspaceTitle} icon={Icon} describe={row => `${groupLabel(row)} · ${harnessLabel(row.harness)}`}

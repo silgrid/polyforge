@@ -8,7 +8,7 @@ import './native-host-update-card.css';
 // The steps of hostop upgrade in order; the bar moves with the step of the last event.
 const steps = ['preflight', 'host-files', 'pause', 'stop', 'snapshot', 'select', 'migrate', 'start', 'publish', 'verify', 'commit'];
 const stepText: Record<string, string> = { pause: '等待空闲', stop: '停止服务', snapshot: '备份数据', select: '切换版本', migrate: '迁移数据', start: '启动服务', verify: '正在确认新版本运行正常', commit: '完成' };
-const done: Record<string, string> = { committed: '主机已更新。', 'rolled-back': '更新未完成，已回到原版本。', failed: '更新失败，请到主机管理查看步骤。' };
+const done: Record<string, string> = { committed: '主机已更新。', 'rolled-back': '更新未完成，已回到原版本。', failed: '更新失败，请用电脑到主机管理查看。' };
 
 /** What the bar shows: the package's download, then the operation's step and its position; no value while the download's total is unknown. */
 export function upgradeProgress(progress: NativeProgress): { text: string; value?: number } {
@@ -26,13 +26,13 @@ export function upgradeProgress(progress: NativeProgress): { text: string; value
 
 type Props = { candidate: NativePrepared | null; progress?: NativeProgress | null; onUpgrade: () => Promise<void>; onLater: () => void; refreshBlocked?: string; onRefresh?: () => void };
 
-/** The host update card: a prepared host version waiting for the user's click, then that upgrade's progress. */
+/** The host update card: a newer host version waiting for the user's click, then that upgrade's progress. */
 export function NativeHostUpdateCard({ candidate, progress, onUpgrade, onLater, refreshBlocked, onRefresh }: Props) {
   const inFlight = useRef(false);
   const [starting, setStarting] = useState(false);
   const [failed, setFailed] = useState<string>();
   if (!candidate && !progress) return null;
-  const terminal = progress && done[progress.status] && (progress.local && progress.reason || done[progress.status]);
+  const terminal = progress && done[progress.status] && (progress.reason || done[progress.status]);
 
   async function upgrade() {
     if (inFlight.current) return;
@@ -68,6 +68,7 @@ export function NativeHostUpdateCard({ candidate, progress, onUpgrade, onLater, 
     <h2>主机可更新</h2>
     <p className="native-host-update-summary">新版本：{version}</p>
     <p data-tone="warning">更新会重启主机服务</p>
+    <p>若中断请用电脑恢复。</p>
     {failed && <p className="native-host-update-status" role="status">{failed}</p>}
     <div className="native-host-update-actions">
       <button type="button" className="native-host-update-later" onClick={onLater}>稍后</button>
@@ -81,7 +82,7 @@ const active = (progress: NativeProgress | null | undefined) => !!progress && up
 
 type UpdateProps = { bridge: Pick<NativeRemoteBridge, 'update' | 'onUpdateChange'>; hostKey?: string; reloadPage?: () => void };
 
-/** Updates this page's own host: prepares on open and every 5 minutes, polls at the app's word of an update and every 2 s while running, reloads once after a tracked committed upgrade. */
+/** Updates this page's own host: looks for a version on open and every 5 minutes, polls at the app's word of an update and every 2 s while running, reloads once after a tracked committed upgrade. */
 export function NativeHostUpdate({ bridge, hostKey, reloadPage = () => window.location.reload() }: UpdateProps) {
   const [candidate, setCandidate] = useState<NativePrepared | null>(null);
   const [progress, setProgress] = useState<NativeProgress | null>(null);
@@ -153,7 +154,7 @@ export function NativeHostUpdate({ bridge, hostKey, reloadPage = () => window.lo
     };
     void bridge.update('poll').then(reply => {
       if (!current()) return;
-      if (reply.ok && active(reply.progress)) applyProgress(reply.progress!, scope);
+      if (reply.ok && (active(reply.progress) || reply.progress?.interrupted)) applyProgress(reply.progress!, scope);
       else check();
     }, check);
     const timer = setInterval(check, 5 * 60_000);
