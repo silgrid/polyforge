@@ -230,14 +230,16 @@ the Pi default model.
 
 The harness accounts (`GET /api/settings/accounts/{harness}`, `GET`/`POST` of its `/sign-in`;
 Antigravity's owner-only), Antigravity's installer (`POST /api/harnesses` with `harness: antigravity`) and Harness settings are
-not configuration keys. Antigravity's account path queries `agy login --status`, signs out with `agy logout`,
+not configuration keys. Which of its accounts Claude Code or Antigravity runs on is no
+configuration key either: it is picked on the Harness page and kept in the host's state.
+Antigravity's account path queries `agy login --status`, signs out with `agy logout`,
 never reads credential files, shows only the official sign-in URL and sends the pasted code only
 to child stdin; a paired device is refused and sends no Antigravity account, sign-in, install or
 update request. Managed agy commands, sessions, steps and tasks append
 `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and `AGY_CLI_DISABLE_AUTO_UPDATE=1` without changing the
-daemon allow-list or Pi/Claude environments. The shared HOME keeps one login across interactive
-sessions, the butler, steps and tasks without copying tokens, and exposes `~/.gemini/AGENTS.md`
-and `~/.agents/skills` to steps too. One-shot tasks stay off (`task:false`) until
+daemon allow-list or Pi/Claude environments. Interactive sessions, the butler
+and steps run on the Antigravity account in use without copying tokens, and the shared
+HOME exposes `~/.gemini/AGENTS.md` and `~/.agents/skills` to steps too. One-shot tasks stay off (`task:false`) until
 tool restriction is verified.
 How often the host queries an account's quota (`GET`/`POST` of its `/quota`: off, 30 or
 60 minutes, for each harness on each host) is no configuration key either: it is picked under

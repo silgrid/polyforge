@@ -558,7 +558,7 @@ Antigravity (`antigravity`, command `agy`) is installed by the host installer
 manifest (`linux_amd64.json`/`darwin_arm64.json`, explicitly mapped from the internal
 `linux-x64`/`darwin-arm64` package keys; the controlled package-keyed shape stays compatible)
 supplies `version`/`url`/`sha512`, the tarball root binary is `antigravity`, and the host
-platform/architecture mapping selects supported targets. It refuses versions below 1.5.31, checks
+platform/architecture mapping selects supported targets. It refuses versions below 1.6.1, checks
 the tarball's SHA512, unpacks and verifies the command's version before atomically switching the
 managed directory `~/.local/share/pf-antigravity` and the `~/.local/bin/agy` link; failures keep the
 previous version and remove scratch files. An external `agy` is reported with its version and
@@ -586,16 +586,21 @@ every POST make the sessions read their model catalogs again. Claude Code runs `
 `pf-pty`), each with a `--settings` before it that blanks every other sign-in, so that a gateway in
 `~/.claude/settings.json` does not hide the login; Antigravity reads the
 exit status of `agy login --status` (0 signed in, 1 signed out), and runs `agy login --no-browser` and
-`agy logout`; the CLIs write their own files under the shared HOME.
+`agy logout`, each on the login of one account; the CLIs write their own files under the shared HOME.
 
-Claude Code can have further accounts (`several` in `harnessFacts`): the same POST takes `{action: 'add',
+Claude Code and Antigravity can have further accounts (`several` in `harnessFacts`): the same POST takes `{action: 'add',
 name}`, `{action: 'rename', account, name}`, `{action: 'enable', account}` and `{action: 'remove', account}`,
 answers with the accounts, a new one last, and gives any other harness 400. `<state>/harness-accounts.json`
-(0600) holds the names and the one picked. A further account is a `CLAUDE_CONFIG_DIR` of its own,
+(0600) holds the names and the one picked. A further account of Claude Code is a `CLAUDE_CONFIG_DIR` of its own,
 `<state>/claude-accounts/<id>/.claude` (0700): its login and `.claude.json` are its own, the history, skills,
-plugins, settings and the like are links to `~/.claude`. `can` lists what each row takes now, anything else is
+plugins, settings and the like are links to `~/.claude`. One of Antigravity is an app data directory of its own,
+`~/.gemini/polyforge-<id>/` (0700), named by `--app_data_dir polyforge-<id>` before the subcommand of every `agy`
+run on it: its login is its own, `conversations/`, `brain/`, `conversation_summaries.db` and `settings.json` are
+links to the default account's `~/.gemini/antigravity-cli/`. agy does not document that option; it was tried on
+1.6.1 and 1.6.4, hence the minimum. `can` lists what each row takes now, anything else is
 409: the one in use is neither signed out nor removed, `default` is never removed, only a signed-in one is
-enabled, and a removal takes it off the list and leaves its files. `gateway` is Claude Code's configuration as
+enabled, and a removal takes it off the list and leaves its files and its login. Antigravity's `default` can be
+signed out of while it is the only one. `gateway`, which Antigravity has none of, is Claude Code's configuration as
 it is: the saved gateway, enabled once its key is there, or, `manual`, a sign-in in the settings file or the
 host's environment by hand. Enabled (`account: 'gateway'`), and until one was picked, a launch puts nothing
 over it, and `inUse` follows a `claude auth status` without the `--settings`.
@@ -604,7 +609,11 @@ Whatever the host starts — a chat, a butler, a step, each attempt of a task, a
 commands — reads the account in use then. A session running on another one ends its turn there: its next
 prompt closes that process, resumes the conversation in a new one and is preceded by a `notice` row of source
 `account` (「已改用「名字」」). While background work runs the prompt stays on the old account, and the row says
-so. Nothing is stopped or told when an account is enabled.
+so. Antigravity does not report background work: its prompt switches whatever a session still runs, and a
+development server it left running stops with the old process. Its conversation is resumed by the same id
+(`session/resume`); when that is refused the row stands, the prompt fails with agy's own words and is not sent
+again, and the session goes on once the former account is enabled again. Nothing is stopped or told when an
+account is enabled.
 
 What those accounts have used (`packages/session/src/harness/quota/`) is
 `GET /api/settings/accounts/{harness}/quota`: `{supported, interval, nextAt?, note?, accounts: {<id>:
@@ -625,7 +634,7 @@ last result are `<state>/harness-quota.json` (0600), without anything else a com
 Code (off by default, with a `note` why) runs `claude -p /usage` in an empty directory, on each account's own login, and reads the
 `usage_report` of its answer; an account that uses a key — an API key, a gateway's token, a
 `setup-token` one — runs nothing and is `unavailable`, as is an answer without a report. Antigravity (every hour by default) runs
-`agy usage --json`. Neither sends a prompt to a model or reads a credential file.
+`agy usage --json`, on each account's own login too. Neither sends a prompt to a model or reads a credential file.
 
 Every managed agy launch appends `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and
 `AGY_CLI_DISABLE_AUTO_UPDATE=1` as explicit additions — interactive sessions including the butler,

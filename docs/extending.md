@@ -103,15 +103,17 @@ The Antigravity installer (`packages/host/src/agy-install.ts`) is injected into
 official flat per-platform manifest (`linux_amd64.json`/`darwin_arm64.json`,
 mapped from the internal `linux-x64`/`darwin-arm64` keys; controlled fixture
 shapes stay compatible), unpacks the `antigravity` root binary, requires release
-1.5.31 or newer, checks SHA512, atomically switches the managed directory and
+1.6.1 or newer, checks SHA512, atomically switches the managed directory and
 `~/.local/bin/agy`, preserves the previous version on failure and never replaces
 an external binary. It does not use Node, npm or the npm registry. The Harness
 page and `GET`/`POST /api/harnesses` include it, with paired-device agy
 install/update refused. Managed agy commands, sessions, steps and tasks
 carry `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and `AGY_CLI_DISABLE_AUTO_UPDATE=1`
-without changing the daemon allow-list or Pi/Claude environments. The shared
-HOME means agy global instructions (`~/.gemini/AGENTS.md`, editable in Settings)
-and skills (`~/.agents/skills`, linked at start) are visible to steps too.
+without changing the daemon allow-list or Pi/Claude environments. Sessions, the
+butler and steps run on the Antigravity account in use, picked by the host's
+owner on the Harness page. The shared HOME means agy global
+instructions (`~/.gemini/AGENTS.md`, editable in Settings) and skills
+(`~/.agents/skills`, linked at start) are visible to steps too.
 
 The Antigravity access policy and registration
 (`packages/session/src/access/antigravity.ts`,

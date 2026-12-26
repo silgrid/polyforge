@@ -114,10 +114,11 @@ verify_item() {
     # The service runs its .ts files with Node 24's type stripping; its tsc (the root install's typescript and
     # @types/node) also rejects what stripping cannot run (erasableSyntaxOnly).
     # Both import @polyforge/* and the client's src/ (shared contract, wire, migration copy); the tests read workflows/.
-    service-typecheck) inputs test/fixtures/teardown.ts test/fixtures/claude-accounts.mts test/ts/hub.mts test/ts/path.mts 'apps/station/*' 'packages/*' 'apps/pf/*' 'apps/desktop/src/*' tsconfig.base.json &&
+    service-typecheck) inputs test/fixtures/teardown.ts test/fixtures/claude-accounts.mts test/fixtures/agy-accounts.mts test/ts/hub.mts test/ts/path.mts 'apps/station/*' 'packages/*' 'apps/pf/*' 'apps/desktop/src/*' tsconfig.base.json &&
       sub service-typecheck "$apps/station" npm run typecheck ;;
-    # the adapter tests replay the repo's recorded transcripts (test/fixtures/transcripts/); claude-accounts.mts starts its -cli.mjs
-    service-test) inputs test/fixtures/teardown.ts test/fixtures/claude-accounts.mts test/fixtures/claude-accounts-cli.mjs 'apps/station/*' 'packages/*' 'apps/pf/*' 'apps/desktop/src/*' 'workflows/*' 'skills/*' \
+    # the adapter tests replay the repo's recorded transcripts (test/fixtures/transcripts/); claude-accounts.mts and agy-accounts.mts each start their -cli.mjs
+    service-test) inputs test/fixtures/teardown.ts test/fixtures/claude-accounts.mts test/fixtures/claude-accounts-cli.mjs \
+        test/fixtures/agy-accounts.mts test/fixtures/agy-accounts-cli.mjs 'apps/station/*' 'packages/*' 'apps/pf/*' 'apps/desktop/src/*' 'workflows/*' 'skills/*' \
         test/ts/hub.mts test/ts/path.mts 'test/fixtures/transcripts/*' 'test/fixtures/butler/*' conformance/tables/candidate-vectors.json tools/unit-env.mjs &&
       sub service-test "$apps/station" npm test ;;
     # Packaging (bundle/), install-mac.sh's downloader (site/segfetch.sh in dash and bash), the home page and
