@@ -108,7 +108,7 @@ test('Claude CLI: a read-only step\'s Edit under repos/ and a denied git push ar
   }
 
   const records: Wire[] = [];
-  const adapter = createClaudeAdapter(() => bin);
+  const adapter = createClaudeAdapter(() => bin, root);
   const svc = sessions({ state: root, workspace: root, adapters: { pi: createPiAdapter(), claude: {
     ...adapter, start: input => adapter.start({ ...input, onRecord: line => {
       input.onRecord?.(line);

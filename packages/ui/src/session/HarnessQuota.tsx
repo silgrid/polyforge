@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { errorText, quotaIntervals } from '@polyforge/contract';
 import type { AccountQuota, Harness, HarnessQuota, QuotaAction, QuotaInterval, QuotaMeter } from '@polyforge/contract';
 import { connectionLost, usePoll } from '@polyforge/ui/kit/browser';
@@ -42,8 +42,6 @@ export function useHarnessQuota(harness: Harness, shown: boolean, revision: stri
   }
   return {
     quota, pending, error: refusal || readError,
-    /** The harness has no figures for this account, whose kind of login may be why. */
-    without: quota !== undefined && (!quota.supported || quota.accounts.default?.status === 'unavailable'),
     /** Another login: nothing of the last one's shows. */
     forget() {
       setRefusal('');
@@ -59,10 +57,10 @@ export function useHarnessQuota(harness: Harness, shown: boolean, revision: stri
 }
 
 /** What the account's line says of its quota: how old the figures are, or why there are none. */
-export function QuotaAge({ quota }: { quota?: HarnessQuota }) {
+export function QuotaAge({ quota, id }: { quota?: HarnessQuota; id: string }) {
   if (!quota) return null;
   if (!quota.supported) return <small>不支持查询额度</small>;
-  const account = quota.accounts.default;
+  const account = quota.accounts[id];
   if (!account) return <small>额度未知</small>;
   if (account.status === 'unavailable') return <small>查不到额度 · {clockMinute(account.checkedAt)} 查询</small>;
   const age = account.dataAt ? `${clockMinute(account.dataAt)} 更新` : '额度未知';
@@ -87,23 +85,24 @@ function MeterRow({ meter }: { meter: QuotaMeter }) {
   </div>;
 }
 
-/** The account's meters, a line each, then how often the host asks by itself. */
-export function HarnessQuotaPanel({ quota, onInterval }: {
-  quota: HarnessQuota; onInterval: (interval: QuotaInterval) => Promise<void>;
+/** An account's meters, a line each. */
+export function QuotaMeters({ account }: { account?: AccountQuota }) {
+  if (account?.meters.length) return <div className="pf-quota-meters">
+    {account.meters.map((meter, index) => <MeterRow key={meter.type === 'limit' ? meter.id : index} meter={meter} />)}
+  </div>;
+  return account?.status === 'ok' ? <p className="pf-settings-muted">没有额度限制的窗口</p> : null;
+}
+
+/** How often the host asks by itself, for all the harness's accounts; `action`: what stands beside the row's name. */
+export function QuotaIntervalRow({ quota, onInterval, action }: {
+  quota: HarnessQuota; onInterval: (interval: QuotaInterval) => Promise<void>; action?: ReactNode;
 }) {
-  if (!quota.supported) return null;
   const { interval, nextAt, note } = quota;
-  const account: AccountQuota | undefined = quota.accounts.default;
   const next = !nextAt ? '仅手动刷新' : Date.parse(nextAt) > Date.now() ? `下次 ${clockMinute(nextAt)}` : '正在更新';
-  return <>
-    {account && account.meters.length > 0 && <div className="pf-quota-meters">
-      {account.meters.map((meter, index) => <MeterRow key={meter.type === 'limit' ? meter.id : index} meter={meter} />)}
-    </div>}
-    {account?.status === 'ok' && !account.meters.length && <p className="pf-settings-muted">没有额度限制的窗口</p>}
-    <SettingRow className="pf-quota-interval" label={<><span>自动刷新额度</span><small>{next}</small>{note && <small className="pf-quota-note">{note}</small>}</>}>
-      <InlineRadio label="自动刷新额度" layout="bare" value={String(interval)}
-        options={quotaIntervals.map(value => ({ value: String(value), label: intervals[value] }))}
-        onChange={value => onInterval(Number(value) as QuotaInterval)} />
-    </SettingRow>
-  </>;
+  return <SettingRow className="pf-quota-interval" label={<><span>自动刷新额度</span><small>{next}</small>{note && <small className="pf-quota-note">{note}</small>}</>}>
+    {action}
+    <InlineRadio label="自动刷新额度" layout="bare" value={String(interval)}
+      options={quotaIntervals.map(value => ({ value: String(value), label: intervals[value] }))}
+      onChange={value => onInterval(Number(value) as QuotaInterval)} />
+  </SettingRow>;
 }

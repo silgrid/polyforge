@@ -22,12 +22,12 @@ export function officialLink(output: string, official: (url: URL) => boolean): s
 }
 
 /** Follows the sign-in command `child`: `stop` asks it to end, `force` follows after 2 s. */
-export function commandSignIn(report: SignInReport, { name, child, official, terminal, encode = line => line, stop, force }: {
+export function commandSignIn(report: SignInReport, { name, child, official, advice, encode = line => line, stop, force }: {
   name: string;
   child: ChildProcess;
   official: (url: URL) => boolean;
-  /** What signs in from a terminal: a command that prints links, none of them accepted, ends with it named. */
-  terminal?: string;
+  /** For a command that prints a link anyway: with none of them accepted it ends, and this says what else can be done. */
+  advice?: string;
   /** The bytes that carry one input line to the command. */
   encode?: (line: string) => string;
   stop: () => void;
@@ -45,8 +45,8 @@ export function commandSignIn(report: SignInReport, { name, child, official, ter
     output += chunk;
     const link = officialLink(output, official);
     if (!link) {
-      if (terminal && !unknown && linksIn(output).length) unknown = setTimeout(() =>
-        report.fail(`不认识 ${name} 给出的登录链接。请在主机的终端里运行 ${terminal} 登录。`), linkMs).unref();
+      if (advice !== undefined && !unknown && linksIn(output).length) unknown = setTimeout(() =>
+        report.fail(`不认识 ${name} 给出的登录链接。${advice}`), linkMs).unref();
       return;
     }
     clearTimeout(unknown);

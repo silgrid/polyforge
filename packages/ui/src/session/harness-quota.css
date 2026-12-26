@@ -3,6 +3,15 @@
 .pf-settings-account { container-type: inline-size; }
 .pf-settings-account[data-quota] { padding-bottom: 0; font-variant-numeric: tabular-nums; }
 .pf-settings .pf-quota-stale, .pf-quota-meter[data-warn] > .pf-quota-figure { color: var(--amber); }
+/* Several accounts: a row each, an open 「⋯」 over the rows after it (each a layer of its own as a container). */
+.pf-settings .pf-settings-account[data-row] { padding-block: 5px 7px; font-variant-numeric: tabular-nums; }
+.pf-settings-account:has(details[open]) { position: relative; z-index: 1; }
+.pf-settings .pf-set-block.pf-quota-shared { padding-block: 0; }
+.pf-settings .pf-quota-shared > .pf-quota-interval { border-top: 0; margin-top: 0; }
+.pf-settings .pf-settings-account ~ .pf-set-scroll { border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+/* The name, then its organization, which is cut short first. */
+.pf-account-name { display: flex; align-items: baseline; gap: 4px; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.pf-account-name > small { flex: 0 1000 auto; min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* One column of labels for all the windows, as wide as the longest up to two fifths of the line, where it wraps. */
 .pf-quota-meters { display: grid; grid-template-columns: fit-content(40%) minmax(24px, 1fr) max-content max-content; gap: 0 10px; }
 .pf-quota-meter { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: 26px; }
@@ -23,6 +32,7 @@
    label's line; the interval's choices, on a phone's width under the row's label. */
 @container (max-width: 480px) {
   .pf-settings-account[data-quota] > .pf-settings-harness-line > .pf-settings-grow { flex-basis: 170px; }
+  .pf-settings-account[data-row] > .pf-settings-harness-line > .pf-settings-grow { flex-basis: 100px; }
   .pf-settings-account[data-quota] .pf-settings-harness-connection-name > small { flex-basis: 100%; }
   .pf-quota-login > span { display: none; }
   .pf-settings .pf-quota-login:not(:hover) { border-color: transparent; background: transparent; }

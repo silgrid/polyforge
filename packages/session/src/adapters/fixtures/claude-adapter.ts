@@ -4,4 +4,4 @@ import { createHarnesses } from '../../harnesses.ts';
 import { createClaudeAdapter } from '../claude.ts';
 
 const harnesses = createHarnesses({ workspace: '/nonexistent-test-workspace' });
-export const claude = createClaudeAdapter(() => harnesses.executable('claude'));
+export const claude = createClaudeAdapter(() => harnesses.executable('claude'), '/nonexistent-test-state');

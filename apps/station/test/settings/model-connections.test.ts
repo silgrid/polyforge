@@ -966,7 +966,7 @@ test('station requires login for model writes and probes and serves the updated 
   const password = 'synthetic workstation password';
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: 'http://127.0.0.1',
     PF_STATION_STATE: fx.state, PF_STATION_WORKSPACE: fx.cwd });
-  const station = createStation(config, { pi, claude: createClaudeAdapter(() => fx.executable('claude')) });
+  const station = createStation(config, { pi, claude: createClaudeAdapter(() => fx.executable('claude'), fx.state) });
   station.server.listen(0, '127.0.0.1');
   t.after(() => station.close());
   await once(station.server, 'listening');
@@ -1123,7 +1123,7 @@ test('a real Claude conversation uses the saved Bearer gateway on a loopback cus
   const stateDir = join(fx.state, 'runtime');
   await mkdir(stateDir);
   const done = Promise.withResolvers<void>();
-  const runtime = await createClaudeAdapter(() => fx.executable('claude')).start({ id: randomUUID(), cwd: fx.cwd, stateDir, requested: { model: { id: model } }, access: { autonomy: 'ask', files: 'any', network: 'open', confirm: [], deny: [] },
+  const runtime = await createClaudeAdapter(() => fx.executable('claude'), fx.state).start({ id: randomUUID(), cwd: fx.cwd, stateDir, requested: { model: { id: model } }, access: { autonomy: 'ask', files: 'any', network: 'open', confirm: [], deny: [] },
     onEvent: event => { events.push(event); if (event.type === 'agent_settled') done.resolve(); }, onExit: () => done.resolve() });
   t.after(() => runtime.close());
   await runtime.prompt('fixture text');

@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { object as record, piEfforts } from '@polyforge/contract';
+import { claudeSignInEnv } from '@polyforge/contract/host';
 import { PfError, readCapped } from '@polyforge/kernel';
 import { savedDefaultModel } from './session-defaults.ts';
 import { readSmallFile, writeFileAtomic } from './state-file.ts';
@@ -60,8 +61,6 @@ export const markerKey = 'polyforgeConnection';
 const providerId = /^polyforge-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const tokenName = 'ANTHROPIC_AUTH_TOKEN';
 const baseUrlName = 'ANTHROPIC_BASE_URL';
-const claudeAuthKeys = [tokenName, baseUrlName, 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_CUSTOM_HEADERS',
-  'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY'];
 const modelIdPattern = /^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,159}$/;
 // Pi's auth.json key for a built-in provider. The managed namespace stays in models.json.
 const authProviderPattern = /^(?!polyforge-)[a-z][a-z0-9-]{0,63}$/;
@@ -463,6 +462,21 @@ async function listGatewayModels(harness: ModelConnectionHarness, protocol: Mode
   return [...found.values()].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
+/** The gateway in Claude Code's settings and whether its key is saved; undefined without one, or when the file cannot be read. */
+export function claudeGateway(): { name: string; ready: boolean } | undefined {
+  try {
+    const { value } = readNative(claudeFile('settings.json'));
+    const saved = marker(value[markerKey]);
+    return saved && { name: saved.name, ready: gatewayKey(value, saved) !== undefined };
+  } catch { return undefined; }
+}
+
+/** The key saved for `saved`; undefined once the file's own pair is another. */
+function gatewayKey(settings: Data, saved: Marker): string | undefined {
+  const env = configObject(settings, 'env');
+  return env[baseUrlName] === saved.address ? literalKey(env[tokenName]) : undefined;
+}
+
 export function createModelConnections({ state, cwd, localFixtureOrigin, ready, minimumHarnessVersions, modelReferences }: Config) {
   if (localFixtureOrigin && !/^http:\/\/127\.0\.0\.1:\d+$/.test(localFixtureOrigin)) throw new Error('Invalid model fixture origin');
   const checkDir = join(state, 'model-connections');
@@ -529,7 +543,7 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
     if (!saved || !safeAddress(saved.address) || exposesKey([saved.name, saved.address, saved.modelId], env[tokenName])) return [];
     const hasApiKey = typeof env[tokenName] === 'string' && !!env[tokenName];
     const key = literalKey(env[tokenName]);
-    const ready = env[baseUrlName] === saved.address && !!key;
+    const ready = gatewayKey(file.value, saved) !== undefined;
     const models = saved.modelId ? [{ id: saved.modelId, name: saved.modelId, enabled: true }] : [];
     return [{ harness: 'claude', protocol: anthropic, id: claudeId, marker: saved, hasApiKey, ...(key ? { key } : {}), ready, models,
       disabled: [], file }];
@@ -538,12 +552,12 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
   function claudeWriteGate(file: NativeFile, existing: boolean) {
     const authConflict = (layer: Data, allowed: string[] = []) => {
       const env = configObject(layer, 'env');
-      return Object.hasOwn(layer, 'apiKeyHelper') || claudeAuthKeys.some(key => !allowed.includes(key) && Object.hasOwn(env, key));
+      return Object.hasOwn(layer, 'apiKeyHelper') || claudeSignInEnv.some(key => !allowed.includes(key) && Object.hasOwn(env, key));
     };
     const managedPath = process.platform === 'darwin' ? '/Library/Application Support/ClaudeCode/managed-settings.json'
       : process.platform === 'win32' ? 'C:\\ProgramData\\ClaudeCode\\managed-settings.json' : '/etc/claude-code/managed-settings.json';
     const shadowing = [managedPath, join(cwd, '.claude', 'settings.json'), join(cwd, '.claude', 'settings.local.json')];
-    if (claudeAuthKeys.some(key => !!process.env[key]) || authConflict(file.value, existing ? [tokenName, baseUrlName] : []) ||
+    if (claudeSignInEnv.some(key => !!process.env[key]) || authConflict(file.value, existing ? [tokenName, baseUrlName] : []) ||
         // A host whose folder is the user's home has Claude Code's own file among them.
         shadowing.map(path => readNative(path)).some(({ target, value }) => target !== file.target && authConflict(value))) {
       throw conflict('Claude 已在环境或原生配置中设置认证，请在原处管理。');

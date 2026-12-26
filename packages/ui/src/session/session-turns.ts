@@ -41,6 +41,8 @@ export type TurnRow = {
   compaction?: boolean;
   /** A notice row that says why the turn's model failed: the end of its round, neither a wake nor a round's start. */
   error?: boolean;
+  /** A notice row that says which account the message after it goes to: it stands between two turns, part of neither. */
+  account?: boolean;
   /** The reply being written, with no text yet: it heads its turn but has nothing to show beside a wake's line. */
   pending?: boolean;
   /** Work that failed: a wake's line does not hide it. */
@@ -93,7 +95,7 @@ type TurnLayout<T> = Heading<T> & { final?: T } & (
     open: boolean;
   });
 
-export const isAnchor = (row: TurnRow) => row.role === 'user';
+export const isAnchor = (row: TurnRow) => row.role === 'user' || Boolean(row.account);
 
 /**
  * The same model as a history row records it: the same id, and the same provider where both name one (a row may not).

@@ -12,6 +12,7 @@ import type { AccountEntry, HarnessAccounts, SignInStatus } from '@polyforge/con
 import { candidateHarnesses, harnessFacts } from '@polyforge/contract';
 import { accountProviders, createHarnessAccounts, type AccountProvider, type SignInReport } from '../src/harness/account/index.ts';
 import { later } from '../../../test/fixtures/teardown.ts';
+import { claudeHome } from './fixtures/claude-home.ts';
 
 const T = { timeout: 30_000 };
 const link = 'https://device.example.test/activate';
@@ -103,12 +104,25 @@ test('a sign-in takes four inputs at most, and one sign-out runs at a time', T, 
   await accounts.close();
 });
 
+test('a harness with one account has no others to name, add or switch to', T, async () => {
+  const { state, provider } = deviceCodeHarness();
+  const accounts = createHarnessAccounts({ fixture: provider }, () => true);
+  for (const body of [{ action: 'add', name: 'B' }, { action: 'enable', account: 'default' }, { action: 'enable' }, { action: 'start', account: 'default' },
+    { action: 'toString' }]) {
+    await assert.rejects(accounts.act('fixture', 'owner', body), { httpStatus: 400 }, JSON.stringify(body));
+  }
+  assert.equal(state.report, undefined);
+  assert.deepEqual(await accounts.list('fixture'), { accounts: [{ id: 'default', state: 'signed-out' }] });
+  await accounts.close();
+});
+
 test('the contract says of each harness what its provider can do', () => {
-  const providers: Record<string, AccountProvider> = accountProviders(() => undefined);
+  const providers: Record<string, AccountProvider> = accountProviders(() => undefined, '/nonexistent');
   for (const harness of candidateHarnesses) {
     const { account } = harnessFacts[harness];
     assert.equal(harness in providers, account !== false, harness);
-    if (account) assert.equal(providers[harness]!.signOut !== undefined, account.signOut, harness);
+    if (account) assert.deepEqual([providers[harness]!.signOut, providers[harness]!.several].map(part => part !== undefined),
+      [account.signOut, account.several], harness);
   }
   assert.deepEqual(Object.keys(providers).filter(harness => !(candidateHarnesses as readonly string[]).includes(harness)), []);
 });
@@ -128,8 +142,8 @@ async function claudeLogin(t: TestContext, lines: string[], late = '') {
   later(t, () => rm(root, { recursive: true, force: true }));
   const claude = join(root, 'claude'), output = join(root, 'output');
   await writeFile(output, lines.map(line => `${line}\n`).join(''));
-  await writeFile(claude, `#!/bin/sh\n[ "$*" = 'auth login' ] || exit 9\ncat '${output}'\nsleep 1\necho '${late}'\nexec sleep 30\n`, { mode: 0o700 });
-  const accounts = createHarnessAccounts(accountProviders(() => claude), () => true);
+  await writeFile(claude, `#!/bin/sh\n[ "$1 $3 $4" = '--settings auth login' ] || exit 9\ncat '${output}'\nsleep 1\necho '${late}'\nexec sleep 30\n`, { mode: 0o700 });
+  const accounts = createHarnessAccounts(accountProviders(() => claude, join(root, 'state')), () => true);
   later(t, () => accounts.close());
   const { id } = await accounts.act('claude', 'owner', { action: 'start' }) as SignInStatus;
   return async (settled: (status: SignInStatus) => boolean) => {
@@ -165,12 +179,11 @@ test('a sign-in link of a shape not known ends the login and says where to sign 
 });
 
 test('Claude Code\'s own word for its login becomes the credential, and stays the account\'s detail', T, async t => {
-  const root = await mkdtemp(join(tmpdir(), 'pf-claude-method-'));
-  later(t, () => rm(root, { recursive: true, force: true }));
+  const { root, state } = claudeHome(t);
   const claude = join(root, 'claude');
   const answer = join(root, 'answer.json');
-  await writeFile(claude, `#!/bin/sh\n[ "$*" = 'auth status' ] || exit 9\ncat '${answer}'\n`, { mode: 0o700 });
-  const accounts = createHarnessAccounts(accountProviders(() => claude), () => true);
+  await writeFile(claude, `#!/bin/sh\ncase "$*" in *'auth status') ;; *) exit 9 ;; esac\ncat '${answer}'\n`, { mode: 0o700 });
+  const accounts = createHarnessAccounts(accountProviders(() => claude, state), () => true);
   later(t, () => accounts.close());
   for (const [authMethod, expected] of Object.entries({
     oauth_token: { credential: 'api-key', detail: 'oauth_token' }, 'claude.ai': { credential: 'login', detail: 'claude.ai' },
@@ -178,11 +191,16 @@ test('Claude Code\'s own word for its login becomes the credential, and stays th
     third_party: { credential: 'other', detail: 'third_party' }, none: { detail: 'none' }, toString: {}, 'fixture-secret': {},
   })) {
     await writeFile(answer, JSON.stringify({ loggedIn: true, authMethod }));
-    assert.deepEqual(await accounts.list('claude'), { accounts: [{ id: 'default', state: 'signed-in', ...expected }] }, authMethod);
+    const { state, credential, detail } = (await accounts.list('claude')).accounts[0]!;
+    assert.deepEqual({ state, ...(credential && { credential }), ...(detail && { detail }) }, { state: 'signed-in', ...expected }, authMethod);
   }
   // A token from the environment, a gateway's too, reads as oauth_token; only a sign-in names whose it is.
   for (const whose of [{ email: 'a@example.com' }, { subscriptionType: 'max' }]) {
     await writeFile(answer, JSON.stringify({ loggedIn: true, authMethod: 'oauth_token', ...whose }));
     assert.equal((await accounts.list('claude')).accounts[0]!.credential, 'login', JSON.stringify(whose));
   }
+  // One email can belong to several organizations: the account says which, and never whose email it is.
+  await writeFile(answer, JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', email: 'a@example.com', orgName: '研发组' }));
+  assert.deepEqual((await accounts.list('claude')).accounts[0], { id: 'default', name: '默认账号', state: 'signed-in', credential: 'login',
+    detail: 'claude.ai', organization: '研发组', inUse: true, can: ['rename'] });
 });

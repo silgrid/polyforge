@@ -1,45 +1,72 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { usePoll } from '@polyforge/ui/kit/browser';
-import { errorText, harnessFacts } from '@polyforge/contract';
-import type { AccountEntry, Harness, SignInAction, SignInStatus } from '@polyforge/contract';
+import { errorText, firstAccount, gatewayAccount, harnessFacts } from '@polyforge/contract';
+import type { AccountAction, AccountEntry, Harness, HarnessAccounts, SignInAction, SignInStatus } from '@polyforge/contract';
 import { readAccounts, readSignIn, updateSignIn } from './account-client.ts';
-import { HarnessQuotaPanel, QuotaAge, useHarnessQuota } from './HarnessQuota.tsx';
-import { Button, Empty, Icon, StatusBadge } from '@polyforge/ui/kit/components';
+import { QuotaAge, QuotaIntervalRow, QuotaMeters, useHarnessQuota } from './HarnessQuota.tsx';
+import { AddRow, Button, ConfirmActionDialog, Empty, GroupField, Icon, InlineAdd, RailMenu, RowForm, StatusBadge, useConfirmAction } from '@polyforge/ui/kit/components';
+import type { RailMenuItem } from '@polyforge/ui/kit/components';
+import { usePhone } from '../kit/mobile-shell.ts';
+import type { ConnectionUse } from '../kit/settings/connection-types.ts';
 import { connectionLost } from '@polyforge/ui/kit/browser';
 import { useReadAgain } from '@polyforge/ui/kit/browser';
 
 const stateLabels = { running: '等待你完成授权', done: '登录流程已结束', failed: '登录未完成', cancelled: '登录已取消' };
 const accountLabels = { 'signed-in': '已登录', 'signed-out': '未登录', unavailable: '不可用', unknown: '状态未知' };
 
+const switched = '正在跑的这一轮用原来的账号跑完，各会话从下一条消息起用新账号。';
+const nameCheck = (value: string) => value ? undefined : '请输入名字。';
+const MoreIcon = () => <Icon name="more" />;
+
+// Said once on this device: what a switch to the gateway may send there.
+const warnedKey = 'polyforge.gateway-warned';
+function warned() {
+  try { return globalThis.localStorage?.getItem(warnedKey) === '1'; } catch { return false; }
+}
+function setWarned() {
+  try { globalThis.localStorage?.setItem(warnedKey, '1'); } catch { /* storage denied: said again next time */ }
+}
+
+/** Stands for the account until the host answered. */
+const unread: { id: string } & Partial<AccountEntry> = { id: firstAccount };
+
 /**
- * A harness's account on the host, a block of the Harness page's 授权 section: its state, its sign-in and, where
- * harnessFacts says so, its sign-out; signed in, its quota (HarnessQuota.tsx) under a line of its own. The host says
- * what to do next: the page to open, a code to type there, a code to paste back. `hidden`: the page shows another
- * harness; the block stays mounted, so a sign-in in progress goes on (unmounting cancels it). `active`: the account is
- * read while it is shown, and again at each new `revision` (the page's 「刷新」). 「开始登录」 is the block's one primary while
- * signed out; signed in, 「重新登录」 is secondary, and in a sign-in under way 「提交」 leads.
+ * A harness's accounts on the host, the blocks that open the Harness page's 授权 section: each one's state, its sign-in
+ * and its quota (HarnessQuota.tsx). The host says what to do next in a sign-in: the page to open, a code to type there,
+ * a code to paste back. The panel stays mounted while the page shows another harness, so a sign-in in progress goes on
+ * (unmounting cancels it). `active`: the accounts are read while it is shown, and again at each new `revision` (the
+ * page's 「刷新」). 「开始登录」 is the block's one primary while signed out; signed in, 「重新登录」 is secondary, and in a sign-in
+ * under way 「提交」 leads.
+ *
+ * Where the harness keeps several (`several` of harnessFacts), the account alone reads as any other harness's; with a
+ * second one or a gateway each is a row by its name, the one in use marked, 「启用」 on the others, the rest in its 「⋯」.
+ * `connections` renders the harness's gateway and what adds one, with how the gateway stands among the accounts.
  */
-export function HarnessAccount({ harness, connected, device, active, hidden, onAuthenticated, revision: pageRevision = 0 }: {
+export function HarnessAccount({ harness, connected, device, active, onAuthenticated, revision: pageRevision = 0, connections }: {
   harness: Harness;
   connected: boolean;
   /** The page is a paired phone's: an account only the owner may touch is neither read nor changed. */
   device: boolean;
   active: boolean;
-  hidden?: boolean;
   onAuthenticated?: () => void;
   revision?: number;
+  connections?: (use?: ConnectionUse, add?: ReactNode) => ReactNode;
 }) {
   const { displayName: name, account: facts } = harnessFacts[harness];
-  const { signOut, ownerOnly } = facts || { signOut: false, ownerOnly: false };
+  const { signOut, ownerOnly, several } = facts || { signOut: false, ownerOnly: false, several: false };
   const enabled = connected && !(ownerOnly && device);
-  const [account, setAccount] = useState<AccountEntry>();
+  const [listed, setListed] = useState<HarnessAccounts>();
   const [revision, refresh] = useState(0);
   const [session, setSession] = useState<SignInStatus>();
+  // Whose sign-in `session` is, whose command failed and whose name is being changed; `switchedTo`: the one just taken into use.
+  const [signing, setSigning] = useState(firstAccount);
+  const [failed, setFailed] = useState({ on: '', message: '' });
+  const [renaming, setRenaming] = useState('');
+  const [switchedTo, setSwitchedTo] = useState('');
   const [pending, setPending] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [accountError, setAccountError] = useState('');
-  const [commandError, setCommandError] = useState('');
   const [pollError, setPollError] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
@@ -47,9 +74,13 @@ export function HarnessAccount({ harness, connected, device, active, hidden, onA
   const reportedLogin = useRef<string>(undefined);
   const busy = useRef(false);
   const alive = useRef(false);
-  const signedIn = account?.state === 'signed-in';
-  const keyed = signedIn && account.credential !== undefined && account.credential !== 'login';
-  const quota = useHarnessQuota(harness, enabled && active && signedIn, `${revision}/${pageRevision}`);
+  const phone = usePhone();
+  // As 「添加连接」 beside it adds its own.
+  const Add = phone ? InlineAdd : AddRow;
+  const removing = useConfirmAction<string>();
+  const warning = useConfirmAction();
+  const anySignedIn = Boolean(listed?.accounts.some(({ state }) => state === 'signed-in'));
+  const quota = useHarnessQuota(harness, enabled && active && anySignedIn, `${revision}/${pageRevision}`);
 
   function accept(status: SignInStatus) {
     sessionRef.current = status;
@@ -75,12 +106,12 @@ export function HarnessAccount({ harness, connected, device, active, hidden, onA
     if (!enabled || !active) return;
     const controller = new AbortController();
     setAccountError('');
-    void readAccounts(harness, controller.signal).then(({ accounts }) => {
-      if (!controller.signal.aborted) setAccount(accounts[0]);
+    void readAccounts(harness, controller.signal).then(next => {
+      if (!controller.signal.aborted) setListed(next);
     }).catch(error => {
       if (controller.signal.aborted) return;
       if (connectionLost(error)) return lost();
-      setAccount(undefined);
+      setListed(undefined);
       setAccountError(errorText(error));
     });
     return () => controller.abort();
@@ -105,16 +136,17 @@ export function HarnessAccount({ harness, connected, device, active, hidden, onA
     }
   }, enabled && runningId && !pending ? 900 : undefined, [enabled, runningId, pending], false);
 
-  async function command(action: SignInAction) {
-    if (!enabled || busy.current) return;
+  /** Asks the host and shows its answer; rejects with its refusal. */
+  async function send(action: SignInAction | AccountAction) {
     busy.current = true;
     setPending(true);
-    setCommandError('');
+    setFailed({ on: '', message: '' });
     if (action.action !== 'sign-out') setPollError(false);
     if (action.action === 'start') {
       sessionRef.current = undefined;
       setSession(undefined);
       setSubmitted(false);
+      setSigning(action.account ?? firstAccount);
     }
     if (action.action === 'input') setSubmitted(true);
     try {
@@ -122,14 +154,39 @@ export function HarnessAccount({ harness, connected, device, active, hidden, onA
       if (!alive.current) {
         if ('id' in status && status.state === 'running') void updateSignIn(harness, { action: 'cancel', id: status.id }).catch(() => {});
       } else if ('id' in status) accept(status);
-      else { setAccount(status.accounts[0]); quota.forget(); refresh(current => current + 1); onAuthenticated?.(); }
-    } catch (error) {
-      // The host's refusal says why; a request that never got an answer leaves the input's fate unknown.
-      if (alive.current) setCommandError(action.action === 'input' && error instanceof TypeError ? '无法确认输入是否送达，请刷新。' : errorText(error));
+      else {
+        setListed(status);
+        refresh(current => current + 1);
+        if (action.action === 'sign-out') quota.forget();
+        if (action.action === 'enable') setSwitchedTo(action.account);
+        if (action.action === 'sign-out' || action.action === 'enable') onAuthenticated?.();
+      }
+      return status;
     } finally {
       busy.current = false;
       if (alive.current) setPending(false);
     }
+  }
+
+  /** `on`: the account whose row says why it was refused. */
+  async function command(action: SignInAction | AccountAction, on = signing) {
+    if (!enabled || busy.current) return;
+    try { await send(action); } catch (error) {
+      // The host's refusal says why; a request that never got an answer leaves the input's fate unknown.
+      if (!alive.current) return;
+      setFailed({ on, message: action.action === 'input' && error instanceof TypeError ? '无法确认输入是否送达，请刷新。' : errorText(error) });
+      // Refused, the list here can be out of date: another page may have changed it.
+      refresh(current => current + 1);
+    }
+  }
+  // A harness with one account takes no account in its actions.
+  const of = (id: string) => id === firstAccount ? {} : { account: id };
+  const signInTo = (id: string) => command({ action: 'start', ...of(id) }, id);
+  const enable = (id: string) => command({ action: 'enable', account: id }, id);
+
+  async function add(accountName: string) {
+    const { accounts } = await send({ action: 'add', name: accountName }) as HarnessAccounts;
+    if (alive.current) void signInTo(accounts.at(-1)!.id);
   }
 
   function submit(event: FormEvent) {
@@ -141,51 +198,99 @@ export function HarnessAccount({ harness, connected, device, active, hidden, onA
     if (value) void command({ action: 'input', id: runningId, input: value });
   }
 
-  const status = !enabled ? '暂未接入' : accountError ? '无法读取' : !account ? '正在读取…' : keyed ? '使用密钥' : accountLabels[account.state];
-  const usable = enabled && account !== undefined && account.state !== 'unavailable';
-  const canInput = !submitted && Boolean(session?.input);
+  const { accounts = [], gateway } = listed ?? {};
+  const rows = accounts.length ? accounts : [unread];
+  /** Each account a row by its name; else the one there is, as a harness with one shows it. */
+  const many = rows.length > 1 || gateway !== undefined;
+  const locked = pending || Boolean(runningId);
   const progress = pending && !session ? '正在启动原生登录…' : runningId && submitted ? '已提交输入，正在等待 CLI 确认。' :
     runningId && !session?.link ? '正在等待官方授权链接…' : session ? stateLabels[session.state] : '';
+  const refreshQuota = quota.quota?.supported && <Button kind="icon" icon={<Icon name="refresh" />} aria-label={`刷新 ${name} 额度`} title="刷新额度"
+    busy={quota.pending} onClick={() => void quota.refresh()} />;
+  const quotaError = quota.error && <p className="pf-settings-error" role="alert">{quota.error}</p>;
+  const interval = (action?: ReactNode) => quota.quota?.supported && <QuotaIntervalRow quota={quota.quota} onInterval={quota.choose} action={action} />;
+  const using = <StatusBadge label="使用中" tone="blue" />;
+  const enableButton = (id: string, run: () => void) => <Button size={id === gatewayAccount ? 'small' : 'regular'} disabled={pending} onClick={run} aria-label={`启用 ${id === gatewayAccount ? gateway!.name
+    : rows.find(row => row.id === id)!.name}`}>启用</Button>;
+  /** What a row says under itself: that sessions change over with their next message, or why it was refused. */
+  const said = (id: string, inUse?: boolean) => <>
+    {inUse && switchedTo === id && <p className="pf-settings-muted" role="status">{switched}</p>}
+    {failed.on === id && <p className="pf-settings-error" role="alert">{failed.message}</p>}
+  </>;
 
-  const about = `官方 ${name} CLI${ownerOnly ? ' · 仅本机可操作' : ''}${account?.detail ? ` · ${account.detail}` : ''}`;
-  // A key has a balance or nothing: windows kept from a subscription used before are not its own.
-  const bare = keyed && !quota.quota?.accounts.default?.meters.some(({ type }) => type === 'balance');
-  const compact = enabled && signedIn && !bare;
-
-  return <section className="pf-settings-account" data-quota={compact || undefined} aria-label={`${name} 登录`} hidden={hidden}>
-    <div className="pf-settings-harness-line">
-      <div className="pf-settings-grow">
-        <div className="pf-settings-harness-connection-name"><strong title={compact && !quota.without ? about : undefined}>{name} 登录</strong>
-          <span role="status"><StatusBadge label={status} tone={signedIn && !keyed ? 'green' : undefined} /></span>
-          {compact && <QuotaAge quota={quota.quota} />}
-          {bare && <small>没有订阅额度</small>}
+  function block(account: typeof unread) {
+    const { id, state, inUse, can = [] } = account;
+    const signedIn = state === 'signed-in';
+    const keyed = signedIn && account.credential !== undefined && account.credential !== 'login';
+    const status = !enabled ? '暂未接入' : accountError ? '无法读取' : !state ? '正在读取…' : keyed ? '使用密钥' : accountLabels[state];
+    const usable = enabled && state !== undefined && state !== 'unavailable';
+    const title = many ? account.name! : `${name} 登录`;
+    const about = `官方 ${name} CLI${ownerOnly ? ' · 仅本机可操作' : ''}${account.detail ? ` · ${account.detail}` : ''}`;
+    const figures = quota.quota?.accounts[id];
+    /** The harness has no figures for this account, whose kind of login may be why. */
+    const without = quota.quota !== undefined && (!quota.quota.supported || figures?.status === 'unavailable');
+    // A key has a balance or nothing: windows kept from a subscription used before are not its own.
+    const bare = keyed && !figures?.meters.some(({ type }) => type === 'balance');
+    const compact = enabled && signedIn && !bare;
+    const own = signing === id;
+    const running = own && runningId;
+    const items: RailMenuItem[] = [
+      { label: '改名', run: () => setRenaming(id) },
+      ...(signedIn ? [{ label: '重新登录', disabled: locked, run: () => void signInTo(id) }] : []),
+      ...(can.includes('sign-out') ? [{ label: '退出登录', disabled: locked, run: () => void command({ action: 'sign-out', ...of(id) }, id) }] : []),
+      ...(can.includes('remove') ? [{ label: '移除', disabled: locked, danger: true, run: () => removing.ask(id) }] : []),
+    ];
+    return <section key={id} className="pf-set-block pf-settings-account" data-quota={compact && !many || undefined} data-row={many || undefined} aria-label={title}>
+      <div className="pf-settings-harness-line">
+        <div className="pf-settings-grow">
+          <div className="pf-settings-harness-connection-name"><span className="pf-account-name">
+            <strong title={many || (compact && !without) ? about : undefined}>{title}</strong>
+            {many && account.organization && <small title={account.organization}>· {account.organization}</small>}</span>
+            {many && inUse && using}
+            <span role="status"><StatusBadge label={status} tone={signedIn && !keyed ? 'green' : undefined} /></span>
+            {compact && <QuotaAge quota={quota.quota} id={id} />}
+            {bare && <small>没有订阅额度</small>}
+          </div>
+          {(many ? compact && without : !compact || without) && <p className="pf-settings-muted">{about}</p>}
         </div>
-        {(!compact || quota.without) && <p className="pf-settings-muted">{about}</p>}
+        <div className="pf-settings-actions">
+          {!many && <>
+            {compact && refreshQuota}
+            {signOut && signedIn && (!several || can.includes('sign-out')) && !running && <Button icon={<Icon name="key" />} disabled={!usable || pending}
+              onClick={() => void command({ action: 'sign-out' }, id)}>退出登录</Button>}
+          </>}
+          {many && can.includes('enable') && enableButton(id, () => void enable(id))}
+          {!(many && signedIn) && <Button icon={<Icon name="key" />} kind={signedIn || running || (many && !inUse) ? undefined : 'primary'}
+            disabled={!usable || locked} {...(compact && { 'aria-label': '重新登录', title: '重新登录', className: 'pf-quota-login' })}
+            onClick={() => void signInTo(id)}>{compact ? <span>重新登录</span> : signedIn && !keyed ? '重新登录' : '开始登录'}</Button>}
+          {many && <RailMenu button icon={MoreIcon} label={`${title} 更多操作`} items={items} />}
+        </div>
       </div>
-      <div className="pf-settings-actions">
-        {compact && quota.quota?.supported && <Button kind="icon" icon={<Icon name="refresh" />} aria-label={`刷新 ${name} 额度`} title="刷新额度"
-          busy={quota.pending} onClick={() => void quota.refresh()} />}
-        {signOut && signedIn && !runningId && <Button icon={<Icon name="key" />} disabled={!usable || pending}
-          onClick={() => void command({ action: 'sign-out' })}>退出登录</Button>}
-        <Button icon={<Icon name="key" />} kind={signedIn || runningId ? undefined : 'primary'}
-          disabled={!usable || pending || Boolean(runningId)} {...(compact && { 'aria-label': '重新登录', title: '重新登录', className: 'pf-quota-login' })}
-          onClick={() => void command({ action: 'start' })}>{compact ? <span>重新登录</span> : signedIn && !keyed ? '重新登录' : '开始登录'}</Button>
-      </div>
-    </div>
-    {compact && quota.error && <p className="pf-settings-error" role="alert">{quota.error}</p>}
-    {compact && quota.quota && <HarnessQuotaPanel quota={quota.quota} onInterval={quota.choose} />}
-    {!enabled && <Empty>{ownerOnly ? `请在主机电脑上操作 ${name} 登录` : `当前入口暂未接入 ${name} 登录`}</Empty>}
-    {account?.reason && <Empty>{account.reason}</Empty>}
-    {progress && <p className="pf-settings-muted" role="status">{progress}</p>}
-    {accountError && <p className="pf-settings-error" role="alert">{accountError}</p>}
-    {commandError && <p className="pf-settings-error" role="alert">{commandError}</p>}
-    {pollError && <p className="pf-settings-error" role="status">无法读取登录进度，正在重试。</p>}
-    {!submitted && session?.message && <pre className="pf-settings-panel pf-settings-terminal" aria-label={`${name} 登录步骤`}>
-      {session.message}
-      {session.link && <>{'\n'}<a href={session.link} target="_blank" rel="noreferrer noopener">{session.link}</a></>}
-      {session.code && <>{'\n设备码：'}<output className="pf-settings-account-code" aria-label="设备码">{session.code}</output></>}
-    </pre>}
-    {runningId && <form className="pf-settings-account-form" onSubmit={submit}>
+      {renaming === id && <RowForm label={`改名 ${title}`} submit="保存" values={{ name: title }} onClose={() => setRenaming('')}
+        onSave={async draft => { await send({ action: 'rename', account: id, name: draft.name }); setRenaming(''); }}>
+        <GroupField name="name" label="名字" layout="bare" maxLength={60} validate={nameCheck} />
+      </RowForm>}
+      {compact && !many && quotaError}
+      {compact && !without && <QuotaMeters account={figures} />}
+      {compact && !many && interval()}
+      {!enabled && <Empty>{ownerOnly ? `请在主机电脑上操作 ${name} 登录` : `当前入口暂未接入 ${name} 登录`}</Empty>}
+      {account.reason && <Empty>{account.reason}</Empty>}
+      {own && progress && <p className="pf-settings-muted" role="status">{progress}</p>}
+      {accountError && <p className="pf-settings-error" role="alert">{accountError}</p>}
+      {said(id, inUse)}
+      {own && pollError && <p className="pf-settings-error" role="status">无法读取登录进度，正在重试。</p>}
+      {own && !submitted && session?.message && <pre className="pf-settings-panel pf-settings-terminal" aria-label={`${name} 登录步骤`}>
+        {session.message}
+        {session.link && <>{'\n'}<a href={session.link} target="_blank" rel="noreferrer noopener">{session.link}</a></>}
+        {session.code && <>{'\n设备码：'}<output className="pf-settings-account-code" aria-label="设备码">{session.code}</output></>}
+      </pre>}
+      {running && signInForm(running)}
+    </section>;
+  }
+
+  function signInForm(id: string) {
+    const canInput = !submitted && Boolean(session?.input);
+    return <form className="pf-settings-account-form" onSubmit={submit}>
       {canInput && <>
         <label htmlFor={inputId}>一次性授权输入</label>
         <p className="pf-settings-muted">按 CLI 提示完成授权，仅在要求输入时提交。</p>
@@ -198,9 +303,38 @@ export function HarnessAccount({ harness, connected, device, active, hidden, onA
         </>}
         <Button disabled={pending} onClick={() => {
           if (input.current) input.current.value = '';
-          void command({ action: 'cancel', id: runningId });
+          void command({ action: 'cancel', id });
         }}>取消登录</Button>
       </div>
-    </form>}
-  </section>;
+    </form>;
+  }
+
+  const gatewayUse: ConnectionUse | undefined = gateway && {
+    badge: gateway.inUse && using,
+    action: gateway.can.includes('enable') && enableButton(gatewayAccount, () => warned() ? void enable(gatewayAccount) : warning.ask(true)),
+    note: <>{!gateway.inUse && !gateway.can.includes('enable') && <p className="pf-settings-muted">密钥还没存好，重新填写后才能启用。</p>}
+      {said(gatewayAccount, gateway.inUse)}</>,
+  };
+  const removed = rows.find(({ id }) => id === removing.subject)?.name;
+  return <>
+    {rows.map(block)}
+    {gateway?.manual && <section className="pf-set-block pf-settings-account" data-row aria-label={gateway.name}>
+      <div className="pf-settings-harness-line">
+        <div className="pf-settings-grow">
+          <div className="pf-settings-harness-connection-name"><strong>{gateway.name}</strong>{gatewayUse?.badge}</div>
+          <p className="pf-settings-muted">手工写在 {name} 设置文件或主机环境变量里的登录</p>
+        </div>
+        <div className="pf-settings-actions">{gatewayUse?.action}</div>
+      </div>
+      {gatewayUse?.note}
+    </section>}
+    {many && anySignedIn && quota.quota && <div className="pf-set-block pf-settings-account pf-quota-shared">{interval(refreshQuota)}{quotaError}</div>}
+    {connections?.(gatewayUse, several && listed && <Add label="添加账号" values={{ name: '' }} disabled={!enabled || locked} onSave={draft => add(draft.name)}>
+      <GroupField name="name" label="名字" placeholder="例如 工作账号" layout={phone ? undefined : 'bare'} maxLength={60} validate={nameCheck} />
+    </Add>)}
+    <ConfirmActionDialog action={removing} title={`移除「${removed}」？`} confirmLabel="移除" points={['只从列表里摘掉，不退出登录，也不删数据。', '想再用它，要重新添加并登录。']}
+      onConfirm={id => send({ action: 'remove', account: id })} />
+    <ConfirmActionDialog action={warning} title={`改用「${gateway?.name}」？`} confirmLabel="启用" danger={false} points={[`以前的对话、代码和项目记忆可能会发给${gateway?.manual ? '它连的服务' : '这个网关'}。`]}
+      onConfirm={async () => { await send({ action: 'enable', account: gatewayAccount }); setWarned(); }} />
+  </>;
 }

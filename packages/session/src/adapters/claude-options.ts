@@ -27,9 +27,9 @@ export function claudeCatalog(value: unknown): Catalog | null {
   return { models };
 }
 
-/** The model catalog of a standalone initialize; null when Claude did not answer one. */
-export function probeClaudeCatalog(executable: string, cwd: string, env: NodeJS.ProcessEnv): Promise<Catalog | null> {
-  return probeClaude(executable, cwd, env, claudeCatalog);
+/** The model catalog of a standalone initialize, started with `args` too; null when Claude did not answer one. */
+export function probeClaudeCatalog(executable: string, args: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<Catalog | null> {
+  return probeClaude(executable, args, cwd, env, claudeCatalog);
 }
 
 /**
@@ -37,17 +37,17 @@ export function probeClaudeCatalog(executable: string, cwd: string, env: NodeJS.
  * from a standalone initialize: Claude answers it before any message (measured on 2.1.329). Those the palette never
  * offers are left out (claudeCommands; which ones only a terminal runs is not known yet). null when it did not answer.
  */
-export function probeClaudeCommands(executable: string, cwd: string, env: NodeJS.ProcessEnv): Promise<SessionCommand[] | null> {
-  return probeClaude(executable, cwd, env, reply => {
+export function probeClaudeCommands(executable: string, args: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<SessionCommand[] | null> {
+  return probeClaude(executable, args, cwd, env, reply => {
     const commands = record(reply)?.commands;
     return Array.isArray(commands) ? claudeCommands(sessionCommands(commands)) : null;
   });
 }
 
 // Standalone discovery only writes initialize and uses no session persistence.
-function probeClaude<T>(executable: string, cwd: string, env: NodeJS.ProcessEnv, read: (reply: unknown) => T | null): Promise<T | null> {
+function probeClaude<T>(executable: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, read: (reply: unknown) => T | null): Promise<T | null> {
   return new Promise(resolve => {
-    const child = openClaude(executable, ['--no-session-persistence', '--permission-prompts', 'none'], cwd, env, true);
+    const child = openClaude(executable, ['--no-session-persistence', '--permission-prompts', 'none', ...args], cwd, env, true);
     let bytes = 0;
     let done = false;
     const id = 'workstation-catalog';

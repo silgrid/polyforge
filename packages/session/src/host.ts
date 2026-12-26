@@ -3,7 +3,7 @@ import { catalogModel, contextUsage, readPicks, sameModel, subagentWorktree } fr
 import type { BackgroundTask, Catalog, DebugSessionRow, Harness, HarnessPicks, SessionCommand, SessionCommands, SessionHold } from '@polyforge/contract';
 import { allowAll, compileClaudeSession, sameAccess } from './access/index.ts';
 import type { Access } from './access/index.ts';
-import { DeliveryRefused, turnMark, usageReadyMark } from './adapters/types.ts';
+import { accountNotice, DeliveryRefused, turnMark, usageReadyMark } from './adapters/types.ts';
 import type { AccessCapability, Adapter, ImageAttachment, InputSource, NextDispatchInput, Runtime } from './adapters/types.ts';
 import { authorizedCwd } from '@polyforge/settings/service';
 import { toolImages } from './history-images.ts';
@@ -64,6 +64,7 @@ export type HostReservation =
   | { outcome: 'accepted'; token: string; start(onCommitted?: () => void): Promise<void> }
   | { outcome: 'deferred'; reason: string; detail: string }
   | { outcome: 'refused'; reason: string; detail: string };
+type KeptRead<T> = { result: Promise<T | null>; account: string | undefined; expiresAt: number };
 type Dialog = { nativeId: string; event: Data; expiresAt?: number };
 /** `seq`: the event's place in the session's journal; a watch's replay of the session's state comes without one. */
 type Listener = (event: Data, seq?: number) => void;
@@ -120,8 +121,8 @@ export class SessionHost {
   /** The token of the just-finished turn: its trailing duplicate settlement may publish without settling again. */
   private lastTurnToken?: string;
   private settledBoundaryToken?: string;
-  private catalogRead?: { result: Promise<Catalog | null>; expiresAt: number };
-  private commandRead?: { result: Promise<SessionCommand[] | null>; expiresAt: number };
+  private catalogRead?: KeptRead<Catalog>;
+  private commandRead?: KeptRead<SessionCommand[]>;
   private forkLock?: { changed: boolean };
   private closed = false;
   private exiting = false;
@@ -283,12 +284,18 @@ export class SessionHost {
   }
 
   private catalog(): Promise<Catalog | null> {
-    if (this.catalogRead && this.catalogRead.expiresAt > Date.now()) return this.catalogRead.result;
-    const result = this.adapter.catalog?.(this.session.cwd).catch(() => null) ?? Promise.resolve(null);
-    const cached = { result, expiresAt: Infinity };
-    this.catalogRead = cached;
-    void result.then(value => { cached.expiresAt = value ? Date.now() + 30_000 : 0; });
-    return result;
+    this.catalogRead = this.keptRead(this.catalogRead, async () => await this.adapter.catalog?.(this.session.cwd) ?? null);
+    return this.catalogRead.result;
+  }
+
+  /** A read is kept 30 s while the account stays the same, a failure is not. */
+  private keptRead<T>(kept: KeptRead<T> | undefined, read: () => Promise<T | null>): KeptRead<T> {
+    const account = this.adapter.account?.().key;
+    if (kept && kept.account === account && kept.expiresAt > Date.now()) return kept;
+    const result = read().catch(() => null);
+    const next = { result, account, expiresAt: Infinity };
+    void result.then(value => { next.expiresAt = value ? Date.now() + 30_000 : 0; });
+    return next;
   }
 
   /** Settings that shape the catalog (connections, models, defaults, Harness installs, logins) changed: read it again. */
@@ -298,7 +305,7 @@ export class SessionHost {
 
   /**
    * What the composer's 「/」 palette lists besides the page's own commands (POST /api/agent/<id> {type: 'get_commands'}).
-   * An adapter that reads them without a session (Claude) describes them (a list read is kept 30 s, a failure is not),
+   * An adapter that reads them without a session (Claude) describes them (keptRead),
    * and a live runtime's own list then says which of them the session has; neither read is 502. Otherwise the session's
    * runtime is asked (Pi's get_commands), started as 恢复 starts it, and a message or model change sent during that
    * start waits for it (prompt, configureHarness). Butler sessions run none of the Harness's
@@ -309,12 +316,7 @@ export class SessionHost {
     if (this.session.kind) return { commands: [], unavailable: noHarnessCommands };
     let commands: SessionCommand[];
     if (this.adapter.commands) {
-      if (!this.commandRead || this.commandRead.expiresAt <= Date.now()) {
-        const result = this.adapter.commands(this.session.cwd).catch(() => null);
-        const cached = { result, expiresAt: Infinity };
-        this.commandRead = cached;
-        void result.then(value => { cached.expiresAt = value ? Date.now() + 30_000 : 0; });
-      }
+      this.commandRead = this.keptRead(this.commandRead, () => this.adapter.commands!(this.session.cwd));
       const [described, live] = await Promise.all([this.commandRead.result, this.slot?.runtime?.commands?.().catch(() => undefined)]);
       if (!described && !live) throw failure(502, '未能读取 Claude 的命令列表。', { accepted: false });
       const descriptions = new Map(described?.map(command => [command.name, command.description]));
@@ -779,6 +781,7 @@ export class SessionHost {
     turn.writePending = true;
     turn.buffered = [];
     try {
+      if (slot.runtime) slot = await this.onAccountInUse(slot, slot.runtime, turn);
       const runtime = slot.runtime ?? await (slot.starting ?? this.start(slot, stateDir));
       const ahead = preface && await preface();
       if (this.slot !== slot || this.turn !== turn) throw failure(409, 'Session is not running.', { accepted: false, reason: 'not-running' });
@@ -824,6 +827,26 @@ export class SessionHost {
       this.dispatching = false;
       this.onIdle?.();
     }
+  }
+
+  /**
+   * The slot the prompt goes to: `slot`, whose `runtime` is on the account in use or has background work that a stop would
+   * end, else a new one, once that runtime has exited. The prompt holds the session (`turn`) meanwhile.
+   */
+  private async onAccountInUse(slot: RuntimeSlot, runtime: Runtime, turn: Turn): Promise<RuntimeSlot> {
+    const note = (text: string) =>
+      this.publish(this.recordMessage(this.stamp({ type: 'message_end', message: accountNotice(text) }, randomUUID())));
+    if (!this.adapter.account || this.adapter.account().key === runtime.account) return slot;
+    if (runtime.permissionsBusy?.()) {
+      note('后台任务还在跑，这条先用原来的账号');
+      return slot;
+    }
+    this.slot = undefined;
+    this.endBackground();
+    await this.closeRuntime(runtime);
+    if (this.closed || this.turn !== turn) throw failure(409, 'Session is not running.', { accepted: false, reason: 'not-running' });
+    note(`已改用「${this.adapter.account().name}」`);
+    return this.slot ?? {};
   }
 
   /** Replays the events held while the prompt write was in flight, in arrival order. */

@@ -108,21 +108,23 @@ test('account status requires the owner cookie and projects only recognized stat
   const signedOut = await api(statusPath, cookie);
   assert.equal(signedOut.code, 200);
   assert.equal(signedOut.cache, 'no-store');
-  assert.deepEqual(signedOut.body, { accounts: [{ id: 'default', state: 'signed-out', detail: 'none' }] });
+  const row = { id: 'default', name: '默认账号' }, used = { inUse: true, can: ['rename'] };
+  assert.deepEqual(signedOut.body, { accounts: [{ ...row, state: 'signed-out', detail: 'none', ...used }] });
   process.env[fixtureMode] = 'signed-in';
   assert.deepEqual((await api(statusPath, cookie)).body,
-    { accounts: [{ id: 'default', state: 'signed-in', credential: 'api-key', detail: 'oauth_token' }] });
+    { accounts: [{ ...row, state: 'signed-in', credential: 'api-key', detail: 'oauth_token', can: ['enable', 'rename', 'sign-out'] }],
+      gateway: { id: 'gateway', name: '现有配置', manual: true, inUse: true, can: [] } });
   process.env[fixtureMode] = 'secret-method';
-  assert.deepEqual((await api(statusPath, cookie)).body, { accounts: [{ id: 'default', state: 'signed-in' }] });
+  assert.deepEqual((await api(statusPath, cookie)).body.accounts, [{ ...row, state: 'signed-in', can: ['enable', 'rename', 'sign-out'] }]);
   for (const mode of ['invalid-status', 'large-status']) {
     process.env[fixtureMode] = mode;
     const { body, raw } = await api(statusPath, cookie);
-    assert.deepEqual(body, { accounts: [{ id: 'default', state: 'unknown', reason: '无法读取 Claude 账号状态。' }] });
+    assert.deepEqual(body, { accounts: [{ ...row, state: 'unknown', reason: '无法读取 Claude 账号状态。', ...used }] });
     assert.doesNotMatch(raw, /fixture-secret/);
   }
   process.env.PF_STATION_CLAUDE = join(root, 'missing');
   assert.deepEqual((await api(statusPath, cookie)).body,
-    { accounts: [{ id: 'default', state: 'unavailable', reason: '主机未找到可用的 Claude Code。' }] });
+    { accounts: [{ ...row, state: 'unavailable', reason: '主机未找到可用的 Claude Code。', ...used }] });
 });
 
 test('fixed login PTY displays only the official link and accepts one private code from its owner', async t => {
@@ -204,7 +206,7 @@ test('cancel, workstation logout, and shutdown reap the native login child', asy
 
 /** Claude Code's account without a station, for a deadline of its own. */
 function accountFor(timeout?: number) {
-  const accounts = createHarnessAccounts(accountProviders(() => process.env.PF_STATION_CLAUDE), () => true, timeout);
+  const accounts = createHarnessAccounts(accountProviders(() => process.env.PF_STATION_CLAUDE, join(process.env.HOME!, 'state')), () => true, timeout);
   return {
     get: (owner: string, id: string) => accounts.signIn('claude', owner, id),
     action: (owner: string, body: Record<string, unknown>) => accounts.act('claude', owner, body) as Promise<SignInStatus>,

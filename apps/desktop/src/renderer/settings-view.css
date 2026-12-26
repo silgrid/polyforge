@@ -408,8 +408,8 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings[data-phone] :is(.pf-inline-range-reset, .pf-inline-revert) { width: var(--phone-button); height: var(--phone-button); }
 .pf-settings[data-phone] .pf-inline-add-button { min-height: var(--phone-button); }
 /* The other finger targets of the pages: a fold's summary (详情, a catalog), a list's rows. */
-.pf-settings[data-phone] :is(.pf-settings-list-row, .pf-settings-harness-list button, summary) { min-height: 44px; }
-.pf-settings[data-phone] summary { padding-block: 12px; }
+.pf-settings[data-phone] :is(.pf-settings-list-row, .pf-settings-harness-list button, summary:not(.desktop-button)) { min-height: 44px; }
+.pf-settings[data-phone] summary:not(.desktop-button) { padding-block: 12px; }
 /* What a desktop shows on hover only, shown on a phone: a subagent type's model in full, the folder a project is taken by. */
 .pf-settings[data-phone] .pf-subagent-type-badge { white-space: normal; overflow-wrap: anywhere; }
 .pf-settings[data-phone] .pf-settings-taken[title]::after { content: ' · ' attr(title); }

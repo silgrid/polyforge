@@ -313,7 +313,7 @@ function ProcessFold({ id, label, wake, now, defaultOpen, reveal, children, afte
 /** A row of the transcript: a message (rendered once its turn says whether it shows its model), a call, or a node. */
 type Row = {
   node?: ReactNode; message?: { value: Message; index: number }; run?: ToolRun; notice?: HistoryNotice; role?: Message['role'] | 'notice'; key?: string;
-  timestamp?: number; tool?: boolean; model?: ModelRef; compaction?: boolean; error?: boolean; silent?: boolean; thinking?: boolean;
+  timestamp?: number; tool?: boolean; model?: ModelRef; compaction?: boolean; error?: boolean; account?: boolean; silent?: boolean; thinking?: boolean;
   pending?: boolean; failed?: boolean;
 };
 
@@ -339,7 +339,7 @@ function answerView(value: Message) {
  */
 export type MessageLook = { switched: boolean; final: boolean };
 
-const noticeSource = { background_task: '后台任务', subagent: '子 Agent', compaction: '上下文', wake: '', error: '模型错误' };
+const noticeSource = { background_task: '后台任务', subagent: '子 Agent', compaction: '上下文', wake: '', error: '模型错误', account: '账号' };
 
 /** The card that started background work `id`: the one whose sub-agent has that id, or whose result names it. */
 export type NoticeTarget = (id: string) => ToolRun | undefined;
@@ -361,6 +361,7 @@ function noticeTitle(text: string, target?: NoticeTarget): { title: string; labe
 
 function NoticeRow({ notice, target, onLocate }: { notice: HistoryNotice; target?: NoticeTarget; onLocate?: (key: string) => void }) {
   const [open, setOpen] = useState(false);
+  if (notice.source === 'account') return <p className="session-account-note">{notice.text}</p>;
   const parsed = parseNotice(notice.text);
   const work = parsed && parsed.kind !== 'compaction' ? parsed : undefined;
   const { title, card } = noticeTitle(notice.text, target);
@@ -533,7 +534,7 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
         node: <RowView key={`notice:${notice.entryId}`} row={{ kind: 'notice', notice }} render={savedRows} />,
         notice, role: 'notice' as const, key: notice.entryId, timestamp: notice.timestamp,
         ...(noticeFailed(notice) ? { failed: true } : {}),
-        ...(notice.source === 'compaction' ? { compaction: true } : notice.source === 'error' ? { error: true } : {}),
+        ...(notice.source === 'compaction' ? { compaction: true } : notice.source === 'error' ? { error: true } : notice.source === 'account' ? { account: true } : {}),
       } }];
     }),
   ].sort((a, b) => a.at - b.at);
