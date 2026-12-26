@@ -46,7 +46,7 @@ export function TurnRail({ turns, seeking, targetPrefix, rail, thread, follow, t
       if (document.getElementById(`${targetPrefix}-${turns[loaded[middle]!]!.key}`)!.getBoundingClientRect().top <= edge) low = middle + 1;
       else high = middle;
     }
-    return low < loaded.length ? turns[Math.max(0, loaded[low]! - 1)]!.key : undefined;
+    return turns[Math.max(0, (loaded[low] ?? turns.length) - 1)]!.key;
   }
 
   // A new turn is the one read by a reader at the bottom, also in a thread too short to scroll.

@@ -1405,6 +1405,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         ...(sent.editing !== undefined && { editOf: sent.editing }) } }),
     }));
     follow.current = true;
+    setSeeking(undefined);
     setError('');
     setPaused(false);
     if (direct) return go({ requestId, text, images, phase: 'sending', restore, ...(sent.editing !== undefined && { editOf: sent.editing }) });
@@ -1430,6 +1431,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     const requestId = randomUuid();
     const restore: PendingDraft = { draft: text, attachments: [], references: [] };
     follow.current = true;
+    setSeeking(undefined);
     setError('');
     if (!delivery && free && !offline && canSubmit) {
       const message: PendingSend = { requestId, text, images: [], phase: 'sending', restore };
@@ -1711,6 +1713,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     const el = thread.current;
     if (!el) return;
     follow.current = true;
+    setSeeking(undefined);
     setUnseen(false);
     el.scrollTo({ top: el.scrollHeight, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
@@ -1902,7 +1905,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     if (!el || !target) return;
     setSeeking(undefined);
     setTurnTarget(key);
-    target.focus({ preventScroll: true });
+    // A read of seconds may end while the reader types.
+    if (!seeking || document.activeElement !== input.current) target.focus({ preventScroll: true });
     // Not scrollIntoView, which would scroll the frames around the thread too. The message's own frame shows whole.
     el.scrollTop += target.getBoundingClientRect().top - el.getBoundingClientRect().top - 4;
     // Its own scroll event finds the thread where this left it: the turn asked for stays the current one.

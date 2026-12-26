@@ -18,6 +18,9 @@ async function send(page: Page, request: APIRequestContext, text: string, row: s
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(thread(page).locator(`[data-message-key="entry-${row}"]`)).toBeVisible();
 }
+/** The page watches the session's stream. */
+const watched = (request: APIRequestContext) =>
+  expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain(id);
 const scroll = async (page: Page, by: number) => {
   await thread(page).evaluate((el, by) => { el.scrollTop += by; }, by);
   await settle(page);
@@ -65,6 +68,60 @@ test('a click while an earlier page is on its way reads up to the turn after it'
   expect(state.requests.slice(0, 2)).toEqual(['?tail=50&before=row-460', `?tail=50&before=row-410&from=${rowOf(3)}`]);
 });
 
+test('a turn on the page already on its way is not asked for again', async ({ page, request }) => {
+  const { state, release } = await openList(page, request);
+  state.mode = 'hold';
+  await thread(page).evaluate(el => { el.scrollTop = 0; });
+  await expect.poll(() => state.requests).toEqual(['?tail=50&before=row-460']);
+  await marker(page, 37).click();
+  await expect(marker(page, 37)).toHaveAttribute('aria-busy', 'true');
+  await release();
+  await expectJumped(page, 37);
+  await settle(page);
+  expect(state.requests.filter(search => search.includes('from='))).toEqual([]);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+for (const [name, act, last] of [
+  ['going back to the latest message', async (page: Page) => {
+    await scroll(page, -700);
+    await page.getByRole('button', { name: '回到最新消息', exact: true }).click();
+  }, count],
+  ['sending a message', (page: Page, request: APIRequestContext) => send(page, request, '再查一处', 'row-480'), count + 1],
+] as const) test(`${name} calls off the jump`, async ({ page, request }) => {
+  const { state, release } = await openList(page, request);
+  state.mode = 'hold';
+  await marker(page, 3).click();
+  await expect.poll(() => state.requests).toHaveLength(1);
+  await act(page, request);
+  await expect(marker(page, 3)).not.toHaveAttribute('aria-busy', 'true');
+  const left = () => thread(page).evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight);
+  await expect.poll(left).toBeLessThan(2);
+  await release();
+  // What was read joins above, the reader where they are.
+  await expect(message(page, 3)).toBeAttached();
+  await settle(page);
+  expect(await left()).toBeLessThan(80);
+  await expect(message(page, 3)).not.toHaveAttribute('data-selected', 'true');
+  await expect(marker(page, last)).toHaveAttribute('aria-current', 'location');
+});
+
+test('a jump after a read leaves the message box its focus', async ({ page, request }) => {
+  const { state, release } = await openList(page, request);
+  state.mode = 'hold';
+  await marker(page, 3).click();
+  await expect.poll(() => state.requests).toHaveLength(1);
+  const box = page.getByLabel('消息', { exact: true });
+  await box.click();
+  await page.keyboard.type('写到');
+  await release();
+  await atTop(page, 3);
+  await expectCurrent(page, 3);
+  await expect(box).toBeFocused();
+  await page.keyboard.type('一半');
+  await expect(box).toHaveValue('写到一半');
+});
+
 test('a failed read puts the marker back', async ({ page, request }) => {
   const { state } = await openList(page, request);
   state.mode = 'fail';
@@ -79,7 +136,7 @@ test('a failed read puts the marker back', async ({ page, request }) => {
 
 test('a page that no longer joins puts the marker back', async ({ page, request }) => {
   const { state, release } = await openList(page, request, { running: true });
-  await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain(id);
+  await watched(request);
   await settle(page);
   state.mode = 'hold';
   await marker(page, 3).click();
@@ -172,6 +229,17 @@ test('the big marker follows the reading', async ({ page, request }) => {
   await expect.poll(() => under(page, 11)).toBe(20);
   await expectCurrent(page, 11);
   await page.getByRole('button', { name: '回到最新消息', exact: true }).click();
+  await expectCurrent(page, count);
+});
+
+test('a new turn leaves the big marker with a reader further up', async ({ page, request }) => {
+  await openList(page, request, { running: true });
+  await watched(request);
+  await scroll(page, -700);
+  await expectCurrent(page, count);
+  await emit(request, id, { type: 'message_end', message: { ...words('user', '别处来的一句'), entryId: 'row-480' } });
+  await expect(markers(page)).toHaveCount(count + 1);
+  await settle(page);
   await expectCurrent(page, count);
 });
 

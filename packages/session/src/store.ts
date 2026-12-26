@@ -17,7 +17,7 @@ import { allowAll, sameAccess } from './access/index.ts';
 import type { Access } from './access/index.ts';
 import { storedAccess } from './permissions.ts';
 import { workflowAccess } from './workflow.ts';
-import { boundedText, toolTexts, unpaired } from './tool-projection.ts';
+import { boundedText, toolTexts } from './tool-projection.ts';
 
 export type Harness = CandidateHarness;
 export type Session = {
@@ -580,7 +580,7 @@ export class SessionStore {
       const row = parseRow(line);
       if (!('message' in row) || row.message.role !== 'user') return;
       const text = row.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
-      turns.push({ entryId: row.id, text: unpaired(text.slice(0, turnTextLimit)) });
+      turns.push({ entryId: row.id, text: text.slice(0, turnTextLimit) });
     }));
     return turns;
   }

@@ -16,7 +16,7 @@ const subagentResultLimit = 1_024;
 const privateKey = /^(env|environment|headers)$|password|passwd|secret|token|api[-_]?key|authorization|credential|cookie/i;
 const steps: readonly [number, number][] = [[400, 50], [200, 50], [100, 30], [48, 20], [24, 10], [12, 5]];
 
-export const unpaired = (text: string) => text.replace(/[\uD800-\uDBFF]$/u, '');
+const unpaired = (text: string) => text.replace(/[\uD800-\uDBFF]$/u, '');
 const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 export const validToolName = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && value.length <= 512 && !/[\u0000-\u001f]/.test(value);
