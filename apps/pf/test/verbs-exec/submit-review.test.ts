@@ -88,6 +88,9 @@ test('--session takes a draft without a review or an analysis; its acceptance is
   assert.equal(refused.code, 1);
   assert.match(refused.stderr, /has no acceptance section/);
   assert.deepEqual(none.writes(), []);
+  const plain = await fixture(t, ticket('draft', { bundle_name: null, content: '' }), claim);
+  assert.match((await plain.pf('submit', 'pf-42', '--session')).stderr, /has no acceptance section/);
+  assert.deepEqual(plain.writes(), []);
 });
 
 test("--adopt-capsule binds the chain's lane to a draft and claims it, no review asked", T, async (t) => {

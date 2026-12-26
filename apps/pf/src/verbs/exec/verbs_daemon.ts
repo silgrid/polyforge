@@ -3,6 +3,7 @@ import { constants } from 'node:os';
 import { resolve } from 'node:path';
 import { normalizeModels } from '@polyforge/settings';
 import { GoRawJSON } from '@polyforge/kernel';
+import { sessionLane } from '@polyforge/contract';
 import { api, cli as cliT, decode, encodeDocument, ERROR_CODES, OrderedObject, rawMembers, replyString, wistatus } from '@polyforge/contract/host';
 import { asPfError, PfError, WrappedError } from '@polyforge/kernel';
 import { answer, hubWrapNoBundle, ownerMessageLine, ParkError, stationToken, type AnswerInput, type AnswerResult } from '@polyforge/execution';
@@ -33,7 +34,7 @@ const laneRule = (cli: CliContext): LaneRequires => (...lane) => cli.requiresAcc
 export const submitVerb: Verb = {
   usage: 'pf submit <id> [--priority low|normal|high|urgent] [--models <harness>:<model>[:<effort>],...] [--allow-no-acceptance] [--approve] [--adopt-capsule <chain.bundle>] [--session]',
   setup(fs) {
-    fs.bool('session', false, 'take the work item to running for this session to work by hand: this host holds the claim and runs no lane; close it with pf wrap <id>, write its run notes with pf step note --wi <id>');
+    fs.bool('session', false, 'take the work item to running for this session to work by hand: this host holds the claim and runs no lane; a ticket with no workflow is named session, one with a workflow keeps its name; close it with pf wrap <id>, write its run notes with pf step note --wi <id>');
     fs.string('adopt-capsule', '', "continue the exported capsule chain <chain.bundle> (a git bundle create --all of a work item's hub repo) as this queued registration ticket: the local daemon stages it, the ticket is bound to the chain's lane when it has none, and the claim grafts the chain in and resumes where it stopped (the acceptance check and the plan review do not apply)");
     fs.bool('allow-no-acceptance', false, 'submit an execution ticket whose content lists no acceptance criterion (under `## Acceptance` or `## 验收`) on a lane that requires acceptance; without it such a ticket is refused (a draft whose plan is not reviewed is refused either way)');
     fs.bool('approve', false, "record a maintainer's approval of an AI-started ticket (source ai) on its move to ready — only when the owner has said so");
@@ -76,7 +77,7 @@ function sessionClaim(source: string) {
 }
 
 /**
- * `pf submit <id> --session`: the owner's session works the work item by hand. The acceptance check, then the station moves it to ready when it is still in preparation and claims it; nothing runs a lane for it.
+ * `pf submit <id> --session`: the owner's session works the work item by hand. The acceptance check, then the station names a ticket with no workflow the main session's, moves it to ready when it is still in preparation and claims it; nothing runs a lane for it.
  */
 async function submitSession(cli: CliContext, id: string, noAcceptance: boolean, approve: boolean): Promise<void> {
   if (cli.step !== '') {
@@ -84,7 +85,7 @@ async function submitSession(cli: CliContext, id: string, noAcceptance: boolean,
   }
   const ctx = await cli.opContext();
   const { name, wi } = await submitPrecheck(ctx.hub, id);
-  if (wi !== null && !noAcceptance) await submitAcceptanceCheck(wi, name, laneRule(cli));
+  if (wi !== null && !noAcceptance) await submitAcceptanceCheck({ ...wi, bundle_name: wi.bundle_name || sessionLane }, name, laneRule(cli));
   let raw: RawJSON;
   try {
     raw = await d.sessionClaim(ctx.engine, id, ctx.identity.user, approve);

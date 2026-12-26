@@ -57,6 +57,10 @@ class FakeHub {
   async patchWorkItem(id: string, body: any): Promise<Buffer | null> {
     this.calls.push({ op: 'patch', arg: { id, ...body } });
     if (typeof body.content === 'string') this.content = body.content;
+    if (body.bundle_name !== undefined) {
+      this.bundle = body.bundle_name;
+      this.updatedAt = '2026-12-07T09:00:01Z';
+    }
     // as the AIHub settles it: a dead predecessor sends a ticket just made ready to needs_owner
     if (body.transition) this.status = body.transition.to === 'ready' && this.dead.length > 0 ? 'needs_owner' : body.transition.to;
     return null;
@@ -205,17 +209,36 @@ test('a draft or waiting ticket moves to ready first, its edges before, an appro
 const blocked = () => new AihubError('CORE-409', 'unfinished blocker', new GoRawJSON('{"reason":"DEPENDENCY_BLOCKED"}'));
 const heldBack = () => new AihubError('CORE-409', 'component alpha:core is taken by alpha#3 (running)', new GoRawJSON('{"reason":"CLAIM_HELD"}'));
 
-test('a ticket with no workflow is refused as AIHub refuses it, before it moves', T, async (t) => {
-  for (const status of ['draft', 'needs_owner']) {
-    const { dir, hub, make } = await setup(t);
+test("a ticket with no workflow is claimed as the main session's", T, async (t) => {
+  for (const status of ['draft', 'needs_owner', 'ready']) {
+    const { hub, make } = await setup(t);
     Object.assign(hub, { status, bundle: null });
     const s = make();
-    await assert.rejects(s.claim('alpha#1'), (e: any) => e.code === 'CORE-409' && JSON.parse(e.extra.text).reason === 'NOT_CLAIMABLE');
-    assert.equal(hub.status, status);
-    assert.deepEqual(new Set(hub.ops()), new Set(['get']));
-    assert.equal(s.holds('wi_1') || s.taking('wi_1'), false);
-    await assert.rejects(onDisk(dir), /ENOENT/);
+    assert.equal((await s.claim('alpha#1')).state, ClaimHeld);
+    assert.deepEqual([hub.status, hub.bundle], ['running', sessionLane]);
+    const named = { id: 'wi_1', expected_updated_at: '2026-12-07T09:00:00Z', bundle_name: sessionLane };
+    const moved = { id: 'wi_1', expected_updated_at: '2026-12-07T09:00:01Z', transition: { from: status, to: 'ready', note: 'pf submit --session' } };
+    assert.deepEqual(hub.calls.filter((c) => c.op === 'patch').map((c) => c.arg), status === 'ready' ? [named] : [named, moved]);
   }
+});
+
+test('a ticket with a workflow keeps its name when a session claims it', T, async (t) => {
+  const { hub, make } = await setup(t);
+  hub.status = 'draft';
+  await make().claim('alpha#1');
+  assert.deepEqual([hub.status, hub.bundle], ['running', 'develop']);
+});
+
+test("a refused claim leaves the ticket the main session's, and the same command goes on", T, async (t) => {
+  const { hub, make } = await setup(t);
+  Object.assign(hub, { status: 'draft', bundle: null });
+  hub.fail.set('claim-before', heldBack());
+  const s = make();
+  await assert.rejects(s.claim('alpha#1'), (e: any) => e.detail === heldBack().detail);
+  assert.deepEqual([hub.status, hub.bundle], ['draft', sessionLane]);
+  await s.claim('alpha#1');
+  assert.equal(hub.status, 'running');
+  assert.equal(hub.calls.filter((c) => c.op === 'patch' && c.arg.bundle_name !== undefined).length, 1);
 });
 
 test('a refused claim puts the ticket back where it was and keeps no session; one that was ready stays', T, async (t) => {

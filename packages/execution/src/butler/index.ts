@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import type { LocalQueueFacts } from '@polyforge/contract';
+import { workedBySession, type LocalQueueFacts } from '@polyforge/contract';
 import { readyOrder } from '@polyforge/contract/host';
 export * from './ready.ts';
 import { claimJudgement, type CapabilityFacts, type ReadyItem } from '@polyforge/hub';
@@ -23,7 +23,7 @@ export interface ProgramOptions {
   /** The ready queue as this machine may claim it; undefined: this connection may not read it. */
   queue: { ready(project: string, machine: string): Promise<Row[] | undefined> };
   capabilities(): CapabilityFacts;
-  starts: Pick<TicketStarts, 'submission' | 'kept' | 'claimedOf' | 'launch' | 'leave' | 'wait' | 'reason' | 'failure' | 'settle'>;
+  starts: Pick<TicketStarts, 'submission' | 'cancel' | 'kept' | 'claimedOf' | 'launch' | 'leave' | 'wait' | 'reason' | 'failure' | 'settle'>;
   /** Whether a person is claiming the ticket for a session, or holds it: auto_run keeps away. */
   taking(wi: string): boolean;
   /** Tells the owner, once per wait, why a ready ticket has not started for half an hour. */
@@ -172,6 +172,8 @@ export function projectProgram(options: ProgramOptions) {
     }))) {
       const wi = item.id;
       if (item.project !== project || !item.bundle_name || open.has(wi)) continue;
+      // The main session's: nothing starts it, and what was asked for while it had a workflow is dropped.
+      if (workedBySession(item.bundle_name)) { starts.cancel(wi); continue; }
       present.add(wi);
       const judgement = claimJudgement({ ...caps, heldBy: claim.heldBy, required: claim.capabilities });
       const why = claim.heldBy ? refusalWords(claimHeld(claim.heldBy))! : judgement.reason;

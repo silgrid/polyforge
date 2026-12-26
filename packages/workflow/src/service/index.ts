@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { readFile, readdir, rm } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { LaneCopySummary, LaneCopyView, LaneEntry, LaneFiles, LaneHeader, LaneOpenCopyInput, LanePin, LaneRead, LaneVersionContentView, LaneVersionRecord, LaneVersionView } from '@polyforge/contract';
+import { workedBySession } from '@polyforge/contract';
 import { at, errorText, writeAsync } from '@polyforge/kernel';
 import { authoringErrors, formatLane, laneName, parseHeader, relativeFile, splitLane, validateHeader } from '../model/header.ts';
 import {
@@ -178,6 +179,7 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
       if (row.id === opts.id) continue;
       if (await copyName(row.id) === name) throw new LaneError('lane-name-conflict', `lane name ${name} is already used by another edit copy`);
     }
+    if (workedBySession(name)) throw new LaneError('lane-name-conflict', `工作流名称 ${name} 留给主会话做的票，请改名`);
     if (isBuiltinName(factory, name)) throw new LaneError('lane-name-conflict', `工作流名称 ${name} 与内置工作流同名，请改名`);
     const formalExists = existsSync(customDir(name));
     const owner = opts.lanes.lanes[name];

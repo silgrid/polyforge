@@ -131,6 +131,16 @@ test('built-ins are read-only: no edit, save under their name, or removal', asyn
   assert.equal((await lanes.read('alpha')).builtin, true);
 });
 
+test('a custom lane cannot be named session', async t => {
+  const { lanes } = await setup(t);
+  const refused = (err: unknown) => laneCode('lane-name-conflict')(err) && /工作流名称 session /.test(String(err));
+  await assert.rejects(lanes.openCopy({ kind: 'new', name: 'session' }), refused);
+  await assert.rejects(lanes.openCopy({ kind: 'clone', name: 'session', source: 'alpha' }), refused);
+  const copy = await lanes.openCopy({ kind: 'clone', name: 'mine', source: 'alpha' });
+  await lanes.writeCopy(copy.id, { path: 'LANE.md', content: copy.files['LANE.md']!.replace('lane: mine', 'lane: session') });
+  await assert.rejects(lanes.saveCopy(copy.id), refused);
+});
+
 test('a custom lane keeps running when a later package ships its name; saving asks for another name and then both are there', async t => {
   const { factory, custom, roots, lanes } = await setup(t);
   const saved = await writeLane(lanes, 'gamma', laneFiles('gamma', true, ' mine'));
@@ -235,6 +245,12 @@ test('the lane reads of tickets: header by name or pin, none when unknown, and t
     { id: 'wi_3', bundle_name: 'note', status: 'ready' }, { id: 'wi_4', bundle_name: 'gone', status: 'done' }];
   assert.deepEqual((await missingLanes(roots, items))?.map(row => [row.id, row.slug, row.bundle]), [['wi_1', 'one', 'gone'], ['wi_2', '', 'gone']]);
   assert.equal(await missingLanes(roots, items.slice(2)), null);
+});
+
+test("a main session's ticket is not missing its lane", async t => {
+  const { roots } = await setup(t);
+  const items = [{ id: 'wi_1', bundle_name: 'session', status: 'draft' }, { id: 'wi_2', bundle_name: 'gone', status: 'draft' }];
+  assert.deepEqual((await missingLanes(roots, items))?.map(row => row.id), ['wi_2']);
 });
 
 test('reconciling recovers only recognized interrupted custom replacements', async t => {

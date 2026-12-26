@@ -192,7 +192,7 @@ async function runEdit(cli: CliContext, args: string[]): Promise<void> {
   const assignee = new OptString();
   const useStdin = f.bool('stdin', false, 'read the full PATCH-body JSON from stdin');
   const afterCutoff = f.bool('after-cutoff', false, "move it into --milestone even past the milestone version's cutoff (else it goes to the next version)");
-  f.var(bundle, 'bundle', 'bundle_name (empty string unbinds); aihub accepts it only while the work item is queued and never claimed');
+  f.var(bundle, 'bundle', 'bundle_name (empty string unbinds; session = the main session works it by hand, no workflow runs it); aihub accepts it only while the work item is queued and never claimed');
   f.var(goal, 'goal', 'new goal');
   f.var(content, 'content', "new markdown background; '-' reads stdin, '@file' reads a file");
   f.var(labels, 'label', 'labels (repeatable; replaces the whole set)');
