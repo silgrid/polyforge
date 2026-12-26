@@ -11,8 +11,8 @@ const endpoint = '/api/message-drafts';
 const write = (path: string, body: unknown = {}) =>
   hostJson(path, { method: 'POST', body, signal: new AbortController().signal, timeoutMs: 30_000 }) as Promise<{ draft: MessageDraft }>;
 
-/** The messages of one chat a session is to answer, each under the name its writer goes by; the owner's own are 我. */
-export type AskedMessages = Pick<MessageDraft, 'profile' | 'conversation' | 'group' | 'name'> & { messages: { id: string; from: string; text: string }[] };
+/** The messages of one chat a session is to answer, each under the name its writer goes by; the owner's own are 我. `images`: their IDs, the deleted ones left out. */
+export type AskedMessages = Pick<MessageDraft, 'profile' | 'conversation' | 'group' | 'name'> & { messages: { id: string; from: string; text: string; images?: string[] }[] };
 /** 「@AI」: the shell has the session picked at `anchor`. `onMore`: the owner first picks more messages. */
 export type ChatAsk = { anchor: HTMLElement; asked: AskedMessages; onMore?: () => void; onStarted: (draft: MessageDraft) => void };
 

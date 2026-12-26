@@ -192,6 +192,8 @@ export const httpOps = [
   op('http', 'POST /api/team-messages', login),
   op('http', 'GET /api/team-messages/{id}', login),
   op('http', 'POST /api/team-messages/{id}/read', login),
+  op('http', 'GET /api/team-message-images/{message}/{image}', login),
+  op('http', 'DELETE /api/team-message-images/{message}/{image}', login),
   op('http', 'POST /api/team-groups', login),
   op('http', 'DELETE /api/team-groups/{id}', login),
   op('http', 'POST /api/team-groups/{id}/members', login),

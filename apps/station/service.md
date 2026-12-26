@@ -243,6 +243,12 @@ The images go with their session: deleting it removes its directory, `images/` i
 
 **History written before this change has no bytes**: its rows hold only the marker and still read 「[图片]」; nothing is filled in afterwards. **dev.28 on the new rows** (measured: dev.28's station and page code on a state this version wrote) starts and lists the session; its page shows each kept or left-out image as 「[图片]」 and tool results as before (it ignores `images`); its fork match sees the reference as a different block and rebuilds the fork's rows from the native prefix (the fork keeps its messages, not the tool previews); 「从此处编辑」 finds its rows; `images/` is left as it is and goes with its session. No `deploy/sql` change: this is the host's own store, not the hub's.
 
+## Chat images
+
+`POST /api/team-messages` takes `images: [{mime, data}]` (base64) beside the text, in a body of at most 8 MB, by AIHub's own limits (`messageImageLimits` in `packages/contract/src/message-images.ts`): 413 over one, 400 for another format or bytes that are not of the type named. With an empty text the message reads 「[图片]」. A send with images waits 60 seconds for AIHub, one without 8; a request ID keeps a hash of its request, never the images. `GET /api/team-messages` says `imagesUnavailable` while the AIHub takes none — its `machine_face_version` is under 3, or no heartbeat has answered yet — and a send with images is then refused with that sentence (409). A message lists its images as `{id, mime, size, deleted?}`.
+
+`GET /api/team-message-images/{message}/{image}?profile=` reads one from AIHub, which judges whether the account may see the message: its own type, `private, max-age=31536000, immutable` and `nosniff`; an image never changes under its id, and the page asks for a deleted one no more. 404 once it is deleted or for a message the account may not see. The read ends when its page goes. `DELETE` on the same address deletes one image of the account's own message, 403 for anybody else's; deleting it again succeeds. The host keeps no copy.
+
 ## Event stream
 
 With the station bus installed, `POST /api/stream/<id>/watch` also accepts `{channel, topics: string[], since?: {epoch, seq}}`. This is a host-login channel, not available with a step token. Its `{channel, event}` carries one `Message` from `@polyforge/events` (including resets). A close removes the subscription; it uses neither a terminal nor a session slot.

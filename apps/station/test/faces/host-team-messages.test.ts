@@ -1,6 +1,6 @@
 // carries: packages/messaging/src/team-messages.ts packages/workspace/src/data-scope.ts apps/station/test/station-fake.ts
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pfConcurrency } from '@polyforge/contract/host';
+import { AihubClient } from '@polyforge/hub';
 import { teamPages } from '../../src/faces/host.ts';
 import { signedIn } from './host-pages.ts';
 import type { Pair } from '@polyforge/workspace';
@@ -57,7 +58,7 @@ const received = {
 const sent = { id: 'msg_sent', seq: 8, sender_id: owner, conversation_id: id, text: '确认', created_at: createdAt };
 /** What the fake AIHub answers a verb with: JSON, a refusal, a server failure (`exit`), a body that is no JSON or no UTF-8, one of another shape (`large`), no answer, or JSON once a release file appears. */
 type Reply = { kind: 'json'; body: unknown } | { kind: 'refuse'; code: string; detail: string } | { kind: 'exit'; body?: unknown }
-  | { kind: 'bad-json' | 'bad-utf8' | 'large' | 'timeout' } | { kind: 'wait'; release: string; body: unknown };
+  | { kind: 'bytes'; mime: string; body: Buffer } | { kind: 'bad-json' | 'bad-utf8' | 'large' | 'timeout' } | { kind: 'wait'; release: string; body: unknown };
 const json = (body: unknown) => ({ kind: 'json', body }) as const;
 const refuse = (code: string, detail: string) => ({ kind: 'refuse', code, detail }) as const;
 const members = (...users: string[]) => users.map(user_id => ({ user_id, role: 'writer' }));
@@ -92,6 +93,7 @@ function verbOf(req: FakeRequest): string {
   if (req.method === 'GET' && req.path === '/api/v1/conversations') return 'list';
   if (req.method === 'GET' && conversation && req.path.endsWith('/messages')) return `${req.query.get('limit') === '1' ? 'preview' : 'history'}:${conversation}`;
   if (req.path === '/api/v1/messages/ack') return 'ack';
+  if (/^\/api\/v1\/messages\/[^/]+\/images\/[^/]+$/.test(req.path)) return req.method === 'GET' ? 'image' : 'image-delete';
   if (req.path === '/api/v1/messages') return req.json()?.conversation_id ? 'send-group' : 'send';
   if (req.method === 'POST' && req.path === '/api/v1/conversations') return 'group-create';
   if (conversation && req.path.includes('/members')) return req.method === 'POST' ? 'group-add' : 'group-remove';
@@ -100,7 +102,8 @@ function verbOf(req: FakeRequest): string {
   return 'unknown';
 }
 
-async function fixture(t: TestContext, options: { unreadable?: boolean; pairs?: (a: string, b: string) => Pair[] } = {}) {
+/** `aihub`: the version its last heartbeat named, null before the first one. */
+async function fixture(t: TestContext, options: { unreadable?: boolean; pairs?: (a: string, b: string) => Pair[]; aihub?: number | null } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-team-messages-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const a = join(root, 'ws-a');
@@ -119,6 +122,7 @@ async function fixture(t: TestContext, options: { unreadable?: boolean; pairs?: 
       case 'json': return ok(reply.body);
       case 'exit': return refusal('CORE-500', 'fixture-secret upstream log');
       case 'refuse': return refusal(reply.code, reply.detail);
+      case 'bytes': return { status: 200, headers: { 'content-type': reply.mime }, body: reply.body };
       case 'bad-json': return { text: '{fixture-secret' };
       case 'bad-utf8': return { status: 200, headers: { 'content-type': 'application/json' },
         body: Buffer.concat([Buffer.from('{"data":"'), Buffer.from([0xff]), Buffer.from('"}')]) };
@@ -134,7 +138,7 @@ async function fixture(t: TestContext, options: { unreadable?: boolean; pairs?: 
   const pairs = (options.pairs ?? defaultPairs)(a, b);
   const { scope, state } = stubScope(options.unreadable ? undefined : pairs, [a, b]);
   const draftsSent: string[] = [];
-  const served = await serveRoute(t, signedIn(teamPages(station.pf, scope, { version: () => 2, drafts: { sent: draft => { draftsSent.push(draft); },
+  const served = await serveRoute(t, signedIn(teamPages(station.pf, scope, { version: () => options.aihub === undefined ? 3 : options.aihub, drafts: { sent: draft => { draftsSent.push(draft); },
     find: draft => ({ draft_ready: { profile: 'fixture-cell', conversation: id, state: 'written' as const, text: '好的' },
       draft_stopped: { profile: 'fixture-cell', conversation: id, state: 'done' as const } })[draft] } })));
   /** Every AIHub request the station's pf made: its Cell and the request. */
@@ -371,7 +375,7 @@ test('invalid route, send and group fields are refused before reading the scope 
     { conversation: '--conversation', text: 'hi' }, { to: peer, conversation: groupId, text: 'hi' }, { conversation: groupId },
     { to: peer, text: 'hi', reply_to: 'x' }, { conversation: groupId, text: 'hi', draft: 7 },
   ]) assert.equal((await f.raw(at(api), { method: 'POST', body })).status, 400, JSON.stringify(body));
-  assert.equal((await f.raw(at(api), { method: 'POST', body: { to: peer, text: 'x'.repeat(65 * 1024) } })).status, 413);
+  assert.equal((await f.raw(at(api), { method: 'POST', body: { to: peer, text: 'x'.repeat(8 * 1024 * 1024) } })).status, 413);
   assert.equal((await f.raw(at(api), { method: 'POST', body: { to: peer, text: 'hi' }, messageKey: null })).status, 400);
   for (const body of [{}, { name: ' ', members: [peer] }, { name: 'x', members: [] }, { name: 'x'.repeat(129), members: [peer] },
     { name: 'a\nb', members: [peer] }, { name: 'x', members: ['--member'] }, { name: 'x', members: [peer, peer] },
@@ -783,4 +787,123 @@ test('groups: why a member change did not happen is said, an AIHub too old to re
   await f.replies({ ...listing, 'group-remove': refuse('CORE-404', `user "${peer}" is not a member of group ${groupId}`), 'group-add': json({ ok: true }) });
   assert.match((await f.raw(at(`${members}/${peer}`), { method: 'DELETE' })).body.error, /is not a member/);
   assert.equal((await f.raw(at(members), { method: 'POST', body: { members: [peer] } })).body.outcome, 'unknown');
+});
+
+/** Bytes a PNG begins with, `size` of them, no two images alike. */
+const png = (size: number) => Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), randomBytes(size - 8)]);
+const sentImage = (bytes: Buffer, mime = 'image/png') => ({ mime, data: bytes.toString('base64') });
+const imagesApi = '/api/team-message-images/msg_sent';
+
+test('images of over 1 MB go out with a message and are read back byte for byte', { timeout: 30_000 }, async t => {
+  const f = await fixture(t);
+  const pictures = [png(1_900_000), png(1_500_000)], images = pictures.map(bytes => sentImage(bytes));
+  const kept = [{ id: 'img_aaaaaaaaaaa1', mime: 'image/png', size: 1_900_000 }, { id: 'img_aaaaaaaaaaa2', mime: 'image/png', size: 1_500_000 }];
+  await f.replies({ send: json({ ...sent, images: kept }) });
+  const answer = await f.raw(at(api), { method: 'POST', body: { to: peer, text: sent.text, images } });
+  assert.deepEqual(answer, { status: 200, body: { conversationId: id, message: { id: sent.id, text: sent.text, createdAt, mine: true, images: kept } } });
+  const body = JSON.parse((await f.calls()).filter(isSend)[0]!.slice('POST /api/v1/messages '.length));
+  assert.deepEqual([body.text, body.images.length], [sent.text, 2]);
+  body.images.forEach((image: { data: string }, n: number) => assert.ok(Buffer.from(image.data, 'base64').equals(pictures[n]!)));
+
+  await f.replies({ image: { kind: 'bytes', mime: 'image/png', body: pictures[0] } });
+  const read = await f.bytes(at(`${imagesApi}/${kept[0]!.id}`));
+  assert.ok(read.body.equals(pictures[0]!));
+  assert.deepEqual([read.status, read.headers['content-type'], read.headers['cache-control'], read.headers['x-content-type-options']],
+    [200, 'image/png', 'private, max-age=31536000, immutable', 'nosniff']);
+  assert.equal((await f.calls()).at(-1), `GET /api/v1/messages/msg_sent/images/${kept[0]!.id}`);
+});
+
+test('a message of images alone has 「[图片]」 for its text', async t => {
+  const f = await fixture(t);
+  const images = [sentImage(png(64)), sentImage(Buffer.from('GIF89a…'), 'image/gif')];
+  await f.replies({ send: json({ ...sent, text: '[图片]' }) });
+  assert.equal((await f.raw(at(api), { method: 'POST', body: { to: peer, text: '', images } })).body.message.text, '[图片]');
+  assert.equal((await f.calls()).at(-1), `POST /api/v1/messages ${JSON.stringify({ to: peer, text: '[图片]', images })}`);
+  assert.equal((await f.raw(at(api), { method: 'POST', body: { to: peer, text: '', images: [] } })).status, 400);
+});
+
+test('a chat names each image of a message, the deleted ones too', async t => {
+  const f = await fixture(t);
+  await f.replies({ history: json({ messages: [{ ...received, images: [{ id: 'img_aaaaaaaaaaa1', mime: 'image/webp', size: 7, hidden: 'fixture-secret' },
+    { id: 'img_aaaaaaaaaaa2', mime: 'image/png', size: 9, deleted: true }] }, sent] }) });
+  const { messages } = (await f.raw(at(`${api}/${id}`))).body;
+  assert.deepEqual(messages.map((row: { images?: unknown }) => row.images), [[{ id: 'img_aaaaaaaaaaa1', mime: 'image/webp', size: 7 },
+    { id: 'img_aaaaaaaaaaa2', mime: 'image/png', size: 9, deleted: true }], undefined]);
+});
+
+test('an AIHub too old for images and one whose version is not known yet are told apart; words still go out', async t => {
+  const images = [sentImage(png(64))];
+  for (const [aihub, reason] of [[2, 'AIHub 版本太旧，升级后才能发图。'], [null, '正在确认 AIHub 版本，稍后再试。']] as const) {
+    const f = await fixture(t, { aihub });
+    assert.equal((await f.raw(at(api))).body.imagesUnavailable, reason);
+    const refused = await f.raw(at(api), { method: 'POST', body: { to: peer, text: '看图', images } });
+    assert.deepEqual([refused.status, refused.body.error], [409, reason]);
+    assert.deepEqual((await f.calls()).filter(isSend), []);
+    assert.equal((await f.raw(at(api), { method: 'POST', body: { to: peer, text: sent.text } })).status, 200);
+  }
+  assert.equal('imagesUnavailable' in (await (await fixture(t)).raw(at(api))).body, false);
+});
+
+test('images over a limit, of another format or not base64 are refused before anything is sent', async t => {
+  const f = await fixture(t), small = sentImage(png(64)), limits = '最多发送 4 张图片，单张不超过 2 MB，合计不超过 4 MB。';
+  const invalid = '图片无效，请选择 PNG、JPEG、GIF 或 WebP。', big = 2 * 1024 * 1024;
+  for (const [images, status, error] of [
+    [Array(5).fill(small), 413, limits], [[sentImage(png(big + 1))], 413, limits], [[png(big), png(big), png(64)].map(bytes => sentImage(bytes)), 413, limits],
+    [[{ ...small, mime: 'image/jpeg' }], 400, invalid], [[sentImage(Buffer.from('<svg/>'), 'image/svg+xml')], 400, invalid],
+    [[{ mime: 'image/png', data: `${small.data} ` }], 400, invalid], [[{ mime: 'image/png' }], 400, invalid], ['x', 400, invalid],
+  ] as const) {
+    const refused = await f.raw(at(api), { method: 'POST', body: { to: peer, text: '看图', images } });
+    assert.deepEqual([refused.status, refused.body.error], [status, error]);
+  }
+  assert.deepEqual(await f.calls(), []);
+});
+
+test('a message with images sent again under its request ID gets the first receipt; the ID takes no other images', async t => {
+  const f = await fixture(t), kept = [{ id: 'img_aaaaaaaaaaa1', mime: 'image/png', size: 1_200_000 }];
+  const request = { method: 'POST', body: { to: peer, text: sent.text, images: [sentImage(png(1_200_000))] }, messageKey: randomUUID() };
+  await f.replies({ send: { kind: 'wait', release: 'release-send', body: { ...sent, images: kept } } });
+  // The page's time ran out: its connection closes while the AIHub still takes the message.
+  const client = new AbortController(), first = f.raw(at(api), { ...request, signal: client.signal });
+  const deadline = Date.now() + 20_000;
+  while (!(await f.calls()).some(isSend) && Date.now() < deadline) await delay(20);
+  client.abort();
+  await assert.rejects(first, { name: 'AbortError' });
+  assert.equal((await f.raw(at(api), { ...request, body: { ...request.body, images: [sentImage(png(64))] } })).status, 409);
+  await f.release('release-send');
+  assert.deepEqual((await f.raw(at(api), request)).body.message.images, kept);
+  assert.equal((await f.calls()).filter(isSend).length, 1);
+});
+
+test('an image is deleted by its sender alone; one that is gone, or not to be seen, is not found and not kept', async t => {
+  const f = await fixture(t), image = at(`${imagesApi}/img_aaaaaaaaaaa1`);
+  await f.replies({ 'image-delete': json({ ok: true }) });
+  for (let n = 0; n < 2; n++) assert.deepEqual(await f.raw(image, { method: 'DELETE' }), { status: 200, body: { deleted: true } });
+  assert.equal((await f.calls()).at(-1), 'DELETE /api/v1/messages/msg_sent/images/img_aaaaaaaaaaa1');
+  await f.replies({ 'image-delete': refuse('AUTH-403', 'only the sender'), image: refuse('CORE-404', 'deleted by its sender') });
+  assert.deepEqual(await f.raw(image, { method: 'DELETE' }), { status: 403, body: { error: '只能删除自己发的图片。' } });
+  const missing = await f.bytes(image);
+  assert.deepEqual([missing.status, missing.headers['cache-control'], JSON.parse(missing.body.toString())], [404, undefined, { error: '图片已删除，或你看不到这条消息。' }]);
+  await f.replies({ 'image-delete': { kind: 'exit' }, image: { kind: 'exit' } });
+  assert.equal((await f.raw(image, { method: 'DELETE' })).body.outcome, 'unknown');
+  assert.equal((await f.raw(image)).status, 502);
+  const before = (await f.calls()).length;
+  for (const path of ['/api/team-message-images/conv_x/img_a', `${imagesApi}/msg_x`]) assert.equal((await f.raw(at(path))).status, 400);
+  assert.equal((await f.raw(at(`${imagesApi}/img_a`, 'nobody'))).status, 403);
+  assert.equal((await f.calls()).length, before);
+});
+
+test('a page that no longer waits for an image ends its read at the AIHub', async t => {
+  const f = await fixture(t), client = new AbortController();
+  let ended: AbortSignal | undefined;
+  t.mock.method(AihubClient.prototype, 'getMessageImage', (_message: string, _image: string, options?: { signal?: AbortSignal }) => {
+    ended = options?.signal;
+    return new Promise(() => {});
+  });
+  const read = f.raw(at(`${imagesApi}/img_aaaaaaaaaaa1`), { signal: client.signal });
+  const deadline = Date.now() + 20_000;
+  while (!ended && Date.now() < deadline) await delay(10);
+  client.abort();
+  await assert.rejects(read, { name: 'AbortError' });
+  while (!ended?.aborted && Date.now() < deadline) await delay(10);
+  assert.equal(ended?.aborted, true);
 });

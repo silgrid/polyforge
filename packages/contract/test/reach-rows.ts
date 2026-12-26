@@ -159,6 +159,7 @@ const http = [
     'GET|POST /api/team-messages',
     'GET /api/team-messages/{id}',
     'POST /api/team-messages/{id}/read',
+    'GET|DELETE /api/team-message-images/{message}/{image}',
     'POST /api/team-groups',
     'DELETE /api/team-groups/{id}',
     'POST /api/team-groups/{id}/members',

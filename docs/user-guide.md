@@ -352,6 +352,24 @@ works on it, 「不要了」 once it is written; words you changed stay in the b
 When it says 没写出来, open the
 session and go on there.
 
+Paste a screenshot into the message box, or pick images with the button under
+it: on a phone it opens the album. They wait over the box, each to be taken out
+again, and go out with the message or without a word. A message takes 4 PNG,
+JPEG, GIF or WebP images, 2 MB each and 4 MB together; a large one is made
+smaller first. The chat shows them small, and a click opens one large. Whoever
+can read the message can see its images. 「@AI」 hands them to the session too, the
+latest 4.
+
+Nothing checks what a picture shows: a key or a password in a screenshot goes
+out as it is. If you sent one by mistake, press 「删除」 on the picture. Only you
+can delete your images; the image is deleted from the AIHub, 「图片已删除」 stands
+in its place and the words stay. A backup or an upgrade's snapshot taken before
+that still has it, so replace the key as well. `pf backup` copies the database
+alone, without images: after a restore from it they read 「图片打不开」.
+
+While the button is grey, the line beside it says why: the AIHub is too
+old and has to be upgraded first, or its version is still being read.
+
 「成员」 at the head of a group lists who is in it. Whoever created the group
 adds and removes people; everyone else can leave. A newcomer sees only what is
 written after joining.

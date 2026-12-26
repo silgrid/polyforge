@@ -7,6 +7,8 @@ import type { MessageDraft } from '@polyforge/contract/host';
 import { ScopePicker, useScope } from '../kit/ScopePicker.tsx';
 import type { DataScope, Scope } from '../kit/ScopePicker.tsx';
 import { useClientState } from '../kit/client-state.ts';
+import { AttachmentList } from '../kit/AttachmentList.tsx';
+import { pastedFiles, type PreparedImage } from '../kit/image-attachments.ts';
 import { SidebarResize } from '../kit/SidebarResize.tsx';
 import { plainLines } from '../kit/plain-lines.ts';
 import { usePoll } from '../kit/poll.ts';
@@ -22,20 +24,19 @@ import { useUnsentDraft } from '../kit/unsent-draft.ts';
 import { AgentRounds, useAgentRounds } from './AgentRounds.tsx';
 import type { TakenRound } from './agent-round.ts';
 import { DraftStrip } from './DraftStrip.tsx';
+import { ImagePicker, MessageImages, useChatImages } from './ChatImages.tsx';
 import { ContactChoice, GroupMembers } from './GroupMembers.tsx';
 import { endDraft, useMessageDrafts, waits, type ChatAsk, type MessageDrafts } from './message-drafts.ts';
 import { ListRow, RefreshButton, timeLabel, Unread, unreadText, WorkItemLink, type PanelIcon } from './parts.tsx';
 import { useStreamEnd } from './stream-end.ts';
 import { useWorkRefs } from './work-refs.ts';
-import { at, groupAt, groupMemberLimit, groupsEndpoint, request, type Contact, type Conversation, type Params, type Preview } from './team-request.ts';
+import { at, groupAt, groupMemberLimit, groupsEndpoint, imagesOnlyText, request, type Contact, type Conversation, type Message, type Params, type Preview } from './team-request.ts';
 
 const endpoint = '/api/team-messages';
 const textLimitBytes = 16 * 1024; // AIHub's message limit.
 const groupNameLimitBytes = 128; // AIHub's group name limit.
 const utf8 = new TextEncoder();
 
-/** A group message names its author: `sender` is the user ID, `senderName` the name the workstation resolved for it. */
-type Message = { id: string; text: string; createdAt: string; mine: boolean; aboutWi?: string; replyTo?: string; aiDrafted?: true; sender?: string; senderName?: string };
 type Project = { name: string; members: string[] };
 type Listing = {
   contacts: Contact[]; conversations: Conversation[]; projects: Project[]; projectsUnavailable?: string; unavailable?: string;
@@ -43,6 +44,8 @@ type Listing = {
   owner?: string;
   /** The AIHub is too old to keep the mark of a session's text and to bound what newcomers of a group see. */
   outdated?: true;
+  /** Why the AIHub takes no images. */
+  imagesUnavailable?: string;
 };
 type Thread = { messages: Message[]; unread: number; newestSeq?: number };
 type Row = { key: string; id?: string; kind: 'direct' | 'group'; peer?: string; name: string; unread: number; last?: Preview; conversation?: Conversation };
@@ -78,8 +81,8 @@ const nonempty = (value: unknown): value is string => typeof value === 'string' 
 
 async function readListing(params: Params, signal: AbortSignal): Promise<Listing> {
   // The workstation omits projects when the Cell's projects cannot be read at all.
-  const { contacts, conversations, projects = [], projectsUnavailable, unavailable, outdated, owner } = await request(at(endpoint, params), signal);
-  return { contacts, conversations, projects, projectsUnavailable, unavailable, outdated, ...(nonempty(owner) ? { owner } : {}) } as Listing;
+  const { contacts, conversations, projects = [], projectsUnavailable, unavailable, outdated, imagesUnavailable, owner } = await request(at(endpoint, params), signal);
+  return { contacts, conversations, projects, projectsUnavailable, unavailable, outdated, imagesUnavailable, ...(nonempty(owner) ? { owner } : {}) } as Listing;
 }
 
 /** Reading a conversation has no side effects; `newestSeq` is the newest sequence it returned. */
@@ -96,12 +99,15 @@ async function markRead(params: Params, id: string, seq: number, signal: AbortSi
   return unread;
 }
 
-/** Sends to a contact (`to`) or into a group (`conversation`). */
-async function postMessage(params: Params, target: { to: string } | { conversation: string }, text: string,
+/** Sends to a contact (`to`) or into a group (`conversation`); images may go without a word. */
+async function postMessage(params: Params, target: { to: string } | { conversation: string }, words: string, pictures: readonly PreparedImage[],
   extra: { reply_to?: string; draft?: string }, signal: AbortSignal) {
+  const text = words.trim() ? words : '';
+  const images = pictures.map(({ mimeType, data }) => ({ mime: mimeType, data }));
   const { message, conversationId } = await request(at(endpoint, params), signal,
-    { method: 'POST', body: { ...target, text, ...extra }, requestId: randomUuid() }) as { message: Message; conversationId: string };
-  if (!message.mine || message.text !== text || !nonempty(conversationId)) {
+    { method: 'POST', body: { ...target, text, ...(images.length > 0 && { images }), ...extra }, requestId: randomUuid(),
+      ...(images.length > 0 && { timeoutMs: 90_000 }) }) as { message: Message; conversationId: string };
+  if (!message.mine || message.text !== (text || imagesOnlyText) || !nonempty(conversationId)) {
     throw new CommandOutcomeUnknown('主机返回的发送回执不完整。');
   }
   return { message, conversationId };
@@ -294,7 +300,9 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
   boxes.current = drafts;
   /** Each text a box held while it was a session's: an undo that brings one back brings its mark back. */
   const held = useRef(new Map<string, { fill: { id: string; text: string }; texts: Set<string> }>());
-  useUnsentDraft('团队消息', [...drafts].some(([key, text]) => text.trim() && filled.get(key)?.text !== text));
+  const chatImages = useChatImages(listing?.imagesUnavailable);
+  const picker = useRef<HTMLButtonElement>(null);
+  useUnsentDraft('团队消息', [...drafts].some(([key, text]) => text.trim() && filled.get(key)?.text !== text) || [...chatImages.pending.values()].some(held => held.length));
   const [attempts, setAttempts] = useState(() => new Map<string, Attempt>());
   const [histories, setHistories] = useState(() => new Map<string, Message[]>());
   const [confirmed, setConfirmed] = useState(() => new Map<string, Message[]>());
@@ -351,6 +359,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
   const id = active?.id;
   const attempt = key === undefined ? undefined : attempts.get(key);
   const draft = key === undefined ? '' : drafts.get(key) ?? '';
+  const images = chatImages.of(key), readingImages = chatImages.reading(key);
   const unread = rows.reduce((count, row) => count + row.unread, 0);
   const history = id === undefined ? undefined : histories.get(id);
   const sent = id === undefined ? undefined : confirmed.get(id);
@@ -359,7 +368,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
   const sending = Array.from(attempts.values()).some(value => value.phase === 'sending');
   const oversized = utf8.encode(draft).byteLength > textLimitBytes;
   const canSend = Boolean(active && (active.kind === 'group' ? id : active.peer) && !refreshing && (!id || (detail && !detail.error))
-    && !sending && attempt?.phase !== 'unknown' && !oversized && draft.trim());
+    && !sending && attempt?.phase !== 'unknown' && !oversized && !readingImages && (draft.trim() || images.length));
   const owner = listing?.owner;
   const ask = id === undefined ? undefined : replies.find(row => waits(row) && row.conversation === id && row.profile === params.profile);
   const fill = key === undefined ? undefined : filled.get(key);
@@ -396,14 +405,14 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
     setBindings(current => {
       const next = new Map(current);
       const used = new Set(current.values());
-      for (const [key] of drafts) {
+      for (const key of new Set([...drafts.keys(), ...chatImages.pending.keys()])) {
         if (!key.startsWith('contact:') || used.has(key)) continue;
         const matches = listing.conversations.filter(row => row.peer !== undefined && contactKey(row.peer) === key);
         if (matches.length === 1 && !next.has(matches[0].id)) next.set(matches[0].id, key);
       }
       return next.size === current.size ? current : next;
     });
-  }, [listing, drafts]);
+  }, [listing, drafts, chatImages.pending]);
 
   /** A group that is gone, or that the owner left, leaves the list at once; the next refresh agrees with the server. */
   function dropGroup(groupId: string, name: string, text = goneText(name)) {
@@ -530,7 +539,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
     const { key, peer, name, id, kind } = active;
     setAttempts(current => withEntry(current, key, { phase: 'sending' }));
     try {
-      const result = await postMessage(params, kind === 'group' && id ? { conversation: id } : { to: peer! }, draft,
+      const result = await postMessage(params, kind === 'group' && id ? { conversation: id } : { to: peer! }, draft, images,
         { ...(replying && { reply_to: replying.id }), ...(fill && { draft: fill.id }) }, controller.signal);
       if (controller.signal.aborted) return;
       const deliveredTo = listing?.conversations.find(row => row.id === result.conversationId);
@@ -544,6 +553,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
         ...current, conversations: [...current.conversations, { id: result.conversationId, kind: 'direct', peer, name, unread: 0 }],
       } : current);
       setDrafts(current => current.get(key) === draft ? withEntry(current, key, '') : current);
+      if (images.length) chatImages.drop(key, images);
       if (fill) {
         leave(fill.id);
         // What the owner typed on meanwhile began as the session's too.
@@ -616,8 +626,10 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
     onAsk!({
       anchor,
       asked: { profile: params.profile!, conversation: row.id!, group: row.kind === 'group', name: row.name,
-        messages: messages.filter(message => ids.has(message.id)).map(message =>
-          ({ id: message.id, from: message.mine ? '我' : senderName(message, row), text: message.text })) },
+        messages: messages.filter(message => ids.has(message.id)).map(message => {
+          const images = message.images?.flatMap(image => image.deleted ? [] : [image.id]);
+          return { id: message.id, from: message.mine ? '我' : senderName(message, row), text: message.text, ...(images?.length && { images }) };
+        }) },
       ...(!picked && { onMore: () => setPicked(ids) }),
       onStarted(draft) {
         put(draft);
@@ -643,6 +655,16 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
       else next.delete(id);
       return next;
     });
+  }
+
+  function imageDeleted(message: Message, image: string) {
+    const marked = (row: Message) => row.id !== message.id ? row
+      : { ...row, images: row.images?.map(kept => kept.id === image ? { ...kept, deleted: true as const } : kept) };
+    const mark = (current: Map<string, Message[]>) => new Map([...current].map(([id, rows]) => [id, rows.map(marked)]));
+    setHistories(mark);
+    setConfirmed(mark);
+    // A read that began before the delete would bring the image back.
+    setPoll(value => value + 1);
   }
 
   /** Leaves the open chat; its unsent words stay. */
@@ -755,7 +777,9 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
                     {message.aiDrafted && <span className="agent-mark">AI 生成</span>}
                     <time dateTime={message.createdAt} title={message.createdAt}>{timeLabel(message.createdAt)}</time></div>
                   {answered(message, active)}
-                  <FoldedMarkdown text={message.text} asWritten />
+                  {!(message.images?.length && message.text === imagesOnlyText) && <FoldedMarkdown text={message.text} asWritten />}
+                  {message.images && <MessageImages message={message} params={params}
+                    onDeleted={message.mine && !picked ? image => imageDeleted(message, image) : undefined} />}
                   <div className="team-messages-actions">{message.aboutWi && (onOpenWorkItem
                     ? <WorkItemLink id={message.aboutWi} open={onOpenWorkItem} />
                     : <span className="team-messages-ref">{message.aboutWi}</span>)}
@@ -799,12 +823,27 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
                 {attempt.phase === 'unknown' && <button type="button" className="shell-button team-messages-link"
                   disabled={refreshing || sending} onClick={reload}>刷新核对</button>}
               </div>}
+              <AttachmentList value={images.map(image => ({ name: image.name, size: image.size, image }))} label="待发送的图片"
+                disabled={attempt?.phase === 'sending'} onRemove={index => {
+                  // The last row's button goes with it; any other leaves its focus to the next row's.
+                  if (index === images.length - 1) picker.current?.focus();
+                  chatImages.drop(active.key, [images[index]!]);
+                }} />
               <textarea ref={composer} rows={2} aria-label={`给 ${active.name} 的消息`} placeholder="写一条消息…" value={draft}
                 aria-invalid={oversized || undefined}
-                onChange={event => write(active.key, event.target.value, event.nativeEvent as InputEvent)} />
+                onChange={event => write(active.key, event.target.value, event.nativeEvent as InputEvent)} onPaste={event => {
+                  const files = pastedFiles(event.clipboardData);
+                  if (!files.length) return;
+                  if (!event.clipboardData.getData('text/plain')) event.preventDefault();
+                  void chatImages.add(active.key, files);
+                }} />
               {oversized && <p className="team-messages-feedback" role="status">正文最多 {textLimitBytes / 1024} KB，草稿已保留。</p>}
-              <Button kind="primary" type="submit" disabled={!canSend}>{attempt?.phase === 'sending' ? '发送中…'
-                : attempt?.phase === 'reviewed' ? '确认重新发送' : '发送'}</Button>
+              <div className="team-messages-send">
+                <ImagePicker button={picker} unavailable={listing.imagesUnavailable} reading={readingImages} error={chatImages.error(active.key)}
+                  onPick={files => void chatImages.add(active.key, files)} />
+                <Button kind="primary" type="submit" disabled={!canSend}>{attempt?.phase === 'sending' ? '发送中…'
+                  : attempt?.phase === 'reviewed' ? '确认重新发送' : '发送'}</Button>
+              </div>
             </form>
           </> : <>
             {notice && <p className="team-messages-note" role="status">{notice}</p>}

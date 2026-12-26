@@ -1,4 +1,4 @@
-// carries: packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/messaging/AgentRounds.tsx, packages/ui/src/messaging/agent-round.ts, packages/ui/src/messaging/message-drafts.ts, packages/ui/src/messaging/DraftStrip.tsx, packages/ui/src/messaging/GroupMembers.tsx, packages/ui/src/messaging/team-request.ts, packages/ui/src/session/SessionPickPopover.tsx, packages/ui/src/messaging/parts.tsx, packages/ui/src/messaging/stream-end.ts, packages/ui/src/kit/FoldedMarkdown.tsx, packages/ui/src/kit/as-written.ts, packages/ui/src/messaging/work-refs.ts, packages/ui/src/kit/plain-lines.ts, packages/ui/src/kit/work-ref.ts, packages/ui/src/messaging/agent-rounds.css, apps/desktop/src/renderer/session-chooser.tsx, packages/ui/src/messaging/team-messages.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/client-state.ts, packages/ui/src/kit/markdown-list-continuation.ts
+// carries: packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/messaging/AgentRounds.tsx, packages/ui/src/messaging/agent-round.ts, packages/ui/src/messaging/message-drafts.ts, packages/ui/src/messaging/DraftStrip.tsx, packages/ui/src/messaging/GroupMembers.tsx, packages/ui/src/messaging/team-request.ts, packages/ui/src/session/SessionPickPopover.tsx, packages/ui/src/messaging/parts.tsx, packages/ui/src/messaging/ChatImages.tsx, packages/ui/src/kit/image-attachments.ts, packages/ui/src/kit/AttachmentList.tsx, packages/ui/src/kit/attachment-list.css, packages/ui/src/messaging/stream-end.ts, packages/ui/src/kit/FoldedMarkdown.tsx, packages/ui/src/kit/as-written.ts, packages/ui/src/messaging/work-refs.ts, packages/ui/src/kit/plain-lines.ts, packages/ui/src/kit/work-ref.ts, packages/ui/src/messaging/agent-rounds.css, apps/desktop/src/renderer/session-chooser.tsx, packages/ui/src/messaging/team-messages.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/client-state.ts, packages/ui/src/kit/markdown-list-continuation.ts
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -6,18 +6,20 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Server } from 'node:https';
 import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import type { MessageDraft } from '@polyforge/contract/host';
 import type { AgentIndex, AgentNotice, AgentParty, AgentRound, AgentRoundGroup, AgentRoundLetter } from '@polyforge/contract';
 import { goToSettings } from './settings-nav.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture, fixtureAssets } from './fixture.mjs';
+import { screenshot } from './chat-pictures.ts';
 import { pickScope, scopeButton, scopeChoices } from './scope-picker.ts';
 import { viteHarness } from './vite-harness.ts';
 import { fontSize, screens } from './screens.ts';
 
 const endpoint = '/api/team-messages';
 const groupsEndpoint = '/api/team-groups';
+const imagesEndpoint = '/api/team-message-images';
 const zhouId = 'team/zhou #1';
 const owner = 'target-me';
 // The App's sessions run in /fixture/work: that workspace maps two Cells. A test may add `other`, which maps public too.
@@ -29,7 +31,8 @@ const workspaceIndex = { root: '/workspace', hostRoot: null, unregistered: [], c
 const scope = (profile = 'public') => `?${new URLSearchParams({ profile })}`;
 const fixedDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
 const at = (time: string) => `${fixedDate}T${time}:00+08:00`;
-type Message = { id: string; text: string; createdAt: string; mine: boolean; aboutWi?: string; replyTo?: string; aiDrafted?: true; sender?: string; senderName?: string };
+type Message = { id: string; text: string; createdAt: string; mine: boolean; aboutWi?: string; replyTo?: string; aiDrafted?: true; sender?: string; senderName?: string;
+  images?: { id: string; mime: string; size: number; deleted?: true }[] };
 const message = (id: string, text: string, time: string, mine = false, aboutWi?: string): Message => ({
   id, text, createdAt: at(time), mine, aboutWi,
 });
@@ -77,7 +80,7 @@ let groupGates: Promise<void>[];
 type Round = AgentRound & { letters: AgentRoundLetter[]; before?: AgentRound['state'] };
 let rounds: Round[];
 let notices: AgentNotice[];
-type Reply = MessageDraft & { messages: { id: string; from: string; text: string }[] };
+type Reply = MessageDraft & { messages: { id: string; from: string; text: string; images?: string[] }[] };
 /** The replies sessions draft, as the host keeps them. */
 let replies: Reply[];
 /** Why the host refuses the next hand-over or stop. */
@@ -86,6 +89,12 @@ let refuses: string | undefined;
 let outdated: true | undefined;
 /** The page is a paired device's: the host leaves out what is on this host alone. */
 let pairedDevice: boolean;
+/** Why the AIHub takes no images. */
+let imagesUnavailable: string | undefined;
+/** The bytes of the chats' images by ID; one that is not here is not found. */
+let pictures: Map<string, { mime: string; bytes: Buffer }>;
+/** An image is answered once this is over. */
+let imageGate: Promise<void> | undefined;
 let missingHubs: AgentIndex['missing'];
 /** What the team inbox asked: the agents' rounds beside it belong to no Cell. */
 const teamCalls = () => calls.filter(call => !call.path.startsWith('/api/agent-rounds') && !call.path.startsWith('/api/message-drafts'));
@@ -199,12 +208,13 @@ test.beforeAll(async ({}, testInfo) => {
     if (path === '/api/workspaces' && request.method === 'GET') return cookie ? json(response, workspaceIndex) : json(response, {}, 401);
     const groups = path === groupsEndpoint || path.startsWith(`${groupsEndpoint}/`);
     const local = path.startsWith('/api/agent-rounds') || path === '/api/inbox/ack' || path.startsWith('/api/message-drafts');
-    if (!local && path !== endpoint && !path.startsWith(`${endpoint}/`) && !groups) {
+    const image = path.startsWith(`${imagesEndpoint}/`);
+    if (!local && !image && path !== endpoint && !path.startsWith(`${endpoint}/`) && !groups) {
       fallback.call(https, request, response);
       return;
     }
     const method = request.method;
-    let input: { to?: unknown; conversation?: unknown; text?: string; reply_to?: unknown; seq?: unknown; name?: string; members?: string[]; draft?: string } | undefined;
+    let input: { to?: unknown; conversation?: unknown; text?: string; reply_to?: unknown; seq?: unknown; name?: string; members?: string[]; draft?: string; images?: { mime: string; data: string }[] } | undefined;
     if (method === 'POST') {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk);
@@ -255,6 +265,21 @@ test.beforeAll(async ({}, testInfo) => {
       if (method === 'GET' && path === endpoint) return json(response, { owner, contacts: [], conversations: [], projects: [] });
       return json(response, { error: '会话不存在' }, 404);
     }
+    if (image) {
+      const [messageId, imageId] = path.slice(imagesEndpoint.length + 1).split('/').map(decodeURIComponent);
+      const row = [...threads.values()].flat().find(row => row.id === messageId), kept = row?.images?.find(entry => entry.id === imageId);
+      if (method === 'DELETE') {
+        if (refuses) return json(response, { error: refuses }, 502);
+        if (!row?.mine || !kept) return json(response, { error: '只能删除自己发的图片。' }, 403);
+        kept.deleted = true;
+        return json(response, { deleted: true });
+      }
+      await imageGate;
+      const picture = pictures.get(imageId!);
+      if (!kept || kept.deleted || !picture) return json(response, { error: '图片已删除，或你看不到这条消息。' }, 404);
+      response.writeHead(200, { 'content-type': picture.mime, 'cache-control': 'private, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
+      return void response.end(picture.bytes);
+    }
     if (groups) {
       await groupGates.shift();
       if (method === 'POST' && path === groupsEndpoint) {
@@ -292,7 +317,7 @@ test.beforeAll(async ({}, testInfo) => {
       threads.delete(id);
       return json(response, { deleted: true });
     }
-    if (method === 'GET' && path === endpoint) return json(response, { owner, contacts, conversations: index, projects, unavailable, outdated });
+    if (method === 'GET' && path === endpoint) return json(response, { owner, contacts, conversations: index, projects, unavailable, outdated, imagesUnavailable });
     if (method === 'GET') {
       const id = decodeURIComponent(path.slice(endpoint.length + 1));
       const messages = threads.get(id)?.slice();
@@ -313,9 +338,9 @@ test.beforeAll(async ({}, testInfo) => {
     const group = index.find(item => item.kind === 'group' && item.id === input?.conversation);
     const replyTo = typeof input?.reply_to === 'string' ? input.reply_to : undefined;
     const keys = Object.keys(input ?? {});
-    const validKeys = keys.length === 2 + Number(replyTo !== undefined) + Number(input?.draft !== undefined) &&
-      keys.every(key => ['to', 'conversation', 'text', 'reply_to', 'draft'].includes(key));
-    if (method !== 'POST' || path !== endpoint || (!peer && !group) || !input?.text?.trim() || !validKeys) {
+    const validKeys = keys.length === 2 + Number(replyTo !== undefined) + Number(input?.draft !== undefined) + Number(input?.images !== undefined) &&
+      keys.every(key => ['to', 'conversation', 'text', 'images', 'reply_to', 'draft'].includes(key));
+    if (method !== 'POST' || path !== endpoint || (!peer && !group) || !(input?.text?.trim() || (input?.text === '' && input.images?.length)) || !validKeys) {
       return json(response, { error: '无效收件人或内容' }, 400);
     }
     const outcome = mode;
@@ -323,7 +348,12 @@ test.beforeAll(async ({}, testInfo) => {
     const conversationId = group?.id ?? index.find(item => item.peer === peer!.id)?.id ?? `opened/${peer!.id}`;
     const reply = replies.find(row => row.id === input!.draft);
     if (input.draft !== undefined && reply?.conversation !== conversationId) return json(response, { error: '这条草稿不是这个聊天的，没有发出去。' }, 400);
-    const sent = { ...message(`sent-${posts().length}`, input.text, '09:44', true), ...(replyTo && { replyTo }),
+    const images = input.images?.map(({ mime, data }) => {
+      const id = `img_${pictures.size + 1}`, bytes = Buffer.from(data, 'base64');
+      pictures.set(id, { mime, bytes });
+      return { id, mime, size: bytes.length };
+    });
+    const sent = { ...message(`sent-${posts().length}`, input.text || '[图片]', '09:44', true), ...(replyTo && { replyTo }), ...(images && { images }),
       ...(reply?.text !== undefined && { aiDrafted: true as const }) };
     if (!threads.has(conversationId)) {
       threads.set(conversationId, []);
@@ -372,6 +402,9 @@ test.beforeEach(async ({ page }) => {
   outdated = undefined;
   rounds = [];
   pairedDevice = false;
+  imagesUnavailable = undefined;
+  imageGate = undefined;
+  pictures = new Map();
   missingHubs = [];
   notices = [{ id: 'failure:reply:demo:me:r1', text: 'Delivery failed for r1: session-not-found', at: at('09:49'), read: false, session: '同名实例' }];
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
@@ -1053,6 +1086,13 @@ test.describe('on a phone', () => {
     await toggle(page).click();
     await openRow(page, '陈嘉');
     await reply(page, '陈嘉').fill('');
+    // An image waits in the box as words do.
+    await paste(reply(page, '陈嘉'), { name: '截图.png', bytes: await screenshot(page, 'login') });
+    await expect(waiting(page).getByRole('listitem')).toHaveCount(1);
+    await toggle(page).click();
+    await asked();
+    await toggle(page).click();
+    await waiting(page).getByRole('button', { name: '移除附件 截图.png', exact: true }).click();
     await toggle(page).click();
     const loaded = page.waitForEvent('load');
     await refreshPage();
@@ -2661,5 +2701,279 @@ for (const width of [360, 412]) test.describe(`Markdown at ${width}`, () => {
     await agentTab(page).click();
     await roundRows(page, '本机').first().click();
     await check();
+  });
+});
+
+const picking = (page: Page) => thread(page).getByRole('button', { name: '添加图片', exact: true });
+const waiting = (page: Page) => thread(page).getByRole('list', { name: '待发送的图片', exact: true });
+const waitingNames = (page: Page) => waiting(page).locator('.attachment-list-name');
+/** What the picker says: why no image can be added, that one is read, or what went wrong. */
+const pickerNote = (page: Page) => thread(page).locator('.team-messages-picker-note');
+type File = { name: string; bytes: Buffer; type?: string };
+/** Ctrl+V with files on the clipboard, and words beside them if `text` says so; whether the box is left to paste the words. */
+const paste = (box: Locator, file: File, text?: string) => box.evaluate((element, { name, type, base64, text }) => {
+  const clipboardData = new DataTransfer();
+  clipboardData.items.add(new File([Uint8Array.from(atob(base64), char => char.charCodeAt(0))], name, { type }));
+  if (text) clipboardData.setData('text/plain', text);
+  return element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+}, { name: file.name, type: file.type ?? 'image/png', base64: file.bytes.toString('base64'), text });
+async function pick(page: Page, ...files: File[]) {
+  const chooser = page.waitForEvent('filechooser');
+  await picking(page).click();
+  await (await chooser).setFiles(files.map(({ name, bytes, type = 'image/png' }) => ({ name, mimeType: type, buffer: bytes })));
+}
+/** A message of the host's with images of it; `mine`: the owner's own. */
+function pictured(id: string, text: string, time: string, images: Buffer[], mine = false): Message {
+  return { ...message(id, text, time, mine), images: images.map((bytes, n) => {
+    pictures.set(`img_${id}_${n + 1}`, { mime: 'image/png', bytes });
+    return { id: `img_${id}_${n + 1}`, mime: 'image/png', size: bytes.length };
+  }) };
+}
+const imagesOf = (within: Locator) => within.getByRole('group', { name: '图片', exact: true });
+const lastBubble = (page: Page) => thread(page).locator('.team-messages-bubble').last();
+/** The picture is there: its bytes are read and it has a size of its own. */
+const drawn = (picture: Locator) => expect.poll(() => picture.evaluate(node => (node as HTMLImageElement).naturalWidth), { timeout: 20_000 }).toBeGreaterThan(0);
+const imageReads = () => calls.filter(call => call.method === 'GET' && call.path.startsWith(imagesEndpoint)).map(call => call.path);
+
+test('images: pasted and picked ones wait over the box, each to be taken out, wait in their own chat, and go out with the words', async ({ page }) => {
+  const [login, checks, phone] = [await screenshot(page, 'login'), await screenshot(page, 'checks'), await screenshot(page, 'phone')];
+  await openChat(page);
+  expect(await paste(reply(page, '周遥'), { name: 'image.png', bytes: login })).toBe(false);
+  await expect(waitingNames(page)).toHaveText(['image.png']);
+  await expect(sendButton(page)).toBeEnabled();
+  await pick(page, { name: '回归.png', bytes: checks }, { name: '手机.png', bytes: phone });
+  await expect(waitingNames(page)).toHaveText(['image.png', '回归.png', '手机.png']);
+  await waiting(page).getByRole('button', { name: '移除附件 回归.png', exact: true }).click();
+  await expect(waitingNames(page)).toHaveText(['image.png', '手机.png']);
+  await waiting(page).getByRole('button', { name: '移除附件 手机.png', exact: true }).click();
+  await expect(picking(page)).toBeFocused();
+  await pick(page, { name: '手机.png', bytes: phone });
+  await expect(waitingNames(page)).toHaveText(['image.png', '手机.png']);
+  await reply(page, '周遥').fill('登录报 401，手机上也一样');
+  await openRow(page, '陈嘉');
+  await expect(waiting(page)).toHaveCount(0);
+  await expect(sendButton(page)).toBeDisabled();
+  await openRow(page, '周遥');
+  await expect(waitingNames(page)).toHaveText(['image.png', '手机.png']);
+  await sendButton(page).click();
+  const sent = bubble(page, '登录报 401');
+  await expect(imagesOf(sent).getByRole('img')).toHaveCount(2);
+  await expect(waiting(page)).toHaveCount(0);
+  await expect(reply(page, '周遥')).toHaveValue('');
+  expect(posts()).toEqual([{ to: 'target-zhou', text: '登录报 401，手机上也一样',
+    images: [login, phone].map(bytes => ({ mime: 'image/png', data: bytes.toString('base64') })) }]);
+  for (const picture of await imagesOf(sent).getByRole('img').all()) await drawn(picture);
+});
+
+test('images: a message may be images alone: no words stand in the chat, 「[图片]」 in the list and where it is quoted', async ({ page }) => {
+  const login = await screenshot(page, 'login');
+  await openChat(page);
+  await paste(reply(page, '周遥'), { name: 'image.png', bytes: login });
+  await expect(waitingNames(page)).toHaveCount(1);
+  await sendButton(page).click();
+  const sent = lastBubble(page);
+  await drawn(imagesOf(sent).getByRole('img'));
+  expect(posts()).toEqual([{ to: 'target-zhou', text: '', images: [{ mime: 'image/png', data: login.toString('base64') }] }]);
+  await expect(sent).not.toContainText('[图片]');
+  await expect(row(page, '周遥')).toContainText('你：[图片]');
+  await sent.getByRole('button', { name: '引用', exact: true }).click();
+  await expect(thread(page).getByText('引用 你：[图片]', { exact: true })).toBeVisible();
+  // A click shows it large; Esc closes it.
+  await imagesOf(sent).getByRole('button', { name: /图片 1$/ }).first().click();
+  const zoom = page.getByRole('dialog', { name: '图片预览：图片 1', exact: true });
+  await expect(zoom).toBeVisible();
+  expect((await zoom.getByRole('img').boundingBox())!.width).toBeGreaterThan(600);
+  await page.keyboard.press('Escape');
+  await expect(zoom).toHaveCount(0);
+});
+
+test('images: words copied with a picture are pasted as words too', async ({ page }) => {
+  await openChat(page);
+  expect(await paste(reply(page, '周遥'), { name: 'image.png', bytes: await screenshot(page, 'login') }, '表格里的字')).toBe(true);
+  await expect(waitingNames(page)).toHaveCount(1);
+});
+
+test('images: a send that fails, or whose outcome is unknown, keeps the images and the words', async ({ page }) => {
+  await openChat(page);
+  await paste(reply(page, '周遥'), { name: 'image.png', bytes: await screenshot(page, 'login') });
+  await expect(waitingNames(page)).toHaveCount(1);
+  await reply(page, '周遥').fill('看图');
+  mode = 'rejected';
+  await sendButton(page).click();
+  await expect(thread(page).getByRole('alert')).toHaveText('收件人暂不可用');
+  await expect(waitingNames(page)).toHaveCount(1);
+  await expect(reply(page, '周遥')).toHaveValue('看图');
+  mode = 'unknown';
+  await sendButton(page).click();
+  await expect(thread(page).getByText('发送结果未知，草稿已保留，请刷新核对。')).toBeVisible();
+  await expect(waitingNames(page)).toHaveCount(1);
+  mode = 'success';
+  await thread(page).getByRole('button', { name: '刷新核对', exact: true }).click();
+  await thread(page).getByRole('button', { name: '确认重新发送', exact: true }).click();
+  await expect(waiting(page)).toHaveCount(0);
+  expect(posts()).toHaveLength(3);
+});
+
+test('images: one for somebody new stays in the box when the receipt is lost and the chat is listed', async ({ page }) => {
+  await openChat(page, '何澄');
+  await paste(reply(page, '何澄'), { name: 'image.png', bytes: await screenshot(page, 'login') });
+  await expect(waitingNames(page)).toHaveCount(1);
+  mode = 'lost';
+  await sendButton(page).click();
+  await thread(page).getByRole('button', { name: '刷新核对', exact: true }).click();
+  await expect(thread(page).getByText('已刷新，请核对消息记录，确认未送达再重发。')).toBeVisible();
+  await expect(imagesOf(lastBubble(page)).getByRole('img')).toHaveCount(1);
+  await expect(waitingNames(page)).toHaveCount(1);
+});
+
+test('images: the owner deletes one of their own after a word, and it is asked for no more; another\'s has no such button', async ({ page }) => {
+  const login = await screenshot(page, 'login'), checks = await screenshot(page, 'checks');
+  threads.set(zhouId, [pictured('theirs', '我这边是这样', '09:38', [login]), pictured('own', '我这边两张', '09:40', [checks, login], true)]);
+  await openChat(page);
+  await expect(imagesOf(bubble(page, '我这边是这样')).getByRole('button', { name: /删除/ })).toHaveCount(0);
+  const own = bubble(page, '我这边两张'), dialog = page.getByRole('dialog', { name: '删除这张图片？', exact: true });
+  await drawn(imagesOf(own).getByRole('img').first());
+  await imagesOf(own).getByRole('button', { name: '删除图片 1', exact: true }).click();
+  await dialog.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(imagesOf(own).getByRole('img')).toHaveCount(2);
+  await imagesOf(own).getByRole('button', { name: '删除图片 1', exact: true }).click();
+  refuses = '无法确认图片是否已删除，请重试。';
+  await dialog.getByRole('button', { name: '删除图片', exact: true }).click();
+  await expect(dialog.getByText(refuses, { exact: true })).toBeVisible();
+  refuses = undefined;
+  await dialog.getByRole('button', { name: '重试删除', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(imagesOf(own).getByText('图片已删除', { exact: true })).toBeVisible();
+  await expect(imagesOf(own).getByRole('img')).toHaveCount(1);
+  await expect(own).toContainText('我这边两张');
+  const asked = () => imageReads().filter(path => path.endsWith('/img_own_1')).length, before = asked();
+  await page.reload();
+  await openRow(page, '周遥');
+  await expect(imagesOf(own).getByText('图片已删除', { exact: true })).toBeVisible();
+  expect(asked()).toBe(before);
+});
+
+test('images: an AIHub too old for them, or not known yet, greys the button and says why; a paste says the same', async ({ page }) => {
+  await page.clock.install();
+  await page.reload();
+  const login = await screenshot(page, 'login');
+  imagesUnavailable = 'AIHub 版本太旧，升级后才能发图。';
+  await openChat(page);
+  await expect(picking(page)).toBeDisabled();
+  await expect(pickerNote(page)).toHaveText(imagesUnavailable);
+  await expect(thread(page).getByRole('alert')).toHaveCount(0);
+  await paste(reply(page, '周遥'), { name: 'image.png', bytes: login });
+  await expect(thread(page).getByRole('alert')).toHaveText(imagesUnavailable);
+  await expect(waiting(page)).toHaveCount(0);
+  imagesUnavailable = '正在确认 AIHub 版本，稍后再试。';
+  await page.clock.fastForward(15_000);
+  await expect(pickerNote(page)).toHaveText(imagesUnavailable, { timeout: 20_000 });
+  await expect(picking(page)).toBeDisabled();
+  // Known by the next read: nothing is left to say.
+  imagesUnavailable = undefined;
+  await page.clock.fastForward(15_000);
+  await expect(picking(page)).toBeEnabled({ timeout: 20_000 });
+  await expect(pickerNote(page)).toHaveCount(0);
+});
+
+test('images: more than fit in a message, and a file that is no image, are refused with the reason; what waits stays', async ({ page }) => {
+  const login = { name: '登录.png', bytes: await screenshot(page, 'login') };
+  await openChat(page);
+  await pick(page, login, login, login);
+  await expect(waitingNames(page)).toHaveCount(3);
+  await pick(page, login, login);
+  await expect(thread(page).getByRole('alert')).toHaveText('最多发送 4 张图片，单张不超过 2 MB，合计不超过 4 MB。');
+  await expect(waitingNames(page)).toHaveCount(3);
+  await paste(reply(page, '周遥'), { name: '说明.svg', type: 'image/svg+xml', bytes: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') });
+  await expect(thread(page).getByRole('alert')).toHaveText('图片无效，请选择 PNG、JPEG、GIF 或 WebP。');
+  await expect(waitingNames(page)).toHaveCount(3);
+  await waiting(page).getByRole('button', { name: '移除附件 登录.png', exact: true }).first().click();
+  await expect(thread(page).getByRole('alert')).toHaveCount(0);
+  // Under the limit one by one, over it together once they are made smaller.
+  const gif = { name: '动图.gif', type: 'image/gif', bytes: Buffer.concat([Buffer.from('GIF89a'), Buffer.alloc(2 * 1024 * 1024 - 6)]) };
+  await pick(page, gif, gif);
+  await expect(thread(page).getByRole('alert')).toHaveText('最多发送 4 张图片，单张不超过 2 MB，合计不超过 4 MB。');
+  await expect(waitingNames(page)).toHaveText(['登录.png', '登录.png']);
+});
+
+test('images: nothing is sent while one is being made ready', async ({ page }) => {
+  await page.addInitScript(() => {
+    const read = window.createImageBitmap;
+    const { promise, resolve } = Promise.withResolvers<void>();
+    Object.assign(window, { ready: resolve, createImageBitmap: (...input: Parameters<typeof read>) => promise.then(() => read(...input)) });
+  });
+  await page.reload();
+  await openChat(page);
+  await reply(page, '周遥').fill('看图');
+  await expect(sendButton(page)).toBeEnabled();
+  await paste(reply(page, '周遥'), { name: 'image.png', bytes: await screenshot(page, 'login') });
+  await expect(thread(page).getByText('正在处理图片…', { exact: true })).toBeVisible();
+  await expect(sendButton(page)).toBeDisabled();
+  await page.evaluate(() => (window as unknown as { ready(): void }).ready());
+  await expect(waitingNames(page)).toHaveCount(1);
+  await expect(thread(page).getByText('正在处理图片…', { exact: true })).toHaveCount(0);
+  await expect(sendButton(page)).toBeEnabled();
+});
+
+test('images: they come late without moving the chat, which stays at its latest message; one that cannot be read says so', async ({ page }) => {
+  const login = await screenshot(page, 'login'), phone = await screenshot(page, 'phone');
+  threads.set(zhouId, [...Array.from({ length: 6 }, (_, n) => message(`old-${n}`, `前面第 ${n + 1} 条`, '09:30')),
+    pictured('three', '一共三张', '09:38', [login, phone, login]), pictured('alone', '[图片]', '09:40', [login]), pictured('lost', '这张没了', '09:41', [login])]);
+  pictures.delete('img_lost_1');
+  const { promise, resolve } = Promise.withResolvers<void>();
+  imageGate = promise;
+  await openChat(page);
+  await expect(imagesOf(bubble(page, '这张没了')).getByRole('img')).toHaveCount(1);
+  const height = () => stream(page).evaluate(node => node.scrollHeight);
+  const before = await height();
+  expect(await fromEnd(page)).toBeLessThanOrEqual(1);
+  resolve();
+  await expect(imagesOf(bubble(page, '这张没了')).getByText('图片打不开', { exact: true })).toBeVisible();
+  for (const picture of await thread(page).locator('.team-messages-image img').all()) await drawn(picture);
+  expect(await height()).toBe(before);
+  expect(await fromEnd(page)).toBeLessThanOrEqual(1);
+  // A read of the same chat asks for no image again.
+  const reads = imageReads().length;
+  await panel(page).getByRole('button', { name: '刷新团队消息', exact: true }).click();
+  await expect(panel(page).getByRole('button', { name: '刷新团队消息', exact: true })).toBeEnabled();
+  expect(imageReads()).toHaveLength(reads);
+});
+
+test('ask AI: a message\'s images go along by their IDs, the deleted ones not', async ({ page }) => {
+  const login = await screenshot(page, 'login');
+  const some = pictured('some', '三张里删了一张', '09:38', [login, login, login]), gone = pictured('gone', '都删了', '09:39', [login], true);
+  some.images![1]!.deleted = true;
+  gone.images![0]!.deleted = true;
+  threads.set(zhouId, [some, gone]);
+  await openChat(page);
+  await bubble(page, '三张里删了一张').getByRole('button', { name: '@AI', exact: true }).click();
+  await picker(page).getByRole('button', { name: '再选几条', exact: true }).click();
+  await bubble(page, '都删了').getByRole('checkbox', { name: '选这条', exact: true }).check();
+  await expect(imagesOf(bubble(page, '都删了')).getByText('图片已删除', { exact: true })).toBeVisible();
+  await thread(page).getByRole('button', { name: '@AI', exact: true }).click();
+  await picker(page).getByRole('button', { name: /^Pi 历史/ }).click();
+  await expect(picker(page)).toHaveCount(0);
+  expect((handovers()[0] as unknown as Reply).messages).toEqual([
+    { id: 'some', from: '周遥', text: '三张里删了一张', images: ['img_some_1', 'img_some_3'] }, { id: 'gone', from: '我', text: '都删了' }]);
+});
+
+for (const width of [360, 412]) test.describe(`images at ${width}`, () => {
+  test.use({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
+  test(`images: on a phone the button opens the album, and nothing in the chat is wider than the screen (${width})`, async ({ page }) => {
+    const pictures = [await screenshot(page, 'login'), await screenshot(page, 'phone'), await screenshot(page, 'checks')];
+    threads.set(zhouId, [pictured('three', '看这三张', '09:38', pictures), pictured('alone', '[图片]', '09:40', [pictures[1]!], true)]);
+    await openChat(page);
+    const input = thread(page).locator('input[type="file"]');
+    await expect(input).toHaveAttribute('accept', 'image/*');
+    await expect(input).toHaveAttribute('multiple', '');
+    await pick(page, { name: '一张名字很长很长很长很长很长的手机截图.png', bytes: pictures[1]! }, { name: '回归.png', bytes: pictures[2]! });
+    await expect(waitingNames(page)).toHaveCount(2);
+    const [button, send] = [(await picking(page).boundingBox())!, (await sendButton(page).boundingBox())!];
+    expect(Math.min(button.width, button.height)).toBeGreaterThanOrEqual(44);
+    expect(Math.abs(button.y + button.height / 2 - send.y - send.height / 2)).toBeLessThanOrEqual(1);
+    for (const picture of await thread(page).locator('.team-messages-image img').all()) await drawn(picture);
+    expect(await fitsScreen(page)).toEqual([]);
+    for (const frame of await thread(page).locator('.team-messages-image').all()) expect((await frame.boundingBox())!.height).toBe(160);
+    expect(await fromEnd(page)).toBeLessThanOrEqual(1);
   });
 });

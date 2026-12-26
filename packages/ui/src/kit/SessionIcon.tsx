@@ -4,6 +4,7 @@ const paths = {
   terminal: 'M3 5h18v14H3zm4 4 3 3-3 3m6 0h4',
   shield: 'M12 2 4 5v6c0 5 3 8 8 11 5-3 8-6 8-11V5l-8-3Zm-4 10 3 3 5-6',
   paperclip: 'm8 13 6-6a2 2 0 0 1 3 3l-7 7a4 4 0 1 1-6-6l8-8a6 6 0 0 1 8 8l-8 8',
+  image: 'M4 5h16v14H4zm0 11 5-5 4 4 3-3 4 4M15 9v.01',
   down: 'm6 9 6 6 6-6',
   // The streaming reply's output (pi-web's arrow beside its estimated tokens).
   output: 'M12 3v17m-6-6 6 6 6-6',
