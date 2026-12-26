@@ -250,8 +250,8 @@ test('the permission menu opened over the keyboard stands on its button once the
   const gap = async () => { const [box, button] = await Promise.all([menu.boundingBox(), chip.boundingBox()]); return button!.y - box!.y - box!.height; };
   const open = await gap();
   await say(page, 0);
+  await expect.poll(async () => (await chip.boundingBox())!.y).toBeGreaterThan(page.viewportSize()!.height - bar - 40);
   await expect.poll(gap).toBe(open);
-  expect((await chip.boundingBox())!.y).toBeGreaterThan(page.viewportSize()!.height - bar - 60);
 });
 
 /** Above the keyboard and on the screen. */
@@ -333,7 +333,7 @@ test('团队消息 slides the same, without the navigation bar\'s strip over the
   await tool(page, '团队消息').click();
   const panel = page.getByRole('complementary', { name: '团队消息', exact: true });
   await panel.getByRole('button', { name: /^周遥/ }).click();
-  await expect(panel.getByText('第 29 条消息', { exact: true })).toBeVisible();
+  await expect(panel.getByRole('listitem').getByText('第 29 条消息', { exact: true })).toBeVisible();
   await panel.getByRole('textbox', { name: '给 周遥 的消息' }).focus();
   await page.waitForTimeout(700);
   const parts = { foot: '.team-messages-send', list: '.team-messages-stream', mark: '.team-messages-bubble' };
