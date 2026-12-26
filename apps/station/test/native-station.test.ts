@@ -1,16 +1,19 @@
-// carries: apps/station/src/src.ts packages/settings/src/config.ts apps/station/src/station.ts packages/workspace/src/workspaces.ts packages/files/src/files.ts apps/station/src/engine/*, apps/station/src/production.ts apps/pf/src/verbs/exec/**
+// carries: packages/host/src/host-update.ts apps/station/src/src.ts packages/settings/src/config.ts apps/station/src/station.ts packages/workspace/src/workspaces.ts packages/files/src/files.ts apps/station/src/engine/*, apps/station/src/production.ts apps/pf/src/verbs/exec/**
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import type { HostUpdateProgress } from '@polyforge/contract';
 import { later, stop } from '../../../test/fixtures/teardown.ts';
+import { updateChannel } from '../../../test/fixtures/update-channel.ts';
 
 const repo = fileURLToPath(new URL('../../..', import.meta.url));
 const version = '0.3.0-rc.5';
@@ -42,7 +45,8 @@ function call(socketPath: string, path: string, method = 'GET', body?: string): 
   });
 }
 
-test('native station boots from a version tree and keeps host admissions paused across a restart', async t => {
+/** A host's version tree with the built station and pf, its state and one registered workspace; `start` runs that station. */
+async function nativeHost(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), 'pf-native-station-'));
   later(t, () => rm(dir, { recursive: true, force: true }));
   const install = join(dir, 'install');
@@ -69,12 +73,6 @@ test('native station boots from a version tree and keeps host admissions paused 
   execFileSync(process.execPath, [join(repo, 'apps/station/bundle/build-station.mjs'), '--out', join(release, 'station'), '--version', version]);
   execFileSync(process.execPath, [join(repo, 'apps/pf/scripts/build.mjs'), '--outfile', join(release, 'bin/pf.mjs'), '--version', version]);
   await writeFile(join(release, 'bin/pf'), '#!/bin/sh\nexec "${0%/*}/../runtime/bin/node" "${0%/*}/pf.mjs" "$@"\n', { mode: 0o755 });
-  const runPf = (...args: string[]) => spawnSync(join(current, 'bin/pf'), ['--json', ...args], { cwd: dir, env, encoding: 'utf8' });
-  const cli = (...args: string[]) => {
-    const result = runPf(...args);
-    assert.equal(result.status, 0, result.stderr);
-    return JSON.parse(result.stdout);
-  };
   const start = async () => {
     const child = spawn(join(current, 'runtime/bin/node'), [join(current, 'station/station.mjs')], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
     later(t, () => stop(child));
@@ -92,6 +90,17 @@ test('native station boots from a version tree and keeps host admissions paused 
       child.kill('SIGTERM');
       assert.deepEqual(await exited, [0, null], output);
     };
+  };
+  return { dir, install, release, config, state, current, home, ws, socket, env, start };
+}
+
+test('native station boots from a version tree and keeps host admissions paused across a restart', async t => {
+  const { dir, install, release, config, state, current, home, ws, socket, env, start } = await nativeHost(t);
+  const runPf = (...args: string[]) => spawnSync(join(current, 'bin/pf'), ['--json', ...args], { cwd: dir, env, encoding: 'utf8' });
+  const cli = (...args: string[]) => {
+    const result = runPf(...args);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
   };
   const claim = (resume = false) => call(socket, '/jobs/wi_fixture/claim', 'POST', JSON.stringify({ resume }));
   let end = await start();
@@ -174,4 +183,31 @@ test('native station boots from a version tree and keeps host admissions paused 
   const after = await call(socket, '/jobs/wi_fixture/session-claim', 'POST');
   assert.doesNotMatch(after.body, /Host is paused/);
   await end();
+});
+
+test('a download in flight does not hold the station\'s exit', async t => {
+  const { release, env, start } = await nativeHost(t);
+  const channel = updateChannel(), bytes = Buffer.alloc(1024 * 1024);
+  // The channel never sends the package's second half.
+  const server = createServer((req, res) => {
+    if (req.url!.endsWith('.tar')) res.writeHead(200, { 'content-length': bytes.length }).write(bytes.subarray(0, bytes.length / 2));
+    else if (req.url!.startsWith('/channels/rc/')) res.end(channel.manifest('rc', '0.3.0-rc.6', bytes));
+    else res.writeHead(404).end();
+  }).listen(0, '127.0.0.1');
+  later(t, () => { server.close(); server.closeAllConnections(); });
+  await once(server, 'listening');
+  channel.redirect(join(release, 'station'), `http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+  const end = await start();
+  const base = `http://127.0.0.1:${env.PF_STATION_PORT}`;
+  const auth = await fetch(`${base}/api/web-auth`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: fixtureKey }) });
+  const headers = { cookie: auth.headers.get('set-cookie')!.split(';', 1)[0], origin: base };
+  const click = await fetch(`${base}/api/host/update`, { method: 'POST', headers });
+  assert.deepEqual([click.status, await click.json()], [200, { ok: true }]);
+  for (const until = Date.now() + 20_000; ; await delay(20)) {
+    const { status, download } = await (await fetch(`${base}/api/host/update`, { headers })).json() as HostUpdateProgress;
+    if (download?.received === bytes.length / 2) { assert.deepEqual([status, download!.total], ['running', bytes.length]); break; }
+    assert.ok(Date.now() < until, 'the download did not start');
+  }
+  await Promise.race([end(), delay(5_000, undefined, { ref: false }).then(() => assert.fail('the station still runs 5 s after SIGTERM'))]);
+  assert.deepEqual(await readdir(join(release, '../.dl')), []);
 });

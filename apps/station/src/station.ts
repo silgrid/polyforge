@@ -8,7 +8,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { harnessFacts, isCandidateHarness, matchWorkspace, nameProviders, workflowIdPattern } from '@polyforge/contract';
 import type { DebugHolds, MaintenanceHold } from '@polyforge/contract';
-import { createGitHub, createHostHealth, startDailyCleaning, startResourceSampler, watchHostMemory, type DebugSources } from '@polyforge/host/station';
+import { createGitHub, createHostHealth, createHostUpdate, startDailyCleaning, startResourceSampler, watchHostMemory, type DebugSources } from '@polyforge/host/station';
 import { hostTlsPaths } from '@polyforge/host';
 import type { Adapter } from '@polyforge/session/service';
 import { authorize } from '@polyforge/identity';
@@ -183,6 +183,9 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     ...(config.native && process.platform === 'linux' ? { nativeLinux: { port: config.port, installRoot: config.native.installRoot } } : {}),
     ...(config.native && process.platform === 'darwin' ? { nativeTailscale: { state, installRoot: config.native.installRoot } } : {}),
     certExpiry: () => certExpiryDays(config.native?.tls) });
+  // A remote Linux host updates itself from its page; the Mac app updates its own.
+  const hostUpdate = config.native && process.platform === 'linux' ?
+    createHostUpdate({ installRoot: config.native.installRoot, state, version: config.native.release.version }) : undefined;
   // 预览 (preview.ts): /preview/<port>/ to a dev server inside the host behind the host login, never to the host's own
   // services; GET /api/preview/ports is the page's list and names the preview origin the 网页 tab loads a port from
   // (origins.ts). Step agents hold no host login: none of them answers them, the preview origins included.
@@ -523,7 +526,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
       retryClaimed: (profile, wi) => services.hubs.get(profile)?.retryClaimed?.(wi), closed: services.sources.closed }),
     ...files(preview, readRoot, writeRoot, filePlace, fileReadOnly),
     ...hostPages(pf, workspace, workspaces.scope, state, github, health, debugSources, resourceSampler,
-      { version: services.office.version, drafts: services.drafts }, resourceRoots),
+      { version: services.office.version, drafts: services.drafts }, hostUpdate, resourceRoots),
     ...localPages({ directory: services.directory, mailbox: services.mailbox, office: services.office, drafts: services.drafts, sessions: services.sessions, rounds,
       scope: workspaces.scope, workspaceOf: workspaces.workspaceOf, hubs: () => services.hubs,
       ticketSlug,
@@ -1102,6 +1105,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     const quotaClosed = harnessQuota.close();
     const githubClosed = github.close();
     const healthClosed = health.close();
+    hostUpdate?.close();
     // Terminals tell their pages why (an exit frame) before the streams end.
     const shellClosed = workspaceShell.close();
     hostMemory.stop();
