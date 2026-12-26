@@ -1,6 +1,6 @@
 // The images of the team chat: the ones that wait in each chat's message box with the button that picks them, and the ones
 // a message shows.
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { errorText, type ImageAttachment } from '@polyforge/contract';
 import { checkImageLimits, shrinkImage, type PreparedImage } from '../kit/image-attachments.ts';
 import { ImageZoom } from '../kit/ImageZoom.tsx';
@@ -72,6 +72,13 @@ const extensions: Record<string, string> = { 'image/png': 'png', 'image/jpeg': '
 
 function Picture({ src, image, label }: { src: string; image: MessageImage; label: string }) {
   const [failed, setFailed] = useState(false);
+  // Each read of the chat names its images anew: one that failed is tried again, out of sight until it is there.
+  useEffect(() => {
+    if (!failed) return;
+    const again = new Image();
+    again.onload = () => setFailed(false);
+    again.src = src;
+  }, [image]); // eslint-disable-line react-hooks/exhaustive-deps
   if (failed) return <span className="team-messages-image-note">图片打不开</span>;
   return <ImageZoom src={src} alt={label} name={`图片.${extensions[image.mime]}`} mime={image.mime as ImageAttachment['mimeType']}>
     <img src={src} alt={label} loading="lazy" decoding="async" onError={() => setFailed(true)} />
@@ -85,6 +92,15 @@ export function MessageImages({ message, params, onDeleted }: { message: Message
   const shown = useRef(removal);
   shown.current = removal;
   const closed = useClosed();
+  const root = useRef<HTMLDivElement>(null);
+  /** The place of an image that goes with the focus in it. */
+  const leaving = useRef<number>(undefined);
+  useLayoutEffect(() => {
+    const place = leaving.current === undefined ? undefined : root.current?.children[leaving.current];
+    leaving.current = undefined;
+    const buttons = place?.closest('li')?.querySelectorAll('button') ?? [];
+    [...buttons].find(button => place!.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING)?.focus({ preventScroll: true });
+  }, [message]);
   const { images = [] } = message;
   const address = (id: string) => at(`/api/team-message-images/${encodeURIComponent(message.id)}/${encodeURIComponent(id)}`, params);
 
@@ -93,6 +109,8 @@ export function MessageImages({ message, params, onDeleted }: { message: Message
     const inSight = () => !closed.current && shown.current?.id === id;
     try {
       await request(address(id), new AbortController().signal, { method: 'DELETE' });
+      const place = images.findIndex(image => image.id === id);
+      if (inSight() || root.current?.children[place]?.contains(document.activeElement)) leaving.current = place;
       if (inSight()) setRemoval(undefined);
       else toast('已删除图片。');
       onDeleted?.(id);
@@ -102,7 +120,7 @@ export function MessageImages({ message, params, onDeleted }: { message: Message
     }
   }
 
-  return <div className="team-messages-images" role="group" aria-label="图片" data-single={images.length === 1 || undefined}>
+  return <div ref={root} className="team-messages-images" role="group" aria-label="图片" data-single={images.length === 1 || undefined}>
     {images.map((image, index) => image.deleted ? <p key={image.id} className="team-messages-image-note">图片已删除</p>
       : <div key={image.id} className="team-messages-image">
         <Picture src={address(image.id)} image={image} label={`图片 ${index + 1}`} />
