@@ -6,7 +6,8 @@ import { connectionSnapshot, retryConnections } from '@polyforge/ui/kit/browser'
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import { Workstation } from '@polyforge/ui/session/connection';
 
-const sessionIds = ['pi-a', 'claude-b', 'pi-c', 'pi-d', 'pi-e'];
+// One more than a page may watch.
+const sessionIds = ['pi-a', 'claude-b', 'pi-c', ...Array.from({ length: 14 }, (_, index) => `pi-${index + 4}`)];
 const address = 'https://station.example';
 const idle = { running: false, awaitingInput: false };
 const running = { running: true, awaitingInput: false };
@@ -240,16 +241,17 @@ test('unwatch closes only its channel; a lost stream reaches every watch, and th
   assert.deepEqual(commands, [{ id: pi.id, body: { type: 'abort' } }, { id: claude.id, body: { type: 'resume' } }]);
 });
 
-test('four watches fit; a replacement closes the old channel before it opens; the host ends a channel with end', async t => {
+test('sixteen watches fit; a replacement closes the old channel before it opens; the host ends a channel with end', async t => {
   const { ws, connect, streams, posts, packets, commands } = fixture();
   t.after(() => ws.close());
   const key = await connect();
-  const [first, second, third, fourth, fifth] = sessionIds.map(id => ({ key, id, watch: `${id}-view` }));
+  const views = sessionIds.map(id => ({ key, id, watch: `${id}-view` }));
+  const [first, second] = views, extra = views[16];
   assert.deepEqual(await ws.call('watch', first), watched);
   assert.deepEqual(await ws.call('watch', first), watched);
   rejected(await ws.call('watch', { ...second, watch: first.watch }), /标识/);
-  for (const input of [second, third, fourth]) assert.deepEqual(await ws.call('watch', input), watched);
-  rejected(await ws.call('watch', fifth), /上限/);
+  for (const input of views.slice(1, 16)) assert.deepEqual(await ws.call('watch', input), watched);
+  rejected(await ws.call('watch', extra), /上限/);
   await settle();
   assert.equal(streams.length, 1);
 
@@ -265,12 +267,12 @@ test('four watches fit; a replacement closes the old channel before it opens; th
   rejected(await ws.call('answer', { ...first, ...answer }), /事件流/);
   rejected(await ws.call('answer', { ...replacement, ...answer }), /已关闭/);
   assert.deepEqual(commands, []);
-  rejected(await ws.call('watch', fifth), /上限/);
+  rejected(await ws.call('watch', extra), /上限/);
   // The host ended a watch (its session was deleted): the view hears lost and the place is free.
   streams[0].write({ channel: second.watch, end: true });
   await settle();
   assert.deepEqual(packets.at(-1), { watch: second.watch, event: { type: 'lost', text: '事件流已关闭。可刷新历史并重新连接会话。' } });
-  assert.deepEqual(await ws.call('watch', fifth), watched);
+  assert.deepEqual(await ws.call('watch', extra), watched);
 });
 
 test('a refused watch, a refused stream and an event the watch cannot read end only what they concern', async t => {
@@ -282,7 +284,7 @@ test('a refused watch, a refused stream and an event the watch cannot read end o
   await settle();
   assert.deepEqual(packets, [{ watch: 'expired', event: { type: 'lost', text: '主机认证失败或已过期，请重新连接。' } }]);
   mock.open = 200;
-  mock.reply = post => post.body.channel === 'busy' ? Response.json({ error: 'An event stream watches at most 4 sessions.' }, { status: 429 }) : undefined;
+  mock.reply = post => post.body.channel === 'busy' ? Response.json({ error: 'An event stream watches at most 16 sessions.' }, { status: 429 }) : undefined;
   await ws.call('watch', { key, id: 'pi-a', watch: 'busy' });
   await ws.call('watch', { key, id: 'claude-b', watch: 'kept' });
   await settle();

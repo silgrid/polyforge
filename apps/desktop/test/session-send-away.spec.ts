@@ -1,6 +1,6 @@
-// carries: apps/desktop/src/renderer/App.tsx, packages/ui/src/session/SessionSender.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/send-queue.ts, packages/ui/src/session/pending-send.ts
+// carries: apps/desktop/src/renderer/App.tsx, packages/ui/src/session/connection/index.ts, packages/ui/src/session/SessionSender.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/send-queue.ts, packages/ui/src/session/pending-send.ts
 import { expect as baseExpect, test } from '@playwright/test';
-import type { APIRequestContext, Page, Request } from '@playwright/test';
+import type { APIRequestContext, Page, Request, Route } from '@playwright/test';
 
 // A message sent or queued in a session goes on its own while another tab of the pane is shown: nobody has to come
 // back to it. Sending from behind changes nothing in the session shown, and stops reading the session's status once
@@ -41,17 +41,20 @@ function watchReads(page: Page) {
   return reads;
 }
 
-/** Signs in and opens a tab for each session, Pi's shown. */
-async function openBoth(page: Page) {
+async function signIn(page: Page) {
   await page.goto('/');
   await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '主机设置' });
   await settings.getByLabel('主机密钥').fill('fixture-secret');
   await settings.getByRole('button', { name: '连接', exact: true }).click();
-  const sidebar = page.getByRole('complementary', { name: '会话导航' });
-  await sidebar.getByRole('button', { name: /^Claude 历史/ }).click();
+}
+const sidebar = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
+/** Signs in and opens a tab for each session, Pi's shown. */
+async function openBoth(page: Page) {
+  await signIn(page);
+  await sidebar(page).getByRole('button', { name: /^Claude 历史/ }).click();
   await expect(thread(page).getByText('Claude 历史回答', { exact: true })).toBeVisible();
-  await sidebar.getByRole('button', { name: /^Pi 历史/ }).click();
+  await sidebar(page).getByRole('button', { name: /^Pi 历史/ }).click();
   await expect(thread(page).getByText('Pi 历史回答', { exact: true })).toBeVisible();
 }
 async function show(page: Page, name: 'Pi 历史' | 'Claude 历史') {
@@ -142,6 +145,104 @@ test('a message sent just before the tab is switched goes once by itself, and sh
   await expect(thread(page).getByRole('alert')).toHaveCount(0);
   expect(sends).toEqual(['发完就切走']);
   expect(await received(request)).toBe(1);
+});
+
+test('a message whose tab is left while the session\'s status is read before it goes, goes once by itself', async ({ page, request }) => {
+  await openBoth(page);
+  const sends = watchSends(page);
+  const { promise: left, resolve: answer } = Promise.withResolvers<void>();
+  await page.route(/\/api\/agent\/seed-pi\/lease$/, async route => {
+    await left;
+    return route.fallback().catch(() => undefined);
+  });
+  const asked = page.waitForRequest(/\/api\/agent\/seed-pi\/lease$/);
+  await composer(page).fill('读状态时切走');
+  await press(page, '发送');
+  await asked;
+  await show(page, 'Claude 历史');
+  expect(sends).toEqual([]);
+  answer();
+  await expect.poll(() => received(request)).toBe(1);
+
+  await show(page, 'Pi 历史');
+  await expect(state(page)).toHaveText('运行中');
+  await expect(message(page, '读状态时切走')).toHaveCount(1);
+  await expect(thread(page).getByRole('alert')).toHaveCount(0);
+  await release(request);
+  await expect(state(page)).toHaveText('空闲');
+  expect(sends).toEqual(['读状态时切走']);
+});
+
+test('two messages sent while the session connects go in the order sent, though the tab was left meanwhile', async ({ page, request }) => {
+  await openBoth(page);
+  const sends = watchSends(page);
+  const connect = await slowWatch(page);
+  await composer(page).fill('先发的');
+  await press(page, '发送');
+  await composer(page).fill('后发的');
+  await press(page, '发送');
+  await expect(row(page, '后发的')).toHaveAttribute('data-state', 'held');
+  await show(page, 'Claude 历史');
+  expect(sends).toEqual([]);
+  connect();
+  await expect.poll(() => received(request)).toBe(1);
+  await release(request);
+  await expect.poll(() => received(request)).toBe(2);
+  expect(sends).toEqual(['先发的', '后发的']);
+  await release(request);
+});
+
+test('the message behind one still on its way when the tab was left goes as soon as that one\'s turn ends', async ({ page, request }) => {
+  await openBoth(page);
+  // A slow uplink: nothing the page posts for the session arrives before the tab is left.
+  const { promise: arrives, resolve: arrive } = Promise.withResolvers<void>();
+  const late = async (route: Route) => {
+    await arrives;
+    return route.fallback().catch(() => undefined);
+  };
+  await page.route(/\/api\/agent\/seed-pi$/, route => route.request().postDataJSON()?.type === 'prompt' ? late(route) : route.fallback());
+  await page.route(/\/api\/stream\/[^/]+\/close$/, late);
+  const sends = watchSends(page);
+  await composer(page).fill('慢慢提交的');
+  await press(page, '发送');
+  await expect.poll(() => sends).toEqual(['慢慢提交的']);
+  await composer(page).fill('排在后面的');
+  await press(page, '发送');
+  await expect(row(page, '排在后面的')).toHaveAttribute('data-state', 'held');
+  const idle = page.waitForResponse(/\/api\/agent\/seed-pi\/lease$/);
+  await show(page, 'Claude 历史');
+  await idle;
+  await page.waitForTimeout(500);
+  arrive();
+  await expect.poll(() => received(request)).toBe(1);
+  await release(request);
+  // Read once in 30 s, the idle session would keep it waiting that long.
+  await expect.poll(() => received(request), { timeout: 10_000 }).toBe(2);
+  expect(sends).toEqual(['慢慢提交的', '排在后面的']);
+  await release(request);
+});
+
+test('with four running sessions behind, each with a message queued, a fifth still sends, with no word of a lost connection', async ({ page, request }) => {
+  const names = ['会话甲', '会话乙', '会话丙', '会话丁', '会话戊'];
+  await post(request, '/__fixture/reset', { sessions: names.map((name, index) => ({ id: `many-${index}`, name, cwd: '/fixture/work' })) });
+  await signIn(page);
+  for (const [index, name] of names.entries()) {
+    await sidebar(page).getByRole('button', { name: new RegExp(`^${name}`) }).first().click();
+    await expect(page.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true');
+    await composer(page).fill(`${name}跑一轮`);
+    await press(page, '发送');
+    await expect.poll(() => received(request)).toBe(index + 1);
+    await expect(state(page)).toHaveText('运行中');
+    if (index === names.length - 1) break;
+    await composer(page).fill(`${name}排队`);
+    await press(page, '排队');
+    await expect(row(page, `${name}排队`)).toHaveAttribute('data-state', 'held');
+  }
+  // The connection bar shows once a connection has been down for 3 s.
+  await page.waitForTimeout(4_000);
+  await expect(page.locator('.connection-bar')).toHaveCount(0);
+  for (const index of [0, 1, 2, 3]) await post(request, '/__fixture/release', { id: `many-${index}` });
+  await expect.poll(() => received(request)).toBe(9);
 });
 
 test('two messages queued behind a running turn go in order, one a turn, while another tab is shown', async ({ page, request }) => {

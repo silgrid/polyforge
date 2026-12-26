@@ -40,6 +40,18 @@ test('a session keeps its messages in the order sent, across a reload; the count
   assert.equal(storage.items.has('polyforge.sendQueue.v2'), false);
 });
 
+test('a message put back first goes before the ones queued while it was on its way, across a reload', { timeout: 5_000 }, () => {
+  const storage = memoryStorage();
+  const queue = createSendQueue(storage, () => undefined);
+  queue.add(message('b', 'r-1'));
+  queue.add(message('a', 'r-3'));
+  queue.add(message('a', 'r-2'), true);
+  queue.add(message('a', 'r-4'));
+  for (const each of [queue, createSendQueue(storage, () => undefined)]) {
+    assert.deepEqual(each.list('a').map(item => item.requestId), ['r-2', 'r-3', 'r-4']);
+  }
+});
+
 test('a send cut off by a reload goes again with its request ID; a new request ID replaces the old in place', { timeout: 5_000 }, () => {
   const storage = memoryStorage();
   const queue = createSendQueue(storage, () => undefined);
