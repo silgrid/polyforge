@@ -20,7 +20,7 @@ test('the longest labels, a balance and the interval fit a phone\'s width, each 
   await settingsNav(page).getByRole('button', { name: 'Harness', exact: true }).click();
   await settingsDialog(page).getByRole('navigation', { name: 'Harness 列表', exact: true }).getByRole('button', { name: 'Claude Code', exact: true }).click();
   const account = settingsDialog(page).getByRole('region', { name: 'Claude Code 登录', exact: true });
-  await expect(meter(account, 'Claude and GPT models 每周')).toHaveText('Claude and GPT models 每周100%12-28 23:59 重置');
+  await expect(meter(account, 'Claude and GPT models 每周')).toHaveText('Claude and GPT models 每周已用 100%12-28 23:59 重置');
   await expect(meter(account, '余额')).toContainText('123456789.00 CNY');
   await expectFits(account);
   host.quota = { ...quota, accounts: { default: { ...ok(long), status: 'failed', dataAt: at(24, 21, 5) } } };
