@@ -15,7 +15,7 @@
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--shadow);
-  font-size: calc(13px * var(--pf-ui-scale, 1));
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 1.35;
 }
 /* Folded sidebar, or a window 760 or narrower with no sidebar: upper right under the toolbar, at most 340 wide. */
@@ -32,13 +32,13 @@
   }
 }
 .native-host-update-card h2 {
-  font-size: calc(14px * var(--pf-ui-scale, 1));
+  font-size: calc(13px * var(--pf-ui-scale, 1));
   font-weight: 700;
 }
 .native-host-update-summary { margin-top: 3px; color: var(--muted); }
 .native-host-update-status {
   margin-top: 4px;
-  font-size: calc(12px * var(--pf-ui-scale, 1));
+  font-size: calc(11px * var(--pf-ui-scale, 1));
   color: var(--muted);
 }
 .native-host-update-status:empty { display: none; }
