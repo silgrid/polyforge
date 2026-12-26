@@ -1,6 +1,7 @@
 .native-host-update-card {
   position: fixed;
-  z-index: 20;
+  /* Below the toolbar's stacking context (app-shell.css .shell-topbar z-index 3), so its open menus stay above the card. */
+  z-index: 2;
   --update-card-bottom: max(10px, var(--pf-safe-bottom));
   inset: auto auto var(--update-card-bottom) max(10px, env(safe-area-inset-left, 0px));
   /* The shell supplies --shell-rail-width and --shell-toolbar-height; the isolated fixture has no shell, so these defaults match it. */
