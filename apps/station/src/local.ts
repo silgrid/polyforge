@@ -98,11 +98,12 @@ function butlerContext(input: ButlerInput): LocalActorContext {
 
 export { userContext as localUserContext, stepContext as localStepContext, butlerContext as localButlerContext };
 
+/** A device reads what the host user does, of the pages it reaches at all. */
 export function scenarioLocalContext(scope: Project, caller: { kind: string; session?: string; step?: string; round?: number; wi?: string }): LocalActorContext {
-  if (caller.kind === 'user') return userContext(scope.hub);
+  if (caller.kind === 'user' || caller.kind === 'device') return userContext(scope.hub);
   if (caller.kind === 'step') return { ...stepContext({ session: caller.session ?? 'fixture', scope, wi: caller.wi ?? 'fixture', step: caller.step ?? 'work', round: caller.round ?? 1 }), fixture: true };
   if (caller.kind === 'butler') return { ...butlerContext({ session: caller.session ?? 'fixture', scope, generation: 1, ...(caller.wi && { wi: caller.wi }) }), fixture: true };
-  throw new PfError('AUTH-403', 'Local messages serve user, step and butler callers.');
+  throw new PfError('AUTH-403', 'Local messages serve user, device, step and butler callers.');
 }
 
 export function stationSessionID(services: StationServices, headers: Readonly<Record<string, string>>): string | undefined {

@@ -25,10 +25,9 @@ type Loaded<T> = { value?: T; error?: string; loading: boolean; at: number };
 /** How an option is chosen: Tab, Enter (a keyboard's), or a tap or click. */
 type Choice = 'tab' | 'enter' | 'tap';
 const nothing = { loading: false, at: 0 };
-/** How many rows each group of the 「@」 menu shows, and adds with each 「…」. */
-const pageRows = 8;
-const firstRows = { local: pageRows, others: pageRows, files: pageRows };
-type AtGroup = keyof typeof firstRows;
+/** How many pages of rows each group of the 「@」 menu shows; 「…」 adds one. */
+const firstPages = { local: 1, others: 1, files: 1 };
+type AtGroup = keyof typeof firstPages;
 /** What an arrow key can stop on, by its key: rows that arrive above the marked one leave the mark on it. */
 type Option = { key: string } & ({ command: PaletteCommand } | { file: FileEntry } | { mention: MentionRow } | { more: AtGroup });
 
@@ -63,10 +62,11 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
   // is not that text, so it opens no 「@」 menu until the user types in it.
   const [caret, setCaret] = useState<{ text: string; at: number }>();
   const [commands, setCommands] = useState<Loaded<SessionCommands>>(nothing);
-  const [index, setIndex] = useState<Loaded<{ entries: FileEntry[]; truncated: boolean }>>(nothing);
+  const [index, setIndex] = useState<Loaded<{ entries: FileEntry[]; files: number; truncated: boolean }>>(nothing);
   const [dismissed, setDismissed] = useState<string>();
   const [active, setActive] = useState({ token: '', key: '' });
-  const [shown, setShown] = useState(firstRows);
+  const [shown, setShown] = useState(firstPages);
+  const pageRows = phone ? 5 : 8;
   const popup = useRef<HTMLDivElement>(null);
 
   const slash = enabled ? slashQuery(draft) : null;
@@ -91,7 +91,7 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
     if (kind !== 'at' || index.loading || Date.now() - index.at < fresh) return;
     setIndex(current => ({ ...current, loading: true }));
     readSessionFileIndex(sessionId, AbortSignal.timeout(30_000)).then(
-      ({ files, truncated }) => setIndex({ value: { entries: buildEntriesFromFiles(files), truncated }, loading: false, at: Date.now() }),
+      ({ files, truncated }) => setIndex({ value: { entries: buildEntriesFromFiles(files), files: files.length, truncated }, loading: false, at: Date.now() }),
       failure => setIndex(current => ({ value: current.value, error: errorText(failure), loading: false, at: Date.now() })));
   }, [kind, index.loading, index.at, sessionId]);
 
@@ -102,9 +102,9 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
     [kind, index.value, at?.query]);
   const sessions = useMentionSearch(sessionId, mention && kind === 'at' ? at?.query : undefined);
   // Every word, and every opening, starts from each group's first rows.
-  useEffect(() => setShown(firstRows), [token, kind]);
+  useEffect(() => setShown(firstPages), [token, kind]);
   const page = <T,>(group: AtGroup, rows: readonly T[], option: (row: T) => Option, next?: string): Option[] =>
-    [...rows.slice(0, shown[group]).map(option), ...(rows.length > shown[group] || next ? [{ key: `more:${group}`, more: group }] : [])];
+    [...rows.slice(0, shown[group] * pageRows).map(option), ...(rows.length > shown[group] * pageRows || next ? [{ key: `more:${group}`, more: group }] : [])];
   const mentionOption = (row: MentionRow): Option => ({ key: `s:${row.address}`, mention: row });
   const groups = files && {
     local: page('local', sessions.local.rows, mentionOption),
@@ -179,12 +179,12 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
     remember(box);
     mention?.(row);
   }
-  /** 「…」: the group's next eight, after the row the mark goes back to. */
+  /** 「…」: the group's next page of rows, after the row the mark goes back to. */
   async function showMore(group: AtGroup) {
     const last = groups![group].at(-2);
-    setShown(rows => ({ ...rows, [group]: rows[group] + pageRows }));
+    setShown(pages => ({ ...pages, [group]: pages[group] + 1 }));
     if (last) setActive({ token: token!, key: last.key });
-    if (group === 'others' && sessions.others.rows.length <= shown.others) await sessions.more();
+    if (group === 'others' && sessions.others.rows.length < (shown.others + 1) * pageRows) await sessions.more();
   }
   function choose(option: Option, how: Choice) {
     if ('command' in option) chooseCommand(option.command, how);
@@ -259,10 +259,10 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
   } else if (groups) {
     const total = files!.length;
     const title = <span role="status">{index.loading && !index.value ? '文件 · 正在读取…'
-      : `文件 · ${total} 个匹配项${index.value?.truncated ? ' · 索引不完整' : ''}`}</span>;
+      : `文件 · ${total} 个匹配项${index.value?.truncated ? ` · 只列出前 ${index.value.files} 个文件` : ''}`}</span>;
     const now = Date.now();
     const row = (option: Option) => {
-      if ('more' in option) return button(option, <span className="composer-menu-more" aria-hidden="true">…</span>, '再加载 8 个');
+      if ('more' in option) return button(option, <span className="composer-menu-more" aria-hidden="true">…</span>, `再加载 ${pageRows} 个`);
       if ('mention' in option) {
         const { name, place, projects, at: active } = option.mention;
         return button(option, <span className="composer-menu-session">
