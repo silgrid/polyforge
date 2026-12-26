@@ -568,17 +568,26 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       const { name, auto } = calledBy(session);
       return name ?? auto ?? '新会话';
     },
-    ask(id, { sendId, text, wanted, entered }) {
+    image: async (profile, message, image, signal) => hub(profile).client.getMessageImage(message, image, { signal }),
+    ask(id, { sendId, question, wanted, entered }) {
       let answering = false;
       async function run() {
+        let ready: Awaited<ReturnType<typeof question>> | undefined;
         for (;;) {
           const session = service.store.sessions.get(id);
           if (!session || !wanted()) return;
-          service.hostFor(session);
-          const admitted = service.admit({ id, text, sendId, source: 'user' });
+          const free = service.hostFor(session).openingAvailable();
+          if (free && !ready) {
+            ready = await question();
+            // Meanwhile the draft may have been stopped, or the session begun something else.
+            continue;
+          }
+          const admitted = ready && service.admit({ id, ...ready, sendId, source: 'user' });
           const result = admitted instanceof Promise ? await admitted : admitted;
-          if (result.outcome === 'refused') throw new PfError('', result.detail ?? result.reason);
-          if (result.outcome === 'accepted') {
+          if (result?.outcome === 'refused') throw new PfError('', result.detail ?? result.reason);
+          if (result?.outcome === 'accepted') {
+            // The reply may take hours: its images are not held meanwhile.
+            ready = undefined;
             answering = true;
             try {
               await result.turn.submitted;

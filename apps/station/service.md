@@ -52,7 +52,7 @@ dispatch (local CLI user, active interactive session marker, bound Step
 session or bound butler row/generation) before touching the directory or
 mailbox; task tokens, stale markers and cross-project selectors are refused.
 The host-user-only pages `GET|POST /api/message-drafts` and `POST /api/message-drafts/{id}/done`
-hand a chat's messages to a session, read what it drafted and stop or put away a draft (`packages/messaging/src/drafts.ts`); each change is told
+hand a chat's messages (`messages: [{id, from, text, images?}]`, `images` their image ids, which the host reads from AIHub once the session is free) to a session, read what it drafted and stop or put away a draft (`packages/messaging/src/drafts.ts`); each change is told
 on the `drafts` topic as `draft.changed` with the draft's `id` and `state`.
 A row of `GET /api/local-agents` has, beside the
 directory's fields, `name` (the session's name in `GET /api/sessions`; a step or

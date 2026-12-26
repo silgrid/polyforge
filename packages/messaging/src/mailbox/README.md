@@ -271,11 +271,13 @@ replies keep their original message link without marking it read.
 
 ## Drafts for the chat
 
-`createDrafts({state, log, session, ask, changed})` (`drafts.ts`, exported by
+`createDrafts({state, log, session, image, ask, changed})` (`drafts.ts`, exported by
 `@polyforge/messaging/station`) keeps the replies sessions of this host write for the owner's
 chats in `message-drafts.jsonl`: one line when a chat is handed over, a short one per change.
 `start` stores the draft and has the station write the question into the session as its owner's
 message, the draft id being its request id; a busy session takes it once its reply ends.
+The messages' images go with it, the latest four and 4 MB at most, read from AIHub once the session is free; the question says
+whose each is and which stayed out or could not be read. The file keeps their ids only.
 `write` is `pf msg draft`. A draft ends when it was sent, when its owner stops it or puts it
 away (`done`, which first stops the reply that works on it and leaves the draft when it does not stop) or when the same chat is handed over
 again; the owner's other messages change nothing. `working` becomes `unwritten` when that reply
