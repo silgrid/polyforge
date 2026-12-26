@@ -118,3 +118,45 @@ test('without an open sidebar the update card leaves the composer and the toolba
     if (shots) await page.screenshot({ path: `${shots}/${label}.png` });
   }
 });
+
+test('the upper-right update card leaves every toolbar menu item clickable', async ({ page }) => {
+  await openCard(page);
+  await page.evaluate(() => localStorage.setItem('polyforge.rail-collapsed', '1'));
+  await page.reload();
+  await expect(card(page)).toBeVisible({ timeout: 15_000 });
+  const themeButton = page.locator('.shell-topbar').getByRole('button', { name: /^主题/ });
+  for (const [label, viewport] of [['folded', { width: 1440, height: 900 }], ['narrow-700', { width: 700, height: 800 }]] as const) {
+    if (label === 'narrow-700') await page.setViewportSize(viewport);
+    await expect(card(page)).toBeVisible();
+    for (const name of ['跟随系统', '浅色', '雾青', '深色']) {
+      await themeButton.click();
+      const item = page.getByRole('menuitemradio', { name, exact: true });
+      await expect(item).toBeVisible();
+      await item.click({ timeout: 2_000 });
+      await expect(page.getByRole('menu', { name: '主题' })).toHaveCount(0);
+    }
+  }
+  await page.setViewportSize({ width: 600, height: 700 });
+  await expect(card(page)).toBeVisible();
+  await page.locator('.shell-station-menu summary').click();
+  await expect(page.locator('.shell-station-popover')).toBeVisible();
+  const under = await page.evaluate(() => {
+    const update = document.querySelector('.native-host-update-card')!;
+    const menu = document.querySelector('.shell-station-popover')!;
+    const taken: string[] = [];
+    for (const item of menu.querySelectorAll('button, a[href], [role^=menuitem]')) {
+      const rect = item.getBoundingClientRect();
+      if (!rect.width || !rect.height) continue;
+      const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+      if (hit && update.contains(hit)) taken.push((item.textContent ?? '').trim().slice(0, 16));
+    }
+    const a = menu.getBoundingClientRect(), b = update.getBoundingClientRect();
+    const x0 = Math.max(a.left, b.left), x1 = Math.min(a.right, b.right);
+    const y0 = Math.max(a.top, b.top), y1 = Math.min(a.bottom, b.bottom);
+    const shared = x1 > x0 && y1 > y0;
+    const middle = shared ? document.elementFromPoint((x0 + x1) / 2, (y0 + y1) / 2) : null;
+    return { taken, sharedUnderCard: Boolean(middle && update.contains(middle)) };
+  });
+  expect(under.taken).toEqual([]);
+  expect(under.sharedUnderCard).toBe(false);
+});
