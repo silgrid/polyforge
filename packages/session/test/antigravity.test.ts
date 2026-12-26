@@ -1,6 +1,6 @@
 // Internal Antigravity policy, task stream-json and registration tests: controlled fixtures only, no real agy/account.
 import assert from 'node:assert/strict';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -45,6 +45,50 @@ async function acpFixture(t: TestContext) {
   const cwd = join(root, 'work'); const bin = join(root, 'acp.mjs'); const log = join(root, 'fixture.jsonl');
   await mkdir(cwd); await copyFile(fixture, bin); await chmod(bin, 0o755);
   return { root, cwd, bin, log };
+}
+
+type FixtureEntry = Record<string, any>;
+
+async function fixtureEntries(log: string): Promise<FixtureEntry[]> {
+  const text = await readFile(log, 'utf8').catch(() => '');
+  return text.trim() ? text.trim().split('\n').map(line => JSON.parse(line) as FixtureEntry) : [];
+}
+
+async function waitFor(predicate: () => boolean | Promise<boolean>, what: string, ms = 4000): Promise<void> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    if (await predicate()) return;
+    if (Date.now() > deadline) assert.fail(`missing ${what}`);
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+}
+
+function saveEnv(t: TestContext, vars: Record<string, string | undefined>): void {
+  const saved = Object.fromEntries(Object.keys(vars).map(key => [key, process.env[key]]));
+  for (const [key, value] of Object.entries(vars)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  later(t, () => {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+}
+
+async function cleanupRun(log: string, what: string) {
+  await waitFor(async () => (await fixtureEntries(log)).some(entry => entry.kind === 'cleanup'), what);
+  const entries = await fixtureEntries(log);
+  const launch = entries.find(entry => entry.kind === 'launch');
+  const created = entries.filter(entry => entry.kind === 'send' && entry.pid === launch?.pid)
+    .map(entry => entry.message?.result?.sessionId).find(id => typeof id === 'string');
+  const cleanups = entries.filter(entry => entry.kind === 'cleanup');
+  return { entries, launch, created, cleanups };
+}
+
+async function exists(path: string): Promise<boolean> {
+  try { await access(path); return true; } catch { return false; }
 }
 
 function spec(workDir: string, maxTokens = 1000, extra: Partial<RunSpec> = {}): RunSpec {
@@ -370,6 +414,106 @@ test('ACP catalog projects availableModels into a Catalog and returns null witho
   });
   const none = createAcpAdapter(() => fx.bin, { args: ['--no-models'] });
   assert.equal(await none.catalog!(fx.cwd), null);
+});
+
+test('agy catalog cleans only the session it created with the official clean command', async t => {
+  const fx = await acpFixture(t);
+  saveEnv(t, { S4_ACP_FIXTURE_LOG: fx.log });
+  const adapter = createAntigravityAdapter(() => fx.bin);
+  assert.deepEqual(await adapter.catalog!(fx.cwd), {
+    models: [
+      { id: 'acp-fixture-model', name: 'ACP Fixture Model' },
+      { id: 'acp-fixture-alt', name: 'ACP Fixture Alternate' },
+    ],
+    defaultModel: { id: 'acp-fixture-model' },
+  });
+  const { launch, created, cleanups } = await cleanupRun(fx.log, 'the catalog session cleanup');
+  assert.ok(launch);
+  assert.match(String(created), /^acp-fixture-\d+-1$/);
+  assert.equal(cleanups.length, 1);
+  assert.deepEqual(cleanups[0]!.args, ['conversations', 'clean', '--yes', created]);
+  assert.equal(cleanups[0]!.cwd, fx.cwd);
+  assert.notEqual(cleanups[0]!.pid, launch.pid);
+});
+
+test('agy catalog still cleans the created session when the model list is empty', async t => {
+  const fx = await acpFixture(t);
+  saveEnv(t, { S4_ACP_FIXTURE_LOG: fx.log, S4_ACP_FIXTURE_NO_MODELS: '1' });
+  assert.equal(await createAntigravityAdapter(() => fx.bin).catalog!(fx.cwd), null);
+  const { created, cleanups } = await cleanupRun(fx.log, 'cleanup after an empty model list');
+  assert.equal(cleanups.length, 1);
+  assert.deepEqual(cleanups[0]!.args, ['conversations', 'clean', '--yes', created]);
+});
+
+test('agy catalog still cleans the created session when the agent exits right after session/new', async t => {
+  const fx = await acpFixture(t);
+  saveEnv(t, { S4_ACP_FIXTURE_LOG: fx.log, S4_ACP_FIXTURE_CLOSE_STDIN_AFTER: 'session/new' });
+  const got = await createAntigravityAdapter(() => fx.bin).catalog!(fx.cwd);
+  assert.ok(got === null || (got.models.length === 2 && got.defaultModel.id === 'acp-fixture-model'));
+  const { created, cleanups } = await cleanupRun(fx.log, 'cleanup after the agent closed stdin');
+  assert.equal(cleanups.length, 1);
+  assert.deepEqual(cleanups[0]!.args, ['conversations', 'clean', '--yes', created]);
+  assert.equal(cleanups[0]!.cwd, fx.cwd);
+});
+
+test('agy catalog does not clean when initialize fails before a session is created', async t => {
+  const fx = await acpFixture(t);
+  saveEnv(t, { S4_ACP_FIXTURE_LOG: fx.log, S4_ACP_FIXTURE_INIT_ERROR: 'refuse' });
+  assert.equal(await createAntigravityAdapter(() => fx.bin).catalog!(fx.cwd), null);
+  await new Promise(resolve => setTimeout(resolve, 150));
+  const entries = await fixtureEntries(fx.log);
+  assert.ok(entries.some(entry => entry.kind === 'launch'));
+  assert.equal(entries.some(entry => entry.kind === 'cleanup'), false);
+  assert.equal(entries.some(entry => entry.kind === 'recv' && entry.message?.method === 'session/new'), false);
+});
+
+test('agy catalog returns the model list before a failing cleanup ends and logs one line', async t => {
+  const fx = await acpFixture(t);
+  const marker = join(fx.root, 'cleanup-finished');
+  saveEnv(t, { S4_ACP_FIXTURE_LOG: fx.log, S4_ACP_FIXTURE_CLEANUP_EXIT: '1',
+    S4_ACP_FIXTURE_CLEANUP_DELAY_MS: '300', S4_ACP_FIXTURE_CLEANUP_MARKER: marker });
+  const warns: string[] = [];
+  t.mock.method(console, 'warn', (...args: unknown[]) => { warns.push(args.map(String).join(' ')); });
+  assert.deepEqual(await createAntigravityAdapter(() => fx.bin).catalog!(fx.cwd), {
+    models: [
+      { id: 'acp-fixture-model', name: 'ACP Fixture Model' },
+      { id: 'acp-fixture-alt', name: 'ACP Fixture Alternate' },
+    ],
+    defaultModel: { id: 'acp-fixture-model' },
+  });
+  assert.equal(await exists(marker), false, 'the catalog returned before cleanup finished');
+  await waitFor(() => exists(marker), 'the cleanup command to finish');
+  await waitFor(() => warns.length > 0, 'the cleanup failure log');
+  assert.equal(warns.length, 1);
+  const entries = await fixtureEntries(fx.log);
+  assert.equal(entries.filter(entry => entry.kind === 'cleanup').length, 1);
+});
+
+test('agy catalog returns the model list while a hanging cleanup is killed at its timeout', async t => {
+  const fx = await acpFixture(t);
+  saveEnv(t, { S4_ACP_FIXTURE_LOG: fx.log, S4_ACP_FIXTURE_CLEANUP_HANG: '1' });
+  const warns: string[] = [];
+  t.mock.method(console, 'warn', (...args: unknown[]) => { warns.push(args.map(String).join(' ')); });
+  const adapter = createAntigravityAdapter(() => fx.bin, undefined, { cleanupTimeoutMs: 1500 });
+  const started = Date.now();
+  assert.deepEqual(await adapter.catalog!(fx.cwd), {
+    models: [
+      { id: 'acp-fixture-model', name: 'ACP Fixture Model' },
+      { id: 'acp-fixture-alt', name: 'ACP Fixture Alternate' },
+    ],
+    defaultModel: { id: 'acp-fixture-model' },
+  });
+  assert.ok(Date.now() - started < 1200, 'catalog did not wait for the cleanup timeout');
+  const { created, cleanups } = await cleanupRun(fx.log, 'the hanging cleanup to start');
+  assert.equal(cleanups.length, 1);
+  assert.deepEqual(cleanups[0]!.args, ['conversations', 'clean', '--yes', created]);
+  const pid = cleanups[0]!.pid as number;
+  await waitFor(() => {
+    try { process.kill(pid, 0); return false; }
+    catch (error) { return (error as NodeJS.ErrnoException).code === 'ESRCH'; }
+  }, 'the hanging cleanup process to be gone', 5000);
+  await waitFor(() => warns.length > 0, 'the cleanup timeout log');
+  assert.equal(warns.length, 1);
 });
 
 test('agy task parser: real event frames, snake_case usage, response and denied_actions visibility', () => {

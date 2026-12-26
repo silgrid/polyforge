@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Deterministic ACP agent subprocess for frame and adapter tests. It never calls a model or an external tool.
-import { appendFileSync, closeSync } from 'node:fs';
+import { appendFileSync, closeSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 export function acpConfig(argv = process.argv.slice(2), env = process.env) {
@@ -14,7 +14,11 @@ export function acpConfig(argv = process.argv.slice(2), env = process.env) {
     protocol: Number(flag('protocol') ?? env.S4_ACP_FIXTURE_PROTOCOL ?? '1'),
     initError: flag('init-error') ?? env.S4_ACP_FIXTURE_INIT_ERROR ?? '',
     resumeCap: resumeMode === 'object' ? {} : !['0', 'false', 'no', 'none', ''].includes(String(resumeMode)),
-    models: !flags.has('no-models'),
+    models: !flags.has('no-models') && env.S4_ACP_FIXTURE_NO_MODELS !== '1',
+    cleanupExit: Number(env.S4_ACP_FIXTURE_CLEANUP_EXIT ?? '0'),
+    cleanupHang: env.S4_ACP_FIXTURE_CLEANUP_HANG === '1',
+    cleanupDelayMs: Number(env.S4_ACP_FIXTURE_CLEANUP_DELAY_MS ?? '0'),
+    cleanupMarker: env.S4_ACP_FIXTURE_CLEANUP_MARKER ?? '',
     lateMs: Number(flag('late-ms') ?? env.S4_ACP_FIXTURE_LATE_MS ?? '0'),
     closeStdin: (flag('close-stdin') ?? env.S4_ACP_FIXTURE_CLOSE_STDIN) === '1',
     closeAfter: flag('close-stdin-after') ?? env.S4_ACP_FIXTURE_CLOSE_STDIN_AFTER ?? '',
@@ -31,6 +35,17 @@ function main() {
   const log = entry => {
     if (config.log) appendFileSync(config.log, `${JSON.stringify({ ...entry, pid: process.pid })}\n`);
   };
+  if (process.argv[2] === 'conversations') {
+    log({ kind: 'cleanup', args: process.argv.slice(2), cwd: process.cwd() });
+    const finish = () => {
+      if (config.cleanupMarker) writeFileSync(config.cleanupMarker, 'done');
+      process.exit(config.cleanupExit);
+    };
+    if (config.cleanupHang) { setInterval(() => {}, 1000); return; }
+    if (config.cleanupDelayMs > 0) setTimeout(finish, config.cleanupDelayMs);
+    else finish();
+    return;
+  }
   const send = message => {
     log({ kind: 'send', message });
     process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
