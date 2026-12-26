@@ -124,7 +124,8 @@ object QrImage {
  *
  * `onBottomInset` is a page's word that it pads its own bottom: only then does the WebView reach under the navigation
  * bar, and the page hears that bar's height (PageEdge); a page that never says it (an older host) keeps the padded
- * WebView.
+ * WebView. `onKeyboard` is its word that it makes room for the keyboard itself: the WebView keeps its size under it, and
+ * the page hears the height the keyboard ends at, once as it starts to move.
  */
 object Bridge {
     const val OBJECT = "polyforgeAndroid"
@@ -138,7 +139,7 @@ object Bridge {
   if (window.top !== window || window.polyforgeClient) return;
   const port = window.$OBJECT;
   if (!port) return;
-  let seq = 0, back = null, connection = null, down, inset = null, bottom;
+  let seq = 0, back = null, connection = null, down, inset = null, bottom, keyboard = null, height;
   const pending = new Map();
   const send = (m) => port.postMessage(JSON.stringify(m));
   port.onmessage = (event) => {
@@ -157,6 +158,9 @@ object Bridge {
     } else if (m.t === 'inset') {
       bottom = typeof m.bottom === 'number' && m.bottom >= 0 ? m.bottom : 0;
       if (inset) { try { inset(bottom); } catch (e) {} }
+    } else if (m.t === 'keyboard') {
+      height = m.height;
+      if (keyboard) { try { keyboard(height); } catch (e) {} }
     }
   };
   const answer = (id) => new Promise((resolve) => pending.set(id, resolve));
@@ -258,6 +262,12 @@ object Bridge {
       send({ t: 'edge' });
       return () => { if (inset === listener) inset = null; };
     },
+    onKeyboard(listener) {
+      keyboard = listener;
+      if (height !== undefined) { try { listener(height); } catch (e) {} }
+      send({ t: 'keyboard' });
+      return () => { if (keyboard === listener) keyboard = null; };
+    },
     readClipboard() {
       return call('clipboard').then((v) => v && typeof v.text === 'string' ? { text: v.text, truncated: v.truncated === true } : null);
     },
@@ -298,6 +308,8 @@ object Bridge {
         object HostList : Message()
         /** onBottomInset: the page pads its own bottom, so the WebView may reach under the navigation bar. */
         object Edge : Message()
+        /** onKeyboard: the page makes room for the keyboard itself, so the WebView keeps its size under it. */
+        object Keyboard : Message()
     }
 
     private val callable = setOf("reauth", "clipboard", "hosts")
@@ -326,6 +338,7 @@ object Bridge {
             "switch" -> (o.opt("host") as? String)?.takeIf { o.has("id") && it.length <= 64 }?.let { Message.Switch(o.optInt("id"), it) }
             "hostList" -> Message.HostList
             "edge" -> Message.Edge
+            "keyboard" -> Message.Keyboard
             else -> null
         }
     }
@@ -337,6 +350,8 @@ object Bridge {
     fun connection(down: Boolean) = """{"t":"connection","down":$down}"""
     /** The navigation bar's height the page pads, in CSS pixels. */
     fun bottomInset(px: Int) = """{"t":"inset","bottom":$px}"""
+    /** The height the keyboard ends at over the page, in CSS pixels; 0 when it goes. */
+    fun keyboard(px: Int) = """{"t":"keyboard","height":$px}"""
     /** The DownloadListener's call into the page (evaluateJavascript). */
     fun saveCall(url: String, name: String, mime: String) =
         "window.$SAVE_FUNCTION && window.$SAVE_FUNCTION(${JSONObject.quote(url)}, ${JSONObject.quote(name)}, ${JSONObject.quote(mime)})"
@@ -358,17 +373,28 @@ class PageConnection(private val post: (String) -> Unit) {
     fun hello() = post(Bridge.connection(down))
 }
 
+/** Which bottom insets pad the WebView: all (bars and keyboard), the keyboard alone, or none. */
+enum class WebBottom { ALL, KEYBOARD, NONE }
+
 /**
- * The page under the navigation bar: a document that declared it pads its own bottom (onBottomInset) hears the bar's
- * height, each change once; a new document (hello) is undeclared until it says so, and keeps the padded WebView.
+ * The page under the navigation bar and the keyboard: a document that declared it pads its own bottom (onBottomInset)
+ * hears the bar's height, one that declared the keyboard (onKeyboard) the height that ends at, each change once; a new
+ * document (hello) is undeclared until it says so, and keeps the padded WebView.
  */
 class PageEdge(private val post: (String) -> Unit) {
     var declared = false; private set
+    var keyboardDeclared = false; private set
     private var bottom = 0
+    private var keyboard = 0
 
     fun declare() {
         declared = true
         post(Bridge.bottomInset(bottom))
+    }
+
+    fun declareKeyboard() {
+        keyboardDeclared = true
+        post(Bridge.keyboard(keyboard))
     }
 
     fun set(px: Int) {
@@ -377,11 +403,27 @@ class PageEdge(private val post: (String) -> Unit) {
         if (declared) post(Bridge.bottomInset(px))
     }
 
-    fun hello() { declared = false }
+    fun setKeyboard(px: Int) {
+        if (px == keyboard) return
+        keyboard = px
+        if (keyboardDeclared) post(Bridge.keyboard(px))
+    }
+
+    fun hello() { declared = false; keyboardDeclared = false }
+
+    val web get() = when {
+        keyboardDeclared -> WebBottom.NONE
+        declared -> WebBottom.KEYBOARD
+        else -> WebBottom.ALL
+    }
 
     companion object {
-        /** The navigation bar a keyboard does not cover, in dp (a CSS pixel of the page): the keyboard pads the WebView itself. */
-        fun pageBottom(navPx: Int, imePx: Int, density: Float): Int =
-            if (density <= 0f) 0 else Math.round((navPx - imePx).coerceAtLeast(0) / density)
+        /**
+         * The navigation bar's height for the page, in dp (its CSS pixels): what a keyboard that pads the WebView leaves
+         * of it; the whole bar for a page that covers it with the keyboard's height itself, `imePx` not even read (it
+         * changes on every frame of the keyboard's way).
+         */
+        fun pageBottom(web: WebBottom, navPx: Int, density: Float, imePx: () -> Int): Int =
+            if (density <= 0f) 0 else Math.round((navPx - if (web == WebBottom.NONE) 0 else imePx()).coerceAtLeast(0) / density)
     }
 }

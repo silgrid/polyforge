@@ -44,9 +44,9 @@ export function SessionPickPopover({ anchor, title, count, more, rows, empty, de
     // The side it opened on stays its side while a search makes it shorter.
     let above: boolean | undefined;
     const place = () => {
-      // What a phone's keyboard leaves of the screen.
-      const seen = window.visualViewport;
-      const top = (seen?.offsetTop ?? 0) + edge, bottom = (seen?.offsetTop ?? 0) + (seen?.height ?? innerHeight) - edge;
+      // What a phone's keyboard leaves of the screen: the Android app's shrinks no viewport, the page has its height.
+      const seen = window.visualViewport, keyboard = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--pf-keyboard-inset')) || 0;
+      const top = (seen?.offsetTop ?? 0) + edge, bottom = Math.min((seen?.offsetTop ?? 0) + (seen?.height ?? innerHeight), innerHeight - keyboard) - edge;
       box.style.maxHeight = `${Math.min(Math.max(innerHeight * .7, lowScreen), bottom - top)}px`;
       const button = anchor.getBoundingClientRect(), { width, height } = box.getBoundingClientRect();
       above ??= button.bottom + gap + height > bottom && button.top - gap - height >= top;

@@ -44,7 +44,8 @@ function SessionBody(props: WithEnd<PanelProps>) {
   const { session, showThinking, label, turns, landmark } = state;
   const Root = landmark === 'main' ? 'main' : 'section';
   const Title = landmark === 'main' ? 'h1' : 'h2';
-  return <ShowThinking.Provider value={showThinking}><Root className="session-view" aria-label={label} data-rail={turns.length > 0 || undefined}>
+  return <ShowThinking.Provider value={showThinking}><Root className="session-view" aria-label={label} data-rail={turns.length > 0 || undefined}
+    data-keyboard-slide={landmark === 'main' ? '' : undefined}>
     <Title className="session-sr-only">{session.title}</Title>
     <SessionList state={state} end={props.transcriptEnd} />
     {props.beforeComposer}

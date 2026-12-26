@@ -431,12 +431,14 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     // After a layout a following thread takes its new tail into view: always when its own box changed, but for its
     // content only when the streaming row grew. Content that changes on its own (a diagram drawn late, a card the
     // reader opens or swaps to its code) is not followed: the control just clicked stays under the pointer.
-    let edge = el.getBoundingClientRect().top;
+    // The frame's edge, not the thread's own: a keyboard's slide (mobile-shell.ts) moves the thread inside its frame.
+    const frame = el.closest('.session-transcript-frame')!;
+    let edge = frame.getBoundingClientRect().top;
     const observer = new ResizeObserver(entries => {
       const grew = streamGrew.current;
       streamGrew.current = false;
       if (!el.clientHeight) return;
-      const moved = el.getBoundingClientRect().top - edge;
+      const moved = frame.getBoundingClientRect().top - edge;
       edge += moved;
       if (beforePrepend.current || restoring.current) return;
       if (!follow.current) {

@@ -31,6 +31,9 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebMessageCompat
@@ -71,6 +74,8 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
         fun retryConnection()
         /** onBottomInset: the page pads its own bottom (PageEdge). */
         fun pageEdge()
+        /** onKeyboard: the page makes room for the keyboard itself (PageEdge). */
+        fun pageKeyboard()
         fun chooseFiles(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean
         fun openExternal(url: String)
         /** A preview of the active host (Origins.isPreviewPage), opened in the app's preview screen. */
@@ -137,7 +142,15 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
         while (nav.size > 80) nav.removeFirst()
     }
 
-    init { create() }
+    init {
+        // From M139 on a WebView shrinks its visual viewport by a keyboard over it, from M144 on it hands the page the
+        // navigation bar as its safe area. The page has both from the shell already, as the padding under the WebView or
+        // as their heights (PageEdge): they must not come twice.
+        ViewCompat.setOnApplyWindowInsetsListener(container) { _, insets ->
+            WindowInsetsCompat.Builder(insets).setInsets(WindowInsetsCompat.Type.ime() or WindowInsetsCompat.Type.navigationBars(), Insets.NONE).build()
+        }
+        create()
+    }
 
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     private fun create() {
@@ -208,6 +221,7 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
                 Bridge.Message.HostList -> events.openHostList()
                 is Bridge.Message.Theme -> events.theme(m.value, m.canvas)
                 Bridge.Message.Edge -> events.pageEdge()
+                Bridge.Message.Keyboard -> events.pageKeyboard()
                 Bridge.Message.Retry -> events.retryConnection()
                 null -> Unit
             }

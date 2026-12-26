@@ -12,7 +12,10 @@ for (const profile of ['android', 'ios', 'browser'] as const) {
       Object.assign(window, { polyforgeClient: { platform, ...(platform === 'android' && {
         onBottomInset(listener: (px: number) => void) {
           listener(inset);
-          Object.assign(window, { testBottomInset: listener });
+          return () => {};
+        },
+        onKeyboard(listener: (px: number) => void) {
+          Object.assign(window, { testKeyboard: listener });
           return () => {};
         },
       }) } });
@@ -34,19 +37,14 @@ for (const profile of ['android', 'ios', 'browser'] as const) {
     await expect.poll(gap).toBe(safe);
     if (process.env.PHONE_RAW) await page.screenshot({ path: `${process.env.PHONE_RAW}/487-fixed-${profile}-${info.project.name}.png` });
     await page.getByLabel('消息', { exact: true }).focus();
-    if (profile === 'ios') {
-      await page.evaluate(() => document.documentElement.style.setProperty('--pf-keyboard-inset', '300px'));
-    } else {
-      if (profile === 'android') await page.evaluate(() => (window as unknown as { testBottomInset: (px: number) => void }).testBottomInset(0));
-      await page.setViewportSize({ width, height: height - 300 });
-    }
-    await expect.poll(gap).toBe(profile === 'ios' ? 300 : 0);
-    if (profile === 'ios') {
-      await page.evaluate(() => document.documentElement.style.setProperty('--pf-keyboard-inset', '0px'));
-    } else {
-      await page.setViewportSize({ width, height });
-      if (profile === 'android') await page.evaluate(px => (window as unknown as { testBottomInset: (px: number) => void }).testBottomInset(px), safe);
-    }
+    const keyboard = async (px: number) => {
+      if (profile === 'android') await page.evaluate(px => (window as unknown as { testKeyboard: (px: number) => void }).testKeyboard(px), px);
+      else if (profile === 'ios') await page.evaluate(px => document.documentElement.style.setProperty('--pf-keyboard-inset', `${px}px`), px);
+      else await page.setViewportSize({ width, height: height - px });
+    };
+    await keyboard(300);
+    await expect.poll(gap).toBe(profile === 'browser' ? 0 : 300);
+    await keyboard(0);
     await expect.poll(gap).toBe(safe);
   });
 }

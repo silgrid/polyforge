@@ -61,7 +61,9 @@
 .run-flyout { position: fixed; z-index: 30; top: calc(var(--shell-toolbar-height, 42px) + 12px); right: 412px; width: min(580px, calc(100vw - 440px));
   min-width: 320px; max-height: calc(100vh - var(--shell-toolbar-height, 42px) - 28px); overflow: auto; padding: 12px 14px;
   border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--desktop-dialog-shadow, 0 12px 32px rgb(0 0 0 / .14)); }
-.run-flyout[data-phone] { inset: 0; top: var(--shell-toolbar-height, 42px); width: auto; min-width: 0; max-height: none; border: 0; border-radius: 0; padding-bottom: calc(14px + var(--pf-safe-bottom, 0px)); }
+/* It ends above a soft keyboard, so 「答复」 scrolls clear of it; the safe area is what the keyboard leaves of it. */
+.run-flyout[data-phone] { inset: var(--shell-toolbar-height, 42px) 0 var(--pf-keyboard-inset, 0px); width: auto; min-width: 0; max-height: none; border: 0; border-radius: 0;
+  padding-bottom: calc(14px + max(0px, var(--pf-safe-bottom, 0px) - var(--pf-keyboard-inset, 0px))); }
 .run-flyout:focus { outline: none; }
 .run-flyout-head { display: flex; align-items: flex-start; gap: 12px; }
 .run-flyout-heading { flex: 1; min-width: 0; }

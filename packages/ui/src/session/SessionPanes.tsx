@@ -220,8 +220,9 @@ export function SessionPanes(props: Props) {
   const items = single ? panes.map(node => ({ node, rect: undefined })) : placePanes(layout.tree, width, height, minPaneWidth);
 
   useLayoutEffect(() => {
+    // One pane fills the viewport by its styles: its size is measured from the moment there are more.
     const el = viewport.current;
-    if (!el) return;
+    if (!el || single) return;
     const measure = () => {
       const width = el.clientWidth;
       const height = el.clientHeight;
@@ -231,7 +232,7 @@ export function SessionPanes(props: Props) {
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [single]);
 
   const revealPane = (id: number) => {
     const el = viewport.current;
