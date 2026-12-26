@@ -15,7 +15,7 @@ test('one account alone reads as before, with 添加账号 beside 添加连接',
   await serveAccounts(page, { rows: [{ ...main, organization: '示例团队（研发）' }], quotas: { default: used(42, 63) } });
   const { auth, row } = await openAccounts(page);
   const account = row('Claude Code 登录');
-  await expect(meter(account, '每周')).toHaveText('每周63%12-28 08:00 重置');
+  await expect(meter(account, '每周')).toHaveText('每周已用 63%12-28 08:00 重置');
   await expect(account.getByRole('button', { name: '重新登录', exact: true })).toBeVisible();
   await expect(account.getByRole('button', { name: '刷新 Claude Code 额度', exact: true })).toBeVisible();
   await expect(account.getByRole('group', { name: '自动刷新额度', exact: true })).toBeVisible();
@@ -28,8 +28,8 @@ test('one account alone reads as before, with 添加账号 beside 添加连接',
 test('two accounts and a gateway: each its own quota, one in use, which can be neither signed out nor removed', async ({ page }) => {
   const host = await serveAccounts(page, { rows: [{ ...main, organization: '示例团队（研发）' }, { ...work, organization: '研发组' }], gateway, quotas: { default: used(100, 63), work: used(12, 29) } });
   const { auth, row, menu } = await openAccounts(page);
-  await expect(meter(row('默认账号'), '5 小时')).toHaveText('5 小时100%12:45 重置');
-  await expect(meter(row('工作账号'), '5 小时')).toHaveText('5 小时12%12:45 重置');
+  await expect(meter(row('默认账号'), '5 小时')).toHaveText('5 小时已用 100%12:45 重置');
+  await expect(meter(row('工作账号'), '5 小时')).toHaveText('5 小时已用 12%12:45 重置');
   await expect(row('默认账号').getByText('使用中', { exact: true })).toBeVisible();
   await expect(auth.getByText('使用中', { exact: true })).toHaveCount(1);
   await expect(row('默认账号').locator('.pf-account-name')).toHaveText('默认账号· 示例团队（研发）');

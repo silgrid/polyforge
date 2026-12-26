@@ -206,7 +206,7 @@ test('Antigravity 退出登录: owner logout refreshes account and catalog with 
   });
   await page.route('**/api/settings/accounts/antigravity', route => {
     accountReads++;
-    return route.fulfill({ json: accounts(loggedIn) });
+    return route.fulfill({ json: { accounts: [{ ...accounts(loggedIn).accounts[0], name: '默认账号', inUse: true, can: loggedIn ? ['rename', 'sign-out'] : ['rename'] }] } });
   });
   await page.route('**/api/settings/accounts/antigravity/sign-in', route => {
     posts.push(route.request().postDataJSON());

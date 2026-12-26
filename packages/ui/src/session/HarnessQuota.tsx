@@ -74,13 +74,14 @@ function MeterRow({ meter }: { meter: QuotaMeter }) {
     {meter.parts && <small>{meter.parts.map(({ label, total }) => `${label} ${total}`).join(' · ')}</small>}
   </div>;
   const used = meter.usedPercent === undefined ? undefined : Math.round(meter.usedPercent);
+  const figure = used === undefined ? '未知' : `已用 ${used}%`;
   const reset = !meter.resetsAt ? '重置时间未知' : Date.parse(meter.resetsAt) > Date.now() ? `${clockMinute(meter.resetsAt)} 重置` : '已过重置时间';
   return <div className="pf-quota-meter" role="group" aria-label={meter.label} data-warn={used !== undefined && used >= warnPercent || undefined}>
     <span>{meter.label}</span>
     {used === undefined ? <div className="pf-settings-download-bar" />
-      : <div className="pf-settings-download-bar" role="meter" aria-label={`${meter.label}已用`} aria-valuemin={0} aria-valuemax={100}
-        aria-valuenow={used} style={{ '--progress': used / 100 } as CSSProperties} />}
-    <span className="pf-quota-figure">{used === undefined ? '未知' : `${used}%`}</span>
+      : <div className="pf-settings-download-bar" role="meter" aria-label={meter.label} aria-valuemin={0} aria-valuemax={100}
+        aria-valuenow={used} aria-valuetext={figure} style={{ '--progress': used / 100 } as CSSProperties} />}
+    <span className="pf-quota-figure">{figure}</span>
     <small>{reset}</small>
   </div>;
 }
