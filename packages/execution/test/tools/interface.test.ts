@@ -4,7 +4,7 @@ import { mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Guard, Slots, runTools } from '@polyforge/execution';
-import { git, world } from './world.ts';
+import { commit, git, save, world } from './world.ts';
 
 test('a stamped handoff wakes the butler; a decision consumes its round once', async t => {
   const root = mkdtempSync(join(tmpdir(), 'run-'));
@@ -60,4 +60,22 @@ test('run show answers without the repositories', async t => {
   assert.deepEqual(await heads(), {});
   rmSync(join(w.dir, 'repos'), { recursive: true });
   assert.deepEqual(await heads(), {});
+});
+
+test('run check tells a closed ticket\'s evidence by its presence', async t => {
+  const w = world(t, { format: 1, summary: 'Work', lane: 'demo', steps: [{ id: 'work', run: 'session', brief: 'step.md', owes: ['evidence:plan-light', 'evidence:never'] }] });
+  await w.start();
+  save(w.repo, '.polyforge/verify-scope.conf', 'stack=none\nfast_gate=true\nfull_command=false\n'); commit(w.repo);
+  await w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'work' });
+  const { commands } = await w.tools.call(w.worker, '/step/plan', { tier: 'light' });
+  assert.ok(commands.length);
+  for (const { argv } of commands) {
+    const { id } = await w.tools.call(w.worker, '/step/run', { phase: 'begin', label: 'plan-light', repo: 'r', argv });
+    await w.tools.call(w.worker, '/step/run', { phase: 'end', id, exit: 0 });
+  }
+  const status = async () => (await w.tools.call(w.owner, '/run/check', { wi: w.wi, step: 'work' })).map(row => row.status);
+  save(w.repo, 'later', 'x'); commit(w.repo);
+  assert.deepEqual(await status(), ['stale', 'missing']);
+  rmSync(join(w.dir, 'repos'), { recursive: true });
+  assert.deepEqual(await status(), ['ok', 'missing']);
 });

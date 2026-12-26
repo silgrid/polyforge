@@ -91,6 +91,8 @@ export function runTools(options: ToolOptions) {
       if (guard.get(wi).status !== 'active') life.release(wi);
     }
   }
+  /** The run less the clones that are gone: a closed ticket's are deleted. */
+  const present = (run: Run): Run => ({ ...run, lane: { ...run.lane, repos: frozenLane(run.lane).repos.filter(({ dir }) => existsSync(dir)) } });
   const { register, paths } = projectTools(options);
   const handlers = {
     ...paths,
@@ -100,19 +102,16 @@ export function runTools(options: ToolOptions) {
     '/run/merge': gitTool(options, 'merge', life),
     '/agent/start': life.step,
     '/run/stop': life.stop,
-    '/run/check': ({ wi, step }: ToolInputs['/run/check']) => check(guard.get(wi), dir(wi), step),
+    '/run/check': ({ wi, step }: ToolInputs['/run/check']) => check(present(guard.get(wi)), dir(wi), step),
     '/step/run': command,
     '/step/plan': (input: ToolInputs['/step/plan'], p: ToolPrincipal) => {
       const run = activeStep(options, p);
       return plan(frozenLane(run.lane).repos, dir(run.wi), input, auditEnabled(run, run.step));
     },
     '/run/show': async ({ wi }: Ticket) => {
-      const full = guard.get(wi);
-      const { lane, ...run } = full;
-      // A closed ticket's clones are deleted.
-      const repos = frozenLane(lane).repos.filter(({ dir }) => existsSync(dir));
+      const { lane, ...run } = guard.get(wi);
       const last = handoffs(dir(wi)).at(-1);
-      const show = { ...run, lane: lane.header.lane, heads: await heads({ ...full, lane: { ...lane, repos } }),
+      const show = { ...run, lane: lane.header.lane, heads: await heads(present(guard.get(wi))),
         handoff: last && { ...last, body: last.body.slice(0, 2000) },
         evidence: evidence(dir(wi)).slice(-10).map(({ id, label, exit }) => ({ id, label, exit })),
         questions: [...await options.questions?.(wi) ?? []] };
