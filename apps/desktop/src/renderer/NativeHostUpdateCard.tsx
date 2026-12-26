@@ -63,11 +63,10 @@ export function NativeHostUpdateCard({ candidate, progress, onUpgrade, onLater, 
     <p role="status">正在启动…</p>
     <progress aria-label="主机更新进度" />
   </section>;
-  const { version, source } = candidate!;
-  const channel = source.channel === 'dev' ? '开发频道' : `${source.channel} 频道`;
+  const { version } = candidate!;
   return <section className="native-host-update-card" aria-label="主机有新版本">
     <h2>主机可更新</h2>
-    <p className="native-host-update-summary">{version} · {channel}</p>
+    <p className="native-host-update-summary">{version}</p>
     <p>更新会重启主机服务</p>
     {failed && <p className="native-host-update-status" role="status">{failed}</p>}
     <div className="native-host-update-actions">
