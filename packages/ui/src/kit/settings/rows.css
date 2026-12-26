@@ -22,7 +22,7 @@
 .pf-set-form .pf-inline-status, .pf-set-form .pf-inline-group-foot:not(:has(.pf-inline-error)) { display: none; }
 /* Two add rows side by side, until one opens. */
 .pf-settings .pf-add-bar { display: flex; flex-wrap: wrap; align-items: center; }
-.pf-settings .pf-add-bar > .pf-set-row { border-top: 0; }
+.pf-settings .pf-add-bar > .pf-set-row, .pf-settings .pf-add-bar > .pf-set-row + .pf-set-row { border-top: 0; }
 .pf-settings .pf-add-bar > .pf-set-form { flex: 1 1 100%; }
 /* A title that only repeats its tab's: read out, not shown. */
 .pf-settings:not([data-phone]) .pf-set-untitled > .pf-set-group-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

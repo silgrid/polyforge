@@ -548,7 +548,7 @@
   .shell-rail .shell-icon-button { width: 44px; }
   .shell-rail :is(.shell-projects-heading, .shell-general-group > .shell-directory-head) .shell-button { min-height: 32px; }
   /* A session's menu is no row of the list. */
-  .shell-rail .shell-group-popover .shell-button { min-height: 44px; }
+  :is(.shell-rail, .pf-settings) .shell-group-popover .shell-button { min-height: 44px; }
   .shell-rail :is(.shell-session-row, .shell-workspace .shell-directory-toggle) { padding-block: 2px; }
   .shell-rail :is(.shell-session-text, .shell-workspace-label) { line-height: 1.15; }
   .shell-rail .shell-session-title { font-size: calc(13px * var(--pf-ui-scale, 1)); }

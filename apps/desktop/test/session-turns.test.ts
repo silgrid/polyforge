@@ -452,3 +452,12 @@ test('a wake that failed shows its error beside the wake\'s line; an error befor
   assert.deepEqual(folded([...woken, reply('b')]), ['u', 'e', 'b']);
   assert.deepEqual(rounds([...woken, reply('b')]).map(turn => turn.woken), [1]);
 });
+
+test('a line on which account a message goes to stands between two turns: neither folds it, and it is no wake', () => {
+  const account: Row = { id: 'n', role: 'notice', account: true };
+  const rows = [user('u'), reply('a1'), reply('a2'), account, user('v'), tool('t'), reply('b')];
+  assert.deepEqual(shape(rows).map(({ flat, process, final }) => flat ?? [process, final]), [[['a1'], 'a2'], ['n'], [['t'], 'b']]);
+  assert.deepEqual(rounds(rows).map(turn => turn.woken), [0, 0]);
+  // The message itself has not come yet.
+  assert.deepEqual(shape(rows.slice(0, 4), { running: true, interrupted: false }).map(({ flat, final }) => flat ?? final), ['a2', ['n']]);
+});

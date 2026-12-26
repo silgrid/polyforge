@@ -705,6 +705,9 @@
   white-space: nowrap;
 }
 
+/* Which account the next message goes to: a small line, no card. */
+.session-account-note { margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); text-align: center; overflow-wrap: anywhere; }
+
 /* Why a turn failed is read whole, on a phone too. */
 .session-notice-row[data-source='error'] .session-notice-title {
   white-space: normal;

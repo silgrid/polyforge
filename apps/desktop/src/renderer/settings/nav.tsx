@@ -146,8 +146,8 @@ export const settingsNav: readonly SettingsNavGroup[] = [
       render: ({ props, active, target, navigate }) => <SettingsModels key={`${props.workstation?.id ?? ''}-${connected(props)}-${Boolean(props.device)}`}
         props={props} active={active} harness={target.harness} place={target}
         onOpenDefaultChain={() => navigate('workstation', { section: 'default-chain' })}
-        accountPanel={(harness, onAuthenticated, shown, revision) => <HarnessAccount harness={harness} active={active && shown} hidden={!shown}
-          revision={revision} connected={connected(props)} device={Boolean(props.device)} onAuthenticated={onAuthenticated} />} /> },
+        accountPanel={(harness, onAuthenticated, shown, revision, connections) => <HarnessAccount harness={harness} active={active && shown}
+          revision={revision} connections={connections} connected={connected(props)} device={Boolean(props.device)} onAuthenticated={onAuthenticated} />} /> },
   ] },
   { id: 'aihub', title: 'AIHub', pages: [
     { id: 'cells', label: '连接', icon: 'grid', mount: 'aihub', scope: 'host', read: cellsRead, notices: cellsNotices, summary: cellsSummary,
