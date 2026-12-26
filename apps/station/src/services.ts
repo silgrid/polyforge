@@ -586,6 +586,8 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
           const result = admitted instanceof Promise ? await admitted : admitted;
           if (result?.outcome === 'refused') throw new PfError('', result.detail ?? result.reason);
           if (result?.outcome === 'accepted') {
+            // The reply may take hours: its images are not held meanwhile.
+            ready = undefined;
             answering = true;
             try {
               await result.turn.submitted;

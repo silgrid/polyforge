@@ -86,8 +86,10 @@ test('a chat\'s images reach the session with its question, read once and only w
     await rm(state, { recursive: true, force: true });
   });
   let answer = Promise.withResolvers<void>();
-  const client = { async getMessageImage(message: string, image: string) {
+  const limits: unknown[] = [];
+  const client = { async getMessageImage(message: string, image: string, opts?: { signal?: AbortSignal }) {
     read.push(`${message} ${image}`);
+    limits.push(opts?.signal);
     await answer.promise;
     return { mime: 'image/png', data: Buffer.from('png') };
   } };
@@ -125,6 +127,7 @@ test('a chat\'s images reach the session with its question, read once and only w
   assert.match(prompts[2]!.text, /（这条消息带的图：图 1）/);
   assert.deepEqual(prompts[2]!.images, [{ type: 'image', mimeType: 'image/png', data: Buffer.from('png').toString('base64') }]);
   assert.deepEqual(read, ['msg_2 img_000000000002'], 'read once, and never for a draft its owner stopped');
+  assert.ok(limits[0] instanceof AbortSignal, 'the read carries its time limit');
   settle.get(session)!();
 
   answer = Promise.withResolvers();
