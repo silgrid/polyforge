@@ -8,7 +8,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { test, type TestContext } from 'node:test';
 import { allowAll, presets, sameAccess } from '../access/index.ts';
-import { acpStateName, createAcpAdapter, type AcpPolicy } from './acp.ts';
+import { acpStateName, createAcpAdapter, type AcpAdapterOptions, type AcpPolicy } from './acp.ts';
 import type { Runtime } from './types.ts';
 import type { RuntimeInput } from './types.ts';
 
@@ -31,16 +31,20 @@ async function environment(t: TestContext) {
     for (const runtime of active) { try { await runtime.close(); } catch { /* already closed */ } }
     await rm(root, { recursive: true, force: true, maxRetries: 5 });
   });
-  function adapter(config: { args?: readonly string[]; env?: Record<string, string>; policy?: AcpPolicy } = {}) {
+  function adapter(config: { args?: readonly string[]; env?: Record<string, string>; policy?: AcpPolicy;
+    cleanupSession?: AcpAdapterOptions['cleanupSession']; cleanupTimeoutMs?: number } = {}) {
     return createAcpAdapter(() => executable, {
       args: config.args,
       env: { S4_ACP_FIXTURE_LOG: log, ...config.env },
       policy: config.policy,
+      ...(config.cleanupSession ? { cleanupSession: config.cleanupSession } : {}),
+      ...(config.cleanupTimeoutMs !== undefined ? { cleanupTimeoutMs: config.cleanupTimeoutMs } : {}),
     });
   }
   async function launch(config: {
     args?: readonly string[]; env?: Record<string, string>; saveImage?: RuntimeInput['saveImage'];
     policy?: AcpPolicy; access?: RuntimeInput['access']; dispatch?: RuntimeInput['dispatch']; requested?: RuntimeInput['requested'];
+    cleanupSession?: AcpAdapterOptions['cleanupSession']; cleanupTimeoutMs?: number;
   } = {}) {
     const events: Entry[] = [];
     const records: string[] = [];
@@ -726,4 +730,18 @@ test('ACP usage totals persist across processes and cancellation releases a sile
   assert.deepEqual(methods(await h.entries(), fourthPid).slice(0, 2), ['initialize', 'session/resume']);
   await fourth.runtime.close();
   assert.equal(await fourth.exit, undefined);
+});
+
+test('ACP formal session launch, resume and close never invoke the catalog cleanup hook', opts, async t => {
+  const h = await environment(t);
+  const cleaned: string[] = [];
+  const hook = (input: { sessionId: string }) => { cleaned.push(input.sessionId); };
+  const first = await h.launch({ cleanupSession: hook, cleanupTimeoutMs: 100 });
+  await first.runtime.prompt('hello');
+  await waitIdle(first.runtime);
+  await first.runtime.close();
+  assert.equal(cleaned.length, 0, 'creating and closing a formal session calls no cleanup');
+  const resumed = await h.launch({ cleanupSession: hook, cleanupTimeoutMs: 100 });
+  await resumed.runtime.close();
+  assert.equal(cleaned.length, 0, 'resuming and closing a formal session calls no cleanup');
 });

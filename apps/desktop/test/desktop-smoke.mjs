@@ -791,7 +791,9 @@ try {
 
   // A static page the host page opens in a window of its own (openPreview): one for each address, loaded anew when it is
   // opened again; its title is the page's, or its folder's name.
-  const previewWindows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map(window => [window.webContents.getURL(), window.getTitle()]).sort());
+  // A window just told to close can still be listed with its page gone.
+  const previewWindows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()
+    .filter(window => !window.isDestroyed() && window.webContents && !window.webContents.isDestroyed()).map(window => [window.webContents.getURL(), window.getTitle()]).sort());
   const untitledAt = `${previewOrigin}/files/acme/untitled/`;
   const readsOf = path => previewReads.filter(read => read === path).length;
   const before = readsOf('/files/acme/report/');

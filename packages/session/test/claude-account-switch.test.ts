@@ -8,6 +8,8 @@ import { claudeSignInEnv } from '@polyforge/contract/host';
 import { createClaudeAdapter, createPiAdapter, sessions } from '@polyforge/session/service';
 import { TokenRegistry } from '@polyforge/identity';
 import { parseCandidate } from '../src/harness/index.ts';
+import { SessionHost } from '../src/host.ts';
+import { SessionStore } from '../src/store.ts';
 import { ExecRunner } from '../src/task/dispatch.ts';
 import { claudeAccounts, gateway, type ClaudeRow } from '../../../test/fixtures/claude-accounts.mts';
 import { later } from '../../../test/fixtures/teardown.ts';
@@ -167,6 +169,23 @@ test('a step woken again resumes its session on the account in use, without the 
   assert.equal(settingsOf(h.starts()[1]!).enabledPlugins['cc-plugin-agents-md@builtin'], false);
   assert.ok(h.service.hosts.has(id));
 });
+
+for (const [which, key] of [['a harness of one account', undefined], ['the account it runs on', 'a']] as const) {
+  test(`with ${which} a live runtime has the prompt before its start returns, so a letter right behind it finds the turn begun`, T, async t => {
+    const h = claudeAccounts(t);
+    const store = new SessionStore(h.state);
+    const prompts: string[] = [];
+    const session = new SessionHost(store, store.create('claude', h.workspace), {
+      ...(key && { account: () => ({ key, name: 'A' }) }),
+      available: async () => true,
+      start: async () => ({ ...(key && { account: key }), async prompt(text) { prompts.push(text); }, async abort() {}, close() {} }),
+    }, h.workspace);
+    later(t, () => session.close());
+    await session.resume();
+    void session.prompt('one');
+    assert.deepEqual(prompts, ['one']);
+  });
+}
 
 test('every attempt of a task takes the account in use then', T, async t => {
   const h = host(t);
