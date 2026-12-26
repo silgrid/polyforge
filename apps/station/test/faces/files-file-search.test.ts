@@ -362,6 +362,23 @@ test('in a git repository the index leaves out what .gitignore ignores', fileTes
   assert.deepEqual(await indexSessionFiles(workspace, join(cwd, 'src'), ''), { truncated: false, files: ['app.ts'] });
 });
 
+test('at a workspace\'s root the index leaves out capsules and scratch, below it nothing more', fileTest, async t => {
+  const { base, workspace, cwd, put, id, cookie, fetchAll } = await station(t);
+  for (const path of ['AGENTS.md', 'www/scratch/z.md', '.repo/app/main.go', 'capsules/a/x.ts', 'scratch/tasks/y.log']) await put(path);
+  const files = ['AGENTS.md', '.repo/app/main.go', 'www/scratch/z.md'];
+  // The two folders take no place in the list either.
+  assert.deepEqual(await indexSessionFiles(cwd, cwd, '', { files: 3, scanned: 1000 }), { files, truncated: false });
+  // The host asks for its session at the workspace's root this way.
+  assert.deepEqual(JSON.parse((await fetchAll(`/api/sessions/${id}/file-index`, { headers: { cookie } })).body), { files, truncated: false });
+  // A session further down lists its own folders of these names; the search still finds what the index leaves out.
+  assert.deepEqual((await indexSessionFiles(workspace, cwd, '')).files,
+    ['AGENTS.md', '.repo/app/main.go', 'capsules/a/x.ts', 'scratch/tasks/y.log', 'www/scratch/z.md']);
+  assert.deepEqual((await searchSessionFiles(cwd, cwd, query('y.log'))).matches, ['scratch/tasks/y.log']);
+  // Nor does a repository there that ignores neither list them.
+  execFileSync('git', ['init', '-q'], { cwd, env: { PATH: process.env.PATH, HOME: base, GIT_CONFIG_NOSYSTEM: '1' } });
+  assert.deepEqual(await indexSessionFiles(cwd, cwd, ''), { files, truncated: false });
+});
+
 test('GET file-index answers the session\'s files behind the host login', fileTest, async t => {
   const { base, workspace, cwd, put, id, cookie, fetchAll } = await station(t);
   await put('src/indexer/traits.rs', 'fixture');

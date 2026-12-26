@@ -342,8 +342,9 @@ read, and the owner's rounds at every connected AIHub, in one list
 (`/api/agent-rounds`). An AIHub that does not answer is named with its reason and the
 rest still shows. Nobody writes there: a waiting round is put into the message box of the
 session its owner picks, and that session answers. A paired device reads the rounds
-over AIHub, as it does the team's chats, and nothing that is only on this host; the
-`/api/local-*` and `/api/aihub-agents` directories are the host user's alone.
+over AIHub, as it does the team's chats, and none that is only on this host. It reads
+the two session lists behind the composer's 「@」 (`/api/local-agents`,
+`/api/aihub-agents`) as the host user does; `/api/local-agents/show` is the host user's alone.
 
 A reply a session drafts for a chat (「@AI」) is a record of its host
 (`packages/messaging/src/drafts.ts`, `message-drafts.jsonl` in the state

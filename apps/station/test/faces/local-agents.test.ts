@@ -176,6 +176,22 @@ test('a local agent\'s row names its session, projects and latest message; butle
     projects: ['polyforge'], lastMessageAt: 90 }]);
 });
 
+test('a paired device reads both session lists as the host\'s owner does, and no agent\'s details', { timeout }, async t => {
+  const members: DirectoryInput = { sessions: [{ id: id(1), harness: 'pi', cwd: '/w/a', workspace: '/w/a' }] };
+  const change = { drafts: { list: () => [] } } as unknown as Partial<LocalPagePorts>;
+  const [host, device] = [await serve(t, change, members), await serve(t, change, members, 'device')];
+  for (const path of ['/api/local-agents', `/api/aihub-agents?session=${id(1)}`]) {
+    const answer = await device.raw(path);
+    assert.equal(answer.status, 200, path);
+    assert.equal(answer.body.agents.length, 1);
+    assert.deepEqual(answer, await host.raw(path));
+  }
+  for (const path of [`/api/local-agents/show?to=agent:${id(1)}@localhost`, '/api/message-drafts']) {
+    assert.equal((await host.raw(path)).status, 200, path);
+    assert.equal((await device.raw(path)).status, 403, path);
+  }
+});
+
 test('the agent rounds: as many of each group as asked for, a round by its AIHub, and nothing of this host for a device', { timeout }, async t => {
   const { raw, read } = await serve(t);
   await raw('/api/agent-rounds?pending=20&local=10');

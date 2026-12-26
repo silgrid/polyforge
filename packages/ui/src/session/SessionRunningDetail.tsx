@@ -521,9 +521,10 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
     `请用 SendMessage 把下面这段话原样转给 subagent ${task.taskId}（${task.label || task.taskId}），不要做别的：\n${message}`;
   const jump = task.toolKey && onOpenCard ? task.toolKey : undefined;
   // pi-web's panel head: the kind (a sub-agent's profile), the name, the status line — the state (pulsing while it runs),
-  // the time, a task's 停止 and 定位 — and 关闭. A sub-agent's is one line; a task's status line goes under its command.
+  // the time, a task's 停止 and 定位 — and 关闭. A sub-agent's is one line; a task's status line goes under its command. A phone's is two:
+  // the name and 关闭, then the rest.
   return <section ref={root} popover="manual" className="session-running-detail" role="dialog" aria-label={agent ? '子 Agent 详情' : '后台任务详情'}
-    data-kind={task.kind} data-status={task.status} tabIndex={-1} style={panel.style} onBlur={event => {
+    data-kind={task.kind} data-status={task.status} data-phone={phone || undefined} tabIndex={-1} style={panel.style} onBlur={event => {
       // The focus left for a control outside it and the list (Tab): it closes. A press without one is the pointer's to judge.
       const next = event.relatedTarget;
       if (next instanceof Element && !event.currentTarget.contains(next) && !inList(next) && !confirming) dismiss();
@@ -545,10 +546,11 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
         <span className="session-running-detail-status" data-status={task.status}>{agentLabel[task.status]}</span>
         <span className="session-running-detail-time">{elapsed(task.startedAt, endedAt ?? now)}</span>
         {(jump || running && !agent) && <span className="session-running-detail-actions">
-          {running && !agent && <button type="button" className="session-running-detail-action" title="停止任务"
+          {running && !agent && <button type="button" className="session-running-detail-action" data-action="stop" title="停止任务"
             disabled={stop !== 'idle' || confirming} onClick={() => { setStopError(''); setConfirming(true); }}>
             <SessionIcon name="stop" />停止</button>}
-          {jump && <button type="button" className="session-running-detail-action" title="定位到卡片" onClick={() => onOpenCard?.(jump)}>定位</button>}
+          {jump && <button type="button" className="session-running-detail-action" title="定位到卡片" onClick={() => onOpenCard?.(jump)}>
+            {phone && <SessionIcon name="locate" />}定位</button>}
         </span>}
       </div>
       <button type="button" className="session-running-detail-icon" aria-label="关闭详情" title="关闭详情" onClick={onClose}>
