@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import { link, main, openAccounts, serveAccounts, used, work } from './claude-accounts-fixture.ts';
 import { expectFits, meter } from './harness-quota-fixture.ts';
 import { fold, open, routeHistory, thread } from './session-quiet.ts';
+import type { Row } from './session-quiet.ts';
 import { settingsDialog } from './settings-nav.ts';
 
 // 设置 › Harness › Claude Code › 授权状态 with several accounts and a gateway, one of them in use.
@@ -149,11 +150,12 @@ test('a session says which account a message goes to in a small line before it, 
   const say = (role: 'user' | 'assistant', text: string) => ({ role, content: [{ type: 'text', text }] });
   const note = (text: string) => ({ role: 'notice', source: 'account', content: [{ type: 'text', text }] });
   expect((await page.request.post('/__fixture/reset')).ok()).toBe(true);
-  await routeHistory(page, 'seed-claude', () => [
+  const rows: Row[] = [
     ['u1', say('user', '先看一下登录页')], ['a0', say('assistant', '我先读代码。')], ['a1', say('assistant', '登录页已经看完。')],
     ['n1', note('后台任务还在跑，这条先用原来的账号')], ['u2', say('user', '接着改')], ['a2', say('assistant', '改好了。')],
     ['n2', note('已改用「工作账号」')], ['u3', say('user', '再跑一次测试')], ['a3', say('assistant', '测试都过了。')],
-  ]);
+  ];
+  await routeHistory(page, 'seed-claude', () => rows);
   await open(page, /^Claude 历史/);
   await expect(thread(page).getByText('测试都过了。')).toBeVisible();
   await expect(fold(page).first()).toBeVisible();
@@ -164,4 +166,14 @@ test('a session says which account a message goes to in a small line before it, 
   expect(await top('后台任务还在跑，这条先用原来的账号')).toBeLessThan(await top('接着改'));
   expect(await top('改好了。')).toBeLessThan(await top('已改用「工作账号」'));
   expect(await top('已改用「工作账号」')).toBeLessThan(await top('再跑一次测试'));
+  // The line of a turn that has just begun shows with its message, not once the turn is over.
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+  rows.push(['n3', note('已改用「团队网关」')]);
+  await page.getByLabel('消息', { exact: true }).fill('写个小结');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(lines).toHaveCount(3);
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await expect(thread(page).getByText('写个小结', { exact: true })).toHaveCount(1);
+  expect(await top('测试都过了。')).toBeLessThan(await top('已改用「团队网关」'));
+  expect(await top('已改用「团队网关」')).toBeLessThan(await top('写个小结'));
 });
