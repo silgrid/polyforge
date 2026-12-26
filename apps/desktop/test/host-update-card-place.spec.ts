@@ -70,6 +70,15 @@ test('the update card stays inside the left sidebar', async ({ page }) => {
   expect(defaultBox.x).toBeGreaterThanOrEqual(railBox.x);
   expect(defaultBox.x + defaultBox.width).toBeLessThanOrEqual(railBox.x + railBox.width + 1);
   if (shots) await page.screenshot({ path: `${shots}/left-sidebar-default.png` });
+  if (shots) {
+    await page.locator('.shell-topbar').getByRole('button', { name: /^主题/ }).click();
+    await page.getByRole('menuitemradio', { name: '深色', exact: true }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await page.screenshot({ path: `${shots}/dark-theme.png` });
+    await page.locator('.shell-topbar').getByRole('button', { name: /^主题/ }).click();
+    await page.getByRole('menuitemradio', { name: '浅色', exact: true }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  }
 
   // The narrowest sidebar with the largest interface font: the text wraps and both buttons stay visible.
   // The card sits over the rail's foot, so dismiss it while setting the font, then reload to bring it back.
