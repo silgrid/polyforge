@@ -8,6 +8,8 @@ export type FakeHostUpdate = {
   progress: HostUpdateProgress | null;
   /** The host is stopped: its requests fail. */
   down?: boolean;
+  /** While set, a progress read gets no answer at all, as over a connection lost without a word. */
+  silent?: boolean;
   /** What a click on 「更新」 is refused with; none starts the update. */
   refusal?: string;
   calls: string[];
@@ -28,6 +30,7 @@ export async function fakeHostUpdate(page: Page, state: Partial<FakeHostUpdate> 
     host.calls.push(call);
     if (host.down) return route.abort('connectionrefused');
     if (call === 'GET /api/host/update/candidate') return route.fulfill({ json: host.candidate });
+    if (call === 'GET /api/host/update' && host.silent) return;
     if (call === 'GET /api/host/update') return route.fulfill({ json: host.progress });
     if (host.refusal) return route.fulfill({ status: 409, json: { error: host.refusal } });
     host.progress = progress('running', { download: { received: 45, total: 100 } });

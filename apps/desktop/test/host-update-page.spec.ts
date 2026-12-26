@@ -59,6 +59,35 @@ test('a refused click and a failed download each say why, and the version can be
   if (shots) await page.screenshot({ path: `${shots}/offer-1440.png` });
 });
 
+test('a progress read without an answer runs out, and the page goes on to the update\'s end and refreshes once', async ({ page }) => {
+  await page.clock.install();
+  // The page's clock does not drive the browser's own AbortSignal.timeout; a timer does the same on it.
+  await page.addInitScript(() => {
+    AbortSignal.timeout = ms => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new DOMException('timed out', 'TimeoutError')), ms);
+      return controller.signal;
+    };
+  });
+  const host = await fakeHostUpdate(page, { candidate });
+  await openHostPage(page);
+  let loads = 0;
+  page.on('load', () => { loads++; });
+  await offer(page).getByRole('button', { name: '更新', exact: true }).click(slow);
+  await expect(summary(page)).toHaveText('正在下载 45%', slow);
+  host.silent = true;
+  const asked = host.calls.length;
+  await expect.poll(() => host.calls.length, slow).toBe(asked + 1);
+  host.silent = false;
+  host.candidate = null;
+  host.progress = progress('committed');
+  await page.clock.fastForward(31_000);
+  await expect.poll(() => loads, slow).toBe(1);
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible(slow);
+  await expect(page.locator('.native-host-update-card')).toHaveCount(0);
+  expect(loads).toBe(1);
+});
+
 test('an update that goes back while the page follows it says so and does not refresh', async ({ page }) => {
   const host = await fakeHostUpdate(page, { candidate });
   await openHostPage(page);
