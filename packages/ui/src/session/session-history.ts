@@ -20,6 +20,23 @@ export function keepLoadedHistory(previous: History, tail: History): History {
   };
 }
 
+/**
+ * The page of rows before `before`, joined to the shown rows: whole while they still start at that cursor, else up to
+ * their first row, which they reach back to after a longer read of the latest ones. Undefined when the two do not meet.
+ */
+export function joinEarlier(page: History, shown: History, before: string): History | undefined {
+  const overlap = page.entryIds.indexOf(shown.entryIds[0] ?? '');
+  if (overlap < 0 && shown.before !== before) return;
+  const earlier = overlap < 0 ? page : keepRows(page, overlap);
+  return {
+    ...page,
+    entryIds: [...earlier.entryIds, ...shown.entryIds],
+    messages: [...earlier.messages, ...shown.messages],
+    tools: [...earlier.tools, ...shown.tools],
+    notices: [...earlier.notices ?? [], ...shown.notices ?? []],
+  };
+}
+
 /** A row the page saw live since its last read, in order: the history will hold it as a message or a call. */
 export type HeardRow = { message: Message & { entryId: string } } | { tool: Omit<HistoryTool, 'entryId'> };
 

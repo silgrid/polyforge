@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { History, HistoryNotice, HistoryTool, Message } from '@polyforge/contract';
-import { HeardRows, historyBefore, keepLoadedHistory, keepWake } from '@polyforge/ui/session/model';
+import { HeardRows, historyBefore, joinEarlier, keepLoadedHistory, keepWake } from '@polyforge/ui/session/model';
 
 const message = (entryId: string | undefined, text = entryId ?? 'live'): Message =>
   ({ role: 'user', text, ...(entryId === undefined ? {} : { entryId }) });
@@ -71,6 +71,18 @@ test('a tail under the shown cursor that starts at no shown row, or at the first
     assert.equal(kept.before, 'a');
     assert.equal(kept.hasMore, true);
   }
+});
+
+test('an earlier page joins the shown rows once, also after the latest ones were read again, longer or shorter', { timeout: 10_000 }, () => {
+  const page = history(['a', 'b', 'c'], { hasMore: true, before: 'a' });
+  const joined = joinEarlier(page, history(['d', 'e'], { hasMore: true, before: 'd' }), 'd')!;
+  assert.deepEqual(joined.entryIds, ['a', 'b', 'c', 'd', 'e']);
+  assert.equal(joined.before, 'a');
+  assert.equal(joined.hasMore, true);
+  const longer = joinEarlier(page, history(['c', 'd', 'e'], { hasMore: true, before: 'c' }), 'd')!;
+  assert.deepEqual(longer.entryIds, ['a', 'b', 'c', 'd', 'e']);
+  assert.equal(longer.messages.length, 5);
+  assert.equal(joinEarlier(page, history(['x', 'y'], { hasMore: true, before: 'x' }), 'd'), undefined);
 });
 
 test('notices missing on either side read as none once a tail is merged', { timeout: 10_000 }, () => {
