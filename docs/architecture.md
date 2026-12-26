@@ -15,7 +15,11 @@ pf CLI ─────── local socket ─┘     │                   └�
 ```
 
 The supervisor process that comes in the Linux host's Bundle, or the Mac app,
-starts and supervises the station (the resident Node process). A harness or
+starts and supervises the station (the resident Node process). A remote
+Linux host's page can start the host's upgrade: the station downloads and
+checks the new version, then starts that version's `hostop`, which outlives
+the station it stops. Install, management and resuming an interrupted
+operation go from the desktop client over SSH. A harness or
 CLI invocation can exit without stopping it. `daemon.sock`, `PF_DAEMON_*` and `DAEMON-*` are protocol
 names, not instructions to start another service. The Go AIHub runs as a
 separate process. The built-in one ships inside the host Bundle; the team

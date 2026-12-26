@@ -37,6 +37,7 @@
 }
 .native-host-update-summary { margin-top: 3px; color: var(--muted); }
 .native-host-update-card p[data-tone='warning'] { color: var(--red); }
+.native-host-update-card p[data-tone='muted'] { color: var(--muted); }
 .native-host-update-status {
   margin-top: 4px;
   font-size: calc(11px * var(--pf-ui-scale, 1));

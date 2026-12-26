@@ -127,7 +127,8 @@ app's launch page has it too). The dialog opens on its **Over SSH** tab:
    until `committed`, then save and open `https://<external address>:<port>`;
    the desktop pins the certificate so the page opens with no other setup.
 4. **Later** — upgrades, rollback, address changes and uninstall are in the
-   host's management dialog over SSH. After a server reboot the host does
+   host's management dialog over SSH; an upgrade can also start from the
+   update card on the host's page. After a server reboot the host does
    not start by itself: open **Check** on its row and choose **Start**.
 
 The dialog's other tab, **Connect existing host**, adds a host that already
@@ -189,7 +190,7 @@ The **Workflows** page in the top bar lists every workflow of this host with a s
 
 **New**, **Clone** and editing open the lane's edit copy: a persistent workflow session on the left, the editor on the right, with a divider you can drag (when both do not fit, the session sits above the editor; at 900 px or less the page is read-only). A new copy has no steps yet; tell the session what you want, as saving needs at least one step. Custom workflows and copies live in the host's data directory, not in a workspace. The session edits only that copy, with network off; the copy's `LANE.md` header names the lane. Saving needs your explicit confirmation, waits while the session is replying, and records a version (`YYYYMMDD.N`, UTC) when the content changed. A lane's history lists its versions, compares them with the current lane and can start an edit from an older version. Unsaved copies are listed separately and can be discarded; autosave writes only the copy, and only saving changes the lane. Built-in workflows are read-only and can be cloned; a custom one needs a name of its own, and deleting it asks for confirmation. Analysis suggestions prefill the workflow session input without sending it.
 
-A tracked host upgrade refreshes this host's own page automatically once it commits; unsaved file-panel edits, unsaved workflow-copy edits, a workflow session still replying, or unsent ordinary-conversation input stop automatic refresh and offer a manual refresh instead. The host update card sits at the bottom of the left sidebar (at the upper right when the sidebar is folded away or the window is narrow), and the app's **Check for Updates...** item still updates the client.
+A tracked host upgrade refreshes this host's own page automatically once it commits; unsaved file-panel edits, unsaved workflow-copy edits, a workflow session still replying, or unsent ordinary-conversation input stop automatic refresh and offer a manual refresh instead. The host update card sits at the bottom of the left sidebar (at the upper right when the sidebar is folded away or the window is narrow, as on a phone); its update button updates a remote Linux host from a computer or a phone alike. The app's **Check for Updates...** item still updates the client.
 
 ## 7. Optional extras
 
@@ -225,7 +226,9 @@ A tracked host upgrade refreshes this host's own page automatically once it comm
 - **Updates.** The Mac app updates through **Check for Updates…** (or the
   install line again); a host's updates show on Settings › Host › This host
   and the host update card (at the bottom of the left sidebar, or at the upper right
-  when the sidebar is folded away or the window is narrow). The per-version history is
+  when the sidebar is folded away or the window is narrow). A remote Linux
+  host can be updated from that card on a phone too; a Mac local host is updated
+  on the Mac. The per-version history is
   [upgrade](upgrade.md).
 
 ## Where to read next

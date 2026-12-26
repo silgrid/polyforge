@@ -29,8 +29,12 @@ below as a blocking finding.
   remote Linux host the host bundle's own supervisor process, which the
   client starts over SSH, and the Mac app on macOS: it starts the station
   and the built-in AIHub, restarts them when they exit and stops them — no
-  `pf` verb and no session supervises it. A step or task process the station
-  spawns inherits only allowlisted environment variables.
+  `pf` verb and no session supervises it. A remote Linux host's own page may
+  start the host's upgrade: the station starts the new version's `hostop`,
+  which runs detached from it and stops and restarts the supervisor and its
+  services. Install, management and resuming an interrupted operation stay
+  with the client over SSH. A step or task process the station spawns
+  inherits only allowlisted environment variables.
 - **No backward-compatibility code.** No compat shims, dual paths or
   legacy fallbacks: when behavior changes, the old shape is deleted. The one
   exception is transition code a safe rollback needs, and it must state the
@@ -228,7 +232,7 @@ keeps one row per rule and every path and test a row names real.
 | Resumable capsules | test | `packages/execution/test/guard/matrix.ts`, `packages/execution/test/guard/restart.ts` and the kill -9 suite (the `test/` tests marked `// suite: kill9`) in G3; `tools/gate/test/e2e-durations.test.mjs`: a suite without a marked test fails the gate |
 | Runtime locking | review | no check yet |
 | No aihub credentials in step agents | test, review | the step environment's allowlist, `packages/session/test/env-policy.test.ts`; station reach by assembly and principal: `packages/contract/test/reach.test.ts`; aihub entry points: review |
-| Supervision | test | the supervisor's restart policy, `apps/hostop/test/supervisor.test.mjs`; the spawned environment's allowlist, `packages/session/test/env-policy.test.ts` |
+| Supervision | test | the supervisor's restart policy, `apps/hostop/test/supervisor.test.mjs`; an upgrade started from the page outlives the station it stops, `apps/hostop/test/page-update.test.mjs`; the spawned environment's allowlist, `packages/session/test/env-policy.test.ts` |
 | No backward-compatibility code | review | — |
 | doctor and workspace layout | test, review | `packages/host/test/health-registry.test.ts` pins check order and the `skills/polyforge/verbs/doctor.md` enumeration; `packages/host/test/verbs-doctor/host.test.ts` checks the probes |
 | Release and deploy | test, release kit, branch rules | `test/deploy_sql_test.go` and `test/deploy_sql_ahead_test.go`; the kit's preflight refuses an edited shipped `deploy/sql` directory (`tools/release/lib/aihub-build.sh`, sql_frozen), as `.polyforge/deploy.sh` does, retired v2.x excepted; the local gate's `Q.sql-frozen` runs `sql_frozen` at merge time (`tools/gate/lib/sql-frozen.sh`), and `internal/contracttest` pins the one retired-version regex in deploy.sh, aihub-build.sh and internal/aihub/migrate.go; the default branch's rules require `.github/workflows/pf-ticket-ref.yml`'s check (`TestTicketRefCIJob` pins its name); a maintainer's direct push: review |

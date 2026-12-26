@@ -68,7 +68,7 @@ export function NativeHostUpdateCard({ candidate, progress, onUpgrade, onLater, 
     <h2>主机可更新</h2>
     <p className="native-host-update-summary">新版本：{version}</p>
     <p data-tone="warning">更新会重启主机服务</p>
-    <p>若中断请用电脑恢复。</p>
+    <p data-tone="muted">若中断请用电脑恢复。</p>
     {failed && <p className="native-host-update-status" role="status">{failed}</p>}
     <div className="native-host-update-actions">
       <button type="button" className="native-host-update-later" onClick={onLater}>稍后</button>

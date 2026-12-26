@@ -154,7 +154,8 @@ test('a version that fails goes back and is not offered again', options, async t
   assert.deepEqual(await answer('/api/host/update/candidate'), { version: broken, channel: 'dev' });
   assert.equal((await call('/api/host/update', 'POST')).status, 200);
   const end = (await follow(t.signal)).at(-1);
-  assert.deepEqual([end.status, end.op.to], ['rolled-back', broken], JSON.stringify(end));
+  // Without a reason of the host's, the page writes its own sentence for a rollback.
+  assert.deepEqual([end.status, end.op.to, end.reason], ['rolled-back', broken, undefined], JSON.stringify(end));
   assert.ok(end.events.some(({ step, code }) => step === 'migrate' && code === 'aihub-migrate-failed'));
   assert.equal((await answer('/api/version')).version, version);
   assert.equal((await answer('/api/web-auth')).authenticated, true);

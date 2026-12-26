@@ -216,12 +216,24 @@ the registration does not stop pf from taking work for an existing mapping.
 
 ### Upgrade and roll back
 
-- **Upgrade:** in the desktop app, choose the newer host version offered
+- **Upgrade from the host's page:** on a computer or a phone, the page
+  shows a card when the host's own channel has a newer version — a
+  development host reads the dev channel, an rc the rc and release
+  channels, a release only the release channel. Click **更新** (update): the
+  host downloads the package itself, checks its signature and SHA-256 and
+  starts the upgrade; the page loses the host for a moment and refreshes
+  once it is done. If the update is interrupted (the server rebooted, say),
+  resume it from the desktop app's management window. The desktop app must
+  meet the new host's `minClient` before it opens that host again; the card
+  does not check this.
+- **Upgrade from the desktop app:** in the management window, choose the
+  newer host version offered
   from the signed channel (on a development client, the latest development
   host from the dev channel) and start **upgrade**. A development client
   whose installed host is not a development version reports that it needs
-  reinstalling. The candidate bundle's
-  `hostop` pauses new work and waits for the host to be idle. It stops the
+  reinstalling.
+- **What an upgrade does**, whichever way it was started: the candidate
+  bundle's `hostop` pauses new work and waits for the host to be idle. It stops the
   services, snapshots the built-in AIHub, switches `current`, and migrates
   the store if the candidate's AIHub check reports pending schema versions.
   An unrecognized check result stops the upgrade rather than triggering a
@@ -243,8 +255,8 @@ the registration does not stop pf from taking work for an existing mapping.
   login endpoint, local `pf` status and built-in AIHub must all be ready for
   five seconds. The host stays paused through
   verification and resumes work at commit. The page can be unavailable
-  while the services are stopped; watch the desktop operation rather than
-  the host page.
+  while the services are stopped; the update card goes on once the
+  host answers again, the desktop operation shows every step.
 - **Automatic rollback:** if the candidate fails verification, the operation
   attempts to return to the previous installed version and restore the
   pre-change snapshot if the store was touched. `rolled-back` means the
@@ -399,7 +411,8 @@ host](#moving-from-a-linux-container-host).
 - **The Mac app** updates through its **Check for Updates…** menu item, or
   the install line again ([getting started](getting-started.md)).
 - **The local host on a Mac** updates from the app's menu bar item.
-- **A Linux native host** is upgraded and rolled back from the desktop app:
+- **A Linux native host** is upgraded from its own page, on a computer or a
+  phone, or from the desktop app, which also rolls it back:
   [Linux native host operations](#linux-native-host-operations).
 
 **From 0.3.0-dev.28 to dev.29** (the release that moved the execution

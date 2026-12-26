@@ -66,8 +66,10 @@ and butler filing live on the AIHub project page (Settings › AIHub › 项目)
 `pf queue --project <project>` go through the station. Check the connection
 with `pf doctor`.
 
-Upgrading a host is a Bundle update — the launcher's transaction; a
-host's updates show on Settings › Host › This host. The dev.28 → dev.29
+Upgrading a host is a Bundle update. A host's updates show on Settings ›
+Host › This host and on its page's update card, where a remote Linux host is
+updated from a computer or a phone; a Mac local host is updated on the
+Mac. The dev.28 → dev.29
 steps and the server-side schema story are [upgrade.md](upgrade.md).
 
 ## Daily use in your harness

@@ -59,6 +59,20 @@ test('a refused click and a failed download each say why, and the version can be
   if (shots) await page.screenshot({ path: `${shots}/offer-1440.png` });
 });
 
+test('an update that goes back while the page follows it says so and does not refresh', async ({ page }) => {
+  const host = await fakeHostUpdate(page, { candidate });
+  await openHostPage(page);
+  let loads = 0;
+  page.on('load', () => { loads++; });
+  await offer(page).getByRole('button', { name: '更新', exact: true }).click(slow);
+  await expect(summary(page)).toHaveText('正在下载 45%', slow);
+  host.progress = progress('rolled-back');
+  await expect(summary(page)).toHaveText('更新未完成，已回到原版本。', slow);
+  await updating(page).getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(page.locator('.native-host-update-card')).toHaveCount(0);
+  expect(loads).toBe(0);
+});
+
 /** The Mac app's bridge: its host list (sent by `__sendHosts`) and its own update card's calls. */
 async function macApp(page: Page, local: boolean) {
   await page.addInitScript(local => {

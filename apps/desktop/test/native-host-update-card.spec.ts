@@ -114,8 +114,10 @@ test('the candidate card is compact, shows the version, and leaves no empty stat
   const restart = view.getByText('更新会重启主机服务', { exact: true });
   await expect(restart).toBeVisible();
   await expect(restart).toHaveCSS('color', 'rgb(156, 51, 65)');
-  await expect(view.getByText('若中断请用电脑恢复。', { exact: true })).toBeVisible();
-  await expect(view.locator('.native-host-update-summary')).toHaveText('新版本：0.3.0-rc.6');
+  const version = view.locator('.native-host-update-summary');
+  await expect(version).toHaveText('新版本：0.3.0-rc.6');
+  const muted = await version.evaluate(el => getComputedStyle(el).color);
+  await expect(view.getByText('若中断请用电脑恢复。', { exact: true })).toHaveCSS('color', muted);
   await expect(view).not.toContainText('频道');
   await expect(view.locator('.native-host-update-status')).toHaveCount(0);
   await expect(view.getByRole('button', { name: '稍后' })).toBeVisible();
