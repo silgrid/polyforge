@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { prepareHostRelease, type HostRelease } from '../src/host-release.ts';
 
@@ -58,6 +58,15 @@ test('the same version published again with other bytes replaces the release alr
   assert.equal(readFileSync(join(dir, 'web/index.html'), 'utf8'), 'fixed page');
   assert.equal(JSON.parse(readFileSync(join(dir, '.release.json'), 'utf8')).source.sha256, second.release.sha256);
   assert.deepEqual(left(), [[version], []]);
+});
+
+test('the files of a preparation a client runs over SSH meanwhile are left alone', { timeout: 20_000 }, async t => {
+  const { releases, pack } = fixture(t);
+  const { bytes, release } = pack();
+  const theirs = [join(releases, '.dl', `${version}.tar.partial`), join(releases, `${version}.partial`, 'file')];
+  for (const file of theirs) { mkdirSync(dirname(file)); writeFileSync(file, 'theirs'); }
+  await prepareHostRelease(releases, release, options(serve(bytes)));
+  for (const file of theirs) assert.equal(readFileSync(file, 'utf8'), 'theirs');
 });
 
 test('a wrong digest, version or platform is refused and leaves no release', { timeout: 20_000 }, async t => {

@@ -13,7 +13,7 @@ export {
 export { PTY_ENTRY, requiredFiles, nativeFilename, readNativeRelease } from './native-layout.ts';
 export { health } from './health.ts';
 export {
-  channelOf, channelUrl, fetchEnvelope, newestOnChannels, openEnvelope, webFetch, type Channel, type ChannelFetch,
+  channelOf, channelUrl, fetchEnvelope, newestOnChannels, webFetch, type Channel, type ChannelFetch,
 } from './channel.ts';
 export {
   HOST_OP_STEPS, type HostOpEvent, type HostOpKind, type HostOpOwner, type HostOpPhase, type HostOpRequest,
