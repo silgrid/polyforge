@@ -859,7 +859,7 @@ test('images over a limit, of another format or not base64 are refused before an
 });
 
 test('a message with images sent again under its request ID gets the first receipt; the ID takes no other images', async t => {
-  const f = await fixture(t), kept = [{ id: 'img_aaaaaaaaaaa1', mime: 'image/png', size: 1_200_000 }];
+  const options: { aihub: number | null } = { aihub: 3 }, f = await fixture(t, options), kept = [{ id: 'img_aaaaaaaaaaa1', mime: 'image/png', size: 1_200_000 }];
   const request = { method: 'POST', body: { to: peer, text: sent.text, images: [sentImage(png(1_200_000))] }, messageKey: randomUUID() };
   await f.replies({ send: { kind: 'wait', release: 'release-send', body: { ...sent, images: kept } } });
   // The page's time ran out: its connection closes while the AIHub still takes the message.
@@ -870,8 +870,21 @@ test('a message with images sent again under its request ID gets the first recei
   await assert.rejects(first, { name: 'AbortError' });
   assert.equal((await f.raw(at(api), { ...request, body: { ...request.body, images: [sentImage(png(64))] } })).status, 409);
   await f.release('release-send');
+  // The receipt stands even while the AIHub's version is being asked for again.
+  options.aihub = null;
   assert.deepEqual((await f.raw(at(api), request)).body.message.images, kept);
   assert.equal((await f.calls()).filter(isSend).length, 1);
+});
+
+test('a send with images waits 60 seconds for the AIHub, one of words alone 8', async t => {
+  const f = await fixture(t), hub = t.mock.method(f.station.pf, 'hub');
+  const image = { id: 'img_aaaaaaaaaaa1', mime: 'image/png', size: 64 };
+  for (const [images, timeoutMs] of [[[sentImage(png(64))], 60_000], [undefined, 8000]] as const) {
+    await f.replies({ send: json({ ...sent, ...(images && { images: [image] }) }) });
+    hub.mock.resetCalls();
+    assert.equal((await f.raw(at(api), { method: 'POST', body: { to: peer, text: sent.text, images } })).status, 200);
+    assert.deepEqual(hub.mock.calls.filter(call => call.arguments[0] === 'msg send').map(call => call.arguments[3]?.timeoutMs), [timeoutMs]);
+  }
 });
 
 test('an image is deleted by its sender alone; one that is gone, or not to be seen, is not found and not kept', async t => {
