@@ -86,7 +86,8 @@ test('开始检查 runs the check; one list, what needs care first with its sent
   // What is well is one line, last.
   await expect(well(page)).toHaveText('正常 7 项 · 未检查 1 项');
   await expect(row(page, 'Polyforge 版本')).toHaveCount(0);
-  await well(page).click();
+  await healthPage(page).getByText('展开', { exact: true }).click();
+  await expect(healthPage(page).getByText('收起', { exact: true })).toBeVisible();
   const listed = healthPage(page).locator('.pf-fold[data-status]');
   expect(await listed.evaluateAll(rows => rows.map(item => item.getAttribute('data-status')).filter((status, index, all) => status !== all[index - 1])))
     .toEqual(['fail', 'warn', 'pass', 'skip']);
@@ -163,7 +164,7 @@ test('rows arrive while the check runs', async ({ page }) => {
   await healthPage(page).getByRole('button', { name: '开始检查', exact: true }).click();
   const list = healthPage(page).locator('.pf-set-scroll');
   await expect(healthPage(page).getByRole('status')).toHaveText('正在检查…（12 秒）· 已查 3 项');
-  await expect(list.locator(':scope > .pf-fold')).toHaveText([/^磁盘/, '正常 2 项']);
+  await expect(list.locator(':scope > .pf-fold')).toHaveText([/^磁盘/, '正常 2 项展开']);
   // The opened line keeps its place and takes the rows that come.
   await well(page).click();
   await expect(row(page, 'Polyforge 版本')).toBeVisible();
