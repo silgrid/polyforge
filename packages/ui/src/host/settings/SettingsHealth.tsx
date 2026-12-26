@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { errorText } from '@polyforge/contract';
 import { copyText } from '@polyforge/ui/kit/browser';
 import { formatDuration } from '@polyforge/ui/kit/browser';
@@ -8,7 +9,7 @@ import { usePoll } from '@polyforge/ui/kit/browser';
 import { ErrorDetail } from '@polyforge/ui/kit/components';
 import { healthCall } from './health-client.ts';
 import type { HealthRun } from './health-client.ts';
-import { healthCounts, healthRows, healthStatusText, phoneRows, worstFirst } from './health-view.ts';
+import { healthCounts, healthRows, healthStatusText, needsCare, phoneRows, worstFirst } from './health-view.ts';
 import type { HealthAction, HealthPart, HealthRow, HealthStatus, LinuxSandboxHealth } from './health-view.ts';
 import type { SettingsCell, SettingsPage, SettingsTarget } from '@polyforge/ui/kit/state';
 import { Button, Empty, failureDetail, FoldRow, Icon, ObjectPage, ReadState, ScrollList, SettingBlock, SettingsCard, StatusBadge, useFold } from '@polyforge/ui/kit/components';
@@ -17,12 +18,14 @@ import './settings-health.css';
 import { useReadAgain } from '@polyforge/ui/kit/browser';
 
 /*
- * 设置 › 主机 › 健康检查: 「开始检查」 has the shown host run `pf --json doctor`, read its services, Tailscale, download
+ * 设置 › 主机 › 健康检查: 「开始检查」 has the shown host run `pf doctor --page`, read its services, Tailscale, download
  * origins, disks and umask (GET/POST /api/host/health, packages/host/src/host-health.ts), and in the Linux app its own
  * computer's AppArmor state (the readLinuxSandbox prop, polyforgeClient.linuxSandbox). health-view.ts makes the rows; the
- * page lists them in one card, what needs care first with its sentence and its fix — a page to open or a command to
- * copy; a row's name opens the rest, doctor's words under 「原文」, a row of tools one part each with its own fix. A phone lists only 需要处理 and 提醒 with the pages to go to (a fix that
- * opens a page the phone does not show is left out, by the desktopOnly prop). The page never checks on its own: the
+ * page lists them in one card as they arrive, what needs care first with its sentence and its fix — a page to open or a
+ * command to copy — and the rest folded in one line, 「正常 26 项」; a row's name opens its details, doctor's words under
+ * 「原文」, a row of tools one part each with its own fix. A phone has cards of 需要处理 and 提醒 with the pages to go to (a
+ * fix that opens a page the phone does not show is left out, by the desktopOnly prop) and, in that line, names and
+ * sentences alone. The page never checks on its own: the
  * last check (kept by the host until it restarts) shows until the next one.
  */
 
@@ -87,23 +90,35 @@ function Parts({ row, ...item }: { row: HealthRow; phone: boolean; onAct: Act; d
   </ul>;
 }
 
-/** A desktop's list, what needs care first: a row says its state, one that needs care its sentence and fix; its name opens its parts and doctor's words. */
-function HealthList({ rows, onAct, desktopOnly }: { rows: HealthRow[]; onAct: Act; desktopOnly: DesktopOnly }) {
+const RowName = ({ row }: { row: HealthRow }) => <>{row.title}{row.connection && <span className="pf-settings-muted"> {row.connection}</span>}</>;
+
+/** The rows that are well or were not checked, in one line that opens them under it. */
+function WellRows({ rows, children }: { rows: readonly HealthRow[]; children: ReactNode }) {
+  const { pass, skip } = healthCounts(rows);
+  const [open, setOpen] = useState(false);
+  const toggle = () => setOpen(!open);
+  return rows.length > 0 && <FoldRow still open={open} onToggle={toggle}
+    control={<span className="pf-settings-muted pf-settings-health-toggle" aria-hidden onClick={toggle}>{open ? '收起' : '展开'}</span>}
+    name={[pass && `正常 ${pass} 项`, skip && `未检查 ${skip} 项`].filter(Boolean).join(' · ')}>{children}</FoldRow>;
+}
+
+/** A desktop's list: a row that needs care says its sentence and fix; a row's name opens its parts and doctor's words. */
+function HealthList({ care, well, onAct, desktopOnly }: { care: HealthRow[]; well: HealthRow[]; onAct: Act; desktopOnly: DesktopOnly }) {
   const fold = useFold();
-  return <SettingsCard><ScrollList tall>{rows.map(row => {
-    const care = row.status === 'fail' || row.status === 'warn';
+  const item = (row: HealthRow) => {
+    const wrong = needsCare(row);
     const more = row.detail !== undefined && row.detail !== row.summary;
-    return <FoldRow key={row.id} {...fold(row.id)} role="group" aria-label={row.title} data-status={row.status} note={care && row.summary}
-      name={<>{row.title}{row.connection && <span className="pf-settings-muted"> {row.connection}</span>}</>}
-      control={<>{care ? <StatusBadge label={healthStatusText[row.status]} tone={tones[row.status]} /> : <span className="pf-set-value">{healthStatusText[row.status]}</span>}
+    return <FoldRow key={row.id} {...fold(row.id)} role="group" aria-label={row.title} data-status={row.status} note={wrong && row.summary} name={<RowName row={row} />}
+      control={<>{wrong ? <StatusBadge label={healthStatusText[row.status]} tone={tones[row.status]} /> : <span className="pf-set-value">{healthStatusText[row.status]}</span>}
         {row.action && <RowAction action={row.action} onAct={onAct} />}</>}>
-      {(!care || more || Boolean(row.parts?.length)) && <SettingBlock>
-        {!care && <p>{row.summary}</p>}
+      {(!wrong || more || Boolean(row.parts?.length)) && <SettingBlock>
+        {!wrong && <p>{row.summary}</p>}
         <Parts row={row} phone={false} onAct={onAct} desktopOnly={desktopOnly} />
         {more && <RowDetail text={row.detail!} />}
       </SettingBlock>}
     </FoldRow>;
-  })}</ScrollList></SettingsCard>;
+  };
+  return <SettingsCard><ScrollList tall>{care.map(item)}<WellRows rows={well}>{well.map(item)}</WellRows></ScrollList></SettingsCard>;
 }
 
 export function SettingsHealth({ connected, cells, navigate, desktopOnly, readLinuxSandbox }: {
@@ -169,11 +184,11 @@ export function SettingsHealth({ connected, cells, navigate, desktopOnly, readLi
   const connections = new Map((cells ?? []).map(cell => [cell.id, cell.name]));
   const rows = run ? healthRows({ ...run, connections, ...(linuxSandbox ? { linuxSandbox } : {}) }) : [];
   const counts = healthCounts(rows);
-  const listed = phone ? phoneRows(rows) : [];
-
-  const care = counts.fail + counts.warn;
+  const care = phone ? phoneRows(rows) : worstFirst(rows.filter(needsCare));
+  const well = worstFirst(rows.filter(row => !needsCare(row)));
+  const badge = care.length ? { label: `${care.length} 项要处理`, tone: 'amber' as const } : run?.state === 'done' ? { label: '正常', tone: 'green' as const } : undefined;
   return <ObjectPage title="健康检查" description="检查此主机的服务、工具、磁盘和下载源。"
-    badge={!phone && rows.length > 0 && !running ? { label: care ? `${care} 项要处理` : '正常', tone: care ? 'amber' : 'green' } : undefined}
+    badge={!phone && rows.length > 0 && !running ? badge : undefined}
     actions={connected && read === 'done' ? running
         ? <Button size="small" disabled={pending === 'cancel'} onClick={() => void cancel()}>取消</Button>
         : <Button size="small" kind="primary" icon={<Icon name="check" />} disabled={Boolean(pending)} aria-busy={pending === 'run' || undefined}
@@ -185,19 +200,20 @@ export function SettingsHealth({ connected, cells, navigate, desktopOnly, readLi
     {connected && read === 'done' && <>
       {readError && <p className="pf-settings-error" role="status">无法读取检查结果，正在重试。</p>}
       {!run && <Empty>还没有检查过。点「开始检查」检查此主机。</Empty>}
-      {running && <p role="status">正在检查…（{formatDuration(run.elapsedMs)}）</p>}
+      {running && <p role="status">正在检查…（{formatDuration(run.elapsedMs)}）· 已查 {rows.length} 项</p>}
       {run && !running && <p className="pf-settings-muted" role="status">
         {`上次检查：${new Date(run.startedAt).toLocaleString('zh-CN', { hour12: false })}，用时 ${formatDuration(run.elapsedMs)}`}
-        {run.state === 'cancelled' ? '，已取消。' : '。'}</p>}
+        {run.state === 'cancelled' ? `，已取消，已查 ${rows.length} 项。` : '。'}</p>}
       {run?.state === 'failed' && run.error && <ErrorDetail className="pf-settings-error" detail={run.detail}>{run.error}</ErrorDetail>}
       {failure && <ErrorDetail className="pf-settings-error" detail={failure.detail}>{failure.reason}</ErrorDetail>}
       {phone && rows.length > 0 && <p className="pf-settings-health-counts" role="status" aria-label="检查结果">
         {`${counts.fail} 项需要处理 · ${counts.warn} 项提醒 · ${counts.pass} 项正常 · ${counts.skip} 项未检查`}</p>}
-      {phone && rows.length > 0 && (listed.length
-        ? <ul className="pf-settings-health-list" aria-label="需要处理和提醒">
-          {listed.map(row => <HealthItem key={row.id} row={row} onAct={act} desktopOnly={desktopOnly} />)}</ul>
-        : <Empty>没有需要处理或提醒的项。</Empty>)}
-      {!phone && rows.length > 0 && <HealthList rows={worstFirst(rows)} onAct={act} desktopOnly={desktopOnly} />}
+      {phone && care.length > 0 && <ul className="pf-settings-health-list" aria-label="需要处理和提醒">
+        {care.map(row => <HealthItem key={row.id} row={row} onAct={act} desktopOnly={desktopOnly} />)}</ul>}
+      {phone && run?.state === 'done' && !care.length && <Empty>没有需要处理或提醒的项。</Empty>}
+      {phone && well.length > 0 && <SettingsCard><WellRows rows={well}>{well.map(row =>
+        <FoldRow key={row.id} name={<RowName row={row} />} note={row.summary} />)}</WellRows></SettingsCard>}
+      {!phone && rows.length > 0 && <HealthList care={care} well={well} onAct={act} desktopOnly={desktopOnly} />}
     </>}
   </section></ObjectPage>;
 }

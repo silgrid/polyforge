@@ -139,15 +139,15 @@ export function scratch(root: string, nowNs: bigint, prune: boolean): ScratchRep
         continue;
       }
       let failure: string | null = null;
-      let newest = ZeroTimeNs;
+      let fresh = false;
       try {
-        newest = newestChange(join(dir, name, b.name), Buffer.concat([diskBytes(dir), SLASH, e.raw, SLASH, b.raw]));
+        fresh = changedSince(cutoff, join(dir, name, b.name), Buffer.concat([diskBytes(dir), SLASH, e.raw, SLASH, b.raw]));
       } catch (err) {
         failure = (err as Error).message;
       }
-      if (failure === null && newest < cutoff && prune) failure = anchor.removeAll(e.raw, b.raw, rel);
+      if (failure === null && !fresh && prune) failure = anchor.removeAll(e.raw, b.raw, rel);
       if (failure !== null) rep.skipped.push(`${rel}: ${failure}`);
-      else if (newest < cutoff) rep.stale.push(rel);
+      else if (!fresh) rep.stale.push(rel);
     }
   }
   sortBytes(rep.stale);
@@ -220,26 +220,22 @@ function openAnchor(dir: string): Anchor {
 }
 
 /**
- * newestChange walks path (filepath.WalkDir: lexical order, symlinks not
- * followed) and answers the newest mtime or ctime seen. The first error
- * stops the walk and is thrown with Go's wording: the root's
- * "lstat <path>: …", a directory's "open <path>: …", an entry's
- * "lstat <path>: …".
+ * changedSince walks path (filepath.WalkDir: lexical order, symlinks not
+ * followed) up to the first mtime or ctime at or after cutoff and answers
+ * whether there is one. The first error before it stops the walk and is
+ * thrown with Go's wording: the root's "lstat <path>: …", a directory's
+ * "open <path>: …", an entry's "lstat <path>: …".
  */
-export function newestChange(path: string, raw: Buffer = diskBytes(path)): bigint {
+function changedSince(cutoff: bigint, path: string, raw: Buffer): boolean {
   let st: fs.BigIntStats;
   try {
     st = fs.lstatSync(raw, { bigint: true });
   } catch (err) {
     throw layoutError('lstat', path, err);
   }
-  let newest = ZeroTimeNs;
-  const consider = (s: fs.BigIntStats): void => {
-    for (const t of [s.mtimeNs, scratchSeams.changeTime(s)]) if (t > newest) newest = t;
-  };
-  const walk = (p: string, pRaw: Buffer, s: fs.BigIntStats, isDir: boolean): void => {
-    consider(s);
-    if (!isDir) return;
+  const walk = (p: string, pRaw: Buffer, s: fs.BigIntStats, isDir: boolean): boolean => {
+    if (s.mtimeNs >= cutoff || scratchSeams.changeTime(s) >= cutoff) return true;
+    if (!isDir) return false;
     let ents: fs.Dirent<Buffer>[];
     try {
       ents = fs.readdirSync(pRaw, { encoding: 'buffer', withFileTypes: true });
@@ -256,11 +252,11 @@ export function newestChange(path: string, raw: Buffer = diskBytes(path)): bigin
       } catch (err) {
         throw layoutError('lstat', child, err);
       }
-      walk(child, childRaw, cs, d.isDirectory());
+      if (walk(child, childRaw, cs, d.isDirectory())) return true;
     }
+    return false;
   };
-  walk(path, raw, st, st.isDirectory());
-  return newest;
+  return walk(path, raw, st, st.isDirectory());
 }
 
 /**

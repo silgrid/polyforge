@@ -11,7 +11,7 @@ const signal = new AbortController().signal;
 const verify = () => {};
 
 test('cancelling an idle health check preserves the no-run reason', async () => {
-  const health = createHostHealth({ state: '/fixture', pf: '/fixture/pf', env: {}, origins: async () => [] });
+  const health = createHostHealth({ state: '/fixture', pf: '/fixture/pf', env: {}, roots: () => [], origins: async () => [] });
   await assert.rejects(health.change(principal, { body: { action: 'cancel' }, verify }, signal),
     e => e instanceof PfError && e.httpStatus === 409 && JSON.parse(e.extra!.text).code === 'no-run');
 });
