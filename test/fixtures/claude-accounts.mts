@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { AccountAction, HarnessAccounts } from '@polyforge/contract';
+import { claudeSignInEnv } from '@polyforge/contract/host';
 import { accountProviders, createHarnessAccounts } from '@polyforge/session/service';
 import { later } from './teardown.ts';
 
@@ -29,10 +30,12 @@ export function claudeAccounts(t: TestContext, stateAt = 'state') {
   const saved = JSON.stringify({ env: { ANTHROPIC_BASE_URL: 'https://gateway.example.com', ANTHROPIC_AUTH_TOKEN: 'fixture-gateway-key' },
     polyforgeConnection: { name: '公司网关', address: 'https://gateway.example.com' } });
   writeFileSync(settings, saved);
-  const before = process.env.HOME;
+  // A sign-in of the environment's would stand before the ones here.
+  const before = ['HOME', ...claudeSignInEnv].map(name => [name, process.env[name]] as const);
+  for (const [name] of before) delete process.env[name];
   process.env.HOME = home;
   later(t, () => {
-    if (before === undefined) delete process.env.HOME; else process.env.HOME = before;
+    for (const [name, value] of before) if (value === undefined) delete process.env[name]; else process.env[name] = value;
     rmSync(root, { recursive: true, force: true, maxRetries: 5 });
   });
   const accounts = createHarnessAccounts(accountProviders(() => binary, state), () => true);

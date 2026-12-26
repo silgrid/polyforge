@@ -126,9 +126,22 @@ test('the account in use is neither signed out nor removed, the default one neve
   await assert.rejects(h.act({ action: 'enable', account: b }), { httpStatus: 404 });
 });
 
+test('removing an account ends the sign-in to it, and another can sign in at once', T, async t => {
+  const h = host(t);
+  const b = await h.add('B');
+  const { id } = await h.start(b);
+  await h.until(id, ({ input }) => input === true);
+  await h.act({ action: 'remove', account: b });
+  const { id: next, state } = await h.start('default');
+  assert.equal(state, 'running');
+  await h.until(next, ({ input }) => input === true);
+});
+
 test('a saved gateway is used until an account is picked, needs its key, and once removed nothing is picked', T, async t => {
   const h = host(t);
   h.login('default');
+  h.settings(gatewaySettings('公司网关', ''));
+  assert.equal(await h.used(), 'default', 'without its key Claude Code runs on the login');
   h.settings(gatewaySettings());
   assert.deepEqual((await h.read()).gateway, { id: 'gateway', name: '公司网关', inUse: true, can: [] });
   assert.deepEqual((await h.row('default'))?.can, ['enable', 'rename', 'sign-out'], 'its login is read beside the gateway');

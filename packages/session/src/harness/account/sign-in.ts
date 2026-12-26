@@ -185,6 +185,10 @@ export class HarnessAccountService {
     if (action === 'enable' || action === 'remove') await this.permit(action, id);
     else if (typeof name !== 'string' || !name.trim() || name.length > maxNameLength) throw failure(400, `名字须为 1 到 ${maxNameLength} 个字符。`);
     if (action === 'add') several.create(id = randomUUID());
+    if (action === 'remove' && this.attempt?.account === id) {
+      this.stop(this.attempt, 'cancelled', `已取消 ${this.provider.name} 登录。`);
+      await this.attempt.closed;
+    }
     const saved = several.load();
     if (action === 'enable') saved.picked = id === gatewayAccount ? undefined : id;
     else if (action === 'remove') delete saved.names[id];
