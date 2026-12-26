@@ -105,21 +105,24 @@ test('as the host writes it now — a wake with nothing to note marked, not show
   }
 });
 
-test('stopped in its last round before an answer, the turn reads as it ran — the rounds before folded, the last wake under its line — live and read back', async ({ page, request }) => {
+for (const [name, turn, label] of [
+  ['with wake marks', hostReplay, /^过程详情：\s*lane 74 · 子 Agent 已完成 · 13 次工具调用$/],
+  ['as dev.31 wrote it', replay, wakeLabel],
+] as const) test(`stopped in its last round before an answer (${name}), the turn reads as it ran — the rounds before folded, the last wake under its line — live and read back`, async ({ page, request }) => {
   test.setTimeout(120_000);
-  const rows = await joinLastRound(page, request, hostReplay);
-  await expect.poll(() => order(page)).toEqual(runningOrder(hostReplay));
+  const rows = await joinLastRound(page, request, turn);
+  await expect.poll(() => order(page)).toEqual(runningOrder(turn));
   await page.getByRole('button', { name: '停止', exact: true }).click();
-  rows.now = hostReplay.slice(0, -1);
+  rows.now = turn.slice(0, -1);
   await expect(page.locator('.session-state')).not.toHaveText('运行中');
   for (const pass of ['live', 'reload']) {
     if (pass === 'reload') await reopen(page);
-    await expect.poll(() => order(page), { message: pass }).toEqual(wakeOrder(hostReplay));
-    await expect(wakeLine(page)).toHaveAccessibleName(wakeLabel);
+    await expect.poll(() => order(page), { message: pass }).toEqual(wakeOrder(turn));
+    await expect(wakeLine(page)).toHaveAccessibleName(label);
     await expect(fold(page)).toHaveAccessibleName(runningLabel);
     await expect(fold(page)).toHaveAttribute('aria-expanded', 'false');
     await wakeLine(page).click();
-    await expect.poll(() => order(page), { message: pass }).toEqual(openedWakeOrder(hostReplay));
+    await expect.poll(() => order(page), { message: pass }).toEqual(openedWakeOrder(turn));
     await wakeLine(page).click();
   }
 });
