@@ -1,7 +1,6 @@
 /* The page's one connection bar (ConnectionBar.tsx): a small surface centred under the toolbar, as the login notice
-   (login-renewal.css), the same on every platform — the sentence, the
-   messages waiting to go and 「立即重试」 on one line; 「已重新连接」 alone. Under an iPhone's status bar where the app
-   leaves the safe area to the page. */
+   (login-renewal.css), the same on every platform — the sentence, the messages waiting to go and 「立即重试」 (none on a
+   phone) on one line; 「已重新连接」 alone. Under an iPhone's status bar where the app leaves the safe area to the page. */
 .connection-bar {
   position: fixed;
   z-index: 21;
@@ -22,7 +21,8 @@
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
-.connection-bar[data-phase='restored'] { padding: 6px 12px; color: var(--green); }
+.connection-bar:not(:has(.desktop-button)) { padding: 6px 12px; }
+.connection-bar[data-phase='restored'] { color: var(--green); }
 .connection-bar-pending {
   padding: 0;
   border: 0;

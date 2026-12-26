@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ClientAppBridge } from '../shared/client-app-bridge.ts';
-import { connectionLink, connectionSnapshot, retryConnections, subscribeConnection } from '@polyforge/ui/kit/browser';
+import { connectionLink, connectionSnapshot, retryConnections, subscribeConnection, usePhone } from '@polyforge/ui/kit/browser';
 import { loginStreams, onLoginStreams } from '@polyforge/ui/kit/browser';
 import { barCopy, hiddenBar, nextBar, poolHint, protocolOf } from './connection-bar-state.ts';
 import type { BarState } from './connection-bar-state.ts';
@@ -14,9 +14,9 @@ import { revealSendQueue } from '@polyforge/ui/session/model';
 const loopback = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
 /**
- * The page's one connection bar, the same on a phone, in the
- * Mac app and in a browser: at the top of the page, under the toolbar, 「网络断开，正在重连…」 with 「立即重试」 (and the
- * messages waiting to go) once some link to the host has been down for 3 s, then 「已重新连接」 for a moment. Every place
+ * The page's one connection bar, the same on a phone, in the Mac app and in a browser: at the top of the page, under
+ * the toolbar, 「网络断开，正在重连…」 with 「立即重试」 (not on a phone: every link tries again by itself) and the
+ * messages waiting to go once some link to the host has been down for 2 s, then 「已重新连接」 for a moment. Every place
  * that talks to the host reports to shared/connection-status.ts instead of saying it itself; this bar also reports the
  * system's network and, in the Android app, the app's own recovery (window.polyforgeClient.onConnection).
  *
@@ -31,6 +31,7 @@ export function ConnectionBar({ onCheck }: { onCheck?(): void } = {}) {
   const [protocol] = useState(pageProtocol);
   const [hintClosed, setHintClosed] = useState(false);
   const [bar, setBar] = useState<BarState>(hiddenBar);
+  const phone = usePhone();
   // Bumped when the bar's time comes (the 3 s, the end of 「已重新连接」).
   const [woken, setWoken] = useState(0);
   useEffect(() => {
@@ -65,7 +66,7 @@ export function ConnectionBar({ onCheck }: { onCheck?(): void } = {}) {
     <span>{copy.text}</span>
     {/* The count opens the send queue of the session whose message waits longest (SendQueueList.tsx). */}
     {copy.pending && <button type="button" className="connection-bar-pending" onClick={revealSendQueue}>{copy.pending}</button>}
-    {copy.retry && <Button size="small" onClick={retryConnections}>{copy.retry}</Button>}
+    {copy.retry && !phone && <Button size="small" onClick={retryConnections}>{copy.retry}</Button>}
     {bar.phase === 'down' && onCheck && <Button size="small" onClick={onCheck}>{WORKSTATION_COPY.offline.check}</Button>}
   </div>;
 }

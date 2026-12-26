@@ -1,9 +1,10 @@
-// carries: packages/ui/src/kit/mobile-shell.ts, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/session-running-detail.css, packages/ui/src/session/session-view.css
+// carries: packages/ui/src/kit/mobile-shell.ts, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/SessionRunningDetail.tsx, packages/ui/src/session/session-running-detail.css, packages/ui/src/session/session-view.css, packages/ui/src/kit/SessionIcon.tsx
 // On a phone, once per phone width: the 「后台 N」 button beside the state above the composer, shown while sub-agents or
 // tasks run, takes a finger; its popover, as wide as the message box, stays on the screen, its rows one under another and
-// a finger high, and under a row's detail.
+// a finger high, and under a row's detail, whose head puts the name and 关闭 over the state and 定位.
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
+import { button, expectFinger, expectTaps, iconButton } from './finger-target.ts';
 import { emit, open } from './session-quiet.ts';
 import { runningButton, runningList } from './running-popover.ts';
 
@@ -92,6 +93,58 @@ test('on a phone the list is as wide as the message box, one row a line; a detai
   await expect(rows.nth(3)).toBeFocused();
   await runningButton(page).tap();
   await expect(list).toHaveCount(0);
+});
+
+test('on a phone a detail\'s head is two lines, 关闭 over 定位, a finger tells them apart', async ({ page, request }) => {
+  await emit(request, 'seed-claude', { type: 'agent_start' });
+  await open(page, /^Claude 历史/);
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain('seed-claude');
+  const cases = [
+    { taskId: 'agent-short', kind: 'agent', label: '查手机上更新主机的可行性', profile: 'general-purpose', startedAt: Date.now() - 199_000 },
+    { taskId: 'agent-long', kind: 'agent', label: '对照以前的决定逐条核实手机上更新主机的做法，再写成一页说明', profile: 'a-very-long-custom-profile-name-of-this-project', startedAt: Date.now() - 45_240_000 },
+    { taskId: 'task-short', kind: 'bash', label: 'npm run build', startedAt: Date.now() - 5_000 },
+    { taskId: 'task-long', kind: 'bash', label: `bash tools/gate/gate.sh --profile dev --out /srv/${'scratch/'.repeat(24)}`, startedAt: Date.now() - 45_240_000 },
+  ];
+  for (const [n, { profile, ...item }] of cases.entries()) {
+    const toolKey = `00000000-0000-4000-8000-${String(700 + n).padStart(12, '0')}`;
+    if (profile) await emit(request, 'seed-claude', { type: 'tool_execution_start', toolCallId: item.taskId, toolName: 'Agent', toolKey,
+      args: { description: item.label, subagent_type: profile } });
+    expect((await request.post('/__fixture/background', { data: { id: 'seed-claude', log: 'ok\n',
+      task: { ...item, status: 'running', toolKey, detail: item.kind === 'agent' ? 'transcript' : 'output' } } })).ok()).toBe(true);
+  }
+  await expect(runningButton(page)).toHaveText('后台 4');
+  for (const { label, kind } of cases) {
+    await (await runningList(page)).getByRole('button', { name: label }).tap();
+    const drawer = page.getByRole('dialog', { name: kind === 'agent' ? '子 Agent 详情' : '后台任务详情' });
+    const head = drawer.locator('.session-running-detail-head');
+    const [name, close, jump] = [head.getByRole('heading', { level: 2 }), head.getByRole('button', { name: '关闭详情' }), head.getByRole('button', { name: '定位' })];
+    const stop = head.getByRole('button', { name: '停止' });
+    await expect(name).toHaveText(label);
+    await expect(stop).toHaveCount(kind === 'agent' ? 0 : 1);
+    const buttons = kind === 'agent' ? [close, jump] : [close, stop, jump];
+    const box = async (part: typeof name) => (await part.boundingBox())!;
+    const [heading, x, there] = [await box(name), await box(close), await box(jump)];
+    const middle = (part: typeof x) => part.y + part.height / 2;
+    // The first line: the name (a command's first of up to three), 关闭 at its right.
+    expect(heading.y).toBeLessThan(middle(x));
+    expect(heading.y + heading.height).toBeGreaterThan(middle(x));
+    expect(heading.x + heading.width).toBeLessThanOrEqual(x.x);
+    // The second: kind, state, time and the buttons, 定位 under 关闭, 停止 before it.
+    for (const part of ['kind', 'status', 'time']) expect(Math.abs(middle(await box(head.locator(`.session-running-detail-${part}`))) - middle(there)), part).toBeLessThan(2);
+    expect(there.y).toBeGreaterThanOrEqual(Math.max(x.y + x.height, heading.y + heading.height));
+    expect(Math.abs(x.x + x.width - there.x - there.width)).toBeLessThan(1);
+    if (kind !== 'agent') {
+      expect(Math.abs(middle(await box(stop)) - middle(there))).toBeLessThan(1);
+      expect((await box(stop)).x + (await box(stop)).width).toBeLessThanOrEqual(there.x);
+    }
+    expect(await head.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+    await expectFinger(close, iconButton);
+    for (const action of buttons.slice(1)) await expectFinger(action, button);
+    await expectTaps(buttons, 44);
+    await close.tap();
+    await expect(drawer).toHaveCount(0);
+  }
 });
 
 test('in the app a back press closes the detail first, then the list, then opens the drawer @phone-390-only', async ({ page, request }) => {
