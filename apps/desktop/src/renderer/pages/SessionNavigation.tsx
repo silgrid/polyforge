@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import type { Session } from '@polyforge/contract';
 import { BrandVersion } from '../BrandVersion.tsx';
 import { prepareRefresh } from '../refresh-check.ts';
@@ -10,10 +10,12 @@ import { SessionRow } from '@polyforge/ui/session/pane';
 import { RailFlyout } from '@polyforge/ui/kit/components';
 import { BackIcon, ConfirmDialog } from '@polyforge/ui/kit/components';
 import brandMark from '../pwa/favicon.svg';
+import { HostUpdateDot } from '../NativeHostUpdateCard.tsx';
 import { Icon } from './ShellIcon.tsx';
 import { type useDesktop, workspaceKey, deletedKey, directoryKey, directoryLabel, workspaceTags } from '../useDesktop.tsx';
 
-export function SessionNavigation({ state }: { state: ReturnType<typeof useDesktop> }) {
+/** `hostUpdate`: the host update card, mounted here also while the rail is closed or folded, so its polling goes on; `updateMark`: its word for that rail. */
+export function SessionNavigation({ state, hostUpdate, updateMark }: { state: ReturnType<typeof useDesktop>; hostUpdate?: ReactNode; updateMark?: string }) {
   const { restoring, layout, filter, setFilter, erasure, setShowArchived, phone, clientState, clientStore,
     generalExpanded, setGeneralExpanded, workspacesExpanded, setWorkspacesExpanded, showFilter, setShowFilter, listError,
     mobileNav, filterInput, connection, loadWorkspaces, onConversationPage, memoryOpen, workItemsOpen,
@@ -31,6 +33,7 @@ export function SessionNavigation({ state }: { state: ReturnType<typeof useDeskt
     if (ready.ok) location.reload();
     else setLosing(ready.parts);
   }
+  const foldLabel = railFolded ? `展开侧栏${updateMark ? `，${updateMark}` : ''}` : '收起侧栏';
   function renderSessionRows(rows: Session[], readOnly = false) {
     return rows.map(row => {
       const busy = running.has(row.id) || awaiting.has(row.id) ? '会话运行中，停止后才能归档。' : undefined;
@@ -232,6 +235,7 @@ export function SessionNavigation({ state }: { state: ReturnType<typeof useDeskt
           {agedCount > 0 && <p>{agedCount} 个会话早于 {clientState.sessionRecentDays} 天未列出</p>}
         </div>}
         </div>}
+        {hostUpdate}
       </div>
       {connection && archivedCount > 0 && !archiveOpen && <button type="button" className="shell-button shell-archive-toggle"
         onClick={() => setShowArchived(true)}><Icon name="archive" />已归档 {archivedCount}</button>}
@@ -243,9 +247,9 @@ export function SessionNavigation({ state }: { state: ReturnType<typeof useDeskt
             onOrigin={setPreviewOrigin} icon={<Icon name="preview" />} />
           : <PortsPopover key={connection?.key ?? 'disconnected'} disabled={!connection} sessionTitle={sessionTitle}
             onOpen={webTabs ? port => void openWebTab(`/preview/${port}/`, true) : undefined} onOrigin={setPreviewOrigin} icon={<Icon name="preview" />} />}
-        {!phone && <button type="button" className="shell-button shell-icon-button shell-rail-fold" aria-label={railFolded ? '展开侧栏' : '收起侧栏'}
-          title={railFolded ? '展开侧栏' : '收起侧栏'} aria-controls="session-navigation" onClick={() => foldRail(!railFolded)}>
-          <Icon name={railFolded ? 'railUnfold' : 'railFold'} /></button>}
+        {!phone && <button type="button" className="shell-button shell-icon-button shell-rail-fold" aria-label={foldLabel}
+          title={foldLabel} aria-controls="session-navigation" onClick={() => foldRail(!railFolded)}>
+          <Icon name={railFolded ? 'railUnfold' : 'railFold'} />{railFolded && updateMark && <HostUpdateDot mark={updateMark} />}</button>}
       </div>
     </aside>;
 }

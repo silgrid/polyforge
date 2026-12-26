@@ -23,7 +23,7 @@ function Fixture() {
   const [hostKey, setHostKey] = useState('host-a');
   const [mounted, setMounted] = useState(true);
   control = { setHostKey, setMounted };
-  return mounted ? <NativeHostUpdate hostKey={hostKey} bridge={bridge} reloadPage={() => { reloads++; }} /> : null;
+  return mounted ? <div style={{ width: 224 }}><NativeHostUpdate hostKey={hostKey} bridge={bridge} reloadPage={() => { reloads++; }} /></div> : null;
 }
 createRoot(document.getElementById('root')).render(<Fixture />);
 window.__fixture = {
@@ -123,7 +123,7 @@ test('the candidate card is compact, shows the version, and leaves no empty stat
   await expect(view.getByRole('button', { name: '稍后' })).toBeVisible();
   await expect(view.getByRole('button', { name: '更新' })).toBeVisible();
   const box = (await view.boundingBox())!;
-  expect(box.width).toBeLessThanOrEqual(300);
+  expect(box.width).toBeLessThanOrEqual(224);
   expect(box.x).toBeGreaterThanOrEqual(0); expect(box.x + box.width).toBeLessThanOrEqual(320);
   expect(await view.evaluate(el => getComputedStyle(el).paddingTop)).toBe('10px');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

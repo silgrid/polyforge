@@ -3,7 +3,7 @@
 // app's bridge at the Mac's own host.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { candidate, fakeHostUpdate, followUpdate, interrupted, offer, openHostPage, progress, summary, updating } from './host-update-fixture.ts';
+import { candidate, fakeHostUpdate, followUpdate, interrupted, offer, openHostPage, progress, summary, unfold, updating } from './host-update-fixture.ts';
 
 const slow = { timeout: 20_000 };
 const shots = process.env.HOST_UPDATE_CARD_SHOTS;
@@ -12,14 +12,14 @@ test.use({ viewport: { width: 1440, height: 900 } });
 test('the page offers the new version, follows the update through the host\'s restart and refreshes once', async ({ page }) => {
   const host = await fakeHostUpdate(page, { candidate });
   await openHostPage(page);
-  await followUpdate(page, host);
+  await followUpdate(page, host, unfold(page), () => page.getByRole('button', { name: '收起侧栏', exact: true }).click());
 });
 
 test('an interrupted update shows when the page is opened, each time', async ({ page }) => {
   await fakeHostUpdate(page, { candidate, progress: interrupted() });
   await openHostPage(page);
   await expect(summary(page)).toHaveText('更新中断，请用电脑到主机管理续跑。', slow);
-  if (shots) await page.screenshot({ path: `${shots}/interrupted-1440.png` });
+  if (shots) await page.screenshot({ path: `${shots}/interrupted-1440.png`, animations: 'disabled' });
   await page.reload();
   await expect(summary(page)).toHaveText('更新中断，请用电脑到主机管理续跑。', slow);
   await expect(offer(page)).toHaveCount(0);
@@ -49,14 +49,14 @@ test('a refused click and a failed download each say why, and the version can be
   host.refusal = undefined;
   await offer(page).getByRole('button', { name: '更新', exact: true }).click();
   await expect(summary(page)).toHaveText('正在下载 45%', slow);
-  if (shots) await page.screenshot({ path: `${shots}/downloading-1440.png` });
+  if (shots) await page.screenshot({ path: `${shots}/downloading-1440.png`, animations: 'disabled' });
   host.progress = progress('failed', { reason: '主机包下载失败。' });
   await expect(summary(page)).toHaveText('主机包下载失败。', slow);
   await updating(page).getByRole('button', { name: '关闭', exact: true }).click();
   await expect(updating(page)).toHaveCount(0);
   await page.reload();
   await expect(offer(page)).toBeVisible(slow);
-  if (shots) await page.screenshot({ path: `${shots}/offer-1440.png` });
+  if (shots) await page.screenshot({ path: `${shots}/offer-1440.png`, animations: 'disabled' });
 });
 
 test('a progress read without an answer runs out, and the page goes on to the update\'s end and refreshes once', async ({ page }) => {

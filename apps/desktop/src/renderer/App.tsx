@@ -48,7 +48,7 @@ import { SessionNavigation } from './pages/SessionNavigation.tsx';
 import { SettingsPageView } from './pages/SettingsPageView.tsx';
 import { remoteInstallBridge } from './client-workstations.ts';
 import { hostUpdateHttp } from './host-update-http.ts';
-import { NativeHostUpdate } from './NativeHostUpdateCard.tsx';
+import { HostUpdateDot, NativeHostUpdate } from './NativeHostUpdateCard.tsx';
 import { readableTitle, sendQueue } from '@polyforge/ui/session/model';
 import { useDesktop, deskTools, phoneTools, panelLabels, panelIcons, workspaceTags } from './useDesktop.tsx';
 import { useChatAsking, useRoundTaking } from './session-chooser.tsx';
@@ -169,6 +169,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   // The Mac's own host is updated by the app, any other by itself; which one this page shows is known with the app's host list.
   const hostUpdate = hosts?.current?.local ? (nativeAvailable ? nativeRemote : undefined)
     : connection && (!hosts || hosts.rows) ? hostUpdateHttp : undefined;
+  const [updateMark, setUpdateMark] = useState<string>();
   const outbox = sendQueue();
   // The sessions behind another tab of their pane whose next queued message has yet to go, as one string: a stable snapshot.
   const queuedBehind = useSyncExternalStore(outbox.subscribe, () => panes.flatMap(pane => pane.tabs.flatMap(tab => {
@@ -257,11 +258,13 @@ export function App({ transport }: { transport: BrowserTransport }) {
     data-foot={onConversationPage || panelOpen ? 'surface' : undefined}
     data-rail-folded={railFolded || undefined} data-state-pending={!stateSettled || undefined} style={shellStyle}>
     <ConnectionBar onCheck={checkableRow ? () => openHostCheck(checkableRow) : undefined} />
-    <SessionNavigation state={state} />
+    <SessionNavigation state={state} updateMark={updateMark}
+      hostUpdate={hostUpdate && <NativeHostUpdate key={connection?.key ?? origin} bridge={hostUpdate} hostKey={connection?.key ?? origin} onMark={setUpdateMark} />} />
     {!railFolded && <SidebarResize side="left" width={leftWidth} min={176} max={340} onResize={width => resizeSidebar('left', width)} />}
     <header className="shell-topbar">
-      <button ref={mobileNavButton} className="shell-button shell-icon-button shell-mobile-nav" aria-label="会话导航" aria-expanded={mobileNav}
-        aria-controls="session-navigation" onClick={() => { navFromBack.current = false; setMobileNav(!mobileNav); }}><Icon name="menu" /></button>
+      <button ref={mobileNavButton} className="shell-button shell-icon-button shell-mobile-nav" aria-label={updateMark ? `会话导航，${updateMark}` : '会话导航'} aria-expanded={mobileNav}
+        aria-controls="session-navigation" onClick={() => { navFromBack.current = false; setMobileNav(!mobileNav); }}><Icon name="menu" />
+        {updateMark && !mobileNav && <HostUpdateDot mark={updateMark} />}</button>
       {/* The hosts only; signing out is on 设置 › 主机 › 此主机. A phone app lists its own saved hosts here (appHosts). */}
       {(!phoneShell() || appHosts) && <WorkstationMenu ref={stationMenu} hosts={hosts} phone={appHosts}
         own={{ name: station, origin, local: localStation }} disabled={restoring} icon={Icon} onAdd={openHostDialog}
@@ -463,7 +466,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
       entryDown={liveCheckRow.status !== 'online' || link.down}
       onManage={() => { const row = liveCheckRow; setHostCheck(undefined); void openNativeManage(row); }}
       onStarted={() => hosts?.refresh()} onClose={() => setHostCheck(undefined)} />}
-    {hostUpdate && <NativeHostUpdate key={connection?.key ?? origin} bridge={hostUpdate} hostKey={connection?.key ?? origin} />}
     {dialog === 'choose' && connection && <Dialog title="在当前窗格打开会话" onClose={() => setDialog(undefined)}
       footer={<Button kind="primary" disabled={!canCreate} onClick={() => newSession(dialogPane.current)}>新建会话</Button>}>
       <SessionPicker rows={pickable} removedWorkspaceTitle={removedWorkspaceTitle} icon={Icon} describe={row => `${groupLabel(row)} · ${harnessLabel(row.harness)}`}

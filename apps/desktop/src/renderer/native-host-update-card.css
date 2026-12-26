@@ -1,13 +1,11 @@
+/* The last child of the sidebar's list (app-shell.css .shell-session-list): it stays at the list's foot as the list scrolls
+   under it, and its own room at the end lets the last row scroll clear of it. */
 .native-host-update-card {
-  position: fixed;
-  /* Below the toolbar's stacking context (app-shell.css .shell-topbar z-index 3), so its open menus stay above the card. */
-  z-index: 2;
-  --update-card-bottom: max(10px, var(--pf-safe-bottom));
-  inset: auto auto var(--update-card-bottom) max(10px, env(safe-area-inset-left, 0px));
-  /* The shell supplies --shell-rail-width and --shell-toolbar-height; the isolated fixture has no shell, so these defaults match it. */
-  width: min(340px, calc(var(--shell-rail-width, 224px) - 20px));
-  max-height: calc(100dvh - 10px - var(--update-card-bottom));
-  overflow: auto;
+  position: sticky;
+  z-index: 1;
+  bottom: 6px;
+  flex: none;
+  margin: auto 2px 6px;
   overflow-wrap: anywhere;
   padding: 10px 12px;
   border: 1px solid var(--line);
@@ -18,19 +16,13 @@
   font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 1.35;
 }
-/* Folded sidebar, or a window 760 or narrower with no sidebar: upper right under the toolbar, at most 340 wide. */
-.app-shell[data-rail-folded] .native-host-update-card {
-  inset: calc(env(safe-area-inset-top, 0px) + var(--shell-toolbar-height, 42px) + 10px) max(10px, env(safe-area-inset-right, 0px)) auto auto;
-  width: min(340px, calc(100% - 20px));
-  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - var(--shell-toolbar-height, 42px) - 20px);
-}
-@media (max-width: 760px) {
-  .native-host-update-card {
-    inset: calc(env(safe-area-inset-top, 0px) + var(--shell-toolbar-height, 42px) + 10px) max(10px, env(safe-area-inset-right, 0px)) auto auto;
-    width: min(340px, calc(100% - 20px));
-    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - var(--shell-toolbar-height, 42px) - 20px);
-  }
-}
+/* The list clips the shadow: at the sidebar's edges rather than beside the card. */
+.shell-session-list:has(> .native-host-update-card) { margin-inline: -8px; padding-inline: 8px; }
+.shell-list-foot + .native-host-update-card { margin-top: 6px; }
+/* On the button that opens the sidebar, at its icon's corner. */
+.shell-button:has(> .host-update-dot) { position: relative; }
+.host-update-dot { position: absolute; top: calc(50% - 12px); left: calc(50% + 4px); width: 8px; height: 8px; border-radius: 50%; background: var(--blue); }
+.host-update-dot[data-trouble] { background: var(--red); }
 .native-host-update-card h2 {
   font-size: calc(13px * var(--pf-ui-scale, 1));
   font-weight: 700;

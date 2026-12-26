@@ -94,7 +94,8 @@ export const tool = (page: Page, name: string) => page.getByRole('group', { name
 /** Opens the drawer (when closed) and picks its entry `name` (by its title for a session row). */
 export async function fromDrawer(page: Page, name: string, title = false) {
   if (!await page.locator('#session-navigation').evaluate(element => element.classList.contains('is-open'))) {
-    await page.getByRole('button', { name: '会话导航', exact: true }).click();
+    // The button also names a waiting host update.
+    await page.getByRole('button', { name: /^会话导航/ }).click();
   }
   const entry = title ? drawer(page).getByTitle(name, { exact: true }).first() : drawer(page).getByRole('button', { name, exact: true }).first();
   await entry.click();
