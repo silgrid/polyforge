@@ -23,7 +23,7 @@ import './lazy-styles.ts?of=@polyforge/ui/memory';
 import './lazy-styles.ts?of=@polyforge/ui/workitem';
 import './lazy-styles.ts?of=./pages/WorkflowPage.tsx';
 import './lazy-styles.ts?of=@polyforge/ui/host/debug';
-import { emptyComposer, SessionPanel, SessionView, toggleReference, type ComposerState } from '@polyforge/ui/session/pane';
+import { emptyComposer, SessionPanel, SessionSender, SessionView, toggleReference, type ComposerState } from '@polyforge/ui/session/pane';
 import { SidebarResize } from '@polyforge/ui/kit/components';
 import { rightSidebarMin } from '@polyforge/ui/kit/browser';
 import { OpenInFilesContext } from '@polyforge/ui/kit/browser';
@@ -47,7 +47,7 @@ import './app-shell.css';
 import { SessionNavigation } from './pages/SessionNavigation.tsx';
 import { SettingsPageView } from './pages/SettingsPageView.tsx';
 import { remoteInstallBridge } from './client-workstations.ts';
-import { readableTitle } from '@polyforge/ui/session/model';
+import { readableTitle, sendQueue } from '@polyforge/ui/session/model';
 import { useDesktop, deskTools, phoneTools, panelLabels, panelIcons, workspaceTags } from './useDesktop.tsx';
 import { useChatAsking, useRoundTaking } from './session-chooser.tsx';
 import { useTicketChat } from './ticket-chat.tsx';
@@ -166,6 +166,26 @@ export function App({ transport }: { transport: BrowserTransport }) {
     openHostDialog, signIn, addedWorkspace, openSettings, closeMobileNav, setPanel, setTheme, togglePanel, closePanel,
     previewOrigin, webTabs, openWebTab, resizeSidebar, openSession, configure, closeConnect, refresh, readList, eraseSession,
     recordFork, forkFrom, continueSession, newSession, switchHarness, all } = state;
+  const outbox = sendQueue();
+  // The sessions behind another tab of their pane whose next queued message has yet to go, as one string: a stable snapshot.
+  const queuedBehind = useSyncExternalStore(outbox.subscribe, () => panes.flatMap(pane => pane.tabs.flatMap(tab => {
+    if (tab.id === pane.active) return [];
+    const next = outbox.list(tab.id).find(item => item.state !== 'delivered')?.state;
+    return next === 'held' || next === 'sending' ? [tab.id] : [];
+  })).join(' ')).split(' ');
+  // One whose last message needs the user sends nothing until they come back to it.
+  const senders = connection ? all.filter(row => queuedBehind.includes(row.id) &&
+    !['failed', 'unknown'].includes(composers?.sessions.get(row.id)?.pending?.phase ?? '')) : [];
+  /** What a conversation tab's view and its sender (SessionSender) are both given. */
+  const paneProps = (connection: Connection, row: Session) => ({
+    transport, connection,
+    // A deleted workspace's session is read-only history, shown as an archived one.
+    session: placed(row).deletedWorkspace ? { ...row, archived: true } : row,
+    sendKey: preferences.chatSendKey, showThinking: preferences.chatShowThinking,
+    onSettled: () => void refresh(connection.key), onActivity: () => void readList(connection.key),
+    composer: composers?.sessions.get(row.id) ?? emptyComposer,
+    updateComposer: (update: (current: ComposerState) => ComposerState) => updateSessionComposer(connection.key, row.id, update),
+  });
   const ticketChat = useTicketChat(state);
   const roundTaking = useRoundTaking(state);
   const chatAsking = useChatAsking(state);
@@ -274,17 +294,11 @@ export function App({ transport }: { transport: BrowserTransport }) {
           <SessionPanes layout={layout} dispatch={dispatchPanes} connected={Boolean(connection)} narrow={narrow || phone} phone={phone}
             minPaneWidth={Number(preferences.paneMinWidth)} icon={Icon} activity={activity}
             onOpen={openSession} onAdd={panes.length > 1 ? pane => open('choose', pane) : canCreate ? newSession : undefined}
-            renderContent={(pane, row) => connection && row ? <SessionView key={`${connection.key}:${row.id}`} transport={transport}
-              // A deleted workspace's session is read-only history, shown as an archived one.
-              session={placed(row).deletedWorkspace ? { ...row, archived: true } : row}
+            renderContent={(pane, row) => connection && row ? <SessionView key={`${connection.key}:${row.id}`} {...paneProps(connection, row)}
               readOnly={placed(row).deletedWorkspace ? { workspace: placed(row).deletedWorkspace!, removedWorkspaceLabel,
                 onContinue: canCreate ? draft => continueSession(pane.id, draft) : undefined } : undefined}
-              connection={connection} sendKey={preferences.chatSendKey} showThinking={preferences.chatShowThinking} onSettled={() => void refresh(connection.key)}
-              onActivity={() => void readList(connection.key)}
               onFork={entryId => forkFrom(row, pane.id, entryId)} fork={forkAttempts.get(row.id)}
               onForgetFork={() => recordFork(row.id)}
-              composer={composers?.sessions.get(row.id) ?? emptyComposer}
-              updateComposer={update => updateSessionComposer(connection.key, row.id, update)}
               location={{ project: placed(row).general ? undefined : groupLabel(placed(row)), workstation: station }}
               harnessChoice={row.harness !== 'unknown' && (placed(row).workspace || placed(row).general) ? {
                 current: row.harness, options: harnessOptions, busy: creating,
@@ -311,6 +325,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
                     onCreate={path => newSession(pane.id, path)} onAddWorkspace={() => openSettings('workspaces')} />}
                 </div>
               </main>} />
+          {connection && senders.map(row => <SessionSender key={`${connection.key}:${row.id}`} {...paneProps(connection, row)} />)}
           </WorkRefs.Provider></OpenWebTabContext.Provider>
           </PreviewOriginContext.Provider>
         </div>
