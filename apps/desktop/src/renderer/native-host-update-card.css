@@ -36,6 +36,7 @@
   font-weight: 700;
 }
 .native-host-update-summary { margin-top: 3px; color: var(--muted); }
+.native-host-update-warning { color: var(--red); }
 .native-host-update-status {
   margin-top: 4px;
   font-size: calc(11px * var(--pf-ui-scale, 1));
