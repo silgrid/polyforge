@@ -43,17 +43,19 @@ test('a call whose arguments are being written shows within a second, with their
   expect(shownAt - started).toBeLessThan(1_000);
   await expect(line(page)).toContainText('8.8 KB');
   await expect(line(page)).toHaveAttribute('role', 'status');
-  // The call starts: the line does not name it (a streaming reply has none of its own).
+  // The call starts running: the line names it by what it does, with the time since it started.
   expect((await request.post('/__fixture/emit', { data: { id: 'seed-pi', event: {
     type: 'tool_execution_start', toolCallId: 'call-write', toolName: 'Write', args: { file_path: 'big.md' } } } })).ok()).toBe(true);
-  await expect(line(page)).toHaveCount(0);
+  await expect(line(page)).toContainText('正在写入：big.md');
+  await expect(line(page)).toContainText(/\d+ 秒/);
   expect((await emit(request, { type: 'toolcall_end', contentIndex: 1, id: 'call-write', toolName: 'Write' })).ok()).toBe(true);
   // Thinking: named at once, its seconds counted while it lasts.
   expect((await emit(request, { type: 'thinking_start', contentIndex: 2 })).ok()).toBe(true);
   await expect(line(page)).toContainText('思考中');
   await expect(line(page)).toContainText('1 秒', { timeout: 3_000 });
   expect((await emit(request, { type: 'thinking_end', contentIndex: 2 })).ok()).toBe(true);
-  await expect(line(page)).toHaveCount(0);
+  // The call is still running; the line goes back to naming it.
+  await expect(line(page)).toContainText('正在写入：big.md');
   // The turn's end clears whatever was still open.
   expect((await emit(request, { type: 'toolcall_start', contentIndex: 3, id: 'call-open', toolName: 'Bash' })).ok()).toBe(true);
   await expect(line(page)).toContainText('正在写 Bash 参数');

@@ -2,29 +2,29 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { emit, emitRow, endedLabel, endedOrder, endTurn, fold, hostReplay, joinLastRound, lastRound, open, openedWakeOrder, order, replay,
-  routeHistory, runningLabel, runningOrder, thread, wakeLabel, wakeLine, wakeOrder } from './session-quiet.ts';
+  lastRoundRows, routeHistory, runningLabel, runningOrder, thread, wakeLabel, wakeLine, wakeOrder } from './session-quiet.ts';
 import type { Row } from './session-quiet.ts';
 
-// A turn the agent was woken in many times by background work does not fill the page. While it runs the
-// round since the last wake is one line that says what it is at; the rounds before fold under 「已唤醒 N 次 · …」, each still
-// showing its last reply. Ended, the turn folds as one with those replies shown. The live page and the page read back after a reload
-// read the same, at a desktop's width and a phone's (mobile-session-quiet.spec.ts on the phones). The replayed turn is a
-// real integrator session's (session-quiet.ts).
+// A turn the agent was woken in many times by background work. While it runs the wake stays open — its notices, calls and
+// replies in order — and the rounds before fold under 「已唤醒 N 次 · …」, each still showing its last reply. Ended, the
+// turn folds as one with those replies shown. The live page and the page read back after a reload read the same, at a
+// desktop's width and a phone's (mobile-session-quiet.spec.ts on the phones). The replayed turn is a real integrator
+// session's (session-quiet.ts).
 
 test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
 });
 
-test('woken 27 times, a running turn shows the round since the last wake as one line; ended, live and read back, desktop and phone, it reads the same', async ({ page, request }) => {
+test('woken 27 times, a running turn shows its last wake open; ended, live and read back, desktop and phone, it reads the same', async ({ page, request }) => {
   test.setTimeout(120_000);
   const rows = await joinLastRound(page, request);
   await expect.poll(() => order(page)).toEqual(runningOrder(replay));
-  await expect(wakeLine(page)).toHaveAccessibleName(wakeLabel);
+  await expect(wakeLine(page)).toHaveCount(0);
   await expect(fold(page)).toHaveAccessibleName(runningLabel);
   await expect(fold(page)).toHaveAttribute('aria-expanded', 'false');
   // Opened, the rounds before show whole, in order: every row of them, then the head and the wake's line.
   await fold(page).click();
-  await expect.poll(async () => (await order(page)).length).toBe(2 + (lastRound - 1) + 1 + 3);
+  await expect.poll(async () => (await order(page)).length).toBe(2 + (lastRound - 1) + 1 + 3 + lastRoundRows(replay).length - 2);
   await fold(page).click();
 
   await endTurn(page, request, rows);
@@ -105,7 +105,7 @@ test('as the host writes it now — a wake with nothing to note marked, not show
   }
 });
 
-test('stopped in its last round before an answer, the turn reads as it ran — the rounds before folded, the last one under its line — live and read back', async ({ page, request }) => {
+test('stopped in its last round before an answer, the turn reads as it ran — the rounds before folded, the last wake under its line — live and read back', async ({ page, request }) => {
   test.setTimeout(120_000);
   const rows = await joinLastRound(page, request, hostReplay);
   await expect.poll(() => order(page)).toEqual(runningOrder(hostReplay));

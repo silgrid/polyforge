@@ -692,11 +692,8 @@ test('a turn background work wakes shows its notice row as it starts, before the
   expect((await request.post('/__fixture/emit', { data: { id: 'seed-pi', event: { type: 'agent_start' },
     history: { role: 'notice', source: 'background_task', content: [{ type: 'text', text }] } } })).ok()).toBe(true);
   const notice = thread(page).locator('.session-notice-row');
-  // The woken round folds under a line named by its notice; opened, the notice is there.
-  const line = page.locator('.session-process[data-wake] .session-process-toggle');
-  await expect(line).toHaveAccessibleName(/^过程详情：\s*后台任务 build 已结束（退出码 0），输出见 bg_output。$/);
-  await expect(notice).toHaveCount(0);
-  await line.click();
+  // Woken and working: its notice is open directly, with no fold line over it.
+  await expect(page.locator('.session-process[data-wake] .session-process-toggle')).toHaveCount(0);
   await expect(notice).toHaveText(`后台任务：${text}`);
   await expect(notice).toHaveAttribute('data-source', 'background_task');
   // Shown while the woken turn still runs: the page read the history at its start, not at its end.
@@ -729,7 +726,7 @@ test('a page that joins a woken turn already running shows its notice row as it 
   await page.clock.fastForward(32_500);
   await expect(page.locator('.session-state [role=status]')).toHaveText('运行中');
   const notice = thread(page).locator('.session-notice-row');
-  await page.locator('.session-process[data-wake] .session-process-toggle').click();
+  await expect(page.locator('.session-process[data-wake] .session-process-toggle')).toHaveCount(0);
   await expect(notice).toHaveText(`后台任务：${text}`);
   await expect(page.locator('.session-state [role=status]')).toHaveText('运行中');
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
