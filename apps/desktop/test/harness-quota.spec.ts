@@ -32,6 +32,7 @@ test('each window says what is used and when it resets, 80% and more in the warn
   await expect(meter(account, '每周')).toHaveText('每周已用 80%12-28 08:00 重置');
   await expect(meter(account, '每周 Opus')).toHaveText('每周 Opus已用 0%已过重置时间');
   await expect(meter(account, 'monthly_new')).toHaveText('monthly_new未知重置时间未知');
+  await expect(account.getByRole('meter', { name: '每周', exact: true })).toHaveAttribute('aria-valuenow', '80');
   await expect(account.getByRole('meter', { name: '每周', exact: true })).toHaveAttribute('aria-valuetext', '已用 80%');
   /** What a bar's filled part measures against the whole, and its colour. */
   const filled = (name: string) => account.getByRole('meter', { name, exact: true }).evaluate(node => {
