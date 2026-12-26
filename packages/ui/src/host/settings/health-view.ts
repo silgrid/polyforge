@@ -181,10 +181,10 @@ function skillsRow(problems: SkillProblem[]): HealthRow {
 const holdText: Record<HealthDisk['holds'][number], string> = { state: '状态目录', install: '安装目录', workspace: '工作空间' };
 
 /** A disk: above 70% used 提醒, from 95% 需要处理 (df's share: used of used + available). `alone`: the host's directories are all on it. */
-function diskRow({ holds, usedBytes, availableBytes }: HealthDisk, alone: boolean): HealthRow {
+function diskRow({ holds, usedBytes, availableBytes }: HealthDisk, index: number, alone: boolean): HealthRow {
   const share = usedBytes + availableBytes > 0 ? usedBytes / (usedBytes + availableBytes) : 0;
   const status: HealthStatus = share >= 0.95 ? 'fail' : share > 0.7 ? 'warn' : 'pass';
-  return { id: `disk:${holds.join('+')}`, group: 'host', title: alone ? '磁盘' : `磁盘（${holds.map(hold => holdText[hold]).join('、')}）`, status,
+  return { id: `disk:${index}`, group: 'host', title: alone ? '磁盘' : `磁盘（${holds.map(hold => holdText[hold]).join('、')}）`, status,
     summary: `已用 ${Math.floor(share * 100)}%（${formatBytes(usedBytes)}，剩 ${formatBytes(availableBytes)}）。${status === 'pass' ? '' : '请检查剩余空间。'}` };
 }
 
@@ -252,17 +252,16 @@ function certExpiryRow(days: number | undefined): HealthRow | undefined {
 
 /** Every row of a check, in the page's order: by block, then 需要处理, 提醒, 正常, 未检查, as given within each. */
 export function healthRows(input: HealthInputs): HealthRow[] {
-  const rows: HealthRow[] = [];
-  // Before doctor's: in the row they share, the units' sentence stands when all is well.
-  if (input.services) rows.push(servicesRow(input.services));
-  if (input.doctor) rows.push(...doctorRows(input.doctor, input), ...harnessRows(input.doctor));
+  // The units before doctor's: in the row they share, their sentence stands when all is well.
+  const rows = merged([...(input.services ? [servicesRow(input.services)] : []), ...(input.doctor ? doctorRows(input.doctor, input) : [])]);
+  if (input.doctor) rows.push(...harnessRows(input.doctor));
   if (input.harnessNode) rows.push(harnessNodeRow(input.harnessNode));
   if (input.skills?.length) rows.push(skillsRow(input.skills));
   if (input.tailscale) rows.push({ id: 'native-tailscale', title: '内置 Tailscale 节点', group: 'host',
     status: input.tailscale === 'serving' ? 'pass' : 'warn', summary: tailscaleText[input.tailscale] });
   const cert = certExpiryRow(input.certExpiry);
   if (cert) rows.push(cert);
-  rows.push(...(input.disks ?? []).map((disk, _, all) => diskRow(disk, all.length === 1)));
+  rows.push(...(input.disks ?? []).map((disk, index, all) => diskRow(disk, index, all.length === 1)));
   if (input.umask) rows.push(umaskRow(input.umask));
   if (input.xcodeToolsMissing) rows.push(xcodeToolsRow);
   if (input.linuxSandbox) rows.push(linuxSandboxRow(input.linuxSandbox));
@@ -270,7 +269,7 @@ export function healthRows(input: HealthInputs): HealthRow[] {
     rows.push({ id: `origin:${origin.id}`, group: 'host', title: originTitles[origin.id], status: origin.ok ? 'pass' : 'warn',
       summary: origin.ok ? `连得上 ${origin.host}。` : origin.message ?? `连不上 ${origin.host}。` });
   }
-  return merged(rows).map((row, index) => ({ row, index })).sort((a, b) => groupOrder.indexOf(a.row.group) - groupOrder.indexOf(b.row.group) ||
+  return rows.map((row, index) => ({ row, index })).sort((a, b) => groupOrder.indexOf(a.row.group) - groupOrder.indexOf(b.row.group) ||
     statusOrder[a.row.status] - statusOrder[b.row.status] || a.index - b.index).map(({ row }) => row);
 }
 

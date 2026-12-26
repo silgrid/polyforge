@@ -180,6 +180,26 @@ test('rows arrive while the check runs', async ({ page }) => {
   await expect(list.locator(':scope > .pf-fold')).toHaveText(arrived);
 });
 
+test('the list stays where it is while the opened line grows', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const checks = Array.from({ length: 30 }, (_, index) => ({ name: `row ${index}`, status: index < 6 ? 'warn' : 'pass', detail: 'fine' }));
+  const health = [running('r1', { doctor: { checks: checks.slice(0, 26) } })];
+  await script(page, { health });
+  await open(page);
+  await well(page).click();
+  const list = healthPage(page).locator('.pf-set-scroll');
+  // Two frames: what follows a new height has run.
+  const top = () => list.evaluate(node => new Promise<number>(done => requestAnimationFrame(() => requestAnimationFrame(() => done(node.scrollTop)))));
+  await list.evaluate(node => { node.scrollTop = 0; });
+  expect(await top()).toBe(0);
+  health.splice(0, health.length, running('r1', { doctor: { checks } }));
+  await expect(row(page, 'row 29')).toBeAttached({ timeout: 20_000 });
+  expect(await top()).toBe(0);
+  await open1(page, 'row 6');
+  await expect(row(page, 'row 6')).toContainText('原文');
+  expect(await top()).toBe(0);
+});
+
 test('a cancelled check keeps its rows', async ({ page }) => {
   const health: Json[] = [{}];
   const posts = await script(page, { health });
