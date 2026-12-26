@@ -58,6 +58,8 @@ class ShellPolicyTest {
         assertEquals("""{"t":"connection","down":true}""", Bridge.connection(true))
         assertEquals(Bridge.Message.Edge, Bridge.parse("""{"t":"edge"}"""))
         assertEquals("""{"t":"inset","bottom":48}""", Bridge.bottomInset(48))
+        assertEquals(Bridge.Message.Keyboard, Bridge.parse("""{"t":"keyboard"}"""))
+        assertEquals("""{"t":"keyboard","height":300}""", Bridge.keyboard(300))
     }
 
     /**
@@ -83,13 +85,48 @@ class ShellPolicyTest {
         assertEquals("""{"t":"inset","bottom":24}""", posted.last())
     }
 
-    /** The page's inset is the navigation bar the keyboard does not cover, in CSS pixels (dp). */
+    /**
+     * The page and the keyboard: a page that declared it (onKeyboard) hears each final height once and has a WebView no
+     * inset pads; until it does, and again in a new document, the keyboard pads the WebView as before.
+     */
+    @Test fun theShellTellsADeclaringPageTheKeyboardsFinalHeight() {
+        val posted = mutableListOf<String>()
+        val e = PageEdge { posted += it }
+        assertEquals(WebBottom.ALL, e.web)
+        e.setKeyboard(300)
+        assertTrue("an undeclared page hears nothing", posted.isEmpty())
+        e.setKeyboard(0)
+        e.declare()
+        assertEquals("the keyboard still pads a page that declared the bar alone", WebBottom.KEYBOARD, e.web)
+        posted.clear()
+        e.declareKeyboard()
+        assertEquals(WebBottom.NONE, e.web)
+        e.setKeyboard(0); e.setKeyboard(300); e.setKeyboard(300); e.setKeyboard(340); e.setKeyboard(0)
+        assertEquals(listOf(0, 300, 340, 0).map { """{"t":"keyboard","height":$it}""" }, posted)
+        e.setKeyboard(300)
+        posted.clear()
+        e.hello() // a new document (a reload, an older host page) starts undeclared
+        assertEquals(WebBottom.ALL, e.web)
+        e.setKeyboard(0)
+        assertTrue(posted.isEmpty())
+        e.setKeyboard(320)
+        e.declareKeyboard()
+        assertEquals("one that comes under an open keyboard hears it", listOf("""{"t":"keyboard","height":320}"""), posted)
+    }
+
+    /**
+     * The page's inset is the navigation bar the keyboard does not cover, in CSS pixels (dp); the whole bar for a page
+     * that hears the keyboard's height, whatever the keyboard does.
+     */
     @Test fun thePageBottomInsetIsTheUncoveredNavigationBar() {
-        assertEquals(48, PageEdge.pageBottom(navPx = 126, imePx = 0, density = 2.625f))
-        assertEquals(24, PageEdge.pageBottom(navPx = 63, imePx = 0, density = 2.625f))
-        assertEquals("a keyboard over it leaves none", 0, PageEdge.pageBottom(navPx = 126, imePx = 900, density = 2.625f))
-        assertEquals(0, PageEdge.pageBottom(navPx = 0, imePx = 0, density = 3f))
-        assertEquals("mid-animation, what still shows", 16, PageEdge.pageBottom(navPx = 126, imePx = 84, density = 2.625f))
+        fun bottom(navPx: Int, imePx: Int, density: Float = 2.625f, web: WebBottom = WebBottom.KEYBOARD) = PageEdge.pageBottom(web, navPx, density) { imePx }
+        assertEquals(48, bottom(navPx = 126, imePx = 0))
+        assertEquals(24, bottom(navPx = 63, imePx = 0))
+        assertEquals("a keyboard over it leaves none", 0, bottom(navPx = 126, imePx = 900))
+        assertEquals(0, bottom(navPx = 0, imePx = 0, density = 3f))
+        assertEquals("mid-animation, what still shows", 16, bottom(navPx = 126, imePx = 84))
+        assertEquals("an undeclared page the same", 16, bottom(navPx = 126, imePx = 84, web = WebBottom.ALL))
+        assertEquals(48, PageEdge.pageBottom(WebBottom.NONE, 126, 2.625f) { throw AssertionError("the keyboard is read on none of its frames") })
     }
 
     /** M-BRIDGE: saveFile and share as a header, ArrayBuffer messages and an end; replies carry objects. */
@@ -147,7 +184,7 @@ class ShellPolicyTest {
         assertTrue("version is a JSON string", js.contains("\"0.3.0-dev.26\\\"<\\/script>\""))
         for (member in listOf("onBack(listener)", "reauth()", "setThemeSource(theme, canvas)", "onConnection(listener)", "retryConnection()",
             "m.t === 'connection'", "t: 'retry'", "window.top !== window", "saveFile(source, name, mime)", "share(input)",
-            "readClipboard()", "listHosts()", "switchHost(host)", "openHostList()", "onBottomInset(listener)", "m.t === 'inset'", "t: 'edge'", "const binary = true", "'__polyforgeAndroidSave'", "u.pathname.startsWith('/api/')")) assertTrue(member, js.contains(member))
+            "readClipboard()", "listHosts()", "switchHost(host)", "openHostList()", "onBottomInset(listener)", "m.t === 'inset'", "t: 'edge'", "onKeyboard(listener)", "m.t === 'keyboard'", "t: 'keyboard'", "const binary = true", "'__polyforgeAndroidSave'", "u.pathname.startsWith('/api/')")) assertTrue(member, js.contains(member))
         assertTrue("the shim's JavaScript has no Kotlin template left", !Regex("""\$[A-Za-z{]""").containsMatchIn(js))
         assertTrue("without ArrayBuffer messages no saveFile or share", Bridge.shim("1", binary = false).contains("const binary = false"))
         assertTrue("no credential crosses the bridge", !js.contains("credential") && !js.contains("cookie"))

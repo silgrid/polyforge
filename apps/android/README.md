@@ -8,9 +8,14 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
   `setThemeSource`: the page's canvas, 雾青's among them, colours the area behind the system bars while the page shows,
   icons by contrast, `SystemBars`), back button, file chooser, WebView policies, version gate, revoked/unauthorized handling.
 - **The page down to the screen's edge (rc.2, #366)**: a page that calls the bridge's `onBottomInset(listener)` says it
-  pads its own bottom; only then is the WebView laid under the navigation bar (padded by the keyboard alone), and the
-  page hears the bar's height in CSS pixels, 0 while the keyboard covers it (`PageEdge`). Each new document starts
-  undeclared, so an older host page keeps the WebView above the bar.
+  pads its own bottom; only then is the WebView laid under the navigation bar, and the page hears the bar's height in
+  CSS pixels (`PageEdge`). Each new document starts undeclared, so an older host page keeps the WebView above the bar.
+- **The keyboard over the page (#697)**: a page that calls `onKeyboard(listener)` makes room for the keyboard itself:
+  the WebView keeps its size under it, and the page hears the height the keyboard ends at once, as it starts to move
+  (`imeAnimationTarget`; 0 when it goes), and slides its composer there. A page that does not call it has the WebView
+  padded by the keyboard on every frame, and the bar's height as far as the keyboard leaves it. The WebView itself
+  never sees the keyboard's inset nor the bar's (`WebShell`): from M139 on it would shrink its visual viewport by the
+  one, from M144 on hand the page the other as its safe area, once more.
 - **Saving, sharing, the clipboard (dev.30 M-BRIDGE, owner Q3)**: the bridge's `saveFile` / `share` stream a file to
   the shell as a header, ArrayBuffer messages (≤ 256 KiB) and an end (`Transfers`, `SavePolicy.kt`); a host route
   (the active origin's `/api/` only) is read by the page itself, with its own login and way to the host, so the shell

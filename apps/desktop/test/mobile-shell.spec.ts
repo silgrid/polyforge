@@ -601,14 +601,14 @@ test('the soft keyboard keeps the composer in view, whether the page shrinks or 
   await navButton(page).click();
   await rail(page).getByRole('button', { name: 'Pi 历史' }).click();
   const viewport = page.viewportSize()!;
-  // The app pads the WebView by the IME inset (adjustResize): the page gets shorter.
+  // A browser that resizes the page for the keyboard: it gets shorter.
   await composer(page).focus();
   await page.setViewportSize({ width: viewport.width, height: 420 });
   await expect(composer(page)).toBeInViewport();
   await expect(page.getByRole('button', { name: '发送', exact: true })).toBeInViewport();
   await shot(page, info, '11-keyboard');
   await page.setViewportSize(viewport);
-  // A WebView that lets the keyboard cover the page: the visual viewport shrinks, the page lifts its content above it.
+  // One that lets the keyboard cover the page: the visual viewport shrinks, the page lifts its content above it.
   await page.evaluate(() => {
     const visual = window.visualViewport!;
     Object.defineProperty(visual, 'height', { configurable: true, get: () => window.innerHeight - 340 });

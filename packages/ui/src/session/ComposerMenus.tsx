@@ -142,8 +142,10 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
     resize.observe(pane);
     resize.observe(form);
     window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
     return () => {
       resize.disconnect();
+      window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
       if (element.matches(':popover-open')) element.hidePopover();
     };

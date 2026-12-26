@@ -31,7 +31,7 @@ export function Composer({ state: pane }: { state: ReturnType<typeof useSessionP
       <SessionState word="只读" />
     </div>
   </div></div>;
-  return <div className="session-dock"><div className="session-dock-column">
+  return <div className="session-dock" data-slide="input"><div className="session-dock-column">
       <div className="session-notices">
         <SendQueueList ref={queuePanel} entries={queuedMessages} elsewhere={elsewhere} canRefresh={canRefresh}
           context={{ running: status.running, awaiting: status.awaiting, offline,

@@ -55,11 +55,19 @@
 .team-messages-tool-unread { position: absolute; inset: -4px -4px auto auto; min-width: 14px; height: 14px; padding-inline: 2px;
   border: 1px solid var(--sub); font-size: max(var(--pf-ui-min-font, 0px), calc(9px * var(--pf-ui-scale, 1))); pointer-events: none; }
 .team-messages-conversation { grid-area: 1 / 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+/* The safe area under a chat's box, less the box's own padding: outside the parts that slide with the keyboard, whose
+   distance counts it (mobile-shell.ts, which says it here first: --pf-slide-bar). Sliding, the messages go under the
+   head. */
+@property --pf-slide-bar { syntax: '*'; inherits: false; }
+.team-messages-conversation[data-keyboard-slide] { padding-bottom: max(0px, calc(var(--pf-slide-bar, var(--pf-safe-bottom)) - 8px)); }
+.team-messages-conversation[data-sliding] { overflow: clip; }
+.team-messages-conversation[data-sliding] > .team-messages-thread-head { position: relative; z-index: 1; background: var(--surface); }
 .team-messages p.team-messages-placeholder { margin-block: auto; padding: 12px; color: var(--muted); text-align: center; }
 .team-messages-thread-head { flex: none; display: flex; align-items: center; gap: 7px; min-height: 42px;
   padding: 4px 8px; border-bottom: 1px solid var(--line); }
 .team-messages-thread-head h3 { min-width: 0; overflow: hidden; font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
 .team-messages-thread-head button { flex: none; padding-inline: 3px; }
+.team-messages-slide { flex: 1; min-height: 20px; /* the stream's own padding */ display: flex; flex-direction: column; }
 .team-messages-stream { flex: 1; min-height: 0; padding: 10px 12px; overflow: auto; overscroll-behavior: contain; }
 .team-messages-stream > ol { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 0; list-style: none; }
 .team-messages-bubble { align-self: flex-start; max-width: 92%; min-width: 0; padding: 9px 12px 4px; border: 1px solid var(--line);
@@ -119,7 +127,7 @@
   .team-messages-image:not(:hover, :has(:focus-visible)) > .desktop-button { opacity: 0; }
 }
 .team-messages-actions button { justify-content: start; min-height: 32px; padding-inline: 3px; overflow-wrap: anywhere; }
-.team-messages-reply:not([hidden]) { flex: none; min-width: 0; display: grid; gap: 7px; padding: 8px 12px max(8px, var(--pf-safe-bottom)); border-top: 1px solid var(--line); }
+.team-messages-reply:not([hidden]) { flex: none; min-width: 0; display: grid; gap: 7px; padding: 8px 12px; border-top: 1px solid var(--line); }
 /* Over the message box: the reply a session drafts, the message quoted, how many are picked. */
 .team-messages-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; padding: 4px 10px; border-radius: 8px; background: var(--blue-bg); }
 .team-messages-strip > span[role='status'] { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }

@@ -486,13 +486,14 @@ test('what failed, what the wake said and a request for the owner show beside it
   await shot(page, '失败与权限-桌面');
 });
 
-/** The host's own pages of `rows`: the last `tail` before `before`, each read counted in `reads`. */
-async function routePages(page: Page, rows: () => Row[], reads: string[]) {
-  await page.route(/\/api\/sessions\/seed-claude(?:\/context)?\?/, route => {
+/** The host's own pages of `rows`: the last `tail` before `before`, each read counted in `reads`; `held` delays an answer. */
+async function routePages(page: Page, rows: () => Row[], reads: string[], held?: (before: string) => Promise<void> | undefined) {
+  await page.route(/\/api\/sessions\/seed-claude(?:\/context)?\?/, async route => {
     const url = new URL(route.request().url()), before = url.searchParams.get('before'), all = rows();
     reads.push(before ?? '');
     const end = before ? all.findIndex(([id]) => id === before) : all.length;
     const part = all.slice(Math.max(0, end - Number(url.searchParams.get('tail') ?? 50)), end);
+    await held?.(before ?? '');
     return route.fulfill({ json: { sessionId: 'seed-claude', ...(before ? { before } : {}), context: {
       messages: part.map(([, row]) => row), entryIds: part.map(([id]) => id), oldestEntryId: part[0]?.[0], hasMore: end > part.length } } });
   });
@@ -520,6 +521,34 @@ test('a turn of 1500 steps the owner started reads back open, with the pages it 
   await expect(wakeLine(page)).toHaveCount(0);
   expect(await thread(page).locator('details.session-tool').count()).toBeLessThanOrEqual(70);
 });
+
+for (const order of ['the latest rows answered first', 'the earlier page answered first', 'the latest rows asked for last'] as const) {
+  test(`the latest rows read again beside an earlier page, ${order}: the page joins them, read once and with no error`, async ({ page, request }) => {
+    const reads: string[] = [];
+    const both = Promise.withResolvers<void>(), first = Promise.withResolvers<void>();
+    const last = order === 'the latest rows asked for last' ? 3 : 2;
+    let latest = 0, older = 0;
+    await routePages(page, () => [asked[0]!, ...steps(1500)], reads, async before => {
+      if (before) older++; else latest++;
+      if (latest >= last && older) both.resolve();
+      // The read that opens the session is answered at once, and so is any after these two.
+      if (before ? older > 1 : latest !== last) return;
+      await both.promise;
+      if (Boolean(before) === (order === 'the earlier page answered first')) setTimeout(first.resolve, 300);
+      else await first.promise;
+    });
+    await emit(request, 'seed-claude', { type: 'agent_start' });
+    await open(page, /^Claude 历史/);
+    if (last === 3) {
+      await expect.poll(() => reads.length).toBe(3);
+      await emit(request, 'seed-claude', { type: 'agent_start' });
+    }
+    await both.promise;
+    await expect.poll(() => thread(page).locator('details.session-tool').count()).toBe(70);
+    expect(await settledReads(page, reads)).toBe(1);
+    await expect(page.locator('.session-notice')).toHaveCount(0);
+  });
+}
 
 test('a long wake read back folds once the page holds its notice, and does not read on by itself; a reader asks for more', async ({ page, request }) => {
   const reads: string[] = [];

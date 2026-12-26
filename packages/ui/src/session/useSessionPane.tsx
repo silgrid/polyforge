@@ -20,7 +20,7 @@ import type { Blocks, MessageActions } from './SessionMessage.tsx';
 import { TicketInputRow, TicketWordsContext, useTicketMembers } from './TicketInput.tsx';
 import { TurnActivity } from './TurnActivity.tsx';
 import { reuseHistory } from './history-reuse.ts';
-import { HeardRows, historyBefore, keepLoadedHistory, keepWake } from './session-history.ts';
+import { HeardRows, historyBefore, joinEarlier, keepLoadedHistory, keepWake } from './session-history.ts';
 import type { HeardRow } from './session-history.ts';
 import { cachedHistory, keepHistory } from './history-cache.ts';
 import { useSessionPermissions } from './SessionPermissions.tsx';
@@ -431,12 +431,14 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     // After a layout a following thread takes its new tail into view: always when its own box changed, but for its
     // content only when the streaming row grew. Content that changes on its own (a diagram drawn late, a card the
     // reader opens or swaps to its code) is not followed: the control just clicked stays under the pointer.
-    let edge = el.getBoundingClientRect().top;
+    // The frame's edge, not the thread's own: a keyboard's slide (mobile-shell.ts) moves the thread inside its frame.
+    const frame = el.closest('.session-transcript-frame')!;
+    let edge = frame.getBoundingClientRect().top;
     const observer = new ResizeObserver(entries => {
       const grew = streamGrew.current;
       streamGrew.current = false;
       if (!el.clientHeight) return;
-      const moved = el.getBoundingClientRect().top - edge;
+      const moved = frame.getBoundingClientRect().top - edge;
       edge += moved;
       if (beforePrepend.current || restoring.current) return;
       if (!follow.current) {
@@ -1239,25 +1241,19 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       async older() {
         const before = historyView.before;
         if (pagePending || !historyView.hasMore || !before) return;
-        const revision = historyRead;
         pagePending = true;
         setPaging(true);
         setError('');
         try {
           const page = await call(transport, 'history', { ...address, before });
-          if (closed || revision !== historyRead) return;
-          const existingIds = new Set(historyView.entryIds);
-          if (page.entryIds.some(id => existingIds.has(id))) throw new Error('历史分页与当前会话不一致，请刷新历史。');
+          if (closed) return;
+          // The latest rows may have been read again meanwhile, and start earlier or later than when this page was asked for.
+          const joined = joinEarlier(page, historyView, before);
+          if (!joined) return;
           const el = thread.current;
           if (el) beforePrepend.current = { height: el.scrollHeight, top: el.scrollTop };
           paged = true;
-          historyView = {
-            ...page,
-            entryIds: [...page.entryIds, ...historyView.entryIds],
-            messages: [...page.messages, ...historyView.messages],
-            tools: [...page.tools, ...historyView.tools],
-            notices: [...page.notices ?? [], ...historyView.notices ?? []],
-          };
+          historyView = joined;
           setHistory(historyView);
         } catch (failure) {
           showError(failure);
@@ -1666,7 +1662,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     if (!olderSentinel || !root) return;
     let near = false;
     const read = () => {
-      if (!near) return;
+      // An earlier page that arrived but is not drawn yet: these are the old rows' places. This runs again once it is.
+      if (!near || beforePrepend.current) return;
       // Rows folded under a wake's line keep the top as far as if they showed: a page that folds into one line does not
       // read on by itself. A reader who scrolls up from the bottom reads on as ever.
       const away = root.scrollHeight - root.scrollTop - root.clientHeight >= 80;

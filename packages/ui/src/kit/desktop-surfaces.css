@@ -228,7 +228,7 @@ dialog:modal > header { -webkit-app-region: no-drag; }
    .desktop-toast-host stays rendered (empty, no box), so the live region exists before a message arrives. */
 .desktop-toast {
   position: fixed;
-  inset: auto 18px 17px auto;
+  inset: auto 18px calc(17px + var(--pf-keyboard-inset, 0px)) auto;
   max-width: calc(100vw - 36px);
   margin: 0;
   padding: 6px 10px;
@@ -250,9 +250,19 @@ select:hover:not(:disabled) { background-color: var(--hover); }
 /* Focus rings sit inside controls on overlays and menus (desktop-surfaces.css:186-187); elsewhere style.css offsets them 3px. */
 :is(.desktop-dialog, [role='menu'], [role='listbox'], [popover]) :is(button, summary):focus-visible { outline-offset: -2px; }
 
+/* What slides with the Android app's keyboard (mobile-shell.ts) is ready to: a part that first becomes movable as the
+   slide starts, and stops being so at its end, lays a long session out once more each time. */
+html[data-shell='android'] [data-keyboard-slide] [data-slide] { will-change: translate; }
+
+/* Sliding with the keyboard (mobile-shell.ts), the composer passes over the messages: they show neither through it nor
+   under it. */
+[data-sliding] [data-slide='input'] { background: var(--surface); box-shadow: 0 100vh 0 100vh var(--surface); }
+
 /* A soft keyboard that covers the page (--pf-keyboard-inset, mobile-shell.ts; 0 elsewhere): a dialog centres in the
    part above it and keeps its fields in view. */
 .desktop-dialog[open] {
   inset-block-end: var(--pf-keyboard-inset, 0px);
   max-height: calc(100dvh - 24px - var(--pf-keyboard-inset, 0px) - env(safe-area-inset-top, 0px) - var(--pf-safe-bottom));
 }
+/* The Android app says the height once: the dialog glides there as the keyboard does. */
+html[data-shell='android'] .desktop-dialog[open] { transition: 285ms cubic-bezier(0.2, 0, 0, 1); transition-property: inset-block-end, max-height; }
