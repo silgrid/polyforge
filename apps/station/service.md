@@ -567,8 +567,8 @@ initializes or updates it through the shared progress/cancel path; a paired devi
 `antigravity` is refused with 403 while Pi/Claude behavior stays unchanged.
 
 The harness accounts (`packages/session/src/harness/account/`) are served by
-`GET /api/settings/accounts/{harness}` (`{accounts: [{id, state, credential?, detail?, reason?, name?, inUse?,
-can?}], gateway?}`, first the harness's own account, `default`), `GET /api/settings/accounts/{harness}/sign-in?id=`
+`GET /api/settings/accounts/{harness}` (`{accounts: [{id, state, credential?, detail?, organization?, reason?, name?,
+inUse?, can?}], gateway?}`, first the harness's own account, `default`), `GET /api/settings/accounts/{harness}/sign-in?id=`
 (`{id, state, message, link?, code?, input?}`) and `POST /api/settings/accounts/{harness}/sign-in`
 (`{action: 'start' | 'input' | 'cancel' | 'sign-out'}`, at most 4 KiB, the first and the last with an
 `account` where there are several), and drawn by the account block

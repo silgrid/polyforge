@@ -199,4 +199,8 @@ test('Claude Code\'s own word for its login becomes the credential, and stays th
     await writeFile(answer, JSON.stringify({ loggedIn: true, authMethod: 'oauth_token', ...whose }));
     assert.equal((await accounts.list('claude')).accounts[0]!.credential, 'login', JSON.stringify(whose));
   }
+  // One email can belong to several organizations: the account says which, and never whose email it is.
+  await writeFile(answer, JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', email: 'a@example.com', orgName: '研发组' }));
+  assert.deepEqual((await accounts.list('claude')).accounts[0], { id: 'default', name: '默认账号', state: 'signed-in', credential: 'login',
+    detail: 'claude.ai', organization: '研发组', inUse: true, can: ['rename'] });
 });

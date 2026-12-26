@@ -42,6 +42,17 @@ test('the rows, an open ⋯, a name being changed and a sign-in fit the width, e
   expect(await missed(auth)).toEqual([]);
 });
 
+test('beside a name an organization too long for the row is cut short, the name is read whole', async ({ page }) => {
+  await serveAccounts(page, { rows: [{ ...main, organization: '示例团队（研发）' }, { ...work, organization: `${long}，它的组织名也很长` },
+    { id: 'long', name: long, state: 'signed-in', organization: '研发组' }], quotas: { default: used(42, 63) } });
+  const { row } = await openAccounts(page, true);
+  await expect(row('工作账号')).toBeVisible();
+  expect(await sideways(page)).toBeLessThanOrEqual(0);
+  await expectFits(row('默认账号'));
+  const cut = (name: string, part: string) => row(name).locator(`.pf-account-name > ${part}`).evaluate(node => node.scrollWidth > node.clientWidth);
+  expect([await cut('工作账号', 'strong'), await cut('工作账号', 'small'), await cut(long, 'strong')]).toEqual([false, true, false]);
+});
+
 test('switching to the gateway and adding an account work by touch @phone-390-only', async ({ page }) => {
   const host = await serveAccounts(page, { gateway: { name: '团队网关' } });
   const { auth, row } = await openAccounts(page, true);

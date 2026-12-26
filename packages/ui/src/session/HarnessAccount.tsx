@@ -240,7 +240,9 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
     return <section key={id} className="pf-set-block pf-settings-account" data-quota={compact && !many || undefined} data-row={many || undefined} aria-label={title}>
       <div className="pf-settings-harness-line">
         <div className="pf-settings-grow">
-          <div className="pf-settings-harness-connection-name"><strong title={many || (compact && !without) ? about : undefined}>{title}</strong>
+          <div className="pf-settings-harness-connection-name"><span className="pf-account-name">
+            <strong title={many || (compact && !without) ? about : undefined}>{title}</strong>
+            {many && account.organization && <small title={account.organization}>· {account.organization}</small>}</span>
             {many && inUse && using}
             <span role="status"><StatusBadge label={status} tone={signedIn && !keyed ? 'green' : undefined} /></span>
             {compact && <QuotaAge quota={quota.quota} id={id} />}

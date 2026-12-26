@@ -12,7 +12,7 @@ const switched = '正在跑的这一轮用原来的账号跑完，各会话从�
 const gateway = { name: '团队网关' };
 
 test('one account alone reads as before, with 添加账号 beside 添加连接', async ({ page }) => {
-  await serveAccounts(page, { quotas: { default: used(42, 63) } });
+  await serveAccounts(page, { rows: [{ ...main, organization: '示例团队（研发）' }], quotas: { default: used(42, 63) } });
   const { auth, row } = await openAccounts(page);
   const account = row('Claude Code 登录');
   await expect(meter(account, '每周')).toHaveText('每周63%12-28 08:00 重置');
@@ -21,16 +21,19 @@ test('one account alone reads as before, with 添加账号 beside 添加连接',
   await expect(account.getByRole('group', { name: '自动刷新额度', exact: true })).toBeVisible();
   await expect(auth.getByText('使用中', { exact: true })).toHaveCount(0);
   await expect(auth.locator('summary')).toHaveCount(0);
+  await expect(auth.getByText('示例团队（研发）')).toHaveCount(0);
   await expect(auth.locator('.pf-add-bar').getByRole('button')).toHaveText(['添加账号', '添加连接']);
 });
 
 test('two accounts and a gateway: each its own quota, one in use, which can be neither signed out nor removed', async ({ page }) => {
-  const host = await serveAccounts(page, { rows: [main, work], gateway, quotas: { default: used(100, 63), work: used(12, 29) } });
+  const host = await serveAccounts(page, { rows: [{ ...main, organization: '示例团队（研发）' }, { ...work, organization: '研发组' }], gateway, quotas: { default: used(100, 63), work: used(12, 29) } });
   const { auth, row, menu } = await openAccounts(page);
   await expect(meter(row('默认账号'), '5 小时')).toHaveText('5 小时100%12:45 重置');
   await expect(meter(row('工作账号'), '5 小时')).toHaveText('5 小时12%12:45 重置');
   await expect(row('默认账号').getByText('使用中', { exact: true })).toBeVisible();
   await expect(auth.getByText('使用中', { exact: true })).toHaveCount(1);
+  await expect(row('默认账号').locator('.pf-account-name')).toHaveText('默认账号· 示例团队（研发）');
+  await expect(row('工作账号').locator('.pf-account-name')).toHaveText('工作账号· 研发组');
   // The host asks for every account at once: one 刷新 and one interval for them all.
   await expect(auth.getByRole('group', { name: '自动刷新额度', exact: true })).toHaveCount(1);
   await auth.getByRole('button', { name: '刷新 Claude Code 额度', exact: true }).click();
@@ -133,6 +136,7 @@ test('添加账号 names it, then signs in to it; signed in, it waits to be take
   await added.getByLabel('一次性授权输入', { exact: true }).fill('fixture-code');
   await added.getByRole('button', { name: '提交', exact: true }).click();
   await expect(added.getByRole('status').first()).toHaveText('已登录');
+  await expect(added.getByText('· 研发组', { exact: true })).toBeVisible();
   await expect(row('默认账号').getByText('使用中', { exact: true })).toBeVisible();
   await expect(added.getByRole('button', { name: '启用 工作账号', exact: true })).toBeVisible();
   expect(host.posts).toEqual([{ action: 'add', name: '工作账号' }, { action: 'start', account: 'new-1' }, { action: 'input', id: 'login-1', input: 'fixture-code' }]);

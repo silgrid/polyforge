@@ -62,7 +62,8 @@ function parseStatus(stdout: string): Status {
     // Any ANTHROPIC_AUTH_TOKEN, a gateway's too, reads as oauth_token; only a sign-in names whose it is.
     const credential = known === 'oauth_token' && (answer.email || answer.subscriptionType) ? 'login' : known && credentials[known];
     return { state: answer.loggedIn ? 'signed-in' : 'signed-out',
-      ...(credential && { credential }), ...(known && { detail: known }) };
+      ...(credential && { credential }), ...(known && { detail: known }),
+      ...(typeof answer.orgName === 'string' && answer.orgName && { organization: answer.orgName }) };
   } catch { return unknown; }
 }
 

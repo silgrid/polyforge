@@ -9,6 +9,9 @@
 .pf-settings .pf-set-block.pf-quota-shared { padding-block: 0; }
 .pf-settings .pf-quota-shared > .pf-quota-interval { border-top: 0; margin-top: 0; }
 .pf-settings .pf-settings-account ~ .pf-set-scroll { border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+/* The name, then its organization, which is cut short first. */
+.pf-account-name { display: flex; align-items: baseline; gap: 4px; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.pf-account-name > small { flex: 0 1000 auto; min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* One column of labels for all the windows, as wide as the longest up to two fifths of the line, where it wraps. */
 .pf-quota-meters { display: grid; grid-template-columns: fit-content(40%) minmax(24px, 1fr) max-content max-content; gap: 0 10px; }
 .pf-quota-meter { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: 26px; }

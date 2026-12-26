@@ -19,6 +19,8 @@ export type AccountEntry = {
   credential?: AccountCredential;
   /** The harness's own word for how it is signed in, shown beside its name. */
   detail?: string;
+  /** The organization it is signed in to, as the harness names it: one email can belong to several. */
+  organization?: string;
   /** Why the state is `unavailable` or `unknown`. */
   reason?: string;
   name?: string;

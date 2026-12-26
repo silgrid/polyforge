@@ -5,7 +5,7 @@ import type { AccountAction, AccountEntry, AccountGateway, AccountQuota, Harness
 import { at, now, ok, signIn } from './harness-quota-fixture.ts';
 import { goToSettings, settingsDialog, settingsNav } from './settings-nav.ts';
 
-type Row = { id: string; name: string; state: AccountEntry['state'] };
+type Row = { id: string; name: string; state: AccountEntry['state']; organization?: string };
 export const link = 'https://claude.ai/oauth/authorize?state=fixture';
 export const used = (session: number, week: number): AccountQuota => ok([
   { type: 'limit', id: 'session', label: '5 小时', usedPercent: session, resetsAt: at(25, 12, 45) },
@@ -22,9 +22,9 @@ export async function serveAccounts(page: Page, { rows = [main], inUse = 'defaul
   const host = { rows: rows.map(row => ({ ...row })), inUse, posts: [] as (AccountAction | SignInAction)[], quotaPosts: [] as unknown[], signingIn: undefined as string | undefined,
     refuse: undefined as string | undefined };
   const answer = (): HarnessAccounts => ({
-    accounts: host.rows.map(({ id, name, state }) => {
+    accounts: host.rows.map(({ id, name, state, organization }) => {
       const current = id === host.inUse, signedIn = state === 'signed-in';
-      return { id, name, state, detail: signedIn ? 'claude.ai' : 'none', ...(current && { inUse: true as const }), can: [
+      return { id, name, state, detail: signedIn ? 'claude.ai' : 'none', ...(signedIn && organization && { organization }), ...(current && { inUse: true as const }), can: [
         ...(!current && signedIn ? ['enable' as const] : []), 'rename' as const, ...(!current && signedIn ? ['sign-out' as const] : []),
         ...(!current && id !== 'default' ? ['remove' as const] : [])] };
     }),
@@ -42,7 +42,9 @@ export async function serveAccounts(page: Page, { rows = [main], inUse = 'defaul
       case 'sign-out': row!.state = 'signed-out'; break;
       case 'start': host.signingIn = body.account ?? 'default'; return running;
       case 'cancel': host.signingIn = undefined; return { id: 'login-1', state: 'cancelled', message: '已取消 Claude Code 登录。' };
-      case 'input': host.rows.find(({ id }) => id === host.signingIn)!.state = 'signed-in'; return { id: 'login-1', state: 'done', message: 'Claude Code 登录完成。' };
+      case 'input':
+        Object.assign(host.rows.find(({ id }) => id === host.signingIn)!, { state: 'signed-in', organization: '研发组' });
+        return { id: 'login-1', state: 'done', message: 'Claude Code 登录完成。' };
     }
     return answer();
   };
