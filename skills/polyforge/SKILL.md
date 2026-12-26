@@ -1,6 +1,6 @@
 ---
 name: polyforge
-description: "The harness's single install face, a pure intent-routing skill. Maps natural language to the 18 routing verbs (file, queue, cancel, recall, remember, memory, submit, task, watch, answer, pause, wrap, override, ops, msg, workflow, fleet, feedback), the machine verbs doctor, version, help, the fragments extensions (`pf help extensions`) and follow-up ledger (`followup.md`), each under verbs/; data-plane verbs go to AIHub, execution-plane ones to the daemon. Owner-directed code work on a repo (change / upgrade a library / fix a bug) is an execution intent: route it to an execution ticket (`pf file create --bundle <lane>` + `pf submit`); the daemon's claimed capsule does the work — the session agent never hand-executes (no git branch/commit/push/PR, no Edit/Write under .repo/; ask which ticket a change hangs on, else file one). It never parses or executes a workflow, never touches the execution scene (routing it to a ticket is routing, not execution) and never saves state."
+description: "Harness intent-routing skill. Maps natural language to 18 routing verbs (file, queue, cancel, recall, remember, memory, submit, task, watch, answer, pause, wrap, override, ops, msg, workflow, fleet, feedback), the machine verbs doctor, version, help, extensions (`pf help extensions`) and follow-up ledger (`followup.md`); data-plane verbs go to AIHub, execution-plane ones to the daemon. Owner-directed code work on a repo (change / upgrade a library / fix a bug) is an execution intent: route it to an execution ticket (`pf file create --bundle <lane>` + `pf submit`); the daemon's claimed capsule does the work — the session agent never hand-executes (no git branch/commit/push/PR, no Edit/Write under .repo/; ask which ticket a change hangs on, else file one). Only when the owner says 不走工作流/你直接改: still a ticket, `pf submit --session`, done here. It never parses or executes a workflow, never touches the execution scene (routing it to a ticket is routing, not execution) and never saves state."
 license: PolyForm-Noncommercial-1.0.0
 compatibility:
   harnesses: [pi, claude, antigravity]
@@ -98,6 +98,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | start a group / add someone to the group / leave the group / delete the group / who is in it / 建群 / 拉人进群 / 退群 / 删群 / 解散群 / 群里有谁 | `verbs/message.md` (group create/add/leave/delete, members; post with `send --conversation`) | AIHub |
 | analyze a message / turn a message into a prompt / 分析这条消息 / 把这条消息整理成 prompt | `verbs/message.md` (`pf msg show`, then analyze or restate it yourself — no verb does it) | AIHub + session |
 | owner-directed code work on a project repo / upgrade a library / bump the dependency / fix this bug in the repo / change the code / make it do X / refactor X / 升级 X 库 / 升级一下依赖 / 修一下这个 bug / 改一下仓里的 X / 让它支持 X / 重构一下 X | `verbs/execute-intent.md` (execution intent → execution ticket: `file create --bundle <lane>` + `submit`; the session agent never hand-executes) | AIHub + daemon |
+| no workflow for this one / just do it here / work this ticket in the session / 不走工作流 / 你直接改 / 在会话里做这张票 | `verbs/submit.md` (Working a ticket in this session: a ticket all the same, `pf submit <id> --session`, `pf wrap`; only on the owner's words) | AIHub + daemon |
 | run it / submit it / start this work item / execute / 跑起来 / 执行这个 WI / 提交执行 | `verbs/submit.md` (its acceptance check and plan review first) | daemon |
 | outsource a research errand / have a fresh agent look into X / start a background investigation / 起个任务 / 外包给一个新 agent / 调研一下 X / 派个只读跑腿 | `verbs/task.md` (a read-only errand runs in the session's own sub-agent: research / analysis / report / pre-review only — a code change stays on the execution-ticket route above) | session |
 | what tasks are running / read that task's report / cancel that task / 现在有哪些任务在跑 / 看那个任务的报告 / 取消那个任务 | `verbs/task.md` (`pf task list` / `show` / `cancel`: the daemon's own tasks) | daemon |
@@ -157,7 +158,7 @@ applies to WIs with no active execution — draft, needs_owner, ready, paused or
 verb: delivery is the workflow's own final `publish` and `merge` steps (`verbs/ship.md`) — never route it to
 `submit` (which starts execution), and never resolve the publish step's owner-review park yourself: it is human-only, as are a develop build's parks (after the plan: the owner resumes it in free text that the build reads). For a human merge (`workflows.<lane>.step.merge.by = "human"`), point the reviewer at the PR and verified head. Never merge it in the session: the person chooses Create a merge commit and the tool checks the landing.
 
-"Change / upgrade / fix" of a project repo's code is an execution intent (`verbs/execute-intent.md`): file the execution ticket — pass `--bundle <lane>`, or omit it and the project's default workflow (`develop` when unset) is bound at `pf submit`; a ticket without a workflow does not run until then — and submit it; a pure design, decision or tracking ticket is never submitted; never hand-execute the work in the session. "Run it / submit it" of an existing work item stays `submit`; "release / deploy a version" stays the release route (`file release`).
+"Change / upgrade / fix" of a project repo's code is an execution intent (`verbs/execute-intent.md`): file the execution ticket — pass `--bundle <lane>`, or omit it and the project's default workflow (`develop` when unset) is bound at `pf submit`; a ticket without a workflow does not run until then — and submit it; a pure design, decision or tracking ticket is never submitted; never hand-execute the work in the session, unless the owner says no workflow (rule 7). "Run it / submit it" of an existing work item stays `submit`; "release / deploy a version" stays the release route (`file release`).
 
 "Release / deploy / 发版 / 部署" is neither the `publish` step nor a delivery lane: it routes to
 `file release` (verbs/file.md). A release is its milestone's version ticket: file it by hand with
@@ -327,7 +328,8 @@ Nine standing rules, binding on every polyforge session:
    mem_IbqTum3Y50sf; execution work (code changes) never takes this path: rule 7 routes it
    into the lifecycle). With none, propose
    filing one first (`pf file create`) and never proceed silently — carry on only on
-   the user's EXPLICIT override ("just edit it, no ticket"). `pf doctor`'s
+   the user's EXPLICIT override ("just edit it, no ticket" — delivery mechanics only; code
+   work, 「你直接改」 included, still gets a ticket: rule 7). `pf doctor`'s
    "workspace repo clones" warning surfaces uncovered changes in clones and their
    linked worktrees regardless of who made them (the doctor cannot attribute
    authorship; owner ruling 13 named the two guards: this rule and the doctor row).
@@ -346,14 +348,18 @@ Nine standing rules, binding on every polyforge session:
    any branch / commit / push / PR, ask which execution ticket this change hangs on; no
    answer → file one first and route the work through it. Hand-executing bypasses every
    gate — no root-cause, no verification, no review, no delivery record. The one
-   exception is the owner's explicit 「在会话里做这张票」 ("work this ticket in the
-   session"): the ticket is claimed for the session first (`pf submit <id> --session`,
-   `verbs/submit.md`), the work happens in the session's own working copy (never
-   `.repo/`), the landing commit names `<project>#<seq>`, and `pf wrap <id>` closes it.
+   exception is the owner saying so — 「不走工作流」, 「你直接改」, 「在会话里做这张票」 ("no
+   workflow", "just do it here") — never your own judgement, and only for the work or the
+   tickets named then. You do it yourself: a ticket every time, claimed first
+   (`pf submit <id> --session`), your own working copy (never `.repo/`), the tests your
+   change touches, `<project>#<seq>` in the landing commit, `pf wrap <id>` to close; and
+   ask the owner before any push, PR or merge. `verbs/submit.md` ("Working a ticket in
+   this session") owns the steps.
    Filing does not grill: a ticket may be filed as a bare idea; to chat a ticket clear
    — the questions, the plan, the acceptance and the owner's 「可以跑」 — use the
    `ticket-talk` skill (`skills/ticket-talk/SKILL.md`). Before `pf submit`, run
-   the acceptance check of `verbs/submit.md` — and, beside it, its plan review: no
+   the acceptance check of `verbs/submit.md` — and, beside it, its plan review
+   (not for `--session`: no plan review, no `pf file review`): no
    criterion under `## Acceptance` / `## 验收` means stop and settle the acceptance
    through `ticket-talk`; a ticket still in `draft` has not passed its review — your own
    read-only sub-agent looks for holes, and `pf file review <id>` records the conclusion.

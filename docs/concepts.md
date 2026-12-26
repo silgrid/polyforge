@@ -59,8 +59,11 @@ it. The host prepares no ticket by itself. A lane that requires no acceptance
 belongs in the ticket and a new review, not a silent change to a running
 step's brief.
 
-A work item the owner chooses to work by hand in a session stays in the
-same lifecycle: `pf submit <id> --session` claims it for that session
+A workflow runs a work item unless the owner says otherwise. One the owner
+wants worked by hand in a session is still a work item in the same lifecycle.
+Its workflow field holds the reserved name `session` (「主会话」 on the pages), so
+no host starts it by itself, and it needs acceptance but no plan review:
+`pf submit <id> --session` claims it for that session
 (running, its current step `session`, no lane run), the session records
 its run notes with `pf step note --wi <id>`, the landing commit names
 `<project>#<seq>`, and `pf wrap <id>` takes it through `wrapping` to `done`.

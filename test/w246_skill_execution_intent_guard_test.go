@@ -41,7 +41,10 @@ package test
 //      of the work item's final description text;
 //   3. verbs/execute-intent.md exists and carries the routing
 //      discipline's markers;
-//   4. the SKILL.md body carries session rule 7's title.
+//   4. the SKILL.md body carries session rule 7's title;
+//   5. rule 7 and verbs/submit.md keep the two conditions of the owner's
+//      "no workflow": a ticket every time, and the owner's
+//      word before any push, PR or merge.
 //
 // On the pre-fix tree (3a5fb96e) assertions 0 and 2–4 are red (0: "yaml:
 // line 2: mapping values are not allowed in this context"); assertion 1
@@ -62,8 +65,9 @@ import (
 // repo-relative paths (the ./test package's cwd is the repo's test/ dir;
 // v1Root answers the repo root).
 var (
-	w246SkillRel = filepath.Join("skills", "polyforge", "SKILL.md")
-	w246FragRel  = filepath.Join("skills", "polyforge", "verbs", "execute-intent.md")
+	w246SkillRel  = filepath.Join("skills", "polyforge", "SKILL.md")
+	w246FragRel   = filepath.Join("skills", "polyforge", "verbs", "execute-intent.md")
+	w700SubmitRel = filepath.Join("skills", "polyforge", "verbs", "submit.md")
 )
 
 // TestSkillExecutionIntentGuard is the mechanical repro of the
@@ -136,6 +140,23 @@ func TestSkillExecutionIntentGuard(t *testing.T) {
 	// lifecycle.
 	if !strings.Contains(skill, "Execution work routes into the lifecycle") {
 		t.Errorf("polyforge#246: the SKILL.md body must carry session rule 7's title (\"Execution work routes into the lifecycle\") — the standing rules are the discipline every loaded session carries; six rules leave execution work unruled")
+	}
+
+	// 5. work the owner takes out of the workflow still has its ticket, and
+	// nothing leaves the session without the owner's word.
+	_, rule7, _ := strings.Cut(skill, "Execution work routes into the lifecycle")
+	rule7, _, _ = strings.Cut(rule7, "\n8. ")
+	submit, err := os.ReadFile(filepath.Join(root, w700SubmitRel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for where, text := range map[string]string{w246SkillRel + "'s rule 7": rule7, w700SubmitRel: string(submit)} {
+		flat := strings.Join(strings.Fields(text), " ")
+		for _, tok := range []string{"a ticket every time", "ask the owner before any push, PR or merge"} {
+			if !strings.Contains(flat, tok) {
+				t.Errorf("polyforge#700: %s must say %q of work done without a workflow", where, tok)
+			}
+		}
 	}
 }
 

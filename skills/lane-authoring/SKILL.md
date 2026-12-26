@@ -28,7 +28,7 @@ description: 在 Polyforge 主机上新建、复制、修改、校验或恢复�
 最少写 `format: 1`、`lane`、`summary`、`steps`。不要把决策写成脚本。
 
 - `format` 是数字，不是字符串；`lane` 与目录同名，不以 `.` 或 `_` 开头，
-  不含路径分隔符；`summary` 是一句非空说明。
+  不含路径分隔符，也不能叫 `session`（保留给主会话做的票）；`summary` 是一句非空说明。
 - `steps` 是非空列表。每项的 `id` 唯一，匹配 `[a-z][a-z0-9-]*`；`session` 和 `butler` 是保留 id。
   `run` 只选 `session`、`tool:sync`、`tool:publish`、`tool:merge`。
 - `session` 必须给 `brief`：相对车道目录、实际存在的文件，如 `steps/build.md`。

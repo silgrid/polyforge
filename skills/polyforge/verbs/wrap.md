@@ -23,7 +23,8 @@ SKILL.md session rule 8.
 work was done by hand in this session, no lane ran) closes the same way:
 `pf wrap <id>` moves it through `wrapping` — where its open run notes get
 their marks — to `done`, and answers `wrapped <slug>: the session claim
-closed …`. It has no capsule to seal. A paused one is refused until `pf
+closed …`. It has no capsule to seal. A ticket whose workflow is `session`
+closes only this way: claim it first, or `pf cancel` it. A paused one is refused until `pf
 resume <id>` (`DAEMON-409`), and it takes no `--fail`.
 
 **A work item with no bundle** (a design, decision or tracking ticket
