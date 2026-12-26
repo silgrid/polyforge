@@ -176,10 +176,10 @@ Every managed agy launch appends `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and
 including the butler, steps, tasks, login/status/logout, version probes and the
 model catalog); the daemon allow-list and Pi/Claude environments stay unchanged,
 and a step receives only its sanitized dispatch environment and Station
-capability. Interactive sessions, the butler, steps and tasks all start on the
-account in use, without copying its login; the shared HOME exposes `~/.gemini/AGENTS.md` (edited through the
-instructions route) and `~/.agents/skills` (linked at start) to agy sessions and
-steps.
+capability. Interactive sessions, the butler and steps all start on the account
+in use, without copying its login; the shared HOME exposes
+`~/.gemini/AGENTS.md` (edited through the instructions route) and
+`~/.agents/skills` (linked at start) to agy sessions and steps.
 
 The Antigravity policy and registration (`packages/session/src/access/antigravity.ts`,
 `packages/session/src/harness/antigravity.ts`) register `agy acp`, the

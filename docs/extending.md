@@ -109,10 +109,11 @@ an external binary. It does not use Node, npm or the npm registry. The Harness
 page and `GET`/`POST /api/harnesses` include it, with paired-device agy
 install/update refused. Managed agy commands, sessions, steps and tasks
 carry `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and `AGY_CLI_DISABLE_AUTO_UPDATE=1`
-without changing the daemon allow-list or Pi/Claude environments, and run on the
-Antigravity account in use, picked by the host's owner on the Harness page. The shared
-HOME means agy global instructions (`~/.gemini/AGENTS.md`, editable in Settings)
-and skills (`~/.agents/skills`, linked at start) are visible to steps too.
+without changing the daemon allow-list or Pi/Claude environments. Sessions, the
+butler and steps run on the Antigravity account in use, picked by the host's
+owner on the Harness page. The shared HOME means agy global
+instructions (`~/.gemini/AGENTS.md`, editable in Settings) and skills
+(`~/.agents/skills`, linked at start) are visible to steps too.
 
 The Antigravity access policy and registration
 (`packages/session/src/access/antigravity.ts`,

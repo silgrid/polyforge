@@ -237,8 +237,8 @@ never reads credential files, shows only the official sign-in URL and sends the 
 to child stdin; a paired device is refused and sends no Antigravity account, sign-in, install or
 update request. Managed agy commands, sessions, steps and tasks append
 `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and `AGY_CLI_DISABLE_AUTO_UPDATE=1` without changing the
-daemon allow-list or Pi/Claude environments. Interactive sessions, the butler,
-steps and tasks run on the Antigravity account in use without copying tokens, and the shared
+daemon allow-list or Pi/Claude environments. Interactive sessions, the butler
+and steps run on the Antigravity account in use without copying tokens, and the shared
 HOME exposes `~/.gemini/AGENTS.md` and `~/.agents/skills` to steps too. One-shot tasks stay off (`task:false`) until
 tool restriction is verified.
 How often the host queries an account's quota (`GET`/`POST` of its `/quota`: off, 30 or
