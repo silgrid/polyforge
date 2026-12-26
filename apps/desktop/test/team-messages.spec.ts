@@ -2853,6 +2853,41 @@ test('images: the owner deletes one of their own after a word, and it is asked f
   expect(asked()).toBe(before);
 });
 
+test('images: 删除 stays off a picture until the pointer or the keyboard is on that one; a narrow window always shows it', async ({ page }) => {
+  const login = await screenshot(page, 'login');
+  threads.set(zhouId, [pictured('own', '我这边两张', '09:40', [login, login], true)]);
+  await openChat(page);
+  const images = imagesOf(bubble(page, '我这边两张')), remove = (n: number) => images.getByRole('button', { name: `删除图片 ${n}`, exact: true });
+  const zoom = images.getByRole('button', { name: '放大查看：图片 1', exact: true });
+  const shown = async (first: string, second: string) => {
+    await expect(remove(1)).toHaveCSS('opacity', first);
+    await expect(remove(2)).toHaveCSS('opacity', second);
+  };
+  await drawn(images.getByRole('img').first());
+  await reply(page, '周遥').hover();
+  await shown('0', '0');
+  await zoom.hover();
+  await shown('1', '0');
+  // Zoomed by the pointer, and closed: nothing stays over the picture.
+  await zoom.click();
+  await page.getByRole('dialog', { name: '图片预览：图片 1', exact: true }).getByRole('button', { name: /^关闭/ }).click();
+  await reply(page, '周遥').hover();
+  await expect(zoom).toBeFocused();
+  await shown('0', '0');
+  await page.keyboard.press('Tab');
+  await expect(remove(1)).toBeFocused();
+  await shown('1', '0');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(remove(2)).toBeFocused();
+  await shown('0', '1');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog', { name: '删除这张图片？', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 690, height: 900 });
+  await shown('1', '1');
+});
+
 test('images: an AIHub too old for them, or not known yet, greys the button and says why; a paste says the same', async ({ page }) => {
   await page.clock.install();
   await page.reload();
@@ -2972,6 +3007,7 @@ for (const width of [360, 412]) test.describe(`images at ${width}`, () => {
     expect(Math.min(button.width, button.height)).toBeGreaterThanOrEqual(44);
     expect(Math.abs(button.y + button.height / 2 - send.y - send.height / 2)).toBeLessThanOrEqual(1);
     for (const picture of await thread(page).locator('.team-messages-image img').all()) await drawn(picture);
+    await expect(imagesOf(lastBubble(page)).getByRole('button', { name: '删除图片 1', exact: true })).toHaveCSS('opacity', '1');
     expect(await fitsScreen(page)).toEqual([]);
     for (const frame of await thread(page).locator('.team-messages-image').all()) expect((await frame.boundingBox())!.height).toBe(160);
     expect(await fromEnd(page)).toBeLessThanOrEqual(1);

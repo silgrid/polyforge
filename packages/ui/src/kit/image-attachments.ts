@@ -1,12 +1,12 @@
 // The images a message carries, for the session's composer and the team chat: taking them from a paste, reading them and
 // their limits, and the chat's smaller copy of a large one. AttachmentList.tsx shows the pending ones.
-import type { ImageAttachment } from '@polyforge/contract';
+import { messageImageLimits, type ImageAttachment } from '@polyforge/contract';
 
 export type AttachedImage = Pick<ImageAttachment, 'mimeType' | 'data'>;
 
 /** What one message carries: a session's prompt (packages/files/src/images.ts) and a chat message (AIHub) take the same. */
 export const imageLimits = {
-  count: 4, bytes: 2 * 1024 * 1024, totalBytes: 4 * 1024 * 1024,
+  ...messageImageLimits,
   text: '最多发送 4 张图片，单张不超过 2 MB，合计不超过 4 MB。',
 } as const;
 export const invalidImageText = '图片无效，请选择 PNG、JPEG、GIF 或 WebP。';

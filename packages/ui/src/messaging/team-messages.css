@@ -115,6 +115,8 @@
 /* Faint until this message is the one at hand; a finger has no way to bring them out. */
 @media (min-width: 701px) and (hover: hover) and (pointer: fine) {
   .team-messages-bubble:not(:hover, :focus-within) .team-messages-actions > .team-messages-action { opacity: .45; }
+  /* It lies over the picture. A click that zoomed it leaves the focus in the frame, so only the keyboard's counts. */
+  .team-messages-image:not(:hover, :has(:focus-visible)) > .desktop-button { opacity: 0; }
 }
 .team-messages-actions button { justify-content: start; min-height: 32px; padding-inline: 3px; overflow-wrap: anywhere; }
 .team-messages-reply:not([hidden]) { flex: none; min-width: 0; display: grid; gap: 7px; padding: 8px 12px max(8px, var(--pf-safe-bottom)); border-top: 1px solid var(--line); }
