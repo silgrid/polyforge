@@ -90,13 +90,13 @@ const call = (path, method = 'GET') => fetch(base + path, { method, headers: { c
 const answer = async path => (await call(path)).json();
 
 /** Follows the update over HTTP as the page does, the station's restart included, to its end. */
-async function follow() {
+async function follow(signal) {
   const seen = [];
   for (;;) {
     const progress = await answer('/api/host/update').catch(() => undefined);
     if (progress) seen.push(progress);
     if (progress && progress.status !== 'running') return seen;
-    await sleep(100);
+    await sleep(100, undefined, { signal });
   }
 }
 
@@ -135,7 +135,7 @@ test('the page updates its own host', options, async t => {
   assert.deepEqual(await answer('/api/host/update/candidate'), { version: next, channel: 'dev' });
   const click = await call('/api/host/update', 'POST');
   assert.deepEqual([click.status, await click.json()], [200, { ok: true }]);
-  const seen = await follow(), end = seen.at(-1);
+  const seen = await follow(t.signal), end = seen.at(-1);
   assert.equal(end.status, 'committed', JSON.stringify(end));
   assert.equal(end.op.to, next);
   assert.deepEqual([...new Set(seen.map(({ op }) => op.id))], [end.op.id]);
@@ -148,12 +148,12 @@ test('the page updates its own host', options, async t => {
   assert.ok(stopped < 10_000, `stopping took ${stopped} ms`);
 });
 
-test('a version that fails goes back and is not offered again', options, async () => {
+test('a version that fails goes back and is not offered again', options, async t => {
   const { version } = await answer('/api/version');
   publish(broken, tree => writeFileSync(join(tree, 'bin/migrate-fails'), ''));
   assert.deepEqual(await answer('/api/host/update/candidate'), { version: broken, channel: 'dev' });
   assert.equal((await call('/api/host/update', 'POST')).status, 200);
-  const end = (await follow()).at(-1);
+  const end = (await follow(t.signal)).at(-1);
   assert.deepEqual([end.status, end.op.to], ['rolled-back', broken], JSON.stringify(end));
   assert.ok(end.events.some(({ step, code }) => step === 'migrate' && code === 'aihub-migrate-failed'));
   assert.equal((await answer('/api/version')).version, version);
