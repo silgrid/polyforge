@@ -198,6 +198,28 @@ test('TestDoctorScratchPrunesPerRetention', T, async () => {
   }
 });
 
+test('a batch the daily cleaning leaves behind is a warning', T, async () => {
+  mtimeOnly();
+  const { env, ws } = doctorWorkspace();
+  init(ws);
+  const batch = (name: string, ageDays: number) => {
+    const p = join(ws, 'scratch', 'raw', name);
+    const at = new Date(Date.now() - ageDays * DAY);
+    touch(join(p, 'data.bin'), at);
+    utimesSync(p, at, at);
+    return p;
+  };
+  const due = batch('due', 4);
+  let row = find((await doctorJSON(env)).doc, 'workspace scratch');
+  assert.equal(row.status, 'pass', row.detail);
+  const left = batch('left', 6);
+  row = find((await doctorJSON(env)).doc, 'workspace scratch');
+  assert.equal(row.status, 'warn');
+  assert.ok(row.detail.includes(due) && row.detail.includes(`the daily cleaning left 1 of them behind: ${left}`), row.detail);
+  row = find((await doctorJSON(env, '--prune-scratch')).doc, 'workspace scratch');
+  assert.equal(row.status, 'pass', row.detail);
+});
+
 test('the scratch row names the size of keep', T, async () => {
   mtimeOnly();
   const { env, ws } = doctorWorkspace();
