@@ -174,13 +174,15 @@ the Users view lists key metadata, confirms revocation by ID and lets the
 operator select a primary machine. Open a project to manage members and
 roles. These are authenticated host views, not step-agent operations.
 
-The native Linux host's signed-in health page runs `pf --json doctor` without
-prune flags. Its native-service status, host operation, certificate-expiry
-and host filesystem checks are separate page results, not `pf doctor`
-checks or exit-code inputs; a Mac local host's page also reports its built-in
-Tailscale node, which no Linux host has.
-The page uses the same check names as the CLI. The per-Cell reload check
-warns about pending or overridden settings; it never changes the exit code.
+The host's signed-in health page runs `pf doctor --page`: only the checks the
+page shows, each printed as one JSON line when it ends, then a line with the
+`cells`. Without the flag `pf doctor` runs all of its checks, the ones that
+are not on the page included. The page's native-service status, host
+operation, certificate-expiry and host filesystem checks are separate page
+results, not `pf doctor` checks or exit-code inputs; a Mac local host's page
+also reports its built-in Tailscale node, which no Linux host has.
+The page has its own titles and gives the CLI's check names in the original
+text of a row. The per-Cell reload check, on the command line only, warns about pending or overridden settings; it never changes the exit code.
 Host operation readiness probes are separate from the doctor verdict.
 
 ## `pf run` — inspect and direct a work item

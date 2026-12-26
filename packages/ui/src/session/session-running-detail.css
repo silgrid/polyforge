@@ -78,7 +78,7 @@
 }
 
 /* A phone: no drag, the full width. */
-.session-running-detail:not(:has(> .session-running-detail-resize)) {
+.session-running-detail[data-phone] {
   width: calc(var(--frame-width) - 12px);
 }
 
@@ -262,6 +262,86 @@ code.session-running-detail-kind {
 .session-running-detail-action .session-icon {
   width: 12px;
   height: 12px;
+}
+
+/* A phone's head is two lines: the name and 关闭; the kind, the state, the time and the buttons, 定位 under 关闭. A button
+   is painted --phone-button tall and hit over --phone-tap; the lines' gap and the head's padding hold what it reaches
+   over its box, so that no two reaches meet and the panel's edge cuts none. */
+.session-running-detail[data-phone] .session-running-detail-head {
+  display: grid;
+  grid-template-columns: fit-content(40%) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: max(6px, var(--phone-tap) - var(--phone-button)) 8px;
+  padding: 6px 8px 6px 14px;
+}
+
+.session-running-detail[data-phone] .session-running-detail-head h2 {
+  grid-area: 1 / 1 / auto / 3;
+}
+
+.session-running-detail[data-phone] .session-running-detail-head h2:not(.session-running-detail-command) {
+  font-size: calc(15px * var(--pf-ui-scale, 1));
+}
+
+.session-running-detail[data-phone] .session-running-detail-head > .session-running-detail-icon {
+  grid-area: 1 / 3;
+  align-self: start;
+  width: var(--phone-button);
+}
+
+.session-running-detail[data-phone] .session-running-detail-state {
+  grid-column: 2 / 4;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+.session-running-detail[data-phone] code.session-running-detail-kind {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-running-detail[data-phone] .session-running-detail-time {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.session-running-detail[data-phone] .session-running-detail-time::before {
+  content: '· ';
+}
+
+.session-running-detail[data-phone] :is(.session-running-detail-action, .session-running-detail-icon) {
+  position: relative;
+  min-height: var(--phone-button);
+}
+
+.session-running-detail[data-phone] :is(.session-running-detail-action, .session-running-detail-icon)::before {
+  position: absolute;
+  inset: min(0px, (100% - var(--phone-tap)) / 2) 0;
+  content: '';
+}
+
+.session-running-detail[data-phone] .session-running-detail-icon::before {
+  inset-inline: min(0px, (100% - var(--phone-tap)) / 2);
+}
+
+.session-running-detail[data-phone] :is(.session-running-detail-action, .session-running-detail-icon) .session-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.session-running-detail[data-phone] .session-running-detail-action {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--blue) 8%, transparent);
+  color: var(--blue);
+}
+
+.session-running-detail[data-phone] .session-running-detail-action[data-action='stop'] {
+  background: color-mix(in srgb, var(--amber) 8%, transparent);
+  color: var(--amber);
 }
 
 .session-running-detail-confirm {

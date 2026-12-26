@@ -10,10 +10,10 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { healthChecks } from '@polyforge/contract';
+import { healthChecks, type HealthCheck } from '@polyforge/contract';
 import { reloadCheck, zeroStatus, type DoctorRun } from '../../src/verbs/doctor/ladder.ts';
 import { seams } from '../../src/verbs/doctor/seams.ts';
-import { deadSocket, doctorJSON, fakeStation, find, laneDirs, machine, readyQueueHub, runPf, settingsHub, statusDoc, Temps, writeLane } from './helpers.ts';
+import { deadSocket, doctorJSON, fakeStation, find, laneDirs, machine, readyQueueHub, runPf, settingsHub, statusDoc, Temps, twoHubs, writeLane } from './helpers.ts';
 
 const t = new Temps();
 const saved = { ...seams };
@@ -67,6 +67,54 @@ test('TestDoctorHealthyMachineAllPassExit0', T, async () => {
   assert.equal(h.code, 0, h.stderr);
   assert.ok(h.stdout.includes('pass   workspace mapping  1 workspace(s) mapping 1 project(s)\n'), h.stdout);
   assert.ok(h.stdout.endsWith('\nok: true\n'));
+});
+
+/** The checks the health page shows: the ones the registry gives a title. */
+const titled = (healthChecks.doctor as readonly HealthCheck[]).filter(c => c.title).map(c => c.name);
+const linesOf = (stdout: string) => stdout.trimEnd().split('\n');
+const namesOf = (lines: string[]) => lines.map(line => (JSON.parse(line) as { name: string }).name);
+
+test('--page prints each check the page shows as it ends', T, async () => {
+  hostFacts();
+  assert.equal(titled.length, 15);
+  // What was printed when the station was first asked (the second check waits for it) and when the projects were read.
+  let printed = '';
+  let atFirstStatus: string | undefined;
+  let atProjects: string | undefined;
+  const hub = settingsHub({ dproj: {}, aproj: {} }, new Set(['dproj', 'aproj']));
+  const st = await fakeStation(t, {
+    status: () => { atFirstStatus ??= printed; return statusDoc('m-p', { workflowsDir: join(repoRoot, 'workflows') }); },
+    hub: req => {
+      if (req.path.endsWith('/ready-queue')) atProjects ??= printed;
+      return hub(req);
+    },
+  });
+  const m = machine(t, st.socket, []);
+  const [wsD, wsA] = [join(m.root, 'wsd'), join(m.root, 'wsa')];
+  for (const ws of [wsD, wsA]) mkdirSync(ws);
+  writeFileSync(m.cfgPath, twoHubs(st.socket, wsD, wsA));
+  const page = await runPf(['doctor', '--page'], m.env, { printed: text => { printed = text; } });
+  const lines = linesOf(page.stdout);
+  assert.deepEqual(namesOf(linesOf(atFirstStatus!)), ['config']);
+  assert.deepEqual(namesOf(linesOf(atProjects!)), titled.slice(0, titled.indexOf('aihub projects')));
+  // The same rows as --json gives them, Cell by Cell, then the cells.
+  const whole = await doctorJSON(m.env);
+  assert.equal(whole.doc.checks.filter(c => c.cell !== 'alpha').length, 25);
+  assert.deepEqual(lines.slice(0, -1).map(line => JSON.parse(line) as unknown), whole.doc.checks.filter(c => titled.includes(c.name)));
+  assert.equal(lines.at(-1), '{"cells":{"alpha":{},"default":{}}}');
+  assert.equal(page.code, whole.code);
+});
+
+test('--page on a config that does not load prints its row, the skipped ones and null cells', T, async () => {
+  const m = machine(t, deadSocket(t), []);
+  writeFileSync(m.cfgPath, 'other = "1"\n');
+  const page = await runPf(['doctor', '--page'], m.env);
+  const lines = linesOf(page.stdout);
+  assert.equal(page.code, 1);
+  assert.deepEqual(namesOf(lines.slice(0, -1)), titled);
+  assert.match(lines[0]!, /^\{"name":"config","status":"fail",/);
+  // host-health.test.ts's fake pf ends with this very line.
+  assert.equal(lines.at(-1), '{"cells":null}');
 });
 
 test('TestDoctorMappingChecksFailDistinctly', T, async (tt) => {
@@ -171,7 +219,7 @@ test('TestDoctorUnloadableConfigDoesNotFakeGreen', T, async () => {
 test('TestDoctorUsageErrorExit2', T, async () => {
   const bogus = await runPf(['doctor', '--bogus'], {});
   assert.equal(bogus.code, 2);
-  assert.ok(bogus.stderr.startsWith('flag provided but not defined: -bogus\nUsage of pf doctor:\n  -prune-capsules\n'), bogus.stderr);
+  assert.ok(bogus.stderr.startsWith('flag provided but not defined: -bogus\nUsage of pf doctor:\n  -page\n'), bogus.stderr);
   assert.equal((await runPf(['doctor', '--prune-git-dirs'], {})).code, 2, 'renamed to --prune-capsules, no alias');
   // the cut flags are gone (cut-list: K-1, D7, Y3, doctor_layout)
   for (const f of ['--harness', '--prune-chat-state', '--fix-harness-prompts', '--fix-install-layout']) assert.equal((await runPf(['doctor', f], {})).code, 2, f);

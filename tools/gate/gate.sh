@@ -131,4 +131,6 @@ fi
 if [[ -n $failed ]]; then say "门禁 ${commit:0:12}：失败 $failed"; exit 1; fi
 flaky=$(awk -F '\t' '$4 == "flaky" { printf "%s ", $1 }' "$codes")
 if (( release )) && [[ -n $flaky ]]; then say "门禁 ${commit:0:12}：--release 不收偶发 $flaky"; exit 1; fi
+# what is left to look into is a red or a newly flaky run's; a green one keeps its logs and results
+[[ -f $out/flaky.tsv ]] || rm -rf -- "$out"/g8/{source,desktop,precheck,verify/test-results} "$out"/e2e-*.shards "$out"/{cache,bin}
 say "门禁 ${commit:0:12}：全部 0（$(wc -l < "$codes") 项${flaky:+，其中偶发 ${flaky% }}）"
