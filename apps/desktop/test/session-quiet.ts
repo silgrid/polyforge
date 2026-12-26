@@ -87,10 +87,12 @@ const read = (rows: Row[]) => rows.flatMap(([, row]) => kind(row) === 'tool' ? [
 const said = (rows: Row[]) => read(rows.slice(lastRoundOf(rows), -1)).findLast(item => item.startsWith('say:'))!;
 export const wakeOrder = (rows: Row[]) => ['user', 'fold', 'head', ...shownReplies, 'wake', said(rows)];
 export const openedWakeOrder = (rows: Row[]) => ['user', 'fold', 'head', ...shownReplies, 'wake', ...read(rows.slice(lastRoundOf(rows), -1))];
-/** Running its last round, which the page joined as it started: what it is at stands on the line. */
-export const runningOrder = (rows: Row[]) => [...wakeOrder(rows).slice(0, -1), 'working', said(rows)];
-/** The last wake's line: how many of its notices the page names, and no call of it as done. */
-export const wakeLabel = /^过程详情：\s*lane 74 等 2 项 · 已完成$/;
+/** The rows of the last round before its last reply, as the transcript shows them once the wake is open. */
+export const lastRoundRows = (rows: Row[]) => read(rows.slice(lastRoundOf(rows), -1));
+/** Running its last round, which the page joined as it started: its rows spread open, with the at-work line at the end. */
+export const runningOrder = (rows: Row[]) => ['user', 'fold', 'head', ...shownReplies, ...lastRoundRows(rows), 'working'];
+/** The replay's last wake line when stopped before an answer: how it ended and how many calls it made. */
+export const wakeLabel = /^过程详情：\s*lane 74 等 2 项 · 已完成 · 13 次工具调用$/;
 /** The turn before its last wake keeps its line as it had ended. */
 export const runningLabel = /^过程详情：\s*已唤醒 26 次 · 4 条消息 · 110 次工具调用 · 耗时 35 分 38 秒$/;
 

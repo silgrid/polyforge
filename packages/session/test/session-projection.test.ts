@@ -255,22 +255,39 @@ test('a watch that joins later gets the running sub-agents and background work, 
   };
   const replay = watch();
   assert.deepEqual(replay.map(event => [event.type, event.toolCallId ?? event.taskId]),
-    [['tool_execution_start', 'agent'], ['subagent_update', 'agent'], ['background_task', 'build']]);
+    [['tool_execution_start', 'agent'], ['subagent_update', 'agent'], ['tool_execution_start', 'bash'], ['background_task', 'build']]);
   assert.deepEqual(replay[0], { type: 'tool_execution_start', toolCallId: 'agent', toolName: 'Agent', toolKey: keys.agent,
     args: { description: '后台复核' }, startedAt: events.find(event => event.toolCallId === 'agent')!.startedAt });
   assert.deepEqual(agentEvent(replay[1], 'session'), { type: 'tool', toolCallId: 'agent', toolName: 'Agent', toolKey: keys.agent, phase: 'agent',
     agent: { status: 'running', toolCount: 0, tools: [], startedAt: replay[0].startedAt, background: true } });
+  // The unfinished bash call is replayed as its start too, with its original start time.
+  assert.deepEqual(replay[2], { type: 'tool_execution_start', toolCallId: 'bash', toolName: 'Bash', toolKey: keys.bash,
+    args: { command: 'npm run build', run_in_background: true }, startedAt: events.find(event => event.toolCallId === 'bash')!.startedAt });
 
   emit({ type: 'background_task', taskId: 'build', kind: 'bash', label: 'npm run build', status: 'completed', toolCallId: 'bash' });
   assert.deepEqual(events.at(-1), { type: 'background_task', taskId: 'build', kind: 'bash', label: 'npm run build', status: 'completed', toolKey: keys.bash,
     startedAt: 5 });
-  assert.deepEqual(watch().map(event => event.type), ['tool_execution_start', 'subagent_update']);
+  assert.deepEqual(watch().map(event => event.type), ['tool_execution_start', 'subagent_update', 'tool_execution_start']);
 
   // Background work does not outlive its runtime.
   emit({ type: 'background_task', taskId: 'watch', kind: 'monitor', label: '盯日志', status: 'running' });
   exit();
   assert.deepEqual(events.filter(event => event.taskId === 'watch').map(event => event.status), ['running', 'stopped']);
   assert.deepEqual(watch(), []);
+});
+
+test('a watch that joins later hears of the calls still running', async t => {
+  const { host, events, emit } = await session(t);
+  emit({ type: 'tool_execution_start', toolCallId: 'done', toolName: 'Read', args: { file_path: 'done.md' } });
+  emit({ type: 'tool_execution_end', toolCallId: 'done', toolName: 'Read', isError: false, result: 'ok' });
+  emit({ type: 'tool_execution_start', toolCallId: 'running', toolName: 'Bash', args: { command: 'npm test', description: '跑测试' } });
+  const started = events.find(event => event.toolCallId === 'running')!;
+  const toolKey = started.toolKey;
+  const replayed: Event[] = [];
+  const stop = host.subscribe(event => replayed.push(event));
+  stop();
+  assert.deepEqual(replayed, [{ type: 'tool_execution_start', toolCallId: 'running', toolName: 'Bash', toolKey,
+    args: { command: 'npm test', description: '跑测试' }, startedAt: started.startedAt }]);
 });
 
 test('a background task that ends after its turn keeps the card it belongs to and its start time', async t => {

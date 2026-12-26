@@ -1267,8 +1267,15 @@ test('票管家和步骤会话: 被完成通知唤醒后的过程收成一行，
     await patient(from(root, who)).toBeVisible();
     await patient(root.getByText('交给子 Agent 核对。')).toBeVisible();
     const line = root.locator('.session-process[data-wake] .session-process-toggle');
-    await patient(line).toHaveAccessibleName(running ? /^过程详情：\s*核对交接 · 子 Agent 已完成$/ : /^过程详情：\s*核对交接 · 子 Agent 已完成 · 2 次工具调用$/);
-    await patient(root.locator('.session-wake-now')).toHaveText(running ? [/^已 2 步/] : []);
+    if (running) {
+      // Woken and working: its steps are open directly, with the at-work line at the bottom.
+      await patient(line).toHaveCount(0);
+      await patient(root.locator('details.session-tool')).toHaveCount(2);
+      await patient(root.locator('.session-notice-row')).toHaveCount(1);
+      await patient(root.locator('.session-working')).toBeVisible();
+      return;
+    }
+    await patient(line).toHaveAccessibleName(/^过程详情：\s*核对交接 · 子 Agent 已完成 · 2 次工具调用$/);
     await patient(root.locator('details.session-tool, .session-notice-row')).toHaveCount(0);
     await line.click();
     await patient(root.locator('details.session-tool')).toHaveCount(2);

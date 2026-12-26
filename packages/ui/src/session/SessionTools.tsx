@@ -9,8 +9,8 @@ import { HistoryImages } from './HistoryImages.tsx';
 import { noticeState, noticeTime, parseNotice } from './notice-card.ts';
 import { isRecord } from '@polyforge/contract';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
-import { atWork, WorkingLine } from './TurnActivity.tsx';
-import type { TurnActivity } from './TurnActivity.tsx';
+import { WorkingLine } from './TurnActivity.tsx';
+import type { RunningCall, TurnActivity } from './TurnActivity.tsx';
 import { CardWorktree } from './SubagentWorktree.tsx';
 import { ShowThinking } from './SessionMessage.tsx';
 import { RowView, type RowRenderers } from '@polyforge/ui/session';
@@ -51,7 +51,7 @@ function toolAction(name: string, args?: ToolArgs): { verb: string; subject?: st
     case 'read': case 'workspace_read': return action('读取', path);
     case 'write': case 'workspace_write': return action('写入', path);
     case 'edit': case 'multiedit': case 'notebookedit': return action('编辑', path);
-    case 'bash': case 'powershell': return action('运行', argText(args, 'command'));
+    case 'bash': case 'powershell': return action('运行', argText(args, 'description') ?? argText(args, 'command'));
     case 'grep': return action('搜索', argText(args, 'pattern'));
     case 'glob': case 'find': return action('查找', argText(args, 'pattern') ?? path);
     case 'ls': case 'workspace_list': return action('列出', path);
@@ -274,12 +274,10 @@ const richCard = (run: ToolRun) => Boolean(run.agent || run.diff || planItems(ru
 const foldStates = new Map<string, boolean>();
 
 /** A finished turn's process, or a wake's, under one line (pi-web ProcessDetailsGroup); folded, its rows are not mounted. */
-function ProcessFold({ id, label, wake, now, defaultOpen, reveal, children, after }: {
+function ProcessFold({ id, label, wake, defaultOpen, reveal, children, after }: {
   id: string; label: ReactNode; defaultOpen: boolean;
   /** A wake's line: how many rows it hides folded. */
   wake?: number;
-  /** What a wake still running is at, on its line. */
-  now?: ReactNode;
   /** A card inside is to be shown (the running list): the fold opens, as pi-web's does for a search hit. */
   reveal: boolean;
   children: ReactNode;
@@ -305,7 +303,7 @@ function ProcessFold({ id, label, wake, now, defaultOpen, reveal, children, afte
     <span><span className="session-sr-only">过程详情：</span>{label}</span>
   </button>;
   return <><div className="session-process" data-wake={wake && !open ? wake : wake && ''} data-open={open || undefined}>
-    {wake ? <div className="session-wake-line">{toggle}{now}</div> : toggle}
+    {wake ? <div className="session-wake-line">{toggle}</div> : toggle}
     {open && <div id={bodyId} className="session-process-body">{children}</div>}
   </div>{after(open)}</>;
 }
@@ -604,8 +602,8 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
     return nodes;
   }
 
-  /** A wake's line, and, on the turn in progress, what it is at now. */
-  function wakeLine(list: Row[], inProgress: boolean) {
+  /** A wake's line: what woke the turn, how it ended, what it started and how many calls it made. */
+  function wakeLine(list: Row[]) {
     const notices = list.flatMap(({ notice, compaction, error }) => notice && !compaction && !error ? [notice] : []);
     const noted = notices.filter(notice => notice.source !== 'wake');
     const causes = noted.map((notice): WakeCause => {
@@ -624,14 +622,8 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
     const started = calls.filter(run => launches(run) && run.status === 'success' && !over(run))
       .map(run => argText(run.args, 'description') ?? oneLine(argText(run.args, 'command') ?? run.name, 40));
     const { title, state, rest } = wakeLabel({ causes: causes.length || !notices.length ? causes : [{ title: '后台唤醒' }], started,
-      tools: inProgress ? 0 : calls.length });
-    const call = calls.findLast(run => run.status === 'running' && !run.ended);
-    return { label: <span className="session-wake-label"><span>{title}</span><span>{state}</span><span>{rest}</span></span>,
-      now: inProgress ? <div className="session-wake-now">
-        {calls.length > 0 && <span className="session-wake-steps">已 {calls.length} 步</span>}
-        {call || speaking ? <span className="session-working"><span>{call ? toolTitle(call.name, call.args) : '正在回复'}</span>{atWork}</span>
-          : <WorkingLine activity={activity} working={working || Boolean(streamed)} waitingSince={waitingSince} />}
-      </div> : undefined };
+      tools: calls.length });
+    return <span className="session-wake-label"><span>{title}</span><span>{state}</span><span>{rest}</span></span>;
   }
 
   const turns = layoutTurns(rows, { running, interrupted, runtimeModel });
@@ -648,7 +640,7 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
     const id = `${foldKey}:${turn.anchor?.key ?? 'head'}:${turn.answered ? `answered:${turn.messages}${rounds}` : 'open'}`;
     const { final, shown, current, after, wake } = turn;
     const last = index === turns.length - 1;
-    const line = wake && wake.rows.length > wake.shown.length ? wakeLine(wake.rows, last && running) : undefined;
+    const line = wake && !wake.open && wake.rows.length > wake.shown.length ? wakeLine(wake.rows) : undefined;
     // The answer's thinking ends the fold, its text alone shows under it.
     const thought = final?.thinking && final.message
       ? renderMessage(answerView(final.message.value).thought, final.message.index, { switched: false, final: false }) : null;
@@ -675,18 +667,33 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
       </ProcessFold> : [...folded(false), ...renderRows(current), ...(final ? renderRows([final, ...after], { final, switched: turn.switchedFolded }) : [])],
       ...(wake && !line ? renderRows(wake.rows, turn) : []),
       ...(wake && line ? [<ProcessFold key={`wake:${last ? 'last' : id}`} id={`${foldKey}:wake:${wake.rows[0]!.key ?? wake.rows[0]!.run?.key}`}
-        wake={wake.rows.length - wake.shown.length} label={line.label} now={line.now} defaultOpen={false}
+        wake={wake.rows.length - wake.shown.length} label={line} defaultOpen={false}
         reveal={reveal !== undefined && wake.rows.some(row => row.run?.key === reveal)}
         after={open => open ? null : renderRows(wake.shown, { switched: turn.switchedFolded })}>
         {renderRows(wake.rows, turn)}
       </ProcessFold>] : []),
     ];
   });
-  const latestTurn = turns.at(-1);
-  const waking = running && latestTurn?.kind === 'turn' && latestTurn.wake && latestTurn.wake.rows.length > latestTurn.wake.shown.length;
   return <section className="session-tools" aria-label="工具活动">
     {nodes}
-    {/* The at-work line continues the turn under its head, or stands for the reply to come; a wake's own line has it. */}
-    {!waking && <WorkingLine activity={activity} working={working} waitingSince={waitingSince} />}
+    {/* The at-work line stands at the bottom of the messages whenever the turn runs and waits for no answer. */}
+    <WorkingLine activity={activity} working={working} waitingSince={waitingSince} call={runningCall(runs)} replying={speaking} />
   </section>;
+}
+
+/** The unfinished call the turn waits for, named as its card is (description first); several at once name the last
+ * started one and count the rest. A call only seen by its progress, or one running in the background (a sub-agent that
+ * outlives its call, replayed as a start and a snapshot, or a backgrounded command), is not one. */
+export function runningCall(runs: ToolRuns): RunningCall | undefined {
+  const running = Array.from(runs.current.values()).filter(run => run.status === 'running' && !run.ended && !run.unanchored
+    && run.startedAt !== undefined && run.agent?.background !== true && run.args?.run_in_background !== true);
+  if (!running.length) return;
+  const last = running.reduce((a, b) => b.startedAt! >= a.startedAt! ? b : a);
+  const action = toolAction(last.name, last.args);
+  const tool = last.name.replace(/^mcp__.+?__/, '').toLowerCase();
+  const work = tool === 'agent' || tool === 'task'
+    ? `正在等子 Agent${action?.subject ? `：${action.subject}` : ''}`
+    : action ? `正在${action.verb}${action.subject ? `：${action.subject}` : ''}`
+    : `正在用 ${last.name}`;
+  return { label: `${work}${running.length > 1 ? ` · 等 ${running.length} 项` : ''}`, startedAt: last.startedAt };
 }

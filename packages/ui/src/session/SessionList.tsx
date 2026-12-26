@@ -5,7 +5,7 @@ import { MessageLocks, MessageRow, StreamingMessage } from './SessionMessage.tsx
 import { TurnRail } from './TurnRail.tsx';
 import { WorkingLine } from './TurnActivity.tsx';
 import { HistoryFailure, HistorySkeleton } from './HistorySkeleton.tsx';
-import { AgentDetailContext, SessionTools } from './SessionTools.tsx';
+import { AgentDetailContext, runningCall, SessionTools } from './SessionTools.tsx';
 import { HistoryImageSession } from './HistoryImages.tsx';
 import { SessionRunningDetail } from './SessionRunningDetail.tsx';
 import { WorktreeActionsContext } from './SubagentWorktree.tsx';
@@ -81,7 +81,8 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
             background={backgroundAgents} onLocate={key => setReveal({ key })} />
           {pending && <MessageRow key={`pending-${pending.requestId}`} value={pendingMessage} named={ticketInputs} sessionId={id} onError={setError}
             pending={{ phase: pending.phase, images: pending.images, status: pendingLine(pending) }} />}
-          {pending?.phase === 'sent' && <WorkingLine activity={activity} working waitingSince={waitingSince} />}
+          {pending?.phase === 'sent' && <WorkingLine activity={activity} working waitingSince={waitingSince}
+            call={runningCall(tools)} replying={speaking} />}
           </HistoryImageSession.Provider>
           </FileLinkProvider>
           </MessageLocks.Provider>
