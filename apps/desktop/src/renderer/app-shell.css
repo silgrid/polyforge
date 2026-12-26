@@ -508,7 +508,7 @@
 /* Safe areas (index.html viewport-fit=cover): zero on a desktop. The iPhone app lays its WKWebView under the status bar
    and the home indicator, the Android app under the navigation bar (--pf-safe-bottom, style.css), and leave them to
    these. The bottom also keeps the composer above a soft keyboard that covers the page (--pf-keyboard-inset,
-   mobile-shell.ts): zero where the app or the browser shrinks the page for it instead. */
+   mobile-shell.ts): zero where the browser shrinks the page for it instead. */
 .app-shell {
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
     max(var(--pf-safe-bottom), var(--pf-keyboard-inset, 0px)) env(safe-area-inset-left, 0px);

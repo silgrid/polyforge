@@ -4,7 +4,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { PageBridge } from './page-bridge.ts';
 
-/** The phone apps: both offer the same page (plan-android §4); only the keyboard differs (watchKeyboard). */
+/** The phone apps: both offer the same page (plan-android §4); only the keyboard differs (slideKeyboard, watchKeyboard). */
 export type ShellPlatform = 'android' | 'ios';
 
 /**

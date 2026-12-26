@@ -309,7 +309,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 /* A phone (SettingsView data-phone, mobile-shell.ts usePhone; dev.30 M-SETTINGS after the M-DESIGN phone screens): the
    whole screen, two levels. The head is ← and the level's title (19/500), a page's path under it; the first level lists
    the navigation's groups as cards of 44px rows (a titled group under its title, the others untitled); the second is
-   the page; a page that lists objects has a third, one object (dev.31 PHONESET). The safe areas and an iPhone's
+   the page; a page that lists objects has a third, one object (dev.31 PHONESET). The safe areas and a phone app's
    keyboard (--pf-keyboard-inset, app-shell.css) pad it. */
 .pf-settings[data-phone] {
   inset: 0;

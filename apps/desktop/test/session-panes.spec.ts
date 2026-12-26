@@ -152,6 +152,27 @@ test('a divider that goes while it is dragged (the window narrows to one pane) l
   expect(cursor).not.toContain('none');
 });
 
+test('one pane\'s window grew before it is split: both panes fill the height there is now', async ({ page }) => {
+  await open(page, 'Pi 历史');
+  await page.setViewportSize({ width: 1440, height: 760 });
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await split(panes(page).first(), '上下分屏');
+  await expect(panes(page)).toHaveCount(2);
+  const facts = () => page.evaluate(() => {
+    const box = (element: Element) => element.getBoundingClientRect();
+    const viewport = box(document.querySelector('.pane-viewport')!), [upper, lower] = [...document.querySelectorAll('.conversation-pane')].map(box);
+    return { height: viewport.height, top: upper!.top - viewport.top, bottom: viewport.bottom - lower!.bottom, upper: upper!.height, lower: lower!.height };
+  });
+  const { height, top, bottom, upper, lower } = await facts();
+  expect(height).toBeGreaterThan(900);
+  expect(Math.abs(top)).toBeLessThanOrEqual(1);
+  expect(Math.abs(bottom)).toBeLessThanOrEqual(1);
+  expect(Math.abs(upper - lower)).toBeLessThanOrEqual(1);
+  // Still followed while split.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(async () => Math.abs((await facts()).bottom)).toBeLessThanOrEqual(1);
+});
+
 test('pointer and keyboard resize tracks, extra splits stop at four, and mobile switches panes', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 2200, height: 980 });
   const left = panes(page).nth(0);
