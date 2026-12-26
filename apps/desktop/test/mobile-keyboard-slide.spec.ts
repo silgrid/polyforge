@@ -25,7 +25,7 @@ const say = (page: Page, height: number) => page.evaluate(value =>
 /** What is painted: how far the composer's end stands above the screen's, the marked message's top, the list's height and what is left under it. */
 type Painted = { foot: number; mark: number; list: number; under: number };
 type Parts = { foot: string; list: string; mark: string };
-type Slide = { before: Painted; start: Painted; middle: Painted[]; after: Painted; moves: number };
+type Slide = { before: Painted; start: Painted; middle: Painted[]; after: Painted; rest: Painted; moves: number };
 
 /**
  * Says `height` and reads the slide at its start, at `moments` and once it is over; with `back`, that height is said
@@ -59,12 +59,17 @@ const slide = (page: Page, height: number, parts: Parts, back?: number) => page.
     middle.push(await painted());
   }
   for (const motion of moving()) motion.finish();
-  return { before, start, middle, after: await painted(), moves };
+  const after = await painted();
+  // Only now, with nothing moving, does the root say the height, for the dialogs.
+  const root = () => document.documentElement.style.getPropertyValue('--pf-keyboard-inset');
+  while (root() !== `${back ?? height}px`) await painted();
+  return { before, start, middle, after, rest: await painted(), moves };
 }, { height, parts, moments, back }) as Promise<Slide>;
 
 /** The composer went all the way without turning back, nothing was laid out on the way, and no frame jumped at either end. */
-function smooth({ before, start, middle, after, moves }: Slide, opening: boolean) {
+function smooth({ before, start, middle, after, rest, moves }: Slide, opening: boolean) {
   expect(moves, 'the page slides').toBeGreaterThan(0);
+  expect(rest, 'nothing moves after the slide').toEqual(after);
   for (const key of ['foot', 'mark'] as const) {
     expect(Math.abs(start[key] - before[key]), `${key} as the slide starts`).toBeLessThanOrEqual(1);
     expect(Math.abs(after[key] - middle.at(-1)![key]), `${key} as the slide ends`).toBeLessThanOrEqual(1);
@@ -340,6 +345,18 @@ test('团队消息 slides the same, without the navigation bar\'s strip over the
   smooth(close, false);
   together(close);
   expect(close.after).toEqual(open.before);
+  // The panel closed with its keyboard: its slide goes with it, and the page still has its bottom back.
+  await slide(page, keyboard, parts);
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>('[aria-label="关闭团队消息栏"]')!.click();
+    (window as unknown as App).polyforgeAndroid.onmessage({ data: JSON.stringify({ t: 'keyboard', height: 0 }) });
+  });
+  await expect(panel).toBeHidden();
+  const root = (name: string) => page.evaluate(name => document.documentElement.style.getPropertyValue(name), name);
+  await expect.poll(() => root('--pf-keyboard-inset')).toBe('0px');
+  expect(await root('--pf-app-inset-bottom')).toBe(`${bar}px`);
+  await expect(page.locator('.app-shell')).toHaveCSS('padding-bottom', `${bar}px`);
+  await expect(page.locator('[data-sliding]')).toHaveCount(0);
 });
 
 test('in a browser 18 heights of the keyboard render no message of a 480-message session, and scroll the field in once @phone-390-only', async ({ page }) => {

@@ -255,10 +255,13 @@ const moved = (part: Element) => parseFloat(getComputedStyle(part).translate.spl
 
 /**
  * The Android app's keyboard covers the page, and the app says its final height once, as it starts to move
- * (`onKeyboard`). What the field stands in slides along: a `data-keyboard-slide` block with one `data-slide="list"`,
- * its messages, the other `data-slide` parts going with the composer. The page is laid out once, at the taller size
+ * (`onKeyboard`). What the field stands in slides along: a `data-keyboard-slide` block with one `data-slide="list"`
+ * around its scrolling messages (moved itself, a scroller is painted from end to end), the other `data-slide` parts
+ * going with the composer. The page is laid out once, at the taller size
  * of the two, before a closing slide and in the frame an opening one ends in, so no frame of the slide lays it out and
- * neither end jumps. A field elsewhere (设置, a dialog) is laid out at once and scrolled in.
+ * neither end jumps. That layout is written on the two elements it changes: a variable on the root restyles the whole
+ * page, a long session's every message, so dialogs hear of the height there only once the slide is over. A field
+ * elsewhere (设置, a dialog) is laid out at once and scrolled in.
  */
 function slideKeyboard(app: Bridge, win: Window, root: HTMLElement) {
   const reveal = watchField(win);
@@ -266,12 +269,22 @@ function slideKeyboard(app: Bridge, win: Window, root: HTMLElement) {
   /** The keyboard's height the page is laid out for. */
   let laid = 0;
   let block: HTMLElement | null = null;
+  let telling: number | undefined;
+  let turn = 0;
+  const shell = () => root.querySelector<HTMLElement>('.app-shell');
 
   // The keyboard lies over the navigation bar: its strip goes in the same frame.
   const lay = (height: number) => {
     laid = height;
-    root.style.setProperty('--pf-keyboard-inset', `${height}px`);
-    root.style.setProperty('--pf-app-inset-bottom', `${height ? 0 : bar}px`);
+    shell()!.style.paddingBottom = `${height || bar}px`;
+    block!.style.setProperty('--pf-slide-bar', `${height ? 0 : bar}px`);
+  };
+  /** The page's own variables say what is laid out, for everything else that reads them. */
+  const tell = () => {
+    root.style.setProperty('--pf-keyboard-inset', `${laid}px`);
+    root.style.setProperty('--pf-app-inset-bottom', `${laid ? 0 : bar}px`);
+    shell()?.style.removeProperty('padding-bottom');
+    block?.style.removeProperty('--pf-slide-bar');
   };
   const move = (transition: string, list: string, rest: string) => {
     for (const part of block?.querySelectorAll<HTMLElement>('[data-slide]') ?? []) {
@@ -291,27 +304,34 @@ function slideKeyboard(app: Bridge, win: Window, root: HTMLElement) {
 
   app.onBottomInset?.(px => {
     bar = px;
-    lay(laid);
+    tell();
   });
   app.onKeyboard!(height => {
     const active = win.document.activeElement;
     // Closing may come with the focus gone: the block that slid up then.
     const next = typing(active) ? active.closest<HTMLElement>('[data-keyboard-slide]') : block;
-    if (next !== block) stop();
+    const mine = ++turn;
+    win.clearTimeout(telling);
+    if (next !== block) {
+      stop();
+      tell();
+    }
     block = next;
     if (!block || !shown(block)) {
-      lay(height);
+      laid = height;
+      tell();
       settle();
       return;
     }
-    const list = block.querySelector<HTMLElement>('[data-slide="list"]')!;
+    const part = block.querySelector<HTMLElement>('[data-slide="list"]')!;
+    const list = part.firstElementChild!;
     const foot = block.querySelector<HTMLElement>('[data-slide="input"]')!;
     if (height < laid) {
       const bottom = foot.getBoundingClientRect().bottom, top = list.scrollTop;
       lay(height);
       // The taller list may have pulled its scroll back: both are held where they stood.
       const scrolled = list.scrollTop - top, lowered = foot.getBoundingClientRect().bottom - bottom;
-      move('none', `0 ${moved(list) + scrolled}px`, `0 ${moved(foot) - lowered}px`);
+      move('none', `0 ${moved(part) + scrolled}px`, `0 ${moved(foot) - lowered}px`);
       block.getBoundingClientRect();
     }
     const rise = height === laid ? 0 : height - (laid || bar + parseFloat(getComputedStyle(block).paddingBottom));
@@ -324,14 +344,20 @@ function slideKeyboard(app: Bridge, win: Window, root: HTMLElement) {
     }
     block.dataset.sliding = '';
     move(slideMotion, `0 ${-scroll}px`, `0 ${-rise}px`);
-    // A slide turned round midway ends the one before without this.
     void Promise.all(foot.getAnimations().map(motion => motion.finished)).then(() => {
       const top = list.scrollTop + scroll;
       stop();
       lay(height);
       if (scroll) list.scrollTop = top;
       settle();
-    }, () => {});
+      telling = win.setTimeout(tell, 50);
+    }, () => {
+      // Turned round midway, the next slide has it; else the block went away (its panel was closed).
+      if (mine !== turn) return;
+      stop();
+      laid = height;
+      tell();
+    });
   });
 }
 

@@ -34,7 +34,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
     if (ended && thread.current && follow.current && !restoring.current) thread.current.scrollTop = thread.current.scrollHeight;
   }, [ended]);
   return <div className="session-transcript-frame">
-      <section ref={thread} className="session-thread" data-slide="list" aria-label="会话历史" {...(phone ? historyPullUp.handlers : historyPull.handlers)} onScroll={event => {
+      <div className="session-thread-slide" data-slide="list"><section ref={thread} className="session-thread" aria-label="会话历史" {...(phone ? historyPullUp.handlers : historyPull.handlers)} onScroll={event => {
         const el = event.currentTarget;
         follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
         scrolled.current = el.scrollTop;
@@ -90,7 +90,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
           </AgentDetailContext.Provider>
           {ended && <div className="session-transcript-end">{end}</div>}
         </div>
-      </section>
+      </section></div>
       <button type="button" className="session-jump-latest" aria-label="回到最新消息" title="回到最新消息" data-shown={distant || undefined} data-slide="button"
         tabIndex={distant ? undefined : -1} aria-description={distant && unseen ? '有新消息' : undefined} onClick={jumpToLatest}>
         <SessionIcon name="output" />{unseen && <span className="session-jump-unseen" aria-hidden="true" />}</button>

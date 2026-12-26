@@ -518,7 +518,8 @@
 .app-shell::after {
   position: fixed;
   inset: auto 0 0;
-  height: max(var(--pf-safe-bottom), var(--pf-keyboard-inset, 0px));
+  box-sizing: border-box;
+  padding-bottom: inherit;
   background: var(--canvas);
   content: '';
   pointer-events: none;

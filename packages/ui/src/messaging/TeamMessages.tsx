@@ -770,7 +770,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
               </>}
               confirmLabel={removing.phase === 'sending' ? '正在删群…' : removing.phase === 'failed' ? '重试删群' : '确认删群'}
               onConfirm={() => void removeGroup(active)} onCancel={() => setRemoval(undefined)} />}
-            <div ref={stream} className="team-messages-stream" data-slide="list">
+            <div className="team-messages-slide" data-slide="list"><div ref={stream} className="team-messages-stream">
               {messages.length > 0 && <WorkRefs.Provider value={refs}><ol aria-label="会话消息">{messages.map(message =>
                 <li key={message.id} className="team-messages-bubble" data-mine={message.mine} data-picked={picked?.has(message.id) || undefined}>
                   <div className="team-messages-meta"><strong>{senderName(message, active)}</strong>
@@ -796,7 +796,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
               {detail?.error ? <p className="team-messages-note" role="alert">{detail.error}</p>
                 : id && !detail && !history ? <p className="team-messages-note" role="status">正在读取会话…</p>
                 : !messages.length ? <p className="team-messages-note">暂无消息</p> : null}
-            </div>
+            </div></div>
             {picked && <div className="team-messages-reply" data-slide="input"><div className="team-messages-strip">
               <span role="status">已选 {picked.size} 条</span>
               <span className="team-messages-strip-end">
