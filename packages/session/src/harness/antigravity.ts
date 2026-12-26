@@ -3,10 +3,11 @@
 
 import { harnessFacts, type HarnessFacts } from '@polyforge/contract';
 import { sessionMarker } from '@polyforge/contract/host';
-import { createAcpAdapter, type AcpPolicy, type SelectAcp } from '../adapters/acp.ts';
+import { createAcpAdapter, type AcpCatalogCleanup, type AcpPolicy, type SelectAcp } from '../adapters/acp.ts';
 import { antigravityPolicy } from '../access/antigravity.ts';
 import { launchEnvironment } from '../driver.ts';
 import { agyStepEnv } from '../runtime/proc/stepenv.ts';
+import { runCommand } from './account/command-sign-in.ts';
 
 export const antigravityId = 'antigravity' as const;
 export const agyCommand = 'agy' as const;
@@ -41,9 +42,26 @@ const acpPolicy: AcpPolicy = {
   },
 };
 
+/** Removes the one session a model catalog read created; a failure logs one line and is not retried. */
+export function agyCatalogCleanup({ sessionId, command, cwd, env, timeoutMs }: AcpCatalogCleanup): void {
+  const { result } = runCommand(command, ['conversations', 'clean', '--yes', sessionId], {
+    env, cwd, timeout: timeoutMs, signal: new AbortController().signal,
+  });
+  void result.then(({ code }) => {
+    if (code !== 0) console.warn(`[antigravity] 清理模型列表会话失败：退出码 ${String(code)}`);
+  }, error => {
+    console.warn(`[antigravity] 清理模型列表会话失败：${error instanceof Error ? error.message : String(error)}`);
+  });
+}
+
 /** The adapter factory: inject the selected agy command and the vendor ACP policy. */
-export function createAntigravityAdapter(select: SelectAcp, available?: () => boolean | Promise<boolean>) {
-  return createAcpAdapter(select, { args: ['acp'], policy: acpPolicy, ...(available ? { available } : {}) });
+export function createAntigravityAdapter(select: SelectAcp, available?: () => boolean | Promise<boolean>,
+  options: { cleanupTimeoutMs?: number } = {}) {
+  return createAcpAdapter(select, {
+    args: ['acp'], policy: acpPolicy, cleanupSession: agyCatalogCleanup,
+    ...(options.cleanupTimeoutMs !== undefined ? { cleanupTimeoutMs: options.cleanupTimeoutMs } : {}),
+    ...(available ? { available } : {}),
+  });
 }
 
 /** One registration assembly for factories and tests. */

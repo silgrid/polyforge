@@ -30,6 +30,7 @@ const defaultOptionMs = 5_000;
 const permissionTimeout = 30 * 60_000;
 const cancelWaitMs = 500;
 const establishedName = 'acp-established';
+const defaultCatalogCleanupMs = 10_000;
 
 export type AcpPermissionOption = { optionId: string; name: string; kind: string };
 export type AcpPermissionDecision = 'allow' | 'deny' | 'confirm';
@@ -58,6 +59,17 @@ export interface AcpPolicy {
   permission?(ctx: AcpPermissionContext): AcpPermissionDecision;
 }
 
+export interface AcpCatalogSession {
+  sessionId: string;
+  command: string;
+  cwd: string;
+  env: NodeJS.ProcessEnv;
+}
+
+export interface AcpCatalogCleanup extends AcpCatalogSession {
+  timeoutMs: number;
+}
+
 export interface AcpAdapterOptions {
   args?: readonly string[];
   env?: Readonly<Record<string, string>>;
@@ -66,6 +78,10 @@ export interface AcpAdapterOptions {
   available?: () => boolean | Promise<boolean>;
   handshakeTimeoutMs?: number;
   optionTimeoutMs?: number;
+  /** Cleans up the one session a model catalog read created; only `catalog` invokes it. */
+  cleanupSession?(session: AcpCatalogCleanup): void | Promise<void>;
+  /** How long the cleanup may run before its hook must stop it; defaults to 10 s. */
+  cleanupTimeoutMs?: number;
 }
 
 export type SelectAcp = () => string | undefined | Promise<string | undefined>;
@@ -146,7 +162,8 @@ function resultObject(method: string, response: AcpResponse): Record<string, unk
 }
 
 async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapterOptions,
-  observe?: (catalog: Catalog | null) => void): Promise<Runtime> {
+  observe?: (catalog: Catalog | null) => void,
+  onSessionCreated?: (session: AcpCatalogSession) => void): Promise<Runtime> {
   const mapping = await readMapping(input.stateDir);
   if (!mapping) {
     if (await hasHistory(input.stateDir)) {
@@ -674,6 +691,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
         throw new Error('ACP session/new did not return a session id');
       }
       sessionId = created.sessionId;
+      onSessionCreated?.({ sessionId, command, cwd: input.cwd, env });
       await saveMapping(input.stateDir, sessionId);
       applySession(created);
     }
@@ -802,6 +820,14 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
   };
 }
 
+function startCatalogCleanup(cleanup: NonNullable<AcpAdapterOptions['cleanupSession']>, session: AcpCatalogCleanup): void {
+  try {
+    void Promise.resolve(cleanup(session)).catch(() => {});
+  } catch {
+    // The hook reports its own failure; the catalog answer is already decided.
+  }
+}
+
 /** Builds a generic ACP adapter around `select`; the caller injects the command and any launch options. */
 export function createAcpAdapter(select: SelectAcp, options: AcpAdapterOptions = {}): Adapter {
   return {
@@ -814,14 +840,20 @@ export function createAcpAdapter(select: SelectAcp, options: AcpAdapterOptions =
       const dir = await mkdtemp(join(tmpdir(), 'pf-acp-catalog-'));
       let runtime: Runtime | undefined;
       let found: Catalog | null = null;
+      let created: AcpCatalogSession | undefined;
       try {
         runtime = await start({ id: 'acp-catalog', cwd, stateDir: join(dir, 'state'), access: allowAll,
-          onEvent() {}, onExit() {} }, select, options, value => { found = value; });
+          onEvent() {}, onExit() {} }, select, options, value => { found = value; }, session => { created = session; });
         return found;
       } catch { return null; }
       finally {
         if (runtime) await Promise.resolve(runtime.close()).catch(() => {});
         await rm(dir, { recursive: true, force: true }).catch(() => {});
+        if (created && options.cleanupSession) {
+          startCatalogCleanup(options.cleanupSession, {
+            ...created, timeoutMs: options.cleanupTimeoutMs ?? defaultCatalogCleanupMs,
+          });
+        }
       }
     },
     start: input => start(input, select, options),
