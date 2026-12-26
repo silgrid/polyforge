@@ -126,7 +126,7 @@ export function WorkingLine({ activity, working, waitingSince, call, replying = 
     : active?.startedAt !== undefined ? formatDuration(clock - active.startedAt) : '';
   return <div className="session-working" role="status" data-activity={item?.kind ?? (retry ? 'retry' : active?.startedAt !== undefined ? 'call' : replying ? 'reply' : waiting ? 'waiting' : undefined)}>
     <span title={label}>{label}</span>
-    {detail && <span className="session-working-detail" aria-hidden="true">{detail}</span>}
+    {detail && <><span className="session-working-sep" aria-hidden="true"> · </span><span className="session-working-detail" aria-hidden="true">{detail}</span></>}
     {atWork}
   </div>;
 }

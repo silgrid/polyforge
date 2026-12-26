@@ -682,10 +682,11 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
 }
 
 /** The unfinished call the turn waits for, named as its card is (description first); several at once name the last
- * started one and count the rest. A call only seen by its progress, or a background one whose call ended, is not one. */
+ * started one and count the rest. A call only seen by its progress, or one running in the background (a sub-agent that
+ * outlives its call, replayed as a start and a snapshot, or a backgrounded command), is not one. */
 export function runningCall(runs: ToolRuns): RunningCall | undefined {
-  const running = Array.from(runs.current.values())
-    .filter(run => run.status === 'running' && !run.ended && !run.unanchored && run.startedAt !== undefined);
+  const running = Array.from(runs.current.values()).filter(run => run.status === 'running' && !run.ended && !run.unanchored
+    && run.startedAt !== undefined && run.agent?.background !== true && run.args?.run_in_background !== true);
   if (!running.length) return;
   const last = running.reduce((a, b) => b.startedAt! >= a.startedAt! ? b : a);
   const action = toolAction(last.name, last.args);

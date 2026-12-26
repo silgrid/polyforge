@@ -785,10 +785,14 @@
   display: flex;
   align-items: center;
   min-width: 0;
-  gap: 10px;
+  gap: 4px;
   color: var(--muted);
   font-size: calc(13px * var(--pf-ui-scale, 1));
   white-space: nowrap;
+}
+
+.session-working-sep {
+  flex: none;
 }
 
 /* Long text (a command's description, a tool name) is cut; its time stays whole on the same line. */
@@ -875,11 +879,7 @@
   white-space: nowrap;
 }
 
-/* A wake's line: the name is cut short first, then the rest, how the work ended never; while it runs, what it is at now
-   on the same line. */
-.session-process[data-wake] {
-  container-type: inline-size;
-}
+/* A wake's line: the name is cut short first, then the rest, how the work ended never. */
 
 .session-wake-line {
   display: flex;
@@ -916,24 +916,6 @@
 .session-wake-label > span:nth-child(3) {
   flex: 0 1 auto;
   min-width: 0;
-}
-
-/* Too narrow for the line: how the work ended keeps its width, the name and what it started share what is left. */
-@container (max-width: 520px) {
-  .session-view .session-wake-line > .session-process-toggle:not(:only-child) {
-    flex: 1 1 0;
-    min-width: min-content;
-  }
-
-  .session-process-toggle:not(:only-child) .session-wake-label > span:nth-child(odd) {
-    flex: 1 1 0;
-    width: 0;
-    max-width: max-content;
-  }
-
-  .session-process-toggle:not(:only-child) .session-wake-label > span:first-child:not(:empty) {
-    min-width: 2.5em;
-  }
 }
 
 /* A reply's thinking summary above its text (pi-web ThinkingBlock): a muted line that opens the summary on a line in

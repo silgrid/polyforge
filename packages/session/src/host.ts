@@ -487,9 +487,9 @@ export class SessionHost {
   }
 
   /**
-   * `snapshot`: the listener first gets the session's state (usage, queue, open input requests, running sub-agents and
-   * background work, and last the reply streaming now, as its `message_start` with the text so far and its thinking and
-   * calls still being written); a watch that caught up from the journal already has it.
+   * `snapshot`: the listener first gets the session's state (usage, queue, open input requests, this turn's unfinished
+   * calls and still-running sub-agents, background work, and last the reply streaming now, as its `message_start` with
+   * the text so far and its thinking and calls still being written); a watch that caught up from the journal has it.
    */
   subscribe(listener: Listener, snapshot = true): () => void {
     this.listeners.add(listener);
