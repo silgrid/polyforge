@@ -6,14 +6,18 @@
 //     managed block lacks the layout section or carries an outdated one,
 //     and a CLAUDE.md beside AGENTS.md with a duplicate managed block.
 //   - "workspace scratch": every scratch/ entry outside the categories and
-//     every batch past its retention, by full path, no cap;
-//     --prune-scratch removes only the stale batches.
+//     every batch past its retention, by full path, no cap, and what
+//     scratch/keep takes; --prune-scratch, which the host runs once a day
+//     (daily-cleaning.ts), removes only the stale batches, so one two days
+//     past its retention is a warning.
 
+import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  ClaudeNotes, layoutBlock, layoutSection, layoutSectionText, notes, scratch, ScratchDir, strayEntries,
+  ClaudeNotes, layoutBlock, layoutSection, layoutSectionText, notes, scratch, ScratchDir, ScratchKeepDir, strayEntries,
 } from '@polyforge/workspace';
-import { capRows, type DoctorCheck } from './report.ts';
+import { walkDir } from './gofs.ts';
+import { capRows, fmtSize, type DoctorCheck } from './report.ts';
 import { errorText } from '@polyforge/kernel';
 
 const trimNL = (s: string): string => (s.endsWith('\n') ? s.slice(0, -1) : s);
@@ -86,17 +90,33 @@ export function workspaceLayoutCheck(wss: readonly string[]): DoctorCheck {
 /** The one wording of the categories' retentions. */
 export const scratchRetention = 'raw/ 3 days, tasks/ 14 days, sessions/ 14 days';
 
+/** A batch this long past its retention has outlived a daily cleaning. */
+const leftBehindNs = 2n * 24n * 3_600_000_000_000n;
+
+/** The bytes of the files under the directory `keep`. */
+function keepBytes(keep: string): number {
+  let bytes = 0;
+  walkDir(keep, (path, entry) => {
+    if (entry?.isFile && path !== keep) bytes += lstatSync(path, { throwIfNoEntry: false })?.size ?? 0;
+  });
+  return bytes;
+}
+
 /** Go scratchCheck: reports — or, with prune, removes — every mapped workspace's stale scratch batches, and reports every stray. */
 export function scratchCheck(wss: readonly string[], now: Date, prune: boolean): DoctorCheck {
   const c: DoctorCheck = { name: 'workspace scratch', status: 'pass', detail: '' };
   const stale: string[] = [];
+  const left: string[] = [];
   const stray: string[] = [];
   const errs: string[] = [];
+  const kept: string[] = [];
+  let keptBytes = 0;
   const nowNs = BigInt(now.getTime()) * 1_000_000n;
   for (const ws of wss) {
     let rep;
     try {
       rep = scratch(ws, nowNs, prune);
+      if (rep.stale.length > 0 && !prune) for (const n of scratch(ws, nowNs - leftBehindNs, false).stale) left.push(join(ws, ScratchDir, n));
     } catch (e) {
       errs.push(`${ws}: ${errorText(e)}`);
       continue;
@@ -104,17 +124,24 @@ export function scratchCheck(wss: readonly string[], now: Date, prune: boolean):
     for (const n of rep.stale) stale.push(join(ws, ScratchDir, n));
     for (const n of rep.stray) stray.push(join(ws, ScratchDir, n));
     for (const sk of rep.skipped) errs.push(join(ws, ScratchDir, sk));
+    const keep = join(ws, ScratchDir, ScratchKeepDir);
+    const bytes = keepBytes(keep);
+    if (bytes > 0) kept.push(`${keep} holds ${fmtSize(bytes)}`);
+    keptBytes += bytes;
   }
   const parts: string[] = [];
   if (stray.length > 0) {
     c.status = 'warn';
     parts.push(
-      `${stray.length} scratch entr(ies) outside the layout: ${stray.join('; ')} — move them into raw/, tasks/ or sessions/, or delete them by hand; --prune-scratch never removes them (the top level holds only raw/, tasks/, sessions/)`,
+      `${stray.length} scratch entr(ies) outside the layout: ${stray.join('; ')} — move them into raw/, tasks/, sessions/ or keep/, or delete them by hand; --prune-scratch never removes them (the top level holds only raw/, tasks/, sessions/, keep/)`,
     );
   }
   if (stale.length > 0 && !prune) {
-    c.status = 'warn';
-    parts.push(`${stale.length} batch(es) past retention (${scratchRetention}): ${stale.join('; ')} — \`pf doctor --prune-scratch\` removes them`);
+    parts.push(`${stale.length} batch(es) past retention (${scratchRetention}): ${stale.join('; ')} — the host removes them once a day, \`pf doctor --prune-scratch\` now`);
+    if (left.length > 0) {
+      c.status = 'warn';
+      parts.push(`the daily cleaning left ${left.length} of them behind: ${left.join('; ')} — the host's log says why`);
+    }
   } else if (stale.length > 0) {
     parts.push(`pruned ${stale.length} batch(es) past retention: ${stale.join('; ')}`);
   } else if (prune) {
@@ -125,6 +152,10 @@ export function scratchCheck(wss: readonly string[], now: Date, prune: boolean):
   if (errs.length > 0) {
     c.status = 'warn';
     parts.push('not checked: ' + errs.join('; '));
+  }
+  if (keptBytes > 0) {
+    parts.push(`never cleaned: ${kept.join('; ')}`);
+    c.items = [{ name: 'scratch/keep bytes', status: 'pass', detail: String(keptBytes) }];
   }
   c.detail = parts.join('; ');
   return c;

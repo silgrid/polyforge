@@ -270,9 +270,11 @@ Nine standing rules, binding on every polyforge session:
    one directory per task, kept 14 days; and `scratch/sessions/` for a
    session's other intermediate output — one directory per run, named
    `<yyyy-mm-dd-hhmmss>-<id>` (UTC), its sub-agents under `agents/<id>/` inside it,
-   kept 14 days. `pf doctor` reports every entry outside the categories
-   and every batch past its retention; `--prune-scratch` removes only
-   stale batches inside the categories. `www/` holds static pages for
+   kept 14 days. `scratch/keep/` is for scripts and data used again and
+   again; nothing cleans it. `pf doctor` reports every entry outside the
+   categories and every batch past its retention; the host removes the
+   stale batches inside the categories, and only those, once a day
+   (`--prune-scratch` at once). `www/` holds static pages for
    the browser — reports, prototypes, charts, one folder each — which
    the host serves at `/files/<workspace>/<folder>/`; nothing cleans it.
    A dispatched background task is

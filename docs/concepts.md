@@ -199,9 +199,11 @@ applies at registration: workspace notes, `.repo/` clones for humans,
 `capsules/` for work items, `.polyforge/` for generated files and
 `scratch/` for disposable output in fixed categories
 (`raw/` kept 3 days, `tasks/` and `sessions/` kept 14 days, one directory
-per run, no loose file at its top level).
-`pf doctor` reports stray entries and stale batches; `--prune-scratch`
-removes only stale batches. `www/` holds static pages, not scratch data.
+per run, no loose file at its top level) beside `keep/`, for scripts and
+data used again and again, which nothing cleans.
+`pf doctor` reports stray entries and stale batches; the host removes the
+stale batches once a day, `--prune-scratch` at once, and neither anything
+else. A host's start brings the notes' layout section up to date. `www/` holds static pages, not scratch data.
 Use `AGENTS.md` for notes (`CLAUDE.md` is also supported). Shared decisions
 belong on the ticket or in AIHub memory.
 

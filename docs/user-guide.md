@@ -286,7 +286,15 @@ The human moves, when a run is not simply going:
   and its 设置 → 告警通知 mutes them on that phone.
 - **A suspicious machine**: `pf doctor` is the diagnostic first stop: config,
   mapping, connectivity. It reports; it writes only on
-  an explicit flag (`--prune-scratch`, `--prune-capsules`, `--prune-rebuildables`).
+  an explicit flag (`--prune-scratch`, `--prune-repos`, `--prune-capsules`,
+  `--prune-rebuildables`).
+- **Old temporary files and repositories**: once a day, the first time ten
+  minutes after its start, the host runs `pf doctor --prune-scratch
+  --prune-repos` itself and writes both rows to its log: `scratch/raw/` goes
+  after 3 days, `scratch/tasks/` and `scratch/sessions/` after 14, and a
+  finished, failed or canceled ticket's `repos/` after 14 when it holds no
+  unpushed work. Put what you use again and again in `scratch/keep/`: it is
+  never cleaned, and 健康检查 says how much it takes.
 
 [pause](../skills/polyforge/verbs/pause.md),
 [answer](../skills/polyforge/verbs/answer.md),

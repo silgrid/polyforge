@@ -105,6 +105,9 @@ export class Store {
   }
 
   snapshot(run: Run) {
-    write(join(this.dir(run.wi), 'run.json'), Buffer.from(JSON.stringify(run) + '\n'), 0o600);
+    const file = join(this.dir(run.wi), 'run.json'), bytes = Buffer.from(JSON.stringify(run) + '\n');
+    // Every start replays every ticket, and an ended one's age decides when its clones go.
+    if (existsSync(file) && readFileSync(file).equals(bytes)) return;
+    write(file, bytes, 0o600);
   }
 }

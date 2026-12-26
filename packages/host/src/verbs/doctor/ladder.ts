@@ -74,6 +74,7 @@ export interface DoctorRun {
   present: string[];
   missing: string[];
   prune: boolean;
+  pruneRepos: boolean;
   pruneCapsules: boolean;
   pruneRebuildables: boolean;
   reachOK: boolean;
@@ -356,6 +357,7 @@ export function checkOf(name: string, cell: string | undefined, [status, detail,
 /** The prune switches of one run. */
 export interface PruneFlags {
   scratch: boolean;
+  repos: boolean;
   capsules: boolean;
   rebuildables: boolean;
 }
@@ -391,7 +393,7 @@ export async function runDoctorChecks(ports: DoctorPorts, prune: PruneFlags, pag
       runs.push({
         cell, profile: cell === DefaultProfile ? '' : cell, hubPath: path,
         cfg: { mapping, daemonSocket, document }, ...splitPresent(mapping),
-        prune: prune.scratch, pruneCapsules: prune.capsules, pruneRebuildables: prune.rebuildables,
+        prune: prune.scratch, pruneRepos: prune.repos, pruneCapsules: prune.capsules, pruneRebuildables: prune.rebuildables,
         reachOK: false, sockOK: false, reachMsg: '', sockMsg: '', status: zeroStatus(),
         auth: { name: '', status: '', detail: '' }, dirs, firstCell, env, ports,
       });

@@ -11,12 +11,13 @@
 //	  .polyforge/       polyforge-generated files only (no documents)
 //	  scratch/          disposable output in fixed categories:
 //	                    raw/ (raw data, 3 days), tasks/ (background
-//	                    tasks, 14 days), sessions/ (sessions, 14 days);
+//	                    tasks, 14 days), sessions/ (sessions, 14 days),
+//	                    keep/ (never cleaned);
 //	                    no loose file at its top level
 //	  www/              static pages for the browser, served by the host at
 //	                    /files/<workspace>/…; never cleaned
 //
-// Registration applies it; `pf doctor` lints it (strayEntries, notes,
+// Registration applies it, a host's start refreshes it (refreshNotes); `pf doctor` lints it (strayEntries, notes,
 // layoutSection, layoutSectionText, scratch). Nothing here moves or
 // deletes anything except scratch with prune.
 //
@@ -51,6 +52,9 @@ export const ClaudeNotes = 'CLAUDE.md';
 export const ScratchRawDir = 'raw';
 export const ScratchTasksDir = 'tasks';
 export const ScratchSessionsDir = 'sessions';
+/** scratch/'s one subdirectory that is no category: what is in it is no batch and is never cleaned. */
+export const ScratchKeepDir = 'keep';
+const scratchDirs = [ScratchRawDir, ScratchTasksDir, ScratchSessionsDir, ScratchKeepDir];
 
 const HOUR_NS = 3_600_000_000_000n;
 /** The retentions, as Go's time.Duration: nanoseconds. */
@@ -194,6 +198,8 @@ const LAYOUT_BLOCK = [
   '  - `scratch/sessions/` — a session\'s other intermediate',
   '    output, one directory per run (`<yyyy-mm-dd-hhmmss>-<id>`, UTC), its',
   '    sub-agents under `agents/<id>/` inside it; kept 14 days.',
+  '  - `scratch/keep/` — scripts and data used again and again;',
+  '    nothing cleans it.',
   '  `pf doctor` reports every entry outside the categories and',
   '  every batch past its retention; `pf doctor --prune-scratch`',
   '  removes only stale batches inside the categories, nothing else;',
@@ -220,7 +226,7 @@ export function layoutBlock(): string {
 }
 
 /**
- * ensureScratch creates scratch/ and its fixed categories under root and
+ * ensureScratch creates scratch/, its fixed categories and keep/ under root and
  * answers the scratch path; created reports whether scratch/ itself was
  * made now. A scratch or a category that exists as anything but a plain
  * directory is refused — never followed, never moved away (the one rule
@@ -230,7 +236,7 @@ export function ensureScratch(root: string): { dir: string; created: boolean } {
   const dir = join(root, ScratchDir);
   let created = false;
   if (ensurePlainDir(dir)) created = true;
-  for (const cat of [ScratchRawDir, ScratchTasksDir, ScratchSessionsDir]) ensurePlainDir(join(dir, cat));
+  for (const cat of scratchDirs) ensurePlainDir(join(dir, cat));
   return { dir, created };
 }
 
@@ -239,7 +245,7 @@ export async function ensureScratchAsync(root: string): Promise<{ dir: string; c
   const dir = join(root, ScratchDir);
   let created = false;
   if (await ensurePlainDirAsync(dir)) created = true;
-  for (const cat of [ScratchRawDir, ScratchTasksDir, ScratchSessionsDir]) await ensurePlainDirAsync(join(dir, cat));
+  for (const cat of scratchDirs) await ensurePlainDirAsync(join(dir, cat));
   return { dir, created };
 }
 
@@ -348,6 +354,15 @@ export function init(root: string): InitResult {
   res.notes_path = name;
   if (up.how !== 'unchanged') writeLayoutFile(notesPath, diskBytes(up.text), mode);
   return res;
+}
+
+/**
+ * Brings a notes file that carries the layout section up to date (init);
+ * one without it — nobody registered the directory, or somebody took the
+ * section out — stays as it is.
+ */
+export function refreshNotes(root: string): void {
+  if (layoutSection(join(root, notes(root).name)).has) init(root);
 }
 
 /** The layout files' writer (Go's layoutWrite test seam). */

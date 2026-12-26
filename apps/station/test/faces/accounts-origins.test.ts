@@ -1,7 +1,7 @@
 // carries: packages/identity/src/origins.ts packages/identity/src/auth.ts apps/station/src/station.ts packages/settings/src/config.ts packages/hub/src/projects.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -13,6 +13,8 @@ import type { Adapter } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
 import { createOrigins } from '../../src/faces/accounts.ts';
 import { createStation } from '../../src/station.ts';
+import { layoutBlock, LayoutClose, LayoutOpen, ManagedClose, ManagedOpen } from '@polyforge/workspace';
+import { registeredFolders } from '../fixtures/workspaces.ts';
 
 const password = 'origins-fixture';
 const tailnet = 'polyforge.tail1234.ts.net';
@@ -41,7 +43,7 @@ test('match: exact Host only; a native station answers its loopback address besi
 
 type Reply = { status: number; headers: IncomingMessage['headers']; body: Record<string, any> };
 
-async function station(t: TestContext) {
+async function station(t: TestContext, registered: string[] = []) {
   const root = await mkdtemp(join(tmpdir(), 'pf-origins-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const workspace = join(root, 'work');
@@ -49,6 +51,7 @@ async function station(t: TestContext) {
   // A native station's two host origins: the ts.net name and its own loopback address.
   const config = { ...readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: primary, PF_STATION_STATE: join(root, 'state'),
     PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf') }),
+  ...(registered.length ? { pfCalls: await registeredFolders(root, registered) } : {}),
   native: { local: new URL(loopback), localPreview: new URL('http://127.0.0.1:30144'), installRoot: join(root, 'install'),
     release: { version: '0.3.0', minClient: '0.3.0' } } };
   const served = createStation(config, { pi: adapter, claude: adapter });
@@ -138,4 +141,23 @@ test('every explicit Origin check compares with the origin the Host matched; cro
   // Reads: a cross-site fetch from either origin stays refused.
   assert.equal((await send('GET', '/api/sessions', { ...phone, cookie, 'sec-fetch-site': 'cross-site' })).status, 403);
   assert.equal((await send('GET', '/api/sessions', { ...phone, cookie, 'sec-fetch-site': 'same-origin' })).status, 200);
+});
+
+test('a start refreshes the notes of every registered workspace', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pf-notes-test-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const warned = t.mock.method(console, 'warn', () => {});
+  const notes = (section: string) => `${ManagedOpen}\n${section}${ManagedClose}\n\nmine\n`;
+  const outdated = notes(`${LayoutOpen}\nold\n${LayoutClose}\n`);
+  const broken = `${ManagedOpen}\n${LayoutOpen}\nno end\n`;
+  const folders = { broken, first: outdated, second: outdated };
+  for (const [name, text] of Object.entries(folders)) {
+    await mkdir(join(root, name));
+    await writeFile(join(root, name, 'AGENTS.md'), text);
+  }
+  const { send } = await station(t, Object.keys(folders).map(name => join(root, name)));
+  const read = (name: string) => readFile(join(root, name, 'AGENTS.md'), 'utf8');
+  assert.deepEqual([await read('broken'), await read('first'), await read('second')], [broken, notes(layoutBlock()), notes(layoutBlock())]);
+  assert.deepEqual(warned.mock.calls.map(call => String(call.arguments[0])).filter(line => line.includes(root)).map(line => line.includes(join(root, 'broken'))), [true]);
+  assert.equal((await send('GET', '/', { host: tailnet })).status < 500, true);
 });

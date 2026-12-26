@@ -1,15 +1,17 @@
 import { execFileSync } from 'node:child_process';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { createBus } from '@polyforge/events';
 import { TokenRegistry } from '@polyforge/identity';
 import { Slots, connect } from '../../src/index.ts';
 import { inboxLoop } from '../../src/station/watch.ts';
 
-const T = { timeout: 10_000 };
+const T = { timeout: 30_000 };
 test('one long poll brings queries and letters: the queries are answered first, what it asks for is asked again each round', T, async () => {
   const stop = new AbortController();
   const said: string[] = [], logs: string[] = [];
@@ -41,7 +43,8 @@ test('one long poll brings queries and letters: the queries are answered first, 
   assert.ok(Date.now() - began >= 900, 'a letter that could not be kept is asked for again a second later');
 });
 
-test('connect marks a no-closing-session run wrapping before its follow-ups, and a later park still asks the owner', T, async t => {
+/** One Cell's engine connection over a fake hub client and a temporary data directory. */
+async function connected(t: TestContext, client: object) {
   const root = await mkdtemp(join(tmpdir(), 'connect-wrap-'));
   const dataDir = join(root, 'data');
   const configDir = join(root, 'config');
@@ -60,9 +63,9 @@ test('connect marks a no-closing-session run wrapping before its follow-ups, and
     deliver: async () => {},
     stop: async () => {},
   };
-  const sent: string[] = [];
+  const sent: string[] = [], logs: string[] = [];
   const station = {
-    bus, sessions, slots: new Slots({ job: 1, task: 1, heavy: 1 }, bus), log: () => {},
+    bus, sessions, slots: new Slots({ job: 1, task: 1, heavy: 1 }, bus), log: (line: string) => { logs.push(line); },
     mailbox: {
       async expireTicket() {}, async handOver() {}, async recover() {}, async poll() {}, async questions() { return []; },
       ownerMessage: () => undefined,
@@ -72,6 +75,37 @@ test('connect marks a no-closing-session run wrapping before its follow-ups, and
     recheckTicket() {}, disabled: () => false, threshold: () => 0,
     available: async () => true,
   };
+  const live = { getStepTimeout: () => 60_000_000_000n, getStallWindow: () => 0n, getDefaultModels: () => [],
+    getClaudeBin: () => 'claude', getAgentLanguage: () => 'zh', getStallWindowMs: () => 0 };
+  const plan = { projects: () => ['demo'], workspaces: () => [root], workspaceFor: () => root, projectsOf: () => ['demo'], matchWorkspace: () => root };
+  const cfg = {
+    dataDir, machineID: 'm', configPath: join(configDir, 'config.toml'), hostDataDir: join(root, 'host'),
+    workflowsDir: factory, hubMaxConcurrentJobs: 2, gitRemoteBase: join(root, 'remote'), harnessRoot: '',
+    operatorAgentDir: '', operatorAgentDirExplicit: false, socketPath: join(root, 's'),
+    supervision: { silenceWindowMs: 0, toolWindowMs: 0, stepTimeoutMs: 0, stallWindowMs: 0, modelErrorGraceMs: 0, revalidateEveryMs: 0 },
+  };
+  const c = { profile: 'default', cfg, hub: client, live, plan: () => plan, core: {}, executionDisabled: () => false,
+    execDisabledRefusal: () => null, sessionVerify: async () => ({ matches: false, status: 'ready' }) } as never;
+  const taskSlots = { setMax: () => {}, max: () => 1, snapshot: () => ({}) } as never;
+  const connection = connect(c, station as never, new TokenRegistry(), taskSlots,
+    { env: { HOME: root, PATH: process.env.PATH }, now: () => new Date() }, (async () => undefined) as never);
+  t.after(async () => {
+    await connection.stop().catch(() => {});
+    await rm(root, { recursive: true, force: true });
+  });
+  /** A ticket this machine holds, its capsule's git ready to publish. */
+  async function ticket(wi: string) {
+    const capsule = join(dataDir, 'capsules', wi);
+    await mkdir(join(capsule, 'artifacts'), { recursive: true });
+    await mkdir(join(dataDir, 'capsules', '.claims'), { recursive: true });
+    await writeFile(join(dataDir, 'capsules', '.claims', wi), JSON.stringify({ session: 'sess-1', project: 'demo' }));
+    for (const dir of [join(root, 'remote', `${wi}.git`), join(dataDir, 'git', `${wi}.git`)]) execFileSync('git', ['init', '-q', '--bare', '-b', 'main', dir]);
+    return capsule;
+  }
+  return { root, connection, sent, logs, ticket };
+}
+
+test('connect marks a no-closing-session run wrapping before its follow-ups, and a later park still asks the owner', T, async t => {
   const calls: string[] = [];
   let wrapping = false;
   const client = {
@@ -95,32 +129,12 @@ test('connect marks a no-closing-session run wrapping before its follow-ups, and
     async writeAttrs(_wi: string, input: { key: string }) { calls.push(`attrs ${input.key}`); },
     async listWorkItems() { return []; },
   };
-  const live = { getStepTimeout: () => 60_000_000_000n, getStallWindow: () => 0n, getDefaultModels: () => [],
-    getClaudeBin: () => 'claude', getAgentLanguage: () => 'zh', getStallWindowMs: () => 0 };
-  const plan = { projects: () => ['demo'], workspaces: () => [root], workspaceFor: () => root, projectsOf: () => ['demo'], matchWorkspace: () => root };
-  const cfg = {
-    dataDir, machineID: 'm', configPath: join(configDir, 'config.toml'), hostDataDir: join(root, 'host'),
-    workflowsDir: factory, hubMaxConcurrentJobs: 2, gitRemoteBase: join(root, 'remote'), harnessRoot: '',
-    operatorAgentDir: '', operatorAgentDirExplicit: false, socketPath: join(root, 's'),
-    supervision: { silenceWindowMs: 0, toolWindowMs: 0, stepTimeoutMs: 0, stallWindowMs: 0, modelErrorGraceMs: 0, revalidateEveryMs: 0 },
-  };
-  const c = { profile: 'default', cfg, hub: client, live, plan: () => plan, core: {}, executionDisabled: () => false,
-    execDisabledRefusal: () => null, sessionVerify: async () => ({ matches: false, status: 'ready' }) } as never;
-  const taskSlots = { setMax: () => {}, max: () => 1, snapshot: () => ({}) } as never;
-  const connection = connect(c, station as never, new TokenRegistry(), taskSlots,
-    { env: { HOME: root, PATH: process.env.PATH }, now: () => new Date() }, (async () => undefined) as never);
-  t.after(async () => {
-    await connection.stop().catch(() => {});
-    await rm(root, { recursive: true, force: true });
-  });
+  const { connection, sent, ticket } = await connected(t, client);
   const wi = 'wi1';
-  const capsule = join(dataDir, 'capsules', wi);
-  await mkdir(join(capsule, 'artifacts', 'wrap'), { recursive: true });
-  await mkdir(join(dataDir, 'capsules', '.claims'), { recursive: true });
-  await writeFile(join(dataDir, 'capsules', '.claims', wi), JSON.stringify({ session: 'sess-1', project: 'demo' }));
+  const capsule = await ticket(wi);
+  await mkdir(join(capsule, 'artifacts', 'wrap'));
   await writeFile(join(capsule, 'artifacts', 'wrap.md'), 'closed by the ticket butler\n');
   await writeFile(join(capsule, 'artifacts', 'wrap', 'wrap.json'), JSON.stringify({ followups: [{ title: 'remember' }] }));
-  for (const dir of [join(root, 'remote', `${wi}.git`), join(dataDir, 'git', `${wi}.git`)]) execFileSync('git', ['init', '-q', '--bare', dir]);
   await connection.guard.open(wi, { project: 'demo', repos: [], header: { lane: 'lane', steps: [{ id: 'build', run: 'session', brief: 'build.md' }] } } as never, {});
   const result = await connection.tools.call({ kind: 'butler' }, '/run/wrap', { wi });
   assert.equal(calls[0], `sessionEnd ${wi} wrapping`);
@@ -134,4 +148,103 @@ test('connect marks a no-closing-session run wrapping before its follow-ups, and
   await decide({ action: 'park', question: 'A or B?' });
   assert.equal(connection.guard.get(wi).status, 'needs_owner');
   assert.ok(sent.includes('owner A or B?'));
+});
+
+async function until(done: () => boolean, what: string) {
+  for (const end = Date.now() + 20_000; !done(); await sleep(10)) assert.ok(Date.now() < end, what);
+}
+
+/** Opens tickets that each have one pushed repository clone, over a hub that can refuse to close them. */
+async function closing(t: TestContext) {
+  const closes: string[] = [];
+  const hub = { refuse: false, atDone: () => {} };
+  const { root, connection, logs, ticket } = await connected(t, {
+    getProjectSettings: async () => ({ settings: {}, settings_rev: 1 }),
+    getWorkItem: async (wi: string) => ({ id: wi, project: 'demo', status: 'running' }),
+    getWorkItemRaw: async (wi: string) => Buffer.from(JSON.stringify({ id: wi, project: 'demo', slug: wi })),
+    async sessionEnd(wi: string, { status }: { status: string }) {
+      if (status === 'done') hub.atDone();
+      if (status === 'done' && hub.refuse) throw Error('AIHub is away');
+      closes.push(`${wi} ${status}`);
+    },
+    async sessionVerify() { return { matches: true, status: 'running', clean_pause: false }; },
+    async workItemNotes() { return { notes: [] }; },
+    async writeRunSummary() {},
+    async searchMemories() { return '{"items":[]}'; },
+    async writeAttrs() {},
+    async listWorkItems() { return []; },
+  });
+  const written = () => logs.filter(line => line.includes('repos/'));
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', ...args], { cwd, stdio: 'pipe' });
+  const source = join(root, 'source');
+  git(root, 'init', '-q', '-b', 'main', source);
+  git(source, 'commit', '-q', '--allow-empty', '-m', 'base');
+  async function open(wi: string) {
+    const capsule = await ticket(wi), repo = join(capsule, 'repos', 'app');
+    git(root, 'clone', '-q', source, repo);
+    git(join(root, 'remote', `${wi}.git`), 'config', 'receive.shallowUpdate', 'true');
+    const gitDir = join(root, 'data', 'git', `${wi}.git`);
+    for (const [key, value] of [['core.bare', 'false'], ['user.name', 'fixture'], ['user.email', 'fixture@example.invalid']]) git(gitDir, 'config', key!, value!);
+    await writeFile(join(capsule, '.git'), `gitdir: ${gitDir}\n`);
+    await writeFile(join(capsule, '.gitignore'), '/repos/\n');
+    await mkdir(join(capsule, 'lane'));
+    await mkdir(join(capsule, 'session'));
+    await writeFile(join(capsule, 'capsule.json'), JSON.stringify({ work_item_id: wi, project: 'demo' }));
+    for (const name of ['handoffs.jsonl', 'evidence.jsonl', 'artifacts/plan.md', 'session/s.jsonl', 'lane/LANE.md', 'lane/build.md']) await writeFile(join(capsule, name), '');
+    await connection.guard.open(wi, { project: 'demo', repos: [{ name: 'app', dir: repo, branch: 'main', target: 'main', base: '' }], lane_pin: { source: 'factory', name: 'lane', version: 0, hash: 'x' },
+      header: { lane: 'lane', steps: [{ id: 'build', run: 'session', brief: 'build.md' }] } } as never, {});
+    return { wi, capsule, repo, repos: join(capsule, 'repos') };
+  }
+  const end = (wi: string, action: 'done' | 'fail') => connection.guard.apply(wi, { kind: 'decision', action, why: 'why' }, connection.guard.get(wi));
+  return { connection, written, closes, hub, git, open, end };
+}
+
+test("a done ticket's repositories go once AIHub has closed it", T, async t => {
+  const { connection, written, closes, hub, open, end } = await closing(t);
+  const { wi, capsule, repos, repo } = await open('wi1');
+  hub.refuse = true;
+  hub.atDone = () => assert.ok(existsSync(join(repo, '.git')), 'the clone is there until AIHub has the close');
+  await assert.rejects(end(wi, 'done'), /away/);
+  await sleep(300);
+  assert.ok(existsSync(join(repo, '.git')));
+  hub.refuse = false;
+  const ledger = await readFile(join(capsule, 'ledger.jsonl'), 'utf8');
+  await connection.recover();
+  assert.equal(closes.at(-1), `${wi} done`);
+  await until(() => !existsSync(repos), 'the clones never went');
+  for (const name of ['handoffs.jsonl', 'evidence.jsonl', 'artifacts/plan.md', 'session/s.jsonl']) assert.ok(existsSync(join(capsule, name)), name);
+  assert.equal(await readFile(join(capsule, 'ledger.jsonl'), 'utf8'), ledger);
+  const show = await connection.tools.call({ kind: 'user' }, '/run/show', { wi });
+  assert.deepEqual([show.status, show.heads], ['done', {}]);
+  assert.deepEqual(written(), []);
+});
+
+test('unpushed work keeps the repositories of a done ticket and a failed ticket keeps its own', T, async t => {
+  const { written, closes, git, open, end } = await closing(t);
+  const ahead = await open('wi1'), failed = await open('wi2'), pushed = await open('wi3');
+  git(ahead.repo, 'commit', '-q', '--allow-empty', '-m', 'work');
+  for (const [{ wi }, how] of [[ahead, 'done'], [failed, 'fail'], [pushed, 'done']] as const) await end(wi, how);
+  assert.deepEqual(closes.filter(row => !row.endsWith('wrapping')), ['wi1 done', 'wi2 failed', 'wi3 done']);
+  await until(() => !existsSync(pushed.repos) && written().length > 0, 'the pushed clones stayed, or nothing was written');
+  assert.equal(written().length, 1);
+  assert.match(written()[0]!, /wi1: repos\/ kept: app: commits on no remote-tracking ref/);
+  for (const { repo } of [ahead, failed]) assert.ok(existsSync(join(repo, '.git')));
+});
+
+test('a failed removal neither fails the close nor the start', T, async t => {
+  const { connection, written, closes, open, end } = await closing(t);
+  const { wi, repos, repo } = await open('wi1');
+  // The clone cannot take the name of a directory that is in use.
+  await mkdir(join(repos, '.app.removed', 'busy'), { recursive: true });
+  assert.equal((await end(wi, 'done')).status, 'done');
+  assert.equal(closes.at(-1), `${wi} done`);
+  assert.equal(connection.claims.sessionID(wi), undefined);
+  await until(() => written().length === 1, 'the failure was not logged');
+  await connection.recover();
+  await until(() => written().length === 2, 'the start did not try again');
+  for (const line of written()) assert.match(line, /wi1: repos\/ not removed: .*rename/);
+  assert.ok(existsSync(repo));
+  await rm(join(repos, '.app.removed'), { recursive: true });
+  await connection.recover();
+  await until(() => !existsSync(repos), 'the next start did not remove them');
 });

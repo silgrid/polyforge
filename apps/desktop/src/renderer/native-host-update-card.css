@@ -1,9 +1,11 @@
 .native-host-update-card {
   position: fixed;
-  z-index: 20;
+  /* Below the toolbar's stacking context (app-shell.css .shell-topbar z-index 3), so its open menus stay above the card. */
+  z-index: 2;
   --update-card-bottom: max(10px, var(--pf-safe-bottom));
   inset: auto auto var(--update-card-bottom) max(10px, env(safe-area-inset-left, 0px));
-  width: min(340px, calc(100% - 20px));
+  /* The shell supplies --shell-rail-width and --shell-toolbar-height; the isolated fixture has no shell, so these defaults match it. */
+  width: min(340px, calc(var(--shell-rail-width, 224px) - 20px));
   max-height: calc(100dvh - 10px - var(--update-card-bottom));
   overflow: auto;
   overflow-wrap: anywhere;
@@ -13,23 +15,50 @@
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--shadow);
-  font-size: calc(13px * var(--pf-ui-scale, 1));
+  font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 1.35;
 }
+/* Folded sidebar, or a window 760 or narrower with no sidebar: upper right under the toolbar, at most 340 wide. */
+.app-shell[data-rail-folded] .native-host-update-card {
+  inset: calc(env(safe-area-inset-top, 0px) + var(--shell-toolbar-height, 42px) + 10px) max(10px, env(safe-area-inset-right, 0px)) auto auto;
+  width: min(340px, calc(100% - 20px));
+  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - var(--shell-toolbar-height, 42px) - 20px);
+}
+@media (max-width: 760px) {
+  .native-host-update-card {
+    inset: calc(env(safe-area-inset-top, 0px) + var(--shell-toolbar-height, 42px) + 10px) max(10px, env(safe-area-inset-right, 0px)) auto auto;
+    width: min(340px, calc(100% - 20px));
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - var(--shell-toolbar-height, 42px) - 20px);
+  }
+}
 .native-host-update-card h2 {
-  font-size: calc(14px * var(--pf-ui-scale, 1));
+  font-size: calc(13px * var(--pf-ui-scale, 1));
   font-weight: 700;
 }
 .native-host-update-summary { margin-top: 3px; color: var(--muted); }
+.native-host-update-card p[data-tone='warning'] { color: var(--red); }
 .native-host-update-status {
   margin-top: 4px;
-  font-size: calc(12px * var(--pf-ui-scale, 1));
+  font-size: calc(11px * var(--pf-ui-scale, 1));
   color: var(--muted);
 }
 .native-host-update-status:empty { display: none; }
 .native-host-update-blocked { color: var(--amber); }
 .native-host-update-card progress { display: block; width: 100%; margin-top: 8px; }
-.native-host-update-progress { display: block; height: 4px; margin-top: 8px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.native-host-update-progress { position: relative; display: block; height: 4px; margin-top: 8px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.native-host-update-progress::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 25%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .6), transparent);
+  content: '';
+  pointer-events: none;
+  animation: native-host-update-move 1.4s ease-in-out infinite alternate;
+}
+@keyframes native-host-update-move {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(400%); }
+}
 .native-host-update-progress::after {
   display: block;
   width: calc(var(--progress, 0) * 100%);
@@ -38,7 +67,10 @@
   content: '';
   transition: width .3s ease;
 }
-@media (prefers-reduced-motion: reduce) { .native-host-update-progress::after { transition: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .native-host-update-progress::after { transition: none; }
+  .native-host-update-progress::before { display: none; animation: none; }
+}
 .native-host-update-actions {
   display: flex;
   flex-wrap: wrap;

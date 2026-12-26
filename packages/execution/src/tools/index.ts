@@ -14,6 +14,7 @@ import { check } from './check.ts';
 import { checkDone } from './done.ts';
 export type { Claim, ProjectSettings } from './start.ts';
 export type { CommandInput } from './commands.ts';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
@@ -90,6 +91,8 @@ export function runTools(options: ToolOptions) {
       if (guard.get(wi).status !== 'active') life.release(wi);
     }
   }
+  /** The run less the clones that are gone: a closed ticket's are deleted. */
+  const present = (run: Run): Run => ({ ...run, lane: { ...run.lane, repos: frozenLane(run.lane).repos.filter(({ dir }) => existsSync(dir)) } });
   const { register, paths } = projectTools(options);
   const handlers = {
     ...paths,
@@ -99,7 +102,7 @@ export function runTools(options: ToolOptions) {
     '/run/merge': gitTool(options, 'merge', life),
     '/agent/start': life.step,
     '/run/stop': life.stop,
-    '/run/check': ({ wi, step }: ToolInputs['/run/check']) => check(guard.get(wi), dir(wi), step),
+    '/run/check': ({ wi, step }: ToolInputs['/run/check']) => check(present(guard.get(wi)), dir(wi), step),
     '/step/run': command,
     '/step/plan': (input: ToolInputs['/step/plan'], p: ToolPrincipal) => {
       const run = activeStep(options, p);
@@ -108,7 +111,7 @@ export function runTools(options: ToolOptions) {
     '/run/show': async ({ wi }: Ticket) => {
       const { lane, ...run } = guard.get(wi);
       const last = handoffs(dir(wi)).at(-1);
-      const show = { ...run, lane: lane.header.lane, heads: await heads(guard.get(wi)),
+      const show = { ...run, lane: lane.header.lane, heads: await heads(present(guard.get(wi))),
         handoff: last && { ...last, body: last.body.slice(0, 2000) },
         evidence: evidence(dir(wi)).slice(-10).map(({ id, label, exit }) => ({ id, label, exit })),
         questions: [...await options.questions?.(wi) ?? []] };

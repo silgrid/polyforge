@@ -243,7 +243,8 @@ single-key mapping or a string such as `evidence:fast`.
   plan with no commands and a non-empty `deferred` is not owed.
 
 `pf run check <wi> <step>` returns `ok`, `missing` or `stale` per entry.
-A changed head can invalidate evidence or a handoff. **Presence is not a
+A changed head can invalidate evidence or a handoff; once a done ticket's
+clones are deleted there is no head left, and what is present is `ok`. **Presence is not a
 pass.** Use `pf run evidence <wi> [--step ID] [--label LABEL] [--head SHA]`
 to check exits, expected failures and logs. The butler reads the actual
 verdict and applies the lane's rules; a guard does not infer permission to

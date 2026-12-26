@@ -6,3 +6,4 @@ export * from './service/workspace-settings.ts';
 export * from './service/ticket-settings.ts';
 export { checkPlacementProject, projectRequired, unboundProjectRequired, type PlacementContext } from './placement.ts';
 export { conflictingWorkspace, registeredWorkspacePaths } from './workspace-boundary.ts';
+export { removeRepos, unpushedWork } from './unpushed.ts';

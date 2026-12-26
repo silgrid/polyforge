@@ -140,6 +140,16 @@ test('开始检查 runs the check; one list, what needs care first with its sent
   await expect(settings(page).locator('[data-settings-section="identity"]')).toBeInViewport();
 });
 
+test('the scratch row says what keep takes', async ({ page }) => {
+  const scratch = { name: 'workspace scratch', status: 'pass', detail: '/w/scratch/keep holds 1.2 GiB', items: [{ name: 'scratch/keep bytes', status: 'pass', detail: String(1.2 * gb) }] };
+  await script(page, { health: [done('r1', { doctor: { ...report, checks: [...report.checks.filter(check => check.name !== 'workspace scratch'), scratch] } })] });
+  await open(page);
+  await well(page).click();
+  await expect(row(page, '临时目录')).toHaveText('临时目录正常');
+  await open1(page, '临时目录');
+  await expect(row(page, '临时目录')).toContainText('正常。长期目录 scratch/keep 占 1.2 GB，不会自动清。');
+});
+
 test('a check that fails says why with its detail; a host without the route says so', async ({ page }) => {
   await script(page, { health: [{ run: { id: 'r3', state: 'failed', startedAt: '2026-12-05T10:00:00.000Z', elapsedMs: 180_000,
     error: '检查超过 3 分钟没有完成，已中止。', detail: '命令：pf doctor --page', disks: [] } }] });

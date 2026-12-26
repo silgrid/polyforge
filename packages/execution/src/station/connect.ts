@@ -19,7 +19,7 @@ import { freezeSettings, isRepoClone, registeredWorkspacePaths, repoCloneDir } f
 import { AnalysisFace, Guard, capsuleDir, contentFactsOf, gitops, newTaskManager, placeCapsule, productionSteps, pullRequests, quarantineCapsule,
   returnedToDraft, runTools, type Members, type Run, type Slots, type Snapshot } from '../index.ts';
 import { laneClaims } from './laneclaim.ts';
-import { completeRun, wrapsUp } from './completion.ts';
+import { completeRun, dropRepos, wrapsUp } from './completion.ts';
 import { inboxLoop } from './watch.ts';
 import { revalidation } from './revalidate.ts';
 import { InvalidSettings, projectDrivers } from './projects.ts';
@@ -344,9 +344,14 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     const holder = await client.sessionVerify(wi, id);
     return holder.matches && holder.status === 'paused' && !holder.clean_pause;
   }
+  /** Nothing waits for it, and no close fails with it: the next start takes what is left. */
+  const dropClones = (wi: string) => void dropRepos(capsuleDir(root, wi), log).catch(error => log(`${wi}: repos/ not removed: ${errorText(error)}`));
   async function progress(run: Run, draftReason?: string) {
     const id = claims.sessionID(run.wi);
-    if (!id) return;
+    if (!id) {
+      if (run.status === 'done') dropClones(run.wi);
+      return;
+    }
     if (draftReason) {
       await client.sessionEnd(run.wi, { session_id: id, status: 'draft', note: draftReason });
       claims.forget(run.wi);
@@ -388,6 +393,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
         finishFailures.set(run.wi, `关票失败：${errorText(error)}`);
         throw error;
       }
+      if (status === 'done') dropClones(run.wi);
     }
     station.sources.progress(hub, run.wi, { step: run.step, round: run.round, status: run.status });
     // A closed ticket can unblock the next one.

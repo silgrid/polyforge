@@ -47,7 +47,7 @@ test('registration checks the live login after reading mappings and preserves di
   assert.equal(file.read().workspace[path].name, 'repo');
   assert.equal(workspaces(file).resolve(join(alias, 'www'))?.path, path);
   assert.equal(service.workspaceOf(join(alias, 'www')), path);
-  for (const name of ['scratch/tasks', 'scratch/raw', 'scratch/sessions', 'www', 'AGENTS.md']) assert.ok(existsSync(join(path, name)));
+  for (const name of ['scratch/tasks', 'scratch/raw', 'scratch/sessions', 'scratch/keep', 'www', 'AGENTS.md']) assert.ok(existsSync(join(path, name)));
   await assert.rejects(register(), { code: 'HTTP-409' });
   await assert.rejects(register(join(path, 'www')), { code: 'HTTP-409' });
   await assert.rejects(register(join(base, 'state')), { code: 'HTTP-403' });

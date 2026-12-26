@@ -17,8 +17,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import {
   AgentsNotes, ClaudeNotes, DestAihub, DestDir, DestRepo, DestScratch, LayoutClose, LayoutOpen, ManagedClose, ManagedOpen,
-  RawMaxAge, ReposDir, ScratchDir, ScratchRawDir, ScratchSessionsDir, ScratchTasksDir, init, isRepoClone, layoutBlock,
-  layoutSeams, layoutSection, layoutSectionText, notes, repoCloneDir, strayEntries, WwwDir,
+  RawMaxAge, ReposDir, ScratchDir, ScratchKeepDir, ScratchRawDir, ScratchSessionsDir, ScratchTasksDir, init, isRepoClone, layoutBlock,
+  layoutSeams, layoutSection, layoutSectionText, notes, refreshNotes, repoCloneDir, strayEntries, WwwDir,
 } from '../src/layout/workspace.ts';
 import { ZeroTimeNs, rawBatchName, scratch, scratchSeams, taskScratch } from '../src/layout/scratch.ts';
 import { ErrDirSync } from '@polyforge/kernel';
@@ -70,12 +70,12 @@ test('TestInitFreshWorkspace: scratch/ and its categories, AGENTS.md with the co
   assert.equal(res.scratch, 'created');
   assert.equal(res.notes_file, 'created');
   assert.ok(fs.statSync(path.join(ws, ScratchDir)).isDirectory(), 'scratch/ not created');
-  for (const cat of [ScratchRawDir, ScratchTasksDir, ScratchSessionsDir]) {
+  for (const cat of [ScratchRawDir, ScratchTasksDir, ScratchSessionsDir, ScratchKeepDir]) {
     assert.ok(fs.statSync(path.join(ws, ScratchDir, cat)).isDirectory(), `scratch/${cat} not created`);
   }
   const text = readFile(path.join(ws, AgentsNotes));
   for (const want of [ManagedOpen, ManagedClose, LayoutOpen, LayoutClose, 'doc.design', 'doc.review', 'doc.decision', 'doc.audit',
-    'experience.*', 'fact.*', 'scratch/', '.repo/', 'capsules/', '.polyforge/', 'raw/', 'tasks/', 'sessions/', '3 days', '14 days',
+    'experience.*', 'fact.*', 'scratch/', '.repo/', 'capsules/', '.polyforge/', 'raw/', 'tasks/', 'sessions/', `\`scratch/${ScratchKeepDir}/\``, '3 days', '14 days',
     'agents/<id>/', '--prune-scratch']) {
     assert.ok(text.includes(want), `AGENTS.md lacks ${JSON.stringify(want)}`);
   }
@@ -102,6 +102,35 @@ test('TestInitKeepsHumanPartAndManagedListing: inserted into the managed listing
   writeFile(path.join(ws, ClaudeNotes), old);
   assert.equal(init(ws).notes_file, 'updated');
   assert.equal(readFile(path.join(ws, ClaudeNotes)), want);
+});
+
+// --- refreshNotes ---
+
+test('a refresh rewrites only an outdated section', (t) => {
+  const outdated = LayoutOpen + '\nold convention\n' + LayoutClose + '\n';
+  const around = (section: string) => '# mine\n' + ManagedOpen + '\nlisting\n\n' + section + ManagedClose + '\n\nhuman text, no final newline';
+  const ws = tempDir(t);
+  const file = path.join(ws, AgentsNotes);
+  writeFile(file, around(outdated));
+  refreshNotes(ws);
+  assert.equal(readFile(file), around(layoutBlock()));
+  assert.ok(fs.statSync(path.join(ws, ScratchDir, ScratchKeepDir)).isDirectory(), 'scratch/keep not created');
+
+  chtimes(file, nowSec() - DAY);
+  const before = fs.statSync(file, { bigint: true });
+  refreshNotes(ws);
+  const after = fs.statSync(file, { bigint: true });
+  assert.deepEqual([after.mtimeNs, after.ino], [before.mtimeNs, before.ino], 'an up-to-date file was written');
+
+  // no notes file, no managed block, a block whose layout section somebody took out, no workspace
+  for (const body of [undefined, '# mine\n', ManagedOpen + '\nlisting\n' + ManagedClose + '\n']) {
+    const other = tempDir(t);
+    if (body !== undefined) writeFile(path.join(other, AgentsNotes), body);
+    refreshNotes(other);
+    assert.deepEqual(fs.readdirSync(other), body === undefined ? [] : [AgentsNotes]);
+    if (body !== undefined) assert.equal(readFile(path.join(other, AgentsNotes)), body);
+  }
+  refreshNotes(path.join(ws, 'gone'));
 });
 
 // --- TestInitWithoutManagedBlockPrependsOne ---
@@ -222,6 +251,28 @@ test('TestScratchCategoryStrays: everything outside the categories is listed, at
   for (const p of [all[0]!, all[2]!, all[3]!, all[4]!]) assert.ok(!enoent(p), `prune removed the stray ${p}`);
 });
 
+// --- scratch/keep ---
+
+test('scratch/keep is never stale, stray or pruned', (t) => {
+  mtimeOnly(t);
+  const now = nowSec();
+  const ws = tempDir(t);
+  init(ws);
+  scratchBatch(ws, ScratchKeepDir + '/tools', now - 30n * DAY);
+  writeFile(path.join(ws, ScratchDir, ScratchKeepDir, 'loose.sh'), 'x');
+  for (const p of ['loose.sh', '.']) chtimes(path.join(ws, ScratchDir, ScratchKeepDir, p), now - 30n * DAY);
+  for (const prune of [false, true]) assert.deepEqual(scratch(ws, now, prune), { stale: [], stray: [], skipped: [] }, `prune=${prune}`);
+  assert.deepEqual(fs.readdirSync(path.join(ws, ScratchDir, ScratchKeepDir), { recursive: true }).sort(), ['loose.sh', 'tools', 'tools/data.bin']);
+
+  // the name taken by a file or a symlink is no keep directory
+  for (const occupy of [(p: string) => writeFile(p, 'x'), (p: string) => fs.symlinkSync(path.join(ws, ScratchDir, ScratchKeepDir), p)]) {
+    const other = tempDir(t);
+    fs.mkdirSync(path.join(other, ScratchDir));
+    occupy(path.join(other, ScratchDir, ScratchKeepDir));
+    assert.deepEqual(scratch(other, now, true), { stale: [], stray: [ScratchKeepDir], skipped: [] });
+  }
+});
+
 // --- TestScratchCategoryRetention ---
 
 test('TestScratchCategoryRetention: per-category retention by the newest change of the subtree, the boundary kept, prune idempotent', (t) => {
@@ -265,6 +316,16 @@ test('TestScratchCategoryCtimeArrival: a backdated-mtime arrival is not stale (i
   for (const keep of [ScratchRawDir + '/arrival', ScratchTasksDir + '/arrival']) {
     assert.ok(!enoent(path.join(ws, ScratchDir, keep)), 'prune removed a fresh arrival');
   }
+});
+
+test('a backdated-mtime arrival is not stale on a Mac either', (t) => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  t.after(() => Object.defineProperty(process, 'platform', platform));
+  Object.defineProperty(process, 'platform', { ...platform, value: 'darwin' });
+  const ws = tempDir(t);
+  scratchBatch(ws, ScratchRawDir + '/arrival', nowSec() - 30n * DAY);
+  assert.deepEqual(scratch(ws, BigInt(Date.now()) * 1_000_000n, true).stale, []);
+  assert.ok(!enoent(path.join(ws, ScratchDir, ScratchRawDir, 'arrival')), 'prune removed a fresh arrival');
 });
 
 // --- the early stop of the age scan ---

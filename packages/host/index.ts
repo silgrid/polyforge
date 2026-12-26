@@ -6,6 +6,7 @@ export {
   type AgyManifest, type AgyInstallerOptions, type AgyTimeouts, type AgyInstaller,
 } from './src/agy-install.ts';
 export { createGitIdentity } from './src/git-identity.ts';
+export { startDailyCleaning } from './src/daily-cleaning.ts';
 export { createHostHealth } from './src/host-health.ts';
 export { hostMemoryIntervalMs, memoryLimitMiB, oomKillCount, selfCgroupPath, watchHostMemory, type HostMemoryFrame } from './src/host-memory.ts';
 export { startResourceSampler } from './src/host-resource-history.ts';

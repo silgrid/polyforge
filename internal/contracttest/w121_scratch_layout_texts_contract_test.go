@@ -48,6 +48,7 @@ func TestScratchLayoutSourceDrift(t *testing.T) {
 		"`scratch/raw/` — raw data",
 		"scratch/tasks/",
 		"scratch/sessions/",
+		"scratch/keep/",
 		"kept 3 days",
 		"kept 14 days",
 		"no loose file at its top level",

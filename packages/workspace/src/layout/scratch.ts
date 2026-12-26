@@ -25,7 +25,7 @@ import { byteText, diagnosticString } from '@polyforge/kernel';
 import { codeOf, diskBytes, layoutEntries, layoutError, missing } from './entries.ts';
 import { join, relative, isAbsolute } from 'node:path';
 import {
-  RawMaxAge, ScratchDir, ScratchRawDir, ScratchSessionsDir, ScratchTasksDir, SessionsMaxAge, TasksMaxAge, ensureScratchAsync,
+  RawMaxAge, ScratchDir, ScratchKeepDir, ScratchRawDir, ScratchSessionsDir, ScratchTasksDir, SessionsMaxAge, TasksMaxAge, ensureScratchAsync,
 } from './workspace.ts';
 
 /** Go's zero time.Time (0001-01-01T00:00:00Z) as Unix nanoseconds. */
@@ -49,16 +49,11 @@ export interface ScratchReport {
   skipped: string[];
 }
 
-/** changeTime (ctime_linux.go / ctime_other.go): the inode change time on linux, the zero time elsewhere. */
-function changeTime(st: fs.BigIntStats): bigint {
-  return process.platform === 'linux' ? st.ctimeNs : ZeroTimeNs;
-}
-
 /**
- * Go's ChangeTime variable: a seam only so tests — which cannot backdate a
+ * The inode change time, a seam only so tests — which cannot backdate a
  * ctime — can judge by mtime alone (return ZeroTimeNs).
  */
-export const scratchSeams: { changeTime: (st: fs.BigIntStats) => bigint } = { changeTime };
+export const scratchSeams: { changeTime: (st: fs.BigIntStats) => bigint } = { changeTime: (st) => st.ctimeNs };
 
 /** scratch/'s one category table: each fixed subdirectory and how long one of its batches is kept (ns). */
 const scratchCategories: readonly { dir: string; age: bigint }[] = [
@@ -99,8 +94,9 @@ function sortBytes(list: string[]): string[] {
 /**
  * scratch answers — and, with prune, removes — the scratch/ batches past
  * their category's retention at nowNs. A category's immediate
- * subdirectory is one batch; every entry outside the categories is a
- * stray, reported only, at any age, never removed. A batch is judged by
+ * subdirectory is one batch; every entry outside the categories but the
+ * directory keep/, which is never entered, is a stray, reported only, at
+ * any age, never removed. A batch is judged by
  * the newest change of its whole subtree — the later of mtime and ctime of
  * every path under it, symlinks not followed — and is stale strictly
  * before its category's cutoff (a batch exactly at the boundary stays).
@@ -117,6 +113,7 @@ export function scratch(root: string, nowNs: bigint, prune: boolean): ScratchRep
   const anchor = openAnchor(dir);
   for (const e of entries) {
     const name = e.name;
+    if (name === ScratchKeepDir && e.dirent.isDirectory()) continue;
     const age = categoryAge(name);
     if (age < 0n || !e.dirent.isDirectory()) {
       // a loose file or an unknown directory at the top level, or a
