@@ -23,7 +23,8 @@ test('a long description is cut and its time stays whole', async ({ page, reques
   const working = line(page);
   await expect(working).toContainText('正在运行：把整个安卓应用从干净目录重新打一遍并核对所有签名与渠道包');
   const detail = working.locator('.session-working-detail');
-  await expect(detail).toHaveText('2 分 5 秒');
+  await expect(detail).toContainText('2 分 5 秒');
+  await expect(working).toContainText(' · 2 分 5 秒');
   // The description is cut with an ellipsis; the line stays one line.
   const label = working.locator('span').first();
   expect(await label.evaluate(el => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow)).toBe('ellipsis');

@@ -30,7 +30,7 @@ test('a running command is named by its description and its time goes on', async
   });
   await expect(line(page)).toContainText('正在运行：从干净目录重打安卓包');
   await expect(line(page)).not.toContainText('build-android.sh');
-  await expect(line(page)).toContainText('1 分 20 秒');
+  await expect(line(page)).toContainText(' · 1 分 20 秒');
   // The time is counted from the start event's startedAt and keeps going.
   await expect.poll(async () => (await line(page).textContent()) ?? '', { timeout: 5_000 }).toMatch(/1 分 2[12] 秒/);
   await endCall(request, 1, 'Bash');
@@ -121,6 +121,37 @@ test('a background sub-agent is not what the turn waits for', async ({ page, req
   await expect(line(page)).toContainText('正在回复');
   await expect(line(page)).not.toContainText('正在等子 Agent');
   await expect(line(page)).not.toContainText('Agent');
+});
+
+test('a replayed background sub-agent is not waited for, while a foreground one is', async ({ page, request }) => {
+  await open(page, /^Pi 历史/);
+  await send(page, '后台核对');
+  // What a watch that joins later receives for a background sub-agent whose call already ended: its call's start and
+  // the sub-agent's snapshot, and no end event.
+  const agentKey = '00000000-0000-4000-8000-000000000719';
+  const agent = { toolCallId: 'f1-agent', toolName: 'Agent', toolKey: agentKey };
+  const startedAt = Date.now() - 300_000;
+  await emit(request, 'seed-pi', { type: 'tool_execution_start', ...agent,
+    args: { description: '后台复核', prompt: 'Check.', run_in_background: true }, startedAt });
+  await emit(request, 'seed-pi', { type: 'subagent_update', ...agent,
+    agent: { status: 'running', toolCount: 0, tools: [], background: true, agentId: 'agent-9', startedAt } });
+  expect((await request.post('/__fixture/background', { data: { id: 'seed-pi', task: { taskId: 'agent-9', kind: 'agent', label: '后台复核',
+    status: 'running', toolKey: agentKey, startedAt } } })).ok()).toBe(true);
+  // It is not named as what the turn waits for, even while another call runs: not counted in 等 N 项 either.
+  await emit(request, 'seed-pi', { type: 'tool_execution_start', ...call(1, 'Read', { file_path: 'src/app.ts' }, { startedAt: Date.now() - 1_000 }) });
+  await expect(line(page)).toContainText('正在读取：src/app.ts');
+  await expect(line(page)).not.toContainText('正在等子 Agent');
+  await expect(line(page)).not.toContainText('等 2 项');
+  await endCall(request, 1, 'Read');
+  await expect(line(page)).not.toContainText('正在等子 Agent');
+  // A foreground sub-agent replayed the same way (its call is still running) is what the turn waits for.
+  const frontKey = '00000000-0000-4000-8000-000000000720';
+  const front = { toolCallId: 'f1-front', toolName: 'Agent', toolKey: frontKey };
+  const frontAt = Date.now() - 80_000;
+  await emit(request, 'seed-pi', { type: 'tool_execution_start', ...front, args: { description: '前台核对', prompt: 'Check.' }, startedAt: frontAt });
+  await emit(request, 'seed-pi', { type: 'subagent_update', ...front,
+    agent: { status: 'running', toolCount: 0, tools: [], agentId: 'agent-10', startedAt: frontAt } });
+  await expect(line(page)).toContainText('正在等子 Agent：前台核对');
 });
 
 test('a retry shows no time', async ({ page, request }) => {

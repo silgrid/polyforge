@@ -115,6 +115,7 @@ test('stopped in its last round before an answer, the turn reads as it ran — t
   for (const pass of ['live', 'reload']) {
     if (pass === 'reload') await reopen(page);
     await expect.poll(() => order(page), { message: pass }).toEqual(wakeOrder(hostReplay));
+    await expect(wakeLine(page)).toHaveAccessibleName(wakeLabel);
     await expect(fold(page)).toHaveAccessibleName(runningLabel);
     await expect(fold(page)).toHaveAttribute('aria-expanded', 'false');
     await wakeLine(page).click();

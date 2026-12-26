@@ -706,6 +706,20 @@ test('a turn background work wakes shows its notice row as it starts, before the
   await thread(page).locator('.session-process-toggle').last().click();
   await expect(notice).toHaveCount(1);
   await expect(thread(page).getByText('流式回答完成')).toHaveCount(2);
+  // Woken again and stopped before an answer: ended, the wake folds under one line named by the notice's own words
+  // (parseNotice does not read it); opened, the notice row is there once.
+  expect((await request.post('/__fixture/emit', { data: { id: 'seed-pi', event: { type: 'agent_start' },
+    history: { role: 'notice', source: 'background_task', content: [{ type: 'text', text }] } } })).ok()).toBe(true);
+  await expect(page.locator('.session-state [role=status]')).toHaveText('运行中');
+  await page.getByRole('button', { name: '停止', exact: true }).click();
+  await expect(page.locator('.session-state [role=status]')).not.toHaveText('运行中');
+  const wake = page.locator('.session-process[data-wake]');
+  await expect(wake.locator('.session-process-toggle')).toHaveAccessibleName(
+    /^过程详情：\s*后台任务 build 已结束（退出码 0），输出见 bg_output。$/);
+  await expect(wake.locator('.session-notice-row')).toHaveCount(0);
+  await wake.locator('.session-process-toggle').click();
+  await expect(wake.locator('.session-notice-row')).toHaveCount(1);
+  await expect(wake.locator('.session-notice-row')).toHaveText(`后台任务：${text}`);
 });
 
 test('a page that joins a woken turn already running shows its notice row as it joins, not when the turn ends', async ({ page, request }) => {
