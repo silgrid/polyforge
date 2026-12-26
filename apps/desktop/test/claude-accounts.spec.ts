@@ -1,6 +1,6 @@
 // carries: packages/ui/src/session/HarnessAccount.tsx, packages/ui/src/session/HarnessQuota.tsx, packages/ui/src/session/harness-quota.css, packages/ui/src/session/account-client.ts, packages/ui/src/settings/settings/SettingsModels.tsx, packages/ui/src/settings/settings/ConnectionForm.tsx, packages/ui/src/kit/RailMenu.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/session-turns.ts, packages/contract/src/harness-account.ts
 import { expect, test } from '@playwright/test';
-import { link, main, openAccounts, serveAccounts, used, work } from './claude-accounts-fixture.ts';
+import { expectApart, link, main, openAccounts, serveAccounts, used, work } from './claude-accounts-fixture.ts';
 import { expectFits, meter } from './harness-quota-fixture.ts';
 import { fold, open, routeHistory, thread } from './session-quiet.ts';
 import type { Row } from './session-quiet.ts';
@@ -23,6 +23,24 @@ test('one account alone reads as before, with 添加账号 beside 添加连接',
   await expect(auth.locator('summary')).toHaveCount(0);
   await expect(auth.getByText('示例团队（研发）')).toHaveCount(0);
   await expect(auth.locator('.pf-add-bar').getByRole('button')).toHaveText(['添加账号', '添加连接']);
+  await expect(auth.locator('.pf-set-card')).toHaveCount(1);
+});
+
+test('the interval stands apart from the accounts', async ({ page }) => {
+  await serveAccounts(page, { rows: [main, work], inUse: 'gateway', gateway, quotas: { default: used(42, 63), work: used(12, 29) } });
+  const { auth, row } = await openAccounts(page);
+  await expect(row('连接 团队网关').getByText('使用中', { exact: true })).toBeVisible();
+  await expectApart(auth, ['默认账号', '工作账号', '连接 团队网关']);
+  // The gateway's name reads as an account's, 使用中 right after it.
+  const name = (region: string, text: string) => row(region).getByText(text, { exact: true });
+  const type = (region: string, text: string) => name(region, text).evaluate(node => {
+    const { fontWeight, fontSize, color } = getComputedStyle(node);
+    return { fontWeight, fontSize, color };
+  });
+  expect(await type('连接 团队网关', '团队网关')).toEqual(await type('默认账号', '默认账号'));
+  const [title, using] = [(await name('连接 团队网关', '团队网关').boundingBox())!, (await name('连接 团队网关', '使用中').boundingBox())!];
+  expect(using.x - title.x - title.width).toBeGreaterThan(0);
+  expect(using.x - title.x - title.width).toBeLessThanOrEqual(12);
 });
 
 test('two accounts and a gateway: each its own quota, one in use, which can be neither signed out nor removed', async ({ page }) => {
@@ -160,6 +178,28 @@ test('添加账号 names it, then signs in to it; signed in, it waits to be take
   await menu('工作账号', '重新登录');
   await expect(added.getByRole('link', { name: link, exact: true })).toBeVisible();
   await expect(added.getByRole('alert')).toHaveCount(0);
+});
+
+test('a new account\'s quota shows once it signed in', async ({ page }) => {
+  const host = await serveAccounts(page, { quotas: { default: used(42, 63), 'new-1': used(12, 29) } });
+  Object.assign(host, { interval: 0, querying: 'new-1' });
+  const { auth, row } = await openAccounts(page);
+  await auth.getByRole('button', { name: '添加账号', exact: true }).click();
+  await auth.getByRole('textbox', { name: '名字', exact: true }).fill('工作账号');
+  await auth.getByRole('group', { name: '添加账号', exact: true }).getByRole('button', { name: '添加', exact: true }).click();
+  const added = row('工作账号');
+  await added.getByLabel('一次性授权输入', { exact: true }).fill('fixture-code');
+  await added.getByRole('button', { name: '提交', exact: true }).click();
+  await expect(added.getByText('正在查询额度…', { exact: true })).toBeVisible();
+  await expect(meter(row('默认账号'), '每周')).toBeVisible();
+  // Read every 2 seconds meanwhile, not every 15.
+  const reads = host.quotaReads;
+  await expect.poll(() => host.quotaReads, { timeout: 20_000 }).toBeGreaterThanOrEqual(reads + 3);
+  host.querying = undefined;
+  await expect(meter(added, '每周')).toHaveText('每周已用 29%12-28 08:00 重置', { timeout: 20_000 });
+  await expect(added.getByText('正在查询额度…', { exact: true })).toHaveCount(0);
+  await expect(auth.getByText('仅手动刷新', { exact: true })).toBeVisible();
+  expect(host.quotaPosts).toEqual([]);
 });
 
 test('a session says which account a message goes to in a small line before it, outside the fold of the turn before', async ({ page }) => {

@@ -43,7 +43,8 @@ const unread: { id: string } & Partial<AccountEntry> = { id: firstAccount };
  * under way 「提交」 leads.
  *
  * Where the harness keeps several (`several` of harnessFacts), the account alone reads as any other harness's; with a
- * second one or a gateway each is a row by its name, the one in use marked, 「启用」 on the others, the rest in its 「⋯」.
+ * second one or a gateway each is a row by its name, the one in use marked, 「启用」 on the others, the rest in its 「⋯」;
+ * the interval of them all is then a card of its own under theirs.
  * `connections` renders the harness's gateway and what adds one, with how the gateway stands among the accounts;
  * Antigravity has none, and what adds an account stands here.
  */
@@ -85,8 +86,8 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
   const removing = useConfirmAction<string>();
   /** The account, or the gateway, a first switch would go to. */
   const warning = useConfirmAction<string>();
-  const anySignedIn = Boolean(listed?.accounts.some(({ state }) => state === 'signed-in'));
-  const quota = useHarnessQuota(harness, enabled && active && anySignedIn, `${revision}/${pageRevision}`);
+  const signedInIds = (listed?.accounts ?? []).filter(({ state }) => state === 'signed-in').map(({ id }) => id);
+  const quota = useHarnessQuota(harness, enabled && active && signedInIds.length > 0, `${revision}/${pageRevision}`, signedInIds);
 
   function accept(status: SignInStatus) {
     sessionRef.current = status;
@@ -327,7 +328,9 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
   const adding = several && listed && <Add label="添加账号" values={{ name: '' }} disabled={!enabled || locked} onSave={draft => add(draft.name)}>
     <GroupField name="name" label="名字" placeholder="例如 工作账号" layout={phone ? undefined : 'bare'} maxLength={60} validate={nameCheck} />
   </Add>;
+  const apart = many && signedInIds.length > 0 && quota.quota?.supported;
   return <>
+    <div className={apart ? 'pf-set-group pf-set-card' : undefined}>
     {rows.map(block)}
     {gateway?.manual && <section className="pf-set-block pf-settings-account" data-row aria-label={gateway.name}>
       <div className="pf-settings-harness-line">
@@ -339,8 +342,9 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
       </div>
       {gatewayUse?.note}
     </section>}
-    {many && anySignedIn && quota.quota && <div className="pf-set-block pf-settings-account pf-quota-shared">{interval(refreshQuota)}{quotaError}</div>}
     {!agy ? connections?.(gatewayUse, adding) : adding && (phone ? <SettingBlock>{adding}</SettingBlock> : <div className="pf-add-bar">{adding}</div>)}
+    </div>
+    {apart && <div className="pf-set-card pf-set-block pf-settings-account pf-quota-shared">{interval(refreshQuota)}{quotaError}</div>}
     <ConfirmActionDialog action={removing} title={`移除「${nameOf(removing.subject)}」？`} confirmLabel="移除" points={['只从列表里摘掉，不退出登录，也不删数据。', '想再用它，要重新添加并登录。']}
       onConfirm={id => send({ action: 'remove', account: id })} />
     <ConfirmActionDialog action={warning} title={`改用「${nameOf(warning.subject)}」？`} confirmLabel="启用" danger={false}

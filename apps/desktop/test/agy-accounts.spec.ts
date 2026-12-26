@@ -1,7 +1,7 @@
 // carries: packages/ui/src/session/HarnessAccount.tsx, packages/ui/src/session/HarnessQuota.tsx, packages/ui/src/session/harness-quota.css, packages/ui/src/session/account-client.ts, packages/contract/src/candidate.ts, packages/contract/src/harness-account.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { agyUsed, link, main, openAccounts, serveAccounts, work } from './claude-accounts-fixture.ts';
+import { agyUsed, expectApart, link, main, openAccounts, serveAccounts, work } from './claude-accounts-fixture.ts';
 import { expectFits, meter } from './harness-quota-fixture.ts';
 
 // 设置 › Harness › Antigravity › 授权状态 with several accounts: Claude Code's rows (claude-accounts.spec.ts), no gateway.
@@ -37,6 +37,7 @@ test('an Antigravity account is added, signed in to, renamed, signed out and rem
   await expect(meter(added, 'Claude and GPT models 每周')).toHaveText('Claude and GPT models 每周已用 0%12:45 重置');
   await expect(meter(row('默认账号'), 'Claude and GPT models 每周')).toHaveText('Claude and GPT models 每周已用 63%12:45 重置');
   for (const name of ['默认账号', '工作账号']) await expectFits(row(name));
+  await expectApart(auth, ['默认账号', '工作账号']);
   // The one in use is switched away from first.
   await row('默认账号').locator('summary').click();
   await expect(row('默认账号').getByRole('menuitem')).toHaveText(['改名', '重新登录']);
