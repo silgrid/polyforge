@@ -6,6 +6,7 @@ import { basename, dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { Guard, Slots } from '../../src/guard/index.ts';
 import { runTools } from '../../src/tools/index.ts';
+import { dropRepos } from '../../src/station/completion.ts';
 
 const wi = 'wi_sample';
 function git(cwd: string, ...args: string[]) {
@@ -244,4 +245,26 @@ test('a start clears a half clone, but never the repositories of a run that was 
   rmSync(join(a.dir, 'claim.json'));
   await station('a').start().catch(() => {});
   assert.equal(readFileSync(work, 'utf8'), 'unpublished');
+});
+
+test('a start finishes the removal a stop cut off', async t => {
+  const { remote, station } = fixture(t);
+  const a = station('a');
+  await a.start();
+  await a.guard.apply(wi, { kind: 'decision', action: 'done', why: 'finished' }, a.guard.get(wi));
+  await a.guard.close();
+  const repos = dirname(a.repo);
+  renameSync(a.repo, join(repos, '.demo.removed'));
+  mkdirSync(join(repos, '.other.removed/src'), { recursive: true });
+  writeFileSync(join(repos, '.other.removed/src/file'), 'half deleted');
+  writeFileSync(join(a.dir, 'artifacts/late'), 'x');
+  const next = station('a');
+  let dropped: Promise<void> | undefined;
+  next.guard.onProgress(run => { if (run.status === 'done') dropped = dropRepos(a.dir, line => next.log.push(line)); });
+  await next.guard.recover();
+  assert.equal(git(remote, 'show', 'main:artifacts/late'), 'x', next.log.join('\n'));
+  assert.doesNotMatch(git(remote, 'ls-tree', '-r', '--name-only', 'main'), /repos|removed/);
+  await dropped;
+  assert.equal(existsSync(repos), false);
+  assert.deepEqual(next.log.filter(line => /repos/.test(line)), []);
 });

@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Guard, Slots, runTools } from '@polyforge/execution';
+import { git, world } from './world.ts';
 
 test('a stamped handoff wakes the butler; a decision consumes its round once', async t => {
   const root = mkdtempSync(join(tmpdir(), 'run-'));
@@ -43,4 +44,20 @@ test('a stamped handoff wakes the butler; a decision consumes its round once', a
   await guard.apply('W2', { kind: 'step.started', step: 'note', session: 's2' });
   const accepted = await tools.call({ kind: 'step', wi: 'W2', session: 's2' }, '/step/handoff', { status: 'done', body: '---\nverdict: accept\n---\nok' });
   assert.equal(accepted.header.verdict, 'accept');
+});
+
+test('run show answers without the repositories', async t => {
+  const w = world(t, { format: 1, summary: 'Work', lane: 'demo', steps: [{ id: 'work', run: 'session', brief: 'step.md' }] });
+  const claim = w.options.claim!;
+  w.options.claim = async wi => ({ ...await claim(wi), repos: ['r', 's'].map(name => ({ name, source: w.remote, target: 'main', branch: 'task' })) });
+  await w.start();
+  const heads = async () => (await w.tools.call(w.owner, '/run/show', { wi: w.wi })).heads;
+  const head = git(w.repo, 'rev-parse', 'HEAD');
+  assert.deepEqual(Object.keys(await heads()), ['r', 's']);
+  renameSync(join(w.dir, 'repos/s'), join(w.dir, 'repos/.s.removed'));
+  assert.deepEqual(await heads(), { r: { head, clean: true } });
+  renameSync(w.repo, join(w.dir, 'repos/.r.removed'));
+  assert.deepEqual(await heads(), {});
+  rmSync(join(w.dir, 'repos'), { recursive: true });
+  assert.deepEqual(await heads(), {});
 });

@@ -12,7 +12,7 @@
 // 14 days; the station answers GET /status and names no job for it; and,
 // for a capsule, no task-repo clone under repos/ carries an uncommitted
 // change or a commit neither its own nor the workspace's .repo/<name>
-// remote-tracking refs carry — such a capsule is kept whole, with the work
+// remote-tracking refs carry (unpushedWork) — such a capsule is kept whole, with the work
 // item's git dirs. aihub unreachable, an unknown work item or an unreadable
 // entry is "unknown": counted, never deleted. The station down prunes
 // nothing. Local facts come first, so the run reads only what a verdict
@@ -20,13 +20,13 @@
 // a terminal work item's entry is walked.
 
 import { existsSync, lstatSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { AihubClient } from '@polyforge/hub';
-import { CapsuleJSON, DirArtifacts, DirRepos, CapsuleIdentity as Identity, projectOfRef } from '@polyforge/contract/host';
+import { CapsuleJSON, DirArtifacts, CapsuleIdentity as Identity, projectOfRef } from '@polyforge/contract/host';
 import { decode, wistatus } from '../../../../contract/index.ts';
-import { isRepoClone, repoCloneDir } from '@polyforge/workspace';
+import { unpushedWork } from '@polyforge/workspace';
 import { missing, pathError, readDir, walkDir } from './gofs.ts';
-import { ownsCapsule, proxyClient, type DoctorRun, type Env } from './ladder.ts';
+import { ownsCapsule, proxyClient, type DoctorRun } from './ladder.ts';
 import { probeGit } from './proc.ts';
 import { capRows, fmtSize, startStation, type Row } from './report.ts';
 
@@ -317,61 +317,6 @@ export async function workItemStates(client: AihubClient, projects: readonly str
   return states;
 }
 
-/**
- * Go sceneHoldsUnmergedWork: why a capsule must not be pruned — one of its
- * task-repo clones carries an uncommitted change or a commit no fresh
- * remote-tracking ref carries; an unreadable repos/ or clone keeps it too.
- */
-export async function sceneHoldsUnmergedWork(env: Env, capsuleDir: string): Promise<{ reason: string; keep: boolean }> {
-  const reposDir = join(capsuleDir, DirRepos);
-  let entries;
-  try {
-    entries = readDir(reposDir);
-  } catch (e) {
-    if (missing(e)) return { reason: '', keep: false };
-    return { reason: 'repos/ unreadable: ' + (e as Error).message, keep: true };
-  }
-  // <ws>/capsules/<name>: <ws>/.repo/<name> is the clone the workspace keeps fetched
-  const ws = dirname(dirname(capsuleDir));
-  for (const e of entries) {
-    if (!e.isDir) continue;
-    const clone = join(reposDir, e.name);
-    if (!isRepoClone(clone)) continue;
-    const r = await cloneHoldsUnmergedWork(env, clone, repoCloneDir(ws, e.name));
-    if (r.keep) return { reason: e.name + ': ' + r.reason, keep: true };
-  }
-  return { reason: '', keep: false };
-}
-
-/** Go cloneHoldsUnmergedWork: why one task-repo clone must not be pruned (read-only, no fetch). */
-async function cloneHoldsUnmergedWork(env: Env, clone: string, upstream: string): Promise<{ reason: string; keep: boolean }> {
-  let dirty: string;
-  try {
-    dirty = await probeGit(env, clone, 'status', '--porcelain');
-  } catch (e) {
-    return { reason: (e as Error).message, keep: true };
-  }
-  if (dirty.trim() !== '') return { reason: 'uncommitted changes', keep: true };
-  let unpushed: string;
-  try {
-    unpushed = await probeGit(env, clone, 'rev-list', '--all', '--not', '--remotes');
-  } catch (e) {
-    return { reason: (e as Error).message, keep: true };
-  }
-  const shas = unpushed.split(/\s+/).filter((s) => s !== '');
-  if (shas.length === 0) return { reason: '', keep: false };
-  let left: string;
-  try {
-    left = await probeGit(env, upstream, 'rev-list', '--count', ...shas, '--not', '--remotes');
-  } catch (e) {
-    return { reason: 'commits on no remote-tracking ref (unreadable fresher .repo view: ' + (e as Error).message + ')', keep: true };
-  }
-  const t = left.trim();
-  const n = /^[+-]?[0-9]+$/.test(t) ? Number(t) : NaN;
-  if (Number.isNaN(n) || n > 0) return { reason: 'commits on no remote-tracking ref', keep: true };
-  return { reason: '', keep: false };
-}
-
 /** The live job set of a run's status. */
 export function liveJobs(r: DoctorRun): Set<string> {
   return new Set(r.status.jobs.map((j) => j.work_item_id));
@@ -417,11 +362,11 @@ export async function capsuleRetentionCheck(r: DoctorRun, dataDir: string, now: 
   for (let i = 0; i < dirs.length; i++) {
     if (classes[i] !== retReclaimable && classes[i] !== retRetired) continue;
     const d = dirs[i]!;
-    const h = await sceneHoldsUnmergedWork(r.env, d.path);
-    if (h.keep) {
+    const reason = await unpushedWork(d.path, (dir, ...args) => probeGit(r.env, dir, ...args));
+    if (reason !== '') {
       classes[i] = retRetained;
-      keptScene.set(d.wi, h.reason);
-      kept.push(d.path + ' (' + h.reason + ')');
+      keptScene.set(d.wi, reason);
+      kept.push(d.path + ' (' + reason + ')');
     }
   }
   for (let i = 0; i < dirs.length; i++) {

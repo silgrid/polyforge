@@ -131,6 +131,23 @@ test('human mode waits and checks merged contents instead of calling merge', asy
   assert.equal(f.merges(), 0);
 });
 
+test('a merge leaves the target branch fetched', async t => {
+  const f = forge(), w = world(t, header, { forge: f.service });
+  const { tools, wi, owner, repo, remote } = w;
+  await w.start();
+  save(repo, 'work', 'done'); const head = commit(repo);
+  await tools.call(owner, '/run/sync', { wi });
+  await tools.call(owner, '/run/publish', { wi });
+  f.service.merge = async () => {
+    git(remote, 'fetch', '-q', repo, 'task');
+    git(remote, 'merge', '-q', '--no-ff', '-m', 'landing', 'FETCH_HEAD');
+    return { commit: git(remote, 'rev-parse', 'HEAD') };
+  };
+  const { status, repos } = await tools.call(owner, '/run/merge', { wi, heads: { r: head } });
+  assert.equal(status, 'merged');
+  assert.equal(git(repo, 'rev-parse', 'refs/remotes/origin/main'), repos[0].commit);
+});
+
 test('merge gives the forge a bounded deadline and abort signal, and never merges when the landing lock is lost after waiting', async t => {
   const f = forge(), w = world(t, header, { forge: f.service });
   await w.start();
