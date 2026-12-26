@@ -110,9 +110,9 @@ test('the candidate card is compact, shows version and channel, and leaves no em
   await setup(page, { check: { ok: true, prepared } });
   const view = card(page, '主机有新版本');
   await expect(view).toBeVisible();
-  await expect(view.locator('h2')).toHaveText('主机有新版本');
-  await expect(view.getByText('更新会暂停并重启主机服务。', { exact: true })).toBeVisible();
-  await expect(view.locator('.native-host-update-summary')).toHaveText('可更新至 0.3.0-rc.6（rc 频道）');
+  await expect(view.locator('h2')).toHaveText('主机可更新');
+  await expect(view.getByText('更新会重启主机服务', { exact: true })).toBeVisible();
+  await expect(view.locator('.native-host-update-summary')).toHaveText('0.3.0-rc.6 · rc 频道');
   await expect(view.locator('.native-host-update-status')).toHaveCount(0);
   await expect(view.getByRole('button', { name: '稍后' })).toBeVisible();
   await expect(view.getByRole('button', { name: '更新' })).toBeVisible();
@@ -124,6 +124,20 @@ test('the candidate card is compact, shows version and channel, and leaves no em
   await view.getByRole('button', { name: '稍后' }).click();
   await expect(view).toHaveCount(0);
 });
+test('each type size is one pixel smaller and follows the interface scale', async ({ page }) => {
+  await setup(page, { check: { ok: true, prepared }, start: { ok: false, message: '主机忙' } });
+  const view = card(page, '主机有新版本');
+  await expect(view).toBeVisible();
+  await view.getByRole('button', { name: '更新', exact: true }).click();
+  await expect(view.locator('.native-host-update-status')).toHaveText('主机忙');
+  const sizes = () => view.evaluate(element => {
+    const px = (selector: string) => parseFloat(getComputedStyle(element.querySelector(selector)!).fontSize);
+    return { title: px('h2'), summary: px('.native-host-update-summary'), body: px('p:not([class])'), status: px('.native-host-update-status'), button: px('button') };
+  });
+  expect(await sizes()).toEqual({ title: 13, summary: 12, body: 12, status: 11, button: 12 });
+  await page.evaluate(() => document.documentElement.style.setProperty('--pf-ui-scale', '1.5'));
+  expect(await sizes()).toEqual({ title: 19.5, summary: 18, body: 18, status: 16.5, button: 18 });
+});
 test('pending start shows immediate indeterminate feedback until progress takes over', async ({ page }) => {
   const start = Promise.withResolvers<Reply>();
   const { calls } = await setup(page, { check: { ok: true, prepared }, start: start.promise });
@@ -131,17 +145,17 @@ test('pending start shows immediate indeterminate feedback until progress takes 
     button.click(); button.click();
     return new Promise<string>(resolve => requestAnimationFrame(() => resolve(document.body.innerText)));
   });
-  expect(firstFrame).toContain('正在启动更新…');
+  expect(firstFrame).toContain('正在启动…');
   const bar = page.getByRole('progressbar');
   await expect(bar).toBeVisible();
   await expect(bar).not.toHaveAttribute('aria-valuenow');
   await expect(page.getByRole('button')).toHaveCount(0);
   await page.clock.fastForward(2000);
-  await expect(page.getByText('正在启动更新…')).toBeVisible();
+  await expect(page.getByText('正在启动…')).toBeVisible();
   await expect(bar).toBeVisible();
   await expect.poll(() => calls.filter(action => action === 'start')).toEqual(['start']);
   start.resolve({ ok: true });
-  await expect(page.getByText('主机正在更新')).toBeVisible();
+  await expect(page.getByText('更新中')).toBeVisible();
   await expect(bar).toHaveAttribute('aria-valuenow', String(1 / 11));
   expect(calls.filter(action => action === 'start')).toHaveLength(1);
 });
@@ -155,15 +169,15 @@ test('failed start restores the candidate despite a late check and allows retry'
   await page.clock.fastForward(300000);
   await expect.poll(() => calls.filter(a => a === 'check').length).toBe(2);
   await update.click();
-  await expect(page.getByText('正在启动更新…')).toBeVisible();
+  await expect(page.getByText('正在启动…')).toBeVisible();
   check.resolve({ ok: true, prepared: null });
   start.resolve({ ok: false, message: '主机忙' });
   await expect(page.getByRole('status')).toHaveText('主机忙');
-  await expect(page.getByText('可更新至 0.3.0-rc.6（rc 频道）')).toBeVisible();
+  await expect(page.getByText('0.3.0-rc.6 · rc 频道')).toBeVisible();
   await expect(page.getByRole('button', { name: '稍后' })).toBeVisible();
   options.start = Promise.resolve({ ok: true });
   await update.click();
-  await expect(page.getByText('主机正在更新')).toBeVisible();
+  await expect(page.getByText('更新中')).toBeVisible();
   expect(calls.filter(a => a === 'start')).toHaveLength(2);
 });
 test('failed start without a message shows the fallback even for cancelled', async ({ page }) => {
@@ -175,7 +189,7 @@ test('the running card shows step, verification wording and bar, then the commit
   await setup(page, { initialPoll: { ok: true, progress: { status: 'running', events: [{ step: 'verify', ev: 'wait', detail: 'stable-ms-remaining=2500' }] } }, polls: [committed] });
   const view = card(page, '主机更新');
   await expect(view).toBeVisible();
-  await expect(view.locator('h2')).toHaveText('主机正在更新');
+  await expect(view.locator('h2')).toHaveText('更新中');
   await expect(view.locator('.native-host-update-summary')).toHaveText('正在确认新版本运行正常…');
   await expect(view.getByRole('progressbar', { name: '主机更新进度' })).toHaveAttribute('aria-valuenow', String(10 / 11));
   await expect(view.locator('.native-host-update-status')).toHaveCount(0);
@@ -237,7 +251,7 @@ for (const status of ['committed', 'rolled-back', 'failed']) {
     expect(await reloads(page)).toBe(0); expect(await flushCalls(page)).toEqual([]);
   });
 }
-for (const [status, text] of [['rolled-back', '更新未完成，主机已回到原版本。'], ['failed', '更新失败，请在主机管理里查看步骤。']] as const) {
+for (const [status, text] of [['rolled-back', '更新未完成，已回到原版本。'], ['failed', '更新失败，请到主机管理查看步骤。']] as const) {
   test(`a tracked upgrade ending ${status} shows its terminal text and does not reload`, async ({ page }) => {
     await setup(page, { initialPoll: running, polls: [{ ok: true, progress: { status, events: [] } }] });
     await expect(card(page, '主机更新')).toBeVisible();
@@ -322,7 +336,7 @@ test('a slow initial poll returning running after blocked committed keeps termin
   await page.clock.fastForward(2000);
   await expect(page.getByText('主机已更新。')).toBeVisible(); await expect(page.getByText(/文件栏.*手动刷新/)).toBeVisible();
   release(running);
-  await expect(page.getByText('主机正在更新')).toHaveCount(0);
+  await expect(page.getByText('更新中')).toHaveCount(0);
   await expect(page.getByText('主机已更新。')).toBeVisible(); await expect(page.getByText(/文件栏.*手动刷新/)).toBeVisible();
   expect(await reloads(page)).toBe(0); await control(page, 'setDirty', 'files', false);
   await page.getByRole('button', { name: '手动刷新' }).click(); await expect.poll(() => reloads(page)).toBe(1);
@@ -403,7 +417,7 @@ test('local host: an update that ended before the page read it still shows its e
   await expect.poll(() => reloads(page)).toBe(1);
 });
 for (const [status, reason, text] of [['failed', '更新失败：主机启动后迟迟没有就绪', '更新失败：主机启动后迟迟没有就绪'],
-  ['rolled-back', undefined, '更新未完成，主机已回到原版本。']] as const) {
+  ['rolled-back', undefined, '更新未完成，已回到原版本。']] as const) {
   test(`local host: an update that ends ${status} says so without a refresh, and the next one takes its place`, async ({ page }) => {
     const { queue } = await setup(page, { menu: true, initialPoll: local('running'), polls: [local(status, reason ? { reason } : {})] });
     await expect(card(page, '主机更新')).toBeVisible();
