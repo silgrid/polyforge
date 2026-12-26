@@ -73,13 +73,26 @@ function turned(jpeg: Buffer): Buffer {
 const reddish = ([red, , blue]: number[]) => red > 150 && blue < 90;
 const bluish = ([red, , blue]: number[]) => blue > 150 && red < 90;
 
-test('a wide picture comes down to 2048 px as WebP, proportions kept', async ({ page }) => {
-  const bytes = await draw(page, 3000, 1500, 'image/png', { grain: 24 });
+test('a picture over 2048 × 2048 pixels in all comes down to that many as WebP, proportions kept', async ({ page }) => {
+  const bytes = await draw(page, 4000, 2000, 'image/png', { grain: 24 });
   const result = await shrink(page, { name: '截图.png', type: 'image/png', bytes });
-  expect(result).toMatchObject({ width: 2048, height: 1024, image: { mimeType: 'image/webp', name: '截图.png' } });
+  expect(result).toMatchObject({ width: 2896, height: 1448, image: { mimeType: 'image/webp', name: '截图.png' } });
   expect(result.image!.size).toBe(result.bytes);
   expect(result.bytes!).toBeLessThan(bytes.length / 4);
   expect(bluish(result.left!) && reddish(result.right!)).toBe(true);
+});
+
+test('a phone\'s long screenshot keeps a width its text reads at', async ({ page }) => {
+  const bytes = await draw(page, 1081, 7875, 'image/png', { grain: 24 });
+  expect(await shrink(page, { name: '长截图.png', type: 'image/png', bytes }))
+    .toMatchObject({ width: 759, height: 5528, image: { mimeType: 'image/webp' } });
+});
+
+test('a picture longer than a WebP can be is written as a JPEG', async ({ page }) => {
+  const bytes = await draw(page, 100, 17000, 'image/png', { grain: 24 });
+  expect(bytes.length).toBeGreaterThan(500 * 1024);
+  expect(await shrink(page, { name: 'a.png', type: 'image/png', bytes }))
+    .toMatchObject({ width: 100, height: 17000, image: { mimeType: 'image/jpeg' } });
 });
 
 test('a file over 500 KB is written again at its own size', async ({ page }) => {
@@ -97,10 +110,10 @@ test('a small picture goes as it is', async ({ page }) => {
 });
 
 test('a picture whose smaller copy would be the larger file goes as it is', async ({ page }) => {
-  // Written once at a low quality already: at the copy's own, even 2048 px of its grain take more.
-  const bytes = await draw(page, 2400, 1200, 'image/jpeg', { grain: 90, quality: 0.2 });
+  // Written once at a low quality already: at the copy's own, its grain takes more even scaled down.
+  const bytes = await draw(page, 3000, 1500, 'image/jpeg', { grain: 90, quality: 0.2 });
   expect(await shrink(page, { name: 'a.jpg', type: 'image/jpeg', bytes }))
-    .toMatchObject({ kept: true, width: 2400, image: { mimeType: 'image/jpeg', size: bytes.length } });
+    .toMatchObject({ kept: true, width: 3000, image: { mimeType: 'image/jpeg', size: bytes.length } });
 });
 
 test('without WebP the copy is a JPEG, white where the picture is see-through', async ({ page }) => {
@@ -112,7 +125,7 @@ test('without WebP the copy is a JPEG, white where the picture is see-through', 
     };
   });
   const picture = await shrink(page, { name: 'a.png', type: 'image/png', bytes: await draw(page, 3000, 1500, 'image/png', { grain: 24 }) });
-  expect(picture).toMatchObject({ width: 2048, height: 1024, image: { mimeType: 'image/jpeg' } });
+  expect(picture).toMatchObject({ width: 2896, height: 1448, image: { mimeType: 'image/jpeg' } });
   // Nearly transparent grain: a large PNG that a JPEG without a white ground would turn black.
   const clear = await shrink(page, { name: 'b.png', type: 'image/png', bytes: await draw(page, 3000, 1500, 'image/png', { grain: 6, clear: true }) });
   expect(clear.image!.mimeType).toBe('image/jpeg');
@@ -132,7 +145,7 @@ test('a GIF is never written again, whatever its size', async ({ page }) => {
 test('a photo a phone took upright stays upright', async ({ page }) => {
   const bytes = turned(await draw(page, 3000, 1500, 'image/jpeg', { grain: 24 }));
   const result = await shrink(page, { name: 'photo.jpg', type: 'image/jpeg', bytes });
-  expect(result).toMatchObject({ width: 1024, height: 2048, image: { mimeType: 'image/webp' } });
+  expect(result).toMatchObject({ width: 1448, height: 2896, image: { mimeType: 'image/webp' } });
   // Turned a quarter clockwise, the left half is the top one.
   expect(bluish(result.top!) && reddish(result.bottom!)).toBe(true);
 });

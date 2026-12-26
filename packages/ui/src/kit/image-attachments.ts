@@ -55,15 +55,18 @@ export function readBase64(file: Blob): Promise<string> {
 /** An image ready to send; `size` counts the bytes `data` holds. */
 export type PreparedImage = AttachedImage & { size: number; name: string };
 
-// Above either, a picture is written again: small text in a screenshot still reads at this side and quality.
-const longSide = 2048;
+// Above either, a picture is written again: small text in a screenshot still reads at this many pixels and this quality.
+// Pixels in all, not the longer side: a phone's long screenshot keeps its width.
+const mostPixels = 2048 * 2048;
 const plainBytes = 500 * 1024;
 const quality = 0.9;
+// The longest side a WebP can have. Chromium answers a longer canvas with a WebP only that long, not with a failure.
+const webpSide = 16383;
 
 const encode = (canvas: HTMLCanvasElement, type: string) =>
   new Promise<Blob | null>(resolve => canvas.toBlob(resolve, type, quality));
 
-/** The picture at `scale` as WebP, or as JPEG where the browser writes no WebP (it answers a PNG, as Safari does). */
+/** The picture at `scale` as WebP, or as JPEG where there is no WebP: Safari answers a PNG. */
 async function redraw(picture: ImageBitmap, scale: number): Promise<Blob> {
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(picture.width * scale));
@@ -72,7 +75,7 @@ async function redraw(picture: ImageBitmap, scale: number): Promise<Blob> {
   if (!context) throw new Error(readFailed);
   context.imageSmoothingQuality = 'high';
   context.drawImage(picture, 0, 0, canvas.width, canvas.height);
-  let copy = await encode(canvas, 'image/webp');
+  let copy = Math.max(canvas.width, canvas.height) > webpSide ? null : await encode(canvas, 'image/webp');
   if (copy?.type !== 'image/webp') {
     // A JPEG has no transparency: what shows through becomes white, not black.
     context.globalCompositeOperation = 'destination-over';
@@ -99,7 +102,7 @@ export async function shrinkImage(file: File): Promise<PreparedImage> {
     const picture = await createImageBitmap(file).catch(() => {
       throw new Error(`浏览器打不开「${name}」：文件已损坏，或格式不支持。请换成 PNG 或 JPEG。`);
     });
-    const scale = Math.min(1, longSide / Math.max(picture.width, picture.height));
+    const scale = Math.min(1, Math.sqrt(mostPixels / (picture.width * picture.height)));
     if (!type || scale < 1 || file.size > plainBytes) {
       const copy = await redraw(picture, scale);
       if (!type || copy.size < file.size) sent = copy;
