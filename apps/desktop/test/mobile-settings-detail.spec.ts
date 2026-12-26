@@ -10,6 +10,7 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { missed } from './finger-target.ts';
 import { createServer as createVite } from 'vite';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';
@@ -41,9 +42,9 @@ async function level(page: Page, title: string, path: string | undefined, backNa
   else await expect(nav(page)).toBeVisible();
 }
 
-/** What on the page shown sticks out of the content or is under a finger's 44px. */
-function misfits(page: Page, name: string) {
-  return content(page).evaluate((root, name) => {
+/** What on the page shown sticks out of the content or is missed by a finger. */
+async function misfits(page: Page, name: string) {
+  const out = await content(page).evaluate((root, name) => {
     const found: string[] = [];
     const bounds = root.getBoundingClientRect();
     if (root.scrollWidth > root.clientWidth) found.push(`${name}: scrolls sideways`);
@@ -52,12 +53,10 @@ function misfits(page: Page, name: string) {
       if (!rect.width || !element.checkVisibility()) continue;
       const what = `${name}: ${element.tagName.toLowerCase()} "${(element.textContent ?? '').trim().slice(0, 20)}"`;
       if (rect.right > bounds.right + 1 || rect.left < bounds.left - 1) found.push(`${what} sticks out`);
-      if (element.matches('button, select, summary, input:not([type="checkbox"], [type="radio"], [type="range"])') && rect.height < 43.5) {
-        found.push(`${what} is ${Math.round(rect.height)}px`);
-      }
     }
     return found;
   }, name);
+  return [...out, ...await missed(content(page), name)];
 }
 
 const settingsCell = (id: string) => ({ id, name: id, state: 'serving', server: `https://${id}.example.test/`, limit: 0, effectiveLimit: 8,

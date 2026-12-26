@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
+import { button, expectFinger, missed } from './finger-target.ts';
 import { createServer as createVite } from 'vite';
 import type { ViteDevServer } from 'vite';
 // @ts-expect-error The existing workstation fixture is JavaScript.
@@ -531,23 +532,26 @@ test('步骤浮框在 320 宽的手机上：模型的来源写全，不省略', 
   expect(await nextPanel(page).evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 });
 
-test('步骤浮框在手机上占满屏，后面的页面点不到，按钮高 44 px', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 800 });
+test('步骤浮框在手机上占满屏，后面的页面点不到，按钮能点到 44 px', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 800 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
   await openFlyoutPage(page, '&back=1');
   await step(page, '构建').click();
   await expect(flyout(page).getByText('会话 step-build-2')).toBeVisible();
   expect(await flyout(page).boundingBox()).toEqual({ x: 0, y: 0, width: 390, height: 800 });
   expect(await flyout(page).evaluate(el => el.matches(':modal'))).toBe(true);
   await next(page).click();
-  const sizes = await flyout(page).locator('header button').evaluateAll(list =>
-    list.filter(el => el.checkVisibility()).map(el => [el.textContent, el.getBoundingClientRect().height] as const));
-  expect(sizes.length).toBeGreaterThan(5);
-  expect(sizes.filter(([, height]) => height < 43.5)).toEqual([]);
+  await expect(nextPanel(page)).toBeVisible();
+  expect(await flyout(page).locator('header button:visible').count()).toBeGreaterThan(5);
+  expect(await missed(flyout(page).locator('header'))).toEqual([]);
   await nextPanel(page).getByRole('switch', { name: '跳过 构建' }).click();
   await expect(page.getByLabel('已保存')).toHaveText('build:skip');
   await page.keyboard.press('Escape');
   await expect(nextPanel(page)).toHaveCount(0);
   await expect(flyout(page)).toBeVisible();
+  // The rounds scroll sideways and so clip: a finger's reach over one is inside their row.
+  for (const round of await flyout(page).getByRole('group', { name: '看哪一轮' }).getByRole('button').all()) await expectFinger(round, button);
+  await context.close();
   await page.keyboard.press('Escape');
   await expect(flyout(page)).toHaveCount(0);
   await expect(step(page, '构建')).toBeFocused();

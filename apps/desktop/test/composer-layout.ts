@@ -5,6 +5,7 @@
 // and one slim row under it: 添加附件, model, Effort, 权限档 and the context use.
 import { expect } from '@playwright/test';
 import type { APIRequestContext, Page, TestInfo } from '@playwright/test';
+import { expectFinger } from './finger-target.ts';
 import { permissionView } from './permission-views.ts';
 
 const model = { id: 'glm-5.3', provider: 'fixture' };
@@ -166,13 +167,12 @@ export const tailnet = {
 };
 
 /** The composer's buttons: 引导, 排队 and 停止/发送 as tall as the textarea's one
- * row, 30 px on a desktop and 44 on a phone in 12px text;
+ * row, 30 px on a desktop and 36 on a phone, where a finger hits 44, in 12px text;
  * the box keeps the height it had (`box`) and the buttons sit at its right,
  * as far from its right edge as from its top and bottom. */
 export const composerSize = {
-  box: { touch: 56, desktop: 46.3 },
-  button: { touch: 44, desktop: 30 }, font: '12px',
-  compact: { touch: 37, desktop: 26, font: '11px' },
+  box: { touch: 48, desktop: 46.3 },
+  button: { touch: 36, desktop: 30 }, font: '12px',
 };
 type Kind = 'touch' | 'desktop';
 
@@ -212,12 +212,11 @@ export async function placeholderFit(page: Page, text?: string) {
   }, text);
 }
 
-/** The box at its height and the named buttons in it larger than 12-03's (an icon button square), in 12px text, each centred
+/** The box at its height and the named buttons in it as tall as composerSize says (an icon button square), in 12px text, each centred
  * on the textarea's one row; the last one at the box's right, its gap there the same as above and below it. */
 export async function checkCompactBox(page: Page, kind: Kind, names: string[]) {
   const before = composerSize.box[kind];
   const size = composerSize.button[kind];
-  expect(size).toBeGreaterThan(composerSize.compact[kind]);
   const box = (await page.locator('.session-composer-box').boundingBox())!;
   expect(Math.abs(box.height - before), `box height ${box.height}, ${before} before`).toBeLessThanOrEqual(0.5);
   const area = (await page.locator('.session-composer textarea').boundingBox())!;
@@ -229,6 +228,7 @@ export async function checkCompactBox(page: Page, kind: Kind, names: string[]) {
     const button = page.locator('.session-composer-box').getByRole('button', { name, exact: true });
     const value = (await button.boundingBox())!;
     expect(value.height, `${name} height`).toBe(size);
+    if (kind === 'touch') await expectFinger(button, { box: size, reach: 44 });
     if (name === '发送' || name === '停止') expect(value.width, `${name} width`).toBe(size);
     await expect(button).toHaveCSS('font-size', composerSize.font);
     // On the textarea's one row, centred on it: no second row of buttons under the text.

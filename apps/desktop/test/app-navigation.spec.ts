@@ -1,6 +1,7 @@
 // carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, packages/ui/src/workspace/WorkspaceAdd.tsx, packages/ui/src/workspace/workspace-add.css, packages/ui/src/kit/session-filter.ts, packages/contract/src/wire/client/workspace-wire.ts, packages/ui/src/session/pane-layout.ts, packages/ui/src/kit/shell-preferences.ts, packages/ui/src/kit/client-state.ts, packages/ui/src/kit/pull-refresh.ts, apps/brand/icon-small.svg, packages/ui/src/kit/ThemeMenu.tsx, packages/ui/src/session/list/index.ts, apps/desktop/src/renderer/ticket-chat.tsx, packages/ui/src/session/PanePicker.tsx, packages/ui/src/session/pane-picker.ts, packages/ui/src/kit/session-opening.*, packages/ui/src/kit/model-label.ts
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { button as finger, expectFinger, missed } from './finger-target.ts';
 import { settingsPage } from './settings-nav.ts';
 import { chooseTheme } from './theme-mist-fixture.ts';
 import { expectBrandMark } from './brand-mark.ts';
@@ -1483,9 +1484,8 @@ test.describe('on a phone', () => {
       await topJobs(page).click();
       await expect(jobsPanel(page)).toBeVisible();
       await startChat(page);
-      for (const box of await chatDialog(page).getByRole('button').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect()))) {
-        expect(box.height).toBeGreaterThanOrEqual(44);
-      }
+      expect(await missed(chatDialog(page))).toEqual([]);
+      await expectFinger(chatDialog(page).getByRole('button', { name: '新建会话', exact: true }), finger);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
       await shot(page, 'choice');
       await chatDialog(page).getByRole('button', { name: button }).click();

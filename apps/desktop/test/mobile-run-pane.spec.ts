@@ -3,6 +3,7 @@
 // with its steps at the top, a step's flyout covers the screen and its next model can be changed there. 「队列」: a ticket is
 // talked through and confirmed from its card.
 import { expect, test } from '@playwright/test';
+import { button, expectFinger, missed } from './finger-target.ts';
 import { ask, at, broadcast, cardOf, catalogs, composer, conversation, expectCountCorners, headOf, longHistory, openPane, pane, queueCard, queueWorld, shot, stepCell, stepFlyout, tool, toQueue, toRunning, world, writes } from './run-world.ts';
 
 test.describe.configure({ timeout: 60_000 });
@@ -99,13 +100,13 @@ test('the cards fill the screen; a project tab filters them', async ({ page, req
   await expect(job).toHaveCount(0);
   await tabs.getByRole('button', { name: /^polyforge/ }).click();
   await expect(cards.getByRole('button', { name: /sandbox#88/ })).toHaveCount(0);
-  for (const tab of await tabs.getByRole('button').all()) expect((await tab.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  for (const tab of await tabs.getByRole('button').all()) await expectFinger(tab, { box: 30, reach: 38, font: '13px' });
 });
 
 const question = { id: 'q1', at: at(1), slug: 'wi_a', step: 'build', title: '发布前要跑冒烟测试吗？', body: '我的建议：跑一遍。',
   options: [{ id: 'yes', label: '跑一遍', recommended: true }, { id: 'no', label: '直接发布' }] };
 
-test('点卡片进整页对话，步骤条在顶部；「‹」回到卡片页，焦点回到那张卡片；按钮高 44', async ({ page }) => {
+test('点卡片进整页对话，步骤条在顶部；「‹」回到卡片页，焦点回到那张卡片；按钮高 32、能点到 44', async ({ page }) => {
   await longHistory(page, 'butler-wi_a');
   const narrow = page.viewportSize()!.width === 360;
   await openPane(page, world({ wi: 'wi_a', waiting: true, pending: [question] }, { wi: 'wi_b', slug: 'sandbox#600', goal: '备份提醒' }));
@@ -122,9 +123,8 @@ test('点卡片进整页对话，步骤条在顶部；「‹」回到卡片页�
   expect(cell!.y + cell!.height).toBeLessThan(panel!.y + 170);
   await expect(ask(conversation(page), /冒烟测试/)).toBeInViewport();
   if (narrow) await shot(page, 'RUN_SHOTS', 'phone-2-conversation');
-  for (const button of [back, ...await conversation(page).locator('.run-conv-tools button, .run-conv-steps button, .butler-ask button').all()]) {
-    expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  }
+  for (const target of [back, ...await conversation(page).locator('.run-conv-tools button, .butler-ask button').all()]) await expectFinger(target, button);
+  for (const cell of await conversation(page).locator('.run-conv-steps button').all()) expect((await cell.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   expect(await composer(page).evaluate(box => parseFloat(getComputedStyle(box).fontSize))).toBeGreaterThanOrEqual(16);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
   await ask(conversation(page), /冒烟测试/).getByRole('button', { name: '按建议：跑一遍' }).tap();
@@ -165,7 +165,7 @@ test('步骤浮框占满屏，能改这一步的模型；关掉后焦点回到�
   await expect(box.getByRole('status').filter({ hasText: '已保存，下一次派发起生效' })).toBeVisible();
   expect((await writes(page)).map(({ wi, step, action, models }) => ({ wi, step, action, models }))).toEqual([
     { wi: 'wi_a', step: 'review', action: 'models', models: [{ harness: 'claude', model: 'claude-opus-5-5' }] }]);
-  for (const button of await box.locator('button:visible').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  expect(await missed(box)).toEqual([]);
   if (width === 360) await shot(page, 'RUN_SHOTS', 'phone-4-step-settings');
   await box.getByRole('button', { name: '关闭步骤浮框' }).tap();
   await expect(box).toHaveCount(0);
@@ -215,13 +215,13 @@ test('正在看的票结束了：回到卡片页，写它已结束 @phone-390-on
   await expect(moved).toHaveCount(0);
 });
 
-test('队列：开聊把话填进会话，确认只提交一次；按钮高 44，不出界', async ({ page }) => {
+test('队列：开聊把话填进会话，确认只提交一次；按钮高 32、能点到 44，不出界', async ({ page }) => {
   await openPane(page, { ...queueWorld() });
   const { width } = page.viewportSize()!, queue = pane(page).getByRole('region', { name: '队列卡片' });
   await expect(queue).toBeVisible();
-  for (const button of await pane(page).locator('.queue-card .desktop-button, .run-project-tab').filter({ visible: true }).all()) {
-    const box = (await button.boundingBox())!;
-    expect(box.height).toBeGreaterThanOrEqual(44);
+  for (const target of await pane(page).locator('.queue-card .desktop-button, .run-project-tab').filter({ visible: true }).all()) {
+    await expectFinger(target, await target.evaluate(node => node.matches('.run-project-tab')) ? { box: 30, reach: 38 } : button);
+    const box = (await target.boundingBox())!;
     expect(box.x + box.width).toBeLessThanOrEqual(width);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
@@ -261,7 +261,7 @@ test('队列：开聊把话填进会话，确认只提交一次；按钮高 44�
 test('队列是空的 @phone-390-only', async ({ page }) => {
   await openPane(page, { ...queueWorld(), cards: [] });
   const go = pane(page).getByRole('button', { name: '去「队列」' });
-  expect((await go.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expectFinger(go, button);
   await go.tap();
   await expect(pane(page).getByText('没有还没开跑的工单')).toBeVisible();
   await shot(page, 'QUEUE_SHOTS', 'phone-2-empty');

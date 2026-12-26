@@ -2,6 +2,7 @@
 // A ticket that was submitted and has not started, on the 工单 page: why, and 「重试」 where its start failed.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { button, expectFinger } from './finger-target.ts';
 import { broadcast, openPane, queueCard, queueWorld, writes } from './run-world.ts';
 
 const reason = '主机已暂停。到「设置 › 主机」恢复后再试。';
@@ -131,10 +132,10 @@ test.describe('手机', () => {
     await held.scrollIntoViewIfNeeded();
     await shot(page, 'phone-ready-held');
   });
-  test('原因看得全，「重试」高 44', async ({ page }) => {
+  test('原因看得全，「重试」高 32、能点到 44', async ({ page }) => {
     const { box } = await openFailed(page);
     await expect(box.getByText(reason, { exact: true })).toBeVisible();
-    expect((await box.getByRole('button', { name: '重试' }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await expectFinger(box.getByRole('button', { name: '重试' }), button);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
     await box.scrollIntoViewIfNeeded();
     await shot(page, 'phone-start-failed');

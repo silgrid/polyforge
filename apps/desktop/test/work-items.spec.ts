@@ -2,6 +2,7 @@
 import { expect, test } from '@playwright/test';
 import { conversation, stepCell, stepFlyout } from './run-world.ts';
 import type { Locator, Page } from '@playwright/test';
+import { button, expectFinger, iconButton } from './finger-target.ts';
 import { expectSettingsPage, goToSettings } from './settings-nav.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -604,7 +605,7 @@ test('手机上的实际工单页步骤设置仍是只读', async ({ browser }) 
   await context.close();
 });
 
-test('手机上的实际工单页能点开看会话，步骤浮框关闭按钮 44 像素', async ({ browser }) => {
+test('手机上的实际工单页能点开看会话，步骤浮框关闭按钮能点到 44 像素', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();
   await mock(page);
@@ -619,9 +620,7 @@ test('手机上的实际工单页能点开看会话，步骤浮框关闭按钮 4
   const popover = page.locator('.run-step-popover:visible');
   await expect(popover).toBeVisible();
   const close = popover.getByRole('button', { name: '关闭步骤会话' });
-  const closeBox = (await close.boundingBox())!;
-  expect(closeBox.height).toBeGreaterThanOrEqual(44);
-  expect(closeBox.width).toBeGreaterThanOrEqual(44);
+  await expectFinger(close, iconButton);
   await expect(popover.getByRole('region', { name: '步骤记录', exact: true })).toContainText('步骤正在审查');
   await context.close();
 });
@@ -1443,18 +1442,18 @@ test('键盘提交被拒后，焦点回到能重试的按钮', async ({ page }) 
   await expect(detail(page).getByRole('group', { name: '还没开跑' }).getByRole('button', { name: '开跑', exact: true })).toBeFocused();
 });
 
-test('手机上「确认并开跑」「开跑」「在会话里聊」都有 44px 高', async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 800 }, isMobile: true, hasTouch: true });
+for (const [where, width, size] of [['手机', 390, button], ['平板', 820, { box: 44 }]] as const) test(`${where}上「确认并开跑」「开跑」「在会话里聊」${where === '手机' ? '高 32、' : ''}能点到 44`, async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: true, hasTouch: true });
   const page = await context.newPage();
   await mock(page, { prep: 'human', prepRefusals: [{ stage: 'after_ready', error: '引擎没起来' }] });
   await openTicket(page);
-  const height = async (name: string) => (await detail(page).getByRole('button', { name, exact: true }).boundingBox())!.height;
+  const press = (name: string) => expectFinger(detail(page).getByRole('button', { name, exact: true }), size);
   await expect(waiting(page)).toBeVisible();
-  expect(await height('确认并开跑')).toBe(44);
-  expect(await height('在会话里聊')).toBe(44);
+  await press('确认并开跑');
+  await press('在会话里聊');
   await waiting(page).getByRole('button', { name: '确认并开跑' }).tap();
   await expect(detail(page).getByRole('group', { name: '还没开跑' })).toBeVisible();
-  expect(await height('开跑')).toBe(44);
+  await press('开跑');
   await context.close();
 });
 

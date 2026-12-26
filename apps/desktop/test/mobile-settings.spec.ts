@@ -10,6 +10,7 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { button, expectFinger, iconButton, missed } from './finger-target.ts';
 import { createServer as createVite } from 'vite';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';
@@ -90,7 +91,7 @@ test.describe('in the page, a phone browser', () => {
     await level(page, '设置', undefined, '关闭设置');
     for (const row of await nav(page).getByRole('button').all()) {
       const { x, width: rowWidth, height: rowHeight } = await box(row);
-      expect(rowHeight).toBeGreaterThanOrEqual(48);
+      expect(rowHeight).toBe(44);
       expect(x + rowWidth).toBeLessThanOrEqual(width);
     }
     await fitsWidth(page);
@@ -140,7 +141,7 @@ test.describe('in the page, a phone browser', () => {
     await expect(settings(page).getByText('主主机', { exact: true })).toHaveCount(0);
   });
 
-  test('a row keeps a switch on its label\'s line; fields, drop-downs, sliders and segments sit in the row; every control is 44px', async ({ page }) => {
+  test('a row keeps a switch on its label\'s line; fields, drop-downs, sliders and segments sit in the row; a finger hits every control over 44px', async ({ page }) => {
     test.setTimeout(90_000);
     await signIn(page);
     await open(page);
@@ -172,12 +173,9 @@ test.describe('in the page, a phone browser', () => {
     }
 
     // A finger's targets: every field, drop-down, button and segment on the page, and the head's ←.
-    const targets = content.locator('input:not([type="checkbox"], [type="radio"], [type="range"]), select, button, .pf-inline-segments label');
-    expect(await targets.count()).toBeGreaterThan(5);
-    for (const target of [...await targets.all(), head(page).getByRole('button')]) {
-      if (!(await target.isVisible())) continue;
-      expect((await box(target)).height, String(target)).toBeGreaterThanOrEqual(44);
-    }
+    expect(await missed(content)).toEqual([]);
+    await expectFinger(cursor.locator('label').first(), button);
+    await expectFinger(head(page).getByRole('button'), iconButton);
     // A field's text is 16px: an iPhone does not zoom into it.
     expect(await lines.getByRole('textbox').evaluate(field => getComputedStyle(field).fontSize)).toBe('16px');
     await fitsWidth(page);
@@ -204,7 +202,7 @@ test.describe('in the page, a phone browser', () => {
     await expect(settings(page).getByRole('region', { name: '布局', exact: true })).toHaveCount(0);
   });
 
-  test('every page fits the phone\'s width, and every button, field, drop-down and fold on it is 44px', async ({ page }) => {
+  test('every page fits the phone\'s width, and a finger hits every button and fold on it over 44px', async ({ page }) => {
     test.setTimeout(120_000);
     // Pi and Claude Code installed, an AIHub whose admin this host is (a computer lists 用户, a phone not), the fixture's
     // projects otherwise.
@@ -227,12 +225,9 @@ test.describe('in the page, a phone browser', () => {
           if (!box.width || !element.checkVisibility()) continue;
           const name = `${page}: ${element.tagName.toLowerCase()} "${(element.textContent ?? '').trim().slice(0, 20)}"`;
           if (box.right > bounds.right + 1 || box.left < bounds.left - 1) found.push(`${name} sticks out`);
-          if (element.matches('button, select, summary, input:not([type="checkbox"], [type="radio"], [type="range"])') && box.height < 43.5) {
-            found.push(`${name} is ${Math.round(box.height)}px`);
-          }
         }
         return found;
-      }, name));
+      }, name), ...await missed(settings(page).locator('.pf-settings-content'), name));
       await head(page).getByRole('button', { name: '返回设置列表', exact: true }).click();
     }
     expect(problems).toEqual([]);
@@ -468,9 +463,7 @@ test.describe('opened at a place, the phone app', () => {
       const content = settings(page).locator('.pf-settings-content');
       expect(await content.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
       await fitsWidth(page);
-      for (const target of await content.locator('button, select, input:not([type="checkbox"], [type="radio"], [type="range"])').all()) {
-        if (await target.isVisible()) expect((await box(target)).height, String(target)).toBeGreaterThanOrEqual(44);
-      }
+      expect(await missed(content)).toEqual([]);
       if (deeper) {
         expect(await back(page)).toBe(true);
         await level(page, 'Harness', '设置', '返回设置列表');

@@ -3,6 +3,7 @@
 // a fake window.polyforgeClient stands in for the app's bridge, and `back` presses its back button.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
+import { button, expectFinger } from './finger-target.ts';
 import { expectBrandMark } from './brand-mark.ts';
 import { checkCompactBox, tailnet } from './composer-layout.ts';
 import { routeFiles } from './file-explorer-fixture.ts';
@@ -77,13 +78,6 @@ async function shot(page: Page, info: TestInfo, name: string) {
   await page.screenshot({ path: info.outputPath(`${name}-${width}.png`), animations: 'disabled' });
 }
 
-/** At least 44 px tall: a finger's target (plan-android §2.4). */
-async function fingerSized(locator: Locator) {
-  const box = await locator.boundingBox();
-  expect(box, String(locator)).not.toBeNull();
-  expect(box!.height).toBeGreaterThanOrEqual(44);
-}
-
 /** Nothing reaches past the window's right edge. */
 async function fitsWidth(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
@@ -109,7 +103,7 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   // An app before dev.30 (no listHosts) has no host switcher in the page: its own host list switches hosts (AND2).
   await expect(page.getByRole('banner').locator('.shell-station-menu')).toHaveCount(0);
   // The top bar's buttons follow its 15% shorter height (owner 2026-12-03): 37 px, a 32 px target at least
-  // (mobile-chrome-height.spec.ts); approve and answer below stay 44, the composer's 停止 is one size smaller.
+  // (mobile-chrome-height.spec.ts); approve and answer below are 32 px pressed over 44, the composer's 停止 36.
   expect((await navButton(page).boundingBox())!.height).toBeGreaterThanOrEqual(32);
   await shot(page, info, '01-home');
   // Nothing to close and no history: the app goes on (its host list or the background).
@@ -142,8 +136,8 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   expect((await request.post('/__fixture/dialog', { data: confirm })).ok()).toBe(true);
   const allow = page.getByRole('button', { name: '确认', exact: true });
   await expect(allow).toBeVisible();
-  await fingerSized(allow);
-  await fingerSized(page.getByRole('button', { name: '拒绝', exact: true }));
+  await expectFinger(allow, button);
+  await expectFinger(page.getByRole('button', { name: '拒绝', exact: true }), button);
   await expect(allow).toBeInViewport();
   await shot(page, info, '04-approve');
   await allow.click();
@@ -153,12 +147,12 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   const select = { id: 'seed-pi', dialog: { id: 'pi-select', method: 'select', title: '选择发布渠道', options: ['dev', 'dev2', 'stable'] } };
   expect((await request.post('/__fixture/dialog', { data: select })).ok()).toBe(true);
   const choice = page.getByRole('button', { name: 'dev2', exact: true });
-  await fingerSized(choice);
+  await expectFinger(choice, button);
   await shot(page, info, '05-answer');
   await choice.click();
   await expect(page.getByText('选择发布渠道')).toHaveCount(0);
   // The composer's own buttons as tall as the textarea's row, the box at its height: 停止
-  // 44 px (composer-layout.ts; mobile-composer-compact.spec.ts checks the whole composer area).
+  // 36 px (composer-layout.ts; mobile-composer-compact.spec.ts checks the whole composer area).
   await checkCompactBox(page, 'touch', ['停止']);
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
 

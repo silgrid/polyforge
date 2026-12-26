@@ -4,6 +4,7 @@
 // start, or whose butler is down, says why with a 「重试」.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { button, expectFinger } from './finger-target.ts';
 import { ask, at, broadcast, cardOf, composer, conversation, longHistory, openPane, pane, queueCard, shot as capture, stepCell, thread, tool, world as tickets, writes } from './run-world.ts';
 import type { Ticket } from './run-world.ts';
 
@@ -532,7 +533,7 @@ test('票已退回草稿的提问：「卡住了，等你」留一行，点开�
   expect(await writes(page)).toEqual([{ action: 'ack', id: 'q1', reply: '只跑登录' }]);
 });
 
-test('390 宽：点开卡片就能看到提问并完成回答，按钮高 44', async ({ browser }) => {
+test('390 宽：点开卡片就能看到提问并完成回答，按钮高 32、能点到 44', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();
   const prompts = await openPane(page, world({ pending: [smoke, wording] }));
@@ -541,9 +542,10 @@ test('390 宽：点开卡片就能看到提问并完成回答，按钮高 44', a
   // A page of its own, its steps at the top; the cards are behind 「‹」.
   await expect(pane(page).getByRole('region', { name: '运行卡片' })).toBeHidden();
   const question = ask(detail, /冒烟测试/);
-  for (const button of await question.getByRole('button').all()) {
-    const box = (await button.boundingBox())!;
-    expect(box.height).toBeGreaterThanOrEqual(44);
+  await expect(question.getByRole('button', { name: '按建议：跑一遍' })).toBeVisible();
+  for (const option of await question.getByRole('button').all()) {
+    await expectFinger(option, button);
+    const box = (await option.boundingBox())!;
     expect(box.x + box.width).toBeLessThanOrEqual(390);
   }
   await shot(page, 'phone-question');

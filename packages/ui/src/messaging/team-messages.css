@@ -144,7 +144,7 @@
 @media (max-width: 700px) {
   .team-messages .desktop-button { min-height: var(--phone-button); }
   .team-messages :is(.team-messages-link, .team-messages-project summary, .team-messages-pick), .team-messages-strip button.team-messages-link { min-height: 40px; }
-  .team-messages .team-messages-picker { width: var(--phone-button); min-height: var(--phone-button); }
+  .team-messages .team-messages-picker { width: var(--phone-button); min-height: var(--phone-button); margin-inline-start: -2px; }
   .team-messages-reply textarea { font-size: calc(16px * var(--pf-ui-scale, 1)); }
   .team-messages-reply:not([hidden]) { padding-inline: 8px; }
   .team-messages-strip { gap: 0 8px; padding: 0 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); }

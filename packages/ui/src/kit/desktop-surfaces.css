@@ -154,7 +154,7 @@
     .step-flyout-rounds button, .run-conv-tools > .shell-button, .run-conv-composer > button, .session-actions button, .work-segments button,
     .pf-inline-segments > label, .pf-inline-add-button, .pf-inline-range-reset, .pf-inline-revert, .team-messages-picker, .workspace-shell-key)::before {
     position: absolute; inset: min(0px, (100% - var(--phone-tap)) / 2) 0; content: ''; }
-  :where(.desktop-button[data-kind='icon'], .run-icon-button, .run-step-popover-close, .run-flyout-close, .pf-inline-range-reset, .pf-inline-revert, .team-messages-picker, .workspace-add-row-more)::before {
+  :where(.desktop-button[data-kind='icon'], .run-icon-button, .run-step-popover-close, .run-flyout-close, .pf-inline-range-reset, .pf-inline-revert, .team-messages-picker, .workspace-add-row-more, .pf-quota-login)::before {
     inset-inline: min(0px, (100% - var(--phone-tap)) / 2); }
 }
 /* The Mac app's inset title bar (app-shell.css): the toolbar and brand rows move the window, and a press there never

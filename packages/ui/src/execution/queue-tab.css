@@ -43,5 +43,4 @@
 .queue-card dd { margin: 0; overflow-wrap: anywhere; }
 .run-pane[data-phone] :is(.queue-card, .run-empty) .desktop-button { min-height: var(--phone-button); }
 /* The two short buttons stay on the number's line; its tags wrap under it. */
-.run-pane[data-phone] .queue-card-head:has(.desktop-button + .desktop-button) { align-items: center; }
 .run-pane[data-phone] .queue-card-head:has(.desktop-button + .desktop-button) > .queue-card-ref { flex-basis: calc(110px * var(--pf-ui-scale, 1)); gap: 2px 8px; }

@@ -3,6 +3,7 @@
 // and the step popover stays inside the screen without horizontal overflow.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { expectFinger, iconButton } from './finger-target.ts';
 import { routeHistory, wake } from './run-world.ts';
 
 const catalogs = {
@@ -39,7 +40,7 @@ test('390 宽的运行视图没有横向溢出，运行行 44 像素、步骤设
   const review = detail.locator('[data-step="review"]');
   const next = review.getByRole('button', { name: /^下一轮/ });
   await expect(next).toHaveText('下一轮 Opus 5.5 · 思考 高 备用 1');
-  expect((await next.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expectFinger(next, { box: 36 });
   await next.tap();
   const panel = review.getByRole('dialog', { name: '下一轮怎么跑' });
   const cardBox = (await detail.locator('.run-step-card').boundingBox())!, panelBox = (await panel.boundingBox())!;
@@ -78,7 +79,7 @@ test('390 宽的运行视图没有横向溢出，运行行 44 像素、步骤设
   expect(box.y + box.height).toBeLessThanOrEqual(height + 1);
   expect(await popover.locator('textarea').count()).toBe(0);
   const popClose = popover.getByRole('button', { name: '关闭步骤会话' });
-  expect((await popClose.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expectFinger(popClose, iconButton);
   if (process.env.RUN_VIEW_SHOTS) await page.screenshot({ path: `${process.env.RUN_VIEW_SHOTS}/phone-run-view-popover.png` });
   await page.keyboard.press('Escape');
   await expect(popover).toBeHidden();

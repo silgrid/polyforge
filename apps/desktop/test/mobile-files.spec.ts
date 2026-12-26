@@ -9,6 +9,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { expectFinger } from './finger-target.ts';
 import { editableHost } from './file-edit-fixture.ts';
 import type { HostFile } from './file-edit-fixture.ts';
 
@@ -117,7 +118,7 @@ test('in the phone app the files page goes tree → file, reads the file only, a
   expect(panel.y).toBe((await box(page.locator('.shell-topbar'))).y + (await box(page.locator('.shell-topbar'))).height);
   await expect(explorer(page).getByRole('tab')).toHaveCount(0);
   await expect(explorer(page).getByRole('heading', { name: 'work', level: 2 })).toBeVisible();
-  expect((await box(row(page, 'plan.md'))).height).toBeGreaterThanOrEqual(44);
+  await expectFinger(row(page, 'plan.md'), { box: 40 });
   await shot(page, 'mfiles-01-tree');
 
   // The file, read only though the host may replace it: back, its name and path, ⋯; the rendered Markdown, no 编辑.

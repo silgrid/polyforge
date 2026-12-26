@@ -55,7 +55,8 @@ export async function expectFits(account: Locator) {
       const box = part.getBoundingClientRect();
       if (!box.width || part.closest('svg, input')) continue;
       if (box.left < edge.left - 1 || box.right > edge.right + 1) problems.push(`past the edge: ${part.className} ${part.textContent}`);
-      if (part.scrollWidth > part.clientWidth + 1 && getComputedStyle(part).display !== 'inline') problems.push(`cut off: ${part.className} ${part.textContent}`);
+      // A button's own scroll width also holds its ::before, the finger's reach painted nowhere.
+      if (!part.matches('button') && part.scrollWidth > part.clientWidth + 1 && getComputedStyle(part).display !== 'inline') problems.push(`cut off: ${part.className} ${part.textContent}`);
     }
     for (const row of root.querySelectorAll('[role=group]')) {
       const boxes = [...row.children].map(part => part.getBoundingClientRect());

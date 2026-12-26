@@ -1,5 +1,6 @@
 // carries: packages/ui/src/session/HarnessQuota.tsx, packages/ui/src/session/harness-quota.css, packages/ui/src/session/HarnessAccount.tsx
 import { expect, test } from '@playwright/test';
+import { expectFinger, iconButton } from './finger-target.ts';
 import type { HarnessQuota, QuotaMeter } from '@polyforge/contract';
 import { at, expectFits, long, meter, ok, serveQuota, signIn } from './harness-quota-fixture.ts';
 import { settingsDialog, settingsNav } from './settings-nav.ts';
@@ -11,7 +12,7 @@ const balance: QuotaMeter = { type: 'balance', label: '余额', total: '12345678
 const quota: HarnessQuota = { supported: true, interval: 30, nextAt: at(26, 10, 27), note: '官方没有说明能不能定时查，默认关闭',
   accounts: { default: ok([...long, balance]) } };
 
-test('the longest labels, a balance and the interval fit a phone\'s width, each control a finger\'s size', async ({ page }) => {
+test('the longest labels, a balance and the interval fit a phone\'s width, each control under a finger\'s reach', async ({ page }) => {
   const host = await serveQuota(page, 'claude', quota);
   await signIn(page);
   await page.getByRole('button', { name: '会话导航', exact: true }).click();
@@ -28,9 +29,7 @@ test('the longest labels, a balance and the interval fit a phone\'s width, each 
   await expect(account.getByText('查询失败 · 12-24 21:05 更新', { exact: true })).toBeVisible();
   await expectFits(account);
   for (const control of [refresh, account.getByRole('button', { name: '重新登录', exact: true }), account.locator('.pf-inline-segments label').first()]) {
-    const box = (await control.boundingBox())!;
-    expect(box.height).toBeGreaterThanOrEqual(44);
-    expect(box.width).toBeGreaterThanOrEqual(44);
+    await expectFinger(control, iconButton);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 });

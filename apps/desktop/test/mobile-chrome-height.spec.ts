@@ -1,17 +1,18 @@
 // carries: apps/desktop/src/renderer/app-shell.css, packages/ui/src/session/session-panes.css, packages/ui/src/workitem/work-items-view.css, packages/ui/src/session/session-view.css
 // The phone's chrome 15% shorter (owner 2026-12-03, MOBH), once per phone width (playwright.config.ts phone-*), 844 px
-// tall: on a phone's touch screen the top bar, the session tab bar, every side panel's tab header and the work page's
-// 工单/任务 tabs keep 85% of their old height, in whole pixels, and their controls shrink with them yet stay 32 px
-// targets at least. The top bar names no session; its four tools are 36 px wide. The row under the message box is 32 px.
+// tall: on a phone's touch screen the top bar, the session tab bar and every side panel's tab header keep 85% of
+// their old height, in whole pixels, and their controls shrink with them yet stay 32 px targets at least; the work
+// page's 工单/任务 tabs are 32 px, pressed over 44. The top bar names no session; its four tools are 36 px wide. The row under the message box is 32 px.
 // The safe areas of the iPhone app and an installed PWA stay outside the bar. A desktop keeps its sizes
 // (side-panel.spec.ts, desktop-chrome.spec.ts). A session tab is at most 140 px there (session-tabs.ts).
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { button, expectFinger } from './finger-target.ts';
 import { rangePreferences } from '@polyforge/ui/kit/state';
 import { checkTabs, longTitles, setScale, tabSessions } from './session-tabs.ts';
 
 /** The heights before (dev.27 at 390×844, touch), and 85% of each. */
-const before = { topbar: 48, topControl: 44, tabbar: 42, tabControl: 38, workTabs: 48, workTab: 44 } as const;
+const before = { topbar: 48, topControl: 44, tabbar: 42, tabControl: 38 } as const;
 const shorter = (px: number) => Math.round(px * .85);
 const target = 32;
 
@@ -96,14 +97,15 @@ test('every side panel tab header shrinks with the session tab bar @phone-390-on
   }
 });
 
-test('the work page\'s 工单/任务 tabs are 15% shorter @phone-390-only', async ({ page }) => {
+test('the work page\'s 工单/任务 tabs are 32 px tall and pressed over 44 @phone-390-only', async ({ page }) => {
   await signIn(page);
   await navButton(page).click();
   await rail(page).getByRole('button', { name: '工单入口' }).click();
   const tabs = page.getByRole('navigation', { name: '工作分类' });
   await expect(tabs).toBeVisible();
-  expect((await box(tabs)).height).toBe(shorter(before.workTabs));
-  await controlsInside(tabs, tabs.getByRole('button'), shorter(before.workTab));
+  expect((await box(tabs)).height).toBe(36);
+  await controlsInside(tabs, tabs.getByRole('button'), 32);
+  for (const tab of await tabs.getByRole('button').all()) await expectFinger(tab, button);
 });
 
 // The drawer's rows: the brand 42 px; the four pages in one row, 36 px; a section title 32 px and its buttons with it; a

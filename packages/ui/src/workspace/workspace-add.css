@@ -46,7 +46,7 @@
 .workspace-add-check { display: inline-flex; align-items: center; gap: 6px; min-height: max(30px, var(--workspace-add-tap)); color: var(--text); font-size: calc(12px * var(--pf-ui-scale, 1)); cursor: pointer; }
 .workspace-add-check input { width: 16px; height: 16px; margin: 0; }
 .workspace-add-hint { flex: 1 1 var(--wa-hint-basis); min-width: 0; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); line-height: 1.45; }
-.workspace-add-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; width: var(--wa-actions-width); margin-left: auto; }
+.workspace-add-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: max(8px, var(--phone-tap) - var(--phone-button)) 8px; width: var(--wa-actions-width); margin-left: auto; }
 .workspace-add-error { flex: 1 0 100%; }
 .workspace-add-spinner { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%;
   animation: workspace-add-spin 1s linear infinite; vertical-align: -1px; }

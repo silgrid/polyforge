@@ -1,6 +1,7 @@
 // carries: packages/ui/src/workspace/WorkspaceAdd.tsx, packages/ui/src/workspace/workspace-add-copy.ts, packages/ui/src/workspace/workspace-add.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/SessionNavigation.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { button, expectFinger } from './finger-target.ts';
 import { fromDrawer, openPhoneApp } from './phone-fixture.ts';
 test.describe.configure({ timeout: 90_000 });
 const dialog = (page: Page) => page.getByRole('dialog', { name: '添加工作空间', exact: true });
@@ -11,10 +12,12 @@ test('a phone opens the picker from the drawer, uses the inline ⋯ menu with 44
   await openPhoneApp(page); await fromDrawer(page, '添加工作空间');
   const picker = dialog(page); await expect(picker.getByLabel('目录路径')).toHaveValue('/fixture');
   const go = picker.getByRole('button', { name: '转到', exact: true }), footer = picker.locator('.desktop-dialog-footer');
-  for (const target of [picker.getByLabel('目录路径'), go, dirRow(page, '.'), dirRow(page, '..'), dirRow(page, 'alpha'),
-    footer.getByRole('button', { name: '取消', exact: true })]) expect(await heightOf(target)).toBeGreaterThanOrEqual(44);
+  await expectFinger(picker.getByLabel('目录路径'), { box: 36 });
+  await expectFinger(go, { box: 36, reach: 44 });
+  for (const name of ['.', '..', 'alpha']) expect(await heightOf(dirRow(page, name))).toBe(40);
+  await expectFinger(footer.getByRole('button', { name: '取消', exact: true }), button);
   const dot = dirRow(page, '.'), more = dot.getByRole('button', { name: '更多操作', exact: true });
-  expect(await heightOf(more)).toBeGreaterThanOrEqual(44);
+  await expectFinger(more, { box: 32, reach: 40, wide: 40 });
   await expect(dot.getByRole('button', { name: '重命名', exact: true })).toHaveCount(0);
   await more.tap(); await expect(more).toHaveAttribute('aria-expanded', 'true');
   const items = dot.locator('.workspace-add-row-menu').getByRole('button');
@@ -31,7 +34,8 @@ test('a phone opens the picker from the drawer, uses the inline ⋯ menu with 44
   await dirRow(page, 'beta').locator('.workspace-add-dir-name').tap(); await expect(picker.getByLabel('目录路径')).toHaveValue('/fixture/beta');
   await dirRow(page, '.').getByRole('button', { name: '更多操作', exact: true }).tap(); await dirRow(page, '.').getByRole('button', { name: '新增', exact: true }).tap();
   const createForm = picker.locator('.workspace-add-create'), createInput = createForm.getByLabel('新文件夹名称'), create = createForm.getByRole('button', { name: '新建', exact: true });
-  for (const target of [createInput, create, createForm.getByRole('button', { name: '取消', exact: true })]) expect(await heightOf(target)).toBeGreaterThanOrEqual(44);
+  await expectFinger(createInput, { box: 36 });
+  for (const target of [create, createForm.getByRole('button', { name: '取消', exact: true })]) await expectFinger(target, { box: 36, reach: 44 });
   await createInput.fill('phone-ws'); await create.click();
   await expect(picker.getByLabel('目录路径')).toHaveValue('/fixture/beta');
   await expect(dirRow(page, 'phone-ws')).toBeVisible();
