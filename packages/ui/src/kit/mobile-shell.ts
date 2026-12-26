@@ -324,6 +324,8 @@ function slideKeyboard(app: Bridge, win: Window, root: HTMLElement) {
       laid = height;
       tell();
       settle();
+      // A dialog is only now on its way to its new height (desktop-surfaces.css): the field in it again, once it is there.
+      telling = win.setTimeout(settle, 300);
       return;
     }
     const list = part.firstElementChild!;

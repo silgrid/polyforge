@@ -425,6 +425,31 @@ test('「选会话处理」 fits above the keyboard, its last button too @phone-
   await clear(page, popover.getByRole('button', { name: /新建会话/ }));
 });
 
+test('a field low in a dialog taller than the room over the keyboard stays in sight, when the keyboard comes back too @phone-390-only', async ({ page }) => {
+  await openSession(page, turns(20));
+  await page.setViewportSize({ width: 390, height: 640 });
+  await page.getByRole('button', { name: '反馈', exact: true }).click();
+  const dialog = page.locator('.desktop-dialog[open]');
+  const field = dialog.getByRole('textbox').nth(1);
+  // In sight: also of what the dialog itself scrolls.
+  const shown = () => field.evaluate(element => new Promise<number>(resolve => {
+    new IntersectionObserver(([entry], observer) => { observer.disconnect(); resolve(entry!.intersectionRatio); }).observe(element);
+  }));
+  await field.focus();
+  for (let again = 0; again < 2; again++) {
+    await say(page, keyboard);
+    await clear(page, field);
+    // Its height has changed for good.
+    await page.waitForTimeout(500);
+    await clear(page, field);
+    expect(await shown()).toBeGreaterThan(0.95);
+    // The keyboard goes by the back gesture, and the reader scrolls back up.
+    await say(page, 0);
+    await page.waitForTimeout(500);
+    await dialog.evaluate(element => { for (const part of [element, ...element.querySelectorAll('*')]) part.scrollTop = 0; });
+  }
+});
+
 test('a dialog opened from over the keyboard glides down after it, without a jump @phone-390-only', async ({ page }) => {
   await openSession(page, turns(60));
   await slide(page, keyboard, session);
