@@ -1,5 +1,6 @@
 // carries: apps/desktop/src/renderer/native-host-update-card.css, apps/desktop/src/renderer/NativeHostUpdateCard.tsx, apps/desktop/src/renderer/app-shell.css
 import { expect, test, type Page } from '@playwright/test';
+import { candidate, fakeHostUpdate } from './host-update-fixture.ts';
 
 // The host update card never covers the composer: inside the left sidebar when it is open, at the upper right under
 // the toolbar when the sidebar is folded away or the window is 760 or narrower.
@@ -7,7 +8,6 @@ const shots = process.env.HOST_UPDATE_CARD_SHOTS;
 const card = (page: Page) => page.getByRole('region', { name: '主机有新版本' });
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const composer = (page: Page) => page.locator('.conversation-pane[data-selected="true"]').getByRole('textbox', { name: '消息', exact: true });
-const prepared = { version: '0.3.0-rc.6', source: { type: 'channel', channel: 'rc' } };
 
 type Box = { x: number; y: number; width: number; height: number };
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
@@ -17,18 +17,7 @@ const boxes = async (page: Page, selector: string): Promise<Box[]> => page.locat
   .map(rect => ({ x: rect.x, y: rect.y, width: rect.width, height: rect.height })));
 
 async function openCard(page: Page) {
-  await page.addInitScript(({ prepared }) => {
-    const noop = () => {};
-    Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
-      version: '0.3.0-test',
-      nativeRemote: {
-        available: async () => true,
-        action: async () => ({ ok: true }),
-        update: async (action: string) => action === 'check' ? { ok: true, prepared } : { ok: true, progress: null },
-        onUpdateChange: noop, check: noop,
-      },
-    }) });
-  }, { prepared });
+  await fakeHostUpdate(page, { candidate });
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密钥').fill('fixture-secret');

@@ -114,6 +114,7 @@ test('the candidate card is compact, shows the version, and leaves no empty stat
   const restart = view.getByText('更新会重启主机服务', { exact: true });
   await expect(restart).toBeVisible();
   await expect(restart).toHaveCSS('color', 'rgb(156, 51, 65)');
+  await expect(view.getByText('若中断请用电脑恢复。', { exact: true })).toBeVisible();
   await expect(view.locator('.native-host-update-summary')).toHaveText('新版本：0.3.0-rc.6');
   await expect(view).not.toContainText('频道');
   await expect(view.locator('.native-host-update-status')).toHaveCount(0);
@@ -258,7 +259,7 @@ for (const status of ['committed', 'rolled-back', 'failed']) {
     expect(await reloads(page)).toBe(0); expect(await flushCalls(page)).toEqual([]);
   });
 }
-for (const [status, text] of [['rolled-back', '更新未完成，已回到原版本。'], ['failed', '更新失败，请到主机管理查看步骤。']] as const) {
+for (const [status, text] of [['rolled-back', '更新未完成，已回到原版本。'], ['failed', '更新失败，请用电脑到主机管理查看。']] as const) {
   test(`a tracked upgrade ending ${status} shows its terminal text and does not reload`, async ({ page }) => {
     await setup(page, { initialPoll: running, polls: [{ ok: true, progress: { status, events: [] } }] });
     await expect(card(page, '主机更新')).toBeVisible();

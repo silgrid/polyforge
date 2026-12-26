@@ -134,7 +134,7 @@ export type NativeStart =
 type ReleaseSource = { type: 'channel'; sha256: string };
 /** The newest signed host bundle of the client's channel (the dev channel for a development client) it can manage. */
 export type NativeChannelCandidate = { version: string; sha256: string; url: string; channel: ChannelName };
-/** What the card shows: a version unpacked on the host, waiting for the user's click. */
+/** The version the update card offers. */
 export type NativePrepared = { version: string; source: { type: 'channel'; channel: ChannelName } };
 type Artifact = { version: string; sha256: string; source: { type: 'channel'; url: string } };
 export type NativeOp = { id: string; releaseDir: string; releaseSource: ReleaseSource; client: string } & (
@@ -298,7 +298,7 @@ export function nativeStart(value: unknown): NativeStart | undefined {
 
 /**
  * The version to offer: the newest of `candidates` (the earlier one on a tie), when it is newer than `current` ('' before
- * the first install). The local Mac host and a remote host's update card both choose this way.
+ * the first install).
  */
 export function pickOffer<T extends { version: string }>(current: string, ...candidates: (T | null | undefined)[]): T | undefined {
   const best = candidates.filter((c): c is T => !!c).sort((a, b) => compareHostVersions(b.version, a.version))[0];
@@ -321,17 +321,6 @@ function releaseSource(meta: unknown): ReleaseSource | undefined {
   const { type, sha256 } = meta.source;
   if (type === 'channel' && typeof sha256 === 'string' && /^[a-f0-9]{64}(?![\s\S])/.test(sha256)) return { type, sha256 };
 }
-
-// Replaces <state>/host/prepared.json atomically, then removes the previous unclicked release unless it is current,
-// previous, or named by an operation record (the host keeps at most one prepared version besides those).
-const writePrepared = `set -eu
-old=$(sed -n 's/^{"v":1,"version":"\\([^"]*\\)".*/\\1/p' "$1/prepared.json" 2>/dev/null || true)
-printf '%s\\n' "$2" > "$1/prepared.json.tmp"
-mv -f -- "$1/prepared.json.tmp" "$1/prepared.json"
-case $old in ''|"$4"|*[!A-Za-z0-9.+-]*) exit 0 ;; esac
-[ "$(readlink -- "$3/current" || true)" != "releases/$old" ] || exit 0
-! grep -qsF "\\"$old\\"" "$1/previous.json" "$1/host-op.json" "$1/host-op.last.json" || exit 0
-rm -rf -- "$3/releases/$old" "$3/releases/.dl/$old.tar" "$3/releases/.dl/$old.status" "$3/releases/.dl/$old.lock"`;
 
 const ownerStat = `[ -e "$1" ] || exit 44
 stat -c %u -- "$1"`;
@@ -870,7 +859,7 @@ export class NativeRemote {
         if (reinstall ? !isDevVersion(to) : compareHostVersions(to, from) <= 0) {
           throw new NativeClientError(reinstall ? '需要重新安装开发版主机。' : '升级需要一个比当前版本更新的版本。');
         }
-        // An upgrade reuses a release already unpacked on the host, such as the one the update card prepared.
+        // An upgrade reuses a release already unpacked on the host.
         const found = await this.release(to);
         if (found) {
           this.checkCompatibility(found.meta, to);
@@ -890,59 +879,6 @@ export class NativeRemote {
     const channel = gathered.channel!;
     const artifact: Artifact = { version: to, sha256: channel.sha256, source: { type: 'channel', url: channel.url } };
     return { to, ...await this.fetch(artifact, emit), ports: gathered.ports };
-  }
-
-  /** The upgrade this host's last finished operation rolled back is not offered again by itself; manual upgrade still is. */
-  private async rolledBack(version: string, sha256: string) {
-    const last = json(await this.output('cat', '--', `${this.hostDir}/host-op.last.json`) ?? '');
-    if (!isRecord(last) || last.kind !== 'upgrade' || last.to !== version || !isRecord(last.source) || last.source.sha256 !== sha256 ||
-        typeof last.id !== 'string' || !/^[A-Za-z0-9_-]{1,96}$/.test(last.id)) return false;
-    const events = (await this.output('cat', '--', `${this.hostDir}/ops/${last.id}.jsonl`))?.split('\n');
-    const outcome = json(events?.at(-1) ?? '');
-    return isRecord(outcome) && outcome.ev === 'rolled-back';
-  }
-
-  /**
-   * §5.2 steps 1–3, run in the background: the newest version above the current one from the channel, fetched and
-   * unpacked, then recorded in <state>/host/prepared.json for the update card. The record is not a lock: any operation
-   * may start meanwhile, and the next preparation overwrites it.
-   */
-  async prepareUpdate(): Promise<NativePrepared | null> {
-    const current = await this.currentVersion();
-    const platform = platformOf(await this.output('uname', '-sm'));
-    if (!current || !platform) return null;
-    const devClient = isDevVersion(this.deps.clientVersion);
-    if (current && !parseHostVersion(current)) return null;
-    if (devClient && !isDevVersion(current)) return null;
-    const found = await this.deps.catalogue(platform).catch(() => null);
-    const channel = found && isDevVersion(found.version) === devClient ? found : null;
-    const newest = pickOffer(current, channel);
-    if (!newest) return null;
-    const artifact: Artifact = { version: newest.version, sha256: newest.sha256, source: { type: 'channel', url: newest.url } };
-    if (await this.rolledBack(artifact.version, artifact.sha256)) return null;
-    const { releaseDir } = await this.fetch(artifact);
-    const prepared: NativePrepared = { version: artifact.version, source: { type: 'channel', channel: newest.channel } };
-    const record = { v: 1, version: prepared.version, source: { ...prepared.source, sha256: artifact.sha256 }, release: releaseDir };
-    const written = await this.deps.exec(['sh', '-c', writePrepared, 'native-prepared', this.hostDir, JSON.stringify(record), this.installDir, prepared.version], null);
-    if (written.code !== 0) throw new NativeClientError('无法写入主机的准备记录。');
-    return prepared;
-  }
-
-  /** The prepared version the card offers: newer than the current one and still unpacked with the recorded source. */
-  async prepared(): Promise<NativePrepared | null> {
-    const record = json(await this.output('cat', '--', `${this.hostDir}/prepared.json`) ?? '');
-    const current = await this.currentVersion();
-    if (!isRecord(record) || typeof record.version !== 'string' || !parseHostVersion(record.version) || !isRecord(record.source) || !current ||
-        !parseHostVersion(current)) return null;
-    const devClient = isDevVersion(this.deps.clientVersion);
-    if (isDevVersion(record.version) !== devClient || isDevVersion(record.version) !== isDevVersion(current)) return null;
-    if (compareHostVersions(record.version, current) <= 0) return null;
-    const { type, channel, sha256 } = record.source;
-    if (type !== 'channel' || typeof sha256 !== 'string') return null;
-    const release = await this.release(record.version);
-    if (!release || release.source.type !== type || release.source.sha256 !== sha256) return null;
-    if ((channel === 'dev') !== devClient) return null;
-    return channel === 'release' || channel === 'rc' || channel === 'dev' ? { version: record.version, source: { type: 'channel', channel } } : null;
   }
 
   async start(input: NativeStart, onProgress?: (event: NativePrepareProgress) => void): Promise<void> {

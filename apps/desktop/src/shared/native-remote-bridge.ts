@@ -48,7 +48,7 @@ export type NativeRemoteBridge = {
   }>>;
   /** Runs on the saved SSH target with the app key; without one it answers code:'not-found'. */
   check(hostId: WorkstationId, input: HostCheckAction): Promise<SshResult<{ status?: HostStatus; start?: HostStartResult }>>;
-  /** The update card of this page's own host: prepare and read what waits, start it, follow it. */
+  /** The update card of this Mac's own host page: read what waits, start it, follow it. */
   update(action: 'check' | 'start' | 'poll'): Promise<SshResult<{ prepared?: NativePrepared | null; progress?: NativeProgress | null }>>;
   /** This Mac's own host began or moved an update, wherever it was started: read update('poll') now. An older app has none. */
   onUpdateChange?(listener: () => void): () => void;

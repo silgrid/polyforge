@@ -610,7 +610,6 @@ test('a non-development client ignores a dev channel candidate', async () => {
   f.deps.catalogue = async () => devCandidate;
   const flow = new NativeRemote(f.deps);
   assert.deepEqual((await flow.preflight(undefined, { full: true })).versions, []);
-  assert.equal(await flow.prepareUpdate(), null);
   await assert.rejects(flow.start({ kind: 'install', version: devCandidate.version, address: installAddress }), /找不到/);
 });
 
@@ -659,58 +658,6 @@ test('an ordinary channel install downloads and prepares under the account witho
   f.deps.catalogue = async () => candidate;
   await new NativeRemote(f.deps, account).start({ kind: 'install', version: channelVersion, address: installAddress });
   assert.deepEqual(f.order, ['prepare', 'persist', 'start']);
-});
-
-function updateFixture() {
-  const f = fixture();
-  const exec = f.deps.exec;
-  const host = { prepared: undefined as string | undefined, last: undefined as string | undefined, events: undefined as string | undefined, writes: [] as string[][] };
-  f.deps.exec = async (argv, stdin) => {
-    const line = argv.join(' ');
-    if (argv[3] === 'native-prepared') { host.writes.push(argv.slice(4)); host.prepared = argv[5]; return { code: 0, stdout: '', stderr: '' }; }
-    const file = line === `cat -- ${hostDir}/prepared.json` ? host.prepared : line === `cat -- ${hostDir}/host-op.last.json` ? host.last :
-      line.startsWith(`cat -- ${hostDir}/ops/`) ? host.events : null;
-    if (file !== null) return file === undefined ? { code: 1, stdout: '', stderr: '' } : { code: 0, stdout: file, stderr: '' };
-    return exec(argv, stdin);
-  };
-  return { ...f, host };
-}
-
-test('background preparation unpacks the newest newer version and records it in prepared.json for the card', async () => {
-  const f = updateFixture();
-  f.deps.catalogue = async () => candidate;
-  const flow = new NativeRemote(f.deps);
-  assert.deepEqual(await flow.prepareUpdate(), { version: channelVersion, source: { type: 'channel', channel: 'rc' } });
-  assert.deepEqual(f.order, ['prepare']);
-  assert.deepEqual(f.host.writes, [[hostDir, JSON.stringify({ v: 1, version: channelVersion, source: { type: 'channel', channel: 'rc', sha256: channelSha },
-    release: `${releases}/${channelVersion}` }), '/opt/polyforge', channelVersion]]);
-  assert.equal(await f.deps.readIntent(), null);
-  assert.deepEqual(await flow.prepared(), { version: channelVersion, source: { type: 'channel', channel: 'rc' } });
-  f.deps.catalogue = async () => null;
-  assert.equal(await flow.prepareUpdate(), null);
-  f.staged.set(version, { type: 'channel', sha256: 'd'.repeat(64) });
-  assert.equal(await flow.prepared(), null);
-});
-
-test('preparation takes only the channel candidate and skips it when not newer than the installed host', async () => {
-  const f = updateFixture();
-  f.deps.catalogue = async () => ({ ...candidate, version: '0.3.0-rc.5' });
-  assert.equal(await new NativeRemote(f.deps).prepareUpdate(), null);
-  f.deps.catalogue = async () => ({ ...candidate, version });
-  assert.deepEqual(await new NativeRemote(f.deps).prepareUpdate(), { version, source: { type: 'channel', channel: 'rc' } });
-});
-
-test('preparation skips versions not newer than the current one and an upgrade the host last rolled back', async () => {
-  const f = updateFixture();
-  f.deps.catalogue = async () => ({ ...candidate, version: '0.3.0-rc.4' });
-  assert.equal(await new NativeRemote(f.deps).prepareUpdate(), null);
-  f.deps.catalogue = async () => candidate;
-  f.host.last = JSON.stringify({ id: 'op_last', kind: 'upgrade', to: channelVersion, source: { type: 'channel', sha256: channelSha } });
-  f.host.events = `${JSON.stringify({ step: 'verify', ev: 'fail' })}\n${JSON.stringify({ step: 'undo-verify', ev: 'rolled-back' })}`;
-  assert.equal(await new NativeRemote(f.deps).prepareUpdate(), null);
-  assert.deepEqual(f.order, []);
-  f.host.events = JSON.stringify({ step: 'commit', ev: 'committed' });
-  assert.equal((await new NativeRemote(f.deps).prepareUpdate())?.version, channelVersion);
 });
 
 test('an upgrade to a release already unpacked on the host starts without fetching again', async () => {
