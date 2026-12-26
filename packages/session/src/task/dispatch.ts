@@ -10,6 +10,7 @@ import { candidateString, effortArgs, type Candidate } from '../harness/index.ts
 import { EnvScratchDir, EnvScratchRawDir } from '@polyforge/workspace';
 import { attachOnce, type Stdio } from '../frame/index.ts';
 import { AgyTaskTranslator, ClaudeTranslator, PiTranslator, StreamParser, supportsUsage, type Translator } from '../parse/index.ts';
+import { claudeAccount, withClaudeSettings } from '../claude-account.ts';
 import { launchEnvironment } from '../driver.ts';
 import { recordPage, type Row } from '../model/index.ts';
 import {
@@ -157,6 +158,8 @@ export interface ExecRunnerOptions {
   agyBin?: (() => string) | null;
   /** the claude config dir whose settings.json a claude run pre-checks (D1c claudeConfigDir()) */
   claudeConfigDir: string;
+  /** the host's state directory: which Claude Code account is in use */
+  state: string;
   /** pi's station-owned step agent dir (D1c stepAgentDir(cfg)): PI_CODING_AGENT_DIR */
   piAgentDir: string;
   /** PF_DAEMON_ID */
@@ -267,7 +270,7 @@ export class ExecRunner implements Runner {
     if (o.workspaceRoots) additions.PF_STATION_WORKSPACES = JSON.stringify(o.workspaceRoots());
     const env = taskEnvironment(spec.candidate, this.#base(), additions, o.envSecrets?.(),
       taskHarness(spec.candidate.harness) === harnessPi ? o.piEnv?.() : undefined);
-    return { bin: bin!, args, cwd: spec.workDir, env };
+    return onAccountInUse(spec.candidate.harness, o.state, { bin: bin!, args, cwd: spec.workDir, env });
   }
 
   /**
@@ -341,6 +344,13 @@ export function taskEnvironment(c: Candidate, base: NodeJS.ProcessEnv, env: Read
       throw new PfError('', `Unsupported task harness: ${String(unhandled)}`);
     }
   }
+}
+
+/** A task of `harness` on the account in use; any other harness's as it is. */
+export function onAccountInUse(harness: string, state: string, cmd: HarnessCmd): HarnessCmd {
+  if (harness !== harnessClaude) return cmd;
+  const { env, settings } = claudeAccount(state);
+  return { ...cmd, args: withClaudeSettings(cmd.args, settings), env: { ...cmd.env, ...env } };
 }
 
 type Attempt = Pick<RunSpec, 'candidate' | 'prompt' | 'maxTokens' | 'taskID' | 'limits' | 'onContext'>;

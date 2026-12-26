@@ -6,12 +6,12 @@ import { ClaudeContextUsage, claudeReportedModel } from '../parse/index.ts';
 import { claudeCommands, label, sessionCommands, usageStats } from '@polyforge/contract';
 import type { SessionCommand, UsageCategory, UsageStats } from '@polyforge/contract';
 import { CallProgress } from './call-progress.ts';
-import { compactionNotice, DeliveryRefused, markTurn, roundMark } from './types.ts';
+import { compactionNotice, DeliveryRefused, markTurn, modelMissing, roundMark, turnErrorNotice } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 import { allowAll, compileClaudeSession, sameAccess } from '../access/index.ts';
 import type { ClaudePermissionRules } from '../access/index.ts';
 import { claudeTranscript } from './claude-fork.ts';
-import { withClaudeSettings } from '../claude-account.ts';
+import { claudeAccount, withClaudeSettings } from '../claude-account.ts';
 import { claudeOptionArgs, probeClaudeCatalog, probeClaudeCommands } from './claude-options.ts';
 import { noteStepProcesses } from '../runtime/proc/procinfo_darwin.ts';
 import { claudeSubagentArgs, readClaudeSubagents } from './claude-subagents.ts';
@@ -247,7 +247,7 @@ function childEnv(): NodeJS.ProcessEnv {
   return launchEnvironment('claude', { kind: 'interactive' }, { ...withUserBin(process.env), ...nodeCompileCacheEnv() });
 }
 
-async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime> {
+async function start(input: RuntimeInput, select: SelectClaude, state: string): Promise<Runtime> {
   if (!uuid.test(input.id)) throw new Error('Claude requires the workstation session UUID');
   // The session's point compiled (packages/session/src/access, auth-model §2.1): the permission mode with the host's prompt
   // flags, the rules for an inline --settings, what the init frame must echo.
@@ -260,14 +260,15 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   const executable = await select();
   if (!executable) throw new Error('Claude executable not found.');
   const cwd = input.cwd;
-  // The session's marker: 端口 names this session for a server its tools start.
-  const env = input.dispatch ? launchEnvironment('claude', input.dispatch, process.env)
-    : { ...childEnv(), ...input.env, [sessionMarker]: input.id };
   // Claude owns the transcript under its native config. A launch with no transcript (a session closed before its first
   // prompt, say) still uses --session-id.
   const resume = (await claudeTranscript(input.id))?.size ? input.id : undefined;
   if (input.resumeAt !== undefined && !resume) throw new Error('A truncating resume needs a Claude transcript');
   if (!native) input.authorizePermissionApplication?.();
+  const account = claudeAccount(state);
+  // The session's marker: 端口 names this session for a server its tools start.
+  const env = { ...(input.dispatch ? launchEnvironment('claude', input.dispatch, process.env)
+    : { ...childEnv(), ...input.env, [sessionMarker]: input.id }), ...account.env };
   // Step stderr is for classification only; never expose it to pages.
   // Owner ruling: a session without a profile runs with full native permissions (no per-command
   // confirmation), like Pi's native default; the profiles stay opt-in restrictions. Claude refuses
@@ -276,11 +277,12 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   const launch = { command: executable, args: [
     '--include-partial-messages',
     ...claudeOptionArgs(input.requested),
-    ...(input.dispatch ? claudeDispatch(input.dispatch, cwd) : [
+    ...withClaudeSettings(input.dispatch ? claudeDispatch(input.dispatch, cwd) : [
       ...withPermissionRules(claudeSubagentArgs(readClaudeSubagents()), compiled.permissions),
       '--append-system-prompt', sessionRules(input.kind),
       ...compiled.args.slice(0, compiled.args.includes('--settings') ? compiled.args.indexOf('--settings') : undefined),
-    ]),
+      ...account.mcpArgs,
+    ], account.settings),
     resume ? '--resume' : '--session-id', resume ?? input.id,
     ...(input.resumeAt !== undefined ? ['--resume-session-at', input.resumeAt] : []),
   ] };
@@ -1060,7 +1062,11 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     for (const [id, agent] of agents) if (!agent.background || agent.status !== 'running') agents.delete(id);
     interrupt = undefined;
     clearTimeout(interruptTimer);
-    if (error && !aborted) emit({ type: 'prompt_error', errorMessage: error });
+    if (error && !aborted) {
+      const recorded = modelMissing.test(error);
+      if (recorded) emit({ type: 'message_end', message: turnErrorNotice(error) });
+      emit({ type: 'prompt_error', errorMessage: error, ...(recorded ? { recorded } : {}) });
+    }
     emit(markTurn({ type: 'agent_settled', aborted }, token));
   }
 
@@ -1340,6 +1346,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   return {
     // The launch's point once Claude confirmed it; 全部放行 is not checked (it runs as bypassPermissions).
     access: () => closing || exited ? undefined : native ? allowAll : verified ? access : undefined,
+    account: account.key,
     permissionsBusy: () => nativeTasks.size > 0,
     commands: async () => closing || exited ? undefined : listed,
     options: () => ({ model: model ? { id: model } : undefined, effort, busy: Boolean(turn || interrupt || approvals.size || optionRequest) }),
@@ -1460,22 +1467,23 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
 
 type SelectClaude = () => string | undefined | Promise<string | undefined>;
 
-/** `select` finds the Claude CLI: the station passes its Harness lookup (harnesses.ts). */
-export function createClaudeAdapter(select: SelectClaude): Adapter {
+/** `select` finds the Claude CLI: the station passes its Harness lookup (harnesses.ts). `state`: the host's state directory. */
+export function createClaudeAdapter(select: SelectClaude, state: string): Adapter {
+  async function probe<T>(read: (executable: string, args: string[], cwd: string, env: NodeJS.ProcessEnv) => Promise<T | null>, cwd: string) {
+    const executable = await select();
+    if (!executable) return null;
+    const { env, settings } = claudeAccount(state);
+    return read(executable, withClaudeSettings([], settings), cwd, { ...childEnv(), ...env });
+  }
   return {
+    account: () => claudeAccount(state),
     // Every point: Claude's own modes and rules (files workspace needs Claude Code ≥ 2.1.314, below the supported
     // minimum, harnesses.ts minimumHarnessVersions.claude).
     accessCapability: async () => ({ refusal: () => undefined }),
     available: async () => !!await select(),
     taskLaunch: async () => ({ binary: await select() }),
-    async catalog(cwd) {
-      const executable = await select();
-      return executable ? probeClaudeCatalog(executable, cwd, childEnv()) : null;
-    },
-    async commands(cwd) {
-      const executable = await select();
-      return executable ? probeClaudeCommands(executable, cwd, childEnv()) : null;
-    },
-    start: input => start(input, select),
+    catalog: cwd => probe(probeClaudeCatalog, cwd),
+    commands: cwd => probe(probeClaudeCommands, cwd),
+    start: input => start(input, select, state),
   };
 }

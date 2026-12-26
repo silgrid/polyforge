@@ -1,0 +1,69 @@
+// A HOME and a host state directory of the test's own, whose Claude Code is claude-accounts-cli.mjs, with several accounts and a
+// gateway to put in use as the settings page does.
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { TestContext } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import type { AccountAction, HarnessAccounts } from '@polyforge/contract';
+import { accountProviders, createHarnessAccounts } from '@polyforge/session/service';
+import { later } from './teardown.ts';
+
+export type ClaudeRow = { event: 'start' | 'prompt' | 'closing' | 'exit'; kind: 'session' | 'step' | 'task' | 'probe'; signIn: string; pid: number;
+  session?: string; resumed?: boolean; args?: string[]; configDir?: string | null; dialog?: string | null; text?: string };
+
+export const gateway = 'token for https://gateway.example.com';
+
+/** `stateAt`: where the host keeps its state, under `root`. */
+export function claudeAccounts(t: TestContext, stateAt = 'state') {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'pf-claude-accounts-')));
+  const home = join(root, 'home'), state = join(root, stateAt), workspace = join(root, 'work'), binary = join(root, 'claude');
+  const claude = join(home, '.claude'), settings = join(claude, 'settings.json');
+  for (const dir of [claude, state, workspace]) mkdirSync(dir, { recursive: true, mode: 0o700 });
+  copyFileSync(new URL('./claude-accounts-cli.mjs', import.meta.url), `${binary}.mjs`);
+  writeFileSync(binary, `#!/bin/sh\nexec '${process.execPath}' '${binary}.mjs' "$@"\n`);
+  chmodSync(binary, 0o700);
+  writeFileSync(join(claude, '.credentials.json'), 'login of default');
+  writeFileSync(join(home, '.claude.json'), '{"mcpServers":{"mine":{"command":"mine"}}}');
+  // What 设置 › Harness saves of a gateway.
+  const saved = JSON.stringify({ env: { ANTHROPIC_BASE_URL: 'https://gateway.example.com', ANTHROPIC_AUTH_TOKEN: 'fixture-gateway-key' },
+    polyforgeConnection: { name: '公司网关', address: 'https://gateway.example.com' } });
+  writeFileSync(settings, saved);
+  const before = process.env.HOME;
+  process.env.HOME = home;
+  later(t, () => {
+    if (before === undefined) delete process.env.HOME; else process.env.HOME = before;
+    rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  });
+  const accounts = createHarnessAccounts(accountProviders(() => binary, state), () => true);
+  later(t, () => accounts.close());
+  const act = (body: AccountAction) => accounts.act('claude', 'owner', body) as Promise<HarnessAccounts>;
+  const log = join(home, 'claude.jsonl');
+  const rows = (): ClaudeRow[] => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
+  const dir = (id: string) => join(state, 'claude-accounts', id, '.claude');
+  return {
+    root, home, state, workspace, binary, dir, rows,
+    /** Puts `id` in use. */
+    use: (id: string) => act({ action: 'enable', account: id }),
+    /** Adds an account and signs it in. */
+    async add(name: string) {
+      const { id } = (await act({ action: 'add', name })).accounts.at(-1)!;
+      writeFileSync(join(dir(id), '.credentials.json'), `login of ${name}`);
+      return id;
+    },
+    starts: () => rows().filter(row => row.event === 'start'),
+    /** Each prompt with the sign-in it was sent on. */
+    prompts: () => rows().filter(row => row.event === 'prompt').map(row => [row.text, row.signIn]),
+    /** Makes the file the fixture waits for. */
+    tell: (name: 'go' | 'bg-end' | 'slow' | 'gone') => writeFileSync(join(home, name), ''),
+    until: async (what: string, met: () => boolean) => {
+      for (const end = Date.now() + 20_000; !met(); await delay(5)) if (Date.now() > end) throw new Error(`Timed out waiting for ${what}: ${JSON.stringify(rows())}`);
+    },
+    /** The gateway's settings are as they were saved. */
+    settingsKept: () => readFileSync(settings, 'utf8') === saved,
+    history: (session: string) => {
+      const file = join(claude, 'projects', 'fixture', `${session}.jsonl`);
+      return existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line) as { text: string; signIn: string }) : [];
+    },
+  };
+}

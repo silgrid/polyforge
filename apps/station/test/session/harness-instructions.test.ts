@@ -34,7 +34,7 @@ test('the station route needs the host login, which a step agent never holds, an
   const password = 'synthetic workstation password';
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: 'http://127.0.0.1',
     PF_STATION_STATE: fx.state, PF_STATION_WORKSPACE: fx.workspace });
-  const station = createStation(config, { pi: createPiAdapter(), claude: createClaudeAdapter(() => undefined) });
+  const station = createStation(config, { pi: createPiAdapter(), claude: createClaudeAdapter(() => undefined, fx.state) });
   station.server.listen(0, '127.0.0.1');
   t.after(() => station.close());
   await once(station.server, 'listening');

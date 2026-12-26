@@ -16,7 +16,7 @@ import { createClaudeAdapter } from './claude.ts';
 import { createPiAdapter } from './pi.ts';
 
 const adapters = {
-  pi: createPiAdapter, claude: createClaudeAdapter,
+  pi: createPiAdapter, claude: (select: () => string) => createClaudeAdapter(select, '/nonexistent-test-state'),
   acp: (select: () => string) => createAcpAdapter(select, { env: { S4_ACP_FIXTURE_LOG: `${select()}.log` } }),
 };
 
@@ -24,6 +24,9 @@ for (const [name, create] of Object.entries(adapters)) {
   test(`${name}: a command left by a closed step is ended on a Mac`, { skip: process.platform !== 'linux', timeout: 30_000 }, async t => {
     const root = await mkdtemp(join(tmpdir(), 'pf-step-processes-'));
     later(t, () => rm(root, { recursive: true, force: true, maxRetries: 5 }));
+    const { HOME } = process.env;
+    process.env.HOME = join(root, 'home');
+    later(t, () => { process.env.HOME = HOME; });
     const binary = join(root, `${name}.mjs`);
     const pidFile = join(root, 'command.pid');
     await writeFile(binary, `#!${process.execPath}

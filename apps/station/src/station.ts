@@ -224,7 +224,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   const launch = runtime?.launch;
   const stepAdapters: Partial<Record<Harness, Adapter>> = {
     ...(launch?.piBin && { pi: createPiAdapter(() => launch.piBin) }),
-    ...(launch?.claudeBin && { claude: createClaudeAdapter(() => launch.claudeBin) }),
+    ...(launch?.claudeBin && { claude: createClaudeAdapter(() => launch.claudeBin, state) }),
   };
   const services = stationServices({ state, workspace, adapters, stepAdapters,
     workflowCopyDir: id => laneCopyCwd(custom, id),

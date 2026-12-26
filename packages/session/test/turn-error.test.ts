@@ -17,7 +17,7 @@ import { SessionStore } from '../src/store.ts';
 const options = { timeout: 60_000 };
 const adapters: Record<Harness, (binary: string) => Adapter> = {
   pi: binary => createPiAdapter(() => binary),
-  claude: binary => createClaudeAdapter(() => binary),
+  claude: binary => createClaudeAdapter(() => binary, '/nonexistent-test-state'),
   antigravity: binary => createAcpAdapter(() => binary),
 };
 const fixtures: Record<Harness, string> = { pi: 'pi.mjs', claude: 'claude.mjs', antigravity: 'acp.mjs' };

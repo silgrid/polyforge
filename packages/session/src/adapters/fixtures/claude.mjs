@@ -91,12 +91,13 @@ assert.ok(mode === '--resume' || mode === '--session-id');
 if (effortArg !== -1) assert.ok(selectedModel?.supportedEffortLevels?.includes(args[effortArg + 1]));
 const logPath = process.env.PF_STATION_CLAUDE_FIXTURE_LOG || process.env.CLAUDE_FIXTURE_LOG;
 assert.ok(logPath);
-// The workstation runs Claude with its default ~/.claude only.
-assert.equal(Object.hasOwn(process.env, 'CLAUDE_CONFIG_DIR'), false);
+// The default ~/.claude, or the directory of an account the workstation keeps; never one it inherited.
+assert.match(process.env.CLAUDE_CONFIG_DIR ?? '/claude-accounts/', /\/claude-accounts\//);
+assert.equal(process.env.CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG, '1');
 assert.equal(Object.hasOwn(process.env, 'PI_CODING_AGENT_DIR'), false);
 assert.equal(Object.hasOwn(process.env, 'CLAUDECODE'), false);
 assert.equal(Object.hasOwn(process.env, 'PF_STATION_PASSWORD'), false);
-const project = join(homedir(), '.claude', 'projects', 'opaque-fixture-project-name');
+const project = join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects', 'opaque-fixture-project-name');
 const transcript = join(project, `${id}.jsonl`);
 const existed = existsSync(transcript);
 assert.equal(mode === '--resume', existed);

@@ -19,7 +19,7 @@ echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"te
 `);
   await chmod(bin, 0o755);
   const r = new ExecRunner({
-    piBin: bin, claudeConfigDir: '', piAgentDir: '', daemonID: 'd', socketPath: '', hub: 'default', tokens: new TokenRegistry(),
+    piBin: bin, claudeConfigDir: '', state: '/nonexistent-test-state', piAgentDir: '', daemonID: 'd', socketPath: '', hub: 'default', tokens: new TokenRegistry(),
   });
   const { result, err } = await r.run(new AbortController().signal, {
     candidate: parseCandidate('pi:m'), prompt: 'hi', maxTokens: 1000, workDir: dir, taskID: 'task_0123456789abcdef',
