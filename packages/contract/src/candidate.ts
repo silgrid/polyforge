@@ -55,7 +55,7 @@ export const harnessFacts: Readonly<Record<CandidateHarness, HarnessFacts>> = {
   antigravity: {
     displayName: 'Antigravity', pickerName: 'antigravity', command: 'agy', efforts: Object.freeze([]), effortFlag: null,
     uses: Object.freeze({ interactive: true, step: true, butler: true, task: false }),
-    install: 'agy', account: Object.freeze({ signOut: true, ownerOnly: true, several: false }), model: Object.freeze({ requiresProvider: false, effortTiming: 'runtime' }),
+    install: 'agy', account: Object.freeze({ signOut: true, ownerOnly: true, several: true }), model: Object.freeze({ requiresProvider: false, effortTiming: 'runtime' }),
     features: Object.freeze({ fork: false, resume: true, backgroundTasks: false, subagents: false, usage: true }),
   },
 } satisfies Record<CandidateHarness, HarnessFacts>;
