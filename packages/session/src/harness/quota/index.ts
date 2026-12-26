@@ -33,6 +33,8 @@ type Run = { stop: AbortController; dropped: Set<string>; done: Promise<void> };
 class QuotaSchedule {
   private timer?: NodeJS.Timeout;
   private run?: Run;
+  /** An account came or went since the last query: a refresh does not answer with its result. */
+  private due = false;
   private closed = false;
   private readonly startedAt = Date.now();
   private readonly source: QuotaSource;
@@ -66,7 +68,7 @@ class QuotaSchedule {
   async refresh(): Promise<void> {
     if (this.closed) throw failure(503, '主机正在关闭。');
     const age = Date.now() - Math.max(...Object.values(this.saved.accounts).map(({ checkedAt }) => Date.parse(checkedAt)));
-    if (this.run || age < 0 || age >= manualGapMs) await this.query();
+    if (this.run || this.due || age < 0 || age >= manualGapMs) await this.query();
   }
 
   choose(interval: QuotaInterval): void {
@@ -76,21 +78,25 @@ class QuotaSchedule {
     this.save();
   }
 
-  /** Drops the results of these accounts, or of all with the time of the last query, and of the queries still running. */
-  forget(ids?: string[]): void {
-    const known = Object.keys(this.saved.accounts);
-    if (ids) {
-      for (const id of ids) this.run?.dropped.add(id);
-      for (const id of ids) delete this.saved.accounts[id];
-    } else {
+  /**
+   * Drops the results of these accounts, those still to come of a query under way too. `renewed`: that query is over and
+   * the next one, of every account, is due at once.
+   */
+  forget(ids: string[], renewed: boolean): void {
+    const known = ids.some(id => id in this.saved.accounts);
+    for (const id of ids) {
+      this.run?.dropped.add(id);
+      delete this.saved.accounts[id];
+    }
+    if (renewed) {
       this.run?.stop.abort();
       this.run = undefined;
-      this.saved.accounts = {};
+      this.due = true;
       delete this.saved.since;
       this.schedule();
     }
     // Signing in or out goes on where the file cannot be written.
-    if (!ids || known.some(id => ids.includes(id))) try { this.save(); } catch { /* the next result writes it */ }
+    if (renewed || known) try { this.save(); } catch { /* the next result writes it */ }
   }
 
   private schedule(): void {
@@ -121,6 +127,7 @@ class QuotaSchedule {
       }
     } finally {
       if (!signal.aborted) {
+        this.due = false;
         this.saved.since = new Date().toISOString();
         this.schedule();
         this.save();
@@ -160,7 +167,7 @@ export function createHarnessQuota(providers: Readonly<Record<string, AccountPro
   const save = () => write(file, Buffer.from(`${JSON.stringify(saved)}\n`), 0o600);
   const schedules = new Map(Object.entries(providers).map(([harness, { quota }]) => [harness, quota &&
     new QuotaSchedule(quota, saved[harness] ??= { accounts: {} }, async () => (await accounts.list(harness)).accounts, save)]));
-  accounts.onChanged((harness, ids) => schedules.get(harness)?.forget(ids));
+  accounts.onChanged((harness, ...change) => schedules.get(harness)?.forget(...change));
 
   function read(harness: string): HarnessQuota {
     if (!schedules.has(harness)) throw failure(404, '此 Harness 没有账户。');

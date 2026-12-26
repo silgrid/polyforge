@@ -31,7 +31,7 @@ export function HarnessAccount({ harness, connected, device, active, hidden, onA
   revision?: number;
 }) {
   const { displayName: name, account: facts } = harnessFacts[harness];
-  const { signOut, ownerOnly } = facts || { signOut: false, ownerOnly: false };
+  const { signOut, ownerOnly, several } = facts || { signOut: false, ownerOnly: false, several: false };
   const enabled = connected && !(ownerOnly && device);
   const [account, setAccount] = useState<AccountEntry>();
   const [revision, refresh] = useState(0);
@@ -165,7 +165,7 @@ export function HarnessAccount({ harness, connected, device, active, hidden, onA
       <div className="pf-settings-actions">
         {compact && quota.quota?.supported && <Button kind="icon" icon={<Icon name="refresh" />} aria-label={`刷新 ${name} 额度`} title="刷新额度"
           busy={quota.pending} onClick={() => void quota.refresh()} />}
-        {signOut && signedIn && !runningId && <Button icon={<Icon name="key" />} disabled={!usable || pending}
+        {signOut && signedIn && (!several || account.can?.includes('sign-out')) && !runningId && <Button icon={<Icon name="key" />} disabled={!usable || pending}
           onClick={() => void command({ action: 'sign-out' })}>退出登录</Button>}
         <Button icon={<Icon name="key" />} kind={signedIn || runningId ? undefined : 'primary'}
           disabled={!usable || pending || Boolean(runningId)} {...(compact && { 'aria-label': '重新登录', title: '重新登录', className: 'pf-quota-login' })}

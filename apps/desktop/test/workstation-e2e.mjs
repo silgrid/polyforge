@@ -393,15 +393,16 @@ async function prepareFixtures(root) {
   const claudeArgs = 'const args = process.argv.slice(2);';
   assert.equal(claudeSource.split(claudeArgs).length, 2, 'Claude fixture must contain one auth insertion point');
   await writeFile(claude, claudeSource.replace(claudeArgs, `${claudeArgs}
-if (args[0] === 'auth') {
+const auth = args.slice(args[0] === '--settings' ? 2 : 0);
+if (auth[0] === 'auth') {
   // The workstation runs Claude with its default ~/.claude only.
   const loginMarker = join(homedir(), '.claude', 'fixture-login');
-  if (args[1] === 'status') {
+  if (auth[1] === 'status') {
     const loggedIn = existsSync(loginMarker);
     console.log(JSON.stringify({ loggedIn, authMethod: loggedIn ? 'claude.ai' : 'none' }));
     process.exit(loggedIn ? 0 : 1);
   }
-  assert.deepEqual(args, ['auth', 'login']);
+  assert.deepEqual(auth, ['auth', 'login']);
   assert.ok(process.stdin.isTTY && process.stdout.isTTY);
   console.log(${JSON.stringify(nativeAuthorizeUrl)});
   for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {

@@ -40,14 +40,15 @@ export function claudeMeters(stdout: string, known: boolean): QuotaMeter[] | und
   });
 }
 
-/** `select`: the Claude Code to run; none when it answers undefined. `environment`: what its account commands run with. */
-export const claudeQuota = (select: () => string | undefined, environment: () => NodeJS.ProcessEnv): QuotaSource => ({
+/** `select`: the Claude Code to run; none when it answers undefined. `of`: what an account's commands run with. */
+export const claudeQuota = (select: () => string | undefined, of: (account: string) => { env: NodeJS.ProcessEnv; args: string[] }): QuotaSource => ({
   interval: 0,
   note: '官方没有说明能不能定时查，默认关闭',
-  async read({ credential }, { signal, known }) {
+  async read({ id, credential }, { signal, known }) {
     if (credential === 'api-key' || credential === 'other') return undefined;
     const cwd = await mkdtemp(join(tmpdir(), 'pf-usage-'));
-    try { return claudeMeters(await quotaAnswer(select(), args, { env: environment(), cwd, signal }), known); }
+    const { env, args: login } = of(id);
+    try { return claudeMeters(await quotaAnswer(select(), [...login, ...args], { env, cwd, signal }), known); }
     finally { await rm(cwd, { recursive: true, force: true }); }
   },
 });

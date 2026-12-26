@@ -1,15 +1,18 @@
-// Claude Code's side of its account: `claude auth status` and `claude auth login`, which needs a terminal of its own.
+// Claude Code's side of its accounts: `claude auth status`, `claude auth logout` and `claude auth login`, which needs a
+// terminal of its own. Each runs on one account's own login (claude-account.ts).
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { object as record } from '@polyforge/contract';
+import { firstAccount, object as record } from '@polyforge/contract';
 import type { AccountCredential, AccountEntry } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
+import { claudeGateway } from '@polyforge/settings/service';
+import { claudeAccountCommand, createClaudeAccountDir, ownConfiguration } from '../../claude-account.ts';
 import { claudeQuota } from '../quota/claude.ts';
 import { commandSignIn, notStarted, runCommand } from './command-sign-in.ts';
-import { notFound, unavailable, type AccountProvider, type SignInReport } from './sign-in.ts';
+import { savedAccounts, saveAccounts } from './saved.ts';
+import { notFound, type AccountProvider, type SignInReport } from './sign-in.ts';
 
 const name = 'Claude Code';
-const terminal = 'claude auth login';
 const credentials: Readonly<Record<string, AccountCredential | undefined>> = {
   none: undefined, oauth_token: 'api-key', 'claude.ai': 'login', api_key: 'api-key', api_key_helper: 'api-key', third_party: 'other',
 };
@@ -47,9 +50,10 @@ function cli() {
   return env;
 }
 
-const unknown: AccountEntry[] = [{ id: 'default', state: 'unknown', reason: '无法读取 Claude 账号状态。' }];
+type Status = Omit<AccountEntry, 'id'>;
+const unknown: Status = { state: 'unknown', reason: '无法读取 Claude 账号状态。' };
 
-function parseStatus(stdout: string): AccountEntry[] {
+function parseStatus(stdout: string): Status {
   try {
     const answer = record(JSON.parse(stdout));
     if (typeof answer?.loggedIn !== 'boolean') return unknown;
@@ -57,29 +61,44 @@ function parseStatus(stdout: string): AccountEntry[] {
     const known = typeof method === 'string' && Object.hasOwn(credentials, method) ? method : undefined;
     // Any ANTHROPIC_AUTH_TOKEN, a gateway's too, reads as oauth_token; only a sign-in names whose it is.
     const credential = known === 'oauth_token' && (answer.email || answer.subscriptionType) ? 'login' : known && credentials[known];
-    return [{ id: 'default', state: answer.loggedIn ? 'signed-in' : 'signed-out',
-      ...(credential && { credential }), ...(known && { detail: known }) }];
+    return { state: answer.loggedIn ? 'signed-in' : 'signed-out',
+      ...(credential && { credential }), ...(known && { detail: known }) };
   } catch { return unknown; }
 }
 
 /**
- * `select`: the Claude Code to run (harnesses.ts); none when it answers undefined. `darwinPty`: the Bundle's pf-pty,
- * which gives the login its terminal on a Mac.
+ * `select`: the Claude Code to run (harnesses.ts); none when it answers undefined. `state`: the host's state directory.
+ * `darwinPty`: the Bundle's pf-pty, which gives the login its terminal on a Mac.
  */
-export function claudeProvider(select: () => string | undefined, darwinPty?: string): AccountProvider {
-  let reading: Promise<AccountEntry[]> | undefined;
+export function claudeProvider(select: () => string | undefined, state: string, darwinPty?: string): AccountProvider {
+  const reading = new Map<string | undefined, Promise<Status>>();
+  const of = (account: string) => {
+    const { env, args } = claudeAccountCommand(state, account);
+    return { env: { ...cli(), ...env }, args };
+  };
 
-  async function status(binary: string, signal: AbortSignal): Promise<AccountEntry[]> {
-    const { code, stdout } = await runCommand(binary, ['auth', 'status'], { env: cli(), timeout: 5000, signal }).result;
+  /** Without `account`: of what Claude Code runs on when nothing is put over its settings and environment. */
+  async function run(account: string | undefined, signal: AbortSignal): Promise<Status> {
+    const binary = select();
+    if (!binary) return { state: 'unavailable', reason: notFound(name) };
+    const { env, args } = account ? of(account) : { env: cli(), args: [] };
+    const { code, stdout } = await runCommand(binary, [...args, 'auth', 'status'], { env, timeout: 5000, signal }).result;
     // Signed out, it exits 1 with its status.
     if (code === 0 || code === 1) return parseStatus(stdout);
-    return notStarted(code) ? unavailable(name) : unknown;
+    return notStarted(code) ? { state: 'unavailable', reason: notFound(name) } : unknown;
   }
 
-  function signIn(report: SignInReport) {
+  function status(account: string | undefined, signal: AbortSignal): Promise<Status> {
+    let read = reading.get(account);
+    if (!read) reading.set(account, read = run(account, signal).finally(() => reading.delete(account)));
+    return read;
+  }
+
+  function signIn(report: SignInReport, account: string) {
     const binary = select();
     if (!binary) throw failure(503, notFound(name));
-    const env = cli();
+    const { env, args } = of(account);
+    const advice = account === firstAccount ? '请在主机的终端里运行 claude auth login 登录。' : '';
     // The owner completes browser authorization for this attempt.
     delete env.CLAUDE_CODE_OAUTH_REFRESH_TOKEN;
     delete env.CLAUDE_CODE_OAUTH_SCOPES;
@@ -87,18 +106,18 @@ export function claudeProvider(select: () => string | undefined, darwinPty?: str
       if (!darwinPty) throw failure(503, '此主机没有登录要用的终端程序。');
       // macOS's script(1) lacks the options used below and refuses a stdin that is no terminal; pf-pty is wide enough to
       // keep the link on one line. It reads JSON frames and ends the login when its stdin closes.
-      const child = spawn(darwinPty, ['400', '50', binary, 'auth', 'login'], {
+      const child = spawn(darwinPty, ['400', '50', binary, ...args, 'auth', 'login'], {
         env: { ...env, BROWSER: '/usr/bin/false', TERM: 'dumb' }, stdio: ['pipe', 'pipe', 'ignore'],
       });
-      return commandSignIn(report, { name, child, official, force: 'SIGTERM', terminal, stop: () => child.stdin.destroy(),
+      return commandSignIn(report, { name, child, official, force: 'SIGTERM', advice, stop: () => child.stdin.destroy(),
         encode: line => `${JSON.stringify({ type: 'input', data: Buffer.from(line).toString('base64') })}\n` });
     }
-    // script invokes /bin/sh with a constant program. The optional service binary override is one quoted argument and
-    // browser input only goes to stdin.
+    // script invokes /bin/sh with a constant program. The optional service binary override and the settings are quoted
+    // arguments and browser input only goes to stdin.
     const child = spawn('/usr/bin/script', [
-      '-q', '-e', '-f', '-E', 'never', '-c', 'printf "%s\\n" "$$" >&3; exec "$PF_CLAUDE_LOGIN_BIN" auth login 3>&-', '/dev/null',
+      '-q', '-e', '-f', '-E', 'never', '-c', 'printf "%s\\n" "$$" >&3; exec "$PF_CLAUDE_LOGIN_BIN" --settings "$PF_CLAUDE_LOGIN_SETTINGS" auth login 3>&-', '/dev/null',
     ], {
-      env: { ...env, SHELL: '/bin/sh', PF_CLAUDE_LOGIN_BIN: binary, BROWSER: '/bin/false', TERM: 'dumb' },
+      env: { ...env, SHELL: '/bin/sh', PF_CLAUDE_LOGIN_BIN: binary, PF_CLAUDE_LOGIN_SETTINGS: args.at(-1), BROWSER: '/bin/false', TERM: 'dumb' },
       stdio: ['pipe', 'pipe', 'ignore', 'pipe'],
     });
     let login: number | undefined;
@@ -124,18 +143,32 @@ export function claudeProvider(select: () => string | undefined, darwinPty?: str
         if (stopping) killTerminal();
       }
     });
-    return commandSignIn(report, { name, child, official, force: 'SIGTERM', terminal, stop: () => { stopping = true; killTerminal(); } });
+    return commandSignIn(report, { name, child, official, force: 'SIGTERM', advice, stop: () => { stopping = true; killTerminal(); } });
   }
 
   return {
     name,
-    read(signal) {
-      if (reading) return reading;
-      const binary = select();
-      if (!binary) return Promise.resolve(unavailable(name));
-      return reading = status(binary, signal).finally(() => { reading = undefined; });
-    },
+    read: (signal, ids) => Promise.all(ids.map(async id => ({ id, ...await status(id, signal) }))),
     signIn,
-    quota: claudeQuota(select, cli),
+    async signOut(signal, account) {
+      const binary = select();
+      if (!binary) throw failure(503, notFound(name));
+      const { env, args } = of(account);
+      const { code } = await runCommand(binary, [...args, 'auth', 'logout'], { env, timeout: 10_000, signal }).result;
+      if (code !== 0) throw failure(502, `无法退出 ${name} 登录。`);
+    },
+    several: {
+      load: () => savedAccounts(state, 'claude'),
+      save: accounts => saveAccounts(state, 'claude', accounts),
+      create: id => createClaudeAccountDir(state, id),
+      async unpicked(signal) {
+        const { state: signedIn, credential } = await status(undefined, signal);
+        const login = credential === 'login';
+        // Signed in by hand: no connection of the page's stands for it.
+        const gateway = claudeGateway() ?? (signedIn === 'signed-in' && !login ? { name: ownConfiguration, manual: true as const, ready: true } : undefined);
+        return { login, ...(gateway && { gateway }) };
+      },
+    },
+    quota: claudeQuota(select, of),
   };
 }

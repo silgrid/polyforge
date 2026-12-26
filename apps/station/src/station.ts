@@ -155,7 +155,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   const removedSession = '工作空间已注销，此会话只读：可以查看、复制，或另起新会话继续。';
   const fileReadOnly = (cwd: string) => workspaces.deletedAt(cwd) ? removedSession : undefined;
   const darwinPty = config.native ? join(dirname(config.pf), 'pf-pty') : undefined;
-  const accountsOf = accountProviders(executable, darwinPty);
+  const accountsOf = accountProviders(executable, state, darwinPty);
   const harnessAccounts = createHarnessAccounts(accountsOf, token => auth.active(token));
   const harnessQuota = createHarnessQuota(accountsOf, harnessAccounts, join(state, 'harness-quota.json'));
   // Paired phones (devices.ts): claim and device login run before the session check; the rest are session routes. A

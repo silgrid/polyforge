@@ -69,7 +69,7 @@ test('the public Antigravity facts keep task off; command/policy/default mode ar
   assert.equal(harnessFacts.antigravity, antigravityFacts);
   assert.equal(antigravityFacts.command, 'agy');
   assert.equal(antigravityFacts.install, 'agy');
-  assert.deepEqual(antigravityFacts.account, { signOut: true, ownerOnly: true });
+  assert.deepEqual(antigravityFacts.account, { signOut: true, ownerOnly: true, several: false });
   assert.equal(antigravityFacts.uses.task, false, 'task tool restriction stays closed');
   assert.equal(antigravityDefaultMode, 'default');
   const reg = createAntigravityRegistration(() => '/fake/agy');

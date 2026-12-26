@@ -567,10 +567,11 @@ initializes or updates it through the shared progress/cancel path; a paired devi
 `antigravity` is refused with 403 while Pi/Claude behavior stays unchanged.
 
 The harness accounts (`packages/session/src/harness/account/`) are served by
-`GET /api/settings/accounts/{harness}` (`{accounts: [{id, state, credential?, detail?, reason?}]}`, one
-account named `default` for each harness now), `GET /api/settings/accounts/{harness}/sign-in?id=`
+`GET /api/settings/accounts/{harness}` (`{accounts: [{id, state, credential?, detail?, reason?, name?, inUse?,
+can?}], gateway?}`, first the harness's own account, `default`), `GET /api/settings/accounts/{harness}/sign-in?id=`
 (`{id, state, message, link?, code?, input?}`) and `POST /api/settings/accounts/{harness}/sign-in`
-(`{action: 'start' | 'input' | 'cancel' | 'sign-out'}`, at most 4 KiB), and drawn by the account block
+(`{action: 'start' | 'input' | 'cancel' | 'sign-out'}`, at most 4 KiB, the first and the last with an
+`account` where there are several), and drawn by the account block
 of 设置 › Harness. The host login and a paired device reach them, a step never does. What each harness
 can do is `account` in `harnessFacts`: one without an account (Pi) or an unknown one is 404, a
 `sign-out` where there is none 400, and a paired device gets 403 on every one of them for an account
@@ -580,10 +581,24 @@ never beside a sign-out; cancel, the end of that login, ten minutes, the output 
 shutdown end it and its process, and it holds maintenance meanwhile. Only the harness's validated
 official URL leaves its output, the pasted code goes only to the command's stdin, answers hold no code
 or credential, nothing is logged, and no credential file is read or copied. A finished sign-in and
-every POST make the sessions read their model catalogs again. Claude Code runs `claude auth status`
-and `claude auth login` in a terminal of its own (`script`, on a Mac `pf-pty`); Antigravity reads the
+every POST make the sessions read their model catalogs again. Claude Code runs `claude auth status`,
+`claude auth logout` and `claude auth login`, the last in a terminal of its own (`script`, on a Mac
+`pf-pty`), each with a `--settings` before it that blanks every other sign-in, so that a gateway in
+`~/.claude/settings.json` does not hide the login; Antigravity reads the
 exit status of `agy login --status` (0 signed in, 1 signed out), and runs `agy login --no-browser` and
 `agy logout`; the CLIs write their own files under the shared HOME.
+
+Claude Code can have further accounts (`several` in `harnessFacts`): the same POST takes `{action: 'add',
+name}`, `{action: 'rename', account, name}`, `{action: 'enable', account}` and `{action: 'remove', account}`,
+answers with the accounts, a new one last, and gives any other harness 400. `<state>/harness-accounts.json`
+(0600) holds the names and the one picked. A further account is a `CLAUDE_CONFIG_DIR` of its own,
+`<state>/claude-accounts/<id>/.claude` (0700): its login and `.claude.json` are its own, the history, skills,
+plugins, settings and the like are links to `~/.claude`. `can` lists what each row takes now, anything else is
+409: the one in use is neither signed out nor removed, `default` is never removed, only a signed-in one is
+enabled, and a removal takes it off the list and leaves its files. `gateway` is Claude Code's configuration as
+it is: the saved gateway, enabled once its key is there, or, `manual`, a sign-in in the settings file or the
+host's environment by hand. Enabled (`account: 'gateway'`), and until one was picked, a launch puts nothing
+over it, and `inUse` follows a `claude auth status` without the `--settings`.
 
 What those accounts have used (`packages/session/src/harness/quota/`) is
 `GET /api/settings/accounts/{harness}/quota`: `{supported, interval, nextAt?, note?, accounts: {<id>:
@@ -598,10 +613,10 @@ own queries go on with no page open: the next one is due the interval after the 
 and failed ones included, or after the interval was chosen, and not in the first minute after the start.
 A query ends after 30 s for each account and with the station, holds off no maintenance, and is not
 retried: a failed one keeps the last figures with their time (`dataAt`), one without figures
-(`unavailable`) drops them. A finished sign-in, a sign-out or an account found signed out drops an
-account's result, and what a query under way still brings back for it. The interval and each account's
+(`unavailable`) drops them. A finished sign-in, a sign-out, a removal or an account found signed out drops
+that account's result, and what a query under way still brings back for it. The interval and each account's
 last result are `<state>/harness-quota.json` (0600), without anything else a command printed. Claude
-Code (off by default, with a `note` why) runs `claude -p /usage` in an empty directory and reads the
+Code (off by default, with a `note` why) runs `claude -p /usage` in an empty directory, on each account's own login, and reads the
 `usage_report` of its answer; an account that uses a key — an API key, a gateway's token, a
 `setup-token` one — runs nothing and is `unavailable`, as is an answer without a report. Antigravity (every hour by default) runs
 `agy usage --json`. Neither sends a prompt to a model or reads a credential file.

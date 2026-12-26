@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { AccountEntry, QuotaWindow } from '@polyforge/contract';
+import { claudeLoginOnly } from '@polyforge/contract/host';
 import { accountProviders } from '../src/harness/account/index.ts';
 import { antigravityMeters } from '../src/harness/quota/antigravity.ts';
 import { claudeMeters } from '../src/harness/quota/claude.ts';
@@ -108,7 +109,7 @@ ${script}
     await rm(root, { recursive: true, force: true });
   });
   const calls = async () => (await readFile(log, 'utf8').catch(() => '')).split('\n').filter(Boolean).map(line => JSON.parse(line));
-  const { claude, antigravity } = accountProviders(() => binary);
+  const { claude, antigravity } = accountProviders(() => binary, join(root, 'state'));
   return { calls, tmp, claude: claude.quota!, antigravity: antigravity.quota! };
 }
 const signal = () => new AbortController().signal;
@@ -124,7 +125,7 @@ test('Claude Code runs /usage in an empty directory gone afterwards, and nothing
   const { credential: _, ...unsaid } = account;
   assert.equal((await claude.read(unsaid, { signal: signal(), known: false }))?.length, 1);
   const [call] = await calls();
-  assert.deepEqual(call.args, ['-p', '/usage', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--safe-mode',
+  assert.deepEqual(call.args, ['--settings', JSON.stringify(claudeLoginOnly), '-p', '/usage', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--safe-mode',
     '--strict-mcp-config', '--tools', '']);
   assert.deepEqual(call.files, []);
   assert.ok(call.cwd.startsWith(tmp), call.cwd);
@@ -177,6 +178,6 @@ test('a query stopped halfway kills its command, one stopped before starts none,
   }
   assert.equal((await calls()).length, 2);
   assert.deepEqual(await readdir(tmp), []);
-  const none = accountProviders(() => undefined);
+  const none = accountProviders(() => undefined, '/nonexistent');
   for (const { quota } of [none.claude, none.antigravity]) await assert.rejects(quota!.read(account, { signal: signal(), known: false }));
 });

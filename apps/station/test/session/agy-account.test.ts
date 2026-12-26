@@ -129,9 +129,9 @@ test('a harness without an account, an unknown one and the routes per harness ar
     }
     const claude = '/api/settings/accounts/claude';
     assert.deepEqual((await app.api('GET', claude, undefined, who)).body,
-      { accounts: [{ id: 'default', state: 'unavailable', reason: '主机未找到可用的 Claude Code。' }] });
+      { accounts: [{ id: 'default', name: '默认账号', state: 'unavailable', reason: '主机未找到可用的 Claude Code。', inUse: true, can: ['rename'] }] });
     assert.equal((await app.api('GET', `${claude}/sign-in?id=missing`, undefined, who)).status, 404);
-    assert.equal((await app.api('POST', `${claude}/sign-in`, { action: 'sign-out' }, who)).status, 400);
+    assert.equal((await app.api('POST', `${claude}/sign-in`, { action: 'sign-out' }, who)).status, 409);
   }
   for (const [method, path] of ['claude', 'agy'].flatMap(name =>
     [['GET', `${name}-account`], ['GET', `${name}-login`], ['POST', `${name}-login`]] as const)) {

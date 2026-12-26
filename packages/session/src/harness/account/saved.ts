@@ -5,7 +5,7 @@ import { firstAccount } from '@polyforge/contract';
 import { write } from '@polyforge/kernel';
 
 /** `picked`: an id of `names`; none while the harness runs on its own configuration. */
-export type SavedAccounts = { names: Record<string, string>; picked?: string };
+export type SavedAccounts = { names: Record<string, string>; picked?: string | undefined };
 
 const fileOf = (state: string) => join(state, 'harness-accounts.json');
 const load = (state: string): Record<string, SavedAccounts | undefined> =>

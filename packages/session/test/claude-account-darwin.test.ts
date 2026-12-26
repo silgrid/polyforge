@@ -9,13 +9,14 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { SignInStatus } from '@polyforge/contract';
+import { claudeLoginOnly } from '@polyforge/contract/host';
 import { accountProviders, createHarnessAccounts } from '../src/harness/account/index.ts';
 
 const link = 'https://claude.com/cai/oauth/authorize?code=true&response_type=code&state=fixture-state&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback';
 
 /** Claude Code's account through the service every harness shares. */
 function accountFor(ownerActive: (token: string) => boolean, claude: string, pty?: string) {
-  const accounts = createHarnessAccounts(accountProviders(() => claude, pty), ownerActive);
+  const accounts = createHarnessAccounts(accountProviders(() => claude, '/nonexistent', pty), ownerActive);
   return {
     get: (owner: string, id: string) => accounts.signIn('claude', owner, id),
     action: (owner: string, body: Record<string, unknown>) => accounts.act('claude', owner, body) as Promise<SignInStatus>,
@@ -29,7 +30,7 @@ async function fixture(t: TestContext) {
   const pty = join(root, 'pf-pty');
   const pidFile = join(root, 'claude.pid');
   await writeFile(claude, `#!${process.execPath}
-require('node:assert/strict').deepEqual(process.argv.slice(2), ['auth', 'login']);
+require('node:assert/strict').deepEqual(process.argv.slice(2), ['--settings', ${JSON.stringify(JSON.stringify(claudeLoginOnly))}, 'auth', 'login']);
 if (!process.env.FIXTURE_PTY) process.exit(4);
 require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
 process.stdout.write('\\x1b[1mVisit:\\x1b[0m ${link}\\r\\nPaste code: ');

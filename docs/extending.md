@@ -41,7 +41,8 @@ not just a new id. A login is one `AccountProvider`
 `account` in the facts: the provider names the product, reads the accounts,
 starts a sign-in that reports a link, a device code or the wish for a pasted
 text, and signs out where the harness can; `command-sign-in.ts` serves a login
-that is a command. Its optional `quota` (`packages/session/src/harness/quota/`)
+that is a command; `several` lets it keep further accounts, one of them in use.
+Its optional `quota` (`packages/session/src/harness/quota/`)
 says how one account's quota is read, as time windows, balances or both, the
 default interval of the host's own queries and a note to show beside it;
 without it the page says that the harness cannot be asked. When it is queried,
