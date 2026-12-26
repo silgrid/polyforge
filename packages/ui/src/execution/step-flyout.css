@@ -39,8 +39,14 @@
 .step-flyout[data-phone] .step-flyout-head .run-icon-button { width: var(--phone-button); height: var(--phone-button); }
 .step-flyout[data-phone] .step-flyout-facts { order: 1; flex: 1 0 100%; }
 .step-flyout[data-phone] .step-flyout-model { padding-inline-end: 10px; }
+/* 本轮 and 下一轮 in two columns, one line each: the button's frame stands out to the left, so its text starts where the line above does. */
+.step-flyout[data-phone] .step-flyout-used { order: -1; display: grid; flex: 1 1 0; grid-template-columns: 3.2em minmax(0, 1fr); column-gap: 6px; }
+.step-flyout[data-phone] .step-flyout-used > b { overflow: hidden; text-overflow: ellipsis; }
+.step-flyout[data-phone] .step-flyout-model > .run-step-settings-section { flex: 1 0 100%; }
+.step-flyout[data-phone] .run-step-settings { margin-inline-start: -10px; }
+.step-flyout[data-phone] .step-next > em:first-child { width: 3.2em; }
 /* The row scrolls sideways and so clips: it holds the finger's reach, and its buttons draw the frame. */
-.step-flyout[data-phone] .step-flyout-rounds { margin-block: -6px; padding-block: 6px; border: 0; }
+.step-flyout[data-phone] .step-flyout-rounds { order: -2; flex: 1 0 100%; margin-block: -6px; padding-block: 6px; border: 0; }
 .step-flyout[data-phone] .step-flyout-rounds button { min-height: var(--phone-button); border-block: 1px solid var(--line); }
 .step-flyout[data-phone] .step-flyout-rounds button:first-child { border-inline-start: 1px solid var(--line); border-start-start-radius: 7px; border-end-start-radius: 7px; }
 .step-flyout[data-phone] .step-flyout-rounds button:last-child { border-inline-end: 1px solid var(--line); border-start-end-radius: 7px; border-end-end-radius: 7px; }
