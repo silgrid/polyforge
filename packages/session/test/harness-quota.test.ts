@@ -58,9 +58,7 @@ async function clock(t: TestContext) {
       later(t, close);
       return { accounts, quota, close, read: () => quota.read('fixture'),
         refresh: () => quota.act('fixture', { action: 'refresh' }), every: (interval: unknown) => quota.act('fixture', { interval }),
-        signIn: async () => {
-          await accounts.act('fixture', 'owner', { action: 'start' }) as SignInStatus;
-        } };
+        signIn: async () => await accounts.act('fixture', 'owner', { action: 'start' }) as SignInStatus };
     },
   };
 }
@@ -334,6 +332,39 @@ test('a new login is queried at once where the host queries by itself', T, async
   t.mock.timers.tick(1);
   await settle();
   assert.equal(state.queried.length, 2);
+});
+
+test('a new sign-in is asked for once with the interval off', T, async t => {
+  const { host, pass } = await clock(t);
+  const { state, provider } = fixtureHarness(undefined, 0);
+  const { accounts, signIn, read } = host(provider);
+  await pass(10);
+  // One that is cancelled or fails, and a sign-out that leaves another account, ask for nothing.
+  provider.signOut = async () => {};
+  await accounts.act('fixture', 'owner', { action: 'cancel', id: (await signIn()).id });
+  await signIn();
+  state.report!.ended(false);
+  await accounts.act('fixture', 'owner', { action: 'sign-out' });
+  assert.equal(read().nextAt, undefined);
+  await pass(180);
+  assert.deepEqual(state.queried, []);
+
+  const answer = Promise.withResolvers<QuotaMeter[]>();
+  state.answer = () => answer.promise;
+  await signIn();
+  state.report!.ended(true);
+  t.mock.timers.tick(1);
+  await settle();
+  assert.deepEqual(state.queried, ['default']);
+  // Until it is over the host is at it, and says so.
+  assert.ok(Date.parse(read().nextAt!) <= Date.now());
+  assert.deepEqual(read().accounts, {});
+  answer.resolve(used(10));
+  await settle();
+  assert.deepEqual(shown(read())?.meters, used(10));
+  assert.equal(read().nextAt, undefined);
+  await pass(180);
+  assert.deepEqual(state.queried, ['default']);
 });
 
 test('an account found signed out loses its figures, and a refresh queries at once after it is back', T, async t => {
