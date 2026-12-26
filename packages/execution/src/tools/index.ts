@@ -14,6 +14,7 @@ import { check } from './check.ts';
 import { checkDone } from './done.ts';
 export type { Claim, ProjectSettings } from './start.ts';
 export type { CommandInput } from './commands.ts';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
@@ -106,9 +107,12 @@ export function runTools(options: ToolOptions) {
       return plan(frozenLane(run.lane).repos, dir(run.wi), input, auditEnabled(run, run.step));
     },
     '/run/show': async ({ wi }: Ticket) => {
-      const { lane, ...run } = guard.get(wi);
+      const full = guard.get(wi);
+      const { lane, ...run } = full;
+      // A closed ticket's clones are deleted.
+      const repos = frozenLane(lane).repos.filter(({ dir }) => existsSync(dir));
       const last = handoffs(dir(wi)).at(-1);
-      const show = { ...run, lane: lane.header.lane, heads: await heads(guard.get(wi)),
+      const show = { ...run, lane: lane.header.lane, heads: await heads({ ...full, lane: { ...lane, repos } }),
         handoff: last && { ...last, body: last.body.slice(0, 2000) },
         evidence: evidence(dir(wi)).slice(-10).map(({ id, label, exit }) => ({ id, label, exit })),
         questions: [...await options.questions?.(wi) ?? []] };

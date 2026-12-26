@@ -159,6 +159,24 @@ test('TestDoctorCapsuleRetentionKeepsWrappedCapsuleWithUnmergedWork', T, async (
   for (const p of ['.git', 'repos/demo/README.md', 'runtime-state', 'logs']) exists(true, join(dir, p));
 });
 
+test('a tag outside every branch does not keep a done capsule', T, async () => {
+  const f = await fixtureOf(t, true);
+  const upstream = reposClone(t, f.ws, 'demo', 'main');
+  const dir = liveCapsule(f, 'demo-3', 'wi_done', false);
+  const repo = join(dir, 'repos', 'demo');
+  mkdirSync(dirname(repo), { recursive: true });
+  fixGit(f.ws, 'clone', '-q', upstream, repo);
+  fixGit(repo, 'checkout', '-q', '--detach');
+  fixGit(repo, 'commit', '-q', '--allow-empty', '-m', 'release');
+  fixGit(repo, 'tag', 'v0.0.1');
+  fixGit(repo, 'checkout', '-q', 'main');
+  age(dir);
+  const { status, detail } = await retention(f, '--prune-capsules');
+  assert.equal(status, 'pass', detail);
+  assert.ok(!detail.includes('kept for unmerged work'), detail);
+  assertSlimmed(dir);
+});
+
 test('TestDoctorCapsuleRetentionSlimsNothingWhileDaemonDown', T, async () => {
   const f = await fixtureOf(t, false);
   const dir = liveCapsule(f, 'demo-3', 'wi_done', true);

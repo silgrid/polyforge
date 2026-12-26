@@ -1,9 +1,11 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { LaneStep } from '@polyforge/contract';
 import { CapsuleJSON, runnotes, type api, type CapsuleIdentity } from '@polyforge/contract/host';
 import { project, RunSummarySchema, type Handoff, type LedgerEntry, type Run, type RunSummary, type Snapshot } from '../index.ts';
 import type { AihubClient } from '@polyforge/hub';
+import { removeRepos, unpushedWork } from '@polyforge/workspace';
+import { git } from '../taskrepo/index.ts';
 
 // A final review can still request rework or pause; only close-out needs wrapping for follow-up writes.
 export function wrapsUp(step: string, steps: readonly LaneStep[]) {
@@ -112,4 +114,11 @@ export async function completeRun(client: AihubClient, machine: string, root: st
     longest.splice(Math.floor(longest.length / 2));
   }
   await client.writeRunSummary(wi, summary);
+}
+
+/** Deletes a closed ticket's repository clones, unless one of them holds work that is not pushed. Its records stay. */
+export async function dropRepos(dir: string, log: (line: string) => void) {
+  const reason = await unpushedWork(dir, git);
+  if (reason) log(`${basename(dir)}: repos/ kept: ${reason}`);
+  else await removeRepos(dir);
 }

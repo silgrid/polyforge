@@ -248,6 +248,8 @@ func TestSubmitPlacementCrossMachineClaimWithoutLocalClonesAccepted(t *testing.T
 	// no clone under d.workspace/.repo — the cross-machine shape
 
 	wi := placementNewWI(t, inst, "placement cross-machine claim accepted with warning", nil)
+	hold := t.TempDir()
+	hostSessionPlan(t, inst, wi, []map[string]any{holdAction("fix", hold), w222Env("review")})
 	out := d.pf(t, "submit", wi)
 	for _, name := range placementRepos {
 		if !strings.Contains(out, name) {
@@ -257,12 +259,14 @@ func TestSubmitPlacementCrossMachineClaimWithoutLocalClonesAccepted(t *testing.T
 	assertQueuedTarget(t, d, wi, out)
 	deadline := time.Now().Add(240 * time.Second)
 	assertSubmitClaim(t, d, wi, deadline)
-	inst.waitWIStatus(t, wi, "done", time.Until(deadline))
+	waitHeld(t, hold, time.Until(deadline))
 	for _, name := range placementRepos {
 		if _, err := os.Stat(filepath.Join(submitCapsule(d, wi), "repos", name, ".git")); err != nil {
 			t.Fatal(err)
 		}
 	}
+	releaseHold(t, hold)
+	inst.waitWIStatus(t, wi, "done", time.Until(deadline))
 }
 
 // ---------------------------------------------------------------------------
