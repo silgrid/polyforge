@@ -11,6 +11,7 @@ import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts
 import { allowAll, compileClaudeSession, sameAccess } from '../access/index.ts';
 import type { ClaudePermissionRules } from '../access/index.ts';
 import { claudeTranscript } from './claude-fork.ts';
+import { withClaudeSettings } from '../claude-account.ts';
 import { claudeOptionArgs, probeClaudeCatalog, probeClaudeCommands } from './claude-options.ts';
 import { noteStepProcesses } from '../runtime/proc/procinfo_darwin.ts';
 import { claudeSubagentArgs, readClaudeSubagents } from './claude-subagents.ts';
@@ -239,10 +240,7 @@ type Approval = {
  * `--settings` of their own: Claude takes one inline settings object, and the rules must not drop the subagent env.
  */
 export function withPermissionRules(args: readonly string[], permissions: ClaudePermissionRules | undefined): string[] {
-  if (!permissions) return [...args];
-  const at = args.indexOf('--settings');
-  if (at === -1) return [...args, '--settings', JSON.stringify({ permissions })];
-  return args.with(at + 1, JSON.stringify({ ...JSON.parse(args[at + 1]!), permissions }));
+  return permissions ? withClaudeSettings(args, { permissions }) : [...args];
 }
 
 function childEnv(): NodeJS.ProcessEnv {
