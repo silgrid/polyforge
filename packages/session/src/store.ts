@@ -196,6 +196,9 @@ const marked = (message: MessageProjection): MessageProjection =>
   ({ ...message, content: message.content.map(block => block.type === 'image' ? { type: 'image' } : block) });
 const parseRow = (line: Buffer) => JSON.parse(line.toString('utf8')) as Entry;
 const endedMark = Buffer.from('"ended":true');
+const userMark = Buffer.from('"message":{"role":"user"');
+/** What a turn in the list holds of its message's text. */
+const turnTextLimit = 300;
 const toolKeyMark = Buffer.from('"tool":{"type":"tool","toolKey":"');
 /** A tool row's key read from its bytes (host.ts writes `type` and `toolKey` first); undefined when it does not read so. */
 function toolKeyOf(line: Buffer): string | undefined {
@@ -570,13 +573,27 @@ export class SessionStore {
     return kept.some(row => 'message' in row && row.message.role === 'user');
   }
 
+  /** Every user message of the history in order, each a turn: its row and the start of its text. */
+  turns(id: string): { entryId: string; text: string }[] {
+    const turns: { entryId: string; text: string }[] = [];
+    withFile(this.historyFile(id), fd => fd !== undefined && linesWith(fd, 0, completeLength(fd).complete, userMark, line => {
+      const row = parseRow(line);
+      if (!('message' in row) || row.message.role !== 'user') return;
+      const text = row.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
+      turns.push({ entryId: row.id, text: text.slice(0, turnTextLimit) });
+    }));
+    return turns;
+  }
+
   /**
    * The `tail` rows before row `before` (the latest without one), read from the file's end: the latest page costs its own
-   * rows whatever the history's length, an older one also a scan without parsing of the rows after it.
+   * rows whatever the history's length, an older one also a scan without parsing of the rows after it. With `from` the
+   * page reaches back to that row, however many rows that is.
    */
-  history(id: string, tail: number, before?: string) {
+  history(id: string, tail: number, before?: string, from?: string) {
     const page: Entry[] = [];
     let found = before === undefined;
+    let reached = from === undefined;
     let hasMore = false;
     // Both records of a call keep their cursor, and each shows its confirmed outcome. An outcome is written after its
     // start, so it is in the page or after it.
@@ -596,12 +613,17 @@ export class SessionStore {
       }
       if (after === undefined) return;
       found = true;
-      linesBackward(fd, line => {
-        if (page.length === tail) {
+      linesBackward(fd, (line, start) => {
+        if (from === undefined && page.length === tail) {
           hasMore = true;
           return false;
         }
-        page.push(parseRow(line));
+        const row = parseRow(line);
+        page.push(row);
+        if (row.id !== from) return;
+        reached = true;
+        hasMore = start > 0;
+        return false;
       }, after);
       page.reverse();
       for (const row of page) if ('tool' in row && (row.tool.ended || !tools.get(row.tool.toolKey)?.ended)) tools.set(row.tool.toolKey, row.tool);
@@ -613,7 +635,7 @@ export class SessionStore {
         if ('tool' in row && row.tool.ended && tools.has(row.tool.toolKey)) tools.set(row.tool.toolKey, row.tool);
       });
     });
-    if (!found) throw failure(404, 'History cursor was not found.');
+    if (!found || !reached) throw failure(404, 'History cursor was not found.');
     return {
       messages: page.map(row => 'message' in row
         ? { ...row.message, ...(row.at ? { timestamp: row.at } : {}), ...(row.requestId ? { requestId: row.requestId } : {}) }

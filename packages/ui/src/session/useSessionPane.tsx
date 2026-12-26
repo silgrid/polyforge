@@ -18,6 +18,7 @@ import type { OpenDialog } from './SessionDialog.tsx';
 import { MessageRow, StreamRate, StreamedReply } from './SessionMessage.tsx';
 import type { Blocks, MessageActions } from './SessionMessage.tsx';
 import { TicketInputRow, TicketWordsContext, useTicketMembers } from './TicketInput.tsx';
+import type { TrackTurn, Turn } from './TurnRail.tsx';
 import { TurnActivity } from './TurnActivity.tsx';
 import { reuseHistory } from './history-reuse.ts';
 import { HeardRows, historyBefore, joinEarlier, keepLoadedHistory, keepWake } from './session-history.ts';
@@ -359,7 +360,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     stop: () => Promise<'requested' | 'idle'>;
     resume: () => Promise<void>;
     refresh: () => Promise<boolean>;
-    older: () => Promise<void>;
+    /** The page before the loaded rows, or all of them back to row `from`. Whether it joined them (or they held `from`). */
+    older: (from?: string) => Promise<boolean>;
     answer: (request: OpenDialog, answer: Answer) => Promise<void>;
   } | null>(null);
   // The host's callbacks, read when the stream reports (the stream's effect does not restart for a new callback).
@@ -381,8 +383,11 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const [summaryOpen, setSummaryOpen] = useState(false);
   const feedback = useContext(FeedbackContext);
   const [turnTarget, setTurnTarget] = useState<string>();
+  // The turn whose earlier rows are being read: they are drawn, then the thread jumps to it.
+  const [seeking, setSeeking] = useState<string>();
   const turnPrefix = useId();
   const rail = useRef<HTMLElement>(null);
+  const trackTurn = useRef<TrackTurn>(null);
   const positionKey = `${key}:${id}`;
   const restoring = useRef(readingPositions.get(positionKey));
   const follow = useRef(restoring.current?.follow ?? true);
@@ -403,7 +408,9 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     const anchor = beforePrepend.current;
     const saved = restoring.current;
     if (anchor) {
-      el.scrollTop = anchor.top + el.scrollHeight - anchor.height;
+      const added = el.scrollHeight - anchor.height;
+      el.scrollTop = anchor.top + added;
+      scrolled.current += added;
       beforePrepend.current = null;
     } else if (saved && (!loading || cached)) {
       // Return to the message that was at the top when this tab was last shown.
@@ -412,6 +419,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         .find(item => item.dataset.messageKey === saved.anchor!.key);
       if (saved.follow) el.scrollTop = el.scrollHeight;
       else el.scrollTop = target ? el.scrollTop + target.getBoundingClientRect().top - el.getBoundingClientRect().top - saved.anchor!.offset : saved.top;
+      trackTurn.current?.();
     } else if (follow.current) el.scrollTop = el.scrollHeight;
     streamGrew.current = false;
     // `status`: the line that a running turn is at work comes and goes with it.
@@ -472,7 +480,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     let paged = Boolean(cached);
     let historyShown = Boolean(cached);
     const heardRows = new HeardRows();
-    let pagePending = false;
+    let pagePending: Promise<void> | undefined;
     let lastSync = 0;
     let recordEnded = false;
     let streamFailed = false;
@@ -1226,27 +1234,34 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         return Boolean(await sync()) && loaded && watched;
       },
       idle: () => !current.running && !current.awaiting,
-      async older() {
+      async older(from) {
+        // Back to a turn: after the page on its way, which may hold it.
+        while (from && pagePending) await pagePending;
+        if (from && historyView.entryIds.includes(from)) return true;
         const before = historyView.before;
-        if (pagePending || !historyView.hasMore || !before) return;
-        pagePending = true;
+        if (closed || pagePending || !historyView.hasMore || !before) return false;
+        const { promise, resolve } = Promise.withResolvers<void>();
+        pagePending = promise;
         setPaging(true);
         setError('');
         try {
-          const page = await call(transport, 'history', { ...address, before });
-          if (closed) return;
+          const page = await call(transport, 'history', { ...address, before, ...(from && { from }) });
+          if (closed) return false;
           // The latest rows may have been read again meanwhile, and start earlier or later than when this page was asked for.
           const joined = joinEarlier(page, historyView, before);
-          if (!joined) return;
+          if (!joined) return false;
           const el = thread.current;
           if (el) beforePrepend.current = { height: el.scrollHeight, top: el.scrollTop };
           paged = true;
           historyView = joined;
           setHistory(historyView);
+          return true;
         } catch (failure) {
           showError(failure);
+          return false;
         } finally {
-          pagePending = false;
+          pagePending = undefined;
+          resolve();
           if (!closed) setPaging(false);
         }
       },
@@ -1390,6 +1405,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         ...(sent.editing !== undefined && { editOf: sent.editing }) } }),
     }));
     follow.current = true;
+    setSeeking(undefined);
     setError('');
     setPaused(false);
     if (direct) return go({ requestId, text, images, phase: 'sending', restore, ...(sent.editing !== undefined && { editOf: sent.editing }) });
@@ -1415,6 +1431,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     const requestId = randomUuid();
     const restore: PendingDraft = { draft: text, attachments: [], references: [] };
     follow.current = true;
+    setSeeking(undefined);
     setError('');
     if (!delivery && free && !offline && canSubmit) {
       const message: PendingSend = { requestId, text, images: [], phase: 'sending', restore };
@@ -1681,12 +1698,12 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
 
   const streamed = streaming;
   // New rows or a new reply while the thread is read further up mark 「回到最新消息」.
-  const tail = history.entryIds.length + live.length + (streamed ? 1 : 0);
-  const lastTail = useRef(tail);
+  const last = live.at(-1)?.entryId ?? history.entryIds.at(-1);
+  const shown = useRef({ last, streamed });
   useEffect(() => {
-    if (tail > lastTail.current && !follow.current) setUnseen(true);
-    lastTail.current = tail;
-  }, [tail]);
+    if (!follow.current && (last !== shown.current.last || streamed && !shown.current.streamed)) setUnseen(true);
+    shown.current = { last, streamed };
+  }, [last, streamed]);
   function measureDistance(el: HTMLElement) {
     const far = el.scrollHeight - el.scrollTop - el.clientHeight > el.clientHeight / 4;
     setDistant(far);
@@ -1696,10 +1713,11 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     const el = thread.current;
     if (!el) return;
     follow.current = true;
+    setSeeking(undefined);
     setUnseen(false);
     el.scrollTo({ top: el.scrollHeight, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
-  const messages = [...history.messages, ...live];
+  const messages = useMemo(() => [...history.messages, ...live], [history.messages, live]);
   // A phone writes a message's time only ten minutes or more after the one before.
   const quiet = phone ? quietTimes(messages) : undefined;
   const pendingText = pending?.text;
@@ -1719,7 +1737,14 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const stopButton = <button type="button" className="session-command session-stop" aria-label={stopping ? '停止中…' : '停止'}
     title={needsConfirmation ? '停止' : '停止（Esc）'} disabled={stopDisabled} onClick={() => void stop()}><SessionIcon name="stop" /></button>;
   const members = useTicketMembers(messages, ticketInputs);
-  const turns = messages.flatMap((message, index) => message.role === 'user' ? [{ message, index }] : []);
+  // Every turn of the session as the host lists them, a loaded one by its message; those it has not listed yet follow.
+  const turns = useMemo<Turn[]>(() => [...new Map<string, Turn>([
+    ...(history.turns ?? []).map(({ entryId, text }): [string, Turn] => [`entry-${entryId}`, { key: `entry-${entryId}`, entryId, text }]),
+    ...messages.flatMap((message, index): [string, Turn][] => {
+      const key = messageKey(message, index);
+      return message.role === 'user' ? [[key, { key, entryId: message.entryId, text: message.text, message }]] : [];
+    }),
+  ]).values()], [history.turns, messages]);
   // The open detail's card, live or saved: its call's arguments, and — for a sub-agent no background task reports on (a
   // foreground one, one that already ended) — its status as the card has it.
   // The card's latest run: a sub-agent woken after its end runs again in a later turn.
@@ -1867,13 +1892,32 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     </div>;
   }
 
-  function jumpToTurn(key: string, targetId: string) {
-    const target = document.getElementById(targetId);
-    setTurnTarget(key);
-    target?.focus({ preventScroll: true });
-    target?.scrollIntoView({ block: 'nearest' });
-    if (thread.current) follow.current = thread.current.scrollHeight - thread.current.scrollTop - thread.current.clientHeight < 80;
+  /** A loaded turn's message goes to the thread's top; a turn not loaded is read back to first. */
+  async function goToTurn({ key, entryId, message }: Turn) {
+    if (message) return jumpToTurn(key);
+    if (seeking === key) return;
+    setSeeking(key);
+    if (!await api.current?.older(entryId)) setSeeking(current => current === key ? undefined : current);
   }
+  function jumpToTurn(key: string) {
+    const el = thread.current;
+    const target = document.getElementById(`${turnPrefix}-${key}`);
+    if (!el || !target) return;
+    setSeeking(undefined);
+    setTurnTarget(key);
+    // A read of seconds may end while the reader types.
+    if (!seeking || document.activeElement !== input.current) target.focus({ preventScroll: true });
+    // Not scrollIntoView, which would scroll the frames around the thread too. The message's own frame shows whole.
+    el.scrollTop += target.getBoundingClientRect().top - el.getBoundingClientRect().top - 4;
+    // Its own scroll event finds the thread where this left it: the turn asked for stays the current one.
+    scrolled.current = el.scrollTop;
+    follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    trackTurn.current?.(key);
+  }
+  // The rows read back to it are drawn, and the thread has its place back (the layout effect that restores it is above).
+  useLayoutEffect(() => {
+    if (seeking !== undefined && turns.some(turn => turn.key === seeking && turn.message)) jumpToTurn(seeking);
+  }, [turns, seeking]);
 
   // From the running list: the card's fold opens on this render, then the card opens and comes into view.
   useEffect(() => {
@@ -1902,10 +1946,10 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   return { transport, session, location, label, ticketInputs, members, id, key, cached, history, readFailure, live, arrivals, reply, activity,
     waitingSince, replying, tools, status, loading, paging, ready, pending, paused, setDetail, backgroundAgents, openAgent,
     reveal, setReveal, worktreeActions, setError, fileLinks, turnFailed, refreshing, distant, unseen, setOlderSentinel, api,
-    thread, phone, turnTarget, turnPrefix, rail, positionKey, restoring, follow, scrolled, savePosition, followReply, runtimeModel,
+    thread, phone, turnPrefix, rail, trackTurn, seeking, positionKey, restoring, follow, scrolled, savePosition, followReply, runtimeModel,
     relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streamed, speaking, measureDistance,
     jumpToLatest, messages, pendingMessage, harness, working, turns, detailCard, shownDetail, messageLocks, renderMessage,
-    pendingLine, renderHead, jumpToTurn, composer, updateComposer, onForgetFork, harnessChoice, onManageConnections,
+    pendingLine, renderHead, goToTurn, composer, updateComposer, onForgetFork, harnessChoice, onManageConnections,
     readOnly, showLocation, unavailable, attachments, references, mentions, attaching, editing, sending, stopPending, stopOverdue,
     dialogs, tasks, error, usage, input, summaryId, summaryToggle, summaryOpen, setSummaryOpen, feedback, sessionOptions,
     noModels, permissions, queuedMessages, queuePanel, offline, canOperate, canFork, submit, dropQueued, retryQueued, cancelEdit,

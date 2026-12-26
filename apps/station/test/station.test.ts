@@ -623,6 +623,7 @@ test('Claude forks map history rows to native prompts and restore the active pro
   assert.deepEqual(copy.map(row => row.uuid), [1, 2, 3, 6, 7, 9, 10, 11].map(claudeEntry));
   assert.ok(copy.every(row => row.sessionId === child.sessionId));
   assert.deepEqual((await api.history(child.sessionId)).messages.map(row => row.text), ['第一问\n原样', '第一答', '[图片]', '已查看']);
+  assert.deepEqual((await api.history(child.sessionId)).turns?.map(turn => turn.text), ['第一问\n原样', '']);
   const fresh = await jsonOf(await fork(raw, id, cookie, rows[0]));
   assert.deepEqual((await api.history(fresh.sessionId)).messages, []);
   assert.ok(!(await readdir(project)).includes(`${fresh.sessionId}.jsonl`));
@@ -797,6 +798,7 @@ test('从此处编辑 resumes a Claude session at the prompt\'s parent and cuts 
   assert.equal(claude.calls.starts[2].resumeAt, claudeEntry(11));
   assert.deepEqual(claude.calls.prompts, ['hold', '换个问法']);
   assert.deepEqual((await api.history(id)).messages.map(row => row.text), ['第一问\n原样', '第一答', '[图片]', '已查看', '换个问法', '收到\n[图片]']);
+  assert.deepEqual((await api.history(id)).turns?.map(turn => turn.text), ['第一问\n原样', '', '换个问法']);
   assert.equal(await readFile(join(project, `${id}.jsonl`), 'utf8'), transcript);
   // A running turn holds the session: no edit until it ends.
   const { id: other } = await api.create('pi', workspace);
@@ -1560,6 +1562,30 @@ test('a history page goes gzip-compressed to a request that accepts it and plain
   const small = await raw(`/api/sessions/${id}?tail=1`, { headers: { cookie, 'accept-encoding': 'gzip' } });
   assert.equal(small.headers.get('content-encoding'), null);
   assert.equal(JSON.parse(await small.text()).context.entryIds[0], rows[29]);
+});
+
+test('a session\'s read names every turn, an earlier page none', { timeout: 10_000 }, async t => {
+  const { config, state, workspace } = await setup(t);
+  const { api, raw } = await serve(t, config, fakeAdapter().adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const { id } = await api.create('pi', workspace);
+  const rows = await seedHistory(state, id, Array.from({ length: 12 }, (_, n): [string, unknown[]] =>
+    [n % 3 ? 'assistant' : 'user', text(`第 ${n} 条`)]));
+  const get = (path: string) => raw(`/api/sessions/${id}${path}`, { headers: { cookie } });
+  const read = await jsonOf(await get('?tail=1'));
+  assert.deepEqual(read.context.entryIds, [rows[11]]);
+  assert.deepEqual(read.turns, [0, 3, 6, 9].map(n => ({ entryId: rows[n], text: `第 ${n} 条` })));
+  const older = await jsonOf(await get(`/context?tail=1&before=${rows[11]}&from=${rows[3]}`));
+  assert.deepEqual(older.context.entryIds, rows.slice(3, 11));
+  assert.equal(older.context.hasMore, true);
+  assert.equal('turns' in older, false);
+  assert.equal((await get(`/context?before=${rows[11]}&from=../bad`)).status, 400);
+  const missing = await get(`/context?before=${rows[11]}&from=missing-row`);
+  assert.deepEqual([missing.status, (await jsonOf(missing)).error], [404, 'History cursor was not found.']);
+  const { turns, entryIds } = await api.history(id, rows[11], 1, rows[3]);
+  assert.deepEqual([turns, entryIds], [undefined, rows.slice(3, 11)]);
+  assert.deepEqual((await api.history(id)).turns, read.turns);
 });
 
 // A bare host address (a phone's typed URL, a bookmark without /app/) opens the page instead of the API's 404 JSON.

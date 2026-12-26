@@ -146,7 +146,10 @@ export type HistoryTool = {
   ended?: true;
   result?: string;
 } & ToolDetail;
-export type History = { messages: Message[]; tools: HistoryTool[]; notices?: HistoryNotice[]; entryIds: string[]; hasMore: boolean; before?: string };
+/** `turns`: every turn of the session, loaded or not — a user message's row and the start of its text; only a read of the latest rows has it. */
+export type History = { messages: Message[]; tools: HistoryTool[]; notices?: HistoryNotice[]; entryIds: string[]; hasMore: boolean; before?: string;
+  turns?: HistoryTurn[] };
+export type HistoryTurn = { entryId: string; text: string };
 /** `contextUsage` is the workstation's last report, also for an idle session; `background`: how much background work runs. */
 export type Lease = { running: boolean; awaiting: boolean; contextUsage?: ContextUsage; background?: number };
 /** `agent`: the sub-agent that asks, as the running list names it; none when the session's own agent asks. */
@@ -306,8 +309,8 @@ type Operations = {
   jobDetail: [{ key: string; wi: string; profile: string }, JobDetail | null];
   jobDispatch: [{ key: string; wi: string; profile: string }, JobDispatchView];
   jobOverride: [{ key: string; wi: string; profile: string; step: string; change: JobDispatchChange }, JobDispatchResult];
-  /** `tail`: how many rows the page holds (the host's default without it). */
-  history: [{ key: string; id: string; before?: string; tail?: number }, History];
+  /** `tail`: how many rows the page holds (the host's default without it); `from`: the page reaches back to that row instead. */
+  history: [{ key: string; id: string; before?: string; tail?: number; from?: string }, History];
   create: [{ key: string; harness: Harness; cwd: string }, Session];
   /** A ticket's butler session as GET /api/butler?wi= names it: left out of the session list, kept by the connection. */
   butlerSession: [{ key: string; cell: string; project: string; wi: string }, Session];

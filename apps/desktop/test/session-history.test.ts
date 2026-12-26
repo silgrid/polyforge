@@ -172,3 +172,24 @@ test('「从此处编辑」 on a row the history does not hold leaves it the sam
   const shown = history(['a', 'b'], { noticeIds: ['a'] });
   assert.equal(historyBefore(shown, 'z'), shown);
 });
+
+test('the turns follow the newest read, and an edit cuts them', { timeout: 10_000 }, () => {
+  const turns = (...rows: string[]) => rows.map(entryId => ({ entryId, text: `turn ${entryId}` }));
+  const shown = history(['c', 'd'], { hasMore: true, before: 'c', turns: turns('a', 'b', 'c', 'd') });
+  // The latest rows read again: their turns are the session's.
+  const tail = history(['d', 'e'], { hasMore: true, before: 'd', turns: turns('a', 'b', 'c', 'd', 'e') });
+  const kept = keepLoadedHistory(shown, tail);
+  assert.deepEqual([kept.entryIds, kept.turns], [['c', 'd', 'e'], tail.turns]);
+  // An earlier page has none: the shown ones stay. Without any, the key is not there.
+  assert.deepEqual(joinEarlier(history(['a', 'b'], { before: 'a' }), shown, 'c')!.turns, shown.turns);
+  assert.equal('turns' in joinEarlier(history(['a', 'b']), history(['c'], { before: 'c' }), 'c')!, false);
+  // A wake kept across a read.
+  const woken = history(['c', 'n'], { hasMore: true, before: 'c', messages: [message('c'), { role: 'assistant', text: 'reply', entryId: 'c2' }],
+    noticeIds: ['n'], turns: turns('a', 'c') });
+  const wake = keepWake(woken, [], history(['n', 'e'], { hasMore: true, before: 'n', turns: turns('a', 'c', 'e') }), false);
+  assert.deepEqual([wake.entryIds, wake.turns], [['c', 'n', 'e'], turns('a', 'c', 'e')]);
+  // An edit shows the session up to the edited message; one the host has not listed yet cuts no turn.
+  assert.deepEqual(historyBefore(shown, 'd').turns, turns('a', 'b', 'c'));
+  assert.deepEqual(historyBefore({ ...shown, turns: turns('a', 'b', 'c') }, 'd').turns, turns('a', 'b', 'c'));
+  assert.equal('turns' in historyBefore(history(['a', 'b']), 'b'), false);
+});
