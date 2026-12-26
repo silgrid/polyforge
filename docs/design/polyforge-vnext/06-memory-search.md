@@ -97,7 +97,7 @@ and admins only; `project`/`team`/`public` to any member with read permission on
 ## 7. Backup <!-- §7 -->
 
 `POST /api/v1/admin/backup` (admin) runs `VACUUM INTO <data-dir>/backups/aihub-<ts>.db` on SQLite
-(`core/admin.go`): memory lives entirely in the database, so the snapshot contains all memory (redacted documents included); it does **not** contain the git repositories (`git/`),
+(`core/admin.go`): memory lives entirely in the database, so the snapshot contains all memory (redacted documents included); it does **not** contain the git repositories (`git/`) or the chat images (`chat-images/`),
 which sit on the same disk. Once the snapshot is written, the `aihub-<ts>.db` snapshots beyond the newest `pf aihub --backup-keep` (default 3) are removed; the new one always stays.
 The full production backup is done by the online backup of `.polyforge/deploy.sh` (`docs/upgrade.md`).
 
