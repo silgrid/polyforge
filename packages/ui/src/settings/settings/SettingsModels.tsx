@@ -10,7 +10,7 @@ import { effortLabel } from '@polyforge/contract';
 import type { Harness, PermissionChoice, PiExtensionsState } from '@polyforge/contract';
 import { AddConnection, AddProviderKey, ConnectionCard, ConnectionModelPicker } from './ConnectionForm.tsx';
 import { isEditableConnection, providerLabel } from '../../kit/settings/connection-types.ts';
-import type { EditableConnection } from '../../kit/settings/connection-types.ts';
+import type { ConnectionUse, EditableConnection } from '../../kit/settings/connection-types.ts';
 import { GroupField, GroupSelect, InlineField, InlineGroup, InlineSecret, InlineSelect, InlineStatus, InlineSwitch, useInlineGroup,
   useInstant } from '../../kit/settings/inline.tsx';
 import { SETTINGS_TERMS } from '../../kit/settings/terms.ts';
@@ -200,8 +200,8 @@ function InstallFailure({ reason, detail, alert }: { reason?: string; detail?: s
 
 /**
  * `active`: the Harness page is the one shown (Settings keeps it mounted while another page is). `accountPanel`: a
- * harness's account and sign-in, kept mounted while the harness is installed and hidden unless it is `shown`; a new
- * `revision` (the page's 「刷新」) reads its state again.
+ * harness's accounts and their sign-in, kept mounted while the harness is installed and hidden unless it is `shown`; a
+ * new `revision` (the page's 「刷新」) reads its state again. Claude Code's puts the gateway (`connections`) among them.
  */
 /**
  * A desktop's tabs of a Harness: its install and login, its models, its defaults, its subagents, its
@@ -216,7 +216,8 @@ type HarnessTab = typeof harnessTabs[number]['id'];
 
 export function SettingsModels({ props, active, harness: initial, place, accountPanel, onOpenDefaultChain }: {
   props: SettingsViewProps; active: boolean;
-  accountPanel: (harness: Harness, onAuthenticated: () => void, shown: boolean, revision: number) => ReactNode;
+  accountPanel: (harness: Harness, onAuthenticated: () => void, shown: boolean, revision: number,
+    connections?: (use?: ConnectionUse, add?: ReactNode) => ReactNode) => ReactNode;
   /** The Harness it opens on (openSettings' `harness`). */
   harness?: Harness;
   /** The place it opens at (openSettings' `section`): a desktop shows the tab holding it. */
@@ -337,7 +338,7 @@ export function SettingsModels({ props, active, harness: initial, place, account
   const editConnection = saved(onEditConnection);
   const removeConnection = saved(onRemoveConnection);
   const setProviderKey = saved(onSetProviderKey);
-  const connectionCards = harness === 'antigravity' ? [] : authRows.map(connection => <ConnectionCard key={connection.id} connection={connection} harness={harness} disabled={disabled}
+  const connectionCards = (use?: ConnectionUse) => harness === 'antigravity' ? [] : authRows.map(connection => <ConnectionCard key={connection.id} connection={connection} harness={harness} disabled={disabled} use={use}
     fold={phone ? undefined : fold(connection.id)} badge={connection.status && <StatusBadge label={connection.status.label} tone={connection.status.tone} />} onEdit={editConnection}
     onRemove={removeConnection && (() => removeConnection({ id: connection.id, version: connection.version }))} links={links} test={{
       pending: test.pending && testing === connection.id, error: testing === connection.id ? test.error : undefined,
@@ -347,6 +348,14 @@ export function SettingsModels({ props, active, harness: initial, place, account
   const piKeys = harness === 'pi' && <PiAuthorizations authorizations={props.piAuthorizations} loading={modelRead?.loading || (!phone && authRows.length > 0)}
     onUpdate={!disabled ? setProviderKey : undefined} />;
   const addKey = harness === 'pi' && <AddProviderKey disabled={disabled} authorizations={props.piAuthorizations} onSave={setProviderKey} />;
+  const connections = (use?: ConnectionUse, addAccount?: ReactNode) => phone ? <>
+    {piKeys}{addKey && <SettingBlock>{addKey}</SettingBlock>}
+    {connectionCards(use).map(card => <SettingBlock key={card.key}>{card}</SettingBlock>)}
+    {!anti && (addAccount || !hasGateway) && <SettingBlock>{addAccount}{!hasGateway && addConnectionForm}</SettingBlock>}
+  </> : !anti && <>
+    {(piKeys || hasGateway) && <ScrollList>{piKeys}{connectionCards(use)}</ScrollList>}
+    {(addAccount || !hasGateway) && <div className="pf-add-bar">{addAccount}{addKey}{!hasGateway && addConnectionForm}</div>}
+  </>;
   // A desktop shows one connection's models at a time, the harness's own catalog after them.
   const groups = [...configuredGroups.map(({ connection, managedPi, models }) => ({ id: connection.id, name: connection.name, managedPi, models: models as DesktopModel[] })),
     ...nativeGroups.length ? [{ id: '', name: '内置', managedPi: undefined, models: nativeGroups.flatMap(({ title, models }) => models.map((model): DesktopModel => ({ ...model, providerName: title }))) }] : []];
@@ -388,16 +397,10 @@ export function SettingsModels({ props, active, harness: initial, place, account
         </SettingBlock>
       </SettingsSection>
       {!bare && <SettingsSection id="auth" title="授权状态（登录）">
-        {accountHarnesses.map(id => <div key={id} className="pf-set-block" hidden={harness !== id}>{accountPanel(id, refreshModels, harness === id, revision)}</div>)}
+        {accountHarnesses.map(id => <div key={id} hidden={harness !== id}>
+          {accountPanel(id, refreshModels, harness === id, revision, id === 'claude' && harness === id ? connections : undefined)}</div>)}
         {blocked ? <SettingBlock><Empty>{waiting ? '正在检查安装状态…' : `安装 ${label} 后可${harness === 'pi' ? '配置 API Key' : anti ? '登录' : '登录或配置网关'}`}</Empty></SettingBlock>
-          : phone ? <>
-            {piKeys}{addKey && <SettingBlock>{addKey}</SettingBlock>}
-            {connectionCards.map(card => <SettingBlock key={card.key}>{card}</SettingBlock>)}
-            {!anti && !hasGateway && <SettingBlock>{addConnectionForm}</SettingBlock>}
-          </> : !anti && <>
-            {(piKeys || hasGateway) && <ScrollList>{piKeys}{connectionCards}</ScrollList>}
-            {!hasGateway && <div className="pf-add-bar">{addKey}{addConnectionForm}</div>}
-          </>}
+          : !(harness === 'claude' && accountHarnesses.includes(harness)) && connections()}
       </SettingsSection>}
       </TabPanel>
       <TabPanel id="models">

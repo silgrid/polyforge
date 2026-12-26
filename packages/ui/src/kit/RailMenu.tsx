@@ -8,12 +8,12 @@ export type RailMenuItem = { label: string; run: () => void; checked?: boolean; 
 
 /**
  * A row's 「⋯」 menu (a workspace group's, a session's): its items, disabled ones kept in place, and `note` under them
- * saying why. Esc or focus leaving it closes it.
+ * saying why. Esc or focus leaving it closes it. `button`: its button is the pages' own (ui/Button.tsx), not the shell's.
  */
-export function RailMenu({ label, items, note, icon: Icon }: { label: string; items: RailMenuItem[]; note?: string; icon: RailIcon }) {
+export function RailMenu({ label, items, note, icon: Icon, button }: { label: string; items: RailMenuItem[]; note?: string; icon: RailIcon; button?: boolean }) {
   const ref = useRef<HTMLDetailsElement>(null);
   return <details ref={ref} className="shell-group-menu" {...menuClosing}>
-    <summary className="shell-button shell-icon-button" aria-label={label} title={label}><Icon name="more" /></summary>
+    <summary {...(button ? { className: 'desktop-button', 'data-kind': 'icon' } : { className: 'shell-button shell-icon-button' })} aria-label={label} title={label}><Icon name="more" /></summary>
     <div className="shell-group-popover" role="menu" aria-label={label}>
       {items.map(item => <button key={item.label} type="button" role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
         aria-checked={item.checked} className="shell-button" disabled={item.disabled}

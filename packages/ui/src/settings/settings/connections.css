@@ -22,6 +22,7 @@
 .pf-settings-harness-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding-block: 5px; }
 .pf-settings-harness-line > .pf-settings-grow { flex: 1 1 220px; }
 .pf-settings-harness-install-copy, .pf-settings-harness-connection-name { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.pf-settings-harness-connection-name > [role='status'] { display: inline-flex; }
 .pf-settings-harness-actions { justify-content: end; margin-inline-start: auto; max-width: 100%; }
 .pf-settings-harness-download { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
 .pf-settings-harness-download > * { flex: none; }
@@ -39,9 +40,11 @@
 /* The connection sits in a SettingBlock: its rows keep the card's own inset instead of adding a second one. */
 .pf-settings .pf-settings-connection .pf-set-row, .pf-settings .pf-settings-connection .pf-set-block { padding-inline: 0; }
 .pf-settings .pf-settings-connection .pf-inline-group { gap: 0; padding: 0; }
+.pf-settings[data-phone] .pf-settings-connection .pf-set-row-control { row-gap: calc(var(--phone-tap) - var(--phone-button)); }
 /* A card's destructive action: at its end, on a line of its own. */
 .pf-settings-card-end { display: flex; justify-content: end; margin-top: 4px; }
-.pf-settings-connection-hint { margin: 0; }
+.pf-settings-connection-hint, .pf-settings-connection-note > p { margin: 0; }
+.pf-settings:not([data-phone]) .pf-settings-connection-note:not(:empty) { padding: 0 16px 8px; }
 .pf-settings-connection-add { margin-top: 10px; }
 .pf-settings-connection-fields { display: grid; gap: 8px; }
 .pf-settings-connection-add .pf-inline-group[data-adding] { border-style: solid; }
