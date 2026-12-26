@@ -956,6 +956,40 @@ test.describe('on a 390 px phone', () => {
     expect(popups).toEqual([]);
   });
 
+  test('a static page tapped before the port list is read waits in its tab, not in a browser', async ({ page, request }) => {
+    await inApp(page, 'android');
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/preview/ports', async route => { await held; await route.continue(); });
+    await openSessions(page, request, filesReply);
+    const popups = popupsOf(page);
+    await link(page, '测试报告').first().tap();
+    await expect(tabOf(page, reportBase)).toContainText('正在读取主机的预览端口…', slow);
+    release();
+    await expect(shownPage(page, reportBase).getByRole('heading')).toHaveText('测试报告 第 1 版', slow);
+    expect(popups).toEqual([]);
+    expect(await pressBack(page)).toBe(true);
+    await expect(page.locator('.web-tab')).toHaveCount(0);
+    await isShown(page, 'Pi 历史');
+  });
+
+  test('turning a phone sideways and back keeps the 网页 tab\'s page', async ({ page, request }) => {
+    await openSessions(page, request, filesReply);
+    await openPage(page, '测试报告', reportBase, '测试报告 第 1 版');
+    const html = shownPage(page, reportBase).locator('html');
+    await html.evaluate(element => { element.dataset.mark = 'kept'; });
+    const before = asked;
+    for (const [width, height] of [[844, 390], [390, 844]]) {
+      // The rail's 端口 of the other layout reads the list for itself.
+      const read = page.waitForResponse('**/api/preview/ports');
+      await page.setViewportSize({ width, height });
+      await read;
+      await settle(page);
+      await expect(html, `${width}`).toHaveAttribute('data-mark', 'kept');
+    }
+    expect(asked).toBe(before);
+  });
+
   test('back leaves a 网页 tab this visit did not open from a link', async ({ page, request }) => {
     await inApp(page, 'android');
     await openSessions(page, request, filesReply);

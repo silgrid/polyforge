@@ -254,6 +254,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     currentConnectionKey.current = undefined;
     clientStore.detach();
     setConnection(undefined);
+    setPreviewOrigin(undefined);
     dispatchPanes({ type: 'reset' });
     setComposers(undefined);
     setTeamUnread(0);
@@ -815,11 +816,12 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   /**
    * The host's preview origin, as the rail's 端口 reads it with the port list (PreviewDialog.tsx): 网页 tabs load their
    * page there, another origin than this page, whose window has the apps' bridges, so they open when the host names one
-   * (web-tab-context.ts). The iPhone app frames the host's own origin only: there is none in it.
+   * (web-tab-context.ts). The iPhone app frames the host's own origin only: there is none in it. On a phone a tab opens
+   * before the origin is read too, and waits for it: a page of its own would be a browser's, without the login.
    */
   const [readOrigin, setPreviewOrigin] = useState<string | null>();
   const previewOrigin = phoneShell() === 'ios' ? null : readOrigin;
-  const webTabs = !!previewOrigin;
+  const webTabs = phone ? previewOrigin !== null : !!previewOrigin;
 
   /**
    * A dev server's page or a static one in a 网页 tab (web-tab-context.ts OpenWebTab). `stay`: an open tab keeps the

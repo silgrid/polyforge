@@ -32,8 +32,7 @@ function usePorts(everyMs?: number, off = false) {
       setRead(list ? { ...list, loading: false } : { error: '主机返回了无效的端口列表。', loading: false });
     }, (error: unknown) => {
       if (reading.signal.aborted) return;
-      // The origin stays: without it an open 网页 tab would drop its page.
-      setRead(previous => ({ origin: previous.origin, error: error instanceof Error ? error.message : '无法读取端口列表。', loading: false }));
+      setRead({ error: error instanceof Error ? error.message : '无法读取端口列表。', loading: false });
     });
   }, []);
   useEffect(() => {
@@ -48,12 +47,11 @@ function usePorts(everyMs?: number, off = false) {
   return { ...read, load };
 }
 
-/** What the page hears of the host's preview origin: with every read, and undefined while the list is not read (another host, no connection). */
-type OnOrigin = (origin: string | null | undefined) => void;
+/** Hears the host's preview origin when a read names it: a failed read, or this 端口 going away as a phone is turned, leaves open 网页 tabs their page. */
+type OnOrigin = (origin: string | null) => void;
 function useReportedOrigin(origin: string | null | undefined, onOrigin?: OnOrigin) {
   useEffect(() => {
-    onOrigin?.(origin);
-    return () => onOrigin?.(undefined);
+    if (origin !== undefined) onOrigin?.(origin);
   }, [origin, onOrigin]);
 }
 
@@ -125,7 +123,7 @@ function Count({ count }: { count?: number }) {
 export function PortsButton({ disabled, onClick, onOrigin, icon }: { disabled: boolean; onClick: () => void; onOrigin?: OnOrigin; icon: ReactNode }) {
   const read = usePorts(idleMs, disabled);
   const count = read.ports?.length;
-  useReportedOrigin(disabled ? undefined : read.origin, onOrigin);
+  useReportedOrigin(read.origin, onOrigin);
   return <button type="button" className="shell-button shell-icon-button shell-preview-nav" disabled={disabled} aria-haspopup="dialog"
     aria-label="端口" title="端口" aria-description={count === undefined ? undefined : `${count} 个在监听`} onClick={onClick}>
     {icon}<Count count={count} /></button>;
