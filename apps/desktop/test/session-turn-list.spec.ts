@@ -243,6 +243,27 @@ test('a new turn leaves the big marker with a reader further up', async ({ page,
   await expectCurrent(page, count);
 });
 
+test('earlier rows are no new messages', async ({ page, request }) => {
+  const { state } = await openList(page, request, { running: true });
+  await watched(request);
+  const latest = page.getByRole('button', { name: '回到最新消息', exact: true });
+  const unseen = latest.locator('.session-jump-unseen');
+  await thread(page).evaluate(el => { el.scrollTop = 0; });
+  await expect(message(page, 36)).toBeAttached();
+  await settle(page);
+  await expect(latest).toHaveAttribute('data-shown', 'true');
+  await expect(unseen).toHaveCount(0);
+  await marker(page, 3).click();
+  await expectJumped(page, 3);
+  await settle(page);
+  await expect(unseen).toHaveCount(0);
+  expect(state.requests.length).toBeGreaterThan(1);
+  // One that did come is marked as ever.
+  await emit(request, id, { type: 'message_end', message: { ...words('assistant', '后来的一句'), entryId: 'row-480' } });
+  await expect(unseen).toHaveCount(1);
+  await expect(latest).toHaveAttribute('aria-description', '有新消息');
+});
+
 test('a clicked turn near the end stays the big one', async ({ page, request }) => {
   await openList(page, request, { shortEnd: 3 });
   await marker(page, 1).click();

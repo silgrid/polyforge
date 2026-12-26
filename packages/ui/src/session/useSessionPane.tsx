@@ -1698,12 +1698,12 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
 
   const streamed = streaming;
   // New rows or a new reply while the thread is read further up mark 「回到最新消息」.
-  const tail = history.entryIds.length + live.length + (streamed ? 1 : 0);
-  const lastTail = useRef(tail);
+  const last = live.at(-1)?.entryId ?? history.entryIds.at(-1);
+  const shown = useRef({ last, streamed });
   useEffect(() => {
-    if (tail > lastTail.current && !follow.current) setUnseen(true);
-    lastTail.current = tail;
-  }, [tail]);
+    if (!follow.current && (last !== shown.current.last || streamed && !shown.current.streamed)) setUnseen(true);
+    shown.current = { last, streamed };
+  }, [last, streamed]);
   function measureDistance(el: HTMLElement) {
     const far = el.scrollHeight - el.scrollTop - el.clientHeight > el.clientHeight / 4;
     setDistant(far);
