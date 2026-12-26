@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { cardStatuses, errorText, startable, submitRefusal } from '@polyforge/contract';
+import { cardStatuses, errorText, startable, submitRefusal, workedBySession } from '@polyforge/contract';
 import type { CardRow, PrepAction, SubmitReply, SubmitStage, TicketBrief, TicketReview, WorkRow } from '@polyforge/contract';
 import { HostError, hostJson, writeRefused } from '@polyforge/ui/kit/browser';
 import { Button, ErrorDetail, SafeSessionMarkdown, toast, useClosed } from '@polyforge/ui/kit/components';
@@ -208,7 +208,7 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
       <PrepFailure state={failure} /></div>
   </div>;
   if (item.status === 'needs_owner') {
-    const predecessor = predecessorComment(item);
+    const predecessor = predecessorComment(item), bySession = workedBySession(item.bundle);
     return <div className="work-callout work-prep-decision" role="group" aria-label="等你确认">
       <Brief brief={item.brief} title={item.goal || name} />
       <strong>等你确认</strong>
@@ -216,9 +216,10 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
         <strong>前置票没有完成</strong><SafeSessionMarkdown text={predecessor} /></section>}
       {review && <Review review={review} />}
       {!item.bundle && <p>这张票还没有工作流，不能开跑：先在会话里审查一次，审查通过时会绑上。</p>}
-      {item.bundle && item.approval && <p>这张票是 AI 建的，点「确认并开跑」也表示你同意做这件事。</p>}
+      {bySession && <p>{reason}</p>}
+      {item.bundle && !bySession && item.approval && <p>这张票是 AI 建的，点「确认并开跑」也表示你同意做这件事。</p>}
       <div ref={box} className="work-prep-actions">
-        {item.bundle && run('确认并开跑')}
+        {item.bundle && !bySession && run('确认并开跑')}
         {chat}
         <PrepFailure state={failure} />
       </div>

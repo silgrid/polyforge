@@ -88,7 +88,7 @@ export function QueueTab({ open, rows, truncated, shows, filtered, labels, expan
       onClick={() => onChat({ wi, slug, profile: row.profile, project: row.project, workspace: row.workspace })}>{draft ? '开聊' : '再聊聊'}</Button>;
     const [label, doing] = check ? ['核对通过，关票', '正在关票…'] : confirm ? ['确认并开跑', '正在提交…'] : status === 'ready' ? ['开跑', '正在提交…'] : ['重试', '正在重试…'];
     // Focus stays on the button while it runs: it is not disabled.
-    const run = (confirm ? !noWorkflow : check || status === 'start_failed' || startable(status, row.reason)) && <Button kind={confirm || check ? 'primary' : 'secondary'} size="small" aria-label={`${label} ${ref}`}
+    const run = (confirm ? !noWorkflow && !row.reason : check || status === 'start_failed' || startable(status, row.reason)) && <Button kind={confirm || check ? 'primary' : 'secondary'} size="small" aria-label={`${label} ${ref}`}
       aria-disabled={state?.busy} onClick={() => void decide(row, check ? closeCard : submitCard)}>{state?.busy ? doing : label}</Button>;
     const priority = priorities[row.priority as keyof typeof priorities];
     const error = queued ? undefined : state?.error;
@@ -111,7 +111,9 @@ export function QueueTab({ open, rows, truncated, shows, filtered, labels, expan
         <div key={name}><dt>{name}</dt><dd>{words}</dd></div>)}</dl>}
       {!draft && !confirm && lineNotes(row, error).map(note => <p key={note}>{note}</p>)}
       {noWorkflow && confirm && <p>没有工作流，不能开跑：要先在会话里审查一次。</p>}
-      {confirm && row.approval && !noWorkflow && <p>这张票是 AI 建的，点「确认并开跑」也表示你同意做这件事。</p>}
+      {/* The main session works it: the host's reason stands in the button's place. */}
+      {confirm && row.reason && <p>{row.reason}</p>}
+      {confirm && row.approval && !noWorkflow && !row.reason && <p>这张票是 AI 建的，点「确认并开跑」也表示你同意做这件事。</p>}
       {error && <p className="run-error" role="alert">{error}</p>}
     </li>;
   }

@@ -8,6 +8,7 @@
 // summary says why: its machine's version sends none.
 import { useEffect } from 'react';
 import type { DashboardActive, DashboardLens, DashboardOverview, DashboardProject, DashboardStatus, Row } from '@polyforge/contract';
+import { workflowLabel } from '@polyforge/contract';
 import { statusLabel, stepLabel } from '../labels.tsx';
 import { Button } from '@polyforge/ui/kit/components';
 import { ItemDetail } from './ItemDetail.tsx';
@@ -117,7 +118,7 @@ export function ActivePage({ phone = false, profile, lens, project, overview, no
                     {!queued && stepOverdue(row, now) && <span title={overdueText}><Tag tone="amber">超 {stepOverdueMinutes} 分钟</Tag></span>}
                   </span></span>
                 <small data-tone={!queued && stepOverdue(row, now) ? 'amber' : undefined}>
-                  {[row.project, row.bundle, step, since].filter(Boolean).join(' · ')}</small>
+                  {[row.project, workflowLabel(row.bundle), step, since].filter(Boolean).join(' · ')}</small>
               </button>
             </li>;
           })}</ul>
@@ -128,7 +129,7 @@ export function ActivePage({ phone = false, profile, lens, project, overview, no
                 ? `本页 ${group.rows.length} 张` : `${group.all} 张`}</th></tr>}
               {group.rows.map(row => <tr key={row.id} aria-selected={selected?.id === row.id}>
                 <td data-label="工单"><button type="button" className="dash-row-link" title={row.goal ?? undefined} onClick={() => onSelect(row)}><ItemName row={row} /></button></td>
-                <td data-label="项目 · 工作流"><span>{row.project}</span><small>{row.bundle ?? '—'}</small></td>
+                <td data-label="项目 · 工作流"><span>{row.project}</span><small>{workflowLabel(row.bundle) ?? '—'}</small></td>
                 {queued ? <>
                   <td data-label="等待依赖">{row.waitingFor?.length ? row.waitingFor.map(wait => `${wait.slug}（${statusLabel(wait.status)}）`).join('、') : '—'}</td>
                   <td data-label="落地锁排位">{row.landingLock?.positions.length ? row.landingLock.positions.map(at =>
@@ -158,7 +159,7 @@ export function ActivePage({ phone = false, profile, lens, project, overview, no
           <button key={status.id} type="button" aria-pressed={view.status === status.id}
             onClick={() => { onSelect(undefined); set({ status: status.id }); }}>{status.label} {count(status.id)}</button>)}</div>
         {!phone && <><select aria-label="工作流" value={view.bundle} onChange={event => set({ bundle: event.target.value })}>
-          <option value="">全部工作流</option>{choices.map(name => <option key={name} value={name}>{name}</option>)}
+          <option value="">全部工作流</option>{choices.map(name => <option key={name} value={name}>{workflowLabel(name)}</option>)}
         </select>
         {running && filterKeys.map(([key, label, all]) => <select key={key} aria-label={label} value={view.filter[key] ?? ''}
           onChange={event => onView({ ...view, filter: { ...view.filter, [key]: event.target.value || undefined }, paging: { ...paging, page: 0 } })}>
