@@ -10,7 +10,7 @@
   margin: 0;
   padding: 0;
   overflow: auto;
-  border: 1px solid var(--line);
+  border: var(--hair) solid var(--line);
   border-radius: var(--desktop-menu-radius);
   background: var(--surface);
   color: var(--text);
@@ -21,8 +21,8 @@
 }
 /* Under the rail's brand: at its left edge (--pf-version-left, set as it opens), kept 8px inside the window. */
 .pf-version[data-align='start'] { left: clamp(8px, var(--pf-version-left, 8px), calc(100vw - 8px - var(--pf-version-width))); }
-.pf-version-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 4px 4px 12px; border-bottom: 1px solid var(--line); }
-.pf-version-head h2 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 600); }
+.pf-version-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 4px 4px 12px; border-bottom: var(--hair) solid var(--line); }
+.pf-version-head h2 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .pf-version-list { display: grid; gap: 8px; padding: 10px 12px; }
 .pf-version-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 8px; }
 .pf-version-label { grid-column: 1 / -1; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }

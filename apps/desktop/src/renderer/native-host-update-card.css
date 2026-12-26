@@ -8,11 +8,11 @@
   margin: auto 2px 6px;
   overflow-wrap: anywhere;
   padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r12);
   background: var(--surface);
   color: var(--text);
-  box-shadow: var(--shadow);
+  box-shadow: var(--desktop-menu-shadow);
   font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 1.35;
   container-type: inline-size;
@@ -22,11 +22,11 @@
 .shell-list-foot + .native-host-update-card { margin-top: 6px; }
 /* On the button that opens the sidebar, at its icon's corner. */
 .shell-button:has(> .host-update-dot) { position: relative; }
-.host-update-dot { position: absolute; top: calc(50% - 12px); left: calc(50% + 4px); width: 8px; height: 8px; border-radius: 50%; background: var(--blue); }
+.host-update-dot { position: absolute; top: calc(50% - 12px); left: calc(50% + 4px); width: 8px; height: 8px; border-radius: 50%; corner-shape: round; background: var(--blue); }
 .host-update-dot[data-trouble] { background: var(--red); }
 .native-host-update-card h2 {
   font-size: calc(13px * var(--pf-ui-scale, 1));
-  font-weight: 700;
+  font-weight: var(--pf-ui-bold);
 }
 .native-host-update-card p { text-align: center; }
 .native-host-update-summary { margin-top: 3px; color: var(--muted); }
@@ -44,7 +44,7 @@
 .native-host-update-status:empty { display: none; }
 .native-host-update-blocked { color: var(--amber); }
 .native-host-update-card progress { display: block; width: 100%; margin-top: 8px; }
-.native-host-update-progress { position: relative; display: block; height: 4px; margin-top: 8px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.native-host-update-progress { position: relative; display: block; height: 4px; margin-top: 8px; border-radius: 2px; background: var(--line-solid); overflow: hidden; }
 .native-host-update-progress::before {
   position: absolute;
   inset: 0 auto 0 0;
@@ -82,7 +82,7 @@
   min-height: 30px;
   padding: 5px 10px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--r12);
   font-size: inherit;
   line-height: inherit;
 }
@@ -91,7 +91,7 @@
 .native-host-update-actions .native-host-update-primary {
   background: var(--text);
   color: var(--surface);
-  font-weight: 700;
+  font-weight: var(--pf-ui-bold);
 }
 .native-host-update-actions .native-host-update-primary:hover:not([aria-disabled='true']) { background: var(--dim); }
 .native-host-update-actions .native-host-update-primary[aria-disabled='true'] { opacity: .55; cursor: wait; }

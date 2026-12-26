@@ -19,29 +19,29 @@
 .team-messages-columns[data-collapsed='true'] { grid-template-columns: minmax(0, 1fr) 40px; }
 .team-messages-divider { grid-area: 1 / 2; z-index: 1; justify-self: start; display: grid; place-items: center; width: 12px;
   margin-inline-start: -6px; cursor: col-resize; touch-action: none; user-select: none; }
-.team-messages-divider::before { content: ''; width: 3px; height: 24px; border-radius: 3px; background: var(--muted); }
+.team-messages-divider::before { content: ''; width: 3px; height: 24px; border-radius: var(--r4); background: var(--muted); }
 .team-messages-divider:is(:hover, :focus-visible)::before { background: var(--blue); }
 /* SidebarResize's handle (app-shell.css .shell-resize) drawn as this panel's grip: no full-height bar, the focus ring kept. */
 .shell-resize.team-messages-divider::after { content: none; }
 .shell-resize.team-messages-divider:focus-visible { outline: 2px solid var(--blue); outline-offset: -1px; }
-.team-messages-contacts { container-type: inline-size; grid-area: 1 / 2; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-inline-start: 1px solid var(--line); }
+.team-messages-contacts { container-type: inline-size; grid-area: 1 / 2; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-inline-start: var(--hair) solid var(--line); }
 .team-messages-contacts-head { flex: none; display: flex; justify-content: space-between; align-items: center;
-  padding-inline-start: 8px; min-height: 36px; border-bottom: 1px solid var(--line); }
-.team-messages-contacts-head h3 { font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 550); }
+  padding-inline-start: 8px; min-height: 36px; border-bottom: var(--hair) solid var(--line); }
+.team-messages-contacts-head h3 { font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .team-messages-contacts-head button { width: 36px; min-height: 36px; justify-content: center; }
 .team-messages-contacts-head button > span { width: 7px; height: 7px; border: solid currentColor; border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
 .team-messages-contacts-head button[aria-expanded='false'] > span { transform: rotate(-135deg); }
 .team-messages-columns[data-collapsed='true'] .team-messages-contacts-head { flex-direction: column; gap: 5px; padding: 0; border-bottom: 0; }
 .team-messages-columns[data-collapsed='true'] .team-messages-contacts-head h3 { display: none; }
 .team-messages-contact-list { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
-.team-messages-list + .team-messages-list { border-top: 1px solid var(--line); }
-.team-messages-list h3 { padding: 7px 8px 3px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
+.team-messages-list + .team-messages-list { border-top: var(--hair) solid var(--line); }
+.team-messages-list h3 { padding: 7px 8px 3px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 /* A name and its time, under them one line of text and the unread count; each line ends in an ellipsis. */
 .team-messages-row.shell-button { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: center; gap: 1px 6px; width: 100%; min-height: 48px; padding: 5px 8px; border-radius: 0; }
 .team-messages-row.shell-button[aria-pressed='true'] { background: var(--blue-bg); color: var(--blue); }
 .team-messages-row:focus-visible { outline-offset: -2px; }
 .team-messages-row > :is(strong, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.team-messages-row > strong { grid-column: 1; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 550); }
+.team-messages-row > strong { grid-column: 1; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .team-messages-row > small { grid-column: 1; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .team-messages-row > time { align-self: baseline; }
 /* A list this narrow gives the names the times' room, over the count too. */
@@ -49,7 +49,7 @@
 .team-messages-row > .team-messages-unread { grid-column: 2; justify-self: end; }
 .team-messages :is(.team-messages-row, .team-messages-card) time { color: var(--muted); font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1))); font-variant-numeric: tabular-nums; }
 .team-messages-unread, .team-messages-tool-unread { display: inline-grid; flex: none; place-items: center; min-width: 15px; height: 16px;
-  padding-inline: 3px; border-radius: 5px; color: var(--blue); background: var(--blue-bg); font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1))); font-weight: var(--pf-ui-medium, 600); }
+  padding-inline: 3px; border-radius: var(--r8); color: var(--blue); background: var(--blue-bg); font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1))); font-weight: var(--pf-ui-medium); }
 .team-messages-row[aria-pressed='true'] > .team-messages-unread { background: var(--surface); }
 .shell-side-tool:has(.team-messages-tool-unread) { position: relative; }
 .team-messages-tool-unread { position: absolute; inset: -4px -4px auto auto; min-width: 14px; height: 14px; padding-inline: 2px;
@@ -64,18 +64,18 @@
 .team-messages-conversation[data-sliding] > .team-messages-thread-head { position: relative; z-index: 1; background: var(--surface); }
 .team-messages p.team-messages-placeholder { margin-block: auto; padding: 12px; color: var(--muted); text-align: center; }
 .team-messages-thread-head { flex: none; display: flex; align-items: center; gap: 7px; min-height: 42px;
-  padding: 4px 8px; border-bottom: 1px solid var(--line); }
-.team-messages-thread-head h3 { min-width: 0; overflow: hidden; font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
+  padding: 4px 8px; border-bottom: var(--hair) solid var(--line); }
+.team-messages-thread-head h3 { min-width: 0; overflow: hidden; font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); text-overflow: ellipsis; white-space: nowrap; }
 .team-messages-thread-head button { flex: none; padding-inline: 3px; }
 .team-messages-slide { flex: 1; min-height: 20px; /* the stream's own padding */ display: flex; flex-direction: column; }
 .team-messages-stream { flex: 1; min-height: 0; padding: 10px 12px; overflow: auto; overscroll-behavior: contain; }
 .team-messages-stream > ol { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 0; list-style: none; }
-.team-messages-bubble { align-self: flex-start; max-width: 92%; min-width: 0; padding: 9px 12px 4px; border: 1px solid var(--line);
-  border-radius: 2px 9px 9px; background: var(--sub); overflow-wrap: anywhere; }
-.team-messages-bubble[data-mine='true'] { align-self: flex-end; border-radius: 9px 2px 9px 9px; background: var(--blue-bg); }
+.team-messages-bubble { align-self: flex-start; max-width: 92%; min-width: 0; padding: 9px 12px 4px; border: var(--hair) solid var(--line);
+  border-radius: 2px var(--r12) var(--r12); background: var(--sub); overflow-wrap: anywhere; }
+.team-messages-bubble[data-mine='true'] { align-self: flex-end; border-radius: var(--r12) 2px var(--r12) var(--r12); background: var(--blue-bg); }
 .team-messages-meta, .team-messages-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0 7px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .team-messages-meta { margin-bottom: 5px; color: var(--muted); }
-.team-messages-meta strong { max-width: 100%; overflow: hidden; font-weight: var(--pf-ui-medium, 550); text-overflow: ellipsis; white-space: nowrap; }
+.team-messages-meta strong { max-width: 100%; overflow: hidden; font-weight: var(--pf-ui-medium); text-overflow: ellipsis; white-space: nowrap; }
 .team-messages-bubble > p { white-space: pre-wrap; line-height: 1.55; }
 /* A message or a letter is Markdown set looser than a reply's and no page: its headings are little more than its bold. */
 .team-messages-bubble { --folded-height: calc(14 * 1.75em); }
@@ -91,7 +91,7 @@
 /* The width is asked for, not taken from the pictures, which come later: the bubble keeps its size, and gives way where the chat is narrower. */
 .team-messages-images { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; gap: 6px; width: 276px; max-width: 100%; margin-block: 6px 4px; }
 .team-messages-images[data-single] { grid-template-columns: minmax(0, 1fr); }
-.team-messages-image { position: relative; height: 160px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--sub); }
+.team-messages-image { position: relative; height: 160px; border: var(--hair) solid var(--line); border-radius: var(--r8); overflow: hidden; background: var(--sub); }
 .team-messages-image > .image-zoom-trigger, .team-messages-image img { display: block; width: 100%; height: 100%; }
 /* Side by side the frames are narrow: the start of each picture, large enough to tell them apart. */
 .team-messages-image img { object-fit: cover; object-position: left top; }
@@ -100,7 +100,7 @@
 .team-messages .team-messages-image > .desktop-button { position: absolute; inset: 5px 5px auto auto; min-height: 24px; padding: 1px 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: 400; }
 /* A finger's reach around the small button. */
 .team-messages-image > .desktop-button::after { content: ''; position: absolute; inset: -6px -6px -14px -10px; }
-.team-messages-image-note { display: grid; place-items: center; min-height: 40px; padding: 4px 8px; border: 1px dashed var(--line); border-radius: 6px;
+.team-messages-image-note { display: grid; place-items: center; min-height: 40px; padding: 4px 8px; border: 1px dashed var(--line); border-radius: var(--r8);
   color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .team-messages-image > .team-messages-image-note { height: 100%; border: 0; }
 .team-messages-bubble[data-picked] { outline: 2px solid var(--blue); }
@@ -108,7 +108,7 @@
 .team-messages-bubble p.team-messages-quoted { margin-bottom: 6px; padding-inline-start: 7px; border-inline-start: 2px solid var(--line); overflow: hidden; color: var(--muted);
   font-size: calc(12px * var(--pf-ui-scale, 1)); text-overflow: ellipsis; white-space: nowrap; }
 .team-messages-ref { display: flex; align-items: center; min-height: 32px; padding-inline: 3px; color: var(--blue); }
-.team-messages-inline-ref { display: inline; padding: 0 1px; border: 0; border-radius: 3px; background: none; color: var(--blue); font: inherit; }
+.team-messages-inline-ref { display: inline; padding: 0 1px; border: 0; border-radius: var(--r4); background: none; color: var(--blue); font: inherit; }
 .team-messages-inline-ref:hover { background: var(--blue-bg); }
 .team-messages-project summary { display: flex; align-items: center; gap: 4px; min-height: 36px; padding: 5px 7px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .team-messages-project summary::-webkit-details-marker { display: none; }
@@ -127,14 +127,14 @@
   .team-messages-image:not(:hover, :has(:focus-visible)) > .desktop-button { opacity: 0; }
 }
 .team-messages-actions button { justify-content: start; min-height: 32px; padding-inline: 3px; overflow-wrap: anywhere; }
-.team-messages-reply:not([hidden]) { flex: none; min-width: 0; display: grid; gap: 7px; padding: 8px 12px; border-top: 1px solid var(--line); }
+.team-messages-reply:not([hidden]) { flex: none; min-width: 0; display: grid; gap: 7px; padding: 8px 12px; border-top: var(--hair) solid var(--line); }
 /* Over the message box: the reply a session drafts, the message quoted, how many are picked. */
-.team-messages-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; padding: 4px 10px; border-radius: 8px; background: var(--blue-bg); }
+.team-messages-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; padding: 4px 10px; border-radius: var(--r8); background: var(--blue-bg); }
 .team-messages-strip > span[role='status'] { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .team-messages-strip button.team-messages-link { min-height: 26px; padding-inline: 2px; }
 .team-messages-strip-end { flex: none; display: flex; gap: 10px; margin-inline-start: auto; }
 .team-messages-strip > p { flex-basis: 100%; color: var(--red); overflow-wrap: anywhere; }
-.team-messages-spinner { flex: none; width: 12px; height: 12px; border: 2px solid var(--blue); border-right-color: transparent; border-radius: 50%; animation: team-messages-spin 1s linear infinite; }
+.team-messages-spinner { flex: none; width: 12px; height: 12px; border: 2px solid var(--blue); border-right-color: transparent; border-radius: 50%; corner-shape: round; animation: team-messages-spin 1s linear infinite; }
 /* A quote is cut at the end of its line. */
 .team-messages-strip[data-one-line] { flex-wrap: nowrap; }
 .team-messages-strip[data-one-line] > span[role='status'] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -170,12 +170,12 @@
 .team-messages-thread-actions { flex: none; display: flex; align-items: center; gap: 6px; margin-inline-start: auto; }
 /* 建群's member list; the dialog itself is ui/Dialog. The legend reads as a field label. */
 .team-messages-dialog fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
-.team-messages-dialog legend { margin-bottom: 4px; padding: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 650); }
-.team-messages-dialog ul { max-height: 220px; margin: 0; padding: 0; overflow: auto; list-style: none; border: 1px solid var(--line); border-radius: 5px; }
+.team-messages-dialog legend { margin-bottom: 4px; padding: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
+.team-messages-dialog ul { max-height: 220px; margin: 0; padding: 0; overflow: auto; list-style: none; border: var(--hair) solid var(--line); border-radius: var(--r8); }
 .team-messages-dialog li label { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 8px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
-.team-messages-dialog li + li { border-top: 1px solid var(--line); }
+.team-messages-dialog li + li { border-top: var(--hair) solid var(--line); }
 /* 「成员」 of a group: who is in it, each with 「移出」 at the end of its line. */
-.team-messages-members h3 { margin: 0 0 4px; overflow-wrap: anywhere; font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 650); }
+.team-messages-members h3 { margin: 0 0 4px; overflow-wrap: anywhere; font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .team-messages-members li { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .team-messages-members li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .team-messages-members small, .team-messages-hint { color: var(--muted); }
@@ -183,11 +183,11 @@
 .team-messages-hint { margin: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .team-messages-removal-error { margin-top: 8px; }
 /* The reminders of one kind: its count and latest time, opened its tickets and reasons. */
-.team-messages-card { border: 1px solid var(--line); border-radius: 8px; background: var(--sub); }
+.team-messages-card { border: var(--hair) solid var(--line); border-radius: var(--r8); background: var(--sub); }
 .team-messages-card + .team-messages-card { margin-top: 10px; }
 .team-messages-card summary { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 10px; }
 .team-messages-card summary::-webkit-details-marker { display: none; }
-.team-messages-card strong { flex: 1; min-width: 0; font-weight: var(--pf-ui-medium, 550); }
+.team-messages-card strong { flex: 1; min-width: 0; font-weight: var(--pf-ui-medium); }
 .team-messages-card ul { margin: 0; padding: 0 10px 4px; list-style: none; }
-.team-messages-card li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; padding: 6px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.team-messages-card li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; padding: 6px 0; border-top: var(--hair) solid var(--line); overflow-wrap: anywhere; }
 .team-messages-card li > span { min-width: 0; color: var(--muted); }

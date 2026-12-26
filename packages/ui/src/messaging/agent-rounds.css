@@ -1,9 +1,9 @@
 /* Agent, in 团队's two columns (team-messages.css): the groups of rounds, and the open round. */
-.agent-unfinished { flex: none; display: flex; align-items: center; gap: 7px; min-height: 36px; padding-inline: 8px; border-bottom: 1px solid var(--line); }
+.agent-unfinished { flex: none; display: flex; align-items: center; gap: 7px; min-height: 36px; padding-inline: 8px; border-bottom: var(--hair) solid var(--line); }
 .agent-group + .agent-group { margin-top: 10px; }
 /* The head stays at the top while its rows scroll under it. */
-.agent-group > h3 { position: sticky; top: 0; z-index: 1; border-block: 1px solid var(--line); background: var(--sub); }
-.agent-group > h3 > button { justify-content: start; gap: 8px; width: 100%; min-height: 32px; padding: 0 10px; border-radius: 0; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: 650; }
+.agent-group > h3 { position: sticky; top: 0; z-index: 1; border-block: var(--hair) solid var(--line); background: var(--sub); }
+.agent-group > h3 > button { justify-content: start; gap: 8px; width: 100%; min-height: 32px; padding: 0 10px; border-radius: 0; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); }
 .agent-group > h3 > button::after { content: '▾' / ''; margin-inline-start: auto; color: var(--muted); font-weight: 400; }
 .agent-group > h3 > button[aria-expanded='false']::after { content: '▸' / ''; }
 .agent-group > h3 > button:focus-visible { outline-offset: -2px; }
@@ -11,7 +11,7 @@
 .agent-group svg { flex: none; }
 .agent-group[data-group='pending'] > h3 { border-color: color-mix(in srgb, var(--amber) 35%, transparent); background: var(--amber-bg); }
 .agent-group[data-group='pending'] > h3 > button { color: var(--amber); }
-.agent-group[data-group='pending'] > h3 i { padding-inline: 7px; border-radius: 9px; background: var(--amber); color: var(--surface); font-weight: 650; }
+.agent-group[data-group='pending'] > h3 i { padding-inline: 7px; border-radius: var(--r12); background: var(--amber); color: var(--surface); font-weight: var(--pf-ui-bold); }
 .agent-group[data-group='pending'] > div { border-inline-start: 3px solid var(--amber); }
 .agent-group[data-group='done'] > h3 { background: var(--surface); }
 .agent-group[data-group='done'] > h3 > button { color: var(--muted); font-weight: 500; }
@@ -22,19 +22,19 @@
 .agent-round-line { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .agent-round-line > small { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); text-overflow: ellipsis; white-space: nowrap; }
 :is(.agent-round-line, .agent-round-parties) > .agent-round-state { flex: none; max-width: 12em; overflow: hidden; text-overflow: ellipsis; }
-.agent-round-state[data-asks] { color: var(--amber); font-weight: 600; }
+.agent-round-state[data-asks] { color: var(--amber); font-weight: var(--pf-ui-bold); }
 .agent-columns .team-messages-row > time { justify-self: end; }
 .agent-columns .team-messages-thread-head { padding-inline: 12px; }
 .agent-round-actions { flex: none; display: flex; gap: 6px; margin-inline-start: auto; }
-.agent-round-parties { flex: none; display: flex; justify-content: space-between; gap: 10px; padding: 5px 12px; border-bottom: 1px solid var(--line);
+.agent-round-parties { flex: none; display: flex; justify-content: space-between; gap: 10px; padding: 5px 12px; border-bottom: var(--hair) solid var(--line);
   color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .agent-round-parties > span:first-child { min-width: 0; overflow-wrap: anywhere; }
-.agent-mark { padding-inline: 5px; border: 1px solid var(--line); border-radius: 5px; font-size: max(var(--pf-ui-min-font, 0px), calc(11px * var(--pf-ui-scale, 1))); }
+.agent-mark { padding-inline: 5px; border: var(--hair) solid var(--line); border-radius: var(--r8); font-size: max(var(--pf-ui-min-font, 0px), calc(11px * var(--pf-ui-scale, 1))); }
 .team-messages-bubble p.agent-undelivered { color: var(--amber); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 /* No buttons under a letter: its text ends as far from the edge as it starts. */
 .agent-columns .team-messages-bubble { padding-bottom: 9px; }
-.agent-taking { flex: none; padding: 8px 12px max(12px, var(--pf-safe-bottom)); border-top: 1px solid var(--line); }
-.agent-taking > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 10px; border-radius: 8px; background: var(--blue-bg); }
+.agent-taking { flex: none; padding: 8px 12px max(12px, var(--pf-safe-bottom)); border-top: var(--hair) solid var(--line); }
+.agent-taking > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 10px; border-radius: var(--r8); background: var(--blue-bg); }
 .agent-taking p { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .agent-taking div > div { flex: none; display: flex; gap: 10px; margin-inline-start: auto; }
 .agent-back.shell-button { display: none; }

@@ -13,12 +13,12 @@
   gap: 6px;
   min-height: calc(30px * var(--pf-ui-scale, 1));
   padding: 4px 10px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r8);
   background: var(--surface);
   color: var(--text);
   font-size: calc(13px * var(--pf-ui-scale, 1));
-  font-weight: var(--pf-ui-medium, 600);
+  font-weight: var(--pf-ui-medium);
   line-height: 1.3;
   white-space: nowrap;
   transition: background-color 100ms ease, border-color 100ms ease, color 100ms ease, opacity 100ms ease, transform 100ms ease;
@@ -66,6 +66,7 @@
   border: 1.5px solid currentColor;
   border-top-color: transparent;
   border-radius: 50%;
+  corner-shape: round;
   animation: desktop-button-spin .8s linear infinite;
   pointer-events: none;
 }
@@ -83,7 +84,7 @@
   margin: auto;
   padding: 0;
   overflow: hidden;
-  border: 1px solid var(--line);
+  border: var(--hair) solid var(--line);
   border-radius: var(--desktop-dialog-radius);
   background: var(--surface);
   color: var(--text);
@@ -105,7 +106,7 @@
   background: var(--sub);
 }
 /* The title bar 10% lower than the footer (41 → 37px with its 28px ×); a phone keeps its height. */
-.desktop-dialog-head { justify-content: space-between; padding-block: 4px; border-bottom: 1px solid var(--line); }
+.desktop-dialog-head { justify-content: space-between; padding-block: 4px; border-bottom: var(--hair) solid var(--line); }
 @media (max-width: 700px) and (pointer: coarse) { .desktop-dialog-head { padding-block: 6px; } }
 .desktop-dialog-head h2 { min-width: 0; margin: 0; font-size: calc(14px * var(--pf-ui-scale, 1)); line-height: 1.4; overflow-wrap: anywhere; }
 .desktop-dialog-close.desktop-button { border: 0; }
@@ -121,12 +122,12 @@
 }
 .desktop-dialog-message { white-space: pre-wrap; }
 /* A tab bar (settings/ui.tsx PageTabs), in 设置 and in a dialog: a line under the tabs, the shown one's in blue. */
-.desktop-tabs { display: flex; flex-wrap: wrap; gap: 0 24px; margin: 0 0 18px; border-bottom: 1px solid var(--line); }
+.desktop-tabs { display: flex; flex-wrap: wrap; gap: 0 24px; margin: 0 0 18px; border-bottom: var(--hair) solid var(--line); }
 .desktop-dialog-body > .desktop-tabs { margin: -6px 0 2px; }
 .desktop-tabs [role='tab'] { min-height: 36px; margin-bottom: -1px; padding: 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
   background: none; color: var(--muted); font-size: calc(14px * var(--pf-ui-scale, 1)); cursor: pointer; }
 .desktop-tabs [role='tab']:hover { color: var(--text); }
-.desktop-tabs [role='tab'][aria-selected='true'] { border-color: var(--blue); color: var(--text); font-weight: 600; }
+.desktop-tabs [role='tab'][aria-selected='true'] { border-color: var(--blue); color: var(--text); font-weight: var(--pf-ui-bold); }
 .desktop-tabs [role='tab']:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .desktop-tabs [role='tab']:disabled { opacity: .55; cursor: default; }
 /* A confirmed action's dialog (ui/ConfirmAction.tsx): its points, anything more, and a failure that stays in it. */
@@ -135,7 +136,7 @@
 .desktop-confirm-points { display: grid; gap: 4px; margin: 0; padding-inline-start: 18px; }
 .desktop-confirm-points li { overflow-wrap: anywhere; }
 .desktop-confirm-error { color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.desktop-dialog-footer { justify-content: flex-end; flex-wrap: wrap; row-gap: max(5px, var(--phone-tap) - var(--phone-button)); border-top: 1px solid var(--line); }
+.desktop-dialog-footer { justify-content: flex-end; flex-wrap: wrap; row-gap: max(5px, var(--phone-tap) - var(--phone-button)); border-top: var(--hair) solid var(--line); }
 .desktop-dialog-footer .desktop-button { min-height: calc(28px * var(--pf-ui-scale, 1)); padding: 3px 10px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 /* A phone's buttons: the painted box is --phone-button, and ::before reaches over it, above and below, to --phone-tap
    (an icon button's to the sides too); a box as tall as that needs none. Where buttons wrap, the rows stand
@@ -167,13 +168,13 @@ dialog:modal > header { -webkit-app-region: no-drag; }
 
 /* Fields: 12px label, 30px controls, radius 5 (desktop-surfaces.css:67-73, index.html:18). */
 .desktop-field, .desktop-field > label { display: grid; gap: 4px; min-width: 0; }
-.desktop-field-label { font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 650); }
+.desktop-field-label { font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .desktop-field :is(input:not([type='checkbox'], [type='radio']), textarea, select) {
   width: 100%;
   min-width: 0;
   min-height: calc(30px * var(--pf-ui-scale, 1));
   padding: 5px 8px;
-  border-radius: 5px;
+  border-radius: var(--r8);
 }
 .desktop-field select { min-height: calc(28px * var(--pf-ui-scale, 1)); }
 .desktop-field textarea { resize: vertical; }
@@ -185,7 +186,7 @@ dialog:modal > header { -webkit-app-region: no-drag; }
 .desktop-action-feedback-slow { color: var(--muted); }
 .desktop-action-feedback-error { color: var(--red); overflow-wrap: anywhere; }
 /* A form-level error, e.g. the workstation refused the submit (index.html:18 .form-error); pf's reasons keep their lines. */
-.desktop-form-error { margin: 0; padding: 8px 9px; border-radius: 7px; background: var(--red-bg); color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); white-space: pre-wrap; }
+.desktop-form-error { margin: 0; padding: 8px 9px; border-radius: var(--r12); background: var(--red-bg); color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); white-space: pre-wrap; }
 /* ErrorDetail: the sentence keeps the caller's colour; the raw reason folds under 「详情」 in muted text. */
 .desktop-error { display: grid; gap: 4px; min-width: 0; }
 .desktop-error > p { margin: 0; }
@@ -206,15 +207,15 @@ dialog:modal > header { -webkit-app-region: no-drag; }
   min-width: 0;
   min-height: 110px;
   padding: 22px 12px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r8);
   background: var(--surface);
   color: var(--muted);
   font-size: calc(13px * var(--pf-ui-scale, 1));
   text-align: center;
   overflow-wrap: anywhere;
 }
-.desktop-empty-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 6px; background: var(--hover); color: var(--dim); }
+.desktop-empty-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r8); background: var(--hover); color: var(--dim); }
 .desktop-empty-icon .desktop-icon { width: 16px; height: 16px; }
 .desktop-empty-title { margin: 0; color: var(--text); font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: 500; line-height: 1.4; }
 .desktop-empty-text { margin: 0; white-space: pre-wrap; }
@@ -233,7 +234,7 @@ dialog:modal > header { -webkit-app-region: no-drag; }
   margin: 0;
   padding: 6px 10px;
   overflow-wrap: anywhere;
-  border: 1px solid var(--line);
+  border: var(--hair) solid var(--line);
   border-radius: var(--desktop-menu-radius);
   background: var(--surface);
   color: var(--text);
@@ -244,7 +245,7 @@ dialog:modal > header { -webkit-app-region: no-drag; }
 .desktop-toast[data-tone='error'] { color: var(--red); }
 
 /* A select opens the platform's picker and shows no arrow, on a phone too (owner 2026-12-24); it tints under the pointer. */
-select { min-height: calc(28px * var(--pf-ui-scale, 1)); border-radius: 5px; line-height: normal; appearance: none; text-overflow: ellipsis; }
+select { min-height: calc(28px * var(--pf-ui-scale, 1)); border-radius: var(--r8); line-height: normal; appearance: none; text-overflow: ellipsis; }
 select:hover:not(:disabled) { background-color: var(--hover); }
 
 /* Focus rings sit inside controls on overlays and menus (desktop-surfaces.css:186-187); elsewhere style.css offsets them 3px. */

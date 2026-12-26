@@ -5,10 +5,10 @@
    the open file, as an IDE. The tree's header has the tab header's height, so the two read as one bar. */
 .file-ide { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .file-ide-tree { position: relative; display: flex; flex: none; flex-direction: column; min-width: 0; min-height: 0;
-  border-inline-end: 1px solid var(--line); }
+  border-inline-end: var(--hair) solid var(--line); }
 .file-ide-tree-head { display: flex; flex: none; align-items: center; gap: 4px; height: var(--shell-tabs-height);
-  padding-inline: 10px 4px; border-bottom: 1px solid var(--line); background: var(--sub); user-select: none; }
-.file-ide-tree-title { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 550); }
+  padding-inline: 10px 4px; border-bottom: var(--hair) solid var(--line); background: var(--sub); user-select: none; }
+.file-ide-tree-title { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .file-ide-tree-title > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-ide-tree-title .file-type-icon { flex: none; width: 14px; height: 14px; color: var(--muted); }
 .file-ide-tree-head .shell-icon-button, .side-tabs-actions .shell-icon-button { flex: none; }
@@ -30,7 +30,7 @@
   inset-block: 0;
   inset-inline-start: calc((var(--depth) - 1) * 14px + 12.5px);
   width: 1px;
-  background: var(--line);
+  background: var(--line-solid);
   content: '';
   pointer-events: none;
 }
@@ -41,7 +41,7 @@
   min-height: 0;
   gap: 4px;
   padding: 0 8px;
-  border-radius: 4px;
+  border-radius: var(--r6);
   font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 24px;
 }
@@ -69,7 +69,7 @@
 .file-explorer-note[role='alert'] { color: var(--red); }
 /* A row's 「下载」 (a file's) and 「⋯」 at its end: under the pointer, with focus in the row or its menu open, always on a
    touch screen and a phone, where there is no right click. */
-.file-explorer-item { display: flex; align-items: center; min-width: 0; border-radius: 4px; }
+.file-explorer-item { display: flex; align-items: center; min-width: 0; border-radius: var(--r6); }
 .file-explorer-item > .file-explorer-row { flex: 1 1 auto; min-width: 0; }
 .shell-button:is(.file-explorer-download, .file-explorer-more) { flex: none; width: 24px; height: 24px; min-height: 0; opacity: 0; }
 .file-explorer-item:is(:hover, :focus-within, [data-menu]) > :is(.file-explorer-download, .file-explorer-more),
@@ -91,7 +91,7 @@
   gap: 4px 10px;
   flex: none;
   padding: 4px 10px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: var(--hair) solid var(--line);
   color: var(--muted);
   font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 18px;
@@ -114,7 +114,7 @@
   gap: 6px;
   flex: none;
   padding: 6px 4px 6px 10px;
-  border-top: 1px solid var(--line);
+  border-top: var(--hair) solid var(--line);
   color: var(--red);
   font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 18px;

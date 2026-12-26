@@ -1,5 +1,5 @@
 /* 设置 › 界面 › 终端's preview (SettingsInterface.tsx); its colours and font are the terminal's own. */
-.pf-settings .pf-terminal-preview { margin: 0; padding: 12px 16px; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; line-height: 1.5; }
+.pf-settings .pf-terminal-preview { margin: 0; padding: 12px 16px; overflow: hidden; border: var(--hair) solid var(--line); border-radius: var(--r12); line-height: 1.5; }
 .pf-terminal-preview i { display: inline-block; width: .6em; height: 1.15em; border: 0 solid; vertical-align: text-bottom; }
 .pf-terminal-preview i[data-cursor='block'] { background: currentColor; }
 .pf-terminal-preview i[data-cursor='bar'] { border-inline-start-width: 2px; }

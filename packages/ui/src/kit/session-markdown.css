@@ -20,8 +20,8 @@
   margin: 0;
   padding: 7px 9px;
   overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: 7px;
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r12);
   background: var(--sub);
   font: 12px/1.6 var(--pf-font-mono);
   white-space: pre-wrap;
@@ -91,23 +91,23 @@
 
 .session-markdown li::marker {
   color: color-mix(in srgb, var(--blue) 72%, var(--muted));
-  font-weight: 600;
+  font-weight: var(--pf-ui-bold);
 }
 
 .session-markdown li > :is(ul, ol) {
   margin-block: 3px 0;
 }
 
-.session-markdown strong {
+.session-markdown :is(strong, b) {
   color: color-mix(in srgb, var(--text) 88%, var(--blue));
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .session-markdown blockquote {
   margin-inline: 0;
   padding: 6px 11px;
   border-inline-start: 3px solid color-mix(in srgb, var(--line) 75%, var(--muted));
-  border-radius: 0 6px 6px 0;
+  border-radius: 0 var(--r8) var(--r8) 0;
   background: var(--session-subtle);
   color: var(--muted);
 }
@@ -126,9 +126,9 @@
 
 .session-markdown :not(pre) > code {
   padding: 1px 5px;
-  border-radius: 5px;
+  border-radius: var(--r8);
   background: var(--session-subtle);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 70%, transparent);
+  box-shadow: inset 0 0 0 var(--hair) var(--line-box);
   font-family: var(--pf-font-mono);
   font-size: .92em;
 }
@@ -137,10 +137,9 @@
 .session-code {
   max-inline-size: 100%;
   overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 7px;
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r12);
   background: var(--surface);
-  box-shadow: 0 1px 0 color-mix(in srgb, var(--line) 42%, transparent);
 }
 
 .session-code-head {
@@ -149,7 +148,7 @@
   justify-content: space-between;
   gap: 8px;
   padding: 5px 10px;
-  border-block-end: 1px solid var(--line);
+  border-block-end: var(--hair) solid var(--line);
   background: var(--sub);
   color: var(--muted);
   font-size: 11px;
@@ -157,7 +156,7 @@
 
 .session-code-language {
   color: var(--muted);
-  font: 650 11px var(--pf-font-mono);
+  font: var(--pf-ui-bold) 11px var(--pf-font-mono);
 }
 
 /* The head's buttons on its right: 复制, and a diagram's 「SVG」 and 源代码 / 预览 before it (markdown-diagram.css). */
@@ -173,8 +172,8 @@
   align-items: center;
   gap: 3px;
   padding: 2px 7px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r8);
   background: var(--surface);
   color: var(--muted);
   font-size: 11px;
@@ -211,8 +210,8 @@
 .session-markdown-table {
   inline-size: 100%;
   overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: 7px;
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r12);
 }
 
 .session-markdown > * + .session-markdown-table,
@@ -232,7 +231,7 @@
   max-inline-size: 240px;
   padding: 6px 10px;
   border: 0;
-  border-block-end: 1px solid var(--line);
+  border-block-end: var(--hair) solid var(--line);
   text-align: start;
   vertical-align: top;
   overflow-wrap: normal;
@@ -241,7 +240,7 @@
 .session-markdown-table th {
   background: var(--sub);
   color: color-mix(in srgb, var(--text) 88%, var(--muted));
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .session-markdown-table tbody tr:nth-child(even) td {
@@ -259,8 +258,8 @@
   max-width: min(100%, 720px);
   max-height: 520px;
   object-fit: contain;
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r8);
 }
 
 /* A reply's file path (FileLinks.tsx): a button drawn as the reply's links, inline in the text, that opens the file in
@@ -302,7 +301,7 @@
   margin-inline-start: 2px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--r6);
   background: none;
   color: var(--muted);
   vertical-align: -3px;

@@ -2,10 +2,10 @@
    tokens follow the root's data-theme. */
 /* Pi or Claude Code: on a desktop a list left of the details (below); on a narrow window a segmented choice above them. */
 .pf-settings-harness-list { display: flex; flex-wrap: wrap; width: fit-content; max-width: 100%; margin-bottom: 14px; overflow: hidden;
-  border: 1px solid var(--line); border-radius: 6px; }
+  border: var(--hair) solid var(--line); border-radius: var(--r8); }
 .pf-settings .pf-settings-harness-list button { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 3px 14px;
   border: 0; border-radius: 0; background: transparent; color: var(--text); font-size: calc(13px * var(--pf-ui-scale, 1)); cursor: pointer; }
-.pf-settings .pf-settings-harness-list button + button { border-inline-start: 1px solid var(--line); }
+.pf-settings .pf-settings-harness-list button + button { border-inline-start: var(--hair) solid var(--line); }
 .pf-settings .pf-settings-harness-list button:not([aria-pressed='true']):hover { background: var(--hover); }
 .pf-settings .pf-settings-harness-list button[aria-pressed='true'] { background: var(--blue-bg); color: var(--blue); }
 .pf-settings .pf-settings-harness-list button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
@@ -15,7 +15,7 @@
 .pf-settings:not([data-phone]) .pf-settings-harness-split > .pf-settings-harness-list { display: block; width: auto; max-width: none; margin: 0;
   border: 0; border-radius: 0; }
 .pf-settings:not([data-phone]) .pf-settings-harness-list button.pf-settings-list-row { width: 100%; min-height: 42px; padding: 6px 8px;
-  border-radius: 6px; font-size: inherit; }
+  border-radius: var(--r8); font-size: inherit; }
 .pf-settings:not([data-phone]) .pf-settings-harness-list button.pf-settings-list-row + button { margin-top: 4px; border-inline-start: 0; }
 /* The install line: the state and its words on the left; the host's npm registry left of 更新到最新版 or 初始化, the two on
    one line 8px apart, the select as tall as the button. A narrow page wraps the actions under the state. */
@@ -68,8 +68,8 @@
   padding: 2px 0;
   overflow: auto;
   list-style: none;
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r8);
   background: var(--surface);
   overscroll-behavior: contain;
 }
@@ -83,7 +83,7 @@
 .pf-model-picker-row .pf-settings-badge { flex: none; }
 .pf-model-picker-row .pf-settings-badge:first-of-type { margin-inline-start: auto; }
 .pf-model-picker-manual { display: grid; gap: 2px; }
-.pf-settings-model-group .pf-model-picker { padding: 6px 0 10px; border-bottom: 1px solid var(--line); }
+.pf-settings-model-group .pf-model-picker { padding: 6px 0 10px; border-bottom: var(--hair) solid var(--line); }
 
 .pf-settings-model-toggle { display: flex; align-items: center; min-height: 46px; }
 .pf-settings-model-form.pf-inline-group { gap: 10px; padding: 4px 0; }
@@ -95,7 +95,7 @@
 .pf-settings:not([data-phone]) .pf-models .pf-set-scroll[data-tall]:has(.pf-set-under) { max-height: none; }
 .pf-settings .pf-levels legend { font-size: 0; }
 .pf-settings .pf-levels .pf-inline-check-options { gap: 4px; }
-.pf-settings .pf-levels label { position: relative; padding: 3px 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+.pf-settings .pf-levels label { position: relative; padding: 3px 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); border: var(--hair) solid var(--line); border-radius: var(--r8); cursor: pointer; }
 .pf-settings .pf-levels label:has(:checked) { border-color: transparent; background: var(--blue-bg); color: var(--blue); }
 .pf-settings .pf-levels label:has(:focus-visible) { outline: 2px solid var(--blue); }
 .pf-settings .pf-levels input { position: absolute; inset: 0; opacity: 0; }

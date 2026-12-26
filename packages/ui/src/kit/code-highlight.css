@@ -31,7 +31,7 @@
 .code-highlight .token.key { color: var(--amber); }
 .code-highlight .token.function,
 .code-highlight .token.variable,
-.code-highlight .token.entity { color: var(--text); font-weight: 600; }
+.code-highlight .token.entity { color: var(--text); font-weight: var(--pf-ui-bold); }
 .code-highlight .token.deleted { color: var(--red); }
-.code-highlight .token.bold { font-weight: 700; }
+.code-highlight .token.bold { font-weight: var(--pf-ui-bold); }
 .code-highlight .token.italic { font-style: italic; }

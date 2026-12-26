@@ -13,8 +13,8 @@
   max-width: 100%;
   min-height: calc(30px * var(--pf-ui-scale, 1));
   padding: 3px 7px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r8);
   background-color: var(--sub);
   color: var(--text);
   font-size: calc(12px * var(--pf-ui-scale, 1));
@@ -38,24 +38,24 @@
   display: grid;
   min-width: max(100%, 132px);
   padding: 4px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r8);
   background: var(--surface);
-  box-shadow: 0 6px 20px rgb(0 0 0 / 14%);
+  box-shadow: var(--desktop-menu-shadow);
   font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 .checkbox-select-popup:focus { outline: 0; }
-.checkbox-select-option { display: flex; align-items: center; gap: 7px; min-height: 28px; padding: 2px 8px; border-radius: 4px;
+.checkbox-select-option { display: flex; align-items: center; gap: 7px; min-height: 28px; padding: 2px 8px; border-radius: var(--r6);
   color: var(--text); white-space: nowrap; cursor: default; }
 .checkbox-select-option:hover { background: var(--hover); }
 .checkbox-select-option:has(input:disabled) { color: var(--text); }
 .checkbox-select-option input { margin: 0; accent-color: var(--blue); }
-.checkbox-select-rule { margin: 3px 4px; border: 0; border-top: 1px solid var(--line); }
+.checkbox-select-rule { margin: 3px 4px; border: 0; border-top: var(--hair) solid var(--line); }
 /* The single-choice popover (ChoiceSelect): long choices (a project's 「AIHub·项目」) end in an ellipsis, the list scrolls. */
 .choice-select-popup { max-width: min(360px, calc(100vw - 24px)); max-height: min(60vh, 420px); overflow: auto; }
 .choice-select-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.choice-select-group + .choice-select-group { margin-top: 3px; padding-top: 3px; border-top: 1px solid var(--line); }
-.choice-select-heading { padding: 4px 8px 2px; overflow: hidden; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 600);
+.choice-select-group + .choice-select-group { margin-top: 3px; padding-top: 3px; border-top: var(--hair) solid var(--line); }
+.choice-select-heading { padding: 4px 8px 2px; overflow: hidden; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium);
   white-space: nowrap; text-overflow: ellipsis; }
 .choice-select-group .checkbox-select-option { padding-inline-start: 14px; }
 
@@ -73,8 +73,8 @@
   min-width: 0;
   min-height: calc(30px * var(--pf-ui-scale, 1));
   padding-inline: 7px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r8);
   background: var(--sub);
   color: var(--muted);
   font-size: calc(12px * var(--pf-ui-scale, 1));

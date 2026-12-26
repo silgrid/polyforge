@@ -18,12 +18,18 @@
   --text: #242428;
   --dim: #49494f;
   --muted: #616169;
-  --line: #dddddf;
+  /* A grey line is var(--hair) wide: half a pixel on a high-density screen, one on a 普通屏 (below). --line is a
+     divider, see-through; on a button or field it is --line-box, the outline of a control or card, a step darker.
+     --line-solid is for a line's colour used as a fill or stroke. */
+  --hair: .5px;
+  --line-soft: rgb(20 22 30 / .13);
+  --line-box: rgb(20 22 30 / .2);
+  --line: var(--line-soft);
+  --line-solid: #dddddf;
   --blue: #245bce;
   --blue-hover: #1d4eb5;
   --blue-bg: #edf2fc;
   --nav-active: #e6e6e9;
-  --shadow: 0 8px 26px #17171c26;
   --green: #16644b;
   --green-bg: #e6f6ee;
   --amber: #8a4b07;
@@ -37,8 +43,16 @@
   --phone-button: 32px;
   --phone-field: 36px;
   --phone-tap: 0px;
-  --toolbar-radius: 5px;
-  --toolbar-inset: inset 0 0 0 1px var(--line);
+  /* The corners: a small label / a control 20-odd px high / a button, field or list row / a menu or card / a dialog /
+     a message bubble or the composer. No stylesheet writes another radius of 3px or more (test/look-tokens.test.ts). */
+  --r4: 4px;
+  --r6: 6px;
+  --r8: 8px;
+  --r12: 12px;
+  --r16: 16px;
+  --r20: 20px;
+  --toolbar-radius: var(--r8);
+  --toolbar-inset: inset 0 0 0 var(--hair) var(--line);
   --nav: var(--sub);
   --nav-line: var(--line);
   --nav-text: var(--text);
@@ -46,13 +60,23 @@
   /* A sidebar row under the pointer or keyboard focus, a step further from the rail than a control's --hover but short of
      the current row's --nav-active; a 「⋯」 or 「+」 in that row adds --nav-hover-layer over it, see-through so it also
      sits on the current row. */
-  --nav-hover: #e8e8eb;
+  --nav-hover: #eeeef1;
   --nav-hover-layer: rgb(0 0 0 / .07);
-  --desktop-dialog-radius: 10px;
-  --desktop-menu-radius: 7px;
-  --desktop-dialog-shadow: 0 3px 10px rgb(0 0 0 / .15), 0 16px 42px rgb(0 0 0 / .2);
-  --desktop-menu-shadow: 0 2px 5px rgb(0 0 0 / .10), 0 6px 18px rgb(0 0 0 / .14);
-  --desktop-scrim: rgb(0 0 0 / .28);
+  --desktop-dialog-radius: var(--r16);
+  --desktop-menu-radius: var(--r12);
+  --desktop-dialog-shadow: 0 2px 8px rgb(0 0 0 / .05), 0 18px 50px rgb(0 0 0 / .13);
+  --desktop-menu-shadow: 0 2px 6px rgb(0 0 0 / .05), 0 10px 28px rgb(0 0 0 / .09);
+  --desktop-scrim: rgb(0 0 0 / .22);
+  /* The composer's soft lift. */
+  --lift: rgb(15 23 42 / .045);
+  /* An open menu is a blurred, see-through sheet; in it --hover and --muted are these. */
+  --glass: rgb(253 253 254 / .82);
+  --glass-blur: blur(28px) saturate(160%);
+  --glass-hover: rgb(20 22 30 / .07);
+  --glass-muted: #5b5b63;
+  --knob: #fff;
+  --pf-ui-medium: 500;
+  --pf-ui-bold: 500;
   font-family: var(--font);
   font-size: calc(14px * var(--pf-ui-scale, 1));
   color: var(--text);
@@ -61,15 +85,12 @@
 /* Interface type (shell-preferences.ts applyDocumentPreferences): every px font size outside the conversation's text is
    written calc(N * var(--pf-ui-scale, 1)), 界面字号 over its design size of 12, and so are the fixed heights of the
    form controls (inputs, selects, text areas, .desktop-button) outside the touch layouts, so a control keeps its text's
-   proportions and its neighbours' height. On a 普通屏 (screen-density.ts) small
-   medium-weight Chinese text runs its strokes together on a 2K screen at 1x, so there text of 13px and less
-   takes the regular weight (--pf-ui-medium, written where its weight was 500–650), its bold titles semibold
-   (--pf-ui-bold, where it was 700 or more), and nothing goes under 11px (--pf-ui-min-font, on sizes under 11px). */
+   proportions and its neighbours' height. No interface text is heavier than 500; only the prose of a message
+   (kit/session-markdown.css) has 600. On a 普通屏 (screen-density.ts) small medium-weight Chinese text runs its strokes
+   together on a 2K screen at 1x, so there text of 13px and less takes the regular weight (--pf-ui-medium), its titles
+   keep 500 (--pf-ui-bold), and nothing goes under 11px (--pf-ui-min-font, on sizes under 11px). */
 /* The one turn every spinner makes (app-shell, paged-list, settings/inline). */
 @keyframes pf-spin { to { transform: rotate(1turn); } }
-@media (max-resolution: 1.49dppx) {
-  :root { --pf-ui-medium: 400; --pf-ui-bold: 600; --pf-ui-min-font: 11px; }
-}
 @media (max-width: 700px) and (pointer: coarse) { :root { --phone-tap: 44px; } }
 html[data-shell] { --phone-tap: 44px; }
 [data-theme='dark'] {
@@ -81,28 +102,35 @@ html[data-shell] { --phone-tap: 44px; }
   --text: #e8e8eb;
   --dim: #c7c7cc;
   --muted: #a7a7af;
-  --line: #3b3b40;
+  --line-soft: rgb(255 255 255 / .13);
+  --line-box: rgb(255 255 255 / .2);
+  --line: var(--line-soft);
+  --line-solid: #3b3b40;
   --blue: #a4c2f4;
   --blue-hover: #c3d8fa;
   --blue-bg: #263348;
   --nav-active: #37373c;
-  --shadow: 0 8px 26px #0007;
   --green: #86d9b5;
   --green-bg: #203c34;
   --amber: #ffd188;
   --amber-bg: #45351d;
   --red: #ffb4bf;
   --red-bg: #4a2931;
-  --toolbar-inset: inset 0 0 0 1px var(--line);
+  --toolbar-inset: inset 0 0 0 var(--hair) var(--line);
   --nav: var(--sub);
   --nav-line: var(--line);
   --nav-text: var(--text);
   --nav-muted: var(--muted);
-  --nav-hover: #343437;
+  --nav-hover: #2e2e32;
   --nav-hover-layer: rgb(255 255 255 / .08);
-  --desktop-dialog-shadow: 0 3px 10px rgb(0 0 0 / .4), 0 16px 42px rgb(0 0 0 / .35);
-  --desktop-menu-shadow: 0 2px 5px rgb(0 0 0 / .25), 0 6px 18px rgb(0 0 0 / .30);
-  --desktop-scrim: rgb(0 0 0 / .48);
+  --desktop-dialog-shadow: 0 2px 8px rgb(0 0 0 / .24), 0 18px 50px rgb(0 0 0 / .4);
+  --desktop-menu-shadow: 0 2px 6px rgb(0 0 0 / .2), 0 10px 28px rgb(0 0 0 / .3);
+  --desktop-scrim: rgb(0 0 0 / .46);
+  --lift: rgb(0 0 0 / .22);
+  --glass: rgb(38 38 41 / .88);
+  --glass-hover: rgb(255 255 255 / .09);
+  --glass-muted: #bcbcc4;
+  --knob: #e2e2e6;
 }
 /* 雾青: pi-web's mist (pi-web app/globals.css [data-theme="mist"]), a light palette. Each token takes the pi-web variable
    of its role: --bg → surface, --bg-panel → sub, --tool-bg → canvas, --bg-hover → hover, --bg-selected → nav-active,
@@ -117,21 +145,40 @@ html[data-shell] { --phone-tap: 44px; }
   --text: #202e2b;
   --dim: #455f56;
   --muted: #52685f;
-  --line: #afc4ba;
+  --line-soft: rgb(24 70 54 / .2);
+  --line-box: rgb(24 70 54 / .32);
+  --line: var(--line-soft);
+  --line-solid: #afc4ba;
   --blue: #1e6559;
   --blue-hover: #174f46;
   --blue-bg: #e0efeb;
   --nav-active: #d7e4df;
-  --nav-hover: #dae6e2;
+  --nav-hover: #e1ebe8;
+  --desktop-dialog-shadow: 0 2px 8px rgb(18 50 40 / .06), 0 18px 50px rgb(18 50 40 / .15);
+  --desktop-menu-shadow: 0 2px 6px rgb(18 50 40 / .06), 0 10px 28px rgb(18 50 40 / .1);
+  --lift: rgb(18 50 40 / .06);
+  --glass: rgb(246 250 249 / .84);
+  --glass-hover: rgb(24 70 54 / .09);
+  --glass-muted: #4a6057;
+}
+/* A 普通屏, after the themes: a line is a whole pixel wide there, so its colour is lighter. */
+@media (max-resolution: 1.49dppx) {
+  :root { --hair: 1px; --line-soft: rgb(20 22 30 / .09); --line-box: rgb(20 22 30 / .13); --pf-ui-medium: 400; --pf-ui-min-font: 11px; }
+  [data-theme='dark'] { --line-soft: rgb(255 255 255 / .09); --line-box: rgb(255 255 255 / .14); }
+  [data-theme='mist'] { --line-soft: rgb(24 70 54 / .14); --line-box: rgb(24 70 54 / .22); }
 }
 
-/* Reset and control baseline (index.html:13): desktop sizes, radius 5, a neutral hover. */
+/* Reset and control baseline (index.html:13): desktop sizes, radius 8, a neutral hover. */
 * { box-sizing: border-box; }
+/* Smooth corners, where the browser has them; a circle or a pill says corner-shape: round itself. */
+@supports (corner-shape: superellipse(1.5)) { *, *::before, *::after { corner-shape: superellipse(1.5); } }
+:where(h1, h2, h3, h4, h5, h6, strong, b, th) { font-weight: var(--pf-ui-bold); }
+:where(button, input, textarea, select, .desktop-button) { --line: var(--line-box); }
 body, h1, h2, p { margin: 0; }
 button, input, textarea, select { font: inherit; color: inherit; }
 button, input, textarea, select {
-  border: 1px solid var(--line);
-  border-radius: 5px;
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r8);
   background: var(--surface);
 }
 button { padding: 4px 10px; }
@@ -154,7 +201,7 @@ a[href] { cursor: pointer; }
    content (messages, code, tool output, previews, memory and work item text). Each surface marks its own bars. */
 button, summary, [role='tab'], [role='tablist'], [role='menu'], [role^='menuitem'], [role='listbox'], [role='option'] { user-select: none; }
 input, textarea { user-select: text; }
-.primary { border-color: var(--blue); background: var(--blue); color: var(--surface); font-weight: var(--pf-ui-medium, 600); }
+.primary { border-color: var(--blue); background: var(--blue); color: var(--surface); font-weight: var(--pf-ui-medium); }
 .primary:hover:not(:disabled) { border-color: var(--blue-hover); background: var(--blue-hover); }
 .muted { color: var(--muted); }
 .standalone { display: grid; align-content: center; justify-items: center; min-height: 100dvh; padding: 24px; text-align: center; }

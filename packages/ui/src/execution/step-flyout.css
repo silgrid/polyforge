@@ -1,22 +1,22 @@
 /* One step's session and settings: beside the panel on a desktop, over the whole screen on a phone. */
 .step-flyout { position: fixed; z-index: 30; inset: auto; box-sizing: border-box; height: auto; max-width: none; max-height: none; margin: 0; padding: 0;
-  overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text);
-  box-shadow: var(--desktop-dialog-shadow, 0 12px 32px rgb(0 0 0 / .14)); font-size: calc(14px * var(--pf-ui-scale, 1)); }
+  overflow: hidden; border: var(--hair) solid var(--line); border-radius: var(--r12); background: var(--surface); color: var(--text);
+  box-shadow: var(--desktop-dialog-shadow); font-size: calc(14px * var(--pf-ui-scale, 1)); }
 .step-flyout[open] { display: flex; flex-direction: column; }
-.step-flyout > header { flex: none; padding: 12px 12px 10px 18px; border-bottom: 1px solid var(--line); }
+.step-flyout > header { flex: none; padding: 12px 12px 10px 18px; border-bottom: var(--hair) solid var(--line); }
 .step-flyout-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.step-flyout-head > b { flex: none; max-width: 40%; overflow: hidden; font-size: calc(15px * var(--pf-ui-scale, 1)); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.step-flyout-state { flex: none; padding: 1px 9px; border-radius: 99px; background: var(--hover); color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.step-flyout-head > b { flex: none; max-width: 40%; overflow: hidden; font-size: calc(15px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); text-overflow: ellipsis; white-space: nowrap; }
+.step-flyout-state { flex: none; padding: 1px 9px; border-radius: 99px; corner-shape: round; background: var(--hover); color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .step-flyout-state:is([data-state='done'], [data-state='running']) { background: var(--green-bg); color: var(--green); }
 .step-flyout-state[data-state='stopped'] { background: var(--amber-bg); color: var(--amber); }
 .step-flyout-facts { min-width: 0; color: var(--muted); font-size: calc(12.5px * var(--pf-ui-scale, 1)); }
 .step-flyout-model { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 8px; padding-inline-end: 4px; color: var(--muted);
   font-size: calc(12.5px * var(--pf-ui-scale, 1)); }
 .step-flyout-used { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.step-flyout-used > b { color: var(--text); font-weight: var(--pf-ui-medium, 500); }
-.step-flyout-rounds { display: flex; border: 1px solid var(--line); border-radius: 7px; overflow: auto hidden; }
+.step-flyout-used > b { color: var(--text); font-weight: var(--pf-ui-medium); }
+.step-flyout-rounds { display: flex; border: var(--hair) solid var(--line); border-radius: var(--r12); overflow: auto hidden; }
 .step-flyout-rounds button { flex: none; min-height: 26px; padding: 2px 11px; border: 0; background: none; color: inherit; cursor: pointer; font: inherit; }
-.step-flyout-rounds button + button { border-inline-start: 1px solid var(--line); }
+.step-flyout-rounds button + button { border-inline-start: var(--hair) solid var(--line); }
 .step-flyout-rounds button[aria-pressed='true'] { background: var(--blue-bg); color: var(--blue); }
 .step-flyout-rounds button:focus-visible { outline-offset: -2px; }
 .step-flyout-model > .run-step-settings-section { margin-inline-start: auto; }
@@ -28,8 +28,8 @@
 .step-flyout-note:focus-visible { outline-offset: -2px; }
 .step-flyout-note p { margin: 0; }
 .step-flyout-note p + p { margin-top: 8px; }
-.step-flyout-note b { font-weight: var(--pf-ui-medium, 500); }
-.step-flyout-note code { padding: 1px 5px; border-radius: 4px; background: var(--hover); font: calc(12px * var(--pf-ui-scale, 1)) var(--pf-font-mono); }
+.step-flyout-note b { font-weight: var(--pf-ui-medium); }
+.step-flyout-note code { padding: 1px 5px; border-radius: var(--r6); background: var(--hover); font: calc(12px * var(--pf-ui-scale, 1)) var(--pf-font-mono); }
 .step-flyout-note .step-flyout-who { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .step-flyout-note .step-flyout-none { padding: 16px 0; color: var(--muted); text-align: center; }
 
@@ -47,7 +47,7 @@
 .step-flyout[data-phone] .step-next > em:first-child { width: 3.2em; }
 /* The row scrolls sideways and so clips: it holds the finger's reach, and its buttons draw the frame. */
 .step-flyout[data-phone] .step-flyout-rounds { order: -2; flex: 1 0 100%; margin-block: -6px; padding-block: 6px; border: 0; }
-.step-flyout[data-phone] .step-flyout-rounds button { min-height: var(--phone-button); border-block: 1px solid var(--line); }
-.step-flyout[data-phone] .step-flyout-rounds button:first-child { border-inline-start: 1px solid var(--line); border-start-start-radius: 7px; border-end-start-radius: 7px; }
-.step-flyout[data-phone] .step-flyout-rounds button:last-child { border-inline-end: 1px solid var(--line); border-start-end-radius: 7px; border-end-end-radius: 7px; }
+.step-flyout[data-phone] .step-flyout-rounds button { min-height: var(--phone-button); border-block: var(--hair) solid var(--line); }
+.step-flyout[data-phone] .step-flyout-rounds button:first-child { border-inline-start: var(--hair) solid var(--line); border-start-start-radius: var(--r12); border-end-start-radius: var(--r12); }
+.step-flyout[data-phone] .step-flyout-rounds button:last-child { border-inline-end: var(--hair) solid var(--line); border-start-end-radius: var(--r12); border-end-end-radius: var(--r12); }
 .step-flyout[data-phone] .step-next-panel { inset-inline: 12px; width: auto; max-width: none; }

@@ -2,8 +2,8 @@
 .subagent-worktree {
   margin: 0 14px 10px;
   padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r8);
   font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 
@@ -14,7 +14,7 @@
 .subagent-worktree h3 {
   margin: 0 0 6px;
   font-size: calc(12px * var(--pf-ui-scale, 1));
-  font-weight: var(--pf-ui-medium, 650);
+  font-weight: var(--pf-ui-medium);
 }
 
 .subagent-worktree dl {
@@ -43,8 +43,8 @@
   user-select: text;
 }
 
-.subagent-worktree [data-worktree-state='active'] { color: var(--session-kind, var(--text)); font-weight: var(--pf-ui-medium, 620); }
-.subagent-worktree [data-worktree-state='kept'] { color: var(--amber); font-weight: var(--pf-ui-medium, 620); }
+.subagent-worktree [data-worktree-state='active'] { color: var(--session-kind, var(--text)); font-weight: var(--pf-ui-medium); }
+.subagent-worktree [data-worktree-state='kept'] { color: var(--amber); font-weight: var(--pf-ui-medium); }
 .subagent-worktree [data-worktree-state='removed'] { color: var(--muted); }
 
 .subagent-worktree-stat {
@@ -64,7 +64,7 @@
   margin-top: 8px;
   padding: 2px 9px;
   font-size: calc(12px * var(--pf-ui-scale, 1));
-  font-weight: var(--pf-ui-medium, 600);
+  font-weight: var(--pf-ui-medium);
 }
 
 .subagent-worktree-confirm {

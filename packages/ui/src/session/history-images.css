@@ -22,15 +22,15 @@
   height: auto;
   max-height: 160px;
   object-fit: contain;
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r8);
   background: var(--surface);
 }
 .history-image-note {
   display: inline-block;
   padding: 4px 8px;
   border: 1px dashed var(--line);
-  border-radius: 6px;
+  border-radius: var(--r8);
   color: var(--muted);
   font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 1.5;

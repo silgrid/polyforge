@@ -7,7 +7,7 @@
    the line between two rows also falls between its rows and a row or row group beside it. */
 .pf-inline-group:has(> .pf-inline-row) { gap: 0; padding: 0; }
 .pf-settings:not([data-phone]) :is(.pf-settings-row, .pf-inline-group:has(> .pf-inline-row)) + .pf-inline-group > .pf-inline-row:first-child,
-.pf-settings:not([data-phone]) .pf-inline-group:has(> .pf-inline-row) + .pf-settings-row { border-top: 1px solid var(--line); }
+.pf-settings:not([data-phone]) .pf-inline-group:has(> .pf-inline-row) + .pf-settings-row { border-top: var(--hair) solid var(--line); }
 /* A blank group being added takes no extra card box (settings-view.css .pf-set-card wraps sections). */
 .pf-inline-group[data-adding] { padding: 10px 12px; border: 0; border-radius: 0; background: transparent; }
 /* A row's control column (settings-view.css: min(360px, 60%) for a text field): the field fills it, the error under it. */
@@ -26,8 +26,8 @@
   min-width: 0;
   min-height: calc(30px * var(--pf-ui-scale, 1));
   padding: 5px 8px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r8);
   background: var(--surface);
   color: var(--text);
   font: inherit;
@@ -68,6 +68,7 @@
   border: 1.5px solid color-mix(in srgb, var(--muted) 35%, transparent);
   border-top-color: var(--blue);
   border-radius: 50%;
+  corner-shape: round;
   animation: pf-spin .8s linear infinite;
 }
 .pf-inline-saved { display: inline-flex; color: var(--green); animation: pf-inline-fade 1.6s ease-in forwards; }
@@ -80,6 +81,7 @@
   padding: 0;
   border: 0;
   border-radius: 50%;
+  corner-shape: round;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
@@ -99,15 +101,15 @@
 
 .pf-inline-choice, .pf-inline-checks { min-width: 0; margin: 0; padding: 4px 0; border: 0; }
 .pf-inline-choice legend, .pf-inline-checks legend { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; padding: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.pf-inline-segments { display: inline-flex; flex-wrap: wrap; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; }
+.pf-inline-segments { display: inline-flex; flex-wrap: wrap; overflow: hidden; border: var(--hair) solid var(--line); border-radius: var(--r8); }
 .pf-inline-segments > * { position: relative; display: inline-flex; align-items: center; min-height: 28px; padding: 3px 12px; border: 0; border-radius: 0; background: none; cursor: pointer; font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.pf-inline-segments > * + * { border-inline-start: 1px solid var(--line); }
+.pf-inline-segments > * + * { border-inline-start: var(--hair) solid var(--line); }
 .pf-inline-segments > :is([data-checked], [aria-selected='true']) { background: var(--blue-bg); color: var(--blue); }
 .pf-inline-segments input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
 .pf-inline-segments > :is(label:has(input:focus-visible), button:focus-visible) { outline: 2px solid var(--blue); outline-offset: -2px; }
 /* A grey pill with the choice raised: a desktop's settings, and the tabs of a panel's head (`data-raised`). */
-.pf-inline-segments:is(.pf-settings:not([data-phone]) *, [data-raised]) { gap: 0; padding: 2px; border: 0; border-radius: 7px; background: var(--hover); }
-.pf-inline-segments:is(.pf-settings:not([data-phone]) *, [data-raised]) > * { min-height: 26px; border: 0; border-radius: 5px; color: var(--muted); }
+.pf-inline-segments:is(.pf-settings:not([data-phone]) *, [data-raised]) { gap: 0; padding: 2px; border: 0; border-radius: var(--r12); background: var(--hover); }
+.pf-inline-segments:is(.pf-settings:not([data-phone]) *, [data-raised]) > * { min-height: 26px; border: 0; border-radius: var(--r8); color: var(--muted); }
 .pf-inline-segments:is(.pf-settings:not([data-phone]) *, [data-raised]) > :is([data-checked], [aria-selected='true']) { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / .13); }
 /* An InlineRadio given the class pf-settings-row reads as the rows around it: its label on the left, the segments at the
    right, a description under the label, a refusal under both. A floated legend is a grid item rather than the
@@ -126,7 +128,7 @@
   min-height: 28px;
   padding: 3px 8px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--r8);
   background: transparent;
   color: var(--blue);
   cursor: pointer;

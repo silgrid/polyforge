@@ -6,7 +6,7 @@
 .feedback-options label, .feedback-item-head label { display: inline-flex; align-items: center; gap: 6px; }
 .feedback-items h3 { margin: 12px 0 6px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .feedback-items ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.feedback-item { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; min-width: 0; }
+.feedback-item { border: var(--hair) solid var(--line); border-radius: var(--r8); padding: 6px 8px; min-width: 0; }
 .feedback-item:not([data-kept]) { color: var(--dim); }
 .feedback-item-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .feedback-item-head label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -16,7 +16,7 @@
   font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .feedback-error { margin: 8px 0 0; color: var(--red); overflow-wrap: anywhere; }
 .feedback-result { margin: 0 0 8px; overflow-wrap: anywhere; }
-.feedback-dialog .feedback-public { color: var(--text); font-weight: 600; }
+.feedback-dialog .feedback-public { color: var(--text); font-weight: var(--pf-ui-bold); }
 .feedback-rest { width: 100%; box-sizing: border-box; margin-bottom: 8px; font-family: var(--pf-font-mono); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .feedback-entry { padding: 0; border: 0; background: none; color: var(--blue); font: inherit; cursor: pointer; }
 .feedback-entry:hover { text-decoration: underline; }

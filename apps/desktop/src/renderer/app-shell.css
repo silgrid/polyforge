@@ -47,7 +47,7 @@
   padding: 4px 6px;
   min-height: 28px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--r6);
   background: transparent;
   color: inherit;
   font-size: calc(12px * var(--pf-ui-scale, 1));
@@ -66,7 +66,7 @@
   min-width: 0;
   min-height: 0;
   padding: 0 8px 8px;
-  border-inline-end: 1px solid var(--line);
+  border-inline-end: var(--hair) solid var(--line);
   background: var(--sub);
   /* The design's body line height (index.html body 14px/1.55); the rest of the window keeps its own. */
   line-height: 1.55;
@@ -79,9 +79,9 @@
   height: var(--shell-brand-height);
   margin: 0 -8px 6px;
   padding-inline: 12px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: var(--hair) solid var(--line);
   font-size: calc(16px * var(--pf-ui-scale, 1));
-  font-weight: 740;
+  font-weight: var(--pf-ui-bold);
   line-height: 1.2;
   letter-spacing: -.02em;
   cursor: default;
@@ -104,7 +104,7 @@
   margin-inline: -4px;
   padding: 3px 4px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--r8);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -116,19 +116,19 @@
 /* A phone's 刷新页面 at the block's right end, over the lists' 「+」 column. */
 .shell-brand-refresh { flex: none; margin-inline: auto -4px; }
 .app-shell[data-phone] .shell-brand-refresh { width: 44px; min-height: 40px; }
-.shell-rail-links { display: grid; gap: 2px; padding-bottom: 8px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
+.shell-rail-links { display: grid; gap: 2px; padding-bottom: 8px; margin-bottom: 6px; border-bottom: var(--hair) solid var(--line); }
 .shell-rail-links .shell-button, .shell-rail-footer { color: var(--muted); }
 /* The design's navigation weight (index.html .nav-btn 550): the links and the footer. A session row is in the regular
    weight (told apart from its workspace's bold name). */
-.shell-rail-links .shell-button, .shell-rail-footer .shell-button { font-weight: var(--pf-ui-medium, 550); }
+.shell-rail-links .shell-button, .shell-rail-footer .shell-button { font-weight: var(--pf-ui-medium); }
 .shell-rail-links .shell-button[aria-current='page'] { color: var(--text); background: var(--nav-active); }
-.shell-projects-heading { display: flex; align-items: center; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold, 700); min-height: 20px; }
+.shell-projects-heading { display: flex; align-items: center; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); min-height: 20px; }
 .shell-projects-heading .shell-icon-button { min-height: 20px; }
 /* polyforge, 工作空间 and 对话 are one level of section title: 12px/700 muted, each folds its groups with a
    chevron, and all start at the rail's edge so their chevrons and names line up. */
 .shell-section-toggle { flex: 1; min-width: 0; justify-content: start; gap: 6px; }
 .shell-section-toggle .shell-icon { width: 13px; height: 13px; }
-.shell-section-toggle, .shell-general-group > .shell-directory-head > .shell-directory-toggle { font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold, 700); color: var(--muted); }
+.shell-section-toggle, .shell-general-group > .shell-directory-head > .shell-directory-toggle { font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); color: var(--muted); }
 .shell-filter-toggle:not(:focus-visible):not([aria-expanded='true']) { opacity: 0; }
 .shell-projects-heading:hover .shell-filter-toggle:enabled { opacity: 1; }
 .shell-filter {
@@ -137,8 +137,8 @@
   gap: 4px;
   margin: 4px 0;
   padding-inline: 6px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r6);
   color: var(--muted);
 }
 .shell-filter:focus-within { border-color: var(--blue); }
@@ -156,7 +156,7 @@
 /* A group header: its chevron (a workspace adds a folder), a name in the design's 550 (a workspace's own name bold and in
    the text colour, below), and its count and 「+」 on the right; the 「+」 is the rightmost control of every group. */
 .shell-directory-head { position: relative; display: flex; align-items: center; gap: 1px; }
-.shell-directory-toggle { flex: 1; min-width: 0; justify-content: start; gap: 6px; color: var(--muted); font-weight: var(--pf-ui-medium, 550); }
+.shell-directory-toggle { flex: 1; min-width: 0; justify-content: start; gap: 6px; color: var(--muted); font-weight: var(--pf-ui-medium); }
 .shell-directory-toggle:is([data-current='true'], [aria-expanded='true']) { color: var(--text); }
 .shell-directory-toggle .shell-icon { width: 13px; height: 13px; }
 /* A plain number in the header's weight and colour (design sidebar.css); 16px keeps the ⋯ swap below at 28px. */
@@ -169,18 +169,18 @@
   white-space: nowrap;
 }
 /* Every group's sessions — a workspace's, 对话's, a directory's — hang off its header by one indent and guide line. */
-.shell-directory-rows { display: grid; gap: 1px; margin: 2px 0 4px 10px; padding-inline-start: 4px; border-inline-start: 1px solid var(--line); }
-.shell-general-group { border-top: 1px solid var(--line); margin-top: 7px; padding-top: 3px; }
+.shell-directory-rows { display: grid; gap: 1px; margin: 2px 0 4px 10px; padding-inline-start: 4px; border-inline-start: var(--hair) solid var(--line); }
+.shell-general-group { border-top: var(--hair) solid var(--line); margin-top: 7px; padding-top: 3px; }
 /* 对话 reads as a section title, as 工作空间 does (its type is with .shell-section-toggle); its rows keep the group indent. */
 /* A session row (SessionRows.tsx, after pi-web's session list): a status before the title, the latest message's time under
    it, and the 「⋯」 at its end. The item carries the row's background, so the menu shares it. */
-.shell-session-item { position: relative; display: flex; align-items: center; min-width: 0; border-radius: 4px; }
+.shell-session-item { position: relative; display: flex; align-items: center; min-width: 0; border-radius: var(--r6); }
 .shell-session-item[data-current] { background: var(--nav-active); }
 .shell-session-row { flex: 1 1 auto; width: 100%; min-width: 0; align-items: flex-start; gap: 6px; color: var(--muted); font-weight: 400; }
 .shell-session-row[aria-current] { color: var(--text); }
 /* The title in the text colour, the current one semibold; its time line stays muted. */
 .shell-session-title { color: var(--text); }
-.shell-session-row[aria-current] .shell-session-title { font-weight: var(--pf-ui-medium, 600); }
+.shell-session-row[aria-current] .shell-session-title { font-weight: var(--pf-ui-medium); }
 .shell-session-text { display: grid; flex: 1; min-width: 0; gap: 1px; line-height: 1.3; }
 /* The time line: 11px in the row's regular weight (after pi-web). */
 .shell-session-meta { overflow: hidden; color: var(--muted); font-size: max(var(--pf-ui-min-font, 0px), calc(11px * var(--pf-ui-scale, 1))); text-overflow: ellipsis; white-space: nowrap; }
@@ -192,7 +192,7 @@
 /* Idle with background work: the spinner, slower and muted, so a turn at work still stands out. */
 .shell-session-status[data-activity='background'] { color: var(--muted); animation-duration: 2.4s; }
 .shell-session-unread { position: relative; }
-.shell-session-unread::before, .shell-session-unread::after { content: ''; grid-area: 1 / 1; width: 6px; height: 6px; border-radius: 50%; }
+.shell-session-unread::before, .shell-session-unread::after { content: ''; grid-area: 1 / 1; width: 6px; height: 6px; border-radius: 50%; corner-shape: round; }
 .shell-session-unread::before { background: var(--green); }
 .shell-session-unread::after { box-sizing: border-box; border: 1.4px solid var(--green); animation: shell-session-pulse 1.6s ease-out infinite; }
 @keyframes shell-session-pulse { 0% { transform: scale(1); opacity: .55; } 70%, 100% { transform: scale(2.2); opacity: 0; } }
@@ -220,7 +220,7 @@
 .shell-workspace-label { display: grid; flex: 1; min-width: 0; line-height: 1.2; text-align: start; }
 /* The workspace's name: bold, 13px and always in the text colour, a level above its sessions' titles;
    its folder 14px. */
-.shell-workspace-name { color: var(--text); font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold, 700); }
+.shell-workspace-name { color: var(--text); font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); }
 .shell-workspace .shell-directory-toggle .shell-icon { width: 14px; height: 14px; }
 .shell-directory-toggle .shell-workspace-tags { margin: 0; color: var(--muted); font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1))); font-weight: 400;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -232,7 +232,7 @@
    the pointer is anywhere on it, focus is visible in it or its menu is open, so its count, 「⋯」 and 「+」 are inside the
    highlight. Its main button draws no hover of its own (it would show as a patch in the row); the 「⋯」, 「+」 and other
    small buttons add a layer over the row. The current session keeps its --nav-active. */
-.shell-rail :is(.shell-projects-heading, .shell-directory-head, .shell-deleted-row) { border-radius: 4px; }
+.shell-rail :is(.shell-projects-heading, .shell-directory-head, .shell-deleted-row) { border-radius: var(--r6); }
 .shell-rail :is(.shell-projects-heading, .shell-directory-head, .shell-deleted-row, .shell-session-item:not([data-current])):is(
   :hover, :has(:focus-visible), :has(> .shell-group-menu[open])) { background: var(--nav-hover); }
 .shell-rail :is(.shell-section-toggle, .shell-directory-toggle, .shell-session-row):hover:not(:disabled) { background: transparent; }
@@ -253,23 +253,23 @@
 .shell-group-popover {
   position: absolute; z-index: 3; inset-block-start: calc(100% + 3px); inset-inline-end: 0;
   display: grid; gap: 1px; min-width: 120px; padding: 4px;
-  border: 1px solid var(--line); border-radius: var(--desktop-menu-radius); background: var(--surface); box-shadow: var(--desktop-menu-shadow);
+  border: var(--hair) solid var(--line); border-radius: var(--desktop-menu-radius); background: var(--surface); box-shadow: var(--desktop-menu-shadow);
 }
 .shell-group-popover .shell-button { width: 100%; padding: 4px 7px; }
 .shell-group-popover [role='menuitemcheckbox'] { justify-content: space-between; }
 .shell-group-popover [aria-checked='true']::after { content: '✓' / ''; margin-inline-start: 8px; color: var(--blue); }
 .shell-group-popover .shell-button[data-danger]:not(:disabled) { color: var(--red); }
 .shell-group-popover .shell-button:disabled { color: var(--muted); opacity: .6; }
-.shell-menu-note { max-width: 190px; margin: 2px 0 0; padding: 4px 7px 2px; border-top: 1px solid var(--line); color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
-.shell-directory-section { border-top: 1px solid var(--line); margin-top: 7px; padding-top: 3px; }
+.shell-menu-note { max-width: 190px; margin: 2px 0 0; padding: 4px 7px 2px; border-top: var(--hair) solid var(--line); color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
+.shell-directory-section { border-top: var(--hair) solid var(--line); margin-top: 7px; padding-top: 3px; }
 /* 已注销的工作空间: each read-only session row has its own delete button, shown on hover or focus. */
 .shell-deleted-row { display: flex; align-items: center; min-width: 0; }
 .shell-deleted-row > .shell-session-item { flex: 1 1 auto; min-width: 0; }
 .shell-deleted-row > .shell-icon-button { flex: none; opacity: 0; }
 .shell-deleted-row:is(:hover, :focus-within) > .shell-icon-button { opacity: 1; }
 @media (any-pointer: coarse) { .shell-deleted-row > .shell-icon-button { opacity: 1; } }
-.shell-section-heading { margin: 0; padding: 4px 6px 2px; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 650); }
-.shell-filter-note { display: grid; gap: 2px; margin-top: 7px; padding: 5px 6px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
+.shell-section-heading { margin: 0; padding: 4px 6px 2px; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
+.shell-filter-note { display: grid; gap: 2px; margin-top: 7px; padding: 5px 6px 0; border-top: var(--hair) solid var(--line); color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .shell-filter-note label { display: flex; align-items: center; gap: 5px; }
 .shell-filter-note input { margin: 0; }
 .shell-inline-action { display: inline-flex; min-height: 0; margin-inline-start: 4px; padding: 0 4px; color: var(--blue); text-decoration: underline; }
@@ -286,18 +286,18 @@
   .app-shell[data-compact] .shell-session-text { gap: 2px; line-height: 1.25; }
 }
 /* 已归档 (pi-web's archive footer and view): a count under the list opens it in the list's place, 返回 closes it. */
-.shell-archive-toggle { flex: none; min-height: 26px; margin-top: 4px; border-top: 1px solid var(--line); border-radius: 0; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
+.shell-archive-toggle { flex: none; min-height: 26px; margin-top: 4px; border-top: var(--hair) solid var(--line); border-radius: 0; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .shell-archive-toggle .shell-icon { width: 12px; height: 12px; }
-.shell-archive-head { display: flex; align-items: center; gap: 4px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+.shell-archive-head { display: flex; align-items: center; gap: 4px; padding-bottom: 3px; border-bottom: var(--hair) solid var(--line); }
 .shell-archive-head .shell-section-heading { margin-inline-start: auto; }
 .shell-archive-group { margin-top: 6px; }
 /* The rail's foot: 设置, 端口 and (a desktop's) 收起侧栏 as icons that never wrap, together at the right end; the ports'
    count sits on the icon's top right corner, ringed in the rail's colour so it stays apart from the icon's lines. */
 .shell-rail-footer { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 2px;
-  padding-top: 6px; border-top: 1px solid var(--line); }
+  padding-top: 6px; border-top: var(--hair) solid var(--line); }
 .shell-rail-footer .shell-preview-nav { position: relative; }
 .shell-rail-footer .shell-preview-count { position: absolute; inset-block-start: calc(50% - 13px); inset-inline-start: calc(50% + 1px);
-  min-width: 15px; height: 15px; margin: 0; padding: 0 3px; border-radius: 8px; box-shadow: 0 0 0 1.5px var(--sub);
+  min-width: 15px; height: 15px; margin: 0; padding: 0 3px; border-radius: var(--r8); box-shadow: 0 0 0 1.5px var(--sub);
   font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1))); line-height: 15px; }
 /* A phone's foot icons, whatever its pointer. */
 .app-shell[data-phone] .shell-rail-footer .shell-icon-button { width: 44px; min-height: 40px; }
@@ -321,7 +321,7 @@
 
 /* Two cards side by side in rank, polyforge (the four pages) then 工作空间, then 对话: a card's chevron folds it; its
    items carry no arrow and start one indent in, under the card's name. */
-.shell-polyforge-card { flex: none; margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.shell-polyforge-card { flex: none; margin-bottom: 6px; padding-bottom: 6px; border-bottom: var(--hair) solid var(--line); }
 .shell-polyforge-card .shell-rail-links { padding-bottom: 0; margin-bottom: 0; border-bottom: 0; }
 .shell-rail-links .shell-button { padding-inline-start: 25px; }
 /* A phone's four pages side by side with no title over them; two by two, never three and one, once a quarter is narrower
@@ -341,10 +341,10 @@
 .shell-fold-card > .shell-icon-button[aria-expanded='true'] { color: var(--text); background: var(--nav-active); }
 .shell-fold-card > .shell-icon-button .shell-icon { width: 16px; height: 16px; }
 .shell-flyout { position: fixed; z-index: 20; left: calc(var(--shell-rail-width) + 4px); width: 264px; max-height: calc(100dvh - 16px);
-  overflow: auto; padding: 4px 6px 6px; border: 1px solid var(--line); border-radius: var(--desktop-menu-radius);
+  overflow: auto; padding: 4px 6px 6px; border: var(--hair) solid var(--line); border-radius: var(--desktop-menu-radius);
   background: var(--sub); box-shadow: var(--desktop-menu-shadow); line-height: 1.55; }
 .shell-flyout-head { display: flex; align-items: center; gap: 1px; min-height: 28px; padding-inline-start: 6px; color: var(--muted);
-  font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold, 700); }
+  font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); }
 .shell-flyout-head > span { flex: 1; }
 .app-shell[data-rail-folded] .shell-flyout .shell-filter { display: flex; }
 .shell-flyout .shell-flyout-head .shell-filter-toggle { opacity: 1; }
@@ -363,7 +363,7 @@
   gap: 10px;
   min-width: 0;
   padding-inline: 10px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: var(--hair) solid var(--line);
   background: var(--sub);
   position: relative;
   z-index: 3;
@@ -371,7 +371,7 @@
 .shell-station-menu { position: relative; min-width: 0; max-width: 46%; }
 .shell-station-menu summary { list-style: none; }
 .shell-station-menu summary::-webkit-details-marker { display: none; }
-.shell-station-menu summary { border-radius: 5px; }
+.shell-station-menu summary { border-radius: var(--r8); }
 .shell-station-menu summary span { max-width: 155px; }
 .shell-station-menu[open] summary { background: var(--hover); }
 .shell-station-popover {
@@ -383,7 +383,7 @@
   padding: 4px;
   overflow: auto;
   overscroll-behavior: contain;
-  border: 1px solid var(--line);
+  border: var(--hair) solid var(--line);
   border-radius: var(--desktop-menu-radius);
   background: var(--surface);
   box-shadow: var(--desktop-menu-shadow);
@@ -395,13 +395,13 @@
 .shell-station-option[aria-current] { color: var(--blue); background: var(--blue-bg); }
 .shell-station-option > span { flex: 1; min-width: 0; }
 .shell-station-option :is(strong, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.shell-station-option strong { font-weight: var(--pf-ui-medium, 500); }
+.shell-station-option strong { font-weight: var(--pf-ui-medium); }
 .shell-station-option small { color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
-.shell-station-footer:not(:first-child) { border-top: 1px solid var(--line); margin-top: 3px; padding-top: 3px; }
+.shell-station-footer:not(:first-child) { border-top: var(--hair) solid var(--line); margin-top: 3px; padding-top: 3px; }
 .shell-top-tools { display: flex; align-items: center; flex: none; gap: 4px; margin-inline-start: auto; }
 .shell-top-tools .shell-icon { width: 16px; height: 16px; }
-.shell-top-tools .shell-button { border-radius: 6px; }
-.shell-top-tools .shell-side-tool { width: 34px; height: 34px; border: 1px solid transparent; }
+.shell-top-tools .shell-button { border-radius: var(--r8); }
+.shell-top-tools .shell-side-tool { width: 34px; height: 34px; border: var(--hair) solid transparent; }
 /* The theme menu (ThemeMenu.tsx): below its button, right-aligned; each choice its icon, its name and the current one's ✓. */
 .shell-theme-menu { position: relative; display: flex; }
 .shell-theme-popover { inset-block-start: calc(100% + 5px); min-width: 136px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
@@ -411,8 +411,8 @@
 .shell-theme-popover .shell-icon:last-child:not(:first-child) { width: 13px; height: 13px; }
 .shell-side-tool[aria-expanded='true'] { color: var(--blue); border-color: var(--line); background: var(--nav-active); }
 .shell-side-tool:has(:is(.shell-tool-count, .shell-tool-attention-count)) { position: relative; }
-.shell-tool-count { position: absolute; inset: auto -4px -4px auto; min-width: 14px; height: 14px; padding-inline: 2px; border-radius: 7px;
-  background: var(--blue-bg); color: var(--blue); font-size: max(var(--pf-ui-min-font, 0px), calc(9px * var(--pf-ui-scale, 1))); font-weight: var(--pf-ui-medium, 600); line-height: 14px; text-align: center; }
+.shell-tool-count { position: absolute; inset: auto -4px -4px auto; min-width: 14px; height: 14px; padding-inline: 2px; border-radius: var(--r12);
+  background: var(--blue-bg); color: var(--blue); font-size: max(var(--pf-ui-min-font, 0px), calc(9px * var(--pf-ui-scale, 1))); font-weight: var(--pf-ui-medium); line-height: 14px; text-align: center; }
 .shell-mobile-nav, .shell-nav-scrim { display: none; }
 
 .shell-main { grid-column: 3; grid-row: 2; display: flex; position: relative; min-width: 0; min-height: 0; background: var(--surface); }
@@ -421,22 +421,22 @@
 .shell-conversations[data-page-open='true'] { visibility: hidden; }
 .shell-center-page { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: auto; }
 .shell-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; overflow: auto; padding: min(15vh, 128px) 20px 28px; text-align: center; }
-.shell-empty-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 6px; color: var(--muted); background: var(--nav-active); }
+.shell-empty-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: var(--r8); color: var(--muted); background: var(--nav-active); }
 .shell-empty-icon .shell-icon { width: 19px; height: 19px; }
-.shell-empty h1 { font-size: calc(18px * var(--pf-ui-scale, 1)); font-weight: 650; }
+.shell-empty h1 { font-size: calc(18px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); }
 .shell-empty p { color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); line-height: 1.55; }
 .shell-empty .pane-empty-actions { margin-top: 4px; }
 
 .shell-panel-slot { position: relative; flex: 0 0 var(--shell-panel-width); min-width: 0; }
-.shell-sidepanel { width: 100%; height: 100%; background: var(--surface); border-inline-start: 1px solid var(--line); overflow: auto; }
+.shell-sidepanel { width: 100%; height: 100%; background: var(--surface); border-inline-start: var(--hair) solid var(--line); overflow: auto; }
 /* The panel's own head only (a direct child): headers and dialogs inside a panel keep their own styles. */
 /* The files panel's split (file-ide.css in file-explorer.css) puts its tab header beside the tree. */
-:is(.shell-sidepanel, .file-ide-main) > header { display: flex; flex: none; justify-content: space-between; align-items: center; height: var(--shell-tabs-height); min-height: 0; padding-inline: 8px 4px; border-bottom: 1px solid var(--line); background: var(--sub); }
+:is(.shell-sidepanel, .file-ide-main) > header { display: flex; flex: none; justify-content: space-between; align-items: center; height: var(--shell-tabs-height); min-height: 0; padding-inline: 8px 4px; border-bottom: var(--hair) solid var(--line); background: var(--sub); }
 .shell-sidepanel > header > .shell-icon-button { width: 24px; min-height: 24px; }
-.shell-sidepanel > header h2 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
+.shell-sidepanel > header h2 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .shell-panel-empty { display: flex; gap: 9px; align-items: center; padding: 10px; color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 /* A page or panel still fetching its code (lazy-view.tsx): its stand-in's head (the panel's ×) and its load state. */
-.lazy-panel-head { display: flex; justify-content: flex-end; align-items: center; height: var(--shell-tabs-height); padding-inline: 8px max(4px, (var(--phone-tap) - var(--phone-button)) / 2); border-bottom: 1px solid var(--line); background: var(--sub); }
+.lazy-panel-head { display: flex; justify-content: flex-end; align-items: center; height: var(--shell-tabs-height); padding-inline: 8px max(4px, (var(--phone-tap) - var(--phone-button)) / 2); border-bottom: var(--hair) solid var(--line); background: var(--sub); }
 .lazy-load-state { margin: 16px; }
 /* The terminal panel takes its terminals' palette (WorkspaceShell.tsx sets the --pf-term-* colours, terminal-themes.ts). */
 .shell-shell-panel { background: var(--pf-term-bg); color: var(--pf-term-fg); }
@@ -469,7 +469,7 @@
   .app-shell { --shell-toolbar-height: 42px; }
   .shell-topbar { gap: 2px; }
   .shell-top-tools { gap: 0; }
-  .shell-top-tools .shell-icon-button, .shell-mobile-nav { width: 40px; height: 40px; border: 0; border-radius: 6px; }
+  .shell-top-tools .shell-icon-button, .shell-mobile-nav { width: 40px; height: 40px; border: 0; border-radius: var(--r8); }
   .shell-theme-popover .shell-button { min-height: 40px; }
   .shell-side-tool[aria-expanded='true'], .shell-side-tool[aria-expanded='true']:hover:not(:disabled) { background: var(--blue-bg); }
   .shell-station-menu summary { min-height: 40px; gap: 4px; padding-inline: 4px; }
@@ -489,11 +489,12 @@
 .app-shell[data-phone] .shell-station-menu { flex: 0 1 auto; min-width: 0; max-width: none; }
 .app-shell[data-phone] .shell-station-menu summary { justify-content: start; min-width: 40px; gap: 4px; padding-inline: 6px 4px; }
 .app-shell[data-phone] .shell-station-menu summary .shell-icon:first-child { display: block; flex: none; width: 18px; height: 18px; }
-.app-shell[data-phone] .shell-station-menu summary span:not(.shell-station-dot) { order: 2; flex: 0 1 auto; max-width: none; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 550); }
+.app-shell[data-phone] .shell-station-menu summary span:not(.shell-station-dot) { order: 2; flex: 0 1 auto; max-width: none; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .app-shell[data-phone] .shell-mobile-nav { flex: none; }
 .shell-station-dot { display: none; }
 .app-shell[data-phone] .shell-station-dot { order: 1; display: block; flex: none; width: 7px; height: 7px;
-  border-radius: 50%; background: var(--green); }
+  border-radius: 50%;
+  corner-shape: round; background: var(--green); }
 @media (max-width: 370px) { .app-shell[data-phone] .shell-station-menu summary .shell-icon:first-child { display: none; } }
 .app-shell[data-phone] .shell-station-dot[data-state='down'] { background: var(--amber); }
 .app-shell[data-phone] .shell-station-dot[data-state='off'] { background: var(--red); }
@@ -565,6 +566,6 @@
 }
 /* What waits for the owner on the 运行态 button: 卡住了，等你, and in the queue what is to be confirmed or did not start; a red count
    at the top right (the running one is at the bottom right), only 1 px over the edge: a phone's window cuts what is higher. */
-.shell-tool-attention-count { position: absolute; inset: -1px -5px auto auto; min-width: 14px; height: 14px; padding-inline: 3px; border-radius: 7px;
-  background: var(--red); color: var(--surface); font-size: max(var(--pf-ui-min-font, 0px), calc(9px * var(--pf-ui-scale, 1))); font-weight: var(--pf-ui-medium, 600);
+.shell-tool-attention-count { position: absolute; inset: -1px -5px auto auto; min-width: 14px; height: 14px; padding-inline: 3px; border-radius: var(--r12);
+  background: var(--red); color: var(--surface); font-size: max(var(--pf-ui-min-font, 0px), calc(9px * var(--pf-ui-scale, 1))); font-weight: var(--pf-ui-medium);
   line-height: 14px; text-align: center; box-shadow: 0 0 0 2px var(--surface); }

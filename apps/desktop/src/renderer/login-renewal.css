@@ -11,7 +11,7 @@
   max-width: min(460px, calc(100vw - 24px));
   padding: 6px 6px 6px 12px;
   transform: translateX(-50%);
-  border: 1px solid var(--line);
+  border: var(--hair) solid var(--line);
   border-radius: var(--desktop-menu-radius);
   background: var(--surface);
   color: var(--red);

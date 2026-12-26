@@ -11,25 +11,25 @@
   overflow-wrap: anywhere;
 }
 .debug-panel:focus { outline: none; }
-.debug-panel:focus-visible { outline: 2px solid var(--line); outline-offset: -2px; }
+.debug-panel:focus-visible { outline: 2px solid var(--line-solid); outline-offset: -2px; }
 .debug-panel[data-variant='side'] { gap: 0; overflow: hidden; }
 .debug-panel[data-variant='side'] > header { justify-content: flex-start; gap: 8px; }
 .debug-panel[data-variant='side'] > header h2 { margin: 0; }
 .debug-panel[data-variant='side'] .debug-body { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px 14px; }
 .debug-body { display: grid; gap: 12px; align-content: start; min-width: 0; }
 .debug-head { display: flex; align-items: center; gap: 10px; min-height: 28px; }
-.debug-head h2 { margin: 0; font-size: 1.1em; font-weight: 600; }
+.debug-head h2 { margin: 0; font-size: 1.1em; font-weight: var(--pf-ui-bold); }
 .debug-head-tools { display: flex; gap: 6px; margin-inline-start: auto; }
-.debug-verdict { font-weight: 600; color: var(--muted); }
+.debug-verdict { font-weight: var(--pf-ui-bold); color: var(--muted); }
 .debug-verdict[data-tone='ok'] { color: var(--green); }
 .debug-verdict[data-tone='warning'] { color: var(--amber); }
 .debug-verdict[data-tone='error'] { color: var(--red); }
 .debug-issues { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.debug-issues li { padding: 4px 8px; border-radius: 6px; color: var(--amber); background: var(--amber-bg); }
+.debug-issues li { padding: 4px 8px; border-radius: var(--r8); color: var(--amber); background: var(--amber-bg); }
 .debug-issues li[data-tone='error'] { color: var(--red); background: var(--red-bg); }
 .debug-sections { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
 .debug-section { min-width: 0; }
-.debug-section h3 { margin: 0 0 4px; font-size: 1em; font-weight: 600; color: var(--muted); }
+.debug-section h3 { margin: 0 0 4px; font-size: 1em; font-weight: var(--pf-ui-bold); color: var(--muted); }
 .debug-section dl { display: grid; gap: 6px; margin: 0; }
 .debug-row { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 8px; }
 .debug-row dt { color: var(--muted); }
@@ -41,13 +41,13 @@
 .debug-lines { display: grid; gap: 1px; }
 .debug-spark { display: block; width: 120px; height: 16px; fill: var(--muted); }
 .debug-spark rect[data-failed] { fill: var(--red); }
-.debug-fresh { position: relative; display: block; width: 120px; height: 4px; border-radius: 2px; background: var(--line);
+.debug-fresh { position: relative; display: block; width: 120px; height: 4px; border-radius: 2px; background: var(--line-solid);
   background-image: linear-gradient(90deg, transparent calc(33.3% - 1px), var(--surface) calc(33.3% - 1px), var(--surface) 33.3%, transparent 33.3%,
     transparent calc(66.6% - 1px), var(--surface) calc(66.6% - 1px), var(--surface) 66.6%, transparent 66.6%); }
 .debug-fresh > span { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: var(--green); }
 .debug-fresh[data-tone='warning'] > span { background: var(--amber); }
 .debug-pool { display: inline-flex; gap: 3px; }
-.debug-pool > span { width: 14px; height: 14px; border: 1px solid var(--muted); border-radius: 3px; }
+.debug-pool > span { width: 14px; height: 14px; border: 1px solid var(--muted); border-radius: var(--r4); }
 .debug-pool > [data-kind='stream'] { background: var(--muted); }
 .debug-pool > [data-kind='poll'] { border-style: dashed; }
 .debug-pool > [data-kind='free'] { border-color: var(--line); }
@@ -56,24 +56,24 @@
 .debug-row[data-tone='error'] .debug-pool > :not([data-kind='free']) { border-color: var(--red); }
 .debug-row[data-tone='error'] .debug-pool > [data-kind='stream'] { background: var(--red); }
 .debug-sessions { display: grid; gap: 6px; }
-.debug-session { display: grid; gap: 2px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }
+.debug-session { display: grid; gap: 2px; padding: 6px 8px; border: var(--hair) solid var(--line); border-radius: var(--r8); }
 .debug-session-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.debug-tag { padding: 0 6px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 0.95em; }
+.debug-tag { padding: 0 6px; border: var(--hair) solid var(--line); border-radius: 999px; corner-shape: round; color: var(--muted); font-size: 0.95em; }
 .debug-tag[data-tone='warning'] { border-color: var(--amber); color: var(--amber); }
 .debug-failed { margin: 0; color: var(--red); }
 
 /* 主机资源 (HostResources.tsx): tiles of a title and the value now, a line under it, then a curve, the memory ring or the
    disks' bars. Lines 2px in --blue (the first) and dashed --muted (the second), each named in a legend. */
-.debug-resources { display: grid; gap: 8px; min-width: 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.debug-resources { display: grid; gap: 8px; min-width: 0; padding-bottom: 12px; border-bottom: var(--hair) solid var(--line); }
 .debug-resources-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.debug-resources h3 { margin: 0; font-size: 1em; font-weight: 600; color: var(--muted); }
+.debug-resources h3 { margin: 0; font-size: 1em; font-weight: var(--pf-ui-bold); color: var(--muted); }
 .debug-resources-head select { max-width: 60%; }
 .debug-resources-note { margin: 0; color: var(--muted); }
 .debug-resources-note[data-tone='warning'] { color: var(--amber); }
 .debug-resources-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
-.debug-tile { display: grid; gap: 4px; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.debug-tile { display: grid; gap: 4px; min-width: 0; padding: 8px 10px; border: var(--hair) solid var(--line); border-radius: var(--r8); }
 .debug-tile-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.debug-tile-head h4 { margin: 0; font-size: 1em; font-weight: 600; }
+.debug-tile-head h4 { margin: 0; font-size: 1em; font-weight: var(--pf-ui-bold); }
 .debug-tile-head > span { font-variant-numeric: tabular-nums; text-align: end; }
 .debug-tile-head > span[data-tone='warning'] { color: var(--amber); }
 .debug-tile small { color: var(--muted); font-size: 0.95em; }
@@ -81,9 +81,9 @@
 .debug-chart svg { display: block; width: 100%; height: 44px; }
 .debug-chart path { fill: none; stroke: var(--blue); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .debug-chart path[data-line='1'] { stroke: var(--muted); stroke-dasharray: 4 3; }
-.debug-chart-base { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.debug-chart-base { stroke: var(--line-solid); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .debug-chart-axis { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 0.9em; font-variant-numeric: tabular-nums; }
-.debug-chart-limit { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
+.debug-chart-limit { stroke: var(--line-solid); stroke-width: 1; stroke-dasharray: 2 3; vector-effect: non-scaling-stroke; }
 .debug-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0; padding: 0; list-style: none; color: var(--muted); }
 .debug-legend > * { display: inline-flex; align-items: center; gap: 4px; }
 .debug-legend i { display: inline-block; width: 12px; height: 0; border-top: 2px solid var(--blue); }
@@ -93,13 +93,13 @@
 .debug-ring circle { fill: none; stroke-width: 6; }
 .debug-ring circle[data-kind='used'], .debug-legend [data-kind='used'] i { stroke: var(--blue); border-color: var(--blue); }
 .debug-ring circle[data-kind='cache'], .debug-legend [data-kind='cache'] i { stroke: var(--blue); stroke-opacity: .4; border-color: var(--blue); opacity: .55; }
-.debug-ring circle[data-kind='free'], .debug-legend [data-kind='free'] i { stroke: var(--line); border-color: var(--line); }
+.debug-ring circle[data-kind='free'], .debug-legend [data-kind='free'] i { stroke: var(--line-solid); border-color: var(--line-solid); }
 .debug-ring-row .debug-legend { display: grid; gap: 2px; }
 .debug-ring-row .debug-legend li { display: grid; grid-template-columns: 12px auto 1fr; gap: 6px; }
-.debug-ring-row .debug-legend i { width: 10px; height: 10px; border: 0; border-radius: 3px; background: currentColor; }
+.debug-ring-row .debug-legend i { width: 10px; height: 10px; border: 0; border-radius: var(--r4); background: currentColor; }
 .debug-ring-row .debug-legend [data-kind='used'] i { color: var(--blue); }
 .debug-ring-row .debug-legend [data-kind='cache'] i { color: var(--blue); opacity: .45; }
-.debug-ring-row .debug-legend [data-kind='free'] i { color: var(--line); opacity: 1; }
+.debug-ring-row .debug-legend [data-kind='free'] i { color: var(--line-solid); opacity: 1; }
 .debug-ring-row .debug-legend span { color: var(--text); text-align: end; font-variant-numeric: tabular-nums; }
 .debug-disks { display: grid; gap: 6px; margin: 2px 0 0; padding: 0; list-style: none; }
 .debug-disks li { display: grid; gap: 3px; min-width: 0; }
@@ -107,14 +107,14 @@
 .debug-disks strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .debug-disks small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .debug-disks li > div > span { margin-inline-start: auto; flex: none; font-variant-numeric: tabular-nums; }
-.debug-bar { display: block; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.debug-bar { display: block; height: 4px; border-radius: 2px; background: var(--line-solid); overflow: hidden; }
 .debug-bar > span { display: block; height: 100%; border-radius: 2px; background: var(--blue); }
 .debug-resources-hint { display: grid; gap: 6px; margin: 0; color: var(--muted); }
 p.debug-resources-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .debug-resources-hint p { margin: 0; }
 .debug-command { position: relative; display: grid; }
-.debug-command pre { margin: 0; padding: 8px 10px; padding-inline-end: 64px; overflow-x: auto; border-radius: 6px; color: var(--text);
+.debug-command pre { margin: 0; padding: 8px 10px; padding-inline-end: 64px; overflow-x: auto; border-radius: var(--r8); color: var(--text);
   background: var(--sub); font-family: var(--pf-font-mono); font-size: 0.95em; white-space: pre; }
 .debug-command-copy { position: absolute; inset: 4px 4px auto auto; display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px;
-  border: 1px solid var(--line); border-radius: 6px; color: var(--muted); background: var(--surface); font: inherit; cursor: pointer; }
+  border: var(--hair) solid var(--line); border-radius: var(--r8); color: var(--muted); background: var(--surface); font: inherit; cursor: pointer; }
 .debug-command-copy svg { width: 12px; height: 12px; }

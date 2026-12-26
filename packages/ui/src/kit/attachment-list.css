@@ -16,8 +16,8 @@
   min-width: 0;
   max-width: 100%;
   padding: 3px 5px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r8);
   background: var(--sub);
 }
 
@@ -27,7 +27,7 @@
   width: 24px;
   height: 24px;
   object-fit: cover;
-  border-radius: 3px;
+  border-radius: var(--r4);
 }
 
 .attachment-list > li > .session-icon {
@@ -61,7 +61,7 @@
   height: 24px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--r6);
   background: transparent;
   color: var(--muted);
 }

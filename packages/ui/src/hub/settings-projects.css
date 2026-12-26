@@ -4,17 +4,17 @@
 .pf-settings .pf-projects-head > :last-child { width: 170px; }
 .pf-settings .pf-projects-search { margin-inline-start: auto; }
 .pf-projects-workflow-missing { margin: 0; }
-.pf-project-problem { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; padding: 10px 14px; border: 1px solid var(--red); border-radius: 10px;
+.pf-project-problem { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; padding: 10px 14px; border: 1px solid var(--red); border-radius: var(--r12);
   color: var(--red); overflow-wrap: anywhere; }
 .pf-project-problem > p { flex: 1; min-width: 0; }
 .pf-project-problem > .desktop-button { flex: none; }
 /* Why a project did not move runs under its row's select. */
 .pf-settings :is(.pf-projects, .pf-project-page) .pf-set-row-control:has(> .pf-inline-error) { flex-wrap: wrap; }
 .pf-settings :is(.pf-projects, .pf-project-page) .pf-set-row-control > .pf-inline-error { flex: 1 0 100%; text-align: end; }
-.pf-settings .pf-set-card > :last-child > .pf-set-under { border-end-start-radius: 9px; border-end-end-radius: 9px; }
+.pf-settings .pf-set-card > :last-child > .pf-set-under { border-end-start-radius: var(--r12); border-end-end-radius: var(--r12); }
 /* The steps card continues below the tab's page, which ends without a gap of its own. */
 .pf-settings .pf-project-settings-tab > .pf-set-page + .pf-set-group { margin-top: 20px; }
-.pf-settings .pf-project-step + .pf-set-block { border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+.pf-settings .pf-project-step + .pf-set-block { border-top: var(--hair) solid var(--line); }
 .pf-settings .pf-project-memory { display: block; resize: vertical; }
 .pf-projects-unavailable { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .pf-projects-unavailable-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--muted);
@@ -26,7 +26,7 @@
 .pf-projects-picker:empty { display: none; }
 .pf-projects-results { display: grid; gap: 2px; max-height: 220px; overflow-y: auto; margin: 0; padding: 0; border: 0; min-width: 0; }
 .pf-projects-results legend { margin-bottom: 4px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.pf-projects-results label { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.pf-projects-results label { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: var(--r8); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .pf-projects-results label[data-checked] { background: var(--blue-bg); }
 .pf-projects-results label[data-member] { color: var(--muted); }
 .pf-projects-results label > span { min-width: 0; overflow-wrap: anywhere; }

@@ -8,7 +8,7 @@
 }
 
 .pf-settings-env-list > li + li {
-  border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+  border-top: var(--hair) solid var(--line);
 }
 
 .pf-settings-env-row {

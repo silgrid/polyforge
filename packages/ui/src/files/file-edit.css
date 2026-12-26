@@ -42,8 +42,8 @@
 /* The file view's edit controls (FileView.tsx): the unsaved mark, 保存 and its outcome, the conflict's choices. */
 .file-view-dirty { flex: none; color: var(--blue); font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1))); line-height: 1; }
 .file-view-saved { flex: none; color: var(--muted); }
-.file-view-save { flex: none; min-height: 22px; padding: 0 8px; border: 0; border-radius: 4px; background: var(--blue); color: var(--surface);
-  font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 600); }
+.file-view-save { flex: none; min-height: 22px; padding: 0 8px; border: 0; border-radius: var(--r6); background: var(--blue); color: var(--surface);
+  font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .file-view-save:disabled { background: transparent; color: var(--muted); font-weight: 400; }
 .file-view-conflict {
   display: flex;
@@ -52,13 +52,13 @@
   gap: 4px 8px;
   flex: none;
   padding: 6px 10px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: var(--hair) solid var(--line);
   background: var(--sub);
   color: var(--text);
   font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 .file-view-conflict > span:first-child { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 .file-view-conflict-actions { display: flex; flex: none; gap: 6px; margin-inline-start: auto; }
-.file-view-conflict button { flex: none; min-height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 4px;
+.file-view-conflict button { flex: none; min-height: 24px; padding: 0 8px; border: var(--hair) solid var(--line); border-radius: var(--r6);
   background: var(--surface); color: var(--blue); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.file-view-save-failure { flex: none; border-bottom: 1px solid var(--line); }
+.file-view-save-failure { flex: none; border-bottom: var(--hair) solid var(--line); }

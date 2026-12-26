@@ -11,7 +11,7 @@
   margin: auto;
   padding: 0;
   overflow: hidden;
-  border: 1px solid var(--line);
+  border: var(--hair) solid var(--line);
   border-radius: var(--desktop-dialog-radius);
   background: var(--surface);
   color: var(--text);
@@ -26,14 +26,14 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 /* :where keeps these resets below the shared dialog, button and field rules (desktop-surfaces.css). */
 .pf-settings *, .pf-settings *::before, .pf-settings *::after { box-sizing: border-box; }
 .pf-settings :where(h2, h3, h4, p, dl) { margin: 0; }
-.pf-settings :where(h2, h3, h4, legend) { font-size: inherit; font-weight: var(--pf-ui-medium, 500); }
+.pf-settings :where(h2, h3, h4, legend) { font-size: inherit; font-weight: var(--pf-ui-medium); }
 .pf-settings :where(button, input, select) { font: inherit; color: inherit; }
 .pf-settings :where(input:not([type='radio'], [type='checkbox']), select) {
   min-width: 0;
   min-height: calc(30px * var(--pf-ui-scale, 1));
   padding: 5px 8px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r8);
   background: var(--surface);
 }
 .pf-settings :where(select) { line-height: normal; min-height: calc(28px * var(--pf-ui-scale, 1)); }
@@ -42,8 +42,8 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings .pf-inline-field { padding-block: 6px; }
 .pf-settings .pf-inline-field label { display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: center; }
 .pf-settings .pf-inline-field :is(input, textarea) { min-width: 0; width: 100%; box-sizing: border-box; }
-.pf-settings .pf-inline-field textarea { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); resize: vertical; }
-.pf-settings fieldset:has(.pf-inline-field) { min-width: 0; margin-block: 8px; border: 1px solid var(--line); }
+.pf-settings .pf-inline-field textarea { font: inherit; color: inherit; background: var(--surface); border: var(--hair) solid var(--line); resize: vertical; }
+.pf-settings fieldset:has(.pf-inline-field) { min-width: 0; margin-block: 8px; border: var(--hair) solid var(--line); }
 .pf-settings :is(h2, h3)[tabindex='-1']:focus { outline: none; }
 .pf-settings [hidden] { display: none; }
 .pf-settings code, .pf-settings pre { font-family: var(--pf-font-mono); }
@@ -60,7 +60,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   padding: 4px 14px;
   background: var(--sub);
 }
-.pf-settings-head { border-bottom: 1px solid var(--line); }
+.pf-settings-head { border-bottom: var(--hair) solid var(--line); }
 .pf-settings-head h2 { display: flex; align-items: center; gap: 10px; font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: 500; }
 /* AIHub 配置: values line up in one column however long a row's description; the Token row continues the rows above it;
    pf's words for a refused token fold under it. */
@@ -76,7 +76,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   gap: 2px;
   overflow: auto;
   padding: 10px 8px;
-  border-inline-end: 1px solid var(--line);
+  border-inline-end: var(--hair) solid var(--line);
   background: var(--sub);
 }
 .pf-settings-categories button, .pf-settings-list-row {
@@ -86,7 +86,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   background: transparent;
   text-align: start;
 }
-.pf-settings-categories button { min-height: 30px; border: 0; border-radius: 5px; padding: 4px 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-settings-categories button { min-height: 30px; border: 0; border-radius: var(--r8); padding: 4px 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 /* The navigation's groups (settings/nav.tsx): a titled one under its grey title, one without as pages standing alone. */
 .pf-settings-nav-group { display: grid; gap: 2px; }
 .pf-settings-nav-group + .pf-settings-nav-group { margin-top: 10px; }
@@ -106,7 +106,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-page-head h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;
   font-size: calc(19px * var(--pf-ui-scale, 1)); font-weight: 500; line-height: 1.45; }
 /* The title's state badge (ui.tsx StatusBadge in PageHead) is small text: not the title's 500 on a 普通屏 (ui-type). */
-.pf-settings-page-head h2 > .pf-settings-badge { font-weight: var(--pf-ui-medium, 500); }
+.pf-settings-page-head h2 > .pf-settings-badge { font-weight: var(--pf-ui-medium); }
 .pf-settings-page-head p { margin-top: 2px; }
 /* Where the page writes (ui.tsx PageHead, UI-COPY A22): once, beside its title; its line under both. */
 .pf-settings-page-head > div:has(> .pf-settings-page-scope) { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; }
@@ -122,11 +122,11 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-split { display: grid; gap: 16px; max-width: 1120px; }
 .pf-settings-split > * { min-width: 0; }
 .pf-settings-section-head { min-height: 32px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 6px 0; }
-.pf-settings-section-head h3 { font-weight: var(--pf-ui-medium, 500); line-height: 1.4; }
+.pf-settings-section-head h3 { font-weight: var(--pf-ui-medium); line-height: 1.4; }
 /* Where the section writes, once beside its title (ui.tsx ScopeTag); its actions at the head's right. */
 .pf-settings-section-head > .pf-settings-scope-tag { margin-inline-end: auto; }
 .pf-settings-section-head > .pf-settings-actions { margin-inline-start: auto; }
-.pf-settings-list-row { width: 100%; min-height: 42px; padding: 6px 8px; color: var(--text); border: 0; border-radius: 6px; }
+.pf-settings-list-row { width: 100%; min-height: 42px; padding: 6px 8px; color: var(--text); border: 0; border-radius: var(--r8); }
 .pf-settings-list-row + .pf-settings-list-row { margin-top: 4px; }
 .pf-settings-grow { flex: 1; min-width: 0; }
 .pf-settings-grow > small { display: block; margin-top: 1px; }
@@ -140,19 +140,19 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-row > .pf-inline-description { grid-area: 2 / 1; }
 .pf-settings-row > :nth-child(n + 3):not(.pf-inline-description) { grid-column: 1 / -1; }
 .pf-settings-row:has(> .pf-inline-cell) { grid-template-columns: minmax(0, 1fr) min(360px, 60%); }
-.pf-settings-row:has(input, select, textarea, button) + .pf-settings-row:has(input, select, textarea, button) { border-top: 1px solid var(--line); }
+.pf-settings-row:has(input, select, textarea, button) + .pf-settings-row:has(input, select, textarea, button) { border-top: var(--hair) solid var(--line); }
 .pf-settings-row select { max-width: 100%; }
 /* A page's sections (dev.29): 16px under the content before it, a rule, 12px above the section's head; the first
    section and one right under a page's title have none. */
-.pf-settings-group { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.pf-settings-group { margin-top: 16px; padding-top: 12px; border-top: var(--hair) solid var(--line); }
 .pf-settings-group:first-child, .pf-settings-page-head + .pf-settings-group {
   margin-top: 0; padding-top: 0; border-top: 0;
 }
 .pf-settings-group > .pf-settings-section-head { margin-bottom: 4px; }
 /* A part of a section under its own small title (提交身份's 默认身份 and 按远程地址, 手机's 已添加的手机). */
-.pf-settings-subhead { margin: 16px 0 4px; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
+.pf-settings-subhead { margin: 16px 0 4px; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 /* The two boxes (rule 6): a card holds one object of a list; a panel a flow in progress (progress, a QR code, a log). */
-.pf-settings-panel { padding: 10px 12px; border-radius: 8px; background: var(--sub); }
+.pf-settings-panel { padding: 10px 12px; border-radius: var(--r8); background: var(--sub); }
 .pf-settings-theme-options { display: flex; flex-wrap: wrap; gap: 14px; margin: 0 0 14px; padding: 0 0 8px; min-width: 0; border: 0; }
 .pf-settings-theme-options legend { display: flex; align-items: center; gap: 8px; margin: 12px 0 13px; padding: 0;
   font-size: calc(13px * var(--pf-ui-scale, 1)); }
@@ -172,9 +172,9 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-theme-swatch[data-swatch='dark'] { --swatch-bg: #25282e; --swatch-window: #353941; --swatch-detail: #747d8b; --swatch-accent: #7b9ed8; }
 /* 跟随系统: the light swatch with its lower right half dark. */
 .pf-settings-theme-swatch[data-swatch='system'] { background: linear-gradient(135deg, #edeff3 50%, #25282e 50%); }
-.pf-settings-theme-swatch { display: grid; padding: 8px; aspect-ratio: 1.65; border: 2px solid var(--line); border-radius: 9px; background: var(--swatch-bg); }
-.pf-settings-theme-swatch > span { display: grid; align-content: center; gap: 4px; border-radius: 5px; padding: 6px 7px 6px 26%; background: linear-gradient(90deg, var(--swatch-detail) 17%, var(--swatch-window) 17%); }
-.pf-settings-theme-swatch i { width: 58%; height: 5px; border-radius: 3px; background: var(--swatch-detail); }
+.pf-settings-theme-swatch { display: grid; padding: 8px; aspect-ratio: 1.65; border: 2px solid var(--line); border-radius: var(--r12); background: var(--swatch-bg); }
+.pf-settings-theme-swatch > span { display: grid; align-content: center; gap: 4px; border-radius: var(--r8); padding: 6px 7px 6px 26%; background: linear-gradient(90deg, var(--swatch-detail) 17%, var(--swatch-window) 17%); }
+.pf-settings-theme-swatch i { width: 58%; height: 5px; border-radius: var(--r4); background: var(--swatch-detail); }
 .pf-settings-theme-swatch i:nth-child(2) { width: 75%; margin-inline-start: auto; background: var(--swatch-accent); }
 /* 终端面板's 主题 (SettingsInterface.tsx TerminalThemeOptions): each palette a small screen in its own colours (--pf-tt-*),
    its name under it, as many to a row as fit; the chosen one framed in blue as 主题's swatches. */
@@ -184,7 +184,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-terminal-theme-options input:checked + .pf-terminal-theme-preview { border-color: var(--blue); }
 .pf-terminal-theme-options input:focus-visible + .pf-terminal-theme-preview { outline: 2px solid var(--blue); outline-offset: 2px; }
 .pf-terminal-theme-preview {
-  display: grid; gap: 1px; padding: 6px 8px 7px; overflow: hidden; border: 2px solid var(--line); border-radius: 7px;
+  display: grid; gap: 1px; padding: 6px 8px 7px; overflow: hidden; border: 2px solid var(--line); border-radius: var(--r12);
   background: var(--pf-tt-bg); color: var(--pf-tt-fg); font-family: var(--pf-font-mono); font-size: calc(11px * var(--pf-ui-scale, 1));
   line-height: 1.4; white-space: nowrap;
 }
@@ -209,20 +209,20 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   margin: 0;
   padding: 2px;
   border: 1px solid var(--muted);
-  border-radius: 12px;
+  border-radius: var(--r12);
   background: var(--hover);
   color: var(--muted);
 }
-.pf-settings-switch::before { content: ''; width: 13px; height: 13px; border-radius: 50%; background: currentColor; }
+.pf-settings-switch::before { content: ''; width: 13px; height: 13px; border-radius: 50%; corner-shape: round; background: currentColor; }
 .pf-settings .pf-settings-switch:checked { justify-items: end; border-color: var(--blue); background: var(--blue); color: var(--surface); }
 .pf-settings .pf-settings-switch:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 @media (forced-colors: active) {
   .pf-settings .pf-settings-switch { appearance: auto; width: 19px; }
   .pf-settings-switch::before { content: none; }
 }
-.pf-settings-tile { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; background: var(--blue-bg); color: var(--blue); }
+.pf-settings-tile { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: var(--r8); background: var(--blue-bg); color: var(--blue); }
 .pf-settings-tile[data-tone='neutral'] { background: var(--hover); color: var(--dim); }
-.pf-settings-badge { display: inline-block; flex: none; white-space: nowrap; border-radius: 5px; padding: 2px 7px; color: var(--muted); background: var(--sub); font-size: calc(11px * var(--pf-ui-scale, 1)); }
+.pf-settings-badge { display: inline-block; flex: none; white-space: nowrap; border-radius: var(--r8); padding: 2px 7px; color: var(--muted); background: var(--sub); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .pf-settings-badge[data-tone='blue'] { color: var(--blue); background: var(--blue-bg); }
 .pf-settings-badge[data-tone='green'] { color: var(--green); background: var(--green-bg); }
 .pf-settings-badge[data-tone='amber'] { color: var(--amber); background: var(--amber-bg); }
@@ -245,7 +245,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-model-row summary .pf-settings-icon { color: var(--muted); }
 .pf-settings-model-row details:not([open]) summary .pf-settings-icon { transform: rotate(-90deg); }
 .pf-settings-model-name { flex: 1 1 100px; min-width: 0; }
-.pf-settings-model-name strong { font-weight: var(--pf-ui-medium, 600); }
+.pf-settings-model-name strong { font-weight: var(--pf-ui-medium); }
 .pf-settings-model-name small { display: block; }
 .pf-settings-model-row details:not([open]) .pf-settings-model-name > :is(strong, small) {
   display: block;
@@ -272,7 +272,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-account-form { display: grid; gap: 6px; margin-top: 10px; }
 .pf-settings-account-form input { flex: 1 1 130px; }
 .pf-settings-terminal { max-height: 220px; overflow: auto; margin: 8px 0; white-space: pre-wrap; }
-.pf-settings-account-code { font-weight: 600; letter-spacing: .08em; user-select: all; }
+.pf-settings-account-code { font-weight: var(--pf-ui-bold); letter-spacing: .08em; user-select: all; }
 .pf-settings a { color: var(--blue); }
 .pf-settings-read-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 6px; }
 .pf-settings-read-state > .desktop-error { flex: 0 1 auto; }
@@ -280,13 +280,13 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-candidates { margin: 0; padding-inline-start: 2em; }
 .pf-settings-candidates > li { position: relative; }
 .pf-settings-candidates > li::marker { color: var(--muted); }
-.pf-settings-candidates > li + li { border-top: 1px solid var(--line); }
+.pf-settings-candidates > li + li { border-top: var(--hair) solid var(--line); }
 .pf-settings-candidate { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 6px 8px; }
 .pf-settings-candidates > li[data-dragging] > .pf-settings-candidate { opacity: .5; background: var(--blue-bg); }
 .pf-settings-candidates > li[data-drop='before'] { box-shadow: inset 0 3px 0 var(--blue); }
 .pf-settings-candidates > li[data-drop='after'] { box-shadow: inset 0 -3px 0 var(--blue); }
-.pf-settings-handle { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--line);
-  border-radius: 6px; background: var(--surface); color: var(--dim); cursor: grab; touch-action: none; }
+.pf-settings-handle { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: var(--hair) solid var(--line);
+  border-radius: var(--r8); background: var(--surface); color: var(--dim); cursor: grab; touch-action: none; }
 .pf-settings-handle:hover { background: var(--hover); color: var(--text); }
 .pf-settings-candidates[data-dragging] .pf-settings-handle { cursor: grabbing; }
 .pf-settings-grip { width: 12px; height: 18px; background: radial-gradient(circle, currentColor 1.3px, transparent 1.6px) 0 0 / 6px 6px; forced-color-adjust: none; }
@@ -298,7 +298,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 @media (max-width: 700px) {
   .pf-settings { width: calc(100% - 12px); height: calc(100dvh - max(12px, env(safe-area-inset-top) + var(--pf-safe-bottom))); }
   .pf-settings-layout { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
-  .pf-settings:not([data-phone]) .pf-settings-categories { display: block; padding: 4px 6px; border-inline-end: 0; border-bottom: 1px solid var(--line); }
+  .pf-settings:not([data-phone]) .pf-settings-categories { display: block; padding: 4px 6px; border-inline-end: 0; border-bottom: var(--hair) solid var(--line); }
   .pf-settings[data-phone] .pf-settings-categories { grid-template-columns: none; }
   .pf-settings-head { padding: 4px 10px; }
   .pf-settings-content { padding: 10px 12px 14px; }
@@ -340,14 +340,14 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings[data-phone] .pf-settings-categories button {
   min-height: 44px;
   padding: 4px 12px 4px 14px;
-  border: 1px solid var(--line);
+  border: var(--hair) solid var(--line);
   border-top-width: 0;
   border-radius: 0;
   background: var(--surface);
   font-size: calc(14px * var(--pf-ui-scale, 1));
 }
-.pf-settings[data-phone] .pf-settings-categories button:first-of-type { border-top-width: 1px; border-start-start-radius: 12px; border-start-end-radius: 12px; }
-.pf-settings[data-phone] .pf-settings-categories button:last-of-type { border-end-start-radius: 12px; border-end-end-radius: 12px; }
+.pf-settings[data-phone] .pf-settings-categories button:first-of-type { border-top-width: var(--hair); border-start-start-radius: var(--r12); border-start-end-radius: var(--r12); }
+.pf-settings[data-phone] .pf-settings-categories button:last-of-type { border-end-start-radius: var(--r12); border-end-end-radius: var(--r12); }
 .pf-settings[data-phone] .pf-settings-categories button:active { background: var(--hover); }
 .pf-settings-nav-go { display: inline-flex; margin-inline-start: auto; color: var(--muted); }
 .pf-settings-nav-go .pf-settings-icon { transform: rotate(-90deg); }
@@ -378,14 +378,14 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   border-width: 0 1.5px 1.5px 0;
   transform: rotate(-45deg);
 }
-.pf-settings[data-phone] .pf-settings-harness-list:not([hidden]) { display: grid; width: 100%; border-radius: 12px; background: var(--surface); }
+.pf-settings[data-phone] .pf-settings-harness-list:not([hidden]) { display: grid; width: 100%; border-radius: var(--r12); background: var(--surface); }
 .pf-settings[data-phone] .pf-settings-harness-list button { min-height: 48px; padding: 4px 12px 4px 14px; font-size: calc(14px * var(--pf-ui-scale, 1)); }
-.pf-settings[data-phone] .pf-settings-harness-list button + button { border-inline-start: 0; border-top: 1px solid var(--line); }
+.pf-settings[data-phone] .pf-settings-harness-list button + button { border-inline-start: 0; border-top: var(--hair) solid var(--line); }
 .pf-settings[data-phone] .pf-settings-harness-list small { margin-inline-start: auto; font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .pf-settings[data-phone] .pf-settings-content { padding: 12px 16px 24px; scrollbar-gutter: auto; }
 /* A phone's type (dev.30 M-SETTINGS): an object's title and a section's as the phone design has them. */
 .pf-settings[data-phone] .pf-settings-detail .pf-settings-page-head h2 { font-size: calc(19px * var(--pf-ui-scale, 1)); }
-.pf-settings[data-phone] .pf-settings-section-head h3 { font-size: calc(15px * var(--pf-ui-scale, 1)); font-weight: 600; }
+.pf-settings[data-phone] .pf-settings-section-head h3 { font-size: calc(15px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); }
 .pf-settings[data-phone] .pf-settings-group:not(:first-child, .pf-settings-page-head + .pf-settings-group) {
   margin-top: 24px;
 }
@@ -394,8 +394,8 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 /* One row, whatever its words take: they wrap in their own segment. Not clipped, for the finger's reach, so its ends are round. */
 .pf-settings[data-phone] .pf-inline-segments { display: flex; flex-wrap: nowrap; overflow: visible; }
 .pf-settings[data-phone] .pf-inline-segments label { flex: 1 1 auto; justify-content: center; min-height: var(--phone-button); padding-inline: 10px; font-size: inherit; }
-.pf-settings[data-phone] .pf-inline-segments label:first-child { border-start-start-radius: 5px; border-end-start-radius: 5px; }
-.pf-settings[data-phone] .pf-inline-segments label:last-child { border-start-end-radius: 5px; border-end-end-radius: 5px; }
+.pf-settings[data-phone] .pf-inline-segments label:first-child { border-start-start-radius: var(--r8); border-end-start-radius: var(--r8); }
+.pf-settings[data-phone] .pf-inline-segments label:last-child { border-start-end-radius: var(--r8); border-end-end-radius: var(--r8); }
 /* A phone's fields and buttons (style.css), a button on a field's line as tall as it; a field's text follows 界面字号 with a floor of 16px (style.css's
    --pf-ui-min-font, raised here), the size an iPhone does not zoom into. */
 .pf-settings[data-phone] .desktop-button { min-height: var(--phone-button); }
@@ -420,8 +420,8 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   width: 100%;
   margin: 0;
   padding-bottom: var(--pf-safe-bottom);
-  border-width: 1px 0 0;
-  border-radius: 16px 16px 0 0;
+  border-width: var(--hair) 0 0;
+  border-radius: var(--r16) var(--r16) 0 0;
 }
 .pf-settings[data-phone] .desktop-dialog[data-size='small'] .desktop-dialog-footer { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); }
 .pf-settings[data-phone] .desktop-dialog:not([data-size='small']) {
@@ -446,7 +446,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-projects .pf-inline-check-row { display: flex; align-items: start; gap: 8px; }
 .pf-settings-projects .pf-inline-check-row > label { flex: 1; min-width: 0; }
 .pf-settings-projects .pf-inline-check-row > .pf-settings-jump { flex: none; margin-top: 5px; white-space: nowrap; }
-.pf-settings-projects .pf-inline-check-options label { display: flex; align-items: start; gap: 8px; padding: 4px 6px; border: 1px solid transparent; border-radius: 6px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.pf-settings-projects .pf-inline-check-options label { display: flex; align-items: start; gap: 8px; padding: 4px 6px; border: var(--hair) solid transparent; border-radius: var(--r8); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .pf-settings-projects label > span { min-width: 0; overflow-wrap: anywhere; }
 .pf-settings-projects label small { display: block; }
 .pf-settings-projects label[data-invalid] { border-color: var(--red); color: var(--red); }
@@ -455,11 +455,11 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-projects span[data-taken] { color: var(--muted); }
 .pf-settings-projects .pf-settings-taken { color: var(--red); }
 .pf-settings-conflict { display: grid; gap: 4px; justify-items: start; margin-top: 6px; }
-.pf-settings-note { margin: 6px 0 0; padding: 6px 8px; border-radius: 6px; background: var(--sub); color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-settings-note { margin: 6px 0 0; padding: 6px 8px; border-radius: var(--r8); background: var(--sub); color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings-projects + .pf-settings-muted, .pf-settings .desktop-dialog-body > small { display: block; }
 .pf-settings .desktop-field input[aria-invalid] { border-color: var(--red); }
 /* A download's bar (settings/ui.tsx DownloadBar). */
-.pf-settings-download-bar { position: relative; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.pf-settings-download-bar { position: relative; height: 4px; border-radius: 2px; background: var(--line-solid); overflow: hidden; }
 .pf-settings-download-bar::after { content: ''; position: absolute; inset: 0 auto 0 0; width: calc(var(--progress, 0) * 100%);
   background: var(--blue); transition: width .3s ease; }
 .pf-settings-download-bar[data-indeterminate]::after { width: 30%; animation: pf-settings-download-slide 1.4s ease-in-out infinite; }
@@ -492,11 +492,11 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   flex: 0 1 auto;
   min-width: 0;
   font-size: calc(13px * var(--pf-ui-scale, 1));
-  font-weight: var(--pf-ui-medium, 600);
+  font-weight: var(--pf-ui-medium);
   line-height: 1.35;
 }
 .pf-settings .pf-set-group-actions { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
-.pf-settings .pf-set-card { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.pf-settings .pf-set-card { border: var(--hair) solid var(--line); border-radius: var(--r12); background: var(--surface); }
 .pf-settings .pf-set-row { display: flex; align-items: center; gap: 16px; min-height: 46px; padding: 7px 16px; }
 .pf-settings .pf-set-row + .pf-set-row,
 .pf-settings .pf-set-row + .pf-set-block,
@@ -505,12 +505,12 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings .pf-settings-pi-authorizations + .pf-set-block,
 .pf-settings .pf-set-block + .pf-settings-pi-authorization > .pf-set-row,
 .pf-settings .pf-settings-pi-authorization + .pf-settings-pi-authorization > .pf-set-row {
-  border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+  border-top: var(--hair) solid var(--line);
 }
 .pf-settings .pf-inline-group:not([data-adding]):has(> .pf-set-row) { gap: 0; padding: 0; }
 .pf-settings:not([data-phone]) .pf-set-row + .pf-inline-group:not([data-adding]):has(> .pf-set-row) > .pf-set-row:first-child,
 .pf-settings:not([data-phone]) .pf-inline-group:not([data-adding]):has(> .pf-set-row) + .pf-set-row {
-  border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+  border-top: var(--hair) solid var(--line);
 }
 .pf-settings .pf-set-block .pf-set-row { padding-inline: 0; }
 .pf-settings .pf-inline-group:not([data-adding]):has(> .pf-set-row) > .pf-inline-group-foot { padding: 0 16px 8px; }
@@ -547,8 +547,8 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   min-height: calc(30px * var(--pf-ui-scale, 1));
   height: calc(30px * var(--pf-ui-scale, 1));
   padding: 0 9px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r8);
   background: var(--surface);
   color: var(--text);
 }
@@ -569,8 +569,8 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings .pf-set-row-control .pf-set-select {
   max-width: 100%;
   min-height: calc(30px * var(--pf-ui-scale, 1));
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r8);
   background: var(--surface);
   box-shadow: none;
   color: var(--text);
@@ -595,6 +595,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   padding: 0;
   border: 0;
   border-radius: 50%;
+  corner-shape: round;
   background: none;
   color: var(--muted);
   cursor: pointer;
@@ -604,8 +605,9 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   place-items: center;
   width: 16px;
   height: 16px;
-  border: 1px solid var(--line);
+  border: var(--hair) solid var(--line);
   border-radius: 50%;
+  corner-shape: round;
   background: none;
   font-size: calc(11px * var(--pf-ui-scale, 1));
   font-weight: 400;
@@ -623,7 +625,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   margin: 0;
   padding: 6px 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--r8);
   background: var(--text);
   color: var(--surface);
   font-size: calc(12px * var(--pf-ui-scale, 1));
@@ -656,10 +658,10 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   transition: transform .12s;
 }
 .pf-settings .pf-set-advanced[open] > summary {
-  border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+  border-bottom: var(--hair) solid var(--line);
 }
 .pf-settings .pf-set-advanced[open] > summary::after { transform: rotate(90deg); }
-.pf-settings .pf-set-advanced-title { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 600); }
+.pf-settings .pf-set-advanced-title { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .pf-settings .pf-set-advanced-changed { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 
 .pf-settings[data-phone] .pf-set-page { max-width: none; }
@@ -681,7 +683,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings:not([data-phone]) .pf-set-group { margin-bottom: 20px; }
 .pf-settings:not([data-phone]) .pf-set-scroll { max-height: min(276px, 35dvh); overflow: auto; overscroll-behavior: contain; }
 .pf-settings:not([data-phone]) .pf-set-scroll[data-tall] { max-height: min(440px, 55dvh); }
-.pf-settings .pf-set-scroll:not(:last-child) { border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+.pf-settings .pf-set-scroll:not(:last-child) { border-bottom: var(--hair) solid var(--line); }
 /* A desktop's switches: without a border (its choices: ui kit/settings/inline.css). */
 .pf-settings:not([data-phone]) .pf-settings-switch { width: 36px; height: 21px; border-color: transparent; background: color-mix(in srgb, var(--muted) 60%, var(--surface)); color: #fff; }
 .pf-settings:not([data-phone]) .pf-settings-switch:checked { border-color: transparent; background: var(--blue); color: var(--surface); }
@@ -690,20 +692,20 @@ html:has(.pf-settings[open]) { overflow: hidden; }
    guide line under that icon, projects a step further in; only the shown page is blue. */
 .pf-menu { display: grid; align-content: start; gap: 4px; }
 .pf-menu [role='group'] { position: relative; display: grid; gap: 1px; }
-.pf-menu [role='group']:has(> [data-level])::before { content: ''; position: absolute; inset: 35px auto 3px 17px; width: 1px; background: var(--line); }
+.pf-menu [role='group']:has(> [data-level])::before { content: ''; position: absolute; inset: 35px auto 3px 17px; width: 1px; background: var(--line-solid); }
 .pf-menu [role='group']:has(> [data-level]):not(:last-child) { padding-block-end: 6px; }
 .pf-menu-head { display: flex; }
-.pf-settings-categories .pf-menu-row { min-width: 0; min-height: 32px; padding: 4px 10px; border-radius: 6px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.pf-settings-categories .pf-menu-row { min-width: 0; min-height: 32px; padding: 4px 10px; border-radius: var(--r8); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .pf-menu-row > span:not(.pf-menu-dot) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pf-menu-head > .pf-menu-row { flex: 1; gap: 8px; font-weight: var(--pf-ui-bold, 700); }
+.pf-menu-head > .pf-menu-row { flex: 1; gap: 8px; font-weight: var(--pf-ui-bold); }
 .pf-menu-head > .pf-menu-row > .pf-settings-icon { flex: none; width: 15px; height: 15px; color: var(--muted); }
 .pf-settings-categories .pf-menu-row[data-level] { min-height: 30px; margin-inline-start: 26px; }
 .pf-settings-categories .pf-menu-row[data-level='2'] { margin-inline-start: 40px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings-categories .pf-menu-row[data-level]:not([aria-current]) { color: var(--muted); }
-.pf-settings .pf-menu [aria-current] { background: color-mix(in srgb, var(--blue) 14%, var(--sub)); font-weight: var(--pf-ui-bold, 700); }
+.pf-settings .pf-menu [aria-current] { background: color-mix(in srgb, var(--blue) 14%, var(--sub)); font-weight: var(--pf-ui-bold); }
 .pf-menu-row[data-dim] { opacity: .55; }
-.pf-menu-dot { flex: none; width: 6px; height: 6px; margin-inline-start: auto; border-radius: 50%; background: var(--red); }
-.pf-settings-categories .pf-menu-add { flex: none; justify-content: center; width: 30px; padding: 0; border-radius: 6px; color: var(--muted); }
+.pf-menu-dot { flex: none; width: 6px; height: 6px; margin-inline-start: auto; border-radius: 50%; corner-shape: round; background: var(--red); }
+.pf-settings-categories .pf-menu-add { flex: none; justify-content: center; width: 30px; padding: 0; border-radius: var(--r8); color: var(--muted); }
 .pf-settings-categories .pf-menu-toggle { display: none; }
 .pf-settings .pf-recent-days .pf-inline-input { width: 84px; text-align: right; }
 .pf-settings[data-phone] .pf-recent-days .pf-set-row-control { flex-wrap: nowrap; max-width: none; }
@@ -711,7 +713,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 
 /* In a narrow window the menu folds under the shown page's name. */
 @media (max-width: 700px) {
-  .pf-settings-categories .pf-menu-toggle { display: flex; justify-content: space-between; width: 100%; min-height: 36px; border: 1px solid var(--line); background: var(--surface); }
+  .pf-settings-categories .pf-menu-toggle { display: flex; justify-content: space-between; width: 100%; min-height: 36px; border: var(--hair) solid var(--line); background: var(--surface); }
   .pf-menu:not([data-unfolded]) { display: none; }
   .pf-menu { margin-top: 6px; }
   .pf-settings:not([data-phone]) .pf-settings-content { padding: 14px 12px; }

@@ -18,7 +18,7 @@
   min-height: 26px;
   padding: 2px 9px;
   font-size: calc(12px * var(--pf-ui-scale, 1));
-  font-weight: var(--pf-ui-medium, 600);
+  font-weight: var(--pf-ui-medium);
 }
 
 .session-tool-detail .session-icon {
@@ -68,10 +68,10 @@
 
 .session-tool-count {
   padding: 2px 7px;
-  border-radius: 5px;
+  border-radius: var(--r8);
   background: var(--hover);
   color: var(--dim);
-  font-weight: var(--pf-ui-medium, 620);
+  font-weight: var(--pf-ui-medium);
   line-height: 17px;
 }
 
@@ -138,11 +138,11 @@
   display: inline-block;
   margin-inline-start: 6px;
   padding: 0 6px;
-  border-radius: 5px;
+  border-radius: var(--r8);
   background: var(--hover);
   color: var(--dim);
   font-size: calc(11px * var(--pf-ui-scale, 1));
-  font-weight: var(--pf-ui-medium, 620);
+  font-weight: var(--pf-ui-medium);
   line-height: 18px;
   vertical-align: middle;
   white-space: nowrap;
@@ -178,7 +178,7 @@
   margin: 3px 0 0;
   color: var(--dim);
   font-size: calc(12px * var(--pf-ui-scale, 1));
-  font-weight: var(--pf-ui-bold, 700);
+  font-weight: var(--pf-ui-bold);
 }
 
 .session-tool-group > .session-tool + .session-tool {
@@ -206,8 +206,8 @@
   width: 100%;
   min-height: 24px;
   padding: 2px 7px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r8);
   background: var(--sub);
   color: var(--text);
   font-size: calc(12px * var(--pf-ui-scale, 1));
@@ -234,11 +234,11 @@
 .session-running-kind {
   flex: none;
   padding: 0 5px;
-  border-radius: 4px;
+  border-radius: var(--r6);
   background: var(--hover);
   color: var(--dim);
   font-size: calc(11px * var(--pf-ui-scale, 1));
-  font-weight: var(--pf-ui-medium, 600);
+  font-weight: var(--pf-ui-medium);
   line-height: 16px;
 }
 
@@ -254,7 +254,7 @@
   flex: none;
   color: var(--blue);
   font-size: calc(11px * var(--pf-ui-scale, 1));
-  font-weight: var(--pf-ui-medium, 620);
+  font-weight: var(--pf-ui-medium);
   animation: session-running-pulse 1.5s ease-in-out infinite;
 }
 
@@ -286,7 +286,7 @@
 .session-check {
   min-width: 0;
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: var(--r8);
   background: var(--sub);
   overflow-wrap: anywhere;
 }
@@ -326,7 +326,7 @@
 
 .session-check li b {
   color: var(--text);
-  font-weight: var(--pf-ui-medium, 500);
+  font-weight: var(--pf-ui-medium);
 }
 
 .session-check li span {

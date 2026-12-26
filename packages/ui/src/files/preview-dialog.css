@@ -3,7 +3,7 @@
 .preview-dialog .preview-error, .ports-popover .preview-error { margin: 0; color: var(--red, inherit); }
 .preview-empty { margin: 0; overflow-wrap: anywhere; }
 .preview-ports { display: grid; gap: 2px; max-height: 53dvh; margin: 0; padding: 0; overflow: auto; list-style: none; }
-.preview-ports li { display: flex; align-items: center; gap: 2px; border-radius: 6px; }
+.preview-ports li { display: flex; align-items: center; gap: 2px; border-radius: var(--r8); }
 .preview-ports li:hover, .preview-ports li:focus-within { background: var(--nav-active); }
 .preview-port-open {
   display: flex;
@@ -14,7 +14,7 @@
   min-height: 44px;
   padding: 5px 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--r8);
   color: inherit;
   background: none;
   font: inherit;
@@ -30,7 +30,7 @@
   flex: none;
   padding: 4px 6px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--r8);
   color: var(--blue);
   background: none;
   font: inherit;
@@ -54,14 +54,14 @@
   margin: 0;
   padding: 0 4px 4px;
   overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--desktop-menu-radius, 8px);
+  border: var(--hair) solid var(--line);
+  border-radius: var(--desktop-menu-radius);
   color: var(--text);
   background: var(--surface);
   box-shadow: var(--desktop-menu-shadow);
 }
 .ports-popover-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 6px 4px 4px 8px; }
-.ports-popover-head h2 { margin: 0; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 600); }
+.ports-popover-head h2 { margin: 0; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .ports-popover-head .preview-help[open] { flex-basis: 100%; order: 1; }
 .ports-popover .preview-ports { max-height: none; }
 .ports-popover .preview-empty, .ports-popover [role='status'] { padding: 4px 8px 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
@@ -69,7 +69,7 @@
   min-width: 18px;
   margin-inline-start: auto;
   padding: 0 5px;
-  border-radius: 9px;
+  border-radius: var(--r12);
   color: var(--muted);
   background: var(--hover);
   font-size: calc(11px * var(--pf-ui-scale, 1));

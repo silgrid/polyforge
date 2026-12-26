@@ -1,17 +1,17 @@
 /* 「步骤设置」: a button saying what the step's next dispatch takes, and beside it the panel that changes it. */
 .run-step-settings-section { min-width: 0; font-size: calc(12.5px * var(--pf-ui-scale, 1)); }
 .step-next { display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; min-width: 0; max-width: 100%; min-height: 28px; padding: 2px 9px;
-  border: 1px solid var(--line); border-radius: 7px; background: none; color: var(--text); cursor: pointer; font: inherit; }
+  border: var(--hair) solid var(--line); border-radius: var(--r12); background: none; color: var(--text); cursor: pointer; font: inherit; }
 .step-next:is(:hover, [aria-expanded='true']) { background: var(--hover); }
 .step-next > em { flex: none; color: var(--muted); font-style: normal; }
 .step-next > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .step-next > svg { flex: none; width: 10px; height: 10px; color: var(--muted); }
 
 .step-next-panel { position: absolute; z-index: 5; display: flex; flex-direction: column; box-sizing: border-box; width: 400px; max-width: calc(100% - 24px); margin-top: 6px; padding: 6px; overflow: auto;
-  border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: 0 6px 24px rgb(0 0 0 / .18);
+  border: var(--hair) solid var(--line); border-radius: var(--r12); background: var(--surface); box-shadow: var(--desktop-menu-shadow);
   font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .step-next-panel:focus { outline: none; }
-.step-next-panel > hr { margin: 6px 0; border: 0; border-top: 1px solid var(--line); }
+.step-next-panel > hr { margin: 6px 0; border: 0; border-top: var(--hair) solid var(--line); }
 .step-next-panel p { margin: 0; padding: 0 10px; }
 .step-next-panel p:empty { display: none; }
 .step-next-panel p:is([role], .step-next-why) { padding-block: 4px 6px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
@@ -27,7 +27,7 @@
 .step-next-models .pf-settings-candidates { padding: 0; list-style: none; }
 .step-next-models .pf-settings-candidates > li + li { border-top: 0; }
 .step-next-models .pf-settings-candidate { display: grid; grid-template: 'rank body grip drop' auto 'rank note grip drop' auto / 34px minmax(0, 1fr) auto auto;
-  align-items: center; gap: 0 4px; min-height: 0; padding: 6px 4px 6px 10px; border-radius: 7px; }
+  align-items: center; gap: 0 4px; min-height: 0; padding: 6px 4px 6px 10px; border-radius: var(--r12); }
 .step-next-models .pf-settings-candidate:hover { background: var(--hover); }
 .step-next-models .pf-settings-candidate > small, .step-next-models .pf-settings-chain-model > small { grid-area: rank; align-self: start; padding-top: 5px;
   color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
@@ -41,16 +41,16 @@
 .step-next-models .pf-settings-chain-model > small { grid-row: 1; padding-top: 0; }
 .step-next-models .pf-settings-chain-model > .pf-settings-muted { grid-column: 2; margin: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .step-next-models .pf-inline-add { margin: 0; }
-.step-next-models .pf-inline-add-button { width: 100%; justify-content: flex-start; padding: 8px 10px; border: 0; border-radius: 7px; color: var(--blue); }
+.step-next-models .pf-inline-add-button { width: 100%; justify-content: flex-start; padding: 8px 10px; border: 0; border-radius: var(--r12); color: var(--blue); }
 .step-next-models .pf-inline-group[data-adding] { padding: 8px 10px; }
 
-.step-next-skip { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 7px; color: var(--text); }
+.step-next-skip { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--r12); color: var(--text); }
 .step-next-skip:hover { background: var(--hover); }
 .step-next-skip > span { flex: 1; min-width: 0; }
 .step-next-skip small { display: block; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.step-next-skip > input { appearance: none; flex: none; box-sizing: border-box; width: 34px; height: 20px; margin: 0; padding: 2px; border: 0; border-radius: 99px;
+.step-next-skip > input { appearance: none; flex: none; box-sizing: border-box; width: 34px; height: 20px; margin: 0; padding: 2px; border: 0; border-radius: 99px; corner-shape: round;
   background: var(--muted); cursor: pointer; }
-.step-next-skip > input::before { content: ''; display: block; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.step-next-skip > input::before { content: ''; display: block; width: 16px; height: 16px; border-radius: 50%; corner-shape: round; background: #fff; transition: transform .15s; }
 .step-next-skip > input:checked { background: var(--blue); }
 .step-next-skip > input:checked::before { transform: translateX(14px); }
 .step-next-skip > input:disabled { opacity: .5; cursor: default; }

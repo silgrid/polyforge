@@ -10,7 +10,7 @@
 .pf-settings .pf-set-card:has(> :not([hidden]) > .pf-quota-shared) { border: 0; background: none; }
 .pf-settings .pf-set-block.pf-quota-shared { padding-block: 0; }
 .pf-settings .pf-quota-shared > .pf-quota-interval { border-top: 0; margin-top: 0; }
-.pf-settings :is(.pf-settings-account ~ .pf-set-scroll, .pf-settings-account[data-row] + .pf-add-bar) { border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+.pf-settings :is(.pf-settings-account ~ .pf-set-scroll, .pf-settings-account[data-row] + .pf-add-bar) { border-top: var(--hair) solid var(--line); }
 /* The name, then its organization, which is cut short first. */
 .pf-account-name { display: flex; align-items: baseline; gap: 4px; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .pf-account-name > small { flex: 0 1000 auto; min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -24,7 +24,7 @@
 /* An amount has no column to share: it follows its name, its parts at the end or on the next line. */
 .pf-quota-meter[data-type='balance'] { display: flex; flex-wrap: wrap; gap: 0 10px; }
 .pf-quota-meter[data-type='balance'] > small { margin-inline-start: auto; }
-.pf-settings .pf-quota-interval { border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); margin-top: 6px; }
+.pf-settings .pf-quota-interval { border-top: var(--hair) solid var(--line); margin-top: 6px; }
 .pf-settings .pf-quota-interval > .pf-set-row-label > label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
 .pf-settings .pf-quota-interval .pf-quota-note { flex-basis: 100%; }
 /* The choices keep to one line; a long note wraps instead. */

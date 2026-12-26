@@ -66,8 +66,11 @@
   border: 1px solid color-mix(in srgb, var(--session-kind) 35%, var(--line));
   /* A thin, soft accent on the left (pi-web's SubagentPanelFrame), quiet in both themes. */
   border-inline-start: 2px solid color-mix(in srgb, var(--session-kind) 45%, transparent);
-  border-radius: 8px;
-  background: var(--surface);
+  border-radius: var(--r8);
+  --hover: var(--glass-hover);
+  --muted: var(--glass-muted);
+  background: var(--glass);
+  backdrop-filter: var(--glass-blur);
   box-shadow: var(--desktop-menu-shadow);
   color: var(--text);
   font-size: calc(13px * var(--pf-ui-scale, 1));
@@ -129,11 +132,11 @@
   align-items: center;
   gap: 4px;
   padding: 0 6px;
-  border-radius: 4px;
+  border-radius: var(--r6);
   background: color-mix(in srgb, var(--session-kind) 14%, transparent);
   color: var(--session-kind);
   font-size: calc(11px * var(--pf-ui-scale, 1));
-  font-weight: var(--pf-ui-medium, 650);
+  font-weight: var(--pf-ui-medium);
   line-height: 18px;
 }
 
@@ -152,7 +155,7 @@ code.session-running-detail-kind {
   margin: 0;
   overflow: hidden;
   font-size: calc(13px * var(--pf-ui-scale, 1));
-  font-weight: var(--pf-ui-medium, 600);
+  font-weight: var(--pf-ui-medium);
   line-height: 1.5;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -230,7 +233,7 @@ code.session-running-detail-kind {
   gap: 4px;
   min-height: 24px;
   padding: 1px 8px;
-  border-radius: 5px;
+  border-radius: var(--r8);
   color: var(--muted);
   font-size: calc(12px * var(--pf-ui-scale, 1));
   white-space: nowrap;
@@ -379,7 +382,7 @@ code.session-running-detail-kind {
   min-height: 0;
   overflow: auto;
   padding: 8px 14px 14px;
-  border-block-start: 1px solid var(--line);
+  border-block-start: var(--hair) solid var(--line);
 }
 
 .session-running-detail-scroll:focus-visible {
@@ -429,7 +432,7 @@ code.session-running-detail-kind {
   margin: 0 0 4px;
   color: var(--muted);
   font-size: calc(11px * var(--pf-ui-scale, 1));
-  font-weight: var(--pf-ui-medium, 600);
+  font-weight: var(--pf-ui-medium);
 }
 
 /* The task: the prompt it was given, scrolling past 200px (pi-web's prompt block). */
@@ -438,7 +441,7 @@ code.session-running-detail-kind {
   margin: 0;
   overflow: auto;
   padding: 6px 8px;
-  border-radius: 5px;
+  border-radius: var(--r8);
   background: var(--sub);
   color: var(--dim);
   font: inherit;
@@ -472,7 +475,7 @@ code.session-running-detail-kind {
 .session-running-detail-message > span {
   color: var(--muted);
   font-size: calc(11px * var(--pf-ui-scale, 1));
-  font-weight: var(--pf-ui-medium, 650);
+  font-weight: var(--pf-ui-medium);
 }
 
 .session-running-detail-message > p {
@@ -498,7 +501,7 @@ code.session-running-detail-kind {
 
 .session-running-steer .session-composer-box {
   padding: 4px 4px 4px 9px;
-  border-radius: 10px;
+  border-radius: var(--r12);
   box-shadow: none;
 }
 
@@ -587,9 +590,12 @@ code.session-running-detail-kind {
   overflow: auto;
   overscroll-behavior: contain;
   padding: 6px;
-  border: 1px solid var(--line);
+  border: var(--hair) solid var(--line);
   border-radius: var(--desktop-menu-radius);
-  background: var(--surface);
+  --hover: var(--glass-hover);
+  --muted: var(--glass-muted);
+  background: var(--glass);
+  backdrop-filter: var(--glass-blur);
   color: var(--text);
   box-shadow: var(--desktop-menu-shadow);
 }
