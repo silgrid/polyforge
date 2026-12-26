@@ -781,7 +781,8 @@ export class SessionHost {
     turn.writePending = true;
     turn.buffered = [];
     try {
-      if (slot.runtime) slot = await this.onAccountInUse(slot, slot.runtime, turn);
+      // Nothing to wait for on the same account: a live runtime takes the prompt before start() returns.
+      if (slot.runtime && slot.runtime.account !== this.adapter.account?.().key) slot = await this.onAccountInUse(slot, slot.runtime, turn);
       const runtime = slot.runtime ?? await (slot.starting ?? this.start(slot, stateDir));
       const ahead = preface && await preface();
       if (this.slot !== slot || this.turn !== turn) throw failure(409, 'Session is not running.', { accepted: false, reason: 'not-running' });
@@ -830,13 +831,12 @@ export class SessionHost {
   }
 
   /**
-   * The slot the prompt goes to: `slot`, whose `runtime` is on the account in use or has background work that a stop would
-   * end, else a new one, once that runtime has exited. The prompt holds the session (`turn`) meanwhile.
+   * The slot a prompt goes to when `slot`'s `runtime` is not on the account in use: that one still while its background
+   * work runs, which a stop would end, else a new one, once it has exited. The prompt holds the session (`turn`) meanwhile.
    */
   private async onAccountInUse(slot: RuntimeSlot, runtime: Runtime, turn: Turn): Promise<RuntimeSlot> {
     const note = (text: string) =>
       this.publish(this.recordMessage(this.stamp({ type: 'message_end', message: accountNotice(text) }, randomUUID())));
-    if (!this.adapter.account || this.adapter.account().key === runtime.account) return slot;
     if (runtime.permissionsBusy?.()) {
       note('后台任务还在跑，这条先用原来的账号');
       return slot;
@@ -845,7 +845,7 @@ export class SessionHost {
     this.endBackground();
     await this.closeRuntime(runtime);
     if (this.closed || this.turn !== turn) throw failure(409, 'Session is not running.', { accepted: false, reason: 'not-running' });
-    note(`已改用「${this.adapter.account().name}」`);
+    note(`已改用「${this.adapter.account!().name}」`);
     return this.slot ?? {};
   }
 
