@@ -15,6 +15,7 @@
   box-shadow: var(--shadow);
   font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 1.35;
+  text-align: center;
 }
 /* The list clips the shadow: at the sidebar's edges rather than beside the card. */
 .shell-session-list:has(> .native-host-update-card) { margin-inline: -8px; padding-inline: 8px; }
@@ -67,7 +68,7 @@
 .native-host-update-actions {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  justify-content: center;
   gap: 6px;
   margin-top: 10px;
 }
