@@ -78,7 +78,7 @@ const running: Reply = { ok: true, progress: { status: 'running', events: [] } }
 const committed: Reply = { ok: true, progress: { status: 'committed', events: [] } };
 const card = (page: Page, name: string) => page.getByRole('region', { name });
 const polls = (calls: string[]) => calls.filter(action => action === 'poll').length;
-async function setup(page: Page, options: { initialPoll?: Reply | Promise<Reply>; check?: Reply | Promise<Reply>; start?: Reply | Promise<Reply>; polls?: (Reply | Promise<Reply>)[]; menu?: boolean } = {}) {
+async function setup(page: Page, options: { initialPoll?: Reply | Promise<Reply>; check?: Reply | Promise<Reply>; start?: Reply | Promise<Reply>; polls?: (Reply | Promise<Reply>)[]; menu?: boolean; clock?: boolean } = {}) {
   const calls: string[] = [], queue = [...(options.polls ?? [])];
   let polled = false;
   const withOp = (reply: Reply) => reply.progress && !reply.progress.op && ['running', 'waiting', 'committed', 'rolled-back', 'failed'].includes(reply.progress.status)
@@ -94,7 +94,7 @@ async function setup(page: Page, options: { initialPoll?: Reply | Promise<Reply>
     if (action === 'start') return options.start ?? { ok: true };
     return { ok: false, message: 'unexpected action' };
   });
-  await page.clock.install();
+  if (options.clock !== false) await page.clock.install();
   await page.goto(options.menu ? `${url}?menu` : url);
   return { calls, queue };
 }
@@ -171,12 +171,12 @@ test('failed start without a message shows the fallback even for cancelled', asy
   await page.getByRole('button', { name: '更新' }).click();
   await expect(page.getByRole('status')).toHaveText('未能启动更新。');
 });
-test('the running card shows step, countdown and bar, then the committed card closes', async ({ page }) => {
+test('the running card shows step, verification wording and bar, then the committed card closes', async ({ page }) => {
   await setup(page, { initialPoll: { ok: true, progress: { status: 'running', events: [{ step: 'verify', ev: 'wait', detail: 'stable-ms-remaining=2500' }] } }, polls: [committed] });
   const view = card(page, '主机更新');
   await expect(view).toBeVisible();
   await expect(view.locator('h2')).toHaveText('主机正在更新');
-  await expect(view.locator('.native-host-update-summary')).toHaveText('验证中，还剩 3 秒');
+  await expect(view.locator('.native-host-update-summary')).toHaveText('正在确认新版本运行正常…');
   await expect(view.getByRole('progressbar', { name: '主机更新进度' })).toHaveAttribute('aria-valuenow', String(10 / 11));
   await expect(view.locator('.native-host-update-status')).toHaveCount(0);
   await page.clock.fastForward(2000);
@@ -185,6 +185,29 @@ test('the running card shows step, countdown and bar, then the committed card cl
   await expect(view.getByRole('progressbar')).toHaveCount(0);
   await view.getByRole('button', { name: '关闭' }).click();
   await expect(view).toHaveCount(0);
+});
+test('verifying shows no countdown', async ({ page }) => {
+  await setup(page, { initialPoll: { ok: true, progress: { status: 'running', events: [{ step: 'verify', ev: 'wait', detail: 'stable-ms-remaining=3400' }] } } });
+  const view = card(page, '主机更新');
+  await expect(view.locator('.native-host-update-summary')).toHaveText('正在确认新版本运行正常…');
+  await expect(view).not.toContainText('还剩');
+  await expect(view).not.toContainText('秒');
+});
+test('the bar moves while the update runs', async ({ page }) => {
+  await setup(page, { clock: false, initialPoll: running });
+  const bar = page.getByRole('progressbar', { name: '主机更新进度' });
+  await expect(bar).toBeVisible();
+  const layer = () => bar.evaluate(element => {
+    const style = getComputedStyle(element, '::before');
+    return { content: style.content, name: style.animationName, state: style.animationPlayState, transform: style.transform };
+  });
+  await expect.poll(async () => (await layer()).name).not.toBe('none');
+  expect((await layer()).content).not.toBe('none');
+  expect((await layer()).state).toBe('running');
+  const before = (await layer()).transform;
+  await expect.poll(async () => (await layer()).transform, { timeout: 3_000 }).not.toBe(before);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect.poll(async () => (await layer()).name).toBe('none');
 });
 test('a page-started upgrade flushes a dirty flushable participant and reloads once on committed', async ({ page }) => {
   await setup(page, { check: { ok: true, prepared }, polls: [committed] });
@@ -363,7 +386,7 @@ test('local host: an update started from the menu shows at once and is followed 
   await control(page, 'notify');
   await expect(page.locator('.native-host-update-summary')).toHaveText('正在下载 33%');
   await control(page, 'notify');
-  await expect(page.locator('.native-host-update-summary')).toHaveText('验证…');
+  await expect(page.locator('.native-host-update-summary')).toHaveText('正在确认新版本运行正常…');
   await page.clock.fastForward(2000);
   await expect(page.getByText('主机已更新。')).toBeVisible();
   await expect.poll(() => reloads(page)).toBe(1);
