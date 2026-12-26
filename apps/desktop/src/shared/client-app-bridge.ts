@@ -253,7 +253,10 @@ export type ClientAppBridge = PageBridge & {
    * its own loading screen instead.
    */
   onConnection?(listener: (down: boolean) => void): () => void;
-  /** Android: the bar's 「立即重试」 — the app checks the way to the host now instead of waiting for its next try. */
+  /**
+   * Android: the app checks the way to the host now instead of waiting for its next try — the system's network is back,
+   * the page is in front again, or a terminal's 「重新连接」 was pressed.
+   */
   retryConnection?(): void;
   /** Phone apps of dev.30 and later: the system share sheet with `text`, or with a file read as saveFile reads one. */
   share?(input: { text: string } | { source: AppFileSource; name: string; mime: string }): Promise<AppFileResult>;

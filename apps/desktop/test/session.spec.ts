@@ -323,31 +323,6 @@ test('a Claude turn recovers history and SSE without replaying the prompt', asyn
   await expect(page.getByLabel('主机密钥')).toHaveValue('');
 });
 
-test('foreground retry stops after three failed attempts and allows manual recovery', async ({ page, request }) => {
-  await connect(page);
-  await page.getByRole('button', { name: 'Pi 历史' }).click();
-  await page.getByLabel('消息', { exact: true }).fill('断线预算');
-  await page.getByRole('button', { name: '发送', exact: true }).click();
-  await expect(page.locator('[data-streaming]')).toContainText('流式');
-  // A slower host: each watch takes a while to be refused.
-  await page.route('**/api/stream/*/watch', async route => {
-    await new Promise(resolve => setTimeout(resolve, 400));
-    await route.fallback();
-  });
-  await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 3 } });
-  await expect(page.locator('.connection-bar')).toContainText('网络断开，正在重连…');
-  // The bar shows 3 s after the drop, whatever the pane's own tries (300, 900 and 1800 ms after each refusal) have
-  // reached by then: their count settles at three after the first watch, and no fourth try follows.
-  const trace = async () => (await (await request.get('/__fixture/trace')).json()) as { pathname: string; type?: string }[];
-  const watches = async () => (await trace()).filter(sessionWatch).length;
-  await expect.poll(watches, { timeout: 15_000 }).toBe(4);
-  await page.waitForTimeout(3_000);
-  expect(await watches()).toBe(4);
-  expect((await trace()).filter(entry => entry.type === 'prompt')).toHaveLength(1);
-  await pullHistory(page);
-  await expect(page.locator('[data-streaming]')).toContainText('流式');
-});
-
 test('idle history without SSE recovers after an API outage and retains its unsent draft', async ({ page, request }) => {
   await page.clock.install();
   await connect(page);

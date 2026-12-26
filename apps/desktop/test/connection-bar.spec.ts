@@ -3,7 +3,8 @@
 // with 「立即重试」 at the top of the page and nowhere else, and 「已重新连接」 for a moment once the host answers again.
 // The session area says nothing of the network.
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
+import { emit, open } from './session-quiet.ts';
 
 const shots = process.env.CONN_BAR_SHOTS;
 const barText = '网络断开，正在重连…';
@@ -41,6 +42,19 @@ async function runningSession(page: Page, url = '/') {
 }
 
 const now = (page: Page) => page.evaluate(() => performance.now());
+/** The status reads the host was asked for: while a session is lost, each of its tries starts with one. */
+async function leases(request: APIRequestContext) {
+  const trace = await (await request.get('/__fixture/trace')).json() as { pathname: string }[];
+  return trace.filter(entry => entry.pathname.endsWith('/lease')).length;
+}
+/** 「立即重试」 tries at once, then the host lets the session back. */
+async function retryNow(page: Page, request: APIRequestContext) {
+  const before = await leases(request);
+  await bar(page).getByRole('button', { name: '立即重试', exact: true }).click();
+  await expect.poll(() => leases(request), { timeout: 2_000 }).toBeGreaterThan(before);
+  await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 0 } });
+  await expect(bar(page)).toHaveText('已重新连接', { timeout: 15_000 });
+}
 const firstSeen = (page: Page) => page.evaluate(() => (window as Window & { __pfBarSeen?: number }).__pfBarSeen ?? null);
 
 test('a dropped stream that is back within 2 s shows no bar and no notice in the session', async ({ page, request }) => {
@@ -64,8 +78,8 @@ test('a long drop shows the one bar at the top after 2 s; 「立即重试」 bri
   });
   await runningSession(page);
   const dropped = await now(page);
-  // Three refused watches: the session's own tries run out and it waits (SessionView retryDelays).
-  await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 3 } });
+  const before = await leases(request);
+  await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 99 } });
   await expect(bar(page)).toHaveText(new RegExp(`^${barText}`));
   expect((await firstSeen(page))! - dropped, 'not before 2 s').toBeGreaterThanOrEqual(1_900);
   await expect(bar(page)).toHaveAttribute('data-sources', /\bsession\b/);
@@ -80,8 +94,9 @@ test('a long drop shows the one bar at the top after 2 s; 「立即重试」 bri
   await expect(bar(page).getByText(/条消息待发送/)).toHaveCount(0);
   if (shots) await page.screenshot({ path: `${shots}/after-desktop-1280-down.png` });
 
-  await bar(page).getByRole('button', { name: '立即重试', exact: true }).click();
-  await expect(bar(page)).toHaveText('已重新连接');
+  // After its fourth try the pane leaves 8 s until the next: the one the click makes is the click's.
+  await expect.poll(() => leases(request), { timeout: 15_000 }).toBeGreaterThanOrEqual(before + 4);
+  await retryNow(page, request);
   await expect.poll(() => page.evaluate(() => (window as Window & { __reported?: boolean[] }).__reported)).toContain(false);
   await expect(page.locator('[data-streaming]')).toContainText('流式');
   if (shots) await page.screenshot({ path: `${shots}/after-desktop-1280-restored.png` });
@@ -140,7 +155,7 @@ test('a remote Mac host\'s down bar offers 检查, opening the check window with
   await page.getByLabel('消息', { exact: true }).fill('断线前的消息');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('[data-streaming]')).toContainText('流式');
-  await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 3 } });
+  await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 99 } });
   await expect(bar(page)).toHaveText(new RegExp(`^${barText}`));
   await expect.poll(() => page.evaluate(() => (window as Fixture).__reported)).toContain(true);
   await bar(page).getByRole('button', { name: '检查', exact: true }).click();
@@ -151,7 +166,93 @@ test('a remote Mac host\'s down bar offers 检查, opening the check window with
   await expect(dialog).toContainText('请检查网络，并在服务器的防火墙放行 8443 和 8444 端口。');
   await expect.poll(() => page.evaluate(() => (window as Fixture).__checkCalls)).toContainEqual({ action: 'status' });
   await dialog.getByLabel('关闭').click();
-  await bar(page).getByRole('button', { name: '立即重试', exact: true }).click();
-  await expect(bar(page)).toHaveText('已重新连接');
+  await retryNow(page, request);
   await expect.poll(() => page.evaluate(() => (window as Fixture).__reported)).toContain(false);
+});
+
+const lost = {
+  'the host refuses the watch': {
+    answer: '/watch',
+    lose: (request: APIRequestContext) => request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 999 } }),
+    giveBack: (request: APIRequestContext) => request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 0 } }),
+  },
+  'the host does not answer': {
+    answer: '/lease',
+    async lose(request: APIRequestContext) {
+      await request.post('/__fixture/outage', { data: { offline: true } });
+      return request.post('/__fixture/drop', { data: { id: 'seed-pi' } });
+    },
+    giveBack: (request: APIRequestContext) => request.post('/__fixture/outage', { data: { offline: false } }),
+  },
+};
+for (const [how, { answer, lose, giveBack }] of Object.entries(lost)) {
+  test(`a lost session tries every 10 s, no more often, until the host is back: ${how}`, async ({ page, request }) => {
+    test.setTimeout(90_000);
+    await page.clock.install();
+    await runningSession(page);
+    // From here time passes only as the test lets it.
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
+    // A try is over with its last answer; the pane sets its next one right after.
+    let answers = 0;
+    page.on('response', done => { if (new URL(done.url()).pathname.endsWith(answer)) answers++; });
+    const pass = async (ms: number) => {
+      const tries = await leases(request);
+      const answered = answers;
+      await page.clock.runFor(ms);
+      await expect.poll(() => leases(request), { message: 'a new try' }).toBeGreaterThan(tries);
+      await expect.poll(() => answers).toBeGreaterThan(answered);
+      await page.waitForTimeout(200);
+    };
+    expect((await lose(request)).ok()).toBe(true);
+    await page.waitForTimeout(500);
+    for (let n = 0; n < 8; n++) await pass(10_500);
+    // Up to the next try in small steps: the pane's 10 s then count from its end, not from somewhere in a long step.
+    let tries = await leases(request);
+    while (await leases(request) === tries) {
+      await page.clock.runFor(500);
+      await page.waitForTimeout(200);
+    }
+    tries = await leases(request);
+    await page.clock.runFor(9_000);
+    await page.waitForTimeout(500);
+    expect(await leases(request), 'no try within 9 s').toBe(tries);
+    await pass(1_500);
+    expect(await leases(request), 'one try at 10 s').toBe(tries + 1);
+    for (let n = 0; n < 8; n++) await pass(10_500);
+    await expect(bar(page)).toHaveText(new RegExp(`^${barText}`));
+
+    expect((await giveBack(request)).ok()).toBe(true);
+    await pass(10_500);
+    await expect(page.getByText(/实时事件已连接/)).toBeAttached();
+    await emit(request, 'seed-pi', { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: '，接着写' } });
+    await page.clock.runFor(500);
+    await expect(page.locator('[data-streaming]')).toContainText('接着写');
+    const trace = await (await request.get('/__fixture/trace')).json() as { type?: string }[];
+    expect(trace.filter(entry => entry.type === 'prompt'), 'no message sent twice').toHaveLength(1);
+  });
+}
+
+test('a watch the host keeps refusing is tried ever more slowly, the bar never saying it is back', async ({ page, request }) => {
+  const task = { taskId: 'build', kind: 'bash', label: 'npm run build', status: 'running', startedAt: Date.now() - 5_000 };
+  expect((await request.post('/__fixture/background', { data: { id: 'seed-claude', task } })).ok()).toBe(true);
+  await open(page, /^Claude 历史/);
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+  await expect(page.getByRole('button', { name: /^后台：1 个/ })).toBeVisible();
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    Object.assign(window, { __barTexts: seen });
+    new MutationObserver(() => {
+      const text = document.querySelector('.connection-bar')?.textContent;
+      if (text) seen.push(text);
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  });
+  const before = await leases(request);
+  await request.post('/__fixture/drop', { data: { id: 'seed-claude', failures: 999 } });
+  await page.waitForTimeout(8_000);
+  const tries = await leases(request) - before;
+  expect(tries).toBeGreaterThanOrEqual(3);
+  expect(tries).toBeLessThanOrEqual(6);
+  const texts = await page.evaluate(() => (window as Window & { __barTexts?: string[] }).__barTexts!.join('\n'));
+  expect(texts).toContain(barText);
+  expect(texts).not.toContain('已重新连接');
 });
