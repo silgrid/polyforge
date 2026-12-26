@@ -1,7 +1,7 @@
 {
-  "commit": "47ac2d2135265d8eca73bc4d34844a336c10b73b",
-  "describe": "v0.3.0-dev.20261226.1-77-g47ac2d213",
+  "commit": "6cae7c9dafd72f1534dddfa6258a897a9a64220c",
+  "describe": "v0.3.0-dev.20261226.1-92-g6cae7c9da",
   "pf_under_test": "this tree's pf",
   "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestDoctorUsageErrorExit2",
-  "recorded_at": "2026-12-26T16:11:28.725Z"
+  "recorded_at": "2026-12-26T16:47:50.598Z"
 }

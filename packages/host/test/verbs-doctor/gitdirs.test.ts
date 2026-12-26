@@ -8,11 +8,11 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { gitdirsSeams, measureDir, type RetainedDir } from '../../src/verbs/doctor/gitdirs.ts';
 import { Temps } from './helpers.ts';
-import { age, assertSlimmed, exists, fixture as fixtureOf, liveCapsule, OLD, retention, workItemReads } from './capsulefix.ts';
+import { age, assertSlimmed, exists, fixture as fixtureOf, liveCapsule, OLD, retention, touch, workItemReads } from './capsulefix.ts';
 import { reposClone, git as fixGit } from './gitfix.ts';
 
 const t = new Temps();
@@ -175,6 +175,57 @@ test('a tag outside every branch does not keep a done capsule', T, async () => {
   assert.equal(status, 'pass', detail);
   assert.ok(!detail.includes('kept for unmerged work'), detail);
   assertSlimmed(dir);
+});
+
+test('failed and canceled tickets lose their repositories after 14 days', T, async () => {
+  const f = await fixtureOf(t, true);
+  const upstream = reposClone(t, f.ws, 'demo', 'main');
+  /** A whole capsule of wi, its clone pushed, 30 days old. */
+  const capsule = (name: string, wi: string, change = (_: string) => {}) => {
+    const dir = liveCapsule(f, name, wi, true), repo = join(dir, 'repos', 'demo');
+    rmSync(repo, { recursive: true });
+    fixGit(f.ws, 'clone', '-q', upstream, repo);
+    change(repo);
+    age(dir);
+    return dir;
+  };
+  const gone = {
+    failed: capsule('demo-3', 'wi_fresh'),
+    canceled: capsule('demo-4', 'wi_gone'),
+    aside: capsule('demo-5.quarantined.1', 'wi_gone'),
+    done: capsule('demo-6', 'wi_done'),
+  };
+  const dirty = capsule('demo-7', 'wi_fresh', repo => writeFileSync(join(repo, 'draft'), 'x'));
+  const young = capsule('demo-8', 'wi_gone');
+  touch(join(young, 'logs', 'late.log'), new Date());
+  utimesSync(young, OLD, OLD);
+  const stays = [dirty, young, capsule('demo-9', 'wi_job'), capsule('demo-10', 'wi_ghost'), capsule('demo-11', 'wi_active')];
+  const entries = (dir: string) => readdirSync(dir).sort();
+  const before = entries(gone.failed);
+
+  const report = await retention(f);
+  assert.ok(!/repositories/.test(report.detail), report.detail);
+  exists(true, ...[...Object.values(gone), ...stays].map(dir => join(dir, 'repos', 'demo', '.git')));
+
+  const { status, detail } = await retention(f, '--prune-repos');
+  assert.equal(status, 'warn', 'the reclaimable ones are still there to prune');
+  for (const dir of Object.values(gone)) {
+    assert.deepEqual(entries(dir), before.filter(name => name !== 'repos'));
+    assert.ok(detail.includes(dir), dir);
+  }
+  exists(true, join(gone.failed, 'artifacts', 'plan.md'), join(gone.failed, 'session', 'transcript.jsonl'), f.reclaim, f.retiredGit, f.retiredCap, upstream);
+  exists(true, ...stays.map(dir => join(dir, 'repos', 'demo', '.git')));
+  assert.ok(detail.includes('repositories removed from 4: ') && !detail.includes('nothing was deleted'), detail);
+  assert.ok(detail.includes(`repositories kept: ${dirty} (demo: uncommitted changes)`), detail);
+  assert.ok((await retention(f, '--prune-repos')).detail.includes('no repositories to remove'));
+});
+
+test('no repositories go while the daemon is down', T, async () => {
+  const f = await fixtureOf(t, false);
+  const dir = liveCapsule(f, 'demo-3', 'wi_gone', true);
+  const { detail } = await retention(f, '--prune-repos');
+  assert.ok(detail.includes('no repositories to remove'), detail);
+  exists(true, join(dir, 'repos', 'demo'));
 });
 
 test('TestDoctorCapsuleRetentionSlimsNothingWhileDaemonDown', T, async () => {

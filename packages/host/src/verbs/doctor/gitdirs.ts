@@ -5,7 +5,9 @@
 // of that Cell's workspaces. The runtime never deletes them; this row
 // reports them and `--prune-capsules` slims (a wrapped work item's capsule,
 // to artifacts/ + capsule.json) or deletes (the rest) exactly the ones it
-// calls reclaimable or retired.
+// calls reclaimable or retired. `--prune-repos` takes only repos/, from the
+// capsules of every terminal work item, a live failed or canceled one's too,
+// by the same rules.
 //
 // An entry is prunable only when ALL hold: its work item's aihub state is
 // terminal (a live capsule: wrapped only); its newest change is older than
@@ -22,9 +24,9 @@
 import { existsSync, lstatSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { AihubClient } from '@polyforge/hub';
-import { CapsuleJSON, DirArtifacts, CapsuleIdentity as Identity, projectOfRef } from '@polyforge/contract/host';
+import { CapsuleJSON, DirArtifacts, DirRepos, CapsuleIdentity as Identity, projectOfRef } from '@polyforge/contract/host';
 import { decode, wistatus } from '../../../../contract/index.ts';
-import { unpushedWork } from '@polyforge/workspace';
+import { removeRepos, unpushedWork } from '@polyforge/workspace';
 import { missing, pathError, readDir, walkDir } from './gofs.ts';
 import { ownsCapsule, proxyClient, type DoctorRun } from './ladder.ts';
 import { probeGit } from './proc.ts';
@@ -325,10 +327,11 @@ export function liveJobs(r: DoctorRun): Set<string> {
 /**
  * Go capsuleRetentionCheck: every class's count, the size of the
  * reclaimable and retired ones and, with --prune-capsules, slims or removes
- * those.
+ * those; with --prune-repos, removes the old terminal ones' repos/.
  */
 export async function capsuleRetentionCheck(r: DoctorRun, dataDir: string, now: Date): Promise<Row> {
   const nowMs = now.getTime();
+  const git = (dir: string, ...args: string[]) => probeGit(r.env, dir, ...args);
   const { dirs, errs } = scanRetainedDirs(dataDir, r.present, (ws, p) => ownsCapsule(r, ws, p));
   const live = liveJobs(r);
   const classes: string[] = new Array(dirs.length).fill('');
@@ -344,16 +347,20 @@ export async function capsuleRetentionCheck(r: DoctorRun, dataDir: string, now: 
   });
   let states = new Map<string, string>();
   if (r.reachOK && owners.length > 0) states = await workItemStates(proxyClient(r), r.cfg.mapping.projects(), owners);
+  const holdsRepos = (d: RetainedDir) => d.capsule && existsSync(join(d.path, DirRepos));
+  const oldRepos: RetainedDir[] = [];
   for (let i = 0; i < dirs.length; i++) {
     if (classes[i] !== '') continue;
     let d = dirs[i]!;
     const state = states.get(d.wi) ?? '';
-    if (prunableOwner(d, state)) {
+    const reposGo = r.pruneRepos && r.sockOK && terminalState(state) && holdsRepos(d);
+    if (prunableOwner(d, state) || reposGo) {
       d.slim = d.capsule && state === wistatus.StatusDone;
       d = gitdirsSeams.measureEntry(d); // only an entry a prune may act on is walked
       dirs[i] = d;
     }
     classes[i] = classifyRetained(d, state, live, nowMs);
+    if (reposGo && keepLocally(d, live, nowMs) === null) oldRepos.push(d);
   }
   // a prune must not delete work no remote carries: such a capsule is kept,
   // and so are the work item's git dirs
@@ -362,7 +369,7 @@ export async function capsuleRetentionCheck(r: DoctorRun, dataDir: string, now: 
   for (let i = 0; i < dirs.length; i++) {
     if (classes[i] !== retReclaimable && classes[i] !== retRetired) continue;
     const d = dirs[i]!;
-    const reason = await unpushedWork(d.path, (dir, ...args) => probeGit(r.env, dir, ...args));
+    const reason = await unpushedWork(d.path, git);
     if (reason !== '') {
       classes[i] = retRetained;
       keptScene.set(d.wi, reason);
@@ -400,7 +407,7 @@ export async function capsuleRetentionCheck(r: DoctorRun, dataDir: string, now: 
   const allErrs = [...errs];
   if (doomed.length > 0 && !r.pruneCapsules) {
     status = 'warn';
-    detail += '; `pf doctor --prune-capsules` slims or removes the reclaimable and retired ones (nothing was deleted)';
+    detail += '; `pf doctor --prune-capsules` slims or removes the reclaimable and retired ones' + (r.pruneRepos ? '' : ' (nothing was deleted)');
   } else if (doomed.length > 0 && !r.sockOK) {
     status = 'warn';
     detail += `; nothing pruned: the daemon does not answer GET /status, so its live jobs are unknown — ${startStation} and re-run`;
@@ -428,6 +435,25 @@ export async function capsuleRetentionCheck(r: DoctorRun, dataDir: string, now: 
     if (slimmed.length > 0) detail += `; slimmed ${slimmed.length} to artifacts/ + capsule.json: ${slimmed.join('; ')}`;
   } else if (r.pruneCapsules) {
     detail += '; nothing to prune';
+  }
+  if (r.pruneRepos) {
+    const cleared: string[] = [];
+    const held: string[] = [];
+    for (const d of oldRepos.filter(holdsRepos)) { // a capsule prune can have taken it already
+      const reason = await unpushedWork(d.path, git);
+      if (reason !== '') {
+        held.push(`${d.path} (${reason})`);
+        continue;
+      }
+      try {
+        await removeRepos(d.path);
+        cleared.push(d.path);
+      } catch (e) {
+        allErrs.push(`${d.path}: ${(e as Error).message}`);
+      }
+    }
+    detail += cleared.length > 0 ? `; repositories removed from ${cleared.length}: ${cleared.join('; ')}` : '; no repositories to remove';
+    if (held.length > 0) detail += '; repositories kept: ' + held.join('; ');
   }
   const links = r.pruneCapsules && r.sockOK ? pruneCapsuleLinks(dataDir, live) : [];
   if (links.length > 0) detail += '; links to missing capsules removed: ' + links.join('; ');
