@@ -14,7 +14,8 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
   the WebView keeps its size under it, and the page hears the height the keyboard ends at once, as it starts to move
   (`imeAnimationTarget`; 0 when it goes), and slides its composer there. A page that does not call it has the WebView
   padded by the keyboard on every frame, and the bar's height as far as the keyboard leaves it. The WebView itself
-  never sees the keyboard's inset (`WebShell`): from M139 on it would shrink its visual viewport by it once more.
+  never sees the keyboard's inset nor the bar's (`WebShell`): from M139 on it would shrink its visual viewport by the
+  one, from M144 on hand the page the other as its safe area, once more.
 - **Saving, sharing, the clipboard (dev.30 M-BRIDGE, owner Q3)**: the bridge's `saveFile` / `share` stream a file to
   the shell as a header, ArrayBuffer messages (≤ 256 KiB) and an end (`Transfers`, `SavePolicy.kt`); a host route
   (the active origin's `/api/` only) is read by the page itself, with its own login and way to the host, so the shell

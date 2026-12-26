@@ -9,7 +9,7 @@ import { openPhoneApp, fromDrawer, phoneReset, tool } from './phone-fixture.ts';
 import { permissionView } from './permission-views.ts';
 import { installRenderHook, longHistory } from './render-counts.ts';
 import type { Row } from './render-counts.ts';
-import { cardOf, composer as ticketComposer, longHistory as longTicket, queueCard, queueWorld, toQueue, world } from './run-world.ts';
+import { broadcast, cardOf, composer as ticketComposer, conversation, longHistory as longTicket, queueCard, queueWorld, toQueue, world } from './run-world.ts';
 
 test.describe.configure({ timeout: 60_000 });
 
@@ -321,6 +321,39 @@ test('a ticket\'s conversation with its butler slides the same @phone-390-only',
   const open = await slide(page, keyboard, { ...parts, mark: '.run-conv .session-message' });
   smooth(open, true);
   together(open);
+  // What the page says meanwhile shows above the keyboard.
+  await ticketComposer(page).fill('先停一下');
+  await page.locator('.run-conv').getByRole('button', { name: '发送', exact: true }).click();
+  await clear(page, page.locator('.desktop-toast').first());
+  // The butler starts again under what is being typed: the box is gone, the keyboard goes, and the page has its bottom back.
+  const { rows } = world({ wi: 'wi_a', waiting: true, ticket: { state: 'starting' } });
+  await page.route('**/api/butler?wi=*', route => route.fulfill({ json: { rows, handoverThreshold: 1 } }));
+  await broadcast(page);
+  await expect(conversation(page).getByText('正在启动票管家…')).toBeVisible();
+  await say(page, 0);
+  await atRest(page);
+});
+
+/** The page is laid out without a keyboard, down to the navigation bar's strip. */
+async function atRest(page: Page) {
+  const root = (name: string) => page.evaluate(name => document.documentElement.style.getPropertyValue(name), name);
+  await expect.poll(() => root('--pf-keyboard-inset')).toBe('0px');
+  expect(await root('--pf-app-inset-bottom')).toBe(`${bar}px`);
+  await expect(page.locator('.app-shell')).toHaveCSS('padding-bottom', `${bar}px`);
+  await expect(page.locator('[data-sliding]')).toHaveCount(0);
+}
+
+test('the command palette stands on the composer when the keyboard goes from under it @phone-390-only', async ({ page }) => {
+  await openSession(page, turns(60));
+  await slide(page, keyboard, session);
+  await field(page).fill('/');
+  const menu = page.locator('.composer-menu[data-menu="slash"]'), form = page.locator('form.session-composer');
+  await expect(menu).toBeVisible();
+  const gap = async () => { const [box, below] = [(await menu.boundingBox())!, (await form.boundingBox())!]; return Math.round(below.y - box.y - box.height); };
+  expect(await gap()).toBe(6);
+  await say(page, 0);
+  await atRest(page);
+  await expect.poll(gap).toBe(6);
 });
 
 test('团队消息 slides the same, without the navigation bar\'s strip over the keyboard @phone-390-only', async ({ page }) => {
@@ -345,6 +378,19 @@ test('团队消息 slides the same, without the navigation bar\'s strip over the
   smooth(close, false);
   together(close);
   expect(close.after).toEqual(open.before);
+  // A finger has moved in the list, which no longer keeps itself at its end: the slide does.
+  await page.locator('.team-messages-stream').dispatchEvent('pointerdown');
+  const touched = await slide(page, keyboard, parts);
+  smooth(touched, true);
+  together(touched);
+  expect(touched.rest.under).toBeLessThanOrEqual(1);
+  // Back to the contacts from under the keyboard: it goes, and the page has its bottom back.
+  await panel.getByRole('button', { name: '← 消息列表' }).click();
+  await say(page, 0);
+  await atRest(page);
+  await panel.getByRole('button', { name: /^周遥/ }).click();
+  await panel.getByRole('textbox', { name: '给 周遥 的消息' }).focus();
+  await page.waitForTimeout(700);
   // The panel closed with its keyboard: its slide goes with it, and the page still has its bottom back.
   await slide(page, keyboard, parts);
   await page.evaluate(() => {
@@ -352,11 +398,50 @@ test('团队消息 slides the same, without the navigation bar\'s strip over the
     (window as unknown as App).polyforgeAndroid.onmessage({ data: JSON.stringify({ t: 'keyboard', height: 0 }) });
   });
   await expect(panel).toBeHidden();
-  const root = (name: string) => page.evaluate(name => document.documentElement.style.getPropertyValue(name), name);
-  await expect.poll(() => root('--pf-keyboard-inset')).toBe('0px');
-  expect(await root('--pf-app-inset-bottom')).toBe(`${bar}px`);
-  await expect(page.locator('.app-shell')).toHaveCSS('padding-bottom', `${bar}px`);
-  await expect(page.locator('[data-sliding]')).toHaveCount(0);
+  await atRest(page);
+});
+
+test('「选会话处理」 fits above the keyboard, its last button too @phone-390-only', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const round = { id: 'msg-1', title: '先做第 1、3 块', state: 'pending', lastId: 'msg-1-1', lastAt: '2026-12-23T10:00:00Z',
+    from: { mine: true, agent: 'butler', wi: 'wi_640', workItem: 'polyforge#640' }, to: { mine: true } };
+  const group = (rows: object[]) => ({ total: rows.length, rows });
+  await page.route('**/api/agent-rounds?*', route => route.fulfill({ json: { missing: [], hubs: [], notices: [],
+    groups: { pending: group([round]), away: group([]), local: group([]), done: group([]) } } }));
+  await page.route('**/api/agent-rounds/msg-1*', route => route.fulfill({ json: { letters: [{ id: 'msg-1-1', text: '先做哪一块？', at: round.lastAt, from: round.from }] } }));
+  await openPhoneApp(page, { ...phoneReset, sessions: Array.from({ length: 16 }, (_, n) => ({ id: `more-${n}`, name: `会话 ${n}`, cwd: '/fixture/work' })) });
+  await tool(page, '团队消息').click();
+  const panel = page.getByRole('complementary', { name: '团队消息', exact: true });
+  await panel.getByRole('tab', { name: /^Agent/ }).click();
+  await panel.locator('.agent-group .team-messages-row').first().click();
+  await panel.getByRole('button', { name: '选会话处理', exact: true }).click();
+  const popover = page.locator('.session-pick:popover-open');
+  await popover.getByRole('searchbox').or(popover.getByLabel('搜索会话')).first().focus();
+  await covered(page, popover);
+  await say(page, keyboard);
+  await clear(page, popover);
+  await clear(page, popover.getByRole('button', { name: /新建会话/ }));
+});
+
+test('a dialog opened from over the keyboard glides down after it, without a jump @phone-390-only', async ({ page }) => {
+  await openSession(page, turns(60));
+  await slide(page, keyboard, session);
+  await page.getByRole('button', { name: '反馈', exact: true }).click();
+  const dialog = page.locator('.desktop-dialog[open]');
+  await expect(dialog).toBeVisible();
+  // As one that has only buttons: the field in the page lost the focus, and nothing took it for the keyboard.
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  const tops = await dialog.evaluate(async element => {
+    const tops: number[] = [];
+    (window as unknown as App).polyforgeAndroid.onmessage({ data: JSON.stringify({ t: 'keyboard', height: 0 }) });
+    for (const from = performance.now(); performance.now() - from < 900;) {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      tops.push(element.getBoundingClientRect().top);
+    }
+    return tops;
+  });
+  expect(tops.at(-1)! - tops[0]!).toBeGreaterThan(20);
+  expect(new Set(tops.map(Math.round)).size, 'places on the way').toBeGreaterThan(5);
 });
 
 test('in a browser 18 heights of the keyboard render no message of a 480-message session, and scroll the field in once @phone-390-only', async ({ page }) => {

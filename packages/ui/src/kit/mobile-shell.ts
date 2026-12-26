@@ -317,13 +317,15 @@ function slideKeyboard(app: Bridge, win: Window, root: HTMLElement) {
       tell();
     }
     block = next;
-    if (!block || !shown(block)) {
+    const part = block?.querySelector<HTMLElement>('[data-slide="list"]');
+    // Gone from the screen, or its chat is: 「← 消息列表」, a butler starting again.
+    if (!block || !part || !shown(part)) {
+      stop();
       laid = height;
       tell();
       settle();
       return;
     }
-    const part = block.querySelector<HTMLElement>('[data-slide="list"]')!;
     const list = part.firstElementChild!;
     const foot = block.querySelector<HTMLElement>('[data-slide="input"]')!;
     if (height < laid) {
@@ -350,7 +352,10 @@ function slideKeyboard(app: Bridge, win: Window, root: HTMLElement) {
       lay(height);
       if (scroll) list.scrollTop = top;
       settle();
-      telling = win.setTimeout(tell, 50);
+      telling = win.setTimeout(() => {
+        tell();
+        settle();
+      }, 50);
     }, () => {
       // Turned round midway, the next slide has it; else the block went away (its panel was closed).
       if (mine !== turn) return;

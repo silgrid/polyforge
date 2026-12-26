@@ -143,10 +143,11 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
     }
 
     init {
-        // From M139 on a WebView shrinks its visual viewport by a keyboard over it. The page has the keyboard from the
-        // shell already, as the padding under the WebView or as its height (PageEdge): it must not come twice.
+        // From M139 on a WebView shrinks its visual viewport by a keyboard over it, from M144 on it hands the page the
+        // navigation bar as its safe area. The page has both from the shell already, as the padding under the WebView or
+        // as their heights (PageEdge): they must not come twice.
         ViewCompat.setOnApplyWindowInsetsListener(container) { _, insets ->
-            WindowInsetsCompat.Builder(insets).setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE).build()
+            WindowInsetsCompat.Builder(insets).setInsets(WindowInsetsCompat.Type.ime() or WindowInsetsCompat.Type.navigationBars(), Insets.NONE).build()
         }
         create()
     }
