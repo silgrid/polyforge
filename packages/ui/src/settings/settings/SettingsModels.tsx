@@ -348,13 +348,14 @@ export function SettingsModels({ props, active, harness: initial, place, account
   const piKeys = harness === 'pi' && <PiAuthorizations authorizations={props.piAuthorizations} loading={modelRead?.loading || (!phone && authRows.length > 0)}
     onUpdate={!disabled ? setProviderKey : undefined} />;
   const addKey = harness === 'pi' && <AddProviderKey disabled={disabled} authorizations={props.piAuthorizations} onSave={setProviderKey} />;
+  const addGateway = hasGateway ? <p className="pf-set-row pf-settings-muted">API 网关只支持一个，要换就改现有的，或先删掉它。</p> : addConnectionForm;
   const connections = (use?: ConnectionUse, addAccount?: ReactNode) => phone ? <>
     {piKeys}{addKey && <SettingBlock>{addKey}</SettingBlock>}
     {connectionCards(use).map(card => <SettingBlock key={card.key}>{card}</SettingBlock>)}
-    {!anti && (addAccount || !hasGateway) && <SettingBlock>{addAccount}{!hasGateway && addConnectionForm}</SettingBlock>}
+    {!anti && <SettingBlock>{addAccount}{addGateway}</SettingBlock>}
   </> : !anti && <>
     {(piKeys || hasGateway) && <ScrollList>{piKeys}{connectionCards(use)}</ScrollList>}
-    {(addAccount || !hasGateway) && <div className="pf-add-bar">{addAccount}{addKey}{!hasGateway && addConnectionForm}</div>}
+    <div className="pf-add-bar">{addAccount}{addKey}{addGateway}</div>
   </>;
   // A desktop shows one connection's models at a time, the harness's own catalog after them.
   const groups = [...configuredGroups.map(({ connection, managedPi, models }) => ({ id: connection.id, name: connection.name, managedPi, models: models as DesktopModel[] })),

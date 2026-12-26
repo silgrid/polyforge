@@ -59,8 +59,11 @@ export async function serveAccounts(page: Page, { harness = 'claude', rows = [ma
   expect((await page.request.post('/__fixture/reset', { data: { harnesses: { pi: { state: 'ready', version: '1.0.0' },
     claude: { state: 'ready', version: '2.1.355' }, ...(harness === 'antigravity' && { antigravity: { state: 'ready', version: '1.6.4' } }) } } })).ok()).toBe(true);
   await page.clock.setFixedTime(now);
-  await page.route('**/api/settings/connections', route => route.fulfill({ json: { connections: gateway && !gateway.manual ? [
-    { ...connection, name: gateway.name, ...(!ready && { hasApiKey: false, status: { label: '原生配置已变更', tone: 'amber' } }) }] : [] } }));
+  await page.route('**/api/settings/connections', route => {
+    if (route.request().method() === 'POST' && route.request().postDataJSON().action === 'remove') gateway = undefined;
+    return route.fulfill({ json: { connections: gateway && !gateway.manual ? [
+      { ...connection, name: gateway.name, ...(!ready && { hasApiKey: false, status: { label: '原生配置已变更', tone: 'amber' } }) }] : [] } });
+  });
   await page.route(`**/api/settings/accounts/${harness}`, route => route.fulfill({ json: answer() }));
   await page.route(`**/api/settings/accounts/${harness}/sign-in?*`, route => route.fulfill({ json: running }));
   await page.route(`**/api/settings/accounts/${harness}/sign-in`, route => {
@@ -100,6 +103,19 @@ export async function expectApart(auth: Locator, rows: string[]) {
   const gap = await auth.evaluate(node => parseFloat(getComputedStyle(node).marginBottom));
   expect(gap).toBeGreaterThanOrEqual(20);
   expect(Math.abs(lower.y - upper.y - upper.height - gap)).toBeLessThanOrEqual(1);
+}
+
+/** With a gateway a line saying so stands where 添加连接 does without; the gateway deleted, 添加连接 is back. */
+export async function expectOneGateway(auth: Locator) {
+  const page = auth.page();
+  const only = auth.getByText('API 网关只支持一个，要换就改现有的，或先删掉它。', { exact: true });
+  const add = auth.getByRole('button', { name: '添加连接', exact: true });
+  await expect(only).toBeVisible({ timeout: 20_000 });
+  await expect(add).toHaveCount(0);
+  await auth.getByRole('button', { name: '删除连接 团队网关', exact: true }).click();
+  await page.getByRole('dialog', { name: '删除连接 团队网关？' }).getByRole('button', { name: '删除', exact: true }).click();
+  await expect(add).toBeVisible({ timeout: 20_000 });
+  await expect(only).toHaveCount(0);
 }
 
 /** Signs in to the host and opens 设置 › Harness › `harness`; answers with its 授权状态 card. */
