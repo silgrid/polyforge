@@ -17,6 +17,7 @@ export function keepLoadedHistory(previous: History, tail: History): History {
     messages: [...kept.messages, ...tail.messages],
     tools: [...kept.tools, ...tail.tools],
     notices: [...kept.notices ?? [], ...tail.notices ?? []],
+    ...(tail.turns && { turns: tail.turns }),
   };
 }
 
@@ -34,6 +35,7 @@ export function joinEarlier(page: History, shown: History, before: string): Hist
     messages: [...earlier.messages, ...shown.messages],
     tools: [...earlier.tools, ...shown.tools],
     notices: [...earlier.notices ?? [], ...shown.notices ?? []],
+    ...(shown.turns && { turns: shown.turns }),
   };
 }
 
@@ -65,6 +67,7 @@ export function keepWake(previous: History, heard: readonly HeardRow[], tail: Hi
     tools: [...kept.tools, ...tools, ...tail.tools],
     notices: [...kept.notices ?? [], ...tail.notices ?? []],
     hasMore: from > 0 || previous.hasMore, before: from > 0 ? previous.entryIds[from] : previous.before,
+    ...(tail.turns && { turns: tail.turns }),
   };
 }
 
@@ -125,10 +128,12 @@ function wakeStart({ entryIds, messages, tools, notices = [] }: History): number
   return start;
 }
 
-/** The history before row `entryId` (「从此处编辑」 shows the session as it continues). */
+/** The history before row `entryId` (「从此处编辑」 shows the session as it continues); a message the host has not listed yet cuts no turn. */
 export function historyBefore(history: History, entryId: string): History {
   const at = history.entryIds.indexOf(entryId);
-  return at < 0 ? history : { ...history, ...keepRows(history, at) };
+  if (at < 0) return history;
+  const turn = history.turns?.findIndex(item => item.entryId === entryId) ?? -1;
+  return { ...history, ...keepRows(history, at), ...(turn >= 0 && { turns: history.turns!.slice(0, turn) }) };
 }
 
 /** Rows `from` to `end` of `history`, each message, call and notice as its own object; a message without a row goes. */

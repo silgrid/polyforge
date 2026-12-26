@@ -237,6 +237,10 @@
   height: 7px;
 }
 
+.session-turn-rail button[aria-busy='true']::after {
+  animation: session-working-pulse 1.2s ease-in-out infinite;
+}
+
 .session-message {
   display: flex;
   align-items: flex-start;
@@ -2310,7 +2314,8 @@
   }
 
   .history-skeleton span,
-  .session-thinking[data-live] .session-thinking-toggle > span {
+  .session-thinking[data-live] .session-thinking-toggle > span,
+  .session-turn-rail button[aria-busy='true']::after {
     animation: none;
   }
 

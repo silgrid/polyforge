@@ -1,0 +1,128 @@
+// carries: packages/ui/src/session/TurnRail.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-history.ts, packages/ui/src/session/session-view.css, packages/ui/src/session/connection/index.ts, packages/contract/src/wire/client/page-client.ts
+// Shared by session-turn-list.spec.ts (desktop) and mobile-session-turn-list.spec.ts (phones): a session of 40 turns of 12
+// rows, of which the page reads the latest 20 rows first. The host lists every turn, so the rail (「会话轮次」) has them all
+// from the start, the same on both, and a marker of a turn not loaded reads back to it.
+import { expect as quick } from '@playwright/test';
+import type { APIRequestContext, Page, Route } from '@playwright/test';
+import { emit, open } from './session-quiet.ts';
+import type { Row } from './session-quiet.ts';
+import { rail } from './turn-rail.ts';
+
+const expect = quick.configure({ timeout: 20_000 });
+export const id = 'seed-pi';
+export const count = 40;
+const perTurn = 12;
+/** The history row of turn `n`'s message. */
+export const rowOf = (n: number) => `row-${(n - 1) * perTurn}`;
+
+const words = (value: string) => [{ type: 'text', text: value }];
+const picture = { type: 'image', omitted: 'too-large' };
+const long = '第 5 问很长：'.padEnd(400, '把每一处都查一遍');
+const asked = (n: number) => n === 5 ? words(long) : n === 7 ? [picture] : words(`第 ${n} 问，查第 ${n} 处`);
+/** What each marker says, from what was asked. */
+export const labels = Array.from({ length: count }, (_, index) => {
+  const n = index + 1;
+  return n === 5 ? `第 5 轮：${long.slice(0, 71)}…` : n === 7 ? '第 7 轮' : `第 ${n} 轮：第 ${n} 问，查第 ${n} 处`;
+});
+
+const call = (n: number, k: number) => ({ type: 'tool', toolKey: `00000000-0000-4000-8000-${String(n * 100 + k).padStart(12, '0')}`,
+  toolName: 'Read', args: { file_path: `part-${n}-${k}.md` }, ended: true, isError: false, output: 'ok' });
+/** A turn's rows: its message, ten calls and an answer taller than the screen (`short`: of one line). */
+const turn = (n: number, short: boolean): Row[] => [{ role: 'user', content: asked(n) }, ...Array.from({ length: perTurn - 2 }, (_, k) => call(n, k)),
+  { role: 'assistant', content: words(short ? `第 ${n} 答` : Array.from({ length: 40 }, (_, k) => `第 ${n} 答第 ${k + 1} 段`).join('\n\n')) }]
+  .map((row, index) => [`row-${(n - 1) * perTurn + index}`, row]);
+
+/** The host: `rows` as its history now, `mode` how it answers an earlier page, `requests` the earlier pages asked for. */
+export async function host(page: Page, { shortEnd = 0 } = {}) {
+  const state = { rows: Array.from({ length: count }, (_, n) => turn(n + 1, n >= count - shortEnd)).flat(),
+    mode: 'answer' as 'answer' | 'hold' | 'fail', requests: [] as string[], held: [] as Route[], reads: 0 };
+  const answer = (route: Route) => {
+    const { searchParams: query } = new URL(route.request().url());
+    const { rows } = state, before = query.get('before'), from = query.get('from');
+    const end = before ? rows.findIndex(([entry]) => entry === before) : rows.length;
+    const start = from ? rows.findIndex(([entry]) => entry === from) : Math.max(0, end - Number(query.get('tail')));
+    const page = rows.slice(start, end);
+    if (!before) state.reads++;
+    return route.fulfill({ json: { sessionId: id, ...(before ? { before } : {}),
+      context: { messages: page.map(([, row]) => row), entryIds: page.map(([entry]) => entry), hasMore: start > 0, oldestEntryId: page[0]?.[0] },
+      ...(before ? {} : { turns: rows.flatMap(([entryId, row]) => row.role !== 'user' ? []
+        : [{ entryId, text: (row.content as { text?: string }[]).map(block => block.text ?? '').join('\n').slice(0, 300) }]) }) } });
+  };
+  await page.route(new RegExp(`/api/sessions/${id}(?:/context)?\\?`), route => {
+    const url = new URL(route.request().url());
+    if (!url.pathname.endsWith('/context')) return answer(route);
+    state.requests.push(url.search);
+    if (state.mode === 'hold') return void state.held.push(route);
+    if (state.mode === 'fail') return route.fulfill({ status: 500, json: { error: '历史文件读不出来' } });
+    return answer(route);
+  });
+  return { state, async release() {
+    state.mode = 'answer';
+    for (const route of state.held.splice(0)) await answer(route);
+  } };
+}
+
+export const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
+export const markers = (page: Page) => rail(page).getByRole('button');
+export const marker = (page: Page, n: number) => markers(page).nth(n - 1);
+export const message = (page: Page, n: number) => thread(page).locator(`[data-message-key="entry-${rowOf(n)}"]`);
+
+/** Opens the session on a host of its own (`running`: with a turn at work), its latest turn's answer shown. */
+export async function openList(page: Page, request: APIRequestContext, { running = false, shortEnd = 0 } = {}) {
+  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+  const history = await host(page, { shortEnd });
+  if (running) await emit(request, id, { type: 'agent_start' });
+  await open(page, /^Pi 历史/);
+  await expect(message(page, count)).toBeAttached();
+  return history;
+}
+
+/** The rail has `all` in order, turn `n`'s marker the only big one. */
+export async function expectRail(page: Page, n: number, all: readonly string[] = labels) {
+  await expect.poll(() => markers(page).evaluateAll(items => items.map(item => item.getAttribute('aria-label')))).toEqual(all);
+  await expectBig(page, n);
+  expect(await markers(page).evaluateAll(items => items.map(item => item.getAttribute('title')))).toEqual(all);
+}
+async function expectBig(page: Page, n: number) {
+  await expect.poll(() => markers(page).evaluateAll(items => items.flatMap((item, index) => item.hasAttribute('aria-current') ? [index + 1] : [])),
+    { message: `turn ${n} is the big one` }).toEqual([n]);
+}
+/** Turn `n`'s marker is the only big one, and in view. */
+export async function expectCurrent(page: Page, n: number) {
+  await expectBig(page, n);
+  const [box, frame] = [(await marker(page, n).boundingBox())!, (await rail(page).boundingBox())!];
+  expect(box.y).toBeGreaterThanOrEqual(frame.y - 0.5);
+  expect(box.y + box.height).toBeLessThanOrEqual(frame.y + frame.height + 0.5);
+}
+/** How far turn `n`'s message starts under the thread's top. */
+export const under = (page: Page, n: number) => message(page, n).evaluate(el =>
+  Math.round(el.getBoundingClientRect().top - el.closest('.session-thread')!.getBoundingClientRect().top) + 0);
+/** Turn `n`'s message stands at the thread's top, the 2 px frame around it whole. */
+export const atTop = (page: Page, n: number) => expect.poll(async () => Math.abs(await under(page, n) - 4), { message: `turn ${n} at the top` }).toBeLessThanOrEqual(1);
+/** The thread shows turn `n` as a click on its marker leaves it: at the top, focused, marked, its marker the big one. */
+export async function expectJumped(page: Page, n: number) {
+  await expect(message(page, n)).toBeFocused();
+  await atTop(page, n);
+  await expect(thread(page).locator('[data-selected]')).toHaveCount(1);
+  await expect(message(page, n)).toHaveAttribute('data-selected', 'true');
+  await expectCurrent(page, n);
+}
+export const settle = (page: Page) => page.evaluate(() => new Promise<void>(done => {
+  let frames = 5;
+  const next = () => frames-- ? requestAnimationFrame(next) : done();
+  next();
+}));
+
+/** A press on the marker of a turn not loaded: the marker says it is read, one request goes, and the thread ends at the turn. */
+export async function jumpToUnloaded(page: Page, { state, release }: Awaited<ReturnType<typeof openList>>) {
+  state.mode = 'hold';
+  await marker(page, 3).click();
+  await expect(marker(page, 3)).toHaveAttribute('aria-busy', 'true');
+  for (const name of ['aria-label', 'title']) await expect(marker(page, 3)).toHaveAttribute(name, `${labels[2]}（正在读取…）`);
+  await marker(page, 3).click();
+  await expect.poll(() => state.requests).toEqual([`?tail=50&before=row-460&from=${rowOf(3)}`]);
+  await release();
+  await expectJumped(page, 3);
+  await expectRail(page, 3);
+  expect(state.requests.filter(search => search.includes('from='))).toHaveLength(1);
+}

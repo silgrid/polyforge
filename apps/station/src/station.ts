@@ -933,9 +933,11 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     const contextRoute = operation.path.endsWith('/context');
     if (!store.sessions.has(id)) throw new HttpError(404, 'Session not found.');
     const before = contextRoute ? url.searchParams.get('before') : undefined;
+    const from = contextRoute ? url.searchParams.get('from') ?? undefined : undefined;
     const tail = Number(url.searchParams.get('tail') ?? '50');
-    if ((contextRoute && !validId(before)) || !Number.isInteger(tail) || tail < 1 || tail > 200) throw new HttpError(400, 'Invalid history page.');
-    return compressedJson(req, res, 200, { sessionId: id, before, context: store.history(id, tail, before ?? undefined) });
+    if ((contextRoute && !validId(before)) || (from !== undefined && !validId(from)) || !Number.isInteger(tail) || tail < 1 || tail > 200) throw new HttpError(400, 'Invalid history page.');
+    return compressedJson(req, res, 200, { sessionId: id, before, context: store.history(id, tail, before ?? undefined, from),
+      ...(contextRoute ? {} : { turns: store.turns(id) }) });
   }
 
   async function agent(call: PageCall) {

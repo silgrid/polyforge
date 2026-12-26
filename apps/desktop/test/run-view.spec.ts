@@ -1282,6 +1282,48 @@ test('票管家和步骤会话: 被完成通知唤醒后的过程收成一行，
   await shot(page, 'WAKE_SHOTS', '步骤浮框');
 });
 
+test('票管家会话和步骤记录: 没加载的轮次只写第几轮，点了再读', async ({ page }) => {
+  const patient = expect.configure({ timeout: 20_000 });
+  const say = (role: string, text: string, more = {}) => ({ role, content: [{ type: 'text', text }], ...more });
+  const input = (id: string, words: string) => say('user', letterText({ id, from: `session:${reviewer}`, source: 'step' }, words), { requestId: id });
+  const rows = [say('user', `wi_run473 · build@1\n\n主机派发的说明原文\n\n${addresses}`), say('assistant', '开工。'), input('m-1', '缺一条测试，已退回。'),
+    ...Array.from({ length: 60 }, (_, n) => say('assistant', `第 ${n} 段`)), input('m-2', '测试补上了。'),
+    // Taller than the pane: no earlier page is read by itself.
+    say('assistant', '收到。\n\n'.repeat(80))];
+  const starts: string[] = [];
+  await routeWorkItem(page);
+  await resetHost(page, { rows: rowsWith(), runs: { wi_run473: { ...defaultRun(), members: { agents: { review: reviewer }, butler: 'ticket-butler-473' } } } });
+  for (const session of ['ticket-butler-473', 'step-review']) {
+    await page.route(new RegExp(`/api/sessions/${session}(?:/context)?\\?`), route => {
+      const { searchParams: query } = new URL(route.request().url()), before = query.get('before'), from = query.get('from');
+      if (from) starts.push(`${session} ${from}`);
+      const end = before ? Number(before.slice(1)) : rows.length, start = from ? Number(from.slice(1)) : Math.max(0, end - Number(query.get('tail')));
+      return route.fulfill({ json: { sessionId: session, ...(before ? { before } : {}), context: { hasMore: start > 0, oldestEntryId: `m${start}`,
+        entryIds: rows.slice(start, end).map((_, n) => `m${start + n}`), messages: rows.slice(start, end) },
+      ...(before ? {} : { turns: rows.flatMap((row, n) => row.role === 'user' ? [{ entryId: `m${n}`, text: row.content[0]!.text.slice(0, 300) }] : []) }) } });
+    });
+  }
+  await connect(page);
+  const check = async (root: Locator, session: string) => {
+    const markers = root.getByRole('navigation', { name: '会话轮次' }).getByRole('button');
+    const said = () => markers.evaluateAll(items => items.map(item => [item.getAttribute('aria-label'), item.getAttribute('title')]));
+    const twice = (...labels: string[]) => labels.map(label => [label, label]);
+    await patient.poll(said).toEqual(twice('第 1 轮', '第 2 轮', '第 3 轮：审查：测试补上了。'));
+    await markers.nth(1).click();
+    await patient(markers.nth(1)).toHaveAttribute('aria-current', 'location');
+    await patient(from(root, '审查').first()).toBeFocused();
+    expect(starts).toContain(`${session} m2`);
+    // A page before it may follow by itself: what it holds is named too.
+    await patient.poll(async () => (await said()).slice(1)).toEqual(twice('第 2 轮：审查：缺一条测试，已退回。', '第 3 轮：审查：测试补上了。'));
+    await markers.nth(0).click();
+    await patient.poll(async () => (await said())[0]![0]).toMatch(/^第 1 轮：系统 · 派发任务：构建 · 第 1 轮：车道改到本地/);
+    await patient(markers).toHaveCount(3);
+  };
+  await check(await openConversation(page), 'ticket-butler-473');
+  await stepCell(page, '审查').click();
+  await check(stepFlyout(page), 'step-review');
+});
+
 test('票管家和步骤会话: 来信或派活开始的 1500 步照原样展开，不自己把历史读完', async ({ page }) => {
   const patient = expect.configure({ timeout: 20_000 });
   const tool = (n: number) => ({ type: 'tool', toolKey: `00000000-0000-4000-8000-${String(5000 + n).padStart(12, '0')}`, toolName: 'Read', args: { file_path: `part-${n}.md` },

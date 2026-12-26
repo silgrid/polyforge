@@ -1,0 +1,189 @@
+// carries: packages/ui/src/session/TurnRail.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-history.ts, packages/ui/src/session/session-view.css, packages/ui/src/session/connection/index.ts, packages/contract/src/wire/client/page-client.ts
+// The turn rail lists the whole session's turns on a desktop (turn-list.ts); mobile-session-turn-list.spec.ts has the phones.
+import { expect as quick, test } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
+import { emit } from './session-quiet.ts';
+import { atTop, count, expectCurrent, expectJumped, expectRail, id, jumpToUnloaded, labels, marker, markers, message, openList, rowOf, settle, thread, under } from './turn-list.ts';
+import { rail } from './turn-rail.ts';
+
+const expect = quick.configure({ timeout: 20_000 });
+test.describe.configure({ timeout: 60_000 });
+
+const words = (role: 'user' | 'assistant', text: string) => ({ role, content: [{ type: 'text', text }] });
+const post = async (request: APIRequestContext, path: string, data: object) => expect((await request.post(`/__fixture/${path}`, { data })).ok()).toBe(true);
+/** Sends `text`, whose echo takes history row `row`. */
+async function send(page: Page, request: APIRequestContext, text: string, row: string) {
+  await post(request, 'prompt-rows', { id, rows: [row] });
+  await page.getByLabel('消息', { exact: true }).fill(text);
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(thread(page).locator(`[data-message-key="entry-${row}"]`)).toBeVisible();
+}
+const scroll = async (page: Page, by: number) => {
+  await thread(page).evaluate((el, by) => { el.scrollTop += by; }, by);
+  await settle(page);
+};
+
+test('the rail lists every turn before they load', async ({ page, request }) => {
+  const { state } = await openList(page, request);
+  await expectRail(page, count);
+  await expectCurrent(page, count);
+  // An earlier page: the same turns under the same numbers.
+  await thread(page).evaluate(el => { el.scrollTop = 0; });
+  await expect(message(page, 36)).toBeAttached();
+  expect(state.requests[0]).toBe('?tail=50&before=row-460');
+  await expect.poll(() => markers(page).evaluateAll(items => items.map(item => item.getAttribute('aria-label')))).toEqual(labels);
+  // A new turn is one more marker before the host lists it, and the same one once a read does.
+  await page.getByRole('button', { name: '回到最新消息', exact: true }).click();
+  await expect.poll(() => thread(page).evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(2);
+  await send(page, request, '再查一处', 'row-480');
+  const more = [...labels, '第 41 轮：再查一处'];
+  await expectRail(page, 41, more);
+  await expectCurrent(page, 41);
+  state.rows.push(['row-480', words('user', '再查一处')], ['row-481', words('assistant', '查完了')]);
+  const { reads } = state;
+  await post(request, 'release', { id, reply: { ...words('assistant', '查完了'), entryId: 'row-481' } });
+  await expect.poll(() => state.reads).toBeGreaterThan(reads);
+  await settle(page);
+  await expectRail(page, 41, more);
+});
+
+test('a marker of an unloaded turn reads up to it and jumps', async ({ page, request }) => {
+  await jumpToUnloaded(page, await openList(page, request));
+});
+
+test('a click while an earlier page is on its way reads up to the turn after it', async ({ page, request }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const { state, release } = await openList(page, request);
+  state.mode = 'hold';
+  await thread(page).evaluate(el => { el.scrollTop = 0; });
+  await expect.poll(() => state.requests).toEqual(['?tail=50&before=row-460']);
+  await marker(page, 3).click();
+  await expect(marker(page, 3)).toHaveAttribute('aria-busy', 'true');
+  expect(await marker(page, 3).evaluate(el => getComputedStyle(el, '::after').animationName)).toBe('none');
+  await release();
+  await expectJumped(page, 3);
+  expect(state.requests.slice(0, 2)).toEqual(['?tail=50&before=row-460', `?tail=50&before=row-410&from=${rowOf(3)}`]);
+});
+
+test('a failed read puts the marker back', async ({ page, request }) => {
+  const { state } = await openList(page, request);
+  state.mode = 'fail';
+  await marker(page, 3).click();
+  await expect(page.getByRole('alert').filter({ hasText: '历史文件读不出来' })).toBeVisible();
+  await expectRail(page, count);
+  await expect(marker(page, 3)).not.toHaveAttribute('aria-busy', 'true');
+  state.mode = 'answer';
+  await marker(page, 3).click();
+  await expectJumped(page, 3);
+});
+
+test('a page that no longer joins puts the marker back', async ({ page, request }) => {
+  const { state, release } = await openList(page, request, { running: true });
+  await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain(id);
+  await settle(page);
+  state.mode = 'hold';
+  await marker(page, 3).click();
+  await expect.poll(() => state.requests).toHaveLength(1);
+  // The turn ends far past the rows shown: the read of the latest ones replaces them.
+  state.rows.push(...Array.from({ length: 80 }, (_, n): [string, Record<string, unknown>] => [`late-${n}`, words('assistant', `后来的第 ${n} 条`)]));
+  await post(request, 'release', { id, reply: { ...words('assistant', '后来的第 79 条'), entryId: 'late-79' } });
+  await expect(message(page, count)).toHaveCount(0);
+  await expect(marker(page, 3)).toHaveAttribute('aria-busy', 'true');
+  await release();
+  await expect(marker(page, 3)).not.toHaveAttribute('aria-busy', 'true');
+  await expectRail(page, count);
+  await expect(message(page, 3)).toHaveCount(0);
+  const asked = () => state.requests.filter(search => search.includes('from='));
+  expect(asked()).toHaveLength(1);
+  await marker(page, 3).click();
+  await expectJumped(page, 3);
+  expect(asked()).toHaveLength(2);
+});
+
+test('a jump during a streamed reply stays', async ({ page, request }) => {
+  const { state } = await openList(page, request);
+  await send(page, request, '再查一处', 'row-480');
+  state.rows.push(['row-480', words('user', '再查一处')]);
+  await expect(thread(page).getByText('流式')).toBeVisible();
+  const add = (n: number) => emit(request, id, { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: `\n\n片段 ${n}` } });
+  await add(0);
+  await expect(thread(page).getByText('片段 0', { exact: true })).toBeInViewport();
+  await marker(page, 3).click();
+  await expectJumped(page, 3);
+  for (let n = 1; n <= 5; n++) {
+    await add(n);
+    await expect(thread(page).getByText(`片段 ${n}`, { exact: true })).toBeAttached();
+    await settle(page);
+    await atTop(page, 3);
+  }
+  await expectCurrent(page, 3);
+});
+
+test('an edit cuts the rail', async ({ page, request }) => {
+  const { state } = await openList(page, request);
+  await marker(page, 38).click();
+  await expectJumped(page, 38);
+  await page.route(new RegExp(`/api/agent/${id}$`), route => {
+    const { editOf, ...body } = route.request().postDataJSON();
+    if (editOf === undefined) return route.fallback();
+    // The host cuts its history with the new turn; the fixture's own rows are not these.
+    expect(editOf).toBe(rowOf(38));
+    state.rows.splice(37 * 12, Infinity, ['row-edited', words('user', '换个问法')]);
+    return route.continue({ postData: JSON.stringify(body) });
+  });
+  await message(page, 38).hover();
+  await message(page, 38).getByRole('button', { name: '从此处编辑' }).click();
+  await send(page, request, '换个问法', 'row-edited');
+  const cut = [...labels.slice(0, 37), '第 38 轮：换个问法'];
+  await expectRail(page, 38, cut);
+  state.rows.push(['row-reply', words('assistant', '好')]);
+  await post(request, 'release', { id, reply: { ...words('assistant', '好'), entryId: 'row-reply' } });
+  await expect(page.locator('.session-state [role=status]')).toHaveText('空闲');
+  await settle(page);
+  await expectRail(page, 38, cut);
+});
+
+test('the big marker follows the reading', async ({ page, request }) => {
+  await openList(page, request);
+  await marker(page, 1).click();
+  await expectJumped(page, 1);
+  await scroll(page, await under(page, 10));
+  await expectCurrent(page, 10);
+  // Within a turn the rail does not change at all.
+  await rail(page).evaluate(el => {
+    const seen = Object.assign(window, { railChanges: 0 });
+    new MutationObserver(changes => { seen.railChanges += changes.length; }).observe(el, { subtree: true, childList: true, attributes: true, characterData: true });
+  });
+  for (let n = 0; n < 5; n++) await scroll(page, 60);
+  expect(await page.evaluate(() => (window as unknown as { railChanges: number }).railChanges)).toBe(0);
+  expect(await under(page, 10)).toBe(-300);
+  await scroll(page, await under(page, 11) - 60);
+  await expectCurrent(page, 10);
+  await scroll(page, 40);
+  await expectCurrent(page, 11);
+  // Only the clicked message is marked, not the ones scrolled past.
+  await expect(thread(page).locator('[data-selected]')).toHaveCount(1);
+  await expect(message(page, 1)).toHaveAttribute('data-selected', 'true');
+  // Left and come back to, the session is where it was, its marker too.
+  const session = (name: RegExp) => page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name });
+  await session(/^Claude 历史/).click();
+  await expect(message(page, 11)).toHaveCount(0);
+  await session(/^Pi 历史/).click();
+  await expect.poll(() => under(page, 11)).toBe(20);
+  await expectCurrent(page, 11);
+  await page.getByRole('button', { name: '回到最新消息', exact: true }).click();
+  await expectCurrent(page, count);
+});
+
+test('a clicked turn near the end stays the big one', async ({ page, request }) => {
+  await openList(page, request, { shortEnd: 3 });
+  await marker(page, 1).click();
+  await expectJumped(page, 1);
+  await marker(page, 39).click();
+  await expect(message(page, 39)).toBeFocused();
+  // The thread ends before turn 39 can reach its top.
+  expect(await under(page, 39)).toBeGreaterThan(40);
+  await settle(page);
+  await expectCurrent(page, 39);
+  await expect(message(page, 39)).toHaveAttribute('data-selected', 'true');
+});

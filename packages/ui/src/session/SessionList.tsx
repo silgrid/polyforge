@@ -1,10 +1,8 @@
-import { useContext, useLayoutEffect } from 'react';
+import { useLayoutEffect } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import type { Message } from '@polyforge/contract';
 import { FileLinkProvider } from '../kit/FileLinks.tsx';
 import { MessageLocks, MessageRow, StreamingMessage } from './SessionMessage.tsx';
-import { TicketWordsContext } from './TicketInput.tsx';
-import { readTicketInput } from './ticket-input.ts';
+import { TurnRail } from './TurnRail.tsx';
 import { WorkingLine } from './TurnActivity.tsx';
 import { HistoryFailure, HistorySkeleton } from './HistorySkeleton.tsx';
 import { AgentDetailContext, SessionTools } from './SessionTools.tsx';
@@ -12,22 +10,19 @@ import { HistoryImageSession } from './HistoryImages.tsx';
 import { SessionRunningDetail } from './SessionRunningDetail.tsx';
 import { WorktreeActionsContext } from './SubagentWorktree.tsx';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
-import { sentAttachments } from '../kit/session-upload.ts';
 import type { useSessionPane } from './useSessionPane.tsx';
 
-import { readingPositions, readPosition, messageKey, excerpt } from './useSessionPane.tsx';
+import { readingPositions, readPosition } from './useSessionPane.tsx';
 
 /** `end`: what the host page adds after the last message; it scrolls with the transcript. */
 export function SessionList({ state, end }: { state: ReturnType<typeof useSessionPane>; end?: ReactNode }) {
   const { transport, session, id, key, cached, history, readFailure, live, arrivals, reply, activity,
     waitingSince, replying, tools, status, loading, paging, pending, paused, setDetail, backgroundAgents, openAgent,
     reveal, setReveal, worktreeActions, setError, fileLinks, turnFailed, refreshing, distant, unseen, setOlderSentinel, api,
-    thread, phone, turnTarget, turnPrefix, rail, positionKey, restoring, follow, scrolled, savePosition, followReply, runtimeModel, ticketInputs, members,
+    thread, phone, turnPrefix, rail, trackTurn, seeking, positionKey, restoring, follow, scrolled, savePosition, followReply, runtimeModel, ticketInputs, members,
     relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streamed, speaking, measureDistance,
     jumpToLatest, messages, pendingMessage, working, turns, detailCard, shownDetail, messageLocks, renderMessage,
-    pendingLine, renderHead, jumpToTurn } = state;
-  const words = useContext(TicketWordsContext);
-  const inputPreview = (message: Message) => { const { who, line } = readTicketInput(message, words, members).at(-1)!; return `${who}：${sentAttachments(line).text}`; };
+    pendingLine, renderHead, goToTurn } = state;
   const ended = Boolean(end) && (!loading || Boolean(cached));
   // It appeared under a reader at the bottom, who stays there; one reading higher up is left where they are.
   useLayoutEffect(() => {
@@ -37,11 +32,15 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
       <div className="session-thread-slide" data-slide="list"><section ref={thread} className="session-thread" aria-label="会话历史" {...(phone ? historyPullUp.handlers : historyPull.handlers)} onScroll={event => {
         const el = event.currentTarget;
         follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        const moved = el.scrollTop !== scrolled.current;
         scrolled.current = el.scrollTop;
         measureDistance(el);
-        if (loading || restoring.current) return;
+        if (restoring.current) return;
         cancelAnimationFrame(savePosition.current);
-        savePosition.current = requestAnimationFrame(() => readingPositions.set(positionKey, readPosition(el, follow.current)));
+        savePosition.current = requestAnimationFrame(() => {
+          if (!loading) readingPositions.set(positionKey, readPosition(el, follow.current));
+          if (moved) trackTurn.current?.();
+        });
       }} onKeyDown={event => {
         // Esc from a focused turn target returns to its marker in the rail.
         const target = event.target;
@@ -98,25 +97,8 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
         style={{ '--pull': refreshing || historyConnecting ? 1 : historyPullUp.pull } as CSSProperties}>
         <small>{refreshing ? '正在刷新…' : historyConnecting ? '连接中…' : historyPullUp.pull >= 1 ? '松开刷新' : '继续上拉刷新'}</small><span className="shell-pull-bar" />
       </div>}
-      {turns.length > 0 && <nav ref={rail} className="session-turn-rail" aria-label="会话轮次" onKeyDown={event => {
-        if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
-        const markers = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button')];
-        const index = markers.indexOf(event.target as HTMLButtonElement);
-        if (index < 0) return;
-        event.preventDefault();
-        const next = event.key === 'Home' ? 0 : event.key === 'End' ? markers.length - 1
-          : Math.max(0, Math.min(markers.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)));
-        markers[next].focus();
-      }}>
-        <ol>{turns.map(({ message, index }, turn) => {
-          const key = messageKey(message, index);
-          const targetId = `${turnPrefix}-${key}`;
-          const preview = excerpt(ticketInputs ? inputPreview(message) : sentAttachments(message.text).text, 72);
-          const label = `第 ${turn + 1} 轮${preview ? `：${preview}` : ''}`;
-          return <li key={key}><button type="button" aria-label={label} title={label} aria-controls={targetId}
-            aria-current={turnTarget === key ? 'location' : undefined} onClick={() => jumpToTurn(key, targetId)} /></li>;
-        })}</ol>
-      </nav>}
+      {turns.length > 0 && <TurnRail turns={turns} seeking={seeking} targetPrefix={turnPrefix} rail={rail} thread={thread} follow={follow} track={trackTurn}
+        ticketInputs={ticketInputs} members={members} onJump={goToTurn} />}
       {shownDetail && <SessionRunningDetail key={shownDetail.taskId} transport={transport} connectionKey={key} sessionId={id}
         harness={session.harness} task={shownDetail} args={detailCard?.args} result={detailCard?.agent?.result}
         // A foreground agent's call holds the turn until it ends: the host moves it to the background before a 转话.
