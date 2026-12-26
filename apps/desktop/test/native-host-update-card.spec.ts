@@ -105,14 +105,15 @@ const control = (page: Page, method: string, ...args: unknown[]) => page.evaluat
   return f[name as string]!(...(params as unknown[]));
 }, [method, args] as const);
 
-test('the candidate card is compact, shows version and channel, and leaves no empty status line', async ({ page }) => {
+test('the candidate card is compact, shows the version, and leaves no empty status line', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 480 });
   await setup(page, { check: { ok: true, prepared } });
   const view = card(page, '主机有新版本');
   await expect(view).toBeVisible();
   await expect(view.locator('h2')).toHaveText('主机可更新');
   await expect(view.getByText('更新会重启主机服务', { exact: true })).toBeVisible();
-  await expect(view.locator('.native-host-update-summary')).toHaveText('0.3.0-rc.6 · rc 频道');
+  await expect(view.locator('.native-host-update-summary')).toHaveText('0.3.0-rc.6');
+  await expect(view).not.toContainText('频道');
   await expect(view.locator('.native-host-update-status')).toHaveCount(0);
   await expect(view.getByRole('button', { name: '稍后' })).toBeVisible();
   await expect(view.getByRole('button', { name: '更新' })).toBeVisible();
@@ -173,7 +174,7 @@ test('failed start restores the candidate despite a late check and allows retry'
   check.resolve({ ok: true, prepared: null });
   start.resolve({ ok: false, message: '主机忙' });
   await expect(page.getByRole('status')).toHaveText('主机忙');
-  await expect(page.getByText('0.3.0-rc.6 · rc 频道')).toBeVisible();
+  await expect(page.locator('.native-host-update-summary')).toHaveText('0.3.0-rc.6');
   await expect(page.getByRole('button', { name: '稍后' })).toBeVisible();
   options.start = Promise.resolve({ ok: true });
   await update.click();
