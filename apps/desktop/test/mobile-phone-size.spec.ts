@@ -39,6 +39,25 @@ test('队列: two buttons on the ticket number\'s line, and two rows of project 
   await fits(page);
 });
 
+test('队列: with 「确认并开跑」 scrolled up against the panel\'s head, a finger on the lower edge of 「刷新运行态」 still refreshes', async ({ page }) => {
+  // Low enough for the list to scroll that far.
+  await page.setViewportSize({ width: page.viewportSize()!.width, height: 600 });
+  await openPane(page, queueWorld());
+  await toQueue(page);
+  const refresh = name(pane(page), '刷新运行态'), run = queueCard(page, 'polyforge#633').getByRole('button', { name: /^确认并开跑/ });
+  await expect(run).toBeVisible();
+  // The button stops 6 px under the head: its reach starts right there.
+  const gap = () => run.evaluate(button => {
+    const list = button.closest('[aria-label="队列卡片"]')!;
+    const space = button.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    list.scrollTop += space - 6;
+    return Math.abs(space - 6);
+  });
+  await expect.poll(gap).toBeLessThanOrEqual(1);
+  await expectTaps([refresh], (await refresh.boundingBox())!.height);
+  await expectTaps([refresh], 36);
+});
+
 test('票管家对话: the head\'s buttons, the answers in two rows, the composer', async ({ page }) => {
   await longHistory(page, 'butler-wi_a');
   const question = { id: 'q1', at: at(1), slug: 'wi_a', step: 'build', title: '发布前要跑冒烟测试吗？', body: '我的建议：跑一遍。',

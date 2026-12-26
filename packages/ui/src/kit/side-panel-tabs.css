@@ -49,4 +49,7 @@
 @media (pointer: coarse) {
   .side-tabs-actions .shell-icon-button { width: 34px; min-height: 34px; }
   .shell-button.side-tab-close { width: 30px; min-height: 30px; }
+  /* On a phone a finger hits them over the bar's 36px (style.css --phone-tap): a tap on their lower edge is not the list's below. */
+  .side-tabs-actions .shell-icon-button { position: relative; }
+  .side-tabs-actions .shell-icon-button::before { position: absolute; inset: min(0px, (100% - min(var(--phone-tap), 36px)) / 2) 0; content: ''; }
 }
