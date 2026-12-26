@@ -105,7 +105,7 @@ test('without an open sidebar the update card leaves the composer and the toolba
     if (label === 'narrow-700') await page.setViewportSize(viewport);
     await expect(card(page)).toBeVisible();
     if (label === 'narrow-700') {
-      expect(await page.locator('.app-shell').getAttribute('data-rail-folded')).toBeNull();
+      await expect.poll(() => page.locator('.app-shell').getAttribute('data-rail-folded')).toBeNull();
       await expect(rail(page)).toBeHidden();
     }
     const box = await expectUsable(page, viewport);
