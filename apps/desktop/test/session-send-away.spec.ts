@@ -218,7 +218,7 @@ test('a message refused while another tab is shown stands there with its reason 
 
   await show(page, 'Pi 历史');
   const sent = message(page, '后台被拒的消息');
-  await expect(sent.getByRole('alert')).toContainText('未送达：运行时正忙，请稍后再发。');
+  await expect(sent.getByRole('alert')).toHaveText(/^未送达：.*运行时正忙，请稍后再发。/);
   expect(refused).toBe(1);
   refuse = false;
   await sent.getByRole('button', { name: '重试', exact: true }).click();
