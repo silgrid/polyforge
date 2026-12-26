@@ -288,7 +288,9 @@ the ticket unchanged), a `draft` on a lane that requires acceptance — its plan
 is reviewed first (`pf file review`, below) — and a ticket in preparation that
 names no workflow: a passed review binds one, submit does not. A version ticket
 not yet confirmed is refused too, naming `pf file release confirm`. `--session`
-and `--adopt-capsule` take neither check (below).
+and `--adopt-capsule` take neither check (below). A ticket whose workflow is
+`session` is the main session's: without `--session` it is refused, unchanged,
+naming that flag.
 
 An execution ticket (one with a bundle) on a lane that requires acceptance
 (the lane's `LANE.md` key `acceptance`, default `required`; the shipped
@@ -317,8 +319,9 @@ operation.
 
 `pf queue` marks a ticket in preparation whose lane requires acceptance, and
 the host leaves it unclaimed: `ready (需要交互：缺验收)` (no acceptance
-criterion), `ready (需要交互：未分析)` (no `## 分析` section with content), and
-both marks when both are missing. The merged `--json` document (`pf queue`
+criterion), `ready (需要交互：未分析)` (no `## 分析` section with content;
+never on a ticket whose workflow is `session`), and both marks when both are
+missing. The merged `--json` document (`pf queue`
 without `--project`) carries `"acceptance_missing": true` and
 `"analysis_missing": true` on such items (absent on every other); the
 `--project` `--json` body is the server's raw answer and carries none.
@@ -464,18 +467,25 @@ acceptance check of a plain submit and no other, then the local
 station moves a work item still in preparation (`draft`, `needs_owner`) to
 `ready` and claims it through AIHub's one claim door (ready and on a lane
 only). The station holds the claim and runs nothing for it: no capsule, no
-step. Its current step at AIHub reads `session`, which `pf watch` and the
-page show, and the station opens no run for it. `--models` and
+step. A ticket with no workflow gets the reserved workflow name `session`
+first; one with a workflow keeps its name. Its current step at AIHub reads
+`session`, which `pf watch` and the page show, and the station opens no run
+for it. `--models` and
 `--adopt-capsule` are refused with it (no lane runs), and a step may not use
-it (`DAEMON-403`). A refused claim leaves the ticket where it was: a `draft`
-or `needs_owner` ticket with no workflow is refused `CORE-409 NOT_CLAIMABLE`
-before any move; after any other refusal the station moves it from `ready`
-back to its earlier status, unless someone moved it meanwhile. What the move
-to `ready` wrote (dependency edges, the approval) stays. If the move
+it (`DAEMON-403`). After a refused claim the station moves the ticket from
+`ready` back to its earlier status, unless someone moved it meanwhile. The
+name `session` and what the move to `ready` wrote (dependency edges, the
+approval) stay; the same command goes on from there. If the move
 back fails, the refusal says so and the ticket may still be `ready`. A claim
 whose answer was lost is checked at AIHub by the station itself: when AIHub
 never took it, the ticket goes back to its earlier status the same way, and a
 move back cut off by the connection is tried again at the next check.
+
+`pf file create --bundle session` files a ticket for the main session from the
+start, and `pf file edit <id> --bundle session` hands over one that was never
+claimed (`--bundle <workflow>` takes it back). The host starts no such ticket,
+`auto_run` included, `pf queue` and `pf doctor` do not report its workflow as
+missing, and no custom workflow may be named `session`.
 
 While the session holds it:
 

@@ -175,7 +175,8 @@ export class SessionClaims {
   }
 
   /**
-   * claim: wi taken to running for a session. A work item still in preparation first moves to ready, as `pf submit`
+   * claim: wi taken to running for a session. One with no workflow is named the main session's (sessionLane) first; one
+   * with a workflow keeps its name. A work item still in preparation first moves to ready, as `pf submit`
    * does — with approve, as a maintainer's approval; the claim is the hub's (ready and on a lane only). A refused claim
    * puts it back where it was. Answers the claim (already held: the same).
    */
@@ -197,15 +198,14 @@ export class SessionClaims {
       }
       this.#taking.add(id);
       try {
-        const cur = await this.#o.hub.getWorkItem(id);
-        const waited = cur.status === wistatus.StatusDraft || cur.status === wistatus.StatusNeedsOwner;
-        if (waited) {
-          if (!cur.bundle_name?.trim()) {
-            throw new PfError(ERROR_CODES.ErrCoreConflict, `${cur.slug || id} names no workflow, so it is not claimable; bind one first (pf file edit ${cur.slug || id} --bundle <lane>)`,
-              new GoRawJSON(JSON.stringify({ reason: 'NOT_CLAIMABLE' })));
-          }
-          await moveToReady(this.#o.hub, cur, approve, 'pf submit --session');
+        let cur = await this.#o.hub.getWorkItem(id);
+        if (!cur.bundle_name?.trim()) {
+          // Kept when the claim is refused: the ticket stays the main session's and the same command goes on.
+          await this.#o.hub.patchWorkItem(id, { expected_updated_at: cur.updated_at, bundle_name: sessionLane });
+          cur = await this.#o.hub.getWorkItem(id);
         }
+        const waited = cur.status === wistatus.StatusDraft || cur.status === wistatus.StatusNeedsOwner;
+        if (waited) await moveToReady(this.#o.hub, cur, approve, 'pf submit --session');
         // A repeated claim finds the ticket ready by the first one's move.
         const was = waited ? cur.status : held?.was;
         const c: SessionClaim = {

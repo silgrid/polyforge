@@ -4,7 +4,7 @@
 
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
-import { type LaneHeader, type LanePin } from '@polyforge/contract';
+import { workedBySession, type LaneHeader, type LanePin } from '@polyforge/contract';
 import { wistatus } from '@polyforge/contract/host';
 import type { cli as wire } from '@polyforge/contract/host';
 import { laneRegistry, workflow, type LaneRoots } from './index.ts';
@@ -79,7 +79,7 @@ export async function missingLanes(roots: LaneRoots, items: readonly Partial<wir
   let names: Set<string>;
   try { names = new Set((await workflow(roots).lanes.list()).map(l => l.name)); } catch { return null; }
   const out = items.flatMap(({ id = '', slug = '', status = '', bundle_name: bundle }) =>
-    wistatus.PrepStatuses.includes(status) && bundle && !names.has(bundle) ? [{ id, slug, bundle, code: 'WFC-123' }] : []);
+    wistatus.PrepStatuses.includes(status) && bundle && !workedBySession(bundle) && !names.has(bundle) ? [{ id, slug, bundle, code: 'WFC-123' }] : []);
   if (!out.length) return null;
   return out.sort((a, b) => Buffer.compare(Buffer.from(a.id), Buffer.from(b.id)));
 }

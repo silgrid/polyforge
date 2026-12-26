@@ -8,7 +8,8 @@ package test
 // capsule, no lane run); `pf step note --wi` records a run note through
 // the session's claim; pause and resume keep the session; `pf wrap` goes
 // through wrapping to done and marks the note. A kill -9 between wrapping
-// and done converges on done at the next start.
+// and done converges on done at the next start. A draft with no workflow is
+// claimed the same way, its workflow field then reading "session".
 
 import (
 	"encoding/json"
@@ -91,6 +92,45 @@ func TestSessionClaimToWrap(t *testing.T) {
 	notes := runNotesOf(t, inst, wi)
 	if len(notes) != 1 || notes[0].Step != "session" || notes[0].MachineID != d.machineID || notes[0].State != "handled" {
 		t.Fatalf("the session's note = %+v, want one, step session, marked handled by the wrap", notes)
+	}
+}
+
+func TestSessionClaimWithoutWorkflow(t *testing.T) {
+	inst := newV1Install(t)
+	d := newV1Daemon(t, inst)
+	d.start()
+	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
+		Project: v1Project, Goal: "the main session works it", Content: strPtr(v1AcceptanceContent),
+	})
+	if err != nil {
+		t.Fatalf("create work item: %v", err)
+	}
+	var item struct {
+		ID     string  `json:"id"`
+		Status string  `json:"status"`
+		Bundle *string `json:"bundle_name"`
+	}
+	if err := json.Unmarshal(raw, &item); err != nil {
+		t.Fatalf("create work item answer: %v (%s)", err, raw)
+	}
+	wi := item.ID
+	inst.trackWI(wi)
+	if item.Status != "draft" || item.Bundle != nil {
+		t.Fatalf("filed as %s, want a draft with no workflow", raw)
+	}
+	d.pf(t, "submit", wi, "--session")
+	if err := inst.client.Do("GET", "/api/v1/work-items/"+wi, nil, &item); err != nil {
+		t.Fatalf("get %s: %v", wi, err)
+	}
+	if item.Status != "running" || item.Bundle == nil || *item.Bundle != "session" {
+		t.Fatalf("after the session claim: %+v, want running on the workflow name session", item)
+	}
+	if _, err := os.Stat(d.capsuleDir(wi)); !os.IsNotExist(err) {
+		t.Fatalf("a session claim made a capsule (%v): no lane runs it", err)
+	}
+	d.pf(t, "wrap", wi)
+	if st := inst.wiStatus(t, wi); st != "done" {
+		t.Fatalf("after wrap: %s, want done", st)
 	}
 }
 

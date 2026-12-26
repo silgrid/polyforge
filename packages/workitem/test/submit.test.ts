@@ -94,6 +94,15 @@ for (const [name, over, want, page] of refusals) {
   });
 }
 
+test("a main session's ticket is refused without --session", async () => {
+  for (const status of ['draft', 'needs_owner', 'ready', 'running']) {
+    const w = world({ status, bundle_name: 'session', content: acceptance });
+    await assert.rejects(w.submit({ allowNoAcceptance: true, approve: true }), /^Error: submit: alpha#1 .*这张票由主会话做，请用 --session.*pf submit alpha#1 --session/);
+    assert.equal(await onPage(w.submit()), '这张票由主会话做，在会话里说一声就开始');
+    assert.deepEqual(w.calls, []);
+  }
+});
+
 test('--allow-no-acceptance lets a waiting ticket through, never a draft that was not reviewed', async () => {
   const waiting = world({ content: analysis });
   await waiting.submit({ allowNoAcceptance: true });

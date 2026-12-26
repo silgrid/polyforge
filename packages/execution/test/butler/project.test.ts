@@ -377,6 +377,19 @@ test('auto_run keeps away from a ticket being claimed for a session; one somebod
   assert.deepEqual(x.opened, ['b', 'a']);
 });
 
+test("auto_run leaves the main session's tickets alone", async t => {
+  const x = setup(t);
+  x.options.settings = { auto_run: true };
+  const hand = (id: string) => { const r = row(id); return { ...r, item: { ...r.item, bundle_name: 'session' } }; };
+  x.set(hand('hand'), hand('switched'), { ...row('dev'), item: { ...row('dev').item, bundle_name: 'develop' } });
+  // Submitted while it had a workflow, then handed to the main session before it started.
+  x.submit('switched');
+  const b = await x.start();
+  await tick(t, 31 * 60_000);
+  assert.deepEqual([x.opened, x.reminded], [['dev'], []]);
+  assert.deepEqual([b.queue(), b.claimable(), x.store().list()], [{ tickets: [] }, [], []]);
+});
+
 test('the last read says of each ready ticket nobody submitted what holds it, and with auto_run why it has not started', async t => {
   const x = setup(t), taken = 'component toy:core is taken by toy#9 (running)';
   x.options.settings = { auto_run: true };

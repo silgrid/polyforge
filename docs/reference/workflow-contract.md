@@ -21,7 +21,7 @@ lane's version and of a host Bundle's release number.
 | Key | Required | Meaning |
 | --- | --- | --- |
 | `format` | yes | Integer `1`. |
-| `lane` | yes | Directory name. Nonempty; no slash or backslash, no initial dot or underscore. |
+| `lane` | yes | Directory name. Nonempty; no slash or backslash, no initial dot or underscore. `session` is reserved: it marks a work item the main session works, which no workflow runs. |
 | `summary` | yes | Nonempty string describing the goal. |
 | `steps` | yes | Nonempty list of step mappings in main-path order. |
 | `max_rework` | no | Nonnegative integer, default `2`. When the allowance is spent another counted return parks the item for the owner. |

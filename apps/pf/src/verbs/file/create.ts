@@ -182,7 +182,7 @@ export async function runCreate(cli: CliContext, args: string[]): Promise<void> 
   const labels = new StringList();
   const priority = f.string('priority', '', 'low|normal|high|urgent');
   const milestone = new OptString();
-  const bundle = f.string('bundle', '', 'bundle_name: non-empty makes an execution ticket');
+  const bundle = f.string('bundle', '', 'bundle_name: non-empty makes an execution ticket; session = the main session works it by hand, no workflow runs it');
   const parent = f.string('parent', '', 'parent work item id');
   const attrs = new KVList();
   const repos = new StringList();
