@@ -72,14 +72,20 @@ test('the update card stays inside the left sidebar', async ({ page }) => {
   if (shots) await page.screenshot({ path: `${shots}/left-sidebar-default.png` });
 
   // The narrowest sidebar with the largest interface font: the text wraps and both buttons stay visible.
+  // The card sits over the rail's foot, so dismiss it while setting the font, then reload to bring it back.
   await page.getByRole('separator', { name: '调整会话导航宽度', exact: true }).press('Home');
   await expect(page.getByRole('separator', { name: '调整会话导航宽度', exact: true })).toHaveAttribute('aria-valuenow', '176');
+  await card(page).getByRole('button', { name: '稍后', exact: true }).click();
+  await expect(card(page)).toHaveCount(0);
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   const slider = settings.getByRole('slider', { name: '界面字号' });
   await slider.fill('18');
   await expect(slider).toHaveValue('18');
   await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
+  await page.reload();
+  await expect(card(page)).toBeVisible({ timeout: 15_000 });
+  await expect(composer(page)).toBeVisible();
   await expect(rail(page)).toBeVisible();
   const narrowRail = (await rail(page).boundingBox())!;
   expect(Math.round(narrowRail.width)).toBe(176);
