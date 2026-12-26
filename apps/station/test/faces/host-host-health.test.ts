@@ -15,7 +15,6 @@ import { createStation } from '../../src/station.ts';
 const unix = { skip: process.platform === 'win32' && 'needs sh', timeout: 30_000 };
 type Data = Record<string, unknown>;
 const report = {
-  ok: false,
   checks: [
     { name: 'config', status: 'pass', detail: 'loaded from /x/config.toml', cell: 'default' },
     { name: 'pf build', status: 'pass', detail: '0.3.0-dev.31' },
@@ -28,14 +27,14 @@ const report = {
 /** A fake pf in `dir`: `mode` picks what it does; it keeps its argv and environment names in `dir/seen`. */
 function fakePf(dir: string) {
   const pf = join(dir, 'pf');
-  writeFileSync(join(dir, 'report.json'), JSON.stringify(report));
+  writeFileSync(join(dir, 'report'), [...report.checks, { cells: report.cells }].map(line => `${JSON.stringify(line)}\n`).join(''));
   writeFileSync(join(dir, 'mode'), 'report');
   writeFileSync(pf, `#!/bin/sh
 D='${dir}'
 printf '%s\\n' "$*" > "$D/seen"
 env | cut -d= -f1 | sort >> "$D/seen"
 case "$(cat "$D/mode")" in
-  report) cat "$D/report.json"; exit 1;;
+  report) cat "$D/report"; exit 1;;
   garbage) echo 'doctor: something broke' >&2; echo 'not json'; exit 1;;
   usage) echo 'usage: pf doctor' >&2; exit 2;;
   stall) sleep 30; exit 0;;
@@ -47,15 +46,20 @@ esac
 
 test('the station serves /api/host/health to a signed-in page only (station.ts)', { ...unix, timeout: 60_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'pf-host-health-station-'));
-  const previous = process.env.HOME;
-  process.env.HOME = join(root, 'home');
+  const own = { HOME: join(root, 'home'), POLYFORGE_CONFIG_DIR: join(root, 'config') };
+  const previous = Object.keys(own).map(name => [name, process.env[name]] as const);
+  Object.assign(process.env, own);
   t.after(async () => {
-    if (previous === undefined) delete process.env.HOME;
-    else process.env.HOME = previous;
+    for (const [name, value] of previous) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
     await rm(root, { recursive: true, force: true });
   });
   await mkdir(join(root, 'home'));
+  await mkdir(join(root, 'config'));
   await mkdir(join(root, 'workspace'));
+  writeFileSync(join(root, 'config/config.toml'), `[workspace."${join(root, 'workspace')}"]\nname = "workspace"\n`);
   t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 404 }));
   const fake = fakePf(root);
   const origin = 'https://station.test';
@@ -96,9 +100,11 @@ test('the station serves /api/host/health to a signed-in page only (station.ts)'
     run = (await api('/api/host/health', cookie)).body.run as Data;
   }
   assert.equal(run.state, 'done', JSON.stringify(run));
-  assert.equal((run.doctor as Data).ok, false);
-  assert.match(fake.seen(), /^--json doctor\n/);
+  assert.deepEqual((run.doctor as Data).checks, report.checks);
+  assert.deepEqual((run.disks as Data[]).map(disk => disk.holds), [['state', 'install', 'workspace']]);
+  assert.match(fake.seen(), /^doctor --page\n/);
   assert.equal((await api('/api/host/health', cookie, { action: 'nope' })).code, 400);
+  assert.equal((await api('/api/host/health', cookie, { action: 'prune', target: 'scratch' })).code, 400);
 
   if (process.platform === 'linux') {
     const state = join(root, 'native-state');
@@ -112,7 +118,6 @@ test('the station serves /api/host/health to a signed-in page only (station.ts)'
     const login = await native('/api/web-auth', '', { password });
     assert.ok(login.cookie);
     assert.deepEqual((await native('/api/host/health', login.cookie)).body, {});
-    assert.equal((await native('/api/host/health', login.cookie, { action: 'prune', target: 'scratch' })).code, 400);
     assert.equal((await native('/api/host/health', login.cookie, { action: 'run', port: 1 })).code, 400);
     assert.equal((await native('/api/host/health?unit=another.service', login.cookie)).code, 400);
     assert.deepEqual((await native('/api/host/health', login.cookie)).body, {});

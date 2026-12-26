@@ -8,10 +8,10 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { auditToolsCheck, devNullCheck, type LookPath } from '../../src/verbs/doctor/host.ts';
-import { capsuleBytes, diskCheck, diskSeams, statfsDisk, usedPct, type DiskFS } from '../../src/verbs/doctor/disk.ts';
+import { diskCheck, diskSeams, statfsDisk, usedPct, type DiskFS } from '../../src/verbs/doctor/disk.ts';
 import { lightFallbackKind, lightFallbacksCheck } from '../../src/verbs/doctor/lightfallbacks.ts';
 import { hostRequiresRow } from '../../src/verbs/doctor/hostrequires.ts';
 import { commandPathCheck, daemonCommandPathCheck } from '../../src/verbs/doctor/commandpath.ts';
@@ -47,35 +47,21 @@ test('TestDoctorNullDeviceRow', T, () => {
   assert.ok(doctorChecks.some((d) => d.name === 'null device' && d.need === 0 && d.scope === 'host'));
 });
 
-/** Go touch: a 1-byte file with its parents. */
-function touch(p: string) {
-  mkdirSync(join(p, '..'), { recursive: true });
-  writeFileSync(p, 'x');
-}
-
 test('TestDoctorDiskWatermark', T, async (tt) => {
-  // the fixture per subtest: the file's afterEach cleans the temps after each subtest too
-  const fixture = () => {
-    const ws = t.dir();
-    touch(join(ws, 'capsules', 'demo-1', 'repos', 'demo', 'a.bin'));
-    touch(join(ws, 'capsules', 'demo-1', 'artifacts', 'plan.md'));
-    writeFileSync(join(ws, 'capsules', 'demo-2.bin'), Buffer.alloc(2046));
-    const outside = t.dir();
-    writeFileSync(join(outside, 'big'), Buffer.alloc(1 << 20));
-    symlinkSync(outside, join(ws, 'capsules', 'demo-1', 'link'));
-    return ws;
-  };
+  const head = 'filesystems holding the mapped workspaces (warn above 70% used): ';
   for (const c of [
-    { name: 'below', used: 700n * GiB, status: 'pass', pct: '70% used (700.0 GiB of 1000.0 GiB)' },
-    { name: 'above', used: 701n * GiB, status: 'warn', pct: '71% used (701.0 GiB of 1000.0 GiB)' },
+    { name: 'below', used: 700n * GiB, status: 'pass', detail: (ws: string) => `${head}70% used (700.0 GiB of 1000.0 GiB) — ${ws}` },
+    {
+      name: 'above', used: 701n * GiB, status: 'warn',
+      detail: (ws: string) => `${head}71% used (701.0 GiB of 1000.0 GiB) — ${ws}; above the 70% watermark — free space before steps fail on a full disk (\`pf doctor\` names what \`--prune-capsules\` and \`--prune-scratch\` reclaim)`,
+    },
   ]) {
     await tt.test(c.name, () => {
-      const ws = fixture();
+      const ws = t.dir();
+      mkdirSync(join(ws, 'capsules'));
+      writeFileSync(join(ws, 'capsules', 'demo.bin'), 'x');
       diskSeams.diskStat = (): DiskFS => ({ dev: 1n, total: 1000n * GiB, used: c.used, avail: 1000n * GiB - c.used });
-      const got = diskCheck([ws]);
-      assert.equal(got.status, c.status, got.detail);
-      assert.ok(got.detail.includes(c.pct) && got.detail.includes(ws + ' capsules/ 2.0 KiB'), got.detail);
-      assert.equal(got.detail.includes('above the 70% watermark'), c.status === 'warn');
+      assert.deepEqual(diskCheck([ws]), { name: 'disk watermark', status: c.status, detail: c.detail(ws) });
     });
   }
 });
@@ -88,14 +74,13 @@ test('TestDoctorDiskSharedFilesystemOnceAndUnreadableNamed', T, () => {
   const got = diskCheck([a, b, gone]);
   assert.equal(got.status, 'warn');
   assert.equal(got.detail.split('% used (').length - 1, 1);
-  assert.equal(got.detail, `filesystems holding the mapped workspaces (warn above 70% used): 10% used (10.0 GiB of 100.0 GiB) — ${a} capsules/ 0 B, ${b} capsules/ 0 B; not measured: ${gone}: no such file or directory`);
+  assert.equal(got.detail, `filesystems holding the mapped workspaces (warn above 70% used): 10% used (10.0 GiB of 100.0 GiB) — ${a}, ${b}; not measured: ${gone}: no such file or directory`);
 });
 
 test('TestDoctorDiskRealStatfs', T, () => {
   const d = statfsDisk(t.dir());
   assert.ok(!(d instanceof Error));
   assert.ok(d.total > 0n && d.used <= d.total && usedPct(d) <= 100);
-  assert.equal(capsuleBytes(join(t.dir(), 'nowhere')).unread, 0, 'a workspace without capsules/ is no unreadable entry');
 });
 
 const look = (...present: string[]): LookPath => (name) => (present.includes(name) ? '/bin/' + name : null);

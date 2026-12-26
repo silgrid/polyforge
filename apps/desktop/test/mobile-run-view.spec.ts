@@ -2,9 +2,9 @@
 // The work page's run view at 390 wide: its step settings are read only, the running-step row is touch-size,
 // and the step popover stays inside the screen without horizontal overflow.
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expectFinger, iconButton } from './finger-target.ts';
-import { routeHistory, wake } from './run-world.ts';
+import { cardOf, openPane, routeHistory, shot, stepCell, stepFlyout, wake, world } from './run-world.ts';
 
 const catalogs = {
   pi: [{ id: 'glm-5.3', name: 'GLM 5.3', provider: 'zai', efforts: ['off', 'low', 'medium', 'high'] }],
@@ -85,4 +85,82 @@ test('390 宽的运行视图没有横向溢出，运行行 44 像素、步骤设
   await expect(popover).toBeHidden();
   await expect(detail).toBeVisible();
   await expect(running).toBeFocused();
+});
+
+/** Where a part's text starts and ends, and whether it takes one line. */
+const textOf = (part: Locator) => part.evaluate(node => {
+  const range = document.createRange();
+  range.selectNodeContents(node);
+  const rects = [...range.getClientRects()].filter(({ width }) => width > 0);
+  return { left: rects[0]!.left, top: rects[0]!.top, right: node.getBoundingClientRect().right, lines: new Set(rects.map(({ top }) => Math.round(top))).size };
+});
+
+test('on a phone this round and the next one line up', async ({ page }) => {
+  const { width } = page.viewportSize()!, box = stepFlyout(page);
+  const used = box.locator('.step-flyout-used'), next = box.getByRole('button', { name: /^下一轮/ });
+  const started = (session: string, model: string) => ({ kind: 'step.started', step: 'build', session, model });
+  const open = async (models: string[], changes: Record<string, unknown>[], status = 'active') => {
+    const state = world({ wi: 'wi_a', changes });
+    state.dispatch.wi_a!.steps[0]!.effective = models;
+    state.runs.wi_a!.run.status = status;
+    await openPane(page, state);
+    await cardOf(page, 'polyforge#500').tap();
+    await stepCell(page, '构建').tap();
+    await expect(used).toBeVisible();
+  };
+  /** Two columns, each with one left edge, and nothing past the screen or on a second line. */
+  const linedUp = async () => {
+    await expect(next).toBeVisible();
+    const usedLabel = await used.evaluate(node => {
+      const range = document.createRange();
+      range.selectNode(node.firstChild!);
+      return range.getBoundingClientRect().left;
+    });
+    const [usedModel, nextLabel, nextModel] = [await textOf(used.locator('b')), await textOf(next.locator('em').first()), await textOf(next.locator('span'))];
+    expect(Math.abs(usedLabel - nextLabel.left), 'the labels').toBeLessThanOrEqual(.5);
+    expect(Math.abs(usedModel.left - nextModel.left), 'the models').toBeLessThanOrEqual(.5);
+    expect(nextLabel.top).toBeGreaterThan(usedModel.top + 12);
+    for (const part of [usedModel, nextLabel, nextModel]) expect(part.lines).toBe(1);
+    for (const part of [used, next]) {
+      const { x, width: wide } = (await part.boundingBox())!;
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(x + wide).toBeLessThanOrEqual(width - 12);
+    }
+    await expectFinger(next, { box: 36 });
+  };
+
+  const opus = 'claude:claude-opus-5-5:high', long = 'pi:zai/a-model-with-a-name-far-too-long-for-the-screen-of-any-phone:high';
+  await open([opus, 'pi:zai/glm-5.3:medium', 'pi:zai/glm-5.3:low'], [started('step-review', opus)]);
+  await linedUp();
+  // The only round is named at the end of its line.
+  const round = box.getByText('第 1 轮', { exact: true });
+  const [roundText, usedText] = [await textOf(round), await textOf(used.locator('b'))];
+  expect(Math.abs(roundText.top - usedText.top)).toBeLessThanOrEqual(1);
+  expect(roundText.left).toBeGreaterThan(usedText.right);
+  await shot(page, 'RUN_SHOTS', `phone-${width}-one-round`);
+  await next.tap();
+  await expect(box.getByRole('dialog', { name: '下一轮怎么跑' })).toBeVisible();
+
+  await open([long, opus, opus], [started('step-review', long)]);
+  await linedUp();
+  for (const name of [used.locator('b'), next.locator('span')]) expect(await name.evaluate(node => node.scrollWidth - node.clientWidth), 'cut with an ellipsis').toBeGreaterThan(0);
+  for (const kept of [round, next.locator('em').last(), next.locator('svg')]) {
+    const { x, width: wide } = (await kept.boundingBox())!;
+    expect(x + wide).toBeLessThanOrEqual(width - 12);
+  }
+  await expect(next.locator('em').last()).toHaveText('备用 2');
+  await shot(page, 'RUN_SHOTS', `phone-${width}-long-name`);
+
+  const again = [{ kind: 'step.handed_off', session: 'step-build-1' }, { kind: 'decision', action: 'next', target: 'review', why: '进入审查' }, { kind: 'step.started', step: 'review', session: 'step-r-1' },
+    { kind: 'step.handed_off', session: 'step-r-1' }, { kind: 'decision', action: 'rework', target: 'build', why: '有阻断问题' }, started('step-review', opus)];
+  await open([opus], [started('step-build-1', opus), ...again]);
+  await linedUp();
+  const rounds = (await box.getByRole('group', { name: '看哪一轮' }).boundingBox())!;
+  expect(rounds.y + rounds.height).toBeLessThanOrEqual((await used.boundingBox())!.y + 6);
+  await shot(page, 'RUN_SHOTS', `phone-${width}-two-rounds`);
+
+  await open([opus], [started('step-review', opus), { kind: 'step.handed_off', session: 'step-review' }], 'done');
+  await expect(next).toHaveCount(0);
+  expect((await box.locator('.step-flyout-model').boundingBox())!.height, 'one line is left').toBeLessThanOrEqual(24);
+  await shot(page, 'RUN_SHOTS', `phone-${width}-no-next`);
 });

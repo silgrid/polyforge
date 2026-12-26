@@ -179,7 +179,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
       const { savedRegistry } = await import('@polyforge/session/service');
       return [{ id: 'npm', url: savedRegistry(state) }, { id: 'github', url: 'https://github.com/' }];
     },
-    resourceRoots,
+    roots,
     ...(config.native && process.platform === 'linux' ? { nativeLinux: { port: config.port, installRoot: config.native.installRoot } } : {}),
     ...(config.native && process.platform === 'darwin' ? { nativeTailscale: { state, installRoot: config.native.installRoot } } : {}),
     certExpiry: () => certExpiryDays(config.native?.tls) });

@@ -35,8 +35,9 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
   `Tsbridge.fetch`); AND4: the page is never reloaded to reconnect — `ConnectionWatch` (`Reconnect.kt`, pure, JVM
   tests) debounces default-network callbacks, closes stale proxy tunnels on a real change, probes through the node and
   reports a recovery only when a probe fails (error state with 「重试」 after 3 failures) — a loaded page shows it in its
-  own connection bar (CONN-BAR: the bridge's `onConnection`, its 「立即重试」 back as `retryConnection`; no native bar
-  over the page), the loading screen says 「网络有变化，正在恢复连接…」 while no page is loaded; no checks
+  own connection bar (CONN-BAR: the bridge's `onConnection`; the page back online or in front, or its terminal's
+  「重新连接」, calls `retryConnection` to probe now; no native bar over the page), the loading screen says
+  「网络有变化，正在恢复连接…」 while no page is loaded; no checks
   while in the background (Android 15+ blocks a background app's network); every trigger lands in 复制诊断 (`reconnect`, `networks`); a host's 403 on a tailnet address is
   explained as D2 (another Tailscale account).
   ANDLOAD: opening a host shows a native loading screen until the page's first screen (`PageLoad.kt`, pure, JVM

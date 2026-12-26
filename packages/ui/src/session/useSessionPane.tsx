@@ -54,9 +54,9 @@ const idle: Lease = { running: false, awaiting: false };
 /** A session the view watches: one at work, or with background work (the running list above the composer shows it). */
 const watched = (lease: Lease) => lease.running || lease.awaiting || Boolean(lease.background);
 const empty: History = { messages: [], tools: [], entryIds: [], hasMore: false };
-const retryDelays = [300, 900, 1_800];
-// Container startup can outlast the short budget for an isolated SSE failure.
-const outageDelays = [1_000, 2_000, 4_000, 8_000, ...Array<number>(9).fill(10_000)];
+/** A lost session's next try, the last one again and again until it is back. */
+const retryDelays = [300, 900, 1_800, 4_000, 8_000, 10_000];
+/** A watch that lasted this long was back for good: the next loss starts from the first delay. */
 const stableStreamMs = 15_000;
 // The first read of a session shown from nothing holds fewer rows, so it shows sooner; the earlier ones follow as the
 // thread scrolls up, and later reads hold the host's default.
@@ -486,8 +486,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     let streamFailed = false;
     let suspended = false;
     let connectedAt = 0;
-    let retryIndex = 0;
-    let outageFailures = 0;
+    let retryAttempt = 0;
     let retryInFlight = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     // `resolve(resumed)`: the watch connected, having caught up with what the view missed (README「Event stream」) or not.
@@ -682,7 +681,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         void call(transport, 'unwatch', { key, watch: watcher.token }).catch(() => undefined);
         watcher = undefined;
       }
-      if (connectedAt && Date.now() - connectedAt >= stableStreamMs) retryIndex = 0;
+      if (connectedAt && Date.now() - connectedAt >= stableStreamMs) retryAttempt = 0;
       connectedAt = 0;
       streamFailed = true;
       // No input request can be answered until the watch is back; one it catches up with comes again.
@@ -769,16 +768,13 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       else if (!closed && !streamFailed && backFromAway()) void rewatch();
       if (!closed && document.visibilityState === 'visible' && !streamFailed && syncDue()) void sync();
       if (closed || document.visibilityState !== 'visible' || !streamFailed) return scheduleRecovery();
-      clearTimeout(retryTimer);
-      retryTimer = undefined;
-      retryIndex = outageFailures = 0;
+      retryAttempt = 0;
       void recover();
     }
 
     function scheduleRecovery() {
       if (closed || retryInFlight || retryTimer !== undefined) return;
-      const delay = outageFailures ? outageDelays[outageFailures - 1] : retryDelays[retryIndex];
-      if (!streamFailed || delay === undefined || document.visibilityState !== 'visible') {
+      if (!streamFailed || document.visibilityState !== 'visible') {
         setRetrying(false);
         return;
       }
@@ -787,11 +783,13 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         retryTimer = undefined;
         if (document.visibilityState === 'visible') void recover();
         else setRetrying(false);
-      }, delay);
+      }, retryDelays[Math.min(retryAttempt++, retryDelays.length - 1)]);
     }
 
     async function recover() {
       if (closed || retryInFlight) return;
+      clearTimeout(retryTimer);
+      retryTimer = undefined;
       retryInFlight = true;
       setRetrying(true);
       try {
@@ -799,13 +797,9 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         // long, a restarted service) makes the view read the history again.
         let fresh = false;
         if (resumeToken) {
-          try { fresh = !await watch(resumeToken, true); } catch {
-            outageFailures++;
-            return false;
-          }
+          try { fresh = !await watch(resumeToken, true); } catch { return false; }
           if (closed) return false;
           if (!fresh) {
-            outageFailures = 0;
             setError('');
             void sync(false);
             return true;
@@ -817,21 +811,14 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         const lease = await sync(false, true);
         const loaded = Boolean(lease) && await readHistory(true);
         if (closed) return false;
-        if (!lease || !loaded) {
-          outageFailures++;
-          return false;
-        }
-        outageFailures = 0;
+        if (!lease || !loaded) return false;
         setError('');
-        if (!lease.running) {
+        // With something to follow, or to send, the session is back once its watch connects (`connected` says so), not before.
+        if (watched(lease) || nextToSend(outbox.list(id))) await watch();
+        else {
           streamFailed = false;
-          retryIndex = 0;
+          retryAttempt = 0;
           setStreamError('');
-          if (watched(lease)) void watch().catch(() => undefined);
-        } else if (document.visibilityState === 'visible') {
-          // Clear the pre-gap partial before the server publishes its live snapshot.
-          retryIndex++;
-          await watch();
         }
         return true;
       } catch { return false; /* failed() has published the stream error */ }
@@ -1239,7 +1226,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       },
       async refresh() {
         setError('');
-        retryIndex = outageFailures = 0;
+        retryAttempt = 0;
         if (streamFailed) return (await recover()) === true;
         // The watch may look connected and be dead: a refresh watches again too.
         const watched = await rewatch();
@@ -1658,7 +1645,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     void refresh();
   }
   useEffect(() => { if (history !== empty) keepHistory(`${key}:${id}`, history); }, [history, key, id]);
-  // A lost live connection (streamError, set while the pane's own retries run and after they ran out) is the page's
+  // A lost live connection (streamError, set until one of the pane's own retries brings it back) is the page's
   // connection bar's to say (ConnectionBar.tsx), not this pane's: the pane reports it as its `session` link, and the bar's
   // 「立即重试」 runs the pane's refresh — also between its own tries — unless the history is busy otherwise.
   const retryStream = useRef<() => void>(undefined);
@@ -1816,8 +1803,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const composerForm = useRef<HTMLFormElement>(null);
   const menus = useComposerMenus({ transport, connectionKey: key, sessionId: id, draft, input, enabled: composerOpen && !session.archived,
     canCreate: Boolean(onNewSession), phone, run: runCommand,
-    // A paired device cannot read the session lists, a workflow's session has no mailbox, and an answer takes words only.
-    ...(!connection.device && !workflow && !onAnswer && { mention: (session: SessionMention) =>
+    // A workflow's session has no mailbox, and an answer takes words only.
+    ...(!workflow && !onAnswer && { mention: (session: SessionMention) =>
       updateComposer(current => ({ ...current, mentions: addMention(current.mentions, session) })) }) });
   // The box holds only the textarea and 发送/停止 (with 引导 / 排队 while a turn runs); 添加附件, the pickers and the
   // context use sit in the row under it, the place and the state above it.

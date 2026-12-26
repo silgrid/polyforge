@@ -99,11 +99,12 @@ const http = [
   ...rows('http', host, [
     'POST /api/devices/pairing',
     'GET|POST /api/settings/harness-instructions',
-    'GET /api/local-agents', 'GET /api/local-agents/show', 'GET /api/aihub-agents',
+    'GET /api/local-agents/show',
     'GET|POST /api/message-drafts', 'POST /api/message-drafts/{id}/done',
   ]),
   ...rows('http', host, ['POST /api/settings/harness-env'], 'reveal'),
   ...rows('http', login, [
+    'GET /api/local-agents', 'GET /api/aihub-agents',
     'GET /api/devices',
     'DELETE /api/devices/pairing',
     'DELETE /api/devices/{id}',
@@ -255,9 +256,9 @@ export const expected: Record<'production' | 'scenario', readonly Row[]> = {
       'GET /agent/self', 'GET /agent/list', 'GET /agent/show',
       'POST /msg/local/send', 'POST /msg/local/reply', 'GET /msg/local/inbox', 'GET /msg/local/status',
     ]),
-    ...rows('http', login, ['GET /api/inbox', 'POST /api/inbox/ack', 'GET /api/lanes', 'GET /api/lanes/read']),
+    ...rows('http', login, ['GET /api/local-agents', 'GET /api/inbox', 'POST /api/inbox/ack', 'GET /api/lanes', 'GET /api/lanes/read']),
     ...rows('http', host, [
-      'GET /api/local-agents', 'GET /api/local-agents/show',
+      'GET /api/local-agents/show',
       'POST /api/lanes/remove',
       'GET|POST /api/lanes/copies', 'GET|PUT|DELETE /api/lanes/copies/{id}',
       'POST /api/lanes/copies/{id}/save',

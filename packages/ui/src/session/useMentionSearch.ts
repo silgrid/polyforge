@@ -67,7 +67,7 @@ export function useMentionSearch(sessionId: string, query: string | undefined) {
   return {
     local: { rows: localRows, error: local.error, loading: !local.rows && !local.error },
     others: { rows: otherRows, error: others.error, loading: others.loading || others.query !== query, next: others.query === query ? others.next : undefined },
-    /** The next eight of the other hosts' sessions. */
+    /** The next page of the other hosts' sessions. */
     async more() {
       if (query === undefined || others.loading || others.query !== query || !others.next) return;
       paging.current = new AbortController();

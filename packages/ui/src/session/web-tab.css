@@ -1,5 +1,5 @@
 /* 网页 tab (WebTab.tsx): a toolbar row over a dev server's page, filling the pane's content. */
-.web-tab { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.web-tab { display: flex; flex-direction: column; min-width: 0; height: 100%; min-height: 0; }
 .web-tab[hidden] { display: none; }
 .web-tab-toolbar { display: flex; flex: none; align-items: center; gap: 2px; padding: 4px 6px; border-bottom: 1px solid var(--line); }
 .web-tab-toolbar .shell-icon-button { flex: none; min-width: 28px; min-height: 28px; font-size: calc(15px * var(--pf-ui-scale, 1)); line-height: 1; }
@@ -16,6 +16,9 @@
   font-size: calc(12px * var(--pf-ui-scale, 1));
   font-family: var(--pf-font-mono);
 }
+/* A finger's targets on a phone; under 16px iOS zooms the page into the focused field. */
+.conversation-pane[data-phone] .web-tab-toolbar .shell-icon-button { min-width: 44px; min-height: 36px; }
+.conversation-pane[data-phone] .web-tab-address { height: 36px; font-size: calc(16px * var(--pf-ui-scale, 1)); }
 .web-tab-address[aria-invalid='true'] { border-color: var(--red); }
 .web-tab-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: #fff; }
 .web-tab-checking { margin: 24px; }

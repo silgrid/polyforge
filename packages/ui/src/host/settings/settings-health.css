@@ -1,10 +1,17 @@
 /* 设置 › 主机 › 健康检查 (SettingsHealth.tsx): on a phone one card per row — its state, title and connection on one line
    with its fix at the right, its sentence under it, its parts listed under that; a desktop's rows are kit/settings/rows.css's.
    Colors are the client's tokens. */
+/* A desktop's list reaches the bottom of what 设置 shows: 76px is the page's head and the status line above the list. */
+.pf-settings:not([data-phone]) .pf-settings-content:has(.pf-settings-health) { container-type: size; }
+.pf-settings:not([data-phone]) .pf-settings-health .pf-set-scroll[data-tall] { max-height: max(200px, 100cqh - 76px); }
+/* What a row under 「正常 N 项」 opens starts where its name does. */
+.pf-settings .pf-settings-health .pf-set-under .pf-set-under .pf-set-block { padding-inline-start: 32px; }
 .pf-settings-health { min-width: 0; }
+.pf-settings-health-toggle { cursor: pointer; }
 .pf-settings-health-counts { margin: 0; }
 .pf-settings:not([data-phone]) .pf-settings-health > [role='status'] { margin-bottom: 8px; }
 .pf-settings-health-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.pf-settings-health-list + .pf-set-card { margin-top: 8px; }
 .pf-settings-health-row { display: grid; gap: 4px; min-width: 0; padding: 10px 12px; }
 .pf-settings-health-row p { margin: 0; overflow-wrap: anywhere; }
 .pf-settings-health-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }

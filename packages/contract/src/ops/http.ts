@@ -58,9 +58,10 @@ export const pageAgent = {
   command: op('http', 'POST /api/agent/{id}', login),
   lease: op('http', 'POST /api/agent/{id}/lease', login),
 };
+// A step or task agent reaches none of these; a paired device reads the two lists, for its 「@」 menu.
 export const pageLocal = {
-  agents: op('http', 'GET /api/local-agents', user),
-  aihubAgents: op('http', 'GET /api/aihub-agents', user),
+  agents: op('http', 'GET /api/local-agents', login),
+  aihubAgents: op('http', 'GET /api/aihub-agents', login),
   show: op('http', 'GET /api/local-agents/show', user),
 };
 // A step or task agent reaches none of these; a paired device gets the rounds over AIHub only, not this host's own.

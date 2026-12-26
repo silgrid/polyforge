@@ -25,13 +25,13 @@ export function useFold() {
   return (id: string) => ({ open: shown === id, onToggle: () => show(shown === id ? undefined : id) });
 }
 
-/** A list's row: its name opens its values in place, under it (no children: nothing to open); `note` is a muted line under the name. */
-export function FoldRow({ name, note, control, open = false, onToggle, children, ...data }: {
-  name: ReactNode; note?: ReactNode; control?: ReactNode; open?: boolean; onToggle?: () => void; children?: ReactNode;
+/** A list's row: its name opens its values in place, under it (no children: nothing to open); `note` is a muted line under the name; `still`: what it opens keeps growing, so the list does not scroll to it. */
+export function FoldRow({ name, note, control, still, open = false, onToggle, children, ...data }: {
+  name: ReactNode; note?: ReactNode; control?: ReactNode; still?: boolean; open?: boolean; onToggle?: () => void; children?: ReactNode;
   role?: string; 'aria-label'?: string; 'data-status'?: string;
 }) {
   const title = <>{name}{note && <small>{note}</small>}</>;
-  return <div ref={open ? reveal : undefined} className="pf-fold" {...data}>
+  return <div ref={open && !still ? reveal : undefined} className="pf-fold" {...data}>
     <div className="pf-set-row">
       {children ? <button type="button" className="pf-fold-name" aria-expanded={open} onClick={onToggle}>{title}</button> : <span className="pf-fold-name">{title}</span>}
       {control && <div className="pf-set-row-control">{control}</div>}

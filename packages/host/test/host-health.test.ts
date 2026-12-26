@@ -1,19 +1,19 @@
 // carries: packages/host/src/host-health.ts, packages/host/src/native-health.ts
-// 设置 › 主机 › 健康检查: a check runs the Bundle's `pf --json doctor` (a fake pf here) with the environment the station's pf
-// gets, keeps its report (its rows' items too), reads the state volume's disk, reports the station's umask (what
-// terminals, sessions and steps inherit) and probes the download origins once; a doctor without a report, with exit 2 or past its time fails with
-// the page's sentence; one check at a time; cancel; 清理 runs the check with one of doctor's three prunes.
+// 设置 › 主机 › 健康检查: a check runs the Bundle's `pf doctor --page` (a fake pf here) with the environment the station's pf
+// gets, keeps each check it prints as it prints it (its items too, and after a cancel or a time-out), reads the disks
+// of the host's directories, reports the station's umask (what terminals, sessions and steps inherit) and probes the
+// download origins once; a doctor without a report, with exit 2 or past its time fails with the page's sentence; one
+// check at a time.
 import { PfError } from '@polyforge/kernel';
 import assert from 'node:assert/strict';
-import { readHostResources } from '../src/host-resources.ts';
-import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, statfsSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createHostHealth, diskHolding, processUmask } from '../src/host-health.ts';
+import { createHostHealth, processUmask } from '../src/host-health.ts';
 import type { HealthRunView, HostHealthOptions } from '../src/host-health.ts';
 import { processOwner } from '../src/hostop/platform.ts';
 
@@ -21,7 +21,6 @@ const unix = { skip: process.platform === 'win32' && 'needs sh', timeout: 30_000
 const verify = () => {};
 
 const report = {
-  ok: false,
   checks: [
     { name: 'config', status: 'pass', detail: 'loaded from /x/config.toml', cell: 'default' },
     { name: 'pf build', status: 'pass', detail: '0.3.0-dev.31' },
@@ -31,20 +30,26 @@ const report = {
   cells: { default: { harnesses: { pi: { bin: 'pi', found: true, version: '0.70.0' }, claude: { bin: 'claude', found: false } } } },
 };
 
+/** What `pf doctor --page` prints: a line a check, then the line with the cells. */
+const pageLines = ({ checks, cells }: { checks: unknown[]; cells: unknown }) =>
+  [...checks, { cells }].map(line => `${JSON.stringify(line)}\n`).join('');
+
 /** A fake pf in `dir`: `mode` picks what it does; it keeps its argv and environment names in `dir/seen`. */
 function fakePf(dir: string) {
   const pf = join(dir, 'pf');
-  writeFileSync(join(dir, 'report.json'), JSON.stringify(report));
+  writeFileSync(join(dir, 'report'), pageLines(report));
   writeFileSync(join(dir, 'mode'), 'report');
   writeFileSync(pf, `#!/bin/sh
 D='${dir}'
 printf '%s\\n' "$*" > "$D/seen"
 env | cut -d= -f1 | sort >> "$D/seen"
 case "$(cat "$D/mode")" in
-  report) cat "$D/report.json"; exit 1;;
+  report) cat "$D/report"; exit 1;;
+  unloadable) head -n 1 "$D/report"; echo '{"cells":null}'; exit 1;;
+  endless) head -n 2 "$D/report"; exit 1;;
   garbage) echo 'doctor: something broke' >&2; echo 'not json'; exit 1;;
   usage) echo 'usage: pf doctor' >&2; exit 2;;
-  stall) sleep 30; exit 0;;
+  stall) head -n 2 "$D/report"; sleep 30; exit 0;;
 esac
 `);
   chmodSync(pf, 0o755);
@@ -55,7 +60,7 @@ async function fixture(t: TestContext, { fail = new Set<string>(), doctorMs = 20
   xcodeSelect = undefined as HostHealthOptions['xcodeSelect'],
   nativeLinux = undefined as HostHealthOptions['nativeLinux'], nativeTailscale = undefined as (((root: string) => HostHealthOptions['nativeTailscale']) | undefined),
   harnessNode = undefined as HostHealthOptions['harnessNode'], certExpiry = undefined as HostHealthOptions['certExpiry'],
-  skills = undefined as HostHealthOptions['skills'] } = {}) {
+  skills = undefined as HostHealthOptions['skills'], roots = () => [] as string[] } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-host-health-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const fake = fakePf(root);
@@ -67,9 +72,7 @@ async function fixture(t: TestContext, { fail = new Set<string>(), doctorMs = 20
     return new Response(null, { status: 404 });
   }) as typeof fetch;
   const service = createHostHealth({ state: root, pf: fake.pf, request, timeouts: { doctorMs },
-    resources: async () => ({ ...await readHostResources({ proc: root, cgroup: root }),
-      disks: [{ mount: '/', also: [], fs: 'ext4', totalBytes: 100, usedBytes: 30, availableBytes: 70 }] }),
-    env: { PATH: '/usr/bin:/bin', HOME: root, XDG_CONFIG_HOME: join(root, 'xdg') }, umask, xcodeSelect, nativeLinux,
+    env: { PATH: '/usr/bin:/bin', HOME: root, XDG_CONFIG_HOME: join(root, 'xdg') }, umask, xcodeSelect, nativeLinux, roots,
     ...(nativeTailscale ? { nativeTailscale: nativeTailscale(root) } : {}), harnessNode, certExpiry, skills,
     origins: async () => [{ id: 'npm', url: 'https://registry.npmmirror.com/' }, { id: 'github', url: 'https://github.com/' }] });
   t.after(() => service.close());
@@ -108,7 +111,7 @@ async function refused(promise: Promise<unknown>): Promise<PfError> {
 
 const ended = (run: HealthRunView) => run.state !== 'running';
 
-test('a check runs pf --json doctor with the station pf\'s environment, keeps the report and probes the origins once', unix, async t => {
+test('a check runs pf doctor --page with the station pf\'s environment, keeps the report and probes the origins once', unix, async t => {
   const { root, fake, asked, health } = await fixture(t, { fail: new Set(['github.com']) });
   assert.deepEqual(await health.view(), {});
   const started = await health.act({ action: 'run' }, verify);
@@ -116,16 +119,13 @@ test('a check runs pf --json doctor with the station pf\'s environment, keeps th
   const run = await until(() => health.view(), ended);
   assert.equal(run.state, 'done', JSON.stringify(run));
   // doctor's exit 1 (a failing row) is a report like any other; the harnesses are its cells' facts as they came.
-  assert.deepEqual(run.doctor, { ok: false, checks: report.checks,
+  assert.deepEqual(run.doctor, { checks: report.checks,
     harnesses: { pi: { bin: 'pi', found: true, version: '0.70.0' }, claude: { bin: 'claude', found: false } } });
   const [argv, ...names] = fake.seen().trim().split('\n');
-  assert.equal(argv, '--json doctor');
+  assert.equal(argv, 'doctor --page');
   for (const name of names) {
     assert.ok(['PATH', 'HOME', 'XDG_CONFIG_HOME', 'PWD', 'SHLVL', '_', 'OLDPWD'].includes(name), name);
   }
-  // The state volume's disk: the host resources' disk that holds the state directory.
-  assert.ok(run.disk?.path && root.startsWith(run.disk.path) && run.disk.totalBytes > 0 && run.disk.usedBytes <= run.disk.totalBytes,
-    JSON.stringify(run.disk));
   // The umask is this process's own, as /proc/self/status gives it.
   assert.equal(run.umask, /^Umask:\s*([0-7]{4})$/m.exec(readFileSync('/proc/self/status', 'utf8'))?.[1]);
   // Any HTTP answer counts as reachable; a host that does not resolve says so as the installs do.
@@ -162,8 +162,8 @@ test('the skills the host did not link ride along as given; nothing when every l
 test('a check keeps the rows\' items', unix, async t => {
   const { root, fake, health } = await fixture(t);
   const items = [{ subject: 'app (/ws)', name: 'go', status: 'fail', detail: 'probe `go version` exited 1', hint: 'install Go' }, { name: 'x', status: 'pass' }];
-  writeFileSync(join(root, 'report.json'), JSON.stringify({ ok: false, checks: [{ name: 'host prerequisites', status: 'fail', detail: 'unmet', cell: 'default', items },
-    { name: 'pf build', status: 'pass', detail: 'v', items: [{ name: 7 }] }] }));
+  writeFileSync(join(root, 'report'), pageLines({ checks: [{ name: 'host prerequisites', status: 'fail', detail: 'unmet', cell: 'default', items },
+    { name: 'pf build', status: 'pass', detail: 'v', items: [{ name: 7 }] }], cells: null }));
   fake.mode('report');
   await health.act({ action: 'run' }, verify);
   const run = await until(() => health.view(), ended);
@@ -176,7 +176,7 @@ test('native health judges the supervisor and services from supervisor.json live
   const owner = processOwner(process.pid);
   assert.ok(owner);
   const calls: [string, string[]][] = [];
-  const { root, fake, asked, health, checked } = await fixture(t, {
+  const { root, asked, checked } = await fixture(t, {
     nativeLinux: { port: 25000, installRoot: '/fixture-install', command: async (file: string, args: string[]) => {
       calls.push([file, args]);
       return undefined;
@@ -201,11 +201,8 @@ test('native health judges the supervisor and services from supervisor.json live
     station: { active: 'inactive', enabled: null }, hold: false, unfinished: false,
   });
   assert.equal('tailscale' in first, false);
-  assert.ok(first.installDisk?.path && first.disk?.path);
   assert.deepEqual(asked.sort(), ['HEAD https://github.com/', 'HEAD https://registry.npmmirror.com/']);
   assert.deepEqual(calls, []);
-  assert.equal((await refused(health.act({ action: 'prune', target: 'scratch' }, verify))).httpStatus, 400);
-  assert.match(fake.seen(), /^--json doctor\n/);
   // A dead supervisor leaves its services judged by their own pid and start time.
   writeRecord(stale, owner.pidStart, owner.pidStart);
   assert.deepEqual((await checked()).services, {
@@ -298,33 +295,56 @@ test('a Mac without the Xcode command line tools says so; one with them and Linu
   assert.equal(await shown(null), undefined);
 });
 
-test('清理 runs the check with one of doctor\'s three prunes; anything else is a 400; one check at a time', unix, async t => {
+test('each check is readable while doctor still runs', unix, async t => {
   const { fake, health } = await fixture(t);
-  for (const target of ['scratch', 'capsules', 'rebuildables']) {
-    const started = await health.act({ action: 'prune', target }, verify);
-    assert.equal(started.run?.prune, target);
-    const run = await until(() => health.view(), ended);
-    assert.deepEqual([run.state, run.prune], ['done', target]);
-    assert.equal(fake.seen().split('\n')[0], `--json doctor --prune-${target}`);
-  }
-  for (const input of [{ action: 'prune' }, { action: 'prune', target: 'everything' }, { action: 'prune', target: 'scratch', more: 1 }]) {
-    assert.equal((await refused(health.act(input, verify))).httpStatus, 400, JSON.stringify(input));
-  }
   fake.mode('stall');
   await health.act({ action: 'run' }, verify);
-  const busy = await refused(health.act({ action: 'prune', target: 'scratch' }, verify));
-  assert.deepEqual([busy.httpStatus, JSON.parse(busy.extra!.text).code], [409, 'busy']);
+  const run = await until(() => health.view(), ({ doctor }) => doctor?.checks.length === 2);
+  assert.equal(run.state, 'running');
+  assert.deepEqual(run.doctor, { checks: report.checks.slice(0, 2) });
   await health.act({ action: 'cancel' }, verify);
 });
 
-test('the state volume\'s disk is the resources\' disk holding the state directory, by its longest mount point', () => {
-  const disk = (mount: string, also: string[], usedBytes: number) => ({ mount, also, fs: 'ext4', totalBytes: 100, usedBytes, availableBytes: 100 - usedBytes });
-  const disks = [disk('/', [], 10), disk('/workspace', ['/var/lib/polyforge/station'], 80), { mount: '/data', also: [], fs: 'xfs', unreadable: true as const }];
-  assert.deepEqual(diskHolding(disks, '/var/lib/polyforge/station'), { path: '/var/lib/polyforge/station', totalBytes: 100, usedBytes: 80,
-    availableBytes: 20 });
-  assert.deepEqual(diskHolding(disks, '/var/lib/polyforge/stationx'), { path: '/', totalBytes: 100, usedBytes: 10, availableBytes: 90 });
-  assert.equal(diskHolding(disks, '/data/state'), undefined);
-  assert.equal(diskHolding([], '/x'), undefined);
+test('cancel and timeout keep the checks that ended', unix, async t => {
+  const first = { checks: report.checks.slice(0, 2) };
+  const { fake, health } = await fixture(t);
+  fake.mode('stall');
+  await health.act({ action: 'run' }, verify);
+  await until(() => health.view(), ({ doctor }) => doctor?.checks.length === 2);
+  const cancelled = (await health.act({ action: 'cancel' }, verify)).run!;
+  assert.deepEqual([cancelled.state, cancelled.doctor], ['cancelled', first]);
+  const slow = await fixture(t, { doctorMs: 3000 });
+  slow.fake.mode('stall');
+  const timedOut = await slow.checked();
+  assert.deepEqual([timedOut.state, timedOut.error, timedOut.doctor], ['failed', '检查超过 3 秒没有完成，已中止。', first]);
+});
+
+test('the last line ends the report, its cells null included; without it the checks stay and the check fails', unix, async t => {
+  const { fake, checked } = await fixture(t);
+  fake.mode('unloadable');
+  const unloadable = await checked();
+  assert.deepEqual([unloadable.state, unloadable.doctor], ['done', { checks: report.checks.slice(0, 1) }]);
+  fake.mode('endless');
+  const endless = await checked();
+  assert.deepEqual([endless.state, endless.error, endless.doctor],
+    ['failed', '检查没能完成：pf doctor 没有给出可读的报告。', { checks: report.checks.slice(0, 2) }]);
+});
+
+test('directories on one disk are one disk', { ...unix, skip: process.platform !== 'linux' && 'needs /dev/shm' }, async t => {
+  const other = await mkdtemp('/dev/shm/pf-host-health-');
+  t.after(() => rm(other, { recursive: true, force: true }));
+  let roots: string[] = [];
+  const { root, checked } = await fixture(t, { roots: () => roots });
+  roots = [root, join(root, 'gone')];
+  const one = (await checked()).disks;
+  assert.deepEqual(one.map(disk => disk.holds), [['state', 'install', 'workspace']]);
+  const { blocks, bsize } = statfsSync(root);
+  assert.equal(one[0]!.totalBytes, blocks * bsize);
+  assert.ok(one[0]!.usedBytes > 0 && one[0]!.usedBytes + one[0]!.availableBytes <= one[0]!.totalBytes, JSON.stringify(one));
+  roots = [other, other];
+  const two = (await checked()).disks;
+  assert.deepEqual(two.map(disk => disk.holds), [['state', 'install'], ['workspace']]);
+  assert.notEqual(two[1]!.totalBytes, two[0]!.totalBytes);
 });
 
 test('a doctor without a report, with exit 2 or past its time fails with the page\'s sentence and the output as detail', unix, async t => {
@@ -357,5 +377,6 @@ test('one check at a time; cancel stops it; a bad action is a 400', unix, async 
   assert.equal(health.busy, false);
   assert.deepEqual(JSON.parse((await refused(health.act({ action: 'cancel' }, verify))).extra!.text).code, 'no-run');
   assert.equal((await refused(health.act({ action: 'go' }, verify))).httpStatus, 400);
+  assert.equal((await refused(health.act({ action: 'prune', target: 'scratch' }, verify))).httpStatus, 400);
   assert.equal((await refused(health.act({ action: 'run', extra: 1 }, verify))).httpStatus, 400);
 });
