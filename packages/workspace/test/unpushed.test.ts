@@ -54,11 +54,33 @@ test('an uncommitted file, an unpushed commit and a stash each keep the clone', 
   assert.equal(await dirty.reason(), 'demo: uncommitted changes');
   const ahead = fixture();
   commit(ahead.clone, 'work');
-  assert.match(await ahead.reason(), /^demo: commits on no remote-tracking ref/);
+  assert.equal(await ahead.reason(), 'demo: commits on no remote-tracking ref');
   const stashed = fixture();
   writeFileSync(join(stashed.clone, 'base'), 'changed');
   git(stashed.clone, 'stash', '-q');
-  assert.match(await stashed.reason(), /^demo: commits on no remote-tracking ref/);
+  assert.equal(await stashed.reason(), 'demo: commits on no remote-tracking ref');
+});
+
+test("the user's git settings cannot hide uncommitted changes", async () => {
+  const { ws, upstream, clone, reason } = fixture();
+  const linked = join(ws, '.polyforge-worktrees', 'agent');
+  git(clone, 'worktree', 'add', '-q', '--detach', linked);
+  git(clone, 'config', 'status.showUntrackedFiles', 'no');
+  writeFileSync(join(linked, 'draft'), 'x');
+  assert.equal(await reason(), `demo: uncommitted changes in ${linked}`);
+  writeFileSync(join(clone, 'draft'), 'x');
+  assert.equal(await reason(), 'demo: uncommitted changes');
+  rmSync(join(clone, 'draft'));
+  rmSync(join(linked, 'draft'));
+  git(upstream, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', join(ws, 'remote.git'), 'sub');
+  git(upstream, 'commit', '-qm', 'sub');
+  git(upstream, 'push', '-q', 'origin', 'HEAD:main');
+  git(clone, 'pull', '-q');
+  git(clone, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'update', '--init');
+  git(clone, 'config', 'submodule.sub.ignore', 'all');
+  assert.equal(await reason(), '');
+  writeFileSync(join(clone, 'sub', 'base'), 'changed');
+  assert.equal(await reason(), 'demo: uncommitted changes');
 });
 
 test('a linked worktree with changes keeps the clone', async () => {
@@ -77,7 +99,7 @@ test('commits the workspace clone has seen on a remote branch are not unpushed w
   commit(clone, 'work');
   git(clone, 'push', '-q', 'origin', 'HEAD:refs/heads/ticket');
   git(clone, 'update-ref', '-d', 'refs/remotes/origin/ticket');
-  assert.match(await reason(), /^demo: commits on no remote-tracking ref/);
+  assert.equal(await reason(), 'demo: commits on no remote-tracking ref');
   git(upstream, 'fetch', '-q');
   assert.equal(await reason(), '');
 });

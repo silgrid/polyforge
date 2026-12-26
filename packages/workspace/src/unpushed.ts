@@ -32,23 +32,23 @@ export async function unpushedWork(capsuleDir: string, git: GitRead): Promise<st
   return '';
 }
 
+// The user's own settings can hide new files and changed submodules from a plain status.
+const status = ['status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none'];
+
 async function cloneWork(clone: string, upstream: string, git: GitRead): Promise<string> {
-  if ((await git(clone, 'status', '--porcelain')).trim()) return 'uncommitted changes';
+  if ((await git(clone, ...status)).trim()) return 'uncommitted changes';
   // The clone itself is listed first; a worktree linked to it can lie anywhere, and is of no use without it.
   const trees = (await git(clone, 'worktree', 'list', '--porcelain')).split('\n')
     .filter(line => line.startsWith('worktree ')).map(line => line.slice('worktree '.length)).slice(1);
   for (const tree of trees.filter(existsSync)) {
-    if ((await git(tree, 'status', '--porcelain')).trim()) return `uncommitted changes in ${tree}`;
+    if ((await git(tree, ...status)).trim()) return `uncommitted changes in ${tree}`;
   }
   // A tag is no work: a release's commit is often on no branch, and every clone brings it.
   const commits = (await git(clone, 'rev-list', '--exclude=refs/tags/*', '--all', '--not', '--remotes')).split(/\s+/).filter(Boolean);
   if (!commits.length) return '';
-  try {
-    const left = await git(upstream, 'rev-list', '--count', ...commits, '--not', '--remotes');
-    return Number(left) ? 'commits on no remote-tracking ref' : '';
-  } catch (error) {
-    return `commits on no remote-tracking ref (unreadable fresher .repo view: ${errorText(error)})`;
-  }
+  // The workspace's clone fails on a commit it has never seen.
+  const left = await git(upstream, 'rev-list', '--count', ...commits, '--not', '--remotes').catch(() => 'unknown');
+  return Number(left) === 0 ? '' : 'commits on no remote-tracking ref';
 }
 
 /** Deletes a capsule's clones. They lose their names first, so no reader takes a half-deleted one for a clone; the new names stay under repos/, the one directory the capsule's own git ignores. */
