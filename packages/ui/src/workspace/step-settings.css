@@ -58,6 +58,8 @@
 @media (max-width: 700px) {
   .step-next-panel .step-next-models .pf-settings-candidate > .pf-settings-grow.pf-settings-muted { white-space: normal; overflow-wrap: anywhere; }
   .step-next, .step-next-models :is(.session-chip, .pf-inline-input), .step-next-skip { min-height: var(--phone-field); }
+  /* It scrolls and so clips: room for the finger's reach under its last button. */
+  .step-next-panel > .step-next-models { padding-bottom: 6px; }
   .step-next-models :is(.desktop-button, .pf-inline-add-button) { min-height: var(--phone-button); }
   .step-next-models .pf-settings-candidate { grid-template-areas: 'rank body body body' '. note grip drop'; }
   .step-next-models .pf-settings-candidate > small { padding-top: 9px; }

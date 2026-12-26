@@ -9,7 +9,7 @@ export type Finger = { box: number; reach?: number; wide?: number; font?: string
 export const button: Finger = { box: 32, reach: 44 };
 export const iconButton: Finger = { box: 32, reach: 44, wide: 44 };
 
-/** What the page answers to a finger around the target's centre; a target near an edge is scrolled clear of it first. */
+/** What the page answers to a finger around the target's centre; one out of sight or near an edge is scrolled clear first. */
 const measure = (target: Locator) => target.evaluate(node => {
   const mine = (x: number, y: number) => { const hit = document.elementFromPoint(x, y); return !!hit && (node.contains(hit) || (hit instanceof HTMLLabelElement && hit.contains(node))); };
   const read = () => {
@@ -19,8 +19,8 @@ const measure = (target: Locator) => target.evaluate(node => {
     return { height, reach: run(0, -1) + run(0, 1), wide: run(-1, 0) + run(1, 0), font: getComputedStyle(node).fontSize, near: top < 60 || top + height > innerHeight - 60 };
   };
   const found = read();
-  if (!found.near || found.reach >= 43) return found;
-  node.scrollIntoView({ block: 'center', inline: 'nearest' });
+  if (found.reach >= (found.near ? 43 : 1)) return found;
+  node.scrollIntoView({ block: 'center', inline: 'center' });
   return read();
 });
 

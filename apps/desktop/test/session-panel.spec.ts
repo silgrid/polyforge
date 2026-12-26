@@ -533,7 +533,7 @@ test('步骤浮框在 320 宽的手机上：模型的来源写全，不省略', 
 });
 
 test('步骤浮框在手机上占满屏，后面的页面点不到，按钮能点到 44 px', async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 800 }, isMobile: true, hasTouch: true });
+  const context = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true });
   const page = await context.newPage();
   await openFlyoutPage(page, '&back=1');
   await step(page, '构建').click();
@@ -551,8 +551,8 @@ test('步骤浮框在手机上占满屏，后面的页面点不到，按钮能�
   await expect(flyout(page)).toBeVisible();
   // The rounds scroll sideways and so clip: a finger's reach over one is inside their row.
   for (const round of await flyout(page).getByRole('group', { name: '看哪一轮' }).getByRole('button').all()) await expectFinger(round, button);
-  await context.close();
   await page.keyboard.press('Escape');
   await expect(flyout(page)).toHaveCount(0);
   await expect(step(page, '构建')).toBeFocused();
+  await context.close();
 });

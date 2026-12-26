@@ -49,14 +49,15 @@ export const meter = (account: Locator, label: string) => account.getByRole('gro
 /** Nothing of the account is cut off or reaches past it, and no two parts of a row overlap. */
 export async function expectFits(account: Locator) {
   expect(await account.evaluate(root => {
+    // A scroll width also counts a finger's reach over a button, which paints nothing (desktop-surfaces.css): measured without it.
+    document.documentElement.style.setProperty('--phone-tap', '0px');
     const edge = root.getBoundingClientRect();
     const problems: string[] = [];
     for (const part of root.querySelectorAll<HTMLElement>('*')) {
       const box = part.getBoundingClientRect();
       if (!box.width || part.closest('svg, input')) continue;
       if (box.left < edge.left - 1 || box.right > edge.right + 1) problems.push(`past the edge: ${part.className} ${part.textContent}`);
-      // A button's own scroll width also holds its ::before, the finger's reach painted nowhere.
-      if (!part.matches('button') && part.scrollWidth > part.clientWidth + 1 && getComputedStyle(part).display !== 'inline') problems.push(`cut off: ${part.className} ${part.textContent}`);
+      if (part.scrollWidth > part.clientWidth + 1 && getComputedStyle(part).display !== 'inline') problems.push(`cut off: ${part.className} ${part.textContent}`);
     }
     for (const row of root.querySelectorAll('[role=group]')) {
       const boxes = [...row.children].map(part => part.getBoundingClientRect());
@@ -65,6 +66,7 @@ export async function expectFits(account: Locator) {
       }));
     }
     if (new Set([...root.querySelectorAll('.pf-inline-segments > label')].map(label => label.getBoundingClientRect().top)).size > 1) problems.push('the choices wrap');
+    document.documentElement.style.removeProperty('--phone-tap');
     return problems;
   })).toEqual([]);
 }

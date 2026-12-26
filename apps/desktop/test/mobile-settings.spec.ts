@@ -174,7 +174,7 @@ test.describe('in the page, a phone browser', () => {
 
     // A finger's targets: every field, drop-down, button and segment on the page, and the head's ←.
     expect(await missed(content)).toEqual([]);
-    await expectFinger(cursor.locator('label').first(), button);
+    await expectFinger(cursor.locator('.pf-inline-segments label').first(), button);
     await expectFinger(head(page).getByRole('button'), iconButton);
     // A field's text is 16px: an iPhone does not zoom into it.
     expect(await lines.getByRole('textbox').evaluate(field => getComputedStyle(field).fontSize)).toBe('16px');
