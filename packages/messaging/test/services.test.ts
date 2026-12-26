@@ -26,7 +26,7 @@ test('a retry reuses the send and its receipt after the first caller disconnects
       assert.equal(target.signal, undefined);
       return { id: 'msg_a', conversation_id: 'conv_a', text: 'hello', seq: 1, sender_id: 'me', created_at: '2026-01-01T01:00:00Z' };
     },
-    project: unused, history: unused, ack: unused, create: unused, remove: unused, addMembers: unused, removeMember: unused, leave: unused,
+    project: unused, history: unused, ack: unused, image: unused, deleteImage: unused, create: unused, remove: unused, addMembers: unused, removeMember: unused, leave: unused,
   }), ports);
   const input = { profile: 'fixture', verify, resolve: async () => ({ cwd: '/fixture', projects: [] }),
     session: 'session', key: '0faf1898-ea66-41bb-8a09-6fa48381bdee', body: { to: 'peer', text: 'hello' } };

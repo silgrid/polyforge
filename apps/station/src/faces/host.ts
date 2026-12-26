@@ -12,9 +12,13 @@ import { cellOutOfScope, cellsOf, isProfile, scopePairs, scopeUnavailable, works
 import { join } from 'node:path';
 import { maxWorkspaceShells } from '@polyforge/files';
 import { heartbeatMs, maxBufferedBytes, maxStreams } from '../event-stream.ts';
-import { HttpError, pfHttpError, queryKeys, readJson, verifyRefusal, writeError } from '../http.ts';
+import { HttpError, pfHttpError, queryKeys, readJson, requestAborted, verifyRefusal, writeError } from '../http.ts';
 import type { LocalPagePorts } from './local.ts';
 import { page, type PageBindings, type PageCall, type PageHandler } from './page.ts';
+
+// A chat's images: a message with four of them is up to 4 MB, a third more as base64, and a slow AIHub is waited for longer.
+const imageBodyBytes = 8 * 1024 * 1024;
+const imageTimeoutMs = 60_000;
 
 export function teamHub(pf: Pf, profile: string): TeamHub {
   function call({ cwd, signal }: Parameters<TeamHub['who']>[0], op: string, run: Parameters<Pf['hub']>[2], timeoutMs = 5000) {
@@ -33,7 +37,11 @@ export function teamHub(pf: Pf, profile: string): TeamHub {
     history: (target, conversation, limit) => call(target, 'msg history', async ctx =>
       jsonOf(await msgMessages(ctx, { conversation, before: 9223372036854775807n, limit })), limit === 1 ? 3000 : 5000),
     ack: (target, conversation, seq) => call(target, 'msg ack', async ctx => jsonOf((await msgAck(ctx, { conversation, seq })).payload)),
-    send: (target, input) => call(target, 'msg send', async ctx => jsonOf(await msgSend(ctx, { ...input, about_wi: '' })), 8000),
+    send: (target, input) => call(target, 'msg send', async ctx => jsonOf(await msgSend(ctx, { ...input, about_wi: '' })), input.images ? imageTimeoutMs : 8000),
+    // The call's own signal takes it out of the queue only: the read under way ends by the client's.
+    image: (target, message, image) => settled(pf.hub('msg image', { cwd: target.cwd, profile }, ({ hub }) =>
+      hub.getMessageImage(message, image, { signal: target.signal }), { timeoutMs: imageTimeoutMs, signal: target.signal })),
+    deleteImage: (target, message, image) => call(target, 'msg image delete', async ({ hub }) => jsonOf(await hub.deleteMessageImage(message, image)), 8000),
     create: (target, input) => call(target, 'msg group create', async ctx => jsonOf(await msgGroupCreate(ctx, input)), 8000),
     remove: (target, conversation) => call(target, 'msg group delete', async ctx => jsonOf(await msgGroupDelete(ctx, { conversation })), 8000),
     addMembers: (target, conversation, members) => call(target, 'msg group add', async ctx => jsonOf(await msgGroupAdd(ctx, { conversation, members })), 8000),
@@ -67,13 +75,20 @@ export function teamPages(pf: Pf, scope: WorkspaceScope, ports: TeamPorts): Page
     };
   }
   const conversation = (call: PageCall) => ({ ...input(call), id: call.params.id });
+  const image = (call: PageCall) => ({ ...input(call), message: call.params.message!, image: call.params.image! });
   return {
     'GET /api/team-messages': page(team.list, input),
-    // JSON writes a line end or a quote as two characters: a text of 16 KB may take 32.
     'POST /api/team-messages': page(team.send, async call => ({ ...input(call), session: call.token,
-      key: call.req.headers['idempotency-key'] as string | undefined, body: await readJson(call.req, 64 * 1024) })),
+      key: call.req.headers['idempotency-key'] as string | undefined, body: await readJson(call.req, imageBodyBytes) })),
     'GET /api/team-messages/{id}': page(team.show, conversation),
     'POST /api/team-messages/{id}/read': page(team.markRead, async call => ({ ...conversation(call), body: await readJson(call.req, 1024) })),
+    async 'GET /api/team-message-images/{message}/{image}'(call) {
+      const { mime, data } = await team.readImage(call.principal, image(call), requestAborted(call.res));
+      call.res.writeHead(200, { 'content-type': mime, 'content-length': String(data.length),
+        'cache-control': 'private, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
+      call.res.end(data);
+    },
+    'DELETE /api/team-message-images/{message}/{image}': page(team.deleteImage, image),
     'POST /api/team-groups': page(team.createGroup, async call => ({ ...input(call), body: await readJson(call.req, 16 * 1024) })),
     'DELETE /api/team-groups/{id}': page(team.deleteGroup, conversation),
     'POST /api/team-groups/{id}/members': page(team.addMembers, async call => ({ ...conversation(call), body: await readJson(call.req, 16 * 1024) })),

@@ -2,7 +2,7 @@
 // one route served alone with a stub WorkspaceScope, the way station.ts
 // serves it after its login and same-origin checks.
 import { once } from 'node:events';
-import { createServer, request } from 'node:http';
+import { createServer, request, type IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { TestContext } from 'node:test';
 import { HttpError, json } from '../src/http.ts';
@@ -50,27 +50,29 @@ export async function serveRoute(t: TestContext, handler: RouteHandler) {
   const port = (server.address() as AddressInfo).port;
 
   /** `signal`: the client gives up (its connection closes) when it aborts. */
-  function raw(path: string, { method = 'GET', body, headers = {}, signal }:
+  function bytes(path: string, { method = 'GET', body, headers = {}, signal }:
     { method?: string; body?: unknown; headers?: Record<string, string>; signal?: AbortSignal } = {}) {
-    return new Promise<Reply>((resolve, reject) => {
+    return new Promise<{ status?: number; headers: IncomingHttpHeaders; body: Buffer }>((resolve, reject) => {
       const all: Record<string, string> = { ...headers };
       if (body !== undefined) all['content-type'] = 'application/json';
       const req = request({ host: '127.0.0.1', port, path, method, headers: all, signal }, res => {
         const chunks: Buffer[] = [];
         res.on('data', chunk => chunks.push(chunk));
         res.on('error', reject);
-        res.on('end', () => {
-          try { resolve({ status: res.statusCode, body: JSON.parse(Buffer.concat(chunks).toString()) }); }
-          catch (error) { reject(error); }
-        });
+        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
       });
       req.on('error', reject);
       req.end(body === undefined ? undefined : JSON.stringify(body));
     });
   }
 
+  async function raw(...input: Parameters<typeof bytes>): Promise<Reply> {
+    const { status, body } = await bytes(...input);
+    return { status, body: JSON.parse(body.toString()) };
+  }
+
   return {
-    raw,
+    raw, bytes,
     /** Logs the current session out: its pending requests fail their next verify. */
     logout() { revoked.add(session); session = `${session}+`; },
     /** Later requests come from another login session. */

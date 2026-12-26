@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { isCount, object as record, type Principal } from '@polyforge/contract';
-import { PfRefusal, pfStatus } from '@polyforge/contract/host';
-import { AgentMailVersion } from '@polyforge/hub/host';
+import { isCount, messageImageLimits, messageImageTypes, object as record, type Principal } from '@polyforge/contract';
+import { matchesMime, PfRefusal, pfStatus, type Mime } from '@polyforge/contract/host';
+import { AgentMailVersion, MessageImagesVersion } from '@polyforge/hub/host';
 import { GoRawJSON, PfError } from '@polyforge/kernel';
 import type { Drafts } from './drafts.ts';
 
@@ -24,6 +24,7 @@ const controls = /[\x00-\x1f\x7f-\x9f]/;
 const userId = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 export const conversationId = /^conv_[A-Za-z0-9_]{1,123}$/;
 export const messageId = /^msg_[A-Za-z0-9_]{1,124}$/;
+const imageId = /^img_[A-Za-z0-9]{1,124}$/;
 const timestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/;
 const requestId = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 
@@ -41,8 +42,19 @@ const createUnknown = '无法确认群聊是否已创建，请刷新核对。';
 const deleteUnknown = '无法确认群聊是否已删除，请刷新核对。';
 const membersUnknown = '无法确认群成员是否已更改，请刷新核对。';
 const removalUnsupported = 'AIHub 版本太旧，升级后才能移人。';
+const imagesUnsupported = 'AIHub 版本太旧，升级后才能发图。';
+const imagesUnconfirmed = '正在确认 AIHub 版本，稍后再试。';
+const imagesOversized = '最多发送 4 张图片，单张不超过 2 MB，合计不超过 4 MB。';
+const imagesInvalid = '图片无效，请选择 PNG、JPEG、GIF 或 WebP。';
+const imageGone = '图片已删除，或你看不到这条消息。';
+const imageUnavailable = '无法读取图片。';
+const imageDeleteUnknown = '无法确认图片是否已删除，请刷新核对。';
+/** The text of a message of images alone, for a page that shows no images; packages/ui/src/messaging/message-images.ts leaves it out. */
+const imagesOnlyText = '[图片]';
 
 type Contact = { id: string; name: string };
+type SentImage = { mime: string; data: string };
+type MessageImage = { id: string; mime: string; size: number; deleted?: true };
 type Preview = { text: string; createdAt: string; mine: boolean };
 type Direct = { id: string; kind: 'direct'; peer: string; name: string; unread: number; last?: Preview };
 type Group = {
@@ -52,13 +64,13 @@ type Group = {
 type Conversation = Direct | Group;
 type Listed = Conversation & { lastSeq: number };
 /** sender and senderName are set on group messages: a group has more than one other side. aiDrafted: a session wrote it, its sender sent it. */
-type Message = { id: string; text: string; createdAt: string; mine: boolean; aboutWi?: string; replyTo?: string; aiDrafted?: true; sender?: string; senderName?: string };
+type Message = { id: string; text: string; createdAt: string; mine: boolean; aboutWi?: string; replyTo?: string; aiDrafted?: true; images?: MessageImage[]; sender?: string; senderName?: string };
 type Sequenced = Message & { seq: number; from: string };
 type Project = { name: string; members: string[] };
 type Verify = () => void;
 // Queued reads follow the caller's lifetime. A send has no signal: its retries share it.
 type Target = Readonly<{ cwd: string; projects: readonly string[]; signal?: AbortSignal }>;
-type SendInput = ({ to: string } | { conversation: string }) & { text: string; replyTo?: string };
+type SendInput = ({ to: string } | { conversation: string }) & { text: string; replyTo?: string; images?: SentImage[] };
 
 function bounded(value: unknown, maxBytes: number): value is string {
   return typeof value === 'string' && value.length <= maxBytes && value.isWellFormed() && Buffer.byteLength(value) <= maxBytes;
@@ -89,7 +101,9 @@ export type TeamHub = {
   history(target: Target, conversation: string, limit: number): Promise<unknown>;
   project(target: Target, name: string): Promise<unknown>;
   ack(target: Target, conversation: string, seq: number): Promise<unknown>;
-  send(target: Target, input: { to: string; conversation_id: string; text: string; reply_to?: string; ai_drafted?: true }): Promise<unknown>;
+  send(target: Target, input: { to: string; conversation_id: string; text: string; reply_to?: string; ai_drafted?: true; images?: SentImage[] }): Promise<unknown>;
+  image(target: Target, message: string, image: string): Promise<{ mime: string; data: Buffer } | PfRefusal>;
+  deleteImage(target: Target, message: string, image: string): Promise<unknown>;
   create(target: Target, input: { name: string; members: string[] }): Promise<unknown>;
   remove(target: Target, conversation: string): Promise<unknown>;
   addMembers(target: Target, conversation: string, members: string[]): Promise<unknown>;
@@ -138,6 +152,11 @@ function projectMessage(raw: unknown, conv: string, owner: string, sender: (id: 
     message.replyTo = row.reply_to;
   }
   if (row.ai_drafted === true) message.aiDrafted = true;
+  const images = Array.isArray(row.images) ? row.images.flatMap((entry): MessageImage[] => {
+    const { id, mime, size, deleted } = record(entry) ?? {};
+    return token(id, imageId) && typeof mime === 'string' && isCount(size) ? [{ id, mime, size, ...(deleted === true && { deleted }) }] : [];
+  }) : [];
+  if (images.length) message.images = images;
   return message;
 }
 
@@ -199,15 +218,34 @@ function directRow(row: Data, owner: string): Direct | undefined {
   return { id: row.id, kind: 'direct', peer, name: names && Object.hasOwn(names, peer) ? label(names[peer]) : '', unread };
 }
 
+/** AIHub's own checks of a message's images, before it is asked: how many, how large, and that the bytes are of the type named. */
+function validImages(images: unknown): SentImage[] {
+  const oversized = () => new PfError('HTTP-413', imagesOversized), invalid = () => new PfError('HTTP-400', imagesInvalid);
+  if (!Array.isArray(images)) throw invalid();
+  if (images.length > messageImageLimits.count) throw oversized();
+  let total = 0;
+  return images.map(entry => {
+    const { mime, data } = record(entry) ?? {};
+    if (typeof mime !== 'string' || !messageImageTypes.includes(mime) || typeof data !== 'string') throw invalid();
+    const bytes = Buffer.from(data, 'base64');
+    if (bytes.length > messageImageLimits.bytes || (total += bytes.length) > messageImageLimits.totalBytes) throw oversized();
+    if (bytes.toString('base64') !== data || !matchesMime(bytes, mime as Mime)) throw invalid();
+    return { mime, data };
+  });
+}
+
 function validSend(input: Data): SendInput {
-  const { to, conversation, text, reply_to, draft } = input;
+  const { to, conversation, reply_to, draft } = input;
+  const images = input.images === undefined ? [] : validImages(input.images);
+  const text = images.length && input.text === '' ? imagesOnlyText : input.text;
   const direct = to !== undefined;
-  if (!Object.keys(input).every(key => [direct ? 'to' : 'conversation', 'text', 'reply_to', 'draft'].includes(key)) || !messageText(text) ||
+  if (!Object.keys(input).every(key => [direct ? 'to' : 'conversation', 'text', 'images', 'reply_to', 'draft'].includes(key)) || !messageText(text) ||
       (direct ? !token(to, userId) : !token(conversation, conversationId)) ||
       (reply_to !== undefined && !token(reply_to, messageId)) || (draft !== undefined && typeof draft !== 'string')) {
     throw new PfError('HTTP-400', '收件人或正文无效（正文最多 16 KB）。');
   }
-  return { ...(direct ? { to: to as string } : { conversation: conversation as string }), text, ...(typeof reply_to === 'string' && { replyTo: reply_to }) };
+  return { ...(direct ? { to: to as string } : { conversation: conversation as string }), text, ...(typeof reply_to === 'string' && { replyTo: reply_to }),
+    ...(images.length && { images }) };
 }
 
 function validRead(input: Data): number {
@@ -461,7 +499,7 @@ function createTeamCell(hub: TeamHub) {
         if (draftOf !== undefined && draftOf !== existing?.id) throw new PfError('HTTP-400', draftElsewhere);
 
         const result = await hub.send(target, { ...send, text, ...(input.replyTo && { reply_to: input.replyTo }),
-          ...(marked && { ai_drafted: true }) });
+          ...(marked && { ai_drafted: true }), ...(input.images && { images: input.images }) });
         try {
           verify();
         } catch (error) {
@@ -495,6 +533,20 @@ function createTeamCell(hub: TeamHub) {
       } finally {
         sends.delete(key);
       }
+    },
+
+    async readImage(target: Target, message: string, image: string) {
+      const result = await hub.image(target, message, image);
+      if (!(result instanceof PfRefusal)) return result;
+      throw gone(result) ? new PfError('HTTP-404', imageGone) : new PfError('HTTP-502', imageUnavailable);
+    },
+
+    /** Only the message's sender deletes an image of it, for everyone and for good. */
+    async deleteImage(target: Target, message: string, image: string) {
+      const result = await hub.deleteImage(target, message, image);
+      if (answer(result)?.ok === true) return { deleted: true };
+      if (declined(result) && result.code === 'AUTH-403') throw new PfError('HTTP-403', '只能删除自己发的图片。');
+      throw gone(result) ? new PfError('HTTP-404', imageGone) : new PfError('HTTP-502', imageDeleteUnknown, unknownOutcome);
     },
 
     /** `pf msg group create`: the owner creates the group and is its first member. */
@@ -564,6 +616,7 @@ function createTeamCell(hub: TeamHub) {
 type TeamInput = { profile: string; verify: Verify; resolve(): Promise<Omit<Target, 'signal'>> };
 export type TeamSendRequest = TeamInput & Write & { key?: string; session: string };
 type WithId = { id: string };
+type WithImage = { message: string; image: string };
 type Write = { body: Data };
 type Cell = ReturnType<typeof createTeamCell>;
 
@@ -571,8 +624,15 @@ export function createTeam(connect: (profile: string) => TeamHub, { version, dra
   const cells = new Map<string, Cell>();
   const requests = new Map<string, { fingerprint: string; receipt: Promise<Data>; expiresAt: number }>();
 
-  function operation<I extends TeamInput>(prepare: (input: I) => (cell: Cell, target: Target) => Promise<Data>, listing = false) {
-    return async (_principal: Principal, input: I, signal: AbortSignal) => {
+  /** Why the AIHub takes no images; none once its version is known to. */
+  function imagesUnavailable(profile: string): string | undefined {
+    const known = version(profile);
+    if (known === null) return imagesUnconfirmed;
+    if (known < MessageImagesVersion) return imagesUnsupported;
+  }
+
+  function operation<I extends TeamInput, R extends Data = Data>(prepare: (input: I) => (cell: Cell, target: Target) => Promise<R>, listing = false) {
+    return async (_principal: Principal, input: I, signal: AbortSignal): Promise<R> => {
       const { profile, verify } = input;
       if ('id' in input && !token(input.id, conversationId)) throw new PfError('HTTP-400', '团队会话 ID 无效。');
       const invoke = prepare(input);
@@ -580,7 +640,7 @@ export function createTeam(connect: (profile: string) => TeamHub, { version, dra
       try { resolved = await input.resolve(); } catch (error) {
         verify();
         if (!listing || !(error instanceof PfError) || error.httpStatus !== 503) throw error;
-        return { owner: null, contacts: [], conversations: [], projects: [], unavailable: error.detail };
+        return { owner: null, contacts: [], conversations: [], projects: [], unavailable: error.detail } as Data as R;
       }
       verify();
       let cell = cells.get(profile);
@@ -603,6 +663,8 @@ export function createTeam(connect: (profile: string) => TeamHub, { version, dra
       if (request && request.fingerprint !== fingerprint) throw new PfError('HTTP-409', '此请求 ID 已用于另一条团队消息。');
       if (!request) {
         if (requests.size >= messageRetryLimit) throw new PfError('HTTP-429', '发送请求过多，请稍后再试。');
+        const noImages = input.images && imagesUnavailable(profile);
+        if (noImages) throw new PfError('HTTP-409', noImages);
         // the receipt answers this request's retries too: no request's end takes its calls out of the queue
         const id = raw.draft as string | undefined, draft = id === undefined ? undefined : drafts.find(id);
         if (id !== undefined && draft?.profile !== profile) throw new PfError('HTTP-400', draftElsewhere);
@@ -622,11 +684,21 @@ export function createTeam(connect: (profile: string) => TeamHub, { version, dra
     };
   });
 
+  function withImage<R extends Data>(run: (cell: Cell, target: Target, message: string, image: string) => Promise<R>) {
+    return operation<TeamInput & WithImage, R>(({ message, image }) => {
+      if (!token(message, messageId) || !token(image, imageId)) throw new PfError('HTTP-400', '图片编号无效。');
+      return (cell, target) => run(cell, target, message, image);
+    });
+  }
+
   return {
     send,
+    readImage: withImage((cell, target, message, image) => cell.readImage(target, message, image)),
+    deleteImage: withImage((cell, target, message, image) => cell.deleteImage(target, message, image)),
     // `outdated`: the AIHub drops the mark of a session's text, and shows newcomers of a group what was written before them.
     list: operation<TeamInput>(({ profile, verify }) => async (cell, target) => ({ ...await cell.list(target, verify),
-      ...((version(profile) ?? AgentMailVersion) < AgentMailVersion && { outdated: true }) }), true),
+      ...((version(profile) ?? AgentMailVersion) < AgentMailVersion && { outdated: true }),
+      ...(imagesUnavailable(profile) && { imagesUnavailable: imagesUnavailable(profile) }) }), true),
     show: operation<TeamInput & WithId>(({ id, verify }) => (cell, target) => cell.show(target, id, verify)),
     markRead: operation<TeamInput & WithId & Write>(({ id, body, verify }) => {
       const seq = validRead(body);
