@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
 // Six idle sessions with background work open at once — four panes and two more tabs — against a real host service
-// (test/conn-host-server.mjs): a page watches at most four sessions, yet the host reports every session's background
+// (test/conn-host-server.mjs): the page watches only the four shown, yet the host reports every session's background
 // work to the page's one stream, so each one's status follows at once: the panes' 「后台 N」, and for all six the
 // tab's and the sidebar row's mark. The session list is frozen after its first read, so no poll can be what updates them.
 

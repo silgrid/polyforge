@@ -688,10 +688,11 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       scheduleRecovery();
     }
 
-    /** The status read is due: 2.5 s after the last one while the session runs (a record view also checks an idle Step until a run ends), 30 s otherwise. */
+    /** The status read is due: 2.5 s after the last one while the session runs or a queued message waits to go (a record view also checks an idle Step until a run ends), 30 s otherwise. */
     function syncDue() {
       const retryDue = retryWaiting.current && Date.now() >= retryAt.current;
-      return Date.now() - lastSync >= (current.running || (record && !recordEnded) ? 2_500 : retryWaiting.current ? (retryDue ? 0 : 2_500) : 30_000);
+      return Date.now() - lastSync >= (current.running || (record && !recordEnded) ? 2_500
+        : retryWaiting.current ? (retryDue ? 0 : 2_500) : nextToSend(outbox.list(id)) ? 2_500 : 30_000);
     }
 
     /** Ends the watch without reporting a stream failure (a Step's record view falls back to history). */
@@ -1447,7 +1448,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       updateComposer(current => current.pending?.requestId === requestId ? { ...current, pending: { ...current.pending, ...change } } : current);
     const requeue = (change: Partial<QueuedMessage>) => {
       drafts.set(requestId, message.restore);
-      outbox.add({ session: id, requestId, text, images, kind: 'prompt', state: 'held', ...(editOf !== undefined && { editOf }), ...change });
+      outbox.add({ session: id, requestId, text, images, kind: 'prompt', state: 'held', ...(editOf !== undefined && { editOf }), ...change }, true);
       updateComposer(current => current.pending?.requestId === requestId ? { ...current, pending: undefined } : current);
     };
     try {
@@ -1473,6 +1474,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       else if (failure instanceof StateChanged) requeue({});
       // Whether it ran is read back from the history (刷新核对).
       else if (failure instanceof CommandOutcomeUnknown) mark({ phase: 'unknown' });
+      // The view went before the message did (a tab switch): the session's sender takes it from the queue.
+      else if (!api.current) requeue({});
       else mark({ phase: 'failed', error: errorText(failure) });
       if (!(failure instanceof TurnRefused && failure.waitAvailability)) void api.current?.flush();
     }

@@ -99,9 +99,11 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
     list,
     /** Every message, in the order they were sent. */
     all: () => [...messages],
-    /** Appends a message; it takes the next place in the order. */
-    add(message: Omit<QueuedMessage, 'seq' | 'queuedAt'>) {
-      messages = [...messages, { ...message, queuedAt: Date.now(), seq: Math.max(0, ...messages.map(item => item.seq)) + 1 }];
+    /** Adds a message at the end of the order; `first`, before the rest: one sent before them that could not go. */
+    add(message: Omit<QueuedMessage, 'seq' | 'queuedAt'>, first = false) {
+      const order = messages.map(item => item.seq);
+      const added = { ...message, queuedAt: Date.now(), seq: first ? Math.min(1, ...order) - 1 : Math.max(0, ...order) + 1 };
+      messages = first ? [added, ...messages] : [...messages, added];
       changed();
     },
     /** Changes message `requestId` of `session` in place (a new request ID included); no such message, nothing. */

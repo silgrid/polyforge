@@ -1,6 +1,7 @@
 export * from '../PanePicker.tsx';
 export * from '../SessionPanes.tsx';
 export * from '../SessionRows.tsx';
+export * from '../SessionSender.tsx';
 export * from '../SessionTools.tsx';
 export * from '../SessionView.tsx';
 export { emptyComposer, forkUnknownText, toggleReference, type ComposerState, type ForkAttempt, type ToolEnd } from '../useSessionPane.tsx';

@@ -14,7 +14,8 @@ import { agentEvent, jobDispatchChange, randomUuid, record } from '@polyforge/co
 import type { PageConnection } from '@polyforge/contract';
 
 
-const maxWatches = 4;
+/** As many as the host lets one stream watch (apps/station/src/event-stream.ts maxStreamWatches). */
+const maxWatches = 16;
 /** The longest steer for a Pi sub-agent, in UTF-8 bytes (the host's limit, pi-steer.ts). */
 const steerMaxBytes = 8 * 1024;
 

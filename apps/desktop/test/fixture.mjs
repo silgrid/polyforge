@@ -662,7 +662,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       const row = rows.get(input?.session);
       if (!row) return refuse(404, 'Session not found.');
       if (page.channels.has(name)) return refuse(409, 'The channel is already open.');
-      if ([...page.channels.values()].filter(channel => channel.session).length >= 4) return refuse(429, 'An event stream watches at most 4 sessions.');
+      if ([...page.channels.values()].filter(channel => channel.session).length >= 16) return refuse(429, 'An event stream watches at most 16 sessions.');
       page.channels.set(name, { session: row.id });
       send({ type: 'connected', sessionId: row.id, isStreaming: row.running });
       if (row.dialog) send(row.dialog);

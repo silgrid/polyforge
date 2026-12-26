@@ -14,8 +14,8 @@ import type { ShellSink, WorkspaceShell } from '@polyforge/files';
 
 /** The short requests on one page's event stream: `POST /api/stream/<id>/{watch,shell,close}`. */
 export const streamRoute = /^\/api\/stream\/([a-f0-9-]{36})\/(watch|shell|close)$/;
-/** Sessions one stream may watch at a time, as many as a page has panes. */
-export const maxStreamWatches = 4;
+/** Sessions one stream may watch at a time: a page's panes, and the sessions behind their tabs with messages still to send. */
+export const maxStreamWatches = 16;
 /** Terminals one stream may run at a time, as many as a page's Shell shows; the workstation caps all of them too. */
 export const maxStreamTerminals = 4;
 export const maxStreams = 64;
