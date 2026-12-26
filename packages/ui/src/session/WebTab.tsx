@@ -1,5 +1,5 @@
-// 网页 tab: a dev server's page or a workspace's static page inside the host page, on a desktop — a browser or
-// the Mac app — whose host names a preview origin (web-tab-context.ts): the iframe loads the frame page there
+// 网页 tab: a dev server's page or a workspace's static page inside the host page, when the host names a preview
+// origin (web-tab-context.ts) — on a phone a static page only: the iframe loads the frame page there
 // (/frame/?to=<the address>, packages/files/src/preview-frame.ts), which holds the shown page in a frame of its
 // own. The preview origin is another origin than this page, so the shown page reaches neither this page's window (the
 // Mac app's bridges are on it) nor the host's API with the owner's login. The frame page tells this page by
@@ -7,7 +7,8 @@
 // moves it back, forward, to a reload or to another path of the tab's base (preview-link.ts previewTarget) when this
 // page asks; its messages are shown, never obeyed, and a path is taken only under the tab's own base. A click on a
 // static page's picture sends that picture as a data URL, and it opens in the zoom of a session's images. A toolbar goes
-// back, forward, reloads, shows and takes an address under the same base and opens the page in a window of its own.
+// back, forward, reloads, shows and takes an address under the same base and opens the page in a window of its own (not
+// in the Android app, which would hand it to a browser without the login).
 // A static page loads at once, and the host's error page for it says the host's words and waits for 重试. For a port the
 // tab first asks the host's port list; a port not on it is asked of the host itself, whose own page becomes this page's
 // state in the chosen theme: nobody listening (404) or no answer (502) list the usual causes and check again every 5 s,
@@ -21,7 +22,7 @@ import { hostJson } from '../kit/host-login.ts';
 import { dataImage } from '../kit/image-zoom.ts';
 import { OpenImageZoom } from '../kit/ImageZoom.tsx';
 import type { ZoomImage } from '../kit/ImageZoom.tsx';
-import { usePhone } from '../kit/mobile-shell.ts';
+import { phoneShell, usePhone } from '../kit/mobile-shell.ts';
 import { PreviewOriginContext } from '../kit/web-tab-context.ts';
 import type { PaneAction, WebTab } from './pane-layout.ts';
 import { atPreviewOrigin, baseName, basePort, previewList, previewTarget, readableAddress, writtenAddress } from '../kit/preview-link.ts';
@@ -55,25 +56,25 @@ function hostPage(doc: Document, port: number): State | undefined {
 const text = (value: unknown, fallback: string) => typeof value === 'string' && value.trim() ? value.trim().slice(0, 300) : fallback;
 
 export function WebTabView({ tab, active, dispatch }: { tab: WebTab; active: boolean; dispatch: Dispatch<PaneAction> }) {
-  // A phone and the phone apps open no 网页 tab, nor a host that names no preview origin; one their pane got from a
-  // desktop's layout (the host keeps one) loads no dev page and offers a page of its own instead.
+  // A phone opens no tab for a port, and nothing opens one without a preview origin; one the pane got from another
+  // window's layout (the host keeps one) loads no page and offers a page of its own instead.
   const phone = usePhone();
   const origin = useContext(PreviewOriginContext);
-  return phone || !origin ? <ElsewhereWebTab tab={tab} active={active} phone={phone} origin={origin} />
-    : <DesktopWebTab tab={tab} active={active} dispatch={dispatch} origin={origin} />;
+  const apart = phone && basePort(tab.base) !== undefined;
+  return apart || !origin ? <ElsewhereWebTab tab={tab} active={active} phone={phone} reading={!apart && origin === undefined} />
+    : <LoadedWebTab tab={tab} active={active} dispatch={dispatch} origin={origin} />;
 }
 
-function ElsewhereWebTab({ tab, active, phone, origin }: { tab: WebTab; active: boolean; phone: boolean; origin: string | null | undefined }) {
+function ElsewhereWebTab({ tab, active, phone, reading }: { tab: WebTab; active: boolean; phone: boolean; reading: boolean }) {
   return <div className="web-tab" hidden={!active} data-base={tab.base}>
     <EmptyState className="web-tab-empty" title={tab.title}
-      actions={<a className="desktop-button" href={atPreviewOrigin(`${tab.base}${tab.path}`, phone ? undefined : origin)}
-        target="_blank" rel="noopener noreferrer">打开网页</a>}>
-      {phone ? '网页标签只在桌面显示。' : origin === undefined ? '正在读取主机的预览端口…' : '这台主机没有预览端口，网页标签打不开，可以在新页面打开。'}
+      actions={<a className="desktop-button" href={`${tab.base}${tab.path}`} target="_blank" rel="noopener noreferrer">打开网页</a>}>
+      {reading ? '正在读取主机的预览端口…' : phone ? '这个网页在手机上要单独打开。' : '这台主机没有预览端口，网页标签打不开，可以在新页面打开。'}
     </EmptyState>
   </div>;
 }
 
-function DesktopWebTab({ tab, active, dispatch, origin }: { tab: WebTab; active: boolean; dispatch: Dispatch<PaneAction>; origin: string }) {
+function LoadedWebTab({ tab, active, dispatch, origin }: { tab: WebTab; active: boolean; dispatch: Dispatch<PaneAction>; origin: string }) {
   const { base } = tab;
   const port = basePort(base);
   const name = baseName(base);
@@ -207,6 +208,8 @@ function DesktopWebTab({ tab, active, dispatch, origin }: { tab: WebTab; active:
     restart(target.path);
   };
   const live = state.kind === 'live' && ready;
+  const android = phoneShell() === 'android';
+  const actions = <><Button onClick={retry}>重试</Button>{!android && <Button onClick={openWindow}>在新窗口打开</Button>}</>;
   const frameSource = `${origin}/frame/?to=${encodeURIComponent(`${base}${source.path}`)}`;
 
   return <div className="web-tab" hidden={!active} data-base={base}>
@@ -227,18 +230,17 @@ function DesktopWebTab({ tab, active, dispatch, origin }: { tab: WebTab; active:
           event.clipboardData.setData('text/plain', written(selected));
           event.preventDefault();
         }} />
-      <button type="button" className="shell-button shell-icon-button" aria-label="在新窗口打开" title="在新窗口打开" onClick={openWindow}>↗</button>
+      {!android && <button type="button" className="shell-button shell-icon-button" aria-label="在新窗口打开" title="在新窗口打开" onClick={openWindow}>↗</button>}
     </form>
-    {state.kind === 'closed' ? <EmptyState className="web-tab-empty" title={state.title}
-      actions={<><Button onClick={retry}>重试</Button><Button onClick={openWindow}>在新窗口打开</Button></>}>
+    {state.kind === 'closed' ? <EmptyState className="web-tab-empty" title={state.title} actions={actions}>
       {retrying ? <>
         <span>每 5 秒自动重试。常见原因：</span>
         <span className="web-tab-causes">{causes.map(cause => <span key={cause}>{cause}</span>)}</span>
       </> : state.detail}
     </EmptyState>
-      : state.kind === 'unreachable' ? <EmptyState className="web-tab-empty" title={`预览端口连不上（${new URL(origin).host}）`}
-        actions={<><Button onClick={retry}>重试</Button><Button onClick={openWindow}>在新窗口打开</Button></>}>
+      : state.kind === 'unreachable' ? <EmptyState className="web-tab-empty" title={`预览端口连不上（${new URL(origin).host}）`} actions={actions}>
         网页标签从主机的预览端口载入网页。经 SSH 隧道、外层代理访问主机，或主机前有防火墙时，预览端口也要转发、放行。
+        {android && '安卓应用用内置 Tailscale 连接时打不开，可在应用的「设置 → Tailscale 连接方式」改用手机上的 Tailscale App。'}
       </EmptyState>
       : state.kind === 'checking' ? <p className="web-tab-checking muted" role="status">正在连接端口 {port}…</p>
       : <iframe ref={frame} key={source.load} className="web-tab-frame" src={frameSource} title={`${name} 的网页`} sandbox={sandbox} />}
