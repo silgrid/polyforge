@@ -805,8 +805,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         if (closed) return false;
         if (!lease || !loaded) return false;
         setError('');
-        // With something to follow the session is back once its watch connects (`connected` says so), not before.
-        if (watched(lease)) await watch();
+        // With something to follow, or to send, the session is back once its watch connects (`connected` says so), not before.
+        if (watched(lease) || nextToSend(outbox.list(id))) await watch();
         else {
           streamFailed = false;
           retryAttempt = 0;

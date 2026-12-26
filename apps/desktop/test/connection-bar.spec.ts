@@ -232,12 +232,8 @@ for (const [how, { answer, lose, giveBack }] of Object.entries(lost)) {
   });
 }
 
-test('a watch the host keeps refusing is tried ever more slowly, the bar never saying it is back', async ({ page, request }) => {
-  const task = { taskId: 'build', kind: 'bash', label: 'npm run build', status: 'running', startedAt: Date.now() - 5_000 };
-  expect((await request.post('/__fixture/background', { data: { id: 'seed-claude', task } })).ok()).toBe(true);
-  await open(page, /^Claude 历史/);
-  await expect(page.locator('.session-state')).toHaveText('空闲');
-  await expect(page.getByRole('button', { name: /^后台：1 个/ })).toBeVisible();
+/** `lose` leaves the host refusing the watch: in 8 s the pane tries 3 to 6 times, the bar shows and never says it is back. */
+async function triedSlowly(page: Page, request: APIRequestContext, lose: () => Promise<unknown>) {
   await page.evaluate(() => {
     const seen: string[] = [];
     Object.assign(window, { __barTexts: seen });
@@ -247,7 +243,7 @@ test('a watch the host keeps refusing is tried ever more slowly, the bar never s
     }).observe(document, { subtree: true, childList: true, characterData: true });
   });
   const before = await leases(request);
-  await request.post('/__fixture/drop', { data: { id: 'seed-claude', failures: 999 } });
+  await lose();
   await page.waitForTimeout(8_000);
   const tries = await leases(request) - before;
   expect(tries).toBeGreaterThanOrEqual(3);
@@ -255,4 +251,28 @@ test('a watch the host keeps refusing is tried ever more slowly, the bar never s
   const texts = await page.evaluate(() => (window as Window & { __barTexts?: string[] }).__barTexts!.join('\n'));
   expect(texts).toContain(barText);
   expect(texts).not.toContain('已重新连接');
+}
+
+test('a watch the host keeps refusing is tried ever more slowly, the bar never saying it is back', async ({ page, request }) => {
+  const task = { taskId: 'build', kind: 'bash', label: 'npm run build', status: 'running', startedAt: Date.now() - 5_000 };
+  expect((await request.post('/__fixture/background', { data: { id: 'seed-claude', task } })).ok()).toBe(true);
+  await open(page, /^Claude 历史/);
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+  await expect(page.getByRole('button', { name: /^后台：1 个/ })).toBeVisible();
+  await triedSlowly(page, request, () => request.post('/__fixture/drop', { data: { id: 'seed-claude', failures: 999 } }));
+});
+
+test('an idle session with a message waiting tries a refusing host ever more slowly, and sends it once', async ({ page, request }) => {
+  await open(page, /^Pi 历史/);
+  await expect(page.getByText('Pi 历史回答')).toBeVisible();
+  await triedSlowly(page, request, async () => {
+    await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 999 } });
+    await page.getByLabel('消息', { exact: true }).fill('排队的消息');
+    await page.getByRole('button', { name: '发送', exact: true }).click();
+  });
+  await expect(bar(page)).toContainText('1 条消息待发送');
+  await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 0 } });
+  await expect(page.locator('[data-streaming]')).toContainText('流式', { timeout: 15_000 });
+  const trace = await (await request.get('/__fixture/trace')).json() as { type?: string }[];
+  expect(trace.filter(entry => entry.type === 'prompt'), 'sent once').toHaveLength(1);
 });
