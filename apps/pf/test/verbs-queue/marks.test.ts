@@ -1,5 +1,6 @@
 // marks.test.ts — the STATUS-cell marks pf queue derives from a row: 前置被搁置 when a dependency blocker is parked
-// for a person (a parent's child is not a dependency), in the table and the summary row.
+// for a person (a parent's child is not a dependency), in the table and the summary row; 未分析 never on a main
+// session's ticket.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,6 +23,12 @@ test('a parked dependency blocker marks 前置被搁置; a parked child, or a bl
   assert.ok(lines.find((l) => l.startsWith('p#1'))!.includes('ready (前置被搁置)'), out);
   assert.ok(!lines.find((l) => l.startsWith('p#2'))!.includes('前置被搁置'), out);
   assert.equal(summaryRow(items[0]!).blocker_parked, true);
+});
+
+test("a main session's ticket needs its acceptance, never an analysis", async () => {
+  const items = ['session', 'develop'].map((bundle_name): WIView => ({ ...row('p#1', []), status: 'draft', bundle_name, content: '' }));
+  await markNeedsInteraction(items, () => null);
+  assert.deepEqual(items.map((it) => [it.acceptance_missing, it.analysis_missing]), [[true, false], [true, true]]);
 });
 
 test('the merged summary document keeps a row\'s waiting_on, and sends none for a row without one', { timeout: 20_000 }, async () => {

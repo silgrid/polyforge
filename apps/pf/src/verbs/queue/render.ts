@@ -5,7 +5,7 @@
 
 import { type api, type cli, wistatus } from '@polyforge/contract/host';
 import { requiresAcceptance } from '@polyforge/workflow';
-import type { LaneHeader as Lane } from '@polyforge/contract';
+import { workedBySession, type LaneHeader as Lane } from '@polyforge/contract';
 import { contentFactsOf } from '@polyforge/execution';
 import { parkedPredecessors } from '@polyforge/contract/host';
 import type { Writer } from '../../kernel/flag.ts';
@@ -41,7 +41,7 @@ export async function markNeedsInteraction(items: WIView[], laneOf: (bundle: str
     const laneRequires = wistatus.PrepStatuses.includes(it.status ?? '') && bundle !== null && bundle !== undefined && trimSpace(bundle) !== '' &&
       requiresAcceptance(await laneOf(bundle));
     it.acceptance_missing = laneRequires && !facts.acceptance;
-    it.analysis_missing = laneRequires && !facts.analysis;
+    it.analysis_missing = laneRequires && !workedBySession(bundle) && !facts.analysis;
     it.child_failed = false;
     for (const b of it.waiting_for ?? []) {
       if (b.via === waitingViaChild && (b.status === 'failed' || b.status === 'canceled')) it.child_failed = true;

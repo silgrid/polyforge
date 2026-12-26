@@ -319,8 +319,9 @@ operation.
 
 `pf queue` marks a ticket in preparation whose lane requires acceptance, and
 the host leaves it unclaimed: `ready (需要交互：缺验收)` (no acceptance
-criterion), `ready (需要交互：未分析)` (no `## 分析` section with content), and
-both marks when both are missing. The merged `--json` document (`pf queue`
+criterion), `ready (需要交互：未分析)` (no `## 分析` section with content;
+never on a ticket whose workflow is `session`), and both marks when both are
+missing. The merged `--json` document (`pf queue`
 without `--project`) carries `"acceptance_missing": true` and
 `"analysis_missing": true` on such items (absent on every other); the
 `--project` `--json` body is the server's raw answer and carries none.
