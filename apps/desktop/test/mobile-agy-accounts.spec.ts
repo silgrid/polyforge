@@ -1,7 +1,7 @@
 // carries: packages/ui/src/session/HarnessAccount.tsx, packages/ui/src/session/HarnessQuota.tsx, packages/ui/src/session/harness-quota.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { agyUsed, main, openAccounts, serveAccounts, work } from './claude-accounts-fixture.ts';
+import { agyUsed, expectApart, main, openAccounts, serveAccounts, work } from './claude-accounts-fixture.ts';
 import { missed } from './finger-target.ts';
 import { expectFits, meter } from './harness-quota-fixture.ts';
 
@@ -17,6 +17,7 @@ test('Antigravity accounts, the first switch, its note and a new account fit the
   const { auth, row } = await openAccounts(page, true, 'antigravity');
   await expect(meter(row('工作账号'), 'Claude and GPT models 每周')).toHaveText('Claude and GPT models 每周已用 0%12:45 重置');
   for (const name of ['默认账号', '工作账号']) await expectFits(row(name));
+  await expectApart(auth, ['默认账号', '工作账号']);
   expect(await sideways(page)).toBeLessThanOrEqual(0);
   expect(await missed(auth)).toEqual([]);
   await row('工作账号').getByRole('button', { name: '启用 工作账号', exact: true }).tap();

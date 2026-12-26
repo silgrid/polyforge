@@ -1,7 +1,7 @@
 // carries: packages/ui/src/session/HarnessAccount.tsx, packages/ui/src/session/harness-quota.css, packages/ui/src/kit/RailMenu.tsx, packages/ui/src/settings/settings/ConnectionForm.tsx
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { main, openAccounts, serveAccounts, used, work } from './claude-accounts-fixture.ts';
+import { expectApart, main, openAccounts, serveAccounts, used, work } from './claude-accounts-fixture.ts';
 import { button, expectFinger, iconButton, missed } from './finger-target.ts';
 import { expectFits } from './harness-quota-fixture.ts';
 import { settingsDialog } from './settings-nav.ts';
@@ -21,6 +21,7 @@ test('the rows, an open ⋯, a name being changed and a sign-in fit the width, e
   await expect(row('工作账号').getByText('12-28 08:00 重置')).toBeVisible();
   await expect(row(`连接 ${long}`)).toBeVisible();
   for (const name of ['默认账号', '工作账号', long]) await expectFits(row(name));
+  await expectApart(auth, ['默认账号', '工作账号', long, `连接 ${long}`]);
   expect(await sideways(page)).toBeLessThanOrEqual(0);
   expect(await missed(auth)).toEqual([]);
   await expectFinger(row('工作账号').getByRole('button', { name: '启用 工作账号', exact: true }), { ...button, wide: 44 });

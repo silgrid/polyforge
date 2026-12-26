@@ -59,8 +59,8 @@ export type AccountProvider = {
   quota?: QuotaSource;
 };
 
-/** Called when these ids are signed out or gone, or, `renewed`, when a sign-in to one or a sign-out has just ended. */
-export type AccountsChanged = (ids: string[], renewed: boolean) => void;
+/** Called when these ids are signed out or gone, or, `ended`, when a sign-in to one that succeeded or a sign-out has just ended. */
+export type AccountsChanged = (ids: string[], ended?: 'sign-in' | 'sign-out') => void;
 
 export const notFound = (name: string) => `主机未找到可用的 ${name}。`;
 export const unavailable = (name: string): AccountEntry[] => [{ id: firstAccount, state: 'unavailable', reason: notFound(name) }];
@@ -128,7 +128,7 @@ export class HarnessAccountService {
     try {
       const [accounts, unpicked] = await read;
       const signedOut = accounts.filter(({ state }) => state === 'signed-out').map(({ id }) => id);
-      if (signedOut.length) this.changed(signedOut, false);
+      if (signedOut.length) this.changed(signedOut);
       if (this.closed) return { accounts: unavailable(name) };
       return saved ? listed(accounts, saved, unpicked) : { accounts };
     } finally { this.reads.delete(read); }
@@ -199,7 +199,7 @@ export class HarnessAccountService {
     else if (action === 'remove') delete saved.names[id];
     else saved.names[id] = String(name).trim();
     several.save(saved);
-    if (action === 'remove') this.changed([id], false);
+    if (action === 'remove') this.changed([id]);
     return this.accounts();
   }
 
@@ -240,7 +240,7 @@ export class HarnessAccountService {
           attempt.over = true;
           this.stop(attempt, signedIn ? 'done' : 'failed', signedIn ? `${name} 登录完成。` : `${name} 登录失败。`);
           clearInterval(attempt.timer);
-          if (signedIn) this.changed([account], true);
+          if (signedIn) this.changed([account], 'sign-in');
           if (this.attempt === attempt && this.ownerActive(owner)) {
             attempt.timer = setTimeout(() => this.forget(attempt), retentionMs).unref();
           } else this.forget(attempt);
@@ -265,7 +265,7 @@ export class HarnessAccountService {
     this.signingOut = this.provider.signOut(this.shutdown.signal, account);
     try { await this.signingOut; }
     finally { this.signingOut = undefined; }
-    this.changed([account], true);
+    this.changed([account], 'sign-out');
     if (ended) this.forget(ended);
     return this.accounts();
   }

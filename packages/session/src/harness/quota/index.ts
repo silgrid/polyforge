@@ -35,6 +35,8 @@ class QuotaSchedule {
   private run?: Run;
   /** An account came or went since the last query: a refresh does not answer with its result. */
   private due = false;
+  /** A sign-in succeeded since the last query: the next one is now, at any interval, off too. */
+  private signedIn = false;
   private closed = false;
   private readonly startedAt = Date.now();
   private readonly source: QuotaSource;
@@ -53,11 +55,13 @@ class QuotaSchedule {
   private get interval(): QuotaInterval { return this.saved.interval ?? this.source.interval; }
 
   private get next(): number | undefined {
-    if (!this.interval) return undefined;
     // A clock set back leaves times ahead of it: a last query is then none, and the start is now.
     const now = Date.now();
+    const start = Math.min(this.startedAt, now);
+    if (this.signedIn) return start;
+    if (!this.interval) return undefined;
     const since = Date.parse(this.saved.since ?? '');
-    return Math.max(Math.min(this.startedAt, now) + startDelayMs, since <= now ? since + this.interval * minuteMs : 0);
+    return Math.max(start + startDelayMs, since <= now ? since + this.interval * minuteMs : 0);
   }
 
   view(): HarnessQuota {
@@ -79,24 +83,25 @@ class QuotaSchedule {
   }
 
   /**
-   * Drops the results of these accounts, those still to come of a query under way too. `renewed`: that query is over and
-   * the next one, of every account, is due at once.
+   * Drops the results of these accounts, those still to come of a query under way too. `ended`: that query is over and
+   * the next one, of every account, is due at once; with the interval off only a sign-in has one.
    */
-  forget(ids: string[], renewed: boolean): void {
+  forget(ids: string[], ended?: 'sign-in' | 'sign-out'): void {
     const known = ids.some(id => id in this.saved.accounts);
     for (const id of ids) {
       this.run?.dropped.add(id);
       delete this.saved.accounts[id];
     }
-    if (renewed) {
+    if (ended) {
       this.run?.stop.abort();
       this.run = undefined;
       this.due = true;
+      if (ended === 'sign-in') this.signedIn = true;
       delete this.saved.since;
       this.schedule();
     }
     // Signing in or out goes on where the file cannot be written.
-    if (renewed || known) try { this.save(); } catch { /* the next result writes it */ }
+    if (ended || known) try { this.save(); } catch { /* the next result writes it */ }
   }
 
   private schedule(): void {
@@ -128,6 +133,7 @@ class QuotaSchedule {
     } finally {
       if (!signal.aborted) {
         this.due = false;
+        this.signedIn = false;
         this.saved.since = new Date().toISOString();
         this.schedule();
         this.save();

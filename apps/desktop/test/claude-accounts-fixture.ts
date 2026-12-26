@@ -1,7 +1,7 @@
 // A harness's accounts as a host keeps them, Claude Code's or Antigravity's, for the page's tests at a desktop's and a phone's size.
 import { expect } from '@playwright/test';
-import type { Page } from '@playwright/test';
-import type { AccountAction, AccountEntry, AccountGateway, AccountQuota, HarnessAccounts, SignInAction } from '@polyforge/contract';
+import type { Locator, Page } from '@playwright/test';
+import type { AccountAction, AccountEntry, AccountGateway, AccountQuota, HarnessAccounts, HarnessQuota, QuotaInterval, SignInAction } from '@polyforge/contract';
 import { at, label, now, ok, signIn } from './harness-quota-fixture.ts';
 import { goToSettings, settingsDialog, settingsNav } from './settings-nav.ts';
 
@@ -24,7 +24,9 @@ export async function serveAccounts(page: Page, { harness = 'claude', rows = [ma
   harness?: Several; rows?: Row[]; inUse?: string; gateway?: Pick<AccountGateway, 'name' | 'manual'>; ready?: boolean; quotas?: Record<string, AccountQuota>;
 } = {}) {
   const host = { rows: rows.map(row => ({ ...row })), inUse, posts: [] as (AccountAction | SignInAction)[], quotaPosts: [] as unknown[], signingIn: undefined as string | undefined,
-    refuse: undefined as string | undefined };
+    refuse: undefined as string | undefined, interval: 60 as QuotaInterval, quotaReads: 0,
+    /** The account just signed in to whose first query is still under way. */
+    querying: undefined as string | undefined };
   const answer = (): HarnessAccounts => ({
     accounts: host.rows.map(({ id, name, state, organization }) => {
       const current = id === host.inUse, signedIn = state === 'signed-in';
@@ -68,9 +70,36 @@ export async function serveAccounts(page: Page, { harness = 'claude', rows = [ma
   });
   await page.route(`**/api/settings/accounts/${harness}/quota`, route => {
     if (route.request().method() === 'POST') host.quotaPosts.push(route.request().postDataJSON());
-    return route.fulfill({ json: { supported: true, interval: 60, nextAt: at(25, 10, 57), accounts: quotas } });
+    else host.quotaReads++;
+    const nextAt = host.querying ? at(25, 9, 59) : host.interval ? at(25, 10, 57) : undefined;
+    const accounts = Object.fromEntries(Object.entries(quotas).filter(([id]) => id !== host.querying));
+    return route.fulfill({ json: { supported: true, interval: host.interval, ...(nextAt && { nextAt }), accounts } satisfies HarnessQuota });
   });
   return host;
+}
+
+/** Accounts, gateway and 添加账号 in one card; the interval in one of its own under it, as far off as two settings cards are. */
+export async function expectApart(auth: Locator, rows: string[]) {
+  const page = auth.page();
+  const card = (has: Locator) => auth.locator('.pf-set-card', { has }).last();
+  const list = card(page.getByRole('button', { name: '添加账号', exact: true }));
+  const interval = card(page.getByRole('group', { name: '自动刷新额度', exact: true }));
+  for (const name of rows) await expect(list.getByRole('region', { name, exact: true })).toBeVisible();
+  await expect(list.getByRole('group', { name: '自动刷新额度', exact: true })).toHaveCount(0);
+  await expect(interval.getByRole('button', { name: /^刷新 .* 额度$/ })).toBeVisible();
+  await expect(interval.getByRole('region')).toHaveCount(0);
+  const look = (node: Locator) => node.evaluate(element => {
+    const { borderTopWidth, borderTopColor, borderRadius, backgroundColor } = getComputedStyle(element);
+    return { borderTopWidth, borderTopColor, borderRadius, backgroundColor };
+  });
+  expect(await look(interval)).toEqual(await look(list));
+  expect(await look(list)).toMatchObject({ borderTopWidth: '1px', borderRadius: '10px' });
+  expect(await look(auth.locator('> .pf-set-card')), 'no card around the two').toMatchObject({ borderTopWidth: '0px', backgroundColor: 'rgba(0, 0, 0, 0)' });
+  const [upper, lower] = [(await list.boundingBox())!, (await interval.boundingBox())!];
+  expect([lower.x, lower.width]).toEqual([upper.x, upper.width]);
+  const gap = await auth.evaluate(node => parseFloat(getComputedStyle(node).marginBottom));
+  expect(gap).toBeGreaterThanOrEqual(20);
+  expect(Math.abs(lower.y - upper.y - upper.height - gap)).toBeLessThanOrEqual(1);
 }
 
 /** Signs in to the host and opens 设置 › Harness › `harness`; answers with its 授权状态 card. */

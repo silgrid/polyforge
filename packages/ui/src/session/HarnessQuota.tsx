@@ -10,11 +10,16 @@ import './harness-quota.css';
 
 /** The host asks the harness by itself: the page reads what it found this often. */
 const readMs = 15_000;
+/** This often while the first query of an account just signed in to is under way. */
+const queryingReadMs = 2_000;
 const warnPercent = 80;
 const intervals: Readonly<Record<QuotaInterval, string>> = { 0: '关闭', 30: '30 分钟', 60: '1 小时' };
 
-/** A harness's quota as its host keeps it, read while `shown` and again at each new `revision`. */
-export function useHarnessQuota(harness: Harness, shown: boolean, revision: string) {
+/** Whether the host is at the first query of this signed-in account: it has no result yet and the next query is due. */
+const querying = ({ accounts, nextAt }: HarnessQuota, id: string) => !accounts[id] && nextAt !== undefined && Date.parse(nextAt) <= Date.now();
+
+/** A harness's quota as its host keeps it, read while `shown` and again at each new `revision`. `signedIn`: its signed-in accounts. */
+export function useHarnessQuota(harness: Harness, shown: boolean, revision: string, signedIn: string[]) {
   const [quota, setQuota] = useState<HarnessQuota>();
   const [readError, setReadError] = useState('');
   // Why the user's own refresh was refused: a read of what is kept does not answer it.
@@ -35,7 +40,7 @@ export function useHarnessQuota(harness: Harness, shown: boolean, revision: stri
     } catch (failure) {
       if (!signal.aborted && !connectionLost(failure)) setReadError(errorText(failure));
     }
-  }, shown ? readMs : undefined, [harness, shown, revision], shown);
+  }, !shown ? undefined : quota && signedIn.some(id => querying(quota, id)) ? queryingReadMs : readMs, [harness, shown, revision], shown);
   async function update(action: QuotaAction) {
     setRefusal('');
     accept(await updateQuota(harness, action));
@@ -61,7 +66,7 @@ export function QuotaAge({ quota, id }: { quota?: HarnessQuota; id: string }) {
   if (!quota) return null;
   if (!quota.supported) return <small>不支持查询额度</small>;
   const account = quota.accounts[id];
-  if (!account) return <small>额度未知</small>;
+  if (!account) return <small>{querying(quota, id) ? '正在查询额度…' : '额度未知'}</small>;
   if (account.status === 'unavailable') return <small>查不到额度 · {clockMinute(account.checkedAt)} 查询</small>;
   const age = account.dataAt ? `${clockMinute(account.dataAt)} 更新` : '额度未知';
   return account.status === 'failed' ? <small className="pf-quota-stale">查询失败 · {age}</small> : <small>{age}</small>;
