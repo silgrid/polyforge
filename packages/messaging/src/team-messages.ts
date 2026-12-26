@@ -48,8 +48,8 @@ const imagesOversized = '最多发送 4 张图片，单张不超过 2 MB，合�
 const imagesInvalid = '图片无效，请选择 PNG、JPEG、GIF 或 WebP。';
 const imageGone = '图片已删除，或你看不到这条消息。';
 const imageUnavailable = '无法读取图片。';
-const imageDeleteUnknown = '无法确认图片是否已删除，请刷新核对。';
-/** The text of a message of images alone, for a page that shows no images; packages/ui/src/messaging/message-images.ts leaves it out. */
+const imageDeleteUnknown = '无法确认图片是否已删除，请重试。';
+/** The text of a message of images alone, for a page that shows no images; packages/ui/src/messaging/team-request.ts has it too. */
 const imagesOnlyText = '[图片]';
 
 type Contact = { id: string; name: string };

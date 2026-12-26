@@ -344,7 +344,9 @@ A reply a session drafts for a chat (「@AI」) is a record of its host
 (`packages/messaging/src/drafts.ts`, `message-drafts.jsonl` in the state
 directory). The question enters the session as its owner's own message, the
 draft's ID being the request ID; `pf msg draft` takes the text from that
-session alone; each change is an event on the `drafts` topic. The page puts the
+session alone; each change is an event on the `drafts` topic. The images of the
+chosen messages go along: the page names their ids, and the host reads them from
+AIHub as it hands the question over. The page puts the
 text into the chat's message box, and a send that names the draft goes to AIHub
 with `ai_drafted`. Drafts are listed among the agents' rounds of this host and
 are not reachable from a paired device.
