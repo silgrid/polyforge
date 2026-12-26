@@ -218,6 +218,7 @@ came back on the spot or at a later claim.
 | (no code) `submit: <slug> is a draft whose plan is not reviewed yet, …` | A `draft` on a lane that requires acceptance: its plan is not reviewed yet (CLI check, exit 1; nothing submitted, the ticket unchanged) | 这张票还没审过方案 — review it (`pf file review`, above), then submit once the owner says so. |
 | (no code) `submit: <slug> names no workflow (a passed review binds one), …` | A `draft`, `needs_owner` or `ready` ticket with no workflow (CLI check, exit 1; nothing submitted, the ticket unchanged) | Review it first: a passed review binds the project's default workflow. `pf file edit <id> --bundle <lane>` picks another one. |
 | (no code) `submit: <slug> names no workflow (it is a version ticket), …` | A version ticket whose release is not confirmed (CLI check, exit 1) | Submit does not confirm a release: `pf file release confirm <id>`, a maintainer's, when the owner says so. |
+| `… 这张票由主会话做，请用 --session` | The ticket's workflow is `session` and `--session` is missing (exit 1; the ticket unchanged) | The owner decided it runs no workflow: when they say to start it, work it here (`--session`, below). |
 | (no code) `submit: <slug> has no analysis section …` | A `needs_owner` or `ready` ticket with no content under `## 分析`, on a lane that requires acceptance — usually one from before the plan review (CLI check, exit 1; the ticket unchanged) | Write the section, then review its plan once (`pf file review`, above). |
 | (no code) `submit: <slug>: this ticket was started by an AI (source <source>) and needs a maintainer's approval …` | A `needs_owner` ticket that needs approval, submitted without `--approve` (CLI check, exit 1; the ticket unchanged) | Add `--approve` only when the owner has said to run it. |
 | (no code) `submit: <slug> is <status> and moving it to ready failed, …` | AIHub refused the move; the line ends with its reason (`CORE-409 CONTENT_STALE` or `STATUS_CHANGED`: the ticket changed meanwhile; `AUTH-403`: not yours to decide) | Nothing was claimed and the status is unchanged; dependency edges already written stay. Read the ticket again, then submit again. |
@@ -288,23 +289,38 @@ pf submit <new-id> --adopt-capsule <path>/chain.bundle
 
 ## Working a ticket in this session (`--session`)
 
-Only when the owner says to work this ticket in the session (「在会话里做这张票」,
-"do this one here in the session") — never on your own judgement, and never
-as a way around a lane's gates: by default a ticket is submitted and a lane
-runs it.
+Only when the owner says so: 「不走工作流」, 「你直接改」, 「在会话里做这张票」 ("no
+workflow", "just do it here"). Never on your own judgement, and never as a way
+around a refused submit. It covers only the work or the tickets named then;
+the next ask goes through a workflow again.
+
+First, a ticket every time, however small. In its workflow field the name
+`session` (「主会话」 on the pages) says that the main session works it, and no
+host starts it by itself:
+
+- no ticket yet: `pf file create --project P --bundle session --goal "<one line>"
+  --content @<file>`. The three plain lines (what, why, what changes) and one
+  criterion under `## 验收` are enough. No `--parent`, and no children;
+- bound to a lane and never claimed: `pf file edit <id> --bundle session` (the
+  same edit with a lane's name hands it back to a workflow);
+- no workflow yet, or claimed before: leave it. The claim writes `session` into
+  an empty field and keeps a lane's name.
 
 ```
 pf submit <id> --session
 ```
 
-Only the acceptance check runs — no plan review, `## 分析` or approval check —
-so a `draft` is taken as it is. The ticket must name a workflow (`pf file edit
-<id> --bundle <lane>`). The local station moves a
-ticket in preparation to ready and claims it for the session: it is running,
-its current step reads `session`, and no lane runs it (no capsule). Then:
+Only the acceptance check runs — no plan review (do not run `pf file review`),
+`## 分析` or approval check — so a `draft` is taken as it is. The local station
+moves a ticket in preparation to ready and claims it for the session: it is running,
+its current step reads `session`, and no lane runs it (no capsule). It takes
+one of the project's places for running tickets. Then:
 
 - do the work in the session's own working copy of the repo — never under
   `.repo/` (that is the reading copy, rule 8);
+- run the tests your change touches; an independent review only when the owner
+  asks for one;
+- ask the owner before any push, PR or merge;
 - record what you chose, doubted or noticed with `pf step note --wi <id>
   --kind <decision|question|notice|out-of-scope|risk> --title "<one line>"
   [<reason>]` (the same kinds as a step's); `pf step note list --wi <id>`
@@ -318,9 +334,10 @@ its current step reads `session`, and no lane runs it (no capsule). Then:
 Refusals: `DAEMON-409` when this station already runs or queued the ticket
 as a lane run; AIHub's own refusal (`CORE-409`, not claimable or already held)
 passes through with the next move; `DAEMON-403` from a step. A refused claim
-leaves the ticket where it was: one with no workflow is refused
-(`CORE-409 NOT_CLAIMABLE`) before anything moves, any other goes back from
-`ready` to its earlier status unless someone moved it meanwhile. A claim whose
+puts the ticket back from `ready` to its earlier status unless someone moved it
+meanwhile; a `session` written into its workflow field stays. When the project
+has no free place, or a predecessor is not done, run the same command again
+once that has changed. A claim whose
 answer was lost (`DAEMON-503`) is checked by the station itself and goes back the
 same way when AIHub never took it; running the same command again is safe too. If the
 move back fails, the refusal ends with `— and moving <slug> back to <status>

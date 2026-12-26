@@ -113,11 +113,10 @@ correctly refused the bundle-less ticket, and nothing loaded told the
 session not to).
 
 The one way the hands-on work happens in the session is the owner's own
-choice: when the owner says to work a ticket in the session, it is claimed
-first with `pf submit <id> --session` (`verbs/submit.md`), the work is done in
-the session's own working copy (never under `.repo/`), the landing commit
-names the ticket and `pf wrap <id>` closes it. Without that claim the rule
-above stands.
+choice: 「不走工作流」, 「你直接改」, 「在会话里做这张票」. It skips the workflow, never the
+ticket: skip the routing action above and follow `verbs/submit.md`, "Working a
+ticket in this session" — ticket, `pf submit <id> --session`, the work, `pf wrap
+<id>`. Without the owner's words and that claim the rule above stands.
 
 The other exceptions are delivery mechanics, not execution: merging a
 ship-produced PR and resolving its conflicts in the workspace clone stays on
