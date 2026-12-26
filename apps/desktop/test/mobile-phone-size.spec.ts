@@ -232,6 +232,7 @@ test('设置: rows, fields, segments and buttons; a button on a drop-down\'s lin
   expect(acts).toHaveLength(2);
   await login.evaluate(node => { node.style.flex = 'none'; node.style.width = '50px'; });
   await twoRows(acts);
+  await login.evaluate(node => node.scrollIntoView({ block: 'center' }));
   await expectTaps(acts, 44);
 });
 
