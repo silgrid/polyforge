@@ -56,7 +56,7 @@ async function waitFor<T>(read: () => Promise<T>, until: (value: T) => boolean):
 const gone = (pid: number) => waitFor(async () => { try { process.kill(pid, 0); return false; } catch (error) { return (error as NodeJS.ErrnoException).code === 'ESRCH'; } }, Boolean);
 /** Antigravity's one account through the service every harness shares. */
 function accountFor(binary: string | undefined, ownerActive: (owner: string) => boolean = () => true, timeout = 10_000) {
-  const accounts = createHarnessAccounts(accountProviders(() => binary), ownerActive, timeout);
+  const accounts = createHarnessAccounts(accountProviders(() => binary, '/nonexistent'), ownerActive, timeout);
   const act = accounts.act as (harness: string, owner: string, body: Record<string, unknown>) => Promise<SignInStatus & HarnessAccounts>;
   return {
     status: async () => {

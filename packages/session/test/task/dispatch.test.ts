@@ -27,6 +27,7 @@ import {
 } from '../../src/task/index.ts';
 import { classifyExitFacts } from '../../src/task/classify.ts';
 import { sleep, tempDir, type TestContext } from './helpers.ts';
+import { claudeHome } from '../runtime-spawn/helpers.ts';
 
 const opts = { timeout: 60_000 };
 const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
@@ -41,7 +42,7 @@ async function script(t: TestContext, name: string, body: string): Promise<strin
 
 function runner(o: Partial<ExecRunnerOptions> = {}): ExecRunner {
   return new ExecRunner({
-    piBin: '', claudeConfigDir: '', piAgentDir: '', daemonID: 'd', socketPath: '', hub: 'default',
+    piBin: '', claudeConfigDir: '', state: '/nonexistent-test-state', piAgentDir: '', daemonID: 'd', socketPath: '', hub: 'default',
     tokens: new TokenRegistry(), baseEnv: () => ({ PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: '/h' }), ...o,
   });
 }
@@ -188,6 +189,7 @@ test('TestTaskEnvStripsMarkersAndCredentials', opts, async (t) => {
 });
 
 test('设置 › Harness › 环境变量: a pi task carries the owner\'s Pi variables under polyforge\'s own; a claude task none', opts, async (t) => {
+  await claudeHome(t);
   const r = runner({ piAgentDir: '/step-agent', socketPath: '/sock',
     piEnv: () => ({ OWN_FLAG: 'on', PI_CODING_AGENT_DIR: '/spoofed', PF_TASK_TOKEN: 'spoofed', 'BAD-NAME': 'x' }) });
   const piCmd = await r.command({ ...await piSpec(t, 1), taskID: 'task_1' }, 'pftk_fake');
@@ -339,6 +341,7 @@ function contextFindings(init: Record<string, unknown>): string[] {
 }
 
 test('TestClaudeTaskInitToolsEqualDeclared (the standard profile; the read-only rows are cut, E-4)', opts, async (t) => {
+  await claudeHome(t);
   const recs = await loadRecordings();
   for (const mode of [
     { name: 'token mode', settings: '{"env":{"ANTHROPIC_AUTH_TOKEN":"tok-SENTINEL-SENTINEL-438","ANTHROPIC_BASE_URL":"https://gw.example"}}' },
@@ -352,7 +355,9 @@ test('TestClaudeTaskInitToolsEqualDeclared (the standard profile; the read-only 
     }
     const r = runner({ claudeBin: () => 'claude', claudeConfigDir: ccDir, daemonID: 'd-1', baseEnv: () => ({ PATH: '/usr/bin:/bin', DISABLE_AUTOUPDATER: '0' }) });
     const spec: RunSpec = { ...await piSpec(t, 1), candidate: { harness: 'claude', model: 'claude-opus-5-5', effort: 'low' }, workDir: '/workspace', prompt: 'p' };
-    const p = profile(await r.command(spec, 'pftk_x'));
+    const { CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG: dialog, ...env } = (await r.command(spec, 'pftk_x')).env;
+    assert.equal(dialog, '1', 'not in the recordings');
+    const p = profile({ ...await r.command(spec, 'pftk_x'), env });
     // the --include-partial-messages flag streams token deltas only: matched without it
     assert.equal(p.argv.filter((a) => a === '--include-partial-messages').length, 1, mode.name);
     const argv = p.argv.filter((a) => a !== '--include-partial-messages');
@@ -366,6 +371,7 @@ test('TestClaudeTaskInitToolsEqualDeclared (the standard profile; the read-only 
 });
 
 test('TestClaudeTaskRunsTheStepProfile', opts, async (t) => {
+  await claudeHome(t);
   const ccDir = await tempDir(t);
   await writeFile(join(ccDir, 'settings.json'), '{"env":{"ANTHROPIC_AUTH_TOKEN":"tok-SENTINEL-SENTINEL-438"}}', { mode: 0o600 });
   const r = runner({

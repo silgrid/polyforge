@@ -55,7 +55,7 @@ export async function expectFits(account: Locator) {
     const problems: string[] = [];
     for (const part of root.querySelectorAll<HTMLElement>('*')) {
       const box = part.getBoundingClientRect();
-      if (!box.width || part.closest('svg, input')) continue;
+      if (!box.width || !part.checkVisibility() || part.closest('svg, input')) continue;
       if (box.left < edge.left - 1 || box.right > edge.right + 1) problems.push(`past the edge: ${part.className} ${part.textContent}`);
       if (part.scrollWidth > part.clientWidth + 1 && getComputedStyle(part).display !== 'inline') problems.push(`cut off: ${part.className} ${part.textContent}`);
     }

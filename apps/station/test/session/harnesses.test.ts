@@ -204,7 +204,7 @@ if (args.includes('--version')) {
   console.log(${JSON.stringify(version)});
 } else {
   appendFileSync(${JSON.stringify(cliLog)}, JSON.stringify({ bin: process.argv[1], args }) + '\\n');
-  await import(${pi ? JSON.stringify(piFixture) : `args[0] === 'auth' ? ${JSON.stringify(accountFixture)} : ${JSON.stringify(claudeFixture)}`});
+  await import(${pi ? JSON.stringify(piFixture) : `args.includes('auth') ? ${JSON.stringify(accountFixture)} : ${JSON.stringify(claudeFixture)}`});
 }
 `, { mode: 0o700 });
   }
@@ -214,7 +214,7 @@ if (args.includes('--version')) {
     const harnesses = createHarnesses(config, install, registry, home);
     const station = createStation(config, {
       pi: createPiAdapter(() => harnesses.executable('pi')),
-      claude: createClaudeAdapter(() => harnesses.executable('claude')),
+      claude: createClaudeAdapter(() => harnesses.executable('claude'), state),
     }, harnesses);
     stations.push(station);
     station.server.listen(0, '127.0.0.1');
@@ -314,7 +314,8 @@ if (args.includes('--version')) {
   assert.ok((await app.ok('/api/settings')).harnessCatalogs.pi.length > 0);
 
   const startClaude = await app.ok(login, { action: 'start' });
-  assert.deepEqual(await app.ok(account), { accounts: [{ id: 'default', state: 'signed-out', detail: 'none' }] });
+  assert.deepEqual(await app.ok(account), { accounts: [{ id: 'default', name: '默认账号', state: 'signed-out', detail: 'none', can: ['rename'] }],
+    gateway: { id: 'gateway', name: 'fixture', inUse: true, can: [] } });
   const loginPoll = `${login}?id=${startClaude.id}`;
   await app.waitFor(loginPoll, row => row.link?.startsWith('https://claude.com/cai/oauth/authorize?'));
   await app.ok(login, { action: 'input', id: startClaude.id, input: 'fixture-code#fixture-state' });
@@ -331,7 +332,7 @@ if (args.includes('--version')) {
   const invocations = (await readFile(cliLog, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
   const native = invocations.find(row => row.args.includes('--session-id'));
   assert.ok(native);
-  for (const mode of ['status', 'login']) assert.equal(invocations.find(row => row.args[1] === mode).bin, native.bin);
+  for (const mode of ['status', 'login']) assert.equal(invocations.find(row => row.args.at(-1) === mode).bin, native.bin);
   assert.equal(native.bin, join(prefix, 'lib', 'node_modules', claudePackage, 'claude'));
   assert.ok((await readFile(nativeLog, 'utf8')).includes('"kind":"launch"'));
 

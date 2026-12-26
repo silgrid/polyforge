@@ -1,4 +1,8 @@
+import type { ReactNode } from 'react';
 import type { SettingsModelConnection } from './types.ts';
+
+/** How a harness's gateway stands among its accounts, on its card: whether it is in use, what takes it into use, a word under it. */
+export type ConnectionUse = { badge: ReactNode; action: ReactNode; note: ReactNode };
 
 /** Pi models.json `api` values a third-party connection may use; Claude Code's gateway is always anthropic-messages. */
 export type ConnectionProtocol = 'openai-completions' | 'openai-responses' | 'anthropic-messages';

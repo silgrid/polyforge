@@ -123,7 +123,7 @@ test('Pi step sessions receive mapped workspace rules once from a production cap
   });
   const service = sessions({
     state: fx.state, workspace: fx.workspace,
-    adapters: { pi: createPiAdapter(() => fx.probeBin), claude: createClaudeAdapter(() => fx.probeBin) },
+    adapters: { pi: createPiAdapter(() => fx.probeBin), claude: createClaudeAdapter(() => fx.probeBin, fx.state) },
   });
   const principal = { kind: 'butler' };
   const profile = {
@@ -262,7 +262,7 @@ test('Pi task omits the context-file exclusion', { timeout: 15_000 }, async t =>
 
   clearLog(fx.repo);
   const runner = new ExecRunner({
-    piBin: fx.probeBin, claudeConfigDir: '', piAgentDir: fx.stepAgent, daemonID: 'd', socketPath: '', hub: 'default',
+    piBin: fx.probeBin, claudeConfigDir: '', state: fx.state, piAgentDir: fx.stepAgent, daemonID: 'd', socketPath: '', hub: 'default',
     tokens: new TokenRegistry(), baseEnv: () => baseEnv,
   });
   const outcome = await runner.run(new AbortController().signal, {

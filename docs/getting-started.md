@@ -92,6 +92,13 @@ first chat session. The model
 connection is a real prerequisite of running a work item (step 5) — every
 workflow step is a harness session on the host.
 
+Claude Code can keep several of your own subscription accounts beside one
+gateway: under Settings › Harness, add an account, sign it in, then enable
+it. A running turn ends on the account it began on; each session goes on
+with the same conversation on the new one from its next message. History,
+skills, plugins and settings are shared by all accounts, only the sign-in is
+each one's own.
+
 Pi and Claude Code are installed with the host's own Node.js — the `node` and
 `npm` its PATH finds, not the one Polyforge runs on. A new host has none: when
 Settings › Harness says so, **Install Node.js** puts nodejs.org's current LTS

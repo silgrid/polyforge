@@ -65,7 +65,10 @@ minutes, on cancel, with that login or with the host, and never runs beside a
 sign-out. An `AccountProvider` is one harness's side: its product name, reading
 its accounts, starting a sign-in that reports the link to open, the code to type
 there or the wish for a pasted text, and an optional sign-out. It need not start
-a process; `command-sign-in.ts` serves the ones that do. A new harness is a
+a process; `command-sign-in.ts` serves the ones that do. With `several` a harness
+keeps further accounts beside its own, by name and with one picked (`saved.ts`);
+what the picked one means to a Claude Code launch is `src/claude-account.ts`,
+read at every start. A new harness is a
 provider, its row in `providers.ts` and `account` in the contract's
 `harnessFacts`.
 

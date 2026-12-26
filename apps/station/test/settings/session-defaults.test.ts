@@ -69,7 +69,7 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
 
   const harnesses = createHarnesses({ workspace, state });
   const pi = createPiAdapter();
-  const claude = createClaudeAdapter(() => harnesses.executable('claude'));
+  const claude = createClaudeAdapter(() => harnesses.executable('claude'), state);
   let managedModel: CatalogModel | undefined;
   async function serve() {
     const stationConfig = config();

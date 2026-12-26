@@ -57,7 +57,7 @@ function spec(workDir: string, maxTokens = 1000, extra: Partial<RunSpec> = {}): 
 
 function agyRunner(bin: string, facts = { ...harnessFacts, antigravity: antigravityFacts }): ExecRunner {
   return new ExecRunner({
-    piBin: '', claudeConfigDir: '', piAgentDir: '', daemonID: 'd', socketPath: '', hub: 'default', agyBin: () => bin,
+    piBin: '', claudeConfigDir: '', state: '/nonexistent-test-state', piAgentDir: '', daemonID: 'd', socketPath: '', hub: 'default', agyBin: () => bin,
     facts: facts as never, tokens: new TokenRegistry(),
     baseEnv: () => ({ PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: '/h' }),
   });
@@ -69,7 +69,7 @@ test('the public Antigravity facts keep task off; command/policy/default mode ar
   assert.equal(harnessFacts.antigravity, antigravityFacts);
   assert.equal(antigravityFacts.command, 'agy');
   assert.equal(antigravityFacts.install, 'agy');
-  assert.deepEqual(antigravityFacts.account, { signOut: true, ownerOnly: true });
+  assert.deepEqual(antigravityFacts.account, { signOut: true, ownerOnly: true, several: false });
   assert.equal(antigravityFacts.uses.task, false, 'task tool restriction stays closed');
   assert.equal(antigravityDefaultMode, 'default');
   const reg = createAntigravityRegistration(() => '/fake/agy');

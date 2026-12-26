@@ -4,7 +4,7 @@ import { errorText } from '@polyforge/contract';
 import { dateMinute } from '../../kit/format.ts';
 import { ConfirmDialog, ErrorDetail, toast, useClosed } from '../../kit/ui/index.ts';
 import { piKeyProviders, protocolLabels, protocols, providerLabel } from '../../kit/settings/connection-types.ts';
-import type { ConnectionDraft, ConnectionEdit, ConnectionHarness, ConnectionModelPick, ConnectionProtocol, EditableConnection, ModelProbe,
+import type { ConnectionUse, ConnectionDraft, ConnectionEdit, ConnectionHarness, ConnectionModelPick, ConnectionProtocol, EditableConnection, ModelProbe,
   ModelProbeResult, SetModelsInput } from '../../kit/settings/connection-types.ts';
 import { GroupField, GroupSecret, GroupSelect, InlineAdd, InlineGroup, useInlineGroup } from '../../kit/settings/inline.tsx';
 import type { InlinePhase } from '../../kit/settings/inline.tsx';
@@ -47,7 +47,7 @@ type ConnectionTest = { pending: boolean; error?: string; detail?: string; run?:
  * confirmation closes at any time: the delete goes on; a refusal stays in the confirmation while it is
  * open (with `links` to where the model is used, S10), else comes as a toast. Esc or ×, never the card, closes it.
  */
-export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove, test, badge, links, fold }: {
+export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove, test, badge, use, links, fold }: {
   connection: EditableConnection;
   harness: ConnectionHarness;
   disabled: boolean;
@@ -55,6 +55,8 @@ export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove
   onRemove?: () => Promise<void>;
   test: ConnectionTest;
   badge?: ReactNode;
+  /** Claude Code's gateway beside its accounts (session/HarnessAccount.tsx). */
+  use?: ConnectionUse;
   links?: (message?: string) => ReactNode;
   /** A desktop's row, its fields under it once open; a phone shows them all. */
   fold?: { open: boolean; onToggle: () => void };
@@ -79,6 +81,7 @@ export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove
   const ask = () => { setRemoveError(''); setConfirming(true); };
   const check = <Button size="small" disabled={!test.run || disabled || test.pending} onClick={test.run}>
     {test.pending ? '正在测试…' : '测试连接'}</Button>;
+  const note = <div className="pf-settings-connection-note">{use?.note}</div>;
   const editor = <InlineGroup label={`编辑连接 ${name}`} values={{ name, protocol, address, apiKey: '' }}
       validate={draft => !sameAddress(draft.address, address) && !draft.apiKey ? '更换接口地址时请重新输入 API Key。'
         : !hasApiKey && !draft.apiKey ? '请输入 API Key。' : undefined}
@@ -99,11 +102,13 @@ export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove
       </SettingRow>
     </InlineGroup>;
   return <section className={fold ? undefined : 'pf-settings-connection'} aria-label={`连接 ${name}`}>
-    {fold ? <FoldRow {...fold} name={name} note={[address, connection.lastCheck && `最近测试：${dateMinute(connection.lastCheck)}`].filter(Boolean).join(' · ')} control={<>{badge}{check}
+    {fold ? <FoldRow {...fold} name={name} note={[address, connection.lastCheck && `最近测试：${dateMinute(connection.lastCheck)}`].filter(Boolean).join(' · ')} control={<>{use?.badge}{badge}{use?.action}{check}
       {onRemove && <RemoveButton label={`删除连接 ${name}`} disabled={disabled || removing} onClick={ask} />}</>}>{editor}</FoldRow> : <>
-      <SettingRow label={<span className="pf-settings-harness-connection-name"><strong>{name}</strong>{badge}</span>}>{check}</SettingRow>
+      <SettingRow label={<span className="pf-settings-harness-connection-name"><strong>{name}</strong>{use?.badge}{badge}</span>}>{use?.action}{check}</SettingRow>
+      {note}
       {editor}
     </>}
+    {fold && note}
     {!fold && connection.lastCheck && <SettingBlock><small className="pf-settings-muted">最近测试：{dateMinute(connection.lastCheck)}</small></SettingBlock>}
     {test.error && <SettingBlock><ErrorDetail className="pf-settings-error" detail={test.detail}>{test.error}</ErrorDetail></SettingBlock>}
     {onRemove && !fold && <div className="pf-settings-card-end">
@@ -113,7 +118,7 @@ export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove
       message={<>
         <ul className="pf-settings-confirm-points">{harness === 'pi'
           ? <><li>连接和它的模型都会删除。</li><li>仍被默认值、主机默认回退链或步骤使用时会被拒绝。</li></>
-          : <><li>网关会从 Claude Code 的配置里删除。</li><li>之后 Claude Code 改用此主机上的登录。</li></>}</ul>
+          : <><li>网关会从 Claude Code 的配置里删除。</li><li>正在用它的话，之后改用默认账号。</li></>}</ul>
         {removeError && <ErrorDetail className="pf-settings-error">{removeError}</ErrorDetail>}
         {/* Following a link leaves this card's page: the confirmation closes with it. */}
         {removeError && <div onClick={() => setConfirming(false)}>{links?.(removeError)}</div>}

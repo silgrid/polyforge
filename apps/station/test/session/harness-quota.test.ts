@@ -20,7 +20,7 @@ const secret = 'fixture-secret';
 /** Both harnesses signed in: each command logs its arguments, and prints more than its figures. */
 const command = (log: string, hold: string) => `#!/usr/bin/env node
 import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
-const args = process.argv.slice(2).join(' ');
+const args = process.argv.slice(process.argv[2] === '--settings' ? 4 : 2).join(' ');
 appendFileSync(${JSON.stringify(log)}, args + '\\n');
 if (args === 'usage --json') writeFileSync(${JSON.stringify(hold)} + '.pid', String(process.pid));
 process.stderr.write('${secret}\\n');
@@ -110,7 +110,7 @@ test('reading the quota runs nothing; a refresh and an interval answer with it, 
   assert.equal(answers[2]!.body.interval, 30);
   assert.deepEqual(answers[3]!.body, answers[0]!.body);
   const ran = await calls();
-  assert.deepEqual([ran[0], ran[1], ran[2], ran[3]?.slice(0, 9), ran.length], ['login --status', 'usage --json', 'auth status', '-p /usage', 4]);
+  assert.deepEqual(ran.map(args => args.slice(0, 9)), ['login --s', 'usage --j', 'auth stat', 'auth stat', '-p /usage']);
   const kept = await readFile(file, 'utf8');
   assert.match(kept, /gemini-5h/);
   t.mock.restoreAll();

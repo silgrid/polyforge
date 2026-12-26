@@ -21,7 +21,7 @@ import type { DispatchBoundary, HostReservation } from './src/host.ts';
 import type { Dispatch, EnvPolicy } from './src/driver.ts';
 import { watchTurn, type TurnLimits, type WatchEvent } from './src/service/watch.ts';
 import { classifyExitFacts } from './src/task/classify.ts';
-import { runTask, taskArgs, taskEnvironment } from './src/task/dispatch.ts';
+import { onAccountInUse, runTask, taskArgs, taskEnvironment } from './src/task/dispatch.ts';
 import { recordPage } from './src/model/index.ts';
 import { createHarnessRegistry, type HarnessFactsTable } from './src/harness/registry.ts';
 import { agyNetworkRefusal } from './src/access/antigravity.ts';
@@ -785,7 +785,7 @@ export function sessions(options: SessionOptions) {
     signal.throwIfAborted();
     const { result, err, rows } = await runTask(signal, {
       candidate, prompt: text, maxTokens, taskID: env.PF_TASK_ID ?? '', limits: {},
-    }, { bin: launch.binary, args: taskArgs(candidate), cwd, env });
+    }, onAccountInUse(harness, options.state, { bin: launch.binary, args: taskArgs(candidate), cwd, env }));
     signal.throwIfAborted();
     if (err) return refusal(err);
     return { text: result.report, tokens: result.tokens, tokenCapped: result.tokenCapped, rows: rows ?? [] };
@@ -1236,7 +1236,7 @@ export function sessions(options: SessionOptions) {
   }
 
   return {
-    start, stop, resume, history, turn, lifecycleTurn, admit, onAvailable, store, hosts: live, hostFor,
+    start, stop, resume, history, turn, lifecycleTurn, admit, onAvailable, state: options.state, store, hosts: live, hostFor,
     deadlineCause: (id: string, budgetMs: number) => stopping.get(id)?.cause ?? supervisionCause(id, watches.get(id)?.deadlineCause(budgetMs)),
     progress: (id: string) => watches.get(id)?.progress(),
     deliver: (...args: Parameters<typeof deliver>) => deliver(...args).catch(refusal),

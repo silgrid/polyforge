@@ -308,7 +308,7 @@ export function backgroundTranscript(value: unknown, agentId: string): Backgroun
  */
 export function historyNotice(value: unknown, entryId: string): HistoryNotice | undefined {
   const row = record(value);
-  if (row.role !== 'notice' || !['background_task', 'subagent', 'compaction', 'wake', 'error'].includes(row.source as string)) return;
+  if (row.role !== 'notice' || !['background_task', 'subagent', 'compaction', 'wake', 'error', 'account'].includes(row.source as string)) return;
   const text = Object.values(textBlocks(row.content)).join('\n').trim();
   if (!text) return;
   return { entryId, source: row.source as HistoryNotice['source'], text: text.slice(0, 4_000), ...(epochMs(row.timestamp) ? { timestamp: row.timestamp } : {}) };

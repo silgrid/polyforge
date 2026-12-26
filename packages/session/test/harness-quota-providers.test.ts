@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { AccountEntry, QuotaWindow } from '@polyforge/contract';
+import { claudeLoginOnly } from '@polyforge/contract/host';
 import { accountProviders } from '../src/harness/account/index.ts';
 import { antigravityMeters } from '../src/harness/quota/antigravity.ts';
 import { claudeMeters } from '../src/harness/quota/claude.ts';
@@ -97,7 +98,7 @@ async function commands(t: TestContext, script: string) {
 import { appendFileSync, readdirSync } from 'node:fs';
 const log = ${JSON.stringify(log)};
 appendFileSync(log, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), files: readdirSync('.'),
-  password: process.env.PF_STATION_PASSWORD, update: process.env.AGY_CLI_DISABLE_AUTO_UPDATE }) + '\\n');
+  password: process.env.PF_STATION_PASSWORD, update: process.env.AGY_CLI_DISABLE_AUTO_UPDATE, configDir: process.env.CLAUDE_CONFIG_DIR }) + '\\n');
 ${script}
 `, { mode: 0o700 });
   const env: Record<string, string> = { HOME: home, TMPDIR: tmp, PF_STATION_PASSWORD: 'fixture-secret' };
@@ -108,13 +109,13 @@ ${script}
     await rm(root, { recursive: true, force: true });
   });
   const calls = async () => (await readFile(log, 'utf8').catch(() => '')).split('\n').filter(Boolean).map(line => JSON.parse(line));
-  const { claude, antigravity } = accountProviders(() => binary);
-  return { calls, tmp, claude: claude.quota!, antigravity: antigravity.quota! };
+  const { claude, antigravity } = accountProviders(() => binary, join(root, 'state'));
+  return { calls, root, tmp, claude: claude.quota!, antigravity: antigravity.quota! };
 }
 const signal = () => new AbortController().signal;
 
 test('Claude Code runs /usage in an empty directory gone afterwards, and nothing for an account signed in without a subscription', T, async t => {
-  const { claude, calls, tmp } = await commands(t, `process.stdout.write(${JSON.stringify(limits([row('session', 42, null)]))});`);
+  const { claude, calls, root, tmp } = await commands(t, `process.stdout.write(${JSON.stringify(limits([row('session', 42, null)]))});`);
   for (const credential of ['api-key', 'other'] as const) {
     assert.equal(await claude.read({ ...account, credential }, { signal: signal(), known: true }), undefined);
   }
@@ -124,11 +125,13 @@ test('Claude Code runs /usage in an empty directory gone afterwards, and nothing
   const { credential: _, ...unsaid } = account;
   assert.equal((await claude.read(unsaid, { signal: signal(), known: false }))?.length, 1);
   const [call] = await calls();
-  assert.deepEqual(call.args, ['-p', '/usage', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--safe-mode',
+  assert.deepEqual(call.args, ['--settings', JSON.stringify(claudeLoginOnly), '-p', '/usage', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--safe-mode',
     '--strict-mcp-config', '--tools', '']);
   assert.deepEqual(call.files, []);
   assert.ok(call.cwd.startsWith(tmp), call.cwd);
   assert.equal(call.password, undefined);
+  assert.equal((await claude.read({ ...account, id: 'b' }, { signal: signal(), known: false }))?.length, 1);
+  assert.deepEqual((await calls()).map(({ configDir }) => configDir), [undefined, undefined, join(root, 'state', 'claude-accounts', 'b', '.claude')]);
   assert.deepEqual(await readdir(tmp), []);
   assert.equal(claude.interval, 0);
   assert.equal(claude.note, '官方没有说明能不能定时查，默认关闭');
@@ -177,6 +180,6 @@ test('a query stopped halfway kills its command, one stopped before starts none,
   }
   assert.equal((await calls()).length, 2);
   assert.deepEqual(await readdir(tmp), []);
-  const none = accountProviders(() => undefined);
+  const none = accountProviders(() => undefined, '/nonexistent');
   for (const { quota } of [none.claude, none.antigravity]) await assert.rejects(quota!.read(account, { signal: signal(), known: false }));
 });

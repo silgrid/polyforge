@@ -3,8 +3,14 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
-const opcode = process.argv[3];
-assert.deepEqual(process.argv.slice(2), ['auth', opcode]);
+// Every command is one account's own, on its login alone, but for the status of the configuration as it is.
+const args = process.argv.slice(2);
+const opcode = args.at(-1);
+const own = args[0] === '--settings';
+assert.deepEqual(args.slice(own ? 2 : 0), ['auth', opcode]);
+if (own) assert.equal(JSON.parse(args[1]).env.ANTHROPIC_AUTH_TOKEN, '');
+assert.ok(own || opcode === 'status');
+assert.equal(process.env.CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG, undefined);
 assert.equal(process.env.PF_STATION_PASSWORD, undefined);
 assert.equal(process.env.PI_WEB_PASSWORD, undefined);
 assert.equal(process.env.CLAUDECODE, undefined);
