@@ -9,7 +9,7 @@ import { editableHost } from './file-edit-fixture.ts';
 import { button, expectFinger, expectTaps, iconButton } from './finger-target.ts';
 import { ok, long, serveQuota, signIn } from './harness-quota-fixture.ts';
 import { drawer, fromDrawer, openPhoneApp, phoneReset, tool } from './phone-fixture.ts';
-import { ask, at, cardOf, composer, conversation, headOf, longHistory, openPane, pane, queueCard, queueWorld, toQueue, world } from './run-world.ts';
+import { ask, at, cardOf, composer, conversation, headOf, longHistory, openPane, pane, queueCard, queueWorld, stepCell, stepFlyout, toQueue, world } from './run-world.ts';
 import { station, supported } from './workspace-shell-station.ts';
 
 test.describe.configure({ timeout: 90_000 });
@@ -165,6 +165,41 @@ test('a phone app turned sideways is still a phone: 「＋」, 「确认并开�
   await fits(page);
 });
 
+/** The page as the Android app shows it, turned sideways: a phone still, though wider than one. */
+async function sideways(page: Page) {
+  await page.addInitScript(() => Object.defineProperty(window, 'polyforgeClient', {
+    value: Object.freeze({ platform: 'android', version: '0.1.0-test', onBack() { return () => {}; } }) }));
+  await page.setViewportSize({ width: 844, height: 390 });
+}
+
+test('turned sideways: a question\'s choices in two rows that a finger tells apart @phone-390-only', async ({ page, request }) => {
+  await sideways(page);
+  await openComposerSession(page, request);
+  await page.getByRole('textbox', { name: '消息', exact: true }).fill('继续整理');
+  await name(page, '发送').click();
+  await expect(page.locator('[data-streaming]')).toBeVisible();
+  const options = ['开发渠道，每天都发，坏了当天就修', '候选渠道，验收通过之后再发给测试的人', '正式渠道，要等候选渠道跑满一周', '先不发，等下一批一起'];
+  expect((await request.post('/__fixture/dialog', { data: { id: 'seed-pi', dialog: { id: 'pi-select', method: 'select', title: '选择发布渠道', options } } })).ok()).toBe(true);
+  const choices = page.locator('.session-dialog-content .session-actions button');
+  await expect(choices).toHaveCount(5);
+  await twoRows(await choices.all());
+  // The dock is low and scrolls: its end shows both rows.
+  await page.locator('.session-dialog').evaluate(node => node.scrollIntoView({ block: 'end' }));
+  await expectTaps(await choices.all(), 28);
+  await expectTaps(await choices.all(), 44);
+});
+
+test('turned sideways: a step\'s models scroll no further than they reach @phone-390-only', async ({ page }) => {
+  await sideways(page);
+  await openPane(page, world({ wi: 'wi_a' }));
+  await cardOf(page, 'polyforge#500').tap();
+  await stepCell(page, '审查').tap();
+  await stepFlyout(page).getByRole('button', { name: /^下一轮/ }).tap();
+  const models = stepFlyout(page).locator('.step-next-models');
+  await expect(models.locator('.pf-inline-add-button')).toBeVisible();
+  expect(await models.evaluate(node => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(0);
+});
+
 test('设置: rows, fields, segments and buttons; a button on a drop-down\'s line is as tall as it', async ({ page }) => {
   await serveQuota(page, 'claude', { supported: true, interval: 30, note: '默认关闭', accounts: { default: ok(long) } });
   await signIn(page);
@@ -192,6 +227,12 @@ test('设置: rows, fields, segments and buttons; a button on a drop-down\'s lin
   await expectTaps([update], 44);
   await expectFinger(name(settings, '添加连接'), { ...button, font: '14px' });
   await fits(page);
+  // Side by side here, in two rows where a line is too short for both.
+  const login = settings.locator('.pf-settings-account .pf-settings-actions').first(), acts = await login.getByRole('button').all();
+  expect(acts).toHaveLength(2);
+  await login.evaluate(node => { node.style.flex = 'none'; node.style.width = '50px'; });
+  await twoRows(acts);
+  await expectTaps(acts, 44);
 });
 
 /** 团队消息 of the phone app's AIHub `default`: one chat, and one round of the agents'. */
@@ -264,9 +305,10 @@ test('添加工作空间: the path and 「转到」, the folders, their 「⋯�
   await fits(page);
 });
 
-test('a dialog\'s foot: its buttons, and two rows of them', async ({ page }) => {
+for (const turned of [false, true]) test(`a dialog's foot${turned ? ', the phone turned sideways' : ''}: its buttons, and two rows of them${turned ? ' @phone-390-only' : ''}`, async ({ page }) => {
+  if (turned) await page.setViewportSize({ width: 844, height: 390 });
   await openPhoneApp(page);
-  await name(page, '会话导航').click();
+  if (!turned) await name(page, '会话导航').click();
   await drawer(page).locator('summary[aria-label*="Claude 历史"]').first().tap();
   await drawer(page).getByRole('menuitem', { name: /删除/ }).first().tap();
   const dialog = page.getByRole('dialog', { name: /删除会话/ }), foot = dialog.locator('.desktop-dialog-footer'), keys = await foot.getByRole('button').all();

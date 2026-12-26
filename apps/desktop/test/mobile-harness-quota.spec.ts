@@ -1,6 +1,6 @@
 // carries: packages/ui/src/session/HarnessQuota.tsx, packages/ui/src/session/harness-quota.css, packages/ui/src/session/HarnessAccount.tsx
 import { expect, test } from '@playwright/test';
-import { expectFinger, iconButton } from './finger-target.ts';
+import { button, expectFinger, iconButton } from './finger-target.ts';
 import type { HarnessQuota, QuotaMeter } from '@polyforge/contract';
 import { at, expectFits, long, meter, ok, serveQuota, signIn } from './harness-quota-fixture.ts';
 import { settingsDialog, settingsNav } from './settings-nav.ts';
@@ -28,8 +28,9 @@ test('the longest labels, a balance and the interval fit a phone\'s width, each 
   await refresh.click();
   await expect(account.getByText('查询失败 · 12-24 21:05 更新', { exact: true })).toBeVisible();
   await expectFits(account);
-  for (const control of [refresh, account.getByRole('button', { name: '重新登录', exact: true }), account.locator('.pf-inline-segments label').first()]) {
-    await expectFinger(control, iconButton);
+  await expectFinger(refresh, iconButton);
+  for (const control of [account.getByRole('button', { name: '重新登录', exact: true }), account.locator('.pf-inline-segments label').first()]) {
+    await expectFinger(control, { ...button, wide: 44 });
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 });

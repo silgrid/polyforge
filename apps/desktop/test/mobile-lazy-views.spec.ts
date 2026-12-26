@@ -63,6 +63,8 @@ test('a chunk the host no longer has: 「无法加载…」 and 「重新加载�
   await tool(page, '文件').click();
   const files = page.getByRole('complementary', { name: '文件（无法加载）', exact: true });
   await expect(files.getByText('无法加载文件')).toBeVisible();
+  // A finger's reach over the × ends at the edge: nothing to scroll to sideways.
+  expect(await files.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
   await expect(files.getByRole('button', { name: '重新加载', exact: true })).toBeInViewport();
   await tool(page, '终端').click();
   const shell = page.getByRole('complementary', { name: '终端', exact: true });

@@ -146,6 +146,7 @@
   .desktop-button[data-kind='icon'], .desktop-button[data-kind='icon'][data-size='small'] { width: var(--phone-button); padding: 0; }
   .desktop-dialog-head .desktop-dialog-close { min-height: 28px; }
 }
+:where(html[data-shell]) .desktop-dialog-footer .desktop-button { min-height: var(--phone-button); }
 @media (pointer: coarse) {
   :where(.desktop-button, .run-icon-button, .run-step-popover-close, .run-project-tab, .run-retry button, .butler-ask-options button, .run-session-button, .run-flyout-close, .run-flyout-open,
     .step-flyout-rounds button, .run-conv-tools > .shell-button, .run-conv-composer > button, .session-actions button, .work-segments button,

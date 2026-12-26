@@ -18,7 +18,8 @@
 .step-next-panel .step-next-program { padding-block: 8px; }
 /* The chain scrolls; the skip switch and what a save says stay in sight. */
 .step-next-panel > * { flex: none; }
-.step-next-panel > .step-next-models { display: grid; flex: 0 1 auto; min-height: 72px; overflow: auto; }
+/* It scrolls and so clips: room for a finger's reach under its last button. */
+.step-next-panel > .step-next-models { display: grid; flex: 0 1 auto; min-height: 72px; padding-bottom: max(0px, (var(--phone-tap) - var(--phone-button)) / 2); overflow: auto; }
 .step-next-models > small { padding: 2px 10px 6px; }
 .step-next-models > .run-link { justify-self: start; margin: 0 10px 6px; }
 
@@ -58,8 +59,6 @@
 @media (max-width: 700px) {
   .step-next-panel .step-next-models .pf-settings-candidate > .pf-settings-grow.pf-settings-muted { white-space: normal; overflow-wrap: anywhere; }
   .step-next, .step-next-models :is(.session-chip, .pf-inline-input), .step-next-skip { min-height: var(--phone-field); }
-  /* It scrolls and so clips: room for the finger's reach under its last button. */
-  .step-next-panel > .step-next-models { padding-bottom: 6px; }
   .step-next-models :is(.desktop-button, .pf-inline-add-button) { min-height: var(--phone-button); }
   .step-next-models .pf-settings-candidate { grid-template-areas: 'rank body body body' '. note grip drop'; }
   .step-next-models .pf-settings-candidate > small { padding-top: 9px; }

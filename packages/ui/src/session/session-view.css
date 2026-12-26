@@ -2240,7 +2240,7 @@
 
 .session-dialog-content .session-actions {
   justify-content: start;
-  gap: 6px;
+  gap: max(6px, var(--phone-tap) - 28px) 6px;
 }
 
 .session-dialog-content button {
