@@ -1722,9 +1722,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const harness = known === 'pi' ? 'pi' : harnessLabel(known);
   const state = status.awaiting ? '等待权限或输入' : status.running ? '运行中' : paused ? '已暂停' : '空闲';
   const needsConfirmation = status.awaiting && dialogs.some(({ dialog }) => dialog.method === 'confirm');
-  // A turn at work with nothing to show yet: no reply streaming and no call of its own running.
-  const working = status.running && !status.awaiting && !streamed &&
-    !Array.from(tools.current.values()).some(run => run.status === 'running' && !run.ended);
+  // The turn runs and waits for no answer: the at-work line stays at the bottom of the messages.
+  const working = status.running && !status.awaiting;
   const tone = unavailable ? undefined : status.awaiting ? 'awaiting' : status.running ? 'running' : undefined;
   const forkPhase = fork?.phase;
   const showStop = status.running || stopping;

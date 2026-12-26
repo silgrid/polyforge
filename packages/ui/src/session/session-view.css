@@ -784,20 +784,30 @@
 .session-working {
   display: flex;
   align-items: center;
+  min-width: 0;
   gap: 10px;
   color: var(--muted);
   font-size: calc(13px * var(--pf-ui-scale, 1));
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
 
-/* What the at-work line counts: a thinking block's seconds, the size of a call's arguments so far. */
+/* Long text (a command's description, a tool name) is cut; its time stays whole on the same line. */
+.session-working > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* What the at-work line counts: a thinking block's seconds, the size of a call's arguments, a running call's time. */
 .session-working-detail {
+  flex: none;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .session-working-dots {
   display: inline-flex;
+  flex: none;
   gap: 3px;
 }
 
@@ -883,8 +893,7 @@
   min-width: 0;
 }
 
-.session-wake-label,
-.session-wake-now {
+.session-wake-label {
   display: flex;
   min-width: 0;
 }
@@ -909,16 +918,7 @@
   min-width: 0;
 }
 
-.session-wake-now {
-  flex: none;
-  align-items: center;
-  max-width: 55%;
-  gap: 8px;
-  color: var(--muted);
-  font-size: calc(12px * var(--pf-ui-scale, 1));
-}
-
-/* Too narrow for both: how the work ended keeps its width, the name and what it is at now share what is left. */
+/* Too narrow for the line: how the work ended keeps its width, the name and what it started share what is left. */
 @container (max-width: 520px) {
   .session-view .session-wake-line > .session-process-toggle:not(:only-child) {
     flex: 1 1 0;
@@ -934,29 +934,6 @@
   .session-process-toggle:not(:only-child) .session-wake-label > span:first-child:not(:empty) {
     min-width: 2.5em;
   }
-
-  .session-wake-now {
-    flex: 0 1 auto;
-    max-width: none;
-  }
-}
-
-.session-wake-steps {
-  flex: none;
-  font-variant-numeric: tabular-nums;
-}
-
-.session-wake-now > .session-working {
-  min-width: 0;
-  gap: 8px;
-  font-size: inherit;
-  white-space: nowrap;
-}
-
-.session-wake-now > .session-working > span:first-child {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* A reply's thinking summary above its text (pi-web ThinkingBlock): a muted line that opens the summary on a line in

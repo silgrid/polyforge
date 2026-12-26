@@ -499,14 +499,15 @@ export class SessionHost {
     const queue = this.turn?.queue;
     if (queue) listener(queue);
     for (const dialog of this.dialogs.values()) if (this.dialogActive(dialog)) listener(dialog.event);
-    // A watch that joins later still lists the running sub-agents of this turn and the background work: each sub-agent
-    // as its call's start and its latest snapshot.
+    // A watch that joins later still lists this turn's unfinished calls, each with its original start time, and the
+    // latest snapshot of a sub-agent still running (of an unfinished or an ended call); then the background work.
     for (const [toolCallId, call] of this.turn?.tools ?? []) {
       const { agent, args } = call.saved;
-      if (agent?.status !== 'running') continue;
+      const runningAgent = agent?.status === 'running';
+      if (call.ended && !runningAgent) continue;
       const identity = { toolCallId, toolName: call.toolName, toolKey: call.toolKey };
       listener({ type: 'tool_execution_start', ...identity, ...(args ? { args } : {}), startedAt: call.startedAt });
-      listener({ type: 'subagent_update', ...identity, agent });
+      if (runningAgent) listener({ type: 'subagent_update', ...identity, agent });
     }
     for (const task of this.background.values()) listener({ type: 'background_task', ...task });
     // The reply's next deltas go on from its text so far; one that ended is in the history, not here.
