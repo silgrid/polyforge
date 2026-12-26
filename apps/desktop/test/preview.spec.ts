@@ -8,7 +8,8 @@
 // nobody listens on, or the host's error page in the frame, shows the tab's own empty state; a preview port that does
 // not answer says so. A workspace's static page, /files/<workspace>/…, opens such a tab too, one for each folder or file
 // of its www/, and loads anew when it is opened again; served here as the host serves it (faces/files.ts createWww) from
-// real files. On a 390 px phone 「端口」 is a dialog in the drawer and a row opens a new tab. The fixture stands
+// real files. On a 390 px phone 「端口」 is a dialog in the drawer and a row opens a new tab; a static page opens a 网页 tab
+// there and in the Android app, whose back button closes it, and a page of its own in the iPhone app. The fixture stands
 // in for the host: GET /api/preview/ports (and the preview origin it names), a page under /preview/<port>/ and, for a
 // port in previewDown, the host's 502 page; a server of this spec on the slot's port + 19 is the preview origin.
 // Screenshots go to PF_PREVIEW_SHOTS when it is set.
@@ -45,6 +46,8 @@ let previewServer: Server | undefined;
 /** The folder of the registered workspace `work`, whose www/ the preview origin serves, and what was read of it. */
 let workspace: string;
 let filesRead: string[] = [];
+/** How many requests the preview origin has had. */
+let asked = 0;
 const put = (path: string, text: string | Buffer) => {
   mkdirSync(dirname(join(workspace, 'www', path)), { recursive: true });
   writeFileSync(join(workspace, 'www', path), text);
@@ -66,6 +69,7 @@ test.beforeAll(async () => {
   mkdirSync(workspace);
   const www = createWww({ workspaces: () => [{ path: workspace }] });
   previewServer = createServer((req, res) => {
+    asked++;
     const url = new URL(req.url ?? '/', preview);
     if (url.pathname.startsWith('/frame/')) return void serveFrame(req, res, url, new URL(host));
     if (url.pathname.startsWith('/files/')) {
@@ -391,6 +395,7 @@ test('a preview port that does not answer (a tunnel of the host\'s port alone) s
   const tab = webTab(page, 5173);
   await expect(tab.getByRole('heading', { name: `预览端口连不上（127.0.0.1:${fixturePort + 12}）` })).toBeVisible({ timeout: 15_000 });
   await expect(tab).toContainText('SSH 隧道');
+  await expect(tab).not.toContainText('内置 Tailscale');
   await expect(tab.locator('.web-tab-empty').getByRole('button', { name: '在新窗口打开' })).toBeVisible();
   await expect(tab.locator('iframe')).toHaveCount(0);
 });
@@ -492,6 +497,24 @@ test('a reply\'s static page opens a 网页 tab; the same report goes back to it
   await expect(frame.getByRole('heading')).toHaveText('测试报告 第 2 版', slow);
   await expect(webTabs(page)).toHaveCount(2);
   expect(popups).toEqual([]);
+});
+
+test('a failed port list read keeps an open 网页 tab', async ({ page, request }) => {
+  await openFilesReply(page, request);
+  await link(page, '测试报告').first().click();
+  const heading = shownPage(page, reportBase).getByRole('heading');
+  await expect(heading).toHaveText('测试报告 第 1 版', slow);
+  await expect(webTabs(page)).toHaveText(['测试报告'], slow);
+  const before = asked;
+  await page.route('**/api/preview/ports', route => route.abort());
+  // Opening the popover reads the list again.
+  const popover = await openPorts(page, 2);
+  await expect(popover.getByRole('alert')).toBeVisible(slow);
+  await expect(heading).toHaveText('测试报告 第 1 版');
+  await page.unroute('**/api/preview/ports');
+  await expect(popover.getByRole('list', { name: '可预览的端口' })).toBeVisible(slow);
+  await expect(heading).toHaveText('测试报告 第 1 版', slow);
+  expect(asked).toBe(before);
 });
 
 test('a static page tab\'s address takes the same report only, and 在新窗口打开 opens a page of its own', async ({ page, request }) => {
@@ -815,18 +838,230 @@ test.describe('on a 390 px phone', () => {
     await opensPreview(page, () => vite.tap(), '/preview/5173/');
   });
 
-  test('a reply\'s static page opens a page of its own on a phone', async ({ page, request }) => {
-    await reset(request, ports);
-    await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
-      messages: [{ role: 'user', content: '报告在哪看？' }, { role: 'assistant', content: filesReply }], entryIds: ['u', 'a'], hasMore: false,
-    } } }));
+  /** The phone app around the page, by its bridge; `pressBack` is its back button. */
+  async function inApp(page: Page, platform: 'android' | 'ios') {
+    await page.addInitScript(([home, platform]) => {
+      if (location.origin !== home || window !== window.top) return;
+      const win = window as unknown as Record<string, unknown>;
+      win.polyforgeClient = { platform, version: 'test', onBack(listener: () => boolean) { win.pressBack = listener; return () => {}; } };
+    }, [host, platform]);
+  }
+  /** One press of the app's back button; true when the page handled it. */
+  const pressBack = (page: Page) => page.evaluate(() => (window as unknown as { pressBack: () => boolean }).pressBack());
+
+  const tab = (page: Page, name: string) => pane(page).getByRole('tab', { name, exact: true });
+  const isShown = (page: Page, name: string) => expect(tab(page, name)).toHaveAttribute('aria-selected', 'true', slow);
+  /** Signs in and opens the sessions Pi 历史 and Claude 历史, whose reply is `text`, Pi 历史 last. */
+  async function openSessions(page: Page, request: APIRequestContext, text: string, origin = preview) {
+    await reset(request, ports, [], [], origin);
+    await page.route(/\/api\/sessions\/seed-(?:pi|claude)(?:\/context)?\?/, route => {
+      const sessionId = /seed-\w+/.exec(route.request().url())![0];
+      return route.fulfill({ json: { sessionId, context: {
+        messages: [{ role: 'user', content: '报告在哪看？' }, { role: 'assistant', content: text }], entryIds: ['u', 'a'], hasMore: false,
+      } } });
+    });
     await signIn(page);
-    await page.getByRole('button', { name: '会话导航', exact: true }).click();
-    await rail(page).getByRole('button', { name: /^Pi 历史/ }).click();
+    for (const name of ['Claude 历史', 'Pi 历史']) {
+      await page.getByRole('button', { name: '会话导航', exact: true }).click();
+      await rail(page).getByRole('button', { name: new RegExp(`^${name}`) }).click();
+      await expect(rail(page)).toBeHidden();
+      await isShown(page, name);
+    }
+    await expect(thread(page).locator('a.session-preview-link').first()).toBeVisible(slow);
+  }
+  /** Opens the static page `name` names in the shown session's reply; its heading is `heading`. */
+  async function openPage(page: Page, name: string, base: string, heading: string) {
+    await expect(link(page, name).first()).toHaveAttribute('href', new RegExp(`^${preview}/files/`), slow);
+    await link(page, name).first().tap();
+    await expect(shownPage(page, base).getByRole('heading')).toHaveText(heading, slow);
+  }
+  /** The pages opened in a window of their own. */
+  function popupsOf(page: Page) {
+    const popups: string[] = [];
+    page.context().on('page', opened => popups.push(opened.url()));
+    return popups;
+  }
+  /** The layout a desktop left on the host: a 网页 tab for `open`'s page, shown. */
+  async function leftByDesktop(page: Page, open: () => Promise<void>) {
+    await page.setViewportSize({ width: 1100, height: 740 });
+    await open();
+    await page.waitForTimeout(600); // the layout saves 300 ms after a change
+    await page.setViewportSize({ width: 390, height: 844 });
+  }
+
+  test('a reply\'s static page opens a 网页 tab on a phone', async ({ page, request }) => {
+    put('report/shot.png', picture);
+    put('report/index.html', '<!doctype html><title>测试报告</title><h1>测试报告 第 1 版</h1><img src="shot.png" alt="登录页" width="300">');
+    await openSessions(page, request, filesReply);
+    const popups = popupsOf(page);
+    await openPage(page, '测试报告', reportBase, '测试报告 第 1 版');
+    const report = tabOf(page, reportBase);
+    const toolbar = report.locator('.web-tab-toolbar');
+    await expect(toolbar.getByRole('button', { name: '在新窗口打开' })).toBeVisible();
+    for (const width of [360, 390, 412]) {
+      await page.setViewportSize({ width, height: 844 });
+      const row = (await toolbar.boundingBox())!;
+      expect(row.x + row.width, `${width}`).toBeLessThanOrEqual(width);
+      expect(await toolbar.evaluate(element => element.scrollWidth - element.clientWidth), `${width}`).toBe(0);
+      for (const button of await toolbar.getByRole('button').all()) {
+        const box = (await button.boundingBox())!;
+        expect(box.width, `${width}`).toBeGreaterThanOrEqual(44);
+        expect(box.height, `${width}`).toBeGreaterThanOrEqual(36);
+        expect(box.x + box.width, `${width}`).toBeLessThanOrEqual(width);
+      }
+    }
+    expect(await toolbar.getByLabel('网页地址').evaluate(element => parseFloat(getComputedStyle(element).fontSize))).toBeGreaterThanOrEqual(16);
+    const frame = shownPage(page, reportBase);
+    await loaded(frame);
+    await frame.getByRole('img', { name: '登录页' }).tap();
+    await expect(zoomed(page)).toBeVisible(slow);
+    await zoomed(page).getByRole('button', { name: /^关闭/ }).tap();
+    await expect(zoomed(page)).toHaveCount(0);
+    await pane(page).getByRole('button', { name: '关闭 测试报告' }).tap();
+    await expect(page.locator('.web-tab')).toHaveCount(0);
+    await isShown(page, 'Pi 历史');
+    expect(popups).toEqual([]);
+  });
+
+  test('in the Android app back closes the 网页 tab and shows the session it came from', async ({ page, request }) => {
+    await inApp(page, 'android');
+    await openSessions(page, request, filesReply);
+    const popups = popupsOf(page);
+    await openPage(page, '测试报告', reportBase, '测试报告 第 1 版');
+    await expect(tabOf(page, reportBase).getByRole('button', { name: '在新窗口打开' })).toHaveCount(0);
+    await isShown(page, '测试报告');
+    await shoot(page, 'android-1-page');
+    // The tab next to it is Pi 历史's: a page of the other session tells the two apart.
+    expect(await pressBack(page)).toBe(true);
+    await expect(page.locator('.web-tab')).toHaveCount(0);
+    await isShown(page, 'Pi 历史');
+    await tab(page, 'Claude 历史').tap();
+    await openPage(page, '测试报告', reportBase, '测试报告 第 1 版');
+    expect(await pressBack(page)).toBe(true);
+    await expect(page.locator('.web-tab')).toHaveCount(0);
+    await isShown(page, 'Claude 历史');
+    await shoot(page, 'android-2-back');
+
+    // Each session's own page: back from Claude 历史's shows Claude 历史, whatever was shown since.
+    await openPage(page, '测试报告', reportBase, '测试报告 第 1 版');
+    await tab(page, 'Pi 历史').tap();
+    await openPage(page, '性能对比', compareBase, '性能对比');
+    await webTabs(page).first().tap();
+    await isShown(page, '测试报告');
+    expect(await pressBack(page)).toBe(true);
+    await expect(webTabs(page)).toHaveText(['性能 对比']);
+    await isShown(page, 'Claude 历史');
+    expect(await pressBack(page)).toBe(true);
+    await expect(rail(page)).toBeVisible();
+    expect(popups).toEqual([]);
+  });
+
+  test('a static page tapped before the port list is read waits in its tab, not in a browser', async ({ page, request }) => {
+    await inApp(page, 'android');
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/preview/ports', async route => { await held; await route.continue(); });
+    await openSessions(page, request, filesReply);
+    const popups = popupsOf(page);
+    await link(page, '测试报告').first().tap();
+    await expect(tabOf(page, reportBase)).toContainText('正在读取主机的预览端口…', slow);
+    release();
+    await expect(shownPage(page, reportBase).getByRole('heading')).toHaveText('测试报告 第 1 版', slow);
+    expect(popups).toEqual([]);
+    expect(await pressBack(page)).toBe(true);
+    await expect(page.locator('.web-tab')).toHaveCount(0);
+    await isShown(page, 'Pi 历史');
+  });
+
+  test('turning a phone sideways and back keeps the 网页 tab\'s page', async ({ page, request }) => {
+    await openSessions(page, request, filesReply);
+    await openPage(page, '测试报告', reportBase, '测试报告 第 1 版');
+    const html = shownPage(page, reportBase).locator('html');
+    await html.evaluate(element => { element.dataset.mark = 'kept'; });
+    const before = asked;
+    for (const [width, height] of [[844, 390], [390, 844]]) {
+      // The rail's 端口 of the other layout reads the list for itself.
+      const read = page.waitForResponse('**/api/preview/ports');
+      await page.setViewportSize({ width, height });
+      await read;
+      await settle(page);
+      await expect(html, `${width}`).toHaveAttribute('data-mark', 'kept');
+    }
+    expect(asked).toBe(before);
+  });
+
+  test('back leaves a 网页 tab this visit did not open from a link', async ({ page, request }) => {
+    await inApp(page, 'android');
+    await openSessions(page, request, filesReply);
+    await openPage(page, '测试报告', reportBase, '测试报告 第 1 版');
+    await page.waitForTimeout(600); // the layout saves 300 ms after a change
+    await page.reload();
+    await expect(shownPage(page, reportBase).getByRole('heading')).toHaveText('测试报告 第 1 版', slow);
+    await pressBack(page);
+    await settle(page);
+    await expect(webTabs(page)).toHaveCount(1);
+    await expect(tabOf(page, reportBase)).toBeVisible();
+  });
+
+  test('on a phone a dev server\'s page keeps a page of its own', async ({ page, request }) => {
+    await openSessions(page, request, reply);
+    await leftByDesktop(page, async () => {
+      await (await openPorts(page, 2)).getByRole('button', { name: '在网页标签打开端口 8080' }).click();
+      await expect(devPage(page, 8080).getByRole('heading')).toHaveText('fixture preview /preview/8080/', slow);
+    });
+    await inApp(page, 'android');
+    // The page knows the host's preview origin before the link is looked at.
+    const read = page.waitForResponse('**/api/preview/ports');
+    await page.reload();
+    await read;
+    const kept = webTab(page, 8080);
+    await expect(kept.getByRole('link', { name: '打开网页' })).toHaveAttribute('href', '/preview/8080/', slow);
+    await expect(kept).toContainText('这个网页在手机上要单独打开。');
+    await settle(page);
+    await expect(kept.locator('iframe')).toHaveCount(0);
+    await tab(page, 'Pi 历史').tap();
+    const first = thread(page).locator('a.session-preview-link').first();
+    await expect(first).toHaveAttribute('href', '/preview/5173/', slow);
+    await opensPreview(page, () => first.tap(), '/preview/5173/');
+    await expect(webTabs(page)).toHaveCount(1);
+  });
+
+  test('the iPhone app opens no 网页 tab', async ({ page, request }) => {
+    await openSessions(page, request, filesReply);
+    await leftByDesktop(page, async () => {
+      await link(page, '性能对比').click();
+      await expect(shownPage(page, compareBase).getByRole('heading')).toHaveText('性能对比', slow);
+    });
+    await inApp(page, 'ios');
+    const read = page.waitForResponse('**/api/preview/ports');
+    await page.reload();
+    await read;
+    const kept = tabOf(page, compareBase);
+    await expect(kept.getByRole('link', { name: '打开网页' })).toHaveAttribute('href', `${compareBase}/`, slow);
+    await settle(page);
+    await expect(kept.locator('iframe')).toHaveCount(0);
+    await pressBack(page);
+    await settle(page);
+    await expect(kept).toBeVisible();
+    await tab(page, 'Pi 历史').tap();
     const report = link(page, '测试报告').first();
     await expect(report).toBeVisible(slow);
     const [popup] = await Promise.all([page.context().waitForEvent('page'), report.tap()]);
     await expect(popup).toHaveURL(`${host}/files/work/report/`, slow);
-    await expect(page.locator('.web-tab')).toHaveCount(0);
+    await popup.close();
+    await expect(webTabs(page)).toHaveCount(1);
+  });
+
+  test('the Android app says what to do when the preview port is out of reach', async ({ page, request }) => {
+    await inApp(page, 'android');
+    await openSessions(page, request, filesReply, unanswered);
+    await expect(link(page, '测试报告').first()).toHaveAttribute('href', `${unanswered}/files/work/report/`, slow);
+    await link(page, '测试报告').first().tap();
+    const report = tabOf(page, reportBase);
+    await expect(report.getByRole('heading', { name: /^预览端口连不上/ })).toBeVisible(slow);
+    await expect(report).toContainText('安卓应用用内置 Tailscale 连接时打不开，可在应用的「设置 → Tailscale 连接方式」改用手机上的 Tailscale App。');
+    await expect(report.getByRole('button', { name: '重试' })).toBeVisible();
+    await expect(report.getByRole('button', { name: '在新窗口打开' })).toHaveCount(0);
+    await shoot(page, 'android-3-unreachable');
   });
 });

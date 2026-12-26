@@ -47,6 +47,14 @@ function usePorts(everyMs?: number, off = false) {
   return { ...read, load };
 }
 
+/** Hears the host's preview origin when a read names it: a failed read, or this 端口 going away as a phone is turned, leaves open 网页 tabs their page. */
+type OnOrigin = (origin: string | null) => void;
+function useReportedOrigin(origin: string | null | undefined, onOrigin?: OnOrigin) {
+  useEffect(() => {
+    if (origin !== undefined) onOrigin?.(origin);
+  }, [origin, onOrigin]);
+}
+
 /** Who started a port, in the page's words: the session's title, 终端, the work item; nothing when unknown. */
 export function ownerLabel(owner: PortOwner | null, sessionTitle: (id: string) => string | undefined): string | undefined {
   if (!owner) return undefined;
@@ -112,8 +120,10 @@ function Count({ count }: { count?: number }) {
 }
 
 /** The phone drawer's 端口: the desktop's icon and count; it opens the dialog through `onClick`. */
-export function PortsButton({ disabled, onClick, icon }: { disabled: boolean; onClick: () => void; icon: ReactNode }) {
-  const count = usePorts(idleMs, disabled).ports?.length;
+export function PortsButton({ disabled, onClick, onOrigin, icon }: { disabled: boolean; onClick: () => void; onOrigin?: OnOrigin; icon: ReactNode }) {
+  const read = usePorts(idleMs, disabled);
+  const count = read.ports?.length;
+  useReportedOrigin(read.origin, onOrigin);
   return <button type="button" className="shell-button shell-icon-button shell-preview-nav" disabled={disabled} aria-haspopup="dialog"
     aria-label="端口" title="端口" aria-description={count === undefined ? undefined : `${count} 个在监听`} onClick={onClick}>
     {icon}<Count count={count} /></button>;
@@ -122,12 +132,11 @@ export function PortsButton({ disabled, onClick, icon }: { disabled: boolean; on
 /**
  * The desktop rail's 端口 icon, the listening ports' count on its corner, and its popover above it. `onOpen` opens a row
  * in a 网页 tab; without it (a host that names no preview origin) a row opens a page of its own (the Mac app's preview
- * window). `onOrigin` hears the host's preview origin with every read, and undefined while this popover is not reading
- * (another host, no connection).
+ * window).
  */
 export function PortsPopover({ disabled, sessionTitle, onOpen, onOrigin, icon }: {
   disabled: boolean; sessionTitle: (id: string) => string | undefined; onOpen?: (port: number) => void;
-  onOrigin?: (origin: string | null | undefined) => void; icon: ReactNode;
+  onOrigin?: OnOrigin; icon: ReactNode;
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -136,10 +145,7 @@ export function PortsPopover({ disabled, sessionTitle, onOpen, onOrigin, icon }:
   const read = usePorts(open ? openMs : idleMs, disabled);
   const count = read.ports?.length;
   const origin = disabled ? undefined : read.origin;
-  useEffect(() => {
-    onOrigin?.(origin);
-    return () => onOrigin?.(undefined);
-  }, [origin, onOrigin]);
+  useReportedOrigin(origin, onOrigin);
 
   /** Above the button, its left edge on the button's, inside the window. */
   function place() {
