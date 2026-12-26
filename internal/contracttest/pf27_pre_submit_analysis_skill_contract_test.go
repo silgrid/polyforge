@@ -45,6 +45,9 @@ func TestPlanReviewTextContract(t *testing.T) {
 		rel, heading string
 		wants        []string
 	}{
+		{"skills/ticket-talk/SKILL.md", "## 1. 问清", []string{
+			"先查有没有相关的票（`pf queue --project <项目>`）", "有就接着那张聊", "没有就聊清后再建",
+		}},
 		{"skills/ticket-talk/SKILL.md", "## 5. 审方案", []string{
 			"每张要开发的票都审", "只读子代理", "最新代码", "不跑整套测试，不做原型", "「已定」是用户的决定，不推翻",
 			"结论：通过｜改后通过｜退回", "审查方式：子代理｜会话自查", "不能有一级、二级标题", "没有子代理（例如 Antigravity）",
@@ -79,9 +82,13 @@ func TestPlanReviewTextContract(t *testing.T) {
 	}
 
 	pages := map[string][]string{
-		"skills/polyforge/SKILL.md":                {"plan review", "`pf file review <id>`", "Nothing on the host prepares a ticket for you"},
+		"skills/ticket-talk/SKILL.md": {
+			"用户想改某个东西、但还没定改成什么样时就用，不用等他说「聊票」（「我觉得 X 有点问题，想改一下」）",
+			"不触发：已经说清改成什么样（「把 X 的超时改成 30 秒」）", "只是问问题、查原因（「X 是怎么工作的」），直接回答",
+		},
+		"skills/polyforge/SKILL.md":                {"/ 聊票 / 我觉得 X 有点问题，想改一下 /", "still open (「我觉得 X 有点问题，想改一下」) goes through the `ticket-talk` skill before any filing", "plan review", "`pf file review <id>`", "Nothing on the host prepares a ticket for you"},
 		"skills/polyforge/verbs/file.md":           {"— carried by <step id>`", "the carrier, which stays last"},
-		"skills/polyforge/verbs/execute-intent.md": {"`pf file review <id>`", "`skills/ticket-talk/SKILL.md`", "`verbs/submit.md`", "riding before the carrier"},
+		"skills/polyforge/verbs/execute-intent.md": {"still open (「我觉得 X 有点问题，想改一下」) → `skills/ticket-talk/SKILL.md` first", "`pf file review <id>`", "`skills/ticket-talk/SKILL.md`", "`verbs/submit.md`", "riding before the carrier"},
 		"skills/polyforge/verbs/queue.md":          {"需要交互：未分析", "`\"analysis_missing\": true`", "`pf file review <id>`"},
 		"docs/reference/commands.md":               {"--allow-no-acceptance", "需要交互：未分析", "\"analysis_missing\": true", "both marks when both are missing"},
 		"docs/reference/uds-routes.md":             {"`/ticket/review`", "`verdict` one of `pass`, `revise`, `reject` and `waived`"},
