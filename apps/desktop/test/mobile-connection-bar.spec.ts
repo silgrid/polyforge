@@ -82,12 +82,11 @@ test('in the Android app the shell reports its reconnecting to the page: a short
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width, 'inside the screen').toBeLessThanOrEqual(width);
   await expect(bar(page).getByRole('button', { name: '检查', exact: true })).toHaveCount(0);
-  const retry = bar(page).getByRole('button', { name: '立即重试', exact: true });
-  expect((await retry.boundingBox())!.height, 'a touch target').toBeGreaterThanOrEqual(32);
+  await expect(bar(page).getByRole('button'), 'nothing to press').toHaveCount(0);
   if (shots && width === 360) await page.screenshot({ path: `${shots}/after-phone-360-android-down.png` });
 
-  await retry.click();
-  expect(await page.evaluate(() => (window as Shell).__pfRetries), '「立即重试」 asks the shell to probe now').toBe(1);
+  await page.evaluate(() => { window.dispatchEvent(new Event('online')); });
+  expect(await page.evaluate(() => (window as Shell).__pfRetries), 'the system back online asks the shell to probe now').toBeGreaterThan(0);
   await shell(false);
   await expect(bar(page)).toHaveText('已重新连接');
   if (shots && width === 360) await page.screenshot({ path: `${shots}/after-phone-360-android-restored.png` });
@@ -106,8 +105,8 @@ test('a session whose stream stays down shows the same bar on a phone, and nothi
   await expect(page.getByText(barText)).toHaveCount(1);
   await expect(page.getByText(oldNotices)).toHaveCount(0);
   if (shots && page.viewportSize()!.width === 390) await page.screenshot({ path: `${shots}/after-phone-390-session-down.png` });
-  await bar(page).getByRole('button', { name: '立即重试', exact: true }).click();
-  await expect(bar(page)).toHaveText('已重新连接');
+  await expect(bar(page).getByRole('button'), 'nothing to press').toHaveCount(0);
+  await expect(bar(page)).toHaveText('已重新连接', { timeout: 15_000 });
   await expect(page.locator('[data-streaming]')).toContainText('流式');
 });
 
