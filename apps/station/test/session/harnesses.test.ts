@@ -214,7 +214,7 @@ if (args.includes('--version')) {
     const harnesses = createHarnesses(config, install, registry, home);
     const station = createStation(config, {
       pi: createPiAdapter(() => harnesses.executable('pi')),
-      claude: createClaudeAdapter(() => harnesses.executable('claude')),
+      claude: createClaudeAdapter(() => harnesses.executable('claude'), state),
     }, harnesses);
     stations.push(station);
     station.server.listen(0, '127.0.0.1');

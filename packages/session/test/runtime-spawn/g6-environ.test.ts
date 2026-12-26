@@ -31,7 +31,7 @@ for (const binary of ['script', 'fakepi', 'fakeclaude']) test(`the ${binary} age
   const environ = await procEnviron(h.pid);
   const claudeFlags: Record<string, string> = { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1', CLAUDE_CODE_HARBOR_KITE: '0',
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', CLAUDE_CODE_STARTUP_FAILURE_RESULTS: '1', CLAUDE_CODE_ENABLE_TASKS: 'false',
-    DISABLE_AUTOUPDATER: '1', BASH_DEFAULT_TIMEOUT_MS: '600000', BASH_MAX_TIMEOUT_MS: '1740000' };
+    CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG: '1', DISABLE_AUTOUPDATER: '1', BASH_DEFAULT_TIMEOUT_MS: '600000', BASH_MAX_TIMEOUT_MS: '1740000' };
   if (harness === 'claude') for (const [name, value] of Object.entries(claudeFlags)) assert.equal(environ[name], value, name);
   const token = environ.PF_STEP_TOKEN!;
   assert.match(token, /^pfst_[A-Za-z0-9_-]{43}$/, 'the agent carries a step token');

@@ -27,7 +27,7 @@ function fixture(t: TestContext) {
     state: cwd, workspace: cwd,
     adapters: {
       pi: createPiAdapter(select, undefined, undefined, () => ({ OWNER_SETTING: 'explicit' })),
-      claude: createClaudeAdapter(select),
+      claude: createClaudeAdapter(select, cwd),
     },
     publish(topic, kind) { events.push(topic + ':' + kind); },
   };
@@ -394,7 +394,7 @@ test('a delayed Pi settlement admits the waiting turn without a busy refusal', {
   const state = mkdtempSync(join(tmpdir(), 'session-pi-delay-'));
   later(t, () => rmSync(state, { recursive: true, force: true, maxRetries: 5 }));
   const errors: string[] = [];
-  const service = sessions({ state, workspace: state, adapters: { pi: createPiAdapter(select), claude: createClaudeAdapter(select) },
+  const service = sessions({ state, workspace: state, adapters: { pi: createPiAdapter(select), claude: createClaudeAdapter(select, state) },
     publish: (_topic, kind, data) => { if (kind === 'session.row' && (data as { type?: string }).type === 'prompt_error') errors.push(String(data)); },
   });
   const { id } = await service.start(principal, { harness: 'pi', cwd: state });
@@ -416,7 +416,7 @@ test('a Pi round exposes its usage refresh before the lifecycle threshold check'
   later(t, () => rmSync(state, { recursive: true, force: true, maxRetries: 5 }));
   const checked = Promise.withResolvers<void>();
   const seen: unknown[] = [];
-  const service = sessions({ state, workspace: state, adapters: { pi: createPiAdapter(select), claude: createClaudeAdapter(select) } });
+  const service = sessions({ state, workspace: state, adapters: { pi: createPiAdapter(select), claude: createClaudeAdapter(select, state) } });
   const { id } = await service.start(principal, { harness: 'pi', cwd: state, lifecycle: {
     async ended(round) {
       await round.usage;

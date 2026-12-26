@@ -39,7 +39,7 @@ export function production(config: Config, launch: EngineLaunch | undefined, opt
   const piEnv = () => piVariables(config.state);
   const adapters: Record<Harness, Adapter> = {
     pi: createPiAdapter(() => harnesses.executable('pi'), undefined, undefined, piEnv, roots),
-    claude: createClaudeAdapter(() => harnesses.executable('claude')),
+    claude: createClaudeAdapter(() => harnesses.executable('claude'), config.state),
     antigravity: createAntigravityAdapter(() => harnesses.executable('antigravity'), () => harnesses.ready('antigravity')),
   };
   if (launch) {

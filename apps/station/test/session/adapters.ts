@@ -1,7 +1,7 @@
 import { createClaudeAdapter, createHarnesses, createPiAdapter, type Access } from '@polyforge/session/service';
 
 const harnesses = createHarnesses({ workspace: '/nonexistent-test-workspace' });
-export const claude = createClaudeAdapter(() => harnesses.executable('claude'));
+export const claude = createClaudeAdapter(() => harnesses.executable('claude'), '/nonexistent-test-state');
 export const pi = createPiAdapter();
 
 // These are request bodies, independent of the host's preset definitions.

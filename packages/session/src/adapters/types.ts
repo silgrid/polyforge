@@ -93,6 +93,8 @@ export interface Runtime {
    */
   access?(): Access | undefined;
   permissionsBusy?(): boolean;
+  /** The account it was started on (Adapter.account). */
+  account?: string;
   /**
    * The commands this runtime takes as a message that starts with `/name`, as it reports them now (Pi's get_commands;
    * the names of Claude's last init frame). Undefined while it has not learned them.
@@ -138,6 +140,8 @@ export interface Adapter {
    */
   commands?(cwd: string): Promise<SessionCommand[] | null>;
   available(): Promise<boolean>;
+  /** The account a runtime starts on now, where the harness keeps several: one on another is replaced at the next prompt. */
+  account?(): { key: string; name: string };
   taskLaunch?(): Promise<{ binary: string | undefined; variables?: Readonly<Record<string, string>> }>;
   start(input: RuntimeInput): Promise<Runtime>;
 }
@@ -148,10 +152,19 @@ export const compactionNotice = () => ({
   timestamp: Date.now(),
 });
 
+/** The row before a prompt that says which account it goes to, when that changed or should have. */
+export const accountNotice = (text: string) => ({
+  role: 'custom', customType: 'polyforge.account-notification', content: [{ type: 'text', text }], display: true, timestamp: Date.now(),
+});
+
+/** Claude Code's words for a model the account in use does not have (2.1.355). */
+export const modelMissing = /issue with the selected model/;
+
 /** Why a turn's model failed, in the owner's words; the first that fits. Words alone tell where a status code is missing. */
 function turnErrorReason(error: string): string {
   // Only where a provider writes its status: any other number of three digits is something else.
   const status = Number(/^\s*(\d{3})(?::|\s*\{)/.exec(error)?.[1] ?? /\((\d{3})\)/.exec(error)?.[1]);
+  if (modelMissing.test(error)) return '这个模型在当前账号不可用，请改模型';
   if (status === 402 || /insufficient[_ ](?:quota|balance|funds|credit)|credit balance is too low|(?:额度|余额)(?:不足|已?用完|已?用尽|已?耗尽)/i.test(error)) return '账号额度或余额不足';
   if (status === 429 || /rate.?limit|too many requests|限流/i.test(error)) return '模型限流了';
   if ([502, 503, 504].includes(status)) return '模型服务暂时不可用，也可能是账号限流，网关没有说明';

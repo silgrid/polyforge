@@ -45,7 +45,7 @@ export async function launchStep(dir: string, wi: string, state: string, daemon:
   // launch is this derivation's.
   const before = new Set(await scanEnvMarker(wi, daemon));
   const select = () => binary ?? join(import.meta.dirname, '../fixtures/session-script.mjs');
-  const adapters: Record<Harness, Adapter> = { pi: createPiAdapter(select), claude: createClaudeAdapter(select),
+  const adapters: Record<Harness, Adapter> = { pi: createPiAdapter(select), claude: createClaudeAdapter(select, state),
     antigravity: createAntigravityAdapter(select) };
   const adapter = adapters[harness];
   const tokens = new TokenRegistry();

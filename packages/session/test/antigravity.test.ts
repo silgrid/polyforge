@@ -57,7 +57,7 @@ function spec(workDir: string, maxTokens = 1000, extra: Partial<RunSpec> = {}): 
 
 function agyRunner(bin: string, facts = { ...harnessFacts, antigravity: antigravityFacts }): ExecRunner {
   return new ExecRunner({
-    piBin: '', claudeConfigDir: '', piAgentDir: '', daemonID: 'd', socketPath: '', hub: 'default', agyBin: () => bin,
+    piBin: '', claudeConfigDir: '', state: '/nonexistent-test-state', piAgentDir: '', daemonID: 'd', socketPath: '', hub: 'default', agyBin: () => bin,
     facts: facts as never, tokens: new TokenRegistry(),
     baseEnv: () => ({ PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: '/h' }),
   });

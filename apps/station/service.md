@@ -600,6 +600,12 @@ it is: the saved gateway, enabled once its key is there, or, `manual`, a sign-in
 host's environment by hand. Enabled (`account: 'gateway'`), and until one was picked, a launch puts nothing
 over it, and `inUse` follows a `claude auth status` without the `--settings`.
 
+Whatever the host starts — a chat, a butler, a step, each attempt of a task, a probe of the models and
+commands — reads the account in use then. A session running on another one ends its turn there: its next
+prompt closes that process, resumes the conversation in a new one and is preceded by a `notice` row of source
+`account` (「已改用「名字」」). While background work runs the prompt stays on the old account, and the row says
+so. Nothing is stopped or told when an account is enabled.
+
 What those accounts have used (`packages/session/src/harness/quota/`) is
 `GET /api/settings/accounts/{harness}/quota`: `{supported, interval, nextAt?, note?, accounts: {<id>:
 {status: 'ok' | 'unavailable' | 'failed', checkedAt, dataAt?, meters}}}`, a meter a time window
