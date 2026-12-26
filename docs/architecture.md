@@ -143,7 +143,7 @@ installer (`packages/host/src/agy-install.ts`, exported through
 per-platform flat manifest (`linux_amd64.json`, `darwin_arm64.json`, explicitly
 mapped from the internal `linux-x64`/`darwin-arm64` package keys; the controlled
 package-keyed shape stays compatible) supplying `version`/`url`/`sha512`; the
-tarball root binary is `antigravity`. The mapping, minimum 1.5.31, SHA512 and
+tarball root binary is `antigravity`. The mapping, minimum 1.6.1, SHA512 and
 the unpacked command's version are checked before atomically switching
 `~/.local/share/pf-antigravity` and `~/.local/bin/agy`; failures keep the
 previous version and clean scratch files. An external `agy` is reported and
@@ -161,8 +161,13 @@ each harness says how it reads its state, signs in and, where it can, signs out;
 the service, the routes and the page ask what a harness can do (`account` in
 `harnessFacts`), never which one it is. Only a validated official URL leaves a
 command's output, a pasted code goes only to its stdin, credential files are not
-read, and answers and logs carry neither. Antigravity's account is the host
+read, and answers and logs carry neither. Antigravity's accounts are the host
 owner's alone: a paired device is refused and its page sends no request for it.
+Claude Code and Antigravity can keep several accounts (`several`), of which the
+owner puts one in use by hand. Each further one has a directory for its login,
+and what the conversations and settings are kept in is linked to the default
+account's, so a session goes on under any of them, from its next message
+(`packages/session/src/claude-account.ts`, `packages/session/src/agy-account.ts`).
 Beside it `packages/session/src/harness/quota/` keeps what each account has
 used, by the same rule: a provider says how its quota is read, the schedule
 queries it with no page open and keeps the last result in the host's state.
@@ -171,8 +176,8 @@ Every managed agy launch appends `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and
 including the butler, steps, tasks, login/status/logout, version probes and the
 model catalog); the daemon allow-list and Pi/Claude environments stay unchanged,
 and a step receives only its sanitized dispatch environment and Station
-capability. The shared HOME keeps one login across interactive sessions, the
-butler, steps and tasks, and exposes `~/.gemini/AGENTS.md` (edited through the
+capability. Interactive sessions, the butler, steps and tasks all start on the
+account in use, without copying its login; the shared HOME exposes `~/.gemini/AGENTS.md` (edited through the
 instructions route) and `~/.agents/skills` (linked at start) to agy sessions and
 steps.
 
