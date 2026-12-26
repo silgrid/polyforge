@@ -210,7 +210,8 @@ test('the transcript reconciles tool snapshots and outcomes across reconnects an
   await expect(read).toHaveCount(2);
 });
 
-test("a command's card is titled by its description", async ({ page }) => {
+test("a command's card is titled by its description", async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
   const key = (n: number) => `00000000-0000-4000-8000-${String(180 + n).padStart(12, '0')}`;
   const row = (n: number, args: Record<string, unknown>) =>
     ({ type: 'tool', toolKey: key(n), toolName: 'Bash', ended: true, isError: false, output: 'ok', args });
