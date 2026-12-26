@@ -14,10 +14,12 @@ with the owner's own words.
   repo / make it do Y / refactor X / add Z
 - 中文: 升级 X 库 / 升级一下依赖 / 修一下这个 bug / 改一下仓里的 X / 让它支持 X / 重构一下 X
 
-NOT this fragment: machine setup or upgrading polyforge itself →
-`docs/install.md`; cutting a release / deploying a version → the
-release route (`verbs/file.md`, `file release`); "run it / submit
-it" of an existing work item → `verbs/submit.md`.
+NOT this fragment: a change whose outcome is still open
+(「我觉得 X 有点问题，想改一下」) → `skills/ticket-talk/SKILL.md` first; one
+already spelled out (「把 X 的超时改成 30 秒」) stays here. Machine
+setup or upgrading polyforge itself → `docs/install.md`; cutting a release /
+deploying a version → the release route (`verbs/file.md`, `file release`);
+"run it / submit it" of an existing work item → `verbs/submit.md`.
 
 ## The routing action
 

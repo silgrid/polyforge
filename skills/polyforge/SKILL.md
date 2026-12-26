@@ -78,7 +78,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 |---|---|---|
 | the plan recommends upgrading this ticket into an epic - do it / split it into an epic and sub-tickets / upgrade it into an epic / 升级成 epic / 把这张票拆成 epic / 按分析拆掉 | `verbs/file.md` (the owner-confirmed split procedure) | AIHub |
 | file a new work item / create a ticket / new task / 建票 / 新建任务 / 提个需求 | `verbs/file.md` (create; check `pf queue --project P` first; when a second ticket is in the same area（同一组文件或同一概念）, add a dependency with `--after`, or merge them into one ticket) | AIHub |
-| 聊票 / 把这件事聊清楚 / 审一下这张票的方案 / 整理一下存量票 | `skills/ticket-talk/SKILL.md` | session |
+| something about X feels off, I want to change it (how is still open) / 聊票 / 我觉得 X 有点问题，想改一下 / 想改 X，还没定怎么改 / 把这件事聊清楚 / 审一下这张票的方案 / 整理一下存量票 | `skills/ticket-talk/SKILL.md` | session |
 | run it after X / this waits for X / drop that dependency / who is it waiting for / 等 X 做完再做 / 加依赖 / 去掉依赖 / 它在等谁 | `verbs/file.md` (`dep add` / `dep rm` / `dep list`) | AIHub |
 | edit a work item / update goal or content / 改一下目标 / 编辑这个票 / 更新优先级 | `verbs/file.md` (edit) | AIHub |
 | show me this work item / 看看这个票 / 详情 | `verbs/file.md` (show) | AIHub |
@@ -355,9 +355,12 @@ Nine standing rules, binding on every polyforge session:
    change touches, `<project>#<seq>` in the landing commit, `pf wrap <id>` to close; and
    ask the owner before any push, PR or merge. `verbs/submit.md` ("Working a ticket in
    this session") owns the steps.
-   Filing does not grill: a ticket may be filed as a bare idea; to chat a ticket clear
-   — the questions, the plan, the acceptance and the owner's 「可以跑」 — use the
-   `ticket-talk` skill (`skills/ticket-talk/SKILL.md`). Before `pf submit`, run
+   A change whose outcome is still open (「我觉得 X 有点问题，想改一下」) goes through the
+   `ticket-talk` skill before any filing; one already spelled out (「把 X 的超时改成 30 秒」)
+   is filed or run as above; a mere question (「X 是怎么工作的」) is just answered.
+   Filing does not grill: a ticket the owner asks for may be filed as a bare idea; to chat
+   a ticket clear — the questions, the plan, the acceptance and the owner's 「可以跑」 —
+   use the `ticket-talk` skill (`skills/ticket-talk/SKILL.md`). Before `pf submit`, run
    the acceptance check of `verbs/submit.md` — and, beside it, its plan review
    (not for `--session`: no plan review, no `pf file review`): no
    criterion under `## Acceptance` / `## 验收` means stop and settle the acceptance
