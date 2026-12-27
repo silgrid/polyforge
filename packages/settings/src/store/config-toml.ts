@@ -169,6 +169,8 @@ export function parse(text: string) {
     gap();
   }
   const config = { host: {}, hub: {}, workspace: {}, ...root } as RuntimeConfig;
+  // A setting that is gone: older files still name it. Delete this line in the first release after v0.3.0.
+  delete (config.host as Table).heavy_load_threshold;
   function section(id: Section) {
     const name = header(parts(id));
     const selected = spans.filter(s => s.section === name);

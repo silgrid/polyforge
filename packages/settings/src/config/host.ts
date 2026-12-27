@@ -48,10 +48,6 @@ export function defaultMaxConcurrentBars(r: HostResources = hostResources()): nu
   return Math.max(1, Math.floor(r.cpus / 16));
 }
 
-export function defaultBarLoadThreshold(r: HostResources = hostResources()): number {
-  return Math.max(r.cpus - 4, 1);
-}
-
 export function resolveContainerEngine(configured: string): string {
   return configured || 'docker';
 }
@@ -71,7 +67,6 @@ export function resolveHost(host: HostConfig, env: Env = configEnv()): Required<
     max_jobs: host.max_jobs ?? defaultMaxConcurrentJobs(resources),
     max_tasks: host.max_tasks ?? 2,
     heavy_slots: host.heavy_slots ?? defaultMaxConcurrentBars(resources),
-    heavy_load_threshold: host.heavy_load_threshold ?? defaultBarLoadThreshold(resources),
     default_models: host.default_models ?? [],
     step_timeout: host.step_timeout ?? '3h',
     stall_window: host.stall_window ?? '30m',

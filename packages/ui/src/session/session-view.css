@@ -85,7 +85,9 @@
   min-height: 0;
 }
 
+/* Positioned: a .session-sr-only inside is laid out in the thread and scrolls with it, not in the frame around it. */
 .session-thread {
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;

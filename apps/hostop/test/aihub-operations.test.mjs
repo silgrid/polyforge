@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { configFile } from '@polyforge/settings';
-import { constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -230,7 +230,7 @@ test('an install that took over a stuck operation restores the inherited snapsho
 const asLinux = { skip: process.platform !== 'linux' };
 
 test('the CLI lets a new install take over a stuck operation and runs an AIHub kind with the current bundle', asLinux, async t => {
-  const scratch = mkdtempSync(join(tmpdir(), 'hostop-takeover-'));
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'hostop-takeover-')));
   t.after(() => rmSync(scratch, { recursive: true, force: true }));
   const install = join(scratch, 'installation'), state = join(scratch, 'station'), host = join(state, 'host');
   const release = join(install, 'releases', version), node = join(release, 'runtime/bin/node'), script = join(release, 'hostop/hostop.mjs');

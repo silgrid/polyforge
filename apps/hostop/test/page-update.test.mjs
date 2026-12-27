@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFileSync, cpSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,7 +19,7 @@ const options = { skip: process.platform !== 'linux', timeout: 180_000 };
 const arch = process.arch === 'arm64' ? 'arm64' : 'amd64';
 
 // Short: the engine's socket lies below it.
-const dir = mkdtempSync(join(tmpdir(), 'pu-')), home = join(dir, 'home');
+const dir = realpathSync(mkdtempSync(join(tmpdir(), 'pu-'))), home = join(dir, 'home');
 const install = join(home, '.local/lib/polyforge'), host = join(home, '.local/state/polyforge/station/host');
 const served = new Map(), channel = updateChannel();
 const dl = createServer((req, res) => { const bytes = served.get(req.url); res.writeHead(bytes ? 200 : 404, { 'content-length': bytes?.length ?? 0 }).end(bytes); });

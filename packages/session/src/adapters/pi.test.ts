@@ -247,11 +247,11 @@ test('Settings learns the extensions\' state from the adapter, for the Pi it wou
 const emit = (...events: object[]) => events.map(event => `process.stdout.write(${JSON.stringify(JSON.stringify(event))} + '\\n');`).join('\n');
 const customEntry = (customType: string, data: Record<string, unknown>) => ({ type: 'entry_appended', entry: { type: 'custom', customType, data, id: 'e', parentId: null } });
 
-test('the extensions\' entries become background tasks, and a foreground Agent\'s progress becomes its sub-agent', { timeout: 5_000 }, async t => {
+test('the extensions\' entries become background tasks, and an Agent call\'s progress becomes its sub-agent', { timeout: 5_000 }, async t => {
   const { dir, events, input } = await fixture(t);
   const details = (status: string, background = false) => ({ kind: 'polyforge-subagent', agentId: 'agent-1', subagentType: 'explore',
     description: 'Scan the repo', background, status, toolCount: 1, tools: [{ name: 'read', status: 'success' }], startedAt: 1796122475000 });
-  const call = { toolCallId: 'call-agent', toolName: 'Agent' };
+  const call = { toolCallId: 'call-agent', toolName: 'Agent' }, launched = { ...call, toolCallId: 'call-bg-agent' };
   await wrappedFixture(dir, emit(
     customEntry('polyforge.bg-task', { id: 'task-1', command: 'npm test', status: 'running', startedAt: 1796122475000, toolCallId: 'call-bg',
       logPath: '/home/x/log', wrapperPid: 4242, wrapperStart: 1 }),
@@ -259,7 +259,9 @@ test('the extensions\' entries become background tasks, and a foreground Agent\'
     customEntry('other.extension', { id: 'kept', status: 'running' }),
     { type: 'tool_execution_start', ...call, args: { description: 'Scan the repo', prompt: 'scan' } },
     { type: 'tool_execution_update', ...call, partialResult: { content: [{ type: 'text', text: 'reading' }], details: details('running') } },
-    { type: 'tool_execution_update', toolCallId: 'call-bg-agent', toolName: 'Agent', partialResult: { content: [], details: details('running', true) } },
+    { type: 'tool_execution_end', ...launched, isError: false, result: { content: [{ type: 'text', text: 'Started' }], details: details('running', true) } },
+    // Its call has returned: the extension's notify carries the rest.
+    { type: 'extension_ui_request', id: 'progress', method: 'notify', message: JSON.stringify({ polyforgeAgent: launched.toolCallId, ...details('completed', true) }) },
     { type: 'tool_execution_end', ...call, isError: false, result: { content: [{ type: 'text', text: 'x'.repeat(20_000) }], details: details('completed') } },
   ));
   const runtime = await createPiAdapter(undefined, checkedExtensions()).start(input);
@@ -268,7 +270,8 @@ test('the extensions\' entries become background tasks, and a foreground Agent\'
     ? `subagent_update:${(event.agent as { status: string }).status}` : String(event.type);
   // The final sub-agent state precedes the call's end, whose bounded result has lost the details.
   assert.deepEqual(events.map(shape), ['background_task', 'background_task', 'tool_execution_start',
-    'tool_execution_update', 'subagent_update:running', 'tool_execution_update', 'subagent_update:completed', 'tool_execution_end']);
+    'tool_execution_update', 'subagent_update:running', 'subagent_update:running', 'tool_execution_end', 'subagent_update:completed',
+    'subagent_update:completed', 'tool_execution_end']);
   assert.deepEqual(events.slice(0, 2), [
     { type: 'background_task', status: 'running', toolCallId: 'call-bg', startedAt: 1796122475000, taskId: 'task-1', kind: 'bash',
       label: 'npm test', detail: 'output' },
@@ -276,6 +279,8 @@ test('the extensions\' entries become background tasks, and a foreground Agent\'
       detail: 'transcript' },
   ]);
   assert.deepEqual(events[4], { type: 'subagent_update', ...call, agent: details('running') });
+  assert.deepEqual(events[5], { type: 'subagent_update', ...launched, agent: details('running', true) });
+  assert.deepEqual(events[7], { type: 'subagent_update', ...launched, agent: { polyforgeAgent: launched.toolCallId, ...details('completed', true) } });
   assert.equal(runtime.permissionsBusy?.(), true);
 });
 

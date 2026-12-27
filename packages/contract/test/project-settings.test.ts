@@ -96,8 +96,8 @@ test('project settings validate memory policy lists and require one of them', ()
 });
 
 test('config checks apply the caller wording to every primitive rule', () => {
-  const { text, nonblank, string, bool, positive, count } = configChecks('Invalid demo settings');
-  const schema = configFields({ name: string, enabled: bool, workers: count, weight: positive, tag: text(s => s.startsWith('@')) }, ['name'], 'Invalid demo settings');
+  const { text, nonblank, string, bool, count } = configChecks('Invalid demo settings');
+  const schema = configFields({ name: string, enabled: bool, workers: count, tag: text(s => s.startsWith('@')) }, ['name'], 'Invalid demo settings');
   const rule = (key: string, message: RegExp) => (error: Error & { key?: string }) => {
     assert.equal(error.key, key);
     assert.match(error.message, message);
@@ -105,15 +105,15 @@ test('config checks apply the caller wording to every primitive rule', () => {
   };
   assert.throws(() => schema({ name: ' ', workers: 1 }, 'demo'), rule('demo.name', /^Invalid demo settings: demo\.name$/));
   assert.throws(() => schema({ name: 'ok', enabled: 'yes' }, 'demo'), rule('demo.enabled', /^Invalid demo settings: demo\.enabled$/));
-  assert.throws(() => schema({ name: 'ok', weight: 0 }, 'demo'), rule('demo.weight', /^Invalid demo settings: demo\.weight$/));
+  assert.throws(() => schema({ name: 'ok', workers: 0 }, 'demo'), rule('demo.workers', /^Invalid demo settings: demo\.workers$/));
   assert.throws(() => schema({ name: 'ok', workers: 1.5 }, 'demo'), rule('demo.workers', /^Invalid demo settings: demo\.workers$/));
   assert.throws(() => schema({ name: 'ok', tag: 'plain' }, 'demo'), rule('demo.tag', /^Invalid demo settings: demo\.tag$/));
-  assert.throws(() => schema({ name: 'ok', extra: 1 }, 'demo'), rule('demo.extra', /\(allowed: name, enabled, workers, weight, tag\)$/));
+  assert.throws(() => schema({ name: 'ok', extra: 1 }, 'demo'), rule('demo.extra', /\(allowed: name, enabled, workers, tag\)$/));
   assert.throws(() => configFields({ name: string }, ['name'], 'Invalid demo settings')({}, 'demo'), rule('demo.name', /^Invalid demo settings: demo\.name$/));
   assert.throws(() => configFields({ name: string }, ['name'], 'Invalid demo settings')(null, 'demo'), rule('demo', /^Invalid demo settings: demo$/));
   assert.equal(nonblank('x'), true);
   assert.equal(nonblank(' '), false);
-  assert.doesNotThrow(() => schema({ name: 'ok', enabled: true, workers: 2, weight: 0.5, tag: '@ok' }, 'demo'));
+  assert.doesNotThrow(() => schema({ name: 'ok', enabled: true, workers: 2, tag: '@ok' }, 'demo'));
 });
 
 test('project settings validate butler filing rules and step fields', () => {

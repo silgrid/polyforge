@@ -16,7 +16,7 @@ import { CallProgress } from './call-progress.ts';
 import { compactionNotice, DeliveryRefused, markTurn, markUsageReady, turnErrorNotice } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 import { readPi } from '@polyforge/settings/service';
-import { bundledPiExtensions, createPiExtensions, piAgentWorktree, piBackgroundTask, piExtensionHandshake, piForegroundAgent } from '../pi-extensions.ts';
+import { bundledPiExtensions, createPiExtensions, piAgentWorktree, piBackgroundAgent, piBackgroundTask, piCallAgent, piExtensionHandshake } from '../pi-extensions.ts';
 import type { PiExtensionLaunch, PiExtensions } from '../pi-extensions.ts';
 import { POLICY_ENV, bundleReadOnlyTools } from '../pi-extensions/policy/policy.ts';
 import { STEP_WORKSPACE_RULES_ENV, WORKSPACES_ENV, workspaceRulesArgs } from '../pi-extensions/common.ts';
@@ -455,19 +455,21 @@ class PiRuntime implements Runtime {
         // A Bundle extension announcing itself (pi-extensions.ts); not a message for the page.
         return;
       }
-      this.openDialog(event);
+      const progress = piBackgroundAgent(event);
+      if (progress) this.input.onEvent(progress);
+      else this.openDialog(event);
       return;
     }
     if (event.type === 'tool_execution_start' || event.type === 'tool_execution_update' || event.type === 'tool_execution_end') {
       const { toolCallId, toolName } = event;
       if (typeof toolCallId !== 'string' || !toolCallId || typeof toolName !== 'string' || !toolName) return;
-      // A foreground Agent call of the Bundle extension reports its sub-agent in the details, read before bounding.
+      // An Agent call of the Bundle extension reports its sub-agent in the details, read before bounding.
       let agent: RecordValue | undefined;
       if (event.type === 'tool_execution_start') {
         this.toolInputs.set(toolCallId, event.args);
       } else if (event.type === 'tool_execution_update') {
         if (!Object.hasOwn(event, 'partialResult')) return;
-        agent = piForegroundAgent(toolName, event.partialResult);
+        agent = piCallAgent(toolName, event.partialResult);
         event = { ...event, partialResult: boundedToolResult(event.partialResult) };
       } else {
         if (typeof event.isError !== 'boolean' || !Object.hasOwn(event, 'result')) return;
@@ -476,7 +478,7 @@ class PiRuntime implements Runtime {
         // Pi's edit reports a unified patch in its details. A write reports none.
         const patch = record(record(event.result)?.details)?.patch;
         const diff = event.isError ? undefined : typeof patch === 'string' ? patch : argumentDiff(toolName, args);
-        agent = piForegroundAgent(toolName, event.result);
+        agent = piCallAgent(toolName, event.result);
         // An isolated Agent call names its worktree in the details, which bounding drops (SA4).
         const worktree = piAgentWorktree(toolName, event.result);
         // A read of a picture returns it inline: the host keeps it, the event carries its reference (history-images.ts).

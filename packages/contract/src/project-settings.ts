@@ -92,7 +92,6 @@ export interface ConfigChecks {
   nonblank(s: string): boolean;
   string: ConfigCheck;
   bool: ConfigCheck;
-  positive: ConfigCheck;
   count: ConfigCheck;
 }
 
@@ -102,9 +101,8 @@ export function configChecks(reason = 'Invalid config.toml'): ConfigChecks {
   const nonblank = (s: string) => s.trim().length > 0;
   const string = text(nonblank);
   const bool: ConfigCheck = (v, k) => configRequireValue(typeof v === 'boolean', k, reason);
-  const positive: ConfigCheck = (v, k) => configRequireValue(typeof v === 'number' && v > 0 && Number.isFinite(v), k, reason);
-  const count: ConfigCheck = (v, k) => { positive(v, k); configRequireValue(Number.isSafeInteger(v), k, reason); };
-  return { text, nonblank, string, bool, positive, count };
+  const count: ConfigCheck = (v, k) => configRequireValue(Number.isSafeInteger(v) && (v as number) > 0, k, reason);
+  return { text, nonblank, string, bool, count };
 }
 
 /** A list of unique canonical model candidates in `reason`'s wording. */

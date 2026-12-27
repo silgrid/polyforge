@@ -13,6 +13,7 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { later, stop } from '../../../../../test/fixtures/teardown.ts';
+import { piBackgroundAgent } from '../../pi-extensions.ts';
 import { subagentProjection } from '../../tool-projection.ts';
 import { procStartTime } from '../common.ts';
 import type { ToolResult } from '../common.ts';
@@ -315,6 +316,19 @@ test('a background Agent returns at once, writes running and completed entries, 
   assert.deepEqual(options, { deliverAs: 'followUp', triggerTurn: true });
   const record = JSON.parse(readFileSync(join(root, 'subagents', 'session-1', running.agentId, 'agent.json'), 'utf8'));
   assert.equal(record.status, 'completed');
+});
+
+test('a background agent\'s progress and its end reach the host after its call returned', async t => {
+  const { agent, fake, agents } = await setup(t);
+  const started = await agent({ description: 'slow child', prompt: 'slow' });
+  await agents.settled();
+  const reports = fake.notes.map(message => piBackgroundAgent({ type: 'extension_ui_request', method: 'notify', message })).filter(report => report !== undefined);
+  assert.ok(reports.length > 1);
+  for (const { type, toolCallId, toolName } of reports) assert.deepEqual([type, toolCallId, toolName], ['subagent_update', 'tool-1', 'Agent']);
+  const cards = reports.map(report => subagentProjection(report.agent)!);
+  assert.deepEqual([...new Set(cards.map(card => card.status))], ['running', 'completed']);
+  assert.ok(cards.every(card => card.background && card.agentId === (started.details as { agentId: string }).agentId));
+  assert.equal(cards.at(-1)!.result, 'child result for slow');
 });
 
 const statusOf = (result: ToolResult) => (result.details as { status: string }).status;

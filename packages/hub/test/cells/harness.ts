@@ -86,7 +86,7 @@ export interface FakeRuntime {
   tasksHeld: number;
   hostMax: number;
   hostTaskMax: number;
-  verifyLimits: [number, number] | null;
+  verifyLimits: number | null;
   hostPauseRefusal: Error | null;
   file: () => RuntimeConfig;
   conflict: (p: Plan) => string;
@@ -136,8 +136,8 @@ export function fakePorts(hub: HubClient, live: LiveState, rt: FakeRuntime, newH
         rt.hostTaskMax = n;
       },
     },
-    setVerifyLimits: (a, b) => {
-      rt.verifyLimits = [a, b];
+    setVerifyLimits: (n) => {
+      rt.verifyLimits = n;
     },
     hostPauseRefusal: () => rt.hostPauseRefusal,
     loadFile: () => rt.file(),

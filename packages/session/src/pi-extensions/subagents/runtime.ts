@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFile
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  appendEntrySafe, isPathSegment, pathUnder, polyforgeDataRoot, sameProcess, sessionIdOf, STEP_WORKSPACE_RULES_ENV, utf8Truncate,
-  wakeSession, workspaceRulesArgs,
+  appendEntrySafe, isPathSegment, pathUnder, polyforgeDataRoot, sameProcess, sendToHost, sessionIdOf, STEP_WORKSPACE_RULES_ENV,
+  utf8Truncate, wakeSession, workspaceRulesArgs,
 } from '../common.ts';
 import type { PiApi, PiContext, ToolResult, WakeTarget } from '../common.ts';
 import { GUARD_LINE_LIMIT, spawnGuarded } from './guard.ts';
@@ -683,7 +683,9 @@ export function createSubagents(options: SubagentsOptions): Subagents {
     throw new Error(`Agent ${run.status}: ${failureText(run)}${steered}${note}${isolated}`);
   }
 
-  async function backgroundStart(run: Run): Promise<ToolResult> {
+  async function backgroundStart(run: Run, ctx: PiContext): Promise<ToolResult> {
+    // Pi drops the updates of a call that has returned.
+    run.onChange = () => sendToHost(ctx, { polyforgeAgent: run.toolCallId, ...update(run).details as SubagentDetails });
     // The running entry (written by start once the transcript is known) goes out before the tool returns.
     await run.published;
     track(run.done.then(() => {
@@ -816,7 +818,7 @@ export function createSubagents(options: SubagentsOptions): Subagents {
         ...(pick.note ? { modelNote: pick.note } : {}), ...isolated };
       const run = start(ctx, toolCallId, childParams, background, resumed ? { agentId: resumed.agentId } : isolatedId ? { agentId: isolatedId } : undefined);
       remember(run);
-      return background ? backgroundStart(run) : foreground(run, signal, onUpdate);
+      return background ? backgroundStart(run, ctx) : foreground(run, signal, onUpdate);
     },
 
     async result(rawParams, ctx) {

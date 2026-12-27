@@ -402,6 +402,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   // Where the reader left the thread: a taller box pulls scrollTop back before its observer runs.
   const scrolled = useRef(0);
   const beforePrepend = useRef<ReadingPosition & { height: number } | null>(null);
+  // The host refused the last earlier page: only the reader asks for it again.
+  const olderRefused = useRef(false);
   // The streaming row grew since the size observer last ran (followReply).
   const streamGrew = useRef(false);
   useLayoutEffect(() => { notify.current = { onSettled, onActivity, onToolEnd }; }, [onSettled, onActivity, onToolEnd]);
@@ -1263,10 +1265,12 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
           const el = thread.current;
           if (el) beforePrepend.current = { ...readPosition(el, false), height: el.scrollHeight };
           paged = true;
+          olderRefused.current = false;
           historyView = joined;
           setHistory(historyView);
           return true;
         } catch (failure) {
+          olderRefused.current = !connectionLost(failure);
           showError(failure);
           return false;
         } finally {
@@ -1690,7 +1694,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     };
     const observer = new IntersectionObserver(entries => {
       near = entries.at(-1)!.isIntersecting;
-      read();
+      if (!olderRefused.current) read();
     }, { root, rootMargin: '150% 0px 0px 0px' });
     observer.observe(olderSentinel);
     root.addEventListener('scroll', read);

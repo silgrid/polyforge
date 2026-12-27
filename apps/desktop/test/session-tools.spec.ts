@@ -120,7 +120,8 @@ test('the transcript reconciles tool snapshots and outcomes across reconnects an
   await emit(execution('start', 'no-start', 'search'), execution('start', 'unfinished', 'write', { toolKey: unfinishedKey }));
   const write = cards.filter({ hasText: 'write' });
   await expect(write).toHaveAttribute('data-state', 'running');
-  await expect(search).toHaveAttribute('data-state', 'unknown');
+  // The host starts again what still runs.
+  await expect(search).toHaveAttribute('data-state', 'running');
   await emit(execution('update', 'no-start', 'search', { partialResult: content('after gap') }));
   await expect(search).toHaveAttribute('data-state', 'running');
   await expect(search.locator('summary')).toContainText('after gap');
@@ -240,6 +241,39 @@ test("a command's card is titled by its description", async ({ page, request }) 
   const without = tools.locator('details').filter({ hasText: 'git diff --stat' });
   await expect(without.locator('summary')).toContainText('运行 git diff --stat');
   await expect(without.locator('summary')).not.toContainText('运行 运行');
+});
+
+test('a sub-agent that runs in the background by default shows its progress, not its launch receipt; a step\'s hover names its command', async ({ page, request }) => {
+  const patient = expect.configure({ timeout: 20_000 });
+  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+  await page.route('**/api/agent/seed-pi/lease', route => route.fulfill({ json: { success: true, running: true } }));
+  await page.addInitScript(fakePageStream);
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密钥').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Pi 历史/ }).click();
+  await patient(page.getByText('实时事件已连接', { exact: false })).toBeVisible();
+  const emit = (...frames: Frame[]) => page.evaluate(events => window.testToolStream.emit(events), frames);
+  const call = { toolCallId: 'agent-bg', toolName: 'Agent', toolKey: '00000000-0000-4000-8000-000000000190' };
+  const step = { name: 'bash', args: { command: 'npm test -- --watch=false', description: '跑单元测试' } };
+  const agent = (status: string, tools: object[], result?: string) => ({ type: 'subagent_update', ...call,
+    agent: { status, toolCount: tools.length, tools, background: true, agentId: 'agent-1', ...(result ? { result } : {}) } });
+  await emit({ type: 'agent_start' }, { type: 'tool_execution_start', ...call, args: { description: '查调用方', prompt: 'Find the callers.' } },
+    agent('running', []), { type: 'tool_execution_end', ...call, isError: false, result: content('Started background agent agent-1') });
+  const card = page.getByRole('region', { name: '子 Agent' }).locator('details');
+  await patient(card.locator('.session-tool-status')).toHaveText('运行中');
+  await card.locator('summary').click();
+  await patient(card.getByRole('button', { name: '查看详情' })).toBeVisible();
+  await patient(card).not.toContainText('Started background agent');
+  await emit(agent('running', [{ ...step, status: 'running' }, { name: 'read', args: { path: 'a.md' }, status: 'success' }]));
+  await patient(card.locator('li')).toHaveText(['运行 跑单元测试运行中', '读取 a.md已完成']);
+  await patient(card.getByTitle('npm test -- --watch=false', { exact: true })).toHaveText('运行 跑单元测试');
+  await patient(card.getByTitle('read', { exact: true })).toHaveText('读取 a.md');
+  await emit(agent('completed', [{ ...step, status: 'success' }], '只有两处调用。'));
+  await patient(card.locator('.session-tool-status')).toHaveText('已完成');
+  await patient(card.getByLabel('子 Agent 结果')).toHaveText('只有两处调用。');
+  await patient(card).not.toContainText('Started background agent');
 });
 
 test('tool cards show readable actions, arguments, file edits, plans and grouped sub-agents', async ({ page, request }) => {

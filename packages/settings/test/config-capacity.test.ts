@@ -1,9 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { availableParallelism } from 'node:os';
-import {
-  defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, hostResources,
-} from '../src/config/index.ts';
+import { defaultMaxConcurrentBars, defaultMaxConcurrentJobs, hostResources } from '../src/config/index.ts';
 
 const T = { timeout: 10_000 };
 const GiB = 1024;
@@ -23,11 +21,6 @@ test('the heavy-run slots are one per 16 CPUs, at least 1', T, () => {
   assert.equal(defaultMaxConcurrentBars({ cpus: 64, memoryMiB: 128 * GiB }), 4);
 });
 
-test('the load gate stays CPUs − 4, at least 1', T, () => {
-  assert.equal(defaultBarLoadThreshold({ cpus: 22, memoryMiB: 60_256 }), 18);
-  assert.equal(defaultBarLoadThreshold({ cpus: 3, memoryMiB: 4 * GiB }), 1);
-});
-
 test('hostResources reads the CPUs this process may use and a positive memory size', T, () => {
   const r = hostResources();
   assert.equal(r.cpus, availableParallelism());
@@ -35,5 +28,4 @@ test('hostResources reads the CPUs this process may use and a positive memory si
   // the no-argument forms read the same host
   assert.equal(defaultMaxConcurrentJobs(), defaultMaxConcurrentJobs(r));
   assert.equal(defaultMaxConcurrentBars(), defaultMaxConcurrentBars(r));
-  assert.equal(defaultBarLoadThreshold(), defaultBarLoadThreshold(r));
 });

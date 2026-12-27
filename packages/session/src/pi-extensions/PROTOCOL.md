@@ -48,6 +48,8 @@ Pi 在读 stdin 之前跑完 `session_start`，所以两条握手都先于第一
 自动降级（不写兼容代码：扩展与主机同在一个 Bundle 里）。protocol 2 相对 1：子 Pi 改为 RPC 模式、
 新增 `steer_subagent`/`get_subagent_result`、前台 agent 也写 entry、`inbox/`、`polyforge.subagent-steer`。
 
+握手之后，`subagents` 还用同一种 `notify` 报后台 agent 的进度（§5），主机同样吞掉，不当成对话框。
+
 ## 3. 数据目录
 
 根目录固定为 `~/.pi/agent/polyforge/`（`HOME` 下；主机启动 Pi 前删掉了 `PI_CODING_AGENT_DIR`）。
@@ -175,7 +177,9 @@ Pi 在读 stdin 之前跑完 `session_start`，所以两条握手都先于第一
   前台 agent 结束前会再发一条终态 update（`completed`/`failed`/`stopped`）。
 - `tool_execution_end` 的 result 正文是子 agent 的完整答复（≤32 KiB），可能超过 8 KiB：要 details 的话，
   在 `boundedToolResult` 之前取。前台失败或被停止时工具抛错（`isError: true`），正文是原因。
-- 后台 agent 的工具立即返回，`details.background === true`、`status === 'running'`；之后的进度只走 entry。
+- 后台 agent 的工具立即返回，`details.background === true`、`status === 'running'`。Pi 不转发已返回的调用的
+  update，所以之后每次变化（含终态和 `result`）由扩展发一条 `notify`（通道同 §2），`text` 是
+  `{"polyforgeAgent": <原调用的 toolCallId>, …上面的 details}`；主机的 `piBackgroundAgent()` 把它变成 `subagent_update`。
 - 前台 agent 的结果正文（成功时）或错误原因（失败/停止时）末尾附上期间页面发来的插话（§4.4），格式同 §6。
 
 ### 5.1 前台还是后台

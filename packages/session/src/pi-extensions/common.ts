@@ -285,19 +285,21 @@ export function sessionIdOf(ctx: PiContext | undefined): string {
 }
 
 /**
- * The handshake: one `notify` the host consumes before the session is ready
- * and never forwards. Sent in RPC mode only: in the terminal UI it would just
- * print JSON at the user.
+ * One `notify` the host consumes and never forwards. Sent in RPC mode only:
+ * in the terminal UI it would just print JSON at the user.
  */
-export function sendHandshake(ctx: PiContext, extension: 'bg-tasks' | 'subagents', tools: readonly string[]): void {
+export function sendToHost(ctx: PiContext, value: object): void {
   if (ctx.mode !== undefined && ctx.mode !== 'rpc') return;
   try {
-    ctx.ui.notify(JSON.stringify({
-      polyforgeExtension: extension, protocol: PROTOCOL_VERSION, version: EXTENSION_VERSION, tools: [...tools],
-    }), 'info');
+    ctx.ui.notify(JSON.stringify(value), 'info');
   } catch {
-    // A context without UI only loses the handshake; the host then treats the extension as unconfirmed.
+    // A context without UI only loses the message; without its handshake the host treats the extension as unconfirmed.
   }
+}
+
+/** The handshake, sent before the session is ready. */
+export function sendHandshake(ctx: PiContext, extension: 'bg-tasks' | 'subagents', tools: readonly string[]): void {
+  sendToHost(ctx, { polyforgeExtension: extension, protocol: PROTOCOL_VERSION, version: EXTENSION_VERSION, tools: [...tools] });
 }
 
 // ---- Completion wake -------------------------------------------------------------------------------------------------

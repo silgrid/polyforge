@@ -12,7 +12,7 @@ import {
 import { LaneError } from './errors.ts';
 import {
   builtinNames, contentHash, customDirNames, emptyLaneManifest, isBuiltinName, latestVersion, loadLane, nextVersionLabel,
-  readContent, readContentFiles, readLaneManifest, recoverCustomDirs, removeCustomDir, shortHash, validateLaneFiles,
+  readContent, readContentFiles, readLaneManifest, readTreeFiles, recoverCustomDirs, removeCustomDir, shortHash, validateLaneFiles,
   versionLabelForHash, writeContent, writeCustomDir, writeLaneManifest, type LaneManifest, type LaneManifestEntry,
 } from './installed.ts';
 import { withLaneWrite } from './queue.ts';
@@ -152,6 +152,10 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
   function entryFor(name: string, fields: Omit<LaneEntry, 'name'>): LaneEntry { return { name, ...fields }; }
   function customDir(name: string) {
     return join(custom, name);
+  }
+  /** A custom lane's files; one that does not load comes as it stands, for the editor to repair. */
+  async function editableFiles(name: string): Promise<LaneFiles> {
+    try { return await loadLane(customDir(name), name, custom); } catch { return readTreeFiles(customDir(name)); }
   }
   async function versionLabelFor(name: string, hash: string): Promise<string> {
     try {
@@ -447,15 +451,17 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
         const sourceName = checkedLaneName(input.source ?? input.name);
         let entry = doc.lanes[sourceName];
         if (entry && copyMetaExists(custom, entry.id)) return copyView(entry.id);
-        const row = await readUnpinned(sourceName);
-        if (row.builtin || row.readonly) throw new LaneError('lane-readonly', `built-in lane ${sourceName} is read-only`);
+        if (!existsSync(customDir(sourceName))) {
+          if (isBuiltinName(factory, sourceName)) throw new LaneError('lane-readonly', `built-in lane ${sourceName} is read-only`);
+          throw new LaneError('lane-not-found', `lane ${sourceName} is not on this host`);
+        }
+        const files = await editableFiles(sourceName);
         if (!entry) {
           entry = { id: newCopyId(), source: { kind: 'workspace' }, versions: [] };
           doc.lanes[sourceName] = entry;
           await writeLaneManifest(custom, doc);
         }
-        const files: LaneFiles = { ...row.files };
-        const meta: LaneCopyMeta = { kind: 'edit', baseHash: row.hash, lastSavedName: sourceName, createdAt };
+        const meta: LaneCopyMeta = { kind: 'edit', baseHash: contentHash(files), lastSavedName: sourceName, createdAt };
         await writeCopyTree(custom, entry.id, files, meta);
         return copyView(entry.id, meta, files);
       }
@@ -484,10 +490,9 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
       let formalName = entryKeys.length === 1 ? entryKeys[0] : undefined, formalFiles: LaneFiles | undefined;
       if (entryKeys.length) { const latest = formalName ? latestVersion(doc.lanes[formalName]) : undefined;
         if (formalName !== meta.lastSavedName || !formalName || !existsSync(customDir(formalName))) throw new LaneError('lane-conflict', `工作流副本 ${id} 待完成保存，请先重跑保存或删除`);
-        try { formalFiles = await loadLane(customDir(formalName), formalName, custom); } catch (err) { throw new LaneError('lane-invalid', `lane ${formalName}: ${errorText(err)}`, { cause: err }); }
+        formalFiles = await editableFiles(formalName);
         if (latest && latest.hash !== contentHash(formalFiles)) throw new LaneError('lane-conflict', `工作流副本 ${id} 待完成保存，请先重跑保存或删除`);
-      } else if (meta.lastSavedName && existsSync(customDir(meta.lastSavedName))) { formalName = meta.lastSavedName; try { formalFiles = await loadLane(customDir(formalName), formalName, custom); } catch (err) { throw new LaneError('lane-invalid', `lane ${formalName}: ${errorText(err)}`, { cause: err }); }
-      }
+      } else if (meta.lastSavedName && existsSync(customDir(meta.lastSavedName))) { formalName = meta.lastSavedName; formalFiles = await editableFiles(formalName); }
       if (formalName && formalFiles) {
         await writeCopyTree(custom, id, formalFiles, { kind: meta.kind, baseHash: contentHash(formalFiles), lastSavedName: formalName, createdAt: meta.createdAt });
         return;

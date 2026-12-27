@@ -84,9 +84,7 @@ permission still in effect. Keep the owner's actual words with any exception.
    Require `release-verify` evidence. A handoff alone is not proof.
 3. **Deploy.** Deploy only the verified version, using the project's own
    procedure. Use a heavy slot for the deploy command within the step's
-   60-minute budget. Skip this step if the project has none. The shared AIHub
-   ships before the corresponding host Bundle; the built-in AIHub travels
-   in that Bundle, not through a server deployment.
+   60-minute budget. Skip this step if the project has none.
 4. **Wrap.** Record the batch, version, verification and outcome for each
    target. Each decision cites the underlying evidence on the ticket.
 
@@ -133,7 +131,8 @@ do — the version scheme, the PR-only check, the test gate, the
 artifacts, the deploy lock, backups, the upgrade-SQL switch window,
 automatic rollback and the machine preconditions: read the header
 comments of [.polyforge/release.sh](../../.polyforge/release.sh) and
-[.polyforge/deploy.sh](../../.polyforge/deploy.sh). In short:
+[.polyforge/deploy.sh](../../.polyforge/deploy.sh). The
+shared AIHub ships before the host Bundle. In short:
 `release.sh` (vX.Y.Z, or vX.Y.Z-<name>.N with the suffix configuration
 below; patch bumps only — no argument means `patch`;
 `minor`/`major` are refused, a middle-number jump needs an explicit

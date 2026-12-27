@@ -490,6 +490,35 @@ test('discard deletes unsaved new copies with close/archive and resets saved cop
   assert.equal((await lanes.readCopy(edit.id)).files['steps/work.md'], formal.files['steps/work.md']);
 });
 
+test('a hand-placed lane that does not load opens as it stands, is repaired and saved', async t => {
+  const { lanes, local } = await setup(t);
+  const files = laneFiles('handmade');
+  const broken = { ...files, 'LANE.md': files['LANE.md']!.replace('steps: [', 'steps: [[') };
+  for (const [path, body] of Object.entries(broken)) {
+    await mkdir(join(local, 'handmade', path, '..'), { recursive: true });
+    await writeFile(join(local, 'handmade', path), body);
+  }
+  const entry = async () => (await lanes.list()).find(row => row.name === 'handmade');
+  assert.ok((await entry())?.error);
+  await assert.rejects(lanes.read('handmade'), isCode('lane-invalid'));
+
+  const copy = await lanes.openCopy({ kind: 'edit', name: 'handmade' });
+  assert.deepEqual(copy.files, broken);
+  assert.equal(copy.header, null);
+  assert.equal(copy.errors.length, 1);
+  await lanes.writeCopy(copy.id, { path: 'steps/work.md', content: 'dirty' });
+  await lanes.discardCopy(copy.id);
+  assert.deepEqual((await lanes.readCopy(copy.id)).files, broken);
+
+  await lanes.writeCopy(copy.id, { path: 'LANE.md', content: files['LANE.md']! });
+  assert.deepEqual((await lanes.saveCopy(copy.id)).files, files);
+  assert.equal((await entry())?.error, undefined);
+  assert.deepEqual((await lanes.read('handmade')).files, files);
+
+  await assert.rejects(lanes.openCopy({ kind: 'edit', name: 'alpha' }), isCode('lane-readonly'));
+  await assert.rejects(lanes.openCopy({ kind: 'edit', name: 'nowhere' }), isCode('lane-not-found'));
+});
+
 test('save copies only LANE.md and referenced briefs; extra copy files are ignored and never pending', async t => {
   const { lanes, local, manifestPath } = await setup(t);
   const copy = await withValidNewCopy(lanes, 'subset'); await lanes.writeCopy(copy.id, { path: 'notes.md', content: 'ai notes' });
