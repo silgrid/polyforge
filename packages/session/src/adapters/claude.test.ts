@@ -9,6 +9,9 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
 import { agentEvent } from '@polyforge/contract';
 import { claude } from './fixtures/claude-adapter.ts';
+import { createClaudeAdapter } from './claude.ts';
+import { claudeAccounts } from '../../../../test/fixtures/claude-accounts.mts';
+import { later } from '../../../../test/fixtures/teardown.ts';
 import { sessions } from '../../index.ts';
 import { DeliveryRefused } from './types.ts';
 import type { Runtime, RuntimeInput } from './types.ts';
@@ -1273,6 +1276,35 @@ test('reports native result and process errors, rejects a missing binary', testO
   await s.event('agent_settled');
   await s.runtime.prompt('exit');
   assert.equal((await s.exit)?.message, 'Claude exited (17)');
+});
+
+test('a used-up allowance says when it resets until then; another 429, or one after that, does not', testOptions, async t => {
+  const h = claudeAccounts(t);
+  await h.use('default');
+  const { promise: exit, resolve: onExit } = Promise.withResolvers<Error | undefined>();
+  const events: Frame[] = [];
+  const runtime = await createClaudeAdapter(() => h.binary, h.state).start({ id: randomUUID(), cwd: h.workspace, stateDir: h.state, access: undefined,
+    onEvent: event => events.push(event), onExit });
+  later(t, () => { runtime.close(); return exit; });
+  const ask = async () => {
+    const from = events.length;
+    await runtime.prompt('hello');
+    await h.until('the end', () => events.slice(from).some(event => event.type === 'agent_settled'));
+    return events.slice(from).filter(event => event.type === 'prompt_error').map(event => event.resetsAt);
+  };
+  const reset = Math.ceil(Date.now() / 1000) * 1000 + 3_600_000;
+  h.limit('login of default', reset);
+  assert.deepEqual(await ask(), [reset]);
+  assert.deepEqual(await ask(), [reset], 'told once, kept for the next refusal');
+  h.lift();
+  assert.deepEqual(await ask(), []);
+  h.limit('login of default');
+  assert.deepEqual(await ask(), [undefined]);
+  h.limit('login of default', reset);
+  assert.deepEqual(await ask(), [reset]);
+  const now = Date.now;
+  t.mock.method(Date, 'now', () => now() + 3_700_000);
+  assert.deepEqual(await ask(), [undefined]);
 });
 
 // The composer's 「/」 palette.

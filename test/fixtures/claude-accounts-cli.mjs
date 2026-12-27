@@ -51,6 +51,7 @@ if (history && existsSync(history) !== args.includes('--resume')) throw new Erro
 const frame = value => say({ session_id: session, ...value });
 /** Waits for the test to make ~/<name>. */
 const told = async name => { while (!existsSync(join(home, name))) await delay(10); };
+let told429 = '';
 async function prompt(command) {
   const { content } = command.message, text = typeof content === 'string' ? content : content.find(block => block.type === 'text').text;
   log({ event: 'prompt', kind, session, text });
@@ -66,6 +67,19 @@ async function prompt(command) {
     frame({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_bg', content: 'Command running in background with ID: bg' }] } });
     void told('bg-end').then(() => frame({ type: 'system', subtype: 'task_notification', task_id: 'bg', tool_use_id: 'toolu_bg', status: 'stopped' }));
   }
+  // ~/limit names the sign-in whose allowance is used up, ~/reset when it is back, in seconds: told once for each time, as
+  // Claude Code does, and not at all without the file, as for another 429.
+  if (read(join(home, 'limit')) === signIn) {
+    const reset = read(join(home, 'reset'));
+    if (reset && reset !== told429) frame({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: Number(reset), rateLimitType: 'five_hour' } });
+    told429 = reset;
+    const words = reset ? "You've hit your 5-hour limit · resets 4:04pm (UTC)" : 'API Error: Request rejected (429)';
+    frame({ type: 'assistant', error: 'rate_limit', message: { id: command.uuid, role: 'assistant', usage, content: [{ type: 'text', text: words }] } });
+    frame({ type: 'result', subtype: 'success', is_error: true, api_error_status: 429, result: words, user_message_uuids: [command.uuid] });
+    return frame({ type: 'command_lifecycle', command_uuid: command.uuid, state: 'completed' });
+  }
+  if (told429) frame({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed' } });
+  told429 = '';
   if (text.includes('no model')) {
     frame({ type: 'result', subtype: 'success', is_error: true, user_message_uuids: [command.uuid],
       result: "There's an issue with the selected model (fixture). It may not exist or you may not have access to it. Run --model to pick a different model." });

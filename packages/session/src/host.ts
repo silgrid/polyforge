@@ -239,6 +239,12 @@ export class SessionHost {
   /** The background work running now, as its last report published it. */
   backgroundTasks(): BackgroundTask[] { return [...this.background.values()]; }
 
+  /** Whether the next prompt leaves the runtime's account for the one in use now (onAccountInUse). */
+  get leavesAccount(): boolean {
+    const runtime = this.slot?.runtime;
+    return Boolean(runtime && runtime.account !== this.adapter.account?.().key && !runtime.permissionsBusy?.());
+  }
+
   /** Whether the live runtime still runs background work (it ends with the runtime). */
   get backgroundRunning(): boolean { return this.background.size > 0; }
 

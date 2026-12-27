@@ -59,6 +59,14 @@ export function claudeAccounts(t: TestContext, stateAt = 'state') {
     prompts: () => rows().filter(row => row.event === 'prompt').map(row => [row.text, row.signIn]),
     /** Makes the file the fixture waits for. */
     tell: (name: 'go' | 'bg-end' | 'slow' | 'gone') => writeFileSync(join(home, name), ''),
+    /** The allowance of `signIn` is used up until `resetsAt` (ms, a whole second; none: a 429 that names no reset). */
+    limit(signIn: string, resetsAt?: number) {
+      if (resetsAt === undefined) rmSync(join(home, 'reset'), { force: true });
+      else writeFileSync(join(home, 'reset'), String(resetsAt / 1000));
+      writeFileSync(join(home, 'limit'), signIn);
+    },
+    /** There is allowance again. */
+    lift: () => rmSync(join(home, 'limit')),
     until: async (what: string, met: () => boolean) => {
       for (const end = Date.now() + 20_000; !met(); await delay(5)) if (Date.now() > end) throw new Error(`Timed out waiting for ${what}: ${JSON.stringify(rows())}`);
     },

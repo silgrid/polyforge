@@ -140,3 +140,30 @@ test('updating limits keeps a running tool in the tracker', t => {
   assert.match(events[0]!, /^step\.ended:tool_hung/);
   watch.close();
 });
+
+test('held time is neither judged nor counted', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const events: string[] = [];
+  const watch = watchTurn('claude', { stallWindowMs: 1000, silenceWindowMs: 5000, stepTimeoutMs: 8000, modelErrorGraceMs: 500 },
+    (kind, cause) => events.push(`${kind}:${cause ?? ''}`));
+  watch.feed('{"type":"system","subtype":"init"}');
+  t.mock.timers.tick(900);
+  watch.feed('{"type":"assistant","error":"rate_limit","message":{"role":"assistant","content":[{"type":"text","text":"You\'ve hit your 5-hour limit"}]}}');
+  watch.feed('{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"result":"You\'ve hit your 5-hour limit"}');
+  watch.hold();
+  t.mock.timers.tick(10 * 3_600_000);
+  assert.deepEqual(events, []);
+  assert.equal(watch.heldMs(), 10 * 3_600_000);
+  watch.requestStarted();
+  assert.equal(watch.progress().ageSec, 0);
+  for (let i = 0; i < 7; i++) {
+    t.mock.timers.tick(900);
+    watch.feed('{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta"}}}');
+  }
+  assert.deepEqual(events, []);
+  assert.equal(watch.heldMs(), 10 * 3_600_000);
+  t.mock.timers.tick(800);
+  assert.match(events[0] ?? '', /^step\.overtime:step_timeout_/);
+  assert.equal(events.length, 1);
+  watch.close();
+});

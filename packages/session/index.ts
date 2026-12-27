@@ -208,6 +208,10 @@ export async function cleanupDispatch(wiID: string, env: Dispatch['env']) {
 
 // Pi's background completion wakes the idle session on its own next poll; leave it time to start that reply.
 const wakeGraceMs = 2_000;
+/** What a turn stopped by a used-up allowance is told once there is some again. */
+const goOnText = '订阅额度恢复了，从停下的地方接着做；已经做完的不要重做。';
+/** Past the reset, which is told to the second by another clock. */
+const resetSlackMs = 60_000;
 
 export function sessions(options: SessionOptions) {
   const store = new SessionStore(options.state);
@@ -221,6 +225,8 @@ export function sessions(options: SessionOptions) {
   const rounds = new Map<string, Round>();
   const waiting = new Map<string, { event: Record<string, unknown> }>();
   const spontaneous = new Set<string>();
+  /** Where a used-up allowance stopped a turn: it goes on at `until`; `due` once it only waits for the session to be free. */
+  const holds = new Map<string, { until: number; timer: NodeJS.Timeout; due?: boolean }>();
   const backgroundEndedDuringRound = new Set<string>();
   const wakeTimers = new Map<string, NodeJS.Timeout>();
   type Waiter = { source: InputSource; seq: number; listener: () => void; internal?: boolean; steer?: boolean };
@@ -276,6 +282,29 @@ export function sessions(options: SessionOptions) {
     if (lifecycle.prepare) prefaces.add(id); else prefaces.delete(id);
     if (lifecycle.hold) holdSession(id, Promise.resolve(lifecycle.hold).catch(() => {}));
   }
+  /** Keeps the turn, its round still open, until its allowance is back; an account put in use since is tried at once. */
+  function hold(id: string, resetsAt: number) {
+    clearTimeout(holds.get(id)?.timer);
+    const until = live.get(id)?.leavesAccount ? Date.now() : resetsAt + resetSlackMs;
+    holds.set(id, { until, timer: setTimeout(() => goOn(id), until - Date.now()) });
+    watches.get(id)?.hold();
+    options.publish?.(`session/${id}`, 'step.quota_wait', { id, until: new Date(until).toISOString() });
+  }
+  function takeHold(id: string): boolean {
+    const held = holds.get(id);
+    if (!held) return false;
+    clearTimeout(held.timer);
+    holds.delete(id);
+    options.publish?.(`session/${id}`, 'step.quota_wait', { id });
+    return true;
+  }
+  function goOn(id: string) {
+    const held = holds.get(id);
+    if (!held) return;
+    held.due = true;
+    try { void admitWith({ id, text: goOnText, source: 'workflow-system' }, rounds.get(id)?.internal === true); }
+    catch { void close(id); }
+  }
   function clearWatch(id: string) {
     watches.get(id)?.close();
     watches.delete(id);
@@ -310,6 +339,7 @@ export function sessions(options: SessionOptions) {
     }
   }
   function notifyAvailable(id: string) {
+    if (holds.get(id)?.due) return goOn(id);
     if (rounds.has(id) || live.get(id)?.openingAvailable() === false || paused.has(id)) return;
     notifyWaiters(id, () => true);
   }
@@ -403,6 +433,7 @@ export function sessions(options: SessionOptions) {
     lifecycles.delete(id);
     prefaces.delete(id);
     waiting.delete(id);
+    takeHold(id);
     if (!settleRound(id, 'Session stopped.')) notifyAvailable(id);
     const closed = host.close().finally(() => stopping.delete(id));
     stopping.set(id, { closed, cause });
@@ -484,7 +515,7 @@ export function sessions(options: SessionOptions) {
     } };
     const root = item.dispatch ? item.cwd : options.workspaceFor ? () => options.workspaceFor!(item) : options.workspace;
     const topic = `session/${id}` as const;
-    let error: string | undefined;
+    let error: string | undefined, resetsAt: number | undefined;
     function finish(event: Record<string, unknown>, cause?: string) {
       const ready = (event as Record<symbol, unknown>)[usageReadyMark];
       const usage = ready instanceof Promise ? ready as Promise<void> : undefined;
@@ -492,6 +523,18 @@ export function sessions(options: SessionOptions) {
       const native = spontaneous.has(id);
       const pending = waiting.get(id);
       if (!current && !native && pending && cause === undefined && !error) return;
+      if (error && resetsAt && (current || native) && (watches.has(id) || butler)) {
+        error = undefined;
+        spontaneous.delete(id);
+        hold(id, resetsAt);
+        return;
+      }
+      // Only a turn the harness began by itself ends while one is held: answered, so there is allowance again.
+      if (holds.has(id) && !error && cause === undefined) {
+        spontaneous.delete(id);
+        goOn(id);
+        return;
+      }
       if (item.dispatch === 'step' && watches.has(id) && !error && cause === undefined && (current || native)) {
         const endedDuringRound = backgroundEndedDuringRound.delete(id);
         if (endedDuringRound) delayReconsider(id);
@@ -506,6 +549,7 @@ export function sessions(options: SessionOptions) {
           return;
         }
       }
+      takeHold(id);
       const hadWatch = watches.has(id);
       const settledRound = current ? settleRound(id, error ?? cause, usage, !hadWatch) : false;
       error = undefined;
@@ -530,7 +574,10 @@ export function sessions(options: SessionOptions) {
         watches.get(id)?.requestStarted();
       }
       options.publish?.(topic, 'session.row', event);
-      if (event.type === 'prompt_error') error = String(event.errorMessage ?? 'Prompt failed.');
+      if (event.type === 'prompt_error') {
+        error = String(event.errorMessage ?? 'Prompt failed.');
+        resetsAt = typeof event.resetsAt === 'number' ? event.resetsAt : undefined;
+      }
       if (settled(event)) finish(event, event.interrupted ? exitCause ?? 'exit_other' : event.aborted ? 'aborted'
         : error ? classifyExitFacts({ stderrTail: '', lastErrors: [watches.get(id)?.failure() || error], turnError: true }) : undefined);
     }, () => { notifyLifecycle(id); notifyAvailable(id); }, boundary, () => notifySteer(id));
@@ -592,6 +639,10 @@ export function sessions(options: SessionOptions) {
   }
   /** Rechecks a waiting step after a background task ends or another member's state changes. */
   function reconsider(id: string): void {
+    if (holds.has(id)) {
+      if (live.get(id)?.leavesAccount) goOn(id);
+      return;
+    }
     const entry = waiting.get(id);
     if (!entry) return;
     const host = live.get(id);
@@ -631,6 +682,9 @@ export function sessions(options: SessionOptions) {
     if (!internal && paused.has(input.id)) {
       return { outcome: 'deferred', reason: 'lifecycle', detail: '管家换代中，暂不受理普通输入。' };
     }
+    if (source !== 'user' && holds.has(input.id) && !holds.get(input.id)!.due) {
+      return { outcome: 'deferred', reason: 'session-busy', detail: '在等订阅额度，恢复后再送。' };
+    }
     const userInterjection = input.mode !== undefined && (input.source === undefined || input.source === 'user' ||
       (input.source === 'agent' && item.dispatch === 'step'));
     if (userInterjection) {
@@ -659,9 +713,12 @@ export function sessions(options: SessionOptions) {
     void done.promise.catch(() => {});
     const turn: Turn = { id: input.id, token: reservation.token, source, ...(input.sendId ? { sendId: input.sendId } : {}),
       ...(input.dispatch ? { dispatch: input.dispatch } : {}), done: done.promise, submitted: Promise.resolve() };
+    // A held turn goes on in this one: who waits for its end waits for this one's.
+    const held = takeHold(input.id), stopped = held && rounds.get(input.id);
+    if (stopped) done.promise.then(stopped.resolve, stopped.reject);
     const round: Round = { turn, text: input.text, internal, resolve: done.resolve, reject: done.reject, finished: false };
     rounds.set(input.id, round);
-    if (wasWaiting) watches.get(input.id)?.requestStarted();
+    if (wasWaiting || held) watches.get(input.id)?.requestStarted();
     try { turn.submitted = reservation.start(() => {
       if (!lifecycle || lifecycles.get(input.id) !== lifecycle) return;
       if (lifecycle.consumed?.() !== false) prefaces.delete(input.id);
@@ -1239,6 +1296,14 @@ export function sessions(options: SessionOptions) {
     start, stop, resume, history, turn, lifecycleTurn, admit, onAvailable, state: options.state, store, hosts: live, hostFor,
     deadlineCause: (id: string, budgetMs: number) => stopping.get(id)?.cause ?? supervisionCause(id, watches.get(id)?.deadlineCause(budgetMs)),
     progress: (id: string) => watches.get(id)?.progress(),
+    /** When the turn a used-up allowance stopped goes on by itself. */
+    quotaUntil: (id: string) => holds.get(id)?.until,
+    /** How long the step has waited for its allowance in all. */
+    heldMs: (id: string) => watches.get(id)?.heldMs() ?? 0,
+    /** Another account is in use: what the last one's allowance stopped is tried on it now. */
+    retryQuota: () => { for (const id of holds.keys()) reconsider(id); },
+    /** Ends the turn a used-up allowance stopped as if it had answered. */
+    endQuotaWait: (id: string) => { if (takeHold(id)) settleRound(id); },
     deliver: (...args: Parameters<typeof deliver>) => deliver(...args).catch(refusal),
     tasks: { run: (...args: Parameters<typeof run>) => run(...args).catch(refusal) },
     list: (_principal: Principal): Session[] => Array.from(store.sessions.values())
