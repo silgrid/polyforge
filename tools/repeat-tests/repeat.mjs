@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // repeat.mjs BASE: runs the tests the change BASE..HEAD adds or edits (select.mjs), and only those, over and over on a
-// busy machine, so a test that passes most of the time is red in the work item that wrote it. Every test runs 10 times
-// first; the time left takes them on towards 50. 120 seconds of running tests is all it takes (installing, compiling
-// and building the page aside); it then says how often each one ran. One red run stops it, exit 1, that run's whole
-// output printed.
+// busy machine, so a test that passes most of the time is red in the work item that wrote it. Every test runs once
+// first, within its own 10-minute cap (installing, compiling and building the page aside); that time counts towards
+// the 120 seconds of running tests, and the time left tops every test up to 10 runs and takes it on towards 50. A
+// first round that uses the 120 seconds leaves no repeat rounds. It then says how often each one ran. One red run
+// stops it, exit 1, that run's whole output printed. A test that finishes no run is red too, listed by name after the
+// counts table.
 //
 // Playwright specs run by --repeat-each, Node test files by name with their workspace's own test:unit flags, ./test's
 // acceptance tests by test/e2e-parallel.sh (E2E_RUN), the root module's other Go tests by go test -count.
@@ -185,7 +187,7 @@ const kinds = { browser, node, acceptance, go };
 
 // repeat: the whole run in the checkout `root`; `spin` is how many threads keep the processors busy beside it.
 // { code, counts, used }.
-export async function repeat({ root, base, seconds = 120, least = 10, most = 50, spin, log = console.log }) {
+export async function repeat({ root, base, seconds = 120, once = 600, least = 10, most = 50, spin, log = console.log }) {
   const install = async () => {
     if (existsSync(join(root, 'node_modules'))) return;
     const done = await run('npm', ['ci', '--prefer-offline'], { cwd: root, env: { ELECTRON_SKIP_BINARY_DOWNLOAD: '1' } });
@@ -211,11 +213,22 @@ export async function repeat({ root, base, seconds = 120, least = 10, most = 50,
   let used = 0, red;
   try {
     const all = [...Map.groupBy(chosen, ({ kind }) => kind)].map(([kind, files]) => kinds[kind](root, files, counts, scratch));
-    for (const times of [least, most - least]) {
+    // the first round has its own budget so a slow machine shortens the repeats instead of leaving tests unrun
+    const phases = [
+      { times: 1, cap: once, own: true },
+      { times: least - 1, cap: seconds, own: false },
+      { times: most - least, cap: seconds, own: false },
+    ];
+    for (const { times, cap, own } of phases) {
+      if (times <= 0 || red !== undefined) continue;
+      if (!own && used >= seconds) continue;
+      const began = used;
       for (let i = 0; i < all.length && red === undefined; i++) {
-        const share = (seconds - used) / (all.length - i);
+        const left = own ? cap - (used - began) : cap - used;
+        if (left <= 0) break;
+        const share = left / (all.length - i);
         // a share this small would go into starting the runner
-        if (share < seconds / 24) continue;
+        if (share < cap / 24) continue;
         const done = await all[i](times, share);
         used += done.used;
         red = done.red;
@@ -225,14 +238,24 @@ export async function repeat({ root, base, seconds = 120, least = 10, most = 50,
     await Promise.all(load.map(worker => worker.terminate()));
     rmSync(scratch, { recursive: true, force: true });
   }
+  const never = [];
   for (const { path, tests } of chosen) {
-    for (const t of tests) if (![...counts.keys()].some(name => name.startsWith(`${path}:${t.line} `))) counts.set(key(path, t), 0);
+    for (const t of tests) {
+      const prefix = `${path}:${t.line} `;
+      if ([...counts].some(([name, runs]) => name.startsWith(prefix) && runs > 0)) continue;
+      never.push(key(path, t));
+      if (![...counts.keys()].some(name => name.startsWith(prefix))) counts.set(key(path, t), 0);
+    }
   }
   if (red !== undefined) log(`${red}\nrepeat-tests: a run above is red`);
   log(`repeat-tests: runs of each test in ${Math.round(used)} s`);
   for (const [name, runs] of [...counts].sort(([a], [b]) => a < b ? -1 : 1)) log(`${String(runs).padStart(4)}  ${name}`);
   for (const line of unbuilt) log(line);
-  return { code: red === undefined ? 0 : 1, counts, used };
+  if (red === undefined && never.length) {
+    log(`repeat-tests: red, ${never.length} of the tests never ran in ${once} s:`);
+    for (const name of never) log(`      ${name}`);
+  }
+  return { code: red === undefined && !never.length ? 0 : 1, counts, used };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

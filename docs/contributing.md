@@ -285,16 +285,17 @@ whole gate with `pf ops exclusive -- bash tools/gate/run.sh`.
   - `scoped_command=*|node tools/repeat-tests/repeat.mjs "$PF_CHANGE_BASE"`
     runs the test cases the change adds or edits over and over: the cases
     a changed line lies in, or every case of a test file whose changed
-    lines lie in none (a shared helper). Each runs 10 times first, then on
-    towards 50 while time is left, for at most two minutes of running tests
-    (installing and compiling aside), with every processor kept busy
-    meanwhile; the output says how often each one ran. One red run fails
-    the check and prints that run's whole output. It covers
+    lines lie in none (a shared helper). Every test runs once first, for at
+    most ten minutes (installing and compiling aside); that round's time
+    counts towards the two minutes of running tests, and while time is left
+    every test is topped up to 10 runs and then taken towards 50, with every
+    processor kept busy meanwhile; the output says how often each one ran.
+    One red run fails the check and prints that run's whole output. It covers
     `apps/desktop`'s specs, the `*.test.*` files `node --test` runs, the
     acceptance tests in `./test` and the root Go module's other tests. A
     test red only sometimes is fixed in the work item that wrote it.
-    A selected test that never ran is red too, one behind a build tag is
-    listed as not run.
+    A selected test that finished no run is red too and listed by name; one
+    behind a build tag is listed as not run.
   - The first `scoped_command=` installs the root's npm dependencies when
     the checkout has none: the checks after it import them.
   - The rule checks, each a `scoped_command=` with the paths that can turn
