@@ -3,7 +3,7 @@ import { isEditableConnection } from '../../kit/settings/connection-types.ts';
 import type { ConnectionDraft, ConnectionEdit, ConnectionRef, EditableConnection, GatewayModel, ModelProbe, ModelProbeResult,
   SetModelsInput } from '../../kit/settings/connection-types.ts';
 import type { SettingsViewProps } from '../../kit/settings/types.ts';
-import { hostJson } from '../../kit/host-login.ts';
+import { HostError, hostJson } from '../../kit/host-login.ts';
 
 async function readConnections(signal: AbortSignal, body?: Record<string, unknown>): Promise<EditableConnection[]> {
   const result = await hostJson('/api/settings/connections', { signal, ...(body ? { method: 'POST', body } : {}) });
@@ -69,7 +69,15 @@ export function useWorkstationConnections(scope: string | undefined, active: boo
     const signal = connectionScope.current?.signal;
     if (!scope || !signal || signal.aborted) throw new Error('当前主机已切换。');
     const before = ++epoch.current;
-    const rows = await readConnections(signal, input);
+    let rows: EditableConnection[];
+    try {
+      rows = await readConnections(signal, input);
+    } catch (failure) {
+      // Changed meanwhile: read again, so the next write names the current version. Only then — a read that fails too
+      // (offline) would leave the page nothing to edit.
+      if (failure instanceof HostError && failure.status === 409) setRevision(value => value + 1);
+      throw failure;
+    }
     if (signal.aborted) throw new Error('当前主机已切换。');
     written.current = rows;
     if (before === epoch.current) setLoad({ scope, rows });

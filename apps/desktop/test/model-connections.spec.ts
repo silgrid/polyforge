@@ -581,6 +581,42 @@ test('a delete the host refuses while its confirmation is open: the reason stays
   });
 });
 
+test('a connection another page changed is refused once, then the next save goes; one saved offline stays editable', async ({ page }) => {
+  await withFixture(async ({ origin, gateway }) => {
+    const write = async (data: Record<string, unknown>) =>
+      expect((await page.request.post(origin + route, { headers: { origin }, data })).ok()).toBe(true);
+    const stored = async () => (await (await page.request.get(origin + route)).json()).connections[0] as Record<string, string>;
+    await write({ action: 'add', harness: 'pi', name: '甲', protocol: 'openai-completions', address: `${gateway}/v1`, apiKey: 'fixture-pi-browser-secret' });
+    await page.goto(origin);
+    const auth = page.getByRole('region', { name: '授权状态（登录）', exact: true });
+    await auth.getByRole('button', { name: /^甲/ }).click();
+    const name = auth.getByLabel('显示名称').first();
+    const { id, version, protocol, address } = await stored();
+    await write({ action: 'edit', id, version, name: '乙', protocol, address });
+
+    // Offline: the connection stays editable, as its list is not read again.
+    const offline = (url: URL) => url.pathname === route;
+    await page.route(offline, request => request.abort('connectionrefused'));
+    await name.fill('丙');
+    await name.press('Enter');
+    await expect(auth.getByRole('alert')).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(auth.getByRole('button', { name: '添加连接', exact: true })).toBeEnabled();
+    await expect(name).toHaveValue('丙');
+    await page.unroute(offline);
+
+    await name.press('Enter');
+    await expect(auth.getByRole('alert')).toHaveText('连接配置已变更，请刷新后重试。');
+    // The page reads the other page's name by itself; the draft stays, and the next save goes.
+    await expect(auth.getByRole('button', { name: /^乙/ })).toBeVisible();
+    await expect(name).toHaveValue('丙');
+    await name.press('Enter');
+    await expect(auth.getByRole('button', { name: /^丙/ })).toBeVisible();
+    await expect(auth.getByRole('alert')).toHaveCount(0);
+    expect((await stored()).name).toBe('丙');
+  });
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
