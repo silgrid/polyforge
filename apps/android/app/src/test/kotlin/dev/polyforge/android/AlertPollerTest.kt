@@ -78,4 +78,18 @@ class AlertPollerTest {
         AlertPoller({ hosts.all() }, { _, _ -> asked++; null }, { _, _ -> throw AssertionError() }, shade, { false }).look()
         assertEquals("a revoked host is not read", 0, asked)
     }
+
+    @Test fun mutedWithNothingShownReadsNoHost() = runBlocking {
+        val host = Host("aaaaaaaaaaaaaaaa", "office", "http://10.0.0.7:30190", "d", "p", addedAt = 1)
+        val shade = FakeShade()
+        var reads = 0
+        val poller = AlertPoller({ listOf(host) }, { _, _ -> "c" },
+            { _, _ -> reads++; HostApi.Result.Ok(listOf(AlertWatch.Cell("team", emptyList()))) }, shade, { true })
+        poller.look()
+        assertEquals("nothing to post, nothing to take away", 0, reads)
+        shade.shownKeys += "alert:${host.id}:team:alr_1"
+        poller.look()
+        assertEquals("an alert still shown is read", 1, reads)
+        assertEquals(listOf("recover alert:${host.id}:team:alr_1"), shade.events)
+    }
 }

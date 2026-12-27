@@ -65,8 +65,8 @@ object EmbeddedTs {
         }
     }
 
-    /** 「后台保持连接」: the service runs while the setting is on and the node is in use (call from the foreground). */
-    fun syncKeepAlive() = KeepAliveService.sync(app, BackgroundPolicy.serviceWanted(app.settings.keepAlive, embedded, TsNode.started))
+    /** 「后台保持连接」: the service runs while the setting is on, whatever carries the hosts (call from the foreground). */
+    fun syncKeepAlive() = KeepAliveService.sync(app, app.settings.keepAlive)
 
     val mode get() = app.settings.tsMode
     val embedded get() = mode == AppSettings.TsMode.EMBEDDED
@@ -257,8 +257,7 @@ object EmbeddedTs {
         app.settings.tsControl = url
         app.settings.tsSuffix = null
         Origins.tailnetSuffix = null
-        TsNode.forget()
-        main.postDelayed({ start() }, 300)
+        TsNode.forget { main.post { start() } }
     }
 
     // ---------------------------------------------------------------- diagnostics

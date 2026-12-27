@@ -643,7 +643,7 @@ blocked 'dev-publish：不支持只发 AIHub 的 --from 目录（六件仍必需
 
 # Tag tests run the kit from a temp clone so no tag is ever created in the real repository.
 TAG=$T/tag-repo; mkdir -p "$TAG/tools" "$TAG/packages" "$TAG/deploy" "$TAG/cmd/aihub" "$TAG/apps/site"
-cp -a "$KITDIR" "$TAG/tools/release"; cp -a "$REPO/.polyforge" "$TAG/"; cp -a "$REPO/packages/contract" "$TAG/packages/"
+cp -a "$KITDIR" "$TAG/tools/release"; cp "$REPO/tools/android-env.sh" "$TAG/tools/"; cp -a "$REPO/.polyforge" "$TAG/"; cp -a "$REPO/packages/contract" "$TAG/packages/"
 cp "$REPO/go.mod" "$TAG/"
 cp "$REPO/deploy/Dockerfile" "$TAG/deploy/"; cp "$REPO/apps/site/install-mac-dev.sh" "$REPO/apps/site/segfetch.sh" "$TAG/apps/site/"
 printf 'package main\nfunc main() {}\n' > "$TAG/cmd/aihub/main.go"; printf 'node_modules\n' > "$TAG/.gitignore"; ln -s "$REPO/node_modules" "$TAG/node_modules"

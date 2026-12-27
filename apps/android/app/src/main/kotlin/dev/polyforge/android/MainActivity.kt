@@ -68,7 +68,8 @@ import java.io.File
  * recovery in its own connection bar (reported through the bridge, PageConnection; its 「立即重试」 probes now), the
  * loading screen while no page is loaded. ANDLOAD: from the tap to the page's first screen a native loading screen
  * (PageLoad: steps, seconds waited, bytes) covers the WebView; it ends on the page's boot marker, or with the reason,
- * 「重试」 and 「返回主机列表」 (fatal marker, stalled link, 10 min).
+ * 「重试」 and 「返回主机列表」 (fatal marker, stalled link, 10 min). An answer that comes after the user went back to the
+ * list or on to another host leaves the screen alone (Opening).
  */
 class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     // internal (not private): the redroid build's TestHooks drive these; owner builds have no caller.
@@ -91,6 +92,8 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     /** ANDLOAD: opening the shown host's page, and the job that polls it while it loads. */
     private val pageLoad = PageLoad(SystemClock::elapsedRealtime)
     private var loadJob: Job? = null
+    /** Which open the screen follows, and whether the WebView's page is good. */
+    private val opening = Opening(pageLoad)
     private val onTs: () -> Unit = { tsChanged() }
     private val onTsRestart: () -> Unit = { run(watch.nodeRestarted()) }
     private val onNetwork: (String, ConnectionWatch.Net?) -> Unit = { kind, net -> runOnUiThread { run(watch.network(kind, net)); networkOnList() } }
@@ -128,7 +131,6 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         TsNode.networkListeners.add(onNetwork)
         watch.onNote = { Log.i(TAG, "conn: $it") }
         m.bgMinutes = app.settings.bgCloseMinutes
-        m.keepAlive = app.settings.keepAlive
         m.alertsOn = app.settings.alertsOn
         m.alertsMuteUntil = app.settings.alertsMuteUntil
         if (app.settings.alertsOn && !app.settings.alertsAsked && !notificationsAllowed()) {
@@ -164,7 +166,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         m.notificationsDenied = !notificationsAllowed()
         // Only a page that had started: one still loading after a background spell is slow, not blank (ANDLOAD; the
         // owner's 95 s of download were thrown away by this reload).
-        if (m.screen == Screen.Web && pageLoad.blankCheckAllowed()) shell?.checkBlankOnResume()
+        if (m.screen == Screen.Web && opening.pageReady) shell?.checkBlankOnResume()
         if (m.screen == Screen.Hosts) probeAll()
     }
 
@@ -265,7 +267,16 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         }
     }
 
+    /** The user leaves the page or the pairing for another screen: what still answers leaves the screen alone. */
+    private fun leave() {
+        opening.leave()
+        m.loading = pageLoad.view()
+        afterTsReady = null; m.webGate = null
+        if (m.pairGate != null) { m.pairGate = null; EmbeddedTs.pairing = null; EmbeddedTs.applyProxy() }
+    }
+
     private fun showHosts() {
+        leave()
         m.exitHint = false
         m.screen = Screen.Hosts
         m.pairBusy = false; m.pairError = null; m.scanError = null; m.scanHostUrl = null
@@ -316,9 +327,9 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     }
 
     override fun hosts() = showHosts()
-    override fun settings() { refreshTs(); m.screen = Screen.Settings }
+    override fun settings() { leave(); refreshTs(); m.screen = Screen.Settings }
     override fun manual() { m.pairError = null; m.pairBusy = false; m.screen = Screen.Manual }
-    override fun scan() { m.scanError = null; m.scanHostUrl = null; m.pairError = null; m.pairBusy = false; m.screen = Screen.Scan }
+    override fun scan() { leave(); m.scanError = null; m.scanHostUrl = null; m.pairError = null; m.pairBusy = false; m.screen = Screen.Scan }
     override fun dismissDialog() { m.dialog = null }
 
     override fun openS0() {
@@ -338,24 +349,25 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         val s = shell ?: return
         m.notice = null
         if (host.revoked) { m.dialog = Dialog.Revoked(host, HostApi.Failure.DeviceInvalid().message); return }
-        m.webHost = host; m.webError = null; m.webBanner = null
+        m.webHost = host; m.webError = null; m.webBanner = null; m.webGate = null
         m.screen = Screen.Web
-        // Its page is there or still loading (back from the host list): nothing to redo.
         val held = app.auth.holds(host)
-        if (s.hostId == host.id && held && (pageLoad.outcome == PageLoad.Outcome.Ready || pageLoad.outcome == PageLoad.Outcome.Loading)) return
-        m.webGate = null
+        val turn = opening.open(host.id, s.hostId, held) ?: return // its page is there or still downloading
         val carried = EmbeddedTs.carries(host.origin)
         beginLoad(listOfNotNull(PageLoad.Step.TAILNET.takeIf { carried }, PageLoad.Step.LOGIN.takeIf { !held }, PageLoad.Step.DOWNLOAD, PageLoad.Step.START))
         lifecycleScope.launch {
             if (carried) {
                 val g = EmbeddedTs.awaitReady(host.origin)
+                if (!opening.current(turn)) return@launch
                 if (g != Tailnet.Gate.Ready) { needsTs(g) { open(host) }; return@launch }
                 if (!held) pageLoad.step(PageLoad.Step.LOGIN)
             }
-            if (held) { Log.i(TAG, "open: the host's own login is still in the WebView"); show(host); return@launch }
-            when (val o = app.auth.login(host.id)) {
-                is DeviceAuth.Outcome.Ok -> show(o.host)
-                is DeviceAuth.Outcome.Revoked -> revoked(o.host, o.message)
+            if (held) { Log.i(TAG, "open: the host's own login is still in the WebView"); show(host, turn); return@launch }
+            val o = app.auth.login(host.id)
+            if (!opening.current(turn)) { refreshHosts(); return@launch }
+            when (o) {
+                is DeviceAuth.Outcome.Ok -> show(o.host, turn)
+                is DeviceAuth.Outcome.Revoked -> revoked(o.host, o.message, read = true)
                 is DeviceAuth.Outcome.Failed -> showError(failureText(host.origin, o.failure))
             }
         }
@@ -384,7 +396,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         loadJob = lifecycleScope.launch {
             var n = 0
             while (pageLoad.outcome == PageLoad.Outcome.Loading) {
-                shell?.readBoot { gen, marker -> if (pageLoad.outcome == PageLoad.Outcome.Loading) settled(pageLoad.marker(gen, marker)) }
+                shell?.readBoot { gen, marker -> if (pageLoad.outcome == PageLoad.Outcome.Loading) settled(opening.marker(shell?.hostId, gen, marker)) }
                 val host = m.webHost
                 if (n++ % 2 == 0 && host != null) pageLoad.bytes(withContext(Dispatchers.IO) { EmbeddedTs.tunnelBytes(host.origin) })
                 settled(pageLoad.tick())
@@ -410,7 +422,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     /** The Web screen waits for the user (Tailscale login, device approval) or tells why the node cannot run. */
     private fun needsTs(g: Tailnet.Gate, then: () -> Unit) {
         Log.i(TAG, "embedded node not ready: ${g.javaClass.simpleName}")
-        pageLoad.cancel(); m.loading = null
+        pageLoad.cancel(); m.loading = null; m.webError = null
         m.webGate = g
         afterTsReady = then
     }
@@ -419,7 +431,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     private fun failureText(origin: String, f: HostApi.Failure): String =
         if (f is HostApi.Failure.Refused && EmbeddedTs.carries(origin)) Tailnet.d2Hint(f.message, EmbeddedTs.loginName()) else f.message
 
-    private fun show(host: Host) {
+    private fun show(host: Host, turn: Int) {
         app.auth.opened(host.id)
         m.webHost = host; m.webError = null; m.webGate = null
         m.screen = Screen.Web
@@ -427,6 +439,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         refreshHosts()
         lifecycleScope.launch {
             EmbeddedTs.prepareWeb(host.origin)
+            if (!opening.current(turn)) return@launch
             shell?.load(host)
             syncWatch() // the shell now shows this host (the Compose effect ran before the load)
         }
@@ -462,25 +475,34 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
                 settleJob?.cancel()
                 settleJob = lifecycleScope.launch { delay(a.delayMs); run(watch.settled(TsNode.current)) }
             }
-            is ConnectionWatch.Action.Probe -> lifecycleScope.launch {
-                if (a.delayMs > 0) delay(a.delayMs)
-                val host = m.webHost ?: return@launch
-                if (a.waitNode) {
-                    val g = EmbeddedTs.awaitReady(host.origin)
-                    if (g != Tailnet.Gate.Ready) {
-                        barFromWatch = false; bar()
-                        needsTs(g) { run(watch.nodeRestarted()) }
-                        return@launch
+            is ConnectionWatch.Action.Probe -> {
+                val turn = opening.turn
+                lifecycleScope.launch {
+                    if (a.delayMs > 0) delay(a.delayMs)
+                    if (!opening.current(turn)) return@launch
+                    val host = m.webHost ?: return@launch
+                    if (a.waitNode) {
+                        val g = EmbeddedTs.awaitReady(host.origin)
+                        if (!opening.current(turn)) return@launch
+                        if (g != Tailnet.Gate.Ready) {
+                            barFromWatch = false; bar()
+                            needsTs(g) { if (!opening.pageReady) retryWeb() }
+                            return@launch
+                        }
                     }
+                    val r = EmbeddedTs.probe(host.origin, a.timeoutMs)
+                    if (!opening.current(turn)) return@launch
+                    val ok = r.optBoolean("ok")
+                    val detail = if (ok) "${r.optLong("ms")} ms, ${r.optInt("attempts")} attempts" else "${r.optInt("attempts")} attempts: ${r.optString("err").take(80)}"
+                    run(watch.probed(a.gen, ok, detail))
                 }
-                val r = EmbeddedTs.probe(host.origin, a.timeoutMs)
-                val ok = r.optBoolean("ok")
-                val detail = if (ok) "${r.optLong("ms")} ms, ${r.optInt("attempts")} attempts" else "${r.optInt("attempts")} attempts: ${r.optString("err").take(80)}"
-                run(watch.probed(a.gen, ok, detail))
             }
             is ConnectionWatch.Action.CloseTunnels -> TsNode.closeTunnels(a.why)
             is ConnectionWatch.Action.Bar -> { barFromWatch = a.show; bar() }
-            is ConnectionWatch.Action.Error -> showError(a.message, "连不上主机")
+            is ConnectionWatch.Action.Error -> {
+                showError(a.message, "连不上主机")
+                if (!opening.pageReady) run(watch.pageFailed("it had not started"))
+            }
             ConnectionWatch.Action.HideError -> m.webError = null
             is ConnectionWatch.Action.Reload -> shell?.reload(a.why)
         }
@@ -489,7 +511,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     // ---------------------------------------------------------------- embedded Tailscale
 
     private fun refreshTs() {
-        m.keepAliveRunning = KeepAliveService.running
+        m.keepAlive = app.settings.keepAlive
         m.ts = TsView(EmbeddedTs.mode, TsNode.started, EmbeddedTs.gate(), EmbeddedTs.loginName(),
             TsNode.info.optString("tailnet").ifEmpty { null }, TsNode.info.optString("dnsName").ifEmpty { null },
             Tailnet.expiry(System.currentTimeMillis(), TsNode.info.optString("keyExpiry")), EmbeddedTs.nodeName(),
@@ -572,7 +594,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     private fun notificationsAllowed() = Build.VERSION.SDK_INT < 33 ||
         ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    /** 「后台保持连接」: the setting, the notification permission (Android 13+), then the service follows the node. */
+    /** 「后台保持连接」: the setting, the notification permission (Android 13+), then the service. */
     override fun setKeepAlive(on: Boolean) {
         app.settings.keepAlive = on
         m.keepAlive = on
@@ -634,12 +656,12 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         m.screen = Screen.Licenses
     }
 
-    private fun revoked(host: Host, message: String) {
+    /** The host removed this phone; `read`: it is the one being opened or read, so the host list takes the screen. */
+    private fun revoked(host: Host, message: String, read: Boolean) {
         Log.i(TAG, "device revoked by ${host.origin}")
         if (shell?.hostId == host.id) shell?.unload()
         refreshHosts()
-        pageLoad.cancel(); m.loading = null; m.webError = null
-        m.screen = Screen.Hosts
+        if (read) { pageLoad.cancel(); showHosts() }
         m.dialog = Dialog.Revoked(host, message)
     }
 
@@ -648,13 +670,15 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     override fun reauth(reply: (Boolean) -> Unit) {
         val id = shell?.hostId ?: return reply(false)
         lifecycleScope.launch {
-            when (val o = app.auth.login(id)) {
+            val o = app.auth.login(id)
+            val read = m.screen == Screen.Web && opening.reads(id, shell?.hostId)
+            when (o) {
                 is DeviceAuth.Outcome.Ok -> { Log.i(TAG, "reauth ok"); reply(true) }
-                is DeviceAuth.Outcome.Revoked -> { Log.i(TAG, "reauth: revoked"); reply(false); revoked(o.host, o.message) }
+                is DeviceAuth.Outcome.Revoked -> { Log.i(TAG, "reauth: revoked"); reply(false); revoked(o.host, o.message, read) }
                 is DeviceAuth.Outcome.Failed -> {
                     Log.i(TAG, "reauth failed: ${o.failure.javaClass.simpleName}")
                     reply(false)
-                    m.webBanner = when (o.failure) {
+                    if (read) m.webBanner = when (o.failure) {
                         is HostApi.Failure.Unreachable -> "离线：${o.failure.message}"
                         else -> o.failure.message
                     }
@@ -670,19 +694,19 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     override fun pageKeyboard() { pageEdge.declareKeyboard(); m.webBottom = pageEdge.web }
 
     override fun mainFrameFailed(message: String, httpStatus: Int, tls: Boolean) {
-        if (m.screen != Screen.Web) return
+        if (!opening.failed(shell?.hostId, watching = m.screen == Screen.Web)) { shell?.stopLoading(); return }
         val origin = m.webHost?.origin
         // A network error on a tailnet page: the watch recovers (probe, then one reload) before any error shows.
-        if (httpStatus == 0 && !tls && watch.active) { run(watch.pageFailed(message)); return }
+        if (watch.recovers(httpStatus, tls)) { run(watch.pageFailed(message)); return }
         showError(if (httpStatus == 403 && origin != null && EmbeddedTs.carries(origin)) Tailnet.d2Hint(message, EmbeddedTs.loginName()) else message)
     }
 
     override fun pageLoaded() = watch.pageLoaded()
 
-    override fun pageNavigation(gen: Int) { pageLoad.navigation(gen); followLoad() }
+    override fun pageNavigation(gen: Int) { opening.navigation(shell?.hostId, gen); followLoad() }
 
     override fun pageDocument(gen: Int) {
-        pageLoad.document(gen)
+        opening.document(shell?.hostId, gen)
         pageConnection.hello()
         pageEdge.hello(); m.webBottom = pageEdge.web
     }
@@ -692,9 +716,11 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         run(watch.retryNow())
     }
 
-    override fun pageScript() { pageLoad.script() }
+    override fun pageScript() { opening.script(shell?.hostId) }
 
-    override fun renderGoneTooOften() = showError("页面多次崩溃，已停止自动重新加载。")
+    override fun renderGoneTooOften() {
+        if (opening.failed(shell?.hostId, watching = m.screen == Screen.Web)) showError("页面多次崩溃，已停止自动重新加载。")
+    }
 
     override val saveUi = object : Saves.Ui {
         override fun saved(name: String, uri: Uri, mime: String) { m.savedHint = SavedHint("已存到「下载」 · $name", uri, mime) }
@@ -732,6 +758,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
      * in replaces the page; without `login` its own login is still in the WebView (DeviceAuth.holds, B21).
      */
     private fun switchTo(host: Host, login: Boolean, reply: (JSONObject) -> Unit) {
+        val turn = opening.turn
         lifecycleScope.launch {
             Log.i(TAG, "page asked to switch hosts" + if (login) "" else "; its own login is still in the WebView")
             if (EmbeddedTs.carries(host.origin)) {
@@ -750,9 +777,10 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
                 }
             }
             reply(HostSwitch.ok())
+            if (!opening.current(turn)) return@launch
             m.webHost = shown; m.webError = null; m.webBanner = null; m.webGate = null
             beginLoad(listOf(PageLoad.Step.DOWNLOAD, PageLoad.Step.START))
-            show(shown)
+            show(shown, opening.entered(shown.id))
         }
     }
 
@@ -847,27 +875,42 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         return QrImage.decode(bmp.width, bmp.height, px)
     }
 
-    override fun confirmPair(link: Origins.PairingLink) {
+    override fun confirmPair(link: Origins.PairingLink) { pairWith(link.origin, { confirmPair(link) }) { app.auth.pair(link) } }
+
+    /**
+     * Pairs with the host at `origin` (`pair`), again (`again`) once Tailscale is ready when it has to wait for the user.
+     * A pairing the user left is finished, its host is in the list; the screen stays where the user went.
+     */
+    private fun pairWith(origin: String, again: () -> Unit, pair: suspend () -> DeviceAuth.Paired) {
         if (m.pairBusy) return
         m.pairBusy = true; m.pairError = null; m.pairGate = null
+        val turn = opening.pairing()
         lifecycleScope.launch {
-            if (!tsReadyForPairing(link.origin) { confirmPair(link) }) return@launch
-            when (val r = app.auth.pair(link)) {
+            if (!tsReadyForPairing(origin, turn, again)) return@launch
+            val r = pair()
+            if (!opening.current(turn)) refreshHosts() else when (r) {
                 is DeviceAuth.Paired.Ok -> paired(r.host)
-                is DeviceAuth.Paired.Failed -> { m.pairBusy = false; m.pairError = failureText(link.origin, r.failure) }
+                is DeviceAuth.Paired.Failed -> { m.pairBusy = false; m.pairError = failureText(origin, r.failure) }
             }
-            EmbeddedTs.pairing = null; EmbeddedTs.applyProxy()
+            pairingEnded(origin)
         }
+    }
+
+    /** The proxy stops allowing `origin` for its pairing (another pairing's stays). */
+    private fun pairingEnded(origin: String) {
+        if (!m.pairBusy && EmbeddedTs.pairing == origin) { EmbeddedTs.pairing = null; EmbeddedTs.applyProxy() }
     }
 
     /**
      * A tailnet pairing target in the 「内置」 mode: the node must be Running and its proxy must allow the new origin
-     * (not in the host list yet). False = the screen now waits for the user (login, approval) or shows why not.
+     * (not in the host list yet). False = the screen now waits for the user (login, approval) or shows why not, or the
+     * user left meanwhile.
      */
-    private suspend fun tsReadyForPairing(origin: String, again: () -> Unit): Boolean {
+    private suspend fun tsReadyForPairing(origin: String, turn: Int, again: () -> Unit): Boolean {
         if (!EmbeddedTs.carries(origin)) return true
         EmbeddedTs.pairing = origin
         val g = EmbeddedTs.awaitReady(null)
+        if (!opening.current(turn)) { pairingEnded(origin); return false }
         if (g == Tailnet.Gate.Ready) { EmbeddedTs.applyProxy(); return true }
         m.pairBusy = false
         m.pairGate = g
@@ -882,7 +925,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         refreshHosts()
         EmbeddedTs.applyProxy()
         beginLoad(listOf(PageLoad.Step.DOWNLOAD, PageLoad.Step.START)) // Tailscale and the login were the pairing's
-        show(host)
+        show(host, opening.entered(host.id))
     }
 
     override fun submitManual(address: String, key: String) {
@@ -893,16 +936,15 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     }
 
     override fun cleartextAccepted(origin: String, key: String) {
-        if (m.pairBusy) return
-        m.pairBusy = true; m.pairError = null
-        lifecycleScope.launch {
-            if (!tsReadyForPairing(origin) { cleartextAccepted(origin, key) }) return@launch
-            when (val r = app.auth.pairWithKey(origin, key)) {
-                is DeviceAuth.Paired.Ok -> paired(r.host)
-                is DeviceAuth.Paired.Failed -> { m.pairBusy = false; m.pairError = failureText(origin, r.failure) }
-            }
-            EmbeddedTs.pairing = null; EmbeddedTs.applyProxy()
-        }
+        pairWith(origin, { cleartextAccepted(origin, key) }) { app.auth.pairWithKey(origin, key) }
+    }
+
+    override fun askRename(host: Host) { m.dialog = Dialog.Rename(host) }
+
+    override fun rename(host: Host, name: String) {
+        app.hosts.rename(host.id, name)
+        refreshHosts()
+        m.dialog = null
     }
 
     override fun askRemove(host: Host) { m.dialog = Dialog.Remove(host) }

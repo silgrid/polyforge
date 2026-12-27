@@ -47,7 +47,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Keeps the app's embedded Tailscale node (userspace, no VpnService) connected in the background while the user turned on 后台保持连接, so the open host page keeps its connections." />
+                android:value="Keeps the app's embedded Tailscale node (userspace, no VpnService) connected in the background while the user turned on 后台保持连接, so the open host page keeps its connections, and reads the paired hosts' alerts so they arrive as notifications while the app is in the background." />
         </service>
         <!-- M-BRIDGE: files the share sheet hands to another app (cache/shared/), and on Android 8–9 the saved file
              「打开」 opens; read access is granted per intent only. -->
