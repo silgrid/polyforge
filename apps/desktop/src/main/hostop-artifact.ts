@@ -18,7 +18,7 @@ export type PrepareOptions = {
 };
 
 // Each line first checks whether its result is already there, so a rerun after any interruption is safe. The archive in
-// .dl/ is deleted once the operation commits. The status file is small and its writes are atomic so a poll never sees
+// .dl/ is deleted once an update commits. The status file is small and its writes are atomic so a poll never sees
 // half a line.
 const prepare = `set -eu
 umask 077

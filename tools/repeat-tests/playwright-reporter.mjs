@@ -10,7 +10,7 @@ const name = test => `${relative(process.cwd(), test.location.file)}:${test.loca
 export default class {
   #started = false;
   onBegin(config, suite) {
-    write({ planned: suite.allTests().map(name) });
+    write({ planned: [...new Set(suite.allTests().map(name))] });
   }
   onTestBegin() {
     if (!this.#started) write({ start: Date.now() });
