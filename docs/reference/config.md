@@ -81,7 +81,6 @@ and harness directories can start with `~/` or `/`.
 | `max_jobs` | Host-wide job capacity. The default depends on host resources. |
 | `max_tasks` | Host-wide task slots, default 2. |
 | `heavy_slots` | Concurrent heavy commands across hubs. A step takes a slot with `pf step run --heavy`. A command run alone (`--exclusive`, `pf ops exclusive`) is no part of this count. |
-| `heavy_load_threshold` | Positive load threshold for heavy work. |
 | `default_models` | Ordered fallback list of harness/model candidates. |
 | `step_timeout` | Wall-clock budget when the lane omits a step budget; default `3h`. |
 | `stall_window` | Session stall detection interval, default `30m`. |

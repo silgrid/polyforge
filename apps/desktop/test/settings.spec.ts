@@ -10,9 +10,7 @@ import type { Locator, Page, TestInfo } from '@playwright/test';
 import { aihubRows, expectSettingsPage, goToSettings, settingsGroup, settingsNav, settingsPage, settingsTab, settingsTabs } from './settings-nav.ts';
 import type { SettingsHarnessDefaults } from '@polyforge/ui/settings';
 import { HttpError, readJson } from '../../station/src/http.ts';
-import {
-  configFile, defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, hostResources,
-} from '@polyforge/settings';
+import { configFile, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, hostResources } from '@polyforge/settings';
 import { createSettingsService } from '../../station/src/settings/settings-service.ts';
 import { settingsStation, type SettingsStation } from '../../station/test/settings/settings-station.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
@@ -642,12 +640,11 @@ test('此主机 › 同时运行的上限 shows the resource defaults, saves a v
   await openWorkstationPage(page);
   await settingsTab(page, '运行').click();
   const capacity = settings(page).getByRole('region', { name: '同时运行的上限', exact: true });
-  await expect(capacity.locator('.pf-set-row-label')).toHaveText(['同时跑的工单', '同时跑的任务', '同时跑的重任务', '重任务暂停的负载']);
+  await expect(capacity.locator('.pf-set-row-label')).toHaveText(['同时跑的工单', '同时跑的任务', '同时跑的重任务']);
   const jobs = capacity.getByRole('textbox', { name: '同时跑的工单', exact: true });
   const tasks = capacity.getByRole('textbox', { name: '同时跑的任务', exact: true });
   const bars = capacity.getByRole('textbox', { name: '同时跑的重任务', exact: true });
-  const gate = capacity.getByRole('textbox', { name: '重任务暂停的负载', exact: true });
-  for (const [field, value] of [[jobs, jobsDefault], [tasks, 2], [bars, defaultMaxConcurrentBars(resources)], [gate, defaultBarLoadThreshold(resources)]] as const) {
+  for (const [field, value] of [[jobs, jobsDefault], [tasks, 2], [bars, defaultMaxConcurrentBars(resources)]] as const) {
     await expect(field).toHaveValue('');
     await expect(field).toHaveAttribute('placeholder', `默认 ${value}`);
   }
@@ -656,10 +653,6 @@ test('此主机 › 同时运行的上限 shows the resource defaults, saves a v
   await bars.press('Enter');
   await expect(capacity.getByRole('alert')).toHaveText('须为正整数。');
   await capacity.getByRole('button', { name: '撤销「同时跑的重任务」的修改' }).click();
-  await gate.fill('40.5');
-  await gate.press('Enter');
-  await expect(savedAt(gate)).toBeVisible();
-  await expect(gate).toHaveValue('40.5');
   await jobs.fill('20');
   await jobs.press('Enter');
   await expect(savedAt(jobs)).toBeVisible();
@@ -668,7 +661,6 @@ test('此主机 › 同时运行的上限 shows the resource defaults, saves a v
   await expect(savedAt(tasks)).toBeVisible();
   expect(hostFile()).toMatch(/^max_tasks = 5$/m);
   expect(hostFile()).toMatch(/^max_jobs = 20$/m);
-  expect(hostFile()).toMatch(/^heavy_load_threshold = 40\.5$/m);
   await page.screenshot({ path: info.outputPath('client-settings-capacity.png') });
   // Emptied, the key is unset and the default applies again.
   await jobs.fill('');
@@ -677,7 +669,6 @@ test('此主机 › 同时运行的上限 shows the resource defaults, saves a v
   await expect(jobs).toHaveValue('');
   expect(configFile(configPath()).read().host.max_jobs).toBeUndefined();
   expect(writes).toEqual([
-    { kind: 'host-capacity', key: 'heavy_load_threshold', value: 40.5, expected: null },
     { kind: 'host-capacity', key: 'max_jobs', value: 20, expected: null },
     { kind: 'host-capacity', key: 'max_tasks', value: 5, expected: null },
     { kind: 'host-capacity', key: 'max_jobs', value: null, expected: 20 },

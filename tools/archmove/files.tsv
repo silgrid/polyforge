@@ -4003,7 +4003,6 @@ test/pf347_run_notes_e2e_test.go	repo	-	test/pf347_run_notes_e2e_test.go	-
 test/pf348_replan_e2e_test.go	repo	-	test/pf348_replan_e2e_test.go	-
 test/pf348_suggest_lane_e2e_test.go	repo	-	test/pf348_suggest_lane_e2e_test.go	-
 test/pf349_review_verdicts_e2e_test.go	repo	-	test/pf349_review_verdicts_e2e_test.go	-
-test/pf353_capacity_drill_test.go	repo	-	test/pf353_capacity_drill_test.go	-
 test/pf355_accepted_reds_e2e_test.go	repo	-	test/pf355_accepted_reds_e2e_test.go	-
 test/pf355_lane_noask_e2e_test.go	repo	-	test/pf355_lane_noask_e2e_test.go	-
 test/pf357_run_summary_e2e_test.go	repo	-	test/pf357_run_summary_e2e_test.go	-

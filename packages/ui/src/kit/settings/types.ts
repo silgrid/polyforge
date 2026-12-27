@@ -133,7 +133,7 @@ export type SettingsTier = { id: string; name: string; candidates?: readonly str
  */
 /** `engine`: the host's sentence while its pf engine does not run (its reason, and that it restarts once the configuration is fixed). */
 /** A Host capacity key 设置 › 此主机 › 运行容量 edits. */
-export type SettingsCapacityKey = 'max_jobs' | 'max_tasks' | 'heavy_slots' | 'heavy_load_threshold';
+export type SettingsCapacityKey = 'max_jobs' | 'max_tasks' | 'heavy_slots';
 /** The Host's capacity: the CPUs and memory its defaults come from, and each key's file value (null: unset) and default. */
 export type SettingsCapacity = {
   cpus: number; memoryMiB: number;

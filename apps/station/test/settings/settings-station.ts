@@ -128,7 +128,7 @@ export function settingsStation(dir: string, configHome: string, initial: Settin
     if (knob('write-failed')) return refuse('DAEMON-500', 'fixture: the reload failed');
     if (knob('slow-reload')) await delay(6000);
     const status = knob('pending') ? 'not-running' : 'applied';
-    return ok({ outcomes: ['default_models', 'max_jobs', 'step_timeout', 'stall_window', 'host.max_jobs', 'max_tasks', 'heavy_slots', 'heavy_load_threshold'].map(key => ({ key, class: 'live', status })) });
+    return ok({ outcomes: ['default_models', 'max_jobs', 'step_timeout', 'stall_window', 'host.max_jobs', 'max_tasks', 'heavy_slots'].map(key => ({ key, class: 'live', status })) });
   };
   s.route('POST', '/config/reload', reload, 'host');
   s.route('POST', '/config/reload', reload, 'cell');

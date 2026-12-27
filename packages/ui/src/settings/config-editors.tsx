@@ -8,7 +8,7 @@ export type Edit<T> = (patch: Patch<T>, version: Version) => Promise<unknown>;
 
 const hostFields = {
   socket: ['套接字', 'text'], max_jobs: ['工单并发上限', 'number'], max_tasks: ['任务并发上限', 'number'],
-  heavy_slots: ['重任务名额', 'number'], heavy_load_threshold: ['重任务负载阈值', 'number'],
+  heavy_slots: ['重任务名额', 'number'],
   default_models: ['默认模型', 'list'], step_timeout: ['步骤超时', 'text'], stall_window: ['卡住判定窗口', 'text'],
   command_path: ['命令路径', 'list'], claude_bin: ['Claude 命令', 'text'], agent_language: ['代理语言', 'text'],
   harness_root: ['执行环境根目录', 'text'], operator_agent_dir: ['操作者代理目录', 'text'],
@@ -18,7 +18,7 @@ const hostFields = {
 } satisfies { [K in keyof HostConfig]-?: [string, HostConfig[K] extends number | undefined ? 'number' :
   HostConfig[K] extends string[] | undefined ? 'list' : 'text'] };
 
-const capacityKeys = ['max_jobs', 'max_tasks', 'heavy_slots', 'heavy_load_threshold', 'default_models', 'step_timeout', 'stall_window'];
+const capacityKeys = ['max_jobs', 'max_tasks', 'heavy_slots', 'default_models', 'step_timeout', 'stall_window'];
 
 /** How many of the advanced host settings have a value in the file (the folded section's summary). */
 export const hostAdvancedChanged = (value: HostConfig) =>

@@ -286,7 +286,7 @@ export interface Finding {
 }
 
 /** A reason kind as a person reads it; the kinds are the schema's x-reason-prefixes plus other. */
-const reasonWords: Partial<Record<ReasonKind, string>> = { rework_exhausted: '返工次数用完', model_unavailable: '没有可用的模型', other: '其他' };
+const reasonWords: Partial<Record<ReasonKind, string>> = { rework_exhausted: '返工次数用完', model_unavailable: '没有可用的模型', parked: '停下等人处理', other: '其他' };
 
 /**
  * The tickets a kind needs before it is a finding: a parked or failed ticket stopped and is worth one; the

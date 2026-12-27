@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { LaneStep } from '@polyforge/contract';
-import { CapsuleJSON, runnotes, type api, type CapsuleIdentity } from '@polyforge/contract/host';
+import { runnotes, type api } from '@polyforge/contract/host';
 import { project, RunSummarySchema, type Handoff, type LedgerEntry, type Run, type RunSummary, type Snapshot } from '../index.ts';
 import type { AihubClient } from '@polyforge/hub';
 import { removeRepos, unpushedWork } from '@polyforge/workspace';
@@ -81,13 +81,13 @@ function dispatches(wi: string, dir: string, ledger: LedgerEntry[], lane: readon
   return { steps, infra_failures, rewinds, review, verification };
 }
 
-export async function completeRun(client: AihubClient, machine: string, root: string, run: Run, ledger: LedgerEntry[]) {
+export async function completeRun(client: AihubClient, machine: string, root: string, run: Run, ledger: LedgerEntry[],
+  outcome: RunSummary['outcome'] = { status: 'done', reason: '', reason_kind: '' }) {
   const { wi } = run;
   const dir = join(root, wi);
-  const notes = await markNotes(client, wi);
+  const notes = outcome.status === 'done' ? await markNotes(client, wi) : null;
   const item: api.WorkItemSummary = JSON.parse(String(await client.getWorkItemRaw(wi)));
-  const identity: CapsuleIdentity = JSON.parse(readFileSync(join(dir, CapsuleJSON), 'utf8'));
-  const first = identity.created_at ?? ledger[0].at;
+  const first = ledger[0].at;
   const { lane_pin: pin, header } = run.lane as Snapshot;
   const ended = ledger.at(-1)!.at;
   const history = dispatches(wi, dir, ledger, header.steps);
@@ -96,9 +96,9 @@ export async function completeRun(client: AihubClient, machine: string, root: st
     work_item: { id: wi, slug: item.slug, project: item.project },
     lane: { source: pin.source === 'workspace' ? 'workspace' : 'installed', name: pin.name, version: null,
       hash: pin.hash, max_rewinds: header.max_rework ?? 2 },
-    capsule: { id: identity.capsule_id || `${wi}@${first}`, machine, first_claim_at: first,
+    capsule: { id: `${wi}@${first}`, machine, first_claim_at: first,
       session_claimed_at: item.session_started_at ?? first, session_ended_at: ended },
-    outcome: { status: 'done', reason: '', reason_kind: '' }, notes, ...history,
+    outcome, notes, ...history,
     events: { rewind: [], cancel: [], waive: [] },
     usage: { known_dispatches: 0, unknown_dispatches: history.steps.length,
       total: { input: 0, cache_read: 0, cache_write: 0, output: 0 }, by_step: {}, by_model: {} },

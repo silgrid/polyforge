@@ -113,9 +113,7 @@ async function reloadLocked(core: HubCore, file?: RuntimeConfig) {
           core.ports.queue.setMaxConcurrent(Math.min(host.max_jobs, hub.max_jobs || host.max_jobs));
           break;
         case 'max_tasks': if (isDefault) core.ports.hostSlots.setTaskMax(host.max_tasks); break;
-        case 'heavy_slots': case 'heavy_load_threshold':
-          if (isDefault) core.ports.setVerifyLimits(host.heavy_slots, host.heavy_load_threshold);
-          break;
+        case 'heavy_slots': if (isDefault) core.ports.setVerifyLimits(host.heavy_slots); break;
       }
       if (isDefault || key !== 'default_models') add(name, 'live', 'applied');
     }

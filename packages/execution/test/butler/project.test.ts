@@ -171,6 +171,32 @@ test('a failed turn retries after ten seconds', async t => {
   assert.deepEqual(x.turns[1].events.map(e => (e.data as { step: string }).step), ['probe']);
 });
 
+test('an event that arrives during a failed turn waits the ten seconds with it', async t => {
+  const x = setup(t);
+  await x.open('a');
+  await x.guard.apply('a', { kind: 'step.started', session: 'live', step: 'probe' });
+  const failed = (step: string) => x.notify('run/local/a', 'member.failed', { wi: 'a', step });
+  let fail!: () => void;
+  x.ticket.turn = input => {
+    x.turns.push(input);
+    return x.turns.length === 1 ? new Promise((_, reject) => { fail = () => reject(new Error('offline')); }) : Promise.resolve();
+  };
+  await x.startTicket('a');
+  failed('first');
+  await tick(t);
+  assert.equal(x.turns.length, 1);
+  failed('second');
+  // The second event's own window is running when the turn fails.
+  await tick(t, 500);
+  fail();
+  await tick(t, 0);
+  await tick(t, 9_999);
+  assert.equal(x.turns.length, 1);
+  await tick(t, 1);
+  assert.equal(x.turns.length, 2);
+  assert.deepEqual(x.turns[1].events.map(e => (e.data as { step: string }).step).sort(), ['first', 'second']);
+});
+
 test('a ticket held elsewhere waits with the reason and starts once it is free; reads follow landings and the minute, never a model', async t => {
   const x = setup(t);
   x.submit('a'); x.submit('c');

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { TestContext } from 'node:test';
 import { versionJSON } from '@polyforge/host';
-import { defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, hostResources } from '@polyforge/settings';
+import { defaultMaxConcurrentBars, defaultMaxConcurrentJobs, hostResources } from '@polyforge/settings';
 import { createSettingsService } from '../../src/settings/settings-service.ts';
 import { pfConcurrency } from '@polyforge/contract/host';
 import { offlinePf as disconnected } from '../../src/assemble.ts';
@@ -263,23 +263,21 @@ test('saves with section CAS and projects the applied receipt, then rejects stal
 test('reads the Host capacity with its resource defaults, writes a key with section CAS, and unsets it back to the default', async context => {
   const { service, trace, hostFile } = await setup(context);
   const resources = hostResources();
-  const defaults = { max_jobs: defaultMaxConcurrentJobs(resources), heavy_slots: defaultMaxConcurrentBars(resources),
-    heavy_load_threshold: defaultBarLoadThreshold(resources) };
+  const defaults = { max_jobs: defaultMaxConcurrentJobs(resources), heavy_slots: defaultMaxConcurrentBars(resources) };
   const read = await service.read(verify);
   assert.equal(read.canWriteCapacity, true);
   assert.deepEqual(read.capacity, { cpus: resources.cpus, memoryMiB: resources.memoryMiB, rows: [
     { key: 'max_jobs', value: null, default: defaults.max_jobs },
     { key: 'max_tasks', value: null, default: 2 },
     { key: 'heavy_slots', value: null, default: defaults.heavy_slots },
-    { key: 'heavy_load_threshold', value: null, default: defaults.heavy_load_threshold },
   ] });
   const jobs = await service.write({ kind: 'host-capacity', key: 'max_jobs', value: 20, expected: null }, verify);
   assert.ok(jobs.kind === 'host-capacity');
   assert.equal(jobs.capacity.rows[0]!.value, 20);
   assert.match(await hostFile(), /^max_jobs = 20$/m);
-  const gate = await service.write({ kind: 'host-capacity', key: 'heavy_load_threshold', value: 40.5, expected: null }, verify);
-  assert.ok(gate.kind === 'host-capacity');
-  assert.deepEqual(gate.capacity.rows.map(row => row.value), [20, null, null, 40.5]);
+  const heavy = await service.write({ kind: 'host-capacity', key: 'heavy_slots', value: 3, expected: null }, verify);
+  assert.ok(heavy.kind === 'host-capacity');
+  assert.deepEqual(heavy.capacity.rows.map(row => row.value), [20, null, 3]);
   await assert.rejects(service.write({ kind: 'host-capacity', key: 'max_jobs', value: 8, expected: null }, verify), /已变化/);
   const unset = await service.write({ kind: 'host-capacity', key: 'max_jobs', value: null, expected: 20 }, verify);
   assert.ok(unset.kind === 'host-capacity');
@@ -290,17 +288,17 @@ test('reads the Host capacity with its resource defaults, writes a key with sect
   assert.equal(reloads(trace()).length, 3);
 });
 
-test('refuses a capacity that is not a positive integer (the load gate: a positive number), an unknown key or no change before pf runs', async context => {
+test('refuses a capacity that is not a positive integer, an unknown key or no change before pf runs', async context => {
   const { service, trace } = await setup(context);
   for (const input of [
     { key: 'max_jobs', value: 0, expected: null },
     { key: 'heavy_slots', value: 1.5, expected: null },
-    { key: 'heavy_load_threshold', value: -1, expected: null },
+    { key: 'max_tasks', value: -1, expected: null },
     { key: 'max_concurrent_tasks', value: 2, expected: null },
     { key: 'max_jobs', value: 4, expected: 4 },
     { key: 'max_jobs', value: '4', expected: null },
   ]) {
-    await assert.rejects(service.write({ kind: 'host-capacity', ...input }, verify), /运行容量须为正整数|负载闸门须为正数/, JSON.stringify(input));
+    await assert.rejects(service.write({ kind: 'host-capacity', ...input }, verify), /运行容量须为正整数/, JSON.stringify(input));
   }
   assert.deepEqual(reloads(trace()), []);
 });

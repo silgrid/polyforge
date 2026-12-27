@@ -84,7 +84,7 @@ export interface HubPorts {
   /** Go cfg.HostSlots (the TS station always hosts its Cells) */
   hostSlots: HubHostSlots;
   /** Go d.verifyQ.SetLimits (the heavy-run admission) */
-  setVerifyLimits(maxBars: number, threshold: number): void;
+  setVerifyLimits(maxBars: number): void;
   /** the Host pause's refusal, null when the Host is not paused */
   hostPauseRefusal(): Error | null;
   /** Go cfg.LoadFile: this Cell's file config (the Host file over a named Cell's) — throws its refusal */
