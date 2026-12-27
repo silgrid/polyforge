@@ -15,7 +15,7 @@
 .session-view .session-running > li:is([data-kind='bash'], [data-kind='monitor']) { --session-kind: var(--session-task); }
 
 .session-view .session-running > li[data-kind] button {
-  border-color: color-mix(in srgb, var(--session-kind) 32%, var(--line));
+  border-color: transparent;
   background: color-mix(in srgb, var(--session-kind) 6%, var(--sub));
 }
 
@@ -29,7 +29,6 @@
 
 /* A sub-agent waiting on its own background commands: the same item, a shade lighter. */
 .session-view .session-running > li[data-waiting] button {
-  border-color: color-mix(in srgb, var(--session-kind) 18%, var(--line));
   background: color-mix(in srgb, var(--session-kind) 3%, var(--sub));
 }
 
@@ -502,7 +501,7 @@ code.session-running-detail-kind {
 .session-running-steer .session-composer-box {
   padding: 4px 4px 4px 9px;
   border-radius: var(--r12);
-  box-shadow: none;
+  box-shadow: var(--box-line);
 }
 
 .session-running-steer .session-composer-box:has(textarea:disabled) {

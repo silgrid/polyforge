@@ -8,7 +8,7 @@ import { runningButton, runningCount, runningList } from './running-popover.ts';
 import { turnOnCall } from './turn-on-call.ts';
 
 // A finished turn folds its process — the replies and tool calls before its final answer — under one line, as pi-web
-// does; the turn in progress stays flat. Tool cards carry the design's header band, turns sit 25px apart, and running
+// does; the turn in progress stays flat. Tool calls are plain grey lines, turns sit 25px apart, and running
 // sub-agents list above the composer.
 type Row = [string, Record<string, unknown>];
 const key = (n: number) => `00000000-0000-4000-8000-${String(200 + n).padStart(12, '0')}`;
@@ -176,19 +176,19 @@ test('a stopped turn keeps its process open', async ({ page, request }) => {
   await expect(message(page, '先读配置。')).toBeVisible();
 });
 
-test('tool cards take pi-web\'s tone with a one-line header, and blocks sit 16px apart with the head 4px over its turn', async ({ page }) => {
+test('a tool call is one line without a box, and blocks sit 16px apart with the head 4px over its turn', async ({ page }) => {
   await routeHistory(page, () => finished);
   await openPi(page);
   await fold(page).click();
   const card = thread(page).locator('details.session-tool:not([data-inline])').first();
   const summary = card.locator('summary');
-  // pi-web ToolCallCard: a green-toned frame and fill, no band behind the header, a single 31px line.
+  // No frame, fill or band behind the line.
   const look = () => card.evaluate(node => ({
-    border: getComputedStyle(node).borderTopColor, fill: getComputedStyle(node).backgroundColor,
+    border: getComputedStyle(node).borderTopWidth, fill: getComputedStyle(node).backgroundColor,
     band: getComputedStyle(node.querySelector('summary')!).backgroundColor,
   }));
-  const light = await look();
-  expect(light).toEqual({ border: 'rgba(34, 197, 94, 0.25)', fill: 'rgba(34, 197, 94, 0.04)', band: 'rgba(0, 0, 0, 0)' });
+  const plain = { border: '0px', fill: 'rgba(0, 0, 0, 0)', band: 'rgba(0, 0, 0, 0)' };
+  expect(await look()).toEqual(plain);
   expect((await box(summary)).height).toBeLessThanOrEqual(32);
   // Tool rows start where the reply text starts: the column's edge (no avatar).
   const [reply, cardBox] = await Promise.all([box(message(page, '先读一下清单').locator('.session-message-body')), box(card)]);
@@ -212,10 +212,10 @@ test('tool cards take pi-web\'s tone with a one-line header, and blocks sit 16px
   expect(await gap(message(page, '好的'), heads.last())).toBe(16);
   expect(await gap(heads.last(), message(page, '收到。'))).toBe(4);
 
-  // The tone is the same in dark, as pi-web's.
+  // As plain in dark.
   await chooseTheme(page, '深色');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  expect(await look()).toEqual(light);
+  expect(await look()).toEqual(plain);
 });
 
 test('an idle session with two background tasks shows 空闲 and 后台 2', async ({ page, request }) => {

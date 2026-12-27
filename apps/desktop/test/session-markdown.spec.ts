@@ -74,5 +74,5 @@ test('a reply\'s Markdown reads as pi-web\'s: a code card with its language and 
   // pi-web's frame runs across the column.
   const [table, column] = await Promise.all([markdown.locator('.session-markdown-table').boundingBox(), markdown.boundingBox()]);
   expect(Math.abs(table!.width - column!.width)).toBeLessThanOrEqual(1);
-  expect(await type('th')).toEqual(['13px', '650']);
+  expect(await type('th')).toEqual(['13px', '600']);
 });
