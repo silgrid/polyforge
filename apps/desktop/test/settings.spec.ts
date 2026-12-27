@@ -251,7 +251,7 @@ test('opens the general, Harness and version surfaces with honest availability',
   const compact = settings(page).getByRole('region', { name: '布局', exact: true }).getByRole('switch', { name: '紧凑列表' });
   await expect(compact).not.toBeChecked();
   await expect(compact).toHaveCSS('appearance', 'none');
-  await expect(compact).toHaveCSS('border-radius', '12px');
+  await expect(compact).toHaveCSS('border-radius', '999px');
   await compact.focus();
   await page.keyboard.press('Space');
   await expect(compact).toBeChecked();

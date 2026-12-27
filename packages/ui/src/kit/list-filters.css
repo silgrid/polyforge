@@ -39,13 +39,16 @@
   min-width: max(100%, 132px);
   padding: 4px;
   border: var(--hair) solid var(--line);
-  border-radius: var(--r8);
-  background: var(--surface);
+  border-radius: var(--desktop-menu-radius);
+  --hover: var(--glass-hover);
+  --muted: var(--glass-muted);
+  background: var(--glass);
+  backdrop-filter: var(--glass-blur);
   box-shadow: var(--desktop-menu-shadow);
   font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 .checkbox-select-popup:focus { outline: 0; }
-.checkbox-select-option { display: flex; align-items: center; gap: 7px; min-height: 28px; padding: 2px 8px; border-radius: var(--r6);
+.checkbox-select-option { display: flex; align-items: center; gap: 7px; min-height: 28px; padding: 2px 8px; border-radius: var(--r8);
   color: var(--text); white-space: nowrap; cursor: default; }
 .checkbox-select-option:hover { background: var(--hover); }
 .checkbox-select-option:has(input:disabled) { color: var(--text); }
@@ -73,7 +76,7 @@
   min-width: 0;
   min-height: calc(30px * var(--pf-ui-scale, 1));
   padding-inline: 7px;
-  border: var(--hair) solid var(--line);
+  border: var(--hair) solid var(--line-box);
   border-radius: var(--r8);
   background: var(--sub);
   color: var(--muted);

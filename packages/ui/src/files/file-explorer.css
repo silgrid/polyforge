@@ -12,7 +12,7 @@
 .file-ide-tree-title > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-ide-tree-title .file-type-icon { flex: none; width: 14px; height: 14px; color: var(--muted); }
 .file-ide-tree-head .shell-icon-button, .side-tabs-actions .shell-icon-button { flex: none; }
-.file-ide-tree-head .shell-icon-button { width: 24px; min-height: 24px; }
+.file-ide-tree-head .shell-icon-button { width: 24px; min-height: 24px; border-radius: var(--r6); }
 .file-ide-tree-head .shell-icon { width: 14px; height: 14px; }
 .file-ide-tree > .file-explorer-body { flex: 1; }
 /* The handle straddles the tree's border, as the right panel's does its own (app-shell.css .shell-resize-right). */
@@ -71,7 +71,7 @@
    touch screen and a phone, where there is no right click. */
 .file-explorer-item { display: flex; align-items: center; min-width: 0; border-radius: var(--r6); }
 .file-explorer-item > .file-explorer-row { flex: 1 1 auto; min-width: 0; }
-.shell-button:is(.file-explorer-download, .file-explorer-more) { flex: none; width: 24px; height: 24px; min-height: 0; opacity: 0; }
+.shell-button:is(.file-explorer-download, .file-explorer-more) { flex: none; width: 24px; height: 24px; min-height: 0; border-radius: var(--r6); opacity: 0; }
 .file-explorer-item:is(:hover, :focus-within, [data-menu]) > :is(.file-explorer-download, .file-explorer-more),
 .file-explorer-download[aria-busy='true'] { opacity: 1; }
 @media (any-pointer: coarse) { .shell-button:is(.file-explorer-download, .file-explorer-more) { opacity: 1; } }
@@ -120,7 +120,7 @@
   line-height: 18px;
 }
 .file-explorer-download-failure > span { flex: 1; min-width: 0; padding-block: 3px; overflow-wrap: anywhere; }
-.file-explorer-download-failure > .shell-icon-button { flex: none; width: 24px; min-height: 24px; }
+.file-explorer-download-failure > .shell-icon-button { flex: none; width: 24px; min-height: 24px; border-radius: var(--r6); }
 @media (max-width: 700px) {
   .shell-button.file-explorer-row, .app-shell[data-compact] .shell-button.file-explorer-row { height: 36px; line-height: 36px; }
   .shell-button.file-explorer-download { width: 36px; height: 36px; opacity: 1; }

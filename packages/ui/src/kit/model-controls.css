@@ -73,7 +73,10 @@
   padding: 4px;
   border: var(--hair) solid var(--line);
   border-radius: var(--desktop-menu-radius);
-  background: var(--surface);
+  --hover: var(--glass-hover);
+  --muted: var(--glass-muted);
+  background: var(--glass);
+  backdrop-filter: var(--glass-blur);
   color: var(--dim);
   box-shadow: var(--desktop-menu-shadow);
   font-size: calc(12px * var(--pf-ui-scale, 1));
@@ -97,7 +100,7 @@
   min-height: 28px;
   padding: 4px 7px;
   border: 0;
-  border-radius: var(--r6);
+  border-radius: var(--r8);
   background: transparent;
   color: inherit;
   font-size: calc(12px * var(--pf-ui-scale, 1));

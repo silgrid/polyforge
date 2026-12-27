@@ -6,15 +6,18 @@ import type { Locator, Page } from '@playwright/test';
 /** pi-web's mist variables as this page's tokens. */
 export const mistTokens = {
   '--canvas': '#ecf3f0', '--surface': '#f4f8f7', '--sub': '#e9f0ee', '--hover': '#e0eae7', '--nav-active': '#d7e4df',
-  '--line': '#afc4ba', '--text': '#202e2b', '--dim': '#455f56', '--muted': '#52685f', '--blue': '#1e6559',
+  '--line-solid': '#afc4ba', '--text': '#202e2b', '--dim': '#455f56', '--muted': '#52685f', '--blue': '#1e6559',
   '--blue-hover': '#174f46', '--blue-bg': '#e0efeb', '--session-subtle': 'rgb(24 65 50 / .04)',
 };
+/** Its divider on a 高清屏 (a phone) and, lighter, on a 普通屏 (this desktop). */
+export const mistLine = { phone: 'rgb(24 70 54 / .2)', desktop: 'rgb(24 70 54 / .14)' };
 export type Token = keyof typeof mistTokens;
 export const rgb = (hex: string) => `rgb(${[1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16)).join(', ')})`;
 export const mist = (token: Token) => rgb(mistTokens[token]);
 
 export const tokens = (page: Page) => page.locator('html').evaluate((root, names) =>
   Object.fromEntries(names.map(name => [name, getComputedStyle(root).getPropertyValue(name).trim()])), Object.keys(mistTokens));
+export const line = (page: Page) => page.locator('html').evaluate(root => getComputedStyle(root).getPropertyValue('--line').trim());
 export const colour = (locator: Locator, property = 'background-color') =>
   locator.first().evaluate((element, name) => getComputedStyle(element).getPropertyValue(name), property);
 export const themeColours = (page: Page) =>

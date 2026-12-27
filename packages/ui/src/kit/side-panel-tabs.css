@@ -37,14 +37,14 @@
 .side-tab-asks { flex: none; min-width: 16px; padding: 0 4px; border-radius: var(--r8); background: var(--red); color: var(--surface);
   font-size: calc(11px * var(--pf-ui-scale, 1)); line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
 .side-tab-select:focus-visible, .side-tabs-head .shell-icon-button:focus-visible { outline-offset: -2px; }
-.shell-button.side-tab-close { align-self: center; width: 20px; min-height: 20px; flex: none; margin-inline-end: 2px; color: var(--dim); }
+.shell-button.side-tab-close { align-self: center; width: 20px; min-height: 20px; border-radius: var(--r6); flex: none; margin-inline-end: 2px; color: var(--dim); }
 .side-tab-close .shell-icon { width: 11px; height: 11px; }
 /* A closable tab shows its × when active, hovered or focused, like an editor tab. */
 @media (hover: hover) {
   .side-tab[data-active='false']:not(:hover, :focus-within) .side-tab-close { opacity: 0; }
 }
 .side-tabs-actions { display: flex; align-items: center; gap: 2px; flex: none; padding-inline-start: 4px; }
-.side-tabs-actions .shell-icon-button { width: 24px; min-height: 24px; }
+.side-tabs-actions .shell-icon-button { width: 24px; min-height: 24px; border-radius: var(--r6); }
 .side-tabs-actions .shell-icon { width: 14px; height: 14px; }
 @media (pointer: coarse) {
   .side-tabs-actions .shell-icon-button { width: 34px; min-height: 34px; }

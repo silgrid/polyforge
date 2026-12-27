@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
-import type { FocusEvent, HTMLAttributes, KeyboardEvent, ReactNode } from 'react';
+import type { CSSProperties, FocusEvent, HTMLAttributes, KeyboardEvent, ReactNode } from 'react';
 import { errorText } from '@polyforge/contract';
 import { Icon } from './ui.tsx';
 import { SettingRowContext } from './layout.tsx';
@@ -583,6 +583,7 @@ export function InlineRange({ value, min, max, step, reset, onChange, id: ownId,
   const off = row.disabled || !instant.enabled || instant.value === undefined;
   return <InstantShell {...row} phase={instant.phase} error={instant.error} errorId={errorId}>
     <input id={id} className="pf-inline-range" type="range" min={min} max={max} step={step} value={shown}
+      style={{ '--at': `${(shown - min) / (max - min) * 100}%` } as CSSProperties}
       aria-label={row.label} aria-valuetext={`${shown} px`} aria-invalid={instant.error ? true : undefined}
       aria-describedby={describedBy(helpId, instant.error ? errorId : undefined)} disabled={off}
       onChange={event => settle(Number(event.target.value), rangeRest)} />

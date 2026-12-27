@@ -99,14 +99,14 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     await thread(page).locator('.session-process-toggle').first().click();
     const card = thread(page).locator('details.session-tool').first();
     expect(await style(card, 'border-top-color')).toBe('rgba(34, 197, 94, 0.25)');
-    expect(await style(card, 'border-radius')).toBe('7px');
+    expect(await style(card, 'border-radius')).toBe('12px');
     expect(await style(card.locator('summary'), 'background-color')).toBe('rgba(0, 0, 0, 0)');
     expect(Math.round((await card.locator('summary').boundingBox())!.height)).toBeLessThanOrEqual(32 * screen.scale);
     await thread(page).locator('.session-process-toggle').first().click();
 
     const table = thread(page).locator('.session-markdown-table').first();
     expect(await style(table.locator('th').first(), 'background-color')).toBe('rgb(245, 245, 246)');
-    expect(await style(table.locator('th').first(), 'font-weight')).toBe('650');
+    expect(await style(table.locator('th').first(), 'font-weight')).toBe('600');
     const cell = table.locator('td').first();
     expect(await style(cell, 'padding')).toBe('6px 10px');
     expect(await style(cell, 'border-right-width')).toBe('0px');

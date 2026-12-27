@@ -185,7 +185,7 @@ test('the drawer\'s rows: the pages in one row, sessions and workspaces 36 px, s
   const css = (locator: Locator, inner: string, name: string) =>
     locator.evaluate((element, [selector, property]) => getComputedStyle(element.querySelector(selector!)!).getPropertyValue(property!), [inner, name]);
   expect(await css(workspace, '.shell-workspace-name', 'font-size')).toBe('14px');
-  expect(await css(workspace, '.shell-workspace-name', 'font-weight')).toBe('700');
+  expect(await css(workspace, '.shell-workspace-name', 'font-weight')).toBe('500');
   expect(await css(sessions.first(), '.shell-session-title', 'font-size')).toBe('13px');
   expect(await css(sessions.first(), '.shell-session-title', 'font-weight')).toBe('400');
   // An icon button is 44 px wide.

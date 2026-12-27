@@ -12,7 +12,7 @@
 .team-messages .team-messages-scope .checkbox-select-button { height: calc(var(--shell-tabs-height) - 8px); min-height: 0; padding-block: 0; }
 .team-messages-refresh { flex: none; margin-inline-start: auto; }
 .team-messages > header > .shell-icon-button { flex: none; }
-.team-messages-refresh > .shell-icon-button { width: 24px; min-height: 24px; }
+.team-messages-refresh > .shell-icon-button { width: 24px; min-height: 24px; border-radius: var(--r6); }
 .team-messages-body:not([hidden]) { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .team-messages-note { padding: 8px 12px; color: var(--muted); overflow-wrap: anywhere; }
 .team-messages-columns { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) var(--team-contacts-width); }

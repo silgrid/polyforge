@@ -327,8 +327,8 @@ input:focus-visible { outline-offset: -1px; }
 /* A saved remote row's 「⋯」 menu, repair buttons and local interruption block. */
 .host-more { grid-area: menu; position: relative; z-index: 1; padding: 2px 8px; border: var(--hair) solid var(--line); border-radius: var(--r6); background: none; color: var(--dim); font-size: 13px; line-height: 1.2; }
 .host-more:hover:not(:disabled) { background: var(--hover); }
-.host-menu { position: absolute; right: 8px; top: 32px; z-index: 5; display: grid; min-width: 220px; padding: 4px; border: var(--hair) solid var(--line); border-radius: var(--r8); background: var(--surface); box-shadow: var(--desktop-menu-shadow); }
-.host-menu-item { padding: 5px 8px; border: 0; border-radius: var(--r6); background: none; color: var(--text); font-size: 12px; text-align: start; }
+.host-menu { position: absolute; right: 8px; top: 32px; z-index: 5; display: grid; min-width: 220px; padding: 4px; border: var(--hair) solid var(--line); border-radius: var(--r12); background: var(--surface); box-shadow: var(--desktop-menu-shadow); }
+.host-menu-item { padding: 5px 8px; border: 0; border-radius: var(--r8); background: none; color: var(--text); font-size: 12px; text-align: start; }
 .host-menu-item:hover:not(:disabled) { background: var(--hover); }
 .host-menu-item:disabled { opacity: .55; }
 .host-tools { flex-wrap: wrap; justify-content: flex-end; }
@@ -351,7 +351,7 @@ input:focus-visible { outline-offset: -1px; }
 .row-edit-fix { display: grid; gap: 6px; min-width: 0; }
 .row-edit-command { min-width: 0; margin: 0; padding: 7px 9px; overflow-wrap: anywhere; white-space: pre-wrap; border-radius: var(--r8); background: var(--sub); font: 12px/1.5 var(--pf-font-mono); user-select: all; }
 .row-edit-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.row-edit-copy .button { min-height: 24px; padding: 2px 8px; font-size: 12px; }
+.row-edit-copy .button { min-height: 24px; border-radius: var(--r6); padding: 2px 8px; font-size: 12px; }
 .row-edit-dialog .row-edit-check { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; font-weight: 400; cursor: pointer; }
 .row-edit-dialog .row-edit-check input { width: auto; min-height: 0; }
 .row-edit-hint { margin: 0; color: var(--muted); font-size: 12px; }

@@ -12,7 +12,10 @@
   overflow: auto;
   border: var(--hair) solid var(--line);
   border-radius: var(--desktop-menu-radius);
-  background: var(--surface);
+  --hover: var(--glass-hover);
+  --muted: var(--glass-muted);
+  background: var(--glass);
+  backdrop-filter: var(--glass-blur);
   color: var(--text);
   box-shadow: var(--desktop-menu-shadow);
   font-size: calc(13px * var(--pf-ui-scale, 1));

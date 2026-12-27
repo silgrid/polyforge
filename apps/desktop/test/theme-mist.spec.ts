@@ -2,7 +2,7 @@
 // 设置 → 主题 → 雾青: pi-web's mist (pi-web app/globals.css [data-theme="mist"]) in this page's tokens. It is a light
 // palette, so whatever branches on light or dark (color-scheme, diagrams, code colours, the client apps) takes it as light.
 import { expect, test } from '@playwright/test';
-import { appBridge, checkThemeMenu, chooseTheme, colour, mist, mistTokens, pickTheme, rail, savedTheme, settingsDialog, signIn, themeButton, themeColours, themeSources, tokens } from './theme-mist-fixture.ts';
+import { appBridge, checkThemeMenu, chooseTheme, colour, line, mist, mistLine, mistTokens, pickTheme, rail, savedTheme, settingsDialog, signIn, themeButton, themeColours, themeSources, tokens } from './theme-mist-fixture.ts';
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
@@ -27,6 +27,7 @@ test('设置 → 主题 offers 雾青 after 浅色; it repaints the page in pi-w
   await expect(settings).toHaveAttribute('data-theme', 'mist');
   expect(await html.evaluate(root => [root.style.colorScheme, getComputedStyle(root).colorScheme])).toEqual(['light', 'light']);
   expect(await tokens(page)).toEqual(mistTokens);
+  expect(await line(page)).toBe(mistLine.desktop);
   // 设置 itself: its pane, its category list, the current category (its blue over the list's), the picked segment.
   expect(await colour(settings)).toBe(mist('--surface'));
   expect(await colour(settings.locator('.pf-settings-categories'))).toBe(mist('--sub'));
@@ -41,7 +42,7 @@ test('设置 → 主题 offers 雾青 after 浅色; it repaints the page in pi-w
   expect(await colour(page.locator('.shell-topbar'))).toBe(mist('--sub'));
   expect(await colour(page.locator('.shell-main'))).toBe(mist('--surface'));
   expect(await colour(page.locator('.app-shell'), 'color')).toBe(mist('--text'));
-  expect(await colour(page.locator('.shell-topbar'), 'border-bottom-color')).toBe(mist('--line'));
+  expect(await colour(page.locator('.shell-topbar'), 'border-bottom-color')).toBe('rgba(24, 70, 54, 0.14)');
   // The toolbar's theme button names the choice; the browser's bars take mist's surface.
   await expect(themeButton(page)).toHaveAccessibleName('主题：雾青');
   expect(await themeColours(page)).toEqual(['#f4f8f7', '#f4f8f7']);
@@ -61,12 +62,14 @@ test('设置 → 主题 offers 雾青 after 浅色; it repaints the page in pi-w
   // Back to 浅色 and 深色: their own tokens again.
   await settings.getByRole('radio', { name: '浅色', exact: true }).check();
   await expect(html).toHaveAttribute('data-theme', 'light');
-  expect(await tokens(page)).toMatchObject({ '--canvas': '#f7f7f8', '--surface': '#fff', '--blue': '#245bce', '--line': '#dddddf' });
+  expect(await tokens(page)).toMatchObject({ '--canvas': '#f7f7f8', '--surface': '#fff', '--blue': '#245bce', '--line-solid': '#dddddf' });
+  expect(await line(page)).toBe('rgb(20 22 30 / .09)');
   expect(await colour(settings)).toBe('rgb(255, 255, 255)');
   await settings.getByRole('radio', { name: '深色', exact: true }).check();
   await expect(html).toHaveAttribute('data-theme', 'dark');
   expect(await html.evaluate(root => getComputedStyle(root).colorScheme)).toBe('dark');
-  expect(await tokens(page)).toMatchObject({ '--canvas': '#1e1e20', '--surface': '#1a1a1c', '--blue': '#a4c2f4', '--line': '#3b3b40' });
+  expect(await tokens(page)).toMatchObject({ '--canvas': '#1e1e20', '--surface': '#1a1a1c', '--blue': '#a4c2f4', '--line-solid': '#3b3b40' });
+  expect(await line(page)).toBe('rgb(255 255 255 / .09)');
   expect(await themeColours(page)).toEqual(['#1a1a1c', '#1a1a1c']);
   await expect.poll(() => themeSources(page)).toEqual(['light #ecf3f0', 'light #f7f7f8', 'dark #1e1e20']);
   await expect.poll(() => savedTheme(page)).toBe('dark');

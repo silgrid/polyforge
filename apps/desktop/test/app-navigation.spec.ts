@@ -421,7 +421,7 @@ test('the UI font size scales the interface text but not the conversation, and e
   const title = (at: Page) => rail(at).locator('.shell-session-title').first();
   const meta = rail(page).locator('.shell-session-meta').first();
   const body = (at: Page) => at.locator('.conversation-pane .session-message[data-role="assistant"] .session-message-body').first();
-  // The current row's title (Pi 历史, opened above) is semibold where the screen allows it; its time line 11px regular
+  // The current row's title (Pi 历史, opened above) is of medium weight where the screen allows it; its time line 11px regular
   // at the design's 12, so 11 × 13/12 here.
   await expect.poll(() => type(title(page))).toBe('13px 400');
   await expect.poll(() => type(meta)).toBe('11.9167px 400');
@@ -454,18 +454,18 @@ test('the UI font size scales the interface text but not the conversation, and e
   };
   await screen(2);
   await expect(slider).toHaveValue('12');
-  await expect.poll(() => type(title(page))).toBe('12px 600');
+  await expect.poll(() => type(title(page))).toBe('12px 500');
   await expect.poll(() => type(meta)).toBe('11px 400');
   await slider.press('Home');
   await expect(slider).toHaveValue('11');
-  await expect.poll(() => type(title(page))).toBe('11px 600');
+  await expect.poll(() => type(title(page))).toBe('11px 500');
   await expect.poll(() => savedState(page)).toMatchObject({ uiFontSizeStandard: '15', uiFontSizeHighDpi: '11' });
   await screen(1);
   await expect(slider).toHaveValue('15');
   await expect.poll(() => type(title(page))).toBe('15px 400');
 
   // A browser on a 高清屏 (device scale 2) and one on a 普通屏 (1) each get their own value back from the host.
-  for (const [deviceScaleFactor, expected] of [[2, '11px 600'], [1, '15px 400']] as const) {
+  for (const [deviceScaleFactor, expected] of [[2, '11px 500'], [1, '15px 400']] as const) {
     const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 980 }, deviceScaleFactor });
     try {
       const next = await context.newPage();

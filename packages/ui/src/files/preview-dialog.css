@@ -57,7 +57,10 @@
   border: var(--hair) solid var(--line);
   border-radius: var(--desktop-menu-radius);
   color: var(--text);
-  background: var(--surface);
+  --hover: var(--glass-hover);
+  --muted: var(--glass-muted);
+  background: var(--glass);
+  backdrop-filter: var(--glass-blur);
   box-shadow: var(--desktop-menu-shadow);
 }
 .ports-popover-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 6px 4px 4px 8px; }
@@ -69,7 +72,8 @@
   min-width: 18px;
   margin-inline-start: auto;
   padding: 0 5px;
-  border-radius: var(--r12);
+  border-radius: 999px;
+  corner-shape: round;
   color: var(--muted);
   background: var(--hover);
   font-size: calc(11px * var(--pf-ui-scale, 1));

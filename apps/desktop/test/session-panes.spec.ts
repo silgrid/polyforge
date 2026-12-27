@@ -394,8 +394,8 @@ test('a split\'s divider is the panes\' own background with its one line: the tu
     const content = await colour(left.locator('.session-view'));
     expect(await colour(right.locator('.session-view'))).toBe(content);
     expect(await colour(columns)).toBe(content);
-    // Only the line in its middle stays, a pixel of the theme's line colour.
-    expect(await colour(columns, '::after')).toBe(await token('--line'));
+    // Only the line in its middle stays, a pixel of the theme's solid line colour.
+    expect(await colour(columns, '::after')).toBe(await token('--line-solid'));
     expect(await columns.evaluate(node => getComputedStyle(node, '::after').width)).toBe('1px');
   }
   // Hover still turns the line blue; the handle keeps its width and cursor.

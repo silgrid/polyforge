@@ -3,7 +3,7 @@
 // app hears it as light with its canvas, for the colour behind its system bars.
 import { expect, test } from '@playwright/test';
 import { androidShim } from './android-shim.ts';
-import { colour, mist, mistTokens, pickTheme, savedTheme, settingsDialog, signIn, themeColours, tokens } from './theme-mist-fixture.ts';
+import { colour, line, mist, mistLine, mistTokens, pickTheme, savedTheme, settingsDialog, signIn, themeColours, tokens } from './theme-mist-fixture.ts';
 
 test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
@@ -18,6 +18,7 @@ test('on a phone 雾青 sits beside the other swatches and repaints the page; a 
   const html = page.locator('html');
   await expect(html).toHaveAttribute('data-theme', 'mist');
   expect(await tokens(page)).toEqual(mistTokens);
+  expect(await line(page)).toBe(mistLine.phone);
   expect(await colour(settings)).toBe(mist('--surface'));
   // One row of four swatches, each inside its label and the row inside 设置's content.
   const layout = await theme.evaluate(group => ({

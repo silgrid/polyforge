@@ -74,8 +74,8 @@ test('a desktop\'s session rows are 44 px, 2 px apart, its workspace rows 36 px,
     locator.evaluate((element, inner) => getComputedStyle(element.querySelector(inner) ?? element).fontWeight, selector);
   const css = (locator: typeof workspace, selector: string, name: string) =>
     locator.evaluate((element, [inner, property]) => getComputedStyle(element.querySelector(inner!) ?? element).getPropertyValue(property!), [selector, name]);
-  // This window is a 普通屏 (device scale 1): bold shows as 600 there, the regular weight as 400 (ui-type.spec.ts).
-  expect(await weight(workspace, '.shell-workspace-name')).toBe('600');
+  // This window is a 普通屏 (device scale 1): bold shows as 500 there, the regular weight as 400 (ui-type.spec.ts).
+  expect(await weight(workspace, '.shell-workspace-name')).toBe('500');
   // Sizes at the design's 12 for a title: the name 13, the time line 11 (the 界面字号 scales all three alike).
   const session = rail(page).locator('.shell-session-row').first();
   const size = async (locator: typeof workspace, selector: string) => parseFloat(await css(locator, selector, 'font-size'));
@@ -98,8 +98,8 @@ test('a desktop\'s session rows are 44 px, 2 px apart, its workspace rows 36 px,
 
 // A sidebar row lights up as one: under the pointer or with keyboard focus anywhere in it, the whole row — its count, 「⋯」
 // and 「+」 too — takes --nav-hover, and the 「⋯」 or 「+」 under the pointer adds --nav-hover-layer of its own. Both are
-// theme tokens, the row's further from the rail than a control's --hover, in the light and the dark theme alike.
-test('a sidebar row lights up whole under the pointer or keyboard focus, its 「⋯」 and 「+」 a layer above, deeper than a control\'s hover', async ({ page }) => {
+// theme tokens, the row's short of the current row's --nav-active, in the light and the dark theme alike.
+test('a sidebar row lights up whole under the pointer or keyboard focus, short of the current row, its 「⋯」 and 「+」 a layer above', async ({ page }) => {
   test.setTimeout(60_000);
   const clear = 'rgba(0, 0, 0, 0)';
   const bg = (locator: ReturnType<Page['locator']>) => locator.evaluate(element => getComputedStyle(element).backgroundColor);
@@ -118,8 +118,9 @@ test('a sidebar row lights up whole under the pointer or keyboard focus, its 「
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await expect(page.locator('html')).toHaveAttribute('data-theme', scheme);
-    const [row, layer, hover, sub] = await Promise.all(['--nav-hover', '--nav-hover-layer', '--hover', '--sub'].map(token));
-    expect(distance(row, sub), scheme).toBeGreaterThan(distance(hover, sub));
+    const [row, layer, active, sub] = await Promise.all(['--nav-hover', '--nav-hover-layer', '--nav-active', '--sub'].map(token));
+    expect(distance(row, sub), scheme).toBeGreaterThan(0);
+    expect(distance(row, sub), scheme).toBeLessThan(distance(active, sub));
     expect(layer, scheme).not.toBe(clear);
 
     const head = rail(page).locator('.shell-directory-head').filter({ has: page.locator('summary[aria-label="work 工作空间菜单"]') });

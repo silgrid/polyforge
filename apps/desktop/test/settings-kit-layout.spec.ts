@@ -361,9 +361,9 @@ test('advanced folds by default, opens and closes, and states how many settings 
 
 test('cards and help bubbles follow the light, dark and mist theme tokens', async ({ page }) => {
   const expected = {
-    light: { surface: 'rgb(255, 255, 255)', text: 'rgb(36, 36, 40)', line: 'rgb(221, 221, 223)' },
-    dark: { surface: 'rgb(26, 26, 28)', text: 'rgb(232, 232, 235)', line: 'rgb(59, 59, 64)' },
-    mist: { surface: 'rgb(244, 248, 247)', text: 'rgb(32, 46, 43)', line: 'rgb(175, 196, 186)' },
+    light: { surface: 'rgb(255, 255, 255)', text: 'rgb(36, 36, 40)', line: 'rgba(20, 22, 30, 0.13)' },
+    dark: { surface: 'rgb(26, 26, 28)', text: 'rgb(232, 232, 235)', line: 'rgba(255, 255, 255, 0.14)' },
+    mist: { surface: 'rgb(244, 248, 247)', text: 'rgb(32, 46, 43)', line: 'rgba(24, 70, 54, 0.22)' },
   } as const;
   for (const theme of ['light', 'dark', 'mist'] as const) {
     await mount(page, `shell(<PageBody>

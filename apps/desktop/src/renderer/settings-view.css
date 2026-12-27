@@ -37,7 +37,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   background: var(--surface);
 }
 .pf-settings :where(select) { line-height: normal; min-height: calc(28px * var(--pf-ui-scale, 1)); }
-.pf-settings :where(.pf-settings-content) select { background-color: var(--sub); box-shadow: 0 0 2px rgb(0 0 0 / .12); }
+.pf-settings :where(.pf-settings-content) select { background-color: var(--sub); }
 .pf-settings :where(button, input, select):disabled { cursor: not-allowed; opacity: .62; }
 .pf-settings .pf-inline-field { padding-block: 6px; }
 .pf-settings .pf-inline-field label { display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: center; }
@@ -172,6 +172,8 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-theme-swatch[data-swatch='dark'] { --swatch-bg: #25282e; --swatch-window: #353941; --swatch-detail: #747d8b; --swatch-accent: #7b9ed8; }
 /* 跟随系统: the light swatch with its lower right half dark. */
 .pf-settings-theme-swatch[data-swatch='system'] { background: linear-gradient(135deg, #edeff3 50%, #25282e 50%); }
+/* Their fill lies under the frame, so its line is a solid grey rather than the see-through --line. */
+.pf-settings-theme-swatch, .pf-terminal-theme-preview { --line: color-mix(in srgb, var(--text) 13%, var(--surface)); }
 .pf-settings-theme-swatch { display: grid; padding: 8px; aspect-ratio: 1.65; border: 2px solid var(--line); border-radius: var(--r12); background: var(--swatch-bg); }
 .pf-settings-theme-swatch > span { display: grid; align-content: center; gap: 4px; border-radius: var(--r8); padding: 6px 7px 6px 26%; background: linear-gradient(90deg, var(--swatch-detail) 17%, var(--swatch-window) 17%); }
 .pf-settings-theme-swatch i { width: 58%; height: 5px; border-radius: var(--r4); background: var(--swatch-detail); }
@@ -209,7 +211,8 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   margin: 0;
   padding: 2px;
   border: 1px solid var(--muted);
-  border-radius: var(--r12);
+  border-radius: 999px;
+  corner-shape: round;
   background: var(--hover);
   color: var(--muted);
 }
@@ -222,7 +225,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 }
 .pf-settings-tile { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: var(--r8); background: var(--blue-bg); color: var(--blue); }
 .pf-settings-tile[data-tone='neutral'] { background: var(--hover); color: var(--dim); }
-.pf-settings-badge { display: inline-block; flex: none; white-space: nowrap; border-radius: var(--r8); padding: 2px 7px; color: var(--muted); background: var(--sub); font-size: calc(11px * var(--pf-ui-scale, 1)); }
+.pf-settings-badge { display: inline-block; flex: none; white-space: nowrap; border-radius: var(--r4); padding: 2px 7px; color: var(--muted); background: var(--sub); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .pf-settings-badge[data-tone='blue'] { color: var(--blue); background: var(--blue-bg); }
 .pf-settings-badge[data-tone='green'] { color: var(--green); background: var(--green-bg); }
 .pf-settings-badge[data-tone='amber'] { color: var(--amber); background: var(--amber-bg); }
@@ -496,7 +499,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   line-height: 1.35;
 }
 .pf-settings .pf-set-group-actions { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
-.pf-settings .pf-set-card { border: var(--hair) solid var(--line); border-radius: var(--r12); background: var(--surface); }
+.pf-settings .pf-set-card { border: var(--hair) solid var(--line-box); border-radius: var(--r12); background: var(--surface); }
 .pf-settings .pf-set-row { display: flex; align-items: center; gap: 16px; min-height: 46px; padding: 7px 16px; }
 .pf-settings .pf-set-row + .pf-set-row,
 .pf-settings .pf-set-row + .pf-set-block,

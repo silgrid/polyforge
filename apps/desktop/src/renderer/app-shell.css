@@ -47,7 +47,7 @@
   padding: 4px 6px;
   min-height: 28px;
   border: 0;
-  border-radius: var(--r6);
+  border-radius: var(--r8);
   background: transparent;
   color: inherit;
   font-size: calc(12px * var(--pf-ui-scale, 1));
@@ -137,7 +137,7 @@
   gap: 4px;
   margin: 4px 0;
   padding-inline: 6px;
-  border: var(--hair) solid var(--line);
+  border: var(--hair) solid var(--line-box);
   border-radius: var(--r6);
   color: var(--muted);
 }
@@ -174,7 +174,7 @@
 /* 对话 reads as a section title, as 工作空间 does (its type is with .shell-section-toggle); its rows keep the group indent. */
 /* A session row (SessionRows.tsx, after pi-web's session list): a status before the title, the latest message's time under
    it, and the 「⋯」 at its end. The item carries the row's background, so the menu shares it. */
-.shell-session-item { position: relative; display: flex; align-items: center; min-width: 0; border-radius: var(--r6); }
+.shell-session-item { position: relative; display: flex; align-items: center; min-width: 0; border-radius: var(--r8); }
 .shell-session-item[data-current] { background: var(--nav-active); }
 .shell-session-row { flex: 1 1 auto; width: 100%; min-width: 0; align-items: flex-start; gap: 6px; color: var(--muted); font-weight: 400; }
 .shell-session-row[aria-current] { color: var(--text); }
@@ -232,7 +232,8 @@
    the pointer is anywhere on it, focus is visible in it or its menu is open, so its count, 「⋯」 and 「+」 are inside the
    highlight. Its main button draws no hover of its own (it would show as a patch in the row); the 「⋯」, 「+」 and other
    small buttons add a layer over the row. The current session keeps its --nav-active. */
-.shell-rail :is(.shell-projects-heading, .shell-directory-head, .shell-deleted-row) { border-radius: var(--r6); }
+.shell-rail :is(.shell-projects-heading, .shell-directory-head, .shell-deleted-row) { border-radius: var(--r8); }
+.shell-rail :is(.shell-projects-heading, .shell-directory-head, .shell-session-item) :is(.shell-icon-button, summary) { border-radius: var(--r6); }
 .shell-rail :is(.shell-projects-heading, .shell-directory-head, .shell-deleted-row, .shell-session-item:not([data-current])):is(
   :hover, :has(:focus-visible), :has(> .shell-group-menu[open])) { background: var(--nav-hover); }
 .shell-rail :is(.shell-section-toggle, .shell-directory-toggle, .shell-session-row):hover:not(:disabled) { background: transparent; }
@@ -253,7 +254,8 @@
 .shell-group-popover {
   position: absolute; z-index: 3; inset-block-start: calc(100% + 3px); inset-inline-end: 0;
   display: grid; gap: 1px; min-width: 120px; padding: 4px;
-  border: var(--hair) solid var(--line); border-radius: var(--desktop-menu-radius); background: var(--surface); box-shadow: var(--desktop-menu-shadow);
+  --hover: var(--glass-hover); --muted: var(--glass-muted);
+  border: var(--hair) solid var(--line); border-radius: var(--desktop-menu-radius); background: var(--glass); backdrop-filter: var(--glass-blur); box-shadow: var(--desktop-menu-shadow);
 }
 .shell-group-popover .shell-button { width: 100%; padding: 4px 7px; }
 .shell-group-popover [role='menuitemcheckbox'] { justify-content: space-between; }
@@ -286,7 +288,7 @@
   .app-shell[data-compact] .shell-session-text { gap: 2px; line-height: 1.25; }
 }
 /* 已归档 (pi-web's archive footer and view): a count under the list opens it in the list's place, 返回 closes it. */
-.shell-archive-toggle { flex: none; min-height: 26px; margin-top: 4px; border-top: var(--hair) solid var(--line); border-radius: 0; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
+.shell-archive-toggle { flex: none; min-height: 26px; margin-top: 4px; border-top: var(--hair) solid var(--line-soft); border-radius: 0; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .shell-archive-toggle .shell-icon { width: 12px; height: 12px; }
 .shell-archive-head { display: flex; align-items: center; gap: 4px; padding-bottom: 3px; border-bottom: var(--hair) solid var(--line); }
 .shell-archive-head .shell-section-heading { margin-inline-start: auto; }
@@ -297,7 +299,7 @@
   padding-top: 6px; border-top: var(--hair) solid var(--line); }
 .shell-rail-footer .shell-preview-nav { position: relative; }
 .shell-rail-footer .shell-preview-count { position: absolute; inset-block-start: calc(50% - 13px); inset-inline-start: calc(50% + 1px);
-  min-width: 15px; height: 15px; margin: 0; padding: 0 3px; border-radius: var(--r8); box-shadow: 0 0 0 1.5px var(--sub);
+  min-width: 15px; height: 15px; margin: 0; padding: 0 3px; box-shadow: 0 0 0 1.5px var(--sub);
   font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1))); line-height: 15px; }
 /* A phone's foot icons, whatever its pointer. */
 .app-shell[data-phone] .shell-rail-footer .shell-icon-button { width: 44px; min-height: 40px; }
@@ -342,7 +344,8 @@
 .shell-fold-card > .shell-icon-button .shell-icon { width: 16px; height: 16px; }
 .shell-flyout { position: fixed; z-index: 20; left: calc(var(--shell-rail-width) + 4px); width: 264px; max-height: calc(100dvh - 16px);
   overflow: auto; padding: 4px 6px 6px; border: var(--hair) solid var(--line); border-radius: var(--desktop-menu-radius);
-  background: var(--sub); box-shadow: var(--desktop-menu-shadow); line-height: 1.55; }
+  background: var(--glass); backdrop-filter: var(--glass-blur); box-shadow: var(--desktop-menu-shadow); line-height: 1.55;
+  --hover: var(--glass-hover); --muted: var(--glass-muted); --nav-hover: var(--glass-hover); }
 .shell-flyout-head { display: flex; align-items: center; gap: 1px; min-height: 28px; padding-inline-start: 6px; color: var(--muted);
   font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); }
 .shell-flyout-head > span { flex: 1; }
@@ -371,7 +374,6 @@
 .shell-station-menu { position: relative; min-width: 0; max-width: 46%; }
 .shell-station-menu summary { list-style: none; }
 .shell-station-menu summary::-webkit-details-marker { display: none; }
-.shell-station-menu summary { border-radius: var(--r8); }
 .shell-station-menu summary span { max-width: 155px; }
 .shell-station-menu[open] summary { background: var(--hover); }
 .shell-station-popover {
@@ -385,7 +387,10 @@
   overscroll-behavior: contain;
   border: var(--hair) solid var(--line);
   border-radius: var(--desktop-menu-radius);
-  background: var(--surface);
+  --hover: var(--glass-hover);
+  --muted: var(--glass-muted);
+  background: var(--glass);
+  backdrop-filter: var(--glass-blur);
   box-shadow: var(--desktop-menu-shadow);
   font-size: calc(12px * var(--pf-ui-scale, 1));
 }
@@ -400,7 +405,6 @@
 .shell-station-footer:not(:first-child) { border-top: var(--hair) solid var(--line); margin-top: 3px; padding-top: 3px; }
 .shell-top-tools { display: flex; align-items: center; flex: none; gap: 4px; margin-inline-start: auto; }
 .shell-top-tools .shell-icon { width: 16px; height: 16px; }
-.shell-top-tools .shell-button { border-radius: var(--r8); }
 .shell-top-tools .shell-side-tool { width: 34px; height: 34px; border: var(--hair) solid transparent; }
 /* The theme menu (ThemeMenu.tsx): below its button, right-aligned; each choice its icon, its name and the current one's ✓. */
 .shell-theme-menu { position: relative; display: flex; }
@@ -411,7 +415,7 @@
 .shell-theme-popover .shell-icon:last-child:not(:first-child) { width: 13px; height: 13px; }
 .shell-side-tool[aria-expanded='true'] { color: var(--blue); border-color: var(--line); background: var(--nav-active); }
 .shell-side-tool:has(:is(.shell-tool-count, .shell-tool-attention-count)) { position: relative; }
-.shell-tool-count { position: absolute; inset: auto -4px -4px auto; min-width: 14px; height: 14px; padding-inline: 2px; border-radius: var(--r12);
+.shell-tool-count { position: absolute; inset: auto -4px -4px auto; min-width: 14px; height: 14px; padding-inline: 2px; border-radius: 999px; corner-shape: round;
   background: var(--blue-bg); color: var(--blue); font-size: max(var(--pf-ui-min-font, 0px), calc(9px * var(--pf-ui-scale, 1))); font-weight: var(--pf-ui-medium); line-height: 14px; text-align: center; }
 .shell-mobile-nav, .shell-nav-scrim { display: none; }
 
@@ -432,7 +436,7 @@
 /* The panel's own head only (a direct child): headers and dialogs inside a panel keep their own styles. */
 /* The files panel's split (file-ide.css in file-explorer.css) puts its tab header beside the tree. */
 :is(.shell-sidepanel, .file-ide-main) > header { display: flex; flex: none; justify-content: space-between; align-items: center; height: var(--shell-tabs-height); min-height: 0; padding-inline: 8px 4px; border-bottom: var(--hair) solid var(--line); background: var(--sub); }
-.shell-sidepanel > header > .shell-icon-button { width: 24px; min-height: 24px; }
+.shell-sidepanel > header > .shell-icon-button { width: 24px; min-height: 24px; border-radius: var(--r6); }
 .shell-sidepanel > header h2 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .shell-panel-empty { display: flex; gap: 9px; align-items: center; padding: 10px; color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 /* A page or panel still fetching its code (lazy-view.tsx): its stand-in's head (the panel's ×) and its load state. */
@@ -566,6 +570,6 @@
 }
 /* What waits for the owner on the 运行态 button: 卡住了，等你, and in the queue what is to be confirmed or did not start; a red count
    at the top right (the running one is at the bottom right), only 1 px over the edge: a phone's window cuts what is higher. */
-.shell-tool-attention-count { position: absolute; inset: -1px -5px auto auto; min-width: 14px; height: 14px; padding-inline: 3px; border-radius: var(--r12);
+.shell-tool-attention-count { position: absolute; inset: -1px -5px auto auto; min-width: 14px; height: 14px; padding-inline: 3px; border-radius: 999px; corner-shape: round;
   background: var(--red); color: var(--surface); font-size: max(var(--pf-ui-min-font, 0px), calc(9px * var(--pf-ui-scale, 1))); font-weight: var(--pf-ui-medium);
   line-height: 14px; text-align: center; box-shadow: 0 0 0 2px var(--surface); }

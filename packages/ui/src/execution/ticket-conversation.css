@@ -43,7 +43,7 @@
 .run-conv-bones > i:nth-child(3) { width: 56%; }
 @media (prefers-reduced-motion: reduce) { .run-conv-wait > i { animation: none; } }
 /* Stands where the session's composer will: it takes nothing. */
-.run-conv-composer { display: flex; flex: none; align-items: center; gap: 6px; margin: 0 12px 12px; padding: 5px 6px 5px 12px; border: var(--hair) solid var(--line);
+.run-conv-composer { display: flex; flex: none; align-items: center; gap: 6px; margin: 0 12px 12px; padding: 5px 6px 5px 12px; border: var(--hair) solid var(--line-box);
   border-radius: var(--r12); background: var(--sub); }
 .run-conv-composer > textarea { flex: 1; min-width: 0; height: 32px; padding: 6px 0; border: 0; background: none; color: inherit; font: inherit; resize: none; }
 .run-conv-composer > textarea::placeholder { color: var(--muted); opacity: 1; }

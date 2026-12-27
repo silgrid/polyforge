@@ -96,7 +96,7 @@ export async function expectApart(auth: Locator, rows: string[]) {
     return { borderTopWidth, borderTopColor, borderRadius, backgroundColor };
   });
   expect(await look(interval)).toEqual(await look(list));
-  expect(await look(list)).toMatchObject({ borderTopWidth: '1px', borderRadius: '10px' });
+  expect(await look(list)).toMatchObject({ borderTopWidth: '1px', borderRadius: '12px' });
   expect(await look(auth.locator('> .pf-set-card')), 'no card around the two').toMatchObject({ borderTopWidth: '0px', backgroundColor: 'rgba(0, 0, 0, 0)' });
   const [upper, lower] = [(await list.boundingBox())!, (await interval.boundingBox())!];
   expect([lower.x, lower.width]).toEqual([upper.x, upper.width]);

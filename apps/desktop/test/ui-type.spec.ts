@@ -2,8 +2,9 @@
 // The interface type on a 普通屏 (small medium-weight text blurs on a 2K screen at 1x). Every visible text
 // outside the conversation's, in the shell, its side panels, its pages and every 设置 page, is read twice on one page:
 // at device scale 2 (a 高清屏: the design) and 1 (a 普通屏), with 界面字号 at the design's 12 on both. On the 普通屏 a
-// text of 13px or less drawn at 500–650 takes 400, one at 700 or more takes 600, larger text keeps its weight, and no
-// text is under 11px. The pull-to-refresh note (pull-refresh.css) only shows under a finger, so on a phone's 高清屏.
+// text of 13px or less drawn at 500–650 takes 400, a title (--pf-ui-bold) keeps 500, larger text keeps its weight, and no
+// text is under 11px. No text is over 500 on either: the two weights are the same there, so the 高清屏's reading is taken
+// with the titles set to 700 to tell them apart. The pull-to-refresh note (pull-refresh.css) only shows under a finger, so on a phone's 高清屏.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { goToSettings, pickSettings } from './settings-nav.ts';
@@ -36,7 +37,7 @@ const texts = (page: Page) => page.evaluate(() => {
 
 test.use({ viewport: { width: 1440, height: 980 } });
 
-test('on a 普通屏 small interface text takes the regular weight, its bold titles semibold, and none is under 11px', async ({ page, request }) => {
+test('on a 普通屏 small interface text takes the regular weight, its titles 500, none is over 500 or under 11px', async ({ page, request }) => {
   test.setTimeout(120_000);
   expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack', clientState: { uiFontSizeStandard: '12' } } })).ok()).toBe(true);
   await page.goto('/');
@@ -51,7 +52,13 @@ test('on a 普通屏 small interface text takes the regular weight, its bold tit
   const views: string[] = [];
   const check = async (view: string) => {
     await screen(2);
+    for (const { key, size, weight, text } of await texts(page)) {
+      if (weight > 500) problems.push(`${view}: ${key.split('>').slice(-2).join('>')} "${text}" ${size}px/${weight} on a 高清屏`);
+    }
+    const titles = (weight: string) => page.evaluate(value => document.documentElement.style.setProperty('--pf-ui-bold', value), weight);
+    await titles('700');
     const design = await texts(page);
+    await titles('');
     await screen(1);
     const shown = new Map((await texts(page)).map(text => [text.key, text]));
     views.push(view);
@@ -59,7 +66,7 @@ test('on a 普通屏 small interface text takes the regular weight, its bold tit
       const normal = shown.get(key);
       if (!normal) continue;
       const small = size <= 13;
-      const expected = !small ? weight : weight >= 700 ? 600 : weight >= 500 && weight <= 650 ? 400 : weight;
+      const expected = weight >= 700 ? 500 : !small ? weight : weight >= 500 && weight <= 650 ? 400 : weight;
       if (normal.weight !== expected || normal.size < 11) {
         problems.push(`${view}: ${key.split('>').slice(-2).join('>')} "${text}" ${size}px/${weight} → ${normal.size}px/${normal.weight}`);
       }

@@ -48,7 +48,7 @@
 :is(.pf-settings, .pf-inline-scope) .pf-inline-input[aria-invalid='true'] { border-color: var(--red); }
 :is(.pf-settings, .pf-inline-scope) .pf-inline[aria-busy='true'] .pf-inline-input { color: var(--muted); }
 :is(.pf-settings, .pf-inline-scope) .pf-inline-select { min-width: 0; max-width: 100%; }
-/* InlineRange: the slider, its value in px (one width, so the slider does not move as it changes) and ↺. */
+/* InlineRange: the slider (blue up to its value, --at), its value in px (one width, so the slider does not move as it changes) and ↺. */
 :is(.pf-settings, .pf-inline-scope) .pf-inline-range {
   width: clamp(120px, 30vw, 200px);
   min-height: 24px;
@@ -56,8 +56,25 @@
   padding: 0;
   border: 0;
   background: none;
-  accent-color: var(--blue);
+  appearance: none;
 }
+.pf-inline-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  corner-shape: round;
+  background: linear-gradient(to right, var(--blue) var(--at), color-mix(in srgb, var(--text) 16%, transparent) 0);
+}
+.pf-inline-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -7px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--knob);
+  box-shadow: 0 0 0 var(--hair) var(--line-box), 0 1px 3px rgb(0 0 0 / .2);
+}
+.pf-inline-range:active::-webkit-slider-thumb { background: color-mix(in srgb, var(--knob) 92%, #000); }
 .pf-inline-range-value { min-width: 4.5em; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-variant-numeric: tabular-nums; text-align: end; }
 
 .pf-inline-status { display: inline-flex; flex: none; align-items: center; gap: 6px; min-height: 20px; }
@@ -108,9 +125,11 @@
 .pf-inline-segments input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
 .pf-inline-segments > :is(label:has(input:focus-visible), button:focus-visible) { outline: 2px solid var(--blue); outline-offset: -2px; }
 /* A grey pill with the choice raised: a desktop's settings, and the tabs of a panel's head (`data-raised`). */
-.pf-inline-segments:is(.pf-settings:not([data-phone]) *, [data-raised]) { gap: 0; padding: 2px; border: 0; border-radius: var(--r12); background: var(--hover); }
-.pf-inline-segments:is(.pf-settings:not([data-phone]) *, [data-raised]) > * { min-height: 26px; border: 0; border-radius: var(--r8); color: var(--muted); }
-.pf-inline-segments:is(.pf-settings:not([data-phone]) *, [data-raised]) > :is([data-checked], [aria-selected='true']) { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / .13); }
+.pf-inline-segments:is(.pf-settings:not([data-phone]) *, [data-raised]) { gap: 0; padding: 2px; border: 0; border-radius: var(--r8); background: var(--hover); }
+.pf-inline-segments:is(.pf-settings:not([data-phone]) *, [data-raised]) > * { min-height: 26px; border: 0; border-radius: var(--r6); color: var(--muted); }
+.pf-inline-segments:is(.pf-settings:not([data-phone]) *, [data-raised]) > :is([data-checked], [aria-selected='true']) { background: var(--surface); color: var(--text); box-shadow: 0 0 0 var(--hair) var(--line), 0 1px 2px rgb(0 0 0 / .07); }
+[data-theme='dark'] .pf-inline-segments:is(.pf-settings:not([data-phone]) *, [data-raised]) { background: rgb(255 255 255 / .07); }
+[data-theme='dark'] .pf-inline-segments:is(.pf-settings:not([data-phone]) *, [data-raised]) > :is([data-checked], [aria-selected='true']) { background: #4b4b51; }
 /* An InlineRadio given the class pf-settings-row reads as the rows around it: its label on the left, the segments at the
    right, a description under the label, a refusal under both. A floated legend is a grid item rather than the
    fieldset's caption. */
