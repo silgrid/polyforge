@@ -183,7 +183,9 @@ and a step receives only its sanitized dispatch environment and Station
 capability. Interactive sessions, the butler and steps all start on the account
 in use, without copying its login; the shared HOME exposes
 `~/.gemini/AGENTS.md` (edited through the instructions route) and
-`~/.agents/skills` (linked at start) to agy sessions and steps.
+`~/.agents/skills` (linked at start) to agy sessions and steps. Reading the
+model catalog creates a session; once read, the host clears it with
+`agy conversations clean --yes <id>`, and a cleanup that fails is only logged.
 
 The Antigravity policy and registration (`packages/session/src/access/antigravity.ts`,
 `packages/session/src/harness/antigravity.ts`) register `agy acp`, the

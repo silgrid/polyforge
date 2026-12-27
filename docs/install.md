@@ -238,9 +238,10 @@ the registration does not stop pf from taking work for an existing mapping.
   the store if the candidate's AIHub check reports pending schema versions.
   An unrecognized check result stops the upgrade rather than triggering a
   migration. After the operation commits, only the current and previous
-  installed versions are kept: releases older than both and their packages
-  under `releases/.dl` are deleted, while the current and previous versions
-  keep their `.status` and `.lock` files there and lose their `.tar` archives.
+  installed versions are kept: every other release older than the current one
+  and its package under `releases/.dl` are deleted, while the current and
+  previous versions keep their `.status` and `.lock` files there and lose their
+  `.tar` archives.
   Pre-update snapshots under `<state>/aihub/snapshots` are never deleted, and
   a rolled-back, failed or cancelled operation deletes nothing. Every stop
   stops the supervisor and its services and every

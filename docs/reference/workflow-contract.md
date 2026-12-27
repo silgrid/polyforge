@@ -292,11 +292,11 @@ retry pending comments after a disconnect.
 owner's inbox in the same operation — exactly one message per park,
 never a separate send. An owner question sent with `pf msg send --to
 owner` does not park the item. When acting on permission, `--per-owner
-MESSAGE_ID` identifies a formal owner message for this item, step and current
-round; ordinary agent or human mail and another project or dispatch are refused.
-The guard checks the reference, not whether the words waive these particular
-failures. `pf step handoff` creates no private message. The butler must read
-the referenced words. Cancellation requires owner consent.
+MESSAGE_ID` names the owner's message. Only `--done` checks it: anything but
+the owner's formal answer on this item is refused. `--rework` records the ID
+unchecked. Neither judges whether the words waive these particular failures:
+the butler must read the referenced words. `pf step handoff` creates no private
+message. Cancellation requires owner consent.
 
 When the butler's turn ends while the ticket waits for it and nothing is
 running, the host wakes it once with `run.stuck`. If the step, round and state

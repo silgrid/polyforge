@@ -17,9 +17,9 @@ export type PrepareOptions = {
   onStage?: (step: PrepareStage, state: 'running' | 'done' | 'fail', code?: NativeHostErrorCode) => void;
 };
 
-// Each line first checks whether its result is already there, so a rerun after any interruption is safe. The archive
-// stays in .dl/: an ordinary account's root setup copies it from there. The status file is small and its writes are
-// atomic so a poll never sees half a line.
+// Each line first checks whether its result is already there, so a rerun after any interruption is safe. The archive in
+// .dl/ is deleted once the operation commits. The status file is small and its writes are atomic so a poll never sees
+// half a line.
 const prepare = `set -eu
 umask 077
 root=$1 version=$2 digest=$3 location=$4 lock=$5
