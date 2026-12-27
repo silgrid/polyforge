@@ -398,7 +398,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const savePosition = useRef(0);
   // Where the reader left the thread: a taller box pulls scrollTop back before its observer runs.
   const scrolled = useRef(0);
-  const beforePrepend = useRef<{ height: number; top: number } | null>(null);
+  const beforePrepend = useRef<ReadingPosition & { height: number } | null>(null);
   // The streaming row grew since the size observer last ran (followReply).
   const streamGrew = useRef(false);
   useLayoutEffect(() => { notify.current = { onSettled, onActivity, onToolEnd }; }, [onSettled, onActivity, onToolEnd]);
@@ -409,20 +409,23 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   useLayoutEffect(() => {
     const el = thread.current;
     if (!el) return;
-    const anchor = beforePrepend.current;
+    const before = beforePrepend.current;
     const saved = restoring.current;
-    if (anchor) {
-      const added = el.scrollHeight - anchor.height;
-      el.scrollTop = anchor.top + added;
-      scrolled.current += added;
+    // The scrollTop that puts `place`'s message back where it stood, if it is drawn.
+    const topFor = ({ anchor }: ReadingPosition) => {
+      const target = anchor && [...el.querySelectorAll<HTMLElement>('[data-message-key]')].find(item => item.dataset.messageKey === anchor.key);
+      return target && el.scrollTop + target.getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.offset;
+    };
+    if (before) {
+      // By the message being read, as newer rows may be drawn under it at once; with none, by how much taller the thread is.
+      const pulled = scrolled.current - before.top;
+      el.scrollTop = follow.current ? el.scrollHeight : topFor(before) ?? before.top + el.scrollHeight - before.height;
+      scrolled.current = el.scrollTop + pulled;
       beforePrepend.current = null;
     } else if (saved && (!loading || cached)) {
       // Return to the message that was at the top when this tab was last shown.
       restoring.current = undefined;
-      const target = saved.anchor && [...el.querySelectorAll<HTMLElement>('[data-message-key]')]
-        .find(item => item.dataset.messageKey === saved.anchor!.key);
-      if (saved.follow) el.scrollTop = el.scrollHeight;
-      else el.scrollTop = target ? el.scrollTop + target.getBoundingClientRect().top - el.getBoundingClientRect().top - saved.anchor!.offset : saved.top;
+      el.scrollTop = saved.follow ? el.scrollHeight : topFor(saved) ?? saved.top;
       trackTurn.current?.();
     } else if (follow.current) el.scrollTop = el.scrollHeight;
     streamGrew.current = false;
@@ -1255,7 +1258,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
           const joined = joinEarlier(page, historyView, before);
           if (!joined) return false;
           const el = thread.current;
-          if (el) beforePrepend.current = { height: el.scrollHeight, top: el.scrollTop };
+          if (el) beforePrepend.current = { ...readPosition(el, false), height: el.scrollHeight };
           paged = true;
           historyView = joined;
           setHistory(historyView);
@@ -1670,7 +1673,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   // Earlier history loads as the top comes near (pi-web: the sentinel's prefetch, 1.5 viewports ahead).
   useEffect(() => {
     const root = thread.current;
-    if (!olderSentinel || !root) return;
+    if (!olderSentinel || !root || offline) return;
     let near = false;
     const read = () => {
       // An earlier page that arrived but is not drawn yet: these are the old rows' places. This runs again once it is.
@@ -1693,7 +1696,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       root.removeEventListener('scroll', read);
     };
     // `paging` renews the observer when a page read ends, so a sentinel still in reach asks for the next one.
-  }, [olderSentinel, history, paging]);
+  }, [olderSentinel, history, paging, offline]);
 
   async function answer(request: OpenDialog, value: Answer) {
     if (!api.current) throw new Error('会话已切换。');

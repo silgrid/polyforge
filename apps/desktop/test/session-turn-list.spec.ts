@@ -3,7 +3,7 @@
 import { expect as quick, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { emit } from './session-quiet.ts';
-import { atTop, count, expectCurrent, expectJumped, expectRail, id, jumpToUnloaded, labels, marker, markers, message, openList, returnDrawsWhatIsRead, returnKeepsATurnsEnd, rowOf, settle, thread, under } from './turn-list.ts';
+import { atTop, count, expectCurrent, expectJumped, expectRail, id, jumpToUnloaded, labels, leaveAndReturn, marker, markers, message, openList, returnDrawsWhatIsRead, returnKeepsATurnsEnd, returnKeepsThePlaceAsRowsCome, rowOf, settle, thread, under } from './turn-list.ts';
 import { rail } from './turn-rail.ts';
 
 const expect = quick.configure({ timeout: 20_000 });
@@ -283,4 +283,29 @@ test('a return to the session draws what is being read, not all that was', async
 
 test('a return to the calls that end a turn finds them where they were', async ({ page, request }) => {
   await returnKeepsATurnsEnd(page, await openList(page, request));
+});
+
+test('a return finds the message being read where it was as newer and earlier rows come together', async ({ page, request }) => {
+  await returnKeepsThePlaceAsRowsCome(page, await openList(page, request, { shortEnd: count }));
+});
+
+test('a return during an outage does not ask for the earlier page over and over, and reads it once the host is back', async ({ page, request }) => {
+  await openList(page, request, { shortEnd: count });
+  await marker(page, 3).click();
+  await expectJumped(page, 3);
+  await marker(page, 25).click();
+  await expectJumped(page, 25);
+  let down = true, asked = 0;
+  await page.route(new RegExp(`/api/sessions/${id}`), route => {
+    if (!down) return route.fallback();
+    if (route.request().url().includes('/context?')) asked++;
+    return route.abort('connectionrefused');
+  });
+  await leaveAndReturn(page);
+  await page.waitForTimeout(3_000);
+  // One or a few before the page knows of the outage, where a loop asked some sixty times a second.
+  expect(asked).toBeLessThan(10);
+  await expect(message(page, 21)).toHaveCount(0);
+  down = false;
+  await expect(message(page, 21)).toBeAttached();
 });

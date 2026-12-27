@@ -128,7 +128,7 @@ export async function jumpToUnloaded(page: Page, { state, release }: Awaited<Ret
 }
 
 /** Shows another session, then this one again. */
-async function leaveAndReturn(page: Page) {
+export async function leaveAndReturn(page: Page) {
   if (page.viewportSize()!.width < 700) await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Claude 历史/ }).click();
   await expect(message(page, count)).toHaveCount(0);
@@ -183,4 +183,29 @@ export async function returnKeepsATurnsEnd(page: Page, history: Awaited<ReturnTy
   expect(Math.abs(after.under - before.under)).toBeLessThanOrEqual(1);
   expect(Math.abs(after.next - before.next)).toBeLessThanOrEqual(1);
   await expect(message(page, 3)).toHaveCount(0);
+}
+
+/** Turn 25 is read again while newer rows came: the latest rows and the page before them, drawn at once, leave it in place. */
+export async function returnKeepsThePlaceAsRowsCome(page: Page, history: Awaited<ReturnType<typeof openList>>) {
+  await marker(page, 3).click();
+  await expectJumped(page, 3);
+  await marker(page, 25).click();
+  await expectJumped(page, 25);
+  history.state.rows.push(['new-0', { role: 'user', content: words('又问一处') }],
+    ['new-1', { role: 'assistant', content: words(Array.from({ length: 12 }, (_, k) => `又答第 ${k + 1} 段`).join('\n\n')) }]);
+  const gate = Promise.withResolvers<void>();
+  let held = 0;
+  await page.route(new RegExp(`/api/sessions/${id}(?:/context)?\\?`), async route => {
+    held++;
+    await gate.promise;
+    await route.fallback();
+  });
+  await leaveAndReturn(page);
+  await expect.poll(() => held).toBe(2);
+  const before = await under(page, 25);
+  gate.resolve();
+  await expect(thread(page).locator('[data-message-key="entry-new-1"]')).toBeAttached();
+  await expect(message(page, 21)).toBeAttached();
+  await settle(page);
+  expect(Math.abs(await under(page, 25) - before)).toBeLessThanOrEqual(1);
 }
