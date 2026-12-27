@@ -141,9 +141,11 @@ export async function dispatchTool(cli: CliContext, argv: string[], handoffBody?
   if (exit) throw new ExitStatus(exit);
 }
 
+const runActions = toolOps.filter(row => row.path.startsWith('/run/')).map(row => row.path.slice('/run/'.length));
+
 export const verbs: Record<string, Verb> = {
   run: {
-    usage: `pf run <${toolOps.filter(r => r.path.startsWith('/run/')).map(r => r.path.slice(5)).join('|')}> [wi] [options]\n` +
+    usage: `pf run <${runActions.join('|')}> [wi] [options]\n` +
       '       pf run evidence <wi> [--step ID] [--label LABEL] [--head HEAD]\n' +
       '       pf run check <wi> <step>\n' +
       '       pf run decide <wi> (--next STEP|--rework STEP|--park --question TEXT|--done|--fail) --why TEXT --expect STEP@ROUND [--evidence ID]... [--per-owner ID]\n' +
@@ -151,6 +153,9 @@ export const verbs: Record<string, Verb> = {
       '       pf run landings | release-object [--project NAME] [--from REF] [--to REF]\n' +
       '       pf run known-red [list|open|close] [--project NAME] [--data JSON]',
     setup() {},
-    run: (cli, _fs, args) => dispatchTool(cli, ['run', ...args]),
+    async run(cli, _fs, args) {
+      if (!runActions.includes(args[0]!)) throw new Error(`run: expected ${runActions.join('|')} (see \`pf help run\`)`);
+      return dispatchTool(cli, ['run', ...args]);
+    },
   },
 };

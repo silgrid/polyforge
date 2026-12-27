@@ -14,7 +14,7 @@ export async function uploadSessionFile(sessionId: string, file: File): Promise<
     body: file,
     credentials: 'same-origin',
     redirect: 'error',
-    timeoutMs: 60_000,
+    timeoutMs: 300_000,
   });
   const body: unknown = await response.json().catch(() => null);
   const result = body && typeof body === 'object' ? body as Record<string, unknown> : {};

@@ -96,6 +96,22 @@ test('ensureHostCert keeps a pair that parses and does not sign again', unix, as
   assert.equal(again.fingerprint256, first.fingerprint256);
 });
 
+test('a renewed pair replaces the old one only once signed', unix, async t => {
+  const root = await state(t);
+  const first = await ensureHostCert(root, { address: '192.0.2.10' });
+  const { dir, cert, key } = hostTlsPaths(root);
+  const pair = () => [cert, key].map(path => readFileSync(path, 'utf8'));
+  const before = pair();
+  const failing = async () => ({ code: 1, stdout: '', stderr: 'req: cannot write' });
+  await assert.rejects(ensureHostCert(root, { address: 'box.example.com', renew: true, run: failing }), /exited 1/);
+  assert.deepEqual(pair(), before);
+  assert.deepEqual(readdirSync(dir).sort(), ['server.crt', 'server.key']);
+  const renewed = await ensureHostCert(root, { address: 'box.example.com', renew: true });
+  assert.notEqual(renewed.pin, first.pin);
+  assert.equal(new X509Certificate(readFileSync(cert, 'utf8')).subject, 'CN=box.example.com');
+  assert.notEqual(pair()[1], before[1]);
+});
+
 test('ensureHostCert replaces a broken pair whole', unix, async t => {
   const root = await state(t);
   const first = await ensureHostCert(root, { address: '192.0.2.10' });

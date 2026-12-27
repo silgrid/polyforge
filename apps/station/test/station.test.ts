@@ -1001,6 +1001,12 @@ test('maintenance rejects active startup, native work, turns and dialogs while k
   assert.equal(calls.closes, 1);
 });
 
+test('the station waits five minutes for a request body', async t => {
+  const { config } = await setup(t);
+  const { server } = await serve(t, config, fakeAdapter().adapter);
+  assert.equal(server.requestTimeout, 300_000);
+});
+
 test('maintenance counts an upload before its body completes and rejects a new upload while held', linuxUpload, async t => {
   const { config, workspace } = await setup(t);
   config.origin = new URL(maintenanceOrigin);
@@ -1018,7 +1024,7 @@ test('maintenance counts an upload before its body completes and rejects a new u
   assert.equal(await response, 200);
   await expectMaintenance(await maintenance(raw, cookie), true);
   assert.equal((await raw(uploadPath(sessionId), uploadOptions(cookie))).status, 409);
-  assert.equal((await readdir(join(workspace, '.polyforge-attachments'))).length, 1);
+  assert.equal((await readdir(join(workspace, '.polyforge-attachments'))).filter(name => name !== '.gitignore').length, 1);
 });
 
 test('a session command whose body straddles maintenance is rejected before dispatch', { timeout: 10_000 }, async t => {
@@ -1228,7 +1234,7 @@ test('raw attachment writes recheck auth after opening the exclusive file', linu
   }
   assert.equal((await pending).status, 401);
   const attachments = join(workspace, '.polyforge-attachments');
-  const files = await readdir(attachments);
+  const files = (await readdir(attachments)).filter(name => name !== '.gitignore');
   assert.equal(files.length, 1);
   assert.equal((await stat(join(attachments, files[0]))).size, 0);
 });

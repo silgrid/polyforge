@@ -1,11 +1,11 @@
 import { type Principal } from '@polyforge/contract';
 import { PfError } from '@polyforge/kernel';
 // The host's resources (README「主机资源」; shape in @polyforge/contract resources.ts): what this
-// host's container may use and uses now, for the 调试 panel's 主机资源 card. cgroup v2 (`cpu.max`, `cpu.stat`,
-// `cpuset.cpus.effective`, `memory.*`, `io.stat`) under Docker's private cgroup namespace, the container's own network
-// namespace (`/proc/net/dev`), its mount table (`/proc/self/mountinfo`) and statfs of each mount point. Without a limit
-// on the container (`max`: a Mac's host in Kiri) the limit is the kernel's — the virtual machine's on a Mac, the
-// server's on Linux — marked `kernel`. Read-only and stateless: each read is a dozen small files and one statfs per
+// host may use and uses now, for the 调试 panel's 主机资源 card. cgroup v2 (`cpu.max`, `cpu.stat`,
+// `cpuset.cpus.effective`, `memory.*`, `io.stat`): the root cgroup of the machine or, in a container, the container's
+// own; the network interfaces (`/proc/net/dev`), the mount table (`/proc/self/mountinfo`) and statfs of each mount
+// point. Without a limit (`max`, or no such file: the machine's root cgroup has none) the limit is the kernel's — the
+// whole machine — marked `kernel`. Read-only and stateless: each read is a dozen small files and one statfs per
 // disk; anything unreadable is null (or `unreadable`), never an error. Running counters only: the page makes the rates;
 // the curves' history comes from the sampler (host-resource-history.ts), which reads the counters through readHostCounters.
 // The module is the one place the host reads these (another reader reuses readHostResources). Reach: the route takes
@@ -82,7 +82,7 @@ async function cpu(cgroup: string, proc: string): Promise<HostCpu> {
     throttledUsec: counters.get('throttled_usec') ?? null,
     throttledPeriods: counters.get('nr_throttled') ?? null,
   };
-  const quota = /^(max|\d+) (\d+)$/.exec(max?.trim() ?? '');
+  const quota = /^(max|\d+) (\d+)$/.exec(max?.trim() ?? 'max 100000');
   const cores = cpuset === undefined ? undefined : cpusetCount(cpuset);
   if (!quota || Number(quota[2]) <= 0) return { limitCores: null, limitSource: null, ...used };
   if (quota[1] === 'max') {
@@ -105,7 +105,7 @@ async function memory(cgroup: string, proc: string): Promise<HostMemory> {
   const kernel = values.get('kernel') ?? (parts.length ? parts.reduce((sum, key) => sum + values.get(key)!, 0) : undefined);
   let limitBytes: number | null = null;
   let limitSource: HostMemory['limitSource'] = null;
-  if (max?.trim() === 'max') {
+  if ((max?.trim() ?? 'max') === 'max') {
     const total = /^MemTotal:\s+(\d+) kB$/m.exec(await read(join(proc, 'meminfo')) ?? '')?.[1];
     if (total !== undefined) [limitBytes, limitSource] = [Number(total) * 1024, 'kernel'];
   } else {

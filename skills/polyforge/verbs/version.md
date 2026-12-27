@@ -7,8 +7,7 @@ edits no file.
 Run `pf version` and relay the output: one line, the build-injected
 version string — the same value the global `pf --version` flag prints
 (stamped into bin/pf by its build, `apps/pf/scripts/build.mjs`). The machine spelling is `pf --json version`
-(the global `--json` goes before the verb — the usage line in
-`pf help version`): exactly one machine line, `{"version":"<v>"}` —
+(or `pf version --json`): exactly one machine line, `{"version":"<v>"}` —
 script against that shape, not the prose. Bundles come from three public
 distribution channels, `release`, `rc` and `dev`, signed by one key and
 published by one pipeline (`tools/release/dev-release.sh … --channel
@@ -23,9 +22,7 @@ supported lane format range (`min` and `max` both name format 1). A release buil
 the commit), and the version string itself never carries the commit —
 a pre-release version (`vX.Y.Z-rc.N`, a development build `vX.Y.Z-rc.N.dev.M`) compares by the one
 release order everywhere (`packages/contract/src/release-order.mjs`), so the downgrade guard
-holds; the commit rides its own field. The verb registers no local
-flags, so there is no `pf version --json` spelling (that hits the
-flag-parse error, exit 2). The
+holds; the commit rides its own field. The
 verb needs no config and touches no face (aihub, daemon): it answers
 even where `pf doctor` would fail on an unloadable config, which makes
 it the right query from scripts and workflow steps alike.

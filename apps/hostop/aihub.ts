@@ -85,8 +85,9 @@ export async function runAihubOp(run: HostOpRun, p: AihubPlatform, opts: { snaps
       run.finish({ ev: 'rolled-back', code });
       return 'rolled-back';
     }
-    // Before the stop nothing changed; after it the host stays held and the same operation is retried.
-    if (step !== 'aihub-check' && step !== 'aihub-pause') run.update({ phase: 'stuck' });
+    // Before the stop nothing changed but the pause; after it the host stays held and the same operation is retried.
+    if (step === 'aihub-pause') await resume().catch(() => {});
+    else if (step !== 'aihub-check') run.update({ phase: 'stuck' });
     run.finish({ ev: 'failed', code, detail: code });
     return 'failed';
   }

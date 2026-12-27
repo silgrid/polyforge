@@ -389,14 +389,12 @@ const agentVerb: Verb = {
         const query = new URLSearchParams();
         for (const [key, flag] of Object.entries(flags)) if (flag.value !== '') query.set(key, flag.value);
         const raw = await (await localClient(cli))(socket.agentShow, { query });
-        finishRead(cli, raw, JSON.parse, (res: { kind: string; member?: DirectoryRow; candidates?: { address: string }[]; reason?: string }) => {
-          if (res.kind === 'unique' && res.member) {
-            cli.stdout.write(`${res.member.scope.wi ?? '-'}  ${res.member.role}  ${res.member.address}  ${res.member.workspace}  ${res.member.state}\n`);
-            return;
-          }
-          if (res.kind === 'ambiguous') throw new Error(`agent show: ambiguous (${(res.candidates ?? []).map(c => c.address).join(', ')})`);
-          throw new Error(`agent show: unavailable (${res.reason ?? 'unknown'})`);
+        const res = JSON.parse(raw.toString()) as { kind: string; member?: DirectoryRow; candidates?: { address: string }[]; reason?: string };
+        finish(cli, raw, () => {
+          if (res.member) cli.stdout.write(`${res.member.scope.wi ?? '-'}  ${res.member.role}  ${res.member.address}  ${res.member.workspace}  ${res.member.state}\n`);
         });
+        if (res.kind === 'ambiguous') throw new Error(`agent show: ambiguous (${(res.candidates ?? []).map(c => c.address).join(', ')})`);
+        if (res.kind !== 'unique') throw new Error(`agent show: unavailable (${res.reason ?? 'unknown'})`);
         return;
       }
       default:

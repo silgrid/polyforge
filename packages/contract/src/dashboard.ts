@@ -107,7 +107,8 @@ export type DashboardOverview = DashboardGap & {
   slots?: { busy: number; max: number; staleJobs: number };
   /**
    * How long the queued executable work items have waited, in seconds, nearest rank over the ones read: from their
-   * updated_at, so approximate (a later change of the item restarts it). Absent: nothing queued, or lens=mine.
+   * updated_at, so approximate (a later change of the item restarts it). Absent: nothing queued, more than one
+   * read holds (`capped`), or lens=mine.
    */
   queueWait?: { p50: number; p95: number };
   /** an admin only: the machines whose heartbeat is older than the AIHub's limit, and the work items they hold */

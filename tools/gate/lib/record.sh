@@ -33,12 +33,6 @@ gate_reuse_find() {
   return 1
 }
 
-# gate_reuse_apply GROUP RECORD: GROUP's items of RECORD into GATE_OUT/codes.tsv, from = RECORD.
-gate_reuse_apply() {
-  awk -F '\t' -v g="$1" -v rec="$2" '$1 == "item" && index($2, g ".") == 1 { printf "%s\t%s\t%s\t%s%s\n", $2, $3, $4, rec, (NF == 6 ? "\t" $6 : "") }' "$2" \
-    >> "$GATE_OUT/codes.tsv"
-}
-
 # gate_sign RECORD RESULT: RESULT, the signed result of RECORD (tools/gate/result.mjs sign) with the release signing
 # key KEY on stdin only: never argv, the environment, a copy or a log; xtrace refused.
 gate_sign() {

@@ -42,11 +42,11 @@ const isIPv4 = (host: string) => /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host);
 /**
  * 两文件都在且可解析 → 原样返回（「不存在才生成」，重装/修复不重签）。
  * 任一缺失或解析失败 → 用 openssl 重新生成整对（临时文件 + chmod 0600 + rename 到位），
- * SAN 按 options.address 生成。openssl 不可用或退出非零 → 抛 Error（调用方映射错误码）。
+ * SAN 按 options.address 生成；renew 时总是重新生成，签成之前旧的一对不动。openssl 不可用或退出非零 → 抛 Error（调用方映射错误码）。
  */
-export async function ensureHostCert(state: string, options: { address: string; run?: HostCertRun }): Promise<HostCert> {
+export async function ensureHostCert(state: string, options: { address: string; run?: HostCertRun; renew?: boolean }): Promise<HostCert> {
   const { dir, cert: certPath, key: keyPath } = hostTlsPaths(state);
-  const existing = [certPath, keyPath].every(existsSync) ? parseHostCert(readFileSync(certPath, 'utf8')) : undefined;
+  const existing = !options.renew && [certPath, keyPath].every(existsSync) ? parseHostCert(readFileSync(certPath, 'utf8')) : undefined;
   if (existing) return { certPath, keyPath, ...existing };
   const host = hostOf(options.address);
   const san = `${isIPv4(host) ? `IP:${host}` : `DNS:${host}`},DNS:localhost,IP:127.0.0.1`;

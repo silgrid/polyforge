@@ -15,9 +15,10 @@ import {
   powerGuard, resumeInterruptedOp, setHostPaused, setHostTailscaleEnabled, spawnDetached, startDarwinHost, stationLogExcerpt, stationLogExcerptText,
 } from '../src/main/darwin-host.ts';
 import { darwinLocalHost, type DarwinAppDeps } from '../src/main/darwin-host-app.ts';
+import { superviseDarwinHost } from '../src/main/darwin-supervisor.ts';
 import { darwinReaddress, localHostOffer, readDarwinOp, startDarwinOp, type OpChild } from '../src/main/darwin-host-release.ts';
 import { ErrDirSync } from '@polyforge/kernel';
-import { currentOwner, type TailscaleCli } from '@polyforge/host';
+import { currentOwner, processOwner, type TailscaleCli } from '@polyforge/host';
 import { pickOffer } from '../src/shared/native-remote.ts';
 
 const A = '0.3.0-rc.5', B = '0.3.0-rc.6';
@@ -41,6 +42,8 @@ const labels = (items: MenuItemConstructorOptions[]) => items.map(item => item.l
 
 test('the app clears stale children, resumes an interrupted operation, then supervises AIHub and station from current', async t => {
   const paths = home(t);
+  release(paths, A, 'a');
+  symlinkSync(`releases/${A}`, paths.current);
   const order: string[] = [];
   let options: Parameters<typeof import('../src/main/darwin-supervisor.ts').superviseDarwinHost>[0] | undefined;
   await startDarwinHost(paths, () => {}, {
@@ -63,6 +66,8 @@ test('the app clears stale children, resumes an interrupted operation, then supe
 
 test('a host.json aihubPort moves the AIHub listener, its readiness probe and the stale-children sweep', async t => {
   const paths = home(t);
+  release(paths, A, 'a');
+  symlinkSync(`releases/${A}`, paths.current);
   writeFileSync(join(paths.hostDir, 'host.json'), JSON.stringify({ aihubPort: 8437 }));
   assert.equal(hostAihubPort(paths), 8437);
   assert.equal(hostPort(paths), 30143);
@@ -118,6 +123,8 @@ test('the stale-children sweep ends a tailscaled holding the node\'s state direc
 test('startDarwinHost passes the node\'s command while the switch is on, and none while it is off', async t => {
   for (const [enabled, expected] of [[true, true], [false, false]] as const) {
     const paths = home(t);
+    release(paths, A, 'a');
+    symlinkSync(`releases/${A}`, paths.current);
     writeFileSync(join(paths.hostDir, 'host.json'), JSON.stringify({ tailscaleEnabled: enabled }));
     let options: Parameters<typeof import('../src/main/darwin-supervisor.ts').superviseDarwinHost>[0] | undefined;
     await startDarwinHost(paths, () => {}, {
@@ -248,6 +255,7 @@ function app(t: TestContext, terminal: 'committed' | 'rolled-back', answers: boo
       // The fake hostop finishes at once in its own format.
       mkdirSync(join(paths.hostDir, 'ops'), { recursive: true });
       writeFileSync(join(paths.hostDir, 'ops', `${argv[4]}.jsonl`), `${JSON.stringify({ t: 'now', attempt: 1, step: 'verify', ev: terminal })}\n`);
+      if (argv.includes('--delete-data')) rmSync(paths.state, { recursive: true });
     },
   });
   t.after(() => host.quit());
@@ -467,19 +475,95 @@ test('pickOffer chooses the newest newer channel package and none otherwise', ()
   assert.equal(pickOffer(A), undefined);
 });
 
-test('a Mac uninstall runs hostop uninstall, then drops the login item and deletes the state only when ticked', async t => {
+test('a Mac uninstall runs hostop uninstall, told to delete the data only when ticked, then drops the login item', async t => {
   for (const deleteData of [false, true]) {
     const f = app(t, 'committed', [], deleteData);
     await f.host.boot();
     f.host.actions.openAtLogin(true);
     f.host.actions.uninstall();
     assert.equal(await f.message, '本机主机已卸载，工作空间保留。');
-    assert.deepEqual(f.launched[0].slice(5), ['--from', A, '--client', 'mac-app']);
+    assert.deepEqual(f.launched[0].slice(5), ['--from', A, '--client', 'mac-app', ...(deleteData ? ['--delete-data'] : [])]);
     assert.equal(f.launched[0][2], 'uninstall');
     assert.deepEqual(f.login.settings, { openAtLogin: false });
     assert.equal(existsSync(f.paths.state), !deleteData);
     assert.equal(f.host.running, false);
   }
+});
+
+/** An installed host whose hostop ends an uninstall in the real one's order; the app supervises it for real. */
+function uninstallingHost(t: TestContext, deleteData = false, over: Partial<DarwinAppDeps> = {}) {
+  const paths = home(t), dir = join(paths.releases, A), started = join(paths.home, 'started');
+  release(paths, A, 'a');
+  symlinkSync(`releases/${A}`, paths.current);
+  // Nothing listens there, so the built-in AIHub is never ready and the station never started.
+  writeFileSync(join(paths.hostDir, 'host.json'), JSON.stringify({ port: 23210, aihubPort: 23211 }));
+  for (const name of ['bin', 'runtime/bin', 'hostop']) mkdirSync(join(dir, name), { recursive: true });
+  writeFileSync(join(dir, 'bin/pf'), '#!/bin/sh\n[ "$1" = aihub ] && exec sleep 60\n', { mode: 0o755 });
+  writeFileSync(join(dir, 'runtime/bin/node'), `#!/bin/sh\nexec '${process.execPath}' "$@"\n`, { mode: 0o755 });
+  writeFileSync(join(dir, 'hostop/hostop.mjs'), `
+import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+const { install, state, hostDir } = ${JSON.stringify(paths)};
+appendFileSync(${JSON.stringify(started)}, JSON.stringify(process.argv.slice(2)) + '\\n');
+mkdirSync(hostDir + '/ops', { recursive: true });
+writeFileSync(hostDir + '/hold', '');
+await new Promise(resolve => setTimeout(resolve, 800));
+rmSync(install, { recursive: true });
+appendFileSync(hostDir + '/ops/' + process.argv[4] + '.jsonl', JSON.stringify({ t: 'now', attempt: 1, step: 'uninstall-files', ev: 'committed' }) + '\\n');
+rmSync(hostDir + '/host-op.json', { force: true });
+if (process.argv.includes('--delete-data')) rmSync(state, { recursive: true });
+`);
+  let ended = false;
+  t.after(() => { ended = true; });
+  const f = loneHost(t, {
+    paths, confirmUninstall: async () => ({ deleteData }), launch: undefined,
+    // Longer than the supervisor's own poll: it acts on what hostop took away before the app looks again.
+    wait: () => new Promise(resolve => { if (!ended) setTimeout(resolve, 500); }),
+    start: (p, onCrash) => startDarwinHost(p, onCrash, {
+      supervise: superviseDarwinHost, clear: async () => {},
+      resume: p => resumeInterruptedOp(p, argv => {
+        const child = spawnDetached(argv);
+        // The resumed hostop takes over the record, which names a live process from then on.
+        writeFileSync(p.hostOp, JSON.stringify({ ...JSON.parse(readFileSync(p.hostOp, 'utf8')), ...processOwner(child.pid!) }));
+      }),
+    }),
+    ...over,
+  });
+  return { ...f, paths, dir, started: () => readFileSync(started, 'utf8').trimEnd().split('\n').map(line => JSON.parse(line) as string[]) };
+}
+
+test('a Mac uninstall that deletes the data leaves nothing behind', { timeout: 40_000 }, async t => {
+  for (const deleteData of [true, false]) {
+    const f = uninstallingHost(t, deleteData);
+    await f.host.boot();
+    f.host.actions.uninstall();
+    assert.equal(await f.message, '本机主机已卸载，工作空间保留。');
+    // Whatever still ran would have started a service again, and its log with it, by now.
+    await new Promise(resolve => setTimeout(resolve, 1_000));
+    assert.deepEqual(f.started().map(argv => argv.slice(3)), [['--from', A, '--client', 'mac-app', ...(deleteData ? ['--delete-data'] : [])]]);
+    assert.deepEqual([existsSync(f.paths.install), existsSync(f.paths.state)], [false, !deleteData]);
+    assert.deepEqual(f.notes, ['本机主机已卸载，工作空间保留。']);
+    assert.equal(f.host.running, false);
+  }
+});
+
+test('an uninstall cut off midway still deletes the data after the app reopens', { timeout: 40_000 }, async t => {
+  const f = uninstallingHost(t, false, {
+    // A slow network: the resumed hostop is done before the channel answers.
+    channel: async () => {
+      while (existsSync(f.paths.state)) await new Promise(resolve => setTimeout(resolve, 50));
+      return undefined;
+    },
+  });
+  writeFileSync(f.paths.hold, '');
+  const args = ['uninstall', '--op', 'op_1', '--from', A, '--client', 'mac-app', '--delete-data'];
+  writeFileSync(f.paths.hostOp, interruptedOp({ kind: 'uninstall', to: undefined, step: 'uninstall-files',
+    cmd: [join(f.dir, 'runtime/bin/node'), join(f.dir, 'hostop/hostop.mjs'), ...args] }));
+  await f.host.boot();
+  assert.equal(await f.message, '本机主机已卸载，工作空间保留。');
+  assert.deepEqual(f.started(), [[...args, '--resume']]);
+  assert.deepEqual([existsSync(f.paths.install), existsSync(f.paths.state)], [false, false]);
+  assert.equal(f.host.op()?.done, 'committed');
+  assert.equal(f.host.running, false);
 });
 
 test('the app update first pauses the local host and refuses while a host operation runs', async t => {
@@ -602,10 +686,10 @@ test('a local install beside the account\'s own running pf says so once and stil
 /** A darwinLocalHost with this file's standing deps; `over` patches what each one needs (its hostop reports an
  * exit when the launch handle is patched in — the early-exit window needs the real handle). */
 function loneHost(t: TestContext, over: Partial<DarwinAppDeps> = {}) {
-  const paths = home(t);
+  const paths = over.paths ?? home(t);
   release(paths, A, 'a');
   release(paths, B, 'b');
-  symlinkSync(`releases/${A}`, paths.current);
+  if (!over.paths) symlinkSync(`releases/${A}`, paths.current);
   const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
   let notified: (message: string) => void = () => {};
   const notes: string[] = [];

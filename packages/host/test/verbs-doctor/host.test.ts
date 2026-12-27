@@ -357,7 +357,7 @@ test('TestW386DoctorCommandPath', T, () => {
   [st, detail] = check([], toolDir('git'), true);
   assert.equal(st, 'warn');
   assert.ok(detail.includes('`pf` does not resolve') && !detail.includes('`git` does not'), detail);
-  assert.deepEqual(check([goRepo], '', false), ['skip', 'not run: the daemon is unreachable, so the PATH its steps run under is unknown (start the station — the host\'s service manager runs it — then re-run the doctor)']);
+  assert.deepEqual(check([goRepo], '', false), ['skip', 'not run: the daemon is unreachable, so the PATH its steps run under is unknown (start the station (open the Polyforge app and connect to this host), then re-run the doctor)']);
 });
 
 test('the command path row lists each tool it resolves as one item of --json, a missing one with its fix', T, () => {

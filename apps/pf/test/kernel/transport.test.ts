@@ -149,7 +149,7 @@ test('transport: a refusal is answered before any dial; the /aihub face maps a d
   const missing = join(dir, 'gone.sock');
   await assert.rejects(newProxyClient(missing, 'default').cancelWorkItem('wi_x'), (e: unknown) => {
     const pe = asPfError(e);
-    return pe !== null && pe.code === 'DAEMON-410' && pe.detail === `the daemon does not answer (dial unix ${missing}: connect: no such file or directory): AIHub business goes through the daemon's Cell connection and never dials a Hub directly — start the station (the host's service manager runs it); pf doctor works without it`;
+    return pe !== null && pe.code === 'DAEMON-410' && pe.detail === `the daemon does not answer (dial unix ${missing}: connect: no such file or directory): AIHub business goes through the daemon's Cell connection and never dials a Hub directly — start the station (open the Polyforge app and connect to this host); pf doctor works without it`;
   });
   await assert.rejects(newProxyClient(missing, '', { refusal }).me(), (e: unknown) => asPfError(e) === refusal);
 });

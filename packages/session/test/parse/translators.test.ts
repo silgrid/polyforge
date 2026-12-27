@@ -61,7 +61,7 @@ test('TestPiTranslatorMapsRecordsToStandardSignals', opts, () => {
 test('TestTranslatorsRouteInnerRecordsToTheirCall', opts, () => {
   const rs = new RecSink();
   new ClaudeTranslator(rs).feed('{"type":"assistant","message":{"content":[{"type":"text","text":"x"}]},"parent_tool_use_id":"toolu_9"}');
-  new PiTranslator(rs).feed('{"type":"tool_execution_update","toolCallId":"call_9","toolName":"subagent","partialResult":{}}');
+  new PiTranslator(rs).feed('{"type":"tool_execution_update","toolCallId":"call_9","toolName":"Agent","partialResult":{}}');
   new PiTranslator(rs).feed('{"type":"tool_execution_update","toolCallId":"call_8","toolName":"bash","partialResult":{}}');
   assert.equal(rs.log.join(','), 'tool_active:toolu_9,tool_active:call_9,alive');
 });

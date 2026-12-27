@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { X509Certificate } from 'node:crypto';
+import { darwinServices } from '../darwin.ts';
 import { command, linuxPlatform } from '../linux.ts';
+import { OpError } from '../operations.ts';
 import { runReaddressOp } from '../readdress.ts';
+import { claimHostOp, readHostOpEvents } from '../state.ts';
 import { parseHostCert } from '@polyforge/host';
 
 const unix = { skip: process.platform === 'win32' && 'needs the system openssl' };
@@ -65,7 +68,7 @@ test('the ready step waits once a second for the page and times out naming the r
   const waits = journal.filter(entry => entry.ev === 'wait');
   assert.deepEqual(waits.map(entry => entry.detail), ['page=false', 'page=false', 'page=false', 'page=false', 'page=false']);
   assert.deepEqual(journal.at(-1), { step: 'readdress-ready', ev: 'failed', code: 'hostop-readiness-timeout', detail: 'hostop-readiness-timeout' });
-  assert.equal(state.phase, 'stuck');
+  assert.equal(state.phase, 'running');
 });
 
 test('a resume reruns from its recorded step, and the rotation flag reaches the apply step', async () => {
@@ -173,4 +176,66 @@ test('the restart step holds, stops and starts the supervised services', async t
     start: async port => { seen.push(['start', port, existsSync(join(mac.host, 'hold'))]); } });
   await mac.p.readdressRestart();
   assert.deepEqual(seen, [['stop', 30141, true], ['start', 30141, false]]);
+});
+
+const claim = (f, id, kind = 'readdress') => claimHostOp(f.host, { id, kind, from: '0.3.0', to: '0.3.1', cmd: [], client: 'desktop' });
+
+/** One whole readdress over the real operation record; the page answers at once. */
+async function readdress(f, id, address, { rotateCert, restart = async () => {} } = {}) {
+  const claimed = claim(f, id);
+  assert.equal(claimed.status, 'started');
+  return runReaddressOp(claimed.run, { ...f.p, readdressRestart: restart, pageReady: async () => true }, { address, rotateCert });
+}
+
+test('a refused address ends the operation and holds back nothing after it', async t => {
+  const f = host(t, undefined, undefined, { port: 8443 });
+  assert.equal(await readdress(f, 'op_first', 'box.example.com:8443'), 'committed');
+  const before = readFileSync(join(f.host, 'host.json'), 'utf8');
+  assert.equal(await readdress(f, 'op_wrong', 'box.example.com:9443'), 'failed');
+  assert.equal(readHostOpEvents(f.host, 'op_wrong').at(-1).code, 'hostop-address-invalid');
+  assert.equal(existsSync(join(f.host, 'host-op.json')), false);
+  assert.equal(readFileSync(join(f.host, 'host.json'), 'utf8'), before);
+  assert.equal(await readdress(f, 'op_right', 'other.example.com:8443'), 'committed');
+  assert.equal(JSON.parse(readFileSync(join(f.host, 'host.json'), 'utf8')).origin, 'https://other.example.com:8443');
+  assert.equal(claim(f, 'op_upgrade', 'upgrade').status, 'started');
+});
+
+test('a failed rotation keeps the old address and pair', unix, async t => {
+  let broken = false;
+  const f = host(t, undefined, async (file, args, cwd, timeout) =>
+    file === 'openssl' && !broken ? command(file, args, cwd, timeout) : { code: 1, stdout: '', stderr: '' }, { port: 8443 });
+  const files = () => ['host.json', 'station.env', 'tls/server.crt', 'tls/server.key'].map(name => readFileSync(join(f.host, name), 'utf8'));
+  assert.equal(await readdress(f, 'op_first', 'box.example.com:8443', { rotateCert: true }), 'committed');
+  const before = files();
+  broken = true;
+  assert.equal(await readdress(f, 'op_broken', 'other.example.com:8443', { rotateCert: true }), 'failed');
+  assert.equal(readHostOpEvents(f.host, 'op_broken').at(-1).code, 'hostop-cert-failed');
+  assert.deepEqual(files(), before);
+  assert.deepEqual(readdirSync(join(f.host, 'tls')).sort(), ['server.crt', 'server.key']);
+  broken = false;
+  assert.equal(await readdress(f, 'op_again', 'other.example.com:8443', { rotateCert: true }), 'committed');
+  assert.equal(new X509Certificate(files()[2]).subject, 'CN=other.example.com');
+});
+
+test('a station that never stops in time is let go on', async t => {
+  const timeout = async () => { throw new OpError('hostop-supervisor-stop-timeout'); };
+  const linux = { lang: 'C.UTF-8', isActive: async () => true, restartIdentity: async () => null, stop: timeout };
+  // The Mac's own services, on ports something listens on for good.
+  const mac = darwinServices(tmpdir(), async () => ({ code: 0, stdout: '9\n', stderr: '' }), async () => {});
+  for (const [name, services, code, startFails] of [
+    ['linux', linux, 'hostop-supervisor-stop-timeout', false],
+    ['mac', mac, 'hostop-app-stop-timeout', false],
+    ['the start fails too', linux, 'hostop-supervisor-stop-timeout', true],
+  ]) await t.test(name, async t => {
+    const starts = [];
+    const f = host(t, { ...services, start: async port => {
+      starts.push([port, existsSync(join(f.host, 'hold'))]);
+      if (startFails) throw new OpError('hostop-supervisor-start-timeout');
+    } });
+    assert.equal(await readdress(f, 'op_slow', 'machine.tailnet.ts.net', { restart: f.p.readdressRestart }), 'failed');
+    assert.equal(readHostOpEvents(f.host, 'op_slow').at(-1).code, code);
+    assert.deepEqual(starts, [[30141, false]]);
+    assert.equal(existsSync(join(f.host, 'hold')), false);
+    assert.equal(existsSync(join(f.host, 'host-op.json')), false);
+  });
 });

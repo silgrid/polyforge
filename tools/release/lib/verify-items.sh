@@ -31,18 +31,18 @@ VERIFY_ITEMS=(typecheck test-unit test-browser test-e2e-workstation test-desktop
 # ---------------------------------------------------------------- inputs
 # A check's result holds for its inputs. Next to each command below, `inputs` names them: globs relative to the
 # repository root (* spans /); after --not, paths taken out again: only another check's own test files (they run
-# there and nothing here reads them). Every check also has VERIFY_KIT_IN: its command and runner (this file,
-# common.sh), the workspaces' package.json and the lockfile (also in the toolchain fingerprint). Shared groups:
+# there and this check does not read them; the client's *.spec.ts stay test-unit's inputs, its tests read them). Every
+# check also has VERIFY_KIT_IN: its command and runner (this file, common.sh), the workspaces' package.json and the
+# lockfile (also in the toolchain fingerprint). Shared groups:
 VERIFY_KIT_IN=(tools/release/lib/verify-items.sh tools/release/lib/common.sh tools/release/lib/aihub-build.sh package.json package-lock.json)
 # the client and what it builds and imports: @polyforge/* (packages/), the host service's modules its tests import
 # (apps/station/), the shared tsconfig; its fixtures and e2e also read the repo's workflows/ and skills/
 CLIENT_TS=('apps/desktop/*' 'packages/*' 'apps/pf/*' 'apps/station/*' 'apps/hostop/state/*' tsconfig.base.json)
 CLIENT_IN=("${CLIENT_TS[@]}" 'workflows/*' 'skills/*')
-# the client's test files, each the one check's whose command runs it (no other file imports them)
+# the client's test files, by the check whose command runs them; unit tests also read the specs' text (phone-widths,
+# playwright-commonjs) and the Playwright config (playwright-slots), so test-unit takes none of CLIENT_SPECS out
 CLIENT_UNIT=('apps/desktop/test/*.test.ts')
-# (the Playwright config is the browser check's, yet a unit test reads it too: playwright-slots)
-CLIENT_SPEC_FILES=('apps/desktop/test/*.spec.ts')
-CLIENT_SPECS=("${CLIENT_SPEC_FILES[@]}" apps/desktop/playwright.config.ts)
+CLIENT_SPECS=('apps/desktop/test/*.spec.ts' apps/desktop/playwright.config.ts)
 CLIENT_E2E=(apps/desktop/test/workstation-e2e.mjs)
 CLIENT_DESKTOP=(apps/desktop/test/desktop-smoke.mjs)
 # what the client's tests read outside apps/desktop (test/inputs-reach.mjs keeps these lists whole): the unit tests the
@@ -96,7 +96,7 @@ verify_item() {
     # tsc over src/ and test/*.ts (tsconfig include): the unit and browser test files are its inputs, the .mjs smokes not
     typecheck) inputs "${CLIENT_TS[@]}" test/ts/github-fixture.mts --not "${CLIENT_E2E[@]}" "${CLIENT_DESKTOP[@]}" "${WS_SERVICE_TESTS[@]}" &&
       sub typecheck "$client" npm run typecheck ;;
-    test-unit) inputs "${CLIENT_IN[@]}" "${CLIENT_UNIT_READS[@]}" --not "${CLIENT_SPEC_FILES[@]}" "${CLIENT_E2E[@]}" "${CLIENT_DESKTOP[@]}" \
+    test-unit) inputs "${CLIENT_IN[@]}" "${CLIENT_UNIT_READS[@]}" --not "${CLIENT_E2E[@]}" "${CLIENT_DESKTOP[@]}" \
         "${WS_SERVICE_TESTS[@]}" &&
       sub test-unit "$client" npm run test:unit ;;
     # VERIFY_BROWSER_WORKERS: the Playwright workers (CLIENT_BROWSER_WORKERS, the client's playwright.config.ts) when given

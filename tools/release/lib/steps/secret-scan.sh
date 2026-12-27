@@ -26,11 +26,11 @@ key_patterns() { key_body; echo 'PRIVATE KEY-----'; }
 # Unpacked copies of what ships are skipped like bundle/: station/ (android-smoke's copy of
 # the station component, byte for byte the Bundle's, whose code carries the PEM armor as a regex; the artifact pass
 # scans the component itself), and Playwright's raw trace resources (.playwright-artifacts-*: the page tests' fixture
-# passwords).
+# passwords). rehearsal-key/ is a rehearsal's throwaway signing key, deleted when it exits.
 exclude=(--exclude-dir=source --exclude-dir=web --exclude-dir=release --exclude-dir=node_modules --exclude-dir=bundle
   --exclude-dir=bundle-check --exclude-dir=pf-artifact --exclude-dir=pf-src --exclude-dir=aihub --exclude-dir=desktop
   --exclude-dir=desktop-mac --exclude-dir=mac-verify --exclude-dir=mac-verify-asar --exclude-dir=station
-  --exclude-dir='.playwright-artifacts-*'
+  --exclude-dir='.playwright-artifacts-*' --exclude-dir=rehearsal-key
   --exclude='*.zip' --exclude='*.dmg' --exclude='*.tar' --exclude='*.tar.gz' --exclude='*.tar.zst' --exclude='*.png' --exclude='*.blockmap')
 key=$(grep -rlF -f <(key_patterns) "${exclude[@]}" "$L" "$W" 2> /dev/null)
 say "私钥命中（日志、脚本）：${key:-无}"

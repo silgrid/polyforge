@@ -1161,7 +1161,8 @@ ok 'pf-channel-ssh 强制命令：允许清单与拒绝清单' bash "$HERE/chann
 ok 'envelope.mjs 单元测试（lib/envelope.mjs）' node --test "$HERE/envelope.test.mjs"
 ok 'native-envelope.mjs 单元测试（dev/rc/release 组合、tar 摘要与 stage 引用）' node --test "$HERE/native-envelope.test.mjs"
 ok 'content-digest.mjs 单元测试（主机/客户端/Mac 规范化、Mach-O 去签名与 CLI）' node --test "$HERE/content-digest.test.mjs"
-ok 'docker-restore：假 docker 核对六种基线情况（构建器重启不报错，其余仍报错）' bash "$HERE/docker-restore-test.sh"
+ok 'docker-restore：假 docker 核对七种基线情况（构建器重启不报错，本次留下的容器删掉，其余仍报错）' bash "$HERE/docker-restore-test.sh"
+ok 'secret-scan：演练的一次性私钥在自己的目录里不算泄漏，进了日志就报' bash "$HERE/secret-scan-test.sh"
 ok 'stage.mjs：bundle-envelope 原样上传、组件进 blobs、site builder 用本次 mac 信封生成主页；site 子命令只上传变了的主页文件；aihub/<arch> 带部署包（含拒绝情形）' \
   bash "$HERE/channel/stage-test.sh"
 ok '门 2 的共享 AIHub 检查：存档、部署包、镜像 ID、manifest digest，镜像里与同次 Bundle 内置的 aihub 同一份字节（trust-chain.py --upload）' \
@@ -1243,10 +1244,6 @@ printf '// Test knob: tune me\nconst x = 1;\n' > "$KT/ws/hub/new.mjs"
 no 'inventory：新文件有测试专用标记而 knobs.tsv 没覆盖 → 失败' python3 -I "$LIB/knob-audit.py" inventory --registry "$KT/reg.tsv" station="$KT/ws"
 printf 'PF_X_TEST\tenv\tnope\tenv\tw/x\tbad class\n' > "$KT/bad.tsv"
 no 'knobs.tsv：未知 class → 拒绝' python3 -I "$LIB/knob-audit.py" inventory --registry "$KT/bad.tsv" station="$KT/ws"
-jq -n '[{Config: {Env: ["PATH=/bin", "SEGFETCH_STALL_SECONDS=1"], Cmd: ["/x"], Entrypoint: null}}]' > "$KT/inspect-bad.json"
-jq -n '[{Config: {Env: ["PATH=/bin", "NODE_ENV=production"], Cmd: ["/opt/polyforge/station/station.mjs"], Entrypoint: ["/e.sh"]}}]' > "$KT/inspect-ok.json"
-no 'image-inspect：镜像 Env 设了 SEGFETCH_STALL_SECONDS → 失败' python3 -I "$LIB/knob-audit.py" image-inspect --registry "$LIB/knobs.tsv" "$KT/inspect-bad.json"
-ok 'image-inspect：干净的镜像通过' python3 -I "$LIB/knob-audit.py" image-inspect --registry "$LIB/knobs.tsv" "$KT/inspect-ok.json"
 mk_image_tar() {   # mk_image_tar OUT ENV-JSON: a docker-save tar (manifest.json + config), zstd
   local d=$T/imgtar
   rm -rf "$d" && mkdir -p "$d"
@@ -2345,6 +2342,7 @@ eq 'toolchain-fingerprint.sh：锁文件、Node、npm、Go、Playwright，再接
 vh() { bash -c '. "$1"; . "$2"; verify_hits "$3"' _ "$LIB/common.sh" "$LIB/verify-items.sh" "$1"; }
 eq 'verify_hits：test-desktop 自己的测试文件只是 test-desktop 的输入' test-desktop vh apps/desktop/test/desktop-smoke.mjs
 eq 'verify_hits：别的客户端测试只属于各自的项（.test.ts 另算进 typecheck）' 'typecheck test-unit' vh apps/desktop/test/app-menu.test.ts
+eq 'verify_hits：页面测试也是 test-unit 的输入（phone-widths、playwright-commonjs 读它们）' 'typecheck test-unit test-browser' vh apps/desktop/test/mobile-actions-chips.spec.ts
 ok 'verify_hits：apps/desktop/src 的文件是全部 5 个客户端项的输入' bash -c '
   for n in typecheck test-unit test-browser test-e2e-workstation test-desktop; do [[ " $1 " == *" $n "* ]] || exit 1; done' _ "$(vh apps/desktop/src/main/index.ts)"
 ok 'verify_hits：锁文件与 kit 的 verify-items.sh 是每一项的输入' bash -c '[[ $(wc -w <<< "$1") == 10 && $(wc -w <<< "$2") == 10 ]]' _ \

@@ -905,6 +905,8 @@ export function sessions(options: SessionOptions) {
   /** The list the page reads: every row with its status flags, grouped by its workspace. */
   function rows(_principal: Principal) {
     const root = workspaceRoot();
+    // Each lookup reads config.toml, and the sessions share a few directories.
+    const places = new Map<string, { workspace: string | null; deleted?: string }>();
     const runningSessionIds: string[] = [];
     const awaitingSessionIds: string[] = [];
     const backgroundSessionIds: string[] = [];
@@ -914,7 +916,9 @@ export function sessions(options: SessionOptions) {
       if (status?.running) runningSessionIds.push(session.id);
       if (status?.awaitingInput) awaitingSessionIds.push(session.id);
       if (status?.background) backgroundSessionIds.push(session.id);
-      const deleted = registry?.deletedAt(session.cwd);
+      let place = places.get(session.cwd);
+      if (!place) places.set(session.cwd, place = { workspace: registry?.of(session.cwd) ?? null, deleted: registry?.deletedAt(session.cwd) });
+      const { workspace, deleted } = place;
       const lastMessageAt = store.lastMessageAt(session);
       if (session.seenAt === undefined && !seenSince.has(session.id)) seenSince.set(session.id, lastMessageAt);
       return {
@@ -923,7 +927,7 @@ export function sessions(options: SessionOptions) {
         ...(session.public && { public: true }), lastMessageAt, messageCount: store.messageCount(session), seenAt: session.seenAt ?? seenSince.get(session.id), interrupted: status?.interrupted ?? session.inFlight,
         // Grouping follows the registry only: a registered workspace, the root itself (general), or neither; outside
         // them, a deleted workspace's name marks read-only history.
-        workspace: registry ? registry.of(session.cwd) ?? null : null, general: session.cwd === root,
+        workspace, general: session.cwd === root,
         ...(deleted && { deletedWorkspace: deleted }),
       };
     });

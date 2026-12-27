@@ -211,9 +211,8 @@ parent).
 ### Presenting a queue result
 
 The CLI's terminal table truncates the GOAL column (60 runes), so read the
-rows with `pf --json queue --summary --limit N` (global `--json` flag
-BEFORE the verb): summary rows carry everything the presentation below
-needs — slug, status, priority, lane, the full GOAL and the
+rows with `pf --json queue --summary --limit N`: summary rows carry
+everything the presentation below needs — slug, status, priority, lane, the full GOAL and the
 needs-interaction marks — without each ticket's body, so the read stays
 small (polyforge's list is 5.3 MB in full, about 200 KB as summary rows).
 `--limit N` bounds each query; with `--project P` a non-empty
@@ -281,12 +280,12 @@ fixed, not a judgment call.
 `DAEMON-503` naming the Cell means that Cell's AIHub is not reachable (the
 daemon forwards every business call; other Cells keep serving) — check the
 Cell's `server` and whether AIHub is running. `DAEMON-410` means the
-station itself is down: tell the owner to start it (the host's service
-manager runs it).
+station itself is down: tell the owner to start it (open the Polyforge
+app and connect to this host).
 
 Transport: like every data-plane verb this one goes through the local daemon
 to the resolved Cell's AIHub connection (`--profile NAME` / `PF_PROFILE` /
 the cwd's mapped Cell / `default`); `--server`, `--api-key`, `PF_SERVER` and
 `PF_API_KEY` are refused, and with the station down it fails with
-`DAEMON-410` (tell the owner to start the station — the host's service
-manager runs it).
+`DAEMON-410` (tell the owner to start the station — open the Polyforge app and
+connect to this host).

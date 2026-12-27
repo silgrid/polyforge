@@ -117,11 +117,11 @@ function toDate(ms: number | undefined): Date | undefined {
 }
 
 /**
- * Tool names that run a sub-agent: Claude Code's Agent tool (its wire name
- * Task in some versions) and pi's subagent tool. Only such a call's rule-3
- * clock follows its inner activity.
+ * Tool names that run a sub-agent: Agent, Pi's and Claude Code's (its wire
+ * name Task in some versions). Only such a call's rule-3 clock follows its
+ * inner activity.
  */
-const subagentTools = new Set(['Agent', 'Task', PiSubagentTool]);
+const subagentTools = new Set([PiSubagentTool, 'Task']);
 
 /** Implements Sink for one dispatch. */
 export class Tracker implements Sink {
