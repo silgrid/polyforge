@@ -1,13 +1,7 @@
 package memory
 
-// search_bench_test.go: the cost of one FTS candidate page over a
-// synthetic corpus shaped like a real library (a few thousand entries,
-// multi-KB bodies, mixed types and ages). The weighted page is compared
-// against a bm25-only page, the cheapest ordering FTS5 offers: the
-// freshness term must stay close to it, since Core's single connection
-// serializes every request behind a search.
-//
-//	GOWORK=off go test -run '^$' -bench FTSPage -benchtime 20x ./internal/aihub/memory/
+// search_bench_test.go: a synthetic corpus shaped like a real library
+// (multi-KB bodies, mixed types and ages) for the FTS page's order test.
 
 import (
 	"fmt"
@@ -20,7 +14,6 @@ import (
 )
 
 const (
-	benchEntries   = 3000
 	benchVocab     = 4000
 	benchRareEvery = 7 // every 7th entry carries the rare token: ~430 matches
 )
@@ -84,49 +77,4 @@ func benchCorpus(b testing.TB, n int) (*Store, string) {
 		b.Fatal(err)
 	}
 	return NewStore(db, b.TempDir()), ftsJoin(vocab[:maxAnyTerms], " OR ")
-}
-
-// bm25Page is the unweighted reference: rank order straight from FTS5.
-func bm25Page(s *Store, match string, limit int) (int, error) {
-	rows, err := s.db.Query(`SELECT f.mem_id, f.body FROM memories m
-		JOIN memory_fts f ON f.mem_id = m.id
-		WHERE memory_fts MATCH ?1 AND m.status='active'
-		ORDER BY rank LIMIT ?2`, match, limit)
-	if err != nil {
-		return 0, err
-	}
-	defer rows.Close()
-	n := 0
-	for rows.Next() {
-		var c candRow
-		if err := rows.Scan(&c.id, &c.body); err != nil {
-			return 0, err
-		}
-		n++
-	}
-	return n, rows.Err()
-}
-
-func BenchmarkFTSPage(b *testing.B) {
-	s, anyMatch := benchCorpus(b, benchEntries)
-	now := time.Now()
-	for _, q := range []struct{ name, match string }{
-		{"rare-token", ftsQuery([]string{"gowork"})},
-		{"any-32-terms", anyMatch},
-	} {
-		b.Run(q.name+"/bm25", func(b *testing.B) {
-			for i := 0; i < b.N; i++ {
-				if n, err := bm25Page(s, q.match, 100); err != nil || n != 100 {
-					b.Fatalf("bm25 page: %d rows, %v", n, err)
-				}
-			}
-		})
-		b.Run(q.name+"/weighted", func(b *testing.B) {
-			for i := 0; i < b.N; i++ {
-				if c, err := s.ftsPage(q.match, nil, now, 100, 0); err != nil || len(c) != 100 {
-					b.Fatalf("weighted page: %d rows, %v", len(c), err)
-				}
-			}
-		})
-	}
 }

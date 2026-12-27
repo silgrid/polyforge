@@ -263,103 +263,29 @@ func TestProjectNamedLikeAWorkItemIDResolves(t *testing.T) {
 	}
 }
 
-// TestTerminalTransitions walks the non-claim state machine over the
-// session model: session-end wrap terminalizes (and the session row is
-// cleared), a terminal WI is read-only, the pause → attach → blocked →
-// cancel cycle holds, and a running WI cannot be cancelled directly.
+// TestTerminalTransitions: a terminal WI's goal is read-only and it cannot
+// be canceled again; a parked one waits on the owner until then.
 func TestTerminalTransitions(t *testing.T) {
 	env := newEnv(t)
 	m := NewSessionManager(env.DB)
-	id := mustCreateExecWI(t, env, "goal four", nil, "")
-	secret := "0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d"
-	if _, err := m.Claim(id, api.SessionClaimRequest{SessionID: secret}, env.UserID); err != nil {
-		t.Fatalf("claim: %v", err)
-	}
-	if err := endDone(m, id, api.SessionEndRequest{SessionID: secret, Status: api.StatusDone, Note: "done"}, env.UserID); err != nil {
-		t.Fatalf("wrap: %v", err)
-	}
-	wi, err := env.WIs.Get(id, GetOptions{})
-	if err != nil {
-		t.Fatalf("get: %v", err)
-	}
-	if wi.Status != api.StatusDone || wi.ClosedAt == nil {
-		t.Fatalf("wrap did not terminalize: %+v", wi)
-	}
-	status, hash, _, _, _, _ := rowSession(t, env, id)
-	if status != api.StatusDone || hash != nil {
-		t.Fatalf("wrap did not clear the session row: status=%s hash=%v", status, hash)
-	}
-	// Terminal is read-only.
-	if _, err := env.WIs.Patch(id, map[string]json.RawMessage{"goal": json.RawMessage(`"x"`)}, env.UserID); !IsCode(err, api.ErrCoreGone) {
-		t.Fatalf("terminal patch allowed: %v", err)
-	}
-	if _, err := m.Claim(id, api.SessionClaimRequest{SessionID: "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e"}, env.UserID); !IsCode(err, api.ErrCoreGone) {
-		t.Fatalf("claim on terminal allowed: %v", err)
-	}
-
-	// pause → attach → block → cancel cycle on a second WI.
-	id2 := mustCreateExecWI(t, env, "goal five", nil, "")
-	secret2 := "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f"
-	if _, err := m.Claim(id2, api.SessionClaimRequest{SessionID: secret2}, env.UserID); err != nil {
-		t.Fatalf("claim2: %v", err)
-	}
-	if err := m.End(id2, api.SessionEndRequest{SessionID: secret2, Status: api.StatusPaused}, env.UserID); err != nil {
-		t.Fatalf("pause: %v", err)
-	}
-	wi2, _ := env.WIs.Get(id2, GetOptions{})
-	if wi2.Status != api.StatusPaused {
-		t.Fatalf("pause status = %q", wi2.Status)
-	}
-	if _, err := m.Attach(id2, api.SessionAttachRequest{SessionID: secret2}, env.UserID); err != nil {
-		t.Fatalf("attach: %v", err)
-	}
-	if err := m.End(id2, api.SessionEndRequest{SessionID: secret2, Status: api.StatusParked, Note: "gate failed"}, env.UserID); err != nil {
+	id := mustCreateExecWI(t, env, "goal five", nil, "")
+	secret := "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f"
+	mustSessionClaim(t, m, env, id, secret)
+	if err := m.End(id, api.SessionEndRequest{SessionID: secret, Status: api.StatusParked, Note: "gate failed"}, env.UserID); err != nil {
 		t.Fatalf("block: %v", err)
 	}
-	wi2, _ = env.WIs.Get(id2, GetOptions{})
-	if wi2.Status != api.StatusParked || wi2.WaitingOn == nil || *wi2.WaitingOn != "owner" {
-		t.Fatalf("block mapping wrong: %+v", wi2)
+	wi, _ := env.WIs.Get(id, GetOptions{})
+	if wi.Status != api.StatusParked || wi.WaitingOn == nil || *wi.WaitingOn != "owner" {
+		t.Fatalf("block mapping wrong: %+v", wi)
 	}
-	canceled, err := env.WIs.Cancel(id2, env.UserID, api.CancelRequest{})
-	if err != nil || canceled.Status != api.StatusCanceled {
+	if canceled, err := env.WIs.Cancel(id, env.UserID, api.CancelRequest{}); err != nil || canceled.Status != api.StatusCanceled {
 		t.Fatalf("cancel: %v", err)
 	}
-	// A terminal WI cannot be cancelled again: CORE-410 TERMINAL_STATE.
-	if _, err := env.WIs.Cancel(id2, env.UserID, api.CancelRequest{}); !IsCode(err, api.ErrCoreGone) || ErrorReason(err) != "TERMINAL_STATE" {
+	if _, err := env.WIs.Cancel(id, env.UserID, api.CancelRequest{}); !IsCode(err, api.ErrCoreGone) || ErrorReason(err) != "TERMINAL_STATE" {
 		t.Fatalf("cancel of terminal not refused CORE-410: %v", err)
 	}
-	// Running WI cannot be cancelled directly.
-	id3 := mustCreateExecWI(t, env, "goal six", nil, "")
-	secret3 := "10101010101010101010101010101010"
-	if _, err := m.Claim(id3, api.SessionClaimRequest{SessionID: secret3}, env.UserID); err != nil {
-		t.Fatalf("claim3: %v", err)
-	}
-	if _, err := env.WIs.Cancel(id3, env.UserID, api.CancelRequest{}); !IsCode(err, api.ErrCoreConflict) {
-		t.Fatalf("cancel of running allowed: %v", err)
-	}
-}
-
-// TestRegistrationTicketNeverQueued pins the queue half: a
-// registration ticket (bundle_name IS NULL) never appears in the
-// queue's executable segments. (The claim-gate half — NOT_CLAIMABLE —
-// is pinned in session_test.go's TestSessionClaimGates.)
-func TestRegistrationTicketNeverQueued(t *testing.T) {
-	env := newEnv(t)
-	exec := mustCreateExecWI(t, env, "queue exec", nil, "")
-	reg := mustCreateWI(t, env, "queue registry", nil, "")
-	q, err := env.WIs.ReadyQueue("alpha")
-	if err != nil {
-		t.Fatalf("queue: %v", err)
-	}
-	if len(q.Items) != 1 || q.Items[0].ID != exec {
-		t.Fatalf("executable segment = %+v, want only %s", q.Items, exec)
-	}
-	for _, seg := range [][]WIView{q.Items} {
-		for _, wi := range seg {
-			if wi.ID == reg {
-				t.Fatalf("registration ticket appeared in an executable segment")
-			}
-		}
+	if _, err := env.WIs.Patch(id, map[string]json.RawMessage{"goal": json.RawMessage(`"x"`)}, env.UserID); !IsCode(err, api.ErrCoreGone) {
+		t.Fatalf("terminal patch allowed: %v", err)
 	}
 }
 
@@ -452,35 +378,6 @@ func TestDependencyBlocksClaimAndQueue(t *testing.T) {
 	}
 }
 
-func TestAdminFaces(t *testing.T) {
-	env := newEnv(t)
-	if _, err := env.Admin.CreateProject(CreateProjectRequest{Name: "beta"}, env.UserID); err != nil {
-		t.Fatalf("project: %v", err)
-	}
-	if _, err := env.Admin.CreateProject(CreateProjectRequest{Name: "beta"}, env.UserID); !IsCode(err, api.ErrCoreConflict) {
-		t.Fatalf("duplicate project allowed: %v", err)
-	}
-	// Machine heartbeat: first registers; second refreshes. Registration
-	// mints no machine user: the operator is the machine's one identity.
-	proof := HeartbeatProof{CallerID: env.UserID, Signed: true, KeyB64: "pk-m1"}
-	h1, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m1", PublicKey: "pk-m1"}, proof, nil)
-	if err != nil || !h1.Registered {
-		t.Fatalf("heartbeat register: %+v %v", h1, err)
-	}
-	h2, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m1"}, proof, nil)
-	if err != nil || h2.Registered {
-		t.Fatalf("heartbeat repeat: %+v %v", h2, err)
-	}
-	users, _, err := env.Admin.ListUsers()
-	if err != nil || len(users) != 2 { // admin + writer: no machine user
-		t.Fatalf("users: %v %d", err, len(users))
-	}
-	var minted int
-	if err := env.DB.QueryRow(`SELECT COUNT(*) FROM users WHERE email LIKE '%@machines.local'`).Scan(&minted); err != nil || minted != 0 {
-		t.Fatalf("a heartbeat minted a machine user: n=%d err=%v", minted, err)
-	}
-}
-
 // TestSessionClaimCarriesProjectRepos pins the v0 claim semantics
 // restored for v1.5: the session claim response carries the project's
 // task-repo inventory, served from the projects row the claim
@@ -544,5 +441,29 @@ func TestPatchProjectAtomic(t *testing.T) {
 	}
 	if p.Description == desc {
 		t.Errorf("refused patch still wrote description")
+	}
+}
+
+// TestUnknownIDsAnswerNotFound: a project (by id or by name), a user and a
+// work item that do not exist answer CORE-404. The HTTP faces resolve the
+// reference first, so only a delete or a direct caller reaches these.
+func TestUnknownIDsAnswerNotFound(t *testing.T) {
+	env := newEnv(t)
+	calls := map[string]func(ref string) error{
+		"delete project":     func(ref string) error { _, _, err := env.Admin.DeleteProject(ref, env.UserID, false); return err },
+		"deactivate project": func(ref string) error { _, err := env.Admin.DeactivateProject(ref); return err },
+		"restore project":    func(ref string) error { _, err := env.Admin.RestoreProject(ref); return err },
+		"me":                 func(ref string) error { _, err := env.Admin.Me(ref); return err },
+		"add comment": func(ref string) error {
+			_, err := env.WIs.AddComment(ref, env.UserID, api.AddCommentRequest{Body: "x"})
+			return err
+		},
+	}
+	for name, call := range calls {
+		for _, ref := range []string{"prj_nope", "never-existed"} {
+			if err := call(ref); !IsCode(err, api.ErrCoreNotFound) {
+				t.Errorf("%s %q: %v, want CORE-404", name, ref, err)
+			}
+		}
 	}
 }

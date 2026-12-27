@@ -1,15 +1,13 @@
 package core
 
 // admin_delete_test.go — the project hard delete:
-// AdminManager.DeleteProject's refusals (404 by id and name, 409 for
-// every non-terminal status — bundled AND bundle-less — 409 for an
-// unrevoked project-scoped key), the dry run (nothing written, the
-// right count), the full cascade over every project-owned table (zero
-// orphan references, PRAGMA foreign_key_check empty, the audit row
-// present, a sibling project untouched), and the replay convergence
-// (a re-run answers 404). The bare-repo removal itself is the server
-// face's job (server/project_delete_test.go); DeletedWorkItemIDs is
-// pinned here because the startup replay consumes it.
+// AdminManager.DeleteProject refuses every non-terminal status (409,
+// bundled AND bundle-less), and its full cascade over every project-owned
+// table (zero orphan references, PRAGMA foreign_key_check empty, the audit
+// row present, a sibling project untouched). The other refusals, the dry
+// run, the replay and the bare-repo removal are the server face's
+// (server/project_delete_test.go); DeletedWorkItemIDs is pinned here
+// because the startup replay consumes it.
 
 import (
 	"database/sql"
@@ -30,12 +28,6 @@ func deleteEnv(t *testing.T) *testEnv {
 		t.Fatalf("create doomed: %v", err)
 	}
 	return env
-}
-
-// isCode answers whether err is the typed error with the given code.
-func isCode(err error, code string) bool {
-	var ae *api.Error
-	return errors.As(err, &ae) && ae.Code == code
 }
 
 // execWI files one bundled execution ticket in the given project.
@@ -73,17 +65,6 @@ func driveTo(t *testing.T, env *testEnv, project, goal, status string) string {
 	return id
 }
 
-// TestDeleteProjectUnknown: an unknown id or name answers CORE-404.
-func TestDeleteProjectUnknown(t *testing.T) {
-	env := deleteEnv(t)
-	for _, ref := range []string{"prj_nope", "never-existed"} {
-		_, _, err := env.Admin.DeleteProject(ref, env.UserID, false)
-		if !isCode(err, api.ErrCoreNotFound) {
-			t.Fatalf("delete %q: %v, want CORE-404", ref, err)
-		}
-	}
-}
-
 // TestDeleteProjectNonTerminalBlocked: every non-terminal status —
 // queued, running, paused, blocked, each a bundled execution ticket,
 // plus a queued bundle-less registry ticket — blocks the delete with
@@ -101,7 +82,7 @@ func TestDeleteProjectNonTerminalBlocked(t *testing.T) {
 		t.Fatalf("bundle-less create: %v", err)
 	}
 	_, _, err = env.Admin.DeleteProject("doomed", env.UserID, false)
-	if !isCode(err, api.ErrCoreConflict) {
+	if !IsCode(err, api.ErrCoreConflict) {
 		t.Fatalf("delete doomed: %v, want CORE-409", err)
 	}
 	var ae *api.Error
@@ -128,63 +109,6 @@ func TestDeleteProjectNonTerminalBlocked(t *testing.T) {
 		if _, err := env.WIs.Get(id, GetOptions{}); err != nil {
 			t.Fatalf("409 removed work item %s: %v", id, err)
 		}
-	}
-}
-
-// TestDeleteProjectScopedKeyBlocked: an unrevoked key scoped to the
-// project blocks the delete with CORE-409 listing the key id, and
-// nothing is deleted — no key, no row, no audit row.
-func TestDeleteProjectScopedKeyBlocked(t *testing.T) {
-	env := deleteEnv(t)
-	driveTo(t, env, "doomed", "terminal so only the key check can refuse", api.StatusDone)
-	doomedID := projectIDOfTest(t, env, "doomed")
-	issued, err := env.Admin.CreateAPIKey(env.UserIDB, "scoped writer", doomedID)
-	if err != nil {
-		t.Fatalf("mint scoped key: %v", err)
-	}
-	_, _, err = env.Admin.DeleteProject("doomed", env.UserID, false)
-	if !isCode(err, api.ErrCoreConflict) {
-		t.Fatalf("delete doomed: %v, want CORE-409", err)
-	}
-	var ae *api.Error
-	if !errors.As(err, &ae) || !strings.Contains(ae.Detail, issued.Token.ID) {
-		t.Fatalf("CORE-409 detail does not list the unrevoked key id: %v", err)
-	}
-	if n := countOf(t, env, `SELECT COUNT(*) FROM api_keys WHERE id=?`, issued.Token.ID); n != 1 {
-		t.Fatalf("409 removed the scoped key: %d remain, want 1", n)
-	}
-	if n := countOf(t, env, `SELECT COUNT(*) FROM projects WHERE name='doomed'`); n != 1 {
-		t.Fatalf("409 deleted the project: %d remain, want 1", n)
-	}
-	if n := countOf(t, env, `SELECT COUNT(*) FROM admin_audit`); n != 0 {
-		t.Fatalf("a refused delete wrote %d audit rows", n)
-	}
-}
-
-// TestDeleteProjectDryRun: a dry run answers the same result (the right
-// count) and writes nothing — no row, no audit.
-func TestDeleteProjectDryRun(t *testing.T) {
-	env := deleteEnv(t)
-	driveTo(t, env, "doomed", "dry-run terminal ticket", api.StatusDone)
-	doomedID := projectIDOfTest(t, env, "doomed")
-	res, wiIDs, err := env.Admin.DeleteProject("doomed", env.UserID, true)
-	if err != nil {
-		t.Fatalf("dry run: %v", err)
-	}
-	if !res.DryRun || res.Name != "doomed" || res.ID != doomedID || res.WorkItems != 1 {
-		t.Fatalf("dry-run result: %+v, want {doomed %s 1 dry}", *res, doomedID)
-	}
-	if len(wiIDs) != 1 {
-		t.Fatalf("dry-run wi ids: %v", wiIDs)
-	}
-	if n := countOf(t, env, `SELECT COUNT(*) FROM projects WHERE name='doomed'`); n != 1 {
-		t.Fatalf("dry run deleted the project: %d remain, want 1", n)
-	}
-	if n := countOf(t, env, `SELECT COUNT(*) FROM work_items WHERE project_id=?`, doomedID); n != 1 {
-		t.Fatalf("dry run deleted work items: %d remain, want 1", n)
-	}
-	if n := countOf(t, env, `SELECT COUNT(*) FROM admin_audit`); n != 0 {
-		t.Fatalf("dry run wrote %d audit rows", n)
 	}
 }
 
@@ -408,26 +332,6 @@ func TestDeleteProjectWithButlerFiledTickets(t *testing.T) {
 	}
 	if n := countOf(t, env, `SELECT COUNT(*) FROM wi_idempotency WHERE project_id=?`, env.Project); n != 1 {
 		t.Fatalf("the sibling project's create records: %d remain, want 1", n)
-	}
-}
-
-// TestDeleteProjectReplayConverges: a delete requested again after a
-// completed delete answers CORE-404 (nothing resurrected), and still
-// exactly one audit row exists (only performed deletions are recorded).
-func TestDeleteProjectReplayConverges(t *testing.T) {
-	env := deleteEnv(t)
-	driveTo(t, env, "doomed", "replay terminal ticket", api.StatusDone)
-	if _, _, err := env.Admin.DeleteProject("doomed", env.UserID, false); err != nil {
-		t.Fatalf("delete #1: %v", err)
-	}
-	if _, _, err := env.Admin.DeleteProject("doomed", env.UserID, false); !isCode(err, api.ErrCoreNotFound) {
-		t.Fatalf("replay delete: %v, want CORE-404", err)
-	}
-	if n := countOf(t, env, `SELECT COUNT(*) FROM projects WHERE name='doomed'`); n != 0 {
-		t.Fatalf("the replay resurrected the project: %d rows", n)
-	}
-	if n := countOf(t, env, `SELECT COUNT(*) FROM admin_audit`); n != 1 {
-		t.Fatalf("admin_audit rows after the replay: %d, want 1", n)
 	}
 }
 

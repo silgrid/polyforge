@@ -62,10 +62,10 @@ func TestGroupCreateRefusalsWriteNothing(t *testing.T) {
 			t.Fatalf("%s: got %v, want %s", c.name, err, c.code)
 		}
 	}
-	if n := w11Rows(t, env, "conversations"); n != 0 {
+	if n := countOf(t, env, "SELECT COUNT(*) FROM conversations"); n != 0 {
 		t.Fatalf("refused creates wrote %d conversation(s)", n)
 	}
-	if n := w11Rows(t, env, "conversation_members"); n != 0 {
+	if n := countOf(t, env, "SELECT COUNT(*) FROM conversation_members"); n != 0 {
 		t.Fatalf("refused creates wrote %d member row(s)", n)
 	}
 
@@ -78,11 +78,11 @@ func TestGroupCreateRefusalsWriteNothing(t *testing.T) {
 		t.Fatalf("group row = %+v", g)
 	}
 	// Adding keeps the same bound; a refused add writes nothing.
-	members := w11Rows(t, env, "conversation_members")
+	members := countOf(t, env, "SELECT COUNT(*) FROM conversation_members")
 	if _, err := env.Admin.AddGroupMembers(u[0], g.ID, api.AddMembers{Members: []string{u[1]}}); !IsCode(err, api.ErrCoreTooLarge) {
 		t.Fatalf("adding past the bound: %v, want CORE-413", err)
 	}
-	if got := w11Rows(t, env, "conversation_members"); got != members {
+	if got := countOf(t, env, "SELECT COUNT(*) FROM conversation_members"); got != members {
 		t.Fatalf("a refused add wrote member rows: %d -> %d", members, got)
 	}
 }
@@ -109,11 +109,11 @@ func TestGroupMembershipGatesEveryWrite(t *testing.T) {
 	}
 
 	// A non-member (dave) neither reads nor writes; nothing is stored.
-	before := w11Rows(t, env, "messages")
+	before := countOf(t, env, "SELECT COUNT(*) FROM messages")
 	if _, err := env.Admin.Send(dave, api.SendMessage{ConversationID: g.ID, Text: "let me in"}); !IsCode(err, api.ErrAuthForbidden) {
 		t.Fatalf("non-member send: %v, want AUTH-403", err)
 	}
-	if got := w11Rows(t, env, "messages"); got != before {
+	if got := countOf(t, env, "SELECT COUNT(*) FROM messages"); got != before {
 		t.Fatalf("a refused non-member send stored a row: %d -> %d", before, got)
 	}
 	if _, err := env.Admin.Page(dave, g.ID, false, 0, 0, 10); !IsCode(err, api.ErrAuthForbidden) {
@@ -197,7 +197,7 @@ func TestGroupAddByCreatorAndLeave(t *testing.T) {
 
 	// Only the creator adds; a non-human id is checked only after the
 	// gate, and a refusal writes nothing.
-	members := w11Rows(t, env, "conversation_members")
+	members := countOf(t, env, "SELECT COUNT(*) FROM conversation_members")
 	if _, err := env.Admin.AddGroupMembers(bob, g.ID, api.AddMembers{Members: []string{dave}}); !IsCode(err, api.ErrAuthForbidden) {
 		t.Fatalf("non-creator add: %v", err)
 	}
@@ -213,7 +213,7 @@ func TestGroupAddByCreatorAndLeave(t *testing.T) {
 	if _, err := env.Admin.AddGroupMembers(alice, g.ID, api.AddMembers{Members: []string{dave, " "}}); !IsCode(err, api.ErrCoreBadInput) {
 		t.Fatalf("blank member add: %v", err)
 	}
-	if got := w11Rows(t, env, "conversation_members"); got != members {
+	if got := countOf(t, env, "SELECT COUNT(*) FROM conversation_members"); got != members {
 		t.Fatalf("a refused add wrote member rows: %d -> %d", members, got)
 	}
 	// A listed member already in the group (and the creator) is skipped.
@@ -238,11 +238,11 @@ func TestGroupAddByCreatorAndLeave(t *testing.T) {
 
 	// Leaving deletes the leaver's row and ends its reads and writes; the
 	// messages and the others stay.
-	msgs := w11Rows(t, env, "messages")
+	msgs := countOf(t, env, "SELECT COUNT(*) FROM messages")
 	if err := env.Admin.LeaveGroup(carol, g.ID); err != nil {
 		t.Fatal(err)
 	}
-	if got := w11Rows(t, env, "messages"); got != msgs {
+	if got := countOf(t, env, "SELECT COUNT(*) FROM messages"); got != msgs {
 		t.Fatalf("leaving deleted messages: %d -> %d", msgs, got)
 	}
 	if _, err := env.Admin.Page(carol, g.ID, false, 0, 0, 10); !IsCode(err, api.ErrAuthForbidden) {
@@ -421,7 +421,7 @@ func TestGroupReadWithoutAMemberRowIsEmpty(t *testing.T) {
 // in stays readable to it, as before groups.
 func TestGroupAdminReadsOnlyItsOwnGroups(t *testing.T) {
 	env := newEnv(t)
-	u := groupUsers(t, env, "ga-alice", "ga-bob")
+	u := groupUsers(t, env, "ga-alice", "ga-bob", "ga-eve")
 	alice, bob, admin := u[0], u[1], env.UserID
 	g, err := env.Admin.CreateGroup(alice, api.CreateGroup{Name: "no admins", Members: []string{bob}})
 	if err != nil {
@@ -455,14 +455,14 @@ func TestGroupAdminReadsOnlyItsOwnGroups(t *testing.T) {
 	if err := env.Admin.Acknowledge(admin, api.AckMessage{ConversationID: g.ID, Seq: gm.Seq}); !IsCode(err, api.ErrAuthForbidden) {
 		t.Fatalf("admin non-member ack: %v, want AUTH-403", err)
 	}
-	members := w11Rows(t, env, "conversation_members")
+	members := countOf(t, env, "SELECT COUNT(*) FROM conversation_members")
 	if _, err := env.Admin.AddGroupMembers(admin, g.ID, api.AddMembers{Members: []string{admin}}); !IsCode(err, api.ErrAuthForbidden) {
 		t.Fatalf("admin non-member add: %v, want AUTH-403", err)
 	}
 	if err := env.Admin.LeaveGroup(admin, g.ID); !IsCode(err, api.ErrAuthForbidden) {
 		t.Fatalf("admin non-member leave: %v, want AUTH-403", err)
 	}
-	if got := w11Rows(t, env, "conversation_members"); got != members {
+	if got := countOf(t, env, "SELECT COUNT(*) FROM conversation_members"); got != members {
 		t.Fatalf("an admin's refused add/leave wrote: %d -> %d", members, got)
 	}
 	// An unknown id stays CORE-404 for an admin too.
@@ -479,6 +479,9 @@ func TestGroupAdminReadsOnlyItsOwnGroups(t *testing.T) {
 	}
 	if m, err := env.Admin.Get(admin, dm.ID, true); err != nil || m.ID != dm.ID {
 		t.Fatalf("admin direct get: %+v %v", m, err)
+	}
+	if _, err := env.Admin.Page(u[2], dm.ConversationID, false, 0, 0, 10); !IsCode(err, api.ErrAuthForbidden) {
+		t.Fatalf("a direct conversation read by an outsider: %v, want AUTH-403", err)
 	}
 	// ...and reads its own group like any member.
 	if page, err := env.Admin.Page(admin, mine.ID, true, 0, 0, 10); err != nil || len(page.Messages) != 0 {
@@ -546,7 +549,7 @@ func TestGroupDeleteByCreatorOnly(t *testing.T) {
 	}
 
 	counts := func() [3]int {
-		return [3]int{w11Rows(t, env, "conversations"), w11Rows(t, env, "conversation_members"), w11Rows(t, env, "messages")}
+		return [3]int{countOf(t, env, "SELECT COUNT(*) FROM conversations"), countOf(t, env, "SELECT COUNT(*) FROM conversation_members"), countOf(t, env, "SELECT COUNT(*) FROM messages")}
 	}
 	before := counts()
 	for _, c := range []struct {

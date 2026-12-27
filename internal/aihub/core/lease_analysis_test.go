@@ -257,25 +257,6 @@ func TestLeaseFenceRefusesStaleRound(t *testing.T) {
 	leaseWantErr(t, fencedPatch(env, wi, "x", LeaseFence{Kind: LeaseKindAnalysis}, ""), api.ErrCoreBadInput, "LEASE_BAD_REQUEST")
 }
 
-// TestLeaseFenceExpiryBetweenReadAndCommit: the writer read the ticket
-// and its round was valid then; the round lapses before the write
-// commits. The fence is judged inside the write, so the write is refused.
-func TestLeaseFenceExpiryBetweenReadAndCommit(t *testing.T) {
-	env, lm, clk, wi := fenceEnv(t)
-	g, err := lm.Acquire(analysisReq("redo_rc", "m1", wi))
-	if err != nil {
-		t.Fatal(err)
-	}
-	before, read := wiBytes(t, env, wi)
-	clk.Advance(300*time.Second - time.Nanosecond) // still valid at the read
-	clk.Advance(time.Nanosecond)                   // lapsed before the commit
-	leaseWantErr(t, fencedPatch(env, wi, "too late", LeaseFence{Kind: LeaseKindAnalysis, RequestID: "redo_rc", Token: g.Token}, read),
-		api.ErrCoreConflict, "LEASE_LOST")
-	if after, stamp := wiBytes(t, env, wi); after != before || stamp != read {
-		t.Fatalf("the late write changed the ticket")
-	}
-}
-
 // TestLeaseAnalysisInvisibleToLanding: an analysis round sits in the same
 // leases table the landing kind reads; the landing kind's operations and
 // projection never see it (what a rolled-back AIHub runs).

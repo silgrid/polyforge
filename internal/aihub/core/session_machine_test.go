@@ -5,9 +5,6 @@ package core
 // AUTH-403 inside the claim/attach transaction with nothing written. A
 // machine without a row or an operator yet is recorded by its name, so its
 // first heartbeat makes it the holder; admins follow the same rule.
-//
-// The file is self-contained against the pre-change tree, so the
-// external oracle can run it red on the base and green on the branch.
 
 import (
 	"encoding/json"
@@ -34,86 +31,31 @@ func w74mEventMachine(t *testing.T, env *testEnv, wiID, event string) string {
 	return machine
 }
 
+// A machine row without an operator is recorded by its name, on the row and
+// on the event. Caller-owned, unknown and foreign machines are asserted over
+// HTTP (server/session_machine_test.go).
 func TestClaimRecordsOnlyCallerOwnedMachine(t *testing.T) {
 	env, m := sessionEnv(t)
-	secret := func(b byte) string { return strings.Repeat(string(rune('a'+b)), 32) }
-
-	// A caller-owned row is recorded, on the row and the event.
-	registerMachine(t, env, "m-own", env.UserID, "pk-own")
-	id := mustCreateExecWI(t, env, "machine ownership caller-owned", nil, "")
-	claim, err := m.Claim(id, api.SessionClaimRequest{SessionID: secret(1), MachineID: "m-own"}, env.UserID)
-	if err != nil {
-		t.Fatalf("caller-owned claim: %v", err)
-	}
-	if claim.MachineID != "m-own" {
-		t.Fatalf("claim recorded %q, want m-own", claim.MachineID)
-	}
-	if _, _, _, machine, _, _ := rowSession(t, env, id); machine == nil || *machine != "m-own" {
-		t.Fatalf("session_machine = %v, want m-own", machine)
-	}
-	if got := w74mEventMachine(t, env, id, "session_claimed"); got != "m-own" {
-		t.Fatalf("session_claimed event machine_id = %q, want m-own", got)
-	}
-
-	// Another operator's row is refused AUTH-403 with nothing written —
-	// for a plain caller and for a global admin alike (each names the
-	// OTHER user's machine).
-	registerMachine(t, env, "m-foreign", env.UserID, "pk-foreign")
-	registerMachine(t, env, "m-foreign2", env.UserIDB, "pk-foreign2")
-	// no primary machine: the ownership check, not the executor's hold, answers
-	if _, err := env.DB.Exec(`UPDATE users SET primary_machine_id=NULL`); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		caller, machine string
-	}{
-		{"caller", "m-foreign"}, // the writer names the admin's machine
-		{"admin", "m-foreign2"}, // the admin names the writer's machine
-	} {
-		caller, who := tc.caller, env.UserIDB
-		if caller == "admin" {
-			who = env.UserID
-		}
-		foreign := mustCreateExecWI(t, env, "machine ownership foreign "+caller, nil, "")
-		var events int
-		if err := env.DB.QueryRow(`SELECT COUNT(*) FROM wi_events WHERE work_item_id=?1`, foreign).Scan(&events); err != nil {
-			t.Fatalf("count events: %v", err)
-		}
-		_, err := m.Claim(foreign, api.SessionClaimRequest{SessionID: secret(2), MachineID: tc.machine}, who)
-		if !IsCode(err, api.ErrAuthForbidden) {
-			t.Fatalf("%s foreign-machine claim: %v, want %s", caller, err, api.ErrAuthForbidden)
-		}
-		if status, hash, _, _, _, _ := rowSession(t, env, foreign); status != api.StatusReady || hash != nil {
-			t.Fatalf("%s rejected claim wrote the row: status=%s hash=%v", caller, status, hash)
-		}
-		var after int
-		if err := env.DB.QueryRow(`SELECT COUNT(*) FROM wi_events WHERE work_item_id=?1`, foreign).Scan(&after); err != nil || after != events {
-			t.Fatalf("%s rejected claim wrote events: %d -> %d", caller, events, after)
-		}
-	}
-
-	// An absent row and an operator-less row record the name given.
 	seedMachineRow(t, env, "m-free", "", "")
-	for _, tc := range []struct {
-		machine, name string
-	}{
-		{"m-unknown", "absent row"},
-		{"m-free", "operator-less row"},
-	} {
-		wi := mustCreateExecWI(t, env, "machine ownership "+tc.name, nil, "")
-		claim, err := m.Claim(wi, api.SessionClaimRequest{SessionID: secret(3), MachineID: tc.machine}, env.UserID)
-		if err != nil {
-			t.Fatalf("%s claim: %v", tc.name, err)
-		}
-		if claim.MachineID != tc.machine {
-			t.Fatalf("%s recorded %q, want %s", tc.name, claim.MachineID, tc.machine)
-		}
-		if _, _, _, machine, _, _ := rowSession(t, env, wi); machine == nil || *machine != tc.machine {
-			t.Fatalf("%s stored session_machine %v, want %s", tc.name, machine, tc.machine)
-		}
+	wi := mustCreateExecWI(t, env, "machine ownership operator-less row", nil, "")
+	claim, err := m.Claim(wi, api.SessionClaimRequest{SessionID: strings.Repeat("d", 32), MachineID: "m-free"}, env.UserID)
+	if err != nil {
+		t.Fatalf("operator-less claim: %v", err)
+	}
+	if claim.MachineID != "m-free" {
+		t.Fatalf("claim recorded %q, want m-free", claim.MachineID)
+	}
+	if _, _, _, machine, _, _ := rowSession(t, env, wi); machine == nil || *machine != "m-free" {
+		t.Fatalf("session_machine = %v, want m-free", machine)
+	}
+	if got := w74mEventMachine(t, env, wi, "session_claimed"); got != "m-free" {
+		t.Fatalf("session_claimed event machine_id = %q, want m-free", got)
 	}
 }
 
+// An admin naming another operator's machine is refused like anyone else,
+// the paused work item untouched; an accepted attach names its machine on
+// the event.
 func TestAttachRecordsOnlyCallerOwnedMachine(t *testing.T) {
 	env, m := sessionEnv(t)
 	secret := strings.Repeat("b", 32)
@@ -122,41 +64,16 @@ func TestAttachRecordsOnlyCallerOwnedMachine(t *testing.T) {
 	if err := m.Pause(id, secret, false, "", env.UserID); err != nil {
 		t.Fatalf("pause: %v", err)
 	}
-
-	// Another operator's row: AUTH-403, the paused WI untouched — for a
-	// plain caller and for a global admin alike.
-	registerMachine(t, env, "m-att-foreign", env.UserID, "pk-att")
-	registerMachine(t, env, "m-att-foreign2", env.UserIDB, "pk-att2")
-	for _, tc := range []struct {
-		caller, machine string
-	}{
-		{"caller", "m-att-foreign"}, // the writer names the admin's machine
-		{"admin", "m-att-foreign2"}, // the admin names the writer's machine
-	} {
-		caller, who := tc.caller, env.UserIDB
-		if caller == "admin" {
-			who = env.UserID
-		}
-		_, err := m.Attach(id, api.SessionAttachRequest{SessionID: secret, MachineID: tc.machine}, who)
-		if !IsCode(err, api.ErrAuthForbidden) {
-			t.Fatalf("%s foreign-machine attach: %v, want %s", caller, err, api.ErrAuthForbidden)
-		}
-		status, _, _, machine, _, cp := rowSession(t, env, id)
-		if status != api.StatusPaused || cp || machine == nil || *machine != "m1" {
-			t.Fatalf("%s rejected attach changed the row: status=%s machine=%v clean_pause=%v", caller, status, machine, cp)
-		}
+	registerMachine(t, env, "m-att-foreign", env.UserIDB, "pk-att")
+	if _, err := m.Attach(id, api.SessionAttachRequest{SessionID: secret, MachineID: "m-att-foreign"}, env.UserID); !IsCode(err, api.ErrAuthForbidden) {
+		t.Fatalf("admin foreign-machine attach: %v, want %s", err, api.ErrAuthForbidden)
 	}
-
-	// An unknown machine is recorded by its name.
-	claim, err := m.Attach(id, api.SessionAttachRequest{SessionID: secret, MachineID: "m-att-unknown"}, env.UserID)
-	if err != nil {
+	status, _, _, machine, _, cp := rowSession(t, env, id)
+	if status != api.StatusPaused || cp || machine == nil || *machine != "m1" {
+		t.Fatalf("a rejected attach changed the row: status=%s machine=%v clean_pause=%v", status, machine, cp)
+	}
+	if _, err := m.Attach(id, api.SessionAttachRequest{SessionID: secret, MachineID: "m-att-unknown"}, env.UserID); err != nil {
 		t.Fatalf("unknown-machine attach: %v", err)
-	}
-	if claim.MachineID != "m-att-unknown" {
-		t.Fatalf("unknown-machine attach answered %q, want m-att-unknown", claim.MachineID)
-	}
-	if _, _, _, machine, _, _ := rowSession(t, env, id); machine == nil || *machine != "m-att-unknown" {
-		t.Fatalf("unknown-machine attach stored %v, want m-att-unknown", machine)
 	}
 	if got := w74mEventMachine(t, env, id, "session_attached"); got != "m-att-unknown" {
 		t.Fatalf("session_attached event machine_id = %q, want m-att-unknown", got)

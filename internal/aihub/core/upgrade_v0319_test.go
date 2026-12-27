@@ -112,7 +112,7 @@ func TestV0319GoExecutorThenAnImageInAnOldGroup(t *testing.T) {
 	if _, err := env.DB.Exec(`DELETE FROM messages WHERE id=?1`, sent.ID); err != nil {
 		t.Fatal(err)
 	}
-	if n := w11Rows(t, env, "message_images"); n != 0 {
+	if n := countOf(t, env, "SELECT COUNT(*) FROM message_images"); n != 0 {
 		t.Fatalf("%d image rows outlive their message", n)
 	}
 }

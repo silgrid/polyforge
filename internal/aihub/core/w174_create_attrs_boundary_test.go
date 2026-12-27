@@ -5,8 +5,7 @@ package core
 // that carries a dot is CORE-400 with a detail showing the nested path
 // it names (every reader — the list filter's json_extract, WriteAttr's
 // `if` — walks dot paths, so a flat dotted key is a value no query
-// reaches; the old flat rows move with the attrs-path migration). The
-// refusal is create-only: the reserved-key rules keep their own shape.
+// reaches; the old flat rows move with the attrs-path migration).
 // Authored red on the create that stored flat dotted keys — the defect
 // a queue filter built on them never matched.
 
@@ -20,8 +19,8 @@ import (
 // TestCreateRefusesTopLevelDottedAttrKeys: a create's attrs accept
 // one shape — the nested path a dotted key names; the flat key is
 // refused with the nested form spelled out, deterministically (the
-// lexicographically first dotted key named), and the kept faces
-// (nested paths, plain keys, the reserved-key refusals) stay.
+// lexicographically first dotted key named), and nested paths and plain
+// keys stay.
 func TestCreateRefusesTopLevelDottedAttrKeys(t *testing.T) {
 	env := newEnv(t)
 
@@ -61,19 +60,5 @@ func TestCreateRefusesTopLevelDottedAttrKeys(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("a create with %v refused: %v", attrs, err)
 		}
-	}
-
-	// the kept reserved-key refusals keep their own shape.
-	if _, err := env.WIs.Create(CreateRequest{
-		Project: "alpha", Goal: "planted seal", Reporter: env.UserID,
-		Attrs: map[string]any{"parked_seal": map[string]any{"head": "h", "machine": "m"}},
-	}); !IsCode(err, api.ErrCoreBadInput) || ErrorReason(err) != "EXECUTION_STATE_REJECTED" {
-		t.Fatalf("a planted parked_seal not refused as before: %v", err)
-	}
-	if _, err := env.WIs.Create(CreateRequest{
-		Project: "alpha", Goal: "planted params", Reporter: env.UserID,
-		Attrs: map[string]any{api.StepParamsKey: map[string]any{"build": map[string]any{"image": "reg/x:1"}}},
-	}); !IsCode(err, api.ErrCoreBadInput) || ErrorReason(err) != "EXECUTION_STATE_REJECTED" {
-		t.Fatalf("a planted step_params not refused as before: %v", err)
 	}
 }

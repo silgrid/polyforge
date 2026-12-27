@@ -6,7 +6,7 @@ package core
 // display name and type; a patch that would leave a project without a
 // maintainer is CORE-409 LAST_MAINTAINER and writes nothing; the user
 // search answers human users only, by display-name substring, as
-// id + name + type; Me answers the caller's own row.
+// id + name + type.
 
 import (
 	"fmt"
@@ -190,19 +190,5 @@ func TestSearchUsers(t *testing.T) {
 	}
 	if got, total := names("bulk-"); len(got) != searchUsersCap || total != searchUsersCap+3 || got[0] != "bulk-00" {
 		t.Fatalf("capped search: %d rows (first %q), total %d", len(got), got[0], total)
-	}
-}
-
-func TestCurrentUserProfile(t *testing.T) {
-	env := newEnv(t)
-	me, err := env.Admin.Me(env.UserID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := (api.Me{ID: env.UserID, DisplayName: "root", UserType: "human", Role: "admin"}); *me != want {
-		t.Fatalf("me = %+v, want %+v", *me, want)
-	}
-	if _, err := env.Admin.Me("usr_nosuch"); !IsCode(err, api.ErrCoreNotFound) {
-		t.Fatalf("unknown user: %v, want CORE-404", err)
 	}
 }

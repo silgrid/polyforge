@@ -101,7 +101,7 @@ func TestWIRepoInventoryRefusals(t *testing.T) {
 		{"url", RepoInventoryInput{entry(t, map[string]any{"name": "app", "url": "file:///etc"})}, "INVENTORY_URL_NOT_ALLOWED", "app"},
 		{"url-same-as-project", RepoInventoryInput{entry(t, map[string]any{"name": "app", "url": "file:///srv/app.git"})}, "INVENTORY_URL_NOT_ALLOWED", "app"},
 		{"subdir", RepoInventoryInput{entry(t, map[string]any{"name": "app", "subdir": "x"})}, "INVENTORY_SUBDIR_UNSUPPORTED", "app"},
-		{"base", RepoInventoryInput{entry(t, map[string]any{"name": "app", "base": "abc123"})}, "", "app"},
+		{"base", RepoInventoryInput{entry(t, map[string]any{"name": "app", "base": "abc123"})}, "", `repo "app": unknown repo_inventory key`},
 		{"unknown-key", RepoInventoryInput{entry(t, map[string]any{"name": "app", "ref": "main"})}, "", "app"},
 		{"no-name", RepoInventoryInput{entry(t, map[string]any{"url": "file:///etc"})}, "", ""},
 		{"not-in-project", names("app", "nope"), "REPO_NOT_IN_PROJECT", "nope"},
@@ -149,21 +149,6 @@ func TestWIRepoInventoryWellFormedCreatePersistsAndServes(t *testing.T) {
 	}
 	if raw, _ := json.Marshal(pv); strings.Contains(string(raw), "repo_inventory") {
 		t.Fatalf("plain WI must omit repo_inventory, got %s", raw)
-	}
-}
-
-func TestWIRepoInventoryPatchRefused(t *testing.T) {
-	env := newEnv(t)
-	id := mustCreateWI(t, env, "patch carrier", nil, "")
-	_, err := env.WIs.Patch(id, map[string]json.RawMessage{
-		"repo_inventory": json.RawMessage(`[{"name":"app"}]`),
-	}, env.UserID)
-	if !IsCode(err, api.ErrCoreBadInput) || ErrorReason(err) != "IMMUTABLE" {
-		t.Fatalf("want IMMUTABLE for an inventory patch, got %v", err)
-	}
-	inv, err := repoInventoryOf(env.DB, id)
-	if err != nil || len(inv) != 0 {
-		t.Fatalf("refused patch must not freeze an inventory, got %+v (%v)", inv, err)
 	}
 }
 

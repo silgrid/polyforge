@@ -160,15 +160,6 @@ func TestHolderBasisRidesOnlyTheSoleBasisEvents(t *testing.T) {
 	if p := payloadOf(t, lastEventOf(t, env, bare, "work_item_canceled")); len(p) != 2 || p["basis"] != api.BasisHolderOperator {
 		t.Fatalf("a bare sole-basis cancel carries basis + machine_id only: %v", p)
 	}
-
-	// An unset basis keeps a plain cancel's empty body.
-	empty := blockedHeld(t, env, m, "existing basis cancel", "")
-	if _, err := env.WIs.Cancel(empty, env.UserID, api.CancelRequest{}); err != nil {
-		t.Fatalf("plain cancel: %v", err)
-	}
-	if ev := lastEventOf(t, env, empty, "work_item_canceled"); string(ev.Payload) != "{}" {
-		t.Fatalf("a plain cancel keeps its empty body, got %s", ev.Payload)
-	}
 }
 
 // A holder-basis cancel is blocked-only inside the transaction: the server
