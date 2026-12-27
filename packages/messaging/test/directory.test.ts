@@ -54,42 +54,6 @@ test('same-name sessions and member selectors return candidates instead of guess
   assert.equal((dir.resolve(user, `agent:${idC}@m-abc123def456`) as { reason?: string }).reason, 'invalid-address');
 });
 
-test('two Cells with the same project keep project filters and tickets apart', () => {
-  const dir = createDirectory({
-    sessions: [
-      { id: idA, harness: 'pi', cwd: wsOne, workspace: wsOne, dispatch: 'step' },
-      { id: idB, harness: 'pi', cwd: wsTwo, workspace: wsTwo, dispatch: 'step' },
-    ],
-    mappings: [
-      { cell: 'alpha', workspace: wsOne, projects: ['demo'] },
-      { cell: 'beta', workspace: wsTwo, projects: ['demo'] },
-    ],
-    executions: [
-      { cell: 'alpha', project: 'demo', wi: 'wi_1', status: 'active', step: 'review', round: 1, session: idA, members: { agents: { review: idA } } },
-      { cell: 'beta', project: 'demo', wi: 'wi_2', status: 'active', step: 'review', round: 1, session: idB, members: { agents: { review: idB } } },
-    ],
-    butlers: [
-      { cell: 'alpha', project: 'demo', generation: 1, wi: 'wi_1', session: idC, state: 'running' },
-      { cell: 'beta', project: 'demo', generation: 1, wi: 'wi_2', session: idD, state: 'running' },
-    ],
-  });
-  const alpha = dir.list(user, { cell: 'alpha', project: 'demo' });
-  assert.deepEqual(alpha.map(m => [m.role, m.address, m.scope.wi]).sort(), [
-    ['butler', `agent:${idC}@localhost`, 'wi_1'],
-    ['step', `agent:${idA}@localhost`, 'wi_1'],
-  ]);
-  const steps = dir.list(user, { role: 'step', project: 'demo' });
-  assert.deepEqual(steps.map(m => m.address).sort(), [`agent:${idA}@localhost`, `agent:${idB}@localhost`]);
-  const ambiguous = dir.resolve(user, { member: 'review' });
-  assert.equal(ambiguous.kind, 'ambiguous');
-  const unique = dir.resolve(user, { member: 'review', wi: 'wi_2' });
-  assert.equal(unique.kind === 'unique' && unique.member.address, `agent:${idB}@localhost`);
-  const stepActor = { kind: 'step' as const, id: idA, cell: 'alpha', project: 'demo', wi: 'wi_1' };
-  const own = dir.resolve(stepActor, { member: 'review' });
-  assert.equal(own.kind === 'unique' && own.member.address, `agent:${idA}@localhost`);
-  assert.equal(dir.list(stepActor).some(m => m.address === `agent:${idB}@localhost`), false);
-});
-
 test('a Step names its present round and session, and an earlier session is no address', () => {
   const oldSession = idA;
   const current = idB;

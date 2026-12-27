@@ -84,13 +84,14 @@ butler = { auto_start = true, file = [{ lane = 'ship', goal = 'demo', count = ['
 `;
 
 test('one named section includes every descendant and leaves unrelated source intact', async t => {
-  const { file, text, path } = fixture(t, hubText + mapping);
+  const others = `# keep this operator comment\n${hubText}`;
+  const { file, text, path } = fixture(t, others + mapping);
   const original = file.read(ws);
   const project = original.value!.project!['lib.ts'];
   assert.deepEqual(project, { hub: 'demo' });
   const changed = (await file.update(ws, { disabled: true }, original));
   assert.deepEqual(changed.value?.project, original.value?.project);
-  assert.ok(text().startsWith(hubText));
+  assert.ok(text().startsWith(others));
   assert.equal(statSync(path).mode & 0o777, 0o600);
   writeFileSync(path, text().replace('name = "example"', 'name = "changed"'));
   await assert.rejects(file.update(ws, { name: 'other' }, changed), ConfigConflict);
@@ -191,21 +192,6 @@ test('bad mappings name the file and offending project or path without exposing 
   }
 });
 
-test('legacy project diagnostics locate the exact key after multiline arrays without quoting input values', t => {
-  const { file, path } = fixture(t);
-  const start = hubText + mapping;
-  const bad = `models = [\n  "private",\n]\n`;
-  writeFileSync(path, (start + bad).replaceAll('\n', '\r\n'));
-  assert.throws(() => file.read(), (error: Error) => {
-    assert.match(error.message, /lib\.ts\.models/);
-    assert.ok(error.message.includes('项目设置已迁到「设置 › AIHub › 项目」，存在 projects/<AIHub>/<项目>.json'), error.message);
-    assert.equal(error.message.match(/line (\d+)/)?.[1], String(start.split('\n').length));
-    assert.ok(error.message.includes(path));
-    assert.doesNotMatch(error.message, /private|dummy#token/);
-    return true;
-  });
-});
-
 test('validation identifies the failing list element or scalar without disclosing its value', t => {
   const { file, path } = fixture(t);
   writeFileSync(path, '[host]\ndefault_models = [\n "pi:demo",\n "private"\n]');
@@ -225,12 +211,17 @@ test('validation identifies the failing list element or scalar without disclosin
 });
 
 test('a legacy project key is refused by reads and routing without rewriting the file', async t => {
-  const bad = mapping + 'models = ["pi:b"]\n';
-  const { file, text } = fixture(t, hubText + bad);
-  for (const read of [file.read, file.runtime, file.routing]) {
-    assert.throws(() => read(), /lib\.ts\.models.*设置 › AIHub › 项目/);
-  }
-  assert.equal(text(), hubText + bad);
+  const start = hubText + mapping;
+  const bad = `${start}models = [\n  "private",\n]\n`.replaceAll('\n', '\r\n');
+  const { file, path, text } = fixture(t, bad);
+  for (const read of [file.read, file.runtime, file.routing]) assert.throws(() => read(), (error: Error) => {
+    assert.match(error.message, /lib\.ts\.models/);
+    for (const part of [path, '项目设置已迁到「设置 › AIHub › 项目」，存在 projects/<AIHub>/<项目>.json']) assert.ok(error.message.includes(part), error.message);
+    assert.equal(error.message.match(/line (\d+)/)?.[1], String(start.split('\n').length));
+    assert.doesNotMatch(error.message, /private|dummy#token/);
+    return true;
+  });
+  assert.equal(text(), bad);
   const good = fixture(t, hubText + mapping);
   const snapshot = good.file.read(ws);
   const before = good.text();

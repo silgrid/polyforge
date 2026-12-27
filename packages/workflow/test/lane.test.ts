@@ -41,6 +41,7 @@ test('header checks format and references, not the path chosen by the author', (
     ['steps:', 'steps: ['], ['align', 'prepare'], ['align', 'A'], ['tool:sync', 'tool:unknown'],
     ['[prepare]', '[missing]'], ['brief: steps/a.md', ''], ['steps/a.md', 'steps/z.md'],
     ['1h5m', '0s'], ['1h5m', '1day'], ['evidence:green', 'note:abc'], ['file: notes.md', 'file: x, evidence: y'],
+    ['steps:', 'exclusive: 1\nsteps:'], ['steps:', 'branch: 0\nsteps:'], ['steps:', 'fits: {}\nsteps:'],
     ['steps:', 'done: {file: notes.md}\nsteps:'], ['steps:', 'done: [note:abc]\nsteps:'],
   ] as const) assert.throws(() => validate(text.replace(key, bad)), Error, bad);
 });

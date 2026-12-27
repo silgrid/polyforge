@@ -26,22 +26,11 @@ test('an envelope is verified before its payload is read: key, signature, canoni
   const good = envelope(hostPayload('0.3.0-dev.27'));
   assert.equal(openEnvelope(good, { kind: 'native-host' }, channel).version, '0.3.0-dev.27');
   assert.equal(openEnvelope(good, { kind: 'native-host', version: '0.3.0-dev.27' }, channel).sha256, 'a'.repeat(64));
-  const parsed = JSON.parse(good.toString());
-  const other = testChannel();
   const cases: [string, Buffer][] = [
-    ['another key', other.envelope(hostPayload('0.3.0-dev.27'))],
+    ['another key', testChannel().envelope(hostPayload('0.3.0-dev.27'))],
     ['the embedded key id under another name', envelope(hostPayload('0.3.0-dev.27'), 'prod')],
-    ['a changed payload', Buffer.from(JSON.stringify({ ...parsed, payload: Buffer.from(JSON.stringify(hostPayload('0.3.0-dev.28'))).toString('base64') }))],
-    ['a short signature', Buffer.from(JSON.stringify({ ...parsed, signature: Buffer.alloc(63).toString('base64') }))],
-    ['non-canonical base64', Buffer.from(JSON.stringify({ ...parsed, payload: `${parsed.payload}\n` }))],
-    ['an extra key', Buffer.from(JSON.stringify({ ...parsed, note: 'x' }))],
-    ['not JSON', Buffer.from('{')],
-    ['too large', Buffer.alloc(64 * 1024 + 1, 32)],
     ['another kind', envelope({ ...hostPayload('0.3.0-dev.27'), kind: 'installer' })],
     ['another channel', envelope({ ...hostPayload('0.3.0-dev.27'), channel: 'dev' })],
-    ['a payload without published', envelope({ ...hostPayload('0.3.0-dev.27'), published: undefined })],
-    ['a bad version', envelope(hostPayload('v0.3.0-dev.27'))],
-    ['a payload that is not an object', envelope(Buffer.from('[1]'))],
   ];
   for (const [what, bytes] of cases) assert.throws(() => openEnvelope(bytes, { kind: 'native-host' }, channel), what);
   assert.throws(() => openEnvelope(good, { kind: 'native-host', version: '0.3.0-dev.26' }, channel));

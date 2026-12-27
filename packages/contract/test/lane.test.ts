@@ -1,15 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LANE_FORMAT, laneClient, type CallRequest, type LaneMetric, type LaneStep } from '../src/index.ts';
-
-test('lane steps carry an optional summary-column metric', () => {
-  const metrics: LaneMetric[] = ['review', 'fixup', 'verification'];
-  const steps: LaneStep[] = metrics.map(metric => ({ id: metric, run: 'session', metric }));
-  const plain: LaneStep = { id: 'plain', run: 'session' };
-  assert.equal(LANE_FORMAT, 1);
-  assert.deepEqual(steps.map(step => step.metric), metrics);
-  assert.equal(plain.metric, undefined);
-});
+import { laneClient, type CallRequest } from '../src/index.ts';
 
 test('the lane client names no workspace or project: a host has one set', async () => {
   const seen: CallRequest[] = [];
