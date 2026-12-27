@@ -308,6 +308,8 @@ test('upgrades ensure the built-in AIHub administrator on current, migrated and 
   takeover.platform.schema = async version => takeover.disk.schema === 'new' ? 'newer' : baseSchema(version);
   assert.equal(await takeover.exec(), 'committed');
   assert(takeover.calls.includes('restore:manual'));
+  assert.deepEqual(takeover.calls.filter(x => x === 'snapshot' || x === 'migrate' || x === 'init'), []);
+  assert.deepEqual([takeover.disk.version, takeover.disk.schema], [B, 'current']);
   assert(takeover.calls.indexOf('restore:manual') < takeover.calls.indexOf('ensureAdmin'));
 
   const rollback = fixture('rollback', B, A);

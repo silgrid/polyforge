@@ -1,5 +1,5 @@
 // wistatus.ts — the work-item main statuses, the TS side of
-// conformance/tables/wi-status.json (test/wistatus.test.ts holds the two equal; the Go hub judges every move,
+// conformance/tables/wi-status.json (test/wi-status.test.ts holds the two equal; the Go hub judges every move,
 // internal/aihub/core/wistatus.go). The engine's own verdict words (a close's stop_reason, a capsule's
 // workflow_status) are another vocabulary.
 

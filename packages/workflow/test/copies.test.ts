@@ -2,49 +2,18 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, mkdir, writeFile, readFile, rm, readdir } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile, readFile, rm, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   contentHash, inspectLanes, LaneError, readLaneDirectory, shortHash, workflow, type LaneFiles,
   type LaneSessionPort,
 } from '../index.ts';
-import { writeLane } from './write-lane.ts';
-
-async function temp(t: { after(fn: () => unknown): void }, prefix: string) {
-  const dir = await mkdtemp(join(tmpdir(), prefix));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  return dir;
-}
-
-function laneFiles(name: string, extra = ''): LaneFiles {
-  const steps = [
-    { id: 'work', run: 'session', brief: 'steps/work.md' },
-    { id: 'sync', run: 'tool:sync', brief: '_shared/steps/sync.md' },
-  ];
-  return {
-    'LANE.md': `---\nformat: 1\nlane: ${name}\nsummary: lane ${name}\nsteps: ${JSON.stringify(steps)}\n---\nwork ${name}${extra}\n`,
-    'steps/work.md': `do ${name}${extra}\n`,
-    '_shared/steps/sync.md': `sync shared${extra}\n`,
-  };
-}
+import { laneCode as isCode, laneFiles, makeFactory, temp, writeLane } from './write-lane.ts';
 
 function filesWithoutName(name: string, target: string, extra = ''): LaneFiles {
-  const files = laneFiles(name, extra);
+  const files = laneFiles(name, true, extra);
   const header = files['LANE.md']!.replace(`lane: ${name}`, `lane: ${target}`);
   return { ...files, 'LANE.md': header };
-}
-
-async function makeFactory(t: { after(fn: () => unknown): void }, names = ['alpha', 'beta']) {
-  const factory = await temp(t, 'factory-');
-  for (const name of names) {
-    for (const [path, body] of Object.entries(laneFiles(name))) {
-      const dest = join(factory, path.startsWith('_shared/') ? path : join(name, path));
-      await mkdir(join(dest, '..'), { recursive: true });
-      await writeFile(dest, body);
-    }
-  }
-  return factory;
 }
 
 function fakeSessions() {
@@ -85,8 +54,6 @@ async function withValidNewCopy(lanes: Awaited<ReturnType<typeof setup>>['lanes'
   await lanes.writeCopy(copy.id, { path: '_shared/steps/sync.md', content: files['_shared/steps/sync.md']! });
   return copy;
 }
-
-const isCode = (code: string) => (err: unknown) => err instanceof LaneError && err.code === code;
 
 test('new copy writes raw files and metadata last; copy writes are single-file atomic with ifHash', async t => {
   const { lanes, local } = await setup(t);

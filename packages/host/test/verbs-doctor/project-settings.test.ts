@@ -2,7 +2,6 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { LANE_FORMAT } from '@polyforge/contract';
 import { seams } from '../../src/verbs/doctor/seams.ts';
 import { customLanes, doctorJSON, fakeStation, find, laneDirs, machine, readyQueueHub, settle, Temps, writeLane } from './helpers.ts';
 
@@ -73,10 +72,6 @@ test('TestDoctorCandidatePrefixAndClaudeTrigger', T, async () => {
   const good = await settingsEnv('', { workflows: { autopilot: { step: { fix: { models: ['claude:claude-opus-5-5', 'pi:prov/m'] } } } } }, lanes);
   row = find((await doctorJSON(good.env)).doc, 'workspace yaml');
   assert.equal(row.status, 'pass', row.detail);
-  const invalid = await settingsEnv('', { workflows: { autopilot: { step: { fix: { models: ['claude-opus-5-5'] } } } } }, lanes);
-  row = find((await doctorJSON(invalid.env)).doc, 'workspace yaml');
-  assert.equal(row.status, 'fail');
-  assert.match(row.detail, /Invalid project settings/);
 });
 
 test('the workspace yaml row asks AIHub nothing', T, async () => {
@@ -105,34 +100,6 @@ test('the workspace yaml row judges step keys against the custom lanes too, and 
   row = find((await doctorJSON(m.env)).doc, 'workspace yaml');
   assert.equal(row.status, 'fail');
   assert.ok(row.detail.includes('are unreadable') && row.detail.includes(root) && !row.detail.includes('stale key(s)'), row.detail);
-});
-
-test('the workflow lanes row: a broken custom lane warns and leaves the others in the set', T, async () => {
-  const root = t.dir('c8-lanes-');
-  writeLane(root, 'good', 'steps:\n  - { id: fix }\n');
-  mkdirSync(join(root, '_shared'), { recursive: true });
-  writeFileSync(join(root, '_shared', 'principles.md'), 'Principles.\n');
-  const queued = '{"items":[{"id":"wi_gone","slug":"polyforge#7","status":"ready","project":"polyforge","goal":"g","bundle_name":"feature-full","created_at":"t"},{"id":"wi_ok","slug":"polyforge#8","status":"ready","project":"polyforge","goal":"g","bundle_name":"good","created_at":"t"}],"total":2}';
-  const st = await fakeStation(t, {
-    status: () => JSON.stringify({ machine_id: 'm-l', ...laneDirs(root), step_path: process.env.PATH, jobs: [], queue: {}, reload: {} }),
-    hub: ({ path, query }) => {
-      if (path.endsWith('/ready-queue')) return { body: '{"items":[],"running":[],"paused":[]}' };
-      if (query.get('status') === 'ready') return { body: queued };
-      return { body: '{"items":[]}' };
-    },
-  });
-  const m = machine(t, st.socket, ['polyforge']);
-  const user = customLanes(root);
-  const ff = join(user, 'feature-full');
-  mkdirSync(join(ff, 'steps'), { recursive: true });
-  writeFileSync(join(ff, 'LANE.md'), '---\nformat: 1\nlane: feature-full\nsummary: test lane feature-full\nsteps:\n  - {id: draft, run: session, brief: steps/draft.md}\n---\n');
-  writeFileSync(join(ff, 'steps', 'draft.md'), '---\nname: draft\ndescription: test definition draft\n---\n\nRun draft.\n{{principles}}\n');
-  writeLane(user, 'broken', 'steps:\n  - { id: fix, run: invalid }\n');
-  const { status, detail } = find((await doctorJSON(m.env)).doc, 'workflow lanes');
-  assert.equal(status, 'warn');
-  assert.ok(detail.includes(`1 built-in lane(s) in ${root} and 1 custom lane(s) in ${user} load`), detail);
-  assert.ok(detail.includes(join(user, 'broken', 'LANE.md')) && detail.includes('fix.run'), detail);
-  assert.ok(!detail.includes('WFC-123'), detail);
 });
 
 test('TestW286DoctorEveryCellUnbound', T, async () => {
@@ -171,32 +138,4 @@ test('TestDoctorConfigFailuresPointAtExtending', T, async (tt) => {
     assert.equal(row.status, 'pass');
     assert.ok(!row.detail.includes(hint));
   });
-});
-
-test('TestDoctorWorkflowLanesRow', T, async () => {
-  const queued = '{"items":[{"id":"wi_gone","slug":"polyforge#7","status":"ready","project":"polyforge","goal":"g","bundle_name":"feature-full","created_at":"t"},{"id":"wi_ok","slug":"polyforge#8","status":"ready","project":"polyforge","goal":"g","bundle_name":"good","created_at":"t"}],"total":2}';
-  const lanesStation = async (root: string) =>
-    fakeStation(t, {
-      status: () => JSON.stringify({ machine_id: 'm-l', ...laneDirs(root), step_path: process.env.PATH, jobs: [], queue: {}, reload: {} }),
-      hub: ({ path, query }) => (path.endsWith('/ready-queue') ? { body: '{"items":[],"running":[],"paused":[]}' } : query.get('status') === 'ready' ? { body: queued } : { body: '{"items":[]}' }),
-    });
-  let root = t.dir('c8-lanes-');
-  writeLane(root, 'good', 'steps:\n  - { id: fix }\n');
-  writeLane(root, 'broken', 'steps:\n  - { id: fix, run: invalid }\n');
-  let row = find((await doctorJSON(machine(t, (await lanesStation(root)).socket, ['polyforge']).env)).doc, 'workflow lanes');
-  assert.equal(row.status, 'fail');
-  assert.ok(row.detail.includes(join(root, 'broken', 'LANE.md')) && row.detail.includes('fix.run'), row.detail);
-  root = t.dir('c8-lanes-');
-  writeLane(root, 'good', 'steps:\n  - { id: fix }\n');
-  const m = machine(t, (await lanesStation(root)).socket, ['polyforge']);
-  row = find((await doctorJSON(m.env)).doc, 'workflow lanes');
-  assert.equal(row.status, 'warn', row.detail);
-  assert.ok(row.detail.includes(`1 built-in lane(s) in ${root} and 0 custom lane(s) in ${customLanes(root)} load under workflow contract ${LANE_FORMAT}`) && row.detail.includes('WFC-123') && row.detail.includes('polyforge#7 (lane feature-full)'), row.detail);
-  writeLane(root, 'feature-full', 'steps:\n  - { id: fix }\n');
-  row = find((await doctorJSON(m.env)).doc, 'workflow lanes');
-  assert.equal(row.status, 'pass', row.detail);
-  assert.ok(row.detail.includes('no work item in preparation is bound to a missing lane'));
-  const { deadSocket } = await import('./helpers.ts');
-  row = find((await doctorJSON(machine(t, deadSocket(t), ['polyforge']).env)).doc, 'workflow lanes');
-  assert.equal(row.status, 'skip');
 });

@@ -2,19 +2,12 @@ import { realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { hubNamePattern } from '@polyforge/contract';
 import { trimSpace } from '@polyforge/contract/host';
-import { byteText, diagnosticString as goQuote, PfError } from '@polyforge/kernel';
+import { byteText, diagnosticString as goQuote } from '@polyforge/kernel';
 import type { Plan } from './mapping.ts';
 
 const compareGo = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.from(b));
 export const DefaultProfile = 'default';
 export const defaultServer = 'http://localhost:8420';
-
-export class ApiError extends PfError {
-  constructor(code: string, detail: string) {
-    super(code, detail);
-    this.name = 'ApiError';
-  }
-}
 
 export function validName(name: string): string {
   if (!hubNamePattern.test(name)) {

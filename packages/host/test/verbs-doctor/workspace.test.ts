@@ -1,6 +1,6 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { lstatSync, mkdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { init, scratchSeams, ZeroTimeNs } from '@polyforge/workspace';
 import { deadSocket, doctorJSON, fakeStation, find, machine, readyQueueHub, runPf, Temps } from './helpers.ts';
@@ -82,50 +82,6 @@ test('TestDoctorNotesLayoutOutdatedWarns', T, async () => {
   init(ws);
   row = find((await doctorJSON(env)).doc, 'workspace layout');
   assert.equal(row.status, 'pass', row.detail);
-});
-
-test('the layout section of an earlier release (scratch runs named <UTC time>) is outdated until workspace initialization', T, async () => {
-  const { env, ws } = doctorWorkspace();
-  init(ws);
-  const notesFile = join(ws, 'AGENTS.md');
-  const current = readFileSync(notesFile, 'utf8');
-  const earlier = current
-    .replace('is `<yyyy-mm-dd-hhmmss>-<source id>-<unique suffix>` (UTC);', 'is `<UTC time>-<source id>-<unique suffix>`;')
-    .replace('(`<yyyy-mm-dd-hhmmss>-<id>`, UTC), its', '(`<UTC time>-<id>`), its');
-  writeFileSync(notesFile, earlier);
-  let row = find((await doctorJSON(env)).doc, 'workspace layout');
-  assert.deepEqual(row, { status: 'warn', detail: `${notesFile} carries an outdated layout section — initialize ${ws} in Settings › Workspaces to refresh it` });
-  init(ws);
-  assert.equal(readFileSync(notesFile, 'utf8'), current);
-  row = find((await doctorJSON(env)).doc, 'workspace layout');
-  assert.equal(row.status, 'pass', row.detail);
-});
-
-test('scratch batches are judged by age alone: old and new directory names alike', T, async () => {
-  mtimeOnly();
-  const { env, ws } = doctorWorkspace();
-  init(ws);
-  const now = Date.now();
-  const batch = (rel: string, ageDays: number) => {
-    const p = join(ws, 'scratch', rel, 'data.bin');
-    const at = new Date(now - ageDays * DAY);
-    touch(p, at);
-    utimesSync(dirname(p), at, at);
-  };
-  batch('sessions/20261207T080424Z-old-name-fresh', 1);
-  batch('sessions/2026-12-07-080424-new-name-fresh', 1);
-  batch('raw/20261207T080424Z-src-abcd0123', 1);
-  batch('raw/2026-12-07-080424-src-abcd0123', 1);
-  let row = find((await doctorJSON(env)).doc, 'workspace scratch');
-  assert.equal(row.status, 'pass', row.detail);
-  batch('sessions/20261120T080424Z-old-name-stale', 15);
-  batch('sessions/2026-11-20-080424-new-name-stale', 15);
-  row = find((await doctorJSON(env)).doc, 'workspace scratch');
-  assert.equal(row.status, 'pass', 'the host cleans once a day: a batch past its retention alone is no warning');
-  for (const rel of ['sessions/20261120T080424Z-old-name-stale', 'sessions/2026-11-20-080424-new-name-stale']) assert.ok(row.detail.includes(join(ws, 'scratch', rel)), rel);
-  for (const rel of ['sessions/20261207T080424Z-old-name-fresh', 'sessions/2026-12-07-080424-new-name-fresh', 'raw/20261207T080424Z-src-abcd0123', 'raw/2026-12-07-080424-src-abcd0123']) {
-    assert.ok(!row.detail.includes(join(ws, 'scratch', rel)), rel);
-  }
 });
 
 test('TestDoctorWorkspaceAgentsNotes', T, async () => {

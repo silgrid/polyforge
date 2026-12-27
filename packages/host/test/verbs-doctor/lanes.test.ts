@@ -6,7 +6,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { customLanes, doctorJSON, fakeStation, find, laneDirs, machine, Temps, twoHubs, writeLane } from './helpers.ts';
+import { customLanes, deadSocket, doctorJSON, fakeStation, find, laneDirs, machine, Temps, twoHubs, writeLane } from './helpers.ts';
 
 const t = new Temps();
 afterEach(() => t.cleanup());
@@ -41,9 +41,16 @@ test('the workflow lanes row: a lane this host does not have is a WFC-123 row; n
   const m = machine(t, (await station(root, seen)).socket, ['polyforge']);
   const row = find((await doctorJSON(m.env)).doc, 'workflow lanes');
   assert.equal(row.status, 'warn', row.detail);
-  assert.ok(row.detail.includes('polyforge#7 (lane pub-lane)'), row.detail);
+  assert.ok(row.detail.includes('WFC-123') && row.detail.includes('polyforge#7 (lane pub-lane)'), row.detail);
   assert.ok(!row.detail.includes('lane mine)'), `a custom lane is in the set: ${row.detail}`);
   assert.deepEqual(seen.filter((p) => /workflow|lane-install|market/.test(p)), []);
+  writeLane(root, 'pub-lane', FIX);
+  assert.equal(find((await doctorJSON(m.env)).doc, 'workflow lanes').status, 'pass');
+  writeLane(root, 'broken', 'steps:\n  - { id: fix, run: invalid }\n');
+  const broken = find((await doctorJSON(m.env)).doc, 'workflow lanes');
+  assert.equal(broken.status, 'fail', 'a broken built-in lane');
+  assert.ok(broken.detail.includes(join(root, 'broken', 'LANE.md')) && broken.detail.includes('fix.run'), broken.detail);
+  assert.equal(find((await doctorJSON(machine(t, deadSocket(t), ['polyforge']).env)).doc, 'workflow lanes').status, 'skip');
 });
 
 test('a workspace\'s old lane directory is neither read nor reported', T, async () => {
