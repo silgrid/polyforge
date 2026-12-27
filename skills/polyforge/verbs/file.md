@@ -321,9 +321,9 @@ by hand, `check` judges it, and `confirm` takes it only in `needs_owner`.
 
 A dependency is a `blocks` edge inside one project: "B runs after A". A
 must be an execution ticket (a bundle is bound) — a registration ticket
-(an unbound parent included) runs nothing: it closes only when someone runs
-`pf wrap` on it once done (an unbound parent only after its children are
-terminal), so aihub refuses it as a blocker. B
+(an unbound parent included) runs nothing: it closes when someone runs
+`pf wrap` on it once done (an unbound parent also with its children, see
+below), so aihub refuses it as a blocker. B
 stays unclaimed — out of the ready queue, its claim refused — until A is
 **done**. A failed or canceled A never releases B: in the transaction
 that closes A that way (or that moves B into ready while A is so), AIHub
