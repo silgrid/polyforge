@@ -3,7 +3,7 @@
 // DaemonEnv's answer, asserted where a case carries such a name.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { daemonEnvAllowed, envNames } from '../../src/runtime/proc/env.ts';
+import { daemonEnvAllowed } from '../../src/runtime/proc/env.ts';
 import { stepEnv } from '../../src/runtime/proc/stepenv.ts';
 
 /** KEY=VALUE entries as an environment record (the first of a repeated name wins, as in DaemonEnv). */
@@ -53,10 +53,6 @@ test('TestDaemonEnvCarriesTheDockerEngineSelection', { timeout: 10_000 }, () => 
     'DOCKER_CERT_PATH=/h/.docker/tls', 'DOCKER_TLS_VERIFY=1', 'DOCKER_AUTH_TOKEN=junk', 'DOCKER_BUILDKIT=1']);
   assert.deepEqual(got, ['DOCKER_CERT_PATH=/h/.docker/tls', 'DOCKER_CONFIG=/h/.docker', 'DOCKER_CONTEXT=remote',
     'DOCKER_HOST=tcp://10.0.0.5:2376', 'DOCKER_TLS_VERIFY=1']);
-});
-
-test('envNames: sorted, deduplicated names', { timeout: 10_000 }, () => {
-  assert.deepEqual(envNames(['B=1', 'A=2', 'B=3']), ['A', 'B']);
 });
 
 test('TestDaemonEnvCarriesTheNpmRegistryOnly', { timeout: 10_000 }, () => {

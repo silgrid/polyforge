@@ -33,9 +33,7 @@ import {
   carrierTempRepo,
   carrierTmpFlags,
   credentialEnv,
-  ended,
   eventDetail,
-  expired,
   fetchCarrierRef,
   gitT,
   lock,
@@ -117,13 +115,6 @@ export async function pushTaskWIP(o: Opts, keep: boolean, chainOK: boolean): Pro
       }
       for (const s of srcs) {
         const ref = taskWIPRefName(s.name);
-        if (expired(o)) {
-          process.stderr.write(`gitops: ${o.workItemID}: repo ${s.name}: WIP lane skipped: ${ended(o)}\n`);
-          if (keep) {
-            carrierRefFailed(o, s.name, ref, chainOK, ended(o) + " before the WIP snapshot (the hub's WIP ref, if any, predates this close)");
-          }
-          continue;
-        }
         if (keep && (await mergeInProgress(reposDir, s.name))) {
           // a merge in progress cannot be carried; its HEAD is unmoved, so
           // the hub's WIP ref, if any, predates the merge and stays
@@ -138,8 +129,7 @@ export async function pushTaskWIP(o: Opts, keep: boolean, chainOK: boolean): Pro
             o.eventSink?.(EventTaskWIPSkipped, { repo: s.name, ref, skipped: eventDetail(r.skipped.join('\n')) });
           }
           if (r.err) {
-            let detail = r.err.message;
-            if (expired(o)) detail = ended(o) + ': ' + detail;
+            const detail = r.err.message;
             process.stderr.write(`gitops: ${o.workItemID}: WIP push for repo ${s.name} failed (its uncommitted work may not survive a re-claim; the hub's WIP ref, if any, predates this close): ${detail}: ${r.out.trim()}\n`);
             carrierRefFailed(o, s.name, ref, chainOK, detail + " (the hub's WIP ref, if any, predates this close)");
             continue;
@@ -182,7 +172,7 @@ async function pushTaskWIPRepo(
     const tmp = t.tmp;
     const wenv = [...env, ...wipIdentity, 'GIT_INDEX_FILE=' + path.join(tmp, 'pf-wip-index')];
     const flags = [...carrierTmpFlags(tmp), '--work-tree=' + dir];
-    const gitw: GitW = (timeoutMs, ...args) => gitT(o, timeoutMs, wenv, dir, ...flags, ...args);
+    const gitw: GitW = (timeoutMs, ...args) => gitT(timeoutMs, wenv, dir, ...flags, ...args);
     const rt = await gitw(seams.carrierCheckTimeoutMs, 'read-tree', s.sha);
     if (rt.err) return { wip: '', skipped: [], out: rt.out, err: rt.err };
     // The ignore and attribute sources the carrier env drops, as data.
@@ -369,7 +359,7 @@ const wipExcludeMax = 1 << 20;
 /** wipIgnores answers the ignore sources the carrier env would otherwise drop, as one exclude file. */
 async function wipIgnores(o: Opts, dir: string, tmp: string): Promise<string> {
   return (
-    (await readIgnoreSource(await effectiveInfoFile(o, dir, tmp, 'core.excludesFile', 'ignore'), true)) + '\n' +
+    (await readIgnoreSource(await effectiveInfoFile(dir, tmp, 'core.excludesFile', 'ignore'), true)) + '\n' +
     (await readIgnoreSource(path.join(dir, '.git', 'info', 'exclude'), false)) + '\n'
   );
 }
@@ -377,7 +367,7 @@ async function wipIgnores(o: Opts, dir: string, tmp: string): Promise<string> {
 /** wipAttributes is wipIgnores for attributes (read only to leave filtered files out). */
 async function wipAttributes(o: Opts, dir: string, tmp: string): Promise<string> {
   return (
-    (await readIgnoreSource(await effectiveInfoFile(o, dir, tmp, 'core.attributesFile', 'attributes'), true)) + '\n' +
+    (await readIgnoreSource(await effectiveInfoFile(dir, tmp, 'core.attributesFile', 'attributes'), true)) + '\n' +
     (await readIgnoreSource(path.join(dir, '.git', 'info', 'attributes'), false)) + '\n'
   );
 }
@@ -394,7 +384,7 @@ async function writeWIPInfo(tmp: string, name: string, content: string): Promise
  * global value, else $XDG_CONFIG_HOME/git/<xdgName>. Relative values are
  * taken against the work tree.
  */
-export async function effectiveInfoFile(o: Opts, dir: string, tmp: string, key: string, xdgName: string): Promise<string> {
+export async function effectiveInfoFile(dir: string, tmp: string, key: string, xdgName: string): Promise<string> {
   // the daemon's own environment minus GIT_* — except the operator's
   // GIT_CONFIG_GLOBAL, which names the global config to read
   const plain: string[] = [];
@@ -404,7 +394,7 @@ export async function effectiveInfoFile(o: Opts, dir: string, tmp: string, key: 
     if (!kv.startsWith('GIT_') || kv.startsWith('GIT_CONFIG_GLOBAL=')) plain.push(kv);
   }
   const get = async (...args: string[]): Promise<string> => {
-    const r = await gitT(o, seams.carrierCheckTimeoutMs, plain, tmp, 'config', '--type=path', '--get', ...args);
+    const r = await gitT(seams.carrierCheckTimeoutMs, plain, tmp, 'config', '--type=path', '--get', ...args);
     return r.err ? '' : r.out.trim();
   };
   let v = '';

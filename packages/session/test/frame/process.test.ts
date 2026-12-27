@@ -1,7 +1,6 @@
 // The harness-neutral stdio core: stdout lines, the stderr copy, the stdin channel and
 // the exit report with its catch-ups.
 import assert from 'node:assert/strict';
-import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import type { ExitInfo } from '../../src/frame/index.ts';
 import { attachStdio, StderrTailBytes } from '../../src/frame/index.ts';
@@ -73,15 +72,11 @@ test('a signal death reads as code -1 with the process\'s signal name', T, async
   assert.deepEqual(await stdio.exited, { code: -1, signal: 'SIGTERM', stderrTail: '' });
 });
 
-test('the stderr copy keeps its last bytes (or the first, head mode) and mirrors every chunk', T, async t => {
+test('the stderr copy keeps its last bytes (or the first, head mode)', T, async t => {
   const script = `process.stderr.write('A'.repeat(5000) + 'B'.repeat(100) + '\\n  ')`;
-  const mirror = new PassThrough();
-  const mirrored: Buffer[] = [];
-  mirror.on('data', chunk => mirrored.push(chunk));
-  const tail = await attachStdio(node(t, script), () => {}, { stderrMirror: mirror }).exited;
+  const tail = await attachStdio(node(t, script), () => {}).exited;
   assert.equal(StderrTailBytes, 4096);
   assert.equal(tail.stderrTail, 'A'.repeat(4096 - 103) + 'B'.repeat(100));
-  assert.equal(Buffer.concat(mirrored).length, 5103);
   const head = await attachStdio(node(t, script), () => {}, { stderrKeep: 'head', stderrBytes: 10 }).exited;
   assert.equal(head.stderrTail, 'A'.repeat(10));
 });

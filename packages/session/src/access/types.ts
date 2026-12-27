@@ -227,9 +227,3 @@ export interface PiStepCompiled {
   /** The PF_STEP_ACCESS value (JSON of policy); undefined: the variable is not set. */
   readonly env?: string;
 }
-
-// ---------------------------------------------------------------------------------------------------------------
-// the function signatures (implemented in the modules index.ts exports)
-
-export type CompileClaudeSession = (access: Access) => ClaudeSessionCompiled;
-export type CompilePiSession = (access: Access, ctx: PiSessionContext) => PiSessionCompiled;

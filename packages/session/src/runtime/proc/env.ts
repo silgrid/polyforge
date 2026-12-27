@@ -68,24 +68,3 @@ export function agyCommandEnv(base: NodeJS.ProcessEnv = process.env,
   additions: Readonly<Record<string, string>> = {}): Record<string, string> {
   return agyCommandEnvFrom(base, additions);
 }
-
-/** The sorted, deduplicated variable names of environ (KEY=VALUE entries) — names only, never a value. */
-export function envNames(environ: readonly string[]): string[] {
-  const seen = new Set<string>();
-  for (const kv of environ) {
-    const name = cutName(kv);
-    if (name !== '') seen.add(name);
-  }
-  return [...seen].sort(byteOrder);
-}
-
-/** The name of one KEY=VALUE entry (Go's strings.Cut: the whole entry when it has no "="). */
-function cutName(kv: string): string {
-  const i = kv.indexOf('=');
-  return i < 0 ? kv : kv.slice(0, i);
-}
-
-/** Go's sort.Strings order: byte-wise (UTF-16 code units equal it for the ASCII names a shell allows). */
-function byteOrder(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
