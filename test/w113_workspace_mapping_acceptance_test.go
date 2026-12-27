@@ -688,7 +688,7 @@ hub = "default"
 }
 
 // A host does not start on a mapping it cannot use: its refusal names what is wrong, and no socket is left behind.
-func TestMappingInvalidKeysRejected(t *testing.T) {
+func TestUnusableMappingStopsTheHost(t *testing.T) {
 	const hub = "[hub.default]\nserver = \"http://127.0.0.1:1\"\napi_key = \"w113key\"\nuser_id = \"usr_root\"\n"
 	mapped := func(key string) string {
 		return hub + fmt.Sprintf("[workspace.%[1]q]\nname = \"fixture\"\n[workspace.%[1]q.project.e2e]\nhub = \"default\"\n", key)
