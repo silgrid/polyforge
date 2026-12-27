@@ -984,6 +984,28 @@ test('unmount flushes a pending copy edit', async ({ page }) => {
   await expect.poll(() => bodies.some(item => item.method === 'PUT' && String(item.body.content).includes('离开前写'))).toBe(true);
 });
 
+test('leaving the editor writes every file still waiting, each on the version the one before left', async ({ page }) => {
+  const { bodies } = await fakeHost(page);
+  const written: string[] = [];
+  page.on('response', async response => {
+    if (response.request().method() === 'PUT') written.push((await response.json() as { hash: string }).hash);
+  });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /^team-review/ }).click();
+  await detailPane(page).getByRole('button', { name: '编辑', exact: true }).click();
+  const summary = editor(page).getByRole('textbox', { name: '工作流说明' });
+  await expect(summary).toHaveValue('检查');
+  await summary.fill('新检查');
+  await editor(page).getByRole('navigation', { name: '副本文件' }).getByRole('button', { name: 'steps/build.md' }).click();
+  await editor(page).getByRole('textbox', { name: 'steps/build.md 内容' }).fill('改过的说明');
+  await editor(page).getByRole('button', { name: '‹ 工作流' }).click();
+  await expect(editor(page)).toHaveCount(0);
+  const puts = () => bodies.filter(item => item.method === 'PUT').map(item => item.body);
+  await expect.poll(() => puts().map(body => body.path), { timeout: 20_000 }).toEqual(['LANE.md', 'steps/build.md']);
+  expect(puts()[0]!.content).toContain('新检查');
+  expect(puts()[1]).toEqual({ path: 'steps/build.md', content: '改过的说明', ifHash: written[0] });
+});
+
 test('narrow desktop width is read-only: no edit entries, no openCopy or ensureSession', async ({ page }) => {
   await page.setViewportSize({ width: 850, height: 900 });
   const { bodies } = await fakeHost(page);

@@ -10,7 +10,7 @@
 # pinned values (and its Ed25519 signature when the local openssl can verify Ed25519; stock macOS LibreSSL cannot,
 # then the pinned sha256 over TLS is the trust anchor); downloads the zip with 10 HTTP/1.1 connections into
 # ~/Library/Caches/Polyforge/install (a rerun resumes); checks size and sha256; unpacks with ditto; requires exactly
-# Polyforge.app and a valid `codesign --verify --deep --strict`; quits a running Polyforge (30 s); moves the old app
+# Polyforge.app and a valid `codesign --verify --deep --strict`; quits a running Polyforge (120 s); moves the old app
 # aside, moves the new one in, restores the old one on any failure; opens the app. It does not touch system settings,
 # Kiri or volumes, and it never runs xattr: curl does not set the quarantine attribute in the first place.
 set -u
@@ -102,7 +102,7 @@ main() {
     say "  1. 用 10 条连接下载 $pf_base/$PF_FILE 到 $pf_zip"
     say "  2. 核对大小 $PF_SIZE 和 sha256 $PF_SHA256"
     say "  3. 用 ditto 解压，确认只有 ${pf_app}，并通过 codesign --verify --deep --strict"
-    if pgrep -x Polyforge > /dev/null 2>&1; then say '  4. 退出正在运行的 Polyforge（最多等 30 秒）'; else say '  4. （Polyforge 没有在运行）'; fi
+    if pgrep -x Polyforge > /dev/null 2>&1; then say '  4. 退出正在运行的 Polyforge（最多等 120 秒）'; else say '  4. （Polyforge 没有在运行）'; fi
     if [ -e "$pf_target" ]; then say "  5. 把现有的 $pf_target 移到一旁，装入新版本，成功后删除旧版本"; else say "  5. 装入 $pf_target"; fi
     say '  6. 打开 Polyforge'
     exit 0

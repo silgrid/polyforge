@@ -288,7 +288,8 @@ export function ChainField({ candidates, catalogs, editable, pending, onSave, em
   const hintId = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; key?: string }>();
-  const [removal, setRemoval] = useState<{ index: number; busy?: boolean; error?: string }>();
+  // The row to remove, by its key: a chain read again meanwhile puts no other model in its place.
+  const [removal, setRemoval] = useState<{ key: string; busy?: boolean; error?: string }>();
   const [draft, setDraft] = useState<{ key: string; harness: Harness }>();
   const [focusRequest, setFocusRequest] = useState<{ index: number; picker: 'model' | 'effort' }>();
   const listRef = useRef<HTMLOListElement>(null);
@@ -301,7 +302,11 @@ export function ChainField({ candidates, catalogs, editable, pending, onSave, em
   const choices = models.filter(model => !existing.has(candidateModel(model.id)) && (!accept || accept(model.id)));
   const keys = rowKeys(candidates), candidateKey = candidates.join('\n');
 
-  useEffect(() => { setDraft(undefined); }, [candidates]);
+  useEffect(() => {
+    setDraft(undefined);
+    // A confirmation whose model left the chain closes for good.
+    setRemoval(current => current && rowKeys(candidates).includes(current.key) ? current : undefined);
+  }, [candidates]);
   useEffect(() => {
     if (active || !focusRequest) return;
     const frame = requestAnimationFrame(() => {
@@ -358,27 +363,27 @@ export function ChainField({ candidates, catalogs, editable, pending, onSave, em
     }
     setDraft({ key, harness });
   }
-  async function remove(index: number) {
-    const candidate = candidates[index];
+  async function remove(key: string) {
+    const index = keys.indexOf(key), candidate = candidates[index];
     if (candidate === undefined) return;
     if (atLeastOne && candidates.length <= 1) return;
     const last = candidates.length === 1;
-    setRemoval({ index, busy: true });
+    setRemoval({ key, busy: true });
     try {
       await write(candidates.filter((_, at) => at !== index));
       setRemoval(undefined);
       onAnnounce?.(last ? lastRemovedText ?? `已删除 ${label(candidate)}` : `已删除 ${label(candidate)}`);
     } catch (failure) {
       const message = errorText(failure);
-      if (removalShown.current?.index === index) setRemoval({ index, error: message });
+      if (removalShown.current?.key === key) setRemoval({ key, error: message });
       else toast(`删除 ${label(candidate)} 出错：${message}`, { tone: 'error' });
     }
   }
-  const shown = removal && candidates[removal.index];
+  const shown = removal && candidates[keys.indexOf(removal.key)];
   const last = candidates.length === 1;
   return <>
     {candidates.length ? <CandidateList candidates={candidates} catalogs={catalogs} label={label} editable={editable}
-      pending={active} hintId={hintId} onMove={move} onRemove={index => { setError(undefined); setRemoval({ index }); }}
+      pending={active} hintId={hintId} onMove={move} onRemove={index => { setError(undefined); setRemoval({ key: keys[index]! }); }}
       rowWords={rowWords} atLeastOne={atLeastOne} listRef={listRef}
       renderRow={(candidate, index, key) => <RowControls candidate={candidate} index={index} candidates={candidates} catalogs={catalogs}
         accept={accept} pending={active} draftHarness={draft?.key === key ? draft.harness : undefined} note={rowWords?.(index).note}
@@ -404,6 +409,6 @@ export function ChainField({ candidates, catalogs, editable, pending, onSave, em
         <li>{removeNote ? removeNote(last) : '保存后此模型从链中移除。'}</li>
       </ul>
       {removal.error && <ErrorDetail className="pf-settings-error" role="alert">{removal.error}</ErrorDetail>}
-    </>} onConfirm={() => void remove(removal.index)} onCancel={() => setRemoval(undefined)} />}
+    </>} onConfirm={() => void remove(removal.key)} onCancel={() => setRemoval(undefined)} />}
   </>;
 }

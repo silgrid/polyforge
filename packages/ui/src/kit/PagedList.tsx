@@ -122,6 +122,8 @@ export function usePagedRead<R, P extends Page<R>>(key: string | undefined,
   const generation = useRef(0);
   // A read that got no answer shows nothing of it (the connection bar does) and goes again once the connection is back.
   const outage = useAfterOutage();
+  // Its own for a later page: the rows read so far stay, and only that page is read again.
+  const laterOutage = useAfterOutage();
   useEffect(() => () => pending.current?.abort(), []);
   useEffect(() => {
     if (key === undefined) return;
@@ -159,7 +161,7 @@ export function usePagedRead<R, P extends Page<R>>(key: string | undefined,
     }, error => {
       if (controller.signal.aborted || run !== generation.current) return;
       const lost = connectionLost(error);
-      if (lost) outage.lost();
+      if (lost) laterOutage.lost();
       setState(previous => previous && previous.key === key && previous.version === version
         ? { ...previous, loading: undefined, ...(lost ? { lost: true as const } : { error: errorText(error), cause: error }) } : previous);
     });
@@ -167,7 +169,7 @@ export function usePagedRead<R, P extends Page<R>>(key: string | undefined,
   // Back from the outage: the end is `more` again, and reads on by itself while in view.
   useEffect(() => {
     setState(previous => previous?.lost ? { ...previous, lost: undefined } : previous);
-  }, [outage.again]);
+  }, [laterOutage.again]);
   const end: ListEndState = current?.loading || current?.lost ? 'loading' : current?.error !== undefined ? 'error' : current?.next ? 'more' : 'done';
   return {
     /** The first page's read: undefined while it reads. */
