@@ -6,7 +6,7 @@ import type { Run, Tool } from '../guard/index.ts';
 import { declarations, matches } from './scope.ts';
 import { frozenLane, type Repo } from './snapshot.ts';
 import type { ToolInputs, ToolOptions, ToolPrincipal, ProjectSettings } from './index.ts';
-import { evidence, handoffs } from './records.ts';
+import { evidence, handoffs, passed } from './records.ts';
 
 export const MERGE_WAIT_MS = 90_000;
 export type ForgeCheck = { name: string; state: string };
@@ -124,8 +124,9 @@ function synced(run: Run, options: ToolOptions, repo: Repo) {
   }
 }
 function verified(dir: string, name: string) {
-  const latest = evidence(dir).at(-1) ?? handoffs(dir).at(-1);
-  return latest?.heads[name]?.head;
+  const last = evidence(dir).at(-1);
+  if (last && !passed(last)) return;
+  return (last ?? handoffs(dir).findLast(({ status }) => status === 'done'))?.heads[name]?.head;
 }
 function pullRequestTitle(root: string, wi: string, slug: string | undefined) {
   const goal = readFileSync(join(root, wi, 'work-item.goal'), 'utf8').split(/\r?\n/, 1)[0] ?? '';
@@ -190,11 +191,12 @@ export function gitTool(options: ToolOptions, tool: Tool, locks: { withSteps<T>(
       return guard.apply(wi, { kind: 'tool.started', tool, step }, start);
     });
     const repos: Outcome[] = [];
+    let queued = false;
     try {
       const sources = frozenLane(run.lane).repos;
       const deadline = tool === 'merge' ? Date.now() + MERGE_WAIT_MS : undefined;
-      if (tool === 'sync') await guard.landing.enter(wi, sources.map(r => r.name), signal);
-      for (const repo of sources) {
+      queued = tool === 'sync' && !await guard.landing.enter(wi, sources.map(r => r.name), signal);
+      if (!queued) for (const repo of sources) {
         signal?.throwIfAborted();
         if ((await git(repo, 'branch', '--show-current')).trim() !== repo.branch) throw new Error(`Wrong branch: ${repo.name}`);
         const human = (run.settings as ProjectSettings).step?.[step]?.by === 'human';
@@ -206,7 +208,7 @@ export function gitTool(options: ToolOptions, tool: Tool, locks: { withSteps<T>(
       await guard.apply(wi, { kind: 'tool.done', tool, cause: error instanceof Error ? error.message : String(error) });
       throw error;
     }
-    const status = ['conflict', 'base-moved', 'waiting', 'merged', 'ff', 'published'].find(s => repos.some(r => r.status === s)) ?? 'unchanged';
+    const status = queued ? 'waiting' : ['conflict', 'base-moved', 'waiting', 'merged', 'ff', 'published'].find(s => repos.some(r => r.status === s)) ?? 'unchanged';
     const result = { status, repos, ...(stopped.length > 0 && { stopped }) };
     await guard.apply(wi, { kind: 'tool.done', tool, result });
     return result;

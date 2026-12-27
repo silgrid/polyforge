@@ -82,7 +82,7 @@ export class Guard {
     this.#store = new Store(options.root);
     this.#members = new MemberStore(options.root, (point, wi) => options.crashpoint?.(point, wi, 'members'));
     this.landing = new Landing(join(options.root, 'landing-leases.json'), options.landing,
-      wi => this.#emit(wi, 'landing.lost', { wi }));
+      (wi, event) => this.#emit(wi, event, { wi }));
   }
 
   #closed = false;

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { setImmediate } from 'node:timers/promises';
+import { setImmediate, setTimeout as sleep } from 'node:timers/promises';
 import { Guard, Slots, runTools, ticketButler, type ButlerTurn, type Change } from '../../src/index.ts';
 
 const wi = 'wi_a', scope = { hub: 'local', project: 'toy' };
@@ -28,8 +28,12 @@ async function setup(t: TestContext, beforeStart?: (x: { guard: Guard; apply: (.
       return {};
     },
   } as never;
+  /** Another ticket has the landing lock until it is given back. */
+  const landingLock = { taken: true, client: {
+    async acquireLease() { return landingLock.taken ? { status: 'queued', key: 'r/main' } : { status: 'granted', key: 'r/main', token: 'fixture' }; },
+    async renewLease() {}, async releaseLease() {}, async lookupLease() { return { key: 'r/main' }; } } as never };
   const guard = new Guard({ root, hub: scope.hub, bus, slots: new Slots({ job: 2, task: 1, heavy: 1 }, bus), stepTimeoutMs: 3600_000,
-    async stop() {}, pendingwrites: { async enqueue() {} }, sessionMessages: () => [1] });
+    landing: { client: landingLock.client, branch: () => 'main', pollMs: 1 }, async stop() {}, pendingwrites: { async enqueue() {} }, sessionMessages: () => [1] });
   const tools = runTools({ root, hub: scope.hub, guard, mailbox: { async resume() {}, for: () => ({
     async send(_from, to, content) { asked.push(`${to}: ${content.text}`); return { id: 'q', to }; }, async inbox() { return []; }, async ack() {} }) } });
   await guard.open(wi, lane, {});
@@ -48,7 +52,7 @@ async function setup(t: TestContext, beforeStart?: (x: { guard: Guard; apply: (.
   const apply = async (...changes: Change[]) => { for (const change of changes) await guard.apply(wi, change, change.kind === 'decision' ? guard.get(wi) : undefined); };
   await beforeStart?.({ guard, apply });
   await start();
-  return { guard, tools, options, turns, asked, errors, kinds, stuck, check, restart, flush, apply, butler: () => butler };
+  return { guard, tools, landingLock, options, turns, asked, errors, kinds, stuck, check, restart, flush, apply, butler: () => butler };
 }
 const started = (session: string): Change => ({ kind: 'step.started', step: 'build', session });
 const ended = (session: string): Change => ({ kind: 'step.ended', session, cause: 'exit_other' });
@@ -123,6 +127,23 @@ test('a paused host wakes and parks nobody; the count starts over when it goes o
   for (let i = 0; i < 3; i++) await x.check();
   assert.deepEqual([x.stuck().length, x.guard.get(wi).status], [1, 'active']);
   x.guard.slots.resume();
+  await x.check();
+  assert.deepEqual([x.stuck().length, x.guard.get(wi).status], [2, 'active']);
+  await x.check();
+  assert.equal(x.guard.get(wi).status, 'needs_owner');
+});
+
+test('a run that queues for the landing lock is not stuck and the count starts over with the grant', async t => {
+  const x = await setup(t);
+  await x.check();
+  await x.apply({ kind: 'tool.started', tool: 'sync', step: 'sync' });
+  assert.equal(await x.guard.landing.enter(wi, ['r']), false);
+  await x.apply({ kind: 'tool.done', tool: 'sync', result: { status: 'waiting', repos: [] } });
+  for (let i = 0; i < 3; i++) await x.check();
+  assert.deepEqual([x.stuck().length, x.guard.get(wi).status], [1, 'active']);
+  x.landingLock.taken = false;
+  for (let i = 0; i < 20 && x.guard.landing.queues(wi); i++) await sleep(5);
+  assert.equal(x.guard.landing.queues(wi), false);
   await x.check();
   assert.deepEqual([x.stuck().length, x.guard.get(wi).status], [2, 'active']);
   await x.check();
