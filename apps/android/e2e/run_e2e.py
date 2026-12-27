@@ -362,7 +362,9 @@ def main():
 def steps(a, b):
     log("fresh install")
     adb("uninstall", PKG)
+    time.sleep(3)  # Android removes the old app's task late, and would kill the new app's first process with it
     adb("install", args.apk, check_rc=True)
+    adb("shell", "pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS")  # else its dialog covers the first screen
     adb("logcat", "-c")
     adb("shell", "am", "start", "-n", f"{PKG}/.MainActivity")
     check("01 empty host list", wait_for(text="还没有主机") is not None)

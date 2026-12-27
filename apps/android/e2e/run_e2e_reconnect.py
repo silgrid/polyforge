@@ -579,6 +579,7 @@ def sc_hostlist(origin, bg_s=25):
 def setup():
     log("fresh install, test CA, login through the debug hook, pair the tailnet station")
     adb("uninstall", PKG)
+    time.sleep(3)  # Android removes the old app's task late, and would kill the new app's first process with it
     adb("install", "-g", args.apk, check_rc=True)
     adb("logcat", "-G", "16M")
     adb("push", f"{args.s0_work}/ca/ca.crt", "/data/local/tmp/s0-ca.pem")
