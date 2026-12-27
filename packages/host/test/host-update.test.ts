@@ -81,8 +81,8 @@ function fixture(t: TestContext, current = v1) {
       { kind?: HostOpKind; to?: string; sha256?: string; owner?: HostOpOwner } = {}) {
       writeFileSync(active, JSON.stringify({ v: 1, id, kind, to, source: { type: 'channel', sha256 }, ...owner, phase: 'running', attempt: 1 }));
     },
-    event(id: string, step: string, ev: string) {
-      appendFileSync(join(host, 'ops', `${id}.jsonl`), `${JSON.stringify({ t: '2026-12-26T00:00:00Z', attempt: 1, step, ev })}\n`);
+    event(id: string, step: string, ev: string, code?: string) {
+      appendFileSync(join(host, 'ops', `${id}.jsonl`), `${JSON.stringify({ t: '2026-12-26T00:00:00Z', attempt: 1, step, ev, ...(code ? { code } : {}) })}\n`);
     },
     archive() { renameSync(active, last); },
   };
@@ -118,6 +118,19 @@ test('the package just rolled back is not offered again, the same version with o
   assert.equal(await f.update.candidate(), null);
   f.publish('dev', v2, f.pack(v2, 'fixed'));
   assert.deepEqual(await f.update.candidate(), { version: v2, channel: 'dev' });
+});
+
+test('an update cancelled while it waited for idle is offered again and can be started', T, async t => {
+  const f = fixture(t), sha256 = digest(f.publish('dev', v2));
+  f.claim('op_cancelled', { sha256 });
+  f.event('op_cancelled', 'pause', 'rolled-back', 'cancelled');
+  f.archive();
+  assert.deepEqual(await f.update.candidate(), { version: v2, channel: 'dev' });
+  await f.update.start();
+  const { status, op } = f.update.progress()!;
+  assert.equal(status, 'running');
+  assert.equal(op.to, v2);
+  await until('hostop started', () => f.launches().length > 0);
 });
 
 test('a click is never answered with the previous update', T, async t => {
