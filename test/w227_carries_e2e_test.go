@@ -513,7 +513,7 @@ func TestCarriesPythonAnalyzer(t *testing.T) {
 	if r.full() {
 		t.Fatalf("a resolvable python diff must stay scoped, got %q (%s)", r.phase(""), errb)
 	}
-	w227RequireCmd(t, r, "python -m compileall -q")
+	w227RequireCmd(t, r, `python -m compileall -q -x "/\.?venv/" .`)
 	w227RequireCmd(t, r, "pytest e2e/test_panel.py")
 	if !strings.Contains(r.joined(), "pytest tests/unit") {
 		t.Fatalf("the scoped tier must carry the heuristically selected unit test:\n%s", r.joined())

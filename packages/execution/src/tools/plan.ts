@@ -122,7 +122,7 @@ async function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boole
   const narrowed = stack === 'go' ? goScope(s) : sourceTests(s);
   if (configured.fast.length) for (const [cmd, id] of configured.fast) add('fast', cmd, id);
   else if (stack === 'go') for (const cmd of ['GOWORK=off go build ./...', 'GOWORK=off go vet ./...', 'test -z "$(gofmt -l .)"']) add('fast', cmd);
-  else if (stack === 'python') add('fast', 'python -m compileall -q');
+  else if (stack === 'python') add('fast', 'python -m compileall -q -x "/\\.?venv/" .');
   else if (stack === 'rust') add('fast', 'cargo build --all-targets');
   else if (stack === 'npm') {
     if (!existsSync(join(root, 'node_modules'))) add('fast', install);
