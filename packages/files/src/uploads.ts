@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { mkdir, open, type FileHandle } from 'node:fs/promises';
+import { mkdir, open, writeFile, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PfError, failure } from '@polyforge/kernel';
 import { authorizedCwd } from './access.ts';
@@ -40,6 +40,8 @@ export async function storeUpload(workspace: string, cwd: string, name: string, 
     try { await mkdir(attachmentsPath, { mode: 0o700 }); }
     catch (error) { if (code(error) !== 'EEXIST') throw error; }
     await using attachments = await open(attachmentsPath, directoryFlags);
+    // A session's directory may be a repository: git leaves the folder alone.
+    await writeFile(join(attachmentsPath, '.gitignore'), '*\n', { flag: 'wx' }).catch(error => { if (code(error) !== 'EEXIST') throw error; });
     for (let attempt = 0; attempt < 3; attempt++) {
       const leaf = `${randomUUID()}-${suffix}`;
       let opened: FileHandle;

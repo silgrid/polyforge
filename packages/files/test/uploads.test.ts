@@ -1,5 +1,6 @@
 // carries: packages/files/src/uploads.ts
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { constants } from 'node:fs';
 import fs, { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
@@ -47,7 +48,15 @@ test('saves opaque bytes under cwd and allocates distinct paths for concurrent d
     assert.equal((await stat(join(cwd, path))).mode & 0o077, 0);
   }
   assert.equal((await stat(attachments)).mode & 0o077, 0);
-  assert.deepEqual((await readdir(attachments)).sort(), paths.map(path => basename(path)).sort());
+  assert.deepEqual((await readdir(attachments)).sort(), ['.gitignore', ...paths.map(path => basename(path))].sort());
+});
+
+test('git sees no attachment', async t => {
+  const { workspace, cwd } = await setup(t);
+  execFileSync('git', ['init', '-q', cwd]);
+  const paths = [await storeUpload(workspace, cwd, 'a.pdf', Buffer.from('1')), await storeUpload(workspace, cwd, 'a.pdf', Buffer.from('2'))];
+  assert.equal(execFileSync('git', ['-C', cwd, 'status', '--porcelain'], { encoding: 'utf8' }), '');
+  assert.deepEqual(await Promise.all(paths.map(path => readFile(join(cwd, path), 'utf8'))), ['1', '2']);
 });
 
 test('enforces the 10 MiB limit and accepts a bounded UTF-8 name at the workspace root', async t => {

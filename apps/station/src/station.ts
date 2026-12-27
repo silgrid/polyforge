@@ -1069,7 +1069,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   // Node 24's shouldUpgradeCallback, which the @types/node 22 the check borrows does not declare: passed as a variable.
   // A release with a TLS pair reads it now: readConfig saw both files, and one gone since fails the boot naming the dir.
   const tls = config.native?.tls;
-  const serverOptions = { requestTimeout: 30_000, headersTimeout: 15_000, shouldUpgradeCallback: (req: IncomingMessage) => isPreviewTarget(req.url),
+  const serverOptions = { headersTimeout: 15_000, shouldUpgradeCallback: (req: IncomingMessage) => isPreviewTarget(req.url),
     ...(tls ? readTlsPair(tls) : {}) };
   const onRequest = (req: IncomingMessage, res: ServerResponse) => {
     res.setHeader('cache-control', 'no-store');
