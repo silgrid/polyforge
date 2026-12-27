@@ -67,6 +67,7 @@ for (const harness of ['pi', 'claude'] as const) {
       assert.ok(step.args.includes('--no-extensions'));
       assert.ok(step.args.includes('--no-skills'));
       assert.equal(step.args.includes('--no-context-files'), false);
+      assert.ok(!/bg-tasks|ask_question/.test(step.args.join(' ')), 'a step has no way to ask the user');
     } else {
       assert.ok(step.args.includes('dontAsk'));
     }

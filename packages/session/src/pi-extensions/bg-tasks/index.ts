@@ -1,14 +1,15 @@
 /**
- * polyforge-bg-tasks: background shell tasks for a native Pi session.
+ * polyforge-bg-tasks: background shell tasks for a native Pi session, and its question tool (ask-question.ts).
  *
  * Loaded by the Polyforge host with `pi -e <station>/pi-extensions/bg-tasks/index.ts`
- * (never installed into `~/.pi/agent`). The four tools keep pi-web's names and
+ * (never installed into `~/.pi/agent`). The four `bg_*` tools keep pi-web's names and
  * contract — ported from pi-web `lib/bg-tools.ts` (MIT, see ../SOURCE.md) —
  * as a plain extension factory. The host protocol is in ../PROTOCOL.md.
  */
 
 import { sendHandshake } from '../common.ts';
 import type { PiApi, PiContext, ToolResult } from '../common.ts';
+import { registerAskQuestion } from './ask-question.ts';
 import { createBgTasks } from './runtime.ts';
 import type { BgTasks, BgTasksOptions } from './runtime.ts';
 import {
@@ -182,4 +183,5 @@ export function registerBgTasks(pi: PiApi, options: Omit<BgTasksOptions, 'pi'> =
 
 export default function polyforgeBgTasks(pi: PiApi): void {
   registerBgTasks(pi);
+  registerAskQuestion(pi);
 }

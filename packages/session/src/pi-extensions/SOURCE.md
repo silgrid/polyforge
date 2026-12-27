@@ -155,7 +155,7 @@ SOFTWARE.
 
 ## 3. 本目录自己的代码
 
-`common.ts`、`PROTOCOL.md` 与 `test/` 的其余文件是本仓新写的，随本仓许可证（`LICENSE`、`NOTICE`）。
+`common.ts`、`bg-tasks/ask-question.ts`、`PROTOCOL.md` 与 `test/` 的其余文件是本仓新写的，随本仓许可证（`LICENSE`、`NOTICE`）。
 
 `policy/index.ts`、`policy/policy.ts` 也是本仓新写的：思路（在 `tool_call` 上先问或拦下）参照 Pi 官方示例
 `examples/extensions/permission-gate.ts`，没有复制它的代码。`policy/guard-rules.ts` 与 `policy/match.ts` 是本仓代码。

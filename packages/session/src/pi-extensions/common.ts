@@ -10,7 +10,7 @@
  * PROTOCOL.md): `registerTool`, `on('session_start' | 'session_shutdown')`,
  * `sendMessage(…, { deliverAs: 'followUp', triggerTurn })`, `appendEntry`,
  * `getThinkingLevel`, and on the context `cwd`, `mode`, `model`, `isIdle()`,
- * `ui.notify`, `sessionManager.getSessionId()`.
+ * `ui.notify`, `ui.select`, `ui.input`, `sessionManager.getSessionId()`.
  */
 
 import { execFileSync, spawn } from 'node:child_process';
@@ -69,7 +69,12 @@ export interface PiContext {
   model?: { provider?: string; id?: string } | undefined;
   sessionManager: { getSessionId(): string };
   isIdle(): boolean;
-  ui: { notify(message: string, type?: NotifyLevel): void };
+  ui: {
+    notify(message: string, type?: NotifyLevel): void;
+    /** A question card; undefined when the user dismisses it or `signal` closes it. */
+    select(title: string, options: string[], opts?: { signal?: AbortSignal }): Promise<string | undefined>;
+    input(title: string, placeholder?: string, opts?: { signal?: AbortSignal }): Promise<string | undefined>;
+  };
 }
 
 export interface ToolResult {

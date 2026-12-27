@@ -1,6 +1,6 @@
 # Pi 扩展与主机之间的协议（protocol 2）
 
-两个扩展：`bg-tasks`（后台 shell 任务）和 `subagents`（`Agent` 子代理、`steer_subagent` 插话、
+两个扩展：`bg-tasks`（后台 shell 任务，和提问工具 `ask_question`）和 `subagents`（`Agent` 子代理、`steer_subagent` 插话、
 `get_subagent_result` 取结果）；另有授权点不是「全部放行」时才加载的访问策略扩展 `policy`（§12）。本文件是扩展一侧的约定，
 供主机（`adapters/pi.ts`、`pi-extensions.ts`、`host.ts`）和页面对接。来源与许可证见 `SOURCE.md`。
 
@@ -12,6 +12,9 @@
   不影响显式的 `-e`。
 - `--tools` 白名单会挡掉扩展工具，所以原生会话的白名单必须加上这 7 个名字：
   `bg_run,bg_status,bg_output,bg_stop,Agent,steer_subagent,get_subagent_result`。
+- `ask_question`（向用户提问）由 `bg-tasks` 在 `session_start` 时注册，不在加载时：操作者自己的扩展也有同名工具时，加载时注册会让
+  Pi 报冲突并退出，`session_start` 时注册则用主机自带的这个。工单管家（环境里 `PF_ACTOR=butler`）没有它，管家按手册用正式的
+  owner 问题问人。它的名字已在内置工具清单里，所以不在上面 7 个里，也不进握手的 `tools`。
 - 授权点（`packages/session/src/access`）决定原生会话的启动参数（`adapters/pi.ts`）：
   - 「全部放行」（或没有授权点）：内置工具 `read,bash,grep,find,ls,edit,write,ask_question` 加上面 7 个，argv 与 dev.30 逐字节相同，
     不加载策略扩展；Bundle 扩展加载失败时，本会话与之后的会话不带它们重来一次（自检记录）。
@@ -27,7 +30,7 @@
   `registerTool`（`name/label/description/promptSnippet/promptGuidelines/parameters/executionMode/execute`，
   参数用普通 JSON Schema）、`on('session_start'|'session_shutdown')`、`sendMessage(…, {deliverAs:
   'followUp', triggerTurn: true})`、`appendEntry`、`getThinkingLevel`；上下文上的 `cwd`、`mode`、`model`、
-  `isIdle()`、`ui.notify`、`sessionManager.getSessionId()`。不引入 Pi 以外的依赖（只用 Node 内置模块）。
+  `isIdle()`、`ui.notify`、`ui.select`、`ui.input`、`sessionManager.getSessionId()`。不引入 Pi 以外的依赖（只用 Node 内置模块）。
 - 扩展不注册任何命令（命令会出现在 `get_commands`，进而出现在页面的斜杠菜单里）。
 
 ## 2. 握手
@@ -500,9 +503,8 @@ isolation: worktree                 # 可选；Claude Code 在 git worktree 里�
 {"polyforgeExtension":"policy","nonce":"<PF_PI_POLICY_NONCE>","digest":"<sha256(PF_PI_POLICY 的 UTF-8 字节) 十六进制>","tools":["read","bash","…"],"hasUI":true}
 ```
 
-`tools` 是 `pi.getActiveTools()`。主机核对 nonce、digest、`hasUI` 为真，且活动工具没有一个在它下发的 `--tools` 之外
-（`--tools` 里点名的工具可以不在：`ask_question` 来自操作者自己的扩展，没装就没有），才把这个授权点标成「当前生效」；
-没有这条证明或对不上，会话启动失败。
+`tools` 是 `pi.getActiveTools()`。主机核对 nonce、digest、`hasUI` 为真，且活动工具没有一个在它下发的 `--tools` 之外，
+才把这个授权点标成「当前生效」；没有这条证明或对不上，会话启动失败。
 
 ### 12.3 判定表
 

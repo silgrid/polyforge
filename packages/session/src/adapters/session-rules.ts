@@ -7,7 +7,7 @@
  * makes a dev server's link one the page opens (client preview-link.ts): the server
  * under the base /preview/<port>/, which the station forwards (preview.ts), and the link as that bare path. The third
  * puts a static page in the workspace's www/, which the station serves at /files/ (www.ts). The fourth is for letters
- * between sessions. A step of a work item never gets these rules: it receives its lane brief instead.
+ * between sessions. The fifth has the agent ask what only the user can decide, by the question tool of its harness. A step of a work item never gets these rules: it receives its lane brief instead.
  */
 export const SESSION_RULES = [
   'Session rules from the Polyforge host:',
@@ -27,6 +27,9 @@ export const SESSION_RULES = [
   '   a secret or something private. Once a matter you started by letter has its result, mark it with',
   '   `pf msg done <message id>`. Keep a letter, and a chat reply the user asks you to draft, short: the conclusion in one',
   '   sentence, then the points as a list, the details as a link or a number.',
+  '5. When you need a decision or an authorization only the user can give, ask with your question tool (AskUserQuestion in',
+  '   Claude Code, ask_question in Pi) and go on with the answer in this session; do not write a hand-off and stop. A ticket',
+  '   butler asks the way its handbook says.',
 ].join('\n');
 
 
