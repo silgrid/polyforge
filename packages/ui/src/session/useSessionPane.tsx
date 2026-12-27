@@ -28,6 +28,7 @@ import { useSessionPermissions } from './SessionPermissions.tsx';
 import { emptyToolRuns, reduceToolRuns } from './tool-runs.ts';
 import type { MessageLook } from './SessionTools.tsx';
 import type { ToolRun } from './tool-runs.ts';
+import type { Steering } from './SessionRunningDetail.tsx';
 import type { WorktreeActions } from './SubagentWorktree.tsx';
 import { modelDisplay } from '../kit/model-label.ts';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
@@ -105,6 +106,8 @@ export type ComposerState = {
   paused?: boolean;
   /** 「从此处编辑」: the history row id of the user message the next send replaces, with everything after it. */
   editing?: string;
+  /** What each sub-agent's 插话 box holds, by its task: closing the detail loses none of it. */
+  steering?: Readonly<Record<string, Steering>>;
 };
 export const emptyComposer: ComposerState = { draft: '', attachments: [], references: [] };
 

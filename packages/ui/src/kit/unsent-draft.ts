@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useId } from 'react';
 
 /** What the box holds, as the owner is asked about it. */
-export const unsentKinds = ['团队消息', '工单的答复', '插话'] as const;
+export const unsentKinds = ['团队消息', '工单的答复'] as const;
 export type UnsentKind = typeof unsentKinds[number];
 
 /** Told a box's unsent words, and with no kind that they are gone; undefined where no app asks. */

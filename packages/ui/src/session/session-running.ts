@@ -24,14 +24,14 @@ const earliest = (items: RunningItem[]) => items.sort((a, b) => order(a) - order
 
 export function runningWork(runs: { live: boolean; current: ReadonlyMap<string, Run> },
   saved: readonly { key: string; args?: Record<string, unknown> }[] = [], tasks: readonly BackgroundTask[] = []): RunningItem[] {
-  // Background work with a detail of its own, by its card: the sub-agent listed for that card opens the detail.
-  const detailed = new Map(tasks.flatMap(task => task.status === 'running' && task.detail && task.toolKey ? [[task.toolKey, task]] : []));
+  // Background work by its card: the sub-agent listed for that card reads as the work's detail does, and opens it.
+  const reported = new Map(tasks.flatMap(task => task.status === 'running' && task.toolKey ? [[task.toolKey, task]] : []));
   const agents = !runs.live ? [] : Array.from(runs.current.values()).filter(run => run.agent?.status === 'running').map((run): RunningItem => {
     const args = run.args ?? saved.find(tool => tool.key === run.key)?.args;
-    const startedAt = run.agent?.startedAt ?? run.startedAt;
-    const task = detailed.get(run.key);
-    return { key: run.key, kind: 'agent', name: text(args?.description) ?? text(args?.subagent_type) ?? run.name, target: run.key,
-      ...(startedAt === undefined ? {} : { startedAt }), ...(task ? { task: task.taskId } : {}), ...waitingOf(task) };
+    const task = reported.get(run.key);
+    const startedAt = task?.startedAt ?? run.agent?.startedAt ?? run.startedAt;
+    return { key: run.key, kind: 'agent', name: text(task?.label) ?? text(args?.description) ?? text(args?.subagent_type) ?? run.name, target: run.key,
+      ...(startedAt === undefined ? {} : { startedAt }), ...(task?.detail ? { task: task.taskId } : {}), ...waitingOf(task) };
   });
   // A background sub-agent the runtime also reports as a task is listed once, as the sub-agent.
   const listed = new Set(agents.map(item => item.target));

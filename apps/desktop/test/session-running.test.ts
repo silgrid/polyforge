@@ -57,3 +57,9 @@ test('the elapsed time counts whole seconds, and reads — without a start', () 
   assert.equal(elapsed(1_000, 4_999), '3 秒');
   assert.equal(elapsed(0, 185_000), '3 分 5 秒');
 });
+
+test('a sub-agent the host reports as background work reads as its detail: that work\'s name and start', () => {
+  const again = task('ag_1', { kind: 'agent', label: '写方案 734', toolKey: 'a', startedAt: 90_000, detail: 'transcript' });
+  assert.deepEqual(runningWork(runs(true, agent('a', 'running', { startedAt: 1_000 })), [], [again]),
+    [{ key: 'a', kind: 'agent', name: '写方案 734', startedAt: 90_000, target: 'a', task: 'ag_1' }]);
+});
