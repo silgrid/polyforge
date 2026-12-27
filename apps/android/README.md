@@ -28,15 +28,20 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
 - **Embedded Tailscale (S9, A20 = go)**: the default 「Tailscale 连接方式」 (「使用手机上的 Tailscale App」 is the fallback).
   Started on demand (a tailnet host opened, 「登录 Tailscale」); closed 10 min after the app leaves the foreground
   (设置 → 后台, 1–60 min), never while 「后台保持连接」 (default off) runs its foreground service (`KeepAliveService`,
-  type specialUse, persistent notification).
+  type specialUse, persistent notification). The service follows that setting alone, whatever carries the hosts (typed
+  addresses, the phone's Tailscale app), so alerts are read in the background too; its notification's 「停止」 turns the
+  setting off.
   Login link in a Custom Tab, back to the shell when the node runs; device approval and key expiry (7-day warning)
   prompts; logout; ProxyController reverse bypass so only tailnet hosts go through the local proxy (the WebView's 407
   answered in `WebShell`); the native client reaches tailnet hosts through the node itself (`TsTransport` →
   `Tsbridge.fetch`); AND4: the page is never reloaded to reconnect — `ConnectionWatch` (`Reconnect.kt`, pure, JVM
   tests) debounces default-network callbacks, closes stale proxy tunnels on a real change, probes through the node and
-  reports a recovery only when a probe fails (error state with 「重试」 after 3 failures) — a loaded page shows it in its
-  own connection bar (CONN-BAR: the bridge's `onConnection`; the page back online or in front, or its terminal's
-  「重新连接」, calls `retryConnection` to probe now; no native bar over the page), the loading screen says
+  reports a recovery only when a probe fails (error state with 「重试」 after 3 failures, which goes on probing 10 s
+  after each failure while the app is in front, looks at once when it comes back to the front, and leaves by itself once
+  the host answers: a good page is kept, one whose main frame had failed is reloaded, as often as it takes, #714) — a
+  loaded page shows the recovery in its own connection bar (CONN-BAR: the bridge's `onConnection`; the page back online
+  or in front, or its terminal's 「重新连接」, calls `retryConnection` to probe now; no native bar over the page), the
+  loading screen says
   「网络有变化，正在恢复连接…」 while no page is loaded; no checks
   while in the background (Android 15+ blocks a background app's network); every trigger lands in 复制诊断 (`reconnect`, `networks`); a host's 403 on a tailnet address is
   explained as D2 (another Tailscale account).
@@ -47,6 +52,9 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
   a byte, 60 s loaded but not started, 10 min in the foreground. Only a document the shell saw start after its latest
   navigation counts (the bridge's hello); nothing is decided from a fixed wait. The resume check never reloads a page
   that is still loading. The host version gate is the device API (`HostApi.TooOld`, dev.26), not the page.
+  Every open has a number (`Opening.kt`, pure, JVM tests, #750): a login, a node or a pairing that answers after the
+  user went back to the host list or on to another host is finished (its credential is kept) and leaves the screen
+  alone. A page that is good or still downloading is shown again as it is; one that failed meanwhile is opened anew.
   `EmbeddedTs.kt` (Android glue), `Tailnet.kt` (pure rules), `TsNode.kt`, `TsLifecycle.kt`, `StateCrypto.kt`.
 - **主机列表的状态 (dev.31 ANDSTATUS, `HostChecks.kt`, pure, JVM tests)**: each row's 在线 / 离线 · <reason> / 被拒绝 /
   检查中… comes from the device API's status probe (`GET /api/web-auth`, 5 s; a tailnet host through the embedded node).
@@ -58,7 +66,8 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
   replaces the one in flight. Before, one probe per trigger stood on the row, fired the moment the node turned Running
   (also after the background close), when the path to the host still needs a few seconds: 「离线 · 连不上主机」 for a host
   that opened fine (owner 12-05). Each attempt without an answer and its cause (the node's own error) land in 复制诊断
-  (`reconnect`).
+  (`reconnect`). 「⋮ › 改名…」 (#741) gives a host the user's own name (`HostStore.rename`), which stays on this phone
+  and through a new pairing; the address stays under it, and an empty name goes back to the address.
 - **Hosts at one address, previews (rc.1, #307 B21, B4)**: WebView cookies ignore ports, so two hosts at one address
   on two ports used to take each other's `pi_web_session` and every switch between them logged the device in again. A
   login's cookie is now also stored as `pi_web_session_<port>` at an origin with an explicit port (`HostApi.cookieNames`;
@@ -78,7 +87,9 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
   the background while 「后台保持连接」 keeps the process — it reads every paired host's `GET /api/alerts` once a minute (the
   first read 5 s after the start) with the shell's own login (`DeviceAuth.cookie`: the latest device login's cookie while
   more than 5 min is left, else a new login, which the WebView gets too, so the page and the shell never log each other
-  out; a 401 logs in once more). Each open record not in the shade is posted on channel 「告警」 (heads-up, tag
+  out; a 401 logs in once more). Logins wait for each other only at one host name, so a host that is away holds up no
+  other. While alerts are muted or off and none is in the shade, no host is read. Each open record not in the shade is
+  posted on channel 「告警」 (heads-up, tag
   `alert:<host>:<cell>:<record>`), each shown one a read Cell no longer lists is cancelled and replaced by a quiet
   「已恢复 · …」 on channel 「告警已恢复」 (gone after an hour). The shade is the only memory: a restart neither loses nor
   repeats a notification. A host away, a Cell that could not say (an AIHub before alerts, a failed read) or a host before
@@ -111,11 +122,12 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
 | `Origins.kt` | origins, the strict pairing-link parser (AH §3.1), manual address, navigation policy, 「明文」 rule |
 | `HostApi.kt` | native client of the pairing/device API (AH §3), failures by `code`; `HttpUrlTransport` (system / pinned / reading TLS) |
 | `PinnedCa.kt` | a host's own certificate: parse, pin, the fingerprint-only check, the native client's pinned TLS, reading a server's chain |
-| `DeviceAuth.kt` | pair (QR / key), device login (one at a time), revoke, remove, which host's login the WebView holds (`holds`); `CookieJar` interface |
+| `DeviceAuth.kt` | pair (QR / key), device login (one at a time per host name), revoke, remove, which host's login the WebView holds (`holds`); `CookieJar` interface |
 | `PreviewActivity.kt` | a host's `/preview/<port>/` page in a WebView of its own (no bridge), with the host's login (rc.1 B4) |
 | `CredentialStore.kt`, `KeystoreBox.kt`, `HostStore.kt` | `cred-<id>.enc` (AES-256-GCM, AAD per host), `hosts.json`, both in noBackupFilesDir |
 | `ShellPolicy.kt` | back policy, WebView gate (≥126), file chooser split, QR decoder, bridge shim + messages |
 | `WebShell.kt` | the WebView: settings, bridge for the active origin only, back question (300 ms), crashes, blank check, navigation generations + boot-marker probe |
+| `Opening.kt` | which open the screen follows and whether the WebView's page is good (pure) |
 | `PageLoad.kt` | the loading screen's model (ANDLOAD): steps, bytes, ready/fatal from the boot marker, stall / start / 10 min limits |
 | `MainActivity.kt`, `Screens.kt`, `ScanScreen.kt` | Compose screens (hosts, scan/confirm/manual, settings) over the WebView |
 | `HostChecks.kt` | the host list's look at each host (ANDSTATUS): retries without an answer, one look per host at a time, network-change re-look |
@@ -138,8 +150,13 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
 ## Toolchain
 
 ```sh
-. ~/.local/pf286-android-env.sh   # JDK 21, SDK 36 (build-tools 36.1.0, NDK r28c), Go 1.27.4 (GOTOOLCHAIN=local), Gradle 9.6
+../../tools/android-env.sh install   # once per machine: downloads what is missing (sha256 checked), skips the rest
+. ../../tools/android-env.sh         # every shell: JDK 21, SDK 36 (build-tools 36.0.0, NDK r28c), Go 1.27.4 (GOTOOLCHAIN=local)
 ```
+
+Linux x86_64 only; the versions are pinned in that script, the tools land in `~/.local/jdk-21`, `~/.local/go1.27` and
+`~/Android/Sdk`. Gradle 9.6 comes with `gradlew`, gomobile with `tsbridge/go.mod`. The script puts Go 1.27 first on
+PATH: compute an AIHub content digest in a shell that has not sourced it, or the digest changes.
 
 ## Build
 
@@ -169,10 +186,11 @@ tools/dev-build.sh android [--version X.Y.Z-dev.YYYYMMDD.N]   # 本地开发 APK
 ./gradlew --offline --no-daemon :app:assembleDebug -Ppf.devVersion=0.3.0-dev.20261221.1
 ```
 
-`tools/dev-build.sh android` 的 `--version` 缺省时取当天开发频道的下一个版本号（与 host/client 模式一致），构建前先跑
-`./build-aar.sh`；Gradle 直接把 `pf.devVersion` 传给上述构建（同一个属性用于 `:app:testDebugUnitTest` 与
-`:app:assembleDebug`）。产品写到 `~/.polyforge/dev-builds/android/`：`polyforge-android-<版本>-arm64.apk`、它的
-`.sha256` 与 `.content-digest` 侧车，以及源码快照 `polyforge-android-<版本>-src.tar.gz`（发布 `dev-publish` 的输入）。
+`tools/dev-build.sh android` 的 `--version` 缺省时取当天开发频道的下一个版本号（与 host/client 模式一致）。它自己加载
+`tools/android-env.sh`，先跑 `./build-aar.sh`，再把源码复制成一份干净副本，在副本里跑 `:app:testDebugUnitTest` 与
+`:app:assembleDebug`（同一个 `-Ppf.devVersion`），所以仓库里旧的 `app/build` 不会混进包里，每次都从头编译。这一步不带
+`--offline`：新机器第一次要下载依赖；发布检查里的同源重建带 `--offline`，用的是这里下好的缓存。产物写到
+`~/.polyforge/dev-builds/android/`：`polyforge-android-<版本>-arm64.apk`、它的 `.sha256` 与 `.content-digest` 侧车，以及源码快照 `polyforge-android-<版本>-src.tar.gz`（发布 `dev-publish` 的输入）。
 核对证书指纹（与 `android.json`/频道信封的 `certSha256` 比较）：
 
 ```sh
@@ -195,7 +213,8 @@ python3 -I e2e/run_e2e_ts.py --work <dir> --s0-work <redroid.sh WORK>
 ```
 
 ```sh
-# AND4: reconnect scenarios (network flap with a second network, LinkProperties, eth0 down (断网, eth[:seconds]), tailnet path outage,
+# AND4: reconnect scenarios (network flap with a second network, LinkProperties, eth0 down (断网, eth[:seconds]),
+# tailnet path outage (the error state, then the page back by itself),
 # host restart (restart[:seconds]: the station process stops and starts again, the page must come back by itself),
 # background 2/15 min, idle, 后台保持连接, hostlist: the host list's row after a background close and with the host's
 # path back only 5.5 s after the node is Running, 「⋯ › 刷新状态」, a network change); screenshots of every shell screen;
