@@ -50,7 +50,8 @@ func gateSQLFrozenEnv(cfg string) []string {
 // item's script compares HEAD against shipped_revs with sql_frozen, takes
 // the repository and state directory as optional arguments, refuses a
 // comment-only edit of a tag-shipped dir and of a recorded channel
-// release's dir, and allows edits under the retired v2.x dirs.
+// release's dir, allows edits under the retired v2.x dirs, and refuses when
+// the shipped revisions cannot be read.
 func TestGateSQLFrozenScriptRefusesShippedEditsAndAllowsRetired(t *testing.T) {
 	root := v1Root(t)
 	script := filepath.Join(root, "tools", "gate", "lib", "sql-frozen.sh")
@@ -137,5 +138,21 @@ func TestGateSQLFrozenScriptRefusesShippedEditsAndAllowsRetired(t *testing.T) {
 	edit("deploy/sql/v2.20.8/upgrade.sql", "SELECT 3; -- comment\n")
 	if out, err := run(); err != nil {
 		t.Fatalf("edits of retired v2.x dirs must pass: %v\n%s", err, out)
+	}
+
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"git": `case " $* " in *" tag "*) exit 1;; esac; exec "` + realGit + `" "$@"`,
+		"awk": "exit 1",
+	} {
+		bin := filepath.Join(tmp, "failing-"+name)
+		wf(t, filepath.Join(bin, name), "#!/bin/sh\n"+body+"\n", 0o755)
+		env = append(gateSQLFrozenEnv(cfg), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		if out, err := run(); err == nil || !strings.Contains(out, "读不到已发布版本") {
+			t.Errorf("a failing %s must refuse, as the shipped revisions are unknown, got %v\n%s", name, err, out)
+		}
 	}
 }
