@@ -2,7 +2,7 @@
    复制 — in the theme's colors; the desktop popover above the rail's button, the phone's dialog. */
 .preview-dialog .preview-error, .ports-popover .preview-error { margin: 0; color: var(--red, inherit); }
 .preview-empty { margin: 0; overflow-wrap: anywhere; }
-.preview-ports { display: grid; gap: 2px; max-height: 53dvh; margin: 0; padding: 0; overflow: auto; list-style: none; }
+.preview-ports { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 0; padding: 0; list-style: none; }
 .preview-ports li { display: flex; align-items: center; gap: 2px; border-radius: var(--r8); }
 .preview-ports li:hover, .preview-ports li:focus-within { background: var(--nav-active); }
 .preview-port-open {
@@ -39,6 +39,8 @@
   cursor: default;
 }
 .preview-port-action:hover, .preview-port-action:focus-visible { background: var(--hover); }
+.preview-others summary { padding: 12px 8px; border-radius: var(--r8); color: var(--muted); cursor: default; }
+.preview-others summary:hover, .preview-others summary:focus-visible { background: var(--nav-active); }
 .preview-help { position: relative; }
 .preview-help summary { display: inline-grid; place-items: center; width: 22px; height: 22px; color: var(--muted); list-style: none; cursor: default; }
 .preview-help summary::-webkit-details-marker { display: none; }
@@ -66,7 +68,6 @@
 .ports-popover-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; padding: 6px 4px 4px 8px; }
 .ports-popover-head h2 { margin: 0; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .ports-popover-head .preview-help[open] { flex-basis: 100%; order: 1; }
-.ports-popover .preview-ports { max-height: none; }
 .ports-popover .preview-empty, .ports-popover [role='status'] { padding: 4px 8px 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .shell-preview-count {
   min-width: 18px;

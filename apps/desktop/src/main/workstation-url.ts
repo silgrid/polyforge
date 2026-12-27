@@ -38,6 +38,12 @@ const previewPath = (url: URL) =>
 /** A workspace's static page, /files/<workspace>/… (packages/files/src/www.ts): no encoded separator. */
 const filesPath = (url: URL) => /^\/files\/[^/]+\//.test(url.pathname) && !/%(?:2f|5c)/i.test(url.pathname);
 
+/** Whether `address` is a file of a workspace's static pages on the host at `origin`: its own origin's, or its preview origin's. */
+export function isFilesAddress(origin: string, address: string): boolean {
+  const url = URL.parse(address);
+  return !!url && onHostName(origin, url) && filesPath(url);
+}
+
 /**
  * Whether `address` is a preview of the host at `origin` (packages/files/src/preview.ts),
  * or a workspace's static page there (/files/, which needs the same login):
