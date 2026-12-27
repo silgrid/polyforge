@@ -78,3 +78,16 @@ test('a background sub-agent reporting after its turn stays that turn\'s call; o
   assert.deepEqual(keys(state), { previous: ['lane'], current: ['older'] });
   assert.equal(state.current.get('older')?.unanchored, true);
 });
+
+test('a call left unknown by a lost connection runs again once the host replays its start; one that ended stays ended', () => {
+  let state = reduceToolRuns(emptyToolRuns, { type: 'turn-start' });
+  const start = { type: 'tool' as const, toolCallId: 'call-a', toolName: 'Bash', toolKey: 'a', phase: 'start' as const, args: { command: 'npm test' }, startedAt: 1_000 };
+  state = reduceToolRuns(state, start);
+  state = call(call(state, 'b', 'start'), 'b', 'end');
+  state = reduceToolRuns(reduceToolRuns(state, { type: 'stream-gap' }), { type: 'stream-running' });
+  assert.equal(state.current.get('a')?.status, 'unknown');
+  state = reduceToolRuns(state, start);
+  assert.deepEqual([state.current.get('a')?.status, state.current.get('a')?.startedAt], ['running', 1_000]);
+  assert.equal(call(state, 'b', 'start').current.get('b')?.status, 'success');
+  assert.equal(call(state, 'a', 'end').current.get('a')?.status, 'success');
+});

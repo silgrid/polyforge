@@ -148,7 +148,9 @@ export type HistoryTool = {
 } & ToolDetail;
 /** `turns`: every turn of the session, loaded or not — a user message's row and the start of its text; only a read of the latest rows has it. */
 export type History = { messages: Message[]; tools: HistoryTool[]; notices?: HistoryNotice[]; entryIds: string[]; hasMore: boolean; before?: string;
-  turns?: HistoryTurn[] };
+  turns?: HistoryTurn[];
+  /** The notice, on an earlier page, that woke the round the first row is inside. */
+  wake?: HistoryNotice };
 export type HistoryTurn = { entryId: string; text: string };
 /** `contextUsage` is the workstation's last report, also for an idle session; `background`: how much background work runs. */
 export type Lease = { running: boolean; awaiting: boolean; contextUsage?: ContextUsage; background?: number };

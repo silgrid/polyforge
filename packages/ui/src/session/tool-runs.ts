@@ -88,13 +88,13 @@ export function reduceToolRuns(state: ToolRuns, action: ToolAction): ToolRuns {
   // A background sub-agent reports on after its turn: its call may be one of an earlier turn's, and stays that turn's.
   const earlier = !state.current.has(id) && phase === 'agent' && toolKey ? state.previous.findLastIndex(run => run.key === toolKey) : -1;
   const existing = state.current.get(id) ?? state.previous[earlier];
-  // A background sub-agent keeps reporting after its call ended.
-  if (existing && (existing.name !== toolName || phase === 'start' || (existing.ended && phase !== 'end' && phase !== 'agent'))) return state;
+  // A background sub-agent keeps reporting after its call ended. After a gap the host starts again what still runs.
+  if (existing && (existing.name !== toolName || (phase === 'start' && existing.status !== 'unknown') || (existing.ended && phase !== 'end' && phase !== 'agent'))) return state;
   const initialStatus = state.finished ? 'unknown' : 'running';
   let run: ToolRun = existing ?? { key: toolKey ?? `${state.turn}:${toolCallId}`, name: toolName, status: initialStatus,
     ...(action.seq !== undefined ? { seq: action.seq } : {}), ...(phase === 'agent' ? { unanchored: true as const } : {}) };
   if (phase === 'start') {
-    if (action.args) run = { ...run, args: action.args };
+    run = { ...run, status: initialStatus, ...(action.args ? { args: action.args } : {}) };
     // The host's start time, else when this page saw the start.
     const startedAt = action.startedAt ?? action.seenAt;
     if (startedAt !== undefined && run.startedAt === undefined) run = { ...run, startedAt };

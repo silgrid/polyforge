@@ -112,6 +112,9 @@ test('a wake longer than the tail keeps its notice and the answer before it, the
   assert.deepEqual([ids(kept.messages), ids(kept.notices)], [['b', 'm1'], ['n1', 'n2']]);
   // With earlier pages read, all of them; the first wake keeps the turn from its user message.
   assert.deepEqual(keepWake(shown, heard, tail, true).entryIds.slice(0, 3), ['u', 'a', 'n1']);
+  // The wake the shown rows begin inside is theirs only while they are kept from their first row.
+  const inside = { ...shown, wake: notice('n0') };
+  assert.deepEqual([keepWake(inside, heard, tail, true).wake, keepWake(inside, heard, tail, false).wake], [notice('n0'), undefined]);
   const first = { ...shown, entryIds: ['u', 'a', 'n1'], messages: [message('u'), reply('a')], tools: [], notices: [notice('n1')] };
   assert.equal(keepWake(first, heard, tail, false).entryIds[0], 'u');
   // Read again, what was kept meets the next tail.
@@ -204,6 +207,7 @@ test('a return to a session keeps its last turns, or those from the turn being r
   assert.deepEqual([latest.entryIds[0], latest.entryIds.at(-1), latest.before, latest.hasMore], ['r60', 'r159', 'r60', true]);
   assert.equal(latest.messages[0]!.entryId, 'r60');
   assert.equal(latest.tools[0]!.entryId, 'r61');
+  assert.equal(recentHistory({ ...whole, wake: notice('n') }).wake, undefined);
   // Read further up, an answer included: from its question on. Near the end, as at the end.
   assert.equal(recentHistory(whole, 'r43').entryIds[0], 'r40');
   // A question: what ends the turn before may stand over it.
