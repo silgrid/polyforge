@@ -267,11 +267,16 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         }
     }
 
-    private fun showHosts() {
+    /** The user leaves the page or the pairing for another screen: what still answers leaves the screen alone. */
+    private fun leave() {
         opening.leave()
         m.loading = pageLoad.view()
         afterTsReady = null; m.webGate = null
         if (m.pairGate != null) { m.pairGate = null; EmbeddedTs.pairing = null; EmbeddedTs.applyProxy() }
+    }
+
+    private fun showHosts() {
+        leave()
         m.exitHint = false
         m.screen = Screen.Hosts
         m.pairBusy = false; m.pairError = null; m.scanError = null; m.scanHostUrl = null
@@ -322,9 +327,9 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     }
 
     override fun hosts() = showHosts()
-    override fun settings() { refreshTs(); m.screen = Screen.Settings }
+    override fun settings() { leave(); refreshTs(); m.screen = Screen.Settings }
     override fun manual() { m.pairError = null; m.pairBusy = false; m.screen = Screen.Manual }
-    override fun scan() { m.scanError = null; m.scanHostUrl = null; m.pairError = null; m.pairBusy = false; m.screen = Screen.Scan }
+    override fun scan() { leave(); m.scanError = null; m.scanHostUrl = null; m.pairError = null; m.pairBusy = false; m.screen = Screen.Scan }
     override fun dismissDialog() { m.dialog = null }
 
     override fun openS0() {
@@ -666,7 +671,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         val id = shell?.hostId ?: return reply(false)
         lifecycleScope.launch {
             val o = app.auth.login(id)
-            val read = opening.reads(id, shell?.hostId)
+            val read = m.screen == Screen.Web && opening.reads(id, shell?.hostId)
             when (o) {
                 is DeviceAuth.Outcome.Ok -> { Log.i(TAG, "reauth ok"); reply(true) }
                 is DeviceAuth.Outcome.Revoked -> { Log.i(TAG, "reauth: revoked"); reply(false); revoked(o.host, o.message, read) }
@@ -893,7 +898,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
 
     /** The proxy stops allowing `origin` for its pairing (another pairing's stays). */
     private fun pairingEnded(origin: String) {
-        if (EmbeddedTs.pairing == origin) { EmbeddedTs.pairing = null; EmbeddedTs.applyProxy() }
+        if (!m.pairBusy && EmbeddedTs.pairing == origin) { EmbeddedTs.pairing = null; EmbeddedTs.applyProxy() }
     }
 
     /**
