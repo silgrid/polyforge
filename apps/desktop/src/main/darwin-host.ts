@@ -8,6 +8,7 @@ import {
   isHostOpOwnerAlive, parseHostOpEvents, parseHostOpState, SERVICE_START_MARKER_RE, tailscaleCliPath, tailscaleSocket, tailscaledArgs,
   type HostOpState, type TailscaleCli,
 } from '@polyforge/host';
+import type { AppUpdateView } from './app-replace.ts';
 import { openHostLog, superviseDarwinHost } from './darwin-supervisor.ts';
 
 export const MAC_HOST_PORT = 30143;
@@ -219,21 +220,26 @@ export type DarwinMenuState = {
   reinstall?: boolean;
   /** The installed host's next package is on its way, before the operation's own steps. */
   downloading?: { received?: number; total?: number };
+  /** The app's own update is on its way; the host works on. */
+  appUpdate?: AppUpdateView;
 };
 export type DarwinMenuActions = {
-  open(): void; pause(paused: boolean): void; openAtLogin(on: boolean): void; install(): void; rollback(): void; uninstall(): void; quit(): void;
+  cancelAppUpdate(): void; open(): void; pause(paused: boolean): void; openAtLogin(on: boolean): void; install(): void; rollback(): void; uninstall(): void; quit(): void;
 };
 
 const phaseText = { absent: '本机主机未安装', unfinished: '本机主机安装没有完成', running: '本机主机运行中', crashing: '本机主机反复崩溃，正在重启', operating: '主机操作进行中' };
 
+const percent = ({ received, total }: { received?: number; total?: number }) => received !== undefined && total ? ` ${Math.floor(received / total * 100)}%` : '';
+
 export function darwinMenuItems(s: DarwinMenuState, a: DarwinMenuActions, appName: string = 'Polyforge'): MenuItemConstructorOptions[] {
   const idle = s.phase === 'running' || s.phase === 'crashing';
   const free = idle && !s.downloading;
-  const { received, total } = s.downloading ?? {};
-  const head = idle && s.downloading ? `正在下载更新…${received !== undefined && total ? ` ${Math.floor(received / total * 100)}%` : ''}` :
+  const head = s.appUpdate ? s.appUpdate === 'preparing' ? '正在准备应用更新…' : `正在下载应用更新…${percent(s.appUpdate)}` :
+    idle && s.downloading ? `正在下载更新…${percent(s.downloading)}` :
     s.phase === 'operating' && s.step ? `${phaseText.operating}：${s.step}` : s.phase === 'running' && s.paused ? '本机主机已暂停接活' : phaseText[s.phase];
   return [
     { label: head, enabled: false },
+    ...(s.appUpdate ? [{ label: '取消更新', click: () => a.cancelAppUpdate() }] : []),
     { label: `打开 ${appName}`, click: () => a.open() },
     { type: 'separator' },
     ...(idle ? [{ label: s.paused ? '恢复接活' : '暂停接活', click: () => a.pause(!s.paused) }] : []),

@@ -191,7 +191,7 @@ test('an operation whose process is gone runs again with --resume; a live or stu
 test('the menu offers open, pause or resume, install or update, login at startup and quit', () => {
   const calls: string[] = [];
   const actions = { open: () => calls.push('open'), pause: (p: boolean) => calls.push(`pause:${p}`), openAtLogin: (on: boolean) => calls.push(`login:${on}`),
-    install: () => calls.push('install'), rollback: () => calls.push('rollback'), uninstall: () => calls.push('uninstall'), quit: () => calls.push('quit') };
+    cancelAppUpdate: () => calls.push('cancel'), install: () => calls.push('install'), rollback: () => calls.push('rollback'), uninstall: () => calls.push('uninstall'), quit: () => calls.push('quit') };
   const absent = darwinMenuItems({ phase: 'absent', paused: false, openAtLogin: false }, actions);
   assert.deepEqual(labels(absent), ['本机主机未安装', '打开 Polyforge', '-', '安装本机主机', '开机自启', '-', '退出（停止本机主机）']);
   const running = darwinMenuItems({ phase: 'running', paused: true, openAtLogin: true, offer: B, previous: A }, actions);
@@ -1291,4 +1291,22 @@ test('an update the page started that keeps being interrupted is resumed three t
   await new Promise(resolve => setTimeout(resolve, 100));
   assert.equal(f.notes.length, 1);
   assert.equal(f.host.op()?.done, 'failed');
+});
+
+test('the menu shows the app\'s download and cancels it', async t => {
+  let cancelled = 0;
+  const f = loneHost(t, { cancelAppUpdate() { cancelled++; } });
+  await f.host.boot();
+  const before = labels(f.menus.at(-1)!);
+  f.host.showAppUpdate({ received: 45, total: 100 });
+  // The host works on meanwhile: the rest of the menu stays.
+  assert.deepEqual(labels(f.menus.at(-1)!), ['正在下载应用更新… 45%', '取消更新', ...before.slice(1)]);
+  (f.menus.at(-1)![1]!.click as () => void)();
+  assert.equal(cancelled, 1);
+  f.host.showAppUpdate({ received: 45 });
+  assert.equal(labels(f.menus.at(-1)!)[0], '正在下载应用更新…');
+  f.host.showAppUpdate('preparing');
+  assert.deepEqual(labels(f.menus.at(-1)!).slice(0, 2), ['正在准备应用更新…', '取消更新']);
+  f.host.showAppUpdate(undefined);
+  assert.deepEqual(labels(f.menus.at(-1)!), before);
 });

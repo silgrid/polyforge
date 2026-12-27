@@ -1,11 +1,10 @@
 import type { WorkstationOfflineReason, WorkstationStatus } from '@polyforge/ui/kit/browser';
 import {
-  app, BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, session, shell, Tray,
+  app, BaseWindow, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, session, shell, Tray,
   WebContentsView,
 } from 'electron';
 import type { IpcMainEvent, IpcMainInvokeEvent, WebContents } from 'electron';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -28,7 +27,8 @@ import { quitFlow } from './app-quit.ts';
 import type { HostMode } from './app-quit.ts';
 import { readLoginItem } from './host-mode.ts';
 import { menuBarIcon } from './menu-bar.ts';
-import { createAppUpdate, watchAppUpdate } from './app-update.ts';
+import { discardApp, prepareApp, replaceApp } from './app-replace.ts';
+import { createAppUpdate, updateFailed, watchAppUpdate } from './app-update.ts';
 import { appRelease, channelChoices, readChannelChoice, saveChannelChoice, selectedChannel } from './channel.ts';
 import { allowsHostDownload, createHostDownloads } from './host-downloads.ts';
 import { cleanupInterruptedOp, darwinHostPaths, stationLogExcerpt } from './darwin-host.ts';
@@ -157,7 +157,9 @@ const packageRelease = appRelease(process.resourcesPath);
 /** Only the macOS app updates itself; on Linux release.json identifies a development build. */
 const release = process.platform === 'darwin' ? packageRelease : undefined;
 const clientVersion = (packageRelease ?? app.getVersion()).replace(/^v/, '');
-const channelFetch = webFetch((url, init) => net.fetch(url, init));
+/** A page fetch over Electron's net: the system proxy applies. */
+const webRequest: typeof fetch = (url, init) => net.fetch(String(url), init);
+const channelFetch = webFetch(webRequest);
 /** The app's own release identity: a development build reads only the dev channel and cannot switch channels. */
 const devClient = packageRelease !== undefined && isDevVersion(packageRelease);
 /** The user's 「更新频道」: every channel read below takes it at the moment it reads (effectiveChannel). */
@@ -274,33 +276,34 @@ function appUpdateDialog(options: Electron.MessageBoxOptions) {
   return alive(parent) && parent.isVisible() ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options);
 }
 
+const appBundle = dirname(dirname(dirname(app.getPath('exe'))));
+/** The quit under way ends with the new app in this one's place. */
+let replacing = false;
 // The app's 「检查更新…」 (app-update.ts): the channel's signed mac manifest against this package's release.
-const appUpdate = createAppUpdate(release, dirname(dirname(dirname(dirname(app.getPath('exe'))))), {
+const appUpdate = createAppUpdate(release, {
   fetch: channelFetch,
-  async ask({ version, current, command }) {
-    if (quitting) return 'later';
+  async ask({ version, current }) {
+    if (quitting) return false;
     const { response } = await appUpdateDialog({
       type: 'question', message: `Polyforge ${version} 可以安装了`,
-      detail: `当前是 ${current}。安装会在终端里运行主页的安装命令：下载并核对新版本，退出 Polyforge 后替换应用并重新打开。\n\n${command}`,
-      buttons: ['稍后', '打开主页', '复制安装命令', '在终端中安装'], defaultId: 3, cancelId: 0,
+      detail: `当前是 ${current}。点「更新」后在后台下载，准备好就退出 Polyforge，换成新版本并自动打开；本机主机会跟着重启。`,
+      buttons: ['稍后', '更新'], defaultId: 1, cancelId: 0,
     });
-    return quitting ? 'later' : (['later', 'home', 'copy', 'install'] as const)[response] ?? 'later';
+    return response === 1 && !quitting;
   },
   notice(message) {
     if (!quitting) void appUpdateDialog({ type: 'info', message }).catch(() => {});
   },
-  copy(text) { clipboard.writeText(text); },
-  openExternal(url) { void shell.openExternal(url); },
-  async runInstall(script) {
-    // The new app restarts the local host; it first stops taking work so no step is cut off mid-turn.
-    if (darwinLocal && !await darwinLocal.pauseForUpdate()) return;
-    // Terminal opens a .command file and runs it; the installer quits this app itself once the download is verified.
-    const folder = join(app.getPath('temp'), 'polyforge-install');
-    await mkdir(folder, { recursive: true, mode: 0o700 });
-    const file = join(folder, 'install-polyforge.command');
-    await writeFile(file, script, { mode: 0o700 });
-    const failure = await shell.openPath(file);
-    if (failure) throw new Error(failure);
+  show(view) {
+    darwinLocal?.showAppUpdate(view);
+    if (stage) stage.window.setProgressBar(!view ? -1 : view !== 'preparing' && view.total ? view.received / view.total : 2);
+  },
+  prepare: (download, signal, show) => prepareApp(appBundle, download, { request: webRequest, signal, show }),
+  pause: async () => await darwinLocal?.pauseForUpdate() ?? true,
+  discard: () => discardApp(appBundle),
+  quit() {
+    replacing = true;
+    app.quit();
   },
   async hostOffer() { return (await darwinLocal?.updateOffer())?.version; },
   changed() { refreshUpdateMenu(); },
@@ -506,7 +509,7 @@ function refreshUpdateMenu() {
   const client = menu?.getMenuItemById('update-mac-client');
   if (client) {
     client.enabled = !quitting && !appUpdate.busy;
-    client.label = appUpdate.busy ? '正在检查更新…' : '检查更新…';
+    client.label = appUpdate.updating ? '正在更新…' : appUpdate.busy ? '正在检查更新…' : '检查更新…';
   }
 }
 
@@ -1004,6 +1007,7 @@ const appQuit = quitFlow({
   begin() {
     quitting = true;
     appNews?.stop();
+    appUpdate.cancel();
     const remote = allHosts().some(host => host.id !== LOCAL_ID);
     // A host operation in progress refuses the stop.
     const stop = darwinLocal?.quit().then(stopped => { if (!stopped) throw new Error('主机操作进行中，请等它完成后再退出。'); });
@@ -1636,9 +1640,10 @@ void app.whenReady().then(() => {
         else openWindow();
       },
       quitApp: () => app.quit(),
+      cancelAppUpdate: () => appUpdate.cancel(),
       login: app,
       blocker: powerSaveBlocker,
-      fetch: (url, init) => net.fetch(String(url), init),
+      fetch: webRequest,
       openExternal(url) { void shell.openExternal(url); },
       ipc: ipcMain,
       async channel() {
@@ -1656,4 +1661,9 @@ void app.whenReady().then(() => {
   app.on('activate', () => { if (!stage) void startUp(); });
 });
 app.on('before-quit', event => appQuit.beforeQuit(event));
+// Not reached by 「强制退出」 (app.exit): the app stays as it is, and is updated another time.
+app.on('will-quit', () => {
+  const failure = replacing ? replaceApp(appBundle) : undefined;
+  if (failure) dialog.showMessageBoxSync({ type: 'warning', message: updateFailed(`更新没有完成：${failure}`) });
+});
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

@@ -17,6 +17,7 @@ import {
 import {
   currentRelease, darwinOp, darwinReaddress, localHostOffer, readDarwinOp, startDarwinOp, type OpChild, type OpLaunch,
 } from './darwin-host-release.ts';
+import type { AppUpdateView } from './app-replace.ts';
 import { readLoginItem, writeLoginItem, type LoginItemApp } from './host-mode.ts';
 import { detectOtherPf } from './other-pf.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
@@ -33,6 +34,8 @@ export type DarwinAppDeps = {
   confirmUninstall(): Promise<{ deleteData: boolean } | undefined>;
   open(): void;
   quitApp(): void;
+  /** 「取消更新」 in the menu while the app's own update is on its way. */
+  cancelAppUpdate?(): void;
   login: LoginItemApp;
   blocker: { start(type: 'prevent-app-suspension'): number; stop(id: number): void };
   fetch: typeof fetch;
@@ -342,6 +345,7 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
   }
 
   const actions = {
+    cancelAppUpdate: () => deps.cancelAppUpdate?.(),
     open: () => deps.open(),
     pause(paused: boolean) {
       void setHostPaused(paths, paused).then(() => { state.paused = paused; render(); }, (error: Error) => deps.notify(error.message));
@@ -447,6 +451,8 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
       if (stopped) stopPower();
       return stopped;
     },
+    /** The app's own update in the menu's first line; undefined takes it away. */
+    showAppUpdate(view: AppUpdateView | undefined) { state.appUpdate = view; render(); },
     /** Before the app replaces itself: no host operation may run, and the host stops taking work (or the user forces on). */
     async pauseForUpdate(): Promise<boolean> {
       if (hostOpActive(paths)) {
