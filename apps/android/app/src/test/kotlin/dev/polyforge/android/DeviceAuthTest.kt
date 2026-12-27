@@ -43,6 +43,17 @@ class DeviceAuthTest {
         }
     }
 
+    @Test fun aHostPairedAgainKeepsTheNameItWasGiven() = runBlocking {
+        FakeHost().use { h ->
+            val e = Env(tmp.newFolder())
+            val host = paired(e.auth.pair(Origins.pairingLink(h.pairingUrl(h.ticket()))!!))
+            assertEquals("its address until it is given one", Origins.displayName(h.origin), host.name)
+            e.hosts.update(host.id) { it.copy(name = "办公室") }
+            assertEquals("办公室", paired(e.auth.pair(Origins.pairingLink(h.pairingUrl(h.ticket()))!!)).name)
+            assertEquals("办公室", e.hosts.get(host.id)!!.name)
+        }
+    }
+
     @Test fun pinnedPairingReadsTheCertificateFirstAndKeepsItOnlyWhenThePinMatches() = runBlocking {
         FakeHost().use { h ->
             h.caPem = TestPki.pemA
