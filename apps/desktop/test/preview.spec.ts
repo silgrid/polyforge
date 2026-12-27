@@ -22,6 +22,7 @@ import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Frame, FrameLocator, Page } from '@playwright/test';
 import { createWww, serveFrame } from '../../station/src/faces/files.ts';
 import { imageBox, tiledPng } from './image-zoom-fixture.ts';
+import { dragTab } from './session-tabs.ts';
 
 const ports = [
   { port: 5173, process: 'node vite --base /preview/5173/', cwd: 'work/app', owner: { kind: 'session', id: 'seed-pi' } },
@@ -585,6 +586,40 @@ test('a static page tab comes back after a reload, where it was and at its addre
   await webTabs(page).first().click();
   await expect(shownPage(page, reportBase).getByRole('heading')).toHaveText('报告第二页');
   await expect(tabOf(page, reportBase).getByLabel('网页地址')).toHaveValue('/files/work/report/b.html');
+});
+
+test('网页 tabs change places without loading their pages again', async ({ page, request }) => {
+  await page.setViewportSize({ width: 2200, height: 900 });
+  await openFilesReply(page, request);
+  await link(page, '第二页').click();
+  await expect(shownPage(page, reportBase).getByRole('heading')).toHaveText('报告第二页', slow);
+  await backToSession(page);
+  await link(page, '性能对比').click();
+  await expect(shownPage(page, compareBase).getByRole('heading')).toHaveText('性能对比', slow);
+  await expect(webTabs(page)).toHaveText(['第二页', '性能 对比'], slow);
+  const counts = () => [reads('/files/work/report/b.html'), reads(`${compareBase}/`)];
+  const before = counts();
+  expect(Math.min(...before)).toBeGreaterThan(0);
+  const [first, second] = [webTabs(page).first(), webTabs(page).last()];
+  for (const order of [['性能 对比', '第二页'], ['第二页', '性能 对比']]) {
+    const box = (await first.boundingBox())!;
+    await (await dragTab(page, second, { x: box.x + 4, y: box.y + box.height / 2 }))();
+    await expect(webTabs(page)).toHaveText(order);
+  }
+  await first.click();
+  await expect(shownPage(page, reportBase).getByRole('heading')).toHaveText('报告第二页');
+  await page.waitForTimeout(500);
+  expect(counts()).toEqual(before);
+
+  // Another pane loads the page the tab is on.
+  await pane(page).locator('summary[aria-label="窗格布局"]').click();
+  await pane(page).getByRole('button', { name: '左右分屏', exact: true }).click();
+  const [left, right] = [page.locator('.conversation-pane').first(), page.locator('.conversation-pane').last()];
+  const { x, y, width, height } = (await right.boundingBox())!;
+  await (await dragTab(page, left.getByRole('tab', { name: '第二页' }), { x: x + width / 2, y: y + height / 2 }))();
+  await expect(right.getByRole('tab')).toHaveText(['第二页']);
+  await expect(shownPage(page, reportBase).getByRole('heading')).toHaveText('报告第二页', slow);
+  await expect(right.getByLabel('网页地址')).toHaveValue('/files/work/report/b.html');
 });
 
 test('a static page that is not there says so with 重试, no usual causes and no retry of its own', async ({ page, request }) => {

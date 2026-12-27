@@ -2,11 +2,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType, Dispatch, ReactNode, RefObject } from 'react';
 import type { Session } from '@polyforge/contract';
 import { menuClosing } from '../kit/details-menu.ts';
-import { isSessionTab, isWebTab, listPanes, maxPanes, minSize, placePanes } from './pane-layout.ts';
-import type { Pane, PaneAction, PaneLayout, Split, Tab } from './pane-layout.ts';
+import { isSessionTab, isWebTab, listPanes, maxPanes, minSize, placePanes, reducePanes, tabStep } from './pane-layout.ts';
+import type { Pane, PaneAction, PaneLayout, Split, Tab, TabPlace } from './pane-layout.ts';
 import { activityText } from './session-activity.ts';
 import type { SessionActivity } from './session-activity.ts';
 import { ActivityMark } from './SessionRows.tsx';
+import { useTabDrag } from './tab-drag.ts';
 import { WebTabView } from './WebTab.tsx';
 import './session-panes.css';
 
@@ -48,8 +49,9 @@ function paneLabel(pane: Pane, index: number) {
   return pane.tabs.find(row => row.id === pane.active)?.title ?? `窗格 ${index + 1}`;
 }
 
-function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, phone, icon: Icon, activity, renderContent, onOpen, onAdd, focusAfter }: Props & {
+function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, phone, icon: Icon, activity, renderContent, onOpen, onAdd, focusAfter, move, tabDrag }: Props & {
   pane: Pane; panes: Pane[]; focusAfter: RefObject<{ pane: number; target: string } | undefined>;
+  move: (id: string, to: TabPlace) => void; tabDrag: ReturnType<typeof useTabDrag>;
 }) {
   const strip = useRef<HTMLDivElement>(null);
   const add = useRef<HTMLButtonElement>(null);
@@ -75,6 +77,14 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, ph
     if (rect.left < viewport.left) bar.scrollLeft += rect.left - viewport.left;
     else if (rect.right > viewport.right) bar.scrollLeft += rect.right - viewport.right;
   }, [active, pane.tabs, visible]);
+
+  const { drag, grip, keepBar } = tabDrag;
+  const over = drag?.over?.pane === pane.id ? drag.over : undefined;
+  useEffect(() => {
+    const bar = strip.current!;
+    bar.addEventListener('touchmove', keepBar, { passive: false });
+    return () => bar.removeEventListener('touchmove', keepBar);
+  }, [keepBar]);
 
   const focusTab = (index: number) => strip.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[index]?.focus({ preventScroll: true });
   function closeTab(index: number) {
@@ -109,15 +119,23 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, ph
           }}><span>{paneLabel(item, index)}</span>{item.id === pane.id && <Icon name="check" />}</button>)}
       </PaneMenu>}
       <div ref={strip} className="pane-tabs" role="tablist" aria-label="会话标签">
-        {pane.tabs.map((row, index) => {
+        {pane.tabs.map((row, index): ReactNode => {
           // The sidebar row's mark before the title (owner 2026-12-05), its words the tab's description and in its tooltip.
           const mark = isSessionTab(row) ? activity(row.id) : undefined;
           const status = `${tabId(index)}-status`;
-          return <div className="pane-tab" data-active={row.id === pane.active} data-kind={isWebTab(row) ? 'web' : undefined} role="presentation" key={row.id}>
+          return <div className="pane-tab" data-active={row.id === pane.active} data-kind={isWebTab(row) ? 'web' : undefined}
+            data-dragging={row.id === drag?.id || undefined} role="presentation" key={row.id}>
             <button type="button" id={tabId(index)} className="pane-tab-select" role="tab" title={mark ? `${row.title} · ${activityText[mark]}` : row.title}
               aria-describedby={mark ? status : undefined} aria-controls={content}
-              aria-selected={row.id === pane.active} tabIndex={row.id === pane.active ? 0 : -1} aria-keyshortcuts="Delete" onClick={() => show(row)}
+              aria-selected={row.id === pane.active} tabIndex={row.id === pane.active ? 0 : -1} aria-keyshortcuts="Delete Shift+ArrowLeft Shift+ArrowRight"
+              {...grip(row.id)} onClick={() => show(row)}
               onKeyDown={event => {
+                if (event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+                  event.preventDefault();
+                  const to = tabStep(narrow ? [pane] : panes, pane.id, index, event.key === 'ArrowLeft' ? -1 : 1);
+                  if (to) move(row.id, to);
+                  return;
+                }
                 let next: number;
                 switch (event.key) {
                   case 'ArrowLeft': next = (index - 1 + pane.tabs.length) % pane.tabs.length; break;
@@ -135,7 +153,7 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, ph
             <button type="button" className="shell-button shell-icon-button pane-tab-close" aria-label={`关闭 ${row.title}`}
               title={`关闭 ${row.title}`} tabIndex={row.id === pane.active ? 0 : -1} onClick={() => closeTab(index)}><Icon name="close" /></button>
           </div>;
-        })}
+        }).toSpliced(over?.index ?? 0, 0, over && <span className="pane-drop" key="drop" aria-hidden="true" />)}
       </div>
       <button ref={add} type="button" className="shell-button shell-icon-button pane-tab-add" aria-label={panes.length === 1 ? '新建标签' : '打开会话标签页'}
         title={panes.length === 1 ? '新建标签' : '打开会话标签页'} disabled={!connected || !onAdd} onClick={() => onAdd?.(pane.id)}><Icon name="plus" /></button>
@@ -154,8 +172,9 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, ph
     <div id={content} className="pane-content" role={active ? 'tabpanel' : undefined}
       aria-labelledby={active ? tabId(pane.tabs.indexOf(active)) : undefined}>
       {(!active || isSessionTab(active)) && renderContent(pane, activeSession)}
-      {/* Every 网页 tab of the pane stays mounted, hidden behind another tab, so its page is not reloaded. */}
-      {pane.tabs.map(row => isWebTab(row) && <WebTabView key={row.id} tab={row} active={row.id === pane.active} dispatch={dispatch} />)}
+      {/* Every 网页 tab of the pane stays mounted, hidden behind another tab, so its page is not reloaded; by id, as an
+          iframe loads anew when the tabs' order moves it in the page. */}
+      {pane.tabs.filter(isWebTab).sort((a, b) => a.id < b.id ? -1 : 1).map(row => <WebTabView key={row.id} tab={row} active={row.id === pane.active} dispatch={dispatch} />)}
     </div>
   </section>;
 }
@@ -217,6 +236,16 @@ export function SessionPanes(props: Props) {
   const width = !single && minimumWidth > minPaneWidth ? Math.max(size.width, minimumWidth) : size.width;
   const height = single ? size.height : Math.max(size.height, minSize(layout.tree, 'rows', minPaneWidth));
   const overflow = width > size.width + 1;
+  const [moved, setMoved] = useState('');
+  const move = (id: string, to: TabPlace) => {
+    const action = { type: 'move', id, ...to } as const;
+    const { tabs } = listPanes(reducePanes(layout, action).tree).find(pane => pane.id === to.pane)!;
+    const at = tabs.findIndex(tab => tab.id === id);
+    focusAfter.current = { pane: to.pane, target: '[aria-selected="true"]' };
+    dispatch(action);
+    setMoved(`“${tabs[at].title}”已移到${single ? '' : `窗格 ${panes.findIndex(pane => pane.id === to.pane) + 1} `}第 ${at + 1} 个，共 ${tabs.length} 个`);
+  };
+  const tabDrag = useTabDrag(move);
   const items = single ? panes.map(node => ({ node, rect: undefined })) : placePanes(layout.tree, width, height, minPaneWidth);
 
   useLayoutEffect(() => {
@@ -260,15 +289,16 @@ export function SessionPanes(props: Props) {
     }
   }, [layout.selected, layout.reveal, narrow]);
 
-  return <div className="pane-workspace" data-single={single} data-split={panes.length > 1}>
+  return <div className="pane-workspace" data-single={single} data-split={panes.length > 1} data-tab-drag={tabDrag.drag ? true : undefined}>
     <div ref={viewport} className="pane-viewport" tabIndex={overflow ? 0 : undefined} role="region" aria-label="会话分屏区域">
       <div className="pane-canvas" style={single ? undefined : { width: overflow ? width : '100%', height: height > size.height ? height : '100%' }}>
         {items.map(item => <div key={item.node.id} className="pane-placement" style={item.rect}
           hidden={narrow && item.node.id !== layout.selected}>
           {'length' in item ? <PaneDivider node={item.node} length={item.length} origin={item.origin} dispatch={dispatch} />
-            : <ConversationPane {...props} pane={item.node} panes={panes} focusAfter={focusAfter} />}
+            : <ConversationPane {...props} pane={item.node} panes={panes} focusAfter={focusAfter} move={move} tabDrag={tabDrag} />}
         </div>)}
       </div>
+      <span className="session-sr-only" aria-live="polite">{moved}</span>
     </div>
   </div>;
 }

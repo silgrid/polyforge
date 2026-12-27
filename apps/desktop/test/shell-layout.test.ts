@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { Session } from '@polyforge/contract';
-import { initialPaneLayout, listPanes, reducePanes, restorePaneLayout, savePaneLayout, webTab } from '@polyforge/ui/session/model';
+import { initialPaneLayout, listPanes, reducePanes, restorePaneLayout, savePaneLayout, tabStep, webTab } from '@polyforge/ui/session/model';
+import type { PaneLayout } from '@polyforge/ui/session/model';
 import { decodeClientState } from '@polyforge/ui/kit/state';
 import { defaultPreferences, fontStackProblem, mergePreferences, rangePreferences, scrollbackProblem, terminalFontFamily, uiScale } from '@polyforge/ui/kit/state';
 
@@ -148,6 +149,59 @@ test('a tab opened after another goes right beside it; one already open stays wh
   layout = reducePanes(layout, { type: 'open', row: row('a'), after: 'p' });
   layout = reducePanes(layout, { type: 'open', row: row('d'), after: 'gone' });
   assert.deepEqual(listPanes(layout.tree)[0].tabs.map(tab => tab.id), ['a', 'p', 'c', 'b', 'd']);
+});
+
+/** Two panes side by side: `first`'s tabs in pane 0, `second`'s in pane 1, the last tab of each active. */
+function twoPanes(first: string[], second: string[]) {
+  let layout = initialPaneLayout;
+  for (const id of first) layout = reducePanes(layout, { type: 'open', row: row(id) });
+  layout = reducePanes(layout, { type: 'split', pane: 0, axis: 'columns' });
+  for (const id of second) layout = reducePanes(layout, { type: 'open', row: row(id), pane: 1 });
+  return layout;
+}
+const shown = (layout: PaneLayout) => listPanes(layout.tree).map(pane => [pane.tabs.map(tab => tab.id).join(' '), pane.active]);
+const back = (layout: PaneLayout) =>
+  restorePaneLayout(JSON.parse(JSON.stringify(savePaneLayout(layout))), rows('a', 'b', 'c', 'd', 'e'))!;
+
+test('a tab moves within its pane and to another', () => {
+  const layout = twoPanes(['a', 'b', 'c'], ['d', 'e']);
+  // `index` counts the tabs as they are before the move.
+  for (const [id, index, order] of [['c', 0, 'c a b'], ['a', 2, 'b a c'], ['a', 3, 'b c a'], ['b', 1, 'a b c'], ['b', 2, 'a b c']] as const) {
+    const moved = reducePanes(layout, { type: 'move', id, pane: 0, index });
+    assert.deepEqual(shown(moved), [[order, id], ['d e', 'e']], `${id} to ${index}`);
+    assert.equal(moved.selected, 0);
+    assert.equal(moved.reveal, layout.reveal + 1);
+    assert.deepEqual(shown(back(moved)), shown(moved));
+  }
+  // The active tab gone to another pane, its pane shows the one a close would.
+  const on = reducePanes(layout, { type: 'open', row: row('b') });
+  const crossed = reducePanes(on, { type: 'move', id: 'b', pane: 1, index: 1 });
+  assert.deepEqual(shown(crossed), [['a c', 'c'], ['d b e', 'b']]);
+  assert.equal(shown(reducePanes(on, { type: 'close-tab', pane: 0, id: 'b' }))[0][1], 'c');
+  assert.equal(crossed.selected, 1);
+  assert.deepEqual(shown(back(crossed)), shown(crossed));
+  // A tab in the background leaves its pane's shown one alone.
+  assert.deepEqual(shown(reducePanes(layout, { type: 'move', id: 'a', pane: 1, index: 2 })), [['b c', 'c'], ['d e a', 'a']]);
+});
+
+test('the last tab moved away leaves its pane empty', () => {
+  const emptied = reducePanes(twoPanes(['a'], ['d']), { type: 'move', id: 'a', pane: 1, index: 0 });
+  assert.deepEqual(shown(emptied), [['', undefined], ['a d', 'a']]);
+  assert.deepEqual(shown(back(emptied)), shown(emptied));
+  const returned = reducePanes(emptied, { type: 'move', id: 'd', pane: 0, index: 0 });
+  assert.deepEqual(shown(returned), [['d', 'd'], ['a', 'a']]);
+  assert.equal(returned.selected, 0);
+});
+
+test('a keyboard step goes on into the next pane', () => {
+  const panes = listPanes(twoPanes(['a', 'b'], ['d', 'e']).tree);
+  assert.deepEqual(tabStep(panes, 0, 0, 1), { pane: 0, index: 2 });
+  assert.deepEqual(tabStep(panes, 0, 1, -1), { pane: 0, index: 0 });
+  assert.deepEqual(tabStep(panes, 0, 1, 1), { pane: 1, index: 0 });
+  assert.deepEqual(tabStep(panes, 1, 0, -1), { pane: 0, index: 2 });
+  assert.equal(tabStep(panes, 0, 0, -1), undefined);
+  assert.equal(tabStep(panes, 1, 1, 1), undefined);
+  assert.equal(tabStep(panes.slice(0, 1), 0, 1, 1), undefined);
 });
 
 test('malformed or oversized layouts are ignored', () => {

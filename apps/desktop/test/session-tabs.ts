@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/session-panes.css
+// carries: packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/tab-drag.ts, packages/ui/src/session/session-panes.css
 // Shared by session-panes.spec.ts (desktop), mobile-chrome-height.spec.ts and mobile-journey.spec.ts (phones): the
 // session tabs narrower (owner 2026-12-05: one was up to 374 px in a 1700 px window; the short 「你好，帮我查下天气」
 // was the right width). A tab is at most 180 px on a desktop and 140 px on a phone at interface scale 1, and grows with
@@ -46,4 +46,31 @@ export async function checkTabs(pane: Locator, titles: string[], max: number, st
   expect(short.cut, step).toBe(false);
   expect(short.width, step).toBeLessThan(max - 10);
   return short.width;
+}
+
+/**
+ * Takes `tab` by its title and carries it to `to`, still held: the caller looks, then calls the returned release. With
+ * `hold` a finger does it, resting that many ms before it moves, as the browser delivers it (touch, no mouse).
+ */
+export async function dragTab(page: Page, tab: Locator, to: { x: number; y: number }, hold?: number): Promise<() => Promise<void>> {
+  const box = (await tab.boundingBox())!;
+  const from = { x: box.x + 20, y: box.y + box.height / 2 };
+  if (hold === undefined) {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 6 });
+    return () => page.mouse.up();
+  }
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] });
+  await page.waitForTimeout(hold);
+  for (let step = 1; step <= 15; step++) {
+    const point = { x: from.x + (to.x - from.x) * step / 15, y: from.y + (to.y - from.y) * step / 15 };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point] });
+    await page.waitForTimeout(16);
+  }
+  return async () => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
+  };
 }

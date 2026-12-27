@@ -31,6 +31,8 @@ export type Pane = { kind: 'pane'; id: number; tabs: Tab[]; active?: string };
 export type Split = { kind: 'split'; id: number; axis: Axis; ratio: number; even: boolean; first: PaneNode; second: PaneNode };
 export type PaneNode = Pane | Split;
 export type PaneLayout = { tree: PaneNode; selected: number; nextId: number; reveal: number };
+/** Before the tab now at `index` of `pane`; its number of tabs is the end. */
+export type TabPlace = { pane: number; index: number };
 export type PaneAction =
   | { type: 'reset' }
   | { type: 'restore'; layout: PaneLayout }
@@ -46,6 +48,8 @@ export type PaneAction =
   /** Puts `row` in the place of the tab `id` and makes it active; without that tab it opens `row` in `pane`. */
   | { type: 'replace'; id: string; row: Session; pane: number }
   | { type: 'close-tab'; pane: number; id: string }
+  /** Takes the tab `id` out of its pane, as a close does, and puts it there, active. */
+  | { type: 'move'; id: string } & TabPlace
   | { type: 'split'; pane: number; axis: Axis }
   | { type: 'merge'; pane: number }
   | { type: 'resize'; split: number; ratio: number }
@@ -56,6 +60,18 @@ export const initialPaneLayout: PaneLayout = { tree: emptyPane(0), selected: 0, 
 
 export function listPanes(node: PaneNode): Pane[] {
   return node.kind === 'pane' ? [node] : [...listPanes(node.first), ...listPanes(node.second)];
+}
+
+/**
+ * Where a step back (-1) or on (1) takes the tab at `index` of `pane`: past the pane's end into the near end of the one
+ * beside it in `panes`, undefined when there is none.
+ */
+export function tabStep(panes: Pane[], pane: number, index: number, step: -1 | 1): TabPlace | undefined {
+  const at = panes.findIndex(item => item.id === pane);
+  const to = step < 0 ? index - 1 : index + 2;
+  if (to >= 0 && to <= panes[at].tabs.length) return { pane, index: to };
+  const beside = panes[at + step];
+  return beside && { pane: beside.id, index: step < 0 ? beside.tabs.length : 0 };
 }
 
 function updateNode(node: PaneNode, id: number, update: (node: PaneNode) => PaneNode): PaneNode {
@@ -143,7 +159,7 @@ export function reducePanes(layout: PaneLayout, action: PaneAction): PaneLayout 
   switch (action.type) {
     case 'select': return selected === pane.id ? layout : { ...layout, selected: pane.id };
     case 'open': {
-      // A tab belongs to one pane for its entire lifetime, including when it is in the background.
+      // A tab is in one pane at a time, in the background too: open, it stays in the one it is in.
       const existing = panes.find(item => item.tabs.some(row => row.id === action.row.id));
       const owner = existing ?? pane;
       const after = action.after === undefined ? -1 : owner.tabs.findIndex(row => row.id === action.after);
@@ -157,6 +173,15 @@ export function reducePanes(layout: PaneLayout, action: PaneAction): PaneLayout 
       const active = pane.active === action.id ? (pane.tabs[index + 1] ?? pane.tabs[index - 1])?.id : pane.active;
       const tabs = pane.tabs.filter(row => row.id !== action.id);
       return { ...layout, selected: pane.id, tree: updateNode(tree, pane.id, () => ({ ...pane, tabs, active })) };
+    }
+    case 'move': {
+      const from = panes.find(item => item.tabs.some(row => row.id === action.id));
+      if (!from) return layout;
+      const at = from.tabs.findIndex(row => row.id === action.id);
+      const index = from === pane && at < action.index ? action.index - 1 : action.index;
+      const closed = reducePanes(layout, { type: 'close-tab', pane: from.id, id: action.id });
+      return { ...closed, selected: pane.id, reveal: reveal + 1, tree: updateNode(closed.tree, pane.id, node => node.kind === 'pane'
+        ? { ...node, tabs: node.tabs.toSpliced(index, 0, from.tabs[at]), active: action.id } : node) };
     }
     case 'split': {
       if (panes.length >= maxPanes) return layout;
