@@ -81,10 +81,10 @@ test('1440×980 split geometry, pane selection and tab ownership survive merge',
     return { x, y, width, height };
   }));
   expect(boxes.map(box => box.width)).toEqual([640, 640, 640]);
-  expect(boxes[1].x - boxes[0].x).toBe(650);
+  expect(boxes[1].x - boxes[0].x).toBe(641);
   expect(boxes[2].x).toBe(boxes[1].x);
   expect(boxes[2].height).toBeCloseTo(boxes[1].height, 0);
-  expect(boxes[2].y - boxes[1].y - boxes[1].height).toBe(10);
+  expect(boxes[2].y - boxes[1].y - boxes[1].height).toBeCloseTo(1, 3);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1440);
   const viewport = page.getByRole('region', { name: '会话分屏区域' });
   expect(await viewport.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
@@ -197,6 +197,14 @@ test('pointer and keyboard resize tracks, extra splits stop at four, and mobile 
   await page.mouse.up();
   expect(await cursor()).not.toContain('col-resize');
   expect((await left.boundingBox())!.width).toBeLessThan(initial);
+  // The line is 1 px wide; the pixels right of it drag it too, and it follows the pointer from where it was taken.
+  const line = (await columns.boundingBox())!;
+  const taken = line.x + line.width + 5;
+  await page.mouse.move(taken, line.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(taken + 80, line.y + 100, { steps: 5 });
+  await page.mouse.up();
+  expect(Math.abs((await columns.boundingBox())!.x - line.x - 80)).toBeLessThan(12);
 
   await split(right, '上下分屏');
   const rows = page.getByRole('separator', { name: '调整窗格大小' }).and(page.locator('[aria-orientation="horizontal"]'));
@@ -353,8 +361,15 @@ async function railGrey(page: Page) {
   return runs;
 }
 
-test('a split\'s divider is the panes\' own background with its one line: the turn rails beside it show the same grey', async ({ page }, testInfo) => {
-  // Owner 2026-12-04: the first pane's turn rail ran on into the divider's grey, wider than the last pane's.
+/** Whether the pointer lands on the current turn's marker, at its dot's centre and at the last whole pixel of the dot. */
+const dotHits = (pane: Locator) => pane.locator('.session-turn-rail button[aria-current]').evaluate(marker => {
+  const box = marker.getBoundingClientRect();
+  const centre = box.x + box.width / 2;
+  const right = Math.floor(centre + parseFloat(getComputedStyle(marker, '::after').width) / 2);
+  return [centre, right].map(x => document.elementFromPoint(x, box.y + box.height / 2) === marker);
+});
+
+test('split panes are one line apart, and the turn rails beside it show the same grey and take their clicks', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const left = panes(page).nth(0);
   const right = panes(page).nth(1);
@@ -364,7 +379,7 @@ test('a split\'s divider is the panes\' own background with its one line: the tu
   await expect(selected(page)).toHaveAttribute('data-session', 'seed-claude');
   const columns = page.getByRole('separator', { name: '调整窗格大小' });
   await expect(columns).toHaveCount(1);
-  const colour = (locator: Locator, pseudo?: string) => locator.evaluate((node, pseudo) => getComputedStyle(node, pseudo).backgroundColor, pseudo);
+  const colour = (locator: Locator) => locator.evaluate(node => getComputedStyle(node).backgroundColor);
   const token = (name: string) => page.evaluate(name => {
     const probe = document.createElement('span');
     probe.style.background = `var(${name})`;
@@ -393,24 +408,34 @@ test('a split\'s divider is the panes\' own background with its one line: the tu
     expect(Math.abs(first - last), `${scheme}: first pane's rail ${first} px of grey, last pane's ${last} px`).toBeLessThanOrEqual(1);
     const content = await colour(left.locator('.session-view'));
     expect(await colour(right.locator('.session-view'))).toBe(content);
-    expect(await colour(columns)).toBe(content);
-    // Only the line in its middle stays, a pixel of the theme's solid line colour.
-    expect(await colour(columns, '::after')).toBe(await token('--line-solid'));
-    expect(await columns.evaluate(node => getComputedStyle(node, '::after').width)).toBe('1px');
+    expect(await colour(columns)).toBe(await token('--line-solid'));
   }
-  // Hover still turns the line blue; the handle keeps its width and cursor.
+  const [first, second] = [(await left.boundingBox())!, (await right.boundingBox())!];
+  expect(second.x - first.x - first.width).toBeCloseTo(1, 3);
+  expect((await columns.boundingBox())!.width).toBe(1);
+  expect(await dotHits(left)).toEqual([true, true]);
   await columns.hover();
-  await expect.poll(() => colour(columns, '::after')).toBe(await token('--blue'));
-  expect((await columns.boundingBox())!.width).toBe(10);
+  await expect.poll(() => colour(columns)).toBe(await token('--blue'));
   expect(await columns.evaluate(node => getComputedStyle(node).cursor)).toBe('col-resize');
 
   // A split into rows the same.
   await split(right, '上下分屏');
   const rows = page.getByRole('separator', { name: '调整窗格大小' }).and(page.locator('[aria-orientation="horizontal"]'));
   await expect(rows).toHaveCount(1);
-  expect(await colour(rows)).toBe(await colour(right.locator('.session-view')));
-  expect(await rows.evaluate(node => getComputedStyle(node, '::after').height)).toBe('1px');
-  expect((await rows.boundingBox())!.height).toBe(10);
+  expect(await colour(rows)).toBe(await token('--line-solid'));
+  const [upper, lower] = [(await right.boundingBox())!, (await panes(page).nth(2).boundingBox())!];
+  expect(lower.y - upper.y - upper.height).toBeCloseTo(1, 3);
+  expect((await rows.boundingBox())!.height).toBe(1);
+  // Three pixels above and below the line drag it too.
+  for (const from of [-3, 3]) {
+    const line = (await rows.boundingBox())!;
+    const taken = line.y + from;
+    await page.mouse.move(line.x + 200, taken);
+    await page.mouse.down();
+    await page.mouse.move(line.x + 200, taken + 60, { steps: 5 });
+    await page.mouse.up();
+    expect(Math.abs((await rows.boundingBox())!.y - line.y - 60)).toBeLessThan(12);
+  }
   await page.emulateMedia({ colorScheme: 'light' });
 });
 

@@ -2,7 +2,7 @@ import type { Session } from '@polyforge/contract';
 import { baseName, basePort, previewTarget } from '../kit/preview-link.ts';
 
 export const maxPanes = 4;
-export const dividerSize = 10;
+export const dividerSize = 1;
 export const minPaneHeight = 230;
 
 export type Axis = 'columns' | 'rows';
