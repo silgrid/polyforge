@@ -12,6 +12,7 @@ export { fakeStation, type HubHandler, type Seen, type Station, type StationOpti
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runPf } from '../../../../conformance/doctor-runner.mts';
+import { writeProjectSettings } from '../../../../test/fixtures/project-settings.ts';
 export { runPf };
 
 /** Temp directories removed by cleanup(). */
@@ -91,32 +92,6 @@ export function readyQueueHub(known: Set<string>, status = 0, body = ''): HubHan
   };
 }
 
-/** A fake AIHub serving project settings (GET project) and ready queues for known projects. */
-export function settingsHub(settings: Record<string, Record<string, unknown>>, known = new Set<string>()): HubHandler {
-  return ({ method, path, body }) => {
-    const project = /^\/api\/v1\/projects\/([^/]+)$/.exec(path);
-    if (project) {
-      const name = decodeURIComponent(project[1]!);
-      if (!known.has(name) && !(name in settings)) return { status: 404, body: '{"code":"CORE-404","detail":"no such project"}' };
-      return { body: JSON.stringify({ id: name, name, status: 'active', settings: settings[name] ?? {}, settings_rev: 1 }) };
-    }
-    const put = /^\/api\/v1\/projects\/([^/]+)\/settings$/.exec(path);
-    if (put && method === 'PUT') {
-      const name = decodeURIComponent(put[1]!);
-      const parsed = JSON.parse(body) as { settings: Record<string, unknown> };
-      settings[name] = parsed.settings;
-      return { body: JSON.stringify({ id: name, name, status: 'active', settings: settings[name], settings_rev: 2 }) };
-    }
-    const m = /^\/api\/v1\/projects\/([^/]+)\/ready-queue$/.exec(path);
-    if (m) {
-      const name = decodeURIComponent(m[1]!);
-      if (known.has(name)) return { body: `{"project":"${name}","items":[],"running":[],"paused":[]}` };
-      return { status: 404, body: '{"code":"CORE-404","detail":"no such project"}' };
-    }
-    return { body: '{}' };
-  };
-}
-
 /** Each machine has a private home and configuration directory. */
 export interface Machine {
   env: Record<string, string>;
@@ -170,6 +145,11 @@ export function writeLane(root: string, name: string, front: string): string {
   writeFileSync(join(dir, 'LANE.md'), `---\nformat: ${LANE_FORMAT}\nlane: ${name}\nsummary: test lane ${name}\n${body}---\n`);
   writeFileSync(join(dir, 'brief.md'), 'Work on the ticket.');
   return dir;
+}
+
+/** The settings this machine keeps for the default AIHub's project polyforge; returns their file. */
+export function settle(m: Machine, settings: object | string): string {
+  return writeProjectSettings(m.cfgPath, 'default', 'polyforge', settings);
 }
 
 /** A dead socket path (nothing listens). */

@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { candidatePicks, canonicalAgentAddress, harnessFacts, parseAddress, parseProjectSettings, settingsProblems, type Catalog, type HarnessUse, type LaneHeader, type LocalCardFacts } from '@polyforge/contract';
+import { candidatePicks, canonicalAgentAddress, harnessFacts, parseAddress, type Catalog, type HarnessUse, type LaneHeader, type LocalCardFacts } from '@polyforge/contract';
 import { type api, type cli } from '@polyforge/contract/host';
 import { topics, type Bus } from '@polyforge/events';
 import { pendingwrites } from '@polyforge/hub';
@@ -11,7 +11,7 @@ import type { PostOffice } from '@polyforge/messaging/station';
 import { type TokenRegistry } from '@polyforge/identity';
 import { asPfError, errorText, GoRawJSON, PfError } from '@polyforge/kernel';
 import type { createMailbox, DirectoryContribution, DirectoryExecution, DirectoryMemberFile, LocalAddress, MemberMailboxPort } from '@polyforge/messaging';
-import { configFile, importedProjectSettings, pendingProjectImportFiles, pendingProjectSettings, resolvePendingImport, UnmappedError, type PendingProjectSettings } from '@polyforge/settings';
+import { configFile, projectSettings, UnmappedError } from '@polyforge/settings';
 import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, syncStepAgentDir, type Harness, type Sessions, type TaskSlots } from '@polyforge/session/service';
 import { customWorkflowsDir, laneRegistry, workflow } from '@polyforge/workflow';
 import { SessionClaims } from '@polyforge/workitem';
@@ -22,7 +22,7 @@ import { laneClaims } from './laneclaim.ts';
 import { completeRun, dropRepos, wrapsUp } from './completion.ts';
 import { inboxLoop } from './watch.ts';
 import { revalidation } from './revalidate.ts';
-import { InvalidSettings, projectDrivers } from './projects.ts';
+import { projectDrivers } from './projects.ts';
 import { openParkDoor } from '../verbs/answer.ts';
 import { localRunFacts, ownerPaused, parkNote } from './card-facts.ts';
 import { claimHeld, refusalReason, ticketStarts } from './starts.ts';
@@ -187,7 +187,6 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     }
   }
   const file = configFile(cfg.configPath);
-  const settingsUnreadable = '项目设置读不到（AIHub 不可达或拒绝读取）';
   const settings = async (project: string) => {
     const cwd = workspace(project);
     // A hand edit can invalidate a project before the next mapping reload.
@@ -196,20 +195,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     catch (error) { throw new PfError('DAEMON-414', errorText(error)); }
     const section = ws?.project?.[project];
     if (ws?.disabled || !section || section.hub !== hub) throw new PfError('DAEMON-412', unmapped(project));
-    const pending = pendingProjectSettings(cfg.hostDataDir, hub, project);
-    const merge = (raw: unknown) => {
-      try { return parseProjectSettings(raw); }
-      catch (error) { throw new InvalidSettings(`项目设置不合法：${errorText(error)}`, settingsProblems(raw)); }
-    };
-    let record;
-    try { record = await client.getProjectSettings(project); }
-    catch (cause) {
-      // The transition keeps a project usable from its pending import until AIHub receives it.
-      if (pending) return merge(importedProjectSettings(pending));
-      throw new PfError('DAEMON-414', settingsUnreadable, undefined, { cause });
-    }
-    if ((record.settings_rev ?? 0) === 0 && pending) return merge(importedProjectSettings(pending));
-    return merge(record.settings);
+    return projectSettings(cfg.configPath, hub, project);
   };
   const { lanes, handbook, stepHeader } = workflow({ factory: cfg.workflowsDir, custom: customWorkflowsDir(cfg.hostDataDir),
     registry: laneRegistry(client), sessions: laneSessionPort(sessions) });
@@ -269,7 +255,8 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   const analysis = new AnalysisFace({ root, hub: client, dataDir: cfg.dataDir, slots: taskSlots,
     shuttingDown: () => controller.signal.aborted, execDisabledRefusal: () => c.execDisabledRefusal(),
     drainRefusal: () => paused() ?? drainRefusal(c.core), workspaceFor: workspace,
-    laneOf: (_project, name) => headers.find(row => row.lane === name) ?? null, log });
+    laneOf: (_project, name) => headers.find(row => row.lane === name) ?? null,
+    settings: project => projectSettings(cfg.configPath, hub, project), log });
   const stepAgent = { harnessRoot: cfg.harnessRoot || cfg.dataDir,
     operatorAgentDir: cfg.operatorAgentDir, operatorAgentDirExplicit: cfg.operatorAgentDirExplicit };
   const tasks = newTaskManager(analysis, { store: new TaskStore(cfg.dataDir),
@@ -640,38 +627,6 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     await tasks.recover();
     await manual.reconcile(checks.manualGone);
   }
-  const stoppedImports = new Set<string>();
-  let uploadingImports = false;
-  async function uploadProjectImports() {
-    if (uploadingImports) return;
-    uploadingImports = true;
-    try {
-      for (const { path: filePath, entries } of pendingProjectImportFiles(cfg.hostDataDir)) {
-        if (!entries.some(entry => entry.hub === hub)) continue;
-        const resolved: PendingProjectSettings[] = [];
-        for (const entry of entries) {
-          if (entry.hub !== hub) continue;
-          const key = `${entry.hub}/${entry.project}`;
-          if (stoppedImports.has(key)) continue;
-          try {
-            const current = await client.getProjectSettings(entry.project);
-            if ((current.settings_rev ?? 0) === 0) {
-              await client.putProjectSettings(entry.project, { settings: parseProjectSettings(importedProjectSettings(entry.settings)), expected_rev: 0 });
-            }
-            resolved.push(entry);
-          } catch (error) {
-            const refusal = asPfError(error);
-            if (refusal?.httpStatus === 403) {
-              stoppedImports.add(key);
-              log(`${hub}/${entry.project}: project settings import needs a maintainer (403)`);
-            } else if (refusal?.httpStatus === 409) resolved.push(entry);
-            else log(`${hub}/${entry.project}: project settings import: ${errorText(error)}`);
-          }
-        }
-        resolvePendingImport(filePath, resolved);
-      }
-    } finally { uploadingImports = false; }
-  }
   // Page writes and hub reloads can overlap while a project session is starting.
   let alignment = Promise.resolve();
   function queued(task: () => Promise<void>) {
@@ -683,7 +638,6 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   }
   async function align() {
     if (controller.signal.aborted) return;
-    void uploadProjectImports().catch(error => log(`project settings import: ${errorText(error)}`));
     await catalogue();
     await projects.reconcile();
     if (controller.signal.aborted) return;

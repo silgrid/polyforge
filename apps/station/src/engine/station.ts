@@ -3,7 +3,7 @@ import { hostname } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import {
   configFile, dataDir as defaultDataDir, defaultConfigPath, defaultDaemonSocket, defaultMaxConcurrentJobs, DefaultProfile,
-  deployEnvFileName, durationMs, importLegacyProjectSettings, resolveHost,
+  deployEnvFileName, durationMs, resolveHost,
   type HostConfig, type Plan, type RuntimeConfig,
 } from '@polyforge/settings';
 import { AcceptedWorkMarker, MigrationDirName, hubDir, checkLayout, initLayout } from '@polyforge/workspace';
@@ -412,8 +412,6 @@ export async function assembleStation(launch: EngineLaunch, opts: EngineOptions,
   const env = { ...opts.env, HOME: opts.home };
   const cfgPath = launch.config ? resolve(opts.cwd, launch.config) : defaultConfigPath(env);
   const dataDir = hostDataDir(launch, opts);
-  try { await importLegacyProjectSettings(cfgPath, dataDir); }
-  catch (error) { opts.log(`project settings import: ${errorText(error)}`); }
   let doc: RuntimeConfig;
   let host: Required<HostConfig>;
   try {

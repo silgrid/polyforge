@@ -28,7 +28,7 @@ import { sessionImageRoute } from './faces/history-images.ts';
 import { createHarnesses } from '@polyforge/session/service';
 import { stationServices } from './services.ts';
 import { offlinePf, pfEnv, withRegistry } from './assemble.ts';
-import { configFile } from '@polyforge/settings';
+import { configFile, defaultConfigPath } from '@polyforge/settings';
 import { customWorkflowsDir, workflow } from '@polyforge/workflow';
 import { refreshNotes, registeredWorkspacePaths } from '@polyforge/workspace';
 import type { EngineLaunch, EngineOptions } from './engine/index.ts';
@@ -534,7 +534,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
       searchAgents: searchAgents(pf) }),
     ...createLaneAnalysis({ pf, scope: workspaces.scope }),
     ...butlerPages(services, state, handbook),
-    ...projectSettingsPages(services),
+    ...projectSettingsPages(services, pf.configPath || defaultConfigPath()),
     'GET /api/sessions/{id}/images/{name}': image,
     'HEAD /api/sessions/{id}/images/{name}': image,
     'GET /api/stream': streamOpen,

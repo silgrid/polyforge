@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { healthChecks, type HealthCheck } from '@polyforge/contract';
 import { reloadCheck, zeroStatus, type DoctorRun } from '../../src/verbs/doctor/ladder.ts';
 import { seams } from '../../src/verbs/doctor/seams.ts';
-import { deadSocket, doctorJSON, fakeStation, find, laneDirs, machine, readyQueueHub, runPf, settingsHub, statusDoc, Temps, twoHubs, writeLane } from './helpers.ts';
+import { deadSocket, doctorJSON, fakeStation, find, laneDirs, machine, readyQueueHub, runPf, settle, statusDoc, Temps, twoHubs, writeLane } from './helpers.ts';
 
 const t = new Temps();
 const saved = { ...seams };
@@ -25,9 +25,8 @@ const T = { timeout: 60_000 };
 const repoRoot = join(import.meta.dirname, '..', '..', '..', '..');
 
 /** A live station (GET /status, the given lane set) relaying /aihub to a ready-queue hub. */
-async function live(known: string[], opts: { workflowsDir?: string; stepPath?: string; hubStatus?: number; hubBody?: string; settings?: Record<string, Record<string, unknown>> } = {}) {
-  const hub = opts.hubStatus ? readyQueueHub(new Set(known), opts.hubStatus, opts.hubBody ?? '')
-    : settingsHub(opts.settings ?? Object.fromEntries(known.map(name => [name, {}])), new Set(known));
+async function live(known: string[], opts: { workflowsDir?: string; stepPath?: string; hubStatus?: number; hubBody?: string } = {}) {
+  const hub = readyQueueHub(new Set(known), opts.hubStatus, opts.hubBody);
   return fakeStation(t, { status: () => statusDoc('m-d', { workflowsDir: opts.workflowsDir, stepPath: opts.stepPath }), hub });
 }
 
@@ -46,9 +45,9 @@ function hostFacts() {
 test('TestDoctorHealthyMachineAllPassExit0', T, async () => {
   hostFacts();
   const wf = join(repoRoot, 'workflows');
-  const st = await live(['polyforge'], { workflowsDir: wf, stepPath: stepPathWithPf(),
-    settings: { polyforge: { memory_policy: { record: ['r'] } } } });
+  const st = await live(['polyforge'], { workflowsDir: wf, stepPath: stepPathWithPf() });
   const m = machine(t, st.socket, ['polyforge'], 'default_models = ["pi:prov/model-a"]');
+  settle(m, { memory_policy: { record: ['r'] } });
   writeFileSync(join(m.home, '.gitconfig'), '[user]\n\tname = Station\n\temail = station@example.com\n');
   const r = await doctorJSON(m.env);
   assert.deepEqual(r.doc.checks.map(c => c.name), healthChecks.doctor.map(c => c.name));
@@ -81,7 +80,7 @@ test('--page prints each check the page shows as it ends', T, async () => {
   let printed = '';
   let atFirstStatus: string | undefined;
   let atProjects: string | undefined;
-  const hub = settingsHub({ dproj: {}, aproj: {} }, new Set(['dproj', 'aproj']));
+  const hub = readyQueueHub(new Set(['dproj', 'aproj']));
   const st = await fakeStation(t, {
     status: () => { atFirstStatus ??= printed; return statusDoc('m-p', { workflowsDir: join(repoRoot, 'workflows') }); },
     hub: req => {
@@ -231,20 +230,19 @@ test('TestDoctorUsageErrorExit2', T, async () => {
 test('TestDoctorWorkspaceYamlReportsUnknownStepKeys', T, async () => {
   const wf = t.dir();
   writeLane(wf, 'autopilot', 'steps:\n  - { id: fix }\n');
-  const settings: Record<string, Record<string, unknown>> = { polyforge: {} };
-  const st = await fakeStation(t, { status: () => JSON.stringify({ machine_id: 'm-y', ...laneDirs(wf), jobs: [], queue: {} }), hub: settingsHub(settings, new Set(['polyforge'])) });
+  const st = await fakeStation(t, { status: () => JSON.stringify({ machine_id: 'm-y', ...laneDirs(wf), jobs: [], queue: {} }), hub: readyQueueHub(new Set(['polyforge'])) });
   const m = machine(t, st.socket, ['polyforge']);
   const fix = { models: ['pi:b'] };
   const yamlRow = async () => find((await doctorJSON(m.env)).doc, 'workspace yaml');
 
-  settings.polyforge = { workflows: { autopilot: { step: { fix, gate: { models: ['pi:c'] }, 'verify-judge': { models: ['pi:d'] } } } } };
+  settle(m, { workflows: { autopilot: { step: { fix, gate: { models: ['pi:c'] }, 'verify-judge': { models: ['pi:d'] } } } } });
   let y = await yamlRow();
   assert.equal(y.status, 'warn');
   assert.ok(y.detail.includes('project.polyforge.workflows.autopilot.step.gate, ') && y.detail.includes('project.polyforge.workflows.autopilot.step.verify-judge'), y.detail);
   assert.ok(!y.detail.includes('project.polyforge.workflows.autopilot.step.fix') && !y.detail.includes('project.polyforge.workflows.autopilot.step.default'), y.detail);
   assert.ok(y.detail.includes('docs/upgrade.md') && y.detail.includes('LANE.md'), y.detail);
 
-  settings.polyforge = { workflows: { autopilot: { step: { fix } } } };
+  settle(m, { workflows: { autopilot: { step: { fix } } } });
   assert.equal((await yamlRow()).status, 'pass');
 
   const bad = machine(t, st.socket, ['polyforge'], 'models = ["pi:b"]');
@@ -258,16 +256,17 @@ test('TestDoctorWorkspaceYamlReportsUnknownStepKeys', T, async () => {
   assert.ok(y.detail.includes('unknown hub for ghost'), y.detail);
 
   // a station reporting no workflows dir
-  const old = await fakeStation(t, { status: () => statusDoc('m-old'), hub: settingsHub({ polyforge: { workflows: { autopilot: { step: { fix } } } } }, new Set(['polyforge'])) });
+  const old = await fakeStation(t, { status: () => statusDoc('m-old'), hub: readyQueueHub(new Set(['polyforge'])) });
   const m2 = machine(t, old.socket, ['polyforge']);
+  settle(m2, { workflows: { autopilot: { step: { fix } } } });
   y = find((await doctorJSON(m2.env)).doc, 'workspace yaml');
   assert.deepEqual(y, { status: 'warn', detail: '1 project(s) have unchecked per-step keys: the daemon reported no workflows dir' });
 
-  // the AIHub unreachable through a dead daemon
+  // a dead daemon: the settings are this host's own, only the lanes are unknown
   const m3 = machine(t, deadSocket(t), ['polyforge']);
+  settle(m3, { workflows: { autopilot: { step: { fix } } } });
   y = find((await doctorJSON(m3.env)).doc, 'workspace yaml');
-  assert.equal(y.status, 'skip');
-  assert.match(y.detail, /^not run: project settings of polyforge could not be read: /);
+  assert.deepEqual(y, { status: 'warn', detail: '1 project(s) have unchecked per-step keys: the daemon is unreachable, so its workflows dir is unknown' });
 });
 
 test('TestDoctorReloadRow', T, () => {

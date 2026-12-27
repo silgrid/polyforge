@@ -22,7 +22,6 @@ async function prepare(root: string) {
 function engine(root: string, claudeBin = 'claude', models: string[] = []) {
   const dataDir = join(root, 'data'), configDir = join(root, 'config'), factory = join(root, 'lanes');
   const client = {
-    getProjectSettings: async () => ({ settings: {}, settings_rev: 1 }),
     getWorkItem: async () => ({ id: 'wi', project: 'demo', status: 'ready' }),
     getWorkItemRaw: async () => Buffer.from('{}'),
   };

@@ -52,7 +52,7 @@ export function butlerPages(services: StationServices, state: string, handbook: 
     const pending = await services.mailbox.for(owner, { hub: item.cell, project: item.project }).inbox('owner', { unread: true });
     const unread = services.hubs.get(item.cell)?.projects.unread.get(item.project);
     return { ...item,
-      ...(unread && { unread: { reason: unread.reason, ...unread.problems } }),
+      ...(unread && { unread: { reason: unread.reason, ...(unread.file && { file: unread.file }), ...unread.problems } }),
       ended: endedRows(item.cell, item.project, wanted),
       ...(wanted !== undefined && { ticket: ticketView(item.cell, item.project, wanted) }),
       pending: pending.filter(m => m.hub === item.cell && m.project === item.project).map(m => ({ ...m, title: m.text, slug: m.ref?.wi, step: m.ref?.step, options: m.options ?? [] })) };

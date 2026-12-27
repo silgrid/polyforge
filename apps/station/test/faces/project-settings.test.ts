@@ -1,73 +1,76 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import type { AihubClient } from '@polyforge/hub';
-import { PfError } from '@polyforge/kernel';
+import { writeProjectSettings } from '../../../../test/fixtures/project-settings.ts';
 import { projectSettingsPages } from '../../src/faces/project-settings.ts';
 import type { StationServices } from '../../src/services.ts';
 import { serveRoute } from '../data-routes.ts';
 import { signedIn } from './accounts-page.ts';
 
 const origin = 'https://station.test';
+const url = '/api/projects/default/demo/settings';
 
-async function fixture(t: Parameters<typeof serveRoute>[0], options: { stale?: boolean } = {}) {
-  const seen: unknown[] = [];
+async function fixture(t: Parameters<typeof serveRoute>[0]) {
+  const root = mkdtempSync(join(tmpdir(), 'project-settings-page-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const config = join(root, 'config.toml');
   let reconciles = 0;
-  const client = {
-    async getProjectSettings(project: string) {
-      seen.push(['GET', project]);
-      return { settings: { memory_policy: { record: ['a'] } }, settings_rev: 2 };
-    },
-    async putProjectSettings(project: string, req: { settings: unknown; expected_rev: number }) {
-      seen.push(['PUT', project, req]);
-      if (options.stale) throw new PfError('CORE-409', 'stale settings_rev');
-      return { settings: req.settings, settings_rev: req.expected_rev + 1 };
-    },
-  } as unknown as AihubClient;
+  // No AIHub client: the routes ask AIHub nothing, a role on the project included.
   const services = {
-    hubs: new Map([['default', { client, async reconcile() { reconciles++; } }]]),
+    hubs: new Map([['default', { async reconcile() { reconciles++; } }]]),
     log: (_line: string) => {},
   } as unknown as StationServices;
-  return { served: await serveRoute(t, signedIn(projectSettingsPages(services))), seen, reconciles: () => reconciles };
+  const { raw } = await serveRoute(t, signedIn(projectSettingsPages(services, config)));
+  const put = (settings: unknown, expected_rev: unknown, headers: Record<string, string> = { origin }) =>
+    raw(url, { method: 'PUT', headers, body: { settings, expected_rev } });
+  return { raw, put, write: (settings: object | string) => writeProjectSettings(config, 'default', 'demo', settings),
+    file: join(root, 'projects', 'default', 'demo.json'), reconciles: () => reconciles };
 }
 
-test('project settings route reads, validates, forwards with expected_rev and reconciles the Cell', async t => {
+test("the project settings route reads and writes this host's file", async t => {
   const f = await fixture(t);
-  const read = await f.served.raw('/api/projects/default/demo/settings');
-  assert.equal(read.status, 200);
-  assert.deepEqual(read.body, { settings: { memory_policy: { record: ['a'] } }, settings_rev: 2 });
-  assert.deepEqual(f.seen, [['GET', 'demo']]);
+  const none = await f.raw(url);
+  assert.equal(none.status, 200);
+  assert.deepEqual(none.body, { settings: {}, settings_rev: none.body.settings_rev, file: f.file });
+  assert.equal(typeof none.body.settings_rev, 'string');
 
-  const written = await f.served.raw('/api/projects/default/demo/settings', { method: 'PUT',
-    headers: { origin }, body: { settings: { memory_policy: { record: ['next'] }, butler: { auto_run: true } }, expected_rev: 2 } });
-  assert.equal(written.status, 200);
-  assert.deepEqual(written.body, { settings: { memory_policy: { record: ['next'] }, butler: { auto_run: true } }, settings_rev: 3 });
-  assert.deepEqual(f.seen.slice(1), [['PUT', 'demo', { settings: { memory_policy: { record: ['next'] }, butler: { auto_run: true } }, expected_rev: 2 }]]);
+  const settings = { memory_policy: { record: ['next'] }, butler: { auto_run: true } };
+  const written = await f.put(settings, none.body.settings_rev);
+  assert.equal(written.status, 200, JSON.stringify(written.body));
+  assert.deepEqual([written.body.settings, written.body.file], [settings, f.file]);
+  assert.notEqual(written.body.settings_rev, none.body.settings_rev);
+  assert.deepEqual(JSON.parse(readFileSync(f.file, 'utf8')), settings);
+  assert.deepEqual((await f.raw(url)).body, written.body);
   assert.equal(f.reconciles(), 1);
 
-  assert.equal((await f.served.raw('/api/projects/default/demo/settings', { method: 'PUT',
-    body: { settings: {}, expected_rev: 2 } })).status, 403);
-  assert.equal((await f.served.raw('/api/projects/missing/demo/settings')).status, 404);
+  const stale = await f.put({}, none.body.settings_rev);
+  assert.equal(stale.status, 409);
+  assert.deepEqual(JSON.parse(readFileSync(f.file, 'utf8')), settings);
+  assert.equal(f.reconciles(), 1);
+  assert.equal((await f.put({}, written.body.settings_rev, {})).status, 403);
+  assert.equal((await f.raw('/api/projects/missing/demo/settings')).status, 404);
 });
 
-test('project settings route rejects invalid settings locally and passes AIHub conflicts through', async t => {
-  const invalid = await fixture(t);
-  const bad = await invalid.served.raw('/api/projects/default/demo/settings', { method: 'PUT',
-    headers: { origin }, body: { settings: { memory_policy: { record: ['a', 'a'] } }, expected_rev: 2 } });
-  assert.equal(bad.status, 400);
-  for (const [key, settings] of [['settings.models', { models: ['pi:next'] }], ['settings.task', { task: { models: ['pi:next'] } }]] as const) {
-    const removed = await invalid.served.raw('/api/projects/default/demo/settings', { method: 'PUT',
-      headers: { origin }, body: { settings, expected_rev: 2 } });
-    assert.equal(removed.status, 400);
-    assert.ok((removed.body as { error?: string }).error?.includes(key), JSON.stringify(removed.body));
+test('the project settings route refuses invalid settings and still reads a file that holds them', async t => {
+  const f = await fixture(t);
+  const { settings_rev: rev } = (await f.raw(url)).body;
+  for (const [key, settings] of [['settings.memory_policy.record', { memory_policy: { record: ['a', 'a'] } }],
+    ['settings.models', { models: ['pi:next'] }], ['settings.butler.auto_start', { butler: { auto_start: true } }]] as const) {
+    const refused = await f.put(settings, rev);
+    assert.equal(refused.status, 400);
+    assert.ok(refused.body.error.includes(key), JSON.stringify(refused.body));
   }
-  const legacy = await invalid.served.raw('/api/projects/default/demo/settings', { method: 'PUT',
-    headers: { origin }, body: { settings: { butler: { auto_start: true } }, expected_rev: 2 } });
-  assert.equal(legacy.status, 400);
-  assert.deepEqual(invalid.seen, []);
-  const stale = await fixture(t, { stale: true });
-  const conflict = await stale.served.raw('/api/projects/default/demo/settings', { method: 'PUT',
-    headers: { origin }, body: { settings: { memory_policy: { record: ['next'] } }, expected_rev: 2 } });
-  assert.equal(conflict.status, 409);
-  assert.deepEqual(conflict.body, { error: 'stale settings_rev' });
-  assert.equal(stale.reconciles(), 0);
+  assert.equal((await f.put({}, 2)).status, 400);
+  const stored = { models: ['pi:next'], butler: { auto_run: true } };
+  f.write(stored);
+  const read = await f.raw(url);
+  assert.deepEqual([read.status, read.body.settings, read.body.file], [200, stored, f.file]);
+  assert.equal((await f.put({ butler: { auto_run: true } }, read.body.settings_rev)).status, 200);
+  f.write('{');
+  const broken = await f.raw(url);
+  assert.equal(broken.status, 414);
+  assert.ok(broken.body.error.includes(f.file), JSON.stringify(broken.body));
+  assert.equal(f.reconciles(), 1);
 });

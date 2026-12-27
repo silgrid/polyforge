@@ -1,5 +1,5 @@
 // The closed shape of a project's settings and the config-file validation combinators both the host config and
-// AIHub project settings use. AIHub stores the object opaquely; every key and candidate rule is checked here.
+// the host's project settings files use.
 import { candidateString, readCandidate } from './candidate.ts';
 
 export interface StepSettings {
@@ -172,7 +172,7 @@ export function defaultWorkflow(settings?: Pick<ProjectSettings, 'default_workfl
 
 const parse = configFields<ProjectSettings>(projectSettingsSchema('Invalid project settings'), [], 'Invalid project settings');
 
-/** Validates one AIHub project's settings object (without its hub binding). */
+/** Validates one project's settings object (without its hub binding). */
 export function parseProjectSettings(value: unknown, key = 'settings'): ProjectSettings {
   parse(value, key);
   return value as ProjectSettings;

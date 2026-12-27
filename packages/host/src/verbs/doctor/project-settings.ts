@@ -1,21 +1,17 @@
 import { errorText } from '@polyforge/kernel';
-import { parseProjectSettings, type ProjectSettings } from '@polyforge/contract';
-import { dataDir as defaultDataDir, pendingProjectImportFiles, isPlaceholder } from '@polyforge/settings';
+import type { ProjectSettings } from '@polyforge/contract';
+import { isPlaceholder, projectSettings } from '@polyforge/settings';
 import { staleKeys } from '@polyforge/workspace';
-import { proxyClient, type DoctorRun } from './ladder.ts';
+import type { DoctorRun } from './ladder.ts';
 import { capRows, type Row } from './report.ts';
 
 export async function projectSettingsCheck(r: DoctorRun): Promise<Row> {
   const { mapping, document } = r.cfg;
   const roots = r.status.lane_roots;
-  const client = proxyClient(r);
   const projects: Record<string, ProjectSettings> = {};
   for (const name of mapping.projects()) {
-    let record;
-    try { record = await client.getProjectSettings(name); }
-    catch (error) { return ['skip', `not run: project settings of ${name} could not be read: ${errorText(error)}`]; }
-    try { projects[name] = parseProjectSettings(record.settings); }
-    catch (error) { return ['fail', `${name}: invalid project settings: ${errorText(error)}`]; }
+    try { projects[name] = projectSettings(r.hubPath, r.cell, name); }
+    catch (error) { return ['fail', `${name}: ${errorText(error)}`]; }
   }
   const withSteps = Object.values(projects).filter(project =>
     Object.values(project.workflows ?? {}).some(workflow => Object.keys(workflow.step ?? {}).length)).length;
@@ -38,21 +34,14 @@ export async function projectSettingsCheck(r: DoctorRun): Promise<Row> {
       }
     }
   }
-  const dataDir = defaultDataDir(r.env.HOME ?? '', r.env);
-  const waiting = pendingProjectImportFiles(dataDir).flatMap(file => file.entries)
-    .filter(entry => entry.hub === (r.profile || r.cell) && mapping.projects().includes(entry.project));
-  const pendingText = waiting.length
-    ? `${waiting.length} project(s) still wait for the settings import: ${waiting.map(entry => `${entry.hub}/${entry.project}`).join(', ')} — 请 maintainer 打开项目设置确认导入`
-    : '';
   if (!roots) {
-    if (!withSteps && !pendingText) return ['pass', 'no mapped project declares per-step keys'];
+    if (!withSteps) return ['pass', 'no mapped project declares per-step keys'];
     const reason = r.sockOK ? 'the daemon reported no workflows dir' : 'the daemon is unreachable, so its workflows dir is unknown';
-    return ['warn', [pendingText, ...(withSteps ? [`${withSteps} project(s) have unchecked per-step keys: ${reason}`] : [])].filter(Boolean).join('; ')];
+    return ['warn', `${withSteps} project(s) have unchecked per-step keys: ${reason}`];
   }
-  if (pendingText) warnings.push(pendingText);
   if (stale.length) warnings.push(`${stale.length} stale key(s) name no step of a lane of this host and govern nothing: ${stale.join(', ')} — rename or delete each (see docs/upgrade.md and each lane's LANE.md)`);
   if (params.length) warnings.push(`${params.length} param value(s) set a param no lane of this host declares for its step and govern nothing: ${params.join(', ')} — declare the param in the lane header (params) or delete each`);
-  if (placeholders.length) warnings.push(`${placeholders.length} step(s) would run on a placeholder model no gateway serves: ${capRows(placeholders).join(', ')} — set host.default_models or the step's models in AIHub project settings`);
+  if (placeholders.length) warnings.push(`${placeholders.length} step(s) would run on a placeholder model no gateway serves: ${capRows(placeholders).join(', ')} — set host.default_models or the step's models in this host's project settings`);
   if (warnings.length) return ['warn', warnings.join('; ')];
   return ['pass', `every per-step key is a step id of a lane of this host and every candidate names its harness`];
 }

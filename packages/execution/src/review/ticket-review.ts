@@ -11,7 +11,7 @@ import {
   releasePlanOf, reviewVerdict, trimSpace, wistatus, withTicketReview,
   type ChangeScope, type EngineResponse, type RouteRequest, type TicketReviewReply,
 } from '@polyforge/contract/host';
-import { defaultWorkflow, parseProjectSettings, type LaneHeader, type ReviewVerdict } from '@polyforge/contract';
+import { defaultWorkflow, type LaneHeader, type ProjectSettings, type ReviewVerdict } from '@polyforge/contract';
 import type { AihubClient } from '@polyforge/hub';
 import { GoRawJSON, PfError, asPfError, errorText } from '@polyforge/kernel';
 import { deadPredecessors } from '@polyforge/workitem';
@@ -21,12 +21,14 @@ import { confDeclared, laneFitProblems } from '../workflow/prep.ts';
 
 /** The Cell's own AIHub client; the lease and the facts go out signed by this machine. */
 type ReviewHub = Pick<AihubClient,
-  'getWorkItemRaw' | 'dependenciesRaw' | 'getProjectSettings' | 'acquireLease' | 'releaseLease' | 'writeAnalysisFacts' | 'patchWorkItem' | 'addComment'>;
+  'getWorkItemRaw' | 'dependenciesRaw' | 'acquireLease' | 'releaseLease' | 'writeAnalysisFacts' | 'patchWorkItem' | 'addComment'>;
 
 export interface ReviewPorts {
   hub: ReviewHub;
   /** the project's lane by name; null when this host has none of that name */
   laneOf(project: string, bundle: string): LaneHeader | null;
+  /** this host's settings of the project, mapped here or not */
+  settings(project: string): ProjectSettings;
   /** the project's mapped workspace; throws for an unmapped project */
   workspaceFor(project: string): string;
   log(line: string): void;
@@ -70,10 +72,10 @@ async function readTicket(hub: ReviewHub, ref: string): Promise<Ticket> {
 }
 
 /** The lane the ticket is checked against: its own, else the project's default workflow. */
-async function laneName(hub: ReviewHub, t: Ticket): Promise<string> {
+function laneName(ports: ReviewPorts, t: Ticket): string {
   if (t.bundle_name !== '') return t.bundle_name;
   try {
-    return defaultWorkflow(parseProjectSettings((await hub.getProjectSettings(t.project)).settings));
+    return defaultWorkflow(ports.settings(t.project));
   } catch (err) {
     const head = '项目设置读取失败或不合法，无法确定默认工作流：';
     const known = asPfError(err);
@@ -138,7 +140,7 @@ export async function ticketReviewRoute(ports: ReviewPorts, req: RouteRequest): 
     throw new PfError(ERROR_CODES.ErrDaemonConflict, `${t.slug} 是 ${t.status}，只有草稿、等你确认和还没被领的就绪票能审查`);
   }
   if (releasePlanOf(t.attrs).plan !== null) throw new PfError(ERROR_CODES.ErrDaemonConflict, `${t.slug} 是版本票，走「确认发布」，不做方案审查`);
-  const lane = await laneName(hub, t);
+  const lane = laneName(ports, t);
   const scope = changeScopeOf(t.content);
   const problems = await checkProblems(ports, t, lane, scope);
   if (problems.length > 0) {

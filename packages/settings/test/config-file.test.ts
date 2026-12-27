@@ -189,7 +189,7 @@ test('legacy project diagnostics locate the exact key after multiline arrays wit
   writeFileSync(path, (start + bad).replaceAll('\n', '\r\n'));
   assert.throws(() => file.read(), (error: Error) => {
     assert.match(error.message, /lib\.ts\.models/);
-    assert.match(error.message, /设置 › AIHub › 项目/);
+    assert.ok(error.message.includes('项目设置已迁到「设置 › AIHub › 项目」，存在 projects/<AIHub>/<项目>.json'), error.message);
     assert.equal(error.message.match(/line (\d+)/)?.[1], String(start.split('\n').length));
     assert.ok(error.message.includes(path));
     assert.doesNotMatch(error.message, /private|dummy#token/);

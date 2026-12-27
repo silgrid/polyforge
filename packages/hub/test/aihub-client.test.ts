@@ -389,33 +389,6 @@ test('aihub client: two identical signed requests in one second carry their own 
   assert.equal(new Set(sent.map((r) => r.headers.get('x-pf-signature'))).size, 4, 'same second, same bytes, different signatures');
 });
 
-test('aihub client: project settings read and write carry settings and revision', async () => {
-  const sent: { method: string; uri: string; body: string }[] = [];
-  const answers = [
-    { status: 200, body: JSON.stringify({ id: 'p1', settings: { models: ['pi:m'], step: { work: { skip: true } } }, settings_rev: 3 }) },
-    { status: 200, body: JSON.stringify({ id: 'p1', settings: { models: ['pi:n'] }, settings_rev: 4 }) },
-    { status: 200, body: JSON.stringify({ id: 'p1' }) },
-    { status: 409, body: JSON.stringify({ code: 'CORE-409', detail: 'stale settings_rev' }) },
-  ];
-  const c = new AihubClient('http://hub.invalid', 'k', { transport: { async send(x) {
-    sent.push({ method: x.method, uri: x.requestURI, body: x.body?.toString('utf8') ?? '' });
-    const answer = answers.shift()!;
-    return { status: answer.status, headers: { 'content-type': ['application/json'] }, body: Buffer.from(answer.body) };
-  } } });
-  assert.deepEqual(await c.getProjectSettings('p1'), { settings: { models: ['pi:m'], step: { work: { skip: true } } }, settings_rev: 3 });
-  assert.deepEqual(await c.putProjectSettings('p1', { settings: { models: ['pi:n'] }, expected_rev: 3 }),
-    { settings: { models: ['pi:n'] }, settings_rev: 4 });
-  assert.deepEqual(await c.getProjectSettings('p1'), { settings: {}, settings_rev: 0 });
-  await assert.rejects(c.putProjectSettings('p1', { settings: {}, expected_rev: 0 }),
-    (error: unknown) => error instanceof AihubError && error.code === 'CORE-409' && error.httpStatus === 409);
-  assert.deepEqual(sent, [
-    { method: 'GET', uri: '/api/v1/projects/p1', body: '' },
-    { method: 'PUT', uri: '/api/v1/projects/p1/settings', body: '{"settings":{"models":["pi:n"]},"expected_rev":3}' },
-    { method: 'GET', uri: '/api/v1/projects/p1', body: '' },
-    { method: 'PUT', uri: '/api/v1/projects/p1/settings', body: '{"settings":{},"expected_rev":0}' },
-  ]);
-});
-
 test('an AUTH-401 for an unregistered machine asks for a heartbeat; other refusals do not', async () => {
   let status = 401;
   let body = '{"code":"AUTH-401","detail":"machine m-1 is not registered"}';
