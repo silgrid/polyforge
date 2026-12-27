@@ -27,14 +27,15 @@ export const labels = Array.from({ length: count }, (_, index) => {
 
 const call = (n: number, k: number) => ({ type: 'tool', toolKey: `00000000-0000-4000-8000-${String(n * 100 + k).padStart(12, '0')}`,
   toolName: 'Read', args: { file_path: `part-${n}-${k}.md` }, ended: true, isError: false, output: 'ok' });
-/** A turn's rows: its message, ten calls and an answer taller than the screen (`short`: of one line). */
-const turn = (n: number, short: boolean): Row[] => [{ role: 'user', content: asked(n) }, ...Array.from({ length: perTurn - 2 }, (_, k) => call(n, k)),
-  { role: 'assistant', content: words(short ? `第 ${n} 答` : Array.from({ length: 40 }, (_, k) => `第 ${n} 答第 ${k + 1} 段`).join('\n\n')) }]
+/** A turn's rows: its message, ten calls and an answer taller than the screen (`short`: of one line), `thinking` before it. */
+const turn = (n: number, short: boolean, thinking: boolean): Row[] => [{ role: 'user', content: asked(n) }, ...Array.from({ length: perTurn - 2 }, (_, k) => call(n, k)),
+  { role: 'assistant', content: [...thinking ? [{ type: 'thinking', thinking: '想一想' }] : [],
+    ...words(short ? `第 ${n} 答` : Array.from({ length: 40 }, (_, k) => `第 ${n} 答第 ${k + 1} 段`).join('\n\n'))] }]
   .map((row, index) => [`row-${(n - 1) * perTurn + index}`, row]);
 
 /** The host: `rows` as its history now, `mode` how it answers an earlier page, `requests` the earlier pages asked for. */
-export async function host(page: Page, { shortEnd = 0 } = {}) {
-  const state = { rows: Array.from({ length: count }, (_, n) => turn(n + 1, n >= count - shortEnd)).flat(),
+export async function host(page: Page, { shortEnd = 0, thinking = false } = {}) {
+  const state = { rows: Array.from({ length: count }, (_, n) => turn(n + 1, n >= count - shortEnd, thinking)).flat(),
     mode: 'answer' as 'answer' | 'hold' | 'fail', requests: [] as string[], held: [] as Route[], reads: 0 };
   const answer = (route: Route) => {
     const { searchParams: query } = new URL(route.request().url());
@@ -68,9 +69,9 @@ export const marker = (page: Page, n: number) => markers(page).nth(n - 1);
 export const message = (page: Page, n: number) => thread(page).locator(`[data-message-key="entry-${rowOf(n)}"]`);
 
 /** Opens the session on a host of its own (`running`: with a turn at work), its latest turn's answer shown. */
-export async function openList(page: Page, request: APIRequestContext, { running = false, shortEnd = 0 } = {}) {
+export async function openList(page: Page, request: APIRequestContext, { running = false, shortEnd = 0, thinking = false } = {}) {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-  const history = await host(page, { shortEnd });
+  const history = await host(page, { shortEnd, thinking });
   if (running) await emit(request, id, { type: 'agent_start' });
   await open(page, /^Pi 历史/);
   await expect(message(page, count)).toBeAttached();
@@ -208,4 +209,24 @@ export async function returnKeepsThePlaceAsRowsCome(page: Page, history: Awaited
   await expect(message(page, 21)).toBeAttached();
   await settle(page);
   expect(Math.abs(await under(page, 25) - before)).toBeLessThanOrEqual(1);
+}
+
+/** Among an opened process's calls: the thinking that ends it is a row of no entry, and no place to come back to. */
+export async function returnKeepsAnOpenedProcess(page: Page) {
+  await marker(page, 3).click();
+  await expectJumped(page, 3);
+  await marker(page, 25).click();
+  await expectJumped(page, 25);
+  await message(page, 25).locator('xpath=following::button[contains(@class,"session-process-toggle")][1]').click();
+  const card = thread(page).locator(`details[data-tool-key="${call(25, 5).toolKey}"]`);
+  const place = () => card.evaluate(el => Math.round(el.getBoundingClientRect().top - el.closest('.session-thread')!.getBoundingClientRect().top));
+  await expect(card).toBeVisible();
+  const top = await place();
+  await thread(page).evaluate((el, by) => { el.scrollTop += by; }, top);
+  await settle(page);
+  const before = await place();
+  expect(Math.abs(before)).toBeLessThanOrEqual(1);
+  await leaveAndReturn(page);
+  await expect(card).toBeVisible();
+  expect(Math.abs(await place() - before)).toBeLessThanOrEqual(1);
 }

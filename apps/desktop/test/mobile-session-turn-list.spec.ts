@@ -1,7 +1,7 @@
 // carries: packages/ui/src/session/TurnRail.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-history.ts, packages/ui/src/session/session-view.css, packages/ui/src/session/connection/index.ts, packages/contract/src/wire/client/page-client.ts
 // The turn rail on a phone lists the turns session-turn-list.spec.ts sees on a desktop: the same table of them (turn-list.ts).
 import { expect, test } from '@playwright/test';
-import { count, expectCurrent, expectRail, jumpToUnloaded, openList, returnDrawsWhatIsRead, returnKeepsATurnsEnd, returnKeepsThePlaceAsRowsCome } from './turn-list.ts';
+import { count, expectCurrent, expectRail, jumpToUnloaded, openList, returnDrawsWhatIsRead, returnKeepsAnOpenedProcess, returnKeepsATurnsEnd, returnKeepsThePlaceAsRowsCome } from './turn-list.ts';
 
 test('the rail lists the desktop\'s turns, and an unloaded one is reached', async ({ page, request }) => {
   test.setTimeout(60_000);
@@ -23,4 +23,9 @@ test('a return to the calls that end a turn finds them where they were', async (
 
 test('a return finds the message being read where it was as newer and earlier rows come together', async ({ page, request }) => {
   await returnKeepsThePlaceAsRowsCome(page, await openList(page, request, { shortEnd: count }));
+});
+
+test('a return to the calls of an opened process finds them where they were', async ({ page, request }) => {
+  await openList(page, request, { shortEnd: count, thinking: true });
+  await returnKeepsAnOpenedProcess(page);
 });
