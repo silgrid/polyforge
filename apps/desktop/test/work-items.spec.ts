@@ -3366,7 +3366,7 @@ test('a ticket\'s 反馈 still offers its conversation', async ({ page }) => {
     previews.push(body);
     return route.fulfill({ json: { draft: { kind: 'bug', versions: { pf: 'v0.3.0' }, items: [
       { id: 'system', label: 'System', content: 'os: linux', bytes: 8, keep: true },
-      ...(body.include?.includes('chat') ? [{ id: 'work-item', label: `Work item ${body.wi}`, content: 'step review: running', bytes: 20, keep: true }] : []),
+      ...(body.include?.includes('chat') ? [{ id: 'chat', label: 'Step agent conversation', content: 'step review: running', bytes: 20, keep: true }] : []),
     ] } } });
   });
   await page.goto(url + '?app=1');
@@ -3383,5 +3383,5 @@ test('a ticket\'s 反馈 still offers its conversation', async ({ page }) => {
   await chat.check();
   // Ticking it asks the host again with the work item and the chat choice.
   await expect.poll(() => previews.at(-1)).toMatchObject({ wi: 'wi_286', profile: 'public', include: ['chat'] });
-  await expect(dialog.locator('.feedback-item').filter({ hasText: 'Work item wi_286' })).toBeVisible();
+  await expect(dialog.locator('.feedback-item').filter({ hasText: '聊天内容' })).toContainText('step review: running');
 });
