@@ -57,7 +57,7 @@ const abnormal = (change: LedgerEntry['change']) =>
   || ((change.kind === 'step.handed_off' || change.kind === 'tool.done') && Boolean(change.cause));
 
 /** What a step does or waits for beside its clock, or what one that ran before a rework waits for. */
-export const stepWord = ({ word, state, round }: RunStepView) => word ?? (state === 'pending' && round > 1 ? `等第 ${round} 轮` : undefined);
+export const stepWord = ({ word, state, round, startedAt }: RunStepView) => word ?? (state === 'pending' && !startedAt && round > 1 ? `等第 ${round} 轮` : undefined);
 
 /** Which round of a step the page shows (its nth start) began at a run's turn: the run counts its decisions too. */
 export function turnRounds(ledger: readonly LedgerEntry[]): (step: string, turn: number) => number | undefined {
@@ -80,6 +80,9 @@ export function runSteps({ header, ledger, now, skip = [], woken = {}, quota = {
     if (!state) { state = { round: 0, reworks: 0, sessions: [], decisions: [] }; states.set(id, state); }
     return state;
   };
+  const indexOf = (id: string) => header.steps.findIndex(step => step.id === id);
+  /** The steps from this one on run again. */
+  const rewind = (from: number) => { if (from >= 0) for (const step of header.steps.slice(from)) delete stateOf(step.id).attempt; };
   let run: Run | undefined, open: string | undefined;
   const whole: RunDecisionView[] = [], roundOf = turnRounds(ledger);
   for (const entry of ledger) {
@@ -112,10 +115,12 @@ export function runSteps({ header, ledger, now, skip = [], woken = {}, quota = {
       if (previous !== undefined && run.rework > previous.rework) {
         const target = change.target!;
         stateOf(target).reworks++;
-        const index = header.steps.findIndex(step => step.id === target);
-        if (index >= 0) for (const step of header.steps.slice(index)) delete stateOf(step.id).attempt;
+        rewind(indexOf(target));
       }
     }
+    // The host gives a place in the landing queue up when the ticket goes back ahead of the sync, or stops.
+    const queued = header.steps.findIndex(step => stateOf(step.id).attempt?.queued);
+    if (change.kind === 'run.resumed' || change.kind === 'decision' && indexOf(run.step) < queued) rewind(queued);
   }
   const skipSet = new Set(skip);
   const started = new Set(header.steps.flatMap(step => stateOf(step.id).attempt ? [step.id] : []));

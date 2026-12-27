@@ -253,3 +253,27 @@ test('a sync that queues for the landing lock is not done', () => {
   assert.deepEqual(look([...queued, ['10:04:00', { kind: 'decision', action: 'park', why: '停票' }]]), ['pending', undefined, undefined, 1]);
   assert.deepEqual(look([...queued, ['10:04:00', begun], ['10:04:10', { kind: 'tool.done', tool: 'sync', result: { status: 'ff', repos: [] } }]]), ['done', undefined, 10_000, 2]);
 });
+
+const queueLane: LaneStep[] = [{ id: 'build', run: 'session' }, { id: 'sync', run: 'tool:sync' }, { id: 'verify', run: 'session' }];
+const syncing: Change = { kind: 'tool.started', tool: 'sync', step: 'sync' };
+const synced = (status: string): Change => ({ kind: 'tool.done', tool: 'sync', result: { status, repos: [] } });
+const words = (...changes: Change[]) => viewOf(changes.map((change, index) => [`10:${10 + index}:00`, change]), '11:00:00', { steps: queueLane })
+  .steps.map(step => [step.state, stepWord(step)]);
+
+test('a ticket that left the landing queue has its sync and what follows ahead of it again', () => {
+  const next = (target: string): Change => ({ kind: 'decision', action: 'next', target, why: '再改一次' });
+  const queued = [start('s1', 'build'), end('s1'), next('sync'), syncing, synced('waiting')];
+  assert.deepEqual(words(...queued, next('sync'))[1], ['pending', '等合并锁']);
+  assert.deepEqual(words(...queued, next('build'), start('s1', 'build')), [['running', undefined], ['pending', '等第 2 轮'], ['pending', undefined]]);
+  // Verified once before: the sync that waits is not one the ticket skipped.
+  assert.deepEqual(words(start('s1', 'build'), end('s1'), syncing, synced('ff'), start('s2', 'verify'), end('s2'), next('sync'), syncing, synced('waiting'), next('build')),
+    [['done', undefined], ['pending', '等第 3 轮'], ['pending', '等第 2 轮']]);
+  // Stopped, it gave its place up too.
+  assert.deepEqual(words(...queued, { kind: 'decision', action: 'park', why: '停票' }, { kind: 'run.resumed' })[1], ['pending', '等第 2 轮']);
+});
+
+test('a second round that queued does not wait for itself once the ticket stops', () => {
+  const twice = [start('s1', 'build'), end('s1'), syncing, synced('ff'), syncing, synced('waiting')];
+  assert.deepEqual(words(...twice)[1], ['pending', '等合并锁']);
+  assert.deepEqual(words(...twice, { kind: 'decision', action: 'park', why: '停票' })[1], ['pending', undefined]);
+});
