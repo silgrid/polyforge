@@ -524,6 +524,9 @@ test('the keyboard opens and closes while the history\'s foot says 连接中… 
   await field(page).fill('继续');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('.session-thread article[data-streaming]')).toContainText('流式');
+  // The send button took the focus; the keyboard slides the focused field's block.
+  await field(page).focus();
+  await page.waitForTimeout(700);
   const note = page.locator('.shell-pull[data-edge="bottom"]');
   const watch = /\/api\/stream\/[\w-]+\/watch$/;
   const reached = Promise.withResolvers<void>();
