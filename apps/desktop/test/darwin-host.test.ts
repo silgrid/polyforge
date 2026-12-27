@@ -899,6 +899,55 @@ test('an operation begun before the app started is followed to its end, its proc
     await t.waitFor(() => assert.deepEqual(notes, ['本机主机已更新。']), { timeout: 20_000 });
   }
 });
+test('a resume clicked while the app still boots leaves one follower of the interrupted install', async t => {
+  const paths = home(t);
+  mkdirSync(join(paths.hostDir, 'ops'), { recursive: true });
+  const cmd = ['/r/node', '/r/hostop.mjs', 'install', '--op', 'op_1'];
+  // A first install interrupted before `current` exists, its process gone and its record not stuck.
+  writeFileSync(paths.hostOp, interruptedOp({ kind: 'install', from: undefined, to: B, cmd }));
+  const log = join(paths.hostDir, 'ops', 'op_1.jsonl');
+  writeFileSync(log, `${JSON.stringify({ t: 'now', attempt: 1, step: 'host-files', ev: 'step' })}\n`);
+  const notes: string[] = [];
+  const launched: (readonly string[])[] = [];
+  const channelStarted = Promise.withResolvers<void>();
+  let resolveChannel = () => {};
+  let held = false;
+  const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
+  const host = darwinLocalHost({
+    paths, platform: 'darwin', login,
+    tray: { setMenu() {}, setToolTip() {} }, notify: text => notes.push(text), confirm: async () => false,
+    confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
+    fetch: async () => { throw new Error('no download expected'); }, openExternal: () => {},
+    channelName: () => 'rc',
+    // boot's refreshOffer() waits here until the launcher's 续跑 click has happened.
+    channel: () => {
+      if (held) return Promise.resolve(undefined);
+      held = true;
+      channelStarted.resolve();
+      return new Promise<undefined>(resolve => { resolveChannel = () => resolve(undefined); });
+    },
+    launch(argv) {
+      launched.push(argv);
+      // The resumed hostop takes over the record with a live owner.
+      writeFileSync(paths.hostOp, interruptedOp({ ...currentOwner(), kind: 'install', from: undefined, to: B, cmd }));
+    },
+    wait: () => new Promise(resolve => setTimeout(resolve, 5)),
+  });
+  t.after(() => host.quit());
+  const booting = host.boot();
+  await channelStarted.promise;
+  assert.equal(host.actions.resume(), true);
+  resolveChannel();
+  await booting;
+  writeFileSync(log, `${JSON.stringify({ t: 'now', attempt: 1, step: 'verify', ev: 'committed' })}\n`);
+  rmSync(paths.hostOp, { force: true });
+  await t.waitFor(() => assert.ok(notes.length >= 1), { timeout: 20_000 });
+  // Give a second follower time to end the same operation again.
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.deepEqual(launched, [[...cmd, '--resume']]);
+  assert.deepEqual(notes, ['本机主机已更新。']);
+});
+
 test('resuming a dead local operation follows the same poll loop to its end and leaves the supervisor running', async t => {
   const paths = home(t);
   release(paths, A, 'a');
