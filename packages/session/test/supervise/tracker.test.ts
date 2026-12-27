@@ -65,7 +65,7 @@ function lifeOnly(tr: Tracker): Sink {
 
 for (const [label, fixture, tool] of [
   ['claude Agent', 'claude-subagent-call.jsonl', 'Agent'],
-  ['pi subagent', 'pi-subagent-call.jsonl', 'subagent'],
+  ['pi subagent', 'pi-subagent-call.jsonl', 'Agent'],
 ] as const) {
   test(`TestSubagentCallIsJudgedOnItsSilence/${label}`, { timeout: 10_000 }, () => {
     const X = 10 * MIN;
@@ -207,15 +207,15 @@ const parallelCalls = [
   },
   {
     name: 'pi',
-    subagent: 'subagent',
+    subagent: 'Agent',
     start: (s: Sink) => {
       s.toolStart('call_bash', 'bash', '{"command":"go test ./..."}');
-      s.toolStart('call_sub', 'subagent', '{"task":"self-review"}');
+      s.toolStart('call_sub', 'Agent', '{"task":"self-review"}');
     },
     plainReturns: (s: Sink) => s.toolEnd('call_bash', 'bash'),
     inner: (s: Sink) => s.toolActive('call_sub'),
     subagentEnds: (s: Sink) => {
-      s.toolEnd('call_sub', 'subagent');
+      s.toolEnd('call_sub', 'Agent');
       s.alive(); // message_end (toolResult)
       s.alive(); // turn_end (toolUse)
       s.alive(); // turn_start

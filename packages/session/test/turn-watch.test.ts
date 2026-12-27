@@ -167,3 +167,21 @@ test('held time is neither judged nor counted', t => {
   assert.equal(events.length, 1);
   watch.close();
 });
+
+test('a Pi sub-agent at work outlasts the tool window, a silent one does not', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  function run(toolName: string, updates: boolean) {
+    const events: string[] = [];
+    const watch = watchTurn('pi', { toolWindowMs: 300, silenceWindowMs: 60_000, stallWindowMs: -1 }, (kind, cause) => events.push(`${kind} ${cause}`));
+    watch.feed(JSON.stringify({ type: 'tool_execution_start', toolCallId: 'c', toolName, args: {} }));
+    for (let ms = 0; ms < 700; ms += 50) {
+      t.mock.timers.tick(50);
+      if (updates) watch.feed(JSON.stringify({ type: 'tool_execution_update', toolCallId: 'c', toolName, partialResult: {} }));
+    }
+    watch.close();
+    return events;
+  }
+  assert.deepEqual(run('Agent', true), []);
+  assert.deepEqual(run('Agent', false), ['step.ended tool_hung']);
+  assert.deepEqual(run('bash', true), ['step.ended tool_hung']);
+});

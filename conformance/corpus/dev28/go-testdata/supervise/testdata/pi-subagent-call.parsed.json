@@ -37,7 +37,7 @@
   {
    "line": 6,
    "signals": [
-    "tool_start:subagent:{\"agent\":\"polyforge-worker\",\"task\":\"Implement unit u3 of artifacts/plan.md test first: write its test, commit it red, record the red run with pf bar-run, implement, record the green run.\"}"
+    "tool_start:Agent:{\"agent\":\"polyforge-worker\",\"task\":\"Implement unit u3 of artifacts/plan.md test first: write its test, commit it red, record the red run with pf bar-run, implement, record the green run.\"}"
    ]
   },
   {
@@ -104,7 +104,7 @@
   "waiting": false,
   "model_calls_completed": 1,
   "running_tools": [
-   "subagent:call_impl"
+   "Agent:call_impl"
   ],
   "tool_calls": 1,
   "recent_files": null,
