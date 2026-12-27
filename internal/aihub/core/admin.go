@@ -796,9 +796,9 @@ func (m *AdminManager) Rekey(machineID, publicKey string) error {
 }
 
 // ResolveHolder answers the machine currently holding wi (id or slug), its
-// freshness and capability. A running/blocked WI with no machine, or a
-// machine row that has been deleted, is CORE-410; an unknown WI is
-// CORE-404.
+// freshness and capability. A running/blocked WI with no machine, or one
+// whose machine has no row (deregistered, or its first heartbeat has not
+// come yet), is CORE-410; an unknown WI is CORE-404.
 func (m *AdminManager) ResolveHolder(wi string, staleAfter time.Duration) (*api.HolderInfo, error) {
 	var id, status, machine, capJSON, lastHB string
 	err := m.db.QueryRow(`SELECT w.id, w.status, COALESCE(w.session_machine,''),
@@ -821,7 +821,7 @@ func (m *AdminManager) ResolveHolder(wi string, staleAfter time.Duration) (*api.
 		return nil, err
 	}
 	if exists == 0 {
-		return nil, Fail(api.ErrCoreGone, "", "holder machine %s of work item %s is deregistered", machine, id)
+		return nil, Fail(api.ErrCoreGone, "", "holder machine %s of work item %s is deregistered or has not sent its first heartbeat", machine, id)
 	}
 	if staleAfter <= 0 {
 		staleAfter = machineStaleDefault
@@ -1548,6 +1548,7 @@ func (m *AdminManager) DeleteProject(idOrName, actorID string, dryRun bool) (*ap
 			OR work_item_id IN (SELECT id FROM work_items WHERE project_id=?1)`,
 		`DELETE FROM followups WHERE project_id=?1`,
 		`DELETE FROM run_summaries WHERE project_id=?1`,
+		`DELETE FROM wi_idempotency WHERE project_id=?1`,
 		`DELETE FROM work_items WHERE project_id=?1`,
 		`DELETE FROM project_members WHERE project_id=?1`,
 		// the project's schedule installs; a workflow is every project's,

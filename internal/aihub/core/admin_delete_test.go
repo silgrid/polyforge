@@ -382,6 +382,35 @@ func TestDeleteProjectCascadesComments(t *testing.T) {
 	}
 }
 
+// TestDeleteProjectWithButlerFiledTickets: a butler's create records its
+// idempotency key against the project and the work item; the delete the dry
+// run promises takes those records along and leaves another project's.
+func TestDeleteProjectWithButlerFiledTickets(t *testing.T) {
+	env := deleteEnv(t)
+	doomedID := projectIDOfTest(t, env, "doomed")
+	for _, project := range []string{"doomed", "alpha"} {
+		wi, _, err := env.WIs.CreateIdempotent(CreateRequest{Project: project, Goal: "sweep", Reporter: env.UserID,
+			IdempotencyKey: "b1", Source: api.SourceButler})
+		if err != nil {
+			t.Fatalf("butler create in %s: %v", project, err)
+		}
+		if _, err := env.WIs.Cancel(wi.ID, env.UserID, api.CancelRequest{}); err != nil {
+			t.Fatalf("cancel in %s: %v", project, err)
+		}
+	}
+	for _, dryRun := range []bool{true, false} {
+		if _, _, err := env.Admin.DeleteProject("doomed", env.UserID, dryRun); err != nil {
+			t.Fatalf("delete doomed (dry run %v): %v", dryRun, err)
+		}
+	}
+	if n := countOf(t, env, `SELECT COUNT(*) FROM wi_idempotency WHERE project_id=?`, doomedID); n != 0 {
+		t.Fatalf("the cascade left %d of the project's create records", n)
+	}
+	if n := countOf(t, env, `SELECT COUNT(*) FROM wi_idempotency WHERE project_id=?`, env.Project); n != 1 {
+		t.Fatalf("the sibling project's create records: %d remain, want 1", n)
+	}
+}
+
 // TestDeleteProjectReplayConverges: a delete requested again after a
 // completed delete answers CORE-404 (nothing resurrected), and still
 // exactly one audit row exists (only performed deletions are recorded).
