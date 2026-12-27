@@ -39,7 +39,7 @@ export interface StartOptions {
   waitingForSlot(wi: string): boolean;
   stopping(): boolean;
   changed(ticket: StartTicket, error?: string): void;
-  /** The ticket no longer waits to start and never opened here. */
+  /** The ticket left the queue before it opened here. */
   gone(ticket: StartTicket): void;
   log(line: string): void;
 }
