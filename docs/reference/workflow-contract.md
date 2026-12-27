@@ -217,7 +217,8 @@ the outstanding question. A leading block delimited by `---` may supply
 one `key: value` per line, e.g. `verdict: redo`; keys are unique and values
 nonempty. The tool stamps and appends the handoff (`handoffs.jsonl`,
 `handoff.md`). Use the [handoff outline](../../workflows/_shared/handoff.md)
-and the [step checklist](../../workflows/_shared/step-header.md). The agent
+and the [step checklist](../../workflows/_shared/step-header.md). Every
+step's opening carries that checklist. The agent
 does not choose the next step. An ended session
 without a handoff is not success. Only the step the ticket butler formally dispatches can hand
 off; a woken step's reply is not a conclusion, and its handoff is refused until promotion.
