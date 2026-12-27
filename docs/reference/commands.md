@@ -1444,6 +1444,7 @@ text output is unchanged — `context` is a `--json` field. It is not
 
 ```
 pf step plan [--tier fast|light|full] [--repo R] [--check-carries]
+pf step plan --base <commit> [--tier fast|light|full]   # outside a step: the checkout in the current directory
 pf step run [--label L] [--unit ID] [--repo R] [--expect pass|fail] [--heavy] [--exclusive] -- <command> [args]...
 pf step handoff --status <done|fail|ask> --body @file
 pf step recall [--type T] [--tags a,b] [--limit N] [--any] <query>
@@ -1470,8 +1471,17 @@ pf step note list --wi <id>
 `pf step plan` lists verification commands without running the planned
 commands. It probes the capabilities a selected `release_check` declares by
 running their check commands in the repository checkout; a check whose
-capabilities are missing is listed in `deferred` instead of `commands`. Pass
-one executable and its arguments after `--` to `pf step run`. The step runs it
+capabilities are missing is listed in `deferred` instead of `commands`.
+Outside a step, `pf step plan --base <commit>`, run at the root of a
+checkout, prints the same JSON for that checkout: the commits since
+`<commit>` count as the change, and the declarations are read from the
+working tree, committed or not. It contacts no station and does not run the
+planned commands; the capability probes above still run. It does not read
+the project's `audit: off` setting, so a full plan always lists the audit of
+a repository that carries the script. `--base` is refused inside a step, and
+outside one the verb needs it.
+
+Pass one executable and its arguments after `--` to `pf step run`. The step runs it
 locally, in the named repository if `--repo` is set. Every
 command waits while the host runs a whole gate alone, or while one that
 came before it waits to; otherwise commands run side by side. `--exclusive`
