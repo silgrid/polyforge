@@ -51,7 +51,7 @@ test('changed', () => { if (!${value}) throw Error(); ${ran('unit-changed', '../
   });
   change({ 'apps/desktop/test/page.spec.ts': spec(2), 'packages/a/test/a.test.ts': unit(2) });
   const seconds = 60;
-  const { code, counts, used } = await repeat({ root: dir, base, seconds, spin: 1, log: () => {} });
+  const { code, counts, used } = await repeat({ root: dir, base, seconds, once: seconds, spin: 1, log: () => {} });
   assert.equal(code, 0);
   assert.deepEqual([...counts.keys()].sort(), ['apps/desktop/test/page.spec.ts:5 changed []', 'packages/a/test/a.test.ts:5 changed']);
   for (const [name, n] of counts) assert.ok(n >= 10 && n <= 50, `${name}: ${n}`);
@@ -73,7 +73,7 @@ test('flaky', () => {
   const { dir, base, change, runs } = checkout(t, { 'package.json': '{}' });
   change({ 'tools/x/flaky.test.mjs': flaky });
   const lines = [];
-  const { code } = await repeat({ root: dir, base, seconds: 30, spin: 0, log: line => lines.push(line) });
+  const { code } = await repeat({ root: dir, base, seconds: 30, once: 30, spin: 0, log: line => lines.push(line) });
   assert.equal(code, 1);
   assert.equal(runs('flaky'), 5);
   const out = lines.join('\n');
@@ -91,7 +91,7 @@ test('flaky', () => {
   expect(readFileSync('runs/flaky', 'utf8').length % 5, 'the fifth run').not.toBe(0);
 });\n` });
   const lines = [];
-  const { code, counts } = await repeat({ root: dir, base, seconds: 60, spin: 0, log: line => lines.push(line) });
+  const { code, counts } = await repeat({ root: dir, base, seconds: 60, once: 60, spin: 0, log: line => lines.push(line) });
   assert.equal(code, 1);
   assert.equal(runs('flaky'), 5);
   assert.deepEqual([...counts], [['test/flaky.spec.ts:4 flaky []', 5]]);
@@ -106,7 +106,7 @@ test('acceptance tests run by the harness, by name, and its red run is the outpu
     const { dir, base, change } = checkout(t, { 'go.mod': 'module x\n', 'test/e2e-parallel.sh': harness(red), 'test/a_test.go': go(1) });
     change({ 'test/a_test.go': go(2) });
     const lines = [];
-    const result = await repeat({ root: dir, base, seconds: 30, spin: 0, log: line => lines.push(line) });
+    const result = await repeat({ root: dir, base, seconds: 30, once: 30, spin: 0, log: line => lines.push(line) });
     assert.equal(result.code, code);
     assert.deepEqual([...result.counts], [['test/a_test.go:7 TestTwo', times]]);
     assert.deepEqual([...new Set(readFileSync(join(dir, 'runs'), 'utf8').trim().split('\n'))], ['^$', '^(TestTwo)$']);
@@ -120,7 +120,7 @@ test('a red test beside one the deadline stops is red, with its output', async t
 test('red', () => { throw Error('the red one'); });
 test('slow', () => new Promise(r => setTimeout(r, 60_000)));\n` });
   const lines = [];
-  const { code } = await repeat({ root: dir, base, seconds: 3, spin: 0, log: line => lines.push(line) });
+  const { code } = await repeat({ root: dir, base, seconds: 3, once: 3, spin: 0, log: line => lines.push(line) });
   assert.equal(code, 1);
   assert.match(lines.join('\n'), /Error: the red one/);
 });
@@ -133,7 +133,7 @@ sleep 60\n`;
   const { dir, base, change } = checkout(t, { 'go.mod': 'module x\n', 'test/e2e-parallel.sh': harness });
   change({ 'test/a_test.go': 'package test\n\nfunc TestRed(t *testing.T) {\n}\n\nfunc TestSlow(t *testing.T) {\n}\n' });
   const lines = [];
-  const { code } = await repeat({ root: dir, base, seconds: 2, spin: 0, log: line => lines.push(line) });
+  const { code } = await repeat({ root: dir, base, seconds: 2, once: 2, spin: 0, log: line => lines.push(line) });
   assert.equal(code, 1);
   assert.match(lines.join('\n'), /FAIL TestRed/);
   assert.match(lines.join('\n'), /the log of TestRed/);
@@ -143,7 +143,7 @@ test('a Go test behind a build tag is listed as not run; one that never runs is 
   const go = (name, head = '') => `${head}package a\n\nimport "testing"\n\nfunc ${name}(t *testing.T) {}\n`;
   const { dir, base, change } = checkout(t, { 'go.mod': 'module x\n\ngo 1.21\n', 'a/a.go': 'package a\n', 'b/b.go': 'package b\n' });
   const lines = [];
-  const options = { root: dir, base, seconds: 30, spin: 0, log: line => lines.push(line) };
+  const options = { root: dir, base, seconds: 30, once: 30, spin: 0, log: line => lines.push(line) };
   change({ 'a/tag_test.go': go('TestTagged', '//go:build sometag\n\n') });
   assert.equal((await repeat(options)).code, 0);
   assert.match(lines.join('\n'), /a\/tag_test\.go:7 TestTagged: needs a build tag, not run/);
@@ -156,18 +156,34 @@ test('the root module\'s other Go tests run by name', async t => {
   const go = value => `package a\n\nimport "testing"\n\nfunc TestOne(t *testing.T) { t.Log(1) }\n\nfunc TestTwo(t *testing.T) {\n\tt.Log(${value})\n}\n`;
   const { dir, base, change } = checkout(t, { 'go.mod': 'module x\n\ngo 1.21\n', 'a/a_test.go': go(1) });
   change({ 'a/a_test.go': go(2) });
-  const { code, counts } = await repeat({ root: dir, base, seconds: 30, ...quiet });
+  const { code, counts } = await repeat({ root: dir, base, seconds: 30, once: 30, ...quiet });
   assert.equal(code, 0);
   assert.deepEqual([...counts], [['a/a_test.go:7 TestTwo', 50]]);
 });
 
-test('a test still running at the deadline is stopped, named with the runs it finished, and is not red', async t => {
+test('a test that never ends is stopped, red and named', async t => {
   const { dir, base, change } = checkout(t, { 'package.json': '{}' });
   change({ 'tools/x/slow.test.mjs': `import { test } from 'node:test';\ntest('slow', () => new Promise(r => setTimeout(r, 60_000)));\n` });
-  const { code, counts, used } = await repeat({ root: dir, base, seconds: 2, ...quiet });
-  assert.equal(code, 0);
+  const lines = [];
+  const { code, counts, used } = await repeat({ root: dir, base, seconds: 2, once: 2, spin: 0, log: line => lines.push(line) });
+  assert.equal(code, 1);
   assert.deepEqual([...counts], [['tools/x/slow.test.mjs:2 slow', 0]]);
+  assert.match(lines.join('\n'), /repeat-tests: red, 1 of the tests never ran in 2 s:\n      tools\/x\/slow\.test\.mjs:2 slow/);
   assert.ok(used < 12, `${used} s`);
+});
+
+test('when time is short every test still runs once', async t => {
+  const spec = (name, delay) => `import { test } from '@playwright/test';\n${fs}
+test('${name}', async () => { ${ran(name, '')}${delay ? ` await new Promise(r => setTimeout(r, ${delay}));` : ''} });\n`;
+  const { dir, base, change, runs } = checkout(t, {
+    'playwright.config.ts': `export default { testDir: './test', workers: 1, projects: [{ name: 'one', testMatch: /one\\.spec\\.ts/ }, { name: 'two', testMatch: /two\\.spec\\.ts/ }] };\n`,
+  });
+  change({ 'test/one.spec.ts': spec('one', 2000), 'test/two.spec.ts': spec('two', 0) });
+  const lines = [];
+  const { code, counts } = await repeat({ root: dir, base, seconds: 8, once: 8, spin: 0, log: line => lines.push(line) });
+  assert.equal(code, 0);
+  assert.ok(runs('two') >= 1);
+  assert.ok([...counts].some(([name, n]) => name.startsWith('test/two.spec.ts:') && n > 0));
 });
 
 test('a change selects the cases its lines lie in; one that meets none selects the whole file', async t => {
