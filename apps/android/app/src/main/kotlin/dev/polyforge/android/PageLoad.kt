@@ -59,6 +59,8 @@ class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
     }
 
     var outcome: Outcome = Outcome.Idle; private set
+    /** The page itself is on its way (navigation issued), not a step before it. */
+    val inPagePhase get() = outcome == Outcome.Loading && pagePhase
     /** Transitions for 「复制诊断」 (`load`), oldest first. */
     val log = ArrayDeque<String>()
 
@@ -84,13 +86,13 @@ class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
         while (log.size > 40) log.removeFirst()
     }
 
-    /** A new open: `steps` in order, the first one active, every clock from now. */
+    /** A new open: `steps` in order, the first one active, every clock from now; signals of the page before it do not count. */
     fun begin(steps: List<Step>) {
         this.steps = steps
         current = 0
         stepMs.clear()
         begun = now(); stepSince = begun
-        docGen = -1
+        gen = 0; docGen = -1
         pagePhase = false
         pageFgMs = 0; fgSince = begun
         loadedAt = null
@@ -191,9 +193,6 @@ class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
         record("cancel")
         outcome = Outcome.Idle
     }
-
-    /** The resume check may reload only a page that had started; a page still loading is never reloaded for being blank. */
-    fun blankCheckAllowed() = outcome == Outcome.Ready
 
     fun view(): View? {
         if (outcome != Outcome.Loading) return null

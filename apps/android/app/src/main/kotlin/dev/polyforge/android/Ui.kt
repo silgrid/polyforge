@@ -2,7 +2,6 @@ package dev.polyforge.android
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -78,11 +77,10 @@ fun PfBarAction(icon: ImageVector, label: String, onClick: () -> Unit) {
 
 /** A card: surface, 1 dp line, 8 dp radius. */
 @Composable
-fun PfCard(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, padding: PaddingValues = PaddingValues(PfSpace.page),
-           content: @Composable ColumnScope.() -> Unit) {
+fun PfCard(modifier: Modifier = Modifier, padding: PaddingValues = PaddingValues(PfSpace.page), content: @Composable ColumnScope.() -> Unit) {
     val p = LocalPf.current
     Surface(shape = PfShapes.card, color = p.surface, border = BorderStroke(1.dp, p.line), modifier = modifier.fillMaxWidth()) {
-        Column((if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(padding), content = content)
+        Column(Modifier.padding(padding), content = content)
     }
 }
 
@@ -206,12 +204,11 @@ fun CenterState(icon: ImageVector, title: String, body: String?, tone: Tone = To
 }
 
 @Composable
-fun Busy(text: String, desc: String? = null) {
+fun Busy(text: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = LocalPf.current.blue)
         Spacer(Modifier.width(12.dp))
-        Text(text, style = MaterialTheme.typography.bodyLarge, color = LocalPf.current.dim,
-            modifier = if (desc != null) Modifier.semantics { contentDescription = desc } else Modifier)
+        Text(text, style = MaterialTheme.typography.bodyLarge, color = LocalPf.current.dim)
     }
 }
 
@@ -219,6 +216,3 @@ fun Busy(text: String, desc: String? = null) {
 @Composable
 fun Address(text: String, color: Color = LocalPf.current.muted, modifier: Modifier = Modifier) =
     Text(text, style = PfType.mono, color = color, modifier = modifier)
-
-/** Bordered box for code-like content. */
-fun Modifier.pfOutline(color: Color) = this.border(1.dp, color, PfShapes.card)
