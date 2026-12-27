@@ -31,6 +31,11 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
   useLayoutEffect(() => {
     if (ended && thread.current && follow.current && !restoring.current) thread.current.scrollTop = thread.current.scrollHeight;
   }, [ended]);
+  // The phone's note takes its room from the thread: a reader at the bottom stays there at once. Waiting for the size
+  // observer would let the next touch find the thread off its bottom and drop the pull.
+  useLayoutEffect(() => {
+    if (phone && thread.current && follow.current && !restoring.current) thread.current.scrollTop = thread.current.scrollHeight;
+  }, [phone, note]);
   return <div className="session-transcript-frame">
       <div className="session-thread-slide" data-slide="list"><section ref={thread} className="session-thread" aria-label="会话历史" {...(phone ? historyPullUp.handlers : historyPull.handlers)} onScroll={event => {
         const el = event.currentTarget;
