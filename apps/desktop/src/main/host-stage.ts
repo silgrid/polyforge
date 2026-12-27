@@ -48,7 +48,7 @@ export function createStage(window: BaseWindow, background: string, platform: st
   window.on('enter-full-screen', layout);
   window.on('leave-full-screen', layout);
   // On macOS the window is the system's sidebar material under its pages. A window coming back from the Dock or hiding
-  // gets the material late and would show the desktop (electron#25368), so until it is back it is an opaque colour.
+  // gets the material late and would show the desktop, so until it is back it is an opaque colour.
   const backdrop = () => {
     if (window.isDestroyed()) return;
     const material = platform === 'darwin' && window.isVisible() && !window.isMinimized();

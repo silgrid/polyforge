@@ -55,7 +55,8 @@ export function windowChrome(platform: string): Pick<WindowChrome, 'titleBar' | 
   return { titleBar: 'inset', trafficLights: { width } };
 }
 
-type ChromeOptions = Pick<BaseWindowConstructorOptions, 'title' | 'backgroundColor' | 'titleBarStyle' | 'trafficLightPosition' | 'visualEffectState'>;
+type ChromeOptions = Pick<BaseWindowConstructorOptions,
+  'title' | 'backgroundColor' | 'titleBarStyle' | 'trafficLightPosition' | 'vibrancy' | 'visualEffectState'>;
 
 /**
  * The client's one window, which shows the launcher page or a workstation page. On macOS its title bar is inset: the
@@ -66,8 +67,12 @@ type ChromeOptions = Pick<BaseWindowConstructorOptions, 'title' | 'backgroundCol
 export function windowOptions(platform: string, dark: boolean, title: string = WINDOW_TITLE): ChromeOptions {
   const options: ChromeOptions = { title, backgroundColor: windowBackground(dark) };
   if (!windowChrome(platform)) return options;
-  // The sidebar material (host-stage.ts) looks the same while the window is in the background.
-  return { ...options, titleBarStyle: 'hiddenInset', trafficLightPosition: { ...TRAFFIC_LIGHT_POSITION }, visualEffectState: 'active' };
+  return {
+    ...options, titleBarStyle: 'hiddenInset', trafficLightPosition: { ...TRAFFIC_LIGHT_POSITION },
+    // Electron makes the window's surface see-through only when it is made with a material; host-stage.ts turns it off and
+    // on from there. 'active': the same look while the window is in the background.
+    vibrancy: 'sidebar', visualEffectState: 'active',
+  };
 }
 
 // Preload side. A contextBridge value is a copy, so fullScreen is the state at page load and changes arrive through
