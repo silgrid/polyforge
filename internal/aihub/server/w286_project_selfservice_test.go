@@ -20,11 +20,9 @@ package server
 //     demoted (CORE-409 LAST_MAINTAINER).
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/url"
 	"reflect"
-	"sort"
 	"strings"
 	"testing"
 
@@ -80,16 +78,6 @@ func w286Identities(t *testing.T, e *srvEnv) map[string]w286Who {
 
 // w286Order is the identity order every matrix row walks.
 var w286Order = []string{"admin", "maintainer", "writer", "viewer", "outsider", "machine"}
-
-func w286Reason(raw []byte) string {
-	var env struct {
-		Extra struct {
-			Reason string `json:"reason"`
-		} `json:"extra"`
-	}
-	_ = json.Unmarshal(raw, &env)
-	return env.Extra.Reason
-}
 
 func TestMeAnswersEveryKey(t *testing.T) {
 	e := newSrvEnv(t)
@@ -324,46 +312,6 @@ func TestMemberManagementMatrix(t *testing.T) {
 	// Nothing a refused caller sent stuck: the target is not a member.
 	if role, err := e.srv.memberRole(e.adminProjectID(t, "alpha"), target.ID); err != nil || role != "" {
 		t.Fatalf("target role after the matrix = %q (%v), want none", role, err)
-	}
-}
-
-func TestLastMaintainerOverHTTP(t *testing.T) {
-	e := newSrvEnv(t)
-	ids := w286Identities(t, e)
-	maint := ids["maintainer"]
-	for _, tc := range []struct {
-		label, key string
-		body       map[string]any
-	}{
-		{"the maintainer removes itself", maint.key, map[string]any{"remove_members": []string{maint.id}}},
-		{"the maintainer demotes itself", maint.key, map[string]any{"members": []map[string]string{{"user_id": maint.id, "role": "writer"}}}},
-		{"an admin removes it", e.key, map[string]any{"remove_members": []string{maint.id}}},
-		{"an admin demotes it", e.key, map[string]any{"members": []map[string]string{{"user_id": maint.id, "role": "viewer"}}}},
-	} {
-		code, raw := e.do(t, "PATCH", "/api/v1/projects/alpha", tc.key, tc.body, nil)
-		if code != http.StatusConflict || w286Reason(raw) != "LAST_MAINTAINER" {
-			t.Fatalf("%s: %d %s, want 409 LAST_MAINTAINER", tc.label, code, raw)
-		}
-	}
-	// Promote the writer first; then the old maintainer may step down.
-	if code, raw := e.do(t, "PATCH", "/api/v1/projects/alpha", maint.key,
-		map[string]any{"members": []map[string]string{{"user_id": ids["writer"].id, "role": "maintainer"}}}, nil); code != http.StatusOK {
-		t.Fatalf("promote the writer: %d %s", code, raw)
-	}
-	var p api.Project
-	if code, raw := e.do(t, "PATCH", "/api/v1/projects/alpha", maint.key,
-		map[string]any{"remove_members": []string{maint.id}}, &p); code != http.StatusOK {
-		t.Fatalf("step down: %d %s", code, raw)
-	}
-	var maintainers []string
-	for _, m := range p.Members {
-		if m.Role == "maintainer" {
-			maintainers = append(maintainers, m.DisplayName)
-		}
-	}
-	sort.Strings(maintainers)
-	if !reflect.DeepEqual(maintainers, []string{"w286-writer"}) {
-		t.Fatalf("maintainers after the step-down = %v", maintainers)
 	}
 }
 

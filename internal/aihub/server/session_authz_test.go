@@ -1,9 +1,8 @@
 package server
 
-// session_authz_test.go — the session and relay routes
-// behind the shared work-item grant. session-verify requires read
-// access, session-attach/session-end require writer like claim, and the
-// signed progress/artifact relay requires read — all before body
+// session_authz_test.go — the session routes behind the
+// shared work-item grant. session-verify requires read access and
+// session-attach/session-end require writer like claim — before body
 // decoding, so a non-member (even holding the correct live session
 // secret) gets the missing-work-item answer and no refusal writes
 // state. A de-membered holder stays running until a maintainer
@@ -131,13 +130,49 @@ func TestSessionRoleGatesAndNormalFlows(t *testing.T) {
 	}
 	var att api.SessionClaimResponse
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+paused+"/session-attach", writerKey,
-		map[string]string{"session_id": psecret, "machine_id": "m-w74b"}, &att); code != 200 || att.WorkItem.Status != api.StatusRunning {
+		map[string]string{"session_id": psecret, "machine_id": "m-w74b"}, &att); code != 200 || att.WorkItem.Status != api.StatusRunning ||
+		att.Claim.SessionFingerprint != api.SessionFingerprint(psecret) {
 		t.Fatalf("writer attach: %d %s", code, raw)
 	}
+	refused := func(name, door string, body map[string]any, wantCode int, wantErr, wantReason string) {
+		t.Helper()
+		code, raw := e.do(t, "POST", "/api/v1/work-items/"+paused+door, writerKey, body, nil)
+		if c, r := errEnvelope(t, raw); code != wantCode || c != wantErr || r != wantReason {
+			t.Fatalf("%s: %d %s, want %d %s %s", name, code, raw, wantCode, wantErr, wantReason)
+		}
+	}
+	stale := strings.Repeat("42", 16)
+	refused("a stale end", "/session-end", map[string]any{"session_id": stale, "status": "failed"}, 403, api.ErrCoreForbidden, "STALE_SESSION")
+	refused("a bad status", "/session-end", map[string]any{"session_id": psecret, "status": "queued"}, 400, api.ErrCoreBadInput, "")
+	var ended struct {
+		Status             string `json:"status"`
+		SessionFingerprint string `json:"session_fingerprint"`
+		ClosedAt           string `json:"closed_at"`
+	}
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+paused+"/session-end", writerKey,
-		map[string]string{"session_id": psecret, "status": "done"}, nil); code != 200 {
+		map[string]string{"session_id": psecret, "status": "done", "note": "done"}, &ended); code != 200 ||
+		ended.Status != api.StatusDone || ended.SessionFingerprint != "" || ended.ClosedAt == "" {
 		t.Fatalf("writer end: %d %s", code, raw)
 	}
+
+	// An operator's pause (clean_pause) shows on the work item and refuses
+	// every attach.
+	paused = createExecWIOverHTTP(t, e, "w74b operator pause")
+	if code, raw, _ := sessClaim(t, e, paused, psecret, "w74b-op"); code != 200 {
+		t.Fatalf("claim: %d %s", code, raw)
+	}
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+paused+"/session-end", writerKey,
+		map[string]any{"session_id": psecret, "status": "paused", "clean_pause": true}, nil); code != 200 {
+		t.Fatalf("operator pause: %d %s", code, raw)
+	}
+	var view struct {
+		CleanPause bool `json:"clean_pause"`
+	}
+	if code, raw := e.do(t, "GET", "/api/v1/work-items/"+paused, e.key, nil, &view); code != 200 || !view.CleanPause {
+		t.Fatalf("clean_pause not visible on the work item: %d %s", code, raw)
+	}
+	refused("an attach after an operator's pause", "/session-attach", map[string]any{"session_id": psecret}, 409, api.ErrCoreConflict, "NOT_ATTACHABLE")
+	refused("a stale attach", "/session-attach", map[string]any{"session_id": stale}, 403, api.ErrCoreForbidden, "STALE_SESSION")
 
 	// A global admin outside the project is admitted by the admin role as
 	// before (verify on the first WI).
@@ -197,72 +232,5 @@ func TestDeMemberedHolderStaysRunningUntilForceEnd(t *testing.T) {
 	}
 	if st3, hash3, _, _ := wibSession(t, e, id); st3 != api.StatusReady || hash3 != "" {
 		t.Fatalf("force-end left status %q session %q", st3, hash3)
-	}
-}
-
-// TestRelayConcealsCallersWithoutAccess: the signed progress/artifact
-// relay answers a non-member and a scoped-away key exactly as a missing
-// reference, while a member keeps the existing holder-resolution path.
-func TestRelayConcealsCallersWithoutAccess(t *testing.T) {
-	e := newSrvEnv(t)
-	wi := newRunningWI(t, e, "m-w74b-hold")
-	outID, outKey := memberUser(t, e, "w74b-relayout", "")
-	priv, _ := signedMachineFor(t, e, "m-w74b-out", outID)
-	missing := "wi_w74b_missing_relay"
-
-	signedConcealed := func(name, suffix string, body any) {
-		t.Helper()
-		sm, bm := signedPost(t, e, outKey, "m-w74b-out", priv,
-			"/api/v1/work-items/"+missing+suffix, body)
-		se, be := signedPost(t, e, outKey, "m-w74b-out", priv,
-			"/api/v1/work-items/"+wi+suffix, body)
-		if sm != 404 || !strings.Contains(string(bm), api.ErrCoreNotFound) {
-			t.Errorf("%s: missing reference answered %d %s", name, sm, bm)
-		}
-		if se != sm || wiaNorm(be, wi) != wiaNorm(bm, missing) {
-			t.Errorf("%s: existing answered %d %s; missing answered %d %s", name, se, be, sm, bm)
-		}
-	}
-	signedConcealed("progress-query", "/progress-query", api.ProgressQuery{WorkItem: wi})
-	signedConcealed("artifact-query", "/artifact-query", api.ProgressQuery{WorkItem: wi, ArtifactPath: "spec.md"})
-
-	// A key scoped to another project is concealed the same way, while
-	// its own project route stays unchanged.
-	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "w74b-scope"}, e.adminID); err != nil {
-		t.Fatalf("project: %v", err)
-	}
-	var scopeID string
-	if err := e.db.QueryRow(`SELECT id FROM projects WHERE name='w74b-scope'`).Scan(&scopeID); err != nil {
-		t.Fatalf("project id: %v", err)
-	}
-	scopedUser, _ := memberUser(t, e, "w74b-scoped", "writer")
-	if _, err := e.admin.PatchProject("w74b-scope", core.ProjectPatchRequest{
-		Members: &[]api.ProjectMember{{UserID: scopedUser, Role: "writer"}},
-	}); err != nil {
-		t.Fatalf("membership: %v", err)
-	}
-	scoped, err := e.admin.CreateAPIKey(scopedUser, "w74b-scopekey", scopeID)
-	if err != nil {
-		t.Fatalf("scoped key: %v", err)
-	}
-	spriv, _ := signedMachineFor(t, e, "m-w74b-scoped", scopedUser)
-	sm, bm := signedPost(t, e, scoped.Plain, "m-w74b-scoped", spriv,
-		"/api/v1/work-items/"+missing+"/progress-query", api.ProgressQuery{WorkItem: missing})
-	se, be := signedPost(t, e, scoped.Plain, "m-w74b-scoped", spriv,
-		"/api/v1/work-items/"+wi+"/progress-query", api.ProgressQuery{WorkItem: wi})
-	if sm != 404 || se != sm || wiaNorm(be, wi) != wiaNorm(bm, missing) {
-		t.Errorf("scoped progress-query: existing %d %s; missing %d %s", se, be, sm, bm)
-	}
-	if code, raw := e.do(t, "GET", "/api/v1/projects/w74b-scope", scoped.Plain, nil, nil); code != 200 {
-		t.Fatalf("scoped key lost its own project route: %d %s", code, raw)
-	}
-
-	// A member keeps the existing relay path: the gate admits, the holder
-	// resolution answers its typed branch (the seeded holder machine has
-	// no machines row, so CORE-410 — not concealment).
-	adminPriv, _ := signedMachineFor(t, e, "m-w74b-admin", e.adminID)
-	if code, body := signedPost(t, e, e.key, "m-w74b-admin", adminPriv,
-		"/api/v1/work-items/"+wi+"/progress-query", api.ProgressQuery{WorkItem: wi}); code != 410 || errCodeOf(body) != api.ErrCoreGone {
-		t.Fatalf("member relay must reach holder resolution: %d %s", code, body)
 	}
 }

@@ -247,30 +247,14 @@ func TestBrowseFiltersTypeTagsVisibility(t *testing.T) {
 	if len(ids) != 1 {
 		t.Fatalf("member filtered browse = %d items, want the one kept row", len(ids))
 	}
-}
-
-// TestBrowseTotalIsTheVisibleWalk: the browse answer's
-// total is the number of entries the whole walk covers for this caller —
-// larger than a page, and never counting a tier the caller cannot read.
-func TestBrowseTotalIsTheVisibleWalk(t *testing.T) {
-	e := newSrvEnv(t)
-	browseMems(t, e, "alpha", "fact.note", "W123 total", 5, nil, "project")
-	browseMems(t, e, "alpha", "fact.note", "W123 private", 2, nil, "private")
-	total := func(key, params string) int {
+	// The total is the whole walk the caller may see, not the page.
+	for key, want := range map[string]int{e.key: 5, memberKey: 3} {
 		var r struct {
 			Total int `json:"total"`
 		}
-		if code, raw := e.do(t, "GET", "/api/v1/memories/search?"+params, key, nil, &r); code != http.StatusOK {
-			t.Fatalf("browse %q = %d: %s", params, code, raw)
+		if code, raw := e.do(t, "GET", "/api/v1/memories/search?project=alpha&limit=2", key, nil, &r); code != http.StatusOK || r.Total != want {
+			t.Fatalf("total on a 2-row page: %d %s, want %d", code, raw, want)
 		}
-		return r.Total
-	}
-	if got := total(e.key, "project=alpha&limit=2"); got != 7 {
-		t.Fatalf("admin total on a 2-row page = %d, want the whole walk 7", got)
-	}
-	_, memberKey := memberUser(t, e, "w123-total-member", "viewer")
-	if got := total(memberKey, "project=alpha&limit=2"); got != 5 {
-		t.Fatalf("member total = %d, want 5 (private entries are never counted)", got)
 	}
 }
 

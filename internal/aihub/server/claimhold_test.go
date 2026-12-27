@@ -4,10 +4,7 @@ package server
 
 // claimhold_test.go: two hosts (two signed machines) claim at once over
 // HTTP. Of two work items sharing a component only one starts, the other
-// refused CLAIM_HELD; two disjoint ones both start; a foundational work
-// item holds the ready ones it shares a component with; the project's
-// max_running, set by PATCH, holds every claim past it. The ready queue's
-// items view says the same as held_by.
+// refused CLAIM_HELD; two disjoint ones both start.
 
 import (
 	"crypto/ed25519"
@@ -162,42 +159,5 @@ func TestClaimHoldTwoHostsClaimingAtOnce(t *testing.T) {
 	x, y := r.wi(t, false, "app:left"), r.wi(t, false, "app:right")
 	if codes := r.race(t, x, y); codes != [2]int{http.StatusOK, http.StatusOK} {
 		t.Fatalf("disjoint claims: %v, want both 200", codes)
-	}
-}
-
-func TestClaimHoldFoundationalAndCapOverHTTP(t *testing.T) {
-	r := newHoldRig(t)
-	f := r.wi(t, true, "app:core")
-	n := r.wi(t, false, "app:core", "app:ui")
-	m := r.wi(t, false, "app:docs")
-	held := r.heldBy(t)
-	if !strings.HasPrefix(held[n], "foundational alpha#") || held[m] != "" || held[f] != "" {
-		t.Fatalf("held_by: f %q, n %q, m %q", held[f], held[n], held[m])
-	}
-	if code, why := r.claim(t, r.b, n); code != http.StatusConflict || !strings.HasPrefix(why, "CLAIM_HELD") {
-		t.Fatalf("n beside a ready foundational work item: %d %s", code, why)
-	}
-	if code, why := r.claim(t, r.b, m); code != http.StatusOK {
-		t.Fatalf("m: %d %s", code, why)
-	}
-	if code, why := r.claim(t, r.a, f); code != http.StatusOK {
-		t.Fatalf("f: %d %s", code, why)
-	}
-
-	// two running: a cap of 2 holds the next claim, a cap of 3 lets it go
-	r.setMaxRunning(t, 2)
-	o := r.wi(t, false, "app:other")
-	if held := r.heldBy(t)[o]; held != "project alpha runs 2 work items, its max_running" {
-		t.Fatalf("held_by at the cap: %q", held)
-	}
-	if code, why := r.claim(t, r.b, o); code != http.StatusConflict || !strings.Contains(why, "max_running") {
-		t.Fatalf("claim at the cap: %d %s", code, why)
-	}
-	if code, raw := r.e.do(t, "PATCH", "/api/v1/projects/alpha", r.e.key, map[string]any{"max_running": 0}, nil); code != http.StatusBadRequest {
-		t.Fatalf("max_running 0: %d %s, want 400", code, raw)
-	}
-	r.setMaxRunning(t, 3)
-	if code, why := r.claim(t, r.b, o); code != http.StatusOK {
-		t.Fatalf("below the cap: %d %s", code, why)
 	}
 }

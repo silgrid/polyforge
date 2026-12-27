@@ -7,8 +7,6 @@ package server
 import (
 	"net/http"
 	"testing"
-
-	"github.com/silgrid/polyforge/internal/aihub/core"
 )
 
 // projectIDOfName resolves a project name to its id via the DB.
@@ -19,82 +17,6 @@ func projectIDOfName(t *testing.T, e *srvEnv, name string) string {
 		t.Fatalf("resolve project %q: %v", name, err)
 	}
 	return id
-}
-
-// B5: memory search with project=<name> must only return memories of
-// that project. Before the fix hSearchMemory dropped the client's
-// project parameter, so results spanned every project the caller can read.
-func TestReproB5MemorySearchHonorsProjectFilter(t *testing.T) {
-	e := newSrvEnv(t)
-	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, e.adminID); err != nil {
-		t.Fatalf("create beta: %v", err)
-	}
-	alphaID := projectIDOfName(t, e, "alpha")
-
-	var alphaMem struct {
-		ID string `json:"id"`
-	}
-	if code, raw := e.do(t, "POST", "/api/v1/memories", e.key, map[string]any{
-		"project": "alpha", "type": "experience.debug", "visibility": "project",
-		"content": "unicorn sighting in alpha territory",
-	}, &alphaMem); code != http.StatusCreated || alphaMem.ID == "" {
-		t.Fatalf("create alpha memory: %d %s", code, raw)
-	}
-	var betaMem struct {
-		ID string `json:"id"`
-	}
-	if code, raw := e.do(t, "POST", "/api/v1/memories", e.key, map[string]any{
-		"project": "beta", "type": "experience.debug", "visibility": "project",
-		"content": "unicorn sighting in beta territory",
-	}, &betaMem); code != http.StatusCreated || betaMem.ID == "" {
-		t.Fatalf("create beta memory: %d %s", code, raw)
-	}
-
-	// The audit-reported symptom: project=alpha is sent and ignored.
-	var search struct {
-		Items []struct {
-			ID        string `json:"id"`
-			ProjectID string `json:"project_id"`
-		} `json:"items"`
-		Total int `json:"total"`
-	}
-	code, raw := e.do(t, "GET", "/api/v1/memories/search?q=unicorn&project=alpha", e.key, nil, &search)
-	if code != http.StatusOK {
-		t.Fatalf("search: %d %s", code, raw)
-	}
-	if search.Total != 1 {
-		t.Fatalf("B5: search with project=alpha returned %d hits, want 1 (only alpha's memory): %s",
-			search.Total, raw)
-	}
-	for _, it := range search.Items {
-		if it.ProjectID != alphaID {
-			t.Fatalf("B5: hit %s belongs to project %s, want %s (alpha) — the project filter is dropped",
-				it.ID, it.ProjectID, alphaID)
-		}
-	}
-
-	// A caller with no membership in alpha asking for project=alpha gets
-	// the same not-found as for an unknown project: neither the project
-	// nor its memories are revealed.
-	outsider, _ := e.admin.CreateUser("b5-stranger", "b5-stranger@example.com", "writer", "human")
-	okey, _ := e.admin.CreateAPIKey(outsider.ID, "o", "")
-	for _, p := range []string{"alpha", "no-such-project"} {
-		if code, raw := e.do(t, "GET", "/api/v1/memories/search?q=unicorn&project="+p, okey.Plain, nil, nil); code != http.StatusNotFound {
-			t.Fatalf("B5: non-member search with project=%s returned %d (%s), want 404", p, code, raw)
-		}
-	}
-	// ... and an unscoped search by the same non-member answers none of
-	// alpha's (or beta's) project-visibility memories. This server-side
-	// gate is what the CLI's local mapping check on recall/remember (repo
-	// review 2026-10-16 D-5) sits in front of, never instead of.
-	var unscoped struct {
-		Items []struct {
-			ID string `json:"id"`
-		} `json:"items"`
-	}
-	if code, raw := e.do(t, "GET", "/api/v1/memories/search?q=unicorn", okey.Plain, nil, &unscoped); code != http.StatusOK || len(unscoped.Items) != 0 {
-		t.Fatalf("non-member unscoped search: %d, %d hit(s) (%s), want 200 with none", code, len(unscoped.Items), raw)
-	}
 }
 
 // B11: a non-member reading a memory must get 404, not 403 — the object

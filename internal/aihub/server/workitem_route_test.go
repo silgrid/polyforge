@@ -8,10 +8,8 @@ package server
 // reference the suite first captures what every route answers while no
 // work item resolves to it, then creates a work item that resolves to
 // that same reference and requires byte-identical answers from a caller
-// without access.
-//
-// The file is self-contained against the pre-change tree, so the
-// external oracle can run it red on the base and green on the branch.
+// without access: a non-member, or a key scoped to another project. Which
+// role may do what is roles_matrix_test.go's.
 
 import (
 	"crypto/ed25519"
@@ -73,6 +71,40 @@ func w74rPath(r w74rRoute, ref string) string {
 	p := strings.ReplaceAll(r.pattern, "{id}", ref)
 	p = strings.ReplaceAll(p, "{blocking}", "wi_w74r_blocker")
 	return strings.ReplaceAll(p, "{kind}", "blocks")
+}
+
+// wiaNorm blanks the echoed reference so the existing and the missing
+// answer compare byte-for-byte.
+func wiaNorm(body []byte, ref string) string { return strings.ReplaceAll(string(body), ref, "<ref>") }
+
+// wiaConcealed proves one route's answer for an existing work item is
+// byte-identical (modulo the echoed reference) to its answer for a
+// missing reference: 404 CORE-404, no work-item state or holder data.
+func wiaConcealed(t *testing.T, e *srvEnv, key, ref, missing, name, method, suffix string, body any) {
+	t.Helper()
+	sm, bm := e.do(t, method, "/api/v1/work-items/"+missing+suffix, key, body, nil)
+	if sm != 404 || !strings.Contains(string(bm), api.ErrCoreNotFound) {
+		t.Errorf("%s: missing reference answered %d %s, want 404 %s", name, sm, bm, api.ErrCoreNotFound)
+	}
+	se, be := e.do(t, method, "/api/v1/work-items/"+ref+suffix, key, body, nil)
+	if se != sm || wiaNorm(be, ref) != wiaNorm(bm, missing) {
+		t.Errorf("%s: existing answered %d %s; missing answered %d %s", name, se, be, sm, bm)
+	}
+	for _, leak := range []string{`"session_fingerprint"`, `"holder_machine"`} {
+		if strings.Contains(string(be), leak) {
+			t.Errorf("%s: concealed answer leaked %s: %s", name, leak, be)
+		}
+	}
+}
+
+// wiaEventCount answers the WI's event count straight from the store.
+func wiaEventCount(t *testing.T, e *srvEnv, wiID string) int {
+	t.Helper()
+	var n int
+	if err := e.db.QueryRow(`SELECT COUNT(*) FROM wi_events WHERE work_item_id=?1`, wiID).Scan(&n); err != nil {
+		t.Fatalf("count events of %s: %v", wiID, err)
+	}
+	return n
 }
 
 // TestWorkItemRouteEnumeratorFindsNewRoute: the enumerator derives its
@@ -147,13 +179,41 @@ func TestWorkItemRouteCoverageConceals(t *testing.T) {
 		t.Fatalf("project: %v", err)
 	}
 	ref := "w74cov-1"
-	// A caller without access: no membership anywhere, plus two of its
-	// own registered machines for the signed relay routes (the missing
-	// and the existing capture of one route must not share a signature,
-	// or the replay cache refuses the second as a replay).
+	// Two callers without access: a non-member, and a member of the target
+	// project whose key is scoped to another one. Each has two machines of
+	// its own for the signed relay routes (the missing and the existing
+	// capture of one route must not share a signature, or the replay cache
+	// refuses the second as a replay).
 	outID, outKey := memberUser(t, e, "w74r-nonmember", "")
-	privA, _ := signedMachineFor(t, e, "m-w74r-a", outID)
-	privB, _ := signedMachineFor(t, e, "m-w74r-b", outID)
+	scopedID, _ := memberUser(t, e, "w74r-scoped", "")
+	viewerID, viewerKey := memberUser(t, e, "w74r-viewer", "")
+	own, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "w74own"}, e.adminID)
+	if err != nil {
+		t.Fatalf("project: %v", err)
+	}
+	for project, members := range map[string][]api.ProjectMember{
+		"w74cov": {{UserID: scopedID, Role: "writer"}, {UserID: viewerID, Role: "viewer"}},
+		"w74own": {{UserID: scopedID, Role: "writer"}},
+	} {
+		if _, err := e.admin.PatchProject(project, core.ProjectPatchRequest{Members: &members}); err != nil {
+			t.Fatalf("members of %s: %v", project, err)
+		}
+	}
+	scoped, err := e.admin.CreateAPIKey(scopedID, "w74r-scoped-key", own.ID)
+	if err != nil {
+		t.Fatalf("scoped key: %v", err)
+	}
+	type outside struct {
+		name, key string
+		priv      [2]ed25519.PrivateKey
+	}
+	callers := []outside{{name: "nonmember", key: outKey}, {name: "scoped", key: scoped.Plain}}
+	machineOf := func(c outside, phase int) string { return "m-w74r-" + c.name + string(rune('a'+phase)) }
+	for i, id := range []string{outID, scopedID} {
+		for phase := range callers[i].priv {
+			callers[i].priv[phase], _ = signedMachineFor(t, e, machineOf(callers[i], phase), id)
+		}
+	}
 	sid := strings.Repeat("5a", 16)
 
 	// The body each route gets. A GET/DELETE never decodes it; the POST
@@ -178,26 +238,39 @@ func TestWorkItemRouteCoverageConceals(t *testing.T) {
 			return map[string]any{}
 		}
 	}
-	request := func(r w74rRoute, priv ed25519.PrivateKey, machine string) (int, []byte) {
+	request := func(r w74rRoute, c outside, phase int) (int, []byte) {
 		path := w74rPath(r, ref)
 		if r.signed {
-			return e.doSigned(t, r.method, path, outKey, machine, priv, 0, bodyOf(r))
+			return e.doSigned(t, r.method, path, c.key, machineOf(c, phase), c.priv[phase], 0, bodyOf(r))
 		}
-		return e.do(t, r.method, path, outKey, bodyOf(r), nil)
+		return e.do(t, r.method, path, c.key, bodyOf(r), nil)
+	}
+	// A memory's work_item_id is a reference too: one attributed to a work
+	// item the key cannot read answers like one attributed to a missing one.
+	remember := func() (int, []byte) {
+		return e.do(t, "POST", "/api/v1/memories", scoped.Plain, map[string]any{
+			"project": "w74own", "type": "fact.note", "visibility": "project",
+			"content": "attribution probe", "work_item_id": ref,
+		}, nil)
 	}
 
 	// Phase 1: no work item resolves to the reference yet.
 	missing := make(map[string][]byte)
-	for _, r := range routes {
-		code, body := request(r, privA, "m-w74r-a")
-		if code != 404 || !strings.Contains(string(body), api.ErrCoreNotFound) {
-			t.Fatalf("%s %s (missing): %d %s, want 404 %s", r.method, r.pattern, code, body, api.ErrCoreNotFound)
+	for _, c := range callers {
+		for _, r := range routes {
+			code, body := request(r, c, 0)
+			if code != 404 || !strings.Contains(string(body), api.ErrCoreNotFound) {
+				t.Fatalf("%s %s %s (missing): %d %s, want 404 %s", c.name, r.method, r.pattern, code, body, api.ErrCoreNotFound)
+			}
+			missing[c.name+r.method+r.pattern] = body
 		}
-		missing[r.method+" "+r.pattern] = body
+	}
+	code, missingMemory := remember()
+	if code != 404 || !strings.Contains(string(missingMemory), api.ErrCoreNotFound) {
+		t.Fatalf("a memory on a missing work item: %d %s, want 404 %s", code, missingMemory, api.ErrCoreNotFound)
 	}
 
-	// Phase 2: a work item now resolves to the same reference, in a
-	// project the caller cannot read.
+	// Phase 2: a running work item now resolves to the same reference.
 	var created struct {
 		ID string `json:"id"`
 	}
@@ -205,22 +278,51 @@ func TestWorkItemRouteCoverageConceals(t *testing.T) {
 		map[string]any{"project": "w74cov", "goal": "w74r coverage target", "bundle_name": "demo-bundle"}, &created); code != 201 || created.ID == "" {
 		t.Fatalf("create coverage target: %d %s", code, raw)
 	}
-	for _, r := range routes {
-		code, body := request(r, privB, "m-w74r-b")
-		want := missing[r.method+" "+r.pattern]
-		if code != 404 {
-			t.Fatalf("%s %s (existing): %d %s, want the missing-reference 404", r.method, r.pattern, code, body)
+	if code, raw, _ := sessClaim(t, e, created.ID, strings.Repeat("c3", 16), "w74r"); code != 200 {
+		t.Fatalf("claim: %d %s", code, raw)
+	}
+	st, hash, fp, machine := wibSession(t, e, created.ID)
+	events := wiaEventCount(t, e, created.ID)
+	for _, c := range callers {
+		for _, r := range routes {
+			code, body := request(r, c, 1)
+			if want := missing[c.name+r.method+r.pattern]; code != 404 || string(body) != string(want) {
+				t.Fatalf("%s %s %s: existing answered %d %s; missing answered 404 %s (must be byte-identical)", c.name, r.method, r.pattern, code, body, want)
+			}
 		}
-		if string(body) != string(want) {
-			t.Fatalf("%s %s: existing answered %s; missing answered %s (must be byte-identical)", r.method, r.pattern, body, want)
+	}
+	if code, body := remember(); code != 404 || string(body) != string(missingMemory) {
+		t.Fatalf("a memory on an unreadable work item: %d %s; on a missing one: %s", code, body, missingMemory)
+	}
+	// The scoped key still reaches its own project.
+	for _, path := range []string{"/api/v1/projects/w74own", "/api/v1/work-items?project=w74own"} {
+		if code, raw := e.do(t, "GET", path, scoped.Plain, nil, nil); code != 200 {
+			t.Fatalf("the scoped key's own project: GET %s = %d %s", path, code, raw)
+		}
+	}
+	// A viewer is no outsider: it reads, and a write is the route's AUTH-403.
+	for _, suffix := range []string{"", "/dependencies"} {
+		if code, raw := e.do(t, "GET", "/api/v1/work-items/"+created.ID+suffix, viewerKey, nil, nil); code != 200 {
+			t.Fatalf("viewer GET %s: %d %s", suffix, code, raw)
+		}
+	}
+	for method, suffix := range map[string]string{"POST": "/dependencies", "PATCH": ""} {
+		if code, raw := e.do(t, method, "/api/v1/work-items/"+created.ID+suffix, viewerKey,
+			bodyOf(w74rRoute{method: method, pattern: "/api/v1/work-items/{id}" + suffix}), nil); code != 403 || errCodeOf(raw) != api.ErrAuthForbidden {
+			t.Fatalf("viewer %s %s: %d %s, want 403 %s", method, suffix, code, raw, api.ErrAuthForbidden)
 		}
 	}
 
-	// The probes wrote nothing.
-	var wi struct {
-		Status string `json:"status"`
+	// The probes wrote nothing and queued no relay.
+	if st2, hash2, fp2, machine2 := wibSession(t, e, created.ID); st != api.StatusRunning || st2 != st || hash2 != hash || fp2 != fp || machine2 != machine {
+		t.Fatalf("coverage probes changed the session: %q/%q/%q/%q -> %q/%q/%q/%q", st, hash, fp, machine, st2, hash2, fp2, machine2)
 	}
-	if code, raw := e.do(t, "GET", "/api/v1/work-items/"+created.ID, e.key, nil, &wi); code != 200 || wi.Status != api.StatusReady {
-		t.Fatalf("coverage probes changed the work item: %d %s %+v", code, raw, wi)
+	if got := wiaEventCount(t, e, created.ID); got != events {
+		t.Fatalf("coverage probes wrote events: %d -> %d", events, got)
+	}
+	e.srv.pending.mu.Lock()
+	defer e.srv.pending.mu.Unlock()
+	if n := len(e.srv.pending.items); n != 0 {
+		t.Fatalf("a refused relay query was queued: %d pending", n)
 	}
 }

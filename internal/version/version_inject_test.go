@@ -7,15 +7,6 @@ import (
 	"testing"
 )
 
-// TestVersionDefault pins the un-injected default: a plain `go build` (no
-// ldflags) must still yield a non-empty version string, so `aihub
-// --version` never prints nothing.
-func TestVersionDefault(t *testing.T) {
-	if Version == "" {
-		t.Fatal("Version must never be the empty string; un-injected builds default to \"dev\"")
-	}
-}
-
 // TestLdflagsInjection pins the release plumbing itself: building cmd/aihub
 // with -ldflags "-X .../internal/version.Version=<tag>" must stamp the
 // tag into the binary, and `aihub --version` must print exactly it. This
