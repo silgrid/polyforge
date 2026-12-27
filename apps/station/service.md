@@ -510,7 +510,7 @@ On native Linux the health run has `native: true` from its start; when the reads
 
 | Route | Body | Answer |
 |---|---|---|
-| `GET /api/host/update/candidate` | – | `{version, channel}`: the newest version on those channels when it is newer than this one and is not the very package (version and digest) the host's last operation rolled back; else `null`, also while a channel cannot be read. |
+| `GET /api/host/update/candidate` | – | `{version, channel}`: the newest version on those channels when it is newer than this one and is not the very package (version and digest) the host's last operation rolled back; a cancelled operation (`rolled-back` with code `cancelled`) does not count as a rollback and the candidate is still offered; else `null`, also while a channel cannot be read. |
 | `GET /api/host/update` | – | `HostUpdateProgress` (`packages/contract/src/host-update.ts`) or `null`: the click until `hostop` writes its first event (`download`, or `failed` with its `reason`), then `<state>/host/host-op.json` with `ops/<id>.jsonl` (the last 40 events), then `host-op.last.json`, which a restarted station reads too. An operation of another kind answers `null`. A record whose process is gone is `failed` with `interrupted: true`: only a computer's client can resume it. |
 | `POST /api/host/update` | none | `{ok: true}` once the update has its operation id, or when one already runs; 409 `{error}`, nothing downloaded, when there is no candidate, a channel cannot be read, or `host-op.json` holds another or an interrupted operation. |
 

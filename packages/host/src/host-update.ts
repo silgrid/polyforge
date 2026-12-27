@@ -37,14 +37,17 @@ export function createHostUpdate({ installRoot, state, version: current, request
   }
   const eventsOf = (id: string) => parseHostOpEvents(text('ops', `${id}.jsonl`));
 
-  /** The channel's version when this host can take it: newer, and not the very package its last operation rolled back. */
+  /** The channel's version when this host can take it: newer, and not the very package its last operation rolled back; a cancelled operation is not a rollback. */
   async function newest(): Promise<HostRelease & { channel: ChannelName } | undefined> {
     const found = await newestOnChannels(webFetch((url, init) => request(url, { ...init, signal: AbortSignal.any([init.signal!, stop.signal]) })),
       channels, `bundle/linux-${arch}/manifest.json`, 'native-host', () => true);
     if (!found || !newerRelease(found.payload.version, current)) return;
     const { version } = found.payload, sha256 = found.payload.sha256 as string;
     const last = record('host-op.last.json');
-    if (last?.kind === 'upgrade' && last.to === version && last.source?.sha256 === sha256 && eventsOf(last.id).at(-1)?.ev === 'rolled-back') return;
+    if (last?.kind === 'upgrade' && last.to === version && last.source?.sha256 === sha256) {
+      const end = eventsOf(last.id).at(-1);
+      if (end?.ev === 'rolled-back' && end.code !== 'cancelled') return;
+    }
     return { version, sha256, platform: `linux/${arch}`, channel: found.channel.name as ChannelName,
       url: channelUrl(`bundle/linux-${arch}/${version}/${nativeFilename(version, arch)}`, found.channel) };
   }
