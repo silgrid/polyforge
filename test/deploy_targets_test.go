@@ -294,10 +294,14 @@ func TestDeployTargetsWrongServerRefused(t *testing.T) {
 			if exitCode(err) != 1 || !strings.Contains(out, "REFUSED") {
 				t.Fatalf("want exit 1 + REFUSED, got %v\n%s", err, out)
 			}
-			for _, want := range []string{"public", "root@fakehost", "fakehost2"} {
+			// the refused target is public; the work item's own Cell is default
+			for _, want := range []string{"its own Cell public's server fakehost2", "PF_CELL_TARGETS row public", "AIHUB_HOST root@fakehost"} {
 				if !strings.Contains(out, want) {
-					t.Errorf("the refusal must name the target and both sides, missing %q:\n%s", want, out)
+					t.Errorf("the refusal must name the target's own Cell and both sides, missing %q:\n%s", want, out)
 				}
+			}
+			if strings.Contains(out, "this work item's Cell server") {
+				t.Errorf("the refusal names the work item's Cell, not the target's own:\n%s", out)
 			}
 			if got := d.logOf("log-ssh") + d.logOf("log-gh") + d.logOf("log-docker") +
 				d.logOf2("log-ssh") + d.logOf2("log-gh") + d.logOf2("log-docker"); got != "" {

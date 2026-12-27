@@ -136,6 +136,16 @@ func TestDeployDryRunNeedsNoConfirmAndTakesNoLock(t *testing.T) {
 	if strings.Contains(out, "deployed=") {
 		t.Errorf("dry-run must not print a deployed= line\n%s", out)
 	}
+	// the plan names the probe the verification runs
+	for _, want := range []string{
+		"; verify /aihub -version == v2.2.1\n",
+		", /aihub -version == v2.3.0)\n",
+		"for 'docker exec aihub /aihub -version' == v2.3.0 ;",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the dry-run plan lacks %q\n%s", want, out)
+		}
+	}
 }
 
 // TestDeployDryRunPlanNamesTheProbe: the dry-run plan describes

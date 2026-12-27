@@ -331,6 +331,9 @@ func TestDeployPackageRefusesBadPackage(t *testing.T) {
 		{"two images", "index.json does not name one image", func(d *pkgWorld) {
 			pkgArchive(d.t, filepath.Join(d.pkg, "image.tar.zst"), pkgImageHex, "v0.3.0-rc.1", pkgManifestHex, pkgImageHex)
 		}},
+		{"the manifest has another config", "manifest sha256:" + pkgManifestHex + " has config sha256:" + pkgManifestHex + ", not sha256:" + pkgImageHex, func(d *pkgWorld) {
+			pkgArchiveChained(d.t, filepath.Join(d.pkg, "image.tar.zst"), pkgImageHex, pkgManifestHex, "v0.3.0-rc.1", pkgManifestHex)
+		}},
 		{"no archive", "image.tar.zst", func(d *pkgWorld) {
 			if err := os.Remove(filepath.Join(d.pkg, "image.tar.zst")); err != nil {
 				d.t.Fatal(err)

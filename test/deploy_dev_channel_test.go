@@ -152,6 +152,9 @@ func TestDeployDevForeignLineAndRetiredFlag(t *testing.T) {
 // --force.
 func TestDeployDevReleaseRecordIsTheTag(t *testing.T) {
 	d := newDeployWorld(t, "v0.3.0-dev.30")
+	d.setRunningID(devRunID)
+	// a deploy by hand left the rollback tag on the server
+	wf(t, filepath.Join(d.w, "dk-server", "img", "polyforge_aihub_v0.3.0-dev.30"), devRunID+"\nv0.3.0-dev.30\n\naihub\n", 0o644)
 	d.release("v0.3.0-dev.30", true, digOld, digOld)
 	d.release("v0.3.0-dev.31", true, digNew, digNew)
 	d.release("v0.3.0-dev.29", true, digNew, digNew)
@@ -165,6 +168,9 @@ func TestDeployDevReleaseRecordIsTheTag(t *testing.T) {
 	}
 	if got, want := lastLine(out), "deployed=v0.3.0-dev.31 previous=v0.3.0-dev.30"; got != want {
 		t.Errorf("last line = %q, want %q", got, want)
+	}
+	if !strings.Contains(out, "rollback image polyforge/aihub:v0.3.0-dev.30 already exists and reports v0.3.0-dev.30\n") {
+		t.Errorf("the rollback image must be the tag already on the server:\n%s", out)
 	}
 }
 

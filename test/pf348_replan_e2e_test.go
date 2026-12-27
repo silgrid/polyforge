@@ -156,4 +156,18 @@ func TestKill9ReplanCloseConvergesToDraft(t *testing.T) { // suite: kill9
 	if n := len(lifecycleSpawns(t, lifecycleDir(d2, wi))); n != 1 {
 		t.Fatalf("%d dispatches after the restart, want 1: nothing runs between the replan and the close", n)
 	}
+
+	// the next claim runs the lane from its first step
+	awaitOwner(t, inst, wi)
+	d2.pf(t, "submit", wi)
+	inst.waitWIStatus(t, wi, "done", 120*time.Second)
+	var steps []string
+	for _, line := range committedRows[map[string]any](t, filepath.Join(lifecycleDir(d2, wi), "logs", "fake-dispatches.jsonl")) {
+		if s, _ := line["step_id"].(string); s != "" {
+			steps = append(steps, s)
+		}
+	}
+	if strings.Join(steps, ",") != "fix,fix,review" {
+		t.Fatalf("dispatches %v, want fix,fix,review (the lane starts over at its first step)", steps)
+	}
 }

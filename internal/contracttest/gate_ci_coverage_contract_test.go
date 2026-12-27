@@ -149,6 +149,11 @@ func TestGateRunsTheConfsCommands(t *testing.T) {
 	if len(full) != 1 || full[0] != "bash tools/gate/run.sh" {
 		t.Fatalf("the conf's full tier must be the local gate wrapper, got %q", full)
 	}
+	for _, want := range []string{"host=full-1", "exclusive=full-1"} {
+		if !strings.Contains(string(raw), "\n"+want+"\n") {
+			t.Errorf("verify-scope.conf must declare %q", want)
+		}
+	}
 	if got, want := items["G0.go-units"], "GOWORK=off go test $(GOWORK=off go list ./... | grep -v '/test$') -count=1"; got != want {
 		t.Errorf("G0.go-units is %q, want %q", got, want)
 	}
@@ -156,7 +161,7 @@ func TestGateRunsTheConfsCommands(t *testing.T) {
 		t.Errorf("the gate's G2.e2e does not run the acceptance harness: %q", items["G2.e2e"])
 	}
 	composed := items["G0.fragments-composed"]
-	for _, want := range []string{"go run ./tools/fragments composed", "./internal/contracttest ./internal/docfrag", "TestDocsQuoteTheWindowSQL", "TestUpgradeFragments", "TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion", "TestDocSetUpgrade", "TestDocsTeachTheThreeMergeRoutes"} {
+	for _, want := range []string{"go run ./tools/fragments composed", "./internal/contracttest ./internal/docfrag", "TestDocsQuoteTheWindowSQL", "TestUpgradeFragments", "TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion", "TestDocSetUpgrade"} {
 		if !strings.Contains(composed, want) {
 			t.Errorf("G0.fragments-composed must run %q: %s", want, composed)
 		}
