@@ -9,7 +9,7 @@ start into the last host.
     python3 -I e2e/run_e2e.py --work <dir> [--apk <redroid apk>] [--skip-web-build]
 
 Needs: s0/redroid.sh up (container pf286-d26-redroid, adb on 127.0.0.1:15555), Node 24, the toolchain env
-(~/.local/pf286-android-env.sh) for adb. Stations listen on the Redroid network's gateway 172.31.226.1 only. Another lab
+(tools/android-env.sh) for adb. Stations listen on the Redroid network's gateway 172.31.226.1 only. Another lab
 (s0/redroid.sh with REDROID_PREFIX, REDROID_NET and ADB_PORT) is named by the same three variables: PF_REDROID_PREFIX,
 PF_REDROID_NET (the /24's first three octets) and ADB_PORT; PF_E2E_CDP_PORT moves the DevTools forward (default 9333).
 Exit 0 only if every step passed. Writes <work>/out/{e2e-result.json,shots/*.png,logcat.txt,station-*.log}.

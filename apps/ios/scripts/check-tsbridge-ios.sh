@@ -6,7 +6,7 @@
 #      an iOS binary needs cgo + Xcode, plan-ios §6.2);
 #   3. the Android build is unaffected: GOOS=android GOARCH=arm64 builds the same staged package (overlay excluded);
 #   4. the open-source license list for the iOS build (golicenses, GOOS=ios) → App/Resources/licenses-go.json.
-# Needs Go 1.27 (GOTOOLCHAIN=local with ~/.local/pf286-android-env.sh on the lane machine; on a Mac any Go ≥ 1.21
+# Needs Go 1.27 (GOTOOLCHAIN=local with tools/android-env.sh on the lane machine; on a Mac any Go ≥ 1.21
 # downloads go1.27.4 by itself because of go.mod). Writes only to a temp dir and App/Resources/licenses-go.json.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
