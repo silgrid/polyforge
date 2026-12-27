@@ -207,7 +207,7 @@ test('issue --submit without a working gh answers the link', T, async () => {
     const signIn = 'To get started with GitHub CLI, please run:  gh auth login';
     const signedOut = fakeGh(sc.dir, `echo '${signIn}' >&2\necho 'or set GH_TOKEN' >&2\nexit 4\n`);
     // more than a pipe holds: a gh that exits without reading it breaks the pipe
-    const d: fb.Draft = { summary: 'long', items: [{ id: 'log', label: 'Log tail', content: 'x'.repeat(60_000) }] };
+    const d: fb.Draft = { summary: 'long', items: [{ id: 'log', label: 'Log tail', content: '字'.repeat(60_000) }] };
     const input = { stdin: JSON.stringify(d) };
     for (const [home, reason] of [[none, '.+'], [signedOut.home, signIn]] as const) {
       const ghEnv = { ...env, HOME: home, GH_CONFIG_DIR: join(sc.dir, 'gh-config') };
