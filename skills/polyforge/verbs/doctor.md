@@ -23,7 +23,7 @@ daemon-down case names its remedy in the detail: start the station (the host's s
 manager runs it; on native Linux check the systemd service),
 then `pf doctor` again.
 
-The host's signed-in 健康检查 page runs `pf doctor --page`: 15 of the
+The host's signed-in 健康检查 page runs `pf doctor --page`: 16 of the
 checks, each shown as it ends, those of one subject and connection as one
 row. The other ten run only on the command line: `workspace layout`,
 `workspace repo clones`, `capsule retention`, `rebuildable artifacts`,
@@ -70,10 +70,12 @@ fails, 2 usage errors. `--json` emits one machine document:
 examined and is absent on the Host-level rows; `items`, absent when a row
 has none, lists the row's parts one by one for a reader that acts on each:
 `[{"subject", "name", "status", "detail", "hint"}]` (`subject`, `detail` and
-`hint` absent when empty). Two rows carry them: `host prerequisites`, one
+`hint` absent when empty). Three rows carry them: `host prerequisites`, one
 item per probed declaration (`subject` the repository and its workspace,
 `name` the prerequisite, `status` `pass`|`fail`, `detail` the probe's first
-output line or how it ended, `hint` the repository's install hint), and
+output line or how it ended, `hint` the repository's install hint),
+`repository checks`, one `pass` item per repository without declared checks
+(`subject` the repository and its workspace, `name` the repository), and
 `daemon command path`, one item per tool (`status` `pass`|`warn`, `detail`
 where it resolves or why it does not, `hint` the fix the row names for it).
 `detail` and the human report stay whole — plus, additively
@@ -129,6 +131,7 @@ the host, built-in and custom; the result does not depend on the current directo
 | `audit tools` | the full-tier bar's dependency-audit gate tools — `npm` and `govulncheck` — are each found on `PATH` (LookPath); `warn` at most — never `fail`, never moves `ok` or the exit code — the doctor never installs anything (the gate itself fails closed on a missing tool, so this row is the advance notice); `skip` when the config does not load, like every config-dependent row | each missing tool named with its install command (`GOBIN=$HOME/.local/bin go install golang.org/x/vuln/cmd/govulncheck@v1.10.0`; Node.js with npm: `brew install node` / `apt install nodejs npm`) — install it by hand, see docs/install.md |
 | `host prerequisites` | Checks each `host_requires=` probe in the mapped repositories' `.polyforge/verify-scope.conf` using the station command path. | Name unmet prerequisites and their install hints; do not install them. |
 | `environment declarations` | every environment a mapped repository declares — `.polyforge/envs/<name>.json` (format `pf-env/1`, docs/reference/config.md) in the working tree of a mapped workspace's `.repo/<name>` clone — reads as a declaration the hand-off gate would accept: no key or value `pf-env/1` does not know, no secret-shaped literal anywhere in it, a file name `^[a-z][a-z0-9-]{0,39}$`; `pass` lists the sound ones, or says no mapped repository declares one; `warn` names each field carrying an address-shaped literal (an IP, a URL's host, a `user@host`, a home path; loopback never counts) — never the literal itself; reads files only, runs no declared command | `fail` naming, per refused declaration, the repository (and its workspace), the file and every reason (the field and the secret shape, or the first shape defect) — fix the file; nothing deploys an environment whose declaration is refused |
+| `repository checks` | reports, never warns or fails: names every `.repo/<name>` clone of the mapped workspaces whose root holds a `package.json`, `go.mod`, `pyproject.toml`, `requirements.txt` or `Cargo.toml` and no `.polyforge/verify-scope.conf` — its work items run the default checks only. Reads the clone's working tree; runs nothing | — (ask a session to onboard the repository: the `project-onboarding` skill writes the file; update the clone after it merges) |
 | `git identity` | the station HOME's git identity — the one every commit on this host takes (Host-level: one row for the machine): `~/.gitconfig` (with its includes) names a default `user.name` and `user.email` — the capsule's own commits (their remote is the AIHub) and the seal pushes take it; every `.repo/<name>` clone of every Cell's mapped workspaces (each directory once) resolves a committer identity from its remote (`git var GIT_COMMITTER_IDENT`, as a commit would: the per-remote `includeIf "hasconfig:remote.*.url:…"` rules count); and, when `~/.gitconfig` has such rules, git is 2.36 or newer (an older git ignores them). The probes run with the invocation's HOME and the system config, every inherited `GIT_*` stripped; `warn` at most — never `fail`, never moves `ok` or the exit code; `skip` when HOME is unset | each gap named: the missing default key(s), the git version, each clone with git's own last line — set the default identity or a rule for the remote in 设置 › 主机 › Git 与 GitHub (or `git config --global user.name` / `user.email`) |
 | `server reach` | the Cell's aihub answers at all (any HTTP answer counts; the row runs once per Cell, its read carrying the Cell's `X-PF-Profile`) | the dial failure |
 | `daemon socket` | the local daemon answers GET /status over its unix socket (Host-level: one row for the machine) | the socket path and the dial error — the daemon is not running: start the station (the host's service manager runs it), then re-run the doctor |
@@ -140,7 +143,8 @@ reported `skip` — a skip never pretends to be a pass.
 
 A directory several Cells map (each with its own projects) is judged once
 by the directory-level rows — `workspace layout`, `workspace scratch`,
-`disk watermark`, `workspace repo clones`, `host prerequisites` — in the
+`disk watermark`, `workspace repo clones`, `host prerequisites`,
+`repository checks` — in the
 first Cell of the report that maps it (the default Cell first, then the
 named Cells by profile); a later Cell's row appends
 `a workspace several Cells map is judged once, in the first Cell's rows: <dir> (Cell <p>)`,

@@ -76,7 +76,7 @@ const namesOf = (lines: string[]) => lines.map(line => (JSON.parse(line) as { na
 
 test('--page prints each check the page shows as it ends', T, async () => {
   hostFacts();
-  assert.equal(titled.length, 15);
+  assert.equal(titled.length, 16);
   // What was printed when the station was first asked (the second check waits for it) and when the projects were read.
   let printed = '';
   let atFirstStatus: string | undefined;
@@ -99,7 +99,7 @@ test('--page prints each check the page shows as it ends', T, async () => {
   assert.deepEqual(namesOf(linesOf(atProjects!)), titled.slice(0, titled.indexOf('aihub projects')));
   // The same rows as --json gives them, Cell by Cell, then the cells.
   const whole = await doctorJSON(m.env);
-  assert.equal(whole.doc.checks.filter(c => c.cell !== 'alpha').length, 25);
+  assert.equal(whole.doc.checks.filter(c => c.cell !== 'alpha').length, 26);
   assert.deepEqual(lines.slice(0, -1).map(line => JSON.parse(line) as unknown), whole.doc.checks.filter(c => titled.includes(c.name)));
   assert.equal(lines.at(-1), '{"cells":{"alpha":{},"default":{}}}');
   assert.equal(page.code, whole.code);
@@ -212,7 +212,7 @@ test('TestDoctorUnloadableConfigDoesNotFakeGreen', T, async () => {
     assert.deepEqual([x.status, x.detail], ['skip', 'config-dependent check not run: the config could not be loaded']);
     skips++;
   }
-  assert.equal(skips, 24, 'every rung of the ladder reports its skip');
+  assert.equal(skips, 25, 'every rung of the ladder reports its skip');
   assert.equal(r.doc.cells, undefined, 'no Cell is probed without a config');
 });
 

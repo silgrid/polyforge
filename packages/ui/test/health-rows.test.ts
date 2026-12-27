@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { healthChecks, type HealthCheck } from '@polyforge/contract';
 import { test } from 'node:test';
 import { healthRunOf } from '../src/host/settings/health-client.ts';
-import { healthCounts, healthRows, phoneRows, worstFirst } from '../src/host/settings/health-view.ts';
+import { healthCounts, healthRows, needsCare, phoneRows, worstFirst } from '../src/host/settings/health-view.ts';
 import type { HealthRow } from '../src/host/settings/health-view.ts';
 
 const banned = ['工作站', '客户端', '宿主机', 'Cell'];
@@ -111,6 +111,7 @@ const blocks: [id: string, block: 'host' | 'workspace', checks?: string[]][] = [
   ['doctor:git identity:', 'host', ['git identity']], ['doctor:server reach:', 'host', ['server reach', 'auth']],
   ['doctor:workspace mapping:', 'workspace', ['workspace mapping', 'workspace dirs', 'aihub projects']],
   ['doctor:workspace yaml:', 'workspace', ['workspace yaml']], ['doctor:workflow lanes:', 'workspace', ['workflow lanes', 'lanes available']],
+  ['doctor:repository checks:', 'workspace', ['repository checks']],
   ['doctor:host prerequisites:', 'workspace', ['host prerequisites']], ['doctor:workspace scratch:', 'host', ['workspace scratch']],
   ['harness:pi', 'host'], ['harness:claude', 'host'], ['harness-node', 'host'],
   ['native-services', 'host', ['daemon socket']], ['native-tailscale', 'host'], ['host-cert', 'host'], ['disk:0', 'host'],
@@ -192,6 +193,16 @@ test('the scratch row says what keep takes', () => {
   assert.deepEqual(said(row('pass', 1.2 * 2 ** 30)), ['临时目录', 'pass', '正常。长期目录 scratch/keep 占 1.2 GB，不会自动清。']);
   assert.deepEqual(said(row('warn')), ['临时目录', 'warn', '临时目录里有放错位置或清不掉的内容，见原文。']);
   assert.deepEqual(said(row('warn', 1.2 * 2 ** 30)), ['临时目录', 'warn', '临时目录里有放错位置或清不掉的内容，见原文。长期目录 scratch/keep 占 1.2 GB，不会自动清。']);
+});
+
+test('the repositories without checks of their own are counted in a row that needs no care', () => {
+  const checked = (...names: string[]) => healthRows({ doctor: { checks: [{ name: 'repository checks', status: 'pass', detail: `see: ${names.join(', ')}`,
+    ...(names.length ? { items: names.map(name => ({ name, status: 'pass' as const })) } : {}) }] } });
+  const rows = checked('go', 'node', 'py', 'py-old', 'rs');
+  assert.deepEqual([rows[0]!.title, rows[0]!.group, rows[0]!.status, rows[0]!.summary, rows[0]!.detail], ['项目的检查', 'workspace', 'pass',
+    '有 5 个仓库没写自己的检查，工单只跑默认的几条，名字见原文。在会话里说「接入这个项目」就能写好。', 'see: go, node, py, py-old, rs']);
+  assert.equal(rows.some(needsCare), false);
+  assert.equal(checked()[0]!.summary, '正常');
 });
 
 test('a project\'s tools, one part each: a hint\'s command is copied, any other says its hint', () => {
