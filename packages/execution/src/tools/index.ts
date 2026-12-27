@@ -10,6 +10,7 @@ import { commands, type CommandInput } from './commands.ts';
 import { lifecycle, type StartOptions } from './start.ts';
 import { plan } from './plan.ts';
 export { plan, type PlanCommand } from './plan.ts';
+export { git as readGit } from '../taskrepo/index.ts';
 import { check } from './check.ts';
 import { checkDone } from './done.ts';
 export type { Claim, ProjectSettings } from './start.ts';
