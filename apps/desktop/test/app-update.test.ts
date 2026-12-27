@@ -1,62 +1,108 @@
 // carries: apps/desktop/src/main/app-update.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { APP_UPDATE_PERIOD_MS, APP_UPDATE_RETRY_MS, createAppUpdate, installCommand, installScript, watchAppUpdate } from '../src/main/app-update.ts';
-import type { AppUpdateChoice } from '../src/main/app-update.ts';
+import { APP_UPDATE_PERIOD_MS, APP_UPDATE_RETRY_MS, createAppUpdate, watchAppUpdate } from '../src/main/app-update.ts';
+import type { AppUpdateHost } from '../src/main/app-update.ts';
 import { macPayload, testChannel } from './fixtures/channel-keys.ts';
 
 const settle = () => new Promise<void>(resolve => setImmediate(resolve));
 
 type Envelope = ReturnType<typeof testChannel>['envelope'];
 
-function fixture(options: { release?: string; live?: (envelope: Envelope) => Buffer | number; choice?: AppUpdateChoice; appDir?: string; hostOffer?: string } = {}) {
+/** An app that answers the dialog with `later` and whose check ends there; `over` is what a test looks at. */
+const appHost = (over: Partial<AppUpdateHost>): AppUpdateHost => ({
+  fetch: async () => ({ status: 404, body: Buffer.alloc(0) }), ask: async () => false, notice() {}, show() {}, async prepare() {},
+  pause: async () => true, async discard() {}, quit() {}, hostOffer: async () => undefined, changed() {}, ...over,
+});
+
+function fixture(options: { release?: string; live?: (envelope: Envelope) => Buffer | number; hostOffer?: string } & Omit<Partial<AppUpdateHost>, 'hostOffer'> = {}) {
+  const { release: current, live: answer, hostOffer, ...over } = options;
   const { channel, envelope } = testChannel();
   const calls: unknown[] = [];
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   let hold = false;
-  const live = options.live ? options.live(envelope) : envelope(macPayload('0.3.0-rc.6'));
-  const update = createAppUpdate('release' in options ? options.release : '0.3.0-rc.5', options.appDir ?? '/Applications', {
+  const live = answer ? answer(envelope) : envelope(macPayload('0.3.0-rc.6'));
+  const update = createAppUpdate('release' in options ? current : '0.3.0-rc.5', appHost({
     async fetch(url) {
       calls.push(['fetch', url]);
       if (hold) await gate;
       return typeof live === 'number' ? { status: live, body: Buffer.alloc(0) } : { status: 200, body: live };
     },
-    async ask(offer) { calls.push(['ask', offer]); return options.choice ?? 'later'; },
+    async ask(offer) { calls.push(['ask', offer]); return false; },
     notice(message) { calls.push(['notice', message]); },
-    async hostOffer() { return options.hostOffer; },
-    copy(text) { calls.push(['copy', text]); },
-    openExternal(url) { calls.push(['open', url]); },
-    async runInstall(script) { calls.push(['install', script]); },
+    show(view) { calls.push(['show', view]); },
+    async prepare(download) { calls.push(['prepare', download]); },
+    async pause() { calls.push(['pause']); return true; },
+    async discard() { calls.push(['discard']); },
+    quit() { calls.push(['quit']); },
+    async hostOffer() { return hostOffer; },
     changed() { calls.push('changed'); },
-  }, () => [channel]);
+    ...over,
+  }), () => [channel]);
   return { update, calls, hold: () => { hold = true; }, release: () => release() };
 }
+/** What follows the dialog. */
+const after = (calls: unknown[]) => calls.filter(call => Array.isArray(call) && !['fetch', 'ask'].includes(call[0] as string));
 
-test('a newer mac app on the channel is offered with the version, its install command and the home page', async () => {
+test('a newer mac app on the channel is offered with its version, and 稍后 downloads nothing', async () => {
   const { update, calls } = fixture();
   assert.equal(update.available, true);
   await update.check();
   assert.deepEqual(calls.filter(call => call !== 'changed'), [
     ['fetch', 'https://dl.example.test/channels/rc/mac/manifest.json'],
-    ['ask', { version: '0.3.0-rc.6', current: '0.3.0-rc.5', home: 'https://www.example.test',
-      command: 'curl -fsSL https://www.example.test/install-mac-rc.sh | sh' }],
+    ['ask', { version: '0.3.0-rc.6', current: '0.3.0-rc.5' }],
   ]);
 });
 
-test('the choices: run the installer in Terminal, copy its command, open the home page, or later', async () => {
-  for (const [choice, expected] of [
-    ['install', ['install', installScript('curl -fsSL https://www.example.test/install-mac-rc.sh | sh')]],
-    ['copy', ['copy', 'curl -fsSL https://www.example.test/install-mac-rc.sh | sh']],
-    ['home', ['open', 'https://www.example.test']],
+test('the host stops taking work only after the new app is ready', async () => {
+  const ready = Promise.withResolvers<void>();
+  const f = fixture({ ask: async () => true, async prepare(download, _signal, show) { f.calls.push(['prepare', download.url]); show('preparing'); await ready.promise; } });
+  const checked = f.update.check();
+  await settle(); await settle();
+  assert.deepEqual([f.update.busy, f.update.updating], [true, true]);
+  const url = 'https://dl.example.test/channels/rc/mac/Polyforge-0.3.0-rc.6-arm64.zip';
+  assert.deepEqual(after(f.calls), [['prepare', url], ['show', 'preparing']]);
+  ready.resolve();
+  await checked;
+  assert.deepEqual(after(f.calls), [['prepare', url], ['show', 'preparing'], ['show', undefined], ['pause'], ['quit']]);
+  assert.deepEqual([f.update.busy, f.update.updating], [false, false]);
+
+  // The user would not have the host's steps cut off: the app stays, and so does nothing of the new one.
+  const kept = fixture({ ask: async () => true, async pause() { return false; } });
+  await kept.update.check();
+  assert.deepEqual(after(kept.calls).map(call => (call as unknown[])[0]), ['prepare', 'show', 'discard']);
+});
+
+test('the package is the manifest\'s DMG', async () => {
+  const dmg = { file: 'Polyforge-0.3.0-rc.6-arm64.dmg', size: 1, sha256: 'd'.repeat(64) };
+  for (const [payload, download] of [
+    [{ dmg }, { url: `https://dl.example.test/channels/rc/mac/${dmg.file}`, sha256: dmg.sha256 }],
+    // A development build's one file is its DMG.
+    [{ file: 'Polyforge-dev-arm64.dmg' }, { url: 'https://dl.example.test/channels/rc/mac/Polyforge-dev-arm64.dmg', sha256: 'a'.repeat(64) }],
   ] as const) {
-    const { update, calls } = fixture({ choice });
+    const { update, calls } = fixture({ ask: async () => true, live: envelope => envelope(macPayload('0.3.0-rc.6', payload)) });
     await update.check();
-    assert.deepEqual(calls.filter(call => call !== 'changed').at(-1), expected, choice);
+    assert.deepEqual(after(calls)[0], ['prepare', download]);
   }
-  const { update, calls } = fixture({ choice: 'later' });
-  await update.check();
-  assert.ok(!calls.some(call => Array.isArray(call) && ['install', 'copy', 'open', 'notice'].includes(call[0] as string)));
+});
+
+test('an update that fails says why and what still works; one cancelled just stops', async () => {
+  const failed = fixture({ ask: async () => true, async prepare() { throw new Error('应用安装包校验失败，已拒绝更新。'); } });
+  await failed.update.check();
+  assert.deepEqual(after(failed.calls), [['show', undefined],
+    ['notice', '应用安装包校验失败，已拒绝更新。\n现在的版本还能用，也可以到 polyforge.silgrid.ai 重新安装。']]);
+
+  const f = fixture({ ask: async () => true, prepare: (_download, signal, show) => new Promise((_resolve, reject) => {
+    show({ received: 45, total: 100 });
+    signal.addEventListener('abort', () => reject(signal.reason));
+  }) });
+  const checked = f.update.check();
+  await settle(); await settle();
+  f.update.cancel();
+  await checked;
+  assert.deepEqual(after(f.calls), [['show', { received: 45, total: 100 }], ['show', undefined]]);
+  assert.equal(f.update.busy, false);
 });
 
 test('the same or an older version names the Mac app as up to date, and the local host only when it is not', async () => {
@@ -88,7 +134,7 @@ test('a non-development app reads the chosen channel and every steadier one, nev
   const run = async (live: Record<string, string | number>, current = '0.3.0-rc.4') => {
     const calls: unknown[] = [];
     const asked: string[] = [];
-    const update = createAppUpdate(current, '/Applications', {
+    const update = createAppUpdate(current, appHost({
       async fetch(url) {
         asked.push(url);
         const name = /channels\/([a-z]+)\//.exec(url)![1];
@@ -98,15 +144,14 @@ test('a non-development app reads the chosen channel and every steadier one, nev
         const [version, arch = 'arm64'] = found.split(' ');
         return { status: 200, body: keys.envelope(macPayload(version, { channel: name, arch })) };
       },
-      async ask(offer) { calls.push(offer); return 'later'; }, notice(message) { calls.push(message); }, copy() {}, openExternal() {},
-      async runInstall() {}, async hostOffer() { return undefined; }, changed() {},
-    }, () => ['dev', 'rc', 'release'].map(at));
+      ask: async () => true, async prepare({ url }) { calls.push(url); },
+    }), () => ['dev', 'rc', 'release'].map(at));
     return { result: await update.check(), calls, asked };
   };
   // The steadier release is newer than rc: it is the offer.
   let { result, calls, asked } = await run({ dev: '0.3.0-dev.20261217.2', rc: '0.3.0-rc.4', release: '0.3.0' });
   assert.deepEqual(result, { status: 'offered', current: '0.3.0-rc.4', version: '0.3.0' });
-  assert.equal((calls[0] as { command: string }).command, 'curl -fsSL https://www.example.test/install-mac-release.sh | sh');
+  assert.match(String(calls[0]), /\/channels\/release\/mac\//);
   assert.deepEqual(asked, ['https://dl.example.test/channels/rc/mac/manifest.json', 'https://dl.example.test/channels/release/mac/manifest.json']);
   // An unreadable dev channel does not affect a non-development app.
   ({ result, asked } = await run({ dev: 503, rc: '0.3.0-rc.5' }));
@@ -117,30 +162,29 @@ test('a non-development app reads the chosen channel and every steadier one, nev
   assert.equal((await run({ rc: 503, release: '0.3.0-rc.4' }, '0.3.0-rc.3')).result.status, 'failed');
   // A tie goes to the chosen channel, the first one read.
   ({ calls } = await run({ rc: '0.3.0-rc.4', release: '0.3.0-rc.4' }, '0.3.0-rc.3'));
-  assert.equal((calls[0] as { command: string }).command, 'curl -fsSL https://www.example.test/install-mac-rc.sh | sh');
+  assert.match(String(calls[0]), /\/channels\/rc\/mac\//);
   // A mac app for another architecture is passed over like a missing one, even when it is newer.
   ({ result, calls } = await run({ rc: '0.3.0-rc.5 x64', release: '0.3.0-rc.4' }, '0.3.0-rc.3'));
   assert.deepEqual(result, { status: 'offered', current: '0.3.0-rc.3', version: '0.3.0-rc.4' });
-  assert.equal((calls[0] as { command: string }).command, 'curl -fsSL https://www.example.test/install-mac-release.sh | sh');
+  assert.match(String(calls[0]), /\/channels\/release\/mac\//);
 });
 
-test('a development app reads only the dev channel, whose install command is install-mac-dev.sh', async () => {
+test('a development app reads only the dev channel and downloads from it', async () => {
   const keys = testChannel();
   const at = (name: string) => ({ ...keys.channel, name, root: `/channels/${name}` });
   const calls: unknown[] = [];
   const asked: string[] = [];
-  const update = createAppUpdate('0.3.0-dev.20261216.1', '/Applications', {
+  const update = createAppUpdate('0.3.0-dev.20261216.1', appHost({
     async fetch(url) {
       asked.push(url);
       if (!url.includes('/channels/dev/')) return { status: 500, body: Buffer.alloc(0) };
       return { status: 200, body: keys.envelope(macPayload('0.3.0-dev.20261217.2', { channel: 'dev' })) };
     },
-    async ask(offer) { calls.push(offer); return 'later'; }, notice(message) { calls.push(message); }, copy() {}, openExternal() {},
-    async runInstall() {}, async hostOffer() { return undefined; }, changed() {},
-  }, () => ['release', 'rc', 'dev'].map(at));
+    ask: async () => true, async prepare({ url }) { calls.push(url); },
+  }), () => ['release', 'rc', 'dev'].map(at));
   assert.deepEqual(await update.check(), { status: 'offered', current: '0.3.0-dev.20261216.1', version: '0.3.0-dev.20261217.2' });
   assert.deepEqual(asked, ['https://dl.example.test/channels/dev/mac/manifest.json']);
-  assert.equal((calls[0] as { command: string }).command, 'curl -fsSL https://www.example.test/install-mac-dev.sh | sh');
+  assert.match(String(calls[0]), /\/channels\/dev\/mac\//);
   assert.equal(await update.peek(), '0.3.0-dev.20261217.2');
 });
 
@@ -148,10 +192,9 @@ test('the channel is read at each check: a switch applies to the next one', asyn
   const keys = testChannel();
   let channel = keys.channel;
   const asked: string[] = [];
-  const update = createAppUpdate('0.3.0-rc.4', '/Applications', {
+  const update = createAppUpdate('0.3.0-rc.4', appHost({
     async fetch(url) { asked.push(url); return { status: 404, body: Buffer.alloc(0) }; },
-    async ask() { return 'later'; }, notice() {}, copy() {}, openExternal() {}, async runInstall() {}, async hostOffer() { return undefined; }, changed() {},
-  }, () => [channel]);
+  }), () => [channel]);
   await update.peek();
   channel = { ...keys.channel, name: 'release', root: '/channels/release' };
   await update.peek();
@@ -194,17 +237,6 @@ test('no release (a package without the local host): no check at all', async () 
   assert.equal(update.available, false);
   await update.check();
   assert.deepEqual(calls, []);
-});
-
-test('the install command names the app\'s folder when it is not /Applications, quoted for the shell', () => {
-  const channel = { home: 'https://polyforge.silgrid.ai', name: 'rc' };
-  // Always the channel's own script: the site's install-mac.sh follows whichever channel the page leads with.
-  assert.equal(installCommand('/Applications', channel), 'curl -fsSL https://polyforge.silgrid.ai/install-mac-rc.sh | sh');
-  assert.equal(installCommand('/Applications', { ...channel, name: 'dev' }), 'curl -fsSL https://polyforge.silgrid.ai/install-mac-dev.sh | sh');
-  assert.equal(installCommand('/Applications', { ...channel, name: 'release' }), 'curl -fsSL https://polyforge.silgrid.ai/install-mac-release.sh | sh');
-  assert.equal(installCommand("/Users/o'neil/My Apps", channel),
-    "curl -fsSL https://polyforge.silgrid.ai/install-mac-rc.sh | PF_APP_DIR='/Users/o'\\''neil/My Apps' sh");
-  assert.equal(installScript('X'), "#!/bin/sh\n# Polyforge 新版本安装\nX\nstatus=$?\nprintf '\\n按回车键关闭窗口。'\nread -r _\nexit $status\n");
 });
 
 test('the check answers its outcome (Settings → 主机 →「镜像版本」 shows it) after the same dialogs as the menu', async () => {

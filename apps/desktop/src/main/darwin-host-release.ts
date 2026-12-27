@@ -1,20 +1,12 @@
 import { execFile } from 'node:child_process';
-import { createWriteStream } from 'node:fs';
-import { mkdir, readFile, readlink, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { readFile, readlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { isDevVersion, parseHostVersion } from '@polyforge/contract';
 import { spawnDetached, MAC_HOST_PORT, type DarwinHostPaths } from './darwin-host.ts';
 import { buildHostOpArgv, buildHostOpLaunch } from './hostop-transport.ts';
-import { newHostOpId, parseHostOpEvents, parseHostOpState, readNativeRelease, type HostOpSource } from '@polyforge/host';
+import { newHostOpId, parseHostOpEvents, parseHostOpState, type HostOpSource, type HostRelease } from '@polyforge/host';
 import { pickOffer } from '../shared/native-remote.ts';
-
-const platform = 'darwin/arm64';
-const tarName = (version: string) => `polyforge-host-${version}-darwin-arm64.tar`;
-
-export type DarwinArtifact = { version: string; sha256: string; source: { type: 'channel'; url: string } };
 
 /** The installed release `current` points at, or '' before the first install. */
 export async function currentRelease(paths: DarwinHostPaths): Promise<string> {
@@ -23,55 +15,6 @@ export async function currentRelease(paths: DarwinHostPaths): Promise<string> {
 }
 
 const run = promisify(execFile);
-
-/**
- * Makes `releases/<version>` from the artifact: fetched to .dl, verified against the digest from the signed envelope,
- * unpacked, stamped with its source, then published by rename.
- */
-export async function prepareDarwinRelease(paths: DarwinHostPaths, artifact: DarwinArtifact,
-  fetch: (url: string) => Promise<Response>): Promise<string> {
-  const { version, sha256, source } = artifact;
-  if (!parseHostVersion(version) || !/^[a-f0-9]{64}$/.test(sha256)) throw new Error('无效的本机主机包。');
-  const final = join(paths.releases, version);
-  if (await stat(join(final, '.release.json')).catch(() => undefined)) return final;
-  const dl = join(paths.releases, '.dl'), archive = join(dl, tarName(version));
-  await mkdir(dl, { recursive: true, mode: 0o700 });
-  if (!await stat(archive).catch(() => undefined)) {
-    const partial = `${archive}.partial`;
-    const response = await fetch(source.url);
-    if (!response.ok || !response.body) throw new Error(`下载本机主机包失败（HTTP ${response.status}）。`);
-    await pipeline(Readable.fromWeb(response.body as import('node:stream/web').ReadableStream), createWriteStream(partial, { mode: 0o600 }));
-    try {
-      const release = readNativeRelease(partial, sha256);
-      if (release.version !== version || release.platform !== platform) throw new Error('mismatch');
-    } catch {
-      await rm(partial, { force: true });
-      throw new Error('本机主机包校验失败。');
-    }
-    await rename(partial, archive);
-  }
-  const staging = `${final}.partial`;
-  await rm(staging, { recursive: true, force: true });
-  await mkdir(staging, { mode: 0o700 });
-  await run('/usr/bin/tar', ['-xf', archive, '-C', staging]);
-  const metaPath = join(staging, '.release.json');
-  const meta = JSON.parse(await readFile(metaPath, 'utf8'));
-  await writeFile(metaPath, `${JSON.stringify({ ...meta, source: { type: source.type, sha256 } })}\n`);
-  await rename(staging, final);
-  await rm(archive, { force: true });
-  return final;
-}
-
-/** A release another component already staged (its prepared.json); offered only once its directory is in place. */
-export async function preparedRelease(paths: DarwinHostPaths): Promise<DarwinArtifact | undefined> {
-  const prepared = await readFile(join(paths.hostDir, 'prepared.json'), 'utf8').then(JSON.parse, () => undefined);
-  const version = prepared?.version;
-  if (typeof version !== 'string' || !parseHostVersion(version) ||
-      !await stat(join(paths.releases, version, '.release.json')).catch(() => undefined)) return undefined;
-  const { source } = JSON.parse(await readFile(join(paths.releases, version, '.release.json'), 'utf8'));
-  if (source?.type !== 'channel' || typeof source.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(source.sha256)) return undefined;
-  return { version, sha256: source.sha256, source: { type: 'channel', url: '' } };
-}
 
 export type DarwinOp = Parameters<typeof buildHostOpArgv>[0];
 
@@ -111,17 +54,13 @@ export async function darwinOp(paths: DarwinHostPaths, kind: 'install' | 'upgrad
 }
 
 /** The local host's offer from the secured channel package: a development client accepts only development builds and
- * offers the channel's package when the installed host is not a development build (reinstall); a staged release
- * stays only when it is the very version chosen here. */
-export function localHostOffer(current: string, clientVersion: string, channel?: DarwinArtifact,
-  prepared?: DarwinArtifact): DarwinArtifact | undefined {
+ * offers the channel's package when the installed host is not a development build (reinstall). */
+export function localHostOffer(current: string, clientVersion: string, channel?: HostRelease): HostRelease | undefined {
   const devClient = isDevVersion(clientVersion);
   const candidate = channel && isDevVersion(channel.version) === devClient ? channel : undefined;
-  const reinstall = devClient && current !== '' && !isDevVersion(current);
-  if (!reinstall && current !== '' && !parseHostVersion(current)) return undefined;
-  const offer = reinstall ? candidate : pickOffer(current, candidate);
-  if (!offer) return undefined;
-  return prepared?.version === offer.version && isDevVersion(prepared.version) === devClient ? prepared : offer;
+  if (devClient && current !== '' && !isDevVersion(current)) return candidate;
+  if (current !== '' && !parseHostVersion(current)) return undefined;
+  return pickOffer(current, candidate);
 }
 
 /** hostop's own process handle: its exit or spawn-error event, all operate() needs to see it never came up. */
@@ -157,14 +96,4 @@ export async function readDarwinOp(paths: DarwinHostPaths, id: string): Promise<
   const text = await readFile(paths.hostOp, 'utf8').catch(() => null);
   const record = text ? parseHostOpState(text) : undefined;
   return { step: record?.id === id ? record.step : last?.step };
-}
-
-/** Whether the host's last finished operation was an upgrade to this very package that rolled back: as on a remote host,
- * the card does not offer it again by itself. An unreadable record says no. */
-export async function rolledBackLast(paths: DarwinHostPaths, { version, sha256 }: DarwinArtifact): Promise<boolean> {
-  try {
-    const last = parseHostOpState(await readFile(join(paths.hostDir, 'host-op.last.json'), 'utf8'));
-    return last.kind === 'upgrade' && last.to === version && last.source?.sha256 === sha256 &&
-      (await readDarwinOp(paths, last.id)).done === 'rolled-back';
-  } catch { return false; }
 }

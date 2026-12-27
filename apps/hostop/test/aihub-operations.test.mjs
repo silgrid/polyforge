@@ -220,7 +220,7 @@ test('an install that took over a stuck operation restores the inherited snapsho
     ensureAdmin: async () => { calls.push('ensureAdmin'); },
     restore: async (_v, name, purpose) => { calls.push(`restore:${name}:${purpose}`); disk.schema = 'old'; },
     finishInterruptedRestore: async () => {}, pageReady: yes, authReady: yes, socketReady: yes, hubReady: yes,
-    restartIdentity: async () => disk.active ? 'services' : null, recordPrevious: async () => {}, dropPrepared: () => {}, dropOlder: () => {},
+    restartIdentity: async () => disk.active ? 'services' : null, recordPrevious: async () => {}, dropOlder: () => {},
   };
   assert.equal(await runLifecycle(run, p, { verifyMs: 6_000 }), 'committed');
   assert.deepEqual(calls, ['restore:inherited:manual', 'ensureAdmin', 'resume', 'committed']);

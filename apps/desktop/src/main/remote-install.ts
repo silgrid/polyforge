@@ -70,8 +70,6 @@ export type RemoteInstallDeps = {
   notifyAihubUpgrade?(aihub: string, job: AihubUpgradeJob | null): void;
   login?: LoginOptions;
   native?: NativeDesktop;
-  /** The update card of this Mac's own host page, which has no SSH login (darwin-host-app.ts); undefined without a local host. */
-  localUpdate?(...args: Parameters<NativeRemoteBridge['update']>): Promise<Awaited<ReturnType<NativeRemoteBridge['update']>> | undefined>;
 };
 
 /** After the session's open succeeds: update or add the saved row, then bind the row's SSH target. A saved id only
@@ -552,13 +550,6 @@ export class RemoteInstaller {
     await remote.clearIntent();
   }
 
-  /** The update card of this Mac's own host page; every other host's page asks its host. */
-  async nativeUpdate(hostId: string | undefined, action: unknown): Promise<SshResult<{ prepared?: NativePrepared | null; progress?: NativeProgress | null }>> {
-    if (hostId !== LOCAL_ID || action !== 'check' && action !== 'start' && action !== 'poll') return failure('not-found');
-    try { return await this.deps.localUpdate?.(action) ?? failure('not-found'); }
-    catch (error) { return nativeFailure(error, 'localUpdate'); }
-  }
-
   /** The shared AIHubs' saved SSH targets, by AIHub address. */
   async aihubTargets(): Promise<Record<string, SshTarget>> {
     return (await this.sshStore()).aihubTargets();
@@ -723,7 +714,6 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
     return core.nativeAction(owner, id, action, notify(this.sender, NATIVE_REMOTE_IPC.checkProgress));
   });
   // Any host page acts on its own saved host only; the main process maps the page to the host.
-  handle(NATIVE_REMOTE_IPC.update, false, function (_owner, action) { return core.nativeUpdate(host.sender(this)?.id, action); });
   handle(NATIVE_REMOTE_IPC.check, true, function (owner, hostId, input) {
     return typeof hostId === 'string' && host.sender(this)?.id === hostId ? core.savedHostCheck(owner, hostId, input) : failure('not-found');
   });

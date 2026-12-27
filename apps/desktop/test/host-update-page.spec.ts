@@ -1,6 +1,6 @@
 // carries: apps/desktop/src/renderer/host-update-http.ts, apps/desktop/src/renderer/NativeHostUpdateCard.tsx, apps/desktop/src/renderer/App.tsx
-// The host page's own update card: the host's update routes in a browser and in the Mac app at a remote host, the
-// app's bridge at the Mac's own host.
+// The host page's own update card asks the host's update routes: in a browser, and in the Mac app at a remote host and
+// at the Mac's own.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { candidate, fakeHostUpdate, followUpdate, interrupted, offer, openHostPage, progress, summary, unfold, updating } from './host-update-fixture.ts';
@@ -18,10 +18,10 @@ test('the page offers the new version, follows the update through the host\'s re
 test('an interrupted update shows when the page is opened, each time', async ({ page }) => {
   await fakeHostUpdate(page, { candidate, progress: interrupted() });
   await openHostPage(page);
-  await expect(summary(page)).toHaveText('更新中断，请用电脑到主机管理续跑。', slow);
+  await expect(summary(page)).toHaveText('更新中断，请在电脑上续跑。', slow);
   if (shots) await page.screenshot({ path: `${shots}/interrupted-1440.png`, animations: 'disabled' });
   await page.reload();
-  await expect(summary(page)).toHaveText('更新中断，请用电脑到主机管理续跑。', slow);
+  await expect(summary(page)).toHaveText('更新中断，请在电脑上续跑。', slow);
   await expect(offer(page)).toHaveCount(0);
 });
 
@@ -102,46 +102,31 @@ test('an update that goes back while the page follows it says so and does not re
   expect(loads).toBe(0);
 });
 
-/** The Mac app's bridge: its host list (sent by `__sendHosts`) and its own update card's calls. */
+/** The Mac app's bridge: its host list and the update calls an older host's page makes to it. */
 async function macApp(page: Page, local: boolean) {
   await page.addInitScript(local => {
     const calls: string[] = [];
-    const listed = Promise.withResolvers<void>();
     const rows = [{ id: local ? 'local' : 'r-0123456789abcdef', local, name: '主机', origin: location.origin, current: true, status: 'online' }];
     const none = async () => ({ ok: true });
-    Object.assign(window, { __updateCalls: calls, __sendHosts: listed.resolve, polyforgeClient: {
-      workstations: { list: () => listed.promise.then(() => rows), refresh: async () => rows, onChange: () => () => {}, generateKey: none, test: none,
+    Object.assign(window, { __updateCalls: calls, polyforgeClient: {
+      workstations: { list: async () => rows, refresh: async () => rows, onChange: () => () => {}, generateKey: none, test: none,
         add: none, open: none, update: none, remove: none, signInAgain: none },
-      nativeRemote: { available: async () => true, action: none, check: none, onCheckProgress: () => () => {}, onUpdateChange: () => () => {},
-        update: async (action: string) => {
-          calls.push(action);
-          return action === 'check' ? { ok: true, prepared: { version: '0.3.0-rc.7', source: { type: 'channel', channel: 'rc' } } } : { ok: true, progress: null };
-        } },
+      nativeRemote: { available: async () => true, action: none, check: none, onCheckProgress: () => () => {},
+        update: async (action: string) => { calls.push(action); return { ok: true, prepared: null, progress: null }; } },
     } });
   }, local);
 }
-const bridgeCalls = (page: Page) => page.evaluate(() => (window as unknown as { __updateCalls: string[] }).__updateCalls);
-const sendHosts = (page: Page) => page.evaluate(() => (window as unknown as { __sendHosts(): void }).__sendHosts());
 
-test('in the Mac app a remote host\'s card asks the host, and only once the host list is there', async ({ page }) => {
-  await macApp(page, false);
-  const host = await fakeHostUpdate(page, { candidate });
-  await openHostPage(page);
-  await page.waitForTimeout(500);
-  expect(host.calls).toEqual([]);
-  await sendHosts(page);
-  await expect(summary(page)).toHaveText('新版本：0.3.0-rc.6', slow);
-  expect(await bridgeCalls(page)).toEqual([]);
-});
-
-test('in the Mac app the Mac\'s own host keeps the app\'s update', async ({ page }) => {
-  await macApp(page, true);
-  const host = await fakeHostUpdate(page, { candidate });
-  await openHostPage(page);
-  await page.waitForTimeout(500);
-  expect(await bridgeCalls(page)).toEqual([]);
-  await sendHosts(page);
-  await expect(summary(page)).toHaveText('新版本：0.3.0-rc.7', slow);
-  expect(await bridgeCalls(page)).toEqual(['poll', 'check']);
-  expect(host.calls).toEqual([]);
-});
+for (const [name, local] of [['a remote host\'s card asks the host', false], ['the Mac\'s own host is asked for its update too', true]] as const) {
+  test(`in the Mac app ${name}`, async ({ page }) => {
+    await macApp(page, local);
+    const host = await fakeHostUpdate(page, { candidate });
+    await openHostPage(page);
+    await expect(summary(page)).toHaveText('新版本：0.3.0-rc.6', slow);
+    if (shots && local) await page.screenshot({ path: `${shots}/mac-own-host-1440.png`, animations: 'disabled' });
+    await offer(page).getByRole('button', { name: '更新', exact: true }).click();
+    await expect(summary(page)).toHaveText('正在下载 45%', slow);
+    expect(host.calls.filter(call => call.startsWith('POST'))).toEqual(['POST /api/host/update']);
+    expect(await page.evaluate(() => (window as unknown as { __updateCalls: string[] }).__updateCalls)).toEqual([]);
+  });
+}
