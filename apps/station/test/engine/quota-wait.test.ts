@@ -132,6 +132,24 @@ test('a held step and a held butler show when they go on', T, async t => {
   assert.deepEqual(await h.said(), { status: 'running', card: undefined, show: undefined, page: {} });
 });
 
+test("a step woken before its round counts from there what it waits, not what it had waited", T, async t => {
+  const h = await host(t);
+  h.limit(signIn, h.reset);
+  const { session } = await h.c.tools.wake({ wi, step: 'build', from: 'review' }) as { session: string };
+  await h.held(session);
+  const waited = async () => (await h.api(`/api/polyforge/runs/${wi}?hub=${hub}&project=${project}`)).members.quota.build.heldMs / 60_000;
+  h.pass(40 * 60_000);
+  assert.ok(await waited() >= 40);
+  assert.equal(await h.step('build'), session);
+  await h.until('the refusal of its round', () => h.prompts(session).length === 2 && h.idle(session));
+  await h.held(session);
+  const start = await waited();
+  assert.ok(start >= 0 && start < 1, String(start));
+  h.pass(10 * 60_000);
+  const later = await waited();
+  assert.ok(later >= 10 && later < 11, String(later));
+});
+
 test('a step that is done stays while the butler or another step it may hear from waits for its allowance', T, async t => {
   const h = await host(t);
   await h.say(h.butler(), 'hold');

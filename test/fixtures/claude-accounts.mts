@@ -15,7 +15,7 @@ export type ClaudeRow = { event: 'start' | 'prompt' | 'closing' | 'exit'; kind: 
 
 export const gateway = 'token for https://gateway.example.com';
 
-/** Keeps each timer of 20 minutes and more for the test to fire by when it is due, and moves the clock on at its word. */
+/** Keeps each timer of 20 minutes and more for the test to fire, which moves the clock to when it is due, or on at its word. */
 export function handClock(t: TestContext) {
   const timer = globalThis.setTimeout, now = Date.now, long: { due: number; run(): void }[] = [];
   let ahead = 0;
@@ -30,6 +30,7 @@ export function handClock(t: TestContext) {
     fire(due: number) {
       const found = long.findLast(entry => Math.abs(entry.due - due) < 5_000);
       if (!found) throw new Error(`No timer due at ${new Date(due).toISOString()}`);
+      ahead += Math.max(0, due - Date.now());
       found.run();
     },
   };

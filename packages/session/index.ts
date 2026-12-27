@@ -286,7 +286,12 @@ export function sessions(options: SessionOptions) {
   function hold(id: string, resetsAt: number) {
     clearTimeout(holds.get(id)?.timer);
     const until = live.get(id)?.leavesAccount ? Date.now() : resetsAt + resetSlackMs;
-    holds.set(id, { until, timer: setTimeout(() => goOn(id), until - Date.now()) });
+    // One timer spans at most 2^31 - 1 ms; a longer wait takes several.
+    const arm = () => setTimeout(() => {
+      if (Date.now() >= until) goOn(id);
+      else holds.get(id)!.timer = arm();
+    }, Math.min(until - Date.now(), 2 ** 31 - 1));
+    holds.set(id, { until, timer: arm() });
     watches.get(id)?.hold();
     options.publish?.(`session/${id}`, 'step.quota_wait', { id, until: new Date(until).toISOString() });
   }
@@ -302,8 +307,7 @@ export function sessions(options: SessionOptions) {
     const held = holds.get(id);
     if (!held) return;
     held.due = true;
-    try { void admitWith({ id, text: goOnText, source: 'workflow-system' }, rounds.get(id)?.internal === true); }
-    catch { void close(id); }
+    void admitWith({ id, text: goOnText, source: 'workflow-system' }, rounds.get(id)?.internal === true);
   }
   function clearWatch(id: string) {
     watches.get(id)?.close();

@@ -84,13 +84,14 @@ test("a held butler's turn does not fail", T, async t => {
   assert.equal(turn.over, 'done');
   assert.deepEqual(h.prompts(), [['wake', asDefault], [goOn, asDefault]]);
   // Ended by the host, it is over without a word to the account.
-  h.limit(asDefault, h.reset + 1000);
+  const next = h.reset + 86_400_000;
+  h.limit(asDefault, next);
   const parked = h.turn(id, 'again');
-  await h.held(id, h.reset + 61_000);
+  await h.held(id, next + 60_000);
   h.service.endQuotaWait(id);
   await parked.done;
   assert.equal(parked.over, 'done');
-  h.fire(h.reset + 61_000);
+  h.fire(next + 60_000);
   await delay(200);
   assert.equal(h.prompts().length, 3);
 });
@@ -171,6 +172,26 @@ test('a refusal that names no new reset ends the step', T, async t => {
   await h.until('the end', () => h.ended().length === 1);
   assert.deepEqual(h.ended(), ['rate_limited']);
   assert.equal(h.service.quotaUntil(id), undefined);
+  assert.equal(h.prompts().length, 2);
+});
+
+test('a reset weeks away is waited for in full, with no request before it', T, async t => {
+  const h = host(t);
+  await h.use('default');
+  const reset = h.reset + 30 * 86_400_000;
+  h.limit(asDefault, reset);
+  const id = await h.open('step');
+  const turn = h.turn(id, 'brief');
+  await h.held(id, reset + 60_000);
+  h.fire(Date.now() + 2 ** 31 - 1);
+  await delay(200);
+  assert.equal(h.prompts().length, 1);
+  assert.equal(h.service.quotaUntil(id), reset + 60_000);
+  assert.deepEqual(h.waits(), [iso(reset + 60_000)]);
+  h.lift();
+  h.fire(reset + 60_000);
+  await turn.done;
+  assert.equal(turn.over, 'done');
   assert.equal(h.prompts().length, 2);
 });
 

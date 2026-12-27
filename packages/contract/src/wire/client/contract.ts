@@ -237,7 +237,7 @@ export type JobDetail = {
  * Where a run's members get their letters: each step's mailbox id and its ticket butler's. `woken`: the steps a letter
  * woke outside their round, `live` while at work. `quota`: the live steps, and the ticket butler as `butler`, that wait
  * for an account's allowance or did — `until` (ISO) when the host has one go on, only while it waits; `heldMs` how long
- * a step has waited in all, which its time and budget leave out.
+ * a step has waited in this round, which its time and budget leave out.
  */
 export type RunMembers = {
   agents: Record<string, string>; butler: string; woken: Record<string, { session: string; live: boolean; model?: string }>;

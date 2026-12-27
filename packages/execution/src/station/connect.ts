@@ -238,7 +238,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     const woken = Object.entries(guard.members(run.wi).woken).flatMap(([step, { live, session }]) => live ? [{ step, session }] : []);
     const butler = { step: 'butler', session: projects.rowFor(run.lane.project, run.wi)?.view().sessionId };
     return Object.fromEntries([{ step: run.step, session: run.session }, ...woken, butler].flatMap(({ step, session = '' }) => {
-      const until = sessions.quotaUntil(session), heldMs = sessions.heldMs(session);
+      const until = sessions.quotaUntil(session), heldMs = session === run.session ? guard.heldMs(run.wi) : sessions.heldMs(session);
       return until || heldMs ? [[step, { ...(until && { until: new Date(until).toISOString() }), heldMs }]] : [];
     }));
   }
