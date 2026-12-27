@@ -605,7 +605,9 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
 
   /** A wake's line: what woke the turn, how it ended, what it started and how many calls it made. */
   function wakeLine(list: Row[]) {
-    const notices = list.flatMap(({ notice, compaction, error }) => notice && !compaction && !error ? [notice] : []);
+    // The page begins inside it: how many calls it made is not known yet.
+    const woken = list[0] === rows[0] ? history.wake : undefined;
+    const notices = [...(woken ? [woken] : []), ...list.flatMap(({ notice, compaction, error }) => notice && !compaction && !error ? [notice] : [])];
     const noted = notices.filter(notice => notice.source !== 'wake');
     const causes = noted.map((notice): WakeCause => {
       const work = parseNotice(notice.text);
@@ -623,11 +625,11 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
     const started = calls.filter(run => launches(run) && run.status === 'success' && !over(run))
       .map(run => argText(run.args, 'description') ?? oneLine(argText(run.args, 'command') ?? run.name, 40));
     const { title, state, rest } = wakeLabel({ causes: causes.length || !notices.length ? causes : [{ title: '后台唤醒' }], started,
-      tools: calls.length });
+      tools: woken ? 0 : calls.length });
     return <span className="session-wake-label"><span>{title}</span><span>{state}</span><span>{rest}</span></span>;
   }
 
-  const turns = layoutTurns(rows, { running, interrupted, runtimeModel });
+  const turns = layoutTurns(rows, { running, interrupted, runtimeModel, inWake: history.wake !== undefined });
   const nodes = turns.flatMap((turn, index) => {
     const anchor = turn.kind === 'flat' ? (isAnchor(turn.rows[0]) ? turn.rows[0] : undefined) : turn.anchor;
     // The reply still streaming comes last: it is the last turn's.

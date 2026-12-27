@@ -336,7 +336,10 @@ export class PageClient {
     });
     const cursor = validId(context.oldestEntryId) ? context.oldestEntryId : undefined;
     if (before && context.hasMore === true && (!cursor || cursor === before)) throw new Error('主机未推进历史分页。');
+    const woken = record(context.wake);
+    const wake = validId(woken.entryId) ? historyNotice(woken.message, woken.entryId) : undefined;
     return { messages, tools, ...(notices.length ? { notices } : {}), entryIds: entryIds.filter(validId), hasMore: context.hasMore === true, before: cursor,
+      ...(wake && { wake }),
       ...(response.turns !== undefined && { turns: response.turns as HistoryTurn[] }) };
   }
 

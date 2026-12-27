@@ -37,11 +37,16 @@ function reference(rows: Row[], tail: number, before?: string) {
     const tool = row.tool as { toolKey: string; ended?: boolean } | undefined;
     if (tool?.ended && tools.has(tool.toolKey)) tools.set(tool.toolKey, tool);
   }
+  const opens = (row?: Row) => { const { role, source } = (row?.message ?? {}) as { role?: string; source?: string };
+    return role === 'user' || (role === 'notice' && source !== 'compaction' && source !== 'error'); };
+  const wake = opens(page[0]) ? undefined : rows.slice(0, start).findLast(opens);
+  const woken = wake && (wake.message as { role: string }).role === 'notice';
   return {
     messages: page.map(row => row.message
       ? { ...row.message as object, ...(row.at ? { timestamp: row.at } : {}), ...(row.requestId ? { requestId: row.requestId } : {}) }
       : tools.get((row.tool as { toolKey: string }).toolKey)),
     entryIds: page.map(row => row.id), hasMore: start > 0, oldestEntryId: page[0]?.id,
+    ...(woken && { wake: { entryId: wake.id, message: wake.message } }),
   };
 }
 
@@ -195,4 +200,25 @@ test('a sub-agent\'s saved card is its latest ended row, else its latest row', a
   await writeFile(file, [agent('a', 'running', false), agent('c', 'running', false)].map(line).join(''));
   assert.equal(store.agentTool(id, 'agent-1')?.toolKey, 'k-c');
   assert.equal(store.agentTool(id, 'absent'), undefined);
+});
+
+test('a page that begins inside a wake names the notice that woke it; one a message of the user or the notice itself opens names none', async t => {
+  const { store, id, file } = await fixture(t);
+  const notice = (row: string, source: string): Row => ({ id: row, message: { role: 'notice', source, content: [{ type: 'text', text: `${source} ${row}` }] } });
+  const calls = (name: string, count: number) => Array.from({ length: count }, (_, n) => call(`${name}-${n}`, `key-${name}-${n}`, { output: 'ok' }));
+  // A message that spells a notice's bytes is no notice.
+  const rows = [say('u1', 'user', '说起 "message":{"role":"notice" 的话'), ...calls('a', 4), notice('w1', 'subagent'), ...calls('b', 4),
+    notice('c1', 'compaction'), ...calls('c', 4), notice('e1', 'error'), ...calls('d', 4), say('u2', 'user', '下一句'), ...calls('e', 4),
+    notice('k1', 'account'), ...calls('f', 4)];
+  await writeFile(file, rows.map(line).join(''));
+  const wakeOf = (before: string | undefined, tail: number) => store.history(id, tail, before).wake?.entryId;
+  // Inside it, past a compaction, on the compaction, past a failure and on the failure.
+  assert.deepEqual([wakeOf('b-3', 2), wakeOf('c-3', 2), wakeOf('c-0', 1), wakeOf('d-3', 2), wakeOf('d-0', 1)], Array(5).fill('w1'));
+  // The notice first, the user's first round, the user's later one, its message first, an account's notice before and first, the whole session.
+  assert.deepEqual([wakeOf('b-0', 1), wakeOf('a-3', 2), wakeOf('e-3', 2), wakeOf('e-0', 1), wakeOf(undefined, 2), wakeOf(undefined, 5), wakeOf(undefined, 200)],
+    Array(7).fill(undefined));
+  assert.deepEqual(store.history(id, 1, 'b-3').wake, { entryId: 'w1', message: rows.find(row => row.id === 'w1')!.message });
+  // Read back to a given row.
+  assert.equal(store.history(id, 1, 'c-3', 'b-1').wake?.entryId, 'w1');
+  assert.equal(store.history(id, 1, 'c-3', 'a-1').wake, undefined);
 });

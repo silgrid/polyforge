@@ -65,3 +65,28 @@ test('a gap the host cannot fill while the turn runs a tool drops the stale half
   // The turn still runs its call.
   await expect(pane.getByRole('button', { name: '停止', exact: true })).toBeVisible();
 });
+
+test('a call that ran before a gap the host cannot fill is named again as what the turn waits for', async ({ page }) => {
+  test.setTimeout(90_000);
+  const { id } = await control(page, 'session', { name: '长命令' }) as { id: string };
+  await page.goto(`${base}/app/`);
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密钥').fill('conn-fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await page.getByRole('button', { name: /^长命令/ }).first().click();
+  const pane = page.locator('.conversation-pane[data-selected="true"]');
+  await pane.getByRole('textbox', { name: '消息', exact: true }).fill('hold 长命令');
+  await pane.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(pane.getByText('hold 长命令', { exact: true })).toBeVisible();
+  await control(page, 'event', { id, event: { type: 'tool_execution_start', toolCallId: 'call-long', toolName: 'bash', args: { command: 'npm test' } } });
+  const working = pane.locator('.session-working');
+  await expect(working).toContainText('正在运行：npm test');
+  await control(page, 'network', { offline: true });
+  await control(page, 'flood', { id, count: 2100 });
+  const before = (await hostLog(page)).length;
+  await control(page, 'network', { offline: false });
+  await expect.poll(async () => (await hostLog(page)).slice(before).some(row => row.method === 'GET' && row.url.startsWith(`/api/sessions/${id}`)),
+    { timeout: 30_000 }).toBe(true);
+  await expect(working).toContainText('正在运行：npm test', { timeout: 15_000 });
+  await expect(pane.locator('details.session-tool[data-state="running"]')).toHaveCount(1);
+});
