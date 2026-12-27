@@ -1,11 +1,13 @@
-// carries: packages/ui/src/session/SessionMessage.tsx, packages/ui/src/kit/model-controls.tsx, packages/ui/src/session/session-view.css, packages/ui/src/kit/model-controls.css
+// carries: packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/TicketInput.tsx, packages/ui/src/kit/model-controls.tsx, packages/ui/src/session/session-view.css, packages/ui/src/kit/model-controls.css
 // On a phone (actions-chips.ts), picker geometry, quiet row height and hidden button hit position run at each width, in the
 // browser (no rule here depends on an app's shell): a message's actions are hidden as on the desktop; a tap on the message shows
 // them, a second tap or a tap elsewhere hides them, keyboard focus still shows them. A time within ten minutes of the
 // last one shown is quiet: its row takes no line at rest and the tap shows it. The pickers carry no chevron.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { actions, body, buttons, checkPicker, expectKeyboardReach, expectShown, expectTimes, openNewSession, openThread } from './actions-chips.ts';
+import { actions, body, buttons, checkPicker, expectKeyboardReach, expectShown, expectTimes, layout, message, openButler, openNewSession, openThread,
+  shot } from './actions-chips.ts';
+import { conversation, steps } from './run-world.ts';
 
 // The meta row's start, clear of its buttons (the state, 总结).
 const elsewhere = (page: Page) => ({ tap: () => page.locator('.session-meta').tap({ position: { x: 4, y: 4 } }) });
@@ -80,6 +82,38 @@ test('browser: the hidden action\'s position takes a finger, not a tap on its bu
   await page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2);
   await expectShown(page, '第一问', true);
   expect(forks).toEqual([]);
+});
+
+test('browser: a butler\'s input shows its actions under its card on a tap and takes no line before @phone-390-only', async ({ page }, info) => {
+  await openButler(page);
+  const butler = conversation(page), mine = '审查还要多久？', system = '交接完成。';
+  const said = [system, '核对过交接，派审查。', '缺一条测试，已退回。', '收到，已退回构建。', mine, '大约十分钟。'];
+  const resting = async (...values: string[]) => {
+    for (const value of values) {
+      await expectShown(butler, value, false, true);
+      expect((await actions(butler, value).boundingBox())?.height ?? 0, `${value} row`).toBe(0);
+    }
+  };
+  const under = async (value: string, who: string) => {
+    await expectShown(butler, value, true);
+    await expect(message(butler, value).locator('.session-input-who')).toHaveText(new RegExp(`^${who}.*\\d\\d:\\d\\d$`));
+    const { sender, card, actions: row } = await layout(message(butler, value));
+    expect(sender.bottom, 'the sender over the card').toBeLessThanOrEqual(card.top);
+    expect(row.top, 'the actions under the card').toBeGreaterThanOrEqual(card.bottom);
+  };
+  await resting(...said);
+  await shot(page, info, 'butler-idle');
+
+  await body(butler, mine).tap();
+  await expect(buttons(butler, mine)).toHaveText(['复制', '从此处编辑']);
+  await under(mine, '你');
+  await shot(page, info, 'butler-tapped');
+
+  await body(butler, system).tap();
+  await under(system, '系统');
+  await resting(...said.slice(1));
+  await steps(page).tap({ position: { x: 1, y: 1 } });
+  await resting(...said);
 });
 
 test('browser: the Harness, model and Effort pickers are text without a chevron', async ({ page, request }) => {
