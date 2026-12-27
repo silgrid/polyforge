@@ -35,7 +35,7 @@ const settingsCall = client(sceneRequest);
 
 function settingsRecord(value: unknown): ProjectSettingsRecord {
   const row = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
-  if (!row || !row.settings || typeof row.settings !== 'object' || Array.isArray(row.settings)) throw new Error('主机未返回项目设置。');
+  if (!row) throw new Error('主机未返回项目设置。');
   const { settings_rev, file } = row as ProjectSettingsRecord;
   if (typeof settings_rev !== 'string') throw new Error('主机未返回项目设置的版本。');
   const problems = settingsProblems(row.settings);

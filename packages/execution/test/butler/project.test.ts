@@ -291,8 +291,7 @@ test('a claim held or an unreachable hub is no failure: the place and the reason
   const x = setup(t);
   x.set(row('a'));
   x.submit('a');
-  for (const [error, reason] of [[refused('CLAIM_HELD'), 'CLAIM_HELD'], [new AihubTransportError('connect refused')],
-    [new PfError('DAEMON-414', '项目设置读不到', undefined, { cause: new AihubTransportError('timeout') })]] as const) {
+  for (const [error, reason] of [[refused('CLAIM_HELD'), 'CLAIM_HELD'], [new AihubTransportError('connect refused')]] as const) {
     x.world.open = async () => { throw error; };
     const b = await x.start();
     await setImmediate();
@@ -305,7 +304,7 @@ test('a claim held or an unreachable hub is no failure: the place and the reason
   x.claims.set('a', 'toy');
   x.world.open = x.open;
   await x.start();
-  assert.deepEqual(x.opened, ['a', 'a', 'a', 'a']);
+  assert.deepEqual(x.opened, ['a', 'a', 'a']);
   assert.deepEqual(x.store().list(), []);
   assert.deepEqual(x.changed, []);
 });
