@@ -43,7 +43,7 @@ export type ToolInputs = {
   '/run/show': Ticket;
   '/run/check': Ticket & { step: string };
   '/run/evidence': Ticket & { step?: string; label?: string; head?: string };
-  '/run/decide': Ticket & Omit<Decision, 'kind' | 'released'> & { expect: Expect; question?: string };
+  '/run/decide': Ticket & Omit<Decision, 'kind' | 'released' | 'asked'> & { expect: Expect; question?: string };
   '/run/stop': Ticket;
   '/run/sync': Ticket & { continue?: boolean };
   '/run/publish': Ticket;
@@ -89,7 +89,7 @@ export function runTools(options: ToolOptions) {
       if (latest) decision.evidence = [latest.id];
     }
     try {
-      const run = await guard.apply(wi, { ...decision, kind: 'decision' }, expect);
+      const run = await guard.apply(wi, { ...decision, kind: 'decision', ...(question !== undefined && { asked: true }) }, expect);
       // The park and its question are one operation: exactly one owner message per recorded park.
       if (question !== undefined) {
         if (!options.mailbox) throw new Error('Mailbox service unavailable');
