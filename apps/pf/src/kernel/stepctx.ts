@@ -71,8 +71,9 @@ export function butlerRefusal(cmd: Command, args: readonly string[], env: Env): 
   if (!isButler(env)) return null;
   if (!trim(env.PF_BUTLER_TOKEN)) return new PfError(ERROR_CODES.ErrDaemonForbidden, 'missing station token for the butler');
   const action = args.find((a) => !a.startsWith('-')) ?? '';
-  if (cmd.name !== 'aihub' && !(cmd.name === 'file' && action === 'release')) return null;
-  const what = cmd.name === 'aihub' ? cmd.name : `${cmd.name} ${action}`;
+  const release = cmd.name === 'file' && action === 'release';
+  if (cmd.name !== 'aihub' && cmd.name !== 'feedback' && !release) return null;
+  const what = release ? 'file release' : cmd.name;
   return new PfError(ERROR_CODES.ErrDaemonForbidden, `pf ${what} refused to the butler (${ActorEnv}=${ActorButler}): it is a person's to run — ask the owner`);
 }
 

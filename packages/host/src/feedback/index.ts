@@ -1,11 +1,12 @@
 // feedback — a report for the harness maintainers as a public GitHub issue: the draft the user reviews, its secret
 // scan, and the prefilled new-issue link the user opens and submits with their own GitHub account. `pf feedback`, the
-// page's 反馈 and the routing skill all use this module, so a report is shaped and checked one way. Nothing here
-// touches the network or the disk: the user's browser is the only sender.
+// page's 反馈 and the polyforge-feedback skill all use this module, so a report is shaped and checked one way. Nothing
+// here touches the network or the disk: the user's browser sends the report, or gh does (verbs/feedback/ops.ts).
 
 import { PATTERNS } from '@polyforge/kernel';
 
 /** Where issues are filed, and the signed-in user's own issues there. */
+export const ISSUE_REPO = 'github.com/silgrid/polyforge';
 export const ISSUE_NEW_URL = 'https://github.com/silgrid/polyforge/issues/new';
 export const MY_ISSUES_URL = 'https://github.com/silgrid/polyforge/issues?q=is%3Aissue+author%3A%40me';
 

@@ -1,4 +1,4 @@
-// carries: packages/session/src/session-skills.ts, skills/lane-authoring/SKILL.md, skills/ticket-talk/SKILL.md
+// carries: packages/session/src/session-skills.ts, skills/lane-authoring/SKILL.md, skills/ticket-talk/SKILL.md, skills/polyforge-feedback/SKILL.md, skills/polyforge/SKILL.md
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, readFile, readlink, readdir, rm, symlink, writeFile } from 'node:fs/promises';
@@ -223,18 +223,40 @@ test('Antigravity skills are linked under ~/.agents/skills beside Claude and Pi'
   assert.equal(await readlink(agy), skill);
 });
 
-test('the ticket-talk skill is linked for Claude, Pi and Antigravity at their user-level skill directories', async t => {
+for (const name of ['ticket-talk', 'polyforge-feedback']) test(`the ${name} skill is linked for Claude, Pi and Antigravity at their user-level skill directories`, async t => {
   const { home, release } = await setup(t);
   const skill = await release('talk');
-  const dir = join(skill, '..', 'ticket-talk');
+  const dir = join(skill, '..', name);
   await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, 'SKILL.md'), '---\nname: ticket-talk\ndescription: fixture\n---\n');
+  await writeFile(join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: fixture\n---\n`);
   await linkSessionSkills({ skill, home });
   for (const base of ['.claude/skills', '.pi/agent/skills', '.agents/skills']) {
-    const target = join(home, base, 'ticket-talk');
+    const target = join(home, base, name);
     assert.equal(await readlink(target), dir);
-    assert.match(await readFile(join(target, 'SKILL.md'), 'utf8'), /^---\nname: ticket-talk\ndescription: .+\n---\n/);
+    assert.match(await readFile(join(target, 'SKILL.md'), 'utf8'), new RegExp(`^---\\nname: ${name}\\ndescription: .+\\n---\\n`));
   }
+});
+
+test('feedback has one skill, and it submits only after showing the report', async () => {
+  const skills = fileURLToPath(new URL('../../../skills/', import.meta.url));
+  const read = (rel: string) => readFile(join(skills, rel), 'utf8');
+  const description = (text: string) => /^description: (.+)$/m.exec(text)![1];
+
+  const routing = await read('polyforge/SKILL.md');
+  assert.doesNotMatch(description(routing), /feedback/);
+  assert.match(routing, /`skills\/polyforge-feedback\/SKILL\.md`/);
+  assert.equal(existsSync(join(skills, 'polyforge', 'verbs', 'feedback.md')), false);
+  for (const file of await readdir(skills, { recursive: true })) {
+    if (file.endsWith('.md')) assert.ok(!(await read(file)).includes('verbs/feedback.md'), `${file} names the removed verbs/feedback.md`);
+  }
+
+  const skill = await read('polyforge-feedback/SKILL.md');
+  assert.ok(description(skill).length <= 1024);
+  for (const words of ['帮我反馈一下', '不触发：用户自己项目']) assert.ok(description(skill).includes(words), words);
+  const submits = [...skill.matchAll(/pf feedback issue [^`\n]*--submit/g)];
+  assert.equal(submits.length, 1);
+  const shown = skill.search(/^## .*给用户看/m);
+  assert.ok(shown > 0 && shown < submits[0].index, 'the submit command comes after 给用户看');
 });
 
 test('every skill under skills/ is listed in the runtime, packaging, build, release and test-fixture lists', async () => {

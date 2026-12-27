@@ -786,7 +786,7 @@ HEAD` (`--include code`) are left out unless asked for. The user fills
 `summary` (what happened) and `expected`, deletes items or sets their
 `keep` to false.
 
-`pf feedback issue --from FILE|-` checks the reviewed draft — a
+`pf feedback issue --from FILE|- [--submit]` checks the reviewed draft — a
 secret-shaped text refuses `CORE-422` naming the item (`items.<id>`), a
 draft without a summary or with a body over the 65536 characters GitHub
 takes refuses `CORE-400` — and prints a link to a prefilled new issue on
@@ -797,13 +797,24 @@ code, the versions and each kept item in a fence. A body whose encoding
 passes 6000 characters is cut after the last whole line that fits and
 ends with an HTML comment marking where the rest goes; the rest is
 printed below the link, to paste there. `--json` answers `{title, url,
-rest}`. Nothing is stored or sent: the user opens the link and submits it
-with their own GitHub account. A screenshot can be pasted on the GitHub
-page. The user's own issues are listed at the address the help prints
-(`…/issues?q=is:issue author:@me`); pf keeps no record of a report.
+rest}`. Without `--submit` nothing is stored or sent: the user opens the
+link and submits it with their own GitHub account. A screenshot can be
+pasted on the GitHub page. The user's own issues are listed at the address
+the help prints (`…/issues?q=is:issue author:@me`); pf keeps no record of
+a report.
 
-`pf feedback` is refused inside a workflow step and a task agent (the
-kernel's step and task guards, before any work).
+`--submit` files the same report, whole, once those checks pass: it runs
+`gh issue create` with the login the host page's Git 与 GitHub uses
+(`~/.local/bin/gh` first) and prints `Submitted: <issue link>`; `--json`
+answers `{title, url, rest: "", submitted: true}`. When `gh` is missing,
+not signed in, fails or does not answer in 30 s, it prints `Not submitted:
+<gh's first error line>` and then the prefilled link as without the flag,
+and exits 0; `--json` answers `{title, url, rest, submitted: false,
+reason}`. The `polyforge-feedback` skill runs it only after the user read
+the report and agreed.
+
+`pf feedback` is refused inside a workflow step and a task agent and to a
+ticket butler (the kernel's guards, before any work).
 
 ## `pf fleet live` — the fleet as AIHub sees it
 
