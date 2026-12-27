@@ -428,9 +428,13 @@ host](#moving-from-a-linux-container-host).
 
 ## Upgrade the Mac app or a host
 
-- **The Mac app** updates through its **Check for Updates…** menu item, or
-  the install line again ([getting started](getting-started.md)).
-- **The local host on a Mac** updates from the app's menu bar item.
+- **The Mac app** updates itself: choose **Check for Updates…** in its menu,
+  then **更新**. It downloads the new version, quits, takes its place and
+  opens again. The install line works too
+  ([getting started](getting-started.md)).
+- **The local host on a Mac** is upgraded from its own page, on the Mac or a
+  phone. The app's menu bar item can still do it for now. If the upgrade is
+  interrupted, the Mac app goes on with it by itself.
 - **A Linux native host** is upgraded from its own page, on a computer or a
   phone, or from the desktop app, which also rolls it back:
   [Linux native host operations](#linux-native-host-operations).
