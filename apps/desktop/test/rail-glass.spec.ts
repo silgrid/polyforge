@@ -60,7 +60,7 @@ async function sides(page: Page) {
 /** The sidebar is see-through, and nothing beside it: not the 5px gap, the toolbar or the page. */
 const expectGlass = (page: Page) => expect(async () => {
   const { rail, rest } = await alphas(page, await sides(page));
-  expect([rail < 80, rest]).toEqual([true, 255]);
+  expect([rail, rest]).toEqual([0, 255]);
 }).toPass(slow);
 
 /** What is behind the window: a colourful wallpaper, blurred, or a large black or white window. */
@@ -71,7 +71,7 @@ const desktops = {
   black: '#000',
   white: '#fff',
 };
-/** That desktop, for the eye to judge contrast on, under the colour the system's sidebar material has in each scheme. */
+/** That desktop, for the eye to judge contrast on, under the colour the window's under-window material has in each scheme; the sidebar adds no colour of its own. */
 const desktop = (page: Page, behind: keyof typeof desktops) => sheet(page, `
   html { --material: rgb(246 246 248 / .66); background: linear-gradient(var(--material), var(--material)), ${desktops[behind]} !important; }
   html[data-theme='dark'] { --material: rgb(30 30 33 / .68); }`);
@@ -81,6 +81,7 @@ test('a page whose app has glassRail asks once and is see-through behind its sid
   await openHostPage(page);
   await expect(html(page)).toHaveAttribute('data-glass', '');
   await expectGlass(page);
+  expect(await page.locator('.shell-rail').evaluate(element => getComputedStyle(element).backgroundImage)).not.toBe('none');
   const gap = page.locator('.shell-resize-left');
   expect((await gap.boundingBox())!.width).toBe(5);
   await page.getByRole('button', { name: '收起侧栏', exact: true }).click();

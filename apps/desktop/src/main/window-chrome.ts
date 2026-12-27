@@ -71,7 +71,7 @@ export function windowOptions(platform: string, dark: boolean, title: string = W
     ...options, titleBarStyle: 'hiddenInset', trafficLightPosition: { ...TRAFFIC_LIGHT_POSITION },
     // Electron makes the window's surface see-through only when it is made with a material; host-stage.ts turns it off and
     // on from there. 'active': the same look while the window is in the background.
-    vibrancy: 'sidebar', visualEffectState: 'active',
+    vibrancy: 'under-window', visualEffectState: 'active',
   };
 }
 
