@@ -15,7 +15,6 @@ import { usePhone } from '../kit/mobile-shell.ts';
 import { usePoll } from '../kit/poll.ts';
 import { useNow } from '../kit/session-time.ts';
 import { call } from '../kit/transport.ts';
-import { useUnsentDraft } from '../kit/unsent-draft.ts';
 import { clipToPanes } from './SessionPopover.tsx';
 import { WorktreePanel } from './SubagentWorktree.tsx';
 import './session-running-detail.css';
@@ -206,6 +205,15 @@ const promptsWith = (transcript: BackgroundTranscript | undefined, text: string)
  * agent's prompts; `failed` (refused, `error` says why) or `unknown` (the answer was lost) keep its text there.
  */
 type SentSteer = { id: number; text: string; state: 'sending' | 'queued' | 'delivered' | 'failed' | 'unknown'; seen: number; error?: string };
+/** What a sub-agent's 插话 box holds, kept in the session's `ComposerState`. */
+export type Steering = { draft: string; sent: readonly SentSteer[];
+  /** It goes through the main session (转话), which passes it on to an ended sub-agent too. */
+  relayed?: true };
+export const noSteering: Steering = { draft: '', sent: [] };
+type UpdateSteering = (update: (current: Steering) => Steering) => void;
+/** A steer that did not go, or may not have, has its words in the list alone. */
+export const unsentSteering = ({ draft, sent }: Steering) =>
+  Boolean(draft.trim()) || sent.some(item => item.state === 'failed' || item.state === 'unknown');
 const steerStateLabel = { sending: '正在发送…', queued: '已排队', delivered: '已送达', failed: '未送达', unknown: '结果未知' } as const;
 const steerLimit = 8 * 1024;
 
@@ -218,26 +226,24 @@ const steerLimit = 8 * 1024;
  * reads as 「已送达」 if it shows up in the session after all. Enter sends, Shift+Enter breaks the line. The box is the
  * panel's foot for any sub-agent, as pi-web's: one that takes no steer has it disabled, with why.
  */
-function SteerBox({ send, transcript, reason, hint = '当前这一步（含正在运行的命令）结束后送达，不会打断它' }: {
+function SteerBox({ held: { draft, sent }, update, send, transcript, reason, hint = '当前这一步（含正在运行的命令）结束后送达，不会打断它' }: {
+  held: Steering; update: UpdateSteering;
   send: (message: string) => Promise<void>; transcript?: BackgroundTranscript;
   /** Why nothing can be sent now: the box shows it and stays disabled. */
   reason?: string;
   /** How a sent text reaches the agent, on 发送. */
   hint?: string;
 }) {
-  const [draft, setDraft] = useState('');
   const phone = usePhone();
-  const [sent, setSent] = useState<SentSteer[]>([]);
-  // A steer that did not go, or may not have, has its words in the list alone.
-  useUnsentDraft('插话', Boolean(draft.trim()) || sent.some(item => item.state === 'failed' || item.state === 'unknown'));
-  const nextId = useRef(0);
+  const setDraft = (next: (draft: string) => string) => update(current => ({ ...current, draft: next(current.draft) }));
+  const setSent = (next: (items: readonly SentSteer[]) => readonly SentSteer[]) => update(current => ({ ...current, sent: next(current.sent) }));
   const latest = useRef(transcript);
   useLayoutEffect(() => { latest.current = transcript; });
 
   useEffect(() => {
     const arrived = (item: SentSteer) => (item.state === 'queued' || item.state === 'unknown') && promptsWith(transcript, item.text) > item.seen;
-    setSent(items => items.some(arrived) ? items.map(item => arrived(item) ? { ...item, state: 'delivered', error: undefined } : item) : items);
-  }, [transcript]);
+    if (sent.some(arrived)) setSent(items => items.map(item => arrived(item) ? { ...item, state: 'delivered', error: undefined } : item));
+  }, [transcript]); // eslint-disable-line react-hooks/exhaustive-deps -- Each read of the transcript is judged once.
 
   const text = draft.trim();
   const tooLong = new TextEncoder().encode(text).length > steerLimit;
@@ -255,7 +261,7 @@ function SteerBox({ send, transcript, reason, hint = '当前这一步（含正�
 
   function submit() {
     if (reason || !text || tooLong || sending) return;
-    const id = nextId.current++;
+    const id = (sent.at(-1)?.id ?? 0) + 1;
     // Kept: the three latest, and every one that still needs the reader.
     setSent(items => [...items, { id, text, state: 'sending' as const, seen: promptsWith(latest.current, text) }]
       .filter((item, index, all) => index >= all.length - 3 || item.state === 'failed' || item.state === 'unknown'));
@@ -280,7 +286,7 @@ function SteerBox({ send, transcript, reason, hint = '当前这一步（含正�
     <div className="session-composer-box">
       <div className="session-input-row">
         <textarea ref={continueMarkdownLists} aria-label="插话内容" rows={1} value={draft} disabled={Boolean(reason)}
-          placeholder="给子 Agent 补充说明…" onChange={event => setDraft(event.target.value)} onKeyDown={event => {
+          placeholder="给子 Agent 补充说明…" onChange={event => { const { value } = event.target; setDraft(() => value); }} onKeyDown={event => {
             // On a phone Enter only breaks the line; 发送 sends.
             if (phone || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
             event.preventDefault();
@@ -395,7 +401,7 @@ function placeDetail(box: HTMLElement, list?: Element | null) {
  * drags its height (the arrow keys move it too; kept on this device). Non-modal: Esc or 「关闭」 closes it, and focus
  * returns to where it was.
  */
-export function SessionRunningDetail({ transport, connectionKey, sessionId, harness, readOnly, task, args, result, relay, onClose, onOpenCard }: {
+export function SessionRunningDetail({ transport, connectionKey, sessionId, harness, readOnly, task, args, result, relay, steering = noSteering, onSteering, onClose, onOpenCard }: {
   transport: Transport;
   connectionKey: string;
   sessionId: string;
@@ -413,6 +419,9 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
    * foreground, so the host moves it to the background before the text goes.
    */
   relay?: { send: (message: string) => string | undefined; ready: () => string | undefined; foreground?: true };
+  /** What its 插话 box holds, and the box's changes to it. */
+  steering?: Steering;
+  onSteering: UpdateSteering;
   onClose: () => void;
   /** Shows the call's card in the transcript. */
   onOpenCard?: (key: string) => void;
@@ -577,7 +586,8 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
         waiting={running ? task.waiting : undefined}
         onProfile={setProfile} onTranscript={setTranscript} />
       : <TaskLog read={before => call(transport, 'backgroundOutput', before === undefined ? target : { ...target, before })} running={running} />}
-    {agent && !readOnly && relayed && <SteerBox transcript={transcript} reason={steerReason}
+    {agent && !readOnly && relayed && <SteerBox held={steering} update={change => onSteering(current => ({ ...change(current), relayed: true }))}
+      transcript={transcript} reason={steerReason}
       hint={relay.foreground ? '先把它转到后台（转到后台后主会话不再等它的结果），再交给主会话用 SendMessage 转给它'
         : '交给主会话，由它用 SendMessage 转给这个子 Agent'}
       send={async message => {
@@ -591,7 +601,7 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
         const refused = relay.send(relayText(message));
         if (refused) throw new Error(relay.foreground ? `已转到后台，但转话没有发出：${refused}` : refused);
       }} />}
-    {agent && !readOnly && !relayed && <SteerBox transcript={transcript} reason={steerReason}
+    {agent && !readOnly && !relayed && <SteerBox held={steering} update={onSteering} transcript={transcript} reason={steerReason}
       send={message => call(transport, 'steerBackground', { ...target, message })} />}
   </section>;
 }

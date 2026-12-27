@@ -194,7 +194,7 @@ test('a task\'s drawer shows its command, status, time and log; scrolling back r
 });
 
 // A task's 停止 and 定位 sit right of its status line, the edge is thin and soft; a sub-agent's panel says 定位 too.
-test('a task panel keeps 停止 and 定位 at the right of its status line, its left edge at most 2 px', async ({ page, request }) => {
+test('a task panel keeps 停止 and 定位 at the right of its status line, its four edges alike', async ({ page, request }) => {
   await openRunning(page);
   await card(request, 2, 'bg_run', { command: 'npm run build' });
   await seed(request, { taskId: 'build-1', kind: 'bash', label: 'npm run build', status: 'running', startedAt: Date.now() - 5_000,
@@ -212,13 +212,21 @@ test('a task panel keeps 停止 and 定位 at the right of its status line, its 
   for (const button of [stop, locate]) expect(Math.abs((button.y + button.height / 2) - (status.y + status.height / 2))).toBeLessThan(6);
   expect(panel.x + panel.width - (locate.x + locate.width)).toBeLessThan(24);
   expect(stop.x).toBeLessThan(locate.x);
-  const edge = () => drawer.evaluate(node => parseFloat(getComputedStyle(node).borderInlineStartWidth));
-  expect(await edge()).toBeLessThanOrEqual(2);
+  const edges = () => drawer.evaluate(node => {
+    const style = getComputedStyle(node);
+    return ['top', 'right', 'bottom', 'left'].map(side => `${style.getPropertyValue(`border-${side}-width`)} ${style.getPropertyValue(`border-${side}-color`)}`);
+  });
+  const alike = async () => {
+    const [first, ...rest] = await edges();
+    expect(first).toMatch(/^1px /);
+    expect(rest).toEqual([first, first, first]);
+  };
+  await alike();
   // The theme menu is a press outside: it closes the panel, which opens again in the dark theme as thin.
   await chooseTheme(page, '深色');
   await expect(drawer).toHaveCount(0);
   await (await runningList(page)).getByRole('button').click();
-  expect(await edge()).toBeLessThanOrEqual(2);
+  await alike();
 });
 
 test('a panel closes on a press outside it or a Tab out of it, not on the running list, a drag, a selection or a pending stop', async ({ page, request }) => {
@@ -664,8 +672,8 @@ test('a sub-agent\'s process shows its first 25 steps and 「再显示 N 条」 
   await drawer.getByRole('button', { name: '再显示 5 条' }).click();
   await expect(calls).toHaveCount(30);
   await expect(drawer.getByRole('button', { name: /^再显示/ })).toHaveCount(0);
-  const edge = () => drawer.evaluate(node => getComputedStyle(node).borderInlineStartColor);
-  const running = await edge();
+  const edges = () => drawer.evaluate(node => ['top', 'right', 'bottom', 'left'].map(side => getComputedStyle(node).getPropertyValue(`border-${side}-color`)));
+  const running = await edges();
   await seed(request, { ...task, status: 'failed' }, { transcript: { messages } });
   await expect(status(drawer)).toHaveText('失败');
   await expect(drawer).toHaveAttribute('data-status', 'failed');
@@ -677,8 +685,8 @@ test('a sub-agent\'s process shows its first 25 steps and 「再显示 N 条」 
     probe.remove();
     return value;
   });
-  expect(await edge()).toBe(red);
-  expect(running).not.toBe(red);
+  expect(await edges()).toEqual([red, red, red, red]);
+  expect(running).not.toContain(red);
 });
 
 test('a turn background work wakes shows its notice row as it starts, before the reply, once', async ({ page, request }) => {
@@ -908,6 +916,14 @@ test('a running steerable sub-agent takes a steer: listed at once as 正在发�
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  test('刷新页面 asks before it loses an unsent steer whose detail is closed', async ({ page, request }) => {
+    const drawer = await openSteerDrawer(page, request);
+    await drawer.getByLabel('插话内容').fill('换个思路');
+    await drawer.getByRole('button', { name: '关闭详情' }).click();
+    await expect(drawer).toHaveCount(0);
+    await page.getByRole('button', { name: '刷新页面', exact: true, includeHidden: true }).dispatchEvent('click');
+    await expect(page.getByRole('dialog', { name: '刷新页面？', exact: true, includeHidden: true })).toContainText('刷新后会丢：插话。');
+  });
   test('刷新页面 asks before it loses an unsent steer', async ({ page, request }) => {
     const input = (await openSteerDrawer(page, request)).getByLabel('插话内容');
     await input.fill('换个思路');
@@ -958,6 +974,37 @@ test('a steer the host refuses stays listed with why, 重试 and 改后重发; o
   await input.fill('长'.repeat(2731));
   await expect(box).toContainText('插话最长 8 KB。');
   await expect(box.getByRole('button', { name: '发送', exact: true })).toBeDisabled();
+});
+
+test('what is typed for a sub-agent, and a steer that did not go, are there again when its detail is opened again', async ({ page, request }) => {
+  const drawer = await openSteerDrawer(page, request);
+  const input = drawer.getByLabel('插话内容');
+  const sent = drawer.getByRole('list', { name: '已发送的插话' }).getByRole('listitem');
+  // The host's refusal comes only once the detail is closed.
+  let release: () => void = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route(/\/background\/[^/]+\/steer$/, async route => {
+    await held;
+    await route.fulfill({ status: 409, json: { ok: false, outcome: 'refused', error: '子 Agent 正忙。' } });
+  });
+  await input.fill('先别删依赖');
+  await input.press('Enter');
+  await expect(sent.getByRole('status')).toHaveText('正在发送…');
+  await input.fill('写到一半的话');
+  await thread(page).click({ position: { x: 5, y: 5 } });
+  await expect(drawer).toHaveCount(0);
+  release();
+  await (await runningList(page)).getByRole('button').click();
+  await expect(input).toHaveValue('写到一半的话');
+  await expect(sent).toContainText('先别删依赖');
+  await expect(sent.getByRole('status')).toHaveText('未送达');
+  // Another session's tab and back.
+  await drawer.getByRole('button', { name: '关闭详情' }).click();
+  const rail = page.getByRole('complementary', { name: '会话导航' });
+  await rail.getByRole('button', { name: /^Claude 历史/ }).click();
+  await rail.getByRole('button', { name: /^Pi 历史/ }).click();
+  await (await runningList(page)).getByRole('button').click();
+  await expect(input).toHaveValue('写到一半的话');
 });
 
 test('the steer box takes text only for a running sub-agent the host marks steerable; otherwise it says why', async ({ page, request }) => {
