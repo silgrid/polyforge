@@ -110,6 +110,12 @@ test('a missing or unknown sub-command is told what there is', async () => {
   }
 });
 
+test('task list refuses what it does not know', async () => {
+  for (const rest of [['--status', 'x'], ['-json'], ['bogus']]) {
+    assert.deepEqual(await runPf(['task', 'list', ...rest], {}), { code: 1, stdout: '', stderr: 'pf: task list: takes no arguments\n' });
+  }
+});
+
 test('run: `pf` alone prints the usage the recording holds (exit 2); `pf help` the same on stdout', { timeout: 10_000 }, async () => {
   const rows = readFileSync(join(repoRoot, 'conformance', 'golden', 'cli-unit', 'TestUsageErrors.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   const want = hostPauseExpectation(rows.find((r) => r.kind === 'run' && r.argv.length === 0)).stderr;

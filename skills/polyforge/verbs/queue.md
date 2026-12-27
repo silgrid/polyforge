@@ -211,9 +211,8 @@ parent).
 ### Presenting a queue result
 
 The CLI's terminal table truncates the GOAL column (60 runes), so read the
-rows with `pf --json queue --summary --limit N` (global `--json` flag
-BEFORE the verb): summary rows carry everything the presentation below
-needs — slug, status, priority, lane, the full GOAL and the
+rows with `pf --json queue --summary --limit N`: summary rows carry
+everything the presentation below needs — slug, status, priority, lane, the full GOAL and the
 needs-interaction marks — without each ticket's body, so the read stays
 small (polyforge's list is 5.3 MB in full, about 200 KB as summary rows).
 `--limit N` bounds each query; with `--project P` a non-empty

@@ -39,6 +39,7 @@ export const taskVerb: Verb = {
     if (args.length === 0) throw new Error('task: expected list|show|cancel (see `pf help task`)');
     switch (args[0]) {
       case 'list':
+        if (args.length !== 1) throw new Error('task list: takes no arguments');
         return taskListVerb(cli);
       case 'show':
         if (args.length !== 2) throw new Error('task show: expected exactly one task id');
