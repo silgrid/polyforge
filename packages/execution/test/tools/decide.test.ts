@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { LaneHeader } from '@polyforge/contract';
+import { project, type Run } from '@polyforge/execution';
 import { world } from './world.ts';
 
 const header: LaneHeader = { format: 1, lane: 'ask', summary: 'example', steps: [
@@ -57,4 +58,36 @@ test('accept is no longer a decision, and a rework writes no letter', async t =>
   const stopped = (await rework()).run;
   assert.deepEqual([stopped.status, stopped.awaiting], ['needs_owner', 'owner']);
   assert.deepEqual(w.calls.filter(c => c.startsWith('ask ')), []);
+});
+
+test("the owner's permission sends a run past the rework limit once", async t => {
+  const w = world(t, { ...header, max_rework: 1 });
+  await w.start();
+  await w.tools.call(butler(w.wi), '/agent/start', { role: 'step', wi: w.wi, step: 'work' });
+  await w.tools.call(w.worker, '/step/handoff', { status: 'done', body: 'ok' });
+  const first = (await w.tools.call(butler(w.wi), '/run/decide',
+    { wi: w.wi, action: 'rework', target: 'work', why: 'missing evidence', expect: w.guard.get(w.wi) })).run;
+  assert.deepEqual([first.status, first.awaiting, first.step, first.rework], ['active', 'butler', 'work', 1]);
+  const parked = (await w.tools.call(butler(w.wi), '/run/decide',
+    { wi: w.wi, action: 'rework', target: 'work', why: 'still red', expect: w.guard.get(w.wi) })).run;
+  assert.deepEqual([parked.status, parked.awaiting, parked.rework], ['needs_owner', 'owner', 1]);
+  const resumed = await w.tools.resume(w.wi);
+  assert.deepEqual([resumed.status, resumed.awaiting], ['active', 'butler']);
+  const permitted = (await w.tools.call(butler(w.wi), '/run/decide',
+    { wi: w.wi, action: 'rework', target: 'after', why: 'owner allowed', perOwner: 'msg-1', expect: w.guard.get(w.wi) })).run;
+  assert.deepEqual([permitted.status, permitted.awaiting, permitted.step, permitted.rework],
+    ['active', 'butler', 'after', 2]);
+  const last = w.guard.ledger(w.wi).at(-1)!.change;
+  assert.ok(last.kind === 'decision');
+  assert.equal(last.released, true);
+  let run: Run | undefined;
+  let parks = 0;
+  let parkedBefore = false;
+  for (const entry of w.guard.ledger(w.wi)) {
+    run = project(w.wi, run, entry);
+    const parkedNow = run.status === 'needs_owner';
+    if (parkedNow && !parkedBefore) parks++;
+    parkedBefore = parkedNow;
+  }
+  assert.equal(parks, 1);
 });
