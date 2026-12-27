@@ -980,7 +980,7 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
       auth_token_env: setOrUnset(process.env.ANTHROPIC_AUTH_TOKEN),
       api_key_env: setOrUnset(process.env.ANTHROPIC_API_KEY),
       base_url_env: setOrUnset(process.env.ANTHROPIC_BASE_URL),
-      background_tasks: 'disabled by the adapter (CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1, --tools allowlist)',
+      background_tasks: 'on for steps (the step waits for them), disabled for tasks (CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1)',
     };
     // Only the status report needs the step runtime, which itself imports the session entry point.
     const { claudeConfigDir } = await import('./runtime/spawn/stepagentdir.ts');

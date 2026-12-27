@@ -75,14 +75,6 @@ type Subagent = {
 const subagentToolMemory = 32;
 const agentRunMemory = 256;
 const ownCallMemory = 4096;
-
-/**
- * An agent that stopped with background work of its own still running: Claude reports it `completed`, its summary
- * saying it waits on that work (claude 2.1.x, `Agent "…" is waiting on its own background work`), and runs it again when
- * the work ends. It has not ended: its card stays running and nothing wakes the main session for it.
- */
-const waitsOnOwnWork = (raw: Record<string, unknown>) =>
-  typeof raw.summary === 'string' && /\bis waiting on its own background work\.?$/.test(raw.summary.trim());
 const subagentToolsShown = 12;
 const subTaskMemory = 64;
 const subagentTextLimit = 2048;
@@ -602,6 +594,13 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
   /** A task event's end status: its notification's status, else its patch's (a notification without one is completed). */
   const taskStatus = (raw: Frame) => shellTaskStatus(raw.subtype === 'task_notification' ? raw.status ?? 'completed' : record(raw.patch).status);
 
+  /**
+   * An agent whose reply ended with a command of its own still running: Claude reports it `completed` and runs it again
+   * when the command ends. It has not ended: its card stays running and nothing wakes the main session for it.
+   */
+  const waitsOnOwnWork = (raw: Frame) => raw.status === 'completed' && [...subTasks.values()].some(task =>
+    task.status === 'running' && task.parent === agentTasks.get(raw.task_id as string)?.toolCallId);
+
   function shellTask(raw: Frame): void {
     const taskId = raw.task_id as string;
     if (raw.subtype === 'task_started') {
@@ -679,6 +678,8 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
       reportAgentTask(taskId, 'running');
       return;
     }
+    // Stopped as it waits: Claude sends no task_notification for it.
+    if (raw.subtype === 'task_updated' && agent.waitingSince !== undefined && taskStatus(raw) === 'stopped') return stopAgentTask(taskId);
     if (raw.subtype !== 'task_notification') return;
     const status = shellTaskStatus(raw.status ?? 'completed');
     endAgentTask(taskId, status && status !== 'running' ? status : 'stopped');
@@ -753,6 +754,19 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     agentTasks.delete(taskId);
   }
 
+  /** An agent task that ended with no task_notification of its own: its card is stopped with it. */
+  function stopAgentTask(taskId: string): void {
+    const agent = agentTasks.get(taskId);
+    if (!agent) return;
+    const card = agent.toolCallId ? agents.get(agent.toolCallId) : undefined;
+    if (card?.status === 'running') {
+      card.status = 'stopped';
+      emitAgent(agent.toolCallId!);
+      if (card.background) agents.delete(agent.toolCallId!);
+    }
+    endAgentTask(taskId, 'stopped');
+  }
+
   /**
    * Claude's level of live background tasks (`background_tasks_changed`, REPLACE semantics). Claude's SDK says a task can
    * leave it with no task_updated or task_notification of its own — its process ended — and that a missed end must not
@@ -778,16 +792,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
         shellTasks.delete(id);
         if (shell.background) reportShellTask(id, shell, 'stopped');
       }
-      const agent = agentTasks.get(id);
-      if (agent) {
-        const card = agent.toolCallId ? agents.get(agent.toolCallId) : undefined;
-        if (card?.status === 'running') {
-          card.status = 'stopped';
-          emitAgent(agent.toolCallId!);
-          if (card.background) agents.delete(agent.toolCallId!);
-        }
-        endAgentTask(id, 'stopped');
-      }
+      stopAgentTask(id);
     }
   }
 

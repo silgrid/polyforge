@@ -4,7 +4,7 @@ import { PfError } from '@polyforge/kernel';
 import { fillDefaults } from '../../supervise/index.ts';
 /**
  * Go: ClaudeStepTools — the step's whole tool surface, pre-approved; nothing else exists. Agent is the
- * fresh-context sub-agent (foreground only); WebFetch/WebSearch stay out (pi parity).
+ * fresh-context sub-agent; WebFetch/WebSearch stay out (pi parity).
  */
 export const ClaudeStepTools = 'Bash,Read,Edit,Write,Glob,Grep,TodoWrite,Agent';
 

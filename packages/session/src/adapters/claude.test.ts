@@ -929,6 +929,19 @@ test('a background agent waiting on its own background commands says so, with ea
   await s.close();
 });
 
+test('a background agent stopped as it waits on its own commands ends then, once', testOptions, async t => {
+  const s = await (await environment(t)).launch();
+  await s.runtime.prompt('subagent waiting stopped');
+  const reports = () => s.events.filter(event => event.type === 'background_task' && event.taskId === 'wait-agent').map(event => event.status);
+  const deadline = Date.now() + 3_000;
+  while (!reports().includes('stopped') && Date.now() < deadline) await pause(10);
+  await pause(50); // the frames after it
+  assert.deepEqual(reports(), ['running', 'running', 'stopped']);
+  const cards = s.events.filter(event => event.type === 'subagent_update' && event.toolCallId === 'toolu_wait_agent').map(event => event.agent.status);
+  assert.equal(cards.indexOf('stopped'), cards.length - 1);
+  await s.close();
+});
+
 test('a compaction leaves a notice row where a round of the turn starts', testOptions, async t => {
   const s = await (await environment(t)).launch();
   await s.runtime.prompt('compact boundary');

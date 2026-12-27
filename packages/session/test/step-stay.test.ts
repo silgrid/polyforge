@@ -33,6 +33,7 @@ function fixture(t: TestContext, options: Partial<SessionOptions> = {}) {
           started.onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
         },
         async abort() {},
+        async taskOutput(taskId) { return { output: `output of ${taskId}`, totalBytes: 13, truncated: false }; },
         close() {},
       };
     },
@@ -468,5 +469,18 @@ test('a Pi step whose reply left sub-agents running stays, takes a letter at onc
   await pollUntil(() => causes.length > 0, 'the step to end', 20_000);
   assert.deepEqual(causesAtWake, [0, 0]);
   assert.deepEqual(causes, ['ended_without_result']);
+  await service.stop(principal, { id });
+});
+
+test('a step\'s session reads its background command\'s output', { timeout: 15000 }, async t => {
+  const { state, service, settle, frame } = fixture(t, { stayRound: () => false });
+  const { id } = await service.start(principal, { harness: 'claude', cwd: state, profile });
+  const running = service.turn(principal, { id, text: 'brief', source: 'workflow-system' });
+  await tick();
+  frame({ type: 'background_task', taskId: 'bg1', kind: 'bash', label: 'make', status: 'running', detail: 'output' });
+  settle();
+  await running;
+  assert.deepEqual(await service.background(principal, { session: service.store.sessions.get(id)!, task: 'bg1', part: 'output', method: 'GET', verify() {} }),
+    { text: 'output of bg1', startByte: 0, endByte: 13, totalBytes: 13 });
   await service.stop(principal, { id });
 });
