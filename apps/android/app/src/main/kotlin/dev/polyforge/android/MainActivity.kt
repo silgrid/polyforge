@@ -417,7 +417,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     /** The Web screen waits for the user (Tailscale login, device approval) or tells why the node cannot run. */
     private fun needsTs(g: Tailnet.Gate, then: () -> Unit) {
         Log.i(TAG, "embedded node not ready: ${g.javaClass.simpleName}")
-        pageLoad.cancel(); m.loading = null
+        pageLoad.cancel(); m.loading = null; m.webError = null
         m.webGate = g
         afterTsReady = then
     }
@@ -470,21 +470,27 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
                 settleJob?.cancel()
                 settleJob = lifecycleScope.launch { delay(a.delayMs); run(watch.settled(TsNode.current)) }
             }
-            is ConnectionWatch.Action.Probe -> lifecycleScope.launch {
-                if (a.delayMs > 0) delay(a.delayMs)
-                val host = m.webHost ?: return@launch
-                if (a.waitNode) {
-                    val g = EmbeddedTs.awaitReady(host.origin)
-                    if (g != Tailnet.Gate.Ready) {
-                        barFromWatch = false; bar()
-                        needsTs(g) { if (!opening.pageReady) retryWeb() }
-                        return@launch
+            is ConnectionWatch.Action.Probe -> {
+                val turn = opening.turn
+                lifecycleScope.launch {
+                    if (a.delayMs > 0) delay(a.delayMs)
+                    if (!opening.current(turn)) return@launch
+                    val host = m.webHost ?: return@launch
+                    if (a.waitNode) {
+                        val g = EmbeddedTs.awaitReady(host.origin)
+                        if (!opening.current(turn)) return@launch
+                        if (g != Tailnet.Gate.Ready) {
+                            barFromWatch = false; bar()
+                            needsTs(g) { if (!opening.pageReady) retryWeb() }
+                            return@launch
+                        }
                     }
+                    val r = EmbeddedTs.probe(host.origin, a.timeoutMs)
+                    if (!opening.current(turn)) return@launch
+                    val ok = r.optBoolean("ok")
+                    val detail = if (ok) "${r.optLong("ms")} ms, ${r.optInt("attempts")} attempts" else "${r.optInt("attempts")} attempts: ${r.optString("err").take(80)}"
+                    run(watch.probed(a.gen, ok, detail))
                 }
-                val r = EmbeddedTs.probe(host.origin, a.timeoutMs)
-                val ok = r.optBoolean("ok")
-                val detail = if (ok) "${r.optLong("ms")} ms, ${r.optInt("attempts")} attempts" else "${r.optInt("attempts")} attempts: ${r.optString("err").take(80)}"
-                run(watch.probed(a.gen, ok, detail))
             }
             is ConnectionWatch.Action.CloseTunnels -> TsNode.closeTunnels(a.why)
             is ConnectionWatch.Action.Bar -> { barFromWatch = a.show; bar() }
