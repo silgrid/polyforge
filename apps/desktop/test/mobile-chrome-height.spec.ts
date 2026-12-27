@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/app-shell.css, packages/ui/src/session/session-panes.css, packages/ui/src/workitem/work-items-view.css, packages/ui/src/session/session-view.css
+// carries: apps/desktop/src/renderer/app-shell.css, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/tab-drag.ts, packages/ui/src/session/session-panes.css, packages/ui/src/workitem/work-items-view.css, packages/ui/src/session/session-view.css
 // The phone's chrome 15% shorter (owner 2026-12-03, MOBH), once per phone width (playwright.config.ts phone-*), 844 px
 // tall: on a phone's touch screen the top bar, the session tab bar and every side panel's tab header keep 85% of
 // their old height, in whole pixels, and their controls shrink with them yet stay 32 px targets at least; the work
@@ -9,7 +9,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { button, expectFinger } from './finger-target.ts';
 import { rangePreferences } from '@polyforge/ui/kit/state';
-import { checkTabs, longTitles, setScale, tabSessions } from './session-tabs.ts';
+import { checkTabs, dragTab, longTitles, setScale, tabSessions } from './session-tabs.ts';
 
 /** The heights before (dev.27 at 390×844, touch), and 85% of each. */
 const before = { topbar: 48, topControl: 44, tabbar: 42, tabControl: 38 } as const;
@@ -281,6 +281,53 @@ test('a session tab is at most 140 px wide on a phone and grows with the interfa
   const natural = await checkTabs(pane, titles, 140, 'scale 1');
   await setScale(page, 1.5);
   expect(await checkTabs(pane, titles, 210, 'scale 1.5')).toBeGreaterThan(natural);
+});
+
+test('a tab held for half a second is dragged, a swipe still scrolls the tab bar', async ({ page, request }) => {
+  const titles = [1, 2, 3, 4, 5].map(n => `第 ${n} 个会话的标题写得长一些`);
+  expect((await request.post('/__fixture/reset', { data: { sessions: tabSessions(titles) } })).ok()).toBe(true);
+  await signIn(page);
+  for (const title of titles) {
+    await navButton(page).click();
+    await rail(page).getByTitle(title, { exact: true }).click();
+    await expect(rail(page)).toBeHidden();
+  }
+  const bar = page.locator('.pane-tabs');
+  const tab = (n: number) => bar.getByRole('tab', { name: titles[n - 1], exact: true });
+  const order = async () => (await bar.locator('.pane-tab-title').allTextContents()).map(title => titles.indexOf(title) + 1).join(' ');
+  const scrolled = () => bar.evaluate(node => node.scrollLeft);
+  const scroll = (left: number) => bar.evaluate((node, left) => { node.scrollLeft = left; }, left);
+  const { x, y, width, height } = (await bar.boundingBox())!;
+  const middle = y + height / 2;
+  await scroll(0);
+  await (await dragTab(page, tab(2), { x: x + 30, y: middle }, 0))();
+  await expect.poll(scrolled).toBeGreaterThan(50);
+  expect(await order()).toBe('1 2 3 4 5');
+
+  await scroll(0);
+  await page.waitForTimeout(300);
+  await tab(1).tap();
+  await expect(tab(1)).toHaveAttribute('aria-selected', 'true');
+  expect(await order()).toBe('1 2 3 4 5');
+
+  // Held, then moved: the bar stays and the tab goes.
+  const release = await dragTab(page, tab(2), { x: x + 30, y: middle }, 700);
+  expect(await scrolled()).toBe(0);
+  await expect(bar.locator('.pane-drop')).toHaveCount(1);
+  await expect(bar.locator('.pane-tab').nth(1)).toHaveCSS('opacity', '0.5');
+  await release();
+  await expect.poll(order).toBe('2 1 3 4 5');
+  await expect(tab(2)).toHaveAttribute('aria-selected', 'true');
+  // At the bar's end it scrolls on under the finger.
+  const further = await dragTab(page, tab(2), { x: x + width - 4, y: middle }, 700);
+  expect(await scrolled()).toBeGreaterThan(0);
+  await further();
+  await expect.poll(order).not.toBe('2 1 3 4 5');
+  const kept = await order();
+  await page.waitForTimeout(600); // the layout saves 300 ms after a change
+  await page.reload();
+  await expect(bar.getByRole('tab')).toHaveCount(5, { timeout: 20_000 });
+  expect(await order()).toBe(kept);
 });
 
 // The row under the message box (添加附件, model, Effort, 权限, the context use) 32 px instead of 39: its chips 30 px

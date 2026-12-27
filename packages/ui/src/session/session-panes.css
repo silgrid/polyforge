@@ -24,7 +24,7 @@
 .pane-content .shell-empty[data-split='true'] { justify-content: center; padding: 12px; }
 .pane-content .shell-empty[data-split='true'] h1 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: 400; }
 
-.pane-tabbar { position: relative; display: flex; min-width: 0; border-bottom: var(--hair) solid var(--line); background: var(--sub); user-select: none; }
+.pane-tabbar { position: relative; display: flex; min-width: 0; border-bottom: var(--hair) solid var(--line); background: var(--sub); -webkit-user-select: none; user-select: none; }
 .pane-workspace[data-split='true'] .conversation-pane[data-selected='true'][data-session=''] .pane-tabbar { border-bottom-color: var(--blue); }
 .pane-tabs { display: flex; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 /* At most 180 px at interface scale 1, growing with the scale as the tab's 12 px type does; a shorter title keeps its
@@ -52,6 +52,12 @@
   font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 .pane-tab-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A tab being dragged (tab-drag.ts) and the line where it would go, which takes no width from the tabs. */
+.pane-tab[data-dragging] { opacity: .5; }
+.pane-drop { position: relative; z-index: 1; flex: none; width: 2px; margin-inline: -1px; background: var(--blue); }
+.pane-drop:first-child { margin-inline: 0 -2px; }
+.pane-drop:last-child:not(:first-child) { margin-inline: -2px 0; }
+.pane-workspace[data-tab-drag] * { cursor: grabbing; }
 /* The sidebar row's status mark (app-shell.css .shell-session-status) before the title, centred on its line; a tab with
    none starts with its title (owner 2026-12-05). */
 .pane-tab-select > .shell-session-status { margin-top: 0; }
@@ -90,16 +96,14 @@
 .pane-switcher .pane-menu-popover .shell-button { min-height: 44px; justify-content: space-between; overflow-wrap: anywhere; }
 .pane-switcher .pane-menu-popover [aria-current] { background: var(--blue-bg); color: var(--blue); }
 
-/* The panes' own background (.conversation-pane, .session-view) with one line in the middle: a --sub fill ran on from
-   the first pane's turn rail, which looked wider than the last pane's (owner 2026-12-04). */
-.pane-divider { position: relative; width: 100%; height: 100%; background: var(--surface); touch-action: none; user-select: none; }
-.pane-divider::after { position: absolute; content: ''; background: var(--line-solid); pointer-events: none; }
+/* The divider is the line between two panes, above them. It takes the pointer on a few pixels more (::before): between
+   columns to the right only, over the padding of that pane, as the left pane's turn rail ends at the line. */
+.pane-divider { position: relative; z-index: 1; width: 100%; height: 100%; background: var(--line-solid); touch-action: none; user-select: none; }
+.pane-divider::before { position: absolute; inset: 0 -6px 0 0; content: ''; }
+.pane-divider[data-axis='rows']::before { inset: -3px 0; }
 .pane-divider[data-axis='columns'] { cursor: col-resize; }
-.pane-divider[data-axis='columns']::after { inset: 0 4px 0 5px; }
 .pane-divider[data-axis='rows'] { cursor: row-resize; }
-.pane-divider[data-axis='rows']::after { inset: 5px 0 4px; }
-.pane-divider:is(:hover, :focus-visible, :active)::after { background: var(--blue); }
-.pane-divider:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.pane-divider:is(:hover, :focus-visible, :active) { outline: 0; background: var(--blue); }
 /* While a divider is dragged (SessionPanes.tsx PaneDivider). */
 .pane-workspace[data-resizing='columns'] * { cursor: col-resize; user-select: none; }
 .pane-workspace[data-resizing='rows'] * { cursor: row-resize; user-select: none; }

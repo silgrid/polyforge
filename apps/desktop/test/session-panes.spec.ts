@@ -1,8 +1,8 @@
-// carries: apps/desktop/src/renderer/**, apps/desktop/src/shared/**
+// carries: apps/desktop/src/renderer/**, apps/desktop/src/shared/**, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/tab-drag.ts
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { goToSettings } from './settings-nav.ts';
-import { checkTabs, longTitles, setScale, tabSessions } from './session-tabs.ts';
+import { checkTabs, dragTab, longTitles, setScale, tabSessions } from './session-tabs.ts';
 
 const panes = (page: Page) => page.locator('.conversation-pane');
 const message = (pane: Locator) => pane.getByRole('textbox', { name: '消息', exact: true });
@@ -81,10 +81,10 @@ test('1440×980 split geometry, pane selection and tab ownership survive merge',
     return { x, y, width, height };
   }));
   expect(boxes.map(box => box.width)).toEqual([640, 640, 640]);
-  expect(boxes[1].x - boxes[0].x).toBe(650);
+  expect(boxes[1].x - boxes[0].x).toBe(641);
   expect(boxes[2].x).toBe(boxes[1].x);
   expect(boxes[2].height).toBeCloseTo(boxes[1].height, 0);
-  expect(boxes[2].y - boxes[1].y - boxes[1].height).toBe(10);
+  expect(boxes[2].y - boxes[1].y - boxes[1].height).toBeCloseTo(1, 3);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1440);
   const viewport = page.getByRole('region', { name: '会话分屏区域' });
   expect(await viewport.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
@@ -197,6 +197,14 @@ test('pointer and keyboard resize tracks, extra splits stop at four, and mobile 
   await page.mouse.up();
   expect(await cursor()).not.toContain('col-resize');
   expect((await left.boundingBox())!.width).toBeLessThan(initial);
+  // The line is 1 px wide; the pixels right of it drag it too, and it follows the pointer from where it was taken.
+  const line = (await columns.boundingBox())!;
+  const taken = line.x + line.width + 5;
+  await page.mouse.move(taken, line.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(taken + 80, line.y + 100, { steps: 5 });
+  await page.mouse.up();
+  expect(Math.abs((await columns.boundingBox())!.x - line.x - 80)).toBeLessThan(12);
 
   await split(right, '上下分屏');
   const rows = page.getByRole('separator', { name: '调整窗格大小' }).and(page.locator('[aria-orientation="horizontal"]'));
@@ -353,8 +361,15 @@ async function railGrey(page: Page) {
   return runs;
 }
 
-test('a split\'s divider is the panes\' own background with its one line: the turn rails beside it show the same grey', async ({ page }, testInfo) => {
-  // Owner 2026-12-04: the first pane's turn rail ran on into the divider's grey, wider than the last pane's.
+/** Whether the pointer lands on the current turn's marker, at its dot's centre and at the last whole pixel of the dot. */
+const dotHits = (pane: Locator) => pane.locator('.session-turn-rail button[aria-current]').evaluate(marker => {
+  const box = marker.getBoundingClientRect();
+  const centre = box.x + box.width / 2;
+  const right = Math.floor(centre + parseFloat(getComputedStyle(marker, '::after').width) / 2);
+  return [centre, right].map(x => document.elementFromPoint(x, box.y + box.height / 2) === marker);
+});
+
+test('split panes are one line apart, and the turn rails beside it show the same grey and take their clicks', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const left = panes(page).nth(0);
   const right = panes(page).nth(1);
@@ -364,7 +379,7 @@ test('a split\'s divider is the panes\' own background with its one line: the tu
   await expect(selected(page)).toHaveAttribute('data-session', 'seed-claude');
   const columns = page.getByRole('separator', { name: '调整窗格大小' });
   await expect(columns).toHaveCount(1);
-  const colour = (locator: Locator, pseudo?: string) => locator.evaluate((node, pseudo) => getComputedStyle(node, pseudo).backgroundColor, pseudo);
+  const colour = (locator: Locator) => locator.evaluate(node => getComputedStyle(node).backgroundColor);
   const token = (name: string) => page.evaluate(name => {
     const probe = document.createElement('span');
     probe.style.background = `var(${name})`;
@@ -393,24 +408,36 @@ test('a split\'s divider is the panes\' own background with its one line: the tu
     expect(Math.abs(first - last), `${scheme}: first pane's rail ${first} px of grey, last pane's ${last} px`).toBeLessThanOrEqual(1);
     const content = await colour(left.locator('.session-view'));
     expect(await colour(right.locator('.session-view'))).toBe(content);
-    expect(await colour(columns)).toBe(content);
-    // Only the line in its middle stays, a pixel of the theme's solid line colour.
-    expect(await colour(columns, '::after')).toBe(await token('--line-solid'));
-    expect(await columns.evaluate(node => getComputedStyle(node, '::after').width)).toBe('1px');
+    expect(await colour(columns)).toBe(await token('--line-solid'));
   }
-  // Hover still turns the line blue; the handle keeps its width and cursor.
+  const [first, second] = [(await left.boundingBox())!, (await right.boundingBox())!];
+  expect(second.x - first.x - first.width).toBeCloseTo(1, 3);
+  expect((await columns.boundingBox())!.width).toBe(1);
+  expect(await dotHits(left)).toEqual([true, true]);
+  // Nothing of the panes reaches past the window: the app does not scroll.
+  expect(await page.locator('.app-shell').evaluate(node => { node.scrollTop = 100; return node.scrollTop; })).toBe(0);
   await columns.hover();
-  await expect.poll(() => colour(columns, '::after')).toBe(await token('--blue'));
-  expect((await columns.boundingBox())!.width).toBe(10);
+  await expect.poll(() => colour(columns)).toBe(await token('--blue'));
   expect(await columns.evaluate(node => getComputedStyle(node).cursor)).toBe('col-resize');
 
   // A split into rows the same.
   await split(right, '上下分屏');
   const rows = page.getByRole('separator', { name: '调整窗格大小' }).and(page.locator('[aria-orientation="horizontal"]'));
   await expect(rows).toHaveCount(1);
-  expect(await colour(rows)).toBe(await colour(right.locator('.session-view')));
-  expect(await rows.evaluate(node => getComputedStyle(node, '::after').height)).toBe('1px');
-  expect((await rows.boundingBox())!.height).toBe(10);
+  expect(await colour(rows)).toBe(await token('--line-solid'));
+  const [upper, lower] = [(await right.boundingBox())!, (await panes(page).nth(2).boundingBox())!];
+  expect(lower.y - upper.y - upper.height).toBeCloseTo(1, 3);
+  expect((await rows.boundingBox())!.height).toBe(1);
+  // Three pixels above and below the line drag it too.
+  for (const from of [-3, 3]) {
+    const line = (await rows.boundingBox())!;
+    const taken = line.y + from;
+    await page.mouse.move(line.x + 200, taken);
+    await page.mouse.down();
+    await page.mouse.move(line.x + 200, taken + 60, { steps: 5 });
+    await page.mouse.up();
+    expect(Math.abs((await rows.boundingBox())!.y - line.y - 60)).toBeLessThan(12);
+  }
   await page.emulateMedia({ colorScheme: 'light' });
 });
 
@@ -438,4 +465,184 @@ test('a session tab is at most 180 px wide at scale 1 and grows with the interfa
   await split(pane, '左右分屏');
   await expect(panes(page)).toHaveCount(2);
   await checkTabs(pane, titles, 180, 'split');
+});
+
+const tabNames = (pane: Locator) => pane.locator('.pane-tab-title');
+/** A point `dx` px into `target` from its left (from its right when negative), at its middle height. */
+async function at(target: Locator, dx: number) {
+  const { x, y, width, height } = (await target.boundingBox())!;
+  return { x: dx < 0 ? x + width + dx : x + dx, y: y + height / 2 };
+}
+const dropLine = (page: Page) => page.locator('.pane-drop');
+
+test('a tab dragged within its pane stays there after a reload', async ({ page }) => {
+  const pane = panes(page).first();
+  for (const name of ['Pi 历史', 'Claude 历史', '未知会话']) await open(page, name);
+  await expect(tabNames(pane)).toHaveText(['Pi 历史', 'Claude 历史', '未知会话']);
+  // Three pixels are a click.
+  const near = await at(tab(pane, 'Pi 历史'), 23);
+  await (await dragTab(page, tab(pane, 'Pi 历史'), near))();
+  await expect(tab(pane, 'Pi 历史')).toHaveAttribute('aria-selected', 'true');
+  await expect(tabNames(pane)).toHaveText(['Pi 历史', 'Claude 历史', '未知会话']);
+
+  const release = await dragTab(page, tab(pane, '未知会话'), await at(tab(pane, 'Pi 历史'), 5));
+  await expect(dropLine(page)).toHaveCount(1);
+  const line = (await dropLine(page).boundingBox())!;
+  expect([line.width, Math.abs(line.x - (await pane.locator('.pane-tabs').boundingBox())!.x)]).toEqual([2, 0]);
+  await expect(pane.locator('.pane-tab').nth(2)).toHaveCSS('opacity', '0.5');
+  await release();
+  await expect(tabNames(pane)).toHaveText(['未知会话', 'Pi 历史', 'Claude 历史']);
+  await expect(dropLine(page)).toHaveCount(0);
+  await expect(tab(pane, '未知会话')).toBeFocused();
+  await expect(tab(pane, '未知会话')).toHaveAttribute('aria-selected', 'true');
+
+  // Let go anywhere else: a click on the tab, where it is.
+  const outside = await dragTab(page, tab(pane, 'Pi 历史'), await at(sidebar(page), 60));
+  await expect(dropLine(page)).toHaveCount(0);
+  await outside();
+  await expect(tab(pane, 'Pi 历史')).toHaveAttribute('aria-selected', 'true');
+  await expect(pane.locator('.pane-tab[data-dragging]')).toHaveCount(0);
+  // 「×」 is no handle.
+  const close = await dragTab(page, pane.getByRole('button', { name: '关闭 Claude 历史', exact: true }), await at(tab(pane, '未知会话'), 5));
+  await expect(dropLine(page)).toHaveCount(0);
+  await close();
+  const order = ['未知会话', 'Pi 历史', 'Claude 历史'];
+  await expect(tabNames(pane)).toHaveText(order);
+  await page.waitForTimeout(600); // the layout saves 300 ms after a change
+  await page.reload();
+  await expect(tabNames(pane)).toHaveText(order, { timeout: 20_000 });
+  await expect(tab(pane, 'Pi 历史')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('a tab closed while it is dragged leaves no drop line and no drag cursor behind', async ({ page }) => {
+  const pane = panes(page).first();
+  for (const name of ['Pi 历史', 'Claude 历史', '未知会话']) await open(page, name);
+  const release = await dragTab(page, tab(pane, '未知会话'), await at(tab(pane, 'Pi 历史'), 5));
+  await expect(dropLine(page)).toHaveCount(1);
+  await expect(page.locator('.pane-workspace')).toHaveAttribute('data-tab-drag');
+  await page.keyboard.press('Delete');
+  await expect(tabNames(pane)).toHaveText(['Pi 历史', 'Claude 历史']);
+  // Over another tab the pointer, still down, takes nothing up.
+  const over = await at(tab(pane, 'Claude 历史'), 30);
+  await page.mouse.move(over.x, over.y, { steps: 4 });
+  await expect(pane.locator('.pane-tab[data-dragging]')).toHaveCount(0);
+  const box = (await pane.boundingBox())!;
+  await page.mouse.move(box.x + 200, box.y + 300);
+  await release();
+  await expect(dropLine(page)).toHaveCount(0);
+  await expect(page.locator('.pane-workspace')).not.toHaveAttribute('data-tab-drag');
+  expect(await message(pane).evaluate(node => getComputedStyle(node).cursor)).not.toBe('grabbing');
+  await expect(tabNames(pane)).toHaveText(['Pi 历史', 'Claude 历史']);
+});
+
+test('a running session dragged to another pane keeps its draft and its reply', async ({ page, request }) => {
+  const slow = { timeout: 20_000 };
+  expect((await request.post('/__fixture/reset', { data: {
+    jobMode: 'ack', clientState: { paneMinWidth: '600', rightSidebarWidth: 389 }, sessions: tabSessions(['会话甲', '会话乙']),
+  } })).ok()).toBe(true);
+  await page.setViewportSize({ width: 2400, height: 980 });
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  const [left, middle, right] = [0, 1, 2].map(index => panes(page).nth(index));
+  const queue = (pane: Locator) => pane.getByRole('region', { name: '待发送', exact: true });
+  const prompts: string[] = [];
+  page.on('request', sent => {
+    const body = sent.method() === 'POST' && new URL(sent.url()).pathname === '/api/agent/seed-pi' ? sent.postDataJSON() as { type?: string; message?: string } : undefined;
+    if (body?.type === 'prompt') prompts.push(body.message!);
+  });
+  await open(page, 'Pi 历史');
+  await split(left, '左右分屏');
+  await open(page, 'Claude 历史');
+  await open(page, '会话甲');
+  await message(middle).fill('甲的草稿');
+  await split(middle, '左右分屏');
+  await open(page, '会话乙');
+  await expect(right).toHaveAttribute('data-session', 'tab-1');
+  await right.locator('.session-view').evaluate(node => { node.setAttribute('data-mark', 'same'); });
+
+  await message(left).fill('开始回复');
+  await left.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(left.locator('[data-streaming]')).toContainText('流式', slow);
+  await message(left).fill('排队的一条');
+  await left.getByRole('button', { name: '排队', exact: true }).click();
+  await expect(queue(left)).toContainText('待发送 1 条');
+  await message(left).fill('没发的草稿');
+
+  const release = await dragTab(page, tab(left, 'Pi 历史'), await at(tab(middle, '会话甲'), 5));
+  await expect(middle.locator('.pane-drop')).toHaveCount(1);
+  await release();
+  await expect(tabNames(middle)).toHaveText(['Claude 历史', 'Pi 历史', '会话甲']);
+  await expect(selected(page)).toHaveAttribute('data-session', 'seed-pi');
+  await expect(middle).toHaveAttribute('data-session', 'seed-pi');
+  await expect(message(middle)).toHaveValue('没发的草稿');
+  await expect(queue(middle)).toContainText('待发送 1 条');
+  await expect(left.getByRole('heading', { name: '在此窗格打开会话' })).toBeVisible();
+  await expect(left.getByRole('tab')).toHaveCount(0);
+  await expect(right.locator('.session-view')).toHaveAttribute('data-mark', 'same');
+  await expect(middle.locator('[data-streaming]')).toContainText('流式', slow);
+  expect((await request.post('/__fixture/emit', { data: { id: 'seed-pi',
+    event: { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: '接着出' } } } })).ok()).toBe(true);
+  await expect(middle.locator('[data-streaming]')).toContainText('流式接着出', slow);
+  expect(prompts).toEqual(['开始回复']);
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
+  await expect(middle.getByText('流式回答完成', { exact: true })).toHaveCount(1, slow);
+  await expect(middle.getByRole('article').filter({ hasText: '排队的一条' })).toHaveCount(1, slow);
+  await expect(queue(middle)).toHaveCount(0);
+  expect(prompts).toEqual(['开始回复', '排队的一条']);
+
+  await tab(middle, '会话甲').click();
+  await expect(message(middle)).toHaveValue('甲的草稿');
+  // Back into the empty pane, anywhere in it.
+  const { x, y, width, height } = (await left.boundingBox())!;
+  const home = await dragTab(page, tab(middle, 'Pi 历史'), { x: x + width / 2, y: y + height / 2 });
+  await expect(left.locator('.pane-drop')).toHaveCount(1);
+  await home();
+  await expect(left).toHaveAttribute('data-session', 'seed-pi');
+  await expect(message(left)).toHaveValue('没发的草稿');
+  await expect(tabNames(middle)).toHaveText(['Claude 历史', '会话甲']);
+  await expect(left.getByText('流式回答完成', { exact: true })).toHaveCount(1);
+  await expect(right.locator('.session-view')).toHaveAttribute('data-mark', 'same');
+});
+
+test('Shift and an arrow move the focused tab, into the next pane at the end, and say where it is', async ({ page }) => {
+  await page.setViewportSize({ width: 2200, height: 980 });
+  const [left, right] = [panes(page).nth(0), panes(page).nth(1)];
+  const said = page.locator('.pane-viewport > [aria-live="polite"]');
+  for (const name of ['Pi 历史', 'Claude 历史', '未知会话']) await open(page, name);
+  await tab(left, '未知会话').press('Home');
+  await expect(tab(left, 'Pi 历史')).toBeFocused();
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect(tabNames(left)).toHaveText(['Claude 历史', 'Pi 历史', '未知会话']);
+  await expect(tab(left, 'Pi 历史')).toBeFocused();
+  await expect(said).toHaveText('“Pi 历史”已移到第 2 个，共 3 个');
+  // The arrow alone goes on switching.
+  await page.keyboard.press('ArrowRight');
+  await expect(tab(left, '未知会话')).toBeFocused();
+  await expect(tab(left, '未知会话')).toHaveAttribute('aria-selected', 'true');
+  await expect(tabNames(left)).toHaveText(['Claude 历史', 'Pi 历史', '未知会话']);
+
+  await split(left, '左右分屏');
+  await tab(left, '未知会话').press('Shift+ArrowRight');
+  await expect(tabNames(left)).toHaveText(['Claude 历史', 'Pi 历史']);
+  await expect(tabNames(right)).toHaveText(['未知会话']);
+  await expect(tab(right, '未知会话')).toBeFocused();
+  await expect(said).toHaveText('“未知会话”已移到窗格 2 第 1 个，共 1 个');
+  await tab(left, 'Pi 历史').press('Shift+ArrowRight');
+  await expect(tabNames(right)).toHaveText(['Pi 历史', '未知会话']);
+  await expect(tab(right, 'Pi 历史')).toBeFocused();
+  await expect(said).toHaveText('“Pi 历史”已移到窗格 2 第 1 个，共 2 个');
+  await page.keyboard.press('Shift+ArrowLeft');
+  await expect(tabNames(left)).toHaveText(['Claude 历史', 'Pi 历史']);
+  await expect(tab(left, 'Pi 历史')).toBeFocused();
+  await expect(said).toHaveText('“Pi 历史”已移到窗格 1 第 2 个，共 2 个');
+
+  // One pane shown: its last tab stays.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(panes(page).filter({ visible: true })).toHaveCount(1);
+  await tab(left, 'Pi 历史').press('Shift+ArrowRight');
+  await expect(tabNames(left)).toHaveText(['Claude 历史', 'Pi 历史']);
+  await expect(tabNames(right)).toHaveText(['未知会话']);
+  await tab(left, 'Pi 历史').press('Shift+ArrowLeft');
+  await expect(tabNames(left)).toHaveText(['Pi 历史', 'Claude 历史']);
+  await expect(said).toHaveText('“Pi 历史”已移到第 1 个，共 2 个');
 });
