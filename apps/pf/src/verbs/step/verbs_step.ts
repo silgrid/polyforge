@@ -1,7 +1,6 @@
 import { socket as routes } from '@polyforge/contract';
 import { dispatchTool } from '../run/index.ts';
 
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { basename, isAbsolute, join } from 'node:path';
 import { byteText, diagnosticString, GoRawJSON } from '@polyforge/kernel';
@@ -18,7 +17,7 @@ import { callBoundMs, maxCallMs, stepDaemonIDEnv, stepMarkerEnv } from '../../ke
 import { finish, finishRead, memoryHits, out, renderMemories } from '../../render/index.ts';
 import { memoryShowWith } from '../../shared/memory.ts';
 import { recallTypeFilter } from '@polyforge/memory';
-import { plan, stationClient } from '@polyforge/execution';
+import { plan, readGit, stationClient } from '@polyforge/execution';
 import * as d from '../../transport/daemon.ts';
 
 /** The /step/call op: one call to the station (Go: ctx.stepCall), the answer's body as is. */
@@ -93,7 +92,7 @@ async function sessionPlan(cli: CliContext, args: string[]): Promise<void> {
   const base = f.string('base', '', 'the commit the change starts from');
   const tier = f.string('tier', 'light', 'fast, light or full');
   if (parseCommandArgs(f, args).length > 0) throw new Error('step plan: unexpected argument');
-  const dir = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: cli.cwd, encoding: 'utf8', stdio: 'pipe' }).trimEnd();
+  const dir = (await readGit(cli.cwd, 'rev-parse', '--show-toplevel')).trimEnd();
   const repo = { name: basename(dir), dir, branch: '', target: '', base: base.value };
   cli.stdout.write(JSON.stringify(await plan([repo], dir, { tier: tier.value as 'light' })) + '\n');
 }
