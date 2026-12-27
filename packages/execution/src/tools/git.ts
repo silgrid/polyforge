@@ -1,7 +1,7 @@
 import { gitStderr, runGit } from '../taskrepo/index.ts';
 import { existsSync, readFileSync, writeFileSync, rmSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
-import { PATTERNS } from '@polyforge/kernel';
+import { secretShape } from '@polyforge/contract/host';
 import type { Run, Tool } from '../guard/index.ts';
 import { declarations, matches } from './scope.ts';
 import { frozenLane, type Repo } from './snapshot.ts';
@@ -113,10 +113,8 @@ async function sync(repo: Repo, cont: boolean, rules?: string, signal?: AbortSig
 
 async function scan(repo: Repo, base: string, head: string) {
   const patch = await git(repo, 'log', '--no-ext-diff', '-p', '--format=%B', `${base}..${head}`);
-  for (const { name, re } of PATTERNS) {
-    re.lastIndex = 0;
-    if (re.test(patch)) throw new Error(`Refusing to publish: ${name} pattern`);
-  }
+  const name = secretShape(patch);
+  if (name) throw new Error(`Refusing to publish: ${name} pattern`);
 }
 function synced(run: Run, options: ToolOptions, repo: Repo) {
   for (const { change } of options.guard.ledger(run.wi).reverse()) {

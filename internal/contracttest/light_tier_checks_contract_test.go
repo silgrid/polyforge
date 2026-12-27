@@ -49,6 +49,7 @@ func TestLightTierRunsTheRuleChecksAPathReaches(t *testing.T) {
 		"lanes":        "packages/workflow/test/lane.test.ts",
 		"kit-lists":    "tools/release/test/repo-checks.sh",
 		"gate-tests":   "tools/gate/test/*.test.mjs",
+		"typecheck":    "npm run typecheck",
 	}
 	for path, want := range map[string][]string{
 		"workflows/_butler/ticket.md":         {"arch-lint", "docs-pins", "handbook", "lanes"},
@@ -56,11 +57,11 @@ func TestLightTierRunsTheRuleChecksAPathReaches(t *testing.T) {
 		"docs/install.md":                     {"docs-pins"},
 		"README.md":                           {"docs-pins"},
 		"tools/release/lib/verify-items.sh":   {"arch-lint", "comment-lint", "kit-lists"},
-		"apps/station/test/lanes.test.ts":     {"arch-lint", "comment-lint", "kit-lists", "knob-audit"},
+		"apps/station/test/lanes.test.ts":     {"arch-lint", "comment-lint", "kit-lists", "knob-audit", "typecheck"},
 		".polyforge/verify-scope.conf":        {"comment-lint", "kit-lists"},
 		"deploy/sql/v0.9.0/upgrade.sql":       {"comment-lint", "sql-frozen"},
 		"tools/gate/groups.tsv":               {"arch-lint", "comment-lint", "gate-tests"},
-		"packages/kernel/src/atomicfile/x.ts": {"arch-lint", "comment-lint", "knob-audit"},
+		"packages/kernel/src/atomicfile/x.ts": {"arch-lint", "comment-lint", "knob-audit", "typecheck"},
 		"LICENSE":                             nil,
 	} {
 		var got []string
