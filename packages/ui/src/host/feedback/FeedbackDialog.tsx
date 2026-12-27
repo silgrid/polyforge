@@ -45,13 +45,14 @@ export function FeedbackDialog({ seed, clientVersion, onClose }: { seed: Feedbac
   const [keep, setKeep] = useState<Record<string, boolean>>({});
   const [removed, setRemoved] = useState<string[]>([]);
   const [summary, setSummary] = useState('');
+  const [summaryNote, setSummaryNote] = useState<'working' | 'none' | 'failed' | undefined>(seed.summary ? 'working' : undefined);
   const [expected, setExpected] = useState('');
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
   const [error, setError] = useState<string>();
   const [summaryError, setSummaryError] = useState<string>();
   const [revision, setRevision] = useState(0);
   const listId = useId();
-  const chatOffered = Boolean(seed.wi || seed.chat);
+  const chatOffered = Boolean(seed.wi);
 
   useEffect(() => {
     let current = true;
@@ -68,6 +69,20 @@ export function FeedbackDialog({ seed, clientVersion, onClose }: { seed: Feedbac
     });
     return () => { current = false; };
   }, [seed, include, clientVersion, revision]);
+
+  useEffect(() => {
+    if (!seed.summary) return;
+    let current = true;
+    setSummaryNote('working');
+    seed.summary.then(value => {
+      if (!current) return;
+      if (value === undefined) { setSummaryNote('failed'); return; }
+      if (value === '') { setSummaryNote('none'); return; }
+      setSummaryNote(undefined);
+      setSummary(text => text || value);
+    }, () => { if (current) setSummaryNote('failed'); });
+    return () => { current = false; };
+  }, [seed]);
 
   const toggleInclude = (what: 'chat' | 'code', on: boolean) =>
     setInclude(current => on ? [...current.filter(value => value !== what), what] : current.filter(value => value !== what));
@@ -129,8 +144,10 @@ export function FeedbackDialog({ seed, clientVersion, onClose }: { seed: Feedbac
       <p className="feedback-intro">下面每一项都会写进 issue，提交前可以展开查看、取消勾选或删掉。截图可以在 GitHub 页面上直接粘贴。以前提交的在「<a
         className="feedback-entry" href={feedbackMyIssuesUrl} target="_blank" rel="noopener noreferrer">我的反馈</a>」。</p>
       <Field label="发生了什么" error={summaryError}>
-        <textarea rows={3} value={summary} maxLength={4000} data-autofocus onChange={event => setSummary(event.target.value)} />
+        <textarea rows={seed.summary ? 8 : 3} value={summary} maxLength={4000} data-autofocus onChange={event => setSummary(event.target.value)} />
       </Field>
+      {summaryNote && <p className="feedback-summary" role="status">{summaryNote === 'working' ? '正在总结…'
+        : summaryNote === 'none' ? '没有找到问题，可以自己写' : '没有总结出来，可以自己写'}</p>}
       <Field label="期望是什么（可选）">
         <textarea rows={2} value={expected} maxLength={4000} onChange={event => setExpected(event.target.value)} />
       </Field>
