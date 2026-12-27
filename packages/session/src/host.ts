@@ -280,16 +280,16 @@ export class SessionHost {
   }
 
   /**
-   * Stops the session before it is deleted, as pi-web's delete shuts its session down first: its runtime — the turn, an
-   * input request, background work — is closed and awaited (at most 10 s). A fork or another command in progress
+   * Stops the session before it is deleted (as pi-web's delete does) or archived: its runtime — the turn, an input
+   * request, background work, timers — is closed and awaited (at most 10 s). A fork or another command in progress
    * refuses it; nothing is stopped then. Refusals carry the write contract's `outcome: 'refused'`.
    */
-  async stopForDelete(): Promise<void> {
-    if (this.forkLock) throw refused(409, '会话正在创建分支，请稍后再删除。');
-    if (this.controlling || this.delivering) throw refused(409, '会话正在处理另一条命令，请稍后再删除。');
+  async stopFor(action: '删除' | '归档'): Promise<void> {
+    if (this.forkLock) throw refused(409, `会话正在创建分支，请稍后再${action}。`);
+    if (this.controlling || this.delivering) throw refused(409, `会话正在处理另一条命令，请稍后再${action}。`);
     const slot = this.slot;
     if (!slot) return;
-    await this.stop(slot, '会话已删除，本轮已停止。', refused(504, '会话没能在 10 秒内停止，未删除。'));
+    await this.stop(slot, `会话已${action}，本轮已停止。`, refused(504, `会话没能在 10 秒内停止，未${action}。`));
   }
 
   private catalog(): Promise<Catalog | null> {

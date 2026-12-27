@@ -177,7 +177,7 @@ test('ensure, the hidden list, bindings and archive are host-only: steps, tasks,
     assert.throws(() => service.history(principal, { id: made.sessionId }), (error: unknown) => error instanceof PfError && error.httpStatus === 403);
     await assert.rejects(command(service, principal, session, { type: 'prompt', message: 'x' }),
       (error: unknown) => error instanceof PfError && error.httpStatus === 403);
-    assert.throws(() => service.patch(principal, { id: made.sessionId, name: 'x' }),
+    await assert.rejects(service.patch(principal, { id: made.sessionId, name: 'x' }),
       (error: unknown) => error instanceof PfError && error.httpStatus === 403);
   }
   assert.throws(() => service.history({ kind: 'device' }, { id: made.sessionId }), /仅限主机用户/);
@@ -271,14 +271,14 @@ test('archiving keeps the session read-only and cannot be undone once the copy b
   assert.deepEqual(service.workflowSessions(owner), []);
   assert.equal(service.workflowSessions(owner, { includeArchived: true }).length, 1);
   // Restoring an archive whose copy is still bound keeps the session.
-  assert.deepEqual(service.patch(owner, { id: made.sessionId, archived: false }), {
+  assert.deepEqual(await service.patch(owner, { id: made.sessionId, archived: false }), {
     ok: true, sessionId: made.sessionId, name: '新会话', archived: false,
   });
   await service.archiveWorkflowSession(owner, { id: idA });
   await assert.rejects(service.ensureWorkflowSession(owner, { id: idA, harness: 'pi' }),
     (error: unknown) => error instanceof PfError && error.httpStatus === 409 && /已归档/.test(error.detail));
   rmSync(cwd, { recursive: true, force: true });
-  assert.throws(() => service.patch(owner, { id: made.sessionId, archived: false }),
+  await assert.rejects(service.patch(owner, { id: made.sessionId, archived: false }),
     (error: unknown) => error instanceof PfError && error.httpStatus === 409 && /不能恢复/.test(error.detail));
   await assert.rejects(service.ensureWorkflowSession(owner, { id: idA, harness: 'pi' }),
     (error: unknown) => error instanceof PfError && error.httpStatus === 409 && /副本已不存在/.test(error.detail));
