@@ -102,7 +102,13 @@ test('six idle sessions with background work: every one\'s tab and sidebar mark,
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  test('刷新页面 asks about words typed for a running sub-agent, and no more once it ended', async ({ page }) => {
+  for (const harness of ['pi', 'claude']) test(harness === 'pi' ? '刷新页面 asks about words typed for a running sub-agent, and no more once it ended'
+    : '刷新页面 asks about words typed for a Claude sub-agent, also once it ended: the main session still passes them on', async ({ page }) => {
+    // The host here runs Pi alone: the page reads its session as Claude's.
+    if (harness === 'claude') await page.route(url => url.pathname === '/api/sessions', async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: (await response.text()).replaceAll('"harness":"pi"', '"harness":"claude"') });
+    });
     const agent = (status: string) => ({ taskId: 'bg-agent-1', kind: 'agent', label: '整理依赖', status, startedAt: Date.now(), detail: 'transcript', steerable: status === 'running' });
     const { id } = await control(page, 'session', { name: '插话会话' }) as { id: string };
     await control(page, 'prompt', { id, text: '准备' });
@@ -128,6 +134,11 @@ test.describe('on a phone', () => {
     await expect(question).toHaveCount(0);
     await control(page, 'background', { id, task: agent('completed') });
     await expect(background).toHaveCount(0);
+    if (harness === 'claude') {
+      await refresh.dispatchEvent('click');
+      await expect(question).toContainText('刷新后会丢：插话。');
+      return;
+    }
     await Promise.all([page.waitForEvent('load'), refresh.dispatchEvent('click')]);
   });
 });
