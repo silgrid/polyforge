@@ -856,6 +856,49 @@ test('the local host wiring reports the release version, not the package version
 const interruptedOp = (patch: object = {}) => opState({ id: 'op_1', kind: 'upgrade', from: A, to: B,
   cmd: ['/r/node', '/r/hostop.mjs', 'upgrade', '--op', 'op_1'], step: 'host-files',
   startedAt: '2026-12-16T00:00:00.000Z', ...patch });
+test('an operation begun before the app started is followed to its end, its process gone or alive', async t => {
+  for (const alive of [false, true]) {
+    const paths = home(t);
+    release(paths, A, 'a');
+    release(paths, B, 'b');
+    symlinkSync(`releases/${A}`, paths.current);
+    mkdirSync(join(paths.hostDir, 'ops'), { recursive: true });
+    writeFileSync(paths.hostOp, interruptedOp(alive ? { ...currentOwner() } : {}));
+    writeFileSync(join(paths.hostDir, 'ops', 'op_1.jsonl'),
+      `${JSON.stringify({ t: 'now', attempt: 1, step: 'host-files', ev: 'step' })}\n`);
+    const menus: MenuItemConstructorOptions[][] = [];
+    const notes: string[] = [];
+    const launched: (readonly string[])[] = [];
+    const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
+    const host = darwinLocalHost({
+      paths, platform: 'darwin', login,
+      tray: { setMenu: items => menus.push(items), setToolTip() {} }, notify: text => notes.push(text), confirm: async () => false,
+      confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
+      fetch: async () => { throw new Error('no download expected'); }, openExternal: () => {},
+      channelName: () => 'rc', channel: async () => undefined,
+      start: (p, onCrash) => startDarwinHost(p, onCrash, {
+        supervise: () => ({ quit: async () => true }),
+        clear: async () => {},
+        resume: p => resumeInterruptedOp(p, argv => {
+          launched.push(argv);
+          // The relaunched hostop takes over the record, now owned by a live process.
+          writeFileSync(p.hostOp, interruptedOp({ ...currentOwner() }));
+        }),
+      }),
+      wait: () => new Promise(resolve => setTimeout(resolve, 5)),
+    });
+    t.after(() => host.quit());
+    await host.boot();
+    await t.waitFor(() => assert.equal(labels(menus.at(-1)!)[0], '主机操作进行中：host-files'), { timeout: 20_000 });
+    if (alive) assert.deepEqual(launched, []);
+    else assert.deepEqual(launched, [['/r/node', '/r/hostop.mjs', 'upgrade', '--op', 'op_1', '--resume']]);
+    writeFileSync(join(paths.hostDir, 'ops', 'op_1.jsonl'),
+      `${JSON.stringify({ t: 'now', attempt: 1, step: 'verify', ev: 'committed' })}\n`);
+    rmSync(paths.hostOp, { force: true });
+    await t.waitFor(() => assert.equal(labels(menus.at(-1)!)[0], '本机主机运行中'), { timeout: 20_000 });
+    await t.waitFor(() => assert.deepEqual(notes, ['本机主机已更新。']), { timeout: 20_000 });
+  }
+});
 test('resuming a dead local operation follows the same poll loop to its end and leaves the supervisor running', async t => {
   const paths = home(t);
   release(paths, A, 'a');
