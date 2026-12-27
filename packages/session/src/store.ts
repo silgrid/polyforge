@@ -197,6 +197,10 @@ const marked = (message: MessageProjection): MessageProjection =>
 const parseRow = (line: Buffer) => JSON.parse(line.toString('utf8')) as Entry;
 const endedMark = Buffer.from('"ended":true');
 const userMark = Buffer.from('"message":{"role":"user"');
+const noticeMark = Buffer.from('"message":{"role":"notice"');
+/** The message of a row where the page may start a round: the user's, or a notice of anything but a compaction or a failure. */
+const roundOpener = (row: Entry) => 'message' in row && (row.message.role === 'user' ||
+  (row.message.role === 'notice' && row.message.source !== 'compaction' && row.message.source !== 'error')) ? row.message : undefined;
 /** What a turn in the list holds of its message's text. */
 const turnTextLimit = 300;
 const toolKeyMark = Buffer.from('"tool":{"type":"tool","toolKey":"');
@@ -588,13 +592,15 @@ export class SessionStore {
   /**
    * The `tail` rows before row `before` (the latest without one), read from the file's end: the latest page costs its own
    * rows whatever the history's length, an older one also a scan without parsing of the rows after it. With `from` the
-   * page reaches back to that row, however many rows that is.
+   * page reaches back to that row, however many rows that is. `wake`: the notice before the page that woke the round the
+   * page begins inside; finding where that round opens scans back to it.
    */
   history(id: string, tail: number, before?: string, from?: string) {
     const page: Entry[] = [];
     let found = before === undefined;
     let reached = from === undefined;
     let hasMore = false;
+    let wake: { entryId: string; message: NoticeProjection } | undefined;
     // Both records of a call keep their cursor, and each shows its confirmed outcome. An outcome is written after its
     // start, so it is in the page or after it.
     const tools = new Map<string, ToolProjection>();
@@ -613,17 +619,20 @@ export class SessionStore {
       }
       if (after === undefined) return;
       found = true;
-      linesBackward(fd, (line, start) => {
-        if (from === undefined && page.length === tail) {
-          hasMore = true;
-          return false;
+      linesBackward(fd, line => {
+        if (from === undefined ? page.length < tail : !reached) {
+          const row = parseRow(line);
+          page.push(row);
+          if (row.id === from) reached = true;
+          return;
         }
+        hasMore = true;
+        if (roundOpener(page.at(-1)!)) return false;
+        if (!line.includes(userMark) && !line.includes(noticeMark)) return;
         const row = parseRow(line);
-        page.push(row);
-        if (row.id !== from) return;
-        reached = true;
-        hasMore = start > 0;
-        return false;
+        const opener = roundOpener(row);
+        if (opener?.role === 'notice' && opener.source !== 'account') wake = { entryId: row.id, message: opener };
+        return !opener;
       }, after);
       page.reverse();
       for (const row of page) if ('tool' in row && (row.tool.ended || !tools.get(row.tool.toolKey)?.ended)) tools.set(row.tool.toolKey, row.tool);
@@ -641,7 +650,7 @@ export class SessionStore {
         ? { ...row.message, ...(row.at ? { timestamp: row.at } : {}), ...(row.requestId ? { requestId: row.requestId } : {}) }
         : tools.get(row.tool.toolKey) ?? row.tool),
       entryIds: page.map(row => row.id),
-      hasMore, oldestEntryId: page[0]?.id,
+      hasMore, oldestEntryId: page[0]?.id, ...(wake && { wake }),
     };
   }
 }

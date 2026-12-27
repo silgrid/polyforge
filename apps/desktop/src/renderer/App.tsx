@@ -23,7 +23,7 @@ import './lazy-styles.ts?of=@polyforge/ui/memory';
 import './lazy-styles.ts?of=@polyforge/ui/workitem';
 import './lazy-styles.ts?of=./pages/WorkflowPage.tsx';
 import './lazy-styles.ts?of=@polyforge/ui/host/debug';
-import { emptyComposer, SessionPanel, SessionSender, SessionView, toggleReference, type ComposerState } from '@polyforge/ui/session/pane';
+import { emptyComposer, SessionPanel, SessionSender, SessionView, toggleReference, unsentSteering, type ComposerState } from '@polyforge/ui/session/pane';
 import { SidebarResize } from '@polyforge/ui/kit/components';
 import { rightSidebarMin } from '@polyforge/ui/kit/browser';
 import { OpenInFilesContext } from '@polyforge/ui/kit/browser';
@@ -34,7 +34,7 @@ import { withFileTabs, withFileTree } from '@polyforge/ui/kit/state';
 import { WorkspaceAdd } from '@polyforge/ui/workspace';
 import { PreviewDialog } from '@polyforge/ui/files/shell';
 import { OpenWebTabContext, PreviewOriginContext } from '@polyforge/ui/kit/browser';
-import { UnsentDraftContext, unsentKinds } from '@polyforge/ui/kit/browser';
+import { hostBackground, UnsentDraftContext, unsentKinds } from '@polyforge/ui/kit/browser';
 import type { UnsentKind } from '@polyforge/ui/kit/browser';
 import { WorkRefs } from '@polyforge/ui/kit/components';
 import { TeamMessages } from '@polyforge/ui/messaging';
@@ -140,9 +140,16 @@ export function App({ transport }: { transport: BrowserTransport }) {
       }
       return false;
     } });
+    // An ended Pi sub-agent's words can be neither sent nor cleared: asking about them would hold every refresh.
+    const offSteering = registerRefreshParticipant({ id: '插话', dirty: () => {
+      const { live, sessions } = hostBackground();
+      const running = (session: string, taskId: string) => !live || Boolean(sessions.get(session)?.some(task => task.taskId === taskId));
+      return [...composerRef.current?.sessions ?? []].some(([session, { steering = {} }]) =>
+        Object.entries(steering).some(([taskId, held]) => unsentSteering(held) && (held.relayed || running(session, taskId))));
+    } });
     const offDrafts = unsentKinds.map(kind =>
       registerRefreshParticipant({ id: kind, dirty: () => [...unsentDrafts.current.values()].includes(kind) }));
-    return () => { offFiles(); offComposer(); for (const off of offDrafts) off(); };
+    return () => { offFiles(); offComposer(); offSteering(); for (const off of offDrafts) off(); };
   }, []);
   // The 工单 page reads its own workstation, so its step settings offer that workstation's connected models.
   const workModels = useDispatchModels(state.dataBlocked ? undefined : 'page');

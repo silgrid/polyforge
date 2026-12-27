@@ -1,18 +1,19 @@
 // The host pages' downloads (Electron's will-download on their sessions, index.ts). A host page may download its own
 // host's session files — the files panel's 「下载」, GET /api/sessions/<id>/file-download (packages/files/src/files.ts) —
-// and a file it made itself as a blob of its own origin, of an image type — the image zoom's 「下载」
+// a file of a workspace's static pages (/files/<workspace>/…, packages/files/src/www.ts), which a 网页 tab or a preview
+// window links to, and a file it made itself as a blob of its own origin, of an image type — the image zoom's 「下载」
 // (renderer/ImageZoom.tsx) and a session diagram's 「SVG」 (renderer/MarkdownDiagram.tsx) — and nothing else: every
 // other download stays refused. An allowed one goes through the system's save panel, opened in the Downloads folder,
 // with the window's progress bar (the Dock icon on macOS) while it runs.
 import { join } from 'node:path';
-import { isPageBlob } from './workstation-url.ts';
+import { isFilesAddress, isPageBlob } from './workstation-url.ts';
 
 const hostDownloadPath = /^\/api\/sessions\/[A-Za-z0-9_-]{1,128}\/file-download$/;
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml']);
 
 /**
  * Whether every URL a download went through (redirects included) is one of those downloads of the page's host `origin`:
- * its session file route, or one blob of the page of an image type (`mime`, the download's own).
+ * its session file route, a file of its workspaces' static pages, or one blob of the page of an image type (`mime`, the download's own).
  */
 export function allowsHostDownload(origin: string, urls: readonly string[], mime?: string): boolean {
   let host: string;
@@ -21,6 +22,7 @@ export function allowsHostDownload(origin: string, urls: readonly string[], mime
   if (urls.length === 1 && isPageBlob(host, urls[0]) && type !== undefined && imageTypes.has(type)) return true;
   return urls.length > 0 && urls.every(url => {
     try {
+      if (isFilesAddress(host, url)) return true;
       const target = new URL(url);
       return target.origin === host && !target.username && !target.password && hostDownloadPath.test(target.pathname);
     } catch { return false; }
@@ -69,7 +71,7 @@ export function createHostDownloads({ downloads, progress, finished, failed }: {
         running.delete(item);
         report();
         if (state === 'completed') finished(item.getSavePath());
-        else if (state === 'interrupted') failed(`「${name}」没有下载完：连接中断或主机拒绝了下载。请在文件栏重新下载。`);
+        else if (state === 'interrupted') failed(`「${name}」没有下载完：连接中断或主机拒绝了下载。请重新下载。`);
       });
     },
   };

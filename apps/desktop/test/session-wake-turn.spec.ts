@@ -501,9 +501,12 @@ async function routePages(page: Page, rows: () => Row[], reads: string[], held?:
     reads.push(before ?? '');
     const end = before ? all.findIndex(([id]) => id === before) : all.length;
     const part = all.slice(Math.max(0, end - Number(url.searchParams.get('tail') ?? 50)), end);
+    const opens = (row?: Record<string, unknown>) => row?.role === 'user' || (row?.role === 'notice' && row.source !== 'compaction' && row.source !== 'error');
+    const from = opens(part[0]?.[1]) ? undefined : all.slice(0, end - part.length).findLast(([, row]) => opens(row));
+    const wake = from?.[1].role === 'notice' ? { wake: { entryId: from[0], message: from[1] } } : {};
     await held?.(before ?? '');
     return route.fulfill({ json: { sessionId: 'seed-claude', ...(before ? { before } : {}), context: {
-      messages: part.map(([, row]) => row), entryIds: part.map(([id]) => id), oldestEntryId: part[0]?.[0], hasMore: end > part.length } } });
+      messages: part.map(([, row]) => row), entryIds: part.map(([id]) => id), oldestEntryId: part[0]?.[0], hasMore: end > part.length, ...wake } } });
   });
 }
 const steps = (count: number): Row[] => Array.from({ length: count }, (_, n): Row => [`l${n}`, call(1000 + n, 'Read', { file_path: `part-${n}.md` })]);
@@ -563,12 +566,27 @@ test('a long wake read back folds once the page holds its notice, and does not r
   const earlier = Array.from({ length: 200 }, (_, n): Row => [`e${n}`, call(3000 + n, 'Read', { file_path: `old-${n}.md` })]);
   await routePages(page, () => [asked[0]!, ...earlier, asked[2]!, agentDone, ...steps(49)], reads);
   await open(page, /^Claude 历史/);
-  await expect(wakeLine(page)).toHaveAccessibleName(/^过程详情：\s*开发版频道 · 子 Agent 已完成 · 49 次工具调用$/);
+  await expect(wakeLine(page)).toHaveAccessibleName(/^过程详情：\s*开发版频道 · 子 Agent 已完成$/);
+  await expect(thread(page).getByText('暂无文本消息')).toHaveCount(0);
   const own = await settledReads(page, reads);
   expect(own).toBeLessThanOrEqual(1);
   await expect(thread(page).locator('details.session-tool')).toHaveCount(0);
   await page.getByRole('button', { name: '加载更早记录' }).click();
   await expect.poll(() => reads.filter(Boolean).length).toBeGreaterThan(own);
+  await expect(wakeLine(page)).toHaveAccessibleName(/^过程详情：\s*开发版频道 · 子 Agent 已完成 · 49 次工具调用$/);
+});
+
+test('a wake longer than a page reads back as the one line it was, named by its notice, and opens in place', async ({ page, request }) => {
+  const reads: string[] = [];
+  await routePages(page, () => [...asked, agentDone, ...steps(200)], reads);
+  await open(page, /^Claude 历史/);
+  await expect(wakeLine(page)).toHaveAccessibleName(/^过程详情：\s*开发版频道 · 子 Agent 已完成$/);
+  // The line says what is there: no 「暂无文本消息」 over it.
+  await expect(thread(page).getByText('暂无文本消息')).toHaveCount(0);
+  expect(await settledReads(page, reads)).toBeLessThanOrEqual(1);
+  await expect(thread(page).locator('details.session-tool')).toHaveCount(0);
+  await wakeLine(page).click();
+  await expect(thread(page).locator('details.session-tool').first()).toBeAttached();
 });
 
 for (const opening of [0, 60]) test(`a wake of 80 steps watched to its end, after a turn of ${opening}, stays one line under the answer, with no page read for it`, async ({ page, request }) => {

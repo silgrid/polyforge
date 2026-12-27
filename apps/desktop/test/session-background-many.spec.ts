@@ -99,3 +99,46 @@ test('six idle sessions with background work: every one\'s tab and sidebar mark,
   await expect(marked(row(page, names[5]))).toHaveCount(0, soon);
   for (const name of [names[0], names[1], names[2], names[3], names[4]]) await expect(marked(row(page, name))).toHaveCount(1);
 });
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  for (const harness of ['pi', 'claude']) test(harness === 'pi' ? '刷新页面 asks about words typed for a running sub-agent, and no more once it ended'
+    : '刷新页面 asks about words typed for a Claude sub-agent, also once it ended: the main session still passes them on', async ({ page }) => {
+    // The host here runs Pi alone: the page reads its session as Claude's.
+    if (harness === 'claude') await page.route(url => url.pathname === '/api/sessions', async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, body: (await response.text()).replaceAll('"harness":"pi"', '"harness":"claude"') });
+    });
+    const agent = (status: string) => ({ taskId: 'bg-agent-1', kind: 'agent', label: '整理依赖', status, startedAt: Date.now(), detail: 'transcript', steerable: status === 'running' });
+    const { id } = await control(page, 'session', { name: '插话会话' }) as { id: string };
+    await control(page, 'prompt', { id, text: '准备' });
+    await control(page, 'background', { id, task: agent('running') });
+    await page.goto(`${base}/app/`);
+    await page.getByRole('button', { name: '设置主机', exact: true }).first().click();
+    await page.getByLabel('主机密钥').fill('conn-fixture-secret');
+    await page.getByRole('button', { name: '连接', exact: true }).click();
+    const menu = page.getByRole('button', { name: '会话导航', exact: true });
+    if (!await row(page, '插话会话').isVisible()) await menu.click();
+    await row(page, '插话会话').click();
+    const background = page.locator('.conversation-pane[data-selected="true"] .session-background');
+    await background.click();
+    await page.getByRole('list', { name: '运行中的子 Agent 和任务' }).getByRole('button').click();
+    const drawer = page.getByRole('dialog', { name: '子 Agent 详情' });
+    await drawer.getByLabel('插话内容').fill('换个思路');
+    await drawer.getByRole('button', { name: '关闭详情' }).click();
+    const refresh = page.getByRole('button', { name: '刷新页面', exact: true, includeHidden: true });
+    const question = page.getByRole('dialog', { name: '刷新页面？', exact: true, includeHidden: true });
+    await refresh.dispatchEvent('click');
+    await expect(question).toContainText('刷新后会丢：插话。');
+    await question.getByRole('button', { name: '取消', includeHidden: true }).dispatchEvent('click');
+    await expect(question).toHaveCount(0);
+    await control(page, 'background', { id, task: agent('completed') });
+    await expect(background).toHaveCount(0);
+    if (harness === 'claude') {
+      await refresh.dispatchEvent('click');
+      await expect(question).toContainText('刷新后会丢：插话。');
+      return;
+    }
+    await Promise.all([page.waitForEvent('load'), refresh.dispatchEvent('click')]);
+  });
+});

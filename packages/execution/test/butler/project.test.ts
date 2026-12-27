@@ -58,7 +58,7 @@ function setup(t: TestContext) {
     admission: () => { if (world.paused) throw new PfError('DAEMON-409', 'Host is paused'); },
     opened: wi => guard.list().some(run => run.wi === wi && !returnedToDraft(run)),
     ticket: async wi => { reads.push([wi]); return { status: status.get(wi) ?? 'ready' }; },
-    changed: (ticket, error) => { changed.push(`${ticket.wi}: ${error}`); } });
+    changed: (ticket, error) => { changed.push(`${ticket.wi}: ${error}`); }, gone() {} });
   const options: ProgramOptions = {
     ...scope, machine: 'a', bus, guard, starts: starts(),
     queue: { async ready(project, machine) { reads.push([project, machine]); return rows; } },

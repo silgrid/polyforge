@@ -477,10 +477,13 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     starts.launch({ wi, project, slug });
     return ack;
   }
+  /** The owner's words kept for a ticket's next run here, which no butler has read. */
+  const keptAnswers = (wi: string, project: string) => mailbox.pending([`butler:${hub}/${project}`])
+    .map(({ message }) => message).filter(message => message.from === 'owner' && message.ref?.wi === wi);
   /** Further words to a ticket that an answer put in line to start here: kept with the first, for the same prompt. */
   async function answerMore(wi: string, text: string, by: string) {
     const project = starts.list().find(row => row.wi === wi)?.project ?? '';
-    const first = mailbox.pending([`butler:${hub}/${project}`]).find(({ message }) => message.from === 'owner' && message.ref?.wi === wi)?.message.ref;
+    const first = keptAnswers(wi, project)[0]?.ref;
     if (!first) throw new PfError('DAEMON-409', `No step agent to wake for ${wi}`, new GoRawJSON(JSON.stringify({ reason: 'WAKE_BY_CLAIM' })));
     return mailbox.answer({ hub, project }, { wi, step: first.step ?? '', round: 0, lane: { project }, status: 'needs_owner' }, text, by, true);
   }
@@ -515,7 +518,15 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     open: (wi, signal) => tools.call({ kind: 'user' }, '/run/start', { wi }, AbortSignal.any([controller.signal, signal])),
     admission: project => admission(project), stopping: () => controller.signal.aborted,
     opened: wi => guard.list().some(run => run.wi === wi && !returnedToDraft(run)),
-    changed: ({ wi, project }, error) => { bus.publish(topics.wi(hub, project), 'ticket.start_failed', { wi, error }); } });
+    changed: ({ wi, project }, error) => { bus.publish(topics.wi(hub, project), 'ticket.start_failed', { wi, error }); },
+    gone({ wi, project, slug }) {
+      const words = keptAnswers(wi, project).map(({ text }) => `「${text}」`).join('');
+      if (!words) return;
+      const at = new Date().toISOString(), reason = `这张票已不在等开跑，可能被别的主机领走了。你的答复没有送到：${words}`;
+      void mailbox.ingest({ id: `answer-lost:${hub}:${wi}:${at}`, from: 'user:owner@localhost', to: 'user:owner@localhost',
+        text: `${slug || wi} ${reason}`, at, read: false, status: 'delivered', source: 'system',
+        notice: true, hub, project, ref: { wi }, ...(slug && { slug }), reason }).catch(error => log(errorText(error)));
+    } });
   const projects = projectDrivers(c, station, guard, tokens, root, handbook, settings, { starts, taking: wi => manual.taking(wi),
     park: ({ wi, step, round }, why, question) => tools.call({ kind: 'user' }, '/run/decide', { wi, action: 'park', why, question, expect: { step, round } }) });
   guard.onChange(event => {

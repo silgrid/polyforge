@@ -7,7 +7,7 @@ import { WorkingLine } from './TurnActivity.tsx';
 import { HistoryFailure, HistorySkeleton } from './HistorySkeleton.tsx';
 import { AgentDetailContext, runningCall, SessionTools } from './SessionTools.tsx';
 import { HistoryImageSession } from './HistoryImages.tsx';
-import { SessionRunningDetail } from './SessionRunningDetail.tsx';
+import { noSteering, SessionRunningDetail } from './SessionRunningDetail.tsx';
 import { WorktreeActionsContext } from './SubagentWorktree.tsx';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
 import type { useSessionPane } from './useSessionPane.tsx';
@@ -65,9 +65,11 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
           {readFailure !== undefined ? <HistoryFailure reason={readFailure} onRetry={retryHistory} />
             : loading && !cached ? <HistorySkeleton />
             : loading ? null
-            : !messages.length && !streamed && (history.tools.length || history.hasMore
-              ? <p className="history-note">暂无文本消息</p>
-              : <p className="session-empty-note">开启一段新对话。</p>)}
+            // Without a message a wake is one line, which says what is there.
+            : !messages.length && !streamed && !history.wake && !history.notices?.some(notice => notice.source !== 'compaction' && notice.source !== 'error')
+              && (history.tools.length || history.hasMore
+                ? <p className="history-note">暂无文本消息</p>
+                : <p className="session-empty-note">开启一段新对话。</p>)}
           <AgentDetailContext.Provider value={openAgent}>
           <WorktreeActionsContext.Provider value={state.record ? undefined : worktreeActions}>
           <MessageLocks.Provider value={messageLocks}>
@@ -103,6 +105,8 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
         ticketInputs={ticketInputs} members={members} onJump={goToTurn} />}
       {shownDetail && <SessionRunningDetail key={shownDetail.taskId} transport={transport} connectionKey={key} sessionId={id}
         harness={session.harness} readOnly={state.record} task={shownDetail} args={detailCard?.args} result={detailCard?.agent?.result}
+        steering={state.composer.steering?.[shownDetail.taskId]} onSteering={update => state.updateComposer(current => ({ ...current,
+          steering: { ...current.steering, [shownDetail.taskId]: update(current.steering?.[shownDetail.taskId] ?? noSteering) } }))}
         // A foreground agent's call holds the turn until it ends: the host moves it to the background before a 转话.
         relay={session.harness === 'claude' ? { send: relay, ready: relayRefusal, ...(shownDetail.status === 'running' && detailCard?.agent
           && detailCard.agent.background !== true ? { foreground: true as const } : {}) } : undefined} onClose={() => setDetail(undefined)} onOpenCard={card => { setDetail(undefined); setReveal({ key: card }); }} />}

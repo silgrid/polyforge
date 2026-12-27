@@ -39,6 +39,8 @@ export interface StartOptions {
   waitingForSlot(wi: string): boolean;
   stopping(): boolean;
   changed(ticket: StartTicket, error?: string): void;
+  /** The ticket left the queue before it opened here. */
+  gone(ticket: StartTicket): void;
   log(line: string): void;
 }
 
@@ -120,7 +122,12 @@ export function ticketStarts(options: StartOptions) {
     }
     // Submitted again or claimed while it was read: this answer is older.
     if (submission(wi)?.at !== at || claims.sessionID(wi) !== undefined) return;
-    if (item?.status !== 'ready') { cancel(wi); return; }
+    if (item?.status !== 'ready') {
+      const row = submission(wi) ?? starting.get(wi) ?? failures.get(wi);
+      if (row) options.gone({ wi, project: row.project, slug: row.slug });
+      cancel(wi);
+      return;
+    }
     if (starting.has(wi)) return;
     const blockers = (item.waiting_for ?? []).flatMap(({ slug, status = '' }) => slug ? [{ slug, status }] : []);
     wait(wi, waitingWords(blockers) ?? '前置票还没完成，或它的仓库已不在项目里');

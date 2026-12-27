@@ -393,6 +393,16 @@ test('the reply being written shows beside the wakes\' line once it has text', (
   assert.deepEqual(wakes([...rows, writing], live).map(line => line.shown), [['b', 'w']]);
 });
 
+test('a page that starts inside a wake folds it under the line; its answer, or a message of the user before the end, folds it as any turn', () => {
+  const inWake = { ...settled, inWake: true };
+  assert.deepEqual(wakes([tool('t1'), tool('t2')], inWake).map(line => [line.rows, line.open]), [[['t1', 't2'], false]]);
+  assert.deepEqual(wakes([tool('t1'), tool('t2')], { ...inWake, running: true }).map(line => line.open), [true]);
+  // A compaction inside it is part of it.
+  assert.deepEqual(wakes([tool('t1'), compaction('c'), tool('t2')], inWake).map(line => line.rows), [['t1', 'c', 't2']]);
+  assert.deepEqual(wakes([tool('t1'), reply('a')], inWake), []);
+  assert.deepEqual(wakes([user('u'), tool('t1')], inWake), []);
+});
+
 test('a page that starts at a wake folds it under the line alone; one that starts inside a round whose start it has not read stays open', () => {
   for (const options of [settled, { running: true, interrupted: false }]) {
     assert.deepEqual(wakes([notice('n'), tool('t1')], options).map(line => [line.rows, line.open]), [[['n', 't1'], options.running === true]]);

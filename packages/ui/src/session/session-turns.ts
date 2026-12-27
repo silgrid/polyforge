@@ -165,10 +165,11 @@ function heading<T extends TurnRow>(body: readonly T[], runtimeModel?: ModelRef)
 /**
  * `running`: the last turn is still in progress (it stays flat). `interrupted`: the last turn was stopped or failed in
  * this connection; its process stays open, as pi-web keeps it open over an error. `runtimeModel`: the model the runtime
- * runs with, which heads the turn in progress until a reply records its own.
+ * runs with, which heads the turn in progress until a reply records its own. `inWake`: the rows begin inside a wake whose
+ * notice they do not hold.
  */
-export function layoutTurns<T extends TurnRow>(rows: readonly T[], { running, interrupted, runtimeModel }: {
-  running: boolean; interrupted: boolean; runtimeModel?: ModelRef;
+export function layoutTurns<T extends TurnRow>(rows: readonly T[], { running, interrupted, runtimeModel, inWake }: {
+  running: boolean; interrupted: boolean; runtimeModel?: ModelRef; inWake?: boolean;
 }): TurnLayout<T>[] {
   const segments: T[][] = [];
   for (const row of rows) {
@@ -182,8 +183,8 @@ export function layoutTurns<T extends TurnRow>(rows: readonly T[], { running, in
     const body = anchor ? segment.slice(1) : segment;
     const head = heading(body, last && running ? runtimeModel : undefined);
     const rounds = splitRounds(body);
-    // A page may begin at a wake's notice; a round it begins inside is not known to be a wake and reads as any other.
-    const wakesAt = rounds.flatMap((round, at) => (at > 0 || !anchor) && round.some(isWake) ? [at] : []);
+    // A page may begin at a wake's notice, or inside the wake.
+    const wakesAt = rounds.flatMap((round, at) => (at > 0 || !anchor) && (round.some(isWake) || (inWake && !index && !at)) ? [at] : []);
     const said = (at: number, end?: number) => Boolean(roundAnswer(rounds.slice(at, end).flat()));
     if (wakesAt.length && ((last && running) || !said(wakesAt.at(-1)!))) {
       const since = wakesAt[wakesAt.findLastIndex((at, n) => n < wakesAt.length - 1 && said(at, wakesAt[n + 1])) + 1]!;

@@ -63,8 +63,6 @@
   padding: 0;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--session-kind) 35%, var(--line));
-  /* A thin, soft accent on the left (pi-web's SubagentPanelFrame), quiet in both themes. */
-  border-inline-start: 2px solid color-mix(in srgb, var(--session-kind) 45%, transparent);
   border-radius: var(--r8);
   --hover: var(--glass-hover);
   --muted: var(--glass-muted);
@@ -256,9 +254,9 @@ code.session-running-detail-kind {
   height: 14px;
 }
 
-/* A failed run's left edge is red, as thin (pi-web's SubagentPanelFrame). */
+/* A failed run's edge is red. */
 .session-running-detail[data-status='failed'] {
-  border-inline-start-color: var(--red);
+  border-color: var(--red);
 }
 
 .session-running-detail-action .session-icon {

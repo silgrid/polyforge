@@ -67,6 +67,7 @@ export function keepWake(previous: History, heard: readonly HeardRow[], tail: Hi
     tools: [...kept.tools, ...tools, ...tail.tools],
     notices: [...kept.notices ?? [], ...tail.notices ?? []],
     hasMore: from > 0 || previous.hasMore, before: from > 0 ? previous.entryIds[from] : previous.before,
+    ...(from === 0 && previous.wake && { wake: previous.wake }),
     ...(tail.turns && { turns: tail.turns }),
   };
 }
@@ -147,7 +148,7 @@ export function recentHistory(history: History, reading?: string): History {
   const latest = Math.max(0, history.entryIds.length - 100);
   const from = history.entryIds.findLastIndex((id, index) => index <= (at < 0 ? latest : Math.min(Math.max(0, at - 1), latest)) && turns.has(id));
   if (from <= 0) return history;
-  return { ...history, ...keepRows(history, history.entryIds.length, from), hasMore: true, before: history.entryIds[from] };
+  return { ...history, ...keepRows(history, history.entryIds.length, from), hasMore: true, before: history.entryIds[from], wake: undefined };
 }
 
 /** Rows `from` to `end` of `history`, each message, call and notice as its own object; a message without a row goes. */

@@ -28,6 +28,10 @@ const ports = [
   { port: 5173, process: 'node vite --base /preview/5173/', cwd: 'work/app', owner: { kind: 'session', id: 'seed-pi' } },
   { port: 8080, process: null, cwd: null, owner: { kind: 'terminal' } },
 ];
+/** What the host lists beside the user's own servers while tests run: ports the system handed out, 32768 the first. */
+const systemPorts = Array.from({ length: 412 }, (_, n) => ({ port: 32_768 + n * 3, process: 'node --conditions=source --import=../../tools/unit-env.mjs test/fixture-server.mjs', cwd: 'work/app', owner: null }));
+const manyPorts = [...ports, { port: 32_767, process: 'node api.mjs', cwd: 'work/api', owner: null }, ...systemPorts];
+const lastSystemPort = systemPorts.at(-1)!.port;
 const reply = [
   '原型起好了：打开 /preview/5173/ 看看。',
   '',
@@ -258,6 +262,23 @@ test('「端口 N」 lists the ports with command, folder and who started them; 
   await expect(frame.getByRole('heading')).toHaveText('fixture preview /preview/5173/docs/');
   await pane(page).getByRole('button', { name: '关闭 dev server 5173' }).click();
   await expect(webTab(page, 5173)).toHaveCount(0);
+});
+
+test('ports the system handed out are one line, 其他 N 个, that opens; the count leaves them out', async ({ page, request }) => {
+  await reset(request, manyPorts);
+  await signIn(page);
+  const popover = await openPorts(page, 3);
+  await expect(popover.getByRole('list', { name: '可预览的端口' }).getByRole('listitem')).toHaveCount(3);
+  await expect(popover.getByRole('button', { name: '在网页标签打开端口 32767' })).toBeVisible();
+  const first = popover.getByRole('button', { name: '在网页标签打开端口 32768' });
+  await expect(first).toBeHidden();
+  await shoot(page, 'ports-others-closed');
+  await popover.getByText('其他 412 个', { exact: true }).click();
+  await expect(popover.getByRole('list', { name: '其他端口' }).getByRole('listitem')).toHaveCount(412);
+  await expect(first).toBeVisible();
+  await shoot(page, 'ports-others-open');
+  await first.click();
+  await expect(webTab(page, 32768)).toBeVisible();
 });
 
 test('「端口」 says when nothing listens, with its hint, and reads the list again', async ({ page, request }) => {
@@ -871,6 +892,27 @@ test.describe('on a 390 px phone', () => {
     await expect(rail(page)).toBeHidden();
     await shoot(page, 'preview-390');
     await opensPreview(page, () => vite.tap(), '/preview/5173/');
+  });
+
+  test('ports the system handed out are one line, 其他 N 个, that opens and scrolls to its last row', async ({ page, request }) => {
+    await reset(request, manyPorts);
+    await signIn(page);
+    const dialog = await openPhonePorts(page, 3);
+    await expect(dialog.getByRole('list', { name: '可预览的端口' }).getByRole('listitem')).toHaveCount(3);
+    await expect(rail(page)).toBeHidden();
+    await shoot(page, 'ports-others-closed-390');
+    await dialog.getByText('其他 412 个', { exact: true }).tap();
+    await expect(dialog.getByRole('list', { name: '其他端口' }).getByRole('listitem')).toHaveCount(412);
+    // The user's own ports keep their place above, and a long command is cut within the screen.
+    const box = (await dialog.getByRole('link', { name: '打开端口 5173 的预览' }).boundingBox())!;
+    const line = (await dialog.getByText('其他 412 个', { exact: true }).boundingBox())!;
+    await shoot(page, 'ports-others-open-390');
+    await expect(dialog.getByRole('link', { name: '打开端口 5173 的预览' })).toBeInViewport({ ratio: 1 });
+    expect(box.y + box.height).toBeLessThanOrEqual(line.y);
+    const copy = (await dialog.getByRole('button', { name: '复制端口 32768 的地址' }).boundingBox())!;
+    expect(copy.x + copy.width).toBeLessThanOrEqual(390);
+    await dialog.locator('.desktop-dialog-body').evaluate(body => { body.scrollTop = body.scrollHeight; });
+    await expect(dialog.getByRole('link', { name: `打开端口 ${lastSystemPort} 的预览` })).toBeInViewport({ ratio: 1 });
   });
 
   /** The phone app around the page, by its bridge; `pressBack` is its back button. */
