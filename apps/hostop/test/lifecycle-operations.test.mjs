@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -54,6 +54,7 @@ function fixture(kind = 'upgrade', from = A, to = B) {
     restartIdentity: async () => disk.active ? 'services:0' : null,
     recordPrevious: async () => {},
     dropPrepared: version => { dropped.push(version); },
+    dropOlder: () => {},
   };
   const exec = (snapshot) => runLifecycle(run, platform, { rollbackSnapshot: snapshot, verifyMs: 6_000 });
   return { state, disk, journal, calls, snapshots, dropped, platform, exec, interrupt: () => { dead = true; throw lost; }, reacquire: () => { dead = false; } };
@@ -254,6 +255,63 @@ test('a committed install or upgrade drops the prepared record of its version; a
   p.dropPrepared(B);
   assert.equal(existsSync(record), false);
   p.dropPrepared(B);
+});
+
+test('a committed operation deletes the versions older than the previous one and no snapshot; one that rolled back deletes nothing', async t => {
+  const committed = fixture();
+  let cleaned = 0;
+  committed.platform.dropOlder = () => { cleaned++; };
+  assert.equal(await committed.exec(), 'committed');
+  assert.equal(cleaned, 1);
+
+  const rolledBack = fixture();
+  rolledBack.platform.authReady = async () => rolledBack.disk.version === A;
+  cleaned = 0;
+  rolledBack.platform.dropOlder = () => { cleaned++; };
+  assert.equal(await rolledBack.exec(), 'rolled-back');
+  assert.equal(cleaned, 0);
+
+  const home = mkdtempSync(join(tmpdir(), 'hostop-older-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const install = join(home, '.local/lib/polyforge'), state = join(home, '.local/state/polyforge/station');
+  const releases = join(install, 'releases'), dl = join(releases, '.dl'), host = join(state, 'host');
+  const dev = n => `0.3.0-dev.20261226.${n}`;
+  for (const version of ['0.3.0-rc.5', dev(9), dev(10), dev(11), dev(12)]) mkdirSync(join(releases, version), { recursive: true });
+  mkdirSync(join(releases, `${dev(12)}.partial`), { recursive: true });
+  mkdirSync(dl, { recursive: true });
+  for (const n of [9, 10, 11, 12]) for (const ext of ['tar', 'lock', 'status']) writeFileSync(join(dl, `${dev(n)}.${ext}`), '');
+  const snapshotRoot = join(state, 'aihub', 'snapshots');
+  for (const name of ['snap-a', 'snap-b', 'snap-c']) mkdirSync(join(snapshotRoot, name), { recursive: true });
+  symlinkSync(`releases/${dev(11)}`, join(install, 'current'));
+  mkdirSync(host, { recursive: true });
+  writeFileSync(join(host, 'previous.json'), JSON.stringify({ version: dev(10), current: dev(11), snapshot: 'snap-b' }));
+  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_older', kind: 'upgrade' }, async () => assert.fail('no command'));
+
+  p.dropOlder();
+  assert.deepEqual(readdirSync(releases).sort(), ['.dl', dev(10), dev(11), dev(12), `${dev(12)}.partial`].sort());
+  assert.deepEqual(readdirSync(dl).sort(), [
+    `${dev(10)}.lock`, `${dev(10)}.status`, `${dev(11)}.lock`, `${dev(11)}.status`,
+    `${dev(12)}.lock`, `${dev(12)}.status`, `${dev(12)}.tar`,
+  ].sort());
+  assert.deepEqual(readdirSync(snapshotRoot).sort(), ['snap-a', 'snap-b', 'snap-c']);
+
+  rmSync(join(host, 'previous.json'));
+  mkdirSync(join(releases, dev(8)), { recursive: true });
+  for (const ext of ['tar', 'lock', 'status']) writeFileSync(join(dl, `${dev(8)}.${ext}`), '');
+  const releasesBefore = readdirSync(releases).sort(), dlBefore = readdirSync(dl).sort();
+  p.dropOlder();
+  assert.deepEqual(readdirSync(releases).sort(), releasesBefore);
+  assert.deepEqual(readdirSync(dl).sort(), dlBefore);
+
+  rmSync(join(install, 'current'));
+  symlinkSync(`releases/${dev(10)}`, join(install, 'current'));
+  writeFileSync(join(host, 'previous.json'), JSON.stringify({ version: dev(11), current: dev(10), snapshot: 'snap-b' }));
+  mkdirSync(join(releases, dev(7)), { recursive: true });
+  p.dropOlder();
+  assert.equal(existsSync(join(releases, dev(10))), true);
+  assert.equal(existsSync(join(releases, dev(11))), true);
+  assert.equal(existsSync(join(releases, dev(7))), false);
+  assert.equal(existsSync(join(releases, dev(8))), false);
 });
 
 test('upgrades ensure the built-in AIHub administrator on current, migrated and takeover-restored stores; rollback and fresh install skip it', async () => {

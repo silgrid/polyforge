@@ -131,9 +131,16 @@ test('the Linux store changes: delete moves data and snapshots into one entry fo
   const other = { hub: 'remote' };
   await file.update(other, { server: 'https://example.invalid', user_id: 'usr_other' }, file.read(other));
   const calls = [];
+  let migrations = 0;
   const cmd = async (file, args, _home, _timeout, input) => {
     assert.equal(input, undefined);
     calls.push(args.slice(0, 2).join(' '));
+    if (args[0] === 'aihub' && args[1] === 'migrate') {
+      migrations++;
+      if (migrations === 1) return { code: 1, stdout: '', stderr: 'migrate failed' };
+      save(join(data, 'aihub.db'), 'migrated');
+      return { code: 0, stdout: '', stderr: '' };
+    }
     if (args[0] === 'aihub' && args[1] === 'init') {
       assert.equal(args[args.indexOf('--user-id') + 1], 'usr_kept');
       save(join(data, 'aihub.db'), 'new');
@@ -165,15 +172,17 @@ test('the Linux store changes: delete moves data and snapshots into one entry fo
   assert.doesNotMatch(readFileSync(path, 'utf8'), /prior|key-1/);
 
   const r = linuxPlatform({ name: 'fixture', uid: 1000, home }, { kind: 'aihub-restore', id: 'op_restore' }, cmd);
-  await r.restoreSnapshot(version, 'snap-1');
-  await r.restoreSnapshot(version, 'snap-1');
+  await assert.rejects(() => r.restoreSnapshot(version, 'snap-1'), /aihub-migrate-failed/);
   assert.equal(calls.filter(call => call === 'aihub restore').length, 1);
   assert.equal(readFileSync(join(data, 'aihub.db'), 'utf8'), 'restored');
+  await r.restoreSnapshot(version, 'snap-1');
+  assert.equal(calls.filter(call => call === 'aihub restore').length, 1);
+  assert.equal(readFileSync(join(data, 'aihub.db'), 'utf8'), 'migrated');
 
   await p.clearQuarantine();
   await p.clearQuarantine();
   assert.equal(existsSync(join(aihub, 'quarantine')), false);
-  assert.equal(readFileSync(join(data, 'aihub.db'), 'utf8'), 'restored');
+  assert.equal(readFileSync(join(data, 'aihub.db'), 'utf8'), 'migrated');
 });
 
 test('on the Mac the hub stops and starts through the app supervised services', async t => {
@@ -211,7 +220,7 @@ test('an install that took over a stuck operation restores the inherited snapsho
     ensureAdmin: async () => { calls.push('ensureAdmin'); },
     restore: async (_v, name, purpose) => { calls.push(`restore:${name}:${purpose}`); disk.schema = 'old'; },
     finishInterruptedRestore: async () => {}, pageReady: yes, authReady: yes, socketReady: yes, hubReady: yes,
-    restartIdentity: async () => disk.active ? 'services' : null, recordPrevious: async () => {}, dropPrepared: () => {},
+    restartIdentity: async () => disk.active ? 'services' : null, recordPrevious: async () => {}, dropPrepared: () => {}, dropOlder: () => {},
   };
   assert.equal(await runLifecycle(run, p, { verifyMs: 6_000 }), 'committed');
   assert.deepEqual(calls, ['restore:inherited:manual', 'ensureAdmin', 'resume', 'committed']);
