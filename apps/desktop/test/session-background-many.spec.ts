@@ -123,6 +123,7 @@ test('an idle session with only a timer: listed, kept over a reload, never marke
     await expect(item).toContainText('等待中');
     await expect(marked(row(page, '定时会话'))).toHaveCount(0);
     await expect(marked(tab(page, '定时会话'))).toHaveCount(0);
+    await expect(page.locator('.conversation-pane[data-selected="true"]').getByRole('button', { name: '从此处编辑' }).first()).toBeEnabled();
   };
   await waits();
   await kept;
