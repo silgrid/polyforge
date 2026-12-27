@@ -5,7 +5,6 @@ import { buildSync } from 'esbuild';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type * as Settings from '../src/settings/config-editors.tsx';
-import type * as Workspace from '../src/workspace/workspace-editor.tsx';
 
 const bundle = (entry: string) => buildSync({
   entryPoints: [entry],
@@ -17,7 +16,6 @@ const exportsOf = (source: string) => {
   return module.exports as Record<string, unknown>;
 };
 const { HostEditor, HubEditor } = exportsOf(bundle(new URL('../src/settings/config-editors.tsx', import.meta.url).pathname)) as typeof Settings;
-const { WorkspaceEditor } = exportsOf(bundle(new URL('../src/workspace/workspace-editor.tsx', import.meta.url).pathname)) as typeof Workspace;
 
 test('host fields present the actual values including ordered model candidates and durations', () => {
   const html = renderToStaticMarkup(createElement(HostEditor, {
@@ -29,22 +27,9 @@ test('host fields present the actual values including ordered model candidates a
   assert.match(html, /readonly|data-readonly/);
 });
 
-test('hub details show the server and a blank password field even if given extra data', () => {
-  const value = { server: 'https://hub.invalid', machine_id: 'demo', api_key: 'never-display' };
+test('hub details show the heartbeat and never a key they were given', () => {
+  const value = { server: 'https://hub.invalid', heartbeat_every: '45s', api_key: 'never-display' };
   const html = renderToStaticMarkup(createElement(HubEditor, { snapshot: { value, cas: 'v' } }));
-  assert.match(html, /https:\/\/hub.invalid/);
-  assert.match(html, /修改/);
-  assert.match(html, /type="password"/);
+  assert.match(html, /45s/);
   assert.doesNotMatch(html, /never-display/);
-});
-
-test('workspace details render only the name and project bindings', () => {
-  const html = renderToStaticMarkup(createElement(WorkspaceEditor, {
-    snapshot: { cas: 'v', value: { name: 'Test', project: { sample: { hub: 'main' } } } },
-    hubs: [{ name: 'main', projects: ['sample', 'lib'] }],
-  }));
-  assert.match(html, /sample/);
-  assert.match(html, /lib/);
-  assert.match(html, /停用/);
-  assert.doesNotMatch(html, /模型|步骤|人工处理/);
 });

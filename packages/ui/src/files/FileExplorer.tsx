@@ -6,7 +6,7 @@ import { maxFileTabs } from '../kit/client-state.ts';
 import type { FileTabs } from '../kit/client-state.ts';
 import { downloadSessionFile } from '../kit/file-download.ts';
 import { fileEdits, isDirty, useDirtyPaths } from './file-edit.ts';
-import { changeFileEntry, childPath, parentPath, within } from './file-entry.ts';
+import { changeFileEntry, parentPath, within } from './file-entry.ts';
 import type { EntryKind } from './file-entry.ts';
 import { fileIdeLayout, scrollIntoContainer } from './file-ide-layout.ts';
 import { fileIcon } from './file-types.ts';

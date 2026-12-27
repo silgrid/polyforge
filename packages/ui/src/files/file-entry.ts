@@ -11,7 +11,6 @@ export type EntryChange =
 
 /** The folder a path sits in ('' for the session directory). */
 export const parentPath = (path: string) => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
-export const childPath = (parent: string, name: string) => parent ? `${parent}/${name}` : name;
 /** Whether `path` is `root` or lies below it. */
 export const within = (path: string, root: string) => path === root || path.startsWith(`${root}/`);
 

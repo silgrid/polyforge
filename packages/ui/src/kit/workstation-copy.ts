@@ -70,7 +70,6 @@ export const WORKSTATION_COPY = {
     certVerified: '我已核对，指纹一致',
     certRetry: '信任证书并连接',
     certRetryHint: '请先勾选已核对指纹一致。',
-    pendingInspect: '正在读取证书…',
   },
   err: {
     address: '请输入完整的 HTTP 或 HTTPS 地址。',
@@ -250,7 +249,6 @@ export const WORKSTATION_COPY = {
     connecting: '正在登录…',
     keyNotOnServer: '服务器还没有这把 SSH 公钥（本应用）：在服务器上运行追加命令后点「重试」，或改用密码。',
     passwordRejected: '用户名或密码不对，或服务器禁止 root 密码登录（sshd 的 PermitRootLogin）；可改用 SSH 公钥（本应用）。',
-    hostKeyPathHint: '服务器上的主机密钥在 /var/lib/polyforge/station/host/host-key（root 安装，用 sudo cat 查看）或 ~/.local/state/polyforge/station/host/host-key（普通账户）。',
     hostUnknownTitle: (host: string, port: number) => `首次连接 ${host}:${port}`,
     verifyHint: '可在服务器上运行下面的命令核对指纹：',
     verifyPortHint: '经端口映射时请用服务器上 sshd 的端口。',
@@ -292,7 +290,6 @@ export const WORKSTATION_COPY = {
     copied: '已复制。',
     /** The four-step add-host wizard's own sentences; the login fields' labels and every screen's buttons. */
     title: '添加远程 Linux 主机',
-    connectHint: '关闭窗口不会中断服务器上已开始的操作。',
     address: '服务器地址',
     port: 'SSH 端口',
     user: '登录账户',
@@ -322,7 +319,6 @@ export const WORKSTATION_COPY = {
     connectExistingBlocked: '检查未通过，无法连接。',
     upgradeHost: '升级主机',
     abandonRecord: '放弃这条记录',
-    staleRemoved: '已清除旧的操作记录。',
     versionTimeout: (origin: string, port: number) =>
       `主机版本接口超时：${origin} 无响应。请确认防火墙已放行 ${port} 和 ${port + 1}，并确认服务已运行。`,
     versionRefused: (origin: string, port: number) =>

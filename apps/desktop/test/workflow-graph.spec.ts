@@ -29,7 +29,7 @@ test('without status the graph renders each step run type and budget, its geomet
   await render(page, `root.render(<LaneGraph steps={[
       { id: 'build', run: 'session', brief: 'b.md', budget: '30m' },
       { id: 'review', run: 'session', brief: 'r.md', back: ['build'] },
-    ]} selected={0} onSelect={() => {}} />);`);
+    ]} />);`);
   const graph = page.getByRole('img', { name: '主路径与返工' });
   await expect(graph.locator('[data-state]')).toHaveCount(0);
   await expect(graph.locator('.wf-graph-status')).toHaveCount(0);
@@ -42,25 +42,8 @@ test('without status the graph renders each step run type and budget, its geomet
   const heights = await graph.locator('.wf-graph-box').evaluateAll(all => all.map(rect => rect.getAttribute('height')));
   expect(heights).toEqual(['46', '46']);
   await expect(graph).toHaveAttribute('height', '85');
-  await expect(build).toHaveAttribute('aria-pressed', 'true');
-  expect(await boxStyle(build.locator('.wf-graph-box'))).toEqual({ fill: 'rgb(232, 241, 255)', stroke: 'rgb(39, 91, 182)' });
+  expect(await boxStyle(build.locator('.wf-graph-box'))).toEqual({ fill: 'rgb(255, 255, 255)', stroke: 'rgb(157, 179, 227)' });
   await expect(graph.locator('.wf-graph-back')).toHaveCount(1);
   await expect(page.locator('.wf-graph-scroll > small')).toContainText('返工（虚线）');
   await expect(page.locator('.wf-graph-scroll > small')).toContainText('review → build');
-});
-
-test('the workflow graph keeps keyboard selection', async ({ page }) => {
-  await render(page, `root.render(<LaneGraph steps={[
-      { id: 'build', run: 'session' }, { id: 'review', run: 'session' },
-    ]} selected={0} onSelect={index => window.dispatchEvent(new CustomEvent('pick', { detail: index }))} />);`);
-  await page.evaluate(() => {
-    (window as unknown as { picked: number[] }).picked = [];
-    window.addEventListener('pick', event => (window as unknown as { picked: number[] }).picked.push((event as CustomEvent).detail));
-  });
-  const build = page.getByRole('img', { name: '主路径与返工' }).locator('.wf-graph-node').nth(0);
-  await build.focus();
-  await page.keyboard.press('ArrowRight');
-  expect(await page.evaluate(() => (window as unknown as { picked: number[] }).picked)).toEqual([1]);
-  await page.keyboard.press('Enter');
-  expect(await page.evaluate(() => (window as unknown as { picked: number[] }).picked)).toEqual([1, 1]);
 });

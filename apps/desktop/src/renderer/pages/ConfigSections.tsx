@@ -29,7 +29,7 @@ export function ConfigProvider({ settings, children }: {
       (patch, version) => save({ kind: 'host', patch, ...version }) : undefined };
     value.hubs = {};
     for (const [id, snapshot] of Object.entries(config.hub)) {
-      value.hubs[id] = { snapshot, heartbeatOnly: true, update: canWriteCells && save ?
+      value.hubs[id] = { snapshot, update: canWriteCells && save ?
         (patch, version) => save({ kind: 'hub', id, patch, ...version }) : undefined };
     }
   }
