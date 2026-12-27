@@ -7,7 +7,7 @@ import type { Adapter } from '@polyforge/session/service';
 import { topics } from '@polyforge/events';
 import { mailboxEventKinds } from '../../src/events.ts';
 import { Guard, Slots, consumeOwnerAnswer, ownerAnswers, ownerReply, recordOwnerAnswer, revalidation, runTools } from '@polyforge/execution';
-import { owner } from '../../src/services.ts';
+import { owner, stationServices } from '../../src/services.ts';
 import { wiredServices } from './wired.ts';
 import { localAction, localUserContext } from '../../src/local.ts';
 import { executionRoutes } from '../../src/engine/routes.ts';

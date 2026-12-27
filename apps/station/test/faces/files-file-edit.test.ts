@@ -10,33 +10,19 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { once } from 'node:events';
 import fs, { chmod, chown, link, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
-import { request } from 'node:http';
-import type { IncomingHttpHeaders } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { Adapter } from '@polyforge/session/service';
-import { readConfig } from '@polyforge/settings/service';
-import { forgetFolder, registeredFolders } from '../fixtures/workspaces.ts';
-import { createStation } from '../../src/station.ts';
+import { fileSession, origin } from './files-session.ts';
 
-const password = 'fixture only';
-const origin = 'https://station.test';
 const fileTest = { timeout: 30_000 };
 const root = process.getuid?.() === 0;
 const maxBytes = 256 * 1024;
 const version = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex');
-
-/** No session in these tests runs: the adapter only has to exist. */
-const idle: Adapter = { available: async () => true, start: async () => { throw new Error('No runtime in the edit tests.'); } };
-
-type Reply = { status: number; headers: IncomingHttpHeaders; body: Buffer; json: () => Record<string, unknown> };
 
 async function setup(t: TestContext, { deleted = false } = {}) {
   const dir = await mkdtemp(join(await realpath(tmpdir()), 'pf-file-edit-'));
@@ -45,49 +31,7 @@ async function setup(t: TestContext, { deleted = false } = {}) {
     if (!root) execFileSync('chmod', ['-R', 'u+rwX', dir]);
     await rm(dir, { recursive: true, force: true });
   });
-  const workspace = join(dir, 'work');
-  const state = join(dir, 'state');
-  const cwd = join(workspace, 'project');
-  await mkdir(cwd, { recursive: true });
-  const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_STATE: state,
-    PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(dir, 'absent-pf') });
-  config.pfCalls = await registeredFolders(state, [cwd]);
-  const start = async () => {
-    const station = createStation(config, { pi: idle, claude: idle });
-    station.server.listen(0, '127.0.0.1');
-    await once(station.server, 'listening');
-    return { station, port: (station.server.address() as AddressInfo).port };
-  };
-  let { station, port } = await start();
-  t.after(() => station.close());
-  const fetchAll = (path: string, { method = 'GET', headers = {}, body }: { method?: string; headers?: Record<string, string>; body?: string | Buffer } = {}) =>
-    new Promise<Reply>((resolve, reject) => {
-      const req = request({ host: '127.0.0.1', port, path, method, agent: false, headers: { host: 'station.test', ...headers } }, async res => {
-        const chunks: Buffer[] = [];
-        for await (const chunk of res) chunks.push(chunk);
-        const bytes = Buffer.concat(chunks);
-        resolve({ status: res.statusCode!, headers: res.headers, body: bytes, json: () => JSON.parse(bytes.toString()) });
-      });
-      req.on('error', reject);
-      req.end(body);
-    });
-  const login = async () => {
-    const reply = await fetchAll('/api/web-auth', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password }) });
-    assert.equal(reply.status, 200);
-    return String(reply.headers['set-cookie']).split(';', 1)[0];
-  };
-  let cookie = await login();
-  const created = await fetchAll('/api/agent/new', { method: 'POST', headers: { cookie, 'content-type': 'application/json' },
-    body: JSON.stringify({ type: 'ensure_session', harness: 'pi', cwd }) });
-  assert.equal(created.status, 200, created.body.toString());
-  const id = JSON.parse(created.body.toString()).sessionId as string;
-  if (deleted) {
-    // The owner deleted the workspace (its folder stays here): the session is read-only history.
-    await station.close();
-    await forgetFolder(state, config.workspace, cwd);
-    ({ station, port } = await start());
-    cookie = await login();
-  }
+  const { workspace, cwd, id, cookie, fetchAll } = await fileSession(t, dir, { deleted });
   const url = (route: string, path: string, session = id) => `/api/sessions/${session}/${route}?path=${encodeURIComponent(path)}`;
   const preview = (path: string) => fetchAll(url('file-preview', path), { headers: { cookie } });
   /** A save as the editor sends it: the text, the version it read (`*` for 「仍然覆盖」), same origin. */

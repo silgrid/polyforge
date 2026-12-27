@@ -1,20 +1,16 @@
 // carries: packages/identity/src/devices.ts packages/identity/src/auth.ts apps/station/src/station.ts packages/identity/src/origins.ts packages/settings/src/config.ts
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, scryptSync, X509Certificate } from 'node:crypto';
-import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import type { IncomingMessage } from 'node:http';
 import { request } from 'node:http';
-import { request as httpsRequest } from 'node:https';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { Adapter } from '@polyforge/session/service';
 import { ensureHostCert } from '@polyforge/host';
 import { readConfig } from '@polyforge/settings/service';
-import { createStation, hostTlsProbe } from '../../src/station.ts';
+import { hostTlsProbe } from '../../src/station.ts';
+import { cookieOf, jsonApi, serve } from './http-station.ts';
 
 // Phone pairing (plan-android §3, S1): a one-time ticket from a host-key session, a device credential the host keeps as
 // sha256 only, a 12 h cookie per device login, per-device revocation, and the transition to session file v2.
@@ -23,9 +19,7 @@ const password = 'devices-fixture';
 const primary = 'http://127.0.0.1:30180';
 const tailnet = 'polyforge.tail1234.ts.net';
 const remote = `https://${tailnet}`;
-const adapter: Adapter = { available: async () => true, async start() { throw new Error('No agent in these tests.'); } };
 
-type Reply = { status: number; headers: IncomingMessage['headers']; body: Record<string, any> };
 type Headers = Record<string, string>;
 
 async function stateDir(t: TestContext) {
@@ -42,29 +36,8 @@ async function station(t: TestContext, root: string, { origin = primary, key = p
   const loopback = new URL(origin);
   const config = native ? { ...read, native: { local: loopback, localPreview: new URL(`http://127.0.0.1:${Number(loopback.port) + 1}`),
     installRoot: join(root, 'install'), release: { version: '0.3.0', minClient: '0.3.0' } } } : read;
-  const served = createStation(config, { pi: adapter, claude: adapter });
-  served.server.listen(0, '127.0.0.1');
-  await once(served.server, 'listening');
-  let closed = false;
-  const close = async () => { if (!closed) { closed = true; await served.close(); } };
-  t.after(close);
-  const { port } = served.server.address() as AddressInfo;
+  const { port, close } = await serve(t, config);
   const host = new URL(origin).host;
-  const send = (method: string, path: string, headers: Headers = {}, body?: unknown) => new Promise<Reply>((resolve, reject) => {
-    const data = body === undefined ? undefined : JSON.stringify(body);
-    const req = request({ host: '127.0.0.1', port, method, path,
-      headers: { host, ...(data !== undefined && { 'content-type': 'application/json' }), ...headers } }, res => {
-      const chunks: Buffer[] = [];
-      res.on('data', chunk => chunks.push(chunk));
-      res.on('error', reject);
-      res.on('end', () => {
-        const text = Buffer.concat(chunks).toString();
-        resolve({ status: res.statusCode!, headers: res.headers, body: text ? JSON.parse(text) : {} });
-      });
-    });
-    req.on('error', reject);
-    req.end(data);
-  });
   /** An open page event stream: resolves once the host ends it. */
   const stream = (cookie: string) => new Promise<{ status: number; ended: Promise<void> }>((resolve, reject) => {
     const req = request({ host: '127.0.0.1', port, method: 'GET', path: '/api/stream', headers: { host, cookie } }, res => {
@@ -74,10 +47,9 @@ async function station(t: TestContext, root: string, { origin = primary, key = p
     req.on('error', reject);
     req.end();
   });
-  return { send, stream, close, port };
+  return { send: jsonApi(port, host), stream, close, port };
 }
 
-const cookieOf = (reply: Reply) => String(reply.headers['set-cookie']).split(';', 1)[0];
 /** A browser page of `origin`, as the settings page sends its writes. */
 const page = (origin: string, cookie?: string): Headers => ({ origin, 'sec-fetch-site': 'same-origin', ...(cookie && { cookie }) });
 const ticketOf = (url: string) => {
@@ -417,43 +389,13 @@ async function httpsStation(t: TestContext, root: string) {
   const config = readConfig({ PF_STATION_STATE: state, PF_STATION_ORIGIN: `https://${address}`, PF_STATION_PORT: '30143' },
     release, hostTlsProbe);
   assert.ok(config.native?.tls);
-  const served = createStation(config, { pi: adapter, claude: adapter });
-  served.server.listen(0, '127.0.0.1');
-  await once(served.server, 'listening');
-  t.after(() => served.close());
-  const { port } = served.server.address() as AddressInfo;
-  const send = (method: string, path: string, headers: Headers = {}, body?: unknown) => new Promise<Reply>((resolve, reject) => {
-    const data = body === undefined ? undefined : JSON.stringify(body);
-    const req = httpsRequest({ host: '127.0.0.1', port, rejectUnauthorized: false, method, path,
-      headers: { host: address, ...(data !== undefined && { 'content-type': 'application/json' }), ...headers } }, res => {
-      const chunks: Buffer[] = [];
-      res.on('data', chunk => chunks.push(chunk));
-      res.on('error', reject);
-      res.on('end', () => {
-        const text = Buffer.concat(chunks).toString();
-        resolve({ status: res.statusCode!, headers: res.headers, body: text ? JSON.parse(text) : {} });
-      });
-    });
-    req.on('error', reject);
-    req.end(data);
-  });
-  /** The answer as it arrives, for routes that do not answer JSON (the certificate download). */
-  const raw = (path: string) => new Promise<{ status: number; headers: IncomingMessage['headers']; text: string }>((resolve, reject) => {
-    const req = httpsRequest({ host: '127.0.0.1', port, rejectUnauthorized: false, method: 'GET', path, headers: { host: address } }, res => {
-      const chunks: Buffer[] = [];
-      res.on('data', chunk => chunks.push(chunk));
-      res.on('error', reject);
-      res.on('end', () => resolve({ status: res.statusCode!, headers: res.headers, text: Buffer.concat(chunks).toString() }));
-    });
-    req.on('error', reject);
-    req.end();
-  });
-  return { send, raw, key, address };
+  const send = jsonApi((await serve(t, config)).port, address, true);
+  return { send, key, address };
 }
 
 test('a self-signed https host pins its certificate in the QR code and serves it to the phone without a session', { timeout: 60_000 }, async t => {
   const root = await stateDir(t);
-  const { send, raw, key, address } = await httpsStation(t, root);
+  const { send, key, address } = await httpsStation(t, root);
 
   // The phone app has no session yet: the certificate route answers before any login, never stored by anything between.
   const ca = await send('GET', '/api/devices/ca');
@@ -464,7 +406,7 @@ test('a self-signed https host pins its certificate in the QR code and serves it
   assert.equal(cert.fingerprint256, ca.body.fingerprint);
 
   // The same certificate as a download: Safari sees the .crt media type and offers the profile installer.
-  const file = await raw('/api/devices/ca.crt');
+  const file = await send('GET', '/api/devices/ca.crt');
   assert.equal(file.status, 200);
   assert.equal(file.headers['cache-control'], 'no-store');
   assert.equal(file.headers['content-type'], 'application/x-x509-ca-cert');

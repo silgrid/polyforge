@@ -1,18 +1,14 @@
 // carries: packages/identity/src/origins.ts packages/identity/src/auth.ts apps/station/src/station.ts packages/settings/src/config.ts packages/hub/src/projects.ts
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
-import { request } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { Adapter } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
 import { createOrigins } from '../../src/faces/accounts.ts';
-import { createStation } from '../../src/station.ts';
+import { cookieOf, jsonApi, serve } from './http-station.ts';
 import { layoutBlock, LayoutClose, LayoutOpen, ManagedClose, ManagedOpen } from '@polyforge/workspace';
 import { registeredFolders } from '../fixtures/workspaces.ts';
 
@@ -20,7 +16,6 @@ const password = 'origins-fixture';
 const tailnet = 'polyforge.tail1234.ts.net';
 const primary = `https://${tailnet}`;
 const loopback = 'http://127.0.0.1:30143';
-const adapter: Adapter = { available: async () => true, async start() { throw new Error('No agent in these tests.'); } };
 
 /** Only the headers the origin checks read. */
 const incoming = (headers: Record<string, string | string[]>) => ({
@@ -41,8 +36,6 @@ test('match: exact Host only; a native station answers its loopback address besi
   for (const host of ['polyforge', `${tailnet}:443`, `${tailnet}.`, '100.64.0.1', 'localhost:30143']) assert.equal(native.match(incoming({ host })), undefined, host);
 });
 
-type Reply = { status: number; headers: IncomingMessage['headers']; body: Record<string, any> };
-
 async function station(t: TestContext, registered: string[] = []) {
   const root = await mkdtemp(join(tmpdir(), 'pf-origins-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -54,32 +47,11 @@ async function station(t: TestContext, registered: string[] = []) {
   ...(registered.length ? { pfCalls: await registeredFolders(root, registered) } : {}),
   native: { local: new URL(loopback), localPreview: new URL('http://127.0.0.1:30144'), installRoot: join(root, 'install'),
     release: { version: '0.3.0', minClient: '0.3.0' } } };
-  const served = createStation(config, { pi: adapter, claude: adapter });
-  served.server.listen(0, '127.0.0.1');
-  t.after(() => served.close());
-  await once(served.server, 'listening');
-  const { port } = served.server.address() as AddressInfo;
-  const send = (method: string, path: string, headers: Record<string, string | string[]>, body?: unknown) => new Promise<Reply>((resolve, reject) => {
-    const data = body === undefined ? undefined : JSON.stringify(body);
-    const req = request({ host: '127.0.0.1', port, method, path,
-      headers: { ...(data !== undefined && { 'content-type': 'application/json' }), ...headers } }, res => {
-      const chunks: Buffer[] = [];
-      res.on('data', chunk => chunks.push(chunk));
-      res.on('error', reject);
-      res.on('end', () => {
-        const text = Buffer.concat(chunks).toString();
-        resolve({ status: res.statusCode!, headers: res.headers, body: text ? JSON.parse(text) : {} });
-      });
-    });
-    req.on('error', reject);
-    req.end(data);
-  });
-  return { send };
+  return { send: jsonApi((await serve(t, config)).port) };
 }
 
 const local = { host: '127.0.0.1:30143', origin: loopback };
 const phone = { host: tailnet, origin: primary };
-const cookieOf = (reply: Reply) => String(reply.headers['set-cookie']).split(';', 1)[0];
 
 test('each host origin logs in by itself, with its own cookie flags: Secure on the https ts.net name only', async t => {
   const { send } = await station(t);

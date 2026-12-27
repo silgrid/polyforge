@@ -1,27 +1,20 @@
 // carries: packages/identity/src/auth.ts apps/station/src/station.ts packages/identity/src/devices.ts
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import type { IncomingMessage } from 'node:http';
-import { request } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { Adapter } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
-import { createStation } from '../../src/station.ts';
+import { jsonApi, serve } from './http-station.ts';
 
 // Several hosts on one server : a browser keeps cookies by host name, not port, so a login at an origin with an
 // explicit port also goes under pi_web_session_<port>, read first; native clients keep pi_web_session alone, as before
 // (apps/desktop/test/host-cookie-ports.spec.ts shows it in a real browser, two host services at one address).
 
 const password = 'cookie-ports-fixture';
-const adapter: Adapter = { available: async () => true, async start() { throw new Error('No agent in these tests.'); } };
 const day = 24 * 3600_000;
 const browser = { 'sec-fetch-site': 'same-origin' };
-type Reply = { status: number; cookies: string[]; body: Record<string, any> };
 
 async function station(t: TestContext, origin: string) {
   const root = await mkdtemp(join(tmpdir(), 'pf-cookie-ports-test-'));
@@ -29,27 +22,10 @@ async function station(t: TestContext, origin: string) {
   await mkdir(join(root, 'work'));
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_STATE: join(root, 'state'),
     PF_STATION_WORKSPACE: join(root, 'work'), PF_STATION_PF: join(root, 'absent-pf') });
-  const served = createStation(config, { pi: adapter, claude: adapter });
-  served.server.listen(0, '127.0.0.1');
-  await once(served.server, 'listening');
-  t.after(() => served.close());
-  const { port } = served.server.address() as AddressInfo;
-  const host = new URL(origin).host;
-  return (method: string, path: string, headers: Record<string, string> = {}, body?: unknown) => new Promise<Reply>((resolve, reject) => {
-    const data = body === undefined ? undefined : JSON.stringify(body);
-    const req = request({ host: '127.0.0.1', port, method, path, headers: { host,
-      ...(method !== 'GET' && headers['sec-fetch-site'] && { origin }), ...(data !== undefined && { 'content-type': 'application/json' }), ...headers } },
-    (res: IncomingMessage) => {
-      const chunks: Buffer[] = [];
-      res.on('data', chunk => chunks.push(chunk));
-      res.on('end', () => resolve({ status: res.statusCode!, cookies: res.headers['set-cookie'] ?? [],
-        body: JSON.parse(Buffer.concat(chunks).toString() || '{}') }));
-    });
-    req.on('error', reject);
-    req.end(data);
-  });
+  const send = jsonApi((await serve(t, config)).port, new URL(origin).host);
+  return (method: string, path: string, headers: Record<string, string> = {}, body?: unknown) =>
+    send(method, path, { ...(method !== 'GET' && headers['sec-fetch-site'] && { origin }), ...headers }, body);
 }
-type Send = Awaited<ReturnType<typeof station>>;
 const pair = (cookie: string) => cookie.split(';', 1)[0];
 const value = (cookie: string) => pair(cookie).split('=')[1];
 

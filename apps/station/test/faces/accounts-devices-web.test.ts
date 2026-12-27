@@ -1,18 +1,14 @@
 // carries: packages/identity/src/devices.ts packages/identity/src/auth.ts apps/station/src/station.ts apps/station/src/static.ts apps/station/src/app-worker.ts
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import type { IncomingMessage } from 'node:http';
 import { request } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { Adapter } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
-import { createStation } from '../../src/station.ts';
+import { cookieOf, jsonApi, serve } from './http-station.ts';
 
 // A phone browser pairs as a device of its own (platform "web", the PWA lane): the pairing QR opened in Safari or
 // Chrome claims the ticket and signs the browser in with a 30-day sliding device session, as an HttpOnly cookie only (the
@@ -24,10 +20,8 @@ const tailnet = 'polyforge.tail1234.ts.net';
 const remote = `https://${tailnet}`;
 const day = 24 * 3600_000;
 const webAge = 30 * 24 * 3600;
-const adapter: Adapter = { available: async () => true, async start() { throw new Error('No agent in these tests.'); } };
 const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1';
 
-type Reply = { status: number; headers: IncomingMessage['headers']; body: Record<string, any>; text: string };
 type Headers = Record<string, string>;
 
 async function stateDir(t: TestContext) {
@@ -40,31 +34,8 @@ async function stateDir(t: TestContext) {
 async function station(t: TestContext, root: string, { origin = 'http://127.0.0.1:30280', web }: { origin?: string; web?: string } = {}) {
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_STATE: join(root, 'state'),
     PF_STATION_WORKSPACE: join(root, 'work'), PF_STATION_PF: join(root, 'absent-pf'), ...(web && { PF_STATION_WEB: web }) });
-  const served = createStation(config, { pi: adapter, claude: adapter });
-  served.server.listen(0, '127.0.0.1');
-  await once(served.server, 'listening');
-  let closed = false;
-  const close = async () => { if (!closed) { closed = true; await served.close(); } };
-  t.after(close);
-  const { port } = served.server.address() as AddressInfo;
+  const { port, close } = await serve(t, config);
   const host = new URL(origin).host;
-  const send = (method: string, path: string, headers: Headers = {}, body?: unknown) => new Promise<Reply>((resolve, reject) => {
-    const data = body === undefined ? undefined : JSON.stringify(body);
-    const req = request({ host: '127.0.0.1', port, method, path,
-      headers: { host, ...(data !== undefined && { 'content-type': 'application/json' }), ...headers } }, res => {
-      const chunks: Buffer[] = [];
-      res.on('data', chunk => chunks.push(chunk));
-      res.on('error', reject);
-      res.on('end', () => {
-        const text = Buffer.concat(chunks).toString();
-        let parsed: Record<string, any> = {};
-        try { parsed = text ? JSON.parse(text) : {}; } catch { /* not JSON: the worker script */ }
-        resolve({ status: res.statusCode!, headers: res.headers, body: parsed, text });
-      });
-    });
-    req.on('error', reject);
-    req.end(data);
-  });
   const stream = (headers: Headers) => new Promise<{ status: number; ended: Promise<void> }>((resolve, reject) => {
     const req = request({ host: '127.0.0.1', port, method: 'GET', path: '/api/stream', headers: { host, ...headers } }, res => {
       res.resume();
@@ -73,10 +44,9 @@ async function station(t: TestContext, root: string, { origin = 'http://127.0.0.
     req.on('error', reject);
     req.end();
   });
-  return { send, stream, close };
+  return { send: jsonApi(port, host), stream, close };
 }
 
-const cookieOf = (reply: Reply) => String(reply.headers['set-cookie']).split(';', 1)[0];
 /** The page in a browser of `origin`: Origin and Fetch Metadata on every write. */
 const page = (origin: string, cookie?: string, extra: Headers = {}): Headers =>
   ({ origin, 'sec-fetch-site': 'same-origin', 'user-agent': iphone, ...(cookie && { cookie }), ...extra });

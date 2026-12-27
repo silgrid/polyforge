@@ -4,26 +4,20 @@
 // /preview/ and the 网页 tab's frame page and nothing else, behind the login of the host origin it belongs to, so a dev
 // server's page there is of another origin than the host page: no parent's bridge, no same-origin login to /api.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { createServer, request } from 'node:http';
-import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { IncomingMessage } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { createContext, Script } from 'node:vm';
-import type { Adapter } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
 import { createOrigins } from '@polyforge/identity/host';
 import { frame } from '@polyforge/files';
-import { createStation } from '../../src/station.ts';
-import { later, stop } from '../../../../test/fixtures/teardown.ts';
+import { later } from '../../../../test/fixtures/teardown.ts';
 import { registeredFolders } from '../fixtures/workspaces.ts';
-import { listener, useTable } from './files-listeners.ts';
+import { useTable } from './files-listeners.ts';
+import { freePort, send, serve, upstream } from './http-station.ts';
 import { openWebSocket } from './files-preview-ws.ts';
 
 const T = { timeout: 30_000 };
@@ -33,53 +27,10 @@ const host = '127.0.0.1:30143';
 const preview = 'http://127.0.0.1:30144';
 const previewHost = '127.0.0.1:30144';
 const tailnet = 'polyforge.tail1234.ts.net';
-const adapter: Adapter = { available: async () => true, async start() { throw new Error('No agent in these tests.'); } };
-const upstreamScript = fileURLToPath(new URL('./preview-upstream.mjs', import.meta.url));
-
-type Reply = { status: number; headers: IncomingHttpHeaders; text: string };
-
-function send(port: number, method: string, path: string, headers: Record<string, string>, body?: string): Promise<Reply> {
-  return new Promise((resolve, reject) => {
-    const req = request({ host: '127.0.0.1', port, method, path, headers }, res => {
-      const chunks: Buffer[] = [];
-      res.on('data', chunk => chunks.push(chunk));
-      res.on('error', reject);
-      res.on('end', () => resolve({ status: res.statusCode!, headers: res.headers, text: Buffer.concat(chunks).toString() }));
-    });
-    req.on('error', reject);
-    req.end(body);
-  });
-}
-
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  probe.listen(0, '127.0.0.1');
-  await once(probe, 'listening');
-  const { port } = probe.address() as AddressInfo;
-  await new Promise(resolve => probe.close(resolve));
-  return port;
-}
 
 const incoming = (headers: Record<string, string>) => ({
   headersDistinct: Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, [value]])),
 }) as unknown as IncomingMessage;
-
-async function upstream(t: TestContext, cwd: string) {
-  await mkdir(cwd, { recursive: true });
-  const child = spawn(process.execPath, [upstreamScript], { cwd, env: { PATH: process.env.PATH ?? '/usr/bin:/bin' }, stdio: ['ignore', 'pipe', 'pipe'] });
-  later(t, () => stop(child));
-  let said = '';
-  const port = await new Promise<number>((resolve, reject) => {
-    child.stdout.on('data', chunk => {
-      said += chunk;
-      const match = /listening (\d+)/.exec(said);
-      if (match) resolve(Number(match[1]));
-    });
-    child.once('exit', code => reject(new Error(`the upstream exited ${code}: ${said}`)));
-  });
-  await listener(port, cwd, [upstreamScript]);
-  return port;
-}
 
 async function station(t: TestContext, env: Record<string, string> = { PF_STATION_PREVIEW_ORIGIN: preview }) {
   const root = await mkdtemp(join(tmpdir(), 'pf-preview-origin-'));
@@ -95,11 +46,7 @@ async function station(t: TestContext, env: Record<string, string> = { PF_STATIO
     PF_STATION_STATE: state, PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf'), PF_STATION_WEB: web, ...env });
   config.pfCalls = await registeredFolders(state, [workspace]);
   useTable(root, t);
-  const served = createStation(config, { pi: adapter, claude: adapter });
-  served.server.listen(0, '127.0.0.1');
-  later(t, () => served.close());
-  await once(served.server, 'listening');
-  const { port } = served.server.address() as AddressInfo;
+  const { served, port } = await serve(t, config);
   // A browser's login: Fetch Metadata, so the port's own cookie name comes beside pi_web_session.
   const login = await send(port, 'POST', '/api/web-auth', { host, origin: primary, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
     JSON.stringify({ password }));
@@ -151,7 +98,7 @@ test('match: each host origin\'s preview origin by its exact Host', () => {
 
 test('the preview origin answers /preview/ and the frame page only: no API, no page, and no dot segment reaches either', T, async t => {
   const { at, workspace, port } = await station(t);
-  const dev = await upstream(t, join(workspace, 'demo', 'app'));
+  const { port: dev } = await upstream(t, join(workspace, 'demo', 'app'));
   const opened = await at(`/preview/${dev}/`, { 'sec-fetch-site': 'same-origin' });
   assert.equal(opened.status, 200, opened.text);
   assert.equal(opened.text, `<p>upstream GET /preview/${dev}/</p>`);
@@ -170,7 +117,7 @@ test('the preview origin answers /preview/ and the frame page only: no API, no p
 
 test('the preview origin\'s login is its host origin\'s cookie; refusals are pages; a write needs its own Origin', T, async t => {
   const { at, workspace, port, cookie } = await station(t);
-  const dev = await upstream(t, join(workspace, 'demo', 'app'));
+  const { port: dev } = await upstream(t, join(workspace, 'demo', 'app'));
   const page = `/preview/${dev}/`;
   const anonymous = await send(port, 'GET', page, { host: previewHost });
   assert.equal(anonymous.status, 401);
@@ -218,7 +165,7 @@ test('preview origin error pages link back to the host origin', T, async t => {
   assert.equal(anonymous.status, 401);
   assert.match(anonymous.text, new RegExp(`href="${primary}/app/"`));
   assert.doesNotMatch(anonymous.text, /href="\/app\/"/);
-  const dev = await upstream(t, join(workspace, 'demo', 'app'));
+  const { port: dev } = await upstream(t, join(workspace, 'demo', 'app'));
   const hungUp = await at(`/preview/${dev}/hangup`);
   assert.equal(hungUp.status, 502);
   assert.match(hungUp.text, new RegExp(`href="${primary}/app/"`));
@@ -232,7 +179,7 @@ test('preview origin error pages link back to the host origin', T, async t => {
 
 test('framing: only a dev page the frame page holds (same origin) loses the dev server\'s refusal, and may sit under the host page alone', T, async t => {
   const { at, workspace } = await station(t);
-  const dev = await upstream(t, join(workspace, 'demo', 'app'));
+  const { port: dev } = await upstream(t, join(workspace, 'demo', 'app'));
   const inner = await at(`/preview/${dev}/framed`, { 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' });
   assert.equal(inner.status, 200);
   assert.equal(inner.headers['x-frame-options'], undefined);
@@ -248,7 +195,7 @@ test('framing: only a dev page the frame page holds (same origin) loses the dev 
 
 test('the host origin\'s /preview/ is never framed (403) and keeps the dev server\'s refusal; its port list names the preview origin', T, async t => {
   const { port, cookie, workspace } = await station(t);
-  const dev = await upstream(t, join(workspace, 'demo', 'app'));
+  const { port: dev } = await upstream(t, join(workspace, 'demo', 'app'));
   const get = (path: string, headers: Record<string, string> = {}) => send(port, 'GET', path, { host, cookie, ...headers });
   const framed = await get(`/preview/${dev}/framed`, { 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' });
   assert.equal(framed.status, 403);

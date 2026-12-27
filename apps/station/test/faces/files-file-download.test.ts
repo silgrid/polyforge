@@ -5,68 +5,30 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { once } from 'node:events';
 import { mkdir, mkdtemp, realpath, rename, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { Agent, request } from 'node:http';
-import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { IncomingMessage } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { Adapter } from '@polyforge/session/service';
-import { readConfig } from '@polyforge/settings/service';
-import { registeredFolders } from '../fixtures/workspaces.ts';
-import { createStation } from '../../src/station.ts';
+import { fileSession, origin, password } from './files-session.ts';
 
-const password = 'fixture only';
-const origin = 'https://station.test';
 const fileTest = { timeout: 30_000 };
 const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
-/** No session in these tests runs: the adapter only has to exist. */
-const idle: Adapter = { available: async () => true, start: async () => { throw new Error('No runtime in the download tests.'); } };
-
-type Reply = { status: number; headers: IncomingHttpHeaders; body: Buffer };
 /** Header sets a test sends one at a time: each set may name different headers. */
 const headerSets = (...sets: Record<string, string>[]) => sets;
 
 async function setup(t: TestContext) {
   const root = await mkdtemp(join(await realpath(tmpdir()), 'pf-file-download-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const workspace = join(root, 'work');
-  const state = join(root, 'state');
-  const cwd = join(workspace, 'project');
-  await mkdir(cwd, { recursive: true });
-  const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_STATE: state,
-    PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf') });
-  config.pfCalls = await registeredFolders(state, [cwd]);
-  const station = createStation(config, { pi: idle, claude: idle });
-  station.server.listen(0, '127.0.0.1');
-  t.after(() => station.close());
-  await once(station.server, 'listening');
-  const port = (station.server.address() as AddressInfo).port;
-  /** One request on its own connection, Host the station's; the reply's head once it comes. */
-  const send = (path: string, { method = 'GET', headers = {}, body, agent = false }:
-    { method?: string; headers?: Record<string, string>; body?: string; agent?: Agent | false } = {}) =>
+  const { workspace, cwd, port, id, cookie, fetchAll } = await fileSession(t, root);
+  /** One request on its own connection or `agent`'s; the reply's head once it comes. */
+  const send = (path: string, { headers = {}, agent = false }: { headers?: Record<string, string>; agent?: Agent | false } = {}) =>
     new Promise<IncomingMessage>((resolve, reject) => {
-      const req = request({ host: '127.0.0.1', port, path, method, agent, headers: { host: 'station.test', ...headers } }, resolve);
-      req.on('error', reject);
-      req.end(body);
+      request({ host: '127.0.0.1', port, path, agent, headers: { host: 'station.test', ...headers } }, resolve).on('error', reject).end();
     });
-  const fetchAll = async (path: string, options?: Parameters<typeof send>[1]): Promise<Reply> => {
-    const res = await send(path, options);
-    const chunks: Buffer[] = [];
-    for await (const chunk of res) chunks.push(chunk);
-    return { status: res.statusCode!, headers: res.headers, body: Buffer.concat(chunks) };
-  };
-  const login = await fetchAll('/api/web-auth', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password }) });
-  assert.equal(login.status, 200);
-  const cookie = String(login.headers['set-cookie']).split(';', 1)[0];
-  const created = await fetchAll('/api/agent/new', { method: 'POST', headers: { cookie, 'content-type': 'application/json' },
-    body: JSON.stringify({ type: 'ensure_session', harness: 'pi', cwd }) });
-  assert.equal(created.status, 200, created.body.toString());
-  const id = JSON.parse(created.body.toString()).sessionId as string;
   const url = (path: string, session = id) => `/api/sessions/${session}/file-download?path=${encodeURIComponent(path)}`;
   const download = (path: string, headers: Record<string, string> = {}, method = 'GET') => fetchAll(url(path), { method, headers: { cookie, ...headers } });
   return { root, workspace, cwd, cookie, id, url, send, fetchAll, download };

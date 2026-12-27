@@ -8,27 +8,17 @@
 // by its place id (workspacePlaceId).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { once } from 'node:events';
 import { chmod, mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
-import { request } from 'node:http';
-import type { IncomingMessage } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { Adapter } from '@polyforge/session/service';
-import { readConfig } from '@polyforge/settings/service';
 import { indexSessionFiles, searchSessionFiles, searchWorkspaces, workspacePlaceId } from '@polyforge/files';
 import type { WorkspacePlace } from '@polyforge/files';
-import { registeredFolders } from '../fixtures/workspaces.ts';
-import { createStation } from '../../src/station.ts';
+import { fileSession, origin } from './files-session.ts';
 
-const password = 'fixture only';
-const origin = 'https://station.test';
 const fileTest = { timeout: 30_000 };
 const root = process.getuid?.() === 0;
-const idle: Adapter = { available: async () => true, start: async () => { throw new Error('No runtime in the search tests.'); } };
 
 async function tree(t: TestContext) {
   const base = await mkdtemp(join(await realpath(tmpdir()), 'pf-file-search-'));
@@ -206,36 +196,9 @@ test('an absolute path names the innermost registered workspace holding it, its 
   }
 });
 
-async function station(t: TestContext, more: { path: string; name: string }[] = []) {
+async function station(t: TestContext, more: string[] = []) {
   const { base, workspace, cwd, put } = await tree(t);
-  const state = join(base, 'state');
-  const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_STATE: state,
-    PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(base, 'absent-pf') });
-  for (const { path } of more) await mkdir(join(workspace, path), { recursive: true });
-  config.pfCalls = await registeredFolders(state, [cwd, ...more.map(({ path, name }) => ({ path: join(workspace, path), name }))]);
-  const server = createStation(config, { pi: idle, claude: idle });
-  server.server.listen(0, '127.0.0.1');
-  t.after(() => server.close());
-  await once(server.server, 'listening');
-  const port = (server.server.address() as AddressInfo).port;
-  const fetchAll = (path: string, { method = 'GET', headers = {}, body }: { method?: string; headers?: Record<string, string>; body?: string } = {}) =>
-    new Promise<{ status: number; cookie: string; body: string }>((resolve, reject) => {
-      const req = request({ host: '127.0.0.1', port, path, method, agent: false, headers: { host: 'station.test', ...headers } },
-        async (res: IncomingMessage) => {
-          const chunks: Buffer[] = [];
-          for await (const chunk of res) chunks.push(chunk);
-          resolve({ status: res.statusCode!, cookie: String(res.headers['set-cookie']).split(';', 1)[0], body: Buffer.concat(chunks).toString() });
-        });
-      req.on('error', reject);
-      req.end(body);
-    });
-  const login = await fetchAll('/api/web-auth', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password }) });
-  assert.equal(login.status, 200);
-  const { cookie } = login;
-  const created = await fetchAll('/api/agent/new', { method: 'POST', headers: { cookie, 'content-type': 'application/json' },
-    body: JSON.stringify({ type: 'ensure_session', harness: 'pi', cwd }) });
-  assert.equal(created.status, 200, created.body);
-  const id = JSON.parse(created.body).sessionId as string;
+  const { id, cookie, fetchAll } = await fileSession(t, base, { more });
   const search = (path: string, headers: Record<string, string> = { cookie }, session = id) =>
     fetchAll(`/api/sessions/${session}/file-search${query(path)}`, { headers });
   return { base, workspace, cwd, put, id, cookie, fetchAll, search };
@@ -245,14 +208,14 @@ test('GET file-search answers the session\'s matches behind the host login, and 
   const { base, workspace, cwd, put, id, cookie, fetchAll, search } = await station(t);
   await put('src/indexer/traits.rs', 'fixture');
   const found = await search('indexer/traits.rs');
-  assert.equal(found.status, 200, found.body);
-  assert.deepEqual(JSON.parse(found.body), { path: 'indexer/traits.rs', matches: ['src/indexer/traits.rs'], truncated: false });
+  assert.equal(found.status, 200, found.text);
+  assert.deepEqual(JSON.parse(found.text), { path: 'indexer/traits.rs', matches: ['src/indexer/traits.rs'], truncated: false });
 
   for (const path of ['../project/src/indexer/traits.rs', '/etc/passwd', join(cwd, 'src/indexer/traits.rs'), '.', '..', 'a//b',
     'src/', 'a\\b', '\0', '', 'x'.repeat(256)]) {
     const reply = await search(path);
     assert.equal(reply.status, 400, JSON.stringify(path));
-    assert.doesNotMatch(reply.body, new RegExp(base));
+    assert.doesNotMatch(reply.text, new RegExp(base));
   }
   assert.equal((await fetchAll(`/api/sessions/${id}/file-search?path=a&path=b`, { headers: { cookie } })).status, 400);
   assert.equal((await search('traits.rs', { cookie }, 'missing')).status, 404);
@@ -266,11 +229,11 @@ test('GET file-search answers the session\'s matches behind the host login, and 
   await symlink(join(base, 'outside'), cwd);
   const moved = await search('indexer/traits.rs');
   assert.equal(moved.status, 403);
-  assert.doesNotMatch(moved.body, new RegExp(base));
+  assert.doesNotMatch(moved.text, new RegExp(base));
 });
 
 test('GET workspace-search answers the other workspaces\' matches behind the host login; the file routes then read that folder', fileTest, async t => {
-  const { workspace, put, id, cookie, fetchAll } = await station(t, [{ path: 'gmi-ws', name: 'gmi-ws' }]);
+  const { workspace, put, id, cookie, fetchAll } = await station(t, ['gmi-ws']);
   const gmi = join(workspace, 'gmi-ws');
   await mkdir(join(gmi, '.repo', 'ieops-datachain', 'kv-indexer'), { recursive: true });
   await writeFile(join(gmi, '.repo', 'ieops-datachain', 'kv-indexer', 'Cargo.toml'), '[package]\nname = "kv-indexer"\n');
@@ -279,11 +242,11 @@ test('GET workspace-search answers the other workspaces\' matches behind the hos
     fetchAll(`/api/sessions/${session}/workspace-search${query(path)}`, { headers });
   const place = workspacePlaceId(gmi);
   const found = await search('ieops-datachain/kv-indexer/Cargo.toml');
-  assert.equal(found.status, 200, found.body);
-  assert.deepEqual(JSON.parse(found.body), { path: 'ieops-datachain/kv-indexer/Cargo.toml', truncated: false,
+  assert.equal(found.status, 200, found.text);
+  assert.deepEqual(JSON.parse(found.text), { path: 'ieops-datachain/kv-indexer/Cargo.toml', truncated: false,
     matches: [{ workspace: place, name: 'gmi-ws', root: gmi, path: '.repo/ieops-datachain/kv-indexer/Cargo.toml' }] });
-  assert.deepEqual(JSON.parse((await search(join(gmi, 'README.md'))).body).matches, [{ workspace: place, name: 'gmi-ws', root: gmi, path: 'README.md' }]);
-  assert.deepEqual(JSON.parse((await search('/etc/passwd')).body).matches, []);
+  assert.deepEqual(JSON.parse((await search(join(gmi, 'README.md'))).text).matches, [{ workspace: place, name: 'gmi-ws', root: gmi, path: 'README.md' }]);
+  assert.deepEqual(JSON.parse((await search('/etc/passwd')).text).matches, []);
   assert.equal((await search('Cargo.toml', {})).status, 401);
   assert.equal((await search('Cargo.toml', { cookie }, 'missing')).status, 404);
   // A workspace's place id reads files, not a session's searches.
@@ -292,19 +255,19 @@ test('GET workspace-search answers the other workspaces\' matches behind the hos
   // The files panel reads, downloads and saves below the workspace's folder by its place id.
   const file = '.repo/ieops-datachain/kv-indexer/Cargo.toml';
   const listing = await fetchAll(`/api/sessions/${place}/files${query('.repo/ieops-datachain')}`, { headers: { cookie } });
-  assert.equal(listing.status, 200, listing.body);
-  assert.deepEqual(JSON.parse(listing.body).entries.map((entry: { path: string }) => entry.path), ['.repo/ieops-datachain/kv-indexer']);
+  assert.equal(listing.status, 200, listing.text);
+  assert.deepEqual(JSON.parse(listing.text).entries.map((entry: { path: string }) => entry.path), ['.repo/ieops-datachain/kv-indexer']);
   const preview = await fetchAll(`/api/sessions/${place}/file-preview${query(file)}`, { headers: { cookie } });
-  assert.equal(preview.status, 200, preview.body);
-  const { text, version, writable } = JSON.parse(preview.body);
+  assert.equal(preview.status, 200, preview.text);
+  const { text, version, writable } = JSON.parse(preview.text);
   assert.equal(text, '[package]\nname = "kv-indexer"\n');
   assert.equal(writable, true);
   const download = await fetchAll(`/api/sessions/${place}/file-download${query(file)}`, { headers: { cookie } });
   assert.equal(download.status, 200);
-  assert.equal(download.body, text);
+  assert.equal(download.text, text);
   const saved = await fetchAll(`/api/sessions/${place}/file-text${query(file)}`, { method: 'PUT', body: '[package]\n',
     headers: { cookie, origin, 'sec-fetch-site': 'same-origin', 'content-type': 'text/plain; charset=utf-8', 'if-match': `"${version}"` } });
-  assert.equal(saved.status, 200, saved.body);
+  assert.equal(saved.status, 200, saved.text);
   // Still no way out: a path that climbs, an id no registered workspace has, a session route the id does not open.
   assert.equal((await fetchAll(`/api/sessions/${place}/files${query('../project')}`, { headers: { cookie } })).status, 400);
   assert.equal((await fetchAll(`/api/sessions/${workspacePlaceId(join(workspace, 'other'))}/files`, { headers: { cookie } })).status, 404);
@@ -369,7 +332,7 @@ test('at a workspace\'s root the index leaves out capsules and scratch, below it
   // The two folders take no place in the list either.
   assert.deepEqual(await indexSessionFiles(cwd, cwd, '', { files: 3, scanned: 1000 }), { files, truncated: false });
   // The host asks for its session at the workspace's root this way.
-  assert.deepEqual(JSON.parse((await fetchAll(`/api/sessions/${id}/file-index`, { headers: { cookie } })).body), { files, truncated: false });
+  assert.deepEqual(JSON.parse((await fetchAll(`/api/sessions/${id}/file-index`, { headers: { cookie } })).text), { files, truncated: false });
   // A session further down lists its own folders of these names; the search still finds what the index leaves out.
   assert.deepEqual((await indexSessionFiles(workspace, cwd, '')).files,
     ['AGENTS.md', '.repo/app/main.go', 'capsules/a/x.ts', 'scratch/tasks/y.log', 'www/scratch/z.md']);
@@ -386,8 +349,8 @@ test('GET file-index answers the session\'s files behind the host login', fileTe
   const index = (headers: Record<string, string> = { cookie }, session = id, more = '') =>
     fetchAll(`/api/sessions/${session}/file-index${more}`, { headers });
   const listed = await index();
-  assert.equal(listed.status, 200, listed.body);
-  assert.deepEqual(JSON.parse(listed.body), { files: ['notes.md', 'src/indexer/traits.rs'], truncated: false });
+  assert.equal(listed.status, 200, listed.text);
+  assert.deepEqual(JSON.parse(listed.text), { files: ['notes.md', 'src/indexer/traits.rs'], truncated: false });
   assert.equal((await index({ cookie }, id, '?path=src')).status, 400);
   assert.equal((await index({ cookie }, 'missing')).status, 404);
   assert.equal((await index({})).status, 401);
@@ -397,5 +360,5 @@ test('GET file-index answers the session\'s files behind the host login', fileTe
   await symlink(join(base, 'outside'), cwd);
   const moved = await index();
   assert.equal(moved.status, 403);
-  assert.doesNotMatch(moved.body, new RegExp(base));
+  assert.doesNotMatch(moved.text, new RegExp(base));
 });

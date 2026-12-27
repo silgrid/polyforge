@@ -3,80 +3,26 @@
 // host, behind the host login. The station runs in this process; the dev server is a process of its own
 // (preview-upstream.mjs), since the station never forwards to a port its own process listens on.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
-import type { IncomingHttpHeaders } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { fileURLToPath } from 'node:url';
-import type { Adapter } from '@polyforge/session/service';
-import { readConfig } from '@polyforge/settings/service';
 import { parseListeners } from '@polyforge/files';
 import { createPreview } from '../../src/faces/files.ts';
-import { createStation } from '../../src/station.ts';
-import { later, stop } from '../../../../test/fixtures/teardown.ts';
+import { later } from '../../../../test/fixtures/teardown.ts';
+import { readConfig } from '@polyforge/settings/service';
 import { listener, useTable } from './files-listeners.ts';
+import { cookieOf, freePort, send, serve, upstream } from './http-station.ts';
 import { openWebSocket } from './files-preview-ws.ts';
 
 const T = { timeout: 30_000 };
 const password = 'preview-fixture';
 const primary = 'http://127.0.0.1:30143';
 const host = '127.0.0.1:30143';
-const adapter: Adapter = { available: async () => true, async start() { throw new Error('No agent in these tests.'); } };
-const upstreamScript = fileURLToPath(new URL('./preview-upstream.mjs', import.meta.url));
-
-type Reply = { status: number; statusMessage: string; headers: IncomingHttpHeaders; body: Buffer; text: string };
-
-/** One HTTP request to 127.0.0.1:`port`, the whole answer read. */
-function send(port: number, method: string, path: string, headers: Record<string, string>, body?: Buffer | string): Promise<Reply> {
-  return new Promise((resolve, reject) => {
-    const req = request({ host: '127.0.0.1', port, method, path, headers }, res => {
-      const chunks: Buffer[] = [];
-      res.on('data', chunk => chunks.push(chunk));
-      res.on('error', reject);
-      res.on('end', () => {
-        const all = Buffer.concat(chunks);
-        resolve({ status: res.statusCode!, statusMessage: res.statusMessage!, headers: res.headers, body: all, text: all.toString() });
-      });
-    });
-    req.on('error', reject);
-    req.end(body);
-  });
-}
-
-/** The dev server stand-in, run in `cwd` on `address`; its port once it serves. */
-async function upstream(t: TestContext, cwd: string, address = '127.0.0.1') {
-  await mkdir(cwd, { recursive: true });
-  const child = spawn(process.execPath, [upstreamScript, address], { cwd, env: { PATH: process.env.PATH ?? '/usr/bin:/bin' }, stdio: ['ignore', 'pipe', 'pipe'] });
-  later(t, () => stop(child));
-  let said = '';
-  child.stderr.on('data', chunk => (said += chunk));
-  const port = await new Promise<number>((resolve, reject) => {
-    child.stdout.on('data', chunk => {
-      said += chunk;
-      const match = /listening (\d+)/.exec(said);
-      if (match) resolve(Number(match[1]));
-    });
-    child.once('exit', code => reject(new Error(`the upstream exited ${code}: ${said}`)));
-  });
-  await listener(port, cwd, [upstreamScript, address], address);
-  return { port, child };
-}
-
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  probe.listen(0, '127.0.0.1');
-  await once(probe, 'listening');
-  const { port } = probe.address() as AddressInfo;
-  await new Promise(resolve => probe.close(resolve));
-  return port;
-}
 
 async function station(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'pf-preview-test-'));
@@ -86,15 +32,11 @@ async function station(t: TestContext) {
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: primary, PF_STATION_PORT: '30142',
     PF_STATION_STATE: join(root, 'state'), PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf') });
   useTable(root, t);
-  const served = createStation(config, { pi: adapter, claude: adapter });
-  served.server.listen(0, '127.0.0.1');
-  later(t, () => served.close());
-  await once(served.server, 'listening');
-  const { port } = served.server.address() as AddressInfo;
+  const { served, port } = await serve(t, config);
   await listener(port);
   const login = await send(port, 'POST', '/api/web-auth', { host, 'content-type': 'application/json' }, JSON.stringify({ password }));
   assert.equal(login.status, 200, login.text);
-  const cookie = String(login.headers['set-cookie']).split(';', 1)[0];
+  const cookie = cookieOf(login);
   return { port, cookie, served, workspace, root, get: (path: string, headers: Record<string, string> = {}) => send(port, 'GET', path, { host, cookie, ...headers }) };
 }
 

@@ -9,7 +9,7 @@ import type { Adapter } from '@polyforge/session/service';
 import { TokenRegistry, Router } from '@polyforge/identity';
 import { listenStation } from '../../src/faces/socket.ts';
 import { executionRoutes } from '../../src/engine/routes.ts';
-import { owner } from '../../src/services.ts';
+import { owner, type stationServices } from '../../src/services.ts';
 import { wiredServices } from './wired.ts';
 import { run, type Writer } from '@polyforge/pf/kernel';
 

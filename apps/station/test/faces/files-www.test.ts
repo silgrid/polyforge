@@ -2,19 +2,14 @@
 // Static files: /files/<workspace>/<path> of a registered workspace's www/, served on the preview origin alone behind
 // the host login, read-only, never a listing, never a path out of www/.
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
-import { request } from 'node:http';
-import type { IncomingHttpHeaders } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { Adapter } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
 import { registeredFolders } from '../fixtures/workspaces.ts';
-import { createStation } from '../../src/station.ts';
+import { send, serve } from './http-station.ts';
 import { contentType } from '@polyforge/files';
 import { later } from '../../../../test/fixtures/teardown.ts';
 
@@ -24,22 +19,6 @@ const primary = 'http://127.0.0.1:30153';
 const host = '127.0.0.1:30153';
 const preview = 'http://127.0.0.1:30154';
 const previewHost = '127.0.0.1:30154';
-const adapter: Adapter = { available: async () => true, async start() { throw new Error('No agent in these tests.'); } };
-
-type Reply = { status: number; headers: IncomingHttpHeaders; text: string };
-
-function send(port: number, method: string, path: string, headers: Record<string, string>, body?: string): Promise<Reply> {
-  return new Promise((resolve, reject) => {
-    const req = request({ host: '127.0.0.1', port, method, path, headers }, res => {
-      const chunks: Buffer[] = [];
-      res.on('data', chunk => chunks.push(chunk));
-      res.on('error', reject);
-      res.on('end', () => resolve({ status: res.statusCode!, headers: res.headers, text: Buffer.concat(chunks).toString() }));
-    });
-    req.on('error', reject);
-    req.end(body);
-  });
-}
 
 async function station(t: TestContext, env: Record<string, string> = { PF_STATION_PREVIEW_ORIGIN: preview }) {
   const root = await mkdtemp(join(tmpdir(), 'pf-www-'));
@@ -65,11 +44,7 @@ async function station(t: TestContext, env: Record<string, string> = { PF_STATIO
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: primary, PF_STATION_PORT: '30152',
     PF_STATION_STATE: state, PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf'), ...env });
   config.pfCalls = await registeredFolders(state, [{ path: demo, name: '演示' }, other]);
-  const served = createStation(config, { pi: adapter, claude: adapter });
-  served.server.listen(0, '127.0.0.1');
-  later(t, () => served.close());
-  await once(served.server, 'listening');
-  const { port } = served.server.address() as AddressInfo;
+  const { port } = await serve(t, config);
   const login = await send(port, 'POST', '/api/web-auth', { host, origin: primary, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
     JSON.stringify({ password }));
   assert.equal(login.status, 200, login.text);

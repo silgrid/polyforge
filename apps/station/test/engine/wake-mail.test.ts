@@ -11,7 +11,7 @@ import { candidatePicks, socket } from '@polyforge/contract';
 import { Guard, memberMailboxPort, productionSteps, runTools } from '@polyforge/execution';
 import { createAcpAdapter, DeliveryRefused, type Adapter, type TurnLimits } from '@polyforge/session/service';
 import { PfError } from '@polyforge/kernel';
-import { owner } from '../../src/services.ts';
+import { owner, stationServices } from '../../src/services.ts';
 import { wiredServices } from './wired.ts';
 import { executionRoutes } from '../../src/engine/routes.ts';
 import { localAction, stationLocalContext } from '../../src/local.ts';
