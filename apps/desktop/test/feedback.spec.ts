@@ -86,8 +86,9 @@ const reportPrompt = `请只根据这次对话里已有的内容，总结遇到�
 - 直接回这段文字，不要开场白。不要调用任何工具或技能，不要查代码，也不要替我提交反馈。
 - 没有这样的问题，就只回这一句：没有发现 Polyforge 的问题`;
 
-async function openSession(page: Page) {
+async function openSession(page: Page, archived = false) {
   await signIn(page);
+  if (archived) await page.getByRole('button', { name: /^已归档/ }).click();
   await page.getByRole('button', { name: /Pi 历史/ }).first().click();
   await expect(page.getByText('Pi 历史回答')).toBeVisible();
 }
@@ -95,7 +96,7 @@ async function openSession(page: Page) {
 async function freshSession(page: Page, reset: Record<string, unknown> = {}) {
   await page.context().clearCookies();
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: reset })).ok()).toBe(true);
-  await openSession(page);
+  await openSession(page, Array.isArray(reset.archived) && reset.archived.includes('seed-pi'));
 }
 
 async function askSummary(page: Page) {
