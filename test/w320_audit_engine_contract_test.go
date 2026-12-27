@@ -104,17 +104,20 @@ func TestAuditEngineNoAnalyzer(t *testing.T) {
 		"package.json":                 "{\"name\":\"x\"}\n",
 		"package-lock.json":            lock,
 		".polyforge/verify-scope.conf": "stack=none\nfull_command=echo full\n",
+		"tools/audit-deps":             "",
 	})
 	w320aeRequireNoAudit(t, "stack=none", projectPlan(t, none, "origin/main", "full"))
-	unsupported, _ := w25e2eFixture(t, map[string]string{"web/package-lock.json": lock, "README.md": "x\n"})
+	unsupported, _ := w25e2eFixture(t, map[string]string{"web/package-lock.json": lock, "README.md": "x\n", "tools/audit-deps": ""})
 	w320aeRequireNoAudit(t, "unsupported", projectPlan(t, unsupported, "origin/main", "full"))
 	files := w25e2eGoModule("fixture.test/w320amb")
+	files["tools/audit-deps"] = ""
 	files["package.json"] = "{\"name\":\"x\"}\n"
 	files["package-lock.json"] = lock
 	ambiguous, _ := w25e2eFixture(t, files)
 	w320aeRequireNoAudit(t, "ambiguous", projectPlan(t, ambiguous, "origin/main", "full"))
 
 	docsOnly := w25e2eGoModule("fixture.test/w320docs")
+	docsOnly["tools/audit-deps"] = ""
 	docsOnly[".polyforge/verify-scope.conf"] = "stack=go\nfast_gate=echo FAST\n"
 	ddir, _ := w25e2eFixture(t, docsOnly)
 	w25e2eWrite(t, ddir, "docs/readme.md", "changed\n")
