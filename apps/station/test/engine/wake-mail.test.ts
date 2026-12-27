@@ -234,6 +234,31 @@ for (const pick of [
   });
 }
 
+test("the ticket's page learns when a step is woken and when it stops", async t => {
+  const w = await world(t, { hold: turn => turn.step === 'beta' });
+  let changes = 0;
+  w.station.bus.subscribe([topics.run('demo', 'wi1')], null, event => { if (!('reset' in event) && event.kind === 'member.changed') changes++; });
+  const pages = signedIn(executionPages(w.station, { lanes: {} as never, custom: '' }));
+  const read = async () => {
+    let body = '';
+    const url = new URL('https://host.test/api/polyforge/runs/wi1?hub=demo&project=demo');
+    const res = { writeHead() { return res; }, setHeader() {}, end(text: unknown) { body = String(text); } };
+    await pages({ method: 'GET', url: url.pathname + url.search, headers: {} } as never, res as never, url, { token: 't', verify() {}, origin: url });
+    return JSON.parse(body) as { ledger: unknown[]; members: { woken: Record<string, { session: string; live: boolean; model?: string }> } };
+  };
+  const rows = (await read()).ledger.length;
+  await w.sendButler('beta', 'review this unit');
+  await until(() => w.held.length === 1, 'beta at work');
+  assert.equal(changes, 1);
+  const { live, session, model } = (await read()).members.woken.beta!;
+  assert.deepEqual([live, session, model], [true, w.held[0]!.id, stepModels.beta]);
+  for (const turn of w.held) turn.release();
+  await until(() => changes === 2, 'beta stopped');
+  const after = await read();
+  assert.deepEqual([after.members.woken.beta!.live, after.members.woken.beta!.session], [false, session]);
+  assert.equal(after.ledger.length, rows);
+});
+
 test('two letters arriving together start one session and both reach the step', async t => {
   const w = await world(t);
   const [first, second] = await Promise.all([

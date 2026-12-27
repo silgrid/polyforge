@@ -2,11 +2,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LaneStep } from '@polyforge/contract';
-import { budgetToMs, nextRound, runSteps, turnRounds, type RunStepsInput } from '../src/execution/run-steps.ts';
+import { budgetToMs, stepWord, runSteps, turnRounds, type RunStepsInput } from '../src/execution/run-steps.ts';
 
 type LedgerEntry = RunStepsInput['ledger'][number];
 type Change = LedgerEntry['change'];
-type Options = { max_rework?: number; steps?: LaneStep[]; skip?: string[] };
+type Options = { max_rework?: number; steps?: LaneStep[]; skip?: string[]; woken?: RunStepsInput['woken'] };
 const steps: LaneStep[] = [
   { id: 'build', run: 'session', budget: '60m' },
   { id: 'review', run: 'session', budget: '30m' },
@@ -23,7 +23,7 @@ const trace = (rows: [string, Change][], options: Options = {}): LedgerEntry[] =
   ...rows.map(([hms, change], index) => ({ seq: index + 2, at: t(hms), change })),
 ];
 const viewOf = (rows: [string, Change][], now: string, options: Options = {}) =>
-  runSteps({ header: { steps: options.steps ?? steps }, ledger: trace(rows, options), now: Date.parse(t(now)), ...(options.skip ? { skip: options.skip } : {}) });
+  runSteps({ header: { steps: options.steps ?? steps }, ledger: trace(rows, options), now: Date.parse(t(now)), ...(options.skip ? { skip: options.skip } : {}), woken: options.woken });
 
 test('a reworked step runs its second round while the later steps that ran wait for theirs', () => {
   const view = viewOf([
@@ -40,7 +40,7 @@ test('a reworked step runs its second round while the later steps that ran wait 
   assert.deepEqual(build!.sessions.map(row => [row.session, row.round]), [['s1', 1], ['s3', 2]]);
   assert.deepEqual([review!.state, review!.sessions.length, verify!.state, view.defaultStep, view.running],
     ['pending', 1, 'pending', 'build', 'build']);
-  assert.deepEqual([build, review, verify].map(row => [row!.round, nextRound(row!)]), [[2, undefined], [2, '等第 2 轮'], [1, undefined]]);
+  assert.deepEqual([build, review, verify].map(row => [row!.round, stepWord(row!)]), [[2, undefined], [2, '等第 2 轮'], [1, undefined]]);
 });
 
 test('an unstarted step is skipped when configured or when a later step has started', () => {
@@ -153,4 +153,47 @@ test('the rounds a step is shown by are its starts, not the run\'s turns, which 
     ['10:06:00', start('s3', 'build')],
   ]));
   assert.deepEqual([roundOf('build', 1), roundOf('review', 3), roundOf('build', 5), roundOf('build', 4)], [1, 1, 2, undefined]);
+});
+
+test('a woken step runs beside the current one and counts no round', () => {
+  const lane: LaneStep[] = [{ id: 'build', run: 'session' }, { id: 'review', run: 'session', metric: 'review' }, { id: 'verify', run: 'session' }, { id: 'sync', run: 'tool:sync' }];
+  const working = { session: 'w1', live: true, model: 'pi:zai/glm-5.3:medium' }, stopped = { ...working, live: false };
+  const building: [string, Change][] = [['10:00:00', start('s1', 'build', 'claude:claude-opus-5-5:high')]];
+  const reviewing: [string, Change][] = [...building, ['10:30:00', end('s1')], ['10:30:00', start('w1', 'review')]];
+  const look = (rows: [string, Change][], woken: RunStepsInput['woken']) => {
+    const view = viewOf(rows, '10:40:00', { steps: lane, woken });
+    const words = (id: string) => { const step = view.steps.find(row => row.id === id)!; return [step.state, stepWord(step), step.woken?.session, step.model]; };
+    return { view, words, review: view.steps[1]! };
+  };
+
+  const now = look(building, { review: working });
+  assert.deepEqual(now.view.steps.map(row => row.state), ['running', 'running', 'pending', 'pending']);
+  assert.deepEqual([now.view.running, now.view.defaultStep], ['build', 'build']);
+  assert.deepEqual(now.words('review'), ['running', '在审单元', 'w1', working.model]);
+  assert.deepEqual([now.review.durationMs, now.review.startedAt, now.review.round, now.review.reworks, now.review.sessions], [undefined, undefined, 1, 0, []]);
+  assert.deepEqual(look(building, { review: stopped }).words('review'), ['pending', '等下一块', 'w1', working.model]);
+  assert.deepEqual(look(building, { verify: working }).words('verify'), ['running', '处理来信', 'w1', working.model]);
+
+  // The step the ledger has open is the ledger's alone.
+  assert.deepEqual(look(reviewing, { review: working }).words('review'), ['running', undefined, undefined, undefined]);
+  // A step done goes back to done after its letter, with its own round's session and model.
+  assert.deepEqual(look(reviewing, { build: working }).words('build'), ['running', '处理来信', 'w1', working.model]);
+  assert.equal(look(reviewing, { build: working }).view.defaultStep, 'review');
+  const done = look(reviewing, { build: stopped });
+  assert.deepEqual(done.words('build'), ['done', undefined, undefined, 'claude:claude-opus-5-5:high']);
+  assert.deepEqual(done.view.steps[0]!.sessions.map(row => row.session), ['s1']);
+
+  const synced: [string, Change][] = [...reviewing, ['10:31:00', end('w1')], ['10:32:00', { kind: 'decision', action: 'next', target: 'sync', why: '同步' }]];
+  assert.deepEqual(look(synced, { sync: stopped }).words('sync'), ['pending', '等下一块', 'w1', working.model]);
+  assert.deepEqual(look([...synced, ['10:33:00', { kind: 'tool.started', tool: 'sync' }], ['10:34:00', { kind: 'tool.done', tool: 'sync' }]], { sync: stopped }).words('sync'),
+    ['done', undefined, undefined, undefined]);
+
+  // Sent back, it waits for its second round until a letter wakes it.
+  const back: [string, Change][] = [...reviewing, ['10:31:00', end('w1')], ['10:32:00', { kind: 'decision', action: 'rework', target: 'build', why: '退回' }], ['10:33:00', start('s2', 'build')]];
+  assert.deepEqual([undefined, working, stopped].map(review => look(back, review ? { review } : {}).words('review').slice(0, 2)),
+    [['pending', '等第 2 轮'], ['running', '在审单元'], ['pending', '等下一块']]);
+
+  // A ticket that stopped has nobody at work and nothing to wait for.
+  const parked: [string, Change][] = [...building, ['10:01:00', end('s1')], ['10:01:00', { kind: 'decision', action: 'park', why: '停' }]];
+  for (const review of [working, stopped]) assert.deepEqual(look(parked, { review }).words('review').slice(0, 2), ['pending', undefined]);
 });

@@ -4,7 +4,7 @@
 // talked through and confirmed from its card.
 import { expect, test } from '@playwright/test';
 import { button, expectFinger, missed } from './finger-target.ts';
-import { ask, at, broadcast, cardOf, catalogs, composer, conversation, expectCountCorners, headOf, longHistory, openPane, pane, queueCard, queueWorld, shot, stepCell, stepFlyout, tool, toQueue, toRunning, world, writes } from './run-world.ts';
+import { ask, at, broadcast, cardOf, catalogs, composer, conversation, expectCountCorners, headOf, longHistory, openPane, pane, queueCard, queueWorld, shot, stepCell, stepFlyout, tool, toQueue, toRunning, wokenRun, world, writes } from './run-world.ts';
 
 test.describe.configure({ timeout: 60_000 });
 
@@ -173,6 +173,30 @@ test('步骤浮框占满屏，能改这一步的模型；关掉后焦点回到�
   await stepCell(page, '构建').tap();
   await expect(box).toContainText('正在写 syncFactory 的测试。');
   if (width === 360) await shot(page, 'RUN_SHOTS', 'phone-3-step');
+});
+
+test('手机上审单元时审查也亮着，点开是它的会话', async ({ page }) => {
+  await page.route('**/api/polyforge/runs/wi_a?*', route => route.fulfill({ json: wokenRun('wi_a',
+    [{ kind: 'step.started', step: 'build', session: 'step-build', model: 'claude:claude-opus-5-5:high' }],
+    { review: { session: 'step-review', live: true, model: 'pi:zai/glm-5.3:medium' } }) }));
+  await openPane(page, world({ wi: 'wi_a' }));
+  await cardOf(page, 'polyforge#500').tap();
+  const review = stepCell(page, '审查'), word = review.locator('small');
+  for (const cell of [stepCell(page, '构建'), review]) await expect(cell).toHaveAttribute('data-state', 'running');
+  await expect(word).toHaveText('在审单元');
+  // On one line, whole within its cell.
+  const [cell, text] = [(await review.boundingBox())!, (await word.boundingBox())!];
+  expect(text.x).toBeGreaterThanOrEqual(cell.x);
+  expect(text.x + text.width).toBeLessThanOrEqual(cell.x + cell.width);
+  expect(text.height).toBeLessThan(24);
+  const { width, height } = page.viewportSize()!;
+  if (width === 412) await shot(page, 'WOKEN_SHOTS', 'phone-1-strip');
+  await review.tap();
+  const box = stepFlyout(page), full = (await box.boundingBox())!;
+  expect([full.x, full.y, full.width >= width - 1, full.height >= height - 1]).toEqual([0, 0, true, true]);
+  await expect(box).toHaveAccessibleName('审查');
+  await expect(box.getByRole('region', { name: '步骤记录', exact: true })).toContainText('正在写 syncFactory 的测试。');
+  if (width === 412) await shot(page, 'WOKEN_SHOTS', 'phone-2-flyout');
 });
 
 test('正在看的票结束了：回到卡片页，写它已结束 @phone-390-only', async ({ page }) => {

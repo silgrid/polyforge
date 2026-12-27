@@ -4,7 +4,7 @@
 import { letterText } from '@polyforge/contract';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { cardOf, conversation, longHistory, pane, queueCard, routeHistory, shot, stepCell, stepFlyout, steps as panelSteps, tool, toQueue, toRunning, wake } from './run-world.ts';
+import { cardOf, conversation, longHistory, pane, queueCard, routeHistory, shot, stepCell, stepFlyout, steps as panelSteps, tool, toQueue, toRunning, wake, wokenRun } from './run-world.ts';
 
 const catalogs = {
   pi: [
@@ -1367,4 +1367,43 @@ test('票管家和步骤会话: 来信或派活开始的 1500 步照原样展开
   await check(await openConversation(page), 'ticket-butler-473');
   await stepCell(page, '审查').click();
   await check(stepFlyout(page), 'step-review');
+});
+
+test('工单页: 审单元时两个步骤都在运行，各有一行', async ({ page }) => {
+  const reviewing = (live: boolean) => wokenRun('wi_run473', [{ kind: 'step.started', step: 'build', session: 'step-build', model: 'claude:claude-opus-5-5:high' }],
+    { review: { session: 'step-review', live, model: 'pi:zai/glm-5.3:medium' } });
+  let run = reviewing(true);
+  await page.route('**/api/polyforge/runs/wi_run473?*', route => route.fulfill({ json: run }));
+  await routeWorkItem(page);
+  await resetHost(page, { rows: rowsWith() });
+  await connect(page);
+  const detail = await openWorkItem(page);
+  const tab = (name: string) => detail.getByRole('tab', { name: new RegExp(`^${name}`) });
+  for (const name of ['构建', '审查']) await expect(tab(name)).toHaveAttribute('data-state', 'running');
+  await expect(tab('构建')).toHaveAttribute('aria-selected', 'true');
+  await expect(tab('审查').locator('small')).toHaveText('在审单元');
+  const rows = detail.locator('.run-running-row');
+  await expect(rows.locator('b')).toHaveText(['构建正在运行', '审查在审单元']);
+  await expect(rows.nth(0).locator('.run-running-meta')).toHaveText(/^\d+ 分 .* · Opus 5\.5/);
+  await expect(rows.nth(1).locator('.run-running-meta')).toHaveText(/^GLM 5\.3/);
+  await rows.nth(1).scrollIntoViewIfNeeded();
+  await shot(page, 'WOKEN_SHOTS', 'page-1-two-rows');
+  await rows.nth(1).click();
+  const popover = page.locator('.run-step-popover:visible');
+  await expect(popover.locator('header b')).toHaveText('审查');
+  await expect(popover.getByRole('region', { name: '步骤记录', exact: true })).toContainText('正在写 syncFactory 的测试。');
+  await expect(popover.locator('.session-turn-head')).toHaveText('pi');
+  await page.keyboard.press('Escape');
+
+  await tab('审查').click();
+  const card = detail.getByRole('region', { name: '选中步骤' });
+  await expect(card.locator('.run-step-time b')).toHaveText('在审单元');
+  await shot(page, 'WOKEN_SHOTS', 'page-2-review-card');
+  run = reviewing(false);
+  await refreshRun(page);
+  await expect(card.locator('.run-step-time b')).toHaveText('等下一块');
+  await expect(rows).toHaveCount(1);
+  await card.getByRole('button', { name: '看会话', exact: true }).click();
+  await expect(popover.locator('header b')).toHaveText('审查');
+  await expect(popover).toContainText('正在写 syncFactory 的测试。');
 });

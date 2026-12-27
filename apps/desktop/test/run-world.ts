@@ -74,6 +74,13 @@ export function world(...tickets: Ticket[]) {
         ...(item.waiting ? [{ kind: 'decision', action: 'park', why: '返工次数已用完' }] : [])].map((change, index) => ({ seq: index + 1, at: at(index), change })) }])) };
 }
 
+/** A run on the develop lane's steps whose `woken` ones a letter woke. */
+export function wokenRun(wi: string, changes: Change[], woken: Record<string, { session: string; live: boolean; model?: string }>) {
+  const lane = { project: 'polyforge', header: { ...header, steps: [{ id: 'build', run: 'session', budget: '180m' }, { id: 'review', run: 'session', budget: '60m', metric: 'review' },
+    { id: 'sync', run: 'tool:sync' }, { id: 'verify', run: 'session' }, { id: 'publish', run: 'tool:publish' }, { id: 'merge', run: 'tool:merge' }] } };
+  return { run: { wi, step: 'build', round: 1, lane, status: 'active', awaiting: 'session' }, members: { agents: {}, butler: '', woken },
+    ledger: [{ kind: 'run.opened', lane, settings: {} }, ...changes].map((change, index) => ({ seq: index + 1, at: new Date(Date.now() - (40 - index) * 60_000).toISOString(), change })) };
+}
 export const catalogs = {
   pi: [{ id: 'glm-5.3', name: 'GLM 5.3', provider: 'zai', efforts: ['off', 'low', 'medium', 'high'] }],
   claude: [{ id: 'claude-opus-5-5', name: 'Opus 5.5', efforts: ['low', 'medium', 'high'] }],
