@@ -66,11 +66,11 @@ test('the butler files a draft without reading host facts', T, async () => {
   }
 });
 
-test('the butler is refused what a person runs: the hub\'s administration and the release', T, async () => {
+test('the butler is refused what a person runs: the hub\'s administration, the release and feedback', T, async () => {
   const sc = await scratch();
   try {
     const env = { ...sc.env, PF_ACTOR: 'butler', PF_BUTLER_TOKEN: 'test', PF_DAEMON_SOCKET: join(sc.dir, 'none.sock') };
-    for (const argv of [['aihub', 'migrate'], ['file', 'release', 'check']]) {
+    for (const argv of [['aihub', 'migrate'], ['file', 'release', 'check'], ['feedback', 'preview']]) {
       const r = await runPf(argv, env);
       assert.notEqual(r.code, 0, argv.join(' '));
       assert.match(r.stderr, /refused to the butler \(PF_ACTOR=butler\)/, `${argv.join(' ')}: ${r.stderr}`);

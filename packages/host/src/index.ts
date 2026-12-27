@@ -1,6 +1,6 @@
 export { runDoctorChecks, proxyClient, type DoctorRun, type DoctorPorts } from './verbs/doctor/ladder.ts';
 export type { DoctorReport, DoctorCheck, DoctorSection, Row } from './verbs/doctor/report.ts';
-export { issue, preview, type IssueResult } from './verbs/feedback/ops.ts';
+export { issue, preview, submit, type IssueResult, type SubmitResult } from './verbs/feedback/ops.ts';
 export * as feedback from './feedback/index.ts';
 export { checkVersionTicket, milestoneAfterCutoff, openVersionTickets, type VersionCheck } from './release/index.ts';
 export { capabilities, commit, contractRange, version, versionJSON } from './version.ts';

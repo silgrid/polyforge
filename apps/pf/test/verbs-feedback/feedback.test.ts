@@ -1,11 +1,12 @@
 // feedback.test.ts — `pf feedback` in-process against a fake station. The default preview carries no chat and no
 // code; issue prints a prefilled GitHub issue link without a removed item, cuts a long body and prints the rest below
-// it, refuses a secret-shaped item, and writes nothing; inside a step or a task agent the verb is refused; send and
+// it, refuses a secret-shaped item, and writes nothing; issue --submit files the whole report through gh (always a fake
+// one here) and falls back to the link; inside a step, in a task agent and for the butler the verb is refused; send and
 // list are gone.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { feedback as fb } from '@polyforge/host';
 import { noIndex, runPf, scratch, startStation } from '../verbs-file/helpers.ts';
@@ -149,6 +150,102 @@ test('feedback is refused inside a workflow step and a task agent', T, async () 
     const task = await runPf(['feedback', 'issue', '--from', '-'], { ...env, PF_TASK_ID: 'tsk_1', PF_DAEMON_ID: 'm-test', PF_TASK_TOKEN: 'tok' });
     assert.equal(task.code, 1);
     assert.match(task.stderr, /refused inside a task agent/);
+  } finally {
+    sc.cleanup();
+  }
+});
+
+/** A HOME whose ~/.local/bin/gh is `script`; what the script writes to $HOME/<name> is read back with `got`. */
+function fakeGh(dir: string, script: string) {
+  const home = join(dir, 'home');
+  mkdirSync(join(home, '.local', 'bin'), { recursive: true });
+  writeFileSync(join(home, '.local', 'bin', 'gh'), `#!/bin/sh\n${script}`, { mode: 0o755 });
+  return { home, got: (name: string) => existsSync(join(home, name)) ? readFileSync(join(home, name), 'utf8') : null };
+}
+const filed = 'https://github.com/silgrid/polyforge/issues/4711';
+const filingGh = `printf '%s\\n' "$@" >> "$HOME/args"
+printf '%s\\n' "$GH_CONFIG_DIR" "$HTTPS_PROXY" > "$HOME/env"
+cat > "$HOME/body"
+echo ${filed}
+`;
+
+test('issue --submit files the whole report through gh', T, async () => {
+  const { sc, env } = await setup();
+  try {
+    const gh = fakeGh(sc.dir, filingGh);
+    const log = Array.from({ length: 200 }, (_, i) => `line ${i} ${'y'.repeat(60)}`).join('\n');
+    const d: fb.Draft = {
+      summary: 'the build step failed\nafter an update', items: [fb.item('log', 'Log tail', log), { ...fb.item('chat', 'Chat', 'private path /home/u'), keep: false }],
+    };
+    const input = { stdin: JSON.stringify(d) };
+    const ghEnv = { ...env, HOME: gh.home, GH_CONFIG_DIR: join(sc.dir, 'gh-config'), HTTPS_PROXY: 'http://127.0.0.1:35200' };
+    const link = await runPf(['--json', 'feedback', 'issue', '--from', '-'], ghEnv, input);
+    assert.notEqual(JSON.parse(link.stdout).rest, '', 'longer than the link carries');
+    assert.equal(gh.got('args'), null, 'without --submit gh is not run');
+
+    const r = await runPf(['feedback', 'issue', '--from', '-', '--submit'], ghEnv, input);
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(r.stdout, `Submitted: ${filed}\n`);
+    assert.deepEqual(gh.got('args')!.trimEnd().split('\n'),
+      ['issue', 'create', '-R', 'github.com/silgrid/polyforge', '--title', 'the build step failed', '--body-file', '-']);
+    assert.equal(gh.got('body'), fb.issueOf(d).body);
+    assert.doesNotMatch(gh.got('body')!, /private path/);
+    assert.equal(gh.got('env'), `${ghEnv.GH_CONFIG_DIR}\n${ghEnv.HTTPS_PROXY}\n`);
+
+    const j = await runPf(['--json', 'feedback', 'issue', '--from', '-', '--submit'], ghEnv, input);
+    assert.deepEqual(JSON.parse(j.stdout), { title: 'the build step failed', url: filed, rest: '', submitted: true });
+  } finally {
+    sc.cleanup();
+  }
+});
+
+test('issue --submit without a working gh answers the link', T, async () => {
+  const { sc, env } = await setup();
+  try {
+    const none = join(sc.dir, 'no-gh');
+    mkdirSync(none);
+    const signIn = 'To get started with GitHub CLI, please run:  gh auth login';
+    const signedOut = fakeGh(sc.dir, `echo '${signIn}' >&2\necho 'or set GH_TOKEN' >&2\nexit 4\n`);
+    // more than a pipe holds: a gh that exits without reading it breaks the pipe
+    const d: fb.Draft = { summary: 'long', items: [{ id: 'log', label: 'Log tail', content: 'x'.repeat(60_000) }] };
+    const input = { stdin: JSON.stringify(d) };
+    for (const [home, reason] of [[none, '.+'], [signedOut.home, signIn]] as const) {
+      const ghEnv = { ...env, HOME: home, GH_CONFIG_DIR: join(sc.dir, 'gh-config') };
+      const link = await runPf(['feedback', 'issue', '--from', '-'], ghEnv, input);
+      const r = await runPf(['feedback', 'issue', '--from', '-', '--submit'], ghEnv, input);
+      assert.equal(r.code, 0, r.stderr);
+      const nl = r.stdout.indexOf('\n');
+      assert.match(r.stdout.slice(0, nl), new RegExp(`^Not submitted: ${reason}$`));
+      assert.equal(r.stdout.slice(nl + 1), link.stdout);
+      const j = JSON.parse((await runPf(['--json', 'feedback', 'issue', '--from', '-', '--submit'], ghEnv, input)).stdout);
+      const plain = JSON.parse((await runPf(['--json', 'feedback', 'issue', '--from', '-'], ghEnv, input)).stdout);
+      assert.match(j.reason, new RegExp(`^${reason}$`));
+      assert.deepEqual(j, { ...plain, submitted: false, reason: j.reason });
+    }
+  } finally {
+    sc.cleanup();
+  }
+});
+
+test('issue --submit never reaches gh with a secret, in a step, in a task agent or for the butler', T, async () => {
+  const { sc, env } = await setup();
+  try {
+    const gh = fakeGh(sc.dir, filingGh);
+    const base = { ...env, HOME: gh.home };
+    const clean: fb.Draft = { summary: 'it broke', items: [] };
+    const secret: fb.Draft = { summary: 'it broke', items: [fb.item('log', 'Log tail', 'export GITHUB_TOKEN=ghp_' + 'b'.repeat(36))] };
+    const cases: [string, Record<string, string>, fb.Draft, RegExp][] = [
+      ['a secret', {}, secret, /CORE-422/],
+      ['a step', { PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_STEP_TOKEN: 'tok' }, clean, /refused inside a workflow step/],
+      ['a task agent', { PF_TASK_ID: 'tsk_1', PF_DAEMON_ID: 'm-test', PF_TASK_TOKEN: 'tok' }, clean, /refused inside a task agent/],
+      ['the butler', { PF_ACTOR: 'butler', PF_BUTLER_TOKEN: 'test' }, clean, /pf feedback refused to the butler/],
+    ];
+    for (const [who, more, d, says] of cases) {
+      const r = await runPf(['feedback', 'issue', '--from', '-', '--submit'], { ...base, ...more }, { stdin: JSON.stringify(d) });
+      assert.equal(r.code, 1, who);
+      assert.match(r.stderr, says, who);
+      assert.equal(gh.got('args'), null, `${who}: gh was run`);
+    }
   } finally {
     sc.cleanup();
   }

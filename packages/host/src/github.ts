@@ -116,6 +116,16 @@ export type GitHubOptions = {
   tar?: string;
 };
 
+/** The environment every gh of this host runs in — the page's login and `pf feedback issue --submit` — so they share one login. */
+export function ghEnv(home: string, base: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): NodeJS.ProcessEnv {
+  const noBrowser = platform === 'darwin' ? '/usr/bin/false' : '/bin/false';
+  return passEnv({
+    HOME: home, PATH: `${join(home, '.local', 'bin')}:/usr/local/bin:/usr/bin:/bin`, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', TERM: 'dumb',
+    NO_COLOR: '1', GH_NO_UPDATE_NOTIFIER: '1', GH_NO_EXTENSION_UPDATE_NOTIFIER: '1', GH_PROMPT_DISABLED: '1',
+    GH_SPINNER_DISABLED: '1', BROWSER: noBrowser, GH_BROWSER: noBrowser,
+  }, base, ['GH_CONFIG_DIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME', 'TMPDIR', ...proxyKeys]);
+}
+
 export function createGitHub({ state, workspace, registeredWorkspaces, home = homedir(), env: baseEnv = process.env, request = fetch,
   timeouts: overrides = {}, platform = process.platform, arch: nodeArch = process.arch,
   tar = '/usr/bin/tar' }: GitHubOptions) {
@@ -125,12 +135,7 @@ export function createGitHub({ state, workspace, registeredWorkspaces, home = ho
   const pidFile = join(state, pidFileName);
   const target = releaseTarget(platform, nodeArch);
   const mac = platform === 'darwin';
-  const noBrowser = mac ? '/usr/bin/false' : '/bin/false';
-  const env = passEnv({
-    HOME: home, PATH: `${join(prefix, 'bin')}:/usr/local/bin:/usr/bin:/bin`, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', TERM: 'dumb',
-    NO_COLOR: '1', GH_NO_UPDATE_NOTIFIER: '1', GH_NO_EXTENSION_UPDATE_NOTIFIER: '1', GH_PROMPT_DISABLED: '1',
-    GH_SPINNER_DISABLED: '1', BROWSER: noBrowser, GH_BROWSER: noBrowser,
-  }, baseEnv, ['GH_CONFIG_DIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME', 'TMPDIR', ...proxyKeys]);
+  const env = ghEnv(home, baseEnv, platform);
   const configDir = env.GH_CONFIG_DIR || (env.XDG_CONFIG_HOME ? join(env.XDG_CONFIG_HOME, 'gh') : join(home, '.config', 'gh'));
   const shown = (path: string) => path === home ? '~' : path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
   const closing = new AbortController();

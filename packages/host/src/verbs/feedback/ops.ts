@@ -1,15 +1,17 @@
-// verbs/feedback ops — gather a draft, turn a reviewed one into a prefilled GitHub issue link. The workstation service
-// may call these in process, as it does the other verbs' ops.
+// verbs/feedback ops — gather a draft, turn a reviewed one into a prefilled GitHub issue link, or file it with the
+// host's gh. The workstation service may call preview and issue in process, as it does the other verbs' ops.
 //
 // Reach: `pf feedback` is refused inside a workflow step and a task agent (its help group is data, which the kernel's
-// step and task guards refuse before any work). Nothing here sends anything: the user opens the link and submits.
+// step and task guards refuse before any work) and to the butler. Only submit sends anything, and only once the user
+// agreed to the draft they saw: that is the polyforge-feedback skill's to keep, no program can tell.
 
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import * as os from 'node:os';
 import { ERROR_CODES, protocol } from '../../../../contract/index.ts';
-import { PfError } from '@polyforge/kernel';
+import { PfError, withHomebrewBin } from '@polyforge/kernel';
 import * as fb from '../../feedback/index.ts';
+import { ghEnv } from '../../github.ts';
 import { socket, type CallInput, type Operation } from '@polyforge/contract';
 
 type PreviewSource = {
@@ -159,11 +161,14 @@ export interface IssueResult {
   rest: string;
 }
 
-/**
- * Checks the reviewed draft (shape, then the secret scan: a hit refuses CORE-422 naming the item) and answers the
- * prefilled new-issue link. Nothing is stored or sent.
- */
-export function issue(draft: fb.Draft): IssueResult {
+export interface SubmitResult extends IssueResult {
+  /** true: gh filed it and url is the issue itself; false: url and rest are issue's and reason says why */
+  submitted: boolean;
+  reason?: string;
+}
+
+/** The reviewed draft's issue, once its shape and the secret scan pass (a hit refuses CORE-422 naming the item). */
+function checked(draft: fb.Draft): fb.Issue {
   let is: fb.Issue;
   try {
     is = fb.issueOf(draft);
@@ -174,5 +179,30 @@ export function issue(draft: fb.Draft): IssueResult {
   if (hit) {
     throw new PfError(ERROR_CODES.ErrCoreSecret, `${hit.where} holds something shaped like a secret (${hit.pattern}): remove or edit that item and try again`);
   }
+  return is;
+}
+
+/** Checks the reviewed draft and answers the prefilled new-issue link. Nothing is stored or sent. */
+export function issue(draft: fb.Draft): IssueResult {
+  const is = checked(draft);
   return { title: is.title, ...fb.issueURL(is) };
+}
+
+/** Checks the reviewed draft and files it with the host's gh; when gh cannot, answers issue's link and why. */
+export async function submit(draft: fb.Draft, env: Env): Promise<SubmitResult> {
+  const is = checked(draft);
+  const home = env.HOME || os.homedir();
+  const gh = ghEnv(home, env);
+  gh.PATH = withHomebrewBin(gh.PATH!, home);
+  const ran = await new Promise<{ url: string } | { reason: string }>((resolve) => {
+    const child = execFile('gh', ['issue', 'create', '-R', fb.ISSUE_REPO, '--title', is.title, '--body-file', '-'], { env: gh, timeout: 30_000 }, (err, stdout, stderr) => {
+      if (!err) resolve({ url: stdout.trim() });
+      else resolve({ reason: err.killed ? 'gh did not answer in 30 s' : (stderr.trim() || err.message).split('\n')[0]! });
+    });
+    // A gh that is not signed in exits without reading the body; its exit code is the answer, not the broken pipe.
+    child.stdin!.on('error', () => {});
+    child.stdin!.end(is.body);
+  });
+  if ('url' in ran) return { title: is.title, url: ran.url, rest: '', submitted: true };
+  return { title: is.title, ...fb.issueURL(is), submitted: false, reason: ran.reason };
 }
