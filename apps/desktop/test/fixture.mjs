@@ -391,6 +391,9 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   // The first frame's `mine` on every page stream (`reset({ loginStreams })`, the host's count of the login's streams
   // that the HTTP/1.1 hint reads); none by default, as a host before it.
   let loginStreams;
+  // The first frame's `backgrounds` on every page stream (`reset({ backgrounds })`, `[{ session, task }]`): each session's
+  // background work running. None by default: a page that does not know it.
+  let backgrounds;
   let fixtureLaneCopy = null;
   let fixtureLanes, lanesFail;
   const fixtureLaneHash = (files) => 'sha256:' + createHash('sha256').update(JSON.stringify(Object.keys(files).sort().map(key => [key, files[key]]))).digest('hex');
@@ -450,6 +453,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     });
     // The workstation's failed start precondition, as GET /api/sessions reports it.
     loginStreams = options.loginStreams;
+    backgrounds = options.backgrounds;
     historyImages = new Map();
     for (const image of options.historyImages ?? []) keepImage(image.session, image);
     if (options.pagination && rows.has('seed-pi')) rows.get('seed-pi').older = [user('更早的 Pi 记录')];
@@ -636,7 +640,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       const beat = setInterval(() => { if (!response.writableEnded) event(response, { type: 'heartbeat' }); }, 2_000);
       beat.unref();
       response.on('close', () => { clearInterval(beat); streams.delete(id); });
-      event(response, { type: 'stream', id, ...(loginStreams !== undefined && { mine: loginStreams }) });
+      event(response, { type: 'stream', id, ...(loginStreams !== undefined && { mine: loginStreams }), backgrounds });
       return true;
     }
     const [, id, action] = /^\/api\/stream\/([\w-]+)\/(watch|shell|close)$/.exec(pathname) ?? [];
@@ -1483,7 +1487,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           return json(response, { worktrees: row.harness === 'pi' ? keptWorktrees().map(([, item]) => item.worktree) : [] });
         }
         // The sidebar's rename, archive and seen mark (PATCH) and its delete for good (POST …/delete), as the workstation
-        // answers them: one change at a time, nothing archived while the session runs, a running one stopped before its delete.
+        // answers them: one change at a time, a running session stopped before its archive or delete.
         if (family === 'sessions' && ((!resource && method === 'PATCH') || (resource === 'delete' && method === 'POST'))) {
           const refuse = (status, error) => json(response, { error, ok: false, outcome: 'refused' }, status);
           if (!row) return refuse(404, 'Session not found.');
@@ -1514,7 +1518,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             if (name.length > 200) return refuse(400, '会话名称须为一行文字，最多 200 个字符。');
             row.name = name || undefined;
           } else if (keys[0] === 'archived') {
-            if (input.archived && busy) return refuse(409, '会话正在运行，不能归档。');
+            if (input.archived && busy) end(row, true);
             row.archived = input.archived === true;
           } else if (keys[0] === 'public') row.public = input.public === true;
           else if (keys[0] === 'seenAt') row.seenAt = Math.max(row.seenAt ?? 0, Math.min(input.seenAt, Date.now()));

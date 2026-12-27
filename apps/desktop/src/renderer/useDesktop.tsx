@@ -246,8 +246,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     onCreated: () => setFilter(''),
   });
   const { created, creating, listError, setListError, refreshing, forkAttempts, erasure, erasingSession, erasing, erasingRunning,
-    keptWorktrees, removeWorktrees, setRemoveWorktrees, readList, renameSession, archiveSession, publishSession, eraseSession, recordFork,
-    forkFrom, startSession, deleteUnused } = sessions;
+    keptWorktrees, removeWorktrees, setRemoveWorktrees, readList, renameSession, archiving, askArchive, setArchived,
+    archiveSession, publishSession, eraseSession, recordFork, forkFrom, startSession, deleteUnused } = sessions;
 
   const clearConnection = useCallback(() => {
     sessions.reset();
@@ -1027,19 +1027,20 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
 
   /**
    * The sidebar's rows (SessionRows.tsx): `readOnly` rows (a deleted workspace's history) have no 「⋯」 menu, archived
-   * ones (the 已归档 list) offer 恢复. Archiving and deleting wait until the session stops (pi-web hides archive then).
+   * ones (the 已归档 list) offer 恢复. Archiving and deleting a running session stop it first.
    */
 
-  return { restoring, layout, filter, setFilter, dialog, erasure, setShowArchived, settings, phone, clientState, clientStore,
+  return { restoring, layout, filter, setFilter, dialog, erasure, archiving, setShowArchived, settings, phone, clientState, clientStore,
     generalExpanded, setGeneralExpanded, workspacesExpanded, setWorkspacesExpanded, showFilter, setShowFilter, listError,
     refreshing, mobileNav, filterInput, connection, loadWorkspaces, onConversationPage, memoryOpen, workItemsOpen,
     workflowsOpen, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
-    listed, hidden, selected, session, sessionPlace, running, awaiting, groupKey, filteredCount, agedCount, term, activity,
+    listed, hidden, selected, session, sessionPlace, groupKey, filteredCount, agedCount, term, activity,
     archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, workspaceGroups, openGroup,
     generalOpen, workspacesOpen, polyforgeOpen, deletedOpen, shownCount, workstationSettings, sessionTitle,
     canCreate, open, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
     showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
-    archiveSession, publishSession, pulledRefresh, listPull, newSession, sessionFor, transport, origin, hosts, connected, adoptWorkspaces,
+    askArchive, setArchived, archiveSession, publishSession, pulledRefresh, listPull, newSession,
+    sessionFor, transport, origin, hosts, connected, adoptWorkspaces,
     setSettings, setSettingsShown, theme, preferences, setJobsRevision, currentConnectionKey, harnessSetup, claude,
     all, sessionFilter, station, localStation, settingsScope, debugVersions, sessionDefaults,
     managedConnections, usersAccess, connections, setTheme, signOut, refresh, appHosts, password, setPassword, dispatchPanes,
