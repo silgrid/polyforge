@@ -12,7 +12,7 @@ import {
   agyPermission, agySessionRefusal, agyStepRefusal, agyToolClass, antigravityPolicy,
 } from '../src/access/antigravity.ts';
 import {
-  antigravityFacts, antigravityDefaultMode, createAntigravityAdapter, createAntigravityRegistration,
+  agyCatalogCleanup, antigravityFacts, antigravityDefaultMode, createAntigravityAdapter, createAntigravityRegistration,
 } from '../src/harness/antigravity.ts';
 import { AgyTaskParser, AgyTaskTranslator } from '../src/parse/agy-task.ts';
 import { RecSink } from './parse/helpers.ts';
@@ -461,6 +461,19 @@ test('agy catalog still cleans the created session when the agent exits right af
   assert.equal(cleanups[0]!.cwd, fx.cwd);
 });
 
+test('agy catalog still cleans the created session when setting its mode fails', async t => {
+  const fx = await acpFixture(t);
+  saveEnv(t, { S4_ACP_FIXTURE_LOG: fx.log });
+  const adapter = createAcpAdapter(() => fx.bin, {
+    args: ['acp'], policy: { defaultMode: 'no-such-mode' }, cleanupSession: agyCatalogCleanup,
+  });
+  assert.equal(await adapter.catalog!(fx.cwd), null);
+  const { entries, created, cleanups } = await cleanupRun(fx.log, 'cleanup after the refused mode');
+  assert.ok(entries.some(entry => entry.kind === 'recv' && entry.message?.method === 'session/set_mode'));
+  assert.equal(cleanups.length, 1);
+  assert.deepEqual(cleanups[0]!.args, ['conversations', 'clean', '--yes', created]);
+});
+
 test('agy catalog does not clean when initialize fails before a session is created', async t => {
   const fx = await acpFixture(t);
   saveEnv(t, { S4_ACP_FIXTURE_LOG: fx.log, S4_ACP_FIXTURE_INIT_ERROR: 'refuse' });
@@ -519,6 +532,7 @@ test('agy catalog returns the model list while a hanging cleanup is killed at it
   }, 'the hanging cleanup process to be gone', 5000);
   await waitFor(() => warns.length > 0, 'the cleanup timeout log');
   assert.equal(warns.length, 1);
+  assert.match(warns[0]!, /超过 1\.5 秒没结束，已停掉$/);
 });
 
 test('agy task parser: real event frames, snake_case usage, response and denied_actions visibility', () => {
