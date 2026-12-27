@@ -420,7 +420,7 @@ test('a pull on a long history is not dropped as the note grows @phone-390-only'
   await expect(indicator(page)).toBeHidden({ timeout: 10_000 });
   expect(refreshes, 'the release refreshes exactly once').toBe(1);
   const distances = await page.evaluate(() => (window as unknown as { __pullDistances: number[] }).__pullDistances);
-  expect(distances.length, 'curve moves were seen by the page').toBeGreaterThan(0);
+  expect(distances.length, 'touchmove events were seen by the page').toBeGreaterThan(0);
   expect(Math.max(...distances), 'every touchmove saw the thread at its bottom').toBeLessThanOrEqual(1);
   await expectAtBottom(page);
 });
