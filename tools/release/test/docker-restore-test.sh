@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Docker baseline checks of docker-restore against a fake docker: a buildx builder restarting is not a failure, while an
-# ordinary container restarting or stopping, a lookalike name restarting, or a missing baseline builder still fail.
-# Standalone: needs no release config, key, network namespace or real Docker. Exit 0 when all six cases match.
+# ordinary container restarting or stopping, a lookalike name restarting, or a missing baseline builder still fail; a
+# container of this run left behind is removed.
+# Standalone: needs no release config, key, network namespace or real Docker. Exit 0 when all seven cases match.
 set -uo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 KIT=$(cd -- "$HERE/.." && pwd -P)
@@ -39,7 +40,9 @@ case "$1 $2" in
     id=${*: -1}
     awk -v id="$id" '$2 == id { print "/" $1, $2, $3; found = 1 } END { exit found ? 0 : 1 }' "$state/running" ;;
   'buildx rm') exit 0 ;;
-  'rm -fv'|'volume rm'|'network rm'|'image rm') exit 0 ;;
+  'rm -fv')
+    awk -v n="$3" '$0 != n' "$state/containers" > "$state/containers.tmp" && mv "$state/containers.tmp" "$state/containers" ;;
+  'volume rm'|'network rm'|'image rm') exit 0 ;;
   *) echo "fake docker: unexpected arguments: $*" >&2; exit 1 ;;
 esac
 SH
@@ -90,6 +93,7 @@ mutate_builder_deleted() {
   awk '$0 != "buildx_buildkit_shared0"' "$T/state/containers" > "$T/state/containers.tmp" && mv "$T/state/containers.tmp" "$T/state/containers"
   awk '$1 != "buildx_buildkit_shared0"' "$T/state/running" > "$T/state/running.tmp" && mv "$T/state/running.tmp" "$T/state/running"
 }
+mutate_own_left() { echo pf286-dev1-root >> "$T/state/containers"; }
 
 run_case unchanged 0 mutate_none
 run_case builder-restart 0 mutate_builder_restart
@@ -97,5 +101,6 @@ run_case app-restart 1 mutate_app_restart
 run_case app-stopped 1 mutate_app_stop
 run_case lookalike-restart 1 mutate_lookalike_restart
 run_case builder-deleted 1 mutate_builder_deleted
+run_case own-container-left 0 mutate_own_left
 printf '\n通过 %d，失败 %d\n' "$pass" "$fail"
 (( fail == 0 ))
