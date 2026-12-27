@@ -109,6 +109,21 @@ test('publish truncates a long goal to 120 code points and falls back to the wor
   assert.deepEqual(bare.titles, ['W1: first line']);
 });
 
+test('a content digest is published, a bare key-shaped value is refused', async t => {
+  // Joined at run time: a whole literal here would stop this repository's own publish.
+  const hex = 'a1b2c3d4'.repeat(8), key = ['sk', 'ant', 'x'.repeat(24)].join('-');
+  const publish = async (...bodies: string[]) => {
+    const w = world(t, header, { forge: forge().service });
+    await w.start();
+    for (const body of bodies) { save(w.repo, 'new', body); commit(w.repo); }
+    await w.tools.call(w.owner, '/run/sync', { wi: w.wi });
+    return w.tools.call(w.owner, '/run/publish', { wi: w.wi });
+  };
+  assert.equal((await publish(`hash sha256:${hex}\n`, 'hash gone\n')).status, 'published');
+  await assert.rejects(publish(`hash ${hex}\n`), /^Error: Refusing to publish: hex64 pattern$/);
+  await assert.rejects(publish(`key ${key}\n`), /^Error: Refusing to publish: anthropic_key pattern$/);
+});
+
 test('human mode waits and checks merged contents instead of calling merge', async t => {
   const f = forge(), w = world(t, header, { forge: f.service });
   Object.assign(w.settings.step, { land: { by: 'human' } });
