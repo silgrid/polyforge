@@ -4,24 +4,13 @@
 // app in front all mean they are not. The committed view is consumed with its push, so a reopened page repeats
 // neither the end state nor the open, while a failed view stays (its row offers 重试).
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
-import ts from 'typescript';
+import { mainFactory } from './main-source.ts';
 
-const file = new URL('../src/main/index.ts', import.meta.url);
-const source = ts.createSourceFile(file.pathname, readFileSync(file, 'utf-8'), ts.ScriptTarget.Latest, true);
-function named(name: string): ts.FunctionDeclaration {
-  for (const statement of source.statements) {
-    if (ts.isFunctionDeclaration(statement) && statement.name?.text === name) return statement;
-  }
-  throw new Error(`${name} not found in main/index.ts`);
-}
-const announceFactory = new Function('allHosts', 'CLIENT_WORKSTATIONS', 'workstationRows', 'onLauncherPage', 'launcher',
+const announceFactory = mainFactory('announce', 'allHosts', 'CLIENT_WORKSTATIONS', 'workstationRows', 'onLauncherPage', 'launcher',
   'WORKSTATIONS_CHANGED', 'launcherRows', 'LOCAL_OP', 'darwinLocal', 'launcherForeground', 'openHost', 'LOCAL_ID',
-  'localHostInterrupted', `${stripTypeScriptTypes(named('announce').getText(source))}\nreturn announce;`);
-const foregroundFactory = new Function('stage', 'launcher', 'currentId',
-  `${stripTypeScriptTypes(named('launcherForeground').getText(source))}\nreturn launcherForeground;`);
+  'localHostInterrupted');
+const foregroundFactory = mainFactory('launcherForeground', 'stage', 'launcher', 'currentId');
 
 /** announce over stubs that record the local-op pushes and whether the local host was opened. */
 function fixture(view: Record<string, unknown> | undefined, foreground: boolean) {

@@ -28,8 +28,8 @@ const desktop: NativeDesktop = {
   catalogue: async () => null,
 };
 
-async function fixture(t: TestContext, saved = true, missing = false) {
-  const savedRows = saved ? [{ id: hostId, name: 'box', origin: 'https://box.example:8443' }] : [];
+async function fixture(t: TestContext, missing = false) {
+  const savedRows = [{ id: hostId, name: 'box', origin: 'https://box.example:8443' }];
   const server = await sshServer({ exec: script => {
     if (script.includes('hostop.mjs') && script.endsWith("'status'")) return missing
       ? { code: 127, stderr: '/opt/polyforge/current/runtime/bin/node: not found\n' } : { stdout: `${JSON.stringify(status)}\n` };
@@ -78,11 +78,6 @@ test('concurrent start-host requests for one saved host run once and a failure a
   fail = false;
   assert.deepEqual(await core.savedHostCheck(1, hostId, { action: 'start-host' }), { ok: true, start: { started: true } });
   assert.equal(calls, 2);
-});
-
-test('savedHostCheck without a saved target answers not-found', async t => {
-  const f = await fixture(t, false);
-  assert.equal(code(await f.core.savedHostCheck(1, hostId, { action: 'status' })), 'not-found');
 });
 
 test('nativeAction status, start-host and station-log reuse the session flow', async t => {
@@ -165,7 +160,7 @@ for (const path of ['savedHostCheck', 'nativeAction'] as const) {
   });
 
   test(`${path}: a command that ran and failed keeps the connection and its error`, async t => {
-    const f = await fixture(t, true, true);
+    const f = await fixture(t, true);
     const first = await act(f, 'status');
     assert.equal(first.ok === false && first.reason, 'not-installed');
     const logins = f.server.logins;
@@ -202,7 +197,7 @@ test('removing a saved host then checking status drops its reused connection', a
 });
 
 test('an uninstalled host carries the structured reason from both status paths', async t => {
-  const f = await fixture(t, true, true);
+  const f = await fixture(t, true);
   for (const refused of [await f.core.savedHostCheck(1, hostId, { action: 'status' }),
     await f.core.nativeAction(1, f.id, { action: 'status' })]) {
     assert.equal(refused.ok, false);

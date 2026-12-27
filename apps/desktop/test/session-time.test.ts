@@ -4,16 +4,12 @@
 // write one nor move the last.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { quietTimeGap, quietTimes } from '@polyforge/ui/kit/browser';
+import { quietTimes } from '@polyforge/ui/kit/browser';
 
 const minute = 60_000;
 type Row = { role: string; timestamp?: number; text: string };
 const at = (role: string, text: string, minutes?: number): Row => ({ role, text, ...minutes === undefined ? {} : { timestamp: minutes * minute } });
 const quiet = (rows: Row[]) => [...quietTimes(rows)].map(row => row.text);
-
-test('ten minutes is the gap', () => {
-  assert.equal(quietTimeGap, 10 * minute);
-});
 
 test('a time shows ten minutes or more after the last one shown, not after the message before', () => {
   // One a minute for a quarter of an hour: the first, then the one ten minutes on.

@@ -2,22 +2,12 @@
 // A host page's 安装/启动 of this Mac's host (CLIENT_WORKSTATIONS.localAction): the launcher takes the window and tells
 // the progress and the failure; the action runs once, only for the shown host page, and only install or start.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
-import ts from 'typescript';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { CLIENT_WORKSTATIONS } from '../src/shared/client-app-bridge.ts';
+import { mainFunction, mainSource, mainStatement } from './main-source.ts';
 
-const file = new URL('../src/main/index.ts', import.meta.url);
-const source = ts.createSourceFile(file.pathname, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
-const statement = (what: string, found: (node: ts.Statement) => boolean) => {
-  const node = source.statements.find(found);
-  assert.ok(node, `${what} not found in main/index.ts`);
-  return stripTypeScriptTypes(node.getText(source));
-};
-const named = (name: string) => statement(name, node => ts.isFunctionDeclaration(node) && node.name?.text === name);
-const registered = statement('the localAction handler', node => node.getText(source).startsWith('handlePage(CLIENT_WORKSTATIONS.localAction,'));
+const registered = mainStatement('the localAction handler', node => node.getText(mainSource).startsWith('handlePage(CLIENT_WORKSTATIONS.localAction,'));
 
 /** The registered handler over main's own handlePage and sender check, with the window and the host stubbed. */
 function fixture(outcome: () => Promise<unknown> = async () => ({ ok: true })) {
@@ -31,7 +21,7 @@ function fixture(outcome: () => Promise<unknown> = async () => ({ ok: true })) {
   let current: unknown = shown;
   new Function('ipcMain', 'quitting', 'allHosts', 'allowsAppNavigation', 'currentHost', 'REFUSED', 'remotesLoaded', 'CLIENT_WORKSTATIONS',
     'darwinLocal', 'notFound', 'onLauncherPage', 'launcher', 'STATUS', 'showLauncher', 'launcherPage', 'WORKSTATION_COPY', 'localHostAction', 'console',
-    [named('senderHost'), named('handlePage'), named('localActionFromPage'), registered].join('\n'))(
+    [mainFunction('senderHost'), mainFunction('handlePage'), mainFunction('localActionFromPage'), registered].join('\n'))(
     { handle: (channel: string, handler: never) => { handlers.set(channel, handler); } }, false, () => [shown, kept],
     (origin: string, url: string) => url.startsWith(`${origin}/app/`), () => current, 'refused', Promise.resolve(), CLIENT_WORKSTATIONS,
     {}, () => ({ ok: false, code: 'not-found' }), () => true, { webContents: { send: (...args: unknown[]) => { log.push(args); } } }, 'status',

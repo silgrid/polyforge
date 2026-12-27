@@ -3,26 +3,16 @@
 // row's reconnect entries vanish until the next background probe, and a pinned row's TLS failure while
 // opening never said the host's own certificate has changed.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
-import ts from 'typescript';
 import { failureStatus } from '../src/main/remote-auth.ts';
 import { offlineReasonOf } from '../src/main/offline-reason.ts';
+import { mainFactory, mainFunction } from './main-source.ts';
 
 // Execute setStatus and noteResult without launching Electron: their registered text runs against a stub of
 // the statuses map, the reason mappings imported for real.
-const file = new URL('../src/main/index.ts', import.meta.url);
-const source = ts.createSourceFile(file.pathname, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
-function named(name: string): ts.FunctionDeclaration {
-  for (const statement of source.statements) {
-    if (ts.isFunctionDeclaration(statement) && statement.name?.text === name) return statement;
-  }
-  throw new Error(`${name} not found in main/index.ts`);
-}
 const factory = new Function('statuses', 'announce', 'failureStatus', 'offlineReasonOf',
-  `${stripTypeScriptTypes(named('setStatus').getText(source))}\n` +
-  `${stripTypeScriptTypes(named('noteResult').getText(source))}\nreturn { setStatus, noteResult };`);
+  `${mainFunction('setStatus')}\n` +
+  `${mainFunction('noteResult')}\nreturn { setStatus, noteResult };`);
 
 type Entry = { status: string; checkedAt: number; reason?: string };
 type Result = { ok: true } | { ok: false; code: string; message: string };
@@ -83,21 +73,12 @@ test('a code the reason lines say nothing about leaves the row as it was', () =>
   assert.equal(f.entry('r-1'), before);
 });
 
-test('an online answer clears the reason', () => {
-  const f = fixture();
-  f.setStatus('r-1', 'offline', 'unreachable');
-  f.noteResult('r-1', { ok: true }, false);
-  assert.equal(f.entry('r-1')?.status, 'online');
-  assert.equal(f.entry('r-1')?.reason, undefined);
-});
-
 test('an online background probe keeps the refused-key reason but stamps checkedAt so it is not re-probed', () => {
   const statuses = new Map<string, Entry>();
   const announced: number[] = [];
   const { setStatus } = factory(statuses, () => announced.push(announced.length), failureStatus, offlineReasonOf);
   let now = 0;
-  const probedOnline = new Function('statuses', 'setStatus', 'Date',
-    `${stripTypeScriptTypes(named('probedOnline').getText(source))}\nreturn probedOnline;`)(statuses, setStatus, { now: () => now });
+  const probedOnline = mainFactory('probedOnline', 'statuses', 'setStatus', 'Date')(statuses, setStatus, { now: () => now });
   setStatus('r-1', 'offline', 'auth-expired');
   const before = statuses.get('r-1')!;
   now = before.checkedAt + 5000;

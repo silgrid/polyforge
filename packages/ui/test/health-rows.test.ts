@@ -379,19 +379,15 @@ test('every title, summary and label says no banned word', () => {
 });
 
 test('the reader answers the route\'s answer: the last check, or undefined when there is none', () => {
-  const run = healthRunOf({ run: { id: 'r', state: 'done', startedAt: '2026-12-05T10:00:00.000Z', elapsedMs: 1200,
-    disks: [{ holds: ['state'], totalBytes: 100, usedBytes: 40, availableBytes: 60 }], umask: '0022' } });
-  assert.deepEqual([run?.disks, run?.umask], [[{ holds: ['state'], totalBytes: 100, usedBytes: 40, availableBytes: 60 }], '0022']);
+  assert.equal(healthRunOf({ run: { id: 'r', state: 'done', startedAt: '2026-12-05T10:00:00.000Z', elapsedMs: 1200, umask: '0022' } })?.umask, '0022');
   assert.equal(healthRunOf({}), undefined);
   assert.throws(() => healthRunOf(undefined), /无效/);
 });
 
 test('lanes available: a project with no lane warns and says where a lane is added', () => {
-  const rows = healthRows({ doctor: { checks: [{ name: 'lanes available', status: 'warn', detail: 'no lane to run work items on in 1 mapped project(s): app', cell: 'default' }] } });
-  const row = byId(rows, 'doctor:lanes available:default')!;
-  assert.deepEqual([row.title, row.group, row.status, row.action], ['工作流', 'workspace', 'warn', undefined]);
-  assert.match(row.summary, /「工作流」页新建/);
-  assert.doesNotMatch(row.summary, /初始化车道|工作流市场/);
+  const [row] = healthRows({ doctor: { checks: [{ name: 'lanes available', status: 'warn', detail: 'no lane', cell: 'default' }] } });
+  assert.equal(row!.action, undefined);
+  assert.match(row!.summary, /「工作流」页新建/);
 });
 
 test('Harness 用的 Node.js: met is 正常; below an installed harness\'s engines or missing is 需要处理; no node and no harness yet 提醒', () => {

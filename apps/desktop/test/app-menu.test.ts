@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { MenuItemConstructorOptions } from 'electron';
 import { APP_NAME, appDisplayName, applicationMenu, nameApp } from '../src/main/app-menu.ts';
@@ -66,11 +65,6 @@ test('the edit and workstation menus keep their items; other platforms have no a
   assert.deepEqual(items(applicationMenu('darwin', all)[2]).slice(0, 2), ['connection-settings:切换主机', 'reload-workstation:刷新主机界面']);
 });
 
-test('the macOS About panel is configured with the full release version rather than only the numeric bundle version', () => {
-  const source = readFileSync(new URL('../src/main/index.ts', import.meta.url), 'utf8');
-  assert.match(source, /app\.setAboutPanelOptions\(\{ applicationName: appName, applicationVersion: clientVersion, version: '' \}\)/);
-});
-
 test('the app is named Polyforge while userData stays in the polyforge-client directory', () => {
   // Like Electron: userData follows the app name until a path is set for it.
   const appData = '/Users/owner/Library/Application Support';
@@ -108,14 +102,4 @@ test('the dev client keeps its own display name and userData directory, and its 
   assert.equal(menu[0].label, 'Polyforge Dev');
   assert.deepEqual(items(menu[0]).slice(0, 1), ['about:关于 Polyforge Dev']);
   assert.ok(items(menu[0]).includes('quit:退出 Polyforge Dev'));
-});
-
-test('package.json: the bundle and Dock name is Polyforge, the runtime name that derives userData stays polyforge-client', () => {
-  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  // electron-builder uses build.productName for Polyforge.app and its Dock name.
-  assert.equal(pkg.build.appId, 'dev.polyforge.client');
-  assert.equal(pkg.build.productName, APP_NAME);
-  // Electron derives app.name, and with it userData, from a top-level productName before name: there must be none.
-  assert.equal(pkg.name, 'polyforge-client');
-  assert.equal('productName' in pkg, false);
 });

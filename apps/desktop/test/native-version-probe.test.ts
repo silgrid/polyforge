@@ -1,11 +1,6 @@
 // carries: apps/desktop/src/main/index.ts, apps/desktop/src/main/remote-auth.ts, apps/desktop/src/shared/native-remote.ts
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
 import ts from 'typescript';
@@ -15,51 +10,36 @@ import { netCall } from '../src/main/remote-auth.ts';
 import { classifyVersionAnswer } from '../src/main/offline-reason.ts';
 import type { NativeDesktop } from '../src/main/remote-install-native.ts';
 import { NativeClientError, NativeRemote, type NativeDeps } from '../src/shared/native-remote.ts';
+import { mainFunction, mainSource } from './main-source.ts';
+import { selfSigned } from './self-signed.ts';
 
 const origin = 'https://host.fixture.example.com';
 const hostJson = JSON.stringify({ port: 30141, aihubPort: 8420, origin, preview: 'https://host.fixture.example.com:30142' });
 const hostKeyPath = '/var/lib/polyforge/station/host/host-key';
 
-/** A self-signed certificate, as openssl makes it in a temporary directory; the host the SSH flow pins. */
-function signed(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'native-version-probe-'));
-  try {
-    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-sha256', '-days', '2', '-nodes',
-      '-keyout', join(dir, 'server.key'), '-out', join(dir, 'server.crt'), '-subj', '/CN=host.fixture.example.com']);
-    return readFileSync(join(dir, 'server.crt'), 'utf8');
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-}
-const cert = signed();
+const { cert } = selfSigned('host.fixture.example.com');
 const certSha = createHash('sha256').update(new X509Certificate(cert).raw).digest('hex');
 
-const file = new URL('../src/main/index.ts', import.meta.url);
-const source = ts.createSourceFile(file.pathname, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
 // Execute the registered callback without launching Electron or running main-process initialization.
 function versionMethod(): ts.MethodDeclaration {
-  for (const statement of source.statements) {
+  for (const statement of mainSource.statements) {
     if (!ts.isVariableStatement(statement)) continue;
     for (const { name, initializer } of statement.declarationList.declarations) {
-      if (name.getText(source) !== 'remoteInstall' || !initializer || !ts.isCallExpression(initializer) ||
-          initializer.expression.getText(source) !== 'registerRemoteInstall') continue;
+      if (name.getText(mainSource) !== 'remoteInstall' || !initializer || !ts.isCallExpression(initializer) ||
+          initializer.expression.getText(mainSource) !== 'registerRemoteInstall') continue;
       const options = initializer.arguments[0];
       if (!options || !ts.isObjectLiteralExpression(options)) continue;
-      const native = options.properties.find(property => property.name?.getText(source) === 'native');
+      const native = options.properties.find(property => property.name?.getText(mainSource) === 'native');
       if (!native || !ts.isPropertyAssignment(native) || !ts.isObjectLiteralExpression(native.initializer)) continue;
-      const version = native.initializer.properties.find(property => property.name?.getText(source) === 'version');
+      const version = native.initializer.properties.find(property => property.name?.getText(mainSource) === 'version');
       if (version && ts.isMethodDeclaration(version)) return version;
     }
   }
   throw new Error('registered native version probe not found');
 }
-function probeFunction(): string {
-  for (const statement of source.statements) {
-    if (ts.isFunctionDeclaration(statement) && statement.name?.getText(source) === 'versionProbe') return statement.getText(source);
-  }
-  throw new Error('registered version probe helper not found');
-}
 const versionFactory = new Function('netCall', 'net', 'session', 'NativeClientError', 'partitions', 'workstationSession',
   'classifyVersionAnswer',
-  `${stripTypeScriptTypes(`${probeFunction()}\nconst version = ({ ${versionMethod().getText(source)} }).version;`)}\nreturn version;`);
+  `${mainFunction('versionProbe')}\n${stripTypeScriptTypes(`const version = ({ ${versionMethod().getText(mainSource)} }).version;`)}\nreturn version;`);
 
 type Reply = { status: number; body?: string } | Error;
 function fixture(reply: Reply, options: { cert?: boolean } = {}) {

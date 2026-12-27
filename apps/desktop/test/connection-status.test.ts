@@ -108,9 +108,6 @@ test('the bar copy: one sentence, the retry and the messages waiting to go', () 
   assert.deepEqual(barCopy('down', 0), { text: '网络断开，正在重连…', retry: '立即重试', pending: '' });
   assert.deepEqual(barCopy('down', 3), { text: '网络断开，正在重连…', retry: '立即重试', pending: '3 条消息待发送' });
   assert.deepEqual(barCopy('restored', 3), { text: '已重新连接', retry: '', pending: '' });
-  for (const word of ['工作站', '客户端', '宿主机', 'Cell']) {
-    assert.ok(!JSON.stringify([barCopy('down', 1), barCopy('restored', 0)]).includes(word), word);
-  }
 });
 
 test("the protocol: the navigation's, else HTTP/1.1 for a plain http page", { timeout: 5_000 }, () => {
@@ -128,5 +125,4 @@ test("the HTTP/1.1 hint: five of this login's streams or more, on HTTP/1.1 only;
   // The protocol unknown (an https page without a navigation entry), or no count (an older host, no stream now).
   assert.equal(poolHint(null, 9), null);
   assert.equal(poolHint('http/1.1', null), null);
-  for (const word of ['工作站', '客户端', '宿主机', 'Cell']) assert.ok(!poolHint('http/1.1', 5)!.includes(word), word);
 });

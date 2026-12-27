@@ -36,14 +36,55 @@ function release(paths: ReturnType<typeof darwinHostPaths>, version: string, c: 
   mkdirSync(join(paths.releases, version), { recursive: true });
   writeFileSync(join(paths.releases, version, '.release.json'), JSON.stringify({ version, source: { type: 'channel', sha256: sha(c) } }));
 }
+/** A home with A installed, and `more` releases unpacked beside it. */
+function installed(t: TestContext, more: Record<string, string> = {}) {
+  const paths = home(t);
+  for (const [version, c] of Object.entries({ [A]: 'a', ...more })) release(paths, version, c);
+  symlinkSync(`releases/${A}`, paths.current);
+  return paths;
+}
+const progress = (paths: ReturnType<typeof home>, id: string, step: string, ev: string, code?: string) => {
+  mkdirSync(join(paths.hostDir, 'ops'), { recursive: true });
+  writeFileSync(join(paths.hostDir, 'ops', `${id}.jsonl`), `${JSON.stringify({ t: 'now', attempt: 1, step, ev, code })}\n`);
+};
+const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+/** Polls that each wait until the test lets them go, so an operation moves only then: `ready` waits for the next, `next` opens it. */
+function gated() {
+  const gates: (() => void)[] = [];
+  const ready = async () => { while (!gates.length) await tick(); };
+  return { wait: () => new Promise<void>(resolve => { gates.push(resolve); }), ready, async next() { await ready(); gates.shift()!(); } };
+}
+
+/** A darwinLocalHost with this file's standing deps, A installed and B unpacked beside it unless `over` brings its `paths`;
+ * `over` patches what each test needs (its hostop reports an exit when the launch handle is patched in — the early-exit
+ * window needs the real handle). */
+function loneHost(t: TestContext, over: Partial<DarwinAppDeps> = {}) {
+  const paths = over.paths ?? installed(t, { [B]: 'b' });
+  const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
+  let notified: (message: string) => void = () => {};
+  const notes: string[] = [];
+  const message = new Promise<string>(resolve => { notified = resolve; });
+  const menus: MenuItemConstructorOptions[][] = [];
+  const host = darwinLocalHost({
+    paths, platform: 'darwin', login,
+    tray: { setMenu: items => menus.push(items), setToolTip() {} }, notify: text => { notes.push(text); notified(text); }, confirm: async () => false,
+    confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
+    fetch: async () => { throw new Error('no download expected'); }, openExternal: () => {},
+    channel: async () => ({ version: B, sha256: sha('b'), platform: 'darwin/arm64', url: 'https://dl.example/x.tar' }),
+    start: async () => ({ quit: async () => true }), wait: async () => {},
+    launch() { throw new Error('no operation expected'); },
+    ...over,
+  });
+  t.after(() => host.quit());
+  return { paths, host, login, menus, message, notes };
+}
+
 const opState = (patch: object) => JSON.stringify({ v: 1, id: 'op_1', kind: 'upgrade', cmd: ['/r/node', '/r/hostop.mjs', 'upgrade', '--op', 'op_1'],
   pid: 42, pidStart: '1797069600', bootId: '8c1f0000-0000-0000-0000-000000000001', attempt: 1, phase: 'running', step: 'migrate', client: 'mac-app', ...patch });
 const labels = (items: MenuItemConstructorOptions[]) => items.map(item => item.label ?? '-');
 
 test('the app clears stale children, resumes an interrupted operation, then supervises AIHub and station from current', async t => {
-  const paths = home(t);
-  release(paths, A, 'a');
-  symlinkSync(`releases/${A}`, paths.current);
+  const paths = installed(t);
   const order: string[] = [];
   let options: Parameters<typeof import('../src/main/darwin-supervisor.ts').superviseDarwinHost>[0] | undefined;
   await startDarwinHost(paths, () => {}, {
@@ -65,9 +106,7 @@ test('the app clears stale children, resumes an interrupted operation, then supe
 });
 
 test('a host.json aihubPort moves the AIHub listener, its readiness probe and the stale-children sweep', async t => {
-  const paths = home(t);
-  release(paths, A, 'a');
-  symlinkSync(`releases/${A}`, paths.current);
+  const paths = installed(t);
   writeFileSync(join(paths.hostDir, 'host.json'), JSON.stringify({ aihubPort: 8437 }));
   assert.equal(hostAihubPort(paths), 8437);
   assert.equal(hostPort(paths), 30143);
@@ -83,24 +122,16 @@ test('a host.json aihubPort moves the AIHub listener, its readiness probe and th
   assert.deepEqual(options!.command('aihub')!.args, ['aihub', '--data-dir', join(paths.state, 'aihub/data'), '--listen', '127.0.0.1:8437']);
 });
 
-test('only listeners running from the install directory are ended', async t => {
-  const paths = home(t);
-  const killed: number[] = [];
-  await clearStaleChildren(paths, 30143, async (file, args) => file === '/usr/sbin/lsof' ?
-    { code: 0, stdout: args[2] === '-iTCP:8420' ? '11\n12\n' : '13\n' } :
-    { code: 0, stdout: args[3] === '12' ? '/usr/local/bin/other\n' : `${paths.install}/releases/${A}/runtime/bin/node\n` }, pid => killed.push(pid));
-  assert.deepEqual(killed, [11, 13]);
-});
-
 test('the stale-children sweep asks lsof for the host.json aihubPort, not the default', async t => {
   const paths = home(t);
   writeFileSync(join(paths.hostDir, 'host.json'), JSON.stringify({ aihubPort: 8437 }));
   const asked: string[] = [];
   const killed: number[] = [];
   await clearStaleChildren(paths, 30143, async (file, args) => {
-    if (file !== '/usr/sbin/lsof') return { code: 0, stdout: `${paths.install}/releases/${A}/runtime/bin/node\n` };
+    // Another program's listener is left alone.
+    if (file !== '/usr/sbin/lsof') return { code: 0, stdout: args[3] === '23' ? '/usr/local/bin/other\n' : `${paths.install}/releases/${A}/runtime/bin/node\n` };
     asked.push(args[2]);
-    return { code: 0, stdout: args[2] === '-iTCP:8437' ? '21\n' : '22\n' };
+    return { code: 0, stdout: args[2] === '-iTCP:8437' ? '21\n23\n' : '22\n' };
   }, pid => killed.push(pid));
   assert.deepEqual(asked, ['-iTCP:8437', '-iTCP:30143']);
   assert.deepEqual(killed, [21, 22]);
@@ -122,9 +153,7 @@ test('the stale-children sweep ends a tailscaled holding the node\'s state direc
 
 test('startDarwinHost passes the node\'s command while the switch is on, and none while it is off', async t => {
   for (const [enabled, expected] of [[true, true], [false, false]] as const) {
-    const paths = home(t);
-    release(paths, A, 'a');
-    symlinkSync(`releases/${A}`, paths.current);
+    const paths = installed(t);
     writeFileSync(join(paths.hostDir, 'host.json'), JSON.stringify({ tailscaleEnabled: enabled }));
     let options: Parameters<typeof import('../src/main/darwin-supervisor.ts').superviseDarwinHost>[0] | undefined;
     await startDarwinHost(paths, () => {}, {
@@ -166,9 +195,7 @@ test('the switch write preserves host.json permissions and reports a directory f
 });
 
 test('the readdress op runs hostop from the current release with the bare ts.net name', async t => {
-  const paths = home(t);
-  release(paths, A, 'a');
-  symlinkSync(`releases/${A}`, paths.current);
+  const paths = installed(t);
   const op = await darwinReaddress(paths, 'mac.tail.ts.net');
   assert.deepEqual(op, { id: op.id, kind: 'readdress', from: A, address: 'mac.tail.ts.net',
     releaseDir: join(paths.releases, A), releaseSource: { type: 'channel', sha256: sha('a') }, client: 'mac-app' });
@@ -230,36 +257,11 @@ test('the power blocker holds app suspension only while work runs', async () => 
   assert.deepEqual(blocker.stopped, [7]);
 });
 
-function app(t: TestContext, terminal: 'committed' | 'rolled-back', answers: boolean[] = [], deleteData = false) {
-  const paths = home(t);
-  release(paths, A, 'a');
-  release(paths, B, 'b');
-  symlinkSync(`releases/${A}`, paths.current);
-  const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
-  const menus: MenuItemConstructorOptions[][] = [];
+/** A host whose hostop finishes at once with `terminal`; the user answers `answers`, then yes. */
+function app(t: TestContext, terminal: 'committed' | 'rolled-back', answers: boolean[] = []) {
   const launched: (readonly string[])[] = [];
-  let notified: (message: string) => void = () => {};
-  const message = new Promise<string>(resolve => { notified = resolve; });
-  const host = darwinLocalHost({
-    paths, platform: 'darwin', login,
-    tray: { setMenu: items => menus.push(items), setToolTip() {} },
-    notify: text => notified(text), confirm: async () => answers.shift() ?? true, confirmUninstall: async () => ({ deleteData }), open() {}, quitApp() {},
-    blocker: { start: () => 1, stop() {} },
-    fetch: async () => { throw new Error('no download expected'); },
-    openExternal: () => {},
-    channel: async () => ({ version: B, sha256: sha('b'), platform: 'darwin/arm64', url: 'https://dl.example/x.tar' }),
-    start: async () => ({ quit: async () => true }),
-    wait: async () => {},
-    launch(argv) {
-      launched.push(argv);
-      // The fake hostop finishes at once in its own format.
-      mkdirSync(join(paths.hostDir, 'ops'), { recursive: true });
-      writeFileSync(join(paths.hostDir, 'ops', `${argv[4]}.jsonl`), `${JSON.stringify({ t: 'now', attempt: 1, step: 'verify', ev: terminal })}\n`);
-      if (argv.includes('--delete-data')) rmSync(paths.state, { recursive: true });
-    },
-  });
-  t.after(() => host.quit());
-  return { paths, host, login, menus, launched, message };
+  const f = loneHost(t, { confirm: async () => answers.shift() ?? true, launch(argv) { launched.push(argv); progress(f.paths, argv[4]!, 'verify', terminal); } });
+  return { ...f, launched };
 }
 
 test('a local upgrade starts the new release\'s hostop and reports its committed result', async t => {
@@ -281,77 +283,35 @@ test('a local upgrade that fails verification reports the rollback to the origin
 });
 
 test('op() shows the launcher\'s local operation from its start to its failed end', async t => {
-  const paths = home(t);
-  release(paths, A, 'a');
-  release(paths, B, 'b');
-  symlinkSync(`releases/${A}`, paths.current);
-  const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
-  const gates: (() => void)[] = [];
-  let opFile: string | undefined;
-  let notified: (message: string) => void = () => {};
-  const message = new Promise<string>(resolve => { notified = resolve; });
-  const host = darwinLocalHost({
-    paths, platform: 'darwin', login,
-    tray: { setMenu() {}, setToolTip() {} }, notify: text => notified(text), confirm: async () => false,
-    confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
-    fetch: async () => { throw new Error('no download expected'); },
-    openExternal: () => {},
-    channel: async () => ({ version: B, sha256: sha('b'), platform: 'darwin/arm64', url: 'https://dl.example/x.tar' }),
-    start: async () => ({ quit: async () => true }),
-    // Each poll waits on a gate the test opens, so the operation moves only when the test lets it.
-    wait: () => new Promise<void>(resolve => { gates.push(resolve); }),
-    launch(argv) {
-      mkdirSync(join(paths.hostDir, 'ops'), { recursive: true });
-      opFile = join(paths.hostDir, 'ops', `${argv[4]}.jsonl`);
-      writeFileSync(opFile, `${JSON.stringify({ t: 'now', attempt: 1, step: 'host-files', ev: 'step' })}\n`);
-    },
-  });
-  t.after(() => host.quit());
+  const polls = gated();
+  let id = '';
+  const { paths, host, message } = loneHost(t, { wait: polls.wait, launch(argv) { id = argv[4]!; progress(paths, id, 'host-files', 'step'); } });
   await host.boot();
   assert.equal(host.op(), undefined);
   host.actions.install();
-  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
-  const untilGate = async () => { while (!gates.length) await tick(); };
   // The operation starts with its kind, its version and its start time; the step arrives with the first poll.
-  await untilGate();
+  await polls.ready();
   const running = host.op()!;
   assert.equal(running.kind, 'upgrade');
   assert.equal(running.version, B);
   assert.ok(Date.parse(running.startedAt) > 0);
   assert.equal(running.done, undefined);
-  gates.shift()!();
-  await untilGate();
+  await polls.next();
+  await polls.ready();
   assert.deepEqual(host.op(), { ...running, step: 'host-files' });
   // The recorded failure keeps the last step, and the launcher shows its code with the station log's own verdict.
   mkdirSync(join(paths.hostDir, 'logs'), { recursive: true });
   writeFileSync(join(paths.hostDir, 'logs', 'station.log'),
     'pf daemon: refusing to start: no engine\nstation line\nstation tail\n');
-  writeFileSync(opFile!, `${JSON.stringify({ t: 'now', attempt: 1, step: 'verify', ev: 'failed', code: 'hostop-readiness-timeout' })}\n`);
-  gates.shift()!();
+  progress(paths, id, 'verify', 'failed', 'hostop-readiness-timeout');
+  await polls.next();
   assert.equal(await message, '本机主机操作失败，主机已停住，需要处理。（hostop-readiness-timeout）');
   assert.deepEqual(host.op(), { ...running, step: 'host-files', done: 'failed', code: 'hostop-readiness-timeout',
     log: 'pf daemon: refusing to start: no engine\nstation line\nstation tail' });
 });
 
 test('an operation that cannot even start leaves the row\'s view failed', async t => {
-  const paths = home(t);
-  release(paths, A, 'a');
-  release(paths, B, 'b');
-  symlinkSync(`releases/${A}`, paths.current);
-  const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
-  let notified: (message: string) => void = () => {};
-  const message = new Promise<string>(resolve => { notified = resolve; });
-  const host = darwinLocalHost({
-    paths, platform: 'darwin', login,
-    tray: { setMenu() {}, setToolTip() {} }, notify: text => notified(text), confirm: async () => false,
-    confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
-    fetch: async () => { throw new Error('no download expected'); },
-    openExternal: () => {},
-    channel: async () => ({ version: B, sha256: sha('b'), platform: 'darwin/arm64', url: 'https://dl.example/x.tar' }),
-    start: async () => ({ quit: async () => true }),
-    launch() { throw new Error('无法启动本机主机操作。'); },
-  });
-  t.after(() => host.quit());
+  const { host, message } = loneHost(t, { launch() { throw new Error('无法启动本机主机操作。'); } });
   await host.boot();
   host.actions.install();
   assert.equal(await message, '无法启动本机主机操作。');
@@ -362,42 +322,14 @@ test('an operation that cannot even start leaves the row\'s view failed', async 
 });
 
 test('an operation that keeps getting interrupted stops resuming and ends the row\'s view failed', async t => {
-  const paths = home(t);
-  release(paths, A, 'a');
-  release(paths, B, 'b');
-  symlinkSync(`releases/${A}`, paths.current);
-  const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
-  const gates: (() => void)[] = [];
-  let notified: (message: string) => void = () => {};
-  const message = new Promise<string>(resolve => { notified = resolve; });
-  const host = darwinLocalHost({
-    paths, platform: 'darwin', login,
-    tray: { setMenu() {}, setToolTip() {} }, notify: text => notified(text), confirm: async () => false,
-    confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
-    fetch: async () => { throw new Error('no download expected'); },
-    openExternal: () => {},
-    channel: async () => ({ version: B, sha256: sha('b'), platform: 'darwin/arm64', url: 'https://dl.example/x.tar' }),
-    start: async () => ({ quit: async () => true }),
-    wait: () => new Promise<void>(resolve => { gates.push(resolve); }),
-    launch(argv) {
-      mkdirSync(join(paths.hostDir, 'ops'), { recursive: true });
-      writeFileSync(join(paths.hostDir, 'ops', `${argv[4]}.jsonl`),
-        `${JSON.stringify({ t: 'now', attempt: 1, step: 'host-files', ev: 'step' })}\n`);
-    },
-  });
-  t.after(() => host.quit());
+  const polls = gated();
+  const { paths, host, message } = loneHost(t, { wait: polls.wait, launch: argv => { progress(paths, argv[4]!, 'host-files', 'step'); } });
   await host.boot();
   host.actions.install();
-  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
-  const untilGate = async () => { while (!gates.length) await tick(); };
-  await untilGate();
+  await polls.ready();
   // The recorded owner's boot id is not this machine's, so every poll resumes the interrupted operation again.
   writeFileSync(paths.hostOp, opState({}));
-  for (let polls = 0; polls < 3; polls++) {
-    gates.shift()!();
-    await untilGate();
-  }
-  gates.shift()!();
+  for (let poll = 0; poll < 4; poll++) await polls.next();
   assert.equal(await message, '本机主机操作连续中断，已停止自动重跑。');
   const view = host.op()!;
   assert.equal(view.done, 'failed');
@@ -405,21 +337,13 @@ test('an operation that keeps getting interrupted stops resuming and ends the ro
 });
 
 test('the install\'s download shows in the row\'s view, and a package that fails its check ends the view', async t => {
-  const paths = home(t);
-  release(paths, A, 'a');
-  symlinkSync(`releases/${A}`, paths.current);
-  const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
-  let notified: (message: string) => void = () => {};
-  const message = new Promise<string>(resolve => { notified = resolve; });
   let push: ((chunk: Uint8Array) => void) | undefined;
   let closeStream: (() => void) | undefined;
   // A test that ends early leaves no download behind.
   const ended = new AbortController();
   t.after(() => ended.abort());
-  const host = darwinLocalHost({
-    paths, platform: 'darwin', login,
-    tray: { setMenu() {}, setToolTip() {} }, notify: text => notified(text), confirm: async () => false,
-    confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
+  const { host, message } = loneHost(t, {
+    paths: installed(t),
     fetch: async () => (ended.signal.throwIfAborted(), new Response(new ReadableStream({
       start(controller) {
         ended.signal.addEventListener('abort', () => controller.error(ended.signal.reason));
@@ -427,12 +351,7 @@ test('the install\'s download shows in the row\'s view, and a package that fails
         closeStream = () => controller.close();
       },
     }), { status: 200, headers: { 'content-length': '200' } })),
-    openExternal: () => {},
-    channel: async () => ({ version: B, sha256: sha('b'), platform: 'darwin/arm64', url: 'https://dl.example/x.tar' }),
-    start: async () => ({ quit: async () => true }),
-    launch() { throw new Error('no operation expected'); },
   });
-  t.after(() => host.quit());
   await host.boot();
   host.actions.install();
   // The view exists from the first moment, before anything has arrived: the row's button cannot start a second one.
@@ -440,7 +359,6 @@ test('the install\'s download shows in the row\'s view, and a package that fails
   assert.equal(started.kind, 'install');
   assert.equal(started.done, undefined);
   assert.equal(started.download, undefined);
-  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
   while (!push) await tick();
   push!(new Uint8Array(100));
   let view = host.op()!;
@@ -475,26 +393,9 @@ test('pickOffer chooses the newest newer channel package and none otherwise', ()
   assert.equal(pickOffer(A), undefined);
 });
 
-test('a Mac uninstall runs hostop uninstall, told to delete the data only when ticked, then drops the login item', async t => {
-  for (const deleteData of [false, true]) {
-    const f = app(t, 'committed', [], deleteData);
-    await f.host.boot();
-    f.host.actions.openAtLogin(true);
-    f.host.actions.uninstall();
-    assert.equal(await f.message, '本机主机已卸载，工作空间保留。');
-    assert.deepEqual(f.launched[0].slice(5), ['--from', A, '--client', 'mac-app', ...(deleteData ? ['--delete-data'] : [])]);
-    assert.equal(f.launched[0][2], 'uninstall');
-    assert.deepEqual(f.login.settings, { openAtLogin: false });
-    assert.equal(existsSync(f.paths.state), !deleteData);
-    assert.equal(f.host.running, false);
-  }
-});
-
 /** An installed host whose hostop ends an uninstall in the real one's order; the app supervises it for real. */
 function uninstallingHost(t: TestContext, deleteData = false, over: Partial<DarwinAppDeps> = {}) {
-  const paths = home(t), dir = join(paths.releases, A), started = join(paths.home, 'started');
-  release(paths, A, 'a');
-  symlinkSync(`releases/${A}`, paths.current);
+  const paths = installed(t), dir = join(paths.releases, A), started = join(paths.home, 'started');
   // Nothing listens there, so the built-in AIHub is never ready and the station never started.
   writeFileSync(join(paths.hostDir, 'host.json'), JSON.stringify({ port: 23210, aihubPort: 23211 }));
   for (const name of ['bin', 'runtime/bin', 'hostop']) mkdirSync(join(dir, name), { recursive: true });
@@ -535,13 +436,15 @@ test('a Mac uninstall that deletes the data leaves nothing behind', { timeout: 4
   for (const deleteData of [true, false]) {
     const f = uninstallingHost(t, deleteData);
     await f.host.boot();
+    f.host.actions.openAtLogin(true);
     f.host.actions.uninstall();
     assert.equal(await f.message, '本机主机已卸载，工作空间保留。');
     // Whatever still ran would have started a service again, and its log with it, by now.
     await new Promise(resolve => setTimeout(resolve, 1_000));
-    assert.deepEqual(f.started().map(argv => argv.slice(3)), [['--from', A, '--client', 'mac-app', ...(deleteData ? ['--delete-data'] : [])]]);
+    assert.deepEqual(f.started().map(([kind, , , ...rest]) => [kind, ...rest]), [['uninstall', '--from', A, '--client', 'mac-app', ...(deleteData ? ['--delete-data'] : [])]]);
     assert.deepEqual([existsSync(f.paths.install), existsSync(f.paths.state)], [false, !deleteData]);
     assert.deepEqual(f.notes, ['本机主机已卸载，工作空间保留。']);
+    assert.deepEqual(f.login.settings, { openAtLogin: false });
     assert.equal(f.host.running, false);
   }
 });
@@ -587,27 +490,16 @@ test('the app update first pauses the local host and refuses while a host operat
 
 /** A darwinLocalHost whose node answers from an offline stand-in CLI (no tailnet, no binaries). */
 function nodeApp(t: TestContext, cli: TailscaleCli, launched: (readonly string[])[], opened: string[], ipc?: string[]) {
-  const paths = home(t);
-  release(paths, A, 'a');
-  symlinkSync(`releases/${A}`, paths.current);
+  const paths = installed(t);
   writeFileSync(join(paths.hostDir, 'host.json'), JSON.stringify({ port: 30143 }));
-  const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
-  const host = darwinLocalHost({
-    paths, platform: 'darwin', login,
-    tray: { setMenu() {}, setToolTip() {} }, notify() {}, confirm: async () => false, confirmUninstall: async () => undefined,
-    open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
-    fetch: async () => { throw new Error('no download expected'); }, channel: async () => undefined,
-    openExternal: url => opened.push(url), tailscaleCli: cli,
-    start: async () => ({ quit: async () => true }), wait: async () => {},
+  return loneHost(t, {
+    paths, channel: async () => undefined, openExternal: url => opened.push(url), tailscaleCli: cli,
     ...(ipc && { ipc: { handle: (channel: string) => ipc.push(channel) } }),
     launch(argv) {
       launched.push(argv);
-      mkdirSync(join(paths.hostDir, 'ops'), { recursive: true });
-      writeFileSync(join(paths.hostDir, 'ops', `${argv[4]}.jsonl`), `${JSON.stringify({ t: 'now', attempt: 1, step: 'readdress-apply', ev: 'committed' })}\n`);
+      progress(paths, argv[4]!, 'readdress-apply', 'committed');
     },
   });
-  t.after(() => host.quit());
-  return { paths, host };
 }
 
 test('login opens the browser link, then Serve and the readdress put the host on ts.net', async t => {
@@ -683,32 +575,6 @@ test('a local install beside the account\'s own running pf says so once and stil
   }
 });
 
-/** A darwinLocalHost with this file's standing deps; `over` patches what each one needs (its hostop reports an
- * exit when the launch handle is patched in — the early-exit window needs the real handle). */
-function loneHost(t: TestContext, over: Partial<DarwinAppDeps> = {}) {
-  const paths = over.paths ?? home(t);
-  release(paths, A, 'a');
-  release(paths, B, 'b');
-  if (!over.paths) symlinkSync(`releases/${A}`, paths.current);
-  const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
-  let notified: (message: string) => void = () => {};
-  const notes: string[] = [];
-  const message = new Promise<string>(resolve => { notified = resolve; });
-  const menus: MenuItemConstructorOptions[][] = [];
-  const host = darwinLocalHost({
-    paths, platform: 'darwin', login,
-    tray: { setMenu: items => menus.push(items), setToolTip() {} }, notify: text => { notes.push(text); notified(text); }, confirm: async () => false,
-    confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
-    fetch: async () => { throw new Error('no download expected'); }, openExternal: () => {},
-    channel: async () => ({ version: B, sha256: sha('b'), platform: 'darwin/arm64', url: 'https://dl.example/x.tar' }),
-    start: async () => ({ quit: async () => true }), wait: async () => {},
-    launch() { throw new Error('no operation expected'); },
-    ...over,
-  });
-  t.after(() => host.quit());
-  return { paths, host, menus, message, notes };
-}
-
 /** A hostop that exits at once: `logText` lands in its log, and `opEvent` (the full event) its record. */
 function exitingLaunch(logText?: string, opEvent?: Record<string, unknown>): NonNullable<DarwinAppDeps['launch']> {
   return (argv, logFile) => {
@@ -779,7 +645,6 @@ test('a development client with no channel offer reports no installable version 
   const { host, notes } = loneHost(t, { clientVersion: '0.3.0-dev.20261215.2', channel: async () => undefined });
   await host.boot();
   host.actions.install();
-  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
   let view = host.op()!;
   for (let polls = 0; view.done === undefined && polls < 200; polls++) { await tick(); view = host.op()!; }
   assert.deepEqual({ ...view, startedAt: 'x' }, { kind: 'install', startedAt: 'x', done: 'failed', code: '没有可安装的本机主机版本。' });
@@ -850,38 +715,19 @@ test('a hostop whose spawn fails (an error, no exit) ends the row failed the sam
 
 test('a hostop that exits long after its launch, leaving no record, still ends the row failed', async t => {
   t.mock.timers.enable({ apis: ['Date'] });
-  const paths = home(t);
-  release(paths, A, 'a');
-  release(paths, B, 'b');
-  symlinkSync(`releases/${A}`, paths.current);
-  const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
-  const gates: (() => void)[] = [];
+  const polls = gated();
   const listeners: (() => void)[] = [];
   const handle: OpChild = { once(_event, listener) { listeners.push(listener); return handle; } };
-  let notified: (message: string) => void = () => {};
-  const message = new Promise<string>(resolve => { notified = resolve; });
-  const host = darwinLocalHost({
-    paths, platform: 'darwin', login,
-    tray: { setMenu() {}, setToolTip() {} }, notify: text => notified(text), confirm: async () => false,
-    confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
-    fetch: async () => { throw new Error('no download expected'); }, openExternal: () => {},
-    channel: async () => ({ version: B, sha256: sha('b'), platform: 'darwin/arm64', url: 'https://dl.example/x.tar' }),
-    start: async () => ({ quit: async () => true }),
-    wait: () => new Promise<void>(resolve => { gates.push(resolve); }),
-    launch: () => handle,
-  });
-  t.after(() => host.quit());
+  const { host, message } = loneHost(t, { wait: polls.wait, launch: () => handle });
   await host.boot();
   host.actions.install();
-  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
-  const untilGate = async () => { while (!gates.length) await tick(); };
-  await untilGate();
+  await polls.ready();
   // Far past any launch-time grace: the process is only now gone, and it never left a record.
   t.mock.timers.tick(60_000);
-  gates.shift()!();
-  await untilGate();
+  await polls.next();
+  await polls.ready();
   for (const fire of listeners) fire();
-  gates.shift()!();
+  await polls.next();
   assert.equal(await message, '本机主机操作失败，主机已停住，需要处理。（hostop-exited-early）');
   assert.equal(host.op()!.code, 'hostop-exited-early');
 });
@@ -941,24 +787,12 @@ const interruptedOp = (patch: object = {}) => opState({ id: 'op_1', kind: 'upgra
   startedAt: '2026-12-16T00:00:00.000Z', ...patch });
 test('an operation begun before the app started is followed to its end, its process gone or alive', async t => {
   for (const alive of [false, true]) {
-    const paths = home(t);
-    release(paths, A, 'a');
-    release(paths, B, 'b');
-    symlinkSync(`releases/${A}`, paths.current);
-    mkdirSync(join(paths.hostDir, 'ops'), { recursive: true });
+    const paths = installed(t, { [B]: 'b' });
     writeFileSync(paths.hostOp, interruptedOp(alive ? { ...currentOwner() } : {}));
-    writeFileSync(join(paths.hostDir, 'ops', 'op_1.jsonl'),
-      `${JSON.stringify({ t: 'now', attempt: 1, step: 'host-files', ev: 'step' })}\n`);
-    const menus: MenuItemConstructorOptions[][] = [];
-    const notes: string[] = [];
+    progress(paths, 'op_1', 'host-files', 'step');
     const launched: (readonly string[])[] = [];
-    const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
-    const host = darwinLocalHost({
-      paths, platform: 'darwin', login,
-      tray: { setMenu: items => menus.push(items), setToolTip() {} }, notify: text => notes.push(text), confirm: async () => false,
-      confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
-      fetch: async () => { throw new Error('no download expected'); }, openExternal: () => {},
-      channel: async () => undefined,
+    const { host, menus, notes } = loneHost(t, {
+      paths, channel: async () => undefined,
       start: (p, onCrash) => startDarwinHost(p, onCrash, {
         supervise: () => ({ quit: async () => true }),
         clear: async () => {},
@@ -970,37 +804,29 @@ test('an operation begun before the app started is followed to its end, its proc
       }),
       wait: () => new Promise(resolve => { if (existsSync(paths.hostDir)) setTimeout(resolve, 5); }),
     });
-    t.after(() => host.quit());
     await host.boot();
     await t.waitFor(() => assert.equal(labels(menus.at(-1)!)[0], '主机操作进行中：host-files'), { timeout: 20_000 });
     if (alive) assert.deepEqual(launched, []);
     else assert.deepEqual(launched, [['/r/node', '/r/hostop.mjs', 'upgrade', '--op', 'op_1', '--resume']]);
-    writeFileSync(join(paths.hostDir, 'ops', 'op_1.jsonl'),
-      `${JSON.stringify({ t: 'now', attempt: 1, step: 'verify', ev: 'committed' })}\n`);
+    progress(paths, 'op_1', 'verify', 'committed');
     rmSync(paths.hostOp, { force: true });
     await t.waitFor(() => assert.equal(labels(menus.at(-1)!)[0], '本机主机运行中'), { timeout: 20_000 });
     await t.waitFor(() => assert.deepEqual(notes, ['本机主机已更新。']), { timeout: 20_000 });
   }
 });
+
 test('a resume clicked while the app still boots leaves one follower of the interrupted install', async t => {
   const paths = home(t);
-  mkdirSync(join(paths.hostDir, 'ops'), { recursive: true });
   const cmd = ['/r/node', '/r/hostop.mjs', 'install', '--op', 'op_1'];
   // A first install interrupted before `current` exists, its process gone and its record not stuck.
   writeFileSync(paths.hostOp, interruptedOp({ kind: 'install', from: undefined, to: B, cmd }));
-  const log = join(paths.hostDir, 'ops', 'op_1.jsonl');
-  writeFileSync(log, `${JSON.stringify({ t: 'now', attempt: 1, step: 'host-files', ev: 'step' })}\n`);
-  const notes: string[] = [];
+  progress(paths, 'op_1', 'host-files', 'step');
   const launched: (readonly string[])[] = [];
   const channelStarted = Promise.withResolvers<void>();
   let resolveChannel = () => {};
   let held = false;
-  const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
-  const host = darwinLocalHost({
-    paths, platform: 'darwin', login,
-    tray: { setMenu() {}, setToolTip() {} }, notify: text => notes.push(text), confirm: async () => false,
-    confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
-    fetch: async () => { throw new Error('no download expected'); }, openExternal: () => {},
+  const { host, notes } = loneHost(t, {
+    paths,
     // boot's refreshOffer() waits here until the launcher's 续跑 click has happened.
     channel: () => {
       if (held) return Promise.resolve(undefined);
@@ -1015,13 +841,12 @@ test('a resume clicked while the app still boots leaves one follower of the inte
     },
     wait: () => new Promise(resolve => { if (existsSync(paths.hostDir)) setTimeout(resolve, 5); }),
   });
-  t.after(() => host.quit());
   const booting = host.boot();
   await channelStarted.promise;
   assert.equal(host.actions.resume(), true);
   resolveChannel();
   await booting;
-  writeFileSync(log, `${JSON.stringify({ t: 'now', attempt: 1, step: 'verify', ev: 'committed' })}\n`);
+  progress(paths, 'op_1', 'verify', 'committed');
   rmSync(paths.hostOp, { force: true });
   await t.waitFor(() => assert.ok(notes.length >= 1), { timeout: 20_000 });
   // Give a second follower time to end the same operation again.
@@ -1031,69 +856,44 @@ test('a resume clicked while the app still boots leaves one follower of the inte
 });
 
 test('resuming a dead local operation follows the same poll loop to its end and leaves the supervisor running', async t => {
-  const paths = home(t);
-  release(paths, A, 'a');
-  release(paths, B, 'b');
-  symlinkSync(`releases/${A}`, paths.current);
+  const paths = installed(t, { [B]: 'b' });
   writeFileSync(paths.hostOp, interruptedOp());
-  const gates: (() => void)[] = [];
+  const polls = gated();
   const launched: (readonly string[])[] = [];
-  const notes: string[] = [];
   let starts = 0;
-  const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
-  const host = darwinLocalHost({
-    paths, platform: 'darwin', login,
-    tray: { setMenu() {}, setToolTip() {} }, notify: text => notes.push(text), confirm: async () => false,
-    confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
-    fetch: async () => { throw new Error('no download expected'); }, openExternal: () => {},
-    channel: async () => undefined,
+  const { host, notes } = loneHost(t, {
+    paths, channel: async () => undefined, wait: polls.wait,
     start: async () => { starts += 1; return { quit: async () => true }; },
-    wait: () => new Promise<void>(resolve => { gates.push(resolve); }),
     launch(argv) {
       launched.push(argv);
       // The resumed hostop takes over the record (no dead host-op.json left) and logs its progress.
       rmSync(paths.hostOp, { force: true });
-      mkdirSync(join(paths.hostDir, 'ops'), { recursive: true });
-      writeFileSync(join(paths.hostDir, 'ops', `${argv[4]}.jsonl`),
-        `${JSON.stringify({ t: 'now', attempt: 1, step: 'host-files', ev: 'step' })}\n`);
+      progress(paths, argv[4]!, 'host-files', 'step');
     },
   });
-  t.after(() => host.quit());
-  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
-  const untilGate = async () => { while (!gates.length) await tick(); };
   assert.equal(host.actions.resume(), true);
   assert.deepEqual(launched, [['/r/node', '/r/hostop.mjs', 'upgrade', '--op', 'op_1', '--resume']]);
   assert.equal(host.op()?.kind, 'upgrade');
   assert.equal(host.op()?.version, B);
   assert.equal(host.op()?.startedAt, '2026-12-16T00:00:00.000Z');
-  await untilGate();
-  gates.shift()!();
-  await untilGate();
+  await polls.next();
+  await polls.ready();
   assert.equal(host.op()?.step, 'host-files');
   assert.equal(host.running, true);
   assert.equal(starts, 1);
-  writeFileSync(join(paths.hostDir, 'ops', 'op_1.jsonl'),
-    `${JSON.stringify({ t: 'now', attempt: 1, step: 'verify', ev: 'committed' })}\n`);
-  gates.shift()!();
+  progress(paths, 'op_1', 'verify', 'committed');
+  await polls.next();
   for (let i = 0; i < 100 && host.op()?.done === undefined; i++) await tick();
   assert.equal(host.op()?.done, 'committed');
   assert.equal(notes.at(-1), '本机主机已更新。');
   assert.equal(host.running, true);
 });
+
 test('resume refuses a stuck record and an absent record without starting anything', async t => {
   const paths = home(t);
   writeFileSync(paths.hostOp, interruptedOp({ phase: 'stuck' }));
   let launched = 0;
-  const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
-  const host = darwinLocalHost({
-    paths, platform: 'darwin', login,
-    tray: { setMenu() {}, setToolTip() {} }, notify() {}, confirm: async () => false,
-    confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
-    fetch: async () => { throw new Error('no download expected'); }, openExternal: () => {},
-    channel: async () => undefined, start: async () => ({ quit: async () => true }), wait: async () => {},
-    launch() { launched += 1; return undefined; },
-  });
-  t.after(() => host.quit());
+  const { host } = loneHost(t, { paths, channel: async () => undefined, launch() { launched += 1; return undefined; } });
   assert.equal(host.actions.resume(), false);
   assert.equal(host.op()?.interrupted?.resumable, false);
   assert.equal(launched, 0);
@@ -1104,39 +904,29 @@ test('resume refuses a stuck record and an absent record without starting anythi
 });
 
 /** This Mac with an operation a failed run left stuck; `ends` is what each launched hostop leaves behind. */
-function stuckHost(t: TestContext, { offer, ends, record = {}, installed = true }:
-  { offer?: string; ends: 'committed' | 'failed' | 'no-claim'; record?: object; installed?: boolean }) {
-  const paths = home(t);
-  release(paths, A, 'a');
-  release(paths, B, 'b');
-  if (installed) symlinkSync(`releases/${A}`, paths.current);
+function stuckHost(t: TestContext, { offer, ends, record = {}, current = true }:
+  { offer?: string; ends: 'committed' | 'failed' | 'no-claim'; record?: object; current?: boolean }) {
+  const paths = installed(t, { [B]: 'b' });
+  if (!current) rmSync(paths.current);
   writeFileSync(join(paths.hostDir, 'host.json'), JSON.stringify({ port: 30143, aihubPort: 8420 }));
-  mkdirSync(join(paths.hostDir, 'ops'), { recursive: true });
-  const event = (ev: string, code?: string) => `${JSON.stringify({ t: 'now', attempt: 1, step: 'verify', ev, code })}\n`;
   writeFileSync(paths.hostOp, interruptedOp({ kind: 'install', from: undefined, to: A, phase: 'stuck', ...record }));
-  writeFileSync(join(paths.hostDir, 'ops', 'op_1.jsonl'), event('fail', 'hostop-app-stop-timeout') + event('failed', 'hostop-app-stop-timeout'));
-  const menus: MenuItemConstructorOptions[][] = [];
+  progress(paths, 'op_1', 'verify', 'fail', 'hostop-app-stop-timeout');
+  writeFileSync(join(paths.hostDir, 'ops', 'op_1.jsonl'), `${JSON.stringify({ t: 'now', attempt: 1, step: 'verify', ev: 'failed', code: 'hostop-app-stop-timeout' })}\n`, { flag: 'a' });
   const launched: (readonly string[])[] = [];
-  const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
   const done = Promise.withResolvers<void>();
   // Real polls would be 2 s apart; a run that never ends must not starve the test's own timers.
   const wait = () => new Promise<void>(resolve => { if (existsSync(paths.hostDir)) setTimeout(resolve, 1); });
-  const host = darwinLocalHost({
-    paths, platform: 'darwin', login,
-    tray: { setMenu: items => menus.push(items), setToolTip() {} }, notify: () => done.resolve(), confirm: async () => true,
-    confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
-    fetch: async () => { throw new Error('no download expected'); }, openExternal: () => {},
+  const { host, menus } = loneHost(t, {
+    paths, notify: () => done.resolve(), confirm: async () => true, wait,
     channel: async () => offer ? { version: offer, sha256: sha('b'), platform: 'darwin/arm64' as const, url: 'https://dl.example/x.tar' } : undefined,
-    start: async () => ({ quit: async () => true }), wait,
     launch(argv) {
       launched.push(argv);
       if (ends === 'no-claim') return exitingLaunch('hostop: blocked\n')(argv, join(paths.hostDir, 'logs/hostop.log'));
-      writeFileSync(join(paths.hostDir, 'ops', `${argv[4]}.jsonl`), ends === 'committed' ? event('committed') : event('failed', 'hostop-readiness-timeout'));
+      progress(paths, argv[4]!, 'verify', ends, ends === 'failed' ? 'hostop-readiness-timeout' : undefined);
       if (ends === 'committed') rmSync(paths.hostOp);
       else writeFileSync(paths.hostOp, interruptedOp({ id: argv[4], kind: 'install', from: A, to: A, phase: 'stuck' }));
     },
   });
-  t.after(() => host.quit());
   /** The menu settles a moment after the operation's notification. */
   const menu = async (head: string) => {
     await t.waitFor(() => assert.equal(labels(menus.at(-1)!)[0], head), { timeout: 20_000 });
@@ -1209,7 +999,7 @@ test('the step of another operation\'s record is not this one\'s progress', asyn
 });
 
 test('a reinstall that cannot even start shows its own reason and time, not the old failure\'s', async t => {
-  const f = stuckHost(t, { ends: 'committed', installed: false });
+  const f = stuckHost(t, { ends: 'committed', current: false });
   await f.host.boot();
   assert.equal(f.host.op()?.interrupted?.code, 'hostop-app-stop-timeout');
   f.host.actions.install();
@@ -1243,9 +1033,7 @@ test('a stuck record stops neither the app update nor the quit; a running operat
 
 /** An installed host at A with B on the channel as a real package: its download, polls and steps move only when the test says. */
 function updatingHost(t: TestContext, over: Partial<DarwinAppDeps> = {}) {
-  const paths = home(t);
-  release(paths, A, 'a');
-  symlinkSync(`releases/${A}`, paths.current);
+  const paths = installed(t);
   const unpacked = mkdtempSync(join(tmpdir(), 'darwin-host-package-'));
   t.after(() => rmSync(unpacked, { recursive: true, force: true }));
   writeFileSync(join(unpacked, '.release.json'), JSON.stringify({ version: B, platform: 'darwin/arm64' }));
@@ -1254,25 +1042,17 @@ function updatingHost(t: TestContext, over: Partial<DarwinAppDeps> = {}) {
   // A test that ends early leaves no download behind.
   const ended = new AbortController();
   t.after(() => { ended.abort(); body?.error(ended.signal.reason); });
-  const gates: (() => void)[] = [];
+  const polls = gated();
   const launched: (readonly string[])[] = [];
-  const menus: MenuItemConstructorOptions[][] = [];
-  const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
   const event = (step: string, ev: string, code?: string) =>
-    writeFileSync(join(paths.hostDir, 'ops', `${launched.at(-1)![4]}.jsonl`), `${JSON.stringify({ t: 'now', attempt: 1, step, ev, code })}\n`);
-  const host = darwinLocalHost({
-    paths, platform: 'darwin', login,
-    tray: { setMenu: items => menus.push(items), setToolTip() {} }, notify() {}, confirm: async () => false,
-    confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
+    progress(paths, launched.at(-1)![4]!, step, ev, code);
+  const { host, menus } = loneHost(t, {
+    paths, wait: polls.wait,
     fetch: async () => (ended.signal.throwIfAborted(), new Response(new ReadableStream({ start(controller) { body = controller; } }), { headers: { 'content-length': String(tar.length) } })),
-    openExternal: () => {},
     channel: async () => ({ version: B, sha256: createHash('sha256').update(tar).digest('hex'), platform: 'darwin/arm64', url: 'https://dl.example/x.tar' }),
-    start: async () => ({ quit: async () => true }),
-    wait: () => new Promise<void>(resolve => { gates.push(resolve); }),
-    launch(argv) { launched.push(argv); mkdirSync(join(paths.hostDir, 'ops'), { recursive: true }); event('host-files', 'step'); },
+    launch(argv) { launched.push(argv); event('host-files', 'step'); },
     ...over,
   });
-  t.after(() => host.quit());
   // t.waitFor polls for good when its time runs out during an async check
   const until = async (check: () => void | Promise<void>) => {
     for (const end = Date.now() + 20_000; ; await new Promise(resolve => setTimeout(resolve, 50))) {
@@ -1285,7 +1065,7 @@ function updatingHost(t: TestContext, over: Partial<DarwinAppDeps> = {}) {
       body.enqueue(tar.subarray(from, to));
       if (to === tar.length) body.close();
     },
-    async nextPoll() { await until(() => assert.ok(gates.length)); gates.shift()!(); },
+    nextPoll: polls.next,
     head: () => labels(menus.at(-1)!)[0] };
 }
 

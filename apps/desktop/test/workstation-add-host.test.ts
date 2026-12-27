@@ -3,41 +3,19 @@
 // arrives with the certificate the install read on the host, and the first sign-in must run in the partition that
 // pins it — an unpinned one rejects the self-signed certificate, so the「保存并打开」step would fail.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
-import ts from 'typescript';
 import { parseHostCert } from '@polyforge/host';
+import { mainFactory } from './main-source.ts';
+import { selfSigned } from './self-signed.ts';
 
 const origin = 'https://203.0.113.7:8443';
 
-/** A self-signed certificate, as openssl makes it in a temporary directory; the pair an SSH install pins. */
-function signed(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'pf-add-host-'));
-  try {
-    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-sha256', '-days', '2', '-nodes',
-      '-keyout', join(dir, 'server.key'), '-out', join(dir, 'server.crt'), '-subj', '/CN=203.0.113.7']);
-    return readFileSync(join(dir, 'server.crt'), 'utf8');
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-}
-const cert = signed();
+const { cert } = selfSigned('203.0.113.7');
 
 // Execute addHost without launching Electron: its registered text runs against stubs of the main-process state
 // it closes over, each recording what reaches it.
-const file = new URL('../src/main/index.ts', import.meta.url);
-const source = ts.createSourceFile(file.pathname, readFileSync(file, 'utf-8'), ts.ScriptTarget.Latest, true);
-function addHostFunction(): ts.FunctionDeclaration {
-  for (const statement of source.statements) {
-    if (ts.isFunctionDeclaration(statement) && statement.name?.text === 'addHost') return statement;
-  }
-  throw new Error('addHost not found in main/index.ts');
-}
-const factory = new Function('withSwitch', 'remotesLoaded', 'text', 'parseHostCert', 'networkFailure', 'remotes',
-  'draftIssue', 'issueFailure', 'workstationOrigin', 'signInRemote', 'cancelled', 'openRemote', 'statuses', 'announce',
-  `${stripTypeScriptTypes(addHostFunction().getText(source))}\nreturn addHost;`);
+const factory = mainFactory('addHost', 'withSwitch', 'remotesLoaded', 'text', 'parseHostCert', 'networkFailure', 'remotes',
+  'draftIssue', 'issueFailure', 'workstationOrigin', 'signInRemote', 'cancelled', 'openRemote', 'statuses', 'announce');
 
 /** addHost over stubs that record the sign-in, the save and the open; `signIn`'s answer can be preset. */
 function fixture(signInResult: unknown = { ok: true }) {

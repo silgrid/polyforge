@@ -43,11 +43,8 @@ function fixtureWorkspaces(options = {}) {
     known: new Set(options.known ?? ['polyforge', 'sandbox', 'docs']),
     // The next N workspace initializations fail with this text.
     initFailures: options.initFailures ?? 0,
-    initError: options.initError ?? 'open /fixture/x/AGENTS.md: permission denied',
     // Deleted workspaces `{ path, name }`: their sessions are read-only history (workspaces.ts deletedAt).
     deleted: structuredClone(options.deleted ?? []),
-    // Why a workspace cannot be deregistered now, by path (a running session, an open terminal).
-    deleteBlockers: options.deleteBlockers ?? {},
     // The next binding writes pf refuses, each `{ error, code? }` answered 409 once (PUT /api/workspaces/binding).
     bindRefusals: structuredClone(options.bindRefusals ?? []),
   };
@@ -377,7 +374,6 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   let aihub, settingsRead; // the built-in AIHub (createAihub, when a test gives it) and GET /api/settings
   let rows, streams, calls, next, reject, eventFailures, offline, outageRejected, losePrompt, loseAnswer, startFails, lagEcho;
   let butler, job, jobMode, harnesses, harnessRegistry, clientState, spaces, deleteRefusals, background, detachable;
-  let workItemPage; // rows a page of the work-item list (`workItemPage`, default 50)
   // 调试 (GET /api/workstation/debug): `reset({ debug })` takes `{ absent: true }` (404, a host before it),
   // `{ dropSelf: true }` (the page's own stream missing from the answer) or `{ holds }` (host holds over the quiet ones;
   // `writes.oldestAgeMs` gives the oldest write's age on the route /api/agent/:id).
@@ -395,7 +391,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   // background work running. None by default: a page that does not know it.
   let backgrounds;
   let fixtureLaneCopy = null;
-  let fixtureLanes, lanesFail;
+  let fixtureLanes;
   const fixtureLaneHash = (files) => 'sha256:' + createHash('sha256').update(JSON.stringify(Object.keys(files).sort().map(key => [key, files[key]]))).digest('hex');
   const fixtureLaneFiles = (name, summary) => ({ 'LANE.md': `---\nformat: 1\nlane: ${JSON.stringify(name)}\nsummary: ${JSON.stringify(summary)}\nsteps:\n  - id: work\n    run: session\n---\n正文\n` });
   const fixtureLane = () => ({ name: 'demo', source: 'workspace', version: 0, hash: fixtureLaneHash(fixtureLaneFiles('demo', '演示流程')),
@@ -434,14 +430,14 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     for (const [id, modified] of Object.entries(options.modified ?? {})) if (rows.has(id)) rows.get(id).modified = modified;
     // The sidebar's marks (station/src/station.ts): each row's latest message time (`lastMessageAt`, two hours
     // ago unless given; a row whose messages grew since the last list read gets the read's time), its message count
-    // (`messageCounts`, the messages it holds unless given; null: not counted yet), how far it was seen (`seenAt`, up to
-    // its latest message unless given) and `archived` ids.
+    // (`messageCounts`, the messages it holds unless given; null: not counted yet), how far it was seen (up to
+    // its latest message) and `archived` ids.
     const earlier = Date.now() - 2 * 3_600_000;
     for (const row of rows.values()) {
       row.lastMessageAt = options.lastMessageAt?.[row.id] ?? earlier;
       row.counted = row.context.length;
       row.messages = options.messageCounts?.[row.id];
-      row.seenAt = options.seenAt?.[row.id] ?? row.lastMessageAt;
+      row.seenAt = row.lastMessageAt;
       row.archived = (options.archived ?? []).includes(row.id);
     }
     spaces = fixtureWorkspaces({ ...(options.protected !== undefined && { protected: options.protected }), ...(options.home !== undefined && { home: options.home }), ...(options.platform !== undefined && { platform: options.platform }), ...(options.files !== undefined && { files: options.files }), ...options.workspaces });
@@ -472,8 +468,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         : id === 'antigravity' ? 'missing' : id === 'pi' || claude === true ? 'ready' : 'missing';
       return [id, typeof initial === 'object' ? { id, ...initial } : { id, state: initial ?? 'missing' }];
     })) : undefined;
-    // The host's npm registry for the harnesses (GET/POST /api/harnesses `registry`): npmmirror unless a test says.
-    harnessRegistry = options.harnessRegistry ?? { choice: 'npmmirror', url: 'https://registry.npmmirror.com/' };
+    // The host's npm registry for the harnesses (GET/POST /api/harnesses `registry`): npmmirror at first.
+    harnessRegistry = { choice: 'npmmirror', url: 'https://registry.npmmirror.com/' };
     reject = options.reject ?? false;
     // How many session deletes the workstation refuses before it accepts one (DELETE /api/sessions/<id>).
     deleteRefusals = options.deleteRefusals ?? 0;
@@ -486,7 +482,6 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     clientState = structuredClone(options.clientState ?? {});
     fixtureLaneCopy = null;
     fixtureLanes = options.lanes ?? null;
-    lanesFail = options.lanesFail ?? false;
     losePrompt = options.losePrompt ?? false;
     loseAnswer = options.loseAnswer ?? false;
     // The next prompt's runtime fails to start (host.ts dispatch): the host takes the prompt and runs the turn, echoes
@@ -501,7 +496,6 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     job = jobMode && {
       wi: 'wi_fixture1', slug: 'polyforge#999', profile: 'public', status: 'running',
     };
-    workItemPage = options.workItemPage ?? 50;
     debugOptions = options.debug ?? {};
     resourcesLayout = options.resources ?? 'linux';
     resourcesReads = 0;
@@ -719,7 +713,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   function init(profile) {
     if (spaces.initFailures > 0) {
       spaces.initFailures--;
-      return { ok: false, profile, error: spaces.initError };
+      return { ok: false, profile, error: 'open /fixture/x/AGENTS.md: permission denied' };
     }
     return { ok: true, profile, notesFile: 'AGENTS.md', memoryPolicy: profile ? 'unchanged' : 'unmapped' };
   }
@@ -904,8 +898,6 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       }
       const workspace = registered(path);
       if (!workspace) return json(response, { error: '未登记的工作空间。' }, 404);
-      const blockers = spaces.deleteBlockers[path] ?? [];
-      if (blockers.length) return json(response, { error: blockers.join('\n'), blockers }, 409);
       spaces.list = spaces.list.filter(item => item !== workspace);
       spaces.deleted.push({ path, name: workspace.name });
       const sessions = [...rows.values()].filter(row => insideOf(row.cwd, path)).length;
@@ -1316,12 +1308,12 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           if (pathname === '/api/memory') return json(response, { items: pairs.map(memory) });
           // The host's paged summary list (work-items.ts): one draft work item per pair (no lane), newest
           // first, in the views that hold a draft (all, the page's default; active; a comma-separated status list with draft);
-          // `cursor` continues after a page's `nextCursor`, `workItemPage` rows a page.
+          // `cursor` continues after a page's `nextCursor`, 50 rows a page.
           const view = searchParams.get('status') ?? 'active';
           const listed = ['active', 'all'].includes(view) || view.split(',').includes('draft') ? pairs.map(({ profile, project }, at) => ({ id: `wi_fixture${at + 10}`,
             slug: `${project}#${at + 10}`, project, profile, goal: `检查 ${project} 的发布说明`, status: 'draft',
             createdAt: new Date(Date.parse('2026-11-29T12:00:00Z') - at * 60_000).toISOString() })) : [];
-          const size = workItemPage;
+          const size = 50;
           const from = Number(searchParams.get('cursor')?.slice(1) ?? 0);
           return json(response, { pairs, items: listed.slice(from, from + size),
             ...(from + size < listed.length ? { nextCursor: `p${from + size}` } : {}) });
@@ -1346,7 +1338,6 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           });
         }
         if (pathname === '/api/lanes' && method === 'GET') {
-          if (lanesFail) return json(response, { error: 'pf 不可用。' }, 503);
           const lane = fixtureLane();
           return json(response, { lanes: fixtureLanes ?? [{ ...lane, header: lane.header }] });
         }

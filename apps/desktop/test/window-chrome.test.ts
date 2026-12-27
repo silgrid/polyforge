@@ -25,6 +25,7 @@ test('the macOS client windows inset their title bar and centre the traffic ligh
     title: 'Polyforge', backgroundColor: '#f7f7f8', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 12, y: 16 },
     vibrancy: 'under-window', visualEffectState: 'active',
   });
+  assert.equal(windowOptions('darwin', false, 'Polyforge Dev').title, 'Polyforge Dev');
   // AppKit's buttons are 16 high: the same gap above and below them in the 48-px top of the brand block, where its mark
   // and name centre (app-shell.css --shell-lights-height), and the launcher's top strip of the same height; the toolbar
   // beside the brand block stays 42.
@@ -46,14 +47,8 @@ test('other platforms keep the system title bar for both windows', () => {
   for (const platform of ['linux', 'win32']) {
     const options = windowOptions(platform, false);
     assert.deepEqual(options, { title: 'Polyforge', backgroundColor: '#f7f7f8' });
-    assert.equal('titleBarStyle' in options || 'trafficLightPosition' in options || 'visualEffectState' in options, false);
-  }
-});
-
-test('every window title is fixed and never carries the workstation address', () => {
-  for (const platform of ['darwin', 'linux', 'win32']) {
-    for (const dark of [false, true]) assert.equal(windowOptions(platform, dark).title, 'Polyforge');
     assert.equal(windowOptions(platform, false, 'Polyforge Dev').title, 'Polyforge Dev');
+    assert.equal('titleBarStyle' in options || 'trafficLightPosition' in options || 'visualEffectState' in options, false);
   }
 });
 

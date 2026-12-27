@@ -1,26 +1,15 @@
 // carries: apps/desktop/src/main/index.ts
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
-import ts from 'typescript';
+import { mainFactory } from './main-source.ts';
 
-const file = new URL('../src/main/index.ts', import.meta.url);
-const source = ts.createSourceFile(file.pathname, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
-function named(name: string): ts.FunctionDeclaration {
-  for (const statement of source.statements) {
-    if (ts.isFunctionDeclaration(statement) && statement.name?.text === name) return statement;
-  }
-  throw new Error(`${name} not found in main/index.ts`);
-}
 class NativeClientError extends Error {}
 const duplicateMessage = '新地址已被另一条已保存主机使用；请先删除那一行，再重新修改对外地址。';
 
 function fixture(updateResult: unknown) {
   const events: unknown[] = [];
   const row = { id: 'r-00000000000000aa', name: '办公室', origin: 'https://old.example' };
-  const apply = new Function('remotes', 'appUpdateDialog', 'NativeClientError', 'currentId', 'openRemote', 'forget', 'announce',
-    `${stripTypeScriptTypes(named('applyReaddressed').getText(source))}\nreturn applyReaddressed;`)(
+  const apply = mainFactory('applyReaddressed', 'remotes', 'appUpdateDialog', 'NativeClientError', 'currentId', 'openRemote', 'forget', 'announce')(
     { get: (id: string) => id === row.id ? row : undefined,
       update: async (id: string, change: unknown) => { events.push(['update', id, change]); return updateResult; } },
     async (options: unknown) => { events.push(['dialog', options]); return { response: 0 }; },

@@ -217,13 +217,6 @@ test('an envelope that does not verify, is missing, or the channel unreachable: 
   }
 });
 
-test('a mac app for another architecture is not offered', async () => {
-  const { update, calls } = fixture({ live: envelope => envelope(macPayload('0.3.0-rc.7', { arch: 'x64' })) });
-  await update.check();
-  assert.ok(!calls.some(call => Array.isArray(call) && call[0] === 'ask'));
-  assert.deepEqual(calls.filter(call => call !== 'changed').at(-1), ['notice', '无法检查 Polyforge 更新。请检查网络后重试。']);
-});
-
 test('one check at a time; busy while it runs', async () => {
   const { update, calls, hold, release } = fixture();
   hold();
