@@ -30,6 +30,9 @@ test('a step process is handed the host\'s own socket and config directory, not 
   const git = (...args: string[]) => execFileSync('git', args, { cwd: root,
     env: { HOME: home, PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1' }, encoding: 'utf8' });
   git('init', '--quiet', '--bare', '--initial-branch', 'main', join(remote, 'wi_local.git'));
+  const headerMarker = 'the-step-checklist-marker';
+  await mkdir(join(factory, '_shared'), { recursive: true });
+  await writeFile(join(factory, '_shared/step-header.md'), `# 步骤会话速查\n\n${headerMarker}\n`);
   await mkdir(join(factory, 'sample'), { recursive: true });
   await writeFile(join(factory, 'sample', 'LANE.md'), formatLane({ format: 1, lane: 'sample', summary: 'fixture', acceptance: 'none',
     steps: [{ id: 'work', run: 'session', brief: 'work.md' }] }, 'body'));
@@ -111,4 +114,11 @@ project.demo.hub = "default"
   assert.equal(handed.socket, join(state, 'engine/daemon.sock'), 'the socket is the account\'s, not the state directory\'s');
   assert.equal(handed.configDir, join(state, 'config'), 'the config directory is the account\'s, not the state directory\'s');
   assert.equal(handed.workspaces, JSON.stringify([root]), 'the step carries only the registered workspaces');
+  const fakepi = join(queued.capsule_path, 'logs/fakepi.jsonl');
+  let prompt = '';
+  for (let i = 0; i < 200 && !prompt.includes(headerMarker); i++) {
+    prompt = await readFile(fakepi, 'utf8').catch(() => '');
+    if (!prompt.includes(headerMarker)) await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.ok(prompt.includes(headerMarker), `the Pi prompt carries the step checklist\n${logs.join('\n')}\nfakepi:\n${prompt}`);
 });
