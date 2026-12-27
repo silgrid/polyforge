@@ -472,10 +472,13 @@ test('总结 says why it cannot be pressed; 自己写 still can, on a phone too'
   await sessionDialog(page).getByRole('button', { name: '取消', exact: true }).click();
   await page.setViewportSize({ width: 1280, height: 860 });
 
-  // Disconnected: the bar says so and the confirm popover has its reason.
+  // Disconnected: a failed page request marks the host down, and the confirm popover has its reason.
   await freshSession(page);
   await context.setOffline(true);
-  await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+  await footButton(page).click();
+  const offlineDialog = feedback(page);
+  await expect(offlineDialog).toBeVisible();
+  await offlineDialog.getByRole('button', { name: '取消', exact: true }).click();
   await sessionFeedback(page).click();
   popover = sessionPopover(page);
   await expect(popover.getByText('连接已断开', { exact: true })).toBeVisible();
@@ -484,7 +487,6 @@ test('总结 says why it cannot be pressed; 自己写 still can, on a phone too'
   await popover.getByRole('button', { name: '自己写', exact: true }).click();
   await expect(sessionDialog(page)).toBeVisible();
   await context.setOffline(false);
-  await page.evaluate(() => window.dispatchEvent(new Event('online')));
 });
 
 async function phonePage(browser: Browser) {
