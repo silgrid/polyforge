@@ -2687,6 +2687,39 @@ test('读取下一页失败时箭头处显示原因，不自动重读，点击�
     `GET /api/polyforge/work-items${scoped({ status: 'all', cursor: 'p50' })}`]);
 });
 
+test('a later page without an answer is read again once the connection is back; the pages before it stay', async ({ page }) => {
+  await mock(page, { more: 120 });
+  const reads: (string | null)[] = [];
+  let down = false;
+  await page.route('**/api/**', route => {
+    const { pathname, searchParams } = new URL(route.request().url());
+    if (pathname === '/api/polyforge/work-items') {
+      reads.push(searchParams.get('cursor'));
+      down ||= reads.length === 3;
+    }
+    return down ? route.abort('connectionrefused') : route.fallback();
+  });
+  await page.goto(url);
+  await expect(workRows(page)).toHaveCount(50);
+  await scrollToEnd(list(page));
+  await expect(workRows(page)).toHaveCount(100);
+  // The fewest rows the list ever shows from here on.
+  await list(page).evaluate(element => {
+    const seen = window as unknown as { leastRows: number };
+    seen.leastRows = 100;
+    new MutationObserver(() => { seen.leastRows = Math.min(seen.leastRows, element.querySelectorAll('.work-row').length); })
+      .observe(element, { childList: true, subtree: true });
+  });
+  await scrollToEnd(list(page));
+  await expect.poll(() => reads).toEqual([null, 'p50', 'p100']);
+  await expect(listEnd(page).getByRole('status')).toHaveText('正在加载更多工单…');
+  down = false;
+  await expect(workRows(page)).toHaveCount(124, { timeout: 20_000 });
+  await expect(listEnd(page)).toHaveText('已全部加载');
+  expect(reads).toEqual([null, 'p50', 'p100', 'p100']);
+  expect(await page.evaluate(() => (window as unknown as { leastRows: number }).leastRows)).toBe(100);
+});
+
 test('列表末尾的虚线箭头可点击加载下一页（无自动加载时）', async ({ page }) => {
   await page.addInitScript(() => { Reflect.deleteProperty(window, 'IntersectionObserver'); });
   const { requests } = await mock(page, { more: 60 });
