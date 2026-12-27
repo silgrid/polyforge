@@ -82,7 +82,7 @@ export class Guard {
     this.#store = new Store(options.root);
     this.#members = new MemberStore(options.root, (point, wi) => options.crashpoint?.(point, wi, 'members'));
     this.landing = new Landing(join(options.root, 'landing-leases.json'), options.landing,
-      wi => this.#emit(wi, 'landing.lost', { wi }));
+      (wi, event) => this.#emit(wi, event, { wi }));
   }
 
   #closed = false;
@@ -149,6 +149,12 @@ export class Guard {
   heldMs(wi: string): number {
     const session = this.#runs.get(wi)?.session;
     return session ? (this.#options.heldMs?.(session) ?? 0) - this.#heldFrom.get(wi)! : 0;
+  }
+
+  /** That wait as the record of the step's end keeps it. Read it before the session stops, which forgets it. */
+  held(wi: string): { heldMs?: number } {
+    const heldMs = this.heldMs(wi);
+    return heldMs > 0 ? { heldMs } : {};
   }
 
   /** The budget of a step, whether or not it is the current one. */
@@ -297,6 +303,11 @@ export class Guard {
     });
   }
 
+  /** One turn of the ticket's queue, skipped when its run is not active by then. */
+  whileActive(wi: string, fn: () => Promise<void>): Promise<void> {
+    return this.#turn(wi, () => this.#runs.get(wi)?.status === 'active' ? fn() : undefined);
+  }
+
   handoff<T>(wi: string, session: string, write: (run: Run) => Promise<T>) {
     return this.withStep(wi, session, async run => {
       if (run.round === 0) {
@@ -304,7 +315,7 @@ export class Guard {
         throw new Error(notTurnMessage(run.step, current.step));
       }
       const result = await write(run);
-      await this.#commit(wi, { kind: 'step.handed_off', session });
+      await this.#commit(wi, { kind: 'step.handed_off', session, ...this.held(wi) });
       return result;
     });
   }
@@ -420,7 +431,7 @@ export class Guard {
           // Stopping clears the live supervision snapshot, including on a retry.
           if (!verdict) {
             const cause = this.#options.deadlineCause?.(session!, ms);
-            verdict = cause ? { kind: 'step.ended', session: session!, cause } : { kind: 'step.overtime', session: session! };
+            verdict = { ...(cause ? { kind: 'step.ended', cause } : { kind: 'step.overtime' }), session: session!, ...this.held(wi) };
           }
           await this.#options.stop(wi, session!);
           this.#options.crashpoint?.('afterStop', wi, verdict.kind);

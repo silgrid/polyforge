@@ -19,10 +19,14 @@ export type Decision = {
   evidence?: string[];
   perOwner?: string;
   released?: true;
+  /** The park puts a question to the owner. */
+  asked?: true;
 };
 export type StepStarted = { kind: 'step.started'; step: string; session: string; model?: string };
 export type StepEnded = {
   kind: 'step.ended' | 'step.handed_off' | 'step.overtime'; session: string; cause?: string;
+  /** What the step waited for its account's allowance, when it did: none of its work. */
+  heldMs?: number;
 };
 export type Tool = 'sync' | 'publish' | 'merge';
 export type ToolStarted = { kind: 'tool.started'; tool: Tool; step?: string };

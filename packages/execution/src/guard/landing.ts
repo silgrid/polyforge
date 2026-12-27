@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { type AihubClient, LeaseJournal } from '@polyforge/hub';
+import { hubFailure } from '@polyforge/hub/host';
 import { asPfError } from '@polyforge/kernel';
 
 export interface LandingOptions {
@@ -16,41 +17,63 @@ type Hold = {
   grants: Grant[];
   abort: AbortController;
   ready: Promise<void>;
+  state: 'asking' | 'queued' | 'held';
+  /** Settles when a repository's lock turns out taken: from there on the request queues without its caller. */
+  queued: PromiseWithResolvers<void>;
   renewing?: Promise<void>;
   timer?: NodeJS.Timeout;
 };
 
+type LandingEvent = 'landing.lost' | 'landing.granted';
+
 export class Landing {
   readonly #options?: LandingOptions;
   readonly #journal: LeaseJournal;
-  readonly #lost: (wi: string) => void;
+  readonly #tell: (wi: string, event: LandingEvent) => void;
   readonly #holds = new Map<string, Hold>();
   readonly #unreleased = new Map<string, string>();
 
-  constructor(path: string, options: LandingOptions | undefined, lost: (wi: string) => void) {
+  constructor(path: string, options: LandingOptions | undefined, tell: (wi: string, event: LandingEvent) => void) {
     this.#journal = new LeaseJournal(path);
     this.#options = options;
-    this.#lost = lost;
+    this.#tell = tell;
   }
 
-  async enter(wi: string, repos: string[], signal?: AbortSignal): Promise<void> {
+  /** Whether the run queues for its lock; `landing.granted` tells when it has it. */
+  queues(wi: string): boolean {
+    return this.#holds.get(wi)?.state === 'queued';
+  }
+
+  /** Whether the lock is held now; false: the request queues on by itself. */
+  async enter(wi: string, repos: string[], signal?: AbortSignal): Promise<boolean> {
     signal?.throwIfAborted();
     if (!this.#options || !repos.length) throw new Error('Landing requires a hub and repositories');
     const ordered = [...new Set(repos)].sort();
     const old = this.#holds.get(wi);
     if (old) {
       if (JSON.stringify(old.repos) !== JSON.stringify(ordered)) throw new Error('Different landing interval');
-      return old.ready;
+      await Promise.race([old.ready, old.queued.promise]);
+      return old.state === 'held';
     }
-    const hold: Hold = { repos: ordered, grants: [], abort: new AbortController(), ready: Promise.resolve() };
+    const hold: Hold = { repos: ordered, grants: [], abort: new AbortController(), ready: Promise.resolve(),
+      state: 'asking', queued: Promise.withResolvers() };
     this.#holds.set(wi, hold);
     const cancel = () => hold.abort.abort(signal?.reason);
     signal?.addEventListener('abort', cancel, { once: true });
-    hold.ready = this.#acquire(wi, hold).catch(async error => {
+    hold.ready = this.#acquire(wi, hold).then(() => {
+      const waited = hold.state === 'queued';
+      hold.state = 'held';
+      if (waited) this.#tell(wi, 'landing.granted');
+    }, async error => {
+      if (hold.state === 'queued' && !hold.abort.signal.aborted) this.#tell(wi, 'landing.lost');
       await this.#drop(wi, hold);
       throw error;
-    }).finally(() => signal?.removeEventListener('abort', cancel));
-    return hold.ready;
+    });
+    // Once it queues, nobody waits for it to end.
+    hold.ready.catch(() => {});
+    try { await Promise.race([hold.ready, hold.queued.promise]); }
+    finally { signal?.removeEventListener('abort', cancel); }
+    return hold.state === 'held';
   }
 
   async #acquire(wi: string, hold: Hold) {
@@ -64,15 +87,19 @@ export class Landing {
       try {
         for (;;) {
           signal.throwIfAborted();
-          const grant = await client.acquireLease('landing', { work_item: wi, branch: branch(wi), repo, request_id });
+          const grant = await client.acquireLease('landing', { work_item: wi, branch: branch(wi), repo, request_id })
+            // A request that queues already asks again while AIHub cannot be reached.
+            .catch(error => { if (hold.state === 'asking' || !hubFailure(error)) throw error; });
           signal.throwIfAborted();
-          if (grant.status === 'granted' && grant.token) {
+          if (grant?.status === 'granted' && grant.token) {
             hold.grants.push({ request_id, key: grant.key, token: grant.token });
             // Earlier repositories must stay leased while a later one queues.
             hold.timer ??= setInterval(() => void this.#renew(wi, hold).catch(() => {}), renewMs).unref();
             break;
           }
-          if (grant.status !== 'queued') throw new Error('Landing grant unavailable');
+          if (grant && grant.status !== 'queued') throw new Error('Landing grant unavailable');
+          hold.state = 'queued';
+          hold.queued.resolve();
           await delay(pollMs, undefined, { signal });
         }
       } catch (error) {
@@ -97,8 +124,9 @@ export class Landing {
         await this.#options!.client.renewLease('landing', { ...grant, work_item: wi });
       }
     })().catch(async error => {
-      if (!hold.abort.signal.aborted) {
-        this.#lost(wi);
+      // An AIHub that cannot be reached refuses nothing: the lease outlives several tries.
+      if (!hubFailure(error) && !hold.abort.signal.aborted) {
+        this.#tell(wi, 'landing.lost');
         await this.#drop(wi, hold);
       }
       throw error;
@@ -140,8 +168,8 @@ export class Landing {
           .catch(() => client.releaseLease('landing', request));
       } else await client.releaseLease('landing', request);
     } catch (err) {
-      const code = asPfError(err)?.code;
-      if (code !== 'LEASE_NOT_QUEUED' && code !== 'CORE-404' && code !== 'LEASE_LOST') throw err;
+      // A request AIHub does not know, or whose lease expired, holds nothing.
+      if (!['CORE-404', 'CORE-409'].includes(asPfError(err)?.code ?? '')) throw err;
     }
     await this.#journal.remove(request_id);
     this.#unreleased.delete(request_id);
@@ -155,6 +183,6 @@ export class Landing {
       lost.add(wi);
       await this.#release(wi, entry.request_id!);
     }
-    for (const wi of lost) this.#lost(wi);
+    for (const wi of lost) this.#tell(wi, 'landing.lost');
   }
 }

@@ -34,7 +34,7 @@ export type RunSteps = {
   whole: RunDecisionView[]; defaultStep?: string;
 };
 
-type Attempt = { startedAt: string; startMs: number; open: boolean; endedMs?: number; stopped?: boolean; model?: string };
+type Attempt = { startedAt: string; startMs: number; open: boolean; endedMs?: number; stopped?: boolean; model?: string; heldMs?: number };
 type StepState = { attempt?: Attempt; round: number; reworks: number; sessions: RunStepSession[]; decisions: RunDecisionView[] };
 const wholeActions: readonly Decision['action'][] = ['accept', 'done', 'fail', 'park'];
 const budgetUnits: Record<string, number> = { ms: 1, s: 1_000, m: 60_000, h: 3_600_000 };
@@ -95,7 +95,7 @@ export function runSteps({ header, ledger, now, skip = [], woken = {}, quota = {
     } else if (change.kind === 'step.ended' || change.kind === 'step.handed_off'
       || change.kind === 'step.overtime' || change.kind === 'tool.done') {
       const attempt = stateOf(open ?? run.step).attempt;
-      if (attempt?.open) { attempt.open = false; attempt.endedMs = ms; attempt.stopped = abnormal(change); }
+      if (attempt?.open) { attempt.open = false; attempt.endedMs = ms; attempt.stopped = abnormal(change); if ('heldMs' in change) attempt.heldMs = change.heldMs; }
       open = undefined;
     } else if (change.kind === 'decision') {
       const from = previous?.step || undefined, to = run.step || undefined;
@@ -130,7 +130,7 @@ export function runSteps({ header, ledger, now, skip = [], woken = {}, quota = {
     const word = quotaUntil ? '等额度' : !shown || run?.status !== 'active' ? undefined
       : live ? step.metric === 'review' ? '在审单元' : '处理来信' : status === 'pending' ? '等下一块' : undefined;
     const model = shown?.model ?? attempt?.model;
-    const durationMs = attempt ? Math.max(0, (attempt.open ? (quotaUntil ? readAt : now) - (held?.heldMs ?? 0) : attempt.endedMs ?? attempt.startMs) - attempt.startMs) : undefined;
+    const durationMs = attempt ? Math.max(0, (attempt.open ? (quotaUntil ? readAt : now) - (held?.heldMs ?? 0) : (attempt.endedMs ?? attempt.startMs) - (attempt.heldMs ?? 0)) - attempt.startMs) : undefined;
     return {
       id: step.id, state: status, skipped: status === 'skipped', round: attempt ? state.round : state.round + 1, reworks: state.reworks,
       ...(attempt ? { startedAt: attempt.startedAt } : {}),

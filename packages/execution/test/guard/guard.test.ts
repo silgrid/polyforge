@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/p
 import { setImmediate as tick } from 'node:timers/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { Guard, Slots, project, ticketOpen, type GuardOptions, type LaneSnapshot, type Run } from '../../src/index.ts';
+import { Guard, Slots, project, runTools, ticketOpen, type GuardOptions, type LaneSnapshot, type Run } from '../../src/index.ts';
 
 const lane: LaneSnapshot = {
   project: 'p', header: { lane: 'example', steps: [
@@ -425,5 +425,37 @@ test("a step's budget leaves out what it waited for its allowance", async t => {
   await tick();
   assert.deepEqual(stopped, ['s']);
   assert.equal(events.at(-1), 'step.overtime');
+  await g.close();
+});
+
+test('the end of a step keeps what it waited for its allowance', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  // A stopped session's wait is gone.
+  let waited = 0;
+  const { g, root } = await fixture(t, { heldMs: () => waited, stop: async () => { waited = 0; } });
+  const tools = runTools({ root, hub: 'local', guard: g, sessions: { stop() { waited = 0; } } as never });
+  const steps = [{ id: 'build', run: 'session', budget: '2s' }];
+  const last = () => g.ledger('w').at(-1)!.change;
+  const started = async (session: string, before = 0) => {
+    waited = before;
+    await g.apply('w', { kind: 'step.started', session, step: 'build' });
+  };
+  await g.open('w', { ...lane, header: { ...lane.header, steps } }, {});
+  // What it had waited before this dispatch, woken by a letter, is none of the step's.
+  await started('s1', 100);
+  await g.handoff('w', 's1', async () => {});
+  assert.deepEqual(last(), { kind: 'step.handed_off', session: 's1' });
+  await started('s2', 100);
+  waited = 900;
+  await g.handoff('w', 's2', async () => {});
+  assert.deepEqual(last(), { kind: 'step.handed_off', session: 's2', heldMs: 800 });
+  await started('s3');
+  waited = 500;
+  await tools.call({ kind: 'user' }, '/run/stop', { wi: 'w' });
+  assert.deepEqual(last(), { kind: 'step.ended', session: 's3', cause: 'stopped', heldMs: 500 });
+  await started('s4');
+  waited = 500;
+  for (const ms of [2000, 500]) { t.mock.timers.tick(ms); for (let i = 0; i < 5; i++) await tick(); }
+  assert.deepEqual(last(), { kind: 'step.overtime', session: 's4', heldMs: 500 });
   await g.close();
 });

@@ -67,10 +67,37 @@ async function serve(sc: StepCall, verb: string, args: GoRawJSON): Promise<Engin
   }
 }
 
+/** Serves one recorded call and records how it ended. */
+async function answered(sc: StepCall): Promise<unknown> {
+  const { call } = sc;
+  let outcome = 'failed', code: string | undefined, error: string | undefined;
+  try {
+    const answer = await serve(sc, call.verb, new GoRawJSON(call.args!));
+    const text = Buffer.from(answer.body).toString('utf8');
+    const value = text && JSON.parse(text);
+    if (answer.status >= 300) {
+      outcome = answer.status < 500 ? 'refused' : 'failed';
+      throw new PfError(value.code, value.detail);
+    }
+    outcome = 'ok';
+    return value;
+  } catch (err) {
+    error = String(err);
+    if (err instanceof PfError) {
+      code = err.code;
+      if (err.httpStatus < 500) outcome = 'refused';
+    }
+    throw err;
+  } finally {
+    append(log(sc.j.capsuleDir), { kind: 'result', seq: call.seq + 1, call: call.seq, step: call.step, round: call.round, verb: call.verb,
+      at: new Date().toISOString(), outcome, error, code, pending: sc.pending });
+  }
+}
+
 export function productionSteps(cell: ProductionSteps): StepServices {
   const invoke: NonNullable<StepServices['call']> = async (scope, verb, args, signal) => {
     const { wi, project, step, round, session } = scope;
-    return cell.guard.withStep(wi, session, async run => {
+    const answer = await cell.guard.withStep(wi, session, async run => {
       signal?.throwIfAborted();
       const capsuleDir = join(cell.root, wi);
       const view = cell.guard.view(session);
@@ -98,29 +125,12 @@ export function productionSteps(cell: ProductionSteps): StepServices {
       const grants = frozenLane(run.lane).header.steps.find(s => s.id === step)?.hub ?? { verbs: [] };
       const j = { wi, project, step, attempt: round, capsuleDir, session, slug: String(run.lane.slug ?? ''), model };
       const sc: StepCall = { j, cell, started: at, call, grants, previous: writes(lines, round) };
-      let outcome = 'failed', code: string | undefined, error: string | undefined;
-      try {
-        const answer = await serve(sc, verb, new GoRawJSON(raw));
-        const text = Buffer.from(answer.body).toString('utf8');
-        const value = text && JSON.parse(text);
-        if (answer.status >= 300) {
-          outcome = answer.status < 500 ? 'refused' : 'failed';
-          throw new PfError(value.code, value.detail);
-        }
-        outcome = 'ok';
-        return value;
-      } catch (err) {
-        error = String(err);
-        if (err instanceof PfError) {
-          code = err.code;
-          if (err.httpStatus < 500) outcome = 'refused';
-        }
-        throw err;
-      } finally {
-        append(log(capsuleDir), { kind: 'result', seq: call.seq + 1, call: call.seq, step, round, verb,
-          at: new Date().toISOString(), outcome, error, code, pending: sc.pending });
-      }
+      // A deploy runs for minutes and changes nothing this queue owns: the owner's pause does not wait for it.
+      if (verb === 'env.deploy') return () => answered(sc);
+      const value = await answered(sc);
+      return () => value;
     });
+    return answer();
   };
   async function flush(run: Run) {
     const { wi, step, round } = run;

@@ -5,7 +5,7 @@ import type { FrozenSettings } from '@polyforge/workspace';
 import { oweKey } from '@polyforge/workflow';
 import { project as replay, type Guard, type Run } from '../guard/index.ts';
 import { checkKey, hasFile, isFresh, oweParts, owesOf, planFor } from './check.ts';
-import { evidence, handoffs, type Evidence, type Heads } from './records.ts';
+import { evidence, handoffs, passed, type Evidence, type Heads } from './records.ts';
 import { frozenLane, heads } from './snapshot.ts';
 import type { ToolOptions } from './index.ts';
 
@@ -14,7 +14,6 @@ type Item = { key: string; why?: string; note?: string; waivable?: boolean };
 type Facts = { run: Run; dir: string; current: Heads; rows: Evidence[]; ledger: ReturnType<Guard['ledger']> };
 
 const short = (sha: string | undefined) => sha?.slice(0, 7) ?? '未知';
-const passed = (e: Evidence) => e.expect === 'fail' ? e.exit !== 0 : e.exit === 0;
 // A refusal is read line by line, so a command never brings its own line breaks.
 const command = (argv: string[]) => (argv[0] === 'sh' && argv[1] === '-c' ? argv[2]! : argv.join(' ')).replace(/\s+/g, ' ').trim();
 function red({ run }: Facts, e: Evidence): string {
