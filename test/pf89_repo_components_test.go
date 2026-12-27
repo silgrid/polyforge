@@ -36,7 +36,6 @@ var pf89Declared = map[string][]string{
 	"client-kit":      {"packages/ui/src/kit"},
 	"client-shell":    {"apps/desktop", "packages/ui"},
 	"android":         {"apps/android"},
-	"ios":             {"apps/ios"},
 	"go":              {"cmd", "internal"},
 	"release":         {"tools/release"},
 	"workflows":       {"workflows", "skills"},
@@ -61,7 +60,7 @@ func TestRepoDeclaresItsComponents(t *testing.T) {
 	}
 	dir, base := w25e2eFixture(t, map[string]string{".polyforge/verify-scope.conf": w25engShippedConf(t), ".polyforge/capabilities.json": w25engShippedCapabilities(t), "go.mod": "module fixture.test/components\n"})
 	for _, d := range projectPlan(t, dir, base, "fast").Diagnostics {
-		if strings.Contains(d, "component") || strings.Contains(d, "epic_") {
+		if strings.Contains(d, "component") {
 			t.Errorf("component diagnostic: %s", d)
 		}
 	}

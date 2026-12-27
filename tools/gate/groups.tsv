@@ -21,7 +21,7 @@ item	prep	bins	cmd	host	bash tools/gate/lib/bins.sh
 group	Q	never	always
 item	Q	arch-lint	cmd	host	node tools/archlint/archlint.mjs
 item	Q	arch-test	cmd	host	node --test tools/archlint/arch.test.mjs
-item	Q	knob-audit	cmd	host	python3 -I tools/release/lib/knob-audit.py inventory --registry tools/release/lib/knobs.tsv client=apps/desktop pf=apps/pf station=apps/station hostop=apps/hostop site=apps/site android=apps/android ios=apps/ios packages=packages
+item	Q	knob-audit	cmd	host	python3 -I tools/release/lib/knob-audit.py inventory --registry tools/release/lib/knobs.tsv client=apps/desktop pf=apps/pf station=apps/station hostop=apps/hostop site=apps/site android=apps/android packages=packages
 item	Q	kit-scripts	cmd	host	bash tools/gate/lib/kit-scripts.sh
 item	Q	comment-lint-all	cmd	host	GOWORK=off go run ./tools/commentlint -all-check HEAD
 item	Q	docs-pins	cmd	host	GOWORK=off go test -count=1 -run '^(TestDocSet|TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion|TestUpgradeFragments)' -skip '^TestDocSetInTreePointersFollowMoves$' ./test/
@@ -39,13 +39,13 @@ group	G2	tree	always
 item	G2	pi-pin	cmd	host	bash tools/gate/lib/pin.sh pi
 item	G2	e2e	cmd	netns	bash tools/gate/lib/e2e.sh dev
 item	G2	e2e-network	cmd	host	bash tools/gate/lib/e2e.sh network
-group	G3	tree-except:^(docs|tools/release|apps/android|apps/ios)/	always
+group	G3	tree-except:^(docs|tools/release|apps/android)/	always
 item	G3	matrix	cmd	netns	"$GATE_NODE" --conditions=source --test packages/execution/test/guard/matrix.ts
 item	G3	restart	cmd	netns	"$GATE_NODE" --conditions=source --test packages/execution/test/guard/restart.ts
 item	G3	kill9	cmd	netns	bash tools/gate/lib/e2e.sh list kill9
 group	G5	never	always
 item	G5	host-native	cmd	netns	bash tools/gate/host-native
-group	G6	tree-except:^(docs|tools/release|apps/android|apps/ios)/	always
+group	G6	tree-except:^(docs|tools/release|apps/android)/	always
 item	G6	entry	cmd	netns	bash tools/gate/lib/e2e.sh list entry
 group	G7	never	release
 item	G7	compat	cmd	netns	"$GATE_NODE" tools/gate/lib/compat.mjs

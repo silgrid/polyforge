@@ -1,7 +1,0 @@
-# generated on the Mac
-Polyforge.xcodeproj/
-Frameworks/
-build/
-# SwiftPM
-PolyforgeCore/.build/
-PolyforgeCore/.swiftpm/

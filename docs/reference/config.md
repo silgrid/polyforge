@@ -454,19 +454,9 @@ with `pf step run`. A declaration alone is not evidence of execution.
 | `env_umask` | octal umask | Repository convention for the verification environment. |
 | `env_tool` | `<name>[ <name>…]` | Tool name to record when comparing environments. |
 | `component` | `<name>\|<path>[,<path>…]` | Named component and repository paths; a ticket's `组件：` line takes its names from here. |
-| `epic_components` | positive integer | Component threshold; the plan review does not read it. The owner-confirmed split's filing steps are the routing skill's file verb's. |
-| `epic_units` | positive integer | Unit-count threshold; not an automatic split. |
-| `epic_files` | positive integer | File-count threshold; not an automatic split. |
-| `handoff_rule` | `<family>\|<name>\|<scope>\|<regex>` | Repository review convention. This is not a format 1 handoff validator. |
-| `handoff_rule_off` | rule name | Repeatable: drops a default gate rule by its name (each named in the gate's hits). Adding one is itself a relaxed gate. |
-| `relax_path` | glob | Repeatable: every line a change adds to a matching file (an allowlist, an exemption list) is a relaxed gate. |
-| `golden_path` | glob | Repeatable: a golden file; one a change modifies must be named by a row of the build's behavior-change table (`artifacts/build/reconcile.json`). |
-| `handoff_exempt` | glob | Repeatable: no added-line rule of the gate (no lint, no relaxed-gate pattern) applies to a matching file — for the gate's own test fixtures, which spell what it refuses. Adding one is itself a relaxed gate. |
-| `handoff_check` | `<name>\|<command>` | Repeatable: a project check the gate runs in the repository with `sh -c`, `PF_CHANGE_BASE` naming the change's base commit; any exit but 0 is a hit naming the check and its last output lines. Removing one is itself a relaxed gate. |
 
-For each `component`, `epic_components`, `epic_units` or `epic_files`
-declaration, the verification planner accepts the line without the unknown-key diagnostic.
-These keys do not select verification commands.
+The verification planner accepts a `component` declaration without the
+unknown-key diagnostic. It selects no verification command.
 
 A custom key named by a lane's `fits.conf_paths` (for example `docs_path`)
 still works for lane selection, but the verification planner reports

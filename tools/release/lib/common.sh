@@ -57,7 +57,7 @@ DMG_TOOLS=$DEPS/dmg-tools/bin
 CERTUTIL=$DEPS/trust-tools/usr/bin/certutil
 # Build outputs and dependencies, never part of the snapshot's fingerprint: these names anywhere, and PRUNE_PATHS (the
 # client's electron-builder output; a tracked directory may be called release, tools/release and workflows/release are).
-PRUNE_NAMES=(node_modules out .cache test-results .build .swiftpm)
+PRUNE_NAMES=(node_modules out .cache test-results)
 PRUNE_PATHS=(apps/desktop/release)
 # The local gate (tools/gate/gate.sh) records every run here, GATE_RECORDS/<commit>.txt, and signs a result of it,
 # <commit>.result; its group GATE_VERIFY_GROUP runs the verify step's checks (VERIFY_ITEMS, lib/verify-items.sh) on an

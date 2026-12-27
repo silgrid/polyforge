@@ -1234,7 +1234,6 @@ ok 'android-smoke.py 自检（badging、证书、APK 条目比较、logcat 崩�
 ok 'android-smoke：主机用 station_argv 启动（station.mjs）' bash -c '
   grep -q "subprocess.Popen(station_argv(self.a.station, state)," "$1"' _ "$LIB/smoke/android-smoke.py"
 ok 'android-cdp.mjs 语法' node --check "$LIB/smoke/android-cdp.mjs"
-ok '指纹不算 SwiftPM 构建产物（.build、.swiftpm）' bash -c '[[ " ${0} " == *" .build "* && " ${0} " == *" .swiftpm "* ]]' "${PRUNE_NAMES[*]}"
 KT=$T/knobs
 mkdir -p "$KT/ws/src/test" "$KT/ws/hub"
 printf 'const a = process.env.PF_NEW_TEST_KNOB;\n' > "$KT/ws/src/x.ts"
@@ -2364,14 +2363,12 @@ eq 'verify_hits：GitHub 夹具只供桌面类型检查和浏览器测试' 'type
 eq 'verify_hits：记录请求的 hub 夹具只供 service 两项' 'service-typecheck service-test' vh test/ts/hub.mts
 eq 'verify_hits：找真实路径的公共文件只供 service 两项' 'service-typecheck service-test' vh test/ts/path.mts
 eq 'verify_hits：不把整个 test/ts 算作发布检查输入' '-' vh test/ts/http-hub.mts
-# What the checks' tests read beyond their own directory (GATESPEED): the shells' sources the client's shims read, the
+# What the checks' tests read beyond their own directory (GATESPEED): the Android shell's source its shim reads, the
 # native host packer and host operator sources the client's unit tests read, the transcripts the
 # service's adapter tests replay; the gates' runners (tools/test-station.sh, tools/netns-run.sh) for the checks they run.
 has() { [[ " $1 " == *" $2 "* ]] && echo yes; }
 eq 'verify_hits：安卓外壳的 ShellPolicy.kt 是 test-browser 的输入（android-shim.ts 读它）' yes has \
   "$(vh apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt)" test-browser
-eq 'verify_hits：iOS 的 Bridge.swift 是 test-browser 的输入（ios-shim.ts、两个 spec 读它）' yes has \
-  "$(vh apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift)" test-browser
 eq 'verify_hits：apps/hostop/ 是 test-unit 的输入（客户端的原生主机测试读它）' yes has "$(vh apps/hostop/linux.ts)" test-unit
 for file in "${desktop_sources[@]}"; do
   eq "verify_hits：桌面源码构建读取 $file" yes has "$(vh "$file")" test-desktop
