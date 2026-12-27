@@ -33,6 +33,7 @@ const cases: Scenario[] = [
   { name: 'next', before: [start, end], change: { kind: 'decision', action: 'next', target: 'b', why: 'review' } },
   { name: 'back', before: [start, end], change: { ...back, evidence: ['first'] } },
   { name: 'limit', before: [{ ...back, evidence: ['first'] }, start, end], change: { ...back, evidence: ['second'] } },
+  { name: 'limit released', before: [{ ...back, evidence: ['first'] }, start, end], change: { ...back, evidence: ['second'], released: true } },
   { name: 'park', before: [start, end], change: park },
   { name: 'resume', before: [park], change: { kind: 'run.resumed' } },
   { name: 'done', before: [start, end], change: { kind: 'decision', action: 'done', why: 'landed' } },
@@ -146,6 +147,10 @@ for (const scenario of cases) {
         assert.equal(actual.awaiting, 'butler');
         assert.equal(events.at(-1), 'run.recovered');
       } else assert.deepEqual(events, []);
+      if (scenario.name === 'limit released' && appended) {
+        assert.equal(actual.status, 'active');
+        assert.equal(actual.rework, 2);
+      }
     }
   });
 }

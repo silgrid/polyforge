@@ -200,6 +200,53 @@ test('open freezes inputs; back is advisory; third rework parks without advancin
   assert.equal((await g.apply('w', { kind: 'run.resumed' })).awaiting, 'butler');
 });
 
+test('a rework the owner let past the limit goes on, and the next one without it parks', async t => {
+  const { g } = await fixture(t);
+  const limited = { ...lane, header: { ...lane.header, max_rework: 1 } };
+  await g.open('w', limited, {});
+  const below = await g.apply('w', {
+    kind: 'decision', action: 'rework', target: 'review', why: 'owner asked', released: true,
+  }, g.get('w'));
+  assert.deepEqual([below.status, below.awaiting, below.step, below.rework], ['active', 'butler', 'review', 1]);
+  const past = await g.apply('w', {
+    kind: 'decision', action: 'rework', target: 'build', why: 'owner asked again', released: true,
+  }, g.get('w'));
+  assert.deepEqual([past.status, past.awaiting, past.step, past.rework], ['active', 'butler', 'build', 2]);
+  const parked = await g.apply('w', {
+    kind: 'decision', action: 'rework', target: 'review', why: 'red',
+  }, g.get('w'));
+  assert.deepEqual([parked.status, parked.awaiting, parked.step, parked.rework], ['needs_owner', 'owner', 'build', 2]);
+});
+
+test('a ledger whose cited rework parked replays as it ran', async t => {
+  const { root, options } = await fixture(t);
+  const at = '2026-12-01T00:00:00.000Z';
+  const limited = { ...lane, header: { ...lane.header, max_rework: 1 } };
+  const changes = [
+    { kind: 'step.started', step: 'build', session: 's1' },
+    { kind: 'step.handed_off', session: 's1' },
+    { kind: 'decision', action: 'rework', target: 'build', why: 'missing evidence' },
+    { kind: 'decision', action: 'rework', target: 'build', why: 'owner asked', perOwner: 'm1' },
+    { kind: 'run.resumed' },
+  ];
+  await mkdir(join(root, 'w'));
+  await writeFile(join(root, 'w', 'ledger.jsonl'), [{ kind: 'run.opened', lane: limited, settings: {} }, ...changes]
+    .map((change, i) => JSON.stringify({ seq: i + 1, at, change }) + '\n').join(''));
+  const g = new Guard(options);
+  await g.recover();
+  let run: Run | undefined;
+  const states: unknown[] = [];
+  for (const entry of g.ledger('w')) {
+    run = project('w', run, entry);
+    states.push([run.status, run.awaiting, run.step, run.rework]);
+  }
+  assert.deepEqual(states.at(-2), ['needs_owner', 'owner', 'build', 1]);
+  assert.deepEqual(states.at(-1), ['active', 'butler', 'build', 1]);
+  const live = g.get('w');
+  assert.deepEqual([live.status, live.awaiting, live.step, live.rework], ['active', 'butler', 'build', 1]);
+  await g.close();
+});
+
 test('ledgers with accept from before the completion check replay: closed runs stay closed, a run left at accept waits for its butler', async t => {
   const { root, options } = await fixture(t);
   const at = '2026-12-01T00:00:00.000Z';

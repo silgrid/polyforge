@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -109,5 +110,52 @@ test('shipped lanes name what a finished run must have, and a step owes each of 
     const header = parseHeader(await readFile(new URL(`${lane}/LANE.md`, root), 'utf8'), lane);
     assert.deepEqual(header.done, done, lane);
     assert.deepEqual(authoringErrors(header), [], lane);
+  }
+});
+
+test("the checklist's long command outlives the call that starts it", async t => {
+  const header = await readFile(new URL('../../../workflows/_shared/step-header.md', import.meta.url), 'utf8');
+  const lines = header.split('\n').map(line => line.trim());
+  const start = lines.find(line => line.startsWith('bash -mc '));
+  const wait = lines.find(line => line.startsWith('for i in $(seq 180);'));
+  assert.ok(start, 'the checklist has a start command');
+  assert.ok(wait, 'the checklist has a wait command');
+  const marker = 'long-check-finished';
+  const dirs: string[] = [];
+  t.after(async () => {
+    for (const dir of dirs) {
+      const pid = Number((await readFile(join(dir, 'long.pid'), 'utf8').catch(() => '')).trim());
+      if (pid) {
+        try { process.kill(-pid, 'SIGKILL'); } catch {}
+        try { process.kill(pid, 'SIGKILL'); } catch {}
+      }
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+  for (const shell of ['bash', 'sh']) {
+    const tmp = await mkdtemp(join(tmpdir(), `step-header-${shell}-`));
+    dirs.push(tmp);
+    await writeFile(join(tmp, 'long.sh'), `echo $$ > "$TMPDIR/long.pid"
+    i=0
+    while [ ! -f "$TMPDIR/go" ] && [ "$i" -lt 600 ]; do i=$((i + 1)); sleep 0.1; done
+    [ -f "$TMPDIR/go" ] || exit 4
+    echo '${marker}'
+    exit 3
+    `.replace(/^    /gm, ''));
+    const env = { ...process.env, TMPDIR: tmp };
+    const before = Date.now();
+    const started: SpawnSyncReturns<string> = spawnSync(shell, ['-c', start!], { env, encoding: 'utf8', timeout: 5_000 });
+    const elapsed = Date.now() - before;
+    assert.equal(started.error, undefined, `${shell}: the start call returned: ${started.error?.message ?? ''}`);
+    assert.equal(started.status, 0, `${shell}: the start call succeeded\n${started.stderr}`);
+    assert.ok(elapsed < 5_000, `${shell}: the start call returned promptly (${elapsed} ms)`);
+    const early = await readFile(join(tmp, 'long.out'), 'utf8').catch(() => '');
+    assert.ok(!early.includes('退出码'), `${shell}: the job is still waiting when the start call returns:\n${early}`);
+    await writeFile(join(tmp, 'go'), 'go\n');
+    const waited: SpawnSyncReturns<string> = spawnSync(shell, ['-c', wait!], { env, encoding: 'utf8', timeout: 30_000 });
+    assert.equal(waited.error, undefined, `${shell}: the wait call returned: ${waited.error?.message ?? ''}`);
+    assert.equal(waited.status, 0, `${shell}: the wait call succeeded\n${waited.stderr}`);
+    assert.ok(waited.stdout.includes(marker), `${shell}: the wait call reads what the job printed:\n${waited.stdout}`);
+    assert.ok(waited.stdout.includes('退出码 3'), `${shell}: the wait call reads the exit code:\n${waited.stdout}`);
   }
 });

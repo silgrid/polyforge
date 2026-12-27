@@ -13,7 +13,7 @@
 
 ## 执行与交接
 
-在发布仓只按项目规程前台执行一次，票上明确指定的版本增量才原样传入，否则省去。共享 AIHub 先于 Bundle；内置 AIHub 随 Bundle。不要跳检查、强制覆盖或自行拆开步骤。
+在发布仓只按项目规程执行一次，票上明确指定的版本增量才原样传入，否则省去。共享 AIHub 先于 Bundle；内置 AIHub 随 Bundle。不要跳检查、强制覆盖或自行拆开步骤。
 
 ```sh
 pf step run --heavy --label release --expect pass -- .polyforge/release.sh [增量] --pins ../../artifacts/release-pins.json

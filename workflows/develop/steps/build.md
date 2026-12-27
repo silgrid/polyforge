@@ -22,7 +22,7 @@
 1. 依赖已满足的单元同时开工。每个单元每个仓建一个 worktree：
    `git -C repos/<仓> worktree add <胶囊绝对路径>/repos/.units/<单元>/<仓> -b <票分支>-<单元> <起点>`。
    没有依赖的从票的起点拉；有依赖的，等依赖合入票分支后，从票分支当前提交拉。
-2. 有 subagent 就一个单元派一个，一次派齐，能后台跑就后台跑；没有就自己依次做。给每个 subagent：单元的计划、worktree 路径、本文「一个单元一对红绿」、review 的地址和送审信写法。它只在自己的 worktree 里改和提交，不碰 `repos/<仓>`，不碰别人的目录。
+2. 有 subagent 就一个单元派一个，一次派齐，能后台跑就后台跑；没有就自己依次做。给每个 subagent：单元的计划、worktree 路径、本文「一个单元一对红绿」、速查里长命令的跑法、review 的地址和送审信写法。它只在自己的 worktree 里改和提交，不碰 `repos/<仓>`，不碰别人的目录。
 3. 单元做完，**由做它的人立即给 review 发信**，不等同批其他单元。地址取自本说明的地址簿：
 
    ```text
@@ -61,7 +61,7 @@ pf step run --heavy --label unit-green --unit u1 --expect pass -- npm test
 
 1. 复核每项验收、已定、退回项、联动和实际 diff。记录测试的每一处删除或放宽，有损保证先问人。注释按仓规，无临时出口。
 2. 写 `artifacts/build/change-analysis.json`：列改动路径、未覆盖路径及风险、已选检查和只增不减的 `tests`。每项补充测试给唯一 id、repo、file、文件内真实 marker、why、argv 字符串数组和可选仓内 cwd，附本次通过的证据。默认 `supplement_limit` 为 10；不为达限截断必需检查。
-3. 快检：每个改动仓执行 `pf step plan --tier fast --repo <仓>`、`pf step plan --check-carries`，按计划 cwd 逐条 `pf step run --label fast --expect pass -- <原 argv>`。再用 `pf step plan --tier light` 核对并运行范围检查、相关单元与补充项。计划列出的镜像构建和容器命令也照跑，重活加 `--heavy`；先核对依赖和选定环境，不能少跑、过滤失败或暗降档位。在最终 head 上跑，不能用单元里的结果代替。
+3. 快检：每个改动仓执行 `pf step plan --tier fast --repo <仓>`、`pf step plan --check-carries`，按计划 cwd 逐条 `pf step run --label fast --expect pass -- <原 argv>`。再用 `pf step plan --tier light` 核对并运行范围检查、相关单元与补充项。计划列出的镜像构建和容器命令也照跑，重活加 `--heavy`；先核对依赖和选定环境，不能少跑、过滤失败或暗降档位。在最终 head 上跑，不能用单元里的结果代替。可能超过 10 分钟的（范围检查、镜像构建、全套测试）按速查放后台跑，每条单独起，不串在一次调用里。
 4. 发现问题就修，在新提交上重验。合入后新加的改动写进 `units.json`，终审会看。
 5. 交接写清：各仓 head 和干净状态、每个单元的提交与审核结果、没审过的单元、证据号、没跑的检查、风险、需要过目的材料。用 `pf step handoff --status done --body @文件`；未达到条件用 `fail`，需要裁定用 `ask`。不自行批准红灯，不推分支。
 
