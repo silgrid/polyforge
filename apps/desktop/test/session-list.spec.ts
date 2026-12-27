@@ -21,13 +21,16 @@ const sessionPatches = (page: Page) => {
   return seen;
 };
 
+/** `backgrounds`: what the page's stream says each session holds, nothing by default; undefined: the page is not told. */
 async function start(page: Page, request: APIRequestContext, options: Record<string, unknown> = {}) {
-  expect((await request.post('/__fixture/reset', { data: options })).ok()).toBe(true);
+  expect((await request.post('/__fixture/reset', { data: { backgrounds: [], ...options } })).ok()).toBe(true);
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密钥').fill('fixture-secret');
+  const told = page.waitForResponse(response => new URL(response.url()).pathname === '/api/stream');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await told;
 }
 
 /** Opens a row's 「⋯」 (shown on hover) and picks `choice`. */
@@ -232,7 +235,7 @@ test('a delete that finishes after its confirmation closed (Esc, owner 12-03) re
   await expect(row(page, 'Claude 历史 Claude Code')).toBeVisible();
 });
 
-test('a running session shows a spinner before its title and cannot be archived, only renamed or deleted; its new messages show a green dot until viewed', async ({ page, request }) => {
+test('a running session shows a spinner before its title and can be renamed, archived or deleted; its new messages show a green dot until viewed', async ({ page, request }) => {
   await page.clock.install();
   await start(page, request);
   const patches = sessionPatches(page);
@@ -245,10 +248,9 @@ test('a running session shows a spinner before its title and cannot be archived,
   await expect(claude.locator('[data-activity="running"]')).toBeVisible({ timeout: 12_000 });
   await expect(row(page, 'Claude 历史 Claude Code')).toHaveAccessibleDescription('2小时前 · 2 条消息 · Claude Code · 运行中');
   const options = await menu(page, 'Claude 历史');
-  await expect(options.getByRole('menuitem', { name: '归档', exact: true })).toBeDisabled();
+  await expect(options.getByRole('menuitem', { name: '归档', exact: true })).toBeEnabled();
   await expect(options.getByRole('menuitem', { name: '删除', exact: true })).toBeEnabled();
   await expect(options.getByRole('menuitem', { name: '重命名', exact: true })).toBeEnabled();
-  await expect(options).toContainText('会话运行中，停止后才能归档。');
   await page.keyboard.press('Escape');
 
   // The run ends with a reply nobody has seen: a green dot, and the time line moves to it and counts it.
@@ -339,6 +341,56 @@ test('deleting a running session says it will be stopped first; confirming stops
   await page.reload();
   await expect(row(page, 'Claude 历史 Claude Code')).toBeVisible();
   await expect(row(page, 'Pi 历史 Pi')).toHaveCount(0);
+});
+
+test('archiving a running session says what it stops first; confirming archives it, a refusal stays in the dialog', async ({ page, request }) => {
+  await start(page, request);
+  const patches = sessionPatches(page);
+  await row(page, 'Pi 历史 Pi').click();
+  expect((await request.post('/__fixture/emit', { data: { id: 'seed-pi', event: { type: 'agent_start' } } })).ok()).toBe(true);
+  await expect(item(page, 'Pi 历史 Pi').locator('[data-activity="running"]')).toBeVisible({ timeout: 20_000 });
+  await menu(page, 'Pi 历史', '归档');
+  const confirm = page.getByRole('dialog', { name: '归档会话？' });
+  await expect(confirm).toContainText('归档「Pi 历史」会停掉：正在跑的这一轮。');
+  await expect(confirm).not.toContainText('定时任务');
+  await confirm.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(confirm).toHaveCount(0);
+
+  // Waiting for an answer is a turn under way too.
+  expect((await request.post('/__fixture/dialog', { data: { id: 'seed-pi', dialog: { id: 'ask-1', method: 'confirm', title: '继续？', message: '继续吗' } } })).ok()).toBe(true);
+  await expect(item(page, 'Pi 历史 Pi').locator('[data-activity="awaiting"]')).toBeVisible({ timeout: 20_000 });
+  await menu(page, 'Pi 历史', '归档');
+  await expect(confirm).toContainText('归档「Pi 历史」会停掉：正在跑的这一轮、待答的提问。');
+  expect(patches.filter(patch => 'archived' in (patch.body as object))).toEqual([]);
+
+  // What the host refuses is said in the dialog, and the session stays listed.
+  const refused = '会话没能在 10 秒内停止，未归档。';
+  await page.route('**/api/sessions/seed-pi', route => route.request().method() === 'PATCH'
+    ? route.fulfill({ status: 409, json: { error: refused, ok: false, outcome: 'refused' } }) : route.fallback());
+  await confirm.getByRole('button', { name: '归档', exact: true }).click();
+  await expect(confirm).toContainText(refused);
+  await expect(row(page, 'Pi 历史 Pi')).toHaveCount(1);
+  await page.unroute('**/api/sessions/seed-pi');
+
+  await confirm.getByRole('button', { name: '归档', exact: true }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(row(page, 'Pi 历史 Pi')).toHaveCount(0);
+  await expect(rail(page).getByRole('button', { name: '已归档 1', exact: true })).toBeVisible();
+  // Its open tab stays, read only.
+  await expect(selected(page).getByText('已归档会话不可发送消息。')).toBeVisible();
+});
+
+test('archiving asks also when the page does not know what the session holds', async ({ page, request }) => {
+  await start(page, request, { backgrounds: undefined });
+  const patches = sessionPatches(page);
+  await menu(page, 'Pi 历史', '归档');
+  const confirm = page.getByRole('dialog', { name: '归档会话？' });
+  await expect(confirm).toContainText('归档「Pi 历史」会停掉它还在跑的东西，定时任务也会停。');
+  await expect(confirm).toContainText('取消归档后再发一句话，循环的定时任务会接着跑。');
+  await confirm.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(row(page, 'Pi 历史 Pi')).toBeVisible();
+  expect(patches).toEqual([]);
 });
 
 test('a session is made public to teammates, and not any more, in its menu', async ({ page, request }) => {

@@ -2181,6 +2181,8 @@ test('agent index: what a session was given asks again after a new letter, once 
   await rail(page).locator('.shell-session-item').filter({ has: summary }).hover();
   await summary.click();
   await rail(page).getByRole('menuitem', { name: '归档', exact: true }).click();
+  // This host does not say what its sessions hold, so archiving asks.
+  await page.getByRole('dialog', { name: '归档会话？' }).getByRole('button', { name: '归档', exact: true }).click();
   await asksAgain();
 });
 
