@@ -18,6 +18,7 @@ export type Decision = {
   why: string;
   evidence?: string[];
   perOwner?: string;
+  released?: true;
 };
 export type StepStarted = { kind: 'step.started'; step: string; session: string; model?: string };
 export type StepEnded = {
@@ -117,9 +118,11 @@ export function project(wi: string, previous: Run | undefined, entry: LedgerEntr
           if (!run.lane.header.steps.some(s => s.id === change.target)) throw new Error('Unknown target');
           if (change.action === 'rework') {
             if (run.rework >= (run.lane.header.max_rework ?? 2)) {
-              run.status = 'needs_owner';
-              run.awaiting = 'owner';
-              break;
+              if (!change.released) {
+                run.status = 'needs_owner';
+                run.awaiting = 'owner';
+                break;
+              }
             }
             run.rework++;
           }

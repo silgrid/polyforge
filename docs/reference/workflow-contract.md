@@ -24,7 +24,7 @@ lane's version and of a host Bundle's release number.
 | `lane` | yes | Directory name. Nonempty; no slash or backslash, no initial dot or underscore. `session` is reserved: it marks a work item the main session works, which no workflow runs. |
 | `summary` | yes | Nonempty string describing the goal. |
 | `steps` | yes | Nonempty list of step mappings in main-path order. |
-| `max_rework` | no | Nonnegative integer, default `2`. When the allowance is spent another counted return parks the item for the owner. |
+| `max_rework` | no | Nonnegative integer, default `2`. When the allowance is spent another counted return parks the item for the owner unless the decision cites the owner's permission (`--per-owner`). |
 | `acceptance` | no | `required` by default. `none` removes the acceptance and plan-review requirement, as for an integration batch. |
 | `exclusive` | no | Boolean. `true` limits the lane to one item at a time in a project. A second one is claimed but does not start (「没跑起来」); click 「重试」 on its card when the first has ended. |
 | `branch` | no | Child branch template, e.g. `epic/{seq}`. |
@@ -217,7 +217,8 @@ the outstanding question. A leading block delimited by `---` may supply
 one `key: value` per line, e.g. `verdict: redo`; keys are unique and values
 nonempty. The tool stamps and appends the handoff (`handoffs.jsonl`,
 `handoff.md`). Use the [handoff outline](../../workflows/_shared/handoff.md)
-and the [step checklist](../../workflows/_shared/step-header.md). The agent
+and the [step checklist](../../workflows/_shared/step-header.md). Every
+step's opening carries that checklist. The agent
 does not choose the next step. An ended session
 without a handoff is not success. Only the step the ticket butler formally dispatches can hand
 off; a woken step's reply is not a conclusion, and its handoff is refused until promotion.
@@ -283,7 +284,8 @@ Record one decision with `pf run decide <wi> --expect <step>@<round>
 decision that cites none automatically references the step's latest
 recorded evidence. A stale expectation is refused: reread before acting.
 Only `--rework` spends the rework allowance; when it is exceeded the run
-becomes `needs_owner`. Decisions go in the ledger and on the work item;
+becomes `needs_owner` unless the decision cites the owner's permission
+(`--per-owner`). Decisions go in the ledger and on the work item;
 retry pending comments after a disconnect.
 
 `--park` requires `--question TEXT` and sends that question to the

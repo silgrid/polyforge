@@ -2,7 +2,7 @@
 
 先读仓规、`handoff.md` 和本次核验结论。只从 `artifacts/verified-version.json` 取版本 V 和提交 C，逐项与 `artifacts/release-record.json` 对照。未获部署授权、无有效核验或两者不符立即停止。不得访问凭据内容。
 
-逐仓确认 `.polyforge/deploy.sh` 的归属。没有规程就报告 none；多个候选全部列出并停止，不自选。执行前核实目标和当前实际服务版本，中断重入也先查状态。获取标签，在干净的 C 上按项目规程前台运行一次，把两处版本替换为同一 V：
+逐仓确认 `.polyforge/deploy.sh` 的归属。没有规程就报告 none；多个候选全部列出并停止，不自选。执行前核实目标和当前实际服务版本，中断重入也先查状态。获取标签，在干净的 C 上按项目规程运行一次，把两处版本替换为同一 V：
 
 ```sh
 pf step run --heavy --label deploy --expect pass -- .polyforge/deploy.sh <V> --confirm <V>

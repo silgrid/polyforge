@@ -277,7 +277,7 @@ names, `bug` for any other).
 
 A return to earlier work. The butler records a counted return with
 `pf run decide --rework` and names the missing evidence or correction.
-When `max_rework` is exhausted, the guard parks the next counted return.
+When `max_rework` is exhausted, the guard parks the next counted return unless the decision cites the owner's permission (`--per-owner`).
 A refused `--done` is not a return: nothing is recorded, and the butler
 supplies what is missing and decides again.
 Retrying a transient error or syncing after the base moves can instead

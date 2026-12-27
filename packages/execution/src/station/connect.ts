@@ -211,7 +211,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     if ((record.settings_rev ?? 0) === 0 && pending) return merge(importedProjectSettings(pending));
     return merge(record.settings);
   };
-  const { lanes, handbook } = workflow({ factory: cfg.workflowsDir, custom: customWorkflowsDir(cfg.hostDataDir),
+  const { lanes, handbook, stepHeader } = workflow({ factory: cfg.workflowsDir, custom: customWorkflowsDir(cfg.hostDataDir),
     registry: laneRegistry(client), sessions: laneSessionPort(sessions) });
   const manual = new SessionClaims({ dataDir: cfg.dataDir, hub: client, machineID: () => machine, log });
   const controller = new AbortController();
@@ -400,7 +400,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     if (run.status === 'done' || run.status === 'fail') void projects.rowFor(run.lane.project)?.driver.refresh();
   }
   const tools = runTools({ root, hub, guard, sessions, mailbox, snapshot: claims.snapshot, pin: claims.pin,
-    log,
+    log, inject: () => stepHeader(),
     memberFailed: failure => { bus.publish(topics.run(hub, failure.wi), 'member.failed', failure); },
     workspaceOf: project => { try { return workspace(project); } catch { return undefined; } },
     sessionHarness: id => sessions.store.sessions.get(id)?.harness,
