@@ -48,17 +48,19 @@ async function station(t: { after(fn: () => Promise<void>): void }, server = 'ht
 }
 
 /** A process that sends one request, by default for the gate, and keeps its connection. */
-function caller(socket: string, command: string, path = '/ops/exclusive', body = JSON.stringify({ command })) {
-  return spawn(process.execPath, ['-e', 'const c = require("node:net").connect(process.argv[1]); c.write(process.argv[2]); c.resume(); setInterval(() => {}, 1000)',
+function caller(t: { after(fn: () => unknown): void }, socket: string, command: string, path = '/ops/exclusive', body = JSON.stringify({ command })) {
+  const child = spawn(process.execPath, ['-e', 'const c = require("node:net").connect(process.argv[1]); c.write(process.argv[2]); c.resume(); setInterval(() => {}, 1000)',
     socket, `POST ${path} HTTP/1.1\r\nHost: daemon\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n${body}`], { stdio: 'ignore' });
+  t.after(() => child.kill('SIGKILL'));
+  return child;
 }
 
 test('a killed caller gives the gate back, granted or still waiting, and status names each', T, async t => {
   const { gate, socket, until, status } = await station(t);
   assert.equal((await status()).test_gate, undefined);
-  const first = caller(socket, 'bash tools/gate/run.sh');
+  const first = caller(t, socket, 'bash tools/gate/run.sh');
   await until([1, 0]);
-  const second = caller(socket, 'second');
+  const second = caller(t, socket, 'second');
   await until([1, 1]);
   const shared = gate.acquire('step', { who: 'p#1 build', command: 'npm test', exclusive: false, wi: 'wi_1' });
   await until([1, 2]);
@@ -85,10 +87,7 @@ test('the gate is the owner\'s alone, and a call without a command is refused', 
 
 test('a station that shuts down ends the holding connection and the waiting ones', T, async t => {
   const { engine, socket, until } = await station(t);
-  for (const command of ['first', 'second']) {
-    const child = caller(socket, command);
-    t.after(async () => { child.kill('SIGKILL'); });
-  }
+  for (const command of ['first', 'second']) caller(t, socket, command);
   await until([1, 1]);
   await engine.shutdown('restart');
   await until([0, 0]);
@@ -131,7 +130,7 @@ test('a sync that queues for the landing lock finishes though its caller is gone
   const { guard } = services.hub('default');
   await guard.open('wi_1', { project: 'p', slug: 'p#1', header: { lane: 'demo', steps: [{ id: 'align', run: 'tool:sync' }] },
     repos: [{ name: 'r', dir: repo, branch: 'task', target: 'main', base: git(repo, 'rev-parse', 'HEAD') }] }, {});
-  const child = caller(socket, '', '/run/sync', '{"wi":"wi_1"}');
+  const child = caller(t, socket, '', '/run/sync', '{"wi":"wi_1"}');
   const until = async (what: string, holds: () => boolean) => {
     for (const stop = Date.now() + 20_000; !holds();) {
       assert.ok(Date.now() < stop, what);

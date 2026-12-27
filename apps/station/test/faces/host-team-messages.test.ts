@@ -129,7 +129,7 @@ async function fixture(t: TestContext, options: { unreadable?: boolean; pairs?: 
       case 'large': return ok({ hidden: 'x'.repeat(5 * 1024 * 1024) });
       case 'timeout': return new Promise(() => {});
       case 'wait':
-        while (!existsSync(join(root, reply.release))) await delay(10);
+        while (existsSync(root) && !existsSync(join(root, reply.release))) await delay(10);
         return ok(reply.body);
       default: return refusal('CORE-501', `fixture: no ${verb} reply`);
     }
@@ -910,7 +910,7 @@ test('a page that no longer waits for an image ends its read at the AIHub', asyn
   let ended: AbortSignal | undefined;
   t.mock.method(AihubClient.prototype, 'getMessageImage', (_message: string, _image: string, options?: { signal?: AbortSignal }) => {
     ended = options?.signal;
-    return new Promise(() => {});
+    return new Promise((_, reject) => ended!.addEventListener('abort', () => reject(ended!.reason)));
   });
   const read = f.raw(at(`${imagesApi}/img_aaaaaaaaaaa1`), { signal: client.signal });
   const deadline = Date.now() + 20_000;

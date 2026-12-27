@@ -1045,7 +1045,8 @@ test('an AIHub whose letter route is gone is named too old, not by its 404', asy
 test('the page waits three seconds for a silent AIHub and lists the rest; a command waits its ten', { timeout: 30_000 }, async t => {
   const hub = new FakeAihub(), one = host(t, { sessions: { [A]: {}, [C]: {} }, answerMs: 10_000 });
   hub.machines.set('m-one', 'usr_1');
-  const line = hub.line('m-one'), silent = () => new Promise<never>(() => {});
+  const line = hub.line('m-one'), gone = Promise.withResolvers<never>(), silent = () => gone.promise;
+  t.after(() => gone.reject(new Error('the test is over')));
   one.office.attach('red', { ...line, client: { ...line.client, agentConversations: silent, listAgents: silent } });
   await one.mailbox.local(agent(A)).send({ to: `agent:${C}@localhost`, text: '本机的' });
   let command = 'waits';

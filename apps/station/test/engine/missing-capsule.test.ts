@@ -203,9 +203,9 @@ async function claimedWithLetter(t: TestContext, opens = false) {
   try {
     const started = station.services.hub('default').tools.call(user, '/run/start', { wi });
     await (opens ? started : assert.rejects(started));
+    assert.ok(existsSync(join(host.index, '.claims', wi)));
   }
   catch (error) { await station.close(); throw error; }
-  assert.ok(existsSync(join(host.index, '.claims', wi)));
   return { ...host, wi, station };
 }
 

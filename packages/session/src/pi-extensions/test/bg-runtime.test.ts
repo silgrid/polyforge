@@ -37,6 +37,7 @@ async function setup(t: Context, overrides: Parameters<typeof registerBgTasks>[1
   const root = await mkdtemp(join(tmpdir(), 'pf-bg-runtime-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const fake = fakePi();
+  t.after(() => { fake.idle = true; });
   const supervisor = fakeSupervisor();
   const tasks = registerBgTasks(fake.pi, { root, spawnTask: supervisor.spawnTask, wakePollMs: 10, ...overrides });
   const ctx = fake.ctx('session-1', root);
@@ -233,6 +234,7 @@ test('session_shutdown stops every running task with a real wrapper, writes stop
   const fake = fakePi();
   registerBgTasks(fake.pi, { root, wakePollMs: 10 });
   const ctx = fake.ctx('session-1', root);
+  t.after(() => fake.emit('session_shutdown', ctx));
   await fake.emit('session_start', ctx);
   const result = await fake.tools.get('bg_run')!.execute('c', { command: 'sleep 300 & sleep 300' }, undefined, undefined, ctx);
   const task = (result.details as any).task;

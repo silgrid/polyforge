@@ -211,7 +211,7 @@ test('deploy: a failing health check fails the run; --commit deploys that commit
 });
 
 test('deploy: one environment deploys once at a time on a host', T, async () => {
-  const w = world({ '.polyforge/envs/dev.json': decl({ deploy: { run: 'while [ ! -f "$OUT_DIR/go" ]; do sleep 0.05; done', timeout_minutes: 1 } }) });
+  const w = world({ '.polyforge/envs/dev.json': decl({ deploy: { run: 'while [ -d "$OUT_DIR" ] && [ ! -f "$OUT_DIR/go" ]; do sleep 0.05; done', timeout_minutes: 1 } }) });
   try {
     await configured(w);
     const first = deployEnv(w.c, { project: 'p', env: 'dev', commit: '', wi: '' });

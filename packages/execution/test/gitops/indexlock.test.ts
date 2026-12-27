@@ -16,7 +16,7 @@
 // through conformance/go/d3bgitxval until the Go pf was deleted; a TS-written
 // chain git state is not frozen, so the continuation is the TS side's.)
 
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -28,7 +28,7 @@ import { clearIndexLocks, commitPush, type Opts } from '../../src/gitops/index.t
 const staleLockAgeMs = 10 * 60 * 1000;
 
 /** killMidCommit runs a capsule `git commit -a` whose pre-commit hook blocks, SIGKILLs its process group while it holds index.lock, and answers the lock path. */
-async function killMidCommit(o: Opts, hooks: string): Promise<string> {
+async function killMidCommit(t: TestContext, o: Opts, hooks: string): Promise<string> {
   const marker = path.join(hooks, 'entered');
   fs.mkdirSync(hooks, { recursive: true });
   fs.writeFileSync(path.join(hooks, 'pre-commit'), `#!/bin/sh\n: > ${JSON.stringify(marker)}\nexec sleep 120\n`, { mode: 0o755 });
@@ -40,6 +40,7 @@ async function killMidCommit(o: Opts, hooks: string): Promise<string> {
     detached: true,
     stdio: 'ignore',
   });
+  t.after(() => { if (child.signalCode === null) process.kill(-child.pid!, 'SIGKILL'); });
   const exited = new Promise<NodeJS.Signals | null>((resolve) => child.on('exit', (_code, sig) => resolve(sig)));
   const deadline = Date.now() + 30_000;
   while (!fs.existsSync(marker)) {
@@ -64,7 +65,7 @@ test('publishing preserves a fresh index.lock after kill -9 and retries successf
   assert.equal(first.err, null);
 
   writeDirty(o, 'execution.json', '{"v":2}\n');
-  const lock = await killMidCommit(o, path.join(base, 'hooks'));
+  const lock = await killMidCommit(t, o, path.join(base, 'hooks'));
 
   // young: the publish never deletes a lock a live git could hold
   const young = await commitPush(null, o, 'observe: v2');
@@ -92,7 +93,7 @@ test('after reaping the writer, clearing a fresh index.lock allows publishing to
   assert.equal((await commitPush(null, o, 'observe: v1')).err, null);
 
   writeDirty(o, 'execution.json', '{"v":2}\n');
-  const lock = await killMidCommit(o, path.join(base, 'hooks'));
+  const lock = await killMidCommit(t, o, path.join(base, 'hooks'));
   // the step processes are reaped: every index.lock of the work item goes, whatever its age
   assert.deepEqual(await clearIndexLocks(o.workItemID, o.gitDir, o.capsuleDir), [lock]);
   const r = await commitPush(null, o, 'observe: v2');

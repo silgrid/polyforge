@@ -18,6 +18,7 @@ import { workflow } from '@polyforge/workflow';
 import { projectDrivers, ticketStarts } from '@polyforge/execution';
 import { stationServices } from '../../src/services.ts';
 import { createStation } from '../../src/station.ts';
+import { eventually } from '../../../../test/fixtures/teardown.ts';
 
 const manuals = ['通用手册', '票管家手册', '票管家专属手册'];
 const lane = { project: 'demo', header: { lane: 'lane', steps: [{ id: 'work', run: 'session', brief: 'work.md' }] } };
@@ -1154,7 +1155,7 @@ for (const how of ['is restarted', 'exits'] as const) {
     assert.equal(sent.state, 'pending');
     // An exited butler takes it on its return, a restarted one at the minute's recovery.
     if (how === 'is restarted') await station.mailbox.recover();
-    await t.waitFor(async () => assert.equal((await user.status(sent.id)).state, 'delivered'), { timeout: 10_000 });
+    await eventually(async () => assert.equal((await user.status(sent.id)).state, 'delivered'), 10_000);
     assert.equal(prompts.filter(text => text.includes('THE LETTER')).length, 1);
   });
 }

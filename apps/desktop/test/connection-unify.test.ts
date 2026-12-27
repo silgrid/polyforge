@@ -3,14 +3,16 @@
 // running out, a proxy that could not reach the host) reports to it and tells the place that read to say nothing
 // (connectionLost); a refusal the host answered, a lost login and a write whose outcome is unknown stay in place.
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { afterEach } from 'node:test';
 import { ConnectionStatus } from '@polyforge/ui/kit/browser';
 import { CommandOutcomeUnknown, HostUnavailable, WriteRefused } from '@polyforge/contract';
 import type { Connection } from '@polyforge/contract';
 import { TimedOut } from '@polyforge/contract';
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import { Workstation } from '@polyforge/ui/session/connection';
-import { connectionLost, HostError, hostJsonFrom, hostText, placeError } from '@polyforge/ui/kit/browser';
+import { connectionLost, HostError, hostJsonFrom, hostText, placeError, requestAnswered } from '@polyforge/ui/kit/browser';
+
+afterEach(requestAnswered);
 
 type Init = RequestInit & { timeoutMs?: number };
 const failure = async (promise: Promise<unknown>) => {

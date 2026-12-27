@@ -46,7 +46,7 @@ test('changed', () => { if (!${value}) throw Error(); ${ran('unit-changed', '../
     'apps/desktop/playwright.config.ts': `export default { testDir: './test' };\n`,
     'apps/desktop/package.json': '{}',
     'apps/desktop/test/page.spec.ts': spec(1),
-    'packages/a/package.json': JSON.stringify({ scripts: { 'test:unit': 'node --conditions=source --test --test-force-exit "test/**/*.test.ts"' } }),
+    'packages/a/package.json': JSON.stringify({ scripts: { 'test:unit': 'node --conditions=source --test "test/**/*.test.ts"' } }),
     'packages/a/test/a.test.ts': unit(1),
   });
   change({ 'apps/desktop/test/page.spec.ts': spec(2), 'packages/a/test/a.test.ts': unit(2) });

@@ -123,9 +123,10 @@ for (const harness of ['pi', 'claude'] as const) {
       assert.equal(service.hosts.has(id), false);
     } finally { service.stop(principal, { id }); }
     const resumed = next();
-    assert.deepEqual((await resumed.resume(principal, { id, profile: butlerProfile })).butler, butler);
-    try { await resumed.turn(principal, { id, text: 'continue' }); }
-    finally { resumed.stop(principal, { id }); }
+    try {
+      assert.deepEqual((await resumed.resume(principal, { id, profile: butlerProfile })).butler, butler);
+      await resumed.turn(principal, { id, text: 'continue' });
+    } finally { resumed.stop(principal, { id }); }
     const fresh = await resumed.start(principal, { harness, cwd, butler: { ...butler, generation: 2 }, profile: butlerProfile });
     resumed.stop(principal, fresh);
     assert.notEqual(fresh.id, id);

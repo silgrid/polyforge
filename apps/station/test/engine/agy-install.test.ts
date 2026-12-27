@@ -203,6 +203,7 @@ test('cancels a stalled download, cleans its scratch directory, and closing harn
   const installer = createAgyInstaller({ workspace, home, manifest,
     request: fakeFetch(bytes, { chunk: 8, hang: true }).request });
   const abort = new AbortController();
+  t.after(() => abort.abort());
   const pending = installer.install({ home, workspace, signal: abort.signal,
     progress: (received, total) => progress.push([received, total]) });
   for (const end = Date.now() + 3000; !progress.length && Date.now() < end;) await delay(10);

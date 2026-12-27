@@ -420,7 +420,7 @@ test('a dev server that hangs up while a 32 MB upload still arrives: the rest is
   const front = createServer((req, res) => void preview.serve(req, res, new URL(req.url!, 'http://front.test'), new URL('http://front.test')));
   front.listen(0, '127.0.0.1');
   await once(front, 'listening');
-  later(t, () => front.close());
+  later(t, () => { front.close(); front.closeAllConnections(); });
   for (const size of [64 * 1024, 4 * 1024 * 1024, 32 * 1024 * 1024]) {
     const reply = await send((front.address() as AddressInfo).port, 'POST', `/preview/${port}/up`, { host: 'front.test' }, Buffer.alloc(size, 1));
     assert.equal(reply.status, 502, String(size));

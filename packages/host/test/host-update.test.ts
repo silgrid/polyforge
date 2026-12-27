@@ -55,6 +55,7 @@ function fixture(t: TestContext, current = v1, platform = thisHost) {
   const line: { held?: PromiseWithResolvers<void>; down?: boolean } = {};
   const request = (async (url: string, init: RequestInit) => {
     asked.push(url);
+    init.signal!.throwIfAborted();
     if (line.down) throw new TypeError('fetch failed', { cause: Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }) });
     const bytes = files.get(url);
     if (!bytes) return new Response(null, { status: 404 });

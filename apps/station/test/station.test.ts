@@ -2082,6 +2082,7 @@ test('explicit resume preserves interrupted restart history and shares startup w
   t.after(() => gate.resolve());
   const second = fakeAdapter({ onStart: () => { starting.resolve(); return gate.promise; } });
   const two = await serve(t, config, second.adapter);
+  teardowns.get(t)!.push(() => gate.resolve());
   await two.api.authenticate(authorization);
   const cookie = await stationCookie(two.raw);
   const lease = async () => (await two.raw(`/api/agent/${id}/lease`, { method: 'POST', headers: { cookie } })).json();

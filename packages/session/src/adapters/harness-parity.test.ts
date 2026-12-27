@@ -337,6 +337,7 @@ test('parity (ACP): the test-injected fixture translates, answers permission and
   const exit = Promise.withResolvers<Error | undefined>();
   const runtime = await adapter.start({ id: randomUUID(), cwd, stateDir, access: undefined,
     onEvent: event => events.push(event), onExit: exit.resolve });
+  t.after(() => runtime.close());
   const idle = async () => { while (runtime.options!().busy) await pause(10); };
   const waitEvent = async (match: (event: Frame) => boolean) => {
     const deadline = Date.now() + 5000;

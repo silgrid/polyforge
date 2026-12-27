@@ -880,7 +880,7 @@ test('an operation begun before the app started is followed to its end, its proc
           writeFileSync(p.hostOp, interruptedOp({ ...currentOwner() }));
         }),
       }),
-      wait: () => new Promise(resolve => setTimeout(resolve, 5)),
+      wait: () => new Promise(resolve => { if (existsSync(paths.hostDir)) setTimeout(resolve, 5); }),
     });
     t.after(() => host.quit());
     await host.boot();
@@ -925,7 +925,7 @@ test('a resume clicked while the app still boots leaves one follower of the inte
       // The resumed hostop takes over the record with a live owner.
       writeFileSync(paths.hostOp, interruptedOp({ ...currentOwner(), kind: 'install', from: undefined, to: B, cmd }));
     },
-    wait: () => new Promise(resolve => setTimeout(resolve, 5)),
+    wait: () => new Promise(resolve => { if (existsSync(paths.hostDir)) setTimeout(resolve, 5); }),
   });
   t.after(() => host.quit());
   const booting = host.boot();
@@ -1032,7 +1032,7 @@ function stuckHost(t: TestContext, { offer, ends, record = {}, installed = true 
   const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
   const done = Promise.withResolvers<void>();
   // Real polls would be 2 s apart; a run that never ends must not starve the test's own timers.
-  const wait = () => new Promise<void>(resolve => setTimeout(resolve, 1));
+  const wait = () => new Promise<void>(resolve => { if (existsSync(paths.hostDir)) setTimeout(resolve, 1); });
   const host = darwinLocalHost({
     paths, platform: 'darwin', login,
     tray: { setMenu: items => menus.push(items), setToolTip() {} }, notify: () => done.resolve(), confirm: async () => true,
@@ -1182,7 +1182,12 @@ function updatingHost(t: TestContext, over: Partial<DarwinAppDeps> = {}) {
     ...over,
   });
   t.after(() => host.quit());
-  const until = (check: () => void | Promise<void>) => t.waitFor(check, { timeout: 20_000 });
+  // t.waitFor polls for good when its time runs out during an async check
+  const until = async (check: () => void | Promise<void>) => {
+    for (const end = Date.now() + 20_000; ; await new Promise(resolve => setTimeout(resolve, 50))) {
+      try { return await check(); } catch (error) { if (Date.now() > end) throw error; }
+    }
+  };
   return { paths, host, menus, launched, event, until, half: tar.length / 2,
     async push(from: number, to: number) {
       await until(() => assert.ok(body));

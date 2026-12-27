@@ -29,7 +29,7 @@ export function projectsHub(dir: string, world: World): FakeStation & { world: W
     if (fault?.timeout) return new Promise(() => {});
     if (fault?.garbage) return { text: '{not json' };
     if (fault?.stderr) return refuse('DAEMON-500', fault.stderr);
-    if (fault?.wait) while (!existsSync(join(dir, fault.wait))) await delay(10);
+    if (fault?.wait) while (existsSync(dir) && !existsSync(join(dir, fault.wait))) await delay(10);
     return answer();
   };
 
