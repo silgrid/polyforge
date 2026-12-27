@@ -37,8 +37,9 @@ class AlertPoller(
         fun recover(key: String)
     }
 
-    /** One read of every host. */
+    /** One read of every host; none while muted with nothing in the shade: there is nothing to post or take away. */
     suspend fun look() {
+        if (muted() && shade.shown().isEmpty()) return
         for (host in hosts().filter { !it.revoked }) {
             val cells = readHost(host) ?: continue
             val plan = AlertWatch.plan(host.id, host.name, cells, shade.shown(), muted())

@@ -168,10 +168,12 @@ private fun Scanner(onText: (String) -> Unit, onError: () -> Unit) {
     val owner = LocalLifecycleOwner.current
     val view = remember { BarcodeView(ctx).apply { decoderFactory = DefaultDecoderFactory(listOf(BarcodeFormat.QR_CODE)) } }
     DisposableEffect(owner) {
+        var last: String? = null
         val callback = BarcodeCallback { result ->
             val text = result.text ?: return@BarcodeCallback
-            // One result at a time: decoding resumes when the screen is shown again.
-            view.pause()
+            // Decoding goes on after a code that pairs nothing; the same code held in view counts once.
+            if (text == last) return@BarcodeCallback
+            last = text
             onText(text)
         }
         view.addStateListener(object : CameraPreview.StateListener {
