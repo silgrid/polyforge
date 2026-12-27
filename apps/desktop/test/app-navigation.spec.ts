@@ -317,7 +317,7 @@ test.describe(`on a ${screens[0].name}`, () => {
     await settings.getByRole('group', { name: '发送', exact: true }).getByRole('radio', { name: 'Ctrl / ⌘ + Enter', exact: true }).check();
     // Placeholders that never worked are gone (owner 2026-12-02, Q8 #1): no 通知 switch, no 账户 category.
     await expect(settings.getByRole('switch', { name: '接收权限与工单问题提醒' })).toHaveCount(0);
-    await expect(settings.getByRole('navigation', { name: '设置分类' }).getByRole('group')).toHaveCount(6);
+    await expect(settings.getByRole('navigation', { name: '设置分类' }).getByRole('group')).toHaveCount(5);
     await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
 
     const expectApplied = async () => {
