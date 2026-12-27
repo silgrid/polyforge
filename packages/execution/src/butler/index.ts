@@ -43,7 +43,7 @@ export interface ButlerTurn { hub: string; project: string; events: Wake[]; prom
 export interface TicketButlerOptions {
   hub: string; project: string; wi: string; root: string;
   bus: Pick<Bus, 'subscribe'>;
-  guard: Pick<Guard, 'list' | 'ledger' | 'members' | 'slots'> & Partial<Pick<Guard, 'view' | 'takeInterrupted'>>;
+  guard: Pick<Guard, 'list' | 'ledger' | 'members' | 'slots' | 'landing'> & Partial<Pick<Guard, 'view' | 'takeInterrupted'>>;
   /** Parks the run it was judged on, with its one question to the owner. */
   park(run: Run, why: string, question: string): Promise<unknown>;
   /** Resolve only when the session has finished this entire turn. */
@@ -374,7 +374,7 @@ export function ticketButler(options: TicketButlerOptions) {
       if (kind === 'run.opened') {
         if (!opened) wakeOpened(data);
       } else if (['step.handed_off', 'step.ended', 'step.overtime', 'step.stalled', 'step.model_wait',
-        'landing.lost', 'run.recovered', 'run.resumed', 'member.failed'].includes(kind) ||
+        'landing.lost', 'landing.granted', 'run.recovered', 'run.resumed', 'member.failed'].includes(kind) ||
         (kind === 'tool.done' && change.cause === 'station_restart')) {
         wake(['member.failed', 'step.overtime', 'step.stalled', 'step.model_wait'].includes(kind) ? wakeKey(kind, data) : `${kind}:${wi}`, { kind, wi, data });
       }
@@ -430,7 +430,8 @@ export function ticketButler(options: TicketButlerOptions) {
   /** The minute check: a run that waits on its idle butler with nothing under way wakes it once, then parks. */
   async function checkStuck() {
     // A paused host opens no step, so standing still says nothing; the count starts over when it goes on.
-    if (guard.slots.snapshot().paused) { stuckAt = undefined; return; }
+    // Nor does a run that queues for the landing lock: the grant wakes its butler.
+    if (guard.slots.snapshot().paused || guard.landing.queues(wi)) { stuckAt = undefined; return; }
     const run = current();
     if (stopped || !queue.idle || run?.status !== 'active' || run.awaiting !== 'butler' ||
         Object.values(guard.members(wi).woken).some(woken => woken.live)) return;

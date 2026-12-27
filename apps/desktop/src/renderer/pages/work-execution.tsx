@@ -3,7 +3,7 @@
 // ui-execution and ui-workspace allow no edge between them), so the pages receive render callbacks and the vocabulary.
 import { useMemo, useCallback } from 'react';
 import type { ReactNode } from 'react';
-import { LiveRun, readRun, type ButlerPending, type RunSettings, type RunSettingsTarget, type RunTicketButler, type WorkLabels } from '@polyforge/ui/execution';
+import { LiveRun, readRun, type ButlerPending, type RenderStep, type RunSettings, type RunSettingsTarget, type RunTicketButler, type WorkLabels } from '@polyforge/ui/execution';
 import { StepSettings, useStepSettingsRead } from '@polyforge/ui/workspace';
 import type { StepModels } from '@polyforge/ui/workspace';
 import { candidateLabel, dispatchClient, stepLabel, WorkStatus } from '@polyforge/ui';
@@ -51,7 +51,7 @@ export function WorkExecution({ item, models, phone, asks, onAnswered, renderSte
   phone: boolean;
   asks?: readonly ButlerPending[];
   onAnswered?: () => void;
-  renderStep: (session: string) => ReactNode;
+  renderStep: RenderStep;
   ticketButler?: RunTicketButler;
   labels?: WorkLabels;
   takingOver?: 'taking' | 'waiting';

@@ -17,7 +17,7 @@ import { customWorkflowsDir, laneRegistry, workflow } from '@polyforge/workflow'
 import { SessionClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, registeredWorkspacePaths, repoCloneDir } from '@polyforge/workspace';
 import { AnalysisFace, Guard, capsuleDir, contentFactsOf, gitops, newTaskManager, placeCapsule, productionSteps, pullRequests, quarantineCapsule,
-  returnedToDraft, runTools, type Members, type Run, type Slots, type Snapshot } from '../index.ts';
+  returnedToDraft, runTools, startsOf, type Members, type Run, type Slots, type Snapshot } from '../index.ts';
 import { laneClaims } from './laneclaim.ts';
 import { completeRun, dropRepos, wrapsUp } from './completion.ts';
 import { inboxLoop } from './watch.ts';
@@ -256,7 +256,15 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   const lost = (wi: string, project: string, reason?: string) => mailbox.expireTicket({ hub, project }, wi, reason).catch(error => log(errorText(error)));
   // The letters stay in the project's butler box, so a later run here still takes them.
   const neverOpened = '这张票在这台主机上没能开跑；它再在这里跑时，信会交给票管家';
-  const checks = revalidation({ root, guard, claims, log, verify: verifyHolder, lost });
+  /** Takes back the session of a run that goes on: AIHub refuses its pushes while the ticket is paused there. */
+  async function attach(wi: string) {
+    if (await mayAttach(wi)) await client.sessionAttach(wi, { work_item_id: wi, session_id: claims.sessionID(wi)!, machine_id: machine });
+  }
+  const checks = revalidation({ root, guard, claims, log, lost, async verify(wi, id) {
+    const holder = await verifyHolder(wi, id);
+    if (holder.matches && holder.status === 'paused') await guard.whileActive(wi, () => attach(wi));
+    return holder;
+  } });
   /** Lets go of a claim whose capsule cannot be used. Letters it took for a run that never opened here have no butler to wait for. */
   async function letGo(wi: string, opened: boolean) {
     const project = claims.projectOf(wi);
@@ -359,10 +367,8 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       claims.forget(run.wi);
       finishFailures.delete(run.wi);
     } else if (run.status === 'active') {
-      if (guard.ledger(run.wi).at(-1)?.change.kind === 'run.resumed') {
-        const holder = await verifyHolder(run.wi, id);
-        if (holder.status === 'paused') await client.sessionAttach(run.wi, { work_item_id: run.wi, session_id: id, machine_id: machine });
-      }
+      // Failing now, the next claim check does it.
+      if (guard.ledger(run.wi).at(-1)?.change.kind === 'run.resumed') await attach(run.wi).catch(error => log(`Session of ${run.wi}: ${errorText(error)}`));
       if (wrapsUp(run.step, (run.lane as Snapshot).header.steps)) await markWrapping(run.wi);
       if (run.step) await client.writeAttrs(run.wi, { key: 'current_step', value: { step: run.step, machine, since: new Date().toISOString() } })
         .catch(error => log(`Current step of ${run.wi}: ${errorText(error)}`));
@@ -688,7 +694,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       const model = session?.requested?.model;
       const started = run.session && guard.ledger(run.wi).findLast(({ change }) =>
         change.kind === 'step.started' && change.session === run.session)?.at;
-      return { wi: run.wi, state: active(run) ? 'running' : 'paused', step: run.step, round: run.round, harness: session?.harness, step_started_at: started,
+      return { wi: run.wi, state: active(run) ? 'running' : 'paused', step: run.step, round: startsOf(guard.ledger(run.wi), run.step), harness: session?.harness, step_started_at: started,
         model: model?.provider ? `${model.provider}/${model.id}` : model?.id, throttled: false };
     });
   }

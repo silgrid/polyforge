@@ -80,6 +80,7 @@
 
 .session-thread-slide {
   display: flex;
+  flex-direction: column;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -503,7 +504,7 @@
   /* At rest, on a phone (a touch tablet keeps its rows, as a computer), a row with no time takes no line (
      a phone writes a time only ten minutes or more after the message before), nor the message's gap above it; its
      buttons stay in the tab order, and a tap or the keyboard's focus shows the row, and the time, again. */
-  .conversation-pane[data-phone] .session-message:not([data-actions-shown], :focus-visible, :has(:focus-visible))
+  .app-shell[data-phone] .session-message:not([data-actions-shown], :focus-visible, :has(:focus-visible))
     > .session-message-actions:not(:has(> time, [data-active], [data-copied])) {
     height: 0;
     margin-block-start: -4px;

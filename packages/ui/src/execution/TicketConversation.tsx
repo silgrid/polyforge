@@ -10,7 +10,7 @@ import { RetryButton } from './RetryButton.tsx';
 import { readRun } from './run-client.ts';
 import { stepWord, type RunStepView } from './run-steps.ts';
 import { cardRef, cardTitle, moveInRow } from './RunCards.tsx';
-import { runEnded, useRunSteps, useTicketWords, type RunSettingsHook, type RunSnapshot, type RunTicketButler } from './RunView.tsx';
+import { runEnded, useRunSteps, useTicketWords, type RenderStep, type RunSettingsHook, type RunSnapshot, type RunTicketButler } from './RunView.tsx';
 import { TicketWordsContext } from '@polyforge/ui/session/pane';
 import { StepFlyout } from './StepFlyout.tsx';
 import { useAnswers, type Answers } from './useAnswers.ts';
@@ -20,7 +20,7 @@ import './ticket-conversation.css';
 
 type StepParts = {
   labels: WorkLabels; catalogs?: SettingsHarnessCatalogs; useSettings?: RunSettingsHook;
-  renderStep: (session: string) => ReactNode;
+  renderStep: RenderStep;
   phone: boolean;
   /** The panel the step's flyout stands beside. */
   panel: RefObject<HTMLElement | null>;

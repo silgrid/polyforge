@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { letterText, type LetterSender } from '@polyforge/contract';
-import { membersIn, readTicketInput, type TicketInput } from '@polyforge/ui/session/model';
+import { membersIn, readTicketInput, turnGiven, type TicketInput } from '@polyforge/ui/session/model';
 
 const review = '0faf1898-ea66-41bb-8a09-6fa48381bdee', butler = '1faf1898-ea66-41bb-8a09-6fa48381bdee';
 const book = `## 地址簿\n\n| 成员 | 地址 | 职责 |\n| --- | --- | --- |\n| review | agent:${review}@localhost | 审查代码 |\n| butler | agent:${butler}@localhost | 票管家 |`;
@@ -34,6 +34,18 @@ test('a step woken ahead of its turn is told when it is up', () => {
   const rows = read('正式轮次 5，当前步骤 build。\n\nwi_7x · build@0\n\n说明');
   assert.deepEqual(shown(rows), [['system', '系统 · 轮到这一步', '构建 · 第 2 轮']]);
   assert.match(rows[0]!.raw!, /说明$/);
+});
+
+test('the input that opens a round names the run\'s turn by the start of its text', () => {
+  const start = (text: string) => turnGiven(text.slice(0, 300));
+  assert.equal(start('wi_7x · build@5\n\n说明'), 5);
+  assert.equal(start(`Language: Simplified Chinese (zh-CN).\n\nwi_7x · build@17\n\n${'说明。'.repeat(200)}`), 17);
+  assert.equal(start('正式轮次 5，当前步骤 build。\n\nwi_7x · build@0\n\n说明'), 5);
+  // Cut within what the butler adds.
+  assert.equal(start(`正式轮次 17，当前步骤 build；管家附言：${'先看审查意见。'.repeat(60)}。\n\n说明`), 17);
+  assert.equal(start('还没正式轮到你，是 butler 的消息叫醒了你。\n\nLanguage: English.\n\nwi_7x · review@0\n\n说明'), 0);
+  for (const other of ['审查还要多久？', '跑一遍 wi_7x · build@5', letterText({ id: 'm-1', from: `session:${review}`, source: 'step' }, 'wi_7x · build@5'),
+    events({ kind: 'step.handed_off', data: { step: 'build', round: 5 } })]) assert.equal(start(other), undefined, other);
 });
 
 test('an event reads as a sentence, several as several, one the page does not know by its own name', () => {

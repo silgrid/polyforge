@@ -207,7 +207,7 @@ The station returns JSON for these tools.
 | `pf run evidence <wi> [--step ID] [--label LABEL] [--head HEAD]` | Read recorded evidence, optionally filtered. |
 | `pf run check <wi> <step>` | Check what the step owes against current repository heads. |
 | `pf run decide <wi> --expect STEP@ROUND --why TEXT ACTION` | Record one decision for that step and round. `--park` requires `--question TEXT`; `--done` is checked first (below). |
-| `pf run sync <wi> [--continue]` | Synchronize the working branches, or continue after resolving conflicts. |
+| `pf run sync <wi> [--continue]` | Synchronize the working branches, or continue after resolving conflicts. Answers `waiting` while another ticket has the landing lock. |
 | `pf run publish <wi>` / `pf run merge <wi> [--heads JSON]` | Publish or merge the specified work. |
 | `pf run wrap <wi>` | Write the wrap report and follow-ups; refuses while a step or tool is running, marks the item `wrapping` before writing follow-ups, and with no closing session takes the conclusion from `artifacts/wrap.md`. The ticket butler runs it before `--done`. |
 | `pf run stop <wi>` | Stop the current step and all awake member sessions for this ticket, for now. |

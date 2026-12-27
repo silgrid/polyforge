@@ -517,3 +517,60 @@ test('in a browser 18 heights of the keyboard render no message of a 480-message
   expect(seen).toEqual({ heights: 18, commits: 0, scrolls: 1 });
   await expect(field(page)).toBeInViewport();
 });
+
+test('the keyboard opens and closes while the history\'s foot says 连接中… @phone-390-only', async ({ page }) => {
+  await openSession(page, turns(60));
+  // A running session holds a watch for the drop to end.
+  await field(page).fill('继续');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(page.locator('.session-thread article[data-streaming]')).toContainText('流式');
+  // The send button took the focus; the keyboard slides the focused field's block.
+  await field(page).focus();
+  await page.waitForTimeout(700);
+  const note = page.locator('.shell-pull[data-edge="bottom"]');
+  const watch = /\/api\/stream\/[\w-]+\/watch$/;
+  const reached = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.route(watch, async route => {
+    if (!route.request().postDataJSON().session) return route.continue();
+    reached.resolve();
+    await release.promise;
+    await route.continue();
+  });
+  const foot = () => page.evaluate(() => {
+    const list = document.querySelector<HTMLElement>('.session-thread')!;
+    const line = document.querySelector<HTMLElement>('.shell-pull[data-edge="bottom"]')!;
+    const last = [...list.querySelectorAll<HTMLElement>('.session-message')].at(-1)!;
+    const l = list.getBoundingClientRect(), n = line.getBoundingClientRect(), r = last.getBoundingClientRect();
+    return { noteHeight: n.height, noteTop: n.top, threadBottom: l.bottom, lastBottom: r.bottom,
+      under: list.scrollHeight - list.scrollTop - list.clientHeight };
+  });
+  const whole = async () => {
+    const box = await foot();
+    expect(box.noteHeight, 'the 连接中… note is shown').toBeGreaterThan(0);
+    expect(box.threadBottom, 'the thread ends above the note').toBeLessThanOrEqual(box.noteTop + 1);
+    expect(box.lastBottom, 'the last row is wholly shown').toBeLessThanOrEqual(box.noteTop + 1);
+    expect(box.under, 'the thread is at its bottom').toBeLessThanOrEqual(1);
+    return box;
+  };
+  try {
+    expect((await page.request.post('/__fixture/drop', { data: { id: 'seed-pi' } })).ok()).toBe(true);
+    await reached.promise;
+    await expect(note).toHaveText('连接中…');
+    await expect.poll(async () => (await foot()).under).toBeLessThanOrEqual(1);
+    await whole();
+    const open = await slide(page, keyboard, session);
+    smooth(open, true);
+    together(open);
+    for (const at of [open.before, ...open.middle, open.after]) expect(at.under, 'at its bottom as the keyboard opens').toBeLessThanOrEqual(1);
+    await expect(note).toHaveText('连接中…');
+    await whole();
+    const close = await slide(page, 0, session);
+    smooth(close, false);
+    together(close);
+    for (const at of [close.start, ...close.middle, close.after]) expect(at.under, 'at its bottom as the keyboard closes').toBeLessThanOrEqual(1);
+    await expect(note).toHaveText('连接中…');
+    await whole();
+  } finally { release.resolve(); }
+  await expect(note).toBeHidden();
+});

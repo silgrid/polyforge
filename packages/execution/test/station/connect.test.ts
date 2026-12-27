@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createBus } from '@polyforge/events';
 import { TokenRegistry } from '@polyforge/identity';
-import { Slots, connect, type RunSummary } from '../../src/index.ts';
+import { Slots, connect, type Change, type RunSummary } from '../../src/index.ts';
+import { localRunFacts } from '../../src/station/card-facts.ts';
 import { inboxLoop } from '../../src/station/watch.ts';
 
 const T = { timeout: 30_000 };
@@ -68,7 +69,7 @@ async function connected(t: TestContext, client: object) {
     bus, sessions, slots: new Slots({ job: 1, task: 1, heavy: 1 }, bus), log: (line: string) => { logs.push(line); },
     mailbox: {
       async expireTicket() {}, async handOver() {}, async recover() {}, async poll() {}, async questions() { return []; },
-      ownerMessage: () => undefined,
+      ownerMessage: () => undefined, async answer() { return { id: 'a' }; },
       for: () => ({ async send(_from: string, to: string, { text }: { text: string }) { sent.push(`${to} ${text}`); return { id: 'm' }; } }),
     },
     sources: { submitted() {}, progress() {} },
@@ -100,6 +101,7 @@ async function connected(t: TestContext, client: object) {
     await mkdir(join(dataDir, 'capsules', '.claims'), { recursive: true });
     await writeFile(join(dataDir, 'capsules', '.claims', wi), JSON.stringify({ session: 'sess-1', project: 'demo' }));
     for (const dir of [join(root, 'remote', `${wi}.git`), join(dataDir, 'git', `${wi}.git`)]) execFileSync('git', ['init', '-q', '--bare', '-b', 'main', dir]);
+    for (const [key, value] of [['user.name', 'fixture'], ['user.email', 'fixture@example.invalid']]) execFileSync('git', ['config', '--file', join(dataDir, 'git', `${wi}.git`, 'config'), key!, value!]);
     return capsule;
   }
   return { root, connection, sent, logs, ticket };
@@ -187,7 +189,7 @@ async function closing(t: TestContext) {
     git(root, 'clone', '-q', source, repo);
     git(join(root, 'remote', `${wi}.git`), 'config', 'receive.shallowUpdate', 'true');
     const gitDir = join(root, 'data', 'git', `${wi}.git`);
-    for (const [key, value] of [['core.bare', 'false'], ['user.name', 'fixture'], ['user.email', 'fixture@example.invalid']]) git(gitDir, 'config', key!, value!);
+    git(gitDir, 'config', 'core.bare', 'false');
     await writeFile(join(capsule, '.git'), `gitdir: ${gitDir}\n`);
     await writeFile(join(capsule, '.gitignore'), '/repos/\n');
     await mkdir(join(capsule, 'lane'));
@@ -278,4 +280,99 @@ test('a summary that cannot be written holds back no stop', T, async t => {
     assert.equal(connection.claims.sessionID(wi), undefined);
     assert.ok(logs.includes(`Run summary of ${wi}: no summaries today`), wi);
   }
+});
+
+test("a run's live row counts the starts of its step, not the run's turns", T, async t => {
+  const { connection: { guard, activityRows } } = await connected(t, {});
+  const wi = 'wi1', started = { kind: 'step.started', step: 'build', session: 's1' } as const;
+  await guard.open(wi, { project: 'demo', repos: [], header: { lane: 'lane', steps: [{ id: 'build', run: 'session', brief: 'build.md' }] } } as never, {});
+  await guard.apply(wi, started);
+  await guard.apply(wi, { kind: 'step.handed_off', session: 's1' });
+  await guard.apply(wi, { kind: 'decision', action: 'next', target: 'build', why: 'again' }, guard.get(wi));
+  await guard.apply(wi, started);
+  assert.deepEqual(activityRows().map(({ step, round }) => [step, round]), [['build', 2]]);
+  assert.equal(guard.get(wi).round, 3);
+});
+
+/** Tickets whose hub status is what this host last told it, over an AIHub that can go away. */
+async function held(t: TestContext) {
+  const hub = { status: 'running', clean: false, away: false, calls: [] as string[], onVerify: () => {} };
+  const { connection, sent, logs, ticket } = await connected(t, {
+    getWorkItem: async (wi: string) => ({ id: wi, project: 'demo', status: hub.status }),
+    getWorkItemRaw: async (wi: string) => Buffer.from(JSON.stringify({ id: wi, project: 'demo', slug: wi })),
+    async sessionEnd(_wi: string, body: { status: string; clean_pause?: boolean }) {
+      hub.calls.push(body.status);
+      hub.status = body.status;
+      hub.clean = body.clean_pause === true;
+    },
+    async sessionVerify() {
+      if (hub.away) throw Error('AIHub is away');
+      const { status, clean } = hub;
+      hub.onVerify();
+      return { matches: true, status, clean_pause: clean };
+    },
+    async sessionAttach() { hub.calls.push('attach'); hub.status = 'running'; },
+    async workItemNotes() { return { notes: [] }; }, async writeRunSummary() {},
+    async writeAttrs() {}, async listWorkItems() { return []; },
+  });
+  const { guard, tools } = connection;
+  async function open(wi: string, ...changes: Change[]) {
+    await ticket(wi);
+    await guard.open(wi, { project: 'demo', repos: [], lane_pin: { source: 'factory', name: 'lane', version: 0, hash: 'x' },
+      header: { lane: 'lane', steps: [{ id: 'build', run: 'session', brief: 'build.md' }] } } as never, {});
+    for (const change of changes) await guard.apply(wi, change, guard.get(wi));
+  }
+  const park = (wi: string, why: string, question?: string) => tools.call({ kind: 'butler' }, '/run/decide',
+    { wi, action: 'park', why, expect: guard.get(wi), ...(question !== undefined && { question }) });
+  return { connection, guard, tools, hub, sent, logs, open, park };
+}
+const crashed: Change[] = [{ kind: 'step.started', step: 'build', session: 's' }, { kind: 'step.ended', session: 's', cause: 'exit_other' }];
+
+test('a butler that asks after its step crashed keeps the claim', T, async t => {
+  const { connection, guard, hub, sent, open, park } = await held(t);
+  const claim = (wi: string) => connection.claims.sessionID(wi);
+  await open('wi1', ...crashed);
+  await park('wi1', '跑了两次都退出', '要不要再跑一次？');
+  assert.deepEqual([sent, hub.calls, claim('wi1')], [['owner 要不要再跑一次？'], ['paused'], 'sess-1']);
+  assert.equal(localRunFacts(guard.get('wi1'), guard.ledger('wi1'), { claimed: true, projectMapped: true }).parkWhy, undefined);
+  await connection.answer(guard.get('wi1'), '再跑一次', undefined);
+  assert.deepEqual([guard.get('wi1').status, hub.calls], ['active', ['paused', 'attach']]);
+  // A park recorded before it said that it asks.
+  hub.calls = [];
+  await open('wi2', ...crashed);
+  await guard.apply('wi2', { kind: 'decision', action: 'park', why: 'stuck: 叫醒过一次，仍没有进展' }, guard.get('wi2'));
+  assert.deepEqual([hub.calls, claim('wi2')], [['paused'], 'sess-1']);
+  hub.calls = [];
+  hub.status = 'running';
+  await open('wi3', ...crashed);
+  await park('wi3', '跑不起来');
+  assert.deepEqual([hub.calls, claim('wi3')], [['parked'], undefined]);
+});
+
+test('a run resumed while AIHub is away takes its session back by itself', T, async t => {
+  const { connection, guard, tools, hub, logs, open } = await held(t);
+  const stop = (why: string): Change => ({ kind: 'decision', action: 'park', why });
+  const attached = () => hub.calls.filter(call => call === 'attach').length;
+  await open('wi1', stop('等一下'));
+  assert.deepEqual(hub.calls, ['paused']);
+  hub.away = true;
+  assert.equal((await tools.resume('wi1')).status, 'active');
+  assert.ok(logs.includes('Session of wi1: AIHub is away'));
+  assert.equal(attached(), 0);
+  hub.away = false;
+  for (let i = 0; i < 2; i++) await connection.verify();
+  assert.deepEqual([hub.status, attached()], ['running', 1]);
+  // Stopped again, it is left alone, also when the owner's pause comes while the check asks AIHub.
+  await guard.apply('wi1', stop('owner 暂停'), guard.get('wi1'));
+  await connection.verify();
+  assert.deepEqual([hub.status, attached()], ['paused', 1]);
+  hub.away = true;
+  await tools.resume('wi1');
+  hub.away = false;
+  hub.clean = false;
+  let pausing: Promise<unknown> | undefined;
+  hub.onVerify = () => { pausing ??= guard.apply('wi1', stop('owner 暂停'), guard.get('wi1')); };
+  await connection.verify();
+  await pausing;
+  assert.deepEqual([guard.get('wi1').status, hub.status, attached()], ['needs_owner', 'paused', 1]);
 });

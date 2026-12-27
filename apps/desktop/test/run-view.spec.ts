@@ -1197,6 +1197,76 @@ test('面板的步骤浮框: 关掉再打开，停在上次读到的那条', asy
   expect(Math.abs(await fromTop() - place)).toBeLessThanOrEqual(2);
 });
 
+/** A build of four rounds in one session, whose history is read page by page. */
+async function fourRounds(page: Page) {
+  const s = 'step-build', start = (seq: number, at: number) => started(seq, ago(at), 'build', s, 'claude:claude-opus-5-5:high');
+  const ledger: LedgerRow[] = [opened(1, ago(60), 5), start(2, 59), handed(3, ago(50), s), decision(4, ago(49), 'rework', '退回', { target: 'build' }),
+    start(5, 48), handed(6, ago(40), s), decision(7, ago(39), 'rework', '再退回', { target: 'build' }),
+    start(8, 38), handed(9, ago(30), s), decision(10, ago(29), 'next', '再改一次', { target: 'build' }), start(11, 28)];
+  const say = (role: string, text: string) => ({ role, content: [{ type: 'text', text }] });
+  // The last reply of each round is taller than the pane: the replies ahead of it fold into a line.
+  const rows = [1, 3, 5, 7].flatMap((turn, n) => [say('user', `Language: Chinese.\n\nwi_run473 · build@${turn}\n\n说明`),
+    ...Array.from({ length: 40 }, (_, k) => say('assistant', `第 ${n + 1} 轮的第 ${k} 段`)), say('assistant', `${'检查记录。\n\n'.repeat(60)}第 ${n + 1} 轮写完了`)]);
+  await page.route(new RegExp(`/api/sessions/${s}(?:/context)?\\?`), route => {
+    const { searchParams: query } = new URL(route.request().url()), before = query.get('before'), from = query.get('from');
+    const end = before ? Number(before.slice(1)) : rows.length, first = from ? Number(from.slice(1)) : Math.max(0, end - Number(query.get('tail')));
+    return route.fulfill({ json: { sessionId: s, ...(before ? { before } : {}), context: { hasMore: first > 0, oldestEntryId: `m${first}`,
+      entryIds: rows.slice(first, end).map((_, n) => `m${first + n}`), messages: rows.slice(first, end) },
+    ...(before ? {} : { turns: rows.flatMap((row, n) => row.role === 'user' ? [{ entryId: `m${n}`, text: row.content[0]!.text }] : []) }) } });
+  });
+  const run = { ...defaultRun(), ledger };
+  run.run = { ...run.run, step: 'build', session: s };
+  await routeWorkItem(page);
+  await resetHost(page, { rows: rowsWith(), runs: { wi_run473: run } });
+  await page.route('**/api/polyforge/runs/wi_run473?*', route => route.fulfill({ json: run }));
+  await connect(page);
+  /** How far under the top of the thread a round's first message is. */
+  const top = (root: Locator, round: number) => from(root, '系统 · 派发任务').filter({ hasText: `第 ${round} 轮` })
+    .evaluate(node => node.getBoundingClientRect().top - node.closest('.session-thread')!.getBoundingClientRect().top, undefined, { timeout: 1000 }).catch(() => 999);
+  const atStart = async (root: Locator, round: number) => {
+    await expect.poll(() => top(root, round), { timeout: 20_000 }).toBeLessThanOrEqual(12);
+    expect(await top(root, round)).toBeGreaterThanOrEqual(0);
+  };
+  return { run, atStart, atEnd: (root: Locator) => expect(root.getByText('第 4 轮写完了')).toBeInViewport({ timeout: 20_000 }) };
+}
+
+test('面板的步骤浮框: 几轮用同一个会话时，点哪一轮就到哪一轮的开头，最新一轮到底部', async ({ page }) => {
+  const { atStart, atEnd } = await fourRounds(page);
+  await openConversation(page);
+  await stepCell(page, '构建').click();
+  const box = stepFlyout(page), pick = (round: number) => box.getByRole('group', { name: '看哪一轮' }).getByRole('button', { name: `第 ${round} 轮` }).click();
+  await expect(box).toHaveAccessibleName('构建 · 第 4 轮');
+  await atEnd(box);
+  for (const round of [1, 3, 2]) {
+    await pick(round);
+    await atStart(box, round);
+  }
+  await box.locator('.session-thread').evaluate(node => { node.scrollTop += 900; });
+  await pick(2);
+  await atStart(box, 2);
+  await pick(4);
+  await atEnd(box);
+});
+
+test('工单页: 历次会话里的每一次打开在那一次的开头，最近一次在底部', async ({ page }) => {
+  const { run, atStart, atEnd } = await fourRounds(page);
+  const card = (await openWorkItem(page)).getByRole('region', { name: '选中步骤' }), popover = page.locator('.run-step-popover:visible');
+  await card.getByText('历次会话').click();
+  await card.getByRole('button', { name: /^第 1 次/ }).click();
+  await expect(popover.locator('header b')).toHaveText('构建 · 第 1 轮');
+  await atStart(popover, 1);
+  await page.keyboard.press('Escape');
+  await expect(popover).toHaveCount(0);
+  await card.getByRole('button', { name: /^第 4 次/ }).click();
+  await atEnd(popover);
+  // A round that starts meanwhile leaves its reader there.
+  run.ledger.push(handed(12, ago(20), 'step-build'), decision(13, ago(19), 'next', '再改一次', { target: 'build' }), started(14, ago(18), 'build', 'step-build'));
+  await refreshRun(page);
+  await expect(card.getByRole('button', { name: /^第 5 次/ })).toBeAttached();
+  await expect(card.locator('.run-step-fact').filter({ hasText: '轮次' }).locator('b')).toHaveText('第 5 轮');
+  await atEnd(popover);
+});
+
 test('步骤会话: 派活只写步骤、轮次和票的标题，点开看全文；你的正式答复写「你」', async ({ page }) => {
   const brief = `Language: Simplified Chinese (zh-CN).\n\nwi_run473 · build@1\n\n主机派发的说明原文\n\n${addresses}`;
   await routeWorkItem(page);

@@ -19,10 +19,14 @@ export type Decision = {
   evidence?: string[];
   perOwner?: string;
   released?: true;
+  /** The park puts a question to the owner. */
+  asked?: true;
 };
 export type StepStarted = { kind: 'step.started'; step: string; session: string; model?: string };
 export type StepEnded = {
   kind: 'step.ended' | 'step.handed_off' | 'step.overtime'; session: string; cause?: string;
+  /** What the step waited for its account's allowance, when it did: none of its work. */
+  heldMs?: number;
 };
 export type Tool = 'sync' | 'publish' | 'merge';
 export type ToolStarted = { kind: 'tool.started'; tool: Tool; step?: string };
@@ -44,6 +48,11 @@ export interface Run extends Expect {
   session?: string;
   tool?: Tool;
 }
+
+/** Which round of a step runs, as the pages count it: how often the step started. The run's own round counts its decisions too. */
+export const startsOf = (ledger: readonly LedgerEntry[], step: string): number =>
+  ledger.filter(({ change }) => change.kind === 'step.started' ? change.step === step
+    : change.kind === 'tool.started' && (change.step ?? change.tool) === step).length;
 
 export function returnedToDraft(run: Run): boolean {
   return run.status === 'needs_owner' && run.awaiting === null;

@@ -107,8 +107,17 @@ const eventWords: Record<string, [string, (place: Place) => string]> = {
   'step.model_wait': ['步骤在等模型', ({ at }) => `${at}被模型限流，一直没有输出。`],
   'member.failed': ['步骤没跑成', ({ at, why }) => `${at}还没轮到就停了${why ? `：${why}` : ''}。`],
   'landing.lost': ['合并锁丢了', () => '合并锁丢了，要重新同步。'],
+  'landing.granted': ['拿到合并锁', () => '轮到这张票合并了，接着同步。'],
   'tool.done': ['步骤结束', ({ at, why }) => `${at}没跑完${why ? `：${why}` : ''}。`],
 };
+
+const dispatched = /^(?:还没正式轮到你，是 (\S+) 的消息叫醒了你。\n\n)?(?:Language: .*\n\n)?\S+ · (\S+)@(\d+)(?:\n|$)/;
+
+/** The run's turn an input gives its step, which opens one of the step's rounds. The start of its text is enough. */
+export function turnGiven(text: string): number | undefined {
+  const turn = /^正式轮次 (\d+)，当前步骤 /.exec(text)?.[1] ?? dispatched.exec(text)?.[3];
+  return turn === undefined ? undefined : Number(turn);
+}
 
 export function readTicketInput({ text, requestId }: Pick<Message, 'text' | 'requestId'>, words: TicketWords, members: TicketMembers): TicketInput[] {
   const { parts, rest } = preface(text, requestId !== undefined);
@@ -146,7 +155,7 @@ function systemInput(text: string, words: TicketWords): TicketInput {
   const up = /^正式轮次 (\d+)，当前步骤 ([^；。\s]+)(?:；管家附言：([\s\S]*?))?。(?=\n\n|$)/.exec(text);
   if (up) return said('轮到这一步', `${named(up[2]!, up[1]!)}${up[3] ? `。票管家附言：${up[3].replace(/。$/, '')}` : ''}`, '看全文');
 
-  const dispatch = /^(?:还没正式轮到你，是 (\S+) 的消息叫醒了你。\n\n)?(?:Language: .*\n\n)?\S+ · (\S+)@(\d+)(?:\n|$)/.exec(text);
+  const dispatch = dispatched.exec(text);
   if (dispatch) {
     const [, waker, step, turn] = dispatch;
     const line = waker ? `${stepLabel(step!)} · 还没轮到，${member(waker, words)}的消息先叫醒了它` : named(step!, turn!);
