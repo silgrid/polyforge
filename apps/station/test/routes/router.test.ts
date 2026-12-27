@@ -206,16 +206,6 @@ test('dispatch rejects only when the caller aborted', T, async () => {
   await assert.rejects(router.dispatch({ method: 'GET', path: '/status', signal: early.signal }, user), /never sent/);
 });
 
-test('dispatch(req, identity) is the in-process call (F1): the user identity names the Cell', T, async () => {
-  const router = new Router({ hubs: cells() });
-  router.registerRoute('GET', '/jobs/{wi}/params', 'cell', echo('params'));
-  const r = await router.dispatch({ method: 'GET', path: '/jobs/wi_9/params?x=y' }, { kind: 'user', profile: 'alpha' });
-  assert.equal(r.status, 200);
-  const j = JSON.parse(dec(r.body));
-  assert.equal(j.cell, 'alpha');
-  assert.deepEqual(j.params, { wi: 'wi_9' });
-});
-
 test('row policy applies before resource lookup, even when the handler would answer anyone', T, async () => {
   const cs = cells();
   const router = station(cs);

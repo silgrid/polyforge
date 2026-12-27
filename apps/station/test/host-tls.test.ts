@@ -100,17 +100,13 @@ test('a release with a pair serves https on both listeners, all interfaces, with
 });
 
 test('one file of the pair fails the read', async t => {
-  const { release, state } = await native(t, true);
+  const { state } = await native(t, true);
   await unlink(join(state, 'host/tls/server.key'));
-  assert.throws(() => readConfig({ PF_STATION_STATE: state, PF_STATION_ORIGIN: `https://${address}:30143`,
-    PF_STATION_PORT: '30143' }, release, hostTlsProbe), { message: 'host/tls must hold both server.crt and server.key.' });
+  // readConfig refuses a count of 1 (packages/settings/test/host-tls.test.ts).
+  assert.equal(hostTlsProbe(state).found, 1);
 });
 
 test('a release without a pair stays a loopback http station, exactly as before', async t => {
-  const { release, state } = await native(t, false);
-  const config = readConfig({ PF_STATION_STATE: state, PF_STATION_ORIGIN: `https://${address}:30143`,
-    PF_STATION_PORT: '30143' }, release, hostTlsProbe);
-  assert.equal(config.host, '127.0.0.1');
-  assert.equal(config.native!.local.protocol, 'http:');
-  assert.equal(config.native?.tls, undefined);
+  const { state } = await native(t, false);
+  assert.equal(hostTlsProbe(state).found, 0);
 });

@@ -12,7 +12,7 @@ import type { Pair } from '@polyforge/workspace';
 import { localPages, type AgentSearch, type LocalPagePorts } from '../../src/faces/local.ts';
 import { owner, stationServices } from '../../src/services.ts';
 import { serveRoute, stubScope } from '../data-routes.ts';
-import { signedIn } from './host-pages.ts';
+import { signedIn } from './accounts-page.ts';
 
 const timeout = 20_000;
 const id = (last: number) => `00000000-0000-4000-8000-${String(last).padStart(12, '0')}`;

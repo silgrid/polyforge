@@ -1,82 +1,21 @@
 // carries: packages/host/src/agy-install.ts packages/session/src/harnesses.ts
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { lstat, mkdir, mkdtemp, readFile, readdir, readlink, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { lstat, mkdir, readFile, readdir, readlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { StepFailure } from '@polyforge/kernel';
 import { createHarnesses } from '@polyforge/session/service';
-import { agyManagedLink, createAgyInstaller, minimumAgyVersion, type AgyInstaller, type AgyManifest } from '@polyforge/host/station';
+import { agyManagedLink, createAgyInstaller, type AgyInstaller } from '@polyforge/host/station';
+import { failures, fakeFetch, manifestFor, packageBytes, scratch } from '../../../../packages/host/test/fixtures/agy-package.ts';
 import { pathWithout } from '../../../../test/ts/path.mts';
 
 const run = promisify(execFile);
 const hostPath = pathWithout('agy');
-let serial = 0;
 // The unit runs name an agy that is not there (tools/unit-env.mjs); these tests install and find their own.
 delete process.env.PF_STATION_AGY;
-
-async function scratch(t: TestContext) {
-  const root = await mkdtemp(join(tmpdir(), 'pf-agy-install-'));
-  const home = join(root, 'home');
-  const workspace = join(root, 'workspace');
-  await Promise.all([mkdir(home), mkdir(workspace)]);
-  t.after(() => rm(root, { recursive: true, force: true }));
-  return { root, home, workspace };
-}
-
-async function packageBytes(root: string, version: string, options: { binary?: string; output?: string } = {}) {
-  const dir = join(root, `pkg-${++serial}`);
-  const binary = options.binary ?? 'agy';
-  const file = join(dir, binary);
-  await mkdir(dirname(file), { recursive: true });
-  await writeFile(file, `#!/bin/sh\nprintf "${options.output ?? version}\\n"\n`, { mode: 0o755 });
-  const archive = join(root, `pkg-${serial}.tar.gz`);
-  await run('tar', ['-czf', archive, '-C', dir, binary]);
-  return readFile(archive);
-}
-
-const digest = (bytes: Buffer) => createHash('sha512').update(bytes).digest('hex');
-function manifestFor(version: string, bytes: Buffer, options: { key?: string; binary?: string; sha512?: string; path?: string } = {}): AgyManifest {
-  const key = options.key ?? 'linux-x64';
-  return {
-    version,
-    packages: { [key]: { url: `https://downloads.example.test${options.path ?? `/agy-${version}.tgz`}`,
-      sha512: options.sha512 ?? digest(bytes), ...(options.binary ? { binary: options.binary } : {}) } },
-  };
-}
-
-function fakeFetch(bytes: Buffer, { chunk = bytes.length, hang = false, seen = [] as string[], status = 200 } = {}) {
-  const parts: Buffer[] = [];
-  for (let at = 0; at < bytes.length; at += Math.max(1, chunk)) parts.push(bytes.subarray(at, at + Math.max(1, chunk)));
-  const request = (async (input: string | URL | Request, init?: RequestInit) => {
-    init?.signal?.throwIfAborted();
-    seen.push(String(input));
-    let at = 0;
-    const body = new ReadableStream<Uint8Array>({
-      start(controller) { init?.signal?.addEventListener('abort', () => controller.error(init.signal!.reason), { once: true }); },
-      async pull(controller) {
-        if (at < parts.length) return controller.enqueue(parts[at++]);
-        if (hang) return new Promise(() => {});
-        controller.close();
-      },
-    });
-    return new Response(body, { status, headers: { 'content-length': String(bytes.length) } });
-  }) as typeof fetch;
-  return { request, seen };
-}
-
-const failures = async (promise: Promise<unknown>): Promise<StepFailure> => {
-  try { await promise; } catch (error) {
-    assert.ok(error instanceof StepFailure, String(error));
-    return error;
-  }
-  assert.fail('expected a StepFailure');
-};
 
 async function settled(harnesses: ReturnType<typeof createHarnesses>, action: () => Promise<void>) {
   const done = new Promise<void>(resolve => harnesses.onSettled(resolve));

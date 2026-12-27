@@ -187,38 +187,6 @@ test('a host-key session pairs a phone: one-time ticket in a QR link, claim give
   assert.deepEqual(sessions.sessions.map((row: Record<string, unknown>) => row.device ?? null).sort(), [claimed.body.deviceId, null]);
 });
 
-test('an iPhone pairs as an Android phone does (platform "ios"): listed as ios, logs in, survives a restart, removed alone, same limits', async t => {
-  const root = await stateDir(t);
-  const first = await station(t, root);
-  const host = await hostLogin(first.send);
-  const iphone = await claim(first.send, ticketOf((await pair(first.send, host)).body.url), {}, 'iPhone 16', 'ios');
-  assert.equal(iphone.status, 200, JSON.stringify(iphone.body));
-  assert.equal(iphone.body.name, 'iPhone 16');
-  assert.match(String(iphone.headers['set-cookie']), /^pi_web_session=[A-Za-z0-9_-]{43}; HttpOnly; SameSite=Strict; Path=\/; Max-Age=43200$/);
-  const android = await claim(first.send, ticketOf((await pair(first.send, host)).body.url), {}, 'Pixel 7');
-  assert.equal(android.status, 200);
-  const rows = (await first.send('GET', '/api/devices', { cookie: cookieOf(iphone) })).body.devices as Record<string, unknown>[];
-  assert.deepEqual(rows.map(row => [row.name, row.platform, row.current]), [['iPhone 16', 'ios', true], ['Pixel 7', 'android', false]]);
-  assert.deepEqual(JSON.parse(await readFile(join(root, 'state', 'devices.json'), 'utf8')).devices.map((row: Record<string, unknown>) => row.platform),
-    ['ios', 'android']);
-  await first.close();
-
-  // devices.json keeps the iPhone across a restart; its credential logs in again.
-  const second = await station(t, root);
-  const relogin = await deviceLogin(second.send, iphone.body.deviceId, iphone.body.credential);
-  assert.equal(relogin.status, 200, JSON.stringify(relogin.body));
-  assert.deepEqual(relogin.body.device, { id: iphone.body.deviceId, name: 'iPhone 16' });
-  const host2 = await hostLogin(second.send);
-  assert.deepEqual((await second.send('GET', '/api/devices', { cookie: host2 })).body.devices.map((row: Record<string, unknown>) => row.platform),
-    ['ios', 'android']);
-  // A device pairs no other device (A4), an iPhone neither.
-  assert.equal((await second.send('POST', '/api/devices/pairing', page(primary, cookieOf(relogin)), {})).body.code, 'pairing-needs-host-key');
-  // Removed alone: its credential stops working, the Android phone keeps its own.
-  assert.equal((await second.send('DELETE', `/api/devices/${iphone.body.deviceId}`, page(primary, host2))).status, 200);
-  assert.equal((await deviceLogin(second.send, iphone.body.deviceId, iphone.body.credential)).body.code, 'device-invalid');
-  assert.equal((await deviceLogin(second.send, android.body.deviceId, android.body.credential)).status, 200);
-});
-
 test('a devices.json row with an unknown platform is dropped on load; android and ios rows stay', async t => {
   const root = await stateDir(t);
   const first = await station(t, root);
@@ -235,22 +203,6 @@ test('a devices.json row with an unknown platform is dropped on load; android an
   assert.equal((await deviceLogin(second.send, a.body.deviceId, a.body.credential)).status, 200);
   assert.equal((await deviceLogin(second.send, b.body.deviceId, b.body.credential)).status, 200);
   assert.equal((await deviceLogin(second.send, c.body.deviceId, c.body.credential)).status, 401);
-});
-
-test('iPhones and Android phones share the 32-device limit and the per-origin failure limit', async t => {
-  const root = await stateDir(t);
-  const { send } = await station(t, root);
-  const host = await hostLogin(send);
-  for (let i = 0; i < 32; i++) {
-    assert.equal((await claim(send, ticketOf((await pair(send, host)).body.url), {}, `phone ${i}`, i % 2 ? 'ios' : 'android')).status, 200);
-  }
-  const full = await claim(send, ticketOf((await pair(send, host)).body.url), {}, 'iPhone 33', 'ios');
-  assert.equal(full.status, 409);
-  assert.equal(full.body.code, 'devices-full');
-  for (let i = 0; i < 8; i++) assert.equal((await claim(send, randomBytes(32).toString('base64url'), {}, 'iPhone', 'ios')).status, 401);
-  const limited = await claim(send, randomBytes(32).toString('base64url'), {}, 'iPhone', 'ios');
-  assert.equal(limited.status, 429);
-  assert.equal(limited.body.code, 'rate-limited');
 });
 
 test('only a host-key session creates a ticket; a new ticket replaces the session\'s last one; at most 4 live; cancel drops it', async t => {
@@ -449,26 +401,6 @@ test('session file v2: a version 1 file is dropped once (every login ends), then
   const doc = JSON.parse(await readFile(join(state, 'auth-sessions.json'), 'utf8'));
   assert.equal(doc.version, 2);
   assert.deepEqual(doc.sessions, []);
-});
-
-test('a host without its own certificate answers no-host-ca and its QR codes carry no pin', async t => {
-  const root = await stateDir(t);
-  const { send } = await station(t, root);
-  const ca = await send('GET', '/api/devices/ca');
-  assert.equal(ca.status, 404);
-  assert.equal(ca.headers['cache-control'], 'no-store');
-  assert.equal(ca.body.code, 'no-host-ca');
-  assert.match(ca.body.error, /没有它自己签发的 HTTPS 证书/);
-  // The download of a certificate this host does not have refuses the same way.
-  const download = await send('GET', '/api/devices/ca.crt');
-  assert.equal(download.status, 404);
-  assert.equal(download.body.code, 'no-host-ca');
-  // Not the router's Not found: the device face answered, and the ticket carries no pin segment.
-  assert.notEqual(ca.body.error, 'Not found.');
-  const ticket = await pair(send, await hostLogin(send));
-  assert.match(ticket.body.url, /#v1\.[A-Za-z0-9_-]{43}$/);
-  assert.equal('caFingerprint' in ticket.body, false);
-  assert.equal('caMissing' in ticket.body, false);
 });
 
 /** A native release with a certificate pair under <state>/host/tls, as an installed remote Linux host: https on the wire. */

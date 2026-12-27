@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { sse } from '@polyforge/contract';
 import { journalBytes, journalEvents, type Adapter } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
-import { heartbeatMs, maxStreamWatches } from '../src/event-stream.ts';
+import { maxStreamWatches } from '../src/event-stream.ts';
 import { createStation } from '../src/station.ts';
 import { createBus } from '@polyforge/events';
 
@@ -417,10 +417,6 @@ test('a Step session\'s watch and lease observe only an existing host, answer no
   assert.equal(sessions.hosts.has(started.id), false);
   assert.equal((await fetch(`${f.origin}/api/sessions/${started.id}`, { headers: { cookie } })).status, 200);
   page.abort();
-});
-
-test('the host sends a heartbeat every 2 s', () => {
-  assert.equal(heartbeatMs, 2_000);
 });
 
 test('each session event carries its seq; a watch naming the last seq it saw gets only the events it missed, then live ones', async t => {

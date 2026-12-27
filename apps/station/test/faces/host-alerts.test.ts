@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { alertPages } from '../../src/faces/host.ts';
-import { signedIn } from './host-pages.ts';
+import { signedIn } from './accounts-page.ts';
 import { serveRoute } from '../data-routes.ts';
 import { fakeStation, ok, refuse } from '../station-fake.ts';
 

@@ -9,7 +9,7 @@ import type { TestContext } from 'node:test';
 import { StringDecoder } from 'node:string_decoder';
 import { fixturePassword, serveWorkspaceShellFixture } from '../fixtures/workspace-shell.ts';
 import { maxStreamTerminals } from '../../src/event-stream.ts';
-import { detachedGraceMs, maxWorkspaceShells, terminalLifetimeMs } from '@polyforge/files';
+import { maxWorkspaceShells, terminalLifetimeMs } from '@polyforge/files';
 import { WorkspaceShell } from '../../src/faces/files.ts';
 
 const skip = process.platform !== 'linux' || !existsSync('/usr/bin/python3') || !existsSync('/bin/bash');
@@ -351,17 +351,6 @@ test('interactive PTY resizes, handles Ctrl-C and starts without service credent
   assert.ok(existsSync(f.home));
 });
 
-test('terminals share the service HOME, so dotfiles persist from one terminal to the next', options, async t => {
-  const f = await fixture(t);
-  const owner = await f.login();
-  const first = await f.open(owner);
-  await first.input('printf kept > ~/.pf-shell-marker; exit 0\r');
-  assert.deepEqual(await first.exit(), { type: 'exit', code: 0, reason: 'exited' });
-  const second = await f.open(owner, 's2', true);
-  await second.input('cat ~/.pf-shell-marker; printf "|%s\\n" "$HOME"\r');
-  await second.until(new RegExp(`\\r\\nkept\\|${f.home.replaceAll('/', '\\/')}\\r\\n`));
-});
-
 test('the terminal reads the owner\'s ~/.bashrc, keeps the service\'s PATH, colours ls and grep, and keeps history in HOME', options, async t => {
   const f = await fixture(t);
   // The owner's rc moves PATH and sets an alias and a prompt of its own: the alias and the prompt stay, PATH goes back
@@ -391,15 +380,6 @@ test('the terminal reads the owner\'s ~/.bashrc, keeps the service\'s PATH, colo
   assert.equal(await readFile(join(f.home, '.bashrc'), 'utf8'), rc);
 });
 
-test('the terminal runs the harness commands the workstation installs in ~/.local/bin before system ones', options, async t => {
-  const f = await fixture(t);
-  await mkdir(join(f.home, '.local', 'bin'), { recursive: true });
-  await writeFile(join(f.home, '.local', 'bin', 'pi'), '#!/bin/sh\nprintf "LOCAL-%s\\n" PI\n', { mode: 0o700 });
-  const terminal = await f.open(await f.login());
-  await terminal.input('pi\r');
-  await terminal.until(/\r\nLOCAL-PI\r\n/);
-});
-
 async function gone(pid: string) {
   for (let i = 0; i < 80 && existsSync(`/proc/${pid}`); i++) await new Promise(resolve => setTimeout(resolve, 25));
   return !existsSync(`/proc/${pid}`);
@@ -423,10 +403,6 @@ test('closing the channel stops the terminal and its jobs; the channel is gone',
   // Closing is idempotent, and the session takes a new terminal on the same stream.
   assert.equal((await f.post(`/api/stream/${terminal.stream.id}/close`, { channel: 'terminal' }, cookie)).status, 200);
   assert.equal((await terminal.stream.shell(f.opening())).status, 200);
-});
-
-test('a detached terminal is kept 30 minutes for a page to attach it again, on the desktop as on a phone', () => {
-  assert.equal(detachedGraceMs, 30 * 60 * 1000);
 });
 
 test('a dropped stream only detaches; logout, station shutdown and the global cap clean up terminal jobs', options, async t => {

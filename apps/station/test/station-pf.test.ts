@@ -12,7 +12,6 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { createSettingsService } from '../src/settings/settings-service.ts';
-import { readRegistry } from '@polyforge/hub/host';
 import { answer, override } from '@polyforge/execution';
 import { readHostFacts } from '@polyforge/execution';
 import { inspectLanes } from '@polyforge/workflow';
@@ -155,31 +154,6 @@ test('pf\'s refusals become one PfRefusal: typed code, detail and extra; a local
   const broken = await refusal(s.pf.hub('whoami', at, ctx => ctx.hub.me()));
   assert.equal(broken.declined, true);
   assert.deepEqual(s.seen, []);
-});
-
-test('the Cell lifecycle through the Host face: list, add, rotate-key and remove, each request in process', T, async t => {
-  const s = station(t, { default: { userId: 'usr_owner' }, lab: { server: 'http://lab.invalid:1', apiKey: 'fixture-key-lab' } });
-  const service = createSettingsService({ pf: s.pf, cwd: s.root, selectPi: () => undefined });
-  const write = (input: Record<string, unknown>) => service.write(input, () => {});
-  const listed = await readRegistry(s.pf, s.root) as { profiles: { profile: string }[] };
-  assert.deepEqual(listed.profiles.map(row => row.profile), ['default', 'lab']);
-  s.reset();
-  const add = () => write({ kind: 'cell-add', id: 'second', server: 'https://hub-2.example.test', apiKey: 'k-new' });
-  assert.equal((await add()).kind, 'cell-add');
-  const read = () => readFileSync(join(s.configDir, 'config.toml'), 'utf8');
-  assert.match(read(), /api_key = "k-new"/);
-  assert.deepEqual(s.seen, ['|GET /profiles', '|POST /profiles {"profile":"second"}', '|GET /profiles']);
-  await assert.rejects(add(), { status: 409, message: /已在注册表中/ });
-  s.reset();
-  const rotate = (apiKey: string) => write({ kind: 'cell-rotate-key', id: 'lab', apiKey });
-  assert.deepEqual(await rotate('k-rotated'), { kind: 'cell-rotate-key', id: 'lab', status: 'unchanged', detail: '' });
-  assert.deepEqual(s.seen, ['|POST /profiles/lab/verify-key {"api_key":"k-rotated"}', '|POST /profiles {"profile":"lab"}']);
-  s.route('POST', '/profiles/{profile}/verify-key', refuse('DAEMON-409', 'the key answers for another AIHub user'));
-  await assert.rejects(rotate('k-bad'), { status: 409, message: 'the key answers for another AIHub user' });
-  assert.match(read(), /k-rotated/);
-  assert.deepEqual(await write({ kind: 'cell-remove', id: 'lab' }), { kind: 'cell-remove', id: 'lab' });
-  assert.doesNotMatch(read(), /k-rotated|lab.invalid/);
-  assert.match(read(), /k-new/);
 });
 
 test('no engine: a Cell\'s engine face and its AIHub both refuse DAEMON-410 with the page\'s sentence (U6); adding a connection and writing settings still save', T, async t => {

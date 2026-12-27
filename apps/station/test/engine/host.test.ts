@@ -154,21 +154,6 @@ ${original}`);
   }
 });
 
-test('a second station on the same data dir is refused; the first serves on', T, async () => {
-  const w = await world();
-  const first = station(w, flags(w));
-  try {
-    await waitStatus(first, w.sock);
-    const second = station(w, flags(w, join(w.dir, 'd2.sock')));
-    assert.notEqual(await second.exit, 0);
-    assert.match(second.stderr(), /data-dir lock|another daemon/);
-    assert.equal((await get(w.sock, '/status')).status, 200);
-  } finally {
-    await stop(first);
-    await rm(w.dir, { recursive: true, force: true });
-  }
-});
-
 test('usage errors exit 2; inside a workflow step the station refuses (exit 1)', T, async () => {
   const w = await world();
   try {

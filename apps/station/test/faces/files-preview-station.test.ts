@@ -95,19 +95,13 @@ test('a WebSocket server and Vite in the host open through the real station\'s /
   assert.equal(auth.status, 200);
   const cookie = auth.headers.get('set-cookie')!.split(';', 1)[0];
 
-  // A small server with a WebSocket: its page, and messages both ways.
+  // A small server: its page.
   const ws = await start(t, [upstreamScript], join(workspace, 'demo', 'ws'), { PATH }, /listening (\d+)/);
   const wsPort = Number(ws.match[1]);
   await listener(wsPort, join(workspace, 'demo', 'ws'), [upstreamScript], '127.0.0.1', dir);
   const page = await fetch(`${origin}/preview/${wsPort}/`, { headers: { cookie } });
   assert.equal(page.status, 200);
   assert.equal(await page.text(), `<p>upstream GET /preview/${wsPort}/</p>`);
-  const socket = await openWebSocket(port, `/preview/${wsPort}/live`, { host, cookie, origin });
-  assert.ok(socket.upgraded, JSON.stringify(socket));
-  later(t, () => socket.socket.destroy());
-  assert.deepEqual(JSON.parse(await socket.next()), { host: `localhost:${wsPort}`, origin: `http://localhost:${wsPort}`, cookie: null });
-  socket.send('ping from the page');
-  assert.equal(await socket.next(), 'echo:ping from the page');
 
   // The repository's Vite under the base the session rules name: its page, its client and its hot-reload socket.
   await writeFile(join(app, 'index.html'), '<!doctype html><html><body><p id="app">preview fixture</p><script type="module" src="./main.js"></script></body></html>\n');

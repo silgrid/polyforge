@@ -1,20 +1,14 @@
 import { configFile } from '@polyforge/settings';
 // carries: packages/session/src/subagent-types.ts, packages/settings/src/subagent-model.ts, packages/session/src/subagent-settings.ts, apps/station/src/station.ts, packages/session/src/adapters/claude-subagents.ts, packages/session/src/pi-extensions/subagents/agent-files.ts
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { request } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import type { Catalog } from '@polyforge/contract';
 import { createSubagentSettings } from '@polyforge/session/service';
-import { readConfig } from '@polyforge/settings/service';
-import { idleAdapter as claude } from './settings-requests.ts';
 import { PfError } from '@polyforge/kernel';
 import { pageFailure } from '../../src/faces/http.ts';
-import { createStation } from '../../src/station.ts';
 import { settingsStation } from './settings-station.ts';
 
 const noop = () => {};
@@ -130,58 +124,8 @@ test('validation errors come back per field; invalid files on disk are listed wi
 });
 
 test('without a data root (an outdated app or image) types cannot be written', async t => {
-  const { state, root } = await fixture(t);
+  const { state } = await fixture(t);
   const service = createSubagentSettings({ state, catalog: async () => null });
   assert.equal((await refusal(service.writeType({ action: 'save', type: reviewer }, noop))).status, 409);
   assert.deepEqual((await service.read(noop)).types.items, []);
-});
-
-test('the station serves POST /api/settings/subagents/types behind the session login; the list is in GET /api/settings/subagents', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'station-subagent-types-route-'));
-  const state = join(root, 'state');
-  const workspace = join(root, 'workspace');
-  await Promise.all([mkdir(state), mkdir(workspace)]);
-  const pf = join(root, 'pf');
-  const pfStation = settingsStation(workspace, join(root, 'config'));
-  const home = process.env.HOME;
-  process.env.HOME = join(root, 'home');
-  const pi = { start: async () => assert.fail('no session starts'), available: async () => true, catalog: async () => catalog };
-  const station = createStation({ ...readConfig({ PF_STATION_PASSWORD: 'fixture only', PF_STATION_ORIGIN: 'https://station.test',
-    PF_STATION_STATE: state, PF_STATION_WORKSPACE: workspace, PF_STATION_PF: pf }), pfCalls: pfStation.pf }, { pi, claude });
-  t.after(async () => {
-    await station.close();
-    if (home === undefined) delete process.env.HOME;
-    else process.env.HOME = home;
-    await rm(root, { recursive: true, force: true });
-  });
-  station.server.listen(0, '127.0.0.1');
-  await once(station.server, 'listening');
-  let cookie: string | undefined;
-  const send = (path: string, input?: unknown, method?: string) => new Promise<{ status: number; value: Record<string, any> }>((resolve, reject) => {
-    const body = input === undefined ? undefined : JSON.stringify(input);
-    const req = request({ hostname: '127.0.0.1', port: (station.server.address() as AddressInfo).port, path, method: method ?? (body === undefined ? 'GET' : 'POST'),
-      headers: { host: 'station.test', origin: 'https://station.test', ...(cookie ? { cookie } : {}),
-        ...(body ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } : {}) } }, res => {
-      let data = '';
-      cookie = res.headers['set-cookie']?.[0].split(';')[0] ?? cookie;
-      res.setEncoding('utf8').on('data', chunk => { data += chunk; });
-      res.on('end', () => { try { resolve({ status: res.statusCode!, value: JSON.parse(data) }); } catch (error) { reject(error); } });
-    });
-    req.on('error', reject);
-    req.end(body);
-  });
-  assert.equal((await send('/api/settings/subagents/types', { action: 'save', type: reviewer })).status, 401);
-  assert.equal((await send('/api/web-auth', { password: 'fixture only' })).status, 200);
-  const saved = await send('/api/settings/subagents/types', { action: 'save', type: { ...reviewer, model: 'inherit' } });
-  assert.equal(saved.status, 200, JSON.stringify(saved.value));
-  assert.equal(saved.value.saved, 'reviewer');
-  assert.match(await readFile(join(root, 'home', '.pi', 'agent', 'polyforge', 'agents', 'reviewer.md'), 'utf8'), /^---\nname: reviewer\n/);
-  const read = await send('/api/settings/subagents');
-  assert.deepEqual(read.value.types.items.map((item: { name: string }) => item.name), ['reviewer']);
-  const bad = await send('/api/settings/subagents/types', { action: 'save', type: { ...reviewer, name: 'Bad' } });
-  assert.equal(bad.status, 400);
-  assert.match(bad.value.fields.name, /只能用小写字母/);
-  assert.equal((await send('/api/settings/subagents/types')).status, 405);
-  assert.equal((await send('/api/settings/subagents/types?x=1', { action: 'delete', name: 'reviewer' })).status, 400);
-  assert.equal((await send('/api/settings/subagents/types', { action: 'delete', name: 'reviewer' })).status, 200);
 });

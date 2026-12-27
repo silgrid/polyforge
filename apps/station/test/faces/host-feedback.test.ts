@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { feedbackPages, feedbackOps } from '../../src/faces/host.ts';
-import { signedIn } from './host-pages.ts';
+import { signedIn } from './accounts-page.ts';
 import { serveRoute, stubScope } from '../data-routes.ts';
 import { fakeStation, ok } from '../station-fake.ts';
 

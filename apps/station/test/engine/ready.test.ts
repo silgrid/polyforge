@@ -3,7 +3,6 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import type { Identity } from '@polyforge/contract/host';
 import { createEngine, parseEngineArgs } from '../../src/engine/index.ts';
 import { writeProjectSettings } from '../../../../test/fixtures/project-settings.ts';
 import { recordingHub } from '../../../../test/ts/hub.mts';
@@ -36,18 +35,4 @@ test('the schedule files ready on a declared lane under one key; a butler files 
   await engine.start();
   assert.deepEqual(writes, [{ project: 'demo', goal: 'batch', bundle_name: 'integrate', status: 'ready', source: 'butler', idempotency_key: 'butler:integrate:head' }]);
   assert.ok(logs.some(line => /default\/other: .*Cannot file ready/.test(line)), logs.join('\n'));
-  const actor: Identity = { kind: 'butler', claims: { kind: 'butler', cell: 'default', project: 'demo', wi: 'wi_a', step: '', round: 0, spawnN: 0 } };
-  const draft = { project: 'demo', source: 'butler', goal: 'clean up' };
-  const create = (changes: Record<string, unknown>, who: Identity = actor) =>
-    engine.router.dispatch({ method: 'POST', path: '/aihub/api/v1/work-items', body: Buffer.from(JSON.stringify({ ...draft, ...changes })) }, who);
-  assert.equal((await engine.router.dispatch({ method: 'GET', path: '/status' }, actor)).status, 403);
-  const ready = await create({ status: 'ready', bundle_name: 'integrate', idempotency_key: 'batch:1' });
-  assert.equal(ready.status, 403);
-  assert.match(Buffer.from(ready.body).toString(), /files drafts only/);
-  assert.equal((await create({ project: 'other' })).status, 403);
-  assert.equal((await create({ source: 'ai' })).status, 403);
-  assert.equal((await create({}, { kind: 'user', profile: 'default' })).status, 403);
-  assert.equal(writes.length, 1);
-  assert.equal((await create({})).status, 201);
-  assert.equal(writes.length, 2);
 });

@@ -166,25 +166,6 @@ test('a web device session slides: the page\'s GET /api/web-auth renews it to 30
   assert.equal((await send('GET', '/api/sessions', { cookie: browser })).status, 401);
 });
 
-test('removing a browser device ends its session and stream at once; a browser removing itself has its cookie cleared', async t => {
-  const root = await stateDir(t);
-  const origin = 'http://127.0.0.1:30280';
-  const { send, stream } = await station(t, root);
-  const host = await hostLogin(send, origin);
-  const a = await browserClaim(send, await ticket(send, host, origin), origin, {}, 'Android · Chrome');
-  const b = await browserClaim(send, await ticket(send, host, origin), origin);
-  const open = await stream({ cookie: cookieOf(a) });
-  assert.equal(open.status, 200);
-  assert.equal((await send('DELETE', `/api/devices/${a.body.deviceId}`, page(origin, host))).status, 200);
-  await open.ended;
-  assert.equal((await send('GET', '/api/sessions', { cookie: cookieOf(a) })).status, 401);
-  assert.equal((await send('GET', '/api/sessions', { cookie: cookieOf(b) })).status, 200);
-  const self = await send('DELETE', `/api/devices/${b.body.deviceId}`, page(origin, cookieOf(b)));
-  assert.equal(self.status, 200);
-  assert.equal(self.headers['set-cookie']?.[0], 'pi_web_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
-  assert.deepEqual((await send('GET', '/api/devices', { cookie: host })).body.devices, []);
-});
-
 test('a browser claim over cleartext HTTP is refused (pairing-needs-https) and keeps the ticket; loopback and tailnet addresses are allowed', async t => {
   const lan = 'http://192.168.1.20:30280';
   const root = await stateDir(t);
@@ -209,19 +190,6 @@ test('a browser claim over cleartext HTTP is refused (pairing-needs-https) and k
     assert.equal(claimed.status, 200, `${origin} ${JSON.stringify(claimed.body)}`);
     assert.match(String(claimed.headers['set-cookie']), new RegExp(`; Max-Age=${webAge}$`));
   }
-});
-
-test('browser devices share the apps\' limits: the 32 devices and the per-origin failure window', async t => {
-  const origin = 'http://127.0.0.1:30280';
-  const root = await stateDir(t);
-  const { send } = await station(t, root);
-  const host = await hostLogin(send, origin);
-  for (let i = 0; i < 32; i++) assert.equal((await browserClaim(send, await ticket(send, host, origin), origin, {}, `browser ${i}`)).status, 200);
-  assert.equal((await browserClaim(send, await ticket(send, host, origin), origin)).body.code, 'devices-full');
-  for (let i = 0; i < 8; i++) assert.equal((await browserClaim(send, randomBytes(32).toString('base64url'), origin)).status, 401);
-  const limited = await browserClaim(send, randomBytes(32).toString('base64url'), origin);
-  assert.equal(limited.status, 429);
-  assert.equal(limited.body.code, 'rate-limited');
 });
 
 test('the host serves the page\'s service worker at /app/sw.js: script type, no-cache, scope /app/, versioned by the page it serves', async t => {

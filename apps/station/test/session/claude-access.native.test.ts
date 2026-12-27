@@ -9,17 +9,13 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { createServer, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { createClaudeAdapter, createPiAdapter, sessions } from '@polyforge/session/service';
 import { later } from '../../../../test/fixtures/teardown.ts';
-
-type Wire = Record<string, unknown>;
+import { fakeClaudeApi, toolsOf, type Block, type Wire } from './fake-claude-api.ts';
 
 const real = process.env.PF_STEP_CLAUDE_TEST_REAL === '1';
 
@@ -28,36 +24,6 @@ function claudeBin(): string {
   return execFileSync('sh', ['-c', 'command -v claude'], { encoding: 'utf8' }).trim();
 }
 
-async function readBody(req: AsyncIterable<Buffer>): Promise<string> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) chunks.push(chunk);
-  return Buffer.concat(chunks).toString('utf8');
-}
-
-type Block = { text: string } | { tool: string; input: Wire };
-
-/** One Anthropic Messages stream: text blocks, or tool_use blocks that stop the turn for their results. */
-function reply(res: ServerResponse, model: unknown, blocks: Block[]): void {
-  res.writeHead(200, { 'content-type': 'text/event-stream' });
-  const event = (type: string, data: Wire) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
-  event('message_start', { message: { id: `msg_${randomUUID()}`, type: 'message', role: 'assistant', model, content: [],
-    stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } });
-  for (const [index, block] of blocks.entries()) {
-    if ('text' in block) {
-      event('content_block_start', { index, content_block: { type: 'text', text: '' } });
-      event('content_block_delta', { index, delta: { type: 'text_delta', text: block.text } });
-    } else {
-      event('content_block_start', { index, content_block: { type: 'tool_use', id: `toolu_${randomUUID().replaceAll('-', '')}`, name: block.tool, input: {} } });
-      event('content_block_delta', { index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(block.input) } });
-    }
-    event('content_block_stop', { index });
-  }
-  event('message_delta', { delta: { stop_reason: blocks.some((block) => 'tool' in block) ? 'tool_use' : 'end_turn', stop_sequence: null }, usage: { output_tokens: 1 } });
-  event('message_stop', {});
-  res.end();
-}
-
-const toolsOf = (body: Wire) => (Array.isArray(body.tools) ? (body.tools as { name: string }[]).map((x) => x.name) : []);
 const options = {
   skip: real ? false : 'set PF_STEP_CLAUDE_TEST_REAL=1 (a real claude on PATH, inside a network namespace)', timeout: 180_000,
 };
@@ -73,28 +39,12 @@ async function station(t: TestContext, answer: (body: Wire & { messages: Wire[] 
   const cap = join(root, 'caps', 'wi_access');
   await mkdir(join(cap, 'repos', 'app'), { recursive: true });
   await mkdir(join(cap, 'artifacts'), { recursive: true });
-  const server = createServer(async (req, res) => {
-    const raw = await readBody(req);
-    if (req.method !== 'POST' || !req.url?.startsWith('/v1/messages') || req.url.startsWith('/v1/messages/count_tokens')) {
-      res.writeHead(404, { 'content-type': 'application/json' }).end('{"type":"error","error":{"type":"not_found_error","message":"fixture"}}');
-      return;
-    }
-    const body = JSON.parse(raw) as Wire & { messages: Wire[] };
-    // a side request (no step tools)
-    reply(res, body.model, toolsOf(body).includes('Bash') ? await answer(body) : [{ text: 'ok' }]);
-  });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  later(t, async () => {
-    server.closeAllConnections();
-    await new Promise<void>((done) => server.close(() => done()));
-  });
-  const address = server.address();
-  assert.ok(address && typeof address === 'object');
+  // a side request (no step tools) gets a plain answer
+  const url = await fakeClaudeApi(t, (body) => toolsOf(body).includes('Bash') ? answer(body) : [{ text: 'ok' }]);
   // the step's credential is the operator's ~/.claude settings env block (zero injection): here the fake's address
   await mkdir(join(home, '.claude'), { recursive: true });
   await writeFile(join(home, '.claude', 'settings.json'), JSON.stringify({
-    env: { ANTHROPIC_BASE_URL: `http://127.0.0.1:${address.port}`, ANTHROPIC_API_KEY: 'sk-ant-fixture-not-a-key', DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1' },
+    env: { ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: 'sk-ant-fixture-not-a-key', DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1' },
   }));
   for (const [key, value] of Object.entries({ HOME: home, XDG_CONFIG_HOME: join(root, 'config'), XDG_CACHE_HOME: join(root, 'cache'),
     XDG_DATA_HOME: join(root, 'data'), XDG_STATE_HOME: join(root, 'state') })) {

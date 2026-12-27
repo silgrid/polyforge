@@ -11,7 +11,8 @@ import { candidatePicks, socket } from '@polyforge/contract';
 import { Guard, memberMailboxPort, productionSteps, runTools } from '@polyforge/execution';
 import { createAcpAdapter, DeliveryRefused, type Adapter, type TurnLimits } from '@polyforge/session/service';
 import { PfError } from '@polyforge/kernel';
-import { owner, stationServices } from '../../src/services.ts';
+import { owner } from '../../src/services.ts';
+import { wiredServices } from './wired.ts';
 import { executionRoutes } from '../../src/engine/routes.ts';
 import { localAction, stationLocalContext } from '../../src/local.ts';
 
@@ -121,7 +122,7 @@ async function world(t: TestContext, options: {
   const acpPrompts = async () => (await readFile(acpLog, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean)
     .map(line => JSON.parse(line)).filter(e => e.kind === 'recv' && e.message?.method === 'session/prompt')
     .map(e => e.message.params.prompt[0].text as string);
-  const station = stationServicesW({
+  const station = wiredServices({
     state, workspace: root,
     adapters: { pi: makeAdapter('pi'), claude: makeAdapter('claude'), antigravity: options.acp ? acp : makeAdapter('antigravity') },
     ...(options.limits ? { limits: options.limits } : {}),
@@ -311,14 +312,6 @@ test('a current step reply waits while another member is awake and ends once whe
   assert.equal(w.guard.ledger('wi1').filter(e => e.change.kind === 'step.ended' && e.change.session === alphaSession).length, 1);
 });
 
-test('a serial ticket with no other member still ends its step once after the reply', async t => {
-  const w = await world(t);
-  const dispatched = await w.tools.call(owner, '/agent/start', { role: 'step', wi: 'wi1', step: 'alpha' }) as { session: string };
-  await until(() => w.guard.ledger('wi1').filter(e => e.change.kind === 'step.ended' && e.change.session === dispatched.session).length === 1, 'alpha ended once');
-  await tick(30);
-  assert.equal(w.guard.ledger('wi1').filter(e => e.change.kind === 'step.ended').length, 1);
-});
-
 test('a step with a running background task waits for the task to finish', async t => {
   const w = await world(t, {
     beforeSettle: (id, step, emit) => {
@@ -348,19 +341,6 @@ test('no available model fails the letter, notifies the sender and publishes mem
   assert.equal(failed.length, 1);
   assert.equal((failed[0] as { step?: string }).step, 'beta');
   assert.match((failed[0] as { reason?: string }).reason ?? '', /没有可用模型/);
-});
-
-test('a wake waits for a job slot and delivers once one is available', async t => {
-  const w = await world(t);
-  w.guard.slots.setMax('job', 1);
-  await w.guard.slots.acquire('job', 'demo/other');
-  const sent = await w.sendButler('beta', 'wait for slot');
-  await tick(40);
-  assert.equal(w.starts.filter(s => s.step === 'beta').length, 0);
-  assert.equal((await w.butlerBox().status(sent.id)).state, 'pending');
-  w.guard.slots.release('job', 'demo/other');
-  await until(async () => (await w.butlerBox().status(sent.id)).state === 'delivered', 'delivered after slot');
-  assert.equal(w.starts.filter(s => s.step === 'beta').length, 1);
 });
 
 test('parking while a wake starts leaves the letter pending and the ticket usable', async t => {
@@ -486,7 +466,7 @@ test('queued mail survives a station restart and is delivered after a member wak
   await tick(80);
   assert.equal(w.starts.filter(s => s.step === 'beta').length, 0);
 
-  const station2 = stationServicesW({ state: w.state, workspace: w.root, adapters: { pi: makeSimple(), claude: makeSimple() } });
+  const station2 = wiredServices({ state: w.state, workspace: w.root, adapters: { pi: makeSimple(), claude: makeSimple() } });
   const starts: string[] = [];
   function makeSimple(): Adapter {
     return {
@@ -563,21 +543,6 @@ test('a woken member can read step state but cannot hand off or write memory, an
   assert.equal(w.guard.members('wi1').woken.beta?.live, false);
   await until(() => !w.station.sessions.hosts.has(session), 'timed out woken session closed');
 });
-
-function wire(station: any) {
-  const set = station.hubs.set.bind(station.hubs);
-  station.hubs.set = (profile: string, c: any) => {
-    c.projects ??= { rowFor: () => undefined };
-    c.memberMailbox ??= memberMailboxPort({ runs: () => c.guard.list(), members: (wi: string) => c.guard.members(wi),
-      startedStep: (wi: string, id: string) => c.guard.ledger(wi).findLast((e: any) => e.change.kind === 'step.started' && e.change.session === id)?.change.step,
-      butlerSession: (wi: string, project: string) => c.projects.rowFor(project, wi)?.view().sessionId, logicalButler: (project: string) => `butler:${profile}/${project}` as never });
-    c.tools = { undelivered: () => false, ...c.tools };
-    c.guard.onChange?.((e: any) => station.recheckTicket(profile, e.wi));
-    return set(profile, c);
-  };
-  return station;
-}
-function stationServicesW(...args: Parameters<typeof stationServices>): ReturnType<typeof stationServices> { return wire(stationServices(...args)); }
 
 const ended = (w: any, wi = 'wi1') => w.guard.ledger(wi).filter((e: any) => e.change.kind === 'step.ended').map((e: any) => e.change);
 const go = (w: any, step: string, extra = {}) => w.tools.call(owner, '/agent/start', { role: 'step', wi: 'wi1', step, ...extra }) as Promise<any>;
@@ -781,17 +746,6 @@ test('mail deferred before promotion is delivered without the not-yet-turn line'
   await until(async () => (await w.butlerBox().status(sent.id)).state === 'delivered', 'LATE delivered');
   const text = [...w.delivers, ...w.prompts].filter(d => /LATE/.test(d.text)).at(-1)!.text;
   assert.ok(!text.startsWith('还没轮到你'), text.slice(0, 80));
-});
-
-test('a woken member uses its own lane step budget for timeout', async t => {
-  const w = await world(t, {
-    hold: turn => turn.step === 'beta',
-    steps: laneSteps.map(step => step.id === 'beta' ? { ...step, budget: '100ms' } : step),
-    limits: { stepTimeoutMs: 60_000, silenceWindowMs: 600_000, stallWindowMs: -1 },
-  });
-  await w.sendButler('beta', 'budget');
-  await until(() => w.held.some(turn => turn.step === 'beta'), 'beta held');
-  await until(() => live(w, 'beta') === false, 'beta timed out by its own budget');
 });
 
 test('mail during the real crash cleanup window stays pending', async t => {

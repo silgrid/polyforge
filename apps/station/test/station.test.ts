@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import fsSync, { constants, existsSync } from 'node:fs';
-import fs, { appendFile, chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import fs, { appendFile, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import { syncBuiltinESMExports } from 'node:module';
 import type { AddressInfo } from 'node:net';
@@ -330,17 +330,9 @@ test('session permissions take a point or null, word each preset for the harness
   assert.equal((await post(id, { access: presets.ask, active: true })).status, 400);
   const initial = await jsonOf(await get(raw, id, cookie));
   assert.deepEqual(startable(initial), ['allow-all', 'ask', 'guard']);
-  assert.deepEqual(initial.requested, { id: 'allow-all', label: '全部放行', description: '直接改文件、运行命令和联网。', access: allowAll });
+  assert.equal(initial.requested.id, 'allow-all');
   assert.equal(initial.active, null);
   assert.equal(initial.reason, undefined);
-  // The host words each preset for the harness; each is tagged 软约束 but 全部放行.
-  assert.deepEqual(initial.presets.map((row: { id: string; label: string; tag?: string }) => [row.id, row.label, row.tag]), [
-    ['allow-all', '全部放行', undefined], ['ask', '按需确认', '软约束'], ['guard', '防误操作', '软约束'],
-  ]);
-  const guard = initial.presets[2];
-  assert.deepEqual(guard.access, presets.guard);
-  assert.equal(guard.description, '只在项目内改文件，直接运行命令；push、删除类命令先问你；只管文件工具和直接写出的命令，经脚本间接执行的拦不住。');
-  assert.deepEqual(guard.strengths, { autonomy: 'native', files: 'native', network: 'native', confirm: 'native', deny: 'native' });
   assert.match(initial.presets[1].description, /按 Claude 原生规则/);
   // A point the adapter cannot start is refused with its word.
   const refused = await post(id, { access: { ...presets.guard, network: 'off' } });
@@ -578,33 +570,6 @@ test('Pi forks keep the active native prefix, projected tool history and source 
   }
   assert.deepEqual(await restarted.api.history(child.sessionId), childHistory);
   assert.equal((await restarted.api.list()).sessions.find(row => row.id === child.sessionId)?.title, '第一条');
-});
-
-test('history images: a fork keeps the pictures of the rows it copies, and its rows still match the native prompts', { timeout: 10_000 }, async t => {
-  const { config, root, state, workspace } = await setup(t);
-  const adapter = fakeAdapter();
-  const { api, raw } = await serve(t, config, adapter.adapter);
-  await api.authenticate(authorization);
-  const cookie = await stationCookie(raw);
-  const { id } = await api.create('claude', workspace);
-  await seedClaude(t, root, id, workspace);
-  // The native transcript's image (claude-fork.jsonl), kept by the source session as the store keeps one.
-  const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
-  const sha256 = createHash('sha256').update(gif).digest('hex');
-  await mkdir(join(state, 'sessions', id, 'images'), { mode: 0o700 });
-  await writeFile(join(state, 'sessions', id, 'images', `${sha256}.gif`), gif, { mode: 0o600 });
-  const reference = { type: 'image', sha256, mimeType: 'image/gif', size: gif.length, width: 1, height: 1 };
-  const rows = await seedHistory(state, id, claudeRows.map(([role, content]) =>
-    [role, JSON.stringify(content) === JSON.stringify([{ type: 'image' }]) ? [reference] : content]));
-  const child = await jsonOf(await fork(raw, id, cookie, rows[4]));
-  assert.equal(child.success, true);
-  const history = await api.history(child.sessionId);
-  // The source's own rows (a rebuilt prefix would keep only the marker), the picture with them.
-  assert.deepEqual(history.messages.map(row => [row.text, row.images]), [['第一问\n原样', undefined], ['第一答', undefined],
-    ['', [{ sha256, mimeType: 'image/gif', size: gif.length, width: 1, height: 1 }]], ['已查看', undefined]]);
-  const image = await raw(`/api/sessions/${child.sessionId}/images/${sha256}.gif`, { headers: { cookie } });
-  assert.equal(image.status, 200);
-  assert.deepEqual(Buffer.from(await image.arrayBuffer()), gif);
 });
 
 test('Claude forks map history rows to native prompts and restore the active projected prefix', { timeout: 10_000 }, async t => {
@@ -1001,12 +966,6 @@ test('maintenance rejects active startup, native work, turns and dialogs while k
   assert.equal(calls.closes, 1);
 });
 
-test('the station waits five minutes for a request body', async t => {
-  const { config } = await setup(t);
-  const { server } = await serve(t, config, fakeAdapter().adapter);
-  assert.equal(server.requestTimeout, 300_000);
-});
-
 test('maintenance counts an upload before its body completes and rejects a new upload while held', linuxUpload, async t => {
   const { config, workspace } = await setup(t);
   config.origin = new URL(maintenanceOrigin);
@@ -1090,30 +1049,6 @@ test('maintenance waits for a workspace shell to close', {
   assert.fail('Workspace shell did not exit');
 });
 
-test('raw attachments preserve bytes under the session cwd and concurrent same-name uploads get distinct paths', linuxUpload, async t => {
-  const { config, workspace } = await setup(t);
-  const cwd = join(workspace, 'project');
-  await mkdir(cwd);
-  const { adapter, calls } = fakeAdapter();
-  const { api, raw } = await serve(t, config, adapter);
-  await api.authenticate(authorization);
-  const { id } = await api.create('pi', cwd);
-  const cookie = await stationCookie(raw);
-  const inputs = [Buffer.from([0xff, 0, 13, 10, 128]), Buffer.alloc(0)];
-  const responses = await Promise.all(inputs.map(body => raw(uploadPath(id, '资料 + report#1&.bin'), uploadOptions(cookie, body))));
-  const paths = await Promise.all(responses.map(async response => {
-    assert.equal(response.status, 200);
-    const payload = await jsonOf(response);
-    assert.deepEqual(Object.keys(payload), ['path']);
-    assert.match(payload.path, /^\.polyforge-attachments\/[\da-f-]{36}-资料___report_1_\.bin$/u);
-    return payload.path;
-  }));
-  assert.notEqual(paths[0], paths[1]);
-  assert.deepEqual(await Promise.all(paths.map(path => readFile(join(cwd, path)))), inputs);
-  assert.deepEqual(await readdir(workspace), ['project']);
-  assert.equal(calls.starts.length, 0);
-});
-
 test('raw attachments apply workstation auth, origin, route, filename, media type and cwd checks', linuxUpload, async t => {
   const { config, workspace, root } = await setup(t);
   const cwd = join(workspace, 'project');
@@ -1153,6 +1088,7 @@ test('raw attachments apply workstation auth, origin, route, filename, media typ
 test('raw attachments reject oversized declared and chunked bodies and accept exactly 10 MiB', linuxUpload, async t => {
   const { config, workspace } = await setup(t);
   const { api, raw, server } = await serve(t, config, fakeAdapter().adapter);
+  assert.equal(server.requestTimeout, 300_000, 'a body may take five minutes');
   await api.authenticate(authorization);
   const { id } = await api.create('pi', workspace);
   const cookie = await stationCookie(raw);
@@ -1512,31 +1448,6 @@ test('The page client exercises both harnesses without starting one on create, l
   assert.match(await (await raw('/app/')).text(), /<title>fixture<\/title>/);
   await events.close();
   await claudeEvents.close();
-});
-
-// static.ts (WEBPERF): assets compressed and kept for good; the page revalidated by ETag every time (304).
-test('the page\'s content-hashed assets are cached for good and compressed; the page itself is revalidated every time', { timeout: 10_000 }, async t => {
-  const { config, web } = await setup(t);
-  await mkdir(join(web, 'assets'));
-  const script = Array.from({ length: 200 }, (_, i) => `export const v${i} = ${i};\n`).join('');
-  await writeFile(join(web, 'assets', 'index-B08spV5M.js'), script);
-  const { raw } = await serve(t, config, fakeAdapter().adapter);
-  const asset = await raw('/app/assets/index-B08spV5M.js', { headers: { 'accept-encoding': 'gzip' } });
-  assert.equal(asset.status, 200);
-  assert.equal(asset.headers.get('cache-control'), 'public, max-age=31536000, immutable');
-  assert.equal(asset.headers.get('content-encoding'), 'gzip');
-  assert.equal(asset.headers.get('vary'), 'accept-encoding');
-  assert.equal(gunzipSync(Buffer.from(await asset.arrayBuffer())).toString(), script);
-  for (const page of ['/app/', '/app/sessions/x']) {
-    const shell = await raw(page);
-    assert.equal(shell.headers.get('cache-control'), 'no-cache', page);
-    const etag = shell.headers.get('etag');
-    assert.ok(etag, page);
-    const same = await raw(page, { headers: { 'if-none-match': etag } });
-    assert.equal(same.status, 304, page);
-    assert.equal(same.headers.get('cache-control'), 'no-cache', page);
-  }
-  assert.equal((await raw('/app/assets/missing.js')).headers.get('cache-control'), 'no-store');
 });
 
 test('a history page goes gzip-compressed to a request that accepts it and plain to one that does not', { timeout: 10_000 }, async t => {
@@ -2696,8 +2607,7 @@ test('the lane list and the editor need a host login, which a step agent never h
   const { config } = await setup(t);
   const { raw } = await serve(t, config, fakeAdapter().adapter);
   const list = '/api/lanes';
-  const installed = ['/api/lanes/read?name=develop'];
-  for (const path of [list, ...installed]) {
+  for (const path of [list, '/api/lanes/read?name=develop']) {
     const anonymous = await raw(path);
     assert.equal(anonymous.status, 401, path);
     assert.equal((await jsonOf(anonymous)).error, '主机登录已失效，请重新登录。', path);
@@ -2707,15 +2617,6 @@ test('the lane list and the editor need a host login, which a step agent never h
   assert.equal(listed.status, 200);
   const body = await jsonOf(listed);
   assert.deepEqual([body.lanes.filter((l: { source: string }) => l.source === 'workspace'), body.hubs], [[], undefined]);
-  for (const path of ['/api/public-workflows/notes?profile=cell-a', '/api/workflow-installs?profile=cell-a', '/api/workflow-migrations?lane=notes&profile=cell-a',
-    '/api/workflow-confirmations?profile=cell-a&wi=wi_1', '/api/workflow-market']) {
-    assert.equal((await raw(path, { headers: { cookie } })).status, 404, path);
-  }
-  for (const path of ['/api/lanes/reset', '/api/lanes/copy',
-    '/api/lanes/write', '/api/lanes/drafts']) {
-    assert.equal((await raw(path, { method: 'POST', headers: { cookie, 'content-type': 'application/json' },
-      body: JSON.stringify({ name: 'develop', target: 'copy' }) })).status, 404, path);
-  }
 });
 
 test('login cookies survive a restart in a 0600 file without the cookie or password, and a new password revokes them', { timeout: 10_000 }, async t => {

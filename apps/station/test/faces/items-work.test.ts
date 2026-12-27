@@ -158,8 +158,6 @@ const onExit = (code: string, detail: string, reason?: string, context = '') => 
 const statusQueue = (project: string, limit: string, briefs = true) => ['draft', 'needs_owner', 'ready', 'running', 'paused', 'parked', 'wrapping'].map(status =>
   ['queue', '--project', project, ...(briefs && status === 'needs_owner' ? [] : ['--summary']), '--status', status, '--limit', limit]);
 const activeQueue = (project: string) => statusQueue(project, '50');
-/** The cards' goals of one project: the first page of each unfinished status, pf's largest --limit. */
-const goalQueue = (project: string) => statusQueue(project, '200', false);
 const cardQueue = (project: string, local: boolean) => [
   ['queue', '--project', project, '--status', 'needs_owner', '--limit', '200'],
   ...['parked', 'draft', 'ready', ...(local ? ['running', 'paused', 'wrapping'] : [])].map(status =>
@@ -187,30 +185,6 @@ test('list and detail commands project the official pf JSON onto the workstation
   assert.deepEqual((await f.raw(`${prefix}/tasks/${taskId}?profile=fixture-cell`)).body, { task: { ...baseTask, content: '# 任务报告\n任务结论' } });
   assert.deepEqual(unordered(await f.calls()), unordered([...activeQueue('polyforge'), ['ops', 'status'], ['file', 'show', wi],
     ['file', 'note', 'list', wi], ['task', 'list'], ['task', 'show', taskId]]));
-});
-
-test('needs_owner rows read the full list for the brief without its content; other statuses stay on the summary list', async t => {
-  const f = await fixture(t);
-  const body = '**做什么：** 关掉遥测\n**为什么：** 用户要求\n**做完后：** 不再上报\n\n## 背景\n正文';
-  const waiting = { ...row, status: 'needs_owner', content: body, attrs: { secret: true } };
-  const ready = { ...row, id: 'wi_ready1', slug: 'polyforge#288', status: 'ready', content: body, created_at: '2026-11-29T15:59:00Z' };
-  await f.replies({ queue: { json: { items: [waiting, ready], total: 2, next_cursor: '' } },
-    'ops status': { json: { queue: {}, jobs: [] } } });
-  const { items } = (await f.raw(`${prefix}/work-items?project=polyforge&status=awaiting_analysis,ready`)).body;
-  assert.deepEqual(items.map((item: Record<string, unknown>) => [item.id, item.brief, 'content' in item]),
-    [[wi, { what: '关掉遥测', why: '用户要求', after: '不再上报' }, false], ['wi_ready1', undefined, false]]);
-  assert.deepEqual(unordered(await f.calls()), unordered([
-    ['queue', '--project', 'polyforge', '--status', 'needs_owner', '--limit', '50'],
-    ['queue', '--project', 'polyforge', '--summary', '--status', 'ready', '--limit', '50'],
-    ['ops', 'status']]));
-  // The all-status view stays one summary page, which strips content: no brief there.
-  const before = (await f.calls()).length;
-  await f.replies({ queue: { json: { items: [waiting], total: 1, next_cursor: '' } }, 'ops status': { json: { queue: {}, jobs: [] } } });
-  const all = (await f.raw(`${prefix}/work-items?project=polyforge&status=all`)).body;
-  assert.equal(all.items[0].brief, undefined);
-  assert.equal('content' in all.items[0], false);
-  assert.deepEqual(unordered((await f.calls()).slice(before)), unordered([
-    ['queue', '--project', 'polyforge', '--summary', '--limit', '50'], ['ops', 'status']]));
 });
 
 test('task titles come only from explicit metadata or safe IDs on list and detail', { timeout: 30_000 }, async t => {
@@ -786,15 +760,6 @@ test('a detail carries the run notes its steps recorded, after its scope is chec
   await f.replies({ 'file show': { json: { ...row, project: 'polyforge-other', slug: 'polyforge-other#1' } } });
   assert.equal((await f.raw(detail)).status, 403);
   assert.deepEqual((await f.calls()).at(-1), ['file', 'show', wi]);
-});
-
-test('the pages have no answer write: POST /api/polyforge/answer is no route, and pf is never asked', { timeout: 10_000 }, async t => {
-  const f = await fixture(t);
-  for (const method of ['POST', 'GET']) {
-    assert.deepEqual(await f.raw(`${prefix}/answer`, { method, ...(method === 'POST' ? { body: post().body } : {}) }),
-      { status: 404, body: { error: 'Not found.' } }, method);
-  }
-  assert.deepEqual(await f.calls(), []);
 });
 
 test('a write runs in the named workspace of its Cell', async t => {

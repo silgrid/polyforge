@@ -4,9 +4,9 @@
 // (preview-upstream.mjs), since the station never forwards to a port its own process listens on.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { copyFile, chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import type { IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -16,7 +16,6 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { Adapter } from '@polyforge/session/service';
-import { createPiAdapter } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
 import { parseListeners } from '@polyforge/files';
 import { createPreview } from '../../src/faces/files.ts';
@@ -100,26 +99,6 @@ async function station(t: TestContext) {
 }
 
 const pairs = (raw: string[]) => Array.from({ length: raw.length / 2 }, (_, i) => [raw[2 * i].toLowerCase(), raw[2 * i + 1]] as const);
-
-test('the session rules tell an interactive session to serve a preview under /preview/<port>/ and to give that path', T, async t => {
-  const cwd = await mkdtemp(join(tmpdir(), 'preview-prompt-'));
-  later(t, () => rm(cwd, { recursive: true, force: true, maxRetries: 5 }));
-  const binary = join(cwd, 'pi.mjs');
-  const log = join(cwd, 'args');
-  await copyFile(new URL('../../../../packages/session/src/adapters/fixtures/pi.mjs', import.meta.url), binary);
-  await chmod(binary, 0o700);
-  const adapter = createPiAdapter(() => binary, undefined, undefined, () => ({ PF_STATION_PI_FIXTURE_ARGS: log }));
-  const exited = Promise.withResolvers<Error | undefined>();
-  const runtime = await adapter.start({ id: randomUUID(), cwd, stateDir: cwd, access: undefined, onEvent() {}, onExit: exited.resolve });
-  runtime.close();
-  assert.equal(await exited.promise, undefined);
-  const { args } = JSON.parse((await readFile(log, 'utf8')).trim());
-  const SESSION_RULES = args[args.indexOf('--append-system-prompt') + 1];
-  assert.match(SESSION_RULES, /\n2\. When you start a web server in this host/);
-  assert.match(SESSION_RULES, /base\s+path \/preview\/<port>\//);
-  assert.match(SESSION_RULES, /--base \/preview\/<port>\//);
-  assert.match(SESSION_RULES, /link as that path, \/preview\/<port>\/, with no host name/);
-});
 
 test('the listening table: IPv4 and IPv6 sockets in LISTEN, their port, address, owner and inode', T, () => {
   const text = [
