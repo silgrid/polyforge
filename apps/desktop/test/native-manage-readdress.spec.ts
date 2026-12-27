@@ -29,9 +29,9 @@ async function freePort() {
  * package fails in a process where another spec imported that package.
  */
 async function appSide(root: string): Promise<AppSide> {
-  const ssh2 = createRequire(import.meta.url).resolve('ssh2'), outfile = join(root, 'app-side.mjs');
+  const ssh2 = createRequire(join(process.cwd(), 'package.json')).resolve('ssh2'), outfile = join(root, 'app-side.mjs');
   await build({ bundle: true, platform: 'node', format: 'esm', conditions: ['source'], alias: { ssh2 }, external: [ssh2], outfile,
-    stdin: { resolveDir: import.meta.dirname, contents: `export * from './remote-install-fixture.ts'; export * from '../src/main/ssh-identity.ts';` } });
+    stdin: { resolveDir: join(process.cwd(), 'test'), contents: `export * from './remote-install-fixture.ts'; export * from '../src/main/ssh-identity.ts';` } });
   return import(outfile);
 }
 
