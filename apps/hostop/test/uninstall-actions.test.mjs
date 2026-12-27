@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { darwinUninstallPlatform } from '../darwin.ts';
+import { claimHostOp, readHostOp, readHostOpEvents } from '../state.ts';
 import { uninstallPlatform } from '../uninstall-linux.ts';
 import { runUninstall } from '../uninstall.ts';
 
@@ -118,6 +119,28 @@ test('cancelling while paused resumes on the platform port and keeps files', asy
       assert.equal(existsSync(f.layout.install), true);
       assert.equal(existsSync(f.layout.entry), true);
       assert.equal(existsSync(join(f.layout.state, 'host/hold')), false);
+    });
+  }
+});
+
+test('an uninstall whose pause fails gives the work back', async t => {
+  for (const [label, make] of platforms) for (const resumeFails of [false, true]) {
+    await t.test(`${label}${resumeFails ? ', and the resume fails too' : ''}`, async t => {
+      const f = fixture(t), host = join(f.layout.state, 'host');
+      const asked = [];
+      f.setAnswer((_, args) => {
+        const action = args.includes('pause') ? 'pause' : 'resume';
+        asked.push(action);
+        if (action === 'resume') return reply('{"paused":false}', resumeFails ? 1 : 0);
+        return asked.length === 1 ? reply('{"paused":true,"idle":false}') : reply('', 1);
+      });
+      const { run } = claimHostOp(host, { id: 'op_uninstall', kind: 'uninstall', from: version, cmd: [], client: 'desktop' });
+      const platform = { ...make(f.account, f.layout, f.cmd, f.services), sleep: async () => {} };
+      assert.equal(await runUninstall(run, platform), 'failed');
+      assert.deepEqual(asked, ['pause', 'pause', 'resume']);
+      assert.equal(readHostOpEvents(host, 'op_uninstall').at(-1).code, 'hostop-pause-failed');
+      assert.equal(readHostOp(host), null);
+      assert.equal(existsSync(f.layout.install), true);
     });
   }
 });

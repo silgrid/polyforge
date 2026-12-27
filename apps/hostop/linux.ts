@@ -245,9 +245,6 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
   };
   // The certificate pair rides the platform's own command runner, so a test's stand-in counts as the system's openssl.
   const certRun: HostCertRun = (file, args, timeout) => call(file, [...args], timeout);
-  const ensureCert = async (address: string) => {
-    try { await ensureHostCert(state, { address, run: certRun }); } catch { denied('hostop-cert-failed'); }
-  };
   const self: HostPlatform & AihubPlatform = {
     now: () => performance.now(), sleep, current,
     async preflight(from, to, rollbackSnapshot) {
@@ -379,20 +376,25 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
         else if (Number(given.slice(colon + 1)) !== config.port) denied('hostop-address-invalid');
       }
       const { origin, preview } = originOf(address);
+      // Signed before the address is written: a failed openssl leaves the host as it was.
+      if (rotateCert) {
+        try { await ensureHostCert(state, { address, run: certRun, renew: true }); } catch { denied('hostop-cert-failed'); }
+      }
       await atomic(configPath, `${JSON.stringify({ ...config, origin, preview })}\n`);
       await writeEnv(origin, preview);
-      if (rotateCert) {
-        // A half pair reads as missing, so the next run signs a whole new one for the new address.
-        rmSync(tls.cert, { force: true });
-        rmSync(tls.key, { force: true });
-        await ensureCert(address);
-      }
     },
     async readdressRestart() {
+      const { port } = hostConfig();
       await self.hold(true);
-      await services.stop(hostConfig().port);
+      try { await services.stop(port); }
+      catch (error) {
+        // Nothing else would take the hold away. The stop's own failure is what the operation reports.
+        await self.hold(false);
+        await services.start(port).catch(() => {});
+        throw error;
+      }
       await self.hold(false);
-      await services.start(hostConfig().port);
+      await services.start(port);
     },
     restartIdentity: () => services.restartIdentity(hostConfig().port),
     async stationIssue() {
