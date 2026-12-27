@@ -14,6 +14,7 @@ import { readConfig } from '@polyforge/settings/service';
 import { recordingHub } from '../../../../test/ts/hub.mts';
 import { parseEngineArgs } from '../../src/engine/index.ts';
 import { production } from '../../src/production.ts';
+import { eventually } from '../../../../test/fixtures/teardown.ts';
 
 // Measured 14.4–23.2 s over 22 full-suite rounds (3.3 s alone); 20 s timed out under load.
 test('submit, start, park and answer keep the same ticket, dispatch and watch cursor', { timeout: 60_000 }, async t => {
@@ -276,7 +277,7 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   station.services.hub('default').retryClaimed!(item.id);
   await started();
   // The kept words reach the new capsule just after its run is live.
-  await t.waitFor(async () => assert.equal((await readFile(join(dir, 'owner-answers.jsonl'), 'utf8')).split('再来').length, 2), { timeout: 20_000 });
+  await eventually(async () => assert.equal((await readFile(join(dir, 'owner-answers.jsonl'), 'utf8')).split('再来').length, 2));
 
   // Ended elsewhere: what waited for the ticket goes back and nobody is asked any more.
   const human = station.services.mailbox.local({ kind: 'user' });

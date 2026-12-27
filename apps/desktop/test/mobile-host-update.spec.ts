@@ -39,7 +39,7 @@ test('the card is in the drawer only, over its foot, and a dot on the closed dra
   await expectAtRailFoot(page);
   await shot(page, 'downloading');
   host.progress = interrupted();
-  await expect(summary(page)).toHaveText('更新中断，请用电脑到主机管理续跑。', slow);
+  await expect(summary(page)).toHaveText('更新中断，请在电脑上续跑。', slow);
   await expectAtRailFoot(page);
   await shot(page, 'interrupted');
   await page.reload();

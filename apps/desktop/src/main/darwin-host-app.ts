@@ -3,27 +3,25 @@ import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { MenuItemConstructorOptions } from 'electron';
 import {
-  applyTailscaleServe, isHostOpOwnerAlive, newHostOpId, parseHostOpState, parseTailscaleStatus, tailscaleDnsName, tailscaleHealth,
-  tailscaleLogin, TailscaleOpError, type HostOpState, type TailscaleCli,
+  applyTailscaleServe, isHostOpOwnerAlive, parseHostOpState, parseTailscaleStatus, prepareHostRelease, tailscaleDnsName, tailscaleHealth,
+  tailscaleLogin, TailscaleOpError, type HostOpState, type HostRelease, type TailscaleCli,
 } from '@polyforge/host';
 import type { MobileAccessBridge, MobileAccessResult, MobileAccessState } from '@polyforge/ui/kit/browser';
 import { CLIENT_MOBILE_ACCESS } from '../shared/client-app-bridge.ts';
-import { isDevVersion, type ChannelName } from '@polyforge/contract';
+import { isDevVersion } from '@polyforge/contract';
 import {
   darwinMenuItems, darwinTailscaleCli, darwinHostLogDir, hostBusy, hostLogTail, hostOpActive, hostOpFailCode, hostPort,
   hostTailscaleEnabled, macHostName, powerGuard, resumeInterruptedOp, setHostPaused, setHostTailscaleEnabled, spawnDetached,
   stationLogExcerpt, startDarwinHost, stuckHostOp, type DarwinHostPaths, type DarwinMenuState,
 } from './darwin-host.ts';
 import {
-  currentRelease, darwinOp, darwinReaddress, localHostOffer, prepareDarwinRelease,
-  preparedRelease, readDarwinOp, rolledBackLast, startDarwinOp, type DarwinArtifact, type OpChild, type OpLaunch,
+  currentRelease, darwinOp, darwinReaddress, localHostOffer, readDarwinOp, startDarwinOp, type OpChild, type OpLaunch,
 } from './darwin-host-release.ts';
+import type { AppUpdateView } from './app-replace.ts';
 import { readLoginItem, writeLoginItem, type LoginItemApp } from './host-mode.ts';
 import { detectOtherPf } from './other-pf.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import type { LocalOpView } from '../launcher/bridge.ts';
-import type { NativeProgress } from '../shared/native-remote.ts';
-import type { NativeRemoteBridge } from '../shared/native-remote-bridge.ts';
 
 export type DarwinAppDeps = {
   paths: DarwinHostPaths;
@@ -36,17 +34,15 @@ export type DarwinAppDeps = {
   confirmUninstall(): Promise<{ deleteData: boolean } | undefined>;
   open(): void;
   quitApp(): void;
+  /** 「取消更新」 in the menu while the app's own update is on its way. */
+  cancelAppUpdate?(): void;
   login: LoginItemApp;
   blocker: { start(type: 'prevent-app-suspension'): number; stop(id: number): void };
-  fetch(url: string): Promise<Response>;
+  fetch: typeof fetch;
   /** The signed channel's darwin/arm64 host (the dev channel for a development client), already verified by the caller. */
-  channel(): Promise<DarwinArtifact | undefined>;
-  /** The channel the user chose, which the update card names. */
-  channelName(): ChannelName;
+  channel(): Promise<HostRelease | undefined>;
   /** Called after each change of the menu state (a phase change, an install step), so the launcher's row follows it. */
   changed?(): void;
-  /** An update of the installed host began or moved: the host's own page reads it (update('poll')). */
-  updateChanged?(): void;
   /** Opens the system browser at `url` (the Tailscale login link); the main process passes Electron's shell. */
   openExternal(url: string): void;
   /** The node's CLI over its socket; a test injects an offline stand-in. */
@@ -62,13 +58,6 @@ export type DarwinAppDeps = {
 };
 
 const outcome = { uninstalled: '本机主机已卸载，工作空间保留。', committed: '本机主机已更新。', 'rolled-back': '本机主机更新失败，已回到原版本。', failed: '本机主机操作失败，主机已停住，需要处理。' };
-const doing = { install: '安装', upgrade: '安装', rollback: '回到上一版本', uninstall: '卸载' };
-
-/** Why an update failed: a hostop code in words, or the message it ended with. */
-function updateFailure(code: string | undefined): string {
-  const text = WORKSTATION_COPY.launcher.localOp;
-  return `更新失败：${code ? text.fail[code as keyof typeof text.fail] ?? code : text.unknownFail}`;
-}
 
 /** Main process only: the Mac app's own local host, its menu bar item and its lifecycle. */
 export function darwinLocalHost(deps: DarwinAppDeps) {
@@ -80,20 +69,10 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
   let operating = false;
   // The offer and the package download run before the operation's own steps; the row must not start a second one meanwhile.
   let preparing = false;
+  // The last operation followed: its record may outlive its end, or its last allowed resume.
+  let followed: string | undefined;
   // The operation under way (or just finished): the launcher's local row reads it through op() on each announce.
   let opView: LocalOpView | undefined;
-  // The update as the host page's card shows it, under one id from the click to its end. The end stays until the page
-  // reads it: the launcher consumes its own view, and the page is away while the host restarts.
-  let update: NativeProgress | undefined;
-
-  function setView(view: LocalOpView) {
-    opView = view;
-    if (update?.status !== 'running') return;
-    const { done, step, download } = view;
-    update = { status: done ?? 'running', local: true, op: update.op, events: step ? [{ step, ev: 'step' }] : [],
-      ...(download && { download }), ...(done === 'failed' && { reason: updateFailure(view.code) }) };
-    deps.updateChanged?.();
-  }
 
   // The host's own Tailscale node: the phones' way in. Login and Serve run here in the app; the address rewrite is a
   // hostop readdress, which restarts the station through the hold file while the supervisor keeps the services.
@@ -210,7 +189,7 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
   async function refreshOffer() {
     const current = await currentRelease(paths);
     const channel = await deps.channel().catch(() => undefined);
-    const offer = localHostOffer(current, deps.clientVersion ?? '', channel, await preparedRelease(paths));
+    const offer = localHostOffer(current, deps.clientVersion ?? '', channel);
     state.offer = offer?.version;
     state.reinstall = isDevVersion(deps.clientVersion ?? '') && current !== '' && !isDevVersion(current);
     const previous = await readFile(join(paths.hostDir, 'previous.json'), 'utf8').then(JSON.parse, () => undefined);
@@ -218,28 +197,13 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     return offer;
   }
 
-  /** The package download's own progress: each chunk's arrival moves the row's view, at most once a second (the
-   * operation's own poll rhythm). */
-  function downloadFetch(url: string): Promise<Response> {
-    return deps.fetch(url).then(response => {
-      const body = response?.body;
-      if (!body) return response;
-      const length = response.headers?.get('content-length');
-      const total = length && /^\d+$/.test(length) ? Number(length) : undefined;
-      let received = 0;
-      let lastShown = 0;
-      const counted = body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
-        transform(chunk, controller) {
-          received += chunk.byteLength;
-          controller.enqueue(chunk);
-          if (Date.now() - lastShown < 1_000 || !opView || opView.done) return;
-          lastShown = Date.now();
-          setView({ ...opView, download: { received, ...(total !== undefined && { total }) } });
-          render();
-        },
-      }));
-      return new Response(counted, { status: response.status, statusText: response.statusText, headers: response.headers });
-    });
+  let shownAt = 0;
+  /** The package's download moves the row's view, and the menu at most once a second (the operation's own poll rhythm). */
+  function downloaded(received: number, total = opView?.download?.total) {
+    opView = { ...opView!, download: { received, ...(total !== undefined && { total }) } };
+    if (!received || Date.now() - shownAt < 1_000) return;
+    shownAt = Date.now();
+    render();
   }
 
   const localKinds = new Set<LocalOpView['kind']>(['install', 'upgrade', 'rollback', 'uninstall']);
@@ -250,7 +214,7 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     return record && localKinds.has(record.kind as LocalOpView['kind']) ? record : undefined;
   }
 
-  /** Whether a newer version is an update: a first install, a reinstall and an unfinished one stay in the launcher and the menu. */
+  /** Whether a newer version is an update: not over a first install, a reinstall or an unfinished one. */
   const updatable = () => existsSync(paths.current) && !state.reinstall && !unfinished();
 
   /** The operation under way or just ended; one that left the install unfinished shows as that, with its own reason and log. */
@@ -300,7 +264,7 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
       const view = await readDarwinOp(paths, id);
       if (gone && !view.done && view.step === undefined) {
         const tail = hostLogTail(join(darwinHostLogDir(paths), 'hostop.log'), 5);
-        setView({ ...opView!, done: 'failed', code: 'hostop-exited-early', ...(tail && { log: tail }) });
+        opView = { ...opView!, done: 'failed', code: 'hostop-exited-early', ...(tail && { log: tail }) };
         deps.notify(`${outcome.failed}（hostop-exited-early）`);
         break;
       }
@@ -308,9 +272,9 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
         // A readiness failure's reason lives in the station log — whether it ended failed or rolled back: the
         // engine's own verdict line and its tail.
         const log = view.code === 'hostop-readiness-timeout' ? stationLogExcerpt(paths) : '';
-        setView({ ...opView!, done: view.done, ...(view.code && { code: view.code }), ...(log && { log }) });
+        opView = { ...opView!, done: view.done, ...(view.code && { code: view.code }), ...(log && { log }) };
       }
-      else setView({ ...opView!, ...(view.step && { step: view.step }) });
+      else opView = { ...opView!, ...(view.step && { step: view.step }) };
       if (view.done === 'committed' && kind === 'uninstall') {
         await supervisor?.quit();
         supervisor = undefined;
@@ -327,7 +291,7 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
       }
       state.step = view.step;
       if (resumeInterruptedOp(paths) && ++resumes > 3) {
-        setView({ ...opView!, done: 'failed', code: 'resumes-exhausted' });
+        opView = { ...opView!, done: 'failed', code: 'resumes-exhausted' };
         deps.notify('本机主机操作连续中断，已停止自动重跑。');
         break;
       }
@@ -341,15 +305,16 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     operating = true;
     // A fresh view from the first moment: a throw before the operation even starts must still end in a failed view,
     // not in whatever the previous operation left there.
-    setView({ kind, startedAt, ...(version !== undefined && { version }) });
+    opView = { kind, startedAt, ...(version !== undefined && { version }) };
     render();
     try {
       const { id, child } = await start();
+      followed = id;
       await follow(id, kind, deleteData, child);
     } catch (error) {
       const message = error instanceof Error ? error.message : '本机主机操作失败。';
       // The row's own end state: its button comes back and offers 重试 instead of staying disabled forever.
-      setView({ ...opView!, done: 'failed', code: message });
+      opView = { ...opView!, done: 'failed', code: message };
       deps.notify(message);
     } finally {
       operating = false;
@@ -368,7 +333,19 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     }, deleteData);
   }
 
+  /** Follows an operation this app did not start: the page's update, or one left from before the app started. */
+  function adopt() {
+    // No await may separate this from runOperation, which sets operating: a click may already be following or preparing one.
+    if (operating || preparing) return;
+    const record = localRecord();
+    if (!record || record.id === followed) return;
+    const kind = record.kind as LocalOpView['kind'];
+    void runOperation(kind, record.startedAt, record.to ?? record.from, async () => ({ id: record.id, child: undefined }),
+      kind === 'uninstall' && record.cmd.includes('--delete-data'));
+  }
+
   const actions = {
+    cancelAppUpdate: () => deps.cancelAppUpdate?.(),
     open: () => deps.open(),
     pause(paused: boolean) {
       void setHostPaused(paths, paused).then(() => { state.paused = paused; render(); }, (error: Error) => deps.notify(error.message));
@@ -381,8 +358,7 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
       // The offer and the package arrive before the operation's own steps: the row shows that phase too (its button
       // cannot start a second one meanwhile), and every failure here ends in the row's view, not only a notification.
       preparing = true;
-      if (updatable()) update = { status: 'running', local: true, op: { id: newHostOpId(4), kind: 'upgrade' }, events: [] };
-      setView({ kind: 'install', startedAt: new Date().toISOString() });
+      opView = { kind: 'install', startedAt: new Date().toISOString() };
       render();
       void (async () => {
         try {
@@ -394,17 +370,18 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
           if (!version) {
             // The row's own progress area carries the reason; a system notification would repeat on every refresh.
             const reason = '没有可安装的本机主机版本。';
-            setView({ ...opView!, done: 'failed', code: reason });
+            opView = { ...opView!, done: 'failed', code: reason };
             render();
             return;
           }
-          setView({ ...opView!, version });
+          opView = { ...opView!, version };
           render();
-          if (offer) await prepareDarwinRelease(paths, offer, downloadFetch);
+          if (offer) await prepareHostRelease(paths.releases, offer,
+            { signal: new AbortController().signal, request: deps.fetch, progress: downloaded });
           await operate(current && !stuck ? 'upgrade' : 'install', version);
         } catch (error) {
           const message = error instanceof Error ? error.message : '本机主机操作失败。';
-          setView({ ...opView!, done: 'failed', code: message });
+          opView = { ...opView!, done: 'failed', code: message };
           deps.notify(message);
           render();
         } finally {
@@ -448,31 +425,6 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     },
   };
 
-  /** The newer package an update would install, read afresh. */
-  async function updateOffer() {
-    const offer = await refreshOffer();
-    render();
-    return offer && updatable() ? offer : undefined;
-  }
-
-  /** The update card of this host's own page, over the same install the menu runs. */
-  const updateCard: NativeRemoteBridge['update'] = async action => {
-    if (action === 'check') {
-      const offer = await updateOffer();
-      return { ok: true, prepared: offer && !await rolledBackLast(paths, offer) ? { version: offer.version, source: { type: 'channel', channel: deps.channelName() } } : null };
-    }
-    if (action === 'poll') {
-      const progress = update ?? null;
-      if (progress?.status !== 'running') update = undefined;
-      return { ok: true, progress };
-    }
-    if (update?.status === 'running') return { ok: true };
-    if (operating || preparing) return { ok: false, code: 'busy', message: `本机主机正在${doing[opView?.kind ?? 'install']}，请等它完成后再更新。` };
-    if (!updatable()) return { ok: false, code: 'not-found', message: '本机主机没有可以更新的版本。' };
-    actions.install();
-    return { ok: true };
-  };
-
   // The page's 设置 › 主机 › 对外访问 › 手机 reaches the node through these; the unit tests drive `mobile` itself.
   const ipc = deps.ipc;
   if (ipc) {
@@ -486,17 +438,8 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
       await supervise();
       await refreshOffer().catch(() => {});
       render();
-      // An operation left running across an app restart (its process gone after power loss or still alive after
-      // the app crashed): follow it under its recorded id, through the same poll loop and notification as a new one.
-      // A click (resume, install...) during the channel read above may already be following or preparing it: then
-      // this is not a second follower. No await may separate this check from runOperation, which sets operating.
-      if (operating || preparing) return;
-      const record = localRecord();
-      if (!record) return;
-      const kind = record.kind as LocalOpView['kind'];
-      const deleteData = kind === 'uninstall' && record.cmd.includes('--delete-data');
-      void runOperation(kind, record.startedAt, record.to ?? record.from,
-        async () => ({ id: record.id, child: undefined }), deleteData);
+      adopt();
+      setInterval(adopt, 2_000).unref();
     },
     get running() { return !!supervisor; },
     /** Whether an operation stopped halfway: the host's page and row then offer 重新安装 instead of 打开. */
@@ -508,6 +451,8 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
       if (stopped) stopPower();
       return stopped;
     },
+    /** The app's own update in the menu's first line; undefined takes it away. */
+    showAppUpdate(view: AppUpdateView | undefined) { state.appUpdate = view; render(); },
     /** Before the app replaces itself: no host operation may run, and the host stops taking work (or the user forces on). */
     async pauseForUpdate(): Promise<boolean> {
       if (hostOpActive(paths)) {
@@ -534,8 +479,15 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     supervise,
     mobile,
     actions,
-    update: updateCard,
-    /** What 「检查更新…」 names beside the app's own release: a version the card holds back is still one. */
-    updateOffer,
+    /**
+     * The newer host package, read afresh, for 「检查更新…」. Transition: this with the sentence it gives, and the menu's
+     * 「更新本机主机到」 (install() over an installed host), are deleted once the page's own update is proven on a real Mac
+     * and no Mac host remains, a rollback's target included, whose page still asks the app.
+     */
+    async updateOffer() {
+      const offer = await refreshOffer();
+      render();
+      return offer && updatable() ? offer : undefined;
+    },
   };
 }

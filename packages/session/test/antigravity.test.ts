@@ -335,10 +335,14 @@ test('agy ACP config option projection keeps strength model IDs', async t => {
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
   } });
   const adapter = createAntigravityAdapter(() => fx.bin, noState);
-  const start = (state: string, requested?: { model: { id: string } }) => adapter.start({
-    id: `agy-model-${state}`, cwd: fx.cwd, stateDir: join(fx.root, state), access: presets['allow-all'],
-    ...(requested ? { requested } : {}), onEvent() {}, onExit() {},
-  });
+  const start = async (state: string, requested?: { model: { id: string } }) => {
+    const runtime = await adapter.start({
+      id: `agy-model-${state}`, cwd: fx.cwd, stateDir: join(fx.root, state), access: presets['allow-all'],
+      ...(requested ? { requested } : {}), onEvent() {}, onExit() {},
+    });
+    later(t, () => runtime.close());
+    return runtime;
+  };
   const wait = async (runtime: { options?(): { busy?: boolean } }) => {
     for (let i = 0; i < 300 && runtime.options?.().busy; i++) await new Promise(r => setTimeout(r, 10));
   };

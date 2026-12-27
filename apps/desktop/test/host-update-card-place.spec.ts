@@ -77,7 +77,7 @@ for (const [label, size] of [['the folded sidebar', { width: 1440, height: 900 }
     await page.reload();
     await expectMark(button, '主机更新中断', true);
     await button.click();
-    await expect(summary(page)).toHaveText('更新中断，请用电脑到主机管理续跑。');
+    await expect(summary(page)).toHaveText('更新中断，请在电脑上续跑。');
     // Done, but a draft holds the refresh: the closed sidebar still asks for it.
     host.progress = at('verify');
     await page.reload();

@@ -101,6 +101,7 @@ test('the first count of a long history runs behind the answers, which leave the
   // Between two blocks the host answers others.
   let turns = 0;
   const ticking = setInterval(() => { turns++; }, 1);
+  t.after(() => clearInterval(ticking));
   assert.equal(await counted(store, session.id), 20_001);
   clearInterval(ticking);
   assert.ok(turns > 5, `the event loop turned ${turns} times`);

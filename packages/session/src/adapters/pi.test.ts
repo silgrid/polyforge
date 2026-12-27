@@ -226,6 +226,7 @@ test('a native session loads the checked Bundle extensions with -e, allows their
     message: JSON.stringify({ polyforgeExtension, protocol: 1, version: '0.3.0' }) }) + '\\n');
 }`);
   const runtime = await createPiAdapter(undefined, checkedExtensions()).start(input);
+  later(t, () => runtime.close());
   await runtime.prompt('hello');
   assert.deepEqual(events.map(event => event.type), ['agent_start', 'message_end', 'agent_end', 'agent_settled', 'prompt_done']);
   runtime.close();
@@ -297,6 +298,7 @@ test('running background commands and sub-agents of the extensions hold the sess
   ] as const) {
     await wrappedFixture(dir, lines.map(line => `process.stdout.write(${JSON.stringify(line)} + '\\n');`).join('\n'));
     const runtime = await createPiAdapter(undefined, checkedExtensions()).start(input);
+    later(t, () => runtime.close());
     assert.equal(runtime.permissionsBusy?.(), busy, lines.join('\n'));
     runtime.close();
   }
@@ -316,6 +318,7 @@ test('a soft point runs the native Pi under the policy extension: compiled tools
   const { dir, events, exit, input } = await fixture(t);
   const { launches, envs } = await policyFixture(dir);
   const runtime = await createPiAdapter(undefined, checkedExtensions(), policyPath).start({ ...input, access: presets.guard });
+  later(t, () => runtime.close());
   assert.deepEqual(runtime.access?.(), presets.guard);
   await runtime.prompt('hello');
   assert.deepEqual(events.map(event => event.type), ['agent_start', 'message_end', 'agent_end', 'agent_settled', 'prompt_done']);
@@ -332,6 +335,7 @@ test('a soft point starts in a directory whose name holds parentheses or bracket
   const cwd = join(dir, 'demo (2) [x]');
   await mkdir(cwd);
   const runtime = await createPiAdapter(undefined, checkedExtensions(), policyPath).start({ ...input, cwd, access: presets.guard });
+  later(t, () => runtime.close());
   assert.deepEqual(runtime.access?.(), presets.guard);
   runtime.close();
   assert.equal(await exit, undefined);
@@ -344,6 +348,7 @@ test('a read-only soft point leaves edit and write out of --tools; without the B
   const none: PiExtensions = { launch: async () => undefined, startFailed: async () => false, status: async () => ({ state: 'enabled' }) };
   const access = normalize({ ...presets['allow-all'], files: 'read-only' });
   const runtime = await createPiAdapter(undefined, none, policyPath).start({ ...input, access });
+  later(t, () => runtime.close());
   assert.deepEqual(runtime.access?.(), access);
   runtime.close();
   assert.equal(await exit, undefined);
@@ -404,6 +409,7 @@ test('a native start that dies loading a Bundle extension starts the same sessio
 }`);
   const failed: unknown[] = [];
   const runtime = await createPiAdapter(undefined, checkedExtensions(failed)).start(input);
+  later(t, () => runtime.close());
   await runtime.prompt('hello');
   assert.equal(events.at(-1)?.type, 'prompt_done');
   runtime.close();
@@ -417,6 +423,7 @@ test('a native start that dies loading a Bundle extension starts the same sessio
   // once more without them; a death that names none of our entries leaves the extensions' state alone.
   const unowned: unknown[] = [];
   const silent = await createPiAdapter(undefined, checkedExtensions(unowned, false)).start(input);
+  later(t, () => silent.close());
   silent.close();
   assert.equal(await exit, undefined);
   assert.equal(unowned.length, 1);
@@ -724,6 +731,7 @@ for (const { prompt, error } of [
 test('a Pi session lists its extension commands and skills, never a prompt template', { timeout: 5_000 }, async t => {
   const { exit, input } = await fixture(t);
   const runtime = await pi.start(input);
+  later(t, () => runtime.close());
   assert.deepEqual(await runtime.commands!(), [
     { name: 'review', description: 'Review the working tree', source: 'extension' },
     { name: 'skill:polyforge', description: '把自然语言路由到 pf 动词', source: 'skill' },
@@ -737,6 +745,7 @@ test('/compact is Pi\'s manual compaction with the rest of the line as its instr
   const log = join(dir, 'args.jsonl');
   process.env.PF_STATION_PI_FIXTURE_ARGS = log;
   const runtime = await pi.start(input);
+  later(t, () => runtime.close());
   const turn = async (text: string) => {
     const from = events.length;
     await runtime.prompt(text);

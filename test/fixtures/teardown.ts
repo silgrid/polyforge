@@ -6,6 +6,7 @@
 // earlier one threw; the errors are thrown at the end.
 import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 
 type Context = { after(fn: () => unknown): void };
 type Step = { run: () => unknown; timeout?: number };
@@ -61,5 +62,12 @@ export async function stop(child: ChildProcess): Promise<void> {
     child.stdin?.destroy();
     child.stdout?.destroy();
     child.stderr?.destroy();
+  }
+}
+
+/** t.waitFor for a check that answers later: Node's own keeps polling for good, and holds the file open, when its time runs out during a check. */
+export async function eventually(check: () => unknown, timeout = 20_000): Promise<void> {
+  for (const end = Date.now() + timeout; ; await delay(50)) {
+    try { return void await check(); } catch (error) { if (Date.now() > end) throw error; }
   }
 }

@@ -1,8 +1,8 @@
-// carries: apps/desktop/src/main/darwin-host-release.ts, apps/desktop/src/main/hostop-artifact.ts
-// The Mac's own host preparation (TypeScript on this machine) and a remote host's (a shell over the transport) take
-// different steps, not just different sources: Electron's fetch against curl, the archive's .release.json read against
-// the release's own node, a deleted archive against one kept for root setup. Both stay, and both run the same damaged
-// inputs here: a tampered archive, a wrong version inside, and the leftovers of an interrupted run.
+// carries: packages/host/src/host-release.ts, apps/desktop/src/main/darwin-host-release.ts, apps/desktop/src/main/hostop-artifact.ts
+// The Mac's own host preparation (the one a host updates itself with) and a remote host's (a shell over the transport)
+// take different steps, not just different sources: Electron's fetch against curl, a deleted archive against one kept
+// for root setup. Both stay, and both run the same damaged inputs here: a tampered archive, a wrong version inside, and
+// the leftovers of an interrupted run.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -12,7 +12,8 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { test, type TestContext } from 'node:test';
 import { darwinHostPaths, MAC_HOST_PORT } from '../src/main/darwin-host.ts';
-import { darwinOp, macAihubPort, prepareDarwinRelease } from '../src/main/darwin-host-release.ts';
+import { prepareHostRelease } from '@polyforge/host';
+import { darwinOp, macAihubPort } from '../src/main/darwin-host-release.ts';
 import { prepareHostOpRelease, type HostOpArtifact } from '../src/main/hostop-artifact.ts';
 import type { HostOpTransport } from '../src/main/hostop-transport.ts';
 
@@ -36,8 +37,9 @@ function pack(dir: string, meta: object): { file: string; sha256: string } {
 
 type Prepared = {
   releases: string;
-  /** Where an interrupted download of a `source` archive is left; undefined when that source is read in place. */
-  partialArchive(source: Source): string | undefined;
+  /** Where an interrupted download and an interrupted unpacking are left. */
+  partialArchive: string;
+  staging: string;
   prepare(artifact: HostOpArtifact): Promise<string>;
 };
 
@@ -45,14 +47,22 @@ const paths: { name: string; platform: string; skip?: string; refused: { digest:
   {
     name: 'Mac',
     platform: 'darwin/arm64',
-    refused: { digest: /本机主机包校验失败/, metadata: /本机主机包校验失败/ },
+    refused: { digest: /主机安装包校验失败/, metadata: /版本或平台不对/ },
     setup(dir) {
       const host = darwinHostPaths(dir);
       mkdirSync(host.releases, { recursive: true });
       return {
         releases: host.releases,
-        partialArchive: () => join(host.releases, '.dl', `polyforge-host-${version}-darwin-arm64.tar.partial`),
-        prepare: artifact => prepareDarwinRelease(host, artifact, async url => new Response(readFileSync(fileURLToPath(url)))),
+        partialArchive: join(host.releases, '.dl', `${version}.page.tar.partial`),
+        staging: join(host.releases, `${version}.page.partial`),
+        prepare: async ({ version, sha256, source }) => {
+          const bytes = readFileSync(fileURLToPath(source.url)), seen: [number, number?][] = [];
+          const release = await prepareHostRelease(host.releases, { version, sha256, platform: 'darwin/arm64', url: 'https://dl.example/host.tar' }, {
+            signal: new AbortController().signal, progress: (...at) => seen.push(at),
+            request: async () => new Response(bytes, { headers: { 'content-length': String(bytes.length) } }) });
+          assert.deepEqual([seen[0], seen.at(-1)![0]], [[0, bytes.length], bytes.length]);
+          return release;
+        },
       };
     },
   },
@@ -76,7 +86,8 @@ const paths: { name: string; platform: string; skip?: string; refused: { digest:
       };
       return {
         releases,
-        partialArchive: () => join(releases, '.dl', `${version}.tar.partial`),
+        partialArchive: join(releases, '.dl', `${version}.tar.partial`),
+        staging: join(releases, `${version}.partial`),
         prepare: artifact => prepareHostOpRelease(transport, releases, artifact),
       };
     },
@@ -95,7 +106,7 @@ function fixture(t: TestContext, path: typeof paths[number]) {
 /** Nothing published at <releases>/<version> and no download half-written in .dl. */
 function nothingPublished(releases: string) {
   assert.equal(existsSync(join(releases, version)), false);
-  assert.deepEqual(readdirSync(join(releases, '.dl')).filter(name => name.endsWith('.partial')), []);
+  for (const dir of [releases, join(releases, '.dl')]) assert.deepEqual(readdirSync(dir).filter(name => name.endsWith('.partial')), []);
 }
 
 for (const path of paths) {
@@ -119,17 +130,16 @@ for (const path of paths) {
     test(`${path.name}, ${source}: the leftovers of an interrupted run are replaced, not published`, options, async t => {
       const f = fixture(t, path);
       const packed = pack(f.dir, f.meta);
-      const partial = f.partialArchive(source);
       mkdirSync(join(f.releases, '.dl'), { recursive: true });
-      if (partial) writeFileSync(partial, 'half a download');
-      mkdirSync(join(f.releases, `${version}.partial`));
-      writeFileSync(join(f.releases, `${version}.partial`, 'stale'), '');
+      writeFileSync(f.partialArchive, 'half a download');
+      mkdirSync(f.staging);
+      writeFileSync(join(f.staging, 'stale'), '');
       const release = await f.prepare(f.artifact(source, packed));
       assert.equal(release, join(f.releases, version));
       assert.deepEqual(JSON.parse(readFileSync(join(release, '.release.json'), 'utf8')), { ...f.meta, source: { type: source, sha256: packed.sha256 } });
       assert.equal(existsSync(join(release, 'stale')), false);
-      assert.equal(existsSync(join(f.releases, `${version}.partial`)), false);
-      if (partial) assert.equal(existsSync(partial), false);
+      assert.equal(existsSync(f.staging), false);
+      assert.equal(existsSync(f.partialArchive), false);
     });
   }
 }

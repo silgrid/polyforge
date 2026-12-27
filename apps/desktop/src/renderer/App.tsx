@@ -173,9 +173,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
     openHostDialog, signIn, addedWorkspace, openSettings, closeMobileNav, setPanel, setTheme, togglePanel, closePanel,
     previewOrigin, webTabs, openWebTab, resizeSidebar, openSession, configure, closeConnect, refresh, readList, eraseSession,
     recordFork, forkFrom, continueSession, newSession, switchHarness, all } = state;
-  // The Mac's own host is updated by the app, any other by itself; which one this page shows is known with the app's host list.
-  const hostUpdate = hosts?.current?.local ? (nativeAvailable ? nativeRemote : undefined)
-    : connection && (!hosts || hosts.rows) ? hostUpdateHttp : undefined;
   const [updateMark, setUpdateMark] = useState<string>();
   const outbox = sendQueue();
   // The sessions behind another tab of their pane whose next queued message has yet to go, as one string: a stable snapshot.
@@ -266,7 +263,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     data-rail-folded={railFolded || undefined} data-state-pending={!stateSettled || undefined} style={shellStyle}>
     <ConnectionBar onCheck={checkableRow ? () => openHostCheck(checkableRow) : undefined} />
     <SessionNavigation state={state} updateMark={updateMark}
-      hostUpdate={hostUpdate && <NativeHostUpdate key={connection?.key ?? origin} bridge={hostUpdate} hostKey={connection?.key ?? origin} onMark={setUpdateMark} />} />
+      hostUpdate={connection && <NativeHostUpdate key={connection.key} bridge={hostUpdateHttp} hostKey={connection.key} onMark={setUpdateMark} />} />
     {!railFolded && <SidebarResize side="left" width={leftWidth} min={176} max={340} onResize={width => resizeSidebar('left', width)} />}
     <header className="shell-topbar">
       <button ref={mobileNavButton} className="shell-button shell-icon-button shell-mobile-nav" aria-label={updateMark ? `会话导航，${updateMark}` : '会话导航'} aria-expanded={mobileNav}

@@ -12,6 +12,8 @@ export {
 } from './tailscale-node.ts';
 export { PTY_ENTRY, requiredFiles, nativeFilename, readNativeRelease } from './native-layout.ts';
 export { health } from './health.ts';
+export { prepareHostRelease, type HostRelease } from './host-release.ts';
+export { download, megabytes } from './tool-install.ts';
 export {
   channelOf, channelUrl, fetchEnvelope, newestOnChannels, webFetch, type Channel, type ChannelFetch,
 } from './channel.ts';

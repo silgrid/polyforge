@@ -69,10 +69,9 @@ one you do not set takes its default. Business calls such as
 with `pf doctor`.
 
 Upgrading a host is a Bundle update. A host's updates show on Settings ›
-Host › This host and on its page's update card, where a remote Linux host is
-updated from a computer or a phone; a Mac local host is updated on the
-Mac. The dev.28 → dev.29
-steps and the server-side schema story are [upgrade.md](upgrade.md).
+Host › This host and on its page's update card, where a remote Linux host
+and a Mac local host are updated from a computer or a phone. The dev.28 →
+dev.29 steps and the server-side schema story are [upgrade.md](upgrade.md).
 
 ## Daily use in your harness
 

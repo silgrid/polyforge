@@ -177,6 +177,7 @@ test('TestManagerRecoverMarksInterrupted', opts, async (t) => {
 test('TestTaskContextLifecycle', opts, async (t) => {
   let release = () => {};
   const block = new Promise<void>((r) => (release = r));
+  t.after(() => release());
   let second = () => {};
   const secondStarted = new Promise<void>((r) => (second = r));
   const { m } = await newTestManager(t, fakeRunner(async (signal, s) => {

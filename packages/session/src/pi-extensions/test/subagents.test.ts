@@ -270,7 +270,7 @@ test('a child stdout line past the 32 MiB limit is never read whole: the guard s
   const child = spawnGuarded({ command: process.execPath, args: ['-e', script], cwd: dir, env: process.env, graceMs: 300,
     onLine: line => lines.push(line) });
   later(t, () => child.stop());
-  const exit = await Promise.race([child.done, delay(20_000).then(() => 'still running')]);
+  const exit = await Promise.race([child.done, delay(20_000, 'still running', { ref: false })]);
   assert.equal(typeof exit === 'object' && exit.reason, 'line-limit');
   assert.deepEqual(lines, ['{"type":"agent_start"}']);
   await pollUntil(() => !groupAlive(child.pid), 'the group to be gone');

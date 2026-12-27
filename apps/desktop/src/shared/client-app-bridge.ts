@@ -305,16 +305,15 @@ export type AppHostSwitchResult = { ok: true } | { ok: false; code: 'not-found' 
 export const CLIPBOARD_MAX_CHARS = 262_144;
 
 /**
- * The Mac app's own newer release, as polyforgeClient.appUpdate gives it to a host page. It only finds one: installing
- * stays the menu's 「检查更新…」 (install-mac.sh in Terminal), and the app never replaces itself (no Squirrel until a
- * Developer ID signs it, dev.25).
+ * The Mac app's own newer release, as polyforgeClient.appUpdate gives it to a host page. It only finds one: the app
+ * replaces itself after the native dialog of the menu's 「检查更新…」, never at a page's word.
  */
 export type ClientAppUpdate = {
   /** The newer release the last background check found; null when there is none, or none is known (offline, failed). */
   state(): Promise<string | null>;
   /** Calls `listener` with each change of that answer; returns the unsubscribe function. */
   onChange(listener: (version: string | null) => void): () => void;
-  /** The menu's 「检查更新…」: the same check and native dialog; resolves when it ends. */
+  /** The menu's 「检查更新…」: the same check and native dialog; resolves when it, and the update it leads to, ends. */
   check(): Promise<void>;
 };
 

@@ -8,7 +8,7 @@ import './native-host-update-card.css';
 // The steps of hostop upgrade in order; the bar moves with the step of the last event.
 const steps = ['preflight', 'host-files', 'pause', 'stop', 'snapshot', 'select', 'migrate', 'start', 'publish', 'verify', 'commit'];
 const stepText: Record<string, string> = { pause: '等待空闲', stop: '停止服务', snapshot: '备份数据', select: '切换版本', migrate: '迁移数据', start: '启动服务', verify: '正在确认新版本运行正常', commit: '完成' };
-const done: Record<string, string> = { committed: '主机已更新。', 'rolled-back': '更新未完成，已回到原版本。', failed: '更新失败，请用电脑到主机管理查看。' };
+const done: Record<string, string> = { committed: '主机已更新。', 'rolled-back': '更新未完成，已回到原版本。', failed: '更新失败，请在电脑上查看。' };
 
 /** What the bar shows: the package's download, then the operation's step and its position; no value while the download's total is unknown. */
 export function upgradeProgress(progress: NativeProgress): { text: string; value?: number } {
@@ -87,9 +87,9 @@ export function NativeHostUpdateCard({ candidate, progress, onUpgrade, onLater, 
 const upgradeOp = (progress: NativeProgress | null | undefined) => progress?.op?.kind === 'upgrade';
 const active = (progress: NativeProgress | null | undefined) => !!progress && upgradeOp(progress) && (progress.status === 'running' || progress.status === 'waiting');
 
-type UpdateProps = { bridge: Pick<NativeRemoteBridge, 'update' | 'onUpdateChange'>; hostKey?: string; onMark?: (mark?: string) => void; reloadPage?: () => void };
+type UpdateProps = { bridge: Pick<NativeRemoteBridge, 'update'>; hostKey?: string; onMark?: (mark?: string) => void; reloadPage?: () => void };
 
-/** Updates this page's own host: looks for a version on open and every 5 minutes, polls at the app's word of an update and every 2 s while running, reloads once after a tracked committed upgrade. */
+/** Updates this page's own host: looks for a version on open and every 5 minutes, polls every 2 s while running, reloads once after a tracked committed upgrade. */
 export function NativeHostUpdate({ bridge, hostKey, onMark, reloadPage = () => window.location.reload() }: UpdateProps) {
   const [candidate, setCandidate] = useState<NativePrepared | null>(null);
   const [progress, setProgress] = useState<NativeProgress | null>(null);
@@ -165,24 +165,8 @@ export function NativeHostUpdate({ bridge, hostKey, onMark, reloadPage = () => w
       else check();
     }, check);
     const timer = setInterval(check, 5 * 60_000);
-    const unsubscribe = bridge.onUpdateChange?.(() => {
-      if (!current() || pollBusyRef.current || refreshRequestedRef.current) return;
-      pollBusyRef.current = true;
-      void bridge.update('poll').then(reply => {
-        if (!current()) return;
-        pollBusyRef.current = false;
-        if (!reply.ok || !reply.progress) return;
-        // An update this page has not seen yet: it was open while the update ran, so its end refreshes the page too.
-        if (reply.progress.op?.id !== opIdRef.current) {
-          trackingRef.current = true; terminalRef.current = false; autoStoppedRef.current = false; opIdRef.current = '';
-          setRefreshBlocked(undefined);
-        }
-        applyProgress(reply.progress, scope);
-      }, () => { if (current()) pollBusyRef.current = false; });
-    });
     return () => {
       live = false;
-      unsubscribe?.();
       if (scopeRef.current === scope) scopeRef.current++;
       clearInterval(timer);
     };

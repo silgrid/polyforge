@@ -107,12 +107,7 @@ export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBri
       available: () => ipc.invoke(NATIVE_REMOTE_IPC.available),
       action: (session, action) => ipc.invoke(NATIVE_REMOTE_IPC.action, session, action),
       check: (hostId, input) => ipc.invoke(NATIVE_REMOTE_IPC.check, hostId, input),
-      update: action => ipc.invoke(NATIVE_REMOTE_IPC.update, action),
-      onUpdateChange: listener => {
-        const forward = () => listener();
-        ipc.on(NATIVE_REMOTE_IPC.updateChanged, forward);
-        return () => { ipc.removeListener(NATIVE_REMOTE_IPC.updateChanged, forward); };
-      },
+      update: async () => ({ ok: true, prepared: null, progress: null }),
       onCheckProgress: listener => {
         const forward = (_event: unknown, event: NativeRemoteProgress) => listener(event);
         ipc.on(NATIVE_REMOTE_IPC.checkProgress, forward);

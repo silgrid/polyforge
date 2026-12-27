@@ -227,13 +227,13 @@ A tracked host upgrade refreshes this host's own page automatically once it comm
   and add the page to the home screen. When the host's address
   changes, rotate the certificate too and install the new one on the
   iPhone again.
-- **Updates.** The Mac app updates through **Check for Updates…** (or the
-  install line again); a host's updates show on Settings › Host › This host
+- **Updates.** The Mac app updates itself through **Check for Updates…** (or
+  the install line again); a host's updates show on Settings › Host › This host
   and the host update card (at the bottom of the left sidebar; a dot on the
-  button that opens a closed sidebar tells of it). A remote Linux
-  host can be updated from that card on a phone too; a Mac local host is updated
-  on the Mac. The per-version history is
-  [upgrade](upgrade.md).
+  button that opens a closed sidebar tells of it). A remote Linux host and a
+  Mac local host are both updated from that card, on a computer or a phone;
+  the Mac app's menu bar item can still update the local host for now. The
+  per-version history is [upgrade](upgrade.md).
 
 ## Where to read next
 

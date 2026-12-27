@@ -29,12 +29,14 @@ below as a blocking finding.
   remote Linux host the host bundle's own supervisor process, which the
   client starts over SSH, and the Mac app on macOS: it starts the station
   and the built-in AIHub, restarts them when they exit and stops them — no
-  `pf` verb and no session supervises it. A remote Linux host's own page may
-  start the host's upgrade: the station starts the new version's `hostop`,
-  which runs detached from it and stops and restarts the supervisor and its
-  services. Install, management and resuming an interrupted operation stay
-  with the client over SSH. A step or task process the station spawns
-  inherits only allowlisted environment variables.
+  `pf` verb and no session supervises it. The own page of a remote Linux
+  host or of a Mac host may start the host's upgrade: the station starts the
+  new version's `hostop`, which runs detached from it and stops and restarts
+  the services, on Linux the supervisor too. The Mac app follows that upgrade
+  and resumes an interrupted one by itself. A remote Linux host's install,
+  management and resuming an interrupted operation stay with the client over
+  SSH; a Mac host's install and management with the Mac app. A step or task
+  process the station spawns inherits only allowlisted environment variables.
 - **No backward-compatibility code.** No compat shims, dual paths or
   legacy fallbacks: when behavior changes, the old shape is deleted. The one
   exception is transition code a safe rollback needs, and it must state the

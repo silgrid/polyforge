@@ -9,15 +9,15 @@ import { test, type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { ChannelName } from '@polyforge/contract';
 import { createHostUpdate } from '../src/host-update.ts';
-import { currentOwner, type HostOpKind, type HostOpOwner } from '../src/index.ts';
+import { currentOwner, type HostOpKind, type HostOpOwner, type HostRelease } from '../src/index.ts';
 import { hostPayload, testChannel } from './fixtures/channel-keys.ts';
 
 const T = { timeout: 30_000 };
-const arch = process.arch === 'arm64' ? 'arm64' : 'amd64';
+const thisHost: HostRelease['platform'] = process.arch === 'arm64' ? 'linux/arm64' : 'linux/amd64';
 const [v1, v2] = ['0.3.0-dev.20261226.1', '0.3.0-dev.20261226.2'];
 const none = { httpStatus: 409, detail: '没有可更新的版本，请刷新页面。' };
-const unfinished = { httpStatus: 409, detail: '主机上有未完成的操作，请用电脑到主机管理查看。' };
-const interrupted = '更新中断，请用电脑到主机管理续跑。';
+const unfinished = { httpStatus: 409, detail: '主机上有未完成的操作，请先在电脑上处理。' };
+const interrupted = '更新中断，请在电脑上续跑。';
 const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const gone = (): HostOpOwner => ({ ...currentOwner(), pid: spawnSync('true').pid });
 
@@ -26,7 +26,7 @@ async function until(what: string, met: () => boolean) {
 }
 
 /** An installed host at `current`, the channels it reads, and the records hostop writes. */
-function fixture(t: TestContext, current = v1) {
+function fixture(t: TestContext, current = v1, platform = thisHost) {
   const root = mkdtempSync(join(tmpdir(), 'pf-host-update-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const installRoot = join(root, 'install'), state = join(root, 'state'), host = join(state, 'host'), launched = join(root, 'launched');
@@ -36,25 +36,26 @@ function fixture(t: TestContext, current = v1) {
   const channel = (name: ChannelName) => ({ ...rc, name, root: `/channels/${name}` });
   const files = new Map<string, Buffer>(), asked: string[] = [];
   /** A package whose `node` only notes how it was started, in place of running hostop. */
-  function pack(version: string, page = '') {
+  function pack(version: string, page = '', packed: string = platform) {
     const tree = mkdtempSync(join(root, 'tree-'));
     mkdirSync(join(tree, 'runtime/bin'), { recursive: true });
     writeFileSync(join(tree, 'runtime/bin/node'), `#!/bin/sh\necho "$PWD $*" >> ${launched}\n`, { mode: 0o755 });
     writeFileSync(join(tree, 'page'), page);
-    writeFileSync(join(tree, '.release.json'), JSON.stringify({ version, platform: `linux/${arch}` }));
+    writeFileSync(join(tree, '.release.json'), JSON.stringify({ version, platform: packed }));
     execFileSync('tar', ['-cf', `${tree}.tar`, '-C', tree, ...readdirSync(tree)]);
     return readFileSync(`${tree}.tar`);
   }
   function publish(name: ChannelName, version: string, bytes = pack(version)) {
-    const series = `https://dl.example.test/channels/${name}/bundle/linux-${arch}`;
+    const target = platform.replace('/', '-'), series = `https://dl.example.test/channels/${name}/bundle/${target}`;
     files.set(`${series}/manifest.json`, envelope(hostPayload(version, { channel: name, sha256: digest(bytes) })));
-    files.set(`${series}/${version}/polyforge-host-${version}-linux-${arch}.tar`, bytes);
+    files.set(`${series}/${version}/polyforge-host-${version}-${target}.tar`, bytes);
     return bytes;
   }
   /** While set, a package's bytes after the first half wait for it. */
   const line: { held?: PromiseWithResolvers<void>; down?: boolean } = {};
   const request = (async (url: string, init: RequestInit) => {
     asked.push(url);
+    init.signal!.throwIfAborted();
     if (line.down) throw new TypeError('fetch failed', { cause: Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }) });
     const bytes = files.get(url);
     if (!bytes) return new Response(null, { status: 404 });
@@ -69,7 +70,7 @@ function fixture(t: TestContext, current = v1) {
       },
     }), { headers: { 'content-length': String(bytes.length) } });
   }) as typeof fetch;
-  const update = createHostUpdate({ installRoot, state, version: current, request, channel });
+  const update = createHostUpdate({ installRoot, state, version: current, platform, request, channel });
   t.after(() => update.close());
   const active = join(host, 'host-op.json'), last = join(host, 'host-op.last.json');
   return {
@@ -158,6 +159,27 @@ test('a click is never answered with the previous update', T, async t => {
   f.archive();
   const end = f.update.progress()!;
   assert.deepEqual([end.status, end.op], ['committed', op]);
+});
+
+test('a Mac host downloads its own package and starts its hostop', T, async t => {
+  const f = fixture(t, v1, 'darwin/arm64'), { length } = f.publish('dev', v2);
+  f.line.held = Promise.withResolvers();
+  await f.update.start();
+  await until('half the package', () => f.update.progress()?.download?.received === length / 2);
+  assert.equal(f.update.progress()!.download!.total, length);
+  f.line.held.resolve();
+  await until('hostop started', () => f.launches().length > 0);
+  const series = 'https://dl.example.test/channels/dev/bundle/darwin-arm64';
+  assert.deepEqual(f.asked, [`${series}/manifest.json`, `${series}/${v2}/polyforge-host-${v2}-darwin-arm64.tar`]);
+  const release = join(f.installRoot, 'releases', v2);
+  assert.deepEqual(f.launches(), [`/ ${release}/hostop/hostop.mjs upgrade --op ${f.update.progress()!.op.id} --to ${v2} --client page`]);
+
+  const g = fixture(t, v1, 'darwin/arm64');
+  g.publish('dev', v2, g.pack(v2, '', 'linux/arm64'));
+  await g.update.start();
+  await until('the refusal', () => g.update.progress()?.status === 'failed');
+  assert.equal(g.update.progress()!.reason, '主机安装包的版本或平台不对，已拒绝更新。');
+  assert.deepEqual(g.launches(), []);
 });
 
 test('a download shows how far it is and ends with the station, a failure shows its reason, and the next click tries again', T, async t => {

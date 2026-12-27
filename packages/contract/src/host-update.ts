@@ -12,6 +12,6 @@ export type HostUpdateProgress = {
   /** The package's download, before the operation's steps: the bytes so far, and the total when the server names it. */
   download?: { received: number; total?: number };
   events: { step: string; ev: string; detail?: string; code?: string; t?: string; attempt?: number }[];
-  /** The operation's process is gone before its end: only a client over SSH can resume it. */
+  /** The operation's process is gone before its end: only the host's client can resume it. */
   interrupted?: true;
 };

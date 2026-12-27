@@ -12,16 +12,21 @@ import { newHostOpId, parseHostOpEvents, parseHostOpState } from './hostop/wire.
 import { nativeFilename } from './native-layout.ts';
 import { networkReason } from './tool-install.ts';
 
+function thisPlatform(): HostRelease['platform'] {
+  if (process.platform === 'darwin') return 'darwin/arm64';
+  return process.arch === 'arm64' ? 'linux/arm64' : 'linux/amd64';
+}
+
 export type HostUpdate = ReturnType<typeof createHostUpdate>;
 
 /**
- * A remote Linux host's update of itself, from its own page: a click downloads the newest version of the host's channel
+ * A host's update of itself, from its own page: a click downloads the newest version of the host's channel
  * and starts that version's `hostop upgrade`, which outlives this station. Nothing is fetched before a click.
  */
-export function createHostUpdate({ installRoot, state, version: current, request = fetch, channel = channelOf }: {
-  installRoot: string; state: string; version: string; request?: typeof fetch; channel?: (name: ChannelName) => Channel;
+export function createHostUpdate({ installRoot, state, version: current, platform = thisPlatform(), request = fetch, channel = channelOf }: {
+  installRoot: string; state: string; version: string; platform?: HostRelease['platform']; request?: typeof fetch; channel?: (name: ChannelName) => Channel;
 }) {
-  const arch = process.arch === 'arm64' ? 'arm64' : 'amd64';
+  const [os, arch] = platform.split('/');
   const channels = channelsFrom(isDevVersion(current) ? 'dev' : current.includes('-') ? 'rc' : 'release').map(channel);
   const stop = new AbortController();
   /** The last click, until hostop writes its first event. */
@@ -40,7 +45,7 @@ export function createHostUpdate({ installRoot, state, version: current, request
   /** The channel's version when this host can take it: newer, and not the very package its last operation rolled back; a cancelled operation is not a rollback. */
   async function newest(): Promise<HostRelease & { channel: ChannelName } | undefined> {
     const found = await newestOnChannels(webFetch((url, init) => request(url, { ...init, signal: AbortSignal.any([init.signal!, stop.signal]) })),
-      channels, `bundle/linux-${arch}/manifest.json`, 'native-host', () => true);
+      channels, `bundle/${os}-${arch}/manifest.json`, 'native-host', () => true);
     if (!found || !newerRelease(found.payload.version, current)) return;
     const { version } = found.payload, sha256 = found.payload.sha256 as string;
     const last = record('host-op.last.json');
@@ -48,8 +53,8 @@ export function createHostUpdate({ installRoot, state, version: current, request
       const end = eventsOf(last.id).at(-1);
       if (end?.ev === 'rolled-back' && end.code !== 'cancelled') return;
     }
-    return { version, sha256, platform: `linux/${arch}`, channel: found.channel.name as ChannelName,
-      url: channelUrl(`bundle/linux-${arch}/${version}/${nativeFilename(version, arch)}`, found.channel) };
+    return { version, sha256, platform, channel: found.channel.name as ChannelName,
+      url: channelUrl(`bundle/${os}-${arch}/${version}/${nativeFilename(version, arch, os)}`, found.channel) };
   }
 
   function progress(): HostUpdateProgress | null {
@@ -65,16 +70,18 @@ export function createHostUpdate({ installRoot, state, version: current, request
     const view = { op: { id: op.id, kind: op.kind, to: op.to! }, events: events.slice(-40) };
     if (running) return { status: 'running', ...view };
     if (end === 'committed' || end === 'rolled-back') return { status: end, ...view };
-    return { status: 'failed', ...active && { interrupted: true, reason: '更新中断，请用电脑到主机管理续跑。' }, ...view };
+    return { status: 'failed', ...active && { interrupted: true, reason: '更新中断，请在电脑上续跑。' }, ...view };
   }
 
   async function run(update: NonNullable<typeof click>, release: HostRelease) {
     try {
       const dir = await prepareHostRelease(join(installRoot, 'releases'), release, { signal: stop.signal, request,
         progress: (received, total = update.download?.total) => { update.download = { received, total }; } });
-      await once(spawn('/usr/bin/setsid', ['-f', '/usr/bin/nohup', join(dir, 'runtime/bin/node'), join(dir, 'hostop/hostop.mjs'),
+      const child = spawn(join(dir, 'runtime/bin/node'), [join(dir, 'hostop/hostop.mjs'),
         'upgrade', '--op', update.op.id, '--to', release.version, '--client', 'page'],
-      { cwd: '/', env: { HOME: homedir(), PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' }, stdio: 'ignore', detached: true }), 'spawn');
+      { cwd: '/', env: { HOME: homedir(), PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' }, stdio: 'ignore', detached: true });
+      child.unref();
+      await once(child, 'spawn');
       update.download = undefined;
     } catch (error) { update.reason = messageOf(error); }
   }
@@ -82,7 +89,7 @@ export function createHostUpdate({ installRoot, state, version: current, request
   async function begin() {
     const now = progress();
     if (now?.status === 'running') return;
-    if (text('host-op.json')) throw failure(409, now?.reason ?? '主机上有未完成的操作，请用电脑到主机管理查看。');
+    if (text('host-op.json')) throw failure(409, now?.reason ?? '主机上有未完成的操作，请先在电脑上处理。');
     const release = await newest().catch(error => {
       throw failure(409, networkReason('读取更新频道', error, 15_000, new URL(channels[0].origin).host));
     });

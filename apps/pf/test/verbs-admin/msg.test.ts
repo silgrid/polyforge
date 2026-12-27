@@ -38,7 +38,7 @@ test('msgContacts: at most 4 project reads in flight, one per project, merged in
     active++;
     peak = Math.max(peak, active);
     if (active === 4) release();
-    await Promise.race([released, new Promise((r2) => setTimeout(r2, 5_000))]);
+    await Promise.race([released, new Promise((r2) => setTimeout(r2, 5_000).unref())]);
     active--;
     if (r.path === '/api/v1/projects/p3/members') return { status: 500, body: '{"code":"CORE-500","detail":"boom"}' };
     const n = r.path.split('/')[4]!;

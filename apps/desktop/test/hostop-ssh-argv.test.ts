@@ -29,8 +29,9 @@ class Session extends EventEmitter {
   destroy() { this.emit('close'); }
 }
 
-test('SSH argv quotes data literally and preserves exact output and separate stdin', async () => {
+test('SSH argv quotes data literally and preserves exact output and separate stdin', async t => {
   const session = new Session();
+  t.after(() => session.channel.close());
   const connection = new SshConnection(session);
   const args = ["a'b", '$HOME ; (literal)', '', 'hé\nline', '--other'];
   const input = 'stdin only\n';

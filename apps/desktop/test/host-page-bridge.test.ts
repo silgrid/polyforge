@@ -35,13 +35,12 @@ test('both host-page native bridges forward check progress and unsubscribe clean
   assert.deepEqual([remote, native], [[event], [event]]);
 });
 
-test('a host page hears that its own host\'s update moved until it unsubscribes', () => {
-  const { ipc } = fakeIpc();
-  let heard = 0;
-  const stop = hostPageBridge('darwin', ipc).nativeRemote?.onUpdateChange?.(() => { heard++; });
-  ipc.emit('client-native-remote:update-changed', {});
-  assert.equal(heard, 1);
-  stop?.();
-  ipc.emit('client-native-remote:update-changed', {});
-  assert.equal(heard, 1);
+test('an older host\'s page that asks the app for its host\'s update hears of none, and the main process is not asked', async () => {
+  const { ipc, sent } = fakeIpc();
+  const bridge = hostPageBridge('darwin', ipc);
+  sent.length = 0;
+  for (const action of ['check', 'poll', 'start'] as const) {
+    assert.deepEqual(await bridge.nativeRemote!.update(action), { ok: true, prepared: null, progress: null });
+  }
+  assert.deepEqual(sent, []);
 });

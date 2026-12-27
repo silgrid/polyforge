@@ -263,7 +263,7 @@ test('a download stops when its login ends or the file shrinks mid-way, never en
       }
       return res.complete ? 'complete' : 'cut';
     } catch { return 'cut'; }
-  })(), new Promise<string>(resolve => setTimeout(resolve, 5_000, 'hung')).then(value => { res.destroy(); return value; })]);
+  })(), new Promise<string>(resolve => setTimeout(resolve, 5_000, 'hung').unref()).then(value => { res.destroy(); return value; })]);
   assert.equal(outcome, 'cut');
   assert.ok(received < size, `received ${received}`);
 });
