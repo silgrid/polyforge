@@ -7,9 +7,6 @@ release artefacts leave every knob inert.
         vendored modules skipped) for test knobs: env reads with a test-ish name, Android intent extras, test-only
         markers (comments, BuildConfig.DEBUG, #if DEBUG). FAIL: a knob or a marked file the registry does not cover.
         WARN: a registry env knob no longer read anywhere (stale row).
-  knob-audit.py env --registry R --label L FILE              FILE: NAME=VALUE lines (an image's Config.Env). FAIL: a
-        registered knob or a test-ish name is set.
-  knob-audit.py image-inspect --registry R --label L JSON    docker image inspect output: Env, Cmd and Entrypoint.
   knob-audit.py image-tar --registry R --label L TAR.ZST     a docker-save/OCI tar (zstd): its config's Env/Cmd/Entrypoint.
   knob-audit.py apk --registry R APK                         the release APK: debuggable, signing, ABI, exported
         components, network security config trust anchors, embedded CAs, debug hooks in the dex. FAIL only when a
@@ -18,7 +15,7 @@ release artefacts leave every knob inert.
         or is a Redroid build. Prints the debug status either way.
   knob-audit.py bundle --registry R --label L DIR|ZIP...     shipped JS (page, station, pf's bin/pf, Electron out/): no
         test file, no harness name (registry kind `hook` rows and the harness markers below), no test-ish env name
-        except registered runtime knobs (which `env` proves unset). Scripts are the JS/TS/HTML/JSON/Python files
+        except registered runtime knobs (which `image-tar` proves unset). Scripts are the JS/TS/HTML/JSON/Python files
         and the node scripts without an extension (a `#!` first line naming node, like bin/pf).
   knob-audit.py --self-test
 
@@ -203,13 +200,6 @@ def config_check(registry, label, cfg):
     return bad
 
 
-def image_inspect(registry, label, path):
-    data = json.load(open(path))
-    if isinstance(data, list):
-        data = data[0]
-    return config_check(registry, label, data.get("Config"))
-
-
 def image_tar(registry, label, path):
     """The image config of a zstd docker-save or OCI tar, read in one streaming pass (configs are small JSON)."""
     p = subprocess.Popen(["zstd", "-dc", path], stdout=subprocess.PIPE)
@@ -282,7 +272,7 @@ def bundle(registry, label, targets):
                     out("FAIL", f"{label}: {rel} 含未登记的测试开关名 {m}")
                     bad += 1
     if not bad:
-        out("PASS", f"{label}: {files} 个脚本文件，没有测试文件、测试挂钩或未登记的开关（登记的运行时开关由 env 证明未设置）")
+        out("PASS", f"{label}: {files} 个脚本文件，没有测试文件、测试挂钩或未登记的开关（登记的运行时开关由 image-tar 证明未设置）")
     return bad
 
 
@@ -517,10 +507,6 @@ def main(argv):
             print("inventory 要 LABEL=DIR 参数", file=sys.stderr)
             return 2
         bad = inventory(registry, roots)
-    elif cmd == "env" and len(pos) == 1:
-        bad = env_check(registry, label, split_env(open(pos[0]).read().splitlines()))
-    elif cmd == "image-inspect" and len(pos) == 1:
-        bad = image_inspect(registry, label, pos[0])
     elif cmd == "image-tar" and len(pos) == 1:
         bad = image_tar(registry, label, pos[0])
     elif cmd == "apk" and len(pos) == 1:

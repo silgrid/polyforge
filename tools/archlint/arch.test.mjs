@@ -6,9 +6,8 @@ import { join, dirname, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 
 const lint = resolve('tools/archlint/archlint.mjs');
-const map = 'tools/archmove/files.tsv';
 const pending = '.polyforge/arch-pending.tsv';
-function repo(t, files, rows = []) {
+function repo(t, files) {
   const cwd = mkdtempSync(join(tmpdir(), 'arch-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
@@ -28,7 +27,6 @@ function repo(t, files, rows = []) {
     return r.stderr;
   };
   git('init', '-q');
-  write(map, rows.map(r => r.join('\t') + '\n').join(''));
   mkdirSync(join(cwd, '.polyforge'), { recursive: true });
   copyFileSync('.polyforge/arch.tsv', join(cwd, '.polyforge/arch.tsv'));
   for (const [p, text] of Object.entries(files)) write(p, text);
@@ -155,14 +153,35 @@ test('desktop consumes UI through explicit workspace indexes only', t => {
   ]);
 });
 
-test('missing rows in old trees are errors, new domain files including reach are owned', t => {
+test('a directory no module owns is an error, a new file of an owned one is not', t => {
   const { fails } = repo(t, {
-    'packages/pf-engine/missing.ts': 'a', 'webui/missing.css': 'b', 'workflows/develop/unknown': 'c',
-    'packages/contract/test/reach.test.ts': 'd', 'packages/contract/test/reach-extra.ts': 'e',
+    'packages/pf-engine/missing.ts': 'a', 'internal/common/newpkg/new.go': 'package newpkg',
+    'internal/common/api/new.go': 'package api', 'packages/contract/test/reach.test.ts': 'd', 'workflows/develop/unknown': 'c',
   });
-  const errors = fails(lint);
-  for (const file of ['missing.ts', 'missing.css', 'unknown']) assert.ok(errors.includes(file));
-  assert.doesNotMatch(errors, /reach/);
+  assert.deepEqual(fails(lint).trim().split('\n'), [
+    'unmapped\tinternal/common/newpkg/new.go',
+    'unmapped\tpackages/pf-engine/missing.ts',
+  ]);
+});
+
+test('each internal/common package keeps the import rules of its module', t => {
+  const imports = path => `import "example/internal/${path}"\n`;
+  const { run } = repo(t, Object.fromEntries([
+    ...['api', 'atomicfile', 'capsule', 'crashpoint', 'machinesign', 'secretpat']
+      .map(name => [`internal/common/${name}/hub.go`, `package ${name}\n${imports('aihub/core')}`]),
+    ['internal/common/atomicfile/up.go', `package atomicfile\n${imports('common/capsule')}`],
+    ['internal/common/api/down.go', `package api\n${imports('common/atomicfile')}`],
+  ]));
+  const edge = (module, file, dep, target) => ['edge', module, `internal/common/${file}`, dep, `internal/${target}/`].join('\t');
+  assert.deepEqual(run(lint, '--list').trim().split('\n'), [
+    edge('contract', 'api/hub.go', 'apps', 'aihub/core'),
+    edge('execution', 'capsule/hub.go', 'apps', 'aihub/core'),
+    edge('hub', 'machinesign/hub.go', 'apps', 'aihub/core'),
+    edge('kernel', 'atomicfile/hub.go', 'apps', 'aihub/core'),
+    edge('kernel', 'atomicfile/up.go', 'execution', 'common/capsule'),
+    edge('kernel', 'crashpoint/hub.go', 'apps', 'aihub/core'),
+    edge('kernel', 'secretpat/hub.go', 'apps', 'aihub/core'),
+  ]);
 });
 
 test('no architecture debt can be hidden by adding a ledger, even in the baseline', t => {

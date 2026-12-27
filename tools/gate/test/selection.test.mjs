@@ -78,7 +78,7 @@ test('only green units with matching transitive trees, shared inputs and toolcha
     put(`packages/${name}/check.cjs`, `if (process.env.RED === '${name}') process.exit(7);`);
   }
   put('tools/test-unit.sh', read('tools/test-unit.sh'));
-  for (const file of ['tools/archmove/map.mjs', 'tools/gate/lib/packages.mjs']) {
+  for (const file of ['tools/archlint/map.mjs', 'tools/gate/lib/packages.mjs']) {
     mkdirSync(join(cwd, dirname(file)), { recursive: true });
     copyFileSync(file, join(cwd, file));
   }
