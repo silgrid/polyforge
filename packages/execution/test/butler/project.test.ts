@@ -101,13 +101,13 @@ test('a ticket wake list excludes progress, normal tools, slot churn and heartbe
   assert.equal(x.turns.length, 0);
   x.notify('session/live', 'step.stalled');
   x.notify('session/live', 'step.model_wait');
-  for (const kind of ['step.handed_off', 'step.ended', 'step.overtime', 'landing.lost', 'run.recovered']) run(kind);
+  for (const kind of ['step.handed_off', 'step.ended', 'step.overtime', 'landing.lost', 'landing.granted', 'run.recovered']) run(kind);
   run('tool.done', { cause: 'station_restart' });
   await tick(t, 999);
   assert.equal(x.turns.length, 0);
   await tick(t, 1);
   assert.deepEqual(x.turns[0].events.map(e => e.kind), [
-    'step.stalled', 'step.model_wait', 'step.handed_off', 'step.ended', 'step.overtime', 'landing.lost', 'run.recovered', 'tool.done',
+    'step.stalled', 'step.model_wait', 'step.handed_off', 'step.ended', 'step.overtime', 'landing.lost', 'landing.granted', 'run.recovered', 'tool.done',
   ]);
   assert.match(x.turns[0].prompt, /# a — .*a\/lane\/LANE\.md/);
   assert.doesNotMatch(x.turns[0].prompt, /a needs xyz|factory handbook/);

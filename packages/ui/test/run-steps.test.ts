@@ -219,3 +219,9 @@ test('a step waiting for its allowance counts only its work', () => {
     { woken: { build: { session: 's1', live: true } }, quota: { build: { until, heldMs: 60_000 } } }).steps[0]!;
   assert.deepEqual([woken.state, stepWord(woken), woken.quotaUntil, woken.durationMs], ['running', '等额度', until, 20 * 60_000]);
 });
+
+test('a step that ended keeps its wait out of its time', () => {
+  const took = (change: Change) => viewOf([['10:00:00', start('s1', 'build')], ['16:00:00', change]], '17:00:00').steps[0]!.durationMs! / 60_000;
+  assert.equal(took(end('s1')), 360);
+  assert.equal(took({ kind: 'step.handed_off', session: 's1', heldMs: 300 * 60_000 }), 60);
+});

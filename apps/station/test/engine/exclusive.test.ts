@@ -47,10 +47,11 @@ async function station(t: { after(fn: () => Promise<void>): void }, server = 'ht
     } };
 }
 
-/** A process that sends one request, by default for the gate, and keeps its connection. */
-function caller(t: { after(fn: () => unknown): void }, socket: string, command: string, path = '/ops/exclusive', body = JSON.stringify({ command })) {
+/** A process that asks for the gate and keeps its connection. */
+function caller(t: { after(fn: () => unknown): void }, socket: string, command: string) {
+  const body = JSON.stringify({ command });
   const child = spawn(process.execPath, ['-e', 'const c = require("node:net").connect(process.argv[1]); c.write(process.argv[2]); c.resume(); setInterval(() => {}, 1000)',
-    socket, `POST ${path} HTTP/1.1\r\nHost: daemon\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n${body}`], { stdio: 'ignore' });
+    socket, `POST /ops/exclusive HTTP/1.1\r\nHost: daemon\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n${body}`], { stdio: 'ignore' });
   t.after(() => child.kill('SIGKILL'));
   return child;
 }
@@ -112,36 +113,55 @@ test('a ticket whose test command waits for the gate says so on its card', T, as
   gate.release('step');
 });
 
-test('a sync that queues for the landing lock finishes though its caller is gone', T, async t => {
-  let asked = 0, granted = false;
+/** A station with one ticket at its sync step, over an AIHub where another ticket has the landing lock until `lock.taken` is false. */
+async function queueing(t: Parameters<typeof station>[0] & Parameters<typeof recordingHub>[0]) {
+  const lock = { taken: true }, asked = new Set<string>(), withdrawn: string[] = [];
   const hub = await recordingHub(t, ({ uri, body }) => {
-    if (!uri.endsWith('/leases/landing/acquire')) return { status: 200, body: '{}' };
-    asked++;
+    const verb = uri.split('/leases/landing/')[1];
+    if (!verb) return { status: 200, body: JSON.stringify(uri.includes('/leases/requests/') ? { key: 'r/main' } : {}) };
     const { request_id } = JSON.parse(body.toString());
-    return { status: 200, body: JSON.stringify({ kind: 'landing', key: 'r/main', request_id, ...(granted ? { status: 'granted', token: 'grant' } : { status: 'queued' }) }) };
+    if (verb === 'acquire') asked.add(request_id);
+    if (verb === 'release') withdrawn.push(request_id);
+    return { status: 200, body: JSON.stringify({ kind: 'landing', key: 'r/main', request_id,
+      ...(verb === 'acquire' && lock.taken ? { status: 'queued' } : { status: 'granted', token: 'grant' }) }) };
   });
-  const { services, socket, dir } = await station(t, hub.url);
+  const { services, dir } = await station(t, hub.url);
   const remote = join(dir, 'origin'), repo = join(dir, 'clone');
   const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', ...args], { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
   git(dir, 'init', '-q', '-b', 'main', remote);
   git(remote, 'commit', '-q', '--allow-empty', '-m', 'first');
   git(dir, 'clone', '-q', remote, repo);
   git(repo, 'checkout', '-q', '-b', 'task');
-  const { guard } = services.hub('default');
-  await guard.open('wi_1', { project: 'p', slug: 'p#1', header: { lane: 'demo', steps: [{ id: 'align', run: 'tool:sync' }] },
+  const { guard, tools } = services.hub('default');
+  const open = (wi: string) => guard.open(wi, { project: 'p', slug: wi, header: { lane: 'demo', steps: [{ id: 'align', run: 'tool:sync' }] },
     repos: [{ name: 'r', dir: repo, branch: 'task', target: 'main', base: git(repo, 'rev-parse', 'HEAD') }] }, {});
-  const child = caller(t, socket, '', '/run/sync', '{"wi":"wi_1"}');
-  const until = async (what: string, holds: () => boolean) => {
-    for (const stop = Date.now() + 20_000; !holds();) {
-      assert.ok(Date.now() < stop, what);
-      await new Promise(resolve => setTimeout(resolve, 10));
-    }
-  };
-  await until('the lock was not asked for', () => asked === 1);
-  child.kill('SIGKILL');
-  await new Promise(resolve => child.once('exit', resolve));
-  granted = true;
-  const done = () => guard.ledger('wi_1').map(({ change }) => change).find(change => change.kind === 'tool.done');
-  await until('the sync did not end', () => done() !== undefined);
-  assert.deepEqual([(done() as { cause?: string }).cause, asked], [undefined, 2]);
+  const sync = (wi: string) => tools.call({ kind: 'butler' }, '/run/sync', { wi });
+  return { guard, tools, lock, asked, withdrawn, open, sync };
+}
+const waits = { status: 'waiting', repos: [] };
+
+test('a sync that queues for the landing lock answers at once and the next one after the grant syncs', T, async t => {
+  const { guard, lock, asked, open, sync } = await queueing(t);
+  await open('wi_1');
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(await sync('wi_1'), waits);
+    assert.deepEqual([guard.get('wi_1').tool, guard.get('wi_1').awaiting], [undefined, 'butler']);
+  }
+  assert.equal(asked.size, 1);
+  lock.taken = false;
+  for (const stop = Date.now() + 20_000; guard.landing.queues('wi_1'); await new Promise(resolve => setTimeout(resolve, 20))) assert.ok(Date.now() < stop, 'the grant did not come');
+  assert.equal((await sync('wi_1')).status, 'ff');
+  assert.equal(asked.size, 1);
+});
+
+test('the owner pauses and cancels a ticket that queues for the landing lock', T, async t => {
+  const { guard, tools, asked, withdrawn, open, sync } = await queueing(t);
+  for (const wi of ['wi_1', 'wi_2']) {
+    await open(wi);
+    assert.deepEqual(await sync(wi), waits);
+  }
+  assert.equal((await tools.pause('wi_1')).status, 'needs_owner');
+  assert.deepEqual([withdrawn, guard.landing.queues('wi_1'), guard.landing.queues('wi_2')], [[...asked].slice(0, 1), false, true]);
+  assert.equal((await tools.cancel('wi_2')).status, 'fail');
+  assert.deepEqual([withdrawn, guard.landing.queues('wi_2')], [[...asked], false]);
 });
