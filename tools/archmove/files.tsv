@@ -2447,8 +2447,6 @@ internal/aihub/core/workitem.go	apps	-	internal/aihub/core/workitem.go	-
 internal/aihub/core/workitem_comment.go	apps	-	internal/aihub/core/workitem_comment.go	-
 internal/aihub/core/workitem_comment_test.go	apps	-	internal/aihub/core/workitem_comment_test.go	-
 internal/aihub/core/workitem_test.go	apps	-	internal/aihub/core/workitem_test.go	-
-internal/aihub/core/workitem_web.go	apps	-	internal/aihub/core/workitem_web.go	-
-internal/aihub/core/workitem_web_test.go	apps	-	internal/aihub/core/workitem_web_test.go	-
 internal/aihub/core/workstation_init.go	apps	-	internal/aihub/core/workstation_init.go	-
 internal/aihub/core/workstation_init_test.go	apps	-	internal/aihub/core/workstation_init_test.go	-
 internal/aihub/followups_schema_test.go	apps	-	internal/aihub/followups_schema_test.go	-
