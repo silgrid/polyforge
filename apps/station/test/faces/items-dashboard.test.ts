@@ -174,6 +174,12 @@ test('the queue wait is the nearest-rank p50 and p95 of now − updated_at over 
   assert.equal('queueWait' in answer, false);
 });
 
+test('more queued work items than one read holds: no queue wait', async t => {
+  const f = await fixture(t, { me, projects: projects(), items: Array.from({ length: 201 }, () => wi('ready', { updated_at: ago(60) })) });
+  const { body } = await f.get('/api/dashboard?profile=public');
+  assert.deepEqual([body.counts.ready, body.counts.capped, 'queueWait' in body], [200, ['ready'], false]);
+});
+
 test('只看我的 is the AIHub\'s own filter (mine=any) on every status, queued too; the host keeps what it answers', async t => {
   const mine = [wi('running', { reporter: 'usr_lin' }), wi('running', { assignee: 'usr_lin', session_machine: 'm-lin', session_started_at: ago(30) }),
     wi('paused', { reporter: 'usr_lin', updated_at: ago(50) }), wi('parked', { assignee: 'usr_lin', updated_at: ago(70) }),

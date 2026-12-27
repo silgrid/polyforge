@@ -520,7 +520,7 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
       a.status !== b.status ? (a.status === 'active' ? -1 : 1) : a.name.localeCompare(b.name));
     return {
       profile, lens, readAt, ...(me ? { me } : {}), ...(projects ? { projects } : {}), counts, ...(slots ? { slots } : {}),
-      ...(lens === 'ops' && queueWait ? { queueWait } : {}),
+      ...(lens === 'ops' && queueWait && !capped.includes('ready') ? { queueWait } : {}),
       ...(stale ? { stale } : {}), byProject, attention: attention.slice(0, attentionShown), attentionTotal: attention.length,
       ...(recent ? { recent } : {}), ...gapOf(failures),
     };
