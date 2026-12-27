@@ -128,7 +128,7 @@ async function sessionMessages(page: Page) {
 
 test.use({ viewport: { width: 1280, height: 860 }, ignoreHTTPSErrors: true });
 test.beforeAll(async ({}, info) => {
-  const work = join(info.project.outputDir, 'feedback-fixture');
+  const work = join(info.project.outputDir, `feedback-fixture-${info.workerIndex}`);
   mkdirSync(work, { recursive: true });
   const key = join(work, 'key.pem');
   const cert = join(work, 'cert.pem');
