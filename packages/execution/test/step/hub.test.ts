@@ -112,6 +112,18 @@ test('the ticket is looked up and filed on its own lane', T, async () => {
   assert.match(stepcall.checkOp({ verb: stepcall.HubFile, key: 'k2', goal: 'fix it', content: 'c' })?.message ?? '', /--lane is required/);
 });
 
+test('a ticket whose key starts with this key is another ticket', T, async () => {
+  const hub = new FakeHub();
+  let posts = 0;
+  hub.handler = (c) => {
+    if (c.method === 'GET') return JSON.stringify({ items: [{ id: 'wi_ten', slug: 'p#10', content: 'fix ten\n\nintegration-ticket-key: fix-10\n' }] });
+    posts++;
+    return '{"id":"wi_one","slug":"p#11"}';
+  };
+  const file = (key: string) => stepHubSink(hub.client).file(null, { verb: stepcall.HubFile, lane: 'develop', key, project: 'p', goal: 'fix it', content: 'c' }, 'collect');
+  assert.deepEqual([await file('fix-1'), await file('fix-10'), posts], ['p#11', 'p#10', 1]);
+});
+
 test('a filed ticket\'s relations ride its create; a ticket filed before is answered as it is', T, async () => {
   const hub = new FakeHub();
   const bodies: Record<string, unknown>[] = [];

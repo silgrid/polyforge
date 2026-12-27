@@ -50,7 +50,7 @@ export async function fileKeyed(
       throw new WrappedError(`looking up the ticket ${key} before filing it: `, e);
     }
     for (const it of items ?? []) {
-      if (it.content != null && it.content.includes(line)) return displayName(it.slug ?? '', it.id ?? '');
+      if (it.content?.split('\n').includes(line)) return displayName(it.slug ?? '', it.id ?? '');
     }
     content = content.replace(/\n+$/, '') + '\n\n' + line + '\n';
   }

@@ -512,3 +512,13 @@ test('a host that answers the status with a 503, in its own words, is a lost con
   await pass(page, 24_000);
   await expect(bar(page)).toHaveCount(0);
 });
+
+test('the menu of the last row of a list that scrolls opens in view', async ({ page, request }) => {
+  await start(page, request, { sessions: Array.from({ length: 24 }, (_, n) => ({ id: `more-${n}`, name: `会话 ${n}`, cwd: '/fixture/work' })) });
+  const items = rail(page).locator('.shell-session-item');
+  await expect(items.nth(20)).toBeAttached();
+  const title = (await items.last().locator('summary').getAttribute('aria-label'))!.replace(' 会话菜单', '');
+  await items.last().scrollIntoViewIfNeeded();
+  const open = await menu(page, title);
+  await expect(open.getByRole('menuitem').last()).toBeInViewport({ ratio: 1 });
+});

@@ -11,6 +11,7 @@
 //   stall=K:N      the first N responses send K body bytes and then hang
 //   corrupt=O      flip the byte at absolute file offset O in every response
 //   status=C:N     the first N requests get status C (e.g. 503:2); later ones are served normally
+//   refuse=O       404 for the range that starts at byte O, the probe left out
 //   redirect       302 to the same file without options
 // Every request appends one JSON line to the log when its response closes: {path, range, status, http, bytes, conn, alpn,
 // peak, start, end}, start and end in ms of this server's clock (performance.now()): the request's arrival and close.
@@ -73,6 +74,7 @@ const server = https.createServer({ cert: readFileSync(values.cert), key: readFi
     if (start > end) { record.status = 416; res.writeHead(416, { 'content-range': `bytes */${size}` }).end(); return; }
     status = 206;
   }
+  if (opt.refuse && status === 206 && !probe && start === Number(opt.refuse)) { record.status = 404; res.writeHead(404).end(); return; }
   const headers = { 'content-length': end - start + 1, 'accept-ranges': opt.norange ? 'none' : 'bytes', 'content-type': 'application/octet-stream' };
   if (status === 206) {
     const shift = opt.badrange && !probe ? 1 : 0;

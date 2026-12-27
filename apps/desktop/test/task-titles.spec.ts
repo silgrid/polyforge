@@ -29,4 +29,13 @@ test('the running task cards and flyout use the titles projected by the host', a
   await pane.getByRole('button', { name: /^任务 task_0000000000000042/ }).click();
   const detail = page.getByRole('dialog', { name: '运行详情 task_0000000000000042' });
   await expect(detail.getByRole('heading', { name: tasks[0]!.goal, exact: true })).toBeVisible();
+  // Where the panel leaves too little beside it, the detail covers a part of the panel and stays inside the window.
+  await page.setViewportSize({ width: 800, height: 800 });
+  // The narrower page puts the panel away a moment after the resize.
+  await expect(pane).toBeHidden();
+  await toggle.click();
+  const box = (await detail.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(12);
+  expect(box.width).toBeGreaterThanOrEqual(300);
+  expect(box.x + box.width).toBeLessThanOrEqual(800 - 12);
 });

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { plan } from '@polyforge/execution';
 import { commit, save, world } from './world.ts';
 
@@ -19,6 +20,21 @@ for (const { stack, files, change, expected } of [
   save(w.repo, change, String(files[change as keyof typeof files]) + '\n'); commit(w.repo);
   const result = await plan(lane.repos, w.dir, {});
   assert.equal(result.commands.at(-1)?.argv.at(-1), expected);
+});
+
+test('the python default check reads every folder but a virtual environment', async t => {
+  const w = world(t, header);
+  save(w.remote, '.polyforge/verify-scope.conf', 'stack=python');
+  for (const [file, body] of [['app.py', 'x = 1'], ['pkg/mod.py', 'x = 1'], ['.venv/lib/old.py', 'print "2"']]) save(w.remote, file!, body!);
+  commit(w.remote);
+  const { lane } = await w.start();
+  const status = async () => {
+    const [check] = (await plan(lane.repos, w.dir, { tier: 'fast' })).commands;
+    return spawnSync('sh', ['-c', check!.argv[2]!.replace(/^python /, 'python3 ')], { cwd: check!.cwd }).status;
+  };
+  assert.equal(await status(), 0);
+  save(w.repo, 'pkg/bad.py', 'x ='); commit(w.repo);
+  assert.equal(await status(), 1);
 });
 
 test('Dockerfile emits plain commands, not a host run or a cached volume', async t => {

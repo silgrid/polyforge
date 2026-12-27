@@ -41,15 +41,19 @@ chmod +x "$T/fakebin/docker"
 export PATH=$T/fakebin:$PATH
 pass=0 fail=0
 ok() {   # ok NAME CMD...: CMD succeeds (in a subshell: die/exit stay inside)
-  local name=$1
+  local name=$1 rc
   shift
-  if ( "$@" ) < /dev/null > "$T/out" 2>&1; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL（应成功）%s\n' "$name"; sed 's/^/    /' "$T/out"; fi
+  ( "$@" ) < /dev/null > "$T/out" 2>&1; rc=$?
+  if (( rc == 0 )); then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL（应成功）%s\n' "$name"; sed 's/^/    /' "$T/out"; fi
 }
 no() {   # no NAME CMD...: CMD fails
-  local name=$1
+  local name=$1 rc
   shift
-  if ( "$@" ) < /dev/null > "$T/out" 2>&1; then fail=$((fail + 1)); printf 'FAIL（应失败）%s\n' "$name"; sed 's/^/    /' "$T/out"; else pass=$((pass + 1)); fi
+  ( "$@" ) < /dev/null > "$T/out" 2>&1; rc=$?
+  if (( rc == 0 )); then fail=$((fail + 1)); printf 'FAIL（应失败）%s\n' "$name"; sed 's/^/    /' "$T/out"; else pass=$((pass + 1)); fi
 }
+mid_fail() { set -e; false; true; }
+no '用例函数里中间一行失败，整条用例就算失败' mid_fail
 eq() {   # eq NAME WANT CMD...: CMD's stdout is WANT
   local name=$1 want=$2 got
   shift 2
@@ -1177,7 +1181,7 @@ ok 'dev-publish：从 5 件读版本并校验新于频道、签名、install-mac
   bash "$HERE/channel/dev-channel-test.sh"
 ok 'vm/ 的脚本语法（provision、vm-check、remote-provision、pf-channel-ssh）' bash -c '
   for f in "$1"/provision.sh "$1"/vm-check.sh "$1"/channel-e2e.sh "$1"/files/remote-provision.sh "$1"/lib/dummy-items.sh; do bash -n "$f" || exit 1; done
-  sh -n "$1/files/pf-channel-ssh" && python3 -I -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" "$1/files/pf-channel"
+  sh -n "$1/files/pf-channel-ssh" && python3 -I -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" "$1/files/pf-channel" || exit 1
   node --check "$1/lib/stage.mjs"' _ "$VM_KIT"
 
 # ---------------------------------------------------------------- the release's Android APK (ARTIFACTS/android/<version>/)

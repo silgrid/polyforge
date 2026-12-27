@@ -7,6 +7,7 @@ import {
 import { type GuardBus, Slots } from './slots.ts';
 import { capsuleDir, Store } from './store.ts';
 import { Capsule, type CapsuleOptions } from './capsule.ts';
+import { unreachable } from '../station/starts.ts';
 import {
   MemberStore, locateSession, memberSteps, previousSession as pickPreviousSession, recoverWoken,
   type InterruptedMember, type LocatedView, type Members, type Woken,
@@ -402,16 +403,25 @@ export class Guard {
     // The hub refuses Git while paused. Resume attaches the session before the first push.
     if (active && !tick) await this.#progress?.(this.get(wi));
     const result = await this.#capsule(wi)?.publish(run, session);
-    if (!this.#closed && result && (active || !result.pushed)) {
+    const again = (ms: number) => {
+      if (this.#closed) return;
       const timer = setTimeout(() => {
         void this.#turn(wi, async () => {
           if (this.#sync.get(wi) === timer) await this.#publish(run, session, true);
         }).catch(err => this.#options.capsule?.log(String(err)));
-      }, result.retryMs).unref();
+      }, ms).unref();
       this.#sync.set(wi, timer);
-    }
+    };
+    if (result && (active || !result.pushed)) again(result.retryMs);
     // Ending the claim revokes the only credential that can seal the chain.
-    if (!active && result?.pushed !== false) await this.#progress?.(this.get(wi));
+    if (active || result?.pushed === false) return;
+    try { await this.#progress?.(this.get(wi)); }
+    catch (error) {
+      if (!unreachable(error)) throw error;
+      // The stop is on record here: AIHub is told again until it answers.
+      (this.#options.log ?? this.#options.capsule?.log)?.(`guard stop of ${wi} not at AIHub yet: ${error}`);
+      again(5000);
+    }
   }
 
   #watch(run: Run, ms: number) {

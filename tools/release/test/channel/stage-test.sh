@@ -378,5 +378,16 @@ refuses 'stage.mjs site：dev 频道没有主页 → 拒绝' 'channel dev has no
   node "$STAGE_MJS" site --mirror "$M" --channel dev --out "$T/s-dev" --run 20261202T000001Z-dev-site \
     --site-builder "$SV/site/build.mjs" --public-key "$T/pub.pem" < /dev/null
 
+# A client release's Mac item says the macOS the app itself asks for: the Info.plist of the package the mac step unpacked.
+RW=$T/client-run RV=0.3.0-rc.27
+mkdir -p "$RW/mac-verify/Polyforge.app/Contents" "$RW/delivery" "$RW/logs"
+ln -s "$(cd -- "$HERE/../../../.." && pwd -P)" "$RW/source"
+printf '<plist version="1.0"><dict><key>LSMinimumSystemVersion</key><string>12.3</string></dict></plist>' > "$RW/mac-verify/Polyforge.app/Contents/Info.plist"
+for f in "Polyforge-$RV-arm64.zip" "Polyforge-$RV-arm64.dmg" "Polyforge-$RV-linux-amd64.tar.gz"; do echo "$f" > "$RW/delivery/$f"; done
+ok 'client 发布：Mac 条目的最低 macOS 取自应用自己的 Info.plist' bash -c '
+  env RELEASE_ARTIFACTS="$1/none" MODE=client DIST_CHANNEL=rc DIST_KEY_NAME=dev DIST_PUBKEY="$1/pub.pem" DIST_KEY="$1/key.pem" MIRROR="$1/client-mirror" \
+    W="$2" L="$2/logs" VERSION="$3" TAG=rc27 PFX=x SECURITY=false PUBLISHED=2026-12-27T00:00:00Z bash "$4/steps/stage.sh" || exit 1
+  [[ $(jq -r ".items[] | select(.kind == \"mac-app\") | .payload.minMacOS" "$2/channel-input/items.json") == 12.3 ]]' _ "$T" "$RW" "$RV" "$LIB"
+
 printf '\nstage-test：通过 %d，失败 %d\n' "$pass" "$fail"
 (( fail == 0 ))

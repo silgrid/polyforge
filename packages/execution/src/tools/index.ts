@@ -180,8 +180,8 @@ export function runTools(options: ToolOptions) {
   }
   /**
    * The owner's `pf wrap` registers first and closes after: an error means it is not closed and may be run again,
-   * unless AIHub refused the close itself, which the host's next start makes up. It is the only close without the
-   * completion check, and the only one that needs no summary.
+   * unless AIHub refused the close itself. An AIHub that does not answer is no error: the guard tells it again until it
+   * does. It is the only close without the completion check, and the only one that needs no summary.
    */
   async function ownerWrap(wi: string) {
     const run = guard.get(wi);

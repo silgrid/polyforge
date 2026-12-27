@@ -7,7 +7,7 @@
 #       aihub ×2   W/aihub/polyforge-aihub-<v>-<arch>.tar.zst (aihub.sh) with the deploy package
 #                  W/aihub/polyforge-aihub-deploy-<v>.tar.gz, payload imageId, manifestDigest, aihub.sha256
 #                  (tools/release/lib/aihub-build.sh aihub_items)
-#       mac-app    W/delivery/Polyforge-<v>-arm64.zip (arch arm64, minMacOS 14.0, signing adhoc, security) and its DMG
+#       mac-app    W/delivery/Polyforge-<v>-arm64.zip (arch arm64, minMacOS the app's own, signing adhoc, security) and its DMG
 #                  W/delivery/Polyforge-<v>-arm64.dmg (stage.mjs: payload dmg {file, size, sha256})
 #       linux-client  W/delivery/Polyforge-<v>-linux-amd64.tar.gz (platform linux/amd64, security)
 #     android-apk  client/full only, when ARTIFACTS/android/<v>/android.json exists (android_item, lib/common.sh): that APK
@@ -329,8 +329,10 @@ if (( release_run )) && ! dry; then
   security=$SECURITY
   [[ $security == true || $security == false ]] || die "SECURITY 只能是 true/false（$security）"
   if stages_kind "$MODE" mac; then
-    items+=("$(jq -cn --arg f "$W/delivery/Polyforge-$VERSION-arm64.zip" --arg d "$W/delivery/Polyforge-$VERSION-arm64.dmg" --argjson sec "$security" \
-      '{kind: "mac-app", file: $f, dmg: $d, payload: {arch: "arm64", minMacOS: "14.0", signing: "adhoc", security: $sec}}')")
+    min_macos=$(python3 -I -c 'import plistlib, sys; print(plistlib.load(open(sys.argv[1], "rb"))["LSMinimumSystemVersion"])' \
+      "$W/mac-verify/Polyforge.app/Contents/Info.plist") || die '读不出 Mac 应用的最低 macOS（mac 步骤的 W/mac-verify）'
+    items+=("$(jq -cn --arg f "$W/delivery/Polyforge-$VERSION-arm64.zip" --arg d "$W/delivery/Polyforge-$VERSION-arm64.dmg" --arg m "$min_macos" --argjson sec "$security" \
+      '{kind: "mac-app", file: $f, dmg: $d, payload: {arch: "arm64", minMacOS: $m, signing: "adhoc", security: $sec}}')")
   fi
   if stages_kind "$MODE" linux-client; then
     for platform in "${LINUX_CLIENT_PLATFORMS[@]}"; do

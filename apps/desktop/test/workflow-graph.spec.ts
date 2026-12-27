@@ -15,7 +15,7 @@ const bundle = (code: string) => buildSync({
 }).outputFiles[0].text;
 
 async function render(page: import('@playwright/test').Page, code: string) {
-  await page.setContent('<h2 style="font:600 14px system-ui;margin:16px 24px 0">LaneGraph 每步状态</h2><main style="padding:24px;max-width:1100px"></main>');
+  await page.setContent('<style>:root{--blue:rgb(39,91,182);--surface:rgb(255,255,255)}</style><h2 style="font:600 14px system-ui;margin:16px 24px 0">LaneGraph 每步状态</h2><main style="padding:24px;max-width:1100px"></main>');
   await page.addStyleTag({ content: css });
   await page.addScriptTag({ content: bundle(code) });
 }
@@ -42,7 +42,7 @@ test('without status the graph renders each step run type and budget, its geomet
   const heights = await graph.locator('.wf-graph-box').evaluateAll(all => all.map(rect => rect.getAttribute('height')));
   expect(heights).toEqual(['46', '46']);
   await expect(graph).toHaveAttribute('height', '85');
-  expect(await boxStyle(build.locator('.wf-graph-box'))).toEqual({ fill: 'rgb(255, 255, 255)', stroke: 'rgb(157, 179, 227)' });
+  expect(await boxStyle(build.locator('.wf-graph-box'))).toEqual({ fill: 'rgb(255, 255, 255)', stroke: 'color(srgb 0.618824 0.710588 0.871176)' });
   await expect(graph.locator('.wf-graph-back')).toHaveCount(1);
   await expect(page.locator('.wf-graph-scroll > small')).toContainText('返工（虚线）');
   await expect(page.locator('.wf-graph-scroll > small')).toContainText('review → build');

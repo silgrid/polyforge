@@ -450,8 +450,9 @@ following it in the planner itself (there is no plugin loader or hook):
    without a `stack=` pin are `ambiguous` and full with the conf's commands
    only. The manifest and the stack's build configuration force `full`.
 2. **Fast.** Cheap static gates that need no test run (`go build`/`vet`/
-   `gofmt`, npm lint/typecheck/unit, `python -m compileall -q`,
-   `cargo build --all-targets`), replaced wholesale by any conf fast line.
+   `gofmt`, npm lint/typecheck/unit,
+   `python -m compileall -q -x "/\.?venv/" .`, `cargo build --all-targets`),
+   replaced wholesale by any conf fast line.
 3. **Scoped.** The unit tests a static scan resolves for the diff, then the
    carries-selected suites (the Go analyzer keeps its own harness selection,
    which consumes the harness directory's carries: declarations — the

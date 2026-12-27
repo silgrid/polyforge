@@ -379,7 +379,28 @@ test('search, in-place detail without a model chain, built-in without delete, if
   const box = graph.locator('.wf-graph-box').first();
   await expect(graph.getByText('build', { exact: true })).toBeVisible();
   await expect.poll(() => box.evaluate(el => getComputedStyle(el).fill)).toBe('rgb(255, 255, 255)');
-  await expect.poll(() => box.evaluate(el => getComputedStyle(el).stroke)).toBe('rgb(157, 179, 227)');
+  // In the dark theme too the lines and the texts stand out from what is behind them.
+  for (const theme of ['light', 'dark', 'mist']) {
+    const least = await graph.evaluate((svg, theme) => {
+      document.documentElement.dataset.theme = theme;
+      const canvas = document.createElement('canvas').getContext('2d')!;
+      const light = (colour: string) => {
+        canvas.fillStyle = colour; canvas.fillRect(0, 0, 1, 1);
+        const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].map(part => (part /= 255) <= .04045 ? part / 12.92 : ((part + .055) / 1.055) ** 2.4) as [number, number, number];
+        return .2126 * r + .7152 * g + .0722 * b;
+      };
+      const ratio = (one: string, other: string) => {
+        const [high, low] = [light(one), light(other)].sort((a, b) => b - a) as [number, number];
+        return (high + .05) / (low + .05);
+      };
+      const frame = svg.parentElement!, style = (selector: string) => getComputedStyle(frame.querySelector(selector)!);
+      const behind = getComputedStyle(frame).backgroundColor;
+      return { edge: ratio(style('.wf-graph-edge').stroke, behind), back: ratio(style('.wf-graph-back').stroke, behind),
+        note: ratio(style('small').color, behind), step: ratio(style('.wf-graph-node text').fill, style('.wf-graph-box').fill) };
+    }, theme);
+    expect(Math.min(least.edge, least.back), theme).toBeGreaterThanOrEqual(3);
+    expect(Math.min(least.note, least.step), theme).toBeGreaterThanOrEqual(4.5);
+  }
   const steps = detail(page).getByRole('region', { name: '步骤表' });
   await expect(steps).toContainText('工具 · 合入');
   await expect(steps).not.toContainText('本机模型链');

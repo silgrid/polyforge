@@ -236,6 +236,13 @@ test('the Android shell walks through work items: list, detail, and back', async
   await expect(detail.getByRole('heading', { name: /验证手机上的工单详情/ })).toBeVisible();
   await fitsWidth(page);
   await shot(page, info, '08-work-item-detail');
+  // Turned sideways the list stands beside the detail, under the page's own title row.
+  const upright = page.viewportSize()!;
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(list).toBeVisible();
+  await expect(page.getByRole('button', { name: '建工单', exact: true })).toBeVisible();
+  await page.setViewportSize(upright);
+  await expect(list).toBeHidden();
   // Back: the detail's 返回列表, then the conversations.
   expect(await back(page)).toBe(true);
   await expect(list).toBeVisible();

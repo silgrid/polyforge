@@ -19,7 +19,8 @@ export function refusalReason(error: unknown): string | undefined {
 export const claimHeld = (heldBy: string) => new PfError('CORE-409', heldBy, new GoRawJSON(JSON.stringify({ reason: 'CLAIM_HELD' })));
 /** A refusal as a card shows it. */
 const shown = (error: unknown) => refusalWords(error) ?? errorText(error);
-function unreachable(error: unknown): boolean {
+/** AIHub gave no answer, or failed to give one (5xx): no refusal. */
+export function unreachable(error: unknown): boolean {
   for (let e = error, depth = 0; e instanceof Error && depth < 8; e = e.cause, depth++) {
     if (e instanceof AihubTransportError || (e instanceof AihubError && e.httpStatus >= 500)) return true;
   }

@@ -47,9 +47,9 @@ ENV_READ = [
 EXTRA = re.compile(r"(?:get(?:String|Int|Boolean|Long)Extra|hasExtra)\(\"([A-Za-z][A-Za-z0-9_.]*)\"")
 MARKER = re.compile(r"(?i)(?:\btest[- ]only\b|\btests only\b|\bonly (?:in|for) tests\b|\btest knobs?\b|\btest hooks?\b|"
                     r"\bdebug hooks?\b|\bdebuggable builds only\b)|BuildConfig\.DEBUG\b|#if DEBUG\b")
-SKIP_DIRS = {"node_modules", "test", "tests", "__tests__", "fixtures", "__fixtures__", "out", "build", "release", "dist",
+SKIP_DIRS = {"node_modules", "test", "tests", "__tests__", "fixtures", "__fixtures__", "out", "build", "dist",
              ".gradle", ".kotlin", ".cache", "test-results", "testDebug", "vectors", "__pycache__", "e2e", "netlab",
-             "cmd", "tools", "Tests", "playwright-report"}
+             "cmd", "Tests", "playwright-report"}
 # Test files and test harness entry points (smoke-*.sh, playwright.config.ts): never shipped, their knobs are theirs.
 SKIP_FILE = re.compile(r"(?:\.test\.|\.spec\.|_test\.go$|^test-|^mutate\.mjs$|^smoke-|^playwright\.config\.)")
 SRC_EXT = re.compile(r"\.(?:ts|tsx|mjs|cjs|js|sh|kt|kts|swift|go|py|yaml|yml|xml)$|^Containerfile")
@@ -460,6 +460,11 @@ def self_test():
     expect("env: an unregistered test-ish name fails too", env_check(reg, "t", [("PF_NEW_TEST_KNOB", "1")]) == 1)
     expect("args: knob in Cmd fails", args_check(reg, "t", ["/x.sh", "PF_BOOT_TEST_SCALE=1"]) == 1)
     with tempfile.TemporaryDirectory() as d:
+        for part in ("tools", "release", "test"):
+            os.makedirs(os.path.join(d, "src", part))
+            open(os.path.join(d, "src", part, "a.ts"), "w").close()
+        expect("inventory: src/tools and src/release are product code, src/test is not",
+               [os.path.relpath(p, d) for p in product_files(d)] == ["src/release/a.ts", "src/tools/a.ts"])
         zp = os.path.join(d, "web.zip")
         with zipfile.ZipFile(zp, "w") as zz:
             zz.writestr("web/assets/index.js", "const a=1;")
