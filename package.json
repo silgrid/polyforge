@@ -11,7 +11,8 @@
       "./skills/polyforge",
       "./skills/output-format",
       "./skills/lane-authoring",
-      "./skills/ticket-talk"
+      "./skills/ticket-talk",
+      "./skills/polyforge-feedback"
     ]
   },
   "workspaces": [
