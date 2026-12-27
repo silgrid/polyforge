@@ -358,8 +358,8 @@ current branch tip.
 ### Release
 
 `release` releases the pinned commits, verifies independently, deploys only
-verified artifacts, and the ticket butler closes the run. The shared AIHub ships before the host Bundle;
-a built-in AIHub is part of that Bundle. See [release](reference/release.md).
+verified artifacts, and the ticket butler closes the run.
+See [release](reference/release.md).
 
 ### Claim
 

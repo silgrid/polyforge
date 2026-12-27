@@ -16,6 +16,7 @@ function replaceBody(md: string, body: string) {
   return md.slice(0, md.length - old.length) + body;
 }
 const laneConflict = (caught: unknown) => caught instanceof HttpError && caught.status === 409 && caught.payload.code === 'lane-conflict' && !runningConflict(caught);
+const laneBroken = (caught: unknown) => caught instanceof HttpError && caught.payload.code === 'lane-invalid';
 
 /** The edit-copy editor: LANE.md head form, step graph, Markdown body and brief files, debounced per-file writes. */
 export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, onSaved, onDiscarded }: {
@@ -33,7 +34,7 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
   const [saving, setSaving] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
   const [saveOpen, setSaveOpen] = useState(false);
-  const [saveInfo, setSaveInfo] = useState<{ name: string; formal: boolean; diff: string[] }>();
+  const [saveInfo, setSaveInfo] = useState<{ name: string; formal: boolean; diff?: string[] }>();
   const [saveError, setSaveError] = useState(''); const [savePending, setSavePending] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
   const [discardError, setDiscardError] = useState(''); const [discardPending, setDiscardPending] = useState(false);
@@ -168,9 +169,11 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
       try { header = parseHeader(local['LANE.md'] ?? ''); } catch (caught) { throw new Error(`无法保存：${errorText(caught)}`); }
       let before: ContentDiff | undefined;
       const formal = copyRef.current?.lastSavedName;
-      if (formal) { const read = await client.read(formal); before = { name: read.header.lane, summary: read.header.summary, header: read.header, body: laneBodyText(read.files['LANE.md'] ?? ''), files: briefFiles(read.files) }; }
+      // A formal version that does not load has nothing to compare with; saving replaces it.
+      const read = formal ? await client.read(formal).catch(caught => { if (laneBroken(caught)) return undefined; throw caught; }) : undefined;
+      if (read) { before = { name: read.header.lane, summary: read.header.summary, header: read.header, body: laneBodyText(read.files['LANE.md'] ?? ''), files: briefFiles(read.files) }; }
       const after: ContentDiff = { name: header.lane, summary: header.summary, header, body: laneBodyText(local['LANE.md'] ?? ''), files: briefFiles(local) };
-      setSaveInfo({ name: header.lane, formal: Boolean(before), diff: before ? diffContent(before, after) : [] });
+      setSaveInfo({ name: header.lane, formal: Boolean(formal), ...(before ? { diff: diffContent(before, after) } : {}) });
       setSaveOpen(true);
     } catch (caught) {
       setError(errorText(caught));
@@ -302,8 +305,8 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
         <Button disabled={saving} onClick={() => setSaveOpen(false)}>取消</Button>
         <Button kind="primary" disabled={saving || busy} busy={saving} onClick={() => void confirmSave()}>确认保存</Button>
       </>}>
-      <p>{saveInfo.formal ? '保存前确认副本相对正式版本的差异：' : '新建工作流：当前还没有正式版本，保存后将创建新版本。'}</p>
-      {saveInfo.formal && <ul className="wf-copy-diff" aria-label="保存差异">{saveInfo.diff.map((line, index) => <li key={index}>{line}</li>)}</ul>}
+      <p>{saveInfo.diff ? '保存前确认副本相对正式版本的差异：' : saveInfo.formal ? '正式版本现在打不开，没法列出差异；保存后换成这一份。' : '新建工作流：当前还没有正式版本，保存后将创建新版本。'}</p>
+      {saveInfo.diff && <ul className="wf-copy-diff" aria-label="保存差异">{saveInfo.diff.map((line, index) => <li key={index}>{line}</li>)}</ul>}
       {saveError && <div role="alert" className="wf-error">
         <p>保存失败：{saveError}</p>
         {savePending && <p>存在待完成保存，请先重存或处理冲突。</p>}
