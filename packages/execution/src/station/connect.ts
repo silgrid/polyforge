@@ -17,7 +17,7 @@ import { customWorkflowsDir, laneRegistry, workflow } from '@polyforge/workflow'
 import { SessionClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, registeredWorkspacePaths, repoCloneDir } from '@polyforge/workspace';
 import { AnalysisFace, Guard, capsuleDir, contentFactsOf, gitops, newTaskManager, placeCapsule, productionSteps, pullRequests, quarantineCapsule,
-  returnedToDraft, runTools, type Members, type Run, type Slots, type Snapshot } from '../index.ts';
+  returnedToDraft, runTools, startsOf, type Members, type Run, type Slots, type Snapshot } from '../index.ts';
 import { laneClaims } from './laneclaim.ts';
 import { completeRun, dropRepos, wrapsUp } from './completion.ts';
 import { inboxLoop } from './watch.ts';
@@ -688,7 +688,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       const model = session?.requested?.model;
       const started = run.session && guard.ledger(run.wi).findLast(({ change }) =>
         change.kind === 'step.started' && change.session === run.session)?.at;
-      return { wi: run.wi, state: active(run) ? 'running' : 'paused', step: run.step, round: run.round, harness: session?.harness, step_started_at: started,
+      return { wi: run.wi, state: active(run) ? 'running' : 'paused', step: run.step, round: startsOf(guard.ledger(run.wi), run.step), harness: session?.harness, step_started_at: started,
         model: model?.provider ? `${model.provider}/${model.id}` : model?.id, throttled: false };
     });
   }
