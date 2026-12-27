@@ -7,7 +7,7 @@
 .pf-project-scope > header > h3 { margin: 0; font-size: calc(15px * var(--pf-ui-scale, 1)); }
 .pf-project-scope > header > :not(h3) { margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-project-scope > header > p { flex: 1 0 100%; }
-.pf-project-scope + .pf-project-scope { padding-top: 18px; border-top: var(--hair) solid var(--line); }
+.pf-project-scope + .pf-project-scope { margin-top: 20px; padding-top: 18px; border-top: var(--hair) solid var(--line); }
 .pf-projects-workflow-missing { margin: 0; }
 .pf-project-problem { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; padding: 10px 14px; border: 1px solid var(--red); border-radius: var(--r12);
   color: var(--red); overflow-wrap: anywhere; }
