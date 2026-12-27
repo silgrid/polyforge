@@ -307,6 +307,10 @@ whole gate with `pf ops exclusive -- bash tools/gate/run.sh`.
     `release_check=` lines, the generated release order). They belong to
     the scoped tier, not the fast one. A new `Q` item gets its line here:
     `TestLightTierDeclaresEveryQuickGateItem` is red without it.
+  - `scoped_command=apps/*,packages/*,tsconfig*.json|npm run typecheck`
+    type-checks every workspace when an app, a package or a root tsconfig
+    changes: a changed shared type is red in the package that uses it, not
+    in its own. It takes one to two minutes.
   - `release_check=test-desktop` is selected by the desktop app's main and
     preload code (`apps/desktop/src/main/*`, `apps/desktop/src/preload/*`).
     Release checks run on the host in the checkout, and `check_capability=`
