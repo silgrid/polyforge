@@ -304,6 +304,7 @@ test('a woken step plan uses its own audit setting instead of the current step m
   save(w.remote, '.polyforge/verify-scope.conf', 'stack=npm\nfull_command=echo all\n');
   save(w.remote, 'package.json', '{}');
   save(w.remote, 'package-lock.json', '{}');
+  save(w.remote, 'tools/audit-deps', '');
   commit(w.remote);
   (w.settings as { step: Record<string, unknown> }).step = {
     work: { params: { audit: 'off' } }, wrap: { params: { audit: 'on' } },

@@ -35,7 +35,67 @@ test('audit surfaces are not removed by exclude, and an explicit audit off suppr
   const w = world(t, header);
   const { lane } = await w.start();
   save(w.repo, '.polyforge/verify-scope.conf', 'stack=npm\nexclude=sub/*\nfast_gate=echo fast\nfull_command=echo full');
-  save(w.repo, 'sub/package-lock.json', '{}'); commit(w.repo);
+  save(w.repo, 'sub/package-lock.json', '{}'); save(w.repo, 'tools/audit-deps', ''); commit(w.repo);
   assert.match((await plan(lane.repos, w.dir, { tier: 'full' })).commands.at(-1)!.argv[2], /audit-deps --npm 'sub'/);
   assert.equal((await plan(lane.repos, w.dir, { tier: 'full' }, false)).commands.length, 2);
+});
+
+const manifest = JSON.stringify({ scripts: { lint: 'eslint .', test: 'node --test', e2e: 'node e2e/a.mjs' } });
+const npm = ['npm ci', 'npm run lint', 'node_modules/.bin/tsc --noEmit', 'npm test', 'npm run e2e'];
+const other = (pm: string) => [`${pm} install --frozen-lockfile`, `${pm} run lint`, `${pm} tsc --noEmit`, `${pm} test`, `${pm} run e2e`];
+test("the lock file picks the package manager's commands", async t => {
+  for (const [locks, expected] of [
+    [[], npm],
+    [['package-lock.json'], npm],
+    [['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock'], npm],
+    [['pnpm-lock.yaml'], other('pnpm')],
+    [['yarn.lock'], other('yarn')],
+    [['pnpm-lock.yaml', 'yarn.lock'], other('pnpm')],
+  ] as const) await t.test(locks.join(' + ') || 'no lock file', async t => {
+    const w = world(t, header);
+    for (const [file, body] of [['package.json', manifest], ['tsconfig.json', '{}'], ['e2e/a.mjs', '// carries: src/*'], ...locks.map(lock => [lock, ''])]) save(w.remote, file, body);
+    commit(w.remote);
+    const { lane } = await w.start();
+    const planned = async (tier: 'light' | 'full') => (await plan(lane.repos, w.dir, { tier })).commands.filter(c => c.name !== 'audit').map(c => c.argv[2]);
+    assert.deepEqual(await planned('full'), expected);
+    save(w.repo, 'src/a.ts', ''); commit(w.repo);
+    assert.deepEqual(await planned('light'), [...expected.slice(0, 4), 'node e2e/a.mjs']);
+  });
+});
+
+test('a nested root without a lock file of its own keeps npm, whatever the top holds', async t => {
+  const w = world(t, header);
+  save(w.remote, 'pnpm-lock.yaml', '');
+  save(w.remote, 'web/package.json', '{}');
+  save(w.remote, 'web/.polyforge/verify-scope.conf', '# default checks');
+  commit(w.remote);
+  const { lane } = await w.start();
+  save(w.repo, 'web/a.ts', ''); commit(w.repo);
+  const { commands } = await plan(lane.repos, w.dir, { tier: 'light' });
+  assert.deepEqual(commands.filter(c => c.cwd.endsWith('/web')).map(c => c.argv[2]), ['npm ci']);
+});
+
+test('a pnpm workspace change runs everything', async t => {
+  const w = world(t, header);
+  for (const [file, body] of [['package.json', manifest], ['pnpm-lock.yaml', ''], ['e2e/a.mjs', '// carries: src/*']]) save(w.remote, file, body);
+  commit(w.remote);
+  const { lane } = await w.start();
+  save(w.repo, 'pnpm-workspace.yaml', 'packages: []'); commit(w.repo);
+  const { commands, diagnostics } = await plan(lane.repos, w.dir, { tier: 'light' });
+  assert.equal(commands.at(-1)?.argv[2], 'pnpm run e2e');
+  assert.ok(diagnostics.includes('npm configuration changed'));
+});
+
+test('a repository without the audit script gets no audit', async t => {
+  const w = world(t, header);
+  save(w.remote, 'go.mod', 'module test');
+  save(w.remote, 'web/package.json', '{}');
+  save(w.remote, 'web/package-lock.json', '{}');
+  save(w.remote, 'web/.polyforge/verify-scope.conf', '# default checks');
+  commit(w.remote);
+  const { lane } = await w.start();
+  const audits = async () => (await plan(lane.repos, w.dir, { tier: 'full' })).commands.filter(c => c.name === 'audit').map(c => c.argv[2]);
+  assert.deepEqual(await audits(), []);
+  save(w.repo, 'tools/audit-deps', ''); commit(w.repo);
+  assert.deepEqual(await audits(), ["sh tools/audit-deps --go --npm 'web'", "sh ../tools/audit-deps --npm '.' --ledger '../.polyforge/audit-exemptions.conf'"]);
 });

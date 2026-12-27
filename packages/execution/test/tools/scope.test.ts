@@ -47,6 +47,18 @@ full_command=npm run all`);
   assert.equal(full.commands.at(-1)?.argv[2], 'npm run all -- e2e/two.mjs');
 });
 
+for (const pm of ['pnpm', 'yarn']) test(`the file ${pm} run starts is the runner, not a suite`, async t => {
+  const w = world(t, header);
+  save(w.remote, 'package.json', JSON.stringify({ scripts: { e2e: 'node ./e2e/all.mjs' } }));
+  save(w.remote, '.polyforge/verify-scope.conf', `e2e_runner=${pm} run e2e --`);
+  save(w.remote, 'e2e/all.mjs', '// carries: *');
+  save(w.remote, 'e2e/one.mjs', '// carries: app/*');
+  commit(w.remote);
+  const { lane } = await w.start();
+  save(w.repo, 'app/a.js', ''); commit(w.repo);
+  assert.equal((await plan(lane.repos, w.dir, { tier: 'light' })).commands.at(-1)?.argv[2], `${pm} run e2e -- e2e/one.mjs`);
+});
+
 test('nested audits always use the top helper, stable surfaces, and the first tightening level', async t => {
   const w = world(t, header);
   save(w.remote, 'tools/audit-deps', 'exit 1');
@@ -92,6 +104,7 @@ test('a selected full tail retains independent gates, then the audit, without th
   const w = world(t, header);
   save(w.remote, 'package.json', '{"scripts":{"accept":"node e2e/runner.mjs"}}');
   save(w.remote, 'package-lock.json', '{}');
+  save(w.remote, 'tools/audit-deps', '');
   save(w.remote, 'e2e/runner.mjs', '// carries: *');
   save(w.remote, 'e2e/a.mjs', '// carries: src/*');
   save(w.remote, 'e2e/b.mjs', '// carries: *');

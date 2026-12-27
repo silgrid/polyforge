@@ -27,6 +27,7 @@ func w366Files(t *testing.T) map[string]string {
 	return map[string]string{
 		"go.mod":                              "module fixture.test/w366\n\ngo 1.21\n",
 		"cmd/app/main.go":                     "package main\n\nfunc main() {}\n",
+		"tools/audit-deps":                    "",
 		".polyforge/verify-scope.conf":        w25engShippedConf(t),
 		".polyforge/capabilities.json":        w25engShippedCapabilities(t),
 		"pi-web/go.mod":                       "module fixture.test/w366/pi-web\n\ngo 1.21\n",
