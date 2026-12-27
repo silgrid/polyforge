@@ -237,7 +237,13 @@ the registration does not stop pf from taking work for an existing mapping.
   services, snapshots the built-in AIHub, switches `current`, and migrates
   the store if the candidate's AIHub check reports pending schema versions.
   An unrecognized check result stops the upgrade rather than triggering a
-  migration. Every stop stops the supervisor and its services and every
+  migration. After the operation commits, only the current and previous
+  installed versions are kept: releases older than both and their packages
+  under `releases/.dl` are deleted, while the current and previous versions
+  keep their `.status` and `.lock` files there and lose their `.tar` archives.
+  Pre-update snapshots under `<state>/aihub/snapshots` are never deleted, and
+  a rolled-back, failed or cancelled operation deletes nothing. Every stop
+  stops the supervisor and its services and every
   start launches them from the `current` symlink; there is no compatibility
   path. The preflight refuses with `hostop-legacy-units-present` while
   `/etc/systemd/system/polyforge-station.service` or
@@ -261,13 +267,22 @@ the registration does not stop pf from taking work for an existing mapping.
   attempts to return to the previous installed version and restore the
   pre-change snapshot if the store was touched. `rolled-back` means the
   previous version is back in service; it does not mean the candidate
-  bundle was deleted. If rollback fails, preserve the logs and state.
+  bundle was deleted. A rolled-back, failed or cancelled operation deletes
+  no installed versions, packages or snapshots; pre-update snapshots under
+  `<state>/aihub/snapshots` are never deleted. If rollback fails, preserve
+  the logs and state.
 - **Manual rollback:** choose the previous installed native version in the
   native management flow. A matching snapshot is required. If that version
   can read the current built-in AIHub store, it keeps it; if the schema is
   too new, it restores the snapshot and quarantines the replaced store.
-  Check the snapshot before confirming: the restored store may not show
-  writes made after that snapshot. This is not a rollback to a Docker host.
+  After a committed rollback, only the current and previous installed
+  versions are kept: older releases and their packages under
+  `releases/.dl` are deleted, while the current and previous versions keep
+  their `.status` and `.lock` files there and lose their `.tar` archives.
+  Pre-update snapshots under `<state>/aihub/snapshots` are never deleted,
+  and a rolled-back, failed or cancelled operation deletes nothing. Check
+  the snapshot before confirming: the restored store may not show writes
+  made after that snapshot. This is not a rollback to a Docker host.
 
 ### Uninstall and keep data
 
@@ -312,7 +327,12 @@ the host name. Each runs the current release's `hostop`: it pauses the
 host, stops the supervisor and its services (both station and AIHub stop
 during the change), applies the change, starts them and resumes; a failure
 after the stop leaves the operation stuck with the host held, and the
-desktop's retry resumes the same operation.
+desktop's retry resumes the same operation. Restoring a snapshot runs the
+current release's `aihub migrate` to bring the restored store to the current
+data format; a failing migration fails the restore, and retrying the same
+restore runs only the migration again without repeating `aihub restore`.
+Snapshots under `<state>/aihub/snapshots` are never deleted by version
+cleanup or by restore.
 
 ### Health and interrupted operations
 

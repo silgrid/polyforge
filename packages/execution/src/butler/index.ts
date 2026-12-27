@@ -62,7 +62,7 @@ function wakeQueue(options: QueueOptions) {
   const { hub, project, root } = options;
   const onError = (error: unknown) => options.onError(error);
   const pending = new Map<string, Wake>();
-  let busy = false, stopped = false, due = false;
+  let busy = false, stopped = false, due = false, held = false;
   let window: NodeJS.Timeout | undefined;
   function wake(key: string, event: Wake, afterMs?: number) {
     if (stopped) return;
@@ -89,7 +89,7 @@ function wakeQueue(options: QueueOptions) {
     }
   }
   async function drain() {
-    if (stopped || busy || !due) return;
+    if (stopped || busy || held || !due) return;
     due = false;
     if (!pending.size) return;
     busy = true;
@@ -116,12 +116,14 @@ function wakeQueue(options: QueueOptions) {
   }
   function stop() {
     stopped = true;
+    held = false;
     clearTimeout(window);
     window = undefined;
     due = false;
     pending.clear();
   }
-  return { wake, stop, start() { stopped = false; }, get idle() { return !busy && !pending.size; } };
+  return { wake, stop, drain, hold(on: boolean) { held = on; }, start() { stopped = false; },
+    get idle() { return !busy && !pending.size; } };
 }
 
 /**
@@ -391,6 +393,16 @@ export function ticketButler(options: TicketButlerOptions) {
     if (!stopped) return;
     stopped = false;
     queue.start();
+    if (guard.slots.snapshot().paused) {
+      queue.hold(true);
+      // Read paused and subscribe with no await between, or a resume event is missed.
+      listen('host', () => {
+        if (guard.slots.snapshot().paused) return;
+        queue.hold(false);
+        unlisten('host');
+        void queue.drain();
+      });
+    }
     await restore();
     for (const member of guard.takeInterrupted?.(wi) ?? []) {
       wake(wakeKey('member.failed', member), { kind: 'member.failed', wi, data: member });
