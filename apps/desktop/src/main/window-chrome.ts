@@ -18,13 +18,16 @@ export const TRAFFIC_LIGHT_ROW_HEIGHT = 48;
 const BUTTON = { width: 14, height: 16, gap: 6 };
 // x keeps Electron's own hiddenInset inset (12); y centres the buttons in the brand row.
 export const TRAFFIC_LIGHT_POSITION = { x: 12, y: (TRAFFIC_LIGHT_ROW_HEIGHT - BUTTON.height) / 2 };
-// The page's --canvas token in each theme, so a dark start, a reload or a resize never shows a white window.
+// The page's --canvas token in each theme, so a dark start, a reload or a resize never shows a white window. On macOS a
+// page with a glass sidebar shows the window's material there instead (host-stage.ts).
 export const WINDOW_BACKGROUND = { light: '#f7f7f8', dark: '#1e1e20' };
 
 /** Renderer → main, fire and forget: the page's theme choice. */
 export const WINDOW_THEME_SOURCE = 'window-chrome:theme-source';
 /** Renderer → main, synchronous: whether the sender's window is full screen now. */
 export const WINDOW_FULL_SCREEN = 'window-chrome:full-screen';
+/** Renderer → main, fire and forget: the page draws a glass sidebar. */
+export const WINDOW_GLASS_RAIL = 'window-chrome:glass-rail';
 /** Main → renderer, to every host page: the window entered (true) or left (false) full screen. */
 export const WINDOW_FULL_SCREEN_CHANGED = 'window-chrome:full-screen-changed';
 
@@ -52,7 +55,8 @@ export function windowChrome(platform: string): Pick<WindowChrome, 'titleBar' | 
   return { titleBar: 'inset', trafficLights: { width } };
 }
 
-type ChromeOptions = Pick<BaseWindowConstructorOptions, 'title' | 'backgroundColor' | 'titleBarStyle' | 'trafficLightPosition'>;
+type ChromeOptions = Pick<BaseWindowConstructorOptions,
+  'title' | 'backgroundColor' | 'titleBarStyle' | 'trafficLightPosition' | 'vibrancy' | 'visualEffectState'>;
 
 /**
  * The client's one window, which shows the launcher page or a workstation page. On macOS its title bar is inset: the
@@ -63,7 +67,12 @@ type ChromeOptions = Pick<BaseWindowConstructorOptions, 'title' | 'backgroundCol
 export function windowOptions(platform: string, dark: boolean, title: string = WINDOW_TITLE): ChromeOptions {
   const options: ChromeOptions = { title, backgroundColor: windowBackground(dark) };
   if (!windowChrome(platform)) return options;
-  return { ...options, titleBarStyle: 'hiddenInset', trafficLightPosition: { ...TRAFFIC_LIGHT_POSITION } };
+  return {
+    ...options, titleBarStyle: 'hiddenInset', trafficLightPosition: { ...TRAFFIC_LIGHT_POSITION },
+    // Electron makes the window's surface see-through only when it is made with a material; host-stage.ts turns it off and
+    // on from there. 'active': the same look while the window is in the background.
+    vibrancy: 'sidebar', visualEffectState: 'active',
+  };
 }
 
 // Preload side. A contextBridge value is a copy, so fullScreen is the state at page load and changes arrive through
@@ -82,6 +91,7 @@ export function exposedWindowChrome(platform: string, ipc: PreloadIpc): WindowCh
       ipc.on(WINDOW_FULL_SCREEN_CHANGED, forward);
       return () => { ipc.removeListener(WINDOW_FULL_SCREEN_CHANGED, forward); };
     },
+    glassRail: () => { ipc.send(WINDOW_GLASS_RAIL); },
   };
 }
 

@@ -38,6 +38,9 @@ function fakeWindow() {
   let destroyed = false;
   const window = {
     background: '',
+    material: undefined as string | null | undefined,
+    minimized: false,
+    visible: false,
     contentView: {
       get children() { return [...children]; },
       addChildView(view: FakeView, index?: number) {
@@ -54,6 +57,9 @@ function fakeWindow() {
     },
     getContentSize: () => size,
     setBackgroundColor(color: string) { window.background = color; },
+    setVibrancy(type: string | null) { window.material = type; },
+    isMinimized: () => window.minimized,
+    isVisible: () => window.visible,
     isDestroyed: () => destroyed,
     on(event: string, listener: () => void) { listeners.set(event, [...listeners.get(event) ?? [], listener]); return window; },
   };
@@ -64,11 +70,17 @@ function fakeWindow() {
       size = [width, height];
       for (const listener of listeners.get(event) ?? []) listener();
     },
+    turn(event: 'show' | 'hide' | 'minimize' | 'restore') {
+      window.visible = event === 'show' || event === 'restore';
+      window.minimized = event === 'minimize';
+      for (const listener of listeners.get(event) ?? []) listener();
+    },
     destroy() { destroyed = true; },
   };
 }
 
-const stageOf = (fake: ReturnType<typeof fakeWindow>) => createStage(fake.window as unknown as BaseWindow, '#f7f7f8');
+const stageOf = (fake: ReturnType<typeof fakeWindow>, platform = 'linux') =>
+  createStage(fake.window as unknown as BaseWindow, '#f7f7f8', platform);
 const asView = (view: FakeView) => view as unknown as WebContentsView;
 const names = (views: FakeView[]) => views.map(view => view.name);
 const full = { x: 0, y: 0, width: 1280, height: 840 };
@@ -171,4 +183,59 @@ test('the background reaches the window and every page, attached or not, and a p
   stage.close(asView(a));
   stage.setBackground('#f7f7f8');
   assert.deepEqual([a.background, b.background, c.background], ['#1e1e20', '#f7f7f8', '#f7f7f8']);
+});
+
+const clear = '#00000000';
+
+test('on a Mac the shown window has the sidebar material, and only a page that asked is transparent over it', () => {
+  const fake = fakeWindow();
+  const stage = stageOf(fake, 'darwin');
+  const [launcher, a, b] = [fake.view('launcher'), fake.view('a'), fake.view('b')];
+  const pages = () => [launcher.background, a.background, b.background];
+  stage.show(asView(launcher));
+  fake.turn('show');
+  assert.deepEqual([fake.window.material, fake.window.background], ['sidebar', clear]);
+  stage.stage(asView(a));
+  stage.show(asView(a));
+  stage.stage(asView(b));
+  assert.deepEqual(pages(), ['#f7f7f8', '#f7f7f8', '#f7f7f8']);
+  stage.glassRail(asView(a));
+  assert.deepEqual(pages(), ['#f7f7f8', clear, '#f7f7f8']);
+  // Another theme: the others follow it, the window and the page with the glass sidebar stay transparent.
+  stage.setBackground('#1e1e20');
+  assert.deepEqual(pages(), ['#1e1e20', clear, '#1e1e20']);
+  assert.deepEqual([fake.window.material, fake.window.background], ['sidebar', clear]);
+  // Switched away and back.
+  stage.show(asView(b));
+  stage.show(asView(a));
+  assert.deepEqual(pages(), ['#1e1e20', clear, '#1e1e20']);
+});
+
+test('a hidden or minimized Mac window is opaque without the material, in the theme of that moment, until it is back', () => {
+  const fake = fakeWindow();
+  const stage = stageOf(fake, 'darwin');
+  // Made hidden.
+  assert.deepEqual([fake.window.material, fake.window.background], [null, '#f7f7f8']);
+  for (const [away, back] of [['minimize', 'restore'], ['hide', 'show']] as const) {
+    fake.turn(back);
+    assert.deepEqual([fake.window.material, fake.window.background], ['sidebar', clear], back);
+    stage.setBackground('#f7f7f8');
+    fake.turn(away);
+    assert.deepEqual([fake.window.material, fake.window.background], [null, '#f7f7f8'], away);
+    stage.setBackground('#1e1e20');
+    assert.deepEqual([fake.window.material, fake.window.background], [null, '#1e1e20'], away);
+    fake.turn(back);
+    assert.deepEqual([fake.window.material, fake.window.background], ['sidebar', clear], back);
+  }
+});
+
+test('off macOS the window never gets the material and stays opaque', () => {
+  const fake = fakeWindow();
+  const stage = stageOf(fake);
+  for (const event of ['show', 'minimize', 'restore', 'hide', 'show'] as const) {
+    fake.turn(event);
+    assert.deepEqual([fake.window.material, fake.window.background], [undefined, '#f7f7f8'], event);
+  }
+  stage.setBackground('#1e1e20');
+  assert.deepEqual([fake.window.material, fake.window.background], [undefined, '#1e1e20']);
 });

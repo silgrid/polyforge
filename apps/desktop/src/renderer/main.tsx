@@ -13,6 +13,7 @@ import { captureInstallPrompt, followThemeColor, inAppShell, registerAppWorker, 
 import { PwaSignIn } from './PwaSignIn.tsx';
 import { applyWindowChrome, ToastHost } from '@polyforge/ui/kit/components';
 import './style.css';
+import './rail-glass.css';
 import '@polyforge/ui/kit/components';
 
 applyWindowChrome();

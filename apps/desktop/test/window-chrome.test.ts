@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import type { IpcRenderer } from 'electron';
 import {
   exposedWindowChrome, isThemeSource, isWindowCanvas, themeSourceSetter, TRAFFIC_LIGHT_POSITION, TRAFFIC_LIGHT_ROW_HEIGHT,
-  WINDOW_FULL_SCREEN, WINDOW_FULL_SCREEN_CHANGED, WINDOW_THEME_SOURCE, windowBackground, windowChrome, windowOptions,
+  WINDOW_FULL_SCREEN, WINDOW_FULL_SCREEN_CHANGED, WINDOW_GLASS_RAIL, WINDOW_THEME_SOURCE, windowBackground, windowChrome,
+  windowOptions,
 } from '../src/main/window-chrome.ts';
 
 // A stand-in for ipcRenderer: records what the preload sends and lets the test play the main process.
@@ -22,6 +23,7 @@ test('the macOS client windows inset their title bar and centre the traffic ligh
   // One set of options for the launcher and the workstation window: their traffic lights sit at the same place.
   assert.deepEqual(windowOptions('darwin', false), {
     title: 'Polyforge', backgroundColor: '#f7f7f8', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 12, y: 16 },
+    vibrancy: 'sidebar', visualEffectState: 'active',
   });
   // AppKit's buttons are 16 high: the same gap above and below them in the 48-px top of the brand block, where its mark
   // and name centre (app-shell.css --shell-lights-height), and the launcher's top strip of the same height; the toolbar
@@ -44,7 +46,7 @@ test('other platforms keep the system title bar for both windows', () => {
   for (const platform of ['linux', 'win32']) {
     const options = windowOptions(platform, false);
     assert.deepEqual(options, { title: 'Polyforge', backgroundColor: '#f7f7f8' });
-    assert.equal('titleBarStyle' in options || 'trafficLightPosition' in options, false);
+    assert.equal('titleBarStyle' in options || 'trafficLightPosition' in options || 'visualEffectState' in options, false);
   }
 });
 
@@ -62,6 +64,7 @@ test('the window background follows the system theme, or the canvas of the page 
   assert.equal(windowBackground(true, undefined), '#1e1e20');
   assert.deepEqual(windowOptions('darwin', true), {
     title: 'Polyforge', backgroundColor: '#1e1e20', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 12, y: 16 },
+    vibrancy: 'sidebar', visualEffectState: 'active',
   });
   assert.deepEqual(windowOptions('linux', true), { title: 'Polyforge', backgroundColor: '#1e1e20' });
 });
@@ -83,6 +86,14 @@ test('the Mac windowChrome carries the full-screen state at page load and every 
   ipc.emit(WINDOW_FULL_SCREEN_CHANGED, {}, false);
   assert.deepEqual(seen, [false, true, false]);
   assert.equal(ipc.listenerCount(WINDOW_FULL_SCREEN_CHANGED), 0);
+});
+
+test('the Mac page asks for its glass sidebar, and nothing is sent until it does', () => {
+  const { ipc, sent } = fakeIpc();
+  const chrome = exposedWindowChrome('darwin', ipc);
+  assert.deepEqual(sent, [[WINDOW_FULL_SCREEN]]);
+  chrome?.glassRail?.();
+  assert.deepEqual(sent, [[WINDOW_FULL_SCREEN], [WINDOW_GLASS_RAIL]]);
 });
 
 test('off macOS there is no windowChrome and the preload asks the main process nothing', () => {

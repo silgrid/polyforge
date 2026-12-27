@@ -9,6 +9,8 @@ export type WindowChrome = {
   fullScreen: boolean;
   /** Calls `listener` each time the window enters or leaves full screen; returns the unsubscribe function. */
   onFullScreenChange(listener: (fullScreen: boolean) => void): () => void;
+  /** The page draws a glass sidebar: the app lets the system's material show under this page. Older apps have none. */
+  glassRail?(): void;
 };
 export type WorkstationStatus = 'online' | 'offline' | 'host-mismatch' | 'unchecked';
 /**
