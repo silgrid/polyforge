@@ -35,7 +35,6 @@ type srvEnv struct {
 	dataDir string
 	admin   *core.AdminManager
 	key     string // admin api key plaintext
-	wiID    string
 }
 
 func newSrvEnv(t *testing.T) *srvEnv {
