@@ -12,8 +12,14 @@ const manifests = ['package.json', 'go.mod', 'pyproject.toml', 'requirements.txt
 
 export function repoChecksCheck({ present }: Pick<DoctorRun, 'present'>): Row {
   const bare: DoctorCheckItem[] = [];
-  for (const ws of present.filter(ws => existsSync(join(ws, ReposDir)))) {
-    for (const { name } of readDir(join(ws, ReposDir))) {
+  for (const ws of present) {
+    let clones;
+    try {
+      clones = readDir(join(ws, ReposDir));
+    } catch {
+      continue;
+    }
+    for (const { name } of clones) {
       const clone = repoCloneDir(ws, name);
       if (isRepoClone(clone) && manifests.some(file => existsSync(join(clone, file))) &&
         !existsSync(join(clone, '.polyforge/verify-scope.conf'))) bare.push({ subject: `${name} (${ws})`, name, status: 'pass' });

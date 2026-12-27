@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { memoryWriterLine } from '@polyforge/memory';
@@ -126,7 +126,7 @@ test('step context: the token is the Bearer and no Cell is resolved or named; wi
 });
 
 test('step plan --base outside a step plans the checkout in the current directory', T, async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'c6-plan-'));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'c6-plan-')));
   const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd: dir, stdio: 'ignore' });
   try {
     git('init', '-q');
@@ -140,13 +140,16 @@ test('step plan --base outside a step plans the checkout in the current director
     writeFileSync(join(dir, '.polyforge/verify-scope.conf'), 'stack=npm\nfast_gate=touch ran\nscoped_command=one|touch ran one\nscoped_command=two|touch ran two\nfull_command=touch ran all\n');
     await inStep(() => ({ body: '{}' }), async (step, seen) => {
       const env = { PF_DAEMON_SOCKET: step.PF_DAEMON_SOCKET! };
-      const planned = async (...args: string[]) => {
-        const r = await runPf(['step', 'plan', '--base', 'HEAD~1', ...args], env, { cwd: dir });
+      const planned = async (args: string[], cwd = dir) => {
+        const r = await runPf(['step', 'plan', ...args], env, { cwd });
         assert.equal(r.code, 0, r.stderr);
         return (JSON.parse(r.stdout) as { commands: { cwd: string; argv: string[] }[] }).commands.map(c => [c.cwd, ...c.argv]);
       };
-      assert.deepEqual(await planned(), [[dir, 'sh', '-c', 'touch ran'], [dir, 'sh', '-c', 'touch ran two']]);
-      assert.deepEqual(await planned('--tier', 'full'), [[dir, 'sh', '-c', 'touch ran'], [dir, 'sh', '-c', 'touch ran all']]);
+      const light = [[dir, 'sh', '-c', 'touch ran'], [dir, 'sh', '-c', 'touch ran two']];
+      assert.deepEqual(await planned(['--base', 'HEAD~1']), light);
+      assert.deepEqual(await planned(['--base=HEAD~1']), light);
+      assert.deepEqual(await planned(['--base', 'HEAD~1'], join(dir, '.polyforge')), light, 'from a subdirectory');
+      assert.deepEqual(await planned(['--base', 'HEAD~1', '--tier', 'full']), [[dir, 'sh', '-c', 'touch ran'], [dir, 'sh', '-c', 'touch ran all']]);
       const bare = await runPf(['step', 'plan'], env, { cwd: dir });
       assert.equal(bare.code, 1);
       assert.match(bare.stderr, /^pf: step: runs inside a workflow step only/);

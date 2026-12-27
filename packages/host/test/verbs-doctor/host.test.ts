@@ -272,7 +272,10 @@ test('a repository with a manifest and no declared checks is named', T, () => {
   assert.deepEqual(repoChecksCheck({ present: [ws, t.dir()] }),
     ['pass', 'every mapped repository with a manifest declares its checks (.polyforge/verify-scope.conf)']);
   for (const [name, manifest] of [['go', 'go.mod'], ['node', 'package.json'], ['py', 'pyproject.toml'], ['py-old', 'requirements.txt'], ['rs', 'Cargo.toml']] as const) add(name, '.git', manifest);
-  const [status, detail, items] = repoChecksCheck({ present: [ws] });
+  // A workspace whose .repo cannot be listed does not hide the others.
+  const unreadable = t.dir();
+  writeFileSync(join(unreadable, '.repo'), '');
+  const [status, detail, items] = repoChecksCheck({ present: [unreadable, ws] });
   const named = ['go', 'node', 'py', 'py-old', 'rs'];
   assert.equal(status, 'pass');
   assert.ok(detail.includes(named.map(name => `${name} (${ws})`).join(', ')), detail);
