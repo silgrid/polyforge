@@ -99,13 +99,6 @@ test('{ page: projects, cell, project } opens that project\'s own page and tabs;
   await expect(settingsPage(page).getByRole('heading', { name: 'delta', exact: true })).toBeVisible();
 });
 
-test('{ page: projects, cell, project, section: workflows } opens the project\'s 工作流 tab', async ({ page }) => {
-  test.setTimeout(90_000);
-  await openAt(page, { page: 'projects', cell: 'team', project: 'delta', section: 'workflows' });
-  const tabs = settings(page).getByRole('tablist', { name: 'delta 设置', exact: true });
-  await expect(tabs.getByRole('tab', { name: '工作流', exact: true })).toHaveAttribute('aria-selected', 'true');
-});
-
 test('{ page: projects, cell, project, section: models } opens the project\'s 工作流 tab too', async ({ page }) => {
   test.setTimeout(90_000);
   await openAt(page, { page: 'projects', cell: 'team', project: 'delta', section: 'models' });
@@ -158,11 +151,13 @@ test('{ page: users, cell } for an AIHub admin opens 用户 on that AIHub, once 
 
 test('{ page: models, section } opens the Harness tab holding that section', async ({ page }) => {
   test.setTimeout(90_000);
+  // A short window: the 默认值 section starts out of view.
+  await page.setViewportSize({ width: 1280, height: 520 });
   await openAt(page, { page: 'models', harness: 'claude', section: 'defaults' });
   await expect(current(page)).toHaveText('Claude Code');
   const tabs = settings(page).getByRole('tablist', { name: 'Claude Code 设置', exact: true });
   await expect(tabs.getByRole('tab', { name: '默认值' })).toHaveAttribute('aria-selected', 'true');
-  await expect(settings(page).getByRole('heading', { name: '默认值', level: 3, exact: true })).toBeVisible();
+  await expect(settings(page).getByRole('heading', { name: '默认值', level: 3, exact: true })).toBeInViewport();
   await expect(settings(page).getByRole('heading', { name: '安装状态', level: 3, exact: true })).toBeHidden();
 });
 

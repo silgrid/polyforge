@@ -20,8 +20,6 @@ const transport = workstationTransport(() => new PageTransport(location.origin, 
 /** As App passes it (once for the page's life): a new lazy view each render would remount the panel's runs. */
 const shellLazy = { view: lazyView, copy: loadCopy };
 
-/** Settings → 主机's version popover: the channel has a newer Bundle; the spec gives the page the desktop update bridge. */
-
 function Fixture() {
   const ids = (window as Window & { shellFixtureIds?: Record<string, string> }).shellFixtureIds!;
   const [session, setSession] = useState<'one' | 'two'>('one');

@@ -1,6 +1,7 @@
 // carries: packages/ui/src/settings/settings/ConnectionForm.tsx packages/ui/src/settings/settings/SettingsSubagents.tsx packages/ui/src/settings/settings/SettingsSubagentTypes.tsx packages/ui/src/settings/settings/HarnessEnv.tsx packages/ui/src/settings/settings/HarnessInstructions.tsx apps/desktop/src/renderer/settings/AihubUpgrade.tsx packages/ui/src/hub/SettingsProjects.tsx
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { signIn as enter } from './page-fixture.ts';
 import { goToSettings, settingsDialog as settings, settingsPage, settingsTab } from './settings-nav.ts';
 
 // The S6 settings pages at 390 wide (narrow desktop): new card rows, opened forms and lists stay inside the content column.
@@ -8,11 +9,7 @@ const content = (page: Page) => settings(page).locator('.pf-settings-content');
 
 async function signIn(page: Page, data: Record<string, unknown> = {}) {
   expect((await page.request.post('/__fixture/reset', { data })).ok()).toBe(true);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await enter(page);
   const drawer = page.getByRole('button', { name: '会话导航', exact: true });
   if (await drawer.isVisible()) await drawer.click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
@@ -53,7 +50,6 @@ test.describe('Harness and AIHub settings pages at 390 wide', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test('Harness rows, forms, types, env and instructions stay inside the content column', async ({ page }, testInfo) => {
-    test.skip(testInfo.project.name !== 'desktop-ui-settings', 'runs once at 390 narrow desktop');
     await page.route('**/api/settings/subagents', route => route.fulfill({ json: subagents }));
     await page.route('**/api/settings/harness-env', route => route.fulfill({ json: {
       claude: { version: 'v1', rows: [
@@ -107,7 +103,6 @@ test.describe('Harness and AIHub settings pages at 390 wide', () => {
   });
 
   test('HubProjects and AIHub version section stay inside the content column', async ({ page }, testInfo) => {
-    test.skip(testInfo.project.name !== 'desktop-ui-settings', 'runs once at 390 narrow desktop');
     await page.addInitScript(() => {
       const win = window as unknown as Record<string, unknown>;
       const target = { host: 'hub.example.test', port: 22, user: 'root' };

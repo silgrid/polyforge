@@ -4,6 +4,7 @@
 // the butler and run routes (test/butler-fixture.mjs); run-world.ts builds tickets in any state.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 import { broadcast, cardOf, composer, conversation, expectCountCorners, headOf, longHistory, openPane as openWorld, pane, queueCard, queueCards, queueWorld, shot as themes, stepCell, stepFlyout,
   thread, tool, toQueue, toRunning, wokenRun, world } from './run-world.ts';
 import type { Ticket } from './run-world.ts';
@@ -16,11 +17,7 @@ const catalogs = {
 
 async function openPane(page: Page, butler: Record<string, unknown> | true = true, attention = 3, harnessCatalogs: Record<string, unknown> = catalogs) {
   expect((await page.request.post('/__fixture/reset', { data: { butler, settings: { cells: [], harnessCatalogs } } })).ok()).toBe(true);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   if (attention) {
     await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText(String(attention));
     await expect(tool(page)).toHaveAttribute('aria-description', new RegExp(`${attention} 件待你处理`));
@@ -30,8 +27,7 @@ async function openPane(page: Page, butler: Record<string, unknown> | true = tru
 }
 
 async function shot(page: Page, info: TestInfo, name: string) {
-  const path = process.env.RUN_PANE_SHOTS ? `${process.env.RUN_PANE_SHOTS}/${name}.png` : info.outputPath(`${name}.png`);
-  await page.screenshot({ path });
+  await page.screenshot({ path: info.outputPath(`${name}.png`) });
 }
 
 const writes = async (page: Page) => (await page.request.get('/__fixture/butler')).json() as Promise<Record<string, unknown>[]>;
@@ -193,7 +189,7 @@ test('队列页签：六种状态分四段，照主机的顺序，各有自己�
   await expect(region(page).getByRole('heading')).toHaveText(['排队中（4）', '等你核对（1）', '等你确认（2）', '草稿（3）']);
   await expect(region(page).locator('.queue-card b')).toHaveText(['polyforge#610', 'polyforge#611', 'sandbox#90', 'polyforge#612', 'polyforge#654', 'polyforge#633',
     'sandbox#91', 'polyforge#560', 'polyforge#634', 'sandbox#92']);
-  await themes(page, 'QUEUE_SHOTS', 'desktop-1-states');
+  await themes(page, 'desktop-1-states');
   const buttons = (ref: string) => queueCard(page, ref).locator('.desktop-button');
   await expect(queueCard(page, 'polyforge#610')).toHaveText(/没跑起来.*主机已暂停/);
   await expect(buttons('polyforge#610')).toHaveText(['重试']);
@@ -257,7 +253,7 @@ test('the confirm buttons sit beside the ticket number', async ({ page }) => {
       }
       if (width >= 480) expect(acts[0]!.top < number.bottom && acts[0]!.bottom > number.top, at).toBe(true);
     }
-    await themes(page, 'QUEUE_SHOTS', `desktop-confirm-${width}`);
+    await themes(page, `desktop-confirm-${width}`);
   }
 });
 
@@ -337,7 +333,7 @@ test('草稿灰底虚线、排队淡黄、没跑起来红、运行淡绿：三�
     await expect(card).toHaveCSS('border-top-color', await blue());
     await page.keyboard.press('Escape');
   }
-  await themes(page, 'QUEUE_SHOTS', 'desktop-2-colours');
+  await themes(page, 'desktop-2-colours');
 });
 
 test('「确认并开跑」连按只提交一次，成功后在排队中；被领走后的下一次读取出现在运行态；「开跑」同一个动作', async ({ page }) => {
@@ -484,7 +480,7 @@ test('「核对通过，关票」被拒：卡片上写明原因，可以再点�
   await button.click();
   await expect(alert).toHaveText('没有关票：这张票还有没结束的子票，子票都结束后才能关');
   await expect(card.locator('p').first()).toHaveText('已经做完，等你核对；核对通过后关票');
-  await themes(page, 'QUEUE_SHOTS', 'desktop-check-refused');
+  await themes(page, 'desktop-check-refused');
   await answer(403, { ok: false, outcome: 'refused', error: '只有工单的报告人、项目维护者或管理员能关这张票，请他们来点', code: 'AUTH-403' });
   await button.click();
   await expect(alert).toHaveText('没有关票：只有工单的报告人、项目维护者或管理员能关这张票，请他们来点');
@@ -504,7 +500,7 @@ test('提交被拒：卡片上写明原因，票换到另一段后还在，再�
   await expect(card.getByRole('alert')).toHaveText('没有开跑：polyforge#633 的验收缺 AC2 的命令');
   await expect(button).toBeFocused();
   await card.evaluate(node => node.scrollIntoView({ block: 'center' }));
-  await themes(page, 'QUEUE_SHOTS', 'desktop-3-refused');
+  await themes(page, 'desktop-3-refused');
   await refuse(403, { error: 'CORE-403: maintainer only' });
   await button.click();
   await expect(card.getByRole('alert')).toHaveText('只有工单的报告人、项目维护者或管理员能做这一步，什么都没有改。（CORE-403: maintainer only）');
@@ -688,10 +684,7 @@ test('切到队列再切回来：票对话里打了一半的字、光标和读�
 
 test('a host whose butlers\' questions cannot be read says so in the panel and counts nothing', async ({ page }) => {
   expect((await page.request.post('/__fixture/reset', { data: { butler: { refuse: '管家服务未启动。', cards: [], analyses: [] } } })).ok()).toBe(true);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   if (await tool(page).getAttribute('aria-expanded') !== 'true') await tool(page).click();
   await expect(pane(page).getByRole('alert').filter({ hasText: '无法读取票管家的提问：管家服务未启动。' })).toBeVisible();
   await expect(tool(page).locator('.shell-tool-attention-count')).toHaveCount(0);
@@ -739,11 +732,7 @@ test('面板关着时也订阅三类事件，其余变化每 60 秒定时重读�
         slug: 'polyforge#480', goal: '等你确认', status: 'running', group: 'running' }], failures: [] } });
   });
   expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   // At this width the panel opens on its own; close it, the top bar keeps counting.
   if (await tool(page).getAttribute('aria-expanded') === 'true') await tool(page).click();
   await expect(page.getByRole('complementary', { name: '运行态', exact: true })).toBeHidden();
@@ -925,11 +914,11 @@ test('默认选「卡住了，等你」第一张，没有就选「运行中」�
   await openWorld(page, { ...world(alpha), cards: [] });
   const body = pane(page).getByRole('tabpanel');
   await expect(body.getByText('现在没有在跑的票')).toBeVisible();
-  await themes(page, 'RUN_SHOTS', 'desktop-empty');
+  await themes(page, 'desktop-empty');
   await body.getByRole('button', { name: '去「队列」' }).click();
   await expect(pane(page).getByRole('tab', { name: /^队列/ })).toHaveAttribute('aria-selected', 'true');
   await expect(region(page)).toHaveText('没有还没开跑的工单');
-  await themes(page, 'QUEUE_SHOTS', 'desktop-2-empty');
+  await themes(page, 'desktop-2-empty');
 });
 
 test('设置读不了的项目：两个页签都有它的标签和原因，没有票时也有；有不认识的项时能打开它的设置页', async ({ page }, info) => {
@@ -1097,7 +1086,7 @@ test('面板的步骤条: 审单元时审查和构建同时亮，点开是它的
   for (const cell of [build, review]) await expect(cell).toHaveAttribute('data-state', 'running');
   await expect(review.locator('small')).toHaveText('在审单元');
   await expect(review).toHaveAccessibleName('审查，在审单元，看这一步的会话');
-  await themes(page, 'WOKEN_SHOTS', 'panel-1-both');
+  await themes(page, 'panel-1-both');
   await review.click();
   await expect(box).toHaveAccessibleName('审查');
   await expect(box.locator('.step-flyout-state')).toHaveText('在审单元');
@@ -1105,7 +1094,7 @@ test('面板的步骤条: 审单元时审查和构建同时亮，点开是它的
   await expect(box.locator('header')).not.toContainText('第 1 轮');
   const session = box.getByRole('region', { name: '步骤记录', exact: true });
   await expect(session).toContainText('正在写 syncFactory 的测试。');
-  await themes(page, 'WOKEN_SHOTS', 'panel-2-flyout');
+  await themes(page, 'panel-2-flyout');
 
   run = wokenRun('wi_a', building, woken('review', 'step-review', false));
   await broadcast(page);
@@ -1114,7 +1103,7 @@ test('面板的步骤条: 审单元时审查和构建同时亮，点开是它的
   await expect(build).toHaveAttribute('data-state', 'running');
   await review.click();
   await expect(box).toHaveCount(0);
-  await themes(page, 'WOKEN_SHOTS', 'panel-3-next');
+  await themes(page, 'panel-3-next');
   await review.click();
   await expect(session).toContainText('正在写 syncFactory 的测试。');
 

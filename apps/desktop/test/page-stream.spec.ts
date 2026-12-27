@@ -1,6 +1,7 @@
 // carries: packages/ui/src/kit/browser/page-stream.ts, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/files/WorkspaceShell.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Request } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 import { goToSettings } from './settings-nav.ts';
 
 // The fixture is plain HTTP/1.1: the browser opens at most six connections to it, so four watched panes and two
@@ -9,19 +10,6 @@ import { goToSettings } from './settings-nav.ts';
 const panes = (page: Page) => page.locator('.conversation-pane');
 const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
 const sidebar = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
-
-async function signIn(page: Page) {
-  await page.goto('/');
-  const login = page.getByRole('button', { name: '设置主机', exact: true });
-  await expect.poll(() => login.evaluate(button => {
-    const { x, y, width, height } = button.getBoundingClientRect();
-    return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
-  })).toBe(true);
-  await login.click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-}
 
 /** The page's API requests still waiting for their response body: the long-lived ones once the page is quiet. */
 function pending(page: Page) {

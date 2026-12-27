@@ -12,8 +12,7 @@ const hour = 3_600_000;
 type Quota = Record<string, { until?: string; heldMs: number }>;
 
 const shot = async (page: Page, name: string) => {
-  const dir = process.env.QUOTA_SHOTS;
-  if (dir) await page.screenshot({ path: `${dir}/${name}-${page.viewportSize()!.width}.png`, animations: 'disabled' });
+  await page.screenshot({ path: test.info().outputPath(`${name}-${page.viewportSize()!.width}.png`), animations: 'disabled' });
 };
 const noAdvice = async (page: Page) => {
   await expect(page.locator('body')).not.toContainText(/换.{0,3}账号|切换账号/);

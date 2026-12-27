@@ -1,8 +1,9 @@
 // carries: apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/nav.tsx, packages/ui/src/kit/settings/ui.tsx, packages/ui/src/settings/SettingsInterface.tsx, apps/desktop/src/renderer/settings-view.css, packages/ui/src/kit/settings/inline.css, packages/ui/src/kit/client-state.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { fontSize, fontWeight, screens } from './screens.ts';
-import { expectSettingsPage, goToSettings, settingsDialog as settings, settingsLists, settingsNav as nav, settingsPage } from './settings-nav.ts';
+import { signIn as enter } from './page-fixture.ts';
+import { screens } from './screens.ts';
+import { expectSettingsPage, goToSettings, settingsDialog as settings, settingsLists, settingsPage } from './settings-nav.ts';
 
 // 设置's frame (dev.30 SETFRAME; dev.31 SETLAYOUT: dev.29's layout again): the first column's rows and 界面's and 主机's
 // lists, a page column of at least 600px at a 1280px window, no footer and no 「完成」 (× and Esc close), the page shown
@@ -13,11 +14,7 @@ const screen = screens[0];
 
 async function signIn(page: Page, data: Record<string, unknown> = {}) {
   expect((await page.request.post('/__fixture/reset', { data })).ok()).toBe(true);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await enter(page);
 }
 
 async function open(page: Page) {

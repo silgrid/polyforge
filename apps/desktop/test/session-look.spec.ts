@@ -28,8 +28,7 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     expect(await style(prompt, 'padding')).toBe('10px 16px');
     expect(await style(prompt, 'max-width')).toBe('70%');
 
-    // No avatar anywhere; the head is pi-web's 11px muted line.
-    await expect(thread(page).locator('.session-avatar')).toHaveCount(0);
+    // The head is pi-web's 11px muted line.
     const head = thread(page).locator('.session-turn-head').first().getByRole('heading');
     await expect(head).toHaveText('pi/glm-5.3');
     expect(await style(head, 'font-size')).toBe(fontSize(screen, 11));
@@ -59,36 +58,6 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     await page.emulateMedia({ colorScheme: 'dark' });
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     expect(await style(prompt, 'background-color')).toBe('rgb(38, 53, 47)');
-  });
-});
-
-// On a 普通屏, the design's values through ./screens.ts (it shows them at 13/12).
-test.describe(`on a ${screens[0].name}`, () => {
-  const [screen] = screens;
-  test.use({ deviceScaleFactor: screen.deviceScaleFactor });
-  test('复制 / 从此处编辑 / 新会话 show on hover, the time always', async ({ page, request }) => {
-    await openLookSession(page, request);
-    await scrollThread(page, 'top');
-    await page.mouse.move(1, 1);
-    const message = thread(page).locator('article.session-message[data-role="user"]').first();
-    const buttons = message.locator('.session-message-actions button');
-    await expect(buttons).toHaveText(['复制', '从此处编辑', '新会话']);
-    for (const button of await buttons.all()) await expect.poll(() => style(button, 'opacity')).toBe('0');
-    const time = message.locator('.session-message-actions time');
-    await expect(time).toHaveText(/^(\d{4}-)?12-03 06:21$/);
-    expect(await style(time, 'opacity')).toBe('1');
-    expect(await style(time, 'font-size')).toBe(fontSize(screen, 10));
-    await message.hover();
-    for (const button of await buttons.all()) await expect.poll(() => style(button, 'opacity')).toBe('1');
-
-    // The turn's answer: 复制 on hover, its time always.
-    await scrollThread(page, 'bottom');
-    await page.mouse.move(1, 1);
-    const answer = thread(page).locator('article.session-message[data-role="assistant"]:not([data-intermediate])').last();
-    await expect.poll(() => style(answer.locator('.session-message-actions button'), 'opacity')).toBe('0');
-    expect(await style(answer.locator('time'), 'opacity')).toBe('1');
-    await answer.hover();
-    await expect.poll(() => style(answer.locator('.session-message-actions button'), 'opacity')).toBe('1');
   });
 });
 

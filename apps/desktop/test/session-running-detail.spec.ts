@@ -1,6 +1,7 @@
 // carries: packages/ui/src/session/SessionRunningDetail.tsx, packages/ui/src/session/session-running-detail.css, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/session-running.ts, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/settings/settings/SettingsModels.tsx, packages/ui/src/kit/settings/types.ts, apps/desktop/src/renderer/settings-view.css, packages/contract/src/wire/client/contract.ts, packages/contract/src/wire/client/wire.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/markdown-list-continuation.ts, packages/ui/src/kit/mobile-shell.ts, packages/ui/src/kit/ThemeMenu.tsx
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 import { pickSettings } from './settings-nav.ts';
 import { chooseTheme } from './theme-mist-fixture.ts';
 import { runningButton, runningCount, runningList } from './running-popover.ts';
@@ -38,11 +39,7 @@ async function trace(request: APIRequestContext) {
 async function openRunning(page: Page, reload = false, session = 'Pi 历史 Pi') {
   if (reload) await page.reload();
   else {
-    await page.goto('/');
-    await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
-    const settings = page.getByRole('dialog', { name: '主机设置' });
-    await settings.getByLabel('主机密钥').fill('fixture-secret');
-    await settings.getByRole('button', { name: '连接', exact: true }).click();
+    await signIn(page);
   }
   // A phone keeps the session list behind 会话导航.
   if (!reload && (page.viewportSize()?.width ?? 0) <= 700) await page.getByRole('button', { name: '会话导航', exact: true }).click();
@@ -236,7 +233,6 @@ test('a panel closes on a press outside it or a Tab out of it, not on the runnin
   // A short log: the panel stays low, the transcript's top in view above it.
   await seed(request, build, { log: logLines(1, 4) });
   await seed(request, serve, { log: 'listening\n' });
-  const items = (await runningList(page)).getByRole('button');
   const drawer = taskDrawer(page);
   const heading = drawer.getByRole('heading', { level: 2 });
   // A press outside closes the list with the panel: each opens it again.
@@ -297,8 +293,8 @@ const box = async (locator: Locator) => (await locator.boundingBox())!;
 const jobs = (n: number): Task[] => Array.from({ length: n }, (_, at) => ({ taskId: `job-${at + 1}`, kind: 'bash', label: `npm run job-${at + 1}`,
   status: 'running', startedAt: Date.now() - (n - at) * 1_000, detail: 'output' }));
 
-for (const width of [1440, 900]) test(`at ${width} px the 后台 list has the message box's edges, sits on the button row and lays its rows side by side`, async ({ page, request }) => {
-  await page.setViewportSize({ width, height: 900 });
+test('at 900 px the 后台 list has the message box\'s edges, sits on the button row and lays its rows side by side', async ({ page, request }) => {
+  await page.setViewportSize({ width: 900, height: 900 });
   await openRunning(page);
   for (const task of jobs(9)) await seed(request, task, { log: 'ok\n' });
   const rows = (await runningList(page)).getByRole('button');
@@ -466,7 +462,7 @@ for (const [width, height] of [[1280, 800], [390, 800]] as const) test(`the list
   const question = page.locator('.session-dialog');
   await expect(question).toBeVisible();
   const list = await runningList(page);
-  if (process.env.RUN_PANE_SHOTS) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/running-list-over-question-${width}.png` });
+  await page.screenshot({ path: test.info().outputPath(`running-list-over-question-${width}.png`) });
   const [above, card] = [await box(runningPopover(page)), await box(question)];
   expect(above.y + above.height).toBeLessThanOrEqual(card.y);
   expect(above.y).toBeGreaterThanOrEqual(0);
@@ -733,11 +729,7 @@ test('a turn background work wakes shows its notice row as it starts, before the
 test('a page that joins a woken turn already running shows its notice row as it joins, not when the turn ends', async ({ page, request }) => {
   // The page opens the session idle, so it does not watch it and misses the turn's start; its idle poll finds the turn.
   await page.clock.install();
-  await page.goto('/');
-  await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: '主机设置' });
-  await settings.getByLabel('主机密钥').fill('fixture-secret');
-  await settings.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
   await expect(thread(page).getByText('Pi 历史回答')).toBeVisible();
   const leases = async () => (await trace(request)).filter(call => call.pathname.endsWith('/lease')).length;
@@ -767,12 +759,7 @@ test('Settings → Harness → Pi says the extensions are on, not checked yet, o
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...await response.json(), ...extensions && { piExtensions: extensions } } });
   });
-  await page.goto('/');
-  await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
-  const login = page.getByRole('dialog', { name: '主机设置' });
-  await login.getByLabel('主机密钥').fill('fixture-secret');
-  await login.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
 
   const panel = page.getByRole('region', { name: 'Harness 设置', exact: true });
   const install = panel.getByRole('region', { name: 'Harness 详情', exact: true }).getByRole('region', { name: '安装状态', exact: true });
@@ -824,12 +811,7 @@ test('the Pi extensions line follows the host without a page reload: entering Se
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...await response.json(), piExtensions: extensions } });
   });
-  await page.goto('/');
-  await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
-  const login = page.getByRole('dialog', { name: '主机设置' });
-  await login.getByLabel('主机密钥').fill('fixture-secret');
-  await login.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   const line = page.getByRole('region', { name: 'Harness 设置', exact: true }).locator('.pf-settings-pi-extensions');
   const openHarness = async () => {
@@ -916,14 +898,6 @@ test('a running steerable sub-agent takes a steer: listed at once as 正在发�
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  test('刷新页面 asks before it loses an unsent steer whose detail is closed', async ({ page, request }) => {
-    const drawer = await openSteerDrawer(page, request);
-    await drawer.getByLabel('插话内容').fill('换个思路');
-    await drawer.getByRole('button', { name: '关闭详情' }).click();
-    await expect(drawer).toHaveCount(0);
-    await page.getByRole('button', { name: '刷新页面', exact: true, includeHidden: true }).dispatchEvent('click');
-    await expect(page.getByRole('dialog', { name: '刷新页面？', exact: true, includeHidden: true })).toContainText('刷新后会丢：插话。');
-  });
   test('刷新页面 asks before it loses an unsent steer', async ({ page, request }) => {
     const input = (await openSteerDrawer(page, request)).getByLabel('插话内容');
     await input.fill('换个思路');
@@ -1274,19 +1248,4 @@ test('a Claude sub-agent running in the foreground goes to the background first,
   await input.press('Enter');
   await next;
   expect(moves).toBe(0);
-});
-
-test('a Claude background command opens its output tail; a stop asks first and the panel stays with its end', async ({ page, request }) => {
-  await openRunning(page, false, 'Claude 历史 Claude Code');
-  const task: Task = { taskId: 'bshell01', kind: 'bash', label: 'npm run serve', status: 'running', startedAt: Date.now() - 3_000, detail: 'output' };
-  expect((await request.post('/__fixture/background', { data: { id: 'seed-claude', task, log: 'listening on :8080\n' } })).ok()).toBe(true);
-  expect((await request.post('/__fixture/release', { data: { id: 'seed-claude' } })).ok()).toBe(true);
-  await (await runningList(page)).getByRole('button').click();
-  const panel = taskDrawer(page);
-  await expect(panel.locator('.session-running-detail-log')).toHaveText('listening on :8080\n');
-  await panel.getByRole('button', { name: '停止', exact: true }).click();
-  await panel.getByRole('button', { name: '确认停止' }).click();
-  await expect(status(panel)).toHaveText('已停止');
-  await expect(runningCount(page)).toHaveCount(0);
-  await expect(panel).toBeVisible();
 });

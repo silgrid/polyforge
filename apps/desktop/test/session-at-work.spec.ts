@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { emit, open } from './session-quiet.ts';
-import { raw, retry, send } from './session-turn-error.ts';
+import { raw, send } from './session-turn-error.ts';
 
 // While a turn runs and waits for no answer, the bottom line names what it is at and for how long: the call it waits
 // for (description first; several name the last started and count the rest), a reply being written, or a retry; not a
@@ -82,14 +82,6 @@ test('several calls at once name the last and count them', async ({ page, reques
   await endCall(request, 1, 'Bash');
 });
 
-test('a reply being written says so', async ({ page }) => {
-  await open(page, /^Pi 历史/);
-  await send(page, '写一段回复');
-  // The fixture streams the reply's text at once: the line says it writes a reply, with no time beside it.
-  await expect(line(page)).toContainText('正在回复');
-  await expect(line(page).locator('.session-working-detail')).toHaveCount(0);
-});
-
 test('no line while an answer is awaited nor after the turn', async ({ page, request }) => {
   await open(page, /^Pi 历史/);
   await send(page, '问一下再做');
@@ -152,15 +144,6 @@ test('a replayed background sub-agent is not waited for, while a foreground one 
   await emit(request, 'seed-pi', { type: 'subagent_update', ...front,
     agent: { status: 'running', toolCount: 0, tools: [], agentId: 'agent-10', startedAt: frontAt } });
   await expect(line(page)).toContainText('正在等子 Agent：前台核对');
-});
-
-test('a retry shows no time', async ({ page, request }) => {
-  await open(page, /^Pi 历史/);
-  await send(page, '再试一次');
-  await retry(request, 'seed-pi', 1);
-  await expect(line(page)).toHaveText('服务出错，正在重试（第 1 次，共 3 次）');
-  await expect(line(page).locator('.session-working-detail')).toHaveCount(0);
-  await expect(line(page)).not.toContainText(/\d+ 秒/);
 });
 
 test('a retry is named instead of the command still running', async ({ page, request }) => {

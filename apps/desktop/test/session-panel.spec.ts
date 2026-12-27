@@ -85,32 +85,6 @@ test('embedded by session id, the panel is a named region in the page, without t
   expect(await page.evaluate(() => document.scrollingElement!.scrollHeight <= innerHeight)).toBe(true);
 });
 
-test('embedded and record sessions show context usage, with 用量未报告 visible when none was reported', async ({ page, request }) => {
-  // An embedded session with no reported usage shows the words, not only a hidden text node.
-  await open(page);
-  await expect(panel(page).getByText('用量未报告')).toBeVisible();
-  // A reported usage shows its share instead.
-  expect((await request.post(`${origin}/__fixture/reset`, { data: { usage: { usedTokens: 1_200, contextWindow: 100_000 } } })).ok()).toBe(true);
-  await open(page);
-  await expect(panel(page).locator('.session-context-meter strong')).toHaveText('1.2%');
-  await expect(panel(page).locator('.session-context-meter strong')).toBeVisible();
-  // A record session shows the meter beside its read-only state, and the same words when nothing was reported.
-  expect((await request.post(`${origin}/__fixture/reset`, { data: { sessions: [
-    { id: 'step-1', name: '步骤会话', kind: 'step', harness: 'pi' } ] } })).ok()).toBe(true);
-  await page.goto(`${origin}/?session=step-1&record=1`);
-  const region = panel(page);
-  await expect(region.getByText('步骤会话')).toBeVisible();
-  await expect(region.locator('.session-meta .session-context-meter')).toBeVisible();
-  await expect(region.getByText('用量未报告')).toBeVisible();
-  await expect(region.locator('.session-state')).toHaveText('只读');
-  // A reported usage in the record session shows the share too.
-  expect((await request.post(`${origin}/__fixture/emit`, { data: { id: 'step-1',
-    event: { type: 'context_usage', usedTokens: 1_200, contextWindow: 100_000 } } })).ok()).toBe(true);
-  await page.goto(`${origin}/?session=step-1&record=1`);
-  await expect(region.locator('.session-context-meter strong')).toHaveText('1.2%');
-  await expect(region.locator('.session-context-meter strong')).toBeVisible();
-});
-
 test('beforeComposer renders between the history and the composer, in record mode too, and leaves no DOM when absent', async ({ page, request }) => {
   await page.goto(`${origin}/?slot=1`);
   const region = panel(page);

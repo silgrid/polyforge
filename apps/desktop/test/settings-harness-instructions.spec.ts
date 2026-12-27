@@ -1,13 +1,13 @@
 // carries: packages/ui/src/settings/settings/HarnessInstructions.tsx packages/ui/src/settings/settings/SettingsModels.tsx packages/session/src/harness-instructions.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 import { pickSettings, settingsPage } from './settings-nav.ts';
 
 // 设置 › Harness › Pi / Claude Code › AGENTS.md (HarnessInstructions.tsx: a tab of each Harness, read once
 // each time it shows) against a scripted /api/settings/harness-instructions in the shapes of the host's
 // harness-instructions.ts (its own test runs them against a temporary HOME).
 
-const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const detail = settingsPage;
 const section = (page: Page) => detail(page).getByRole('region', { name: 'AGENTS.md', exact: true });
 
@@ -42,11 +42,7 @@ function host() {
 
 /** Harness › `harness` › AGENTS.md. */
 async function openTab(page: Page, harness: 'Pi' | 'Claude Code') {
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await pickSettings(page, 'Harness', 'Pi');
   await pickSettings(page, 'Harness', harness);

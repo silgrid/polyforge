@@ -1,13 +1,7 @@
 // carries: packages/ui/src/settings/settings/SettingsModels.tsx, packages/ui/src/session/HarnessAccount.tsx, packages/ui/src/session/HarnessQuota.tsx, packages/ui/src/session/account-client.ts, apps/desktop/src/renderer/settings/nav.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/model-controls.tsx
-import { createServer } from 'node:http';
-import type { IncomingMessage, Server, ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { createServer as createVite } from 'vite';
-// @ts-expect-error The existing workstation fixture is JavaScript.
-import { createFixture } from './fixture.mjs';
+import { signIn } from './page-fixture.ts';
 import { goToSettings, settingsPage, settingsTab } from './settings-nav.ts';
 
 // 设置 › Harness (dev.30 SETPAGE-HARNESS): where an entry opens it (S7), and Claude Code's login with its one primary
@@ -21,14 +15,6 @@ const harnessButton = (page: Page, name: string) => settings(page).getByRole('na
   .getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name, exact: true });
 const detail = settingsPage;
 const pageRefresh = (page: Page) => harnessPanel(page).locator('.pf-settings-page-head').getByRole('button', { name: '刷新', exact: true });
-
-async function signIn(page: Page) {
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-}
 
 test('「打开 Harness 设置」 under a Harness that cannot run opens Harness on that one, at its install', async ({ page }) => {
   expect((await page.request.post('/__fixture/reset', { data: { harnesses: { pi: { state: 'ready', version: '1.0.0' } } } })).ok()).toBe(true);
@@ -460,53 +446,4 @@ test('paired device: Antigravity mounts and switches with zero account/sign-in/i
   await expect(detail(page).getByRole('region', { name: '授权状态（登录）', exact: true }))
     .toContainText('请在主机电脑上操作 Antigravity 登录');
   expect(forbidden).toEqual([]);
-});
-
-test.describe('at a place', () => {
-  const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><div id="root"></div>' +
-    '<script type="module" src="/test/settings-place-fixture.tsx"></script></html>';
-  let server: Server;
-  let origin: string;
-  let closeVite: () => Promise<void>;
-
-  test.beforeAll(async ({}, info) => {
-    const fixture = createFixture({});
-    const handle = fixture.listeners('request')[0] as (request: IncomingMessage, response: ServerResponse) => void;
-    const vite = await createVite({ configFile: false, cacheDir: join(info.project.outputDir, 'settings-harness-vite'),
-      optimizeDeps: { entries: ['test/settings-place-fixture.tsx'] }, esbuild: { jsx: 'automatic' },
-      server: { middlewareMode: true, ws: false, watch: null }, logLevel: 'warn' });
-    closeVite = () => vite.close();
-    server = createServer((request, response) => {
-      const path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname;
-      if (path === '/') {
-        response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-        response.end(html);
-      } else if (path.startsWith('/api/') || path.startsWith('/__fixture/')) handle(request, response);
-      else vite.middlewares(request, response);
-    });
-    await new Promise<void>(listening => server.listen(0, '127.0.0.1', listening));
-    origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  });
-  test.afterAll(async () => {
-    server?.closeAllConnections();
-    await new Promise(closed => server?.close(closed));
-    await closeVite?.();
-  });
-
-  // A short window: the 默认值 section starts out of view.
-  test.use({ viewport: { width: 1280, height: 520 } });
-
-  test('{ page: models, harness: claude, section: defaults } opens Claude Code on its 默认值 tab, the section in view', async ({ page }) => {
-    test.setTimeout(90_000);
-    expect((await page.request.post(`${origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
-    expect((await page.request.post(`${origin}/api/web-auth`, { data: { password: 'fixture-secret' } })).ok()).toBe(true);
-    const place = { page: 'models', harness: 'claude', section: 'defaults' };
-    await page.goto(`${origin}/?place=${encodeURIComponent(JSON.stringify(place))}`);
-    await expect(settings(page)).toBeVisible({ timeout: 30_000 });
-    await expect(harnessButton(page, 'Claude Code')).toHaveAttribute('aria-current', 'page');
-    // dev.31 SETLAYOUT: the section's tab (默认值) shows, the section at its top in view.
-    await expect(detail(page).getByRole('tab', { name: '默认值', exact: true })).toHaveAttribute('aria-selected', 'true');
-    const defaults = detail(page).getByRole('region', { name: '默认值', exact: true });
-    await expect(defaults).toBeInViewport();
-  });
 });

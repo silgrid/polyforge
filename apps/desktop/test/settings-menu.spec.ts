@@ -1,6 +1,7 @@
 // carries: apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/DesktopMenu.tsx, apps/desktop/src/renderer/settings/nav.tsx, apps/desktop/src/renderer/settings-view.css, packages/ui/src/kit/settings/ui.tsx, packages/ui/src/kit/settings/layout.tsx, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/hub/SettingsProjects.tsx, packages/ui/src/workspace/SettingsWorkspaces.tsx
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 import { aihubRows, goToSettings, openSettingsGroup, pickSettings, settingsDialog as settings, settingsGroup, settingsHead,
   settingsNav as nav, settingsPage, settingsTab, settingsTabs } from './settings-nav.ts';
 import type { SettingsGroup } from './settings-nav.ts';
@@ -27,11 +28,7 @@ const data = {
 
 async function open(page: Page, fixture: object = data) {
   expect((await page.request.post('/__fixture/reset', { data: fixture })).ok()).toBe(true);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await expect(settings(page)).toBeVisible();
   await expect(page.locator('html')).toHaveCSS('overflow', 'hidden');
@@ -285,7 +282,7 @@ test('an AIHub that could not be added while another page shows is told of with 
   await pickSettings(page, '界面', '终端');
   answer();
   await expect(page.getByRole('alert').filter({ hasText: '添加 AIHub team-dev 出错：主机拒绝了此配置，请检查 AIHub ID、地址和密钥。' })).toBeVisible();
-  if (process.env.RUN_PANE_SHOTS) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/settings-add-failed.png` });
+  await page.screenshot({ path: test.info().outputPath('settings-add-failed.png') });
   await expect(settingsPage(page).getByRole('heading', { name: '终端', level: 2 })).toBeVisible();
 });
 

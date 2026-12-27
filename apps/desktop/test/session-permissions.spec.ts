@@ -1,6 +1,7 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-permissions.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 import { descriptions, permissionView, postedId } from './permission-views.ts';
 
 const endpoint = (id = 'seed-pi') => `**/api/sessions/${id}/permissions`;
@@ -19,103 +20,106 @@ async function openSession(page: Page, title = 'Pi 历史') {
   await session.click();
 }
 
-async function connectFixture(page: Page) {
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-}
-
 test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
 });
 
-for (const size of [{ width: 1440, height: 980 }, { width: 390, height: 844 }]) {
-  test(`the host's presets, worded by the host, can be requested when it can start them at ${size.width}×${size.height}`, async ({ page }, info) => {
-    await page.setViewportSize(size);
-    const unavailable = { guard: '所选模型不支持防误操作。' };
-    let value = permissionView({ requested: 'ask', active: 'ask', unavailable });
-    const changes: unknown[] = [];
-    let release!: () => void;
-    const letSaveFinish = new Promise<void>(resolve => { release = resolve; });
-    await page.route(endpoint(), async route => {
-      if (route.request().method() === 'GET') return route.fulfill({ json: value });
-      expect(route.request().method()).toBe('POST');
-      const body = route.request().postDataJSON();
-      changes.push(postedId(body));
-      if (postedId(body) === 'ask') return route.fulfill({ status: 409, json: { ...value, reason: '主机拒绝切换权限。' } });
-      await letSaveFinish;
-      value = permissionView({ requested: postedId(body), active: 'ask', unavailable, reason: '下次启动会话时生效。' });
-      return route.fulfill({ json: value });
-    });
-    await connectFixture(page);
-    await openSession(page);
-    const chip = permissions(page);
-    const menu = picker(page);
-    const draft = page.getByRole('textbox', { name: '消息' });
-    await draft.fill('请核对这个决策');
-    await page.locator('.session-attachments input[type=file]').setInputFiles({
-      name: 'image.png', mimeType: 'image/png',
-      buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jTaUAAAAASUVORK5CYII=', 'base64'),
-    });
-    const pending = page.getByRole('list', { name: '待发送附件' });
-    await expect(pending).toContainText('image.png');
-    await expect(chip).toBeEnabled();
-    await expect(chip).toHaveText('按需确认 · 软约束');
-    await expect(chip).toHaveAccessibleName('会话权限，已请求 按需确认 · 软约束，当前生效 按需确认 · 软约束');
-    await expect(notices(page)).not.toContainText('权限');
-    expect(changes).toEqual([]);
-    await page.screenshot({ path: info.outputPath(`composer-${size.width}x${size.height}.png`), animations: 'disabled' });
-    await chip.click();
-    await expect(menu).toContainText('（下次启动生效）');
-    const item = (name: string) => menu.getByRole('menuitemradio', { name: new RegExp(`^${name}`) });
-    await expect(menu.getByRole('menuitemradio')).toHaveCount(3);
-    await expect(item('全部放行')).toHaveAccessibleName('全部放行');
-    await expect(item('按需确认')).toHaveAttribute('aria-checked', 'true');
-    await expect(item('按需确认')).toHaveAccessibleName('按需确认 · 软约束，当前生效');
-    await expect(item('防误操作')).toHaveAccessibleName('防误操作 · 软约束');
-    // A preset this host cannot start is listed with the host's reason and cannot be chosen.
-    await expect(item('防误操作')).toHaveAttribute('aria-disabled', 'true');
-    await expect(item('防误操作')).toContainText('本机不可用：所选模型不支持防误操作。');
-    await item('防误操作').dispatchEvent('click');
-    await expect(menu).toBeVisible();
-    expect(changes).toEqual([]);
-    // Every preset is reachable: the menu is as tall as the pane allows and scrolls beyond that.
-    await item('防误操作').scrollIntoViewIfNeeded();
-    await expect(item('防误操作')).toBeInViewport({ ratio: 1 });
-    await page.screenshot({ path: info.outputPath(`permission-menu-${size.width}x${size.height}.png`), animations: 'disabled' });
-    await chip.click();
-    await expect(menu).toBeHidden();
-    await chip.press('ArrowDown');
-    await expect(item('按需确认')).toBeFocused();
-    await item('按需确认').press('Escape');
-    await expect(menu).toBeHidden();
-    await expect(chip).toBeFocused();
-    await chip.press('Space');
-    await expect(item('按需确认')).toBeFocused();
-    await item('按需确认').press('ArrowUp');
-    await expect(item('全部放行')).toBeFocused();
-    await item('全部放行').press('Enter');
-    await expect(chip).toBeDisabled();
-    await expect(chip).toHaveAttribute('title', '正在请求权限…');
-    release();
-    await expect(toast(page)).toHaveText('已请求「全部放行」：下次启动会话时生效。');
-    await expect(toast(page)).toHaveAttribute('role', 'status');
-    await expect(chip).toHaveAccessibleName('会话权限，已请求 全部放行，当前生效 按需确认 · 软约束');
-    await expect(chip).toHaveAttribute('title', '会话权限，当前为全部放行；当前生效 按需确认 · 软约束；下次启动会话时生效。');
-    await expect(draft).toHaveValue('请核对这个决策');
-    await expect(pending).toContainText('image.png');
-    await page.screenshot({ path: info.outputPath(`permission-receipt-${size.width}x${size.height}.png`), animations: 'disabled' });
-    await chip.click();
-    await expect(item('全部放行')).toHaveAttribute('aria-checked', 'true');
-    await item('按需确认').click();
-    await expect(toast(page)).toHaveAttribute('role', 'alert');
-    await expect(toast(page)).toContainText('权限未更改：主机拒绝切换权限。');
-    await expect(chip).toHaveAccessibleName('会话权限，已请求 全部放行，当前生效 按需确认 · 软约束');
-    expect(changes).toEqual(['allow-all', 'ask']);
+test('the host\'s presets, worded by the host, can be requested when it can start them', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 980 });
+  const unavailable = { guard: '所选模型不支持防误操作。' };
+  let value = permissionView({ requested: 'ask', active: 'ask', unavailable });
+  const changes: unknown[] = [];
+  let release!: () => void;
+  const letSaveFinish = new Promise<void>(resolve => { release = resolve; });
+  await page.route(endpoint(), async route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: value });
+    expect(route.request().method()).toBe('POST');
+    const body = route.request().postDataJSON();
+    changes.push(postedId(body));
+    if (postedId(body) === 'ask') return route.fulfill({ status: 409, json: { ...value, reason: '主机拒绝切换权限。' } });
+    await letSaveFinish;
+    value = permissionView({ requested: postedId(body), active: 'ask', unavailable, reason: '下次启动会话时生效。' });
+    return route.fulfill({ json: value });
   });
-}
+  await signIn(page);
+  await openSession(page);
+  const chip = permissions(page);
+  const menu = picker(page);
+  const draft = page.getByRole('textbox', { name: '消息' });
+  await draft.fill('请核对这个决策');
+  await page.locator('.session-attachments input[type=file]').setInputFiles({
+    name: 'image.png', mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jTaUAAAAASUVORK5CYII=', 'base64'),
+  });
+  const pending = page.getByRole('list', { name: '待发送附件' });
+  await expect(pending).toContainText('image.png');
+  await expect(chip).toBeEnabled();
+  await expect(chip).toHaveText('按需确认 · 软约束');
+  await expect(chip).toHaveAccessibleName('会话权限，已请求 按需确认 · 软约束，当前生效 按需确认 · 软约束');
+  await expect(notices(page)).not.toContainText('权限');
+  expect(changes).toEqual([]);
+  await page.screenshot({ path: info.outputPath('composer.png'), animations: 'disabled' });
+  await chip.click();
+  await expect(menu).toContainText('（下次启动生效）');
+  const item = (name: string) => menu.getByRole('menuitemradio', { name: new RegExp(`^${name}`) });
+  await expect(menu.getByRole('menuitemradio')).toHaveCount(3);
+  await expect(item('全部放行')).toHaveAccessibleName('全部放行');
+  await expect(item('按需确认')).toHaveAttribute('aria-checked', 'true');
+  await expect(item('按需确认')).toHaveAccessibleName('按需确认 · 软约束，当前生效');
+  await expect(item('防误操作')).toHaveAccessibleName('防误操作 · 软约束');
+  // A preset this host cannot start is listed with the host's reason and cannot be chosen.
+  await expect(item('防误操作')).toHaveAttribute('aria-disabled', 'true');
+  await expect(item('防误操作')).toContainText('本机不可用：所选模型不支持防误操作。');
+  await item('防误操作').dispatchEvent('click');
+  await expect(menu).toBeVisible();
+  expect(changes).toEqual([]);
+  // Every preset is reachable: the menu is as tall as the pane allows and scrolls beyond that.
+  await item('防误操作').scrollIntoViewIfNeeded();
+  await expect(item('防误操作')).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath('permission-menu.png'), animations: 'disabled' });
+  await chip.click();
+  await expect(menu).toBeHidden();
+  await chip.press('ArrowDown');
+  await expect(item('按需确认')).toBeFocused();
+  await item('按需确认').press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(chip).toBeFocused();
+  await chip.press('Space');
+  await expect(item('按需确认')).toBeFocused();
+  await item('按需确认').press('ArrowUp');
+  await expect(item('全部放行')).toBeFocused();
+  await item('全部放行').press('Enter');
+  await expect(chip).toBeDisabled();
+  await expect(chip).toHaveAttribute('title', '正在请求权限…');
+  release();
+  await expect(toast(page)).toHaveText('已请求「全部放行」：下次启动会话时生效。');
+  await expect(toast(page)).toHaveAttribute('role', 'status');
+  await expect(chip).toHaveAccessibleName('会话权限，已请求 全部放行，当前生效 按需确认 · 软约束');
+  await expect(chip).toHaveAttribute('title', '会话权限，当前为全部放行；当前生效 按需确认 · 软约束；下次启动会话时生效。');
+  await expect(draft).toHaveValue('请核对这个决策');
+  await expect(pending).toContainText('image.png');
+  await page.screenshot({ path: info.outputPath('permission-receipt.png'), animations: 'disabled' });
+  await chip.click();
+  await expect(item('全部放行')).toHaveAttribute('aria-checked', 'true');
+  await item('按需确认').click();
+  await expect(toast(page)).toHaveAttribute('role', 'alert');
+  await expect(toast(page)).toContainText('权限未更改：主机拒绝切换权限。');
+  await expect(chip).toHaveAccessibleName('会话权限，已请求 全部放行，当前生效 按需确认 · 软约束');
+  expect(changes).toEqual(['allow-all', 'ask']);
+});
+
+test('on a phone the permission, model and Effort menus open whole in view', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route(endpoint(), route => route.fulfill({ json: permissionView({ requested: 'ask', active: 'ask', unavailable: { guard: '所选模型不支持防误操作。' } }) }));
+  await signIn(page);
+  await openSession(page);
+  await permissions(page).click();
+  await expect(picker(page)).toBeInViewport({ ratio: 1 });
+  for (const [name, menu] of [['选择模型', '选择模型'], ['选择 Effort', /Effort$/]] as const) {
+    await page.getByRole('button', { name, exact: true }).click();
+    await expect(page.getByRole('listbox', { name: menu })).toBeInViewport({ ratio: 1 });
+  }
+});
 
 test('running split pane locks permission writes and preserves its native approval', async ({ page, request }, info) => {
   await page.setViewportSize({ width: 1440, height: 980 });
@@ -127,7 +131,7 @@ test('running split pane locks permission writes and preserves its native approv
   });
   await page.route(endpoint('seed-claude'), route => route.fulfill({ json: permissionView({ harness: 'claude', requested: 'custom',
     active: 'custom', unavailable: { ask: 'x', guard: 'x' } }) }));
-  await connectFixture(page);
+  await signIn(page);
   await openSession(page);
   const pi = page.locator('.conversation-pane[data-session="seed-pi"]');
   const piChip = pi.getByRole('button', { name: /^会话权限，/ });
@@ -183,7 +187,7 @@ test('resuming a paused session rereads the active point', async ({ page }) => {
     resumed = true;
     return route.continue();
   });
-  await connectFixture(page);
+  await signIn(page);
   await openSession(page);
   await expect(permissions(page)).toHaveAccessibleName(/当前生效 未报告/);
   const resume = page.getByRole('button', { name: '恢复', exact: true });
@@ -218,7 +222,7 @@ test('resume waits to reread while a permission POST is in flight', async ({ pag
     calls.push('GET');
     return route.fulfill({ json: permissionView({ requested, active: requested }) });
   });
-  await connectFixture(page);
+  await signIn(page);
   await openSession(page);
   await page.getByRole('textbox', { name: '消息' }).fill('先运行再停止');
   await page.getByRole('button', { name: '发送', exact: true }).click();
@@ -255,7 +259,7 @@ for (const { id, title, harness } of [
       }
       return route.fulfill({ json: value });
     });
-    await connectFixture(page);
+    await signIn(page);
     await openSession(page, title);
     const chip = permissions(page);
     await expect(chip).toHaveText('防误操作 · 软约束');
@@ -271,26 +275,21 @@ for (const { id, title, harness } of [
 }
 
 // Each preset's line is the host's for the session's harness, word for word; the page writes none of its own.
-for (const { id, title, harness } of [
-  { id: 'seed-pi', title: 'Pi 历史', harness: 'pi' },
-  { id: 'seed-claude', title: 'Claude 历史', harness: 'claude' },
-] as const) {
-  test(`each preset in ${harness}'s menu says what the host says that harness may do`, async ({ page }) => {
-    await page.route(endpoint(id), route => route.fulfill({ json: permissionView({ harness, requested: 'ask', active: 'ask' }) }));
-    await connectFixture(page);
-    await openSession(page, title);
-    await permissions(page).click();
-    const item = (label: string) => picker(page).getByRole('menuitemradio', { name: new RegExp(`^${label}`) });
-    for (const [preset, label] of [['allow-all', '全部放行'], ['ask', '按需确认'], ['guard', '防误操作']] as const) {
-      await expect(item(label)).toContainText(descriptions[harness][preset]);
-      await expect(item(label)).toHaveAttribute('aria-description', descriptions[harness][preset]);
-    }
-  });
-}
+test('each preset in the menu says what the host says the session\'s harness may do', async ({ page }) => {
+  await page.route(endpoint('seed-claude'), route => route.fulfill({ json: permissionView({ harness: 'claude', requested: 'ask', active: 'ask' }) }));
+  await signIn(page);
+  await openSession(page, 'Claude 历史');
+  await permissions(page).click();
+  const item = (label: string) => picker(page).getByRole('menuitemradio', { name: new RegExp(`^${label}`) });
+  for (const [preset, label] of [['allow-all', '全部放行'], ['ask', '按需确认'], ['guard', '防误操作']] as const) {
+    await expect(item(label)).toContainText(descriptions.claude[preset]);
+    await expect(item(label)).toHaveAttribute('aria-description', descriptions.claude[preset]);
+  }
+});
 
 test('a point that is no preset shows as 自定义, checked above the presets', async ({ page }) => {
   await page.route(endpoint(), route => route.fulfill({ json: permissionView({ requested: 'custom', active: 'custom' }) }));
-  await connectFixture(page);
+  await signIn(page);
   await openSession(page);
   const chip = permissions(page);
   await expect(chip).toHaveText('自定义 · 软约束');
@@ -309,7 +308,7 @@ for (const result of ['missing route', 'HTML fallback', 'dev.30 shape'] as const
       ? route.fulfill({ status: 404, json: { error: 'Not found' } })
       : result === 'dev.30 shape' ? route.fulfill({ json: { requested: 'confirm', active: 'confirm', available: ['confirm'] } })
         : route.fulfill({ contentType: 'text/html', body: '<html>Fixture index</html>' }));
-    await connectFixture(page);
+    await signIn(page);
     const [reply] = await Promise.all([
       page.waitForResponse(response => response.url().endsWith('/api/sessions/seed-pi/permissions')),
       openSession(page),

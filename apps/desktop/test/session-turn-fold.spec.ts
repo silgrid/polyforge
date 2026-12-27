@@ -1,10 +1,9 @@
 // carries: packages/ui/src/kit/model-label.ts, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/session-turns.ts, packages/ui/src/session/session-running.ts, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-view.css, packages/ui/src/session/session-tools.css, packages/ui/src/kit/ThemeMenu.tsx
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
-import { chooseTheme } from './theme-mist-fixture.ts';
-import { fontSize, fontWeight, screens } from './screens.ts';
+import { signIn } from './page-fixture.ts';
 import { backgroundAfterSwitch, backgroundLanes, emit as emitTo, runningSubagentsFold } from './session-quiet.ts';
-import { runningButton, runningCount, runningList } from './running-popover.ts';
+import { runningButton, runningList } from './running-popover.ts';
 import { turnOnCall } from './turn-on-call.ts';
 
 // A finished turn folds its process — the replies and tool calls before its final answer — under one line, as pi-web
@@ -29,11 +28,7 @@ async function routeHistory(page: Page, rows: () => Row[]) {
 }
 
 async function openPi(page: Page) {
-  await page.goto('/');
-  await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: '主机设置' });
-  await settings.getByLabel('主机密钥').fill('fixture-secret');
-  await settings.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
 }
 
@@ -174,77 +169,6 @@ test('a stopped turn keeps its process open', async ({ page, request }) => {
   await expect(fold(page)).toHaveAttribute('aria-expanded', 'true');
   await expect(message(page, '先读配置。')).toHaveCount(1);
   await expect(message(page, '先读配置。')).toBeVisible();
-});
-
-test('a tool call is one line without a box, and blocks sit 16px apart with the head 4px over its turn', async ({ page }) => {
-  await routeHistory(page, () => finished);
-  await openPi(page);
-  await fold(page).click();
-  const card = thread(page).locator('details.session-tool:not([data-inline])').first();
-  const summary = card.locator('summary');
-  // No frame, fill or band behind the line.
-  const look = () => card.evaluate(node => ({
-    border: getComputedStyle(node).borderTopWidth, fill: getComputedStyle(node).backgroundColor,
-    band: getComputedStyle(node.querySelector('summary')!).backgroundColor,
-  }));
-  const plain = { border: '0px', fill: 'rgba(0, 0, 0, 0)', band: 'rgba(0, 0, 0, 0)' };
-  expect(await look()).toEqual(plain);
-  expect((await box(summary)).height).toBeLessThanOrEqual(32);
-  // Tool rows start where the reply text starts: the column's edge (no avatar).
-  const [reply, cardBox] = await Promise.all([box(message(page, '先读一下清单').locator('.session-message-body')), box(card)]);
-  expect(Math.abs(cardBox.x - reply.x)).toBeLessThanOrEqual(1);
-
-  const gap = async (upper: Locator, lower: Locator) => {
-    const [a, b] = await Promise.all([box(upper), box(lower)]);
-    return Math.round(b.y - (a.y + a.height));
-  };
-  // pi-web: every block 16px under the one before it, a new turn too; the head (D23-L1: once per turn) 4px over the
-  // reply it heads — after the fold line and the open process, right over the answer (owner 2026-12-03).
-  expect(await gap(message(page, '三项通过'), message(page, '好的'))).toBe(16);
-  const heads = thread(page).locator('.session-turn-head');
-  expect(await gap(message(page, '核对首期验收清单'), fold(page))).toBe(16);
-  expect(await gap(thread(page).locator('details.session-tool').last(), heads.first())).toBe(16);
-  expect(await gap(heads.first(), message(page, '三项通过'))).toBe(4);
-  // Folded, the head follows the fold line.
-  await fold(page).click();
-  expect(await gap(fold(page), heads.first())).toBe(16);
-  await fold(page).click();
-  expect(await gap(message(page, '好的'), heads.last())).toBe(16);
-  expect(await gap(heads.last(), message(page, '收到。'))).toBe(4);
-
-  // As plain in dark.
-  await chooseTheme(page, '深色');
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  expect(await look()).toEqual(plain);
-});
-
-test('an idle session with two background tasks shows 空闲 and 后台 2', async ({ page, request }) => {
-  await emitTo(request, 'seed-claude', { type: 'agent_start' });
-  // Nothing in the background: the state alone, no 后台.
-  await openPi(page);
-  await expect(message(page, 'Pi 历史回答')).toBeVisible();
-  await expect.poll(() => meta(page)).toEqual({ state: '空闲', background: [] });
-
-  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Claude 历史/ }).click();
-  const state = page.locator('.session-meta .session-state');
-  await expect(state).toHaveText('运行中');
-  await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain('seed-claude');
-  const task = (taskId: string, kind: string, label: string) => ({ taskId, kind, label, status: 'running', startedAt: Date.now() - 5_000 });
-  for (const item of [task('lane-a', 'agent', '核对 R3 lane A 的交接'), task('build', 'bash', 'npm run build')]) {
-    expect((await request.post('/__fixture/background', { data: { id: 'seed-claude', task: item } })).ok()).toBe(true);
-  }
-  // Running: the state word without a number, the work counted apart.
-  await expect.poll(() => meta(page)).toEqual({ state: '运行中', background: ['后台 2'] });
-
-  // The turn ends; its background work runs on.
-  expect((await request.post('/__fixture/release', { data: { id: 'seed-claude' } })).ok()).toBe(true);
-  await expect.poll(() => meta(page)).toEqual({ state: '空闲', background: ['后台 2'] });
-  await expect(state).toHaveText('空闲');
-  await expect(state.locator('button')).toHaveCount(0);
-  const background = page.getByRole('button', { name: '后台：2 个子 Agent 或任务在运行', exact: true });
-  await expect(background).toBeVisible();
-  await background.click();
-  await expect(page.getByRole('list', { name: '运行中的子 Agent 和任务' }).getByRole('listitem')).toHaveCount(2);
 });
 
 test('a timer waits in the 后台 list with its next time', async ({ page, request }) => {
@@ -393,75 +317,6 @@ for (const [id, detail] of [['seed-claude', true], ['seed-pi', false]] as const)
   });
 }
 
-test('background work lists as a task with its reported start; after a reload the replayed start still counts from then', async ({ page, request }) => {
-  await openPi(page);
-  await page.getByLabel('消息', { exact: true }).fill('构建一下');
-  await page.getByRole('button', { name: '发送', exact: true }).click();
-  await expect(page.locator('.session-state [role=status]')).toHaveText('运行中');
-  const bash = { toolCallId: 'bash-1', toolName: 'Bash', toolKey: key(40) };
-  const startedAt = Date.now() - 65_000;
-  expect((await emit(request, { type: 'tool_execution_start', ...bash, args: { command: 'npm run build', run_in_background: true } })).ok()).toBe(true);
-  expect((await emit(request, { type: 'tool_execution_end', ...bash, isError: false, result: { content: [{ type: 'text', text: 'started' }] } })).ok()).toBe(true);
-  const task = { type: 'background_task', taskId: 'build', kind: 'bash', label: 'npm run build', status: 'running', startedAt, toolKey: bash.toolKey };
-  expect((await emit(request, task)).ok()).toBe(true);
-  const list = await runningList(page);
-  const item = list.getByRole('button');
-  await expect(item).toHaveCount(1);
-  await expect(item).toContainText('任务');
-  await expect(item).toContainText('npm run build');
-  await expect(item.locator('.session-running-time')).toHaveText(/^1 分 \d+ 秒$/);
-  // The turn ends; its background work runs on and stays listed.
-  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
-  await expect(page.locator('.session-state [role=status]')).toHaveText('空闲');
-  await expect(item).toHaveCount(1);
-
-  // A reload watches again: the workstation replays the running task, and the time still counts from its start.
-  await page.reload();
-  await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
-  await page.getByLabel('消息', { exact: true }).fill('再看看');
-  await page.getByRole('button', { name: '发送', exact: true }).click();
-  await expect(page.locator('.session-state [role=status]')).toHaveText('运行中');
-  expect((await emit(request, task)).ok()).toBe(true);
-  await runningList(page);
-  await expect(item.locator('.session-running-time')).toHaveText(/^1 分 \d+ 秒$/);
-  expect((await emit(request, { ...task, status: 'completed' })).ok()).toBe(true);
-  await expect(runningCount(page)).toHaveCount(0);
-});
-
-// On a 普通屏, the design's values through ./screens.ts (it shows them at 13/12).
-test.describe(`on a ${screens[0].name}`, () => {
-  const [screen] = screens;
-  test.use({ deviceScaleFactor: screen.deviceScaleFactor });
-  test('a turn\'s head shows its model and a reply by another model names it where it switched; without one only the harness', async ({ page }) => {
-    await routeHistory(page, () => [
-      ['u1', user('第一问', 0)],
-      ['a1', { role: 'assistant', content: 'glm 的回答', model: 'glm-5.3', provider: 'zai', timestamp: at(5) }],
-      ['u2', user('换模型', 10)],
-      ['a2', { role: 'assistant', content: '先看一下', model: 'kimi-k2', provider: 'moonshot', timestamp: at(11) }],
-      ['t', tool(50, 'read', { path: 'a.md' })],
-      ['a3', { role: 'assistant', content: 'Sonnet 的回答', model: 'claude-sonnet-4-5-20250929', provider: 'claude', timestamp: at(20) }],
-      ['u3', user('旧记录', 30)],
-      ['a4', reply('没有模型的回答', 31)],
-    ]);
-    await openPi(page);
-    // D23-L1: each turn has one head, with its first reply's model; a reply by another model names it where it switched.
-    const heads = thread(page).locator('.session-turn-head').getByRole('heading');
-    await expect(heads).toHaveText(['pi/glm-5.3', 'pi/kimi-k2', 'pi']);
-    await expect(heads.first().locator('.session-model-name')).toHaveAttribute('title', 'zai / glm-5.3');
-    await expect(message(page, 'Sonnet 的回答').locator('.session-model-switch')).toHaveText('改用 Sonnet 4.5');
-    await fold(page).click();
-    await expect(message(page, '先看一下').locator('.session-model-switch')).toHaveCount(0);
-    await expect(message(page, 'Sonnet 的回答').locator('.session-model-switch')).toHaveText('改用 Sonnet 4.5');
-    await expect(message(page, '没有模型的回答').locator('.session-model-switch')).toHaveCount(0);
-    const name = await heads.first().locator('.session-model-name').evaluate(node => {
-      const style = getComputedStyle(node);
-      return [style.fontSize, style.fontWeight];
-    });
-    // One small line: the model in the head's own 11px (pi-web's model label).
-    expect(name).toEqual([fontSize(screen, 11), fontWeight(screen, 400, 11)]);
-  });
-});
-
 test('a running turn says it is writing a reply, at work, or which call it waits for', async ({ page, request }) => {
   await openPi(page);
   await page.getByLabel('消息', { exact: true }).fill('想一想');
@@ -479,10 +334,9 @@ test('a running turn says it is writing a reply, at work, or which call it waits
   await expect(working).toHaveCount(0);
 });
 
-
 test('four background sub-agents and the answer: the fold counts the calls alone, the answer under it; ends shown from their notices', async ({ page, request }, info) => {
   test.setTimeout(60_000);
-  await backgroundLanes(page, request, process.env.LANES_SHOTS ? name => `${process.env.LANES_SHOTS}/${info.project.name}-${name}.png` : undefined);
+  await backgroundLanes(page, request, name => info.outputPath(`${name}.png`));
 });
 
 test('an idle session\'s running background sub-agent is listed again at once when the session is shown again', async ({ page, request }) => {

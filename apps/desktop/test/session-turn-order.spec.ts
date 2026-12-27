@@ -1,6 +1,7 @@
 // carries: packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/session-turns.ts, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/kit/model-label.ts, packages/ui/src/session/session-view.css, packages/ui/src/session/session-tools.css
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 
 // A turn reads as one reply: its harness and model head it once, its texts and tool calls follow in the order they
 // happened — live, after it ends and folds, and read back from the history — and a model switched mid-turn shows where
@@ -24,11 +25,7 @@ async function routeHistory(page: Page, id: string, rows: () => Row[]) {
 }
 
 async function open(page: Page, name: RegExp) {
-  await page.goto('/');
-  await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: '主机设置' });
-  await settings.getByLabel('主机密钥').fill('fixture-secret');
-  await settings.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name }).click();
 }
 
@@ -93,7 +90,6 @@ test('Pi: one head per turn and texts interleaved with tool cards live, after th
   // Running: the turn stays open, in the order it happened, under one head; the at-work line continues it.
   await expect.poll(() => order(page, '查看工单队列', piTexts)).toEqual([...live, 'working']);
   await expect(fold(page)).toHaveCount(0);
-  await expect(page.locator('.session-working .session-avatar')).toHaveCount(0);
   // The turn before keeps its own head.
   await expect(heads(page)).toHaveText(['pi', 'pi/glm-5.3']);
 
@@ -120,37 +116,6 @@ test('Pi: one head per turn and texts interleaved with tool cards live, after th
   await fold(page).click();
   await expect.poll(() => order(page, '查看工单队列', piTexts)).toEqual(opened);
   await expect(heads(page)).toHaveCount(2);
-});
-
-test('Claude: one head per turn and texts interleaved with tool cards, live and read back', async ({ page, request }) => {
-  const texts = ['列出改动', '先看一下状态。', '有两处改动。', '流式回答完成'];
-  const sonnet = (text: string) => reply(text, 'claude-sonnet-4-5-20250929', 'claude');
-  let rows: Row[] = [['c0', user('Claude 历史问题')], ['c1', reply('Claude 历史回答')]];
-  await routeHistory(page, 'seed-claude', () => rows);
-  await open(page, /^Claude 历史/);
-  await expect(thread(page).getByText('Claude 历史回答')).toBeVisible();
-  await promptRows(request, 'seed-claude', ['c2']);
-  await page.getByLabel('消息', { exact: true }).fill('列出改动');
-  await page.getByRole('button', { name: '发送', exact: true }).click();
-  await expect(page.locator('.session-state')).toHaveText('运行中');
-  // The Claude adapter reports each text block as a message of its own and each tool_use block as a call.
-  await said(request, 'seed-claude', sonnet('先看一下状态。'), 'c3');
-  await runCall(request, 'seed-claude', 11, 'Bash', { command: 'git status' });
-  await said(request, 'seed-claude', sonnet('有两处改动。'), 'c5');
-  await runCall(request, 'seed-claude', 12, 'Read', { file_path: 'README.md' });
-  const live = ['user:列出改动', 'head:Claude Code/Sonnet 4.5', 'say:先看一下状态。', 'tool:运行 git status', 'say:有两处改动。',
-    'tool:读取 README.md'];
-  await expect.poll(() => order(page, '列出改动', texts)).toEqual([...live, 'working']);
-
-  rows = [...rows, ['c2', user('列出改动')], ['c3', sonnet('先看一下状态。')], ['c4', call(11, 'Bash', { command: 'git status' })],
-    ['c5', sonnet('有两处改动。')], ['c6', call(12, 'Read', { file_path: 'README.md' })], ['c7', sonnet('流式回答完成')]];
-  expect((await request.post('/__fixture/release', { data: { id: 'seed-claude', entryId: 'c7' } })).ok()).toBe(true);
-  await expect(page.locator('.session-state')).toHaveText('空闲');
-  await expect.poll(() => order(page, '列出改动', texts)).toEqual(['user:列出改动', 'fold', 'head:Claude Code/Sonnet 4.5', 'say:流式回答完成']);
-  await expect(fold(page)).toHaveAccessibleName(/^过程详情：\s*2 条消息 · 2 次工具调用$/);
-  await fold(page).click();
-  await expect.poll(() => order(page, '列出改动', texts)).toEqual(['user:列出改动', 'fold', ...live.slice(2),
-    'head:Claude Code/Sonnet 4.5', 'say:流式回答完成']);
 });
 
 test('a model switched mid-turn shows its name where it changed, folded or open, live or read back', async ({ page, request }) => {

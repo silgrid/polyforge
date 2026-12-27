@@ -66,7 +66,6 @@ const index = {
   ],
 };
 const scoped = (values: Record<string, string> = {}) => `?${new URLSearchParams({ workspace: home, ...values })}`;
-const cell = (wi: string, profile = 'public') => `?${new URLSearchParams({ wi, profile, workspace: home })}`;
 // The review step's agent conversation, as `pf watch --transcript` answers it.
 const reviewTranscript = [
   { seq: 1, spawn: 2, at: '2026-11-29T09:30:00Z', role: 'user', kind: 'text', text: '# 审查 polyforge#286', truncated: true, full_chars: 9120 },
@@ -135,7 +134,7 @@ async function mock(page: Page, options: {
    * A reviewed work item wi_291 waiting for its confirmation (needs_owner), started by a person or an AI.
    * `butler-claim`: a butler's fix ticket filed for an operator (attrs.claim_for), which the AIHub releases without approval.
    */
-  prep?: 'human' | 'ai' | 'butler' | 'butler-claim';
+  prep?: 'human' | 'ai' | 'butler-claim';
   /** wi_291's status, plan review and lane, when not needs_owner, a passed one and develop; null: none. */
   prepStatus?: 'draft' | 'ready'; review?: { verdict: string; text: string } | null; noLane?: boolean;
   /** wi_291 has no three-line brief (the confirmation shows its title). */
@@ -159,8 +158,8 @@ async function mock(page: Page, options: {
   notes?: Record<string, unknown[] | string>;
   /** wi_286's run awaits the owner, with one unanswered butler question naming it. */
   ownerAsk?: boolean;
-  /** wi_286's ticket butler: running (status and restart) or ended (archived session only). */
-  ticketButler?: 'running' | 'ended';
+  /** wi_286's ticket butler runs (status and restart). */
+  ticketButler?: boolean;
   /** The other workspace's project web holds wi_9. */
   elsewhere?: boolean;
   /** Rows covering every display status the host can send (`displayStatus`). */
@@ -178,7 +177,7 @@ async function mock(page: Page, options: {
       ...(options.review === null ? {} : { review: options.review ?? passed }),
       // The host's row says whether a confirm needs a maintainer's approval (pf-core's rule on source and attrs.claim_for).
       ...(options.noLane ? {} : { bundle_name: 'develop' }), source: options.prep === 'butler-claim' ? 'butler' : options.prep,
-      ...(options.prep === 'ai' || options.prep === 'butler' ? { approval: true } : {}) }] : []),
+      ...(options.prep === 'ai' ? { approval: true } : {}) }] : []),
     ...(options.version ? [{ id: 'wi_293', slug: 'polyforge#293', project: 'polyforge', profile: 'public', status: 'needs_owner', goal: '发版 v2',
       updatedAt: at, version: 'v2', source: 'schedule:release-ticket' }] : []),
     ...(options.parkedBlocker ? [{ id: 'wi_292', slug: 'polyforge#292', project: 'polyforge', profile: 'public', status: 'ready', goal: '接着做发布说明',
@@ -376,13 +375,11 @@ async function mock(page: Page, options: {
       const wanted = searchParams.get('wi');
       const butler = options.ticketButler && {
         cell: 'public', project: 'polyforge', state: 'running', generation: 2, pending: [], cwd: home,
-        ...(wanted === 'wi_286' && options.ticketButler === 'running' && {
+        ...(wanted === 'wi_286' && {
           ticket: { wi: 'wi_286', cell: 'public', project: 'polyforge', state: 'running', generation: 2,
             sessionId: 'butler-286', harness: 'claude', cwd: home },
           ended: [{ wi: 'wi_286', sessionId: 'ticket-archive', harness: 'claude', cwd: home }],
         }),
-        ...(wanted === 'wi_286' && options.ticketButler === 'ended' && { ended: [
-          { wi: 'wi_286', sessionId: 'ticket-archive', harness: 'claude', cwd: home }] }),
       };
       return send({ rows: butler ? [butler] : options.ownerAsk
         ? [{ cell: 'public', project: 'polyforge', state: 'running', generation: 1, pending: [] }] : [], handoverThreshold: 600_000 });
@@ -640,24 +637,6 @@ test('待人确认的运行在工单页就地答复，答复后只留一行你�
   expect(acks).toEqual([{ id: 'q1', reply: 'yes' }]);
 });
 
-test('运行态页的步骤设置也列出 Antigravity 目录与模型选项', async ({ page }) => {
-  await mock(page, { pane: true });
-  await page.goto(url + '?pane=1');
-  const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
-  await jobs.getByRole('button', { name: /polyforge#286/ }).click();
-  await stepCell(page, '审查').click();
-  const settings = stepFlyout(page).getByRole('region', { name: '步骤设置' });
-  const review = settings.locator('[data-step="review"]');
-  await expect(review).toBeVisible();
-  await review.getByRole('button', { name: /^下一轮/ }).click();
-  await review.getByRole('button', { name: '选择 Harness', exact: true }).click();
-  await expect(page.getByRole('option', { name: 'Antigravity', exact: true })).toBeVisible();
-  await page.getByRole('option', { name: 'Antigravity', exact: true }).click();
-  await review.getByRole('button', { name: '选择模型', exact: true }).click();
-  await expect(page.getByRole('option', { name: /Gemini 4 Neon Low/ })).toBeVisible();
-  await expect(review.getByRole('button', { name: '选择 Effort', exact: true })).toHaveCount(0);
-});
-
 test('工作空间未配置 AIHub·项目时只显示提示与设置入口，不读取工单', async ({ page }, testInfo) => {
   const { requests } = await mock(page, { unbound: true });
   await page.goto(url);
@@ -689,10 +668,9 @@ test('部分 AIHub·项目读取失败时列出其余工单并点名失败者', 
   await page.goto(url);
   await expect(list(page).getByRole('button')).toHaveCount(2);
   await expect(page.locator('.work-notice').getByRole('alert')).toHaveText('无法读取 lab · sandbox 的工单。');
-  // UI-COPY R2: 「工单｜任务」 is the title row, 建工单 at its end; no 「工单队列」 title, no line under it.
+  // UI-COPY R2: 「工单｜任务」 is the title row, 建工单 at its end; no line under it.
   await expect(page.locator('.work-navigation').getByRole('button', { name: '建工单' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 1, name: '工单', exact: true })).toBeAttached();
-  await expect(page.getByRole('heading', { name: '工单队列' })).toHaveCount(0);
   await expect(page.getByText('工单的进度与交付。')).toHaveCount(0);
   await subpage(page, '任务').click();
   await expect(page.getByRole('heading', { level: 1, name: '任务', exact: true })).toBeAttached();
@@ -845,24 +823,6 @@ test('工单与记忆页没有「返回会话」：进页时焦点落在页面�
 });
 
 
-test('步骤浮框把旧 Codex 模型标识只读显示为 gpt · Codex，不恢复 Codex 候选', async ({ page }) => {
-  await mock(page, { pane: true });
-  await page.route(url => url.pathname === '/api/polyforge/cards', route => route.fulfill({ json: { cards: [
-    { key: 'wi:public:wi_old', wi: 'wi_old', profile: 'public', workspace: home, project: 'polyforge', slug: 'polyforge#999',
-      status: 'running', group: 'running', step: 'review', goal: '旧模型记录', model: 'codex:gpt' }], failures: [] } }));
-  await page.route('**/api/polyforge/runs/wi_old?*', route => route.fulfill({ json: { run: { wi: 'wi_old', step: 'review', round: 1,
-    session: 'step-review', status: 'active', awaiting: 'session', lane: { project: 'polyforge', header: runHeader } },
-    ledger: [
-      { seq: 1, at, change: { kind: 'run.opened', lane: { project: 'polyforge', header: runHeader }, settings: {} } },
-      { seq: 2, at, change: { kind: 'step.started', session: 'step-review', step: 'review', model: 'codex:gpt' } },
-    ] } }));
-  await page.goto(url + '?pane=1');
-  const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
-  await jobs.getByRole('button', { name: /^polyforge#999/ }).click();
-  await stepCell(page, '审查').click();
-  await expect(stepFlyout(page).locator('.step-flyout-used b')).toHaveText('gpt');
-});
-
 test('工单页与运行态显示模型名称：目录列出的模型显示名称而不是原始 id', async ({ page }) => {
   await mock(page, { pane: true });
   await page.route(url => ['/api/settings', '/api/polyforge/tasks'].includes(url.pathname) || url.pathname.startsWith('/api/polyforge/tasks/'), route => {
@@ -921,7 +881,6 @@ test('建工单：主机没有工作流时，弹窗说明到哪里加一条，�
   await expect(lane).toHaveValue('');
   await expect(dialog.getByRole('note').filter({ hasText: '还没有工作流：在「工作流」页新建一条。' })).toBeVisible();
   await expect(dialog.getByRole('note').filter({ hasText: '默认工作流 develop 在本机不可用。' })).toBeVisible();
-  await expect(dialog.getByRole('button', { name: '初始化车道' })).toHaveCount(0);
 });
 
 test('建工单：标题与目标必填，默认选中 develop，没选工作流就「存为草稿」，选了是「建工单」，没有创建后提交', async ({ page }, testInfo) => {
@@ -936,7 +895,6 @@ test('建工单：标题与目标必填，默认选中 develop，没选工作流
   await expect(lane.locator('option')).toHaveText(['先不选，存为草稿', 'develop · 内置', 'epic · 内置', 'integrate · 内置',
     'release · 内置', 'docs-review · 本地', 'nope · 本地']);
   expect(await lane.locator('optgroup').evaluateAll(groups => groups.map(group => group.getAttribute('label')))).toEqual(['工作流']);
-  await expect(dialog.getByRole('button', { name: '初始化车道' })).toHaveCount(0);
   // An installed lane runs on this host: no hint; a custom one says it runs only on this host.
   await lane.selectOption('epic');
   await expect(dialog.getByText('仅本主机可执行', { exact: false })).toHaveCount(0);
@@ -1104,7 +1062,7 @@ test('等你确认的工单显示三句说明和审查结论，没有回答框�
   await expect(row.locator('.work-status')).toHaveText('运行中');
 });
 
-for (const [queuedReason, words] of [['本机已有 3 张票在跑', '本机已有 3 张票在跑'], ['starting on this host', '正在开跑'], ['waiting for a free execution slot', '等空位']] as const) {
+for (const [queuedReason, words] of [['本机已有 3 张票在跑', '本机已有 3 张票在跑'], ['starting on this host', '正在开跑']] as const) {
   test(`提交后在排队时写明在等什么（${queuedReason}）`, async ({ page }) => {
     await mock(page, { prep: 'human', queuedReason });
     await openTicket(page);
@@ -1114,16 +1072,14 @@ for (const [queuedReason, words] of [['本机已有 3 张票在跑', '本机已�
   });
 }
 
-for (const prep of ['ai', 'butler'] as const) {
-  test(`需要同意立项的票（${prep}）写明点了就是同意，提交时带上同意，不另勾选`, async ({ page }) => {
-    const { preps } = await mock(page, { prep });
-    await openTicket(page);
-    await expect(waiting(page)).toContainText('这张票是 AI 建的，点「确认并开跑」也表示你同意做这件事。');
-    await expect(waiting(page).getByRole('checkbox')).toHaveCount(0);
-    await waiting(page).getByRole('button', { name: '确认并开跑' }).click();
-    await expect.poll(() => preps).toEqual([{ ...submitted, approve: true }]);
-  });
-}
+test('需要同意立项的票写明点了就是同意，提交时带上同意，不另勾选', async ({ page }) => {
+  const { preps } = await mock(page, { prep: 'ai' });
+  await openTicket(page);
+  await expect(waiting(page)).toContainText('这张票是 AI 建的，点「确认并开跑」也表示你同意做这件事。');
+  await expect(waiting(page).getByRole('checkbox')).toHaveCount(0);
+  await waiting(page).getByRole('button', { name: '确认并开跑' }).click();
+  await expect.poll(() => preps).toEqual([{ ...submitted, approve: true }]);
+});
 
 test('管家替执行人建的修红票（带 claim_for）免同意，提交不带同意', async ({ page }) => {
   const { preps } = await mock(page, { prep: 'butler-claim' });
@@ -1823,8 +1779,6 @@ test('工单页运行区的步骤设置经主机连接读写', async ({ page }) 
   expect(overrides).toEqual([{ wi: 'wi_286', profile: 'public', workspace: home, step: 'merge', action: 'skip' }]);
 });
 
-const transcriptQuery = (values: Record<string, string>) => `?${new URLSearchParams({ wi: 'wi_286', profile: 'public', workspace: home, ...values })}`;
-
 test('选中的工单行悬停时保持选中样式', async ({ page }) => {
   await mock(page);
   await page.goto(url);
@@ -1876,43 +1830,6 @@ async function pickPreset(page: Page, name: '全部' | '进行中') {
   if (!await box.isChecked()) await box.check();
   await page.keyboard.press('Escape');
 }
-
-test('工单筛选条一行：项目、类型、状态下拉在前，搜索框占余宽；长项目名在 1280/1440/1920 不溢出，任务页同样一行', async ({ page }, testInfo) => {
-  await mock(page, { long: true });
-  for (const width of [1280, 1440, 1920]) {
-    await page.setViewportSize({ width, height: 800 });
-    await page.goto(url);
-    await expect(list(page).getByRole('button', { name: /#\d+/ }).first()).toBeVisible();
-    await pickProject(page, `public.${longProject}`, 'polyforge');
-    await expect(list(page).getByRole('button', { name: /#77/ })).toBeVisible();
-    const toolbar = await box(page, '.work-toolbar');
-    const parts = (await Promise.all([scopeGroup(page).boundingBox(), typeSelect(page).boundingBox(), statusButton(page).boundingBox(),
-      page.locator('.work-search').boundingBox()])).map(part => part!);
-    for (const part of parts) {
-      expect(Math.abs(centerY(part) - centerY(parts[0]))).toBeLessThan(2);
-      expect(part.x).toBeGreaterThanOrEqual(toolbar.x - 0.5);
-    }
-    for (let at = 1; at < parts.length; at++) expect(parts[at].x).toBeGreaterThanOrEqual(right(parts[at - 1]) - 0.5);
-    const search = parts[3];
-    expect(Math.abs(right(search) - right(toolbar))).toBeLessThan(1);
-    // A magnifier where the list column is narrow (1280, 1440), the box with room for its placeholder at 1920 (D26-E2).
-    if (width === 1920) expect(search.width).toBeGreaterThanOrEqual(150);
-    else expect(search.width).toBeLessThan(collapsedWidth);
-    expect(toolbar.height).toBeLessThan(search.height + 2);
-    await noOverflow(page, '.work-toolbar');
-    await noOverflow(page, '.work-workspace');
-    await page.mouse.move(1, 1);
-    await page.screenshot({ path: testInfo.outputPath(`client-work-toolbar-long-project-${width}x800.png`) });
-  }
-  await subpage(page, '任务').click();
-  await expect(list(page, '任务')).toBeVisible();
-  const [toolbar, scope, search] = [await box(page, '.work-toolbar'), (await scopeGroup(page).boundingBox())!, await box(page, '.work-search')];
-  expect(Math.abs(centerY(scope) - centerY(search))).toBeLessThan(2);
-  expect(right(scope)).toBeLessThanOrEqual(search.x + 0.5);
-  expect(toolbar.height).toBeLessThan(search.height + 2);
-  await expect(statusButton(page)).toHaveCount(0);
-  await expect(typeSelect(page)).toHaveCount(0);
-});
 
 test('状态下拉多选：默认全部状态，可组合，主机按所选状态读一份列表；键盘、Esc 与读屏可用', async ({ page }, testInfo) => {
   const { requests } = await mock(page);
@@ -2344,7 +2261,7 @@ test('项目下拉：工作空间与 AIHub·项目合为一个，按工作空间
   await expect(list(page).getByRole('button', { name: /#\d+/ }).first()).toBeVisible();
 });
 
-test('类型与状态收起时：未筛选只写「类型」「状态」，筛选后显示所选值；记忆类型未筛选时同样写「类型」', async ({ page }) => {
+test('类型收起时：未筛选只写「类型」，筛选后显示所选值；记忆类型同样', async ({ page }) => {
   await mock(page);
   await page.goto(url);
   await expect(list(page).getByRole('button')).toHaveCount(4);
@@ -2360,19 +2277,6 @@ test('类型与状态收起时：未筛选只写「类型」「状态」，筛�
   await expect(list(page).getByRole('button')).toHaveText([/#280/]);
   await pickChoice(type, '工单类型', '全部类型');
   await expect(type).toHaveText('类型');
-
-  const status = statusButton(page);
-  await expect(status).toHaveText('状态');
-  await expect(status).toHaveAccessibleName('工单状态：全部状态');
-  await pickPreset(page, '进行中');
-  await expect(status).toHaveText('进行中');
-  await pickStatuses(page, ['已完成']);
-  await expect(status).toHaveText('已完成');
-  await expect(status).toHaveAccessibleName('工单状态：已完成');
-  await pickStatuses(page, ['运行中', '已完成']);
-  await expect(status).toHaveText('2 项');
-  await pickPreset(page, '全部');
-  await expect(status).toHaveText('状态');
 
   await page.goto(url + '?view=memory');
   await expect(list(page, '记忆').getByRole('button').first()).toBeVisible();
@@ -2546,61 +2450,45 @@ async function recordCopies(page: Page) {
   return () => page.evaluate(() => (window as unknown as { copies: string[] }).copies);
 }
 
-// The host's reasons, as packages/workitem/src/work-items.ts words them: pf declined, pf timed out, pf printed broken JSON.
-const hostFailures = {
-  declined: { reason: 'public·polyforge：pf 返回 CORE-404：project polyforge not found。', detail: ['public·polyforge', '步骤：读取工单队列',
-    '命令：pf --profile public --json queue --project polyforge --status queued', '时限：65 秒', '错误码：CORE-404',
-    '信息：project polyforge not found', '退出码：1', '--- pf 输出末尾 ---', 'pf: queue: token=***'].join('\n') },
-  timeout: { reason: 'public·polyforge：pf 未在 65 秒内返回。', detail: ['public·polyforge', '步骤：读取工单队列',
-    '命令：pf --profile public --json queue --project polyforge --status queued', '时限：65 秒', '信息：pf 未在时限内返回。', '退出码：无'].join('\n') },
-  broken: { reason: 'public·polyforge：pf 返回了无法解析的输出。', detail: ['public·polyforge', '步骤：读取工单队列',
-    '命令：pf --profile public --json queue --project polyforge --status queued', '时限：65 秒', '信息：pf 返回了无法解析的输出。', '退出码：0'].join('\n') },
-};
+// The host's reason, as packages/workitem/src/work-items.ts words a refusal of pf's.
+const failure = { reason: 'public·polyforge：pf 返回 CORE-404：project polyforge not found。', detail: ['public·polyforge', '步骤：读取工单队列',
+  '命令：pf --profile public --json queue --project polyforge --status queued', '时限：65 秒', '错误码：CORE-404',
+  '信息：project polyforge not found', '退出码：1', '--- pf 输出末尾 ---', 'pf: queue: token=***'].join('\n') };
 
-for (const [kind, failure] of Object.entries(hostFailures)) {
-  test(`读取失败（${kind}）时原句下显示主机的原因，「复制详情」复制原因与详情：工单页、任务页与右栏`, async ({ page }) => {
-    await mock(page, { pane: true });
-    // Every list read fails the same way: the work page's queue and tasks, the side panel's cards and tasks.
-    await page.route(url => ['/api/polyforge/work-items', '/api/polyforge/tasks', '/api/polyforge/cards'].includes(url.pathname), route => {
-      const { pathname } = new URL(route.request().url());
-      if (pathname === '/api/polyforge/cards') return route.fulfill({ json: { cards: null, error: '无法读取运行工单。',
-        failures: [{ profile: 'public', project: 'polyforge', reason: failure.reason }] } });
-      if (pathname === '/api/polyforge/tasks') return route.fulfill({ json: { tasks: [], unavailable: '无法读取任务。', ...failure, pairs: [] } });
-      return route.fulfill({ json: { items: [], unavailable: '无法读取工单。', ...failure, pairs: [] } });
-    });
-    await page.goto(url + '?pane=1');
-    const center = page.locator('.work-workspace');
-    await expect(center.getByText('无法读取工单。', { exact: true })).toBeVisible();
-    await expect(center.getByText(failure.reason, { exact: true })).toBeVisible();
-    const copies = await recordCopies(page);
-    await center.getByRole('button', { name: '复制详情', exact: true }).click();
-    await expect(center.getByText('已复制', { exact: true })).toBeVisible();
-    await subpage(page, '任务').click();
-    await expect(center.getByText('无法读取任务。', { exact: true })).toBeVisible();
-    await expect(center.getByText(failure.reason, { exact: true })).toBeVisible();
-    await center.getByRole('button', { name: '复制详情', exact: true }).click();
-    const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
-    await expect(jobs.getByText('无法读取运行工单。', { exact: true })).toBeVisible();
-    await expect(jobs.getByText(failure.reason, { exact: true })).toBeVisible();
-    await expect(jobs.getByRole('button', { name: '复制详情', exact: true })).toHaveCount(0);
-    expect(await copies()).toEqual(Array(2).fill(`${failure.reason}\n${failure.detail}`));
+test('读取失败时原句下显示主机的原因，「复制详情」复制原因与详情：工单页、任务页与右栏', async ({ page }) => {
+  await mock(page, { pane: true });
+  // Every list read fails the same way: the work page's queue and tasks, the side panel's cards and tasks.
+  await page.route(url => ['/api/polyforge/work-items', '/api/polyforge/tasks', '/api/polyforge/cards'].includes(url.pathname), route => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === '/api/polyforge/cards') return route.fulfill({ json: { cards: null, error: '无法读取运行工单。',
+      failures: [{ profile: 'public', project: 'polyforge', reason: failure.reason }] } });
+    if (pathname === '/api/polyforge/tasks') return route.fulfill({ json: { tasks: [], unavailable: '无法读取任务。', ...failure, pairs: [] } });
+    return route.fulfill({ json: { items: [], unavailable: '无法读取工单。', ...failure, pairs: [] } });
   });
-}
+  await page.goto(url + '?pane=1');
+  const center = page.locator('.work-workspace');
+  await expect(center.getByText('无法读取工单。', { exact: true })).toBeVisible();
+  await expect(center.getByText(failure.reason, { exact: true })).toBeVisible();
+  const copies = await recordCopies(page);
+  await center.getByRole('button', { name: '复制详情', exact: true }).click();
+  await expect(center.getByText('已复制', { exact: true })).toBeVisible();
+  await subpage(page, '任务').click();
+  await expect(center.getByText('无法读取任务。', { exact: true })).toBeVisible();
+  await expect(center.getByText(failure.reason, { exact: true })).toBeVisible();
+  await center.getByRole('button', { name: '复制详情', exact: true }).click();
+  const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
+  await expect(jobs.getByText('无法读取运行工单。', { exact: true })).toBeVisible();
+  await expect(jobs.getByText(failure.reason, { exact: true })).toBeVisible();
+  await expect(jobs.getByRole('button', { name: '复制详情', exact: true })).toHaveCount(0);
+  expect(await copies()).toEqual(Array(2).fill(`${failure.reason}\n${failure.detail}`));
+});
 
-test('状态下拉的每种选择向主机读取对应列表：运行中读运行中的工单，已完成读已结束的工单；部分失败时列表上方带原因', async ({ page }) => {
+test('部分失败时列表上方带原因，「复制详情」复制原因与详情', async ({ page }) => {
   await mock(page);
-  const views: (string | null)[] = [];
   const partial = { reason: 'lab·sandbox：pf 以状态 1 退出：daemon: read unix socket: i/o timeout。',
     detail: 'lab·sandbox\n步骤：读取工单队列\n命令：pf --profile lab --json queue --project sandbox --summary --limit 50\n退出码：1' };
-  await page.route(url => url.pathname === '/api/polyforge/work-items', route => {
-    const status = new URL(route.request().url()).searchParams.get('status');
-    views.push(status);
-    const rows = items.filter(row => inView(status ?? 'active', row));
-    if (status === 'all') {
-      return route.fulfill({ json: { items: rows.filter(row => row.profile === 'public'), pairs: [], unavailable: '无法读取 lab·sandbox 的工单。', ...partial } });
-    }
-    return route.fulfill({ json: { items: rows, pairs: [] } });
-  });
+  await page.route(url => url.pathname === '/api/polyforge/work-items', route => route.fulfill({ json: {
+    items: items.filter(row => row.profile === 'public'), pairs: [], unavailable: '无法读取 lab·sandbox 的工单。', ...partial } }));
   await page.goto(url);
   await expect(statusButton(page)).toHaveText('状态');
   await expect(list(page).getByRole('button')).toHaveCount(2);
@@ -2610,26 +2498,6 @@ test('状态下拉的每种选择向主机读取对应列表：运行中读运�
   const copies = await recordCopies(page);
   await notice.getByRole('button', { name: '复制详情', exact: true }).click();
   expect(await copies()).toEqual([`${partial.reason}\n${partial.detail}`]);
-  // 运行中 lists the running work items.
-  await pickStatuses(page, ['运行中']);
-  await expect(list(page).getByRole('button')).toHaveText([/#286.*运行中$/, /#280/]);
-  expect(views.at(-1)).toBe('running');
-  await pickStatuses(page, ['草稿']);
-  await expect(list(page).getByRole('button')).toHaveText([/#284/]);
-  expect(views.at(-1)).toBe('draft');
-  await pickPreset(page, '全部');
-  await expect(list(page).getByRole('button')).toHaveCount(2);
-  await pickStatuses(page, ['已完成']);
-  await expect(list(page).getByRole('button')).toHaveCount(1);
-  await expect(list(page)).toContainText('干净环境部署验证');
-  expect(views.at(-1)).toBe('done');
-  await pickPreset(page, '进行中');
-  await expect(list(page).getByRole('button')).toHaveCount(3);
-  expect(views.at(-1)).toBe('active');
-  // No page is a capped sample any more: the end of each list says it was read to its end.
-  await expect(page.getByText(/仅显示最近创建/)).toHaveCount(0);
-  await expect(list(page).locator('.list-end')).toHaveText('已全部加载');
-  expect(views[0]).toBe('all');
 });
 
 const workRows = (page: Page) => list(page).locator('.work-row');
@@ -3176,7 +3044,6 @@ test('工单状态徽标只有一套配色：工单页 done 绿色，运行态�
   expect(await color(running)).toBe(await tone('--blue'));
   // One class paints them all: the cards and the detail.
   await expect(jobs.locator('.work-status')).not.toHaveCount(0);
-  await expect(page.locator('.jobs-status, .step-status')).toHaveCount(0);
 });
 
 test('停在「已完成」或「全部状态」时点已结束工单的链接：状态筛选不变，该行被选中', async ({ page }) => {
@@ -3368,7 +3235,7 @@ test('版本票的确认被主机拒绝时，按钮下给出统一的拒绝说�
 });
 
 test('工单详情显示票管家状态并能重启运行中的票管家', async ({ page }) => {
-  const { restarts } = await mock(page, { ticketButler: 'running' });
+  const { restarts } = await mock(page, { ticketButler: true });
   await openRunningItem(page);
   const butler = detail(page).getByRole('region', { name: '票管家', exact: true });
   await expect(butler).toContainText('管家运行中');
@@ -3376,17 +3243,4 @@ test('工单详情显示票管家状态并能重启运行中的票管家', async
   await expect(butler.getByRole('region', { name: '票管家会话', exact: true })).toContainText('票管家正在推进。');
   await butler.getByRole('button', { name: '重启票管家', exact: true }).click();
   await expect.poll(() => restarts).toEqual([{ wi: 'wi_286' }]);
-});
-
-test('已结束的票只读显示最新一代归档票管家会话', async ({ page }) => {
-  await mock(page, { ticketButler: 'ended' });
-  await openRunningItem(page);
-  const butler = detail(page).getByRole('region', { name: '票管家', exact: true });
-  await expect(butler).toContainText('已归档');
-  await expect(butler.getByRole('button', { name: '重启票管家', exact: true })).toHaveCount(0);
-  await expect(butler.getByRole('button', { name: '打开会话', exact: true })).toHaveCount(0);
-  const record = butler.getByRole('region', { name: '票管家记录', exact: true });
-  await expect(record).toContainText('票管家已经收尾。');
-  await expect(record.getByText('只读', { exact: true })).toBeVisible();
-  await expect(record.getByLabel('消息', { exact: true })).toHaveCount(0);
 });

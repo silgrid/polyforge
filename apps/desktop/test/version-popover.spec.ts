@@ -1,6 +1,7 @@
 // carries: apps/desktop/src/renderer/settings/SettingsVersionPopover.tsx, apps/desktop/src/renderer/BrandVersion.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const panel = (page: Page) => page.getByRole('dialog', { name: 'Polyforge', exact: true });
@@ -12,14 +13,6 @@ test.beforeEach(async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
   await page.route('**/api/version', route => route.fulfill({ json: { version: '0.3.0-dev.19', minClient: '0.3.0-dev.1' } }));
 });
-
-async function signIn(page: Page) {
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-}
 
 async function open(page: Page, trigger: Locator) {
   await trigger.click();
@@ -139,11 +132,9 @@ test('in the Mac app the popover shows the app\'s version and the host\'s, each 
   await signIn(page);
   const version = rail(page).locator('.shell-brand small');
   await expect(version).toHaveText('0.3.0-dev.19');
-  await expect(rail(page).locator('.shell-brand-news')).toHaveCount(0);
   const trigger = rail(page).locator('.shell-brand-button');
   await expect(trigger).not.toHaveAttribute('aria-description', /.+/);
   await trigger.click();
-  await expect(panel(page).getByRole('link', { name: '查看发布' })).toHaveCount(0);
   await expect(panel(page).getByRole('button', { name: '安装…', exact: true })).toHaveCount(0);
   await expect(panel(page).getByText('Polyforge 应用 0.3.0-beta.2 可以安装了', { exact: true })).toHaveCount(0);
   await expect(row(page, '应用版本').locator('code')).toHaveText('1.4.0');

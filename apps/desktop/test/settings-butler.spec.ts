@@ -2,6 +2,7 @@
 // 设置 › 主机 › 此主机 › 运行 › 票管家换会话: the host's handover threshold of the ticket butlers, edited in place.
 import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 import { goToSettings, settingsTab } from './settings-nav.ts';
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
@@ -10,11 +11,7 @@ const cell = (id: string) => ({ id, name: id, state: 'serving', server: `https:/
 
 async function open(page: Page, butler: Record<string, unknown> | true) {
   expect((await page.request.post('/__fixture/reset', { data: { butler, settings: { cells: [cell('default')], canAddCells: true, canWriteCells: true } } })).ok()).toBe(true);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '此主机');
   await settingsTab(page, '运行').click();
@@ -22,8 +19,7 @@ async function open(page: Page, butler: Record<string, unknown> | true) {
 }
 
 async function shot(page: Page, info: TestInfo, name: string) {
-  const path = process.env.RUN_PANE_SHOTS ? `${process.env.RUN_PANE_SHOTS}/${name}.png` : info.outputPath(`${name}.png`);
-  await settings(page).screenshot({ path });
+  await settings(page).screenshot({ path: info.outputPath(`${name}.png`) });
 }
 
 test.use({ viewport: { width: 1280, height: 900 } });

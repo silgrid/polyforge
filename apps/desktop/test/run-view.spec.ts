@@ -4,6 +4,7 @@
 import { letterText } from '@polyforge/contract';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 import { cardOf, conversation, longHistory, pane, queueCard, routeHistory, shot, stepCell, stepFlyout, steps as panelSteps, tool, toQueue, toRunning, wake, wokenRun } from './run-world.ts';
 
 const catalogs = {
@@ -74,10 +75,7 @@ async function resetHost(page: Page, butler: Record<string, unknown> | true = tr
   expect((await page.request.post('/__fixture/reset', { data: reset })).ok()).toBe(true);
 }
 async function connect(page: Page) {
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   await expect(page.getByRole('button', { name: '工单入口', exact: true })).toBeVisible({ timeout: 15_000 });
 }
 async function openPane(page: Page) {
@@ -224,7 +222,7 @@ test('单步设置: 只显示选中步骤，四条 override 写入与原格式�
   await expect(detail).toBeVisible();
   await verification.getByRole('button', { name: '添加备用模型', exact: true }).click();
   await expect(page.getByRole('group', { name: '添加备用模型', exact: true })).toBeVisible();
-  if (process.env.RUN_VIEW_SHOTS) await page.screenshot({ path: `${process.env.RUN_VIEW_SHOTS}/desktop-run-view-menu.png` });
+  await page.screenshot({ path: test.info().outputPath('desktop-run-view-menu.png') });
   await page.keyboard.press('Escape');
   await expect(page.getByRole('group', { name: '添加备用模型', exact: true })).toHaveCount(0);
   await expect(detail).toBeVisible();
@@ -290,7 +288,7 @@ test('票管家输入框: 输入只发到票管家会话；步骤浮框只读，
   // The usage detail inside the popover closes first; a second Esc closes the step popover and leaves the detail open.
   await meter(record).click();
   await expect(page.locator('.session-context-detail[popover]:popover-open')).toBeVisible();
-  if (process.env.RUN_VIEW_SHOTS) await page.screenshot({ path: `${process.env.RUN_VIEW_SHOTS}/desktop-run-view-popover.png` });
+  await page.screenshot({ path: test.info().outputPath('desktop-run-view-popover.png') });
   await page.keyboard.press('Escape');
   await expect(page.locator('.session-context-detail[popover]:popover-open')).toHaveCount(0);
   await expect(popover).toBeVisible();
@@ -428,13 +426,13 @@ test('接手中的卡片: 依次显示正在开跑和排队中，开跑后换成
   const refresh = pane(page).getByRole('button', { name: '刷新运行态' });
   await expect(card).toHaveCount(1);
   await expect(queueCard(page, 'polyforge#477')).toContainText('正在开跑');
-  if (process.env.RUN_VIEW_SHOTS) await page.screenshot({ path: `${process.env.RUN_VIEW_SHOTS}/desktop-taking-cards.png` });
+  await page.screenshot({ path: test.info().outputPath('desktop-taking-cards.png') });
   await card.click();
   let detail = flyout(page);
   await expect(detail.getByText('正在开跑', { exact: true })).toBeVisible();
   await expect(detail.getByRole('alert')).toHaveCount(0);
   await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
-  if (process.env.RUN_VIEW_SHOTS) await page.screenshot({ path: `${process.env.RUN_VIEW_SHOTS}/desktop-taking-flyout.png` });
+  await page.screenshot({ path: test.info().outputPath('desktop-taking-flyout.png') });
   await detail.getByRole('button', { name: '打开工单' }).click();
   await expect(page.getByRole('region', { name: '工单详情', exact: true })).toContainText('#477 接手票');
   await openPane(page);
@@ -448,7 +446,7 @@ test('接手中的卡片: 依次显示正在开跑和排队中，开跑后换成
   detail = flyout(page);
   await expect(detail.getByText('排队中，等空位', { exact: true })).toBeVisible();
   await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
-  if (process.env.RUN_VIEW_SHOTS) await page.screenshot({ path: `${process.env.RUN_VIEW_SHOTS}/desktop-waiting-flyout.png` });
+  await page.screenshot({ path: test.info().outputPath('desktop-waiting-flyout.png') });
   await detail.getByRole('button', { name: '关闭运行详情' }).click();
   cards = [running];
   await refresh.click();
@@ -460,30 +458,6 @@ test('接手中的卡片: 依次显示正在开跑和排队中，开跑后换成
   await expect(card).not.toContainText('正在开跑');
   await expect(card).not.toContainText('排队中，等空位');
   await expect(pane(page).getByRole('button', { name: /^polyforge#477/ })).toHaveCount(1);
-});
-
-test('接手中的票在共享运行视图里写正在开跑或排队中，并可打开工单', async ({ page }) => {
-  const cards = [
-    { key: 'wi:default:wi_take', wi: 'wi_take', slug: 'polyforge#474', profile: 'default', workspace: '/fixture/work',
-      project: 'polyforge', status: 'queued', group: 'queue', waiting: 'taking', goal: '接手票' },
-    { key: 'wi:default:wi_wait', wi: 'wi_wait', slug: 'polyforge#476', profile: 'default', workspace: '/fixture/work',
-      project: 'polyforge', status: 'queued', group: 'queue', waiting: 'waiting', goal: '等空位票' },
-  ];
-  await resetHost(page, { rows: rowsWith(), cards, analyses: [] });
-  await page.route('**/api/polyforge/runs/wi_take?*', route => route.fulfill({ status: 404, json: { error: 'Run not open: wi_take' } }));
-  await page.route('**/api/polyforge/runs/wi_wait?*', route => route.fulfill({ status: 404, json: { error: 'Run not open: wi_wait' } }));
-  await connect(page);
-  await openPane(page);
-  await toQueue(page);
-  await pane(page).getByRole('button', { name: /^polyforge#474/ }).click();
-  let detail = flyout(page);
-  await expect(detail.getByText('正在开跑', { exact: true })).toBeVisible();
-  await expect(detail.getByRole('alert')).toHaveCount(0);
-  await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
-  await pane(page).getByRole('button', { name: /^polyforge#476/ }).click();
-  detail = flyout(page);
-  await expect(detail.getByText('排队中，等空位', { exact: true })).toBeVisible();
-  await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
 });
 
 
@@ -942,7 +916,7 @@ test('面板: 窗口高 900、720、600，两组卡片都在时，对话留够�
     expect(question!.y + question!.height).toBeLessThanOrEqual(thread!.y + thread!.height + 1);
     expect(input!.y + input!.height).toBeLessThanOrEqual(height);
     expect(cards!.height).toBeGreaterThanOrEqual(75);
-    if (process.env.RUN_VIEW_SHOTS) await page.screenshot({ path: `${process.env.RUN_VIEW_SHOTS}/desktop-low-${height}.png` });
+    await page.screenshot({ path: test.info().outputPath(`desktop-low-${height}.png`) });
   }
   const cards = pane(page).getByRole('region', { name: '运行卡片' });
   expect(await cards.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
@@ -1037,7 +1011,6 @@ test('面板的步骤浮框: 点一步弹出它的会话和模型设置，没有
   await build.click();
   await cardOf(page, 'sandbox#88').click();
   await expect(box).toHaveCount(0);
-  if (process.env.RUN_VIEW_SHOTS) { await openConversation(page); await review.click(); await page.screenshot({ path: `${process.env.RUN_VIEW_SHOTS}/desktop-step-flyout.png` }); }
 });
 
 test('面板的步骤浮框: 能换看第几轮、改下次的模型、给没开始的步骤设跳过；左右键在步骤条里移动；步骤随票前进', async ({ page }) => {
@@ -1353,10 +1326,10 @@ test('票管家和步骤会话: 被完成通知唤醒后的过程收成一行，
     await line.click();
   };
   await check(butler, '别的步骤', false);
-  await shot(page, 'WAKE_SHOTS', '票管家');
+  await shot(page, '票管家');
   await stepCell(page, '审查').click();
   await check(stepFlyout(page), '系统 · 派发任务', true);
-  await shot(page, 'WAKE_SHOTS', '步骤浮框');
+  await shot(page, '步骤浮框');
 });
 
 test('票管家会话和步骤记录: 没加载的轮次只写第几轮，点了再读', async ({ page }) => {
@@ -1457,7 +1430,7 @@ test('工单页: 审单元时两个步骤都在运行，各有一行', async ({ 
   await expect(rows.nth(0).locator('.run-running-meta')).toHaveText(/^\d+ 分 .* · Opus 5\.5/);
   await expect(rows.nth(1).locator('.run-running-meta')).toHaveText(/^GLM 5\.3/);
   await rows.nth(1).scrollIntoViewIfNeeded();
-  await shot(page, 'WOKEN_SHOTS', 'page-1-two-rows');
+  await shot(page, 'page-1-two-rows');
   await rows.nth(1).click();
   const popover = page.locator('.run-step-popover:visible');
   await expect(popover.locator('header b')).toHaveText('审查');
@@ -1468,7 +1441,7 @@ test('工单页: 审单元时两个步骤都在运行，各有一行', async ({ 
   await tab('审查').click();
   const card = detail.getByRole('region', { name: '选中步骤' });
   await expect(card.locator('.run-step-time b')).toHaveText('在审单元');
-  await shot(page, 'WOKEN_SHOTS', 'page-2-review-card');
+  await shot(page, 'page-2-review-card');
   run = reviewing(false);
   await refreshRun(page);
   await expect(card.locator('.run-step-time b')).toHaveText('等下一块');
@@ -1506,7 +1479,7 @@ test('票管家的会话同时开在工单页和运行态: 两边都有实时输
     await side.getByRole('button', { name: '引导', exact: true }).click();
     for (const each of [left, right]) await expect(each.getByRole('article').filter({ hasText: text })).toHaveCount(1);
   }
-  await shot(page, 'TWO_VIEWS_SHOTS', 'both-running');
+  await shot(page, 'both-running');
   await expect(page.getByText(/未送达/)).toHaveCount(0);
   expect(sent).toEqual(['跑起来', '左边发的', '右边发的']);
 });

@@ -1,6 +1,7 @@
 // carries: apps/desktop/src/renderer/App.tsx, packages/ui/src/session/connection/index.ts, packages/ui/src/session/SessionSender.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/send-queue.ts, packages/ui/src/session/pending-send.ts
 import { expect as baseExpect, test } from '@playwright/test';
 import type { APIRequestContext, Page, Request, Route } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 
 // A message sent or queued in a session goes on its own while another tab of the pane is shown: nobody has to come
 // back to it. Sending from behind changes nothing in the session shown, and stops reading the session's status once
@@ -41,13 +42,6 @@ function watchReads(page: Page) {
   return reads;
 }
 
-async function signIn(page: Page) {
-  await page.goto('/');
-  await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: '主机设置' });
-  await settings.getByLabel('主机密钥').fill('fixture-secret');
-  await settings.getByRole('button', { name: '连接', exact: true }).click();
-}
 const sidebar = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 /** Signs in and opens a tab for each session, Pi's shown. */
 async function openBoth(page: Page) {

@@ -1,6 +1,7 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/pending-send.ts, packages/contract/src/wire/client/wire.ts, packages/session/src/host.ts
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 
 // A message the user sent shows once, after the answer before it, whichever way it went: a plain send, a steer into a
 // running turn, or one refused by Claude's own turn and sent when it ended. The page's stream may run behind the history
@@ -28,11 +29,7 @@ async function flush(page: Page, request: APIRequestContext, mark: string) {
 }
 
 async function openClaude(page: Page) {
-  await page.goto('/');
-  await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: '主机设置' });
-  await settings.getByLabel('主机密钥').fill('fixture-secret');
-  await settings.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Claude 历史/ }).click();
   await expect(thread(page).getByText('Claude 历史回答', { exact: true })).toBeVisible();
 }

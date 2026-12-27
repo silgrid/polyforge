@@ -1,5 +1,6 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/session-tools.css, packages/ui/src/session/session-view.css, packages/contract/src/wire/client/contract.ts, packages/contract/src/wire/client/wire.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/browser/page-stream.ts
 import { expect, test } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 
 type Frame = { type: string } & Record<string, unknown>;
 declare global {
@@ -77,13 +78,7 @@ test('the transcript reconciles tool snapshots and outcomes across reconnects an
   await page.route('**/api/agent/seed-pi/lease', route => route.fulfill({ json: { success: true, running } }));
   await page.addInitScript(fakePageStream);
   const emit = (...frames: Frame[]) => page.evaluate(events => window.testToolStream.emit(events), frames);
-  async function connect() {
-    await page.getByRole('button', { name: '设置主机', exact: true }).click();
-    await page.getByLabel('主机密钥').fill('fixture-secret');
-    await page.getByRole('button', { name: '连接', exact: true }).click();
-  }
-  await page.goto('/');
-  await connect();
+  await signIn(page);
   await page.getByRole('button', { name: 'Pi 历史' }).click();
   const ready = page.getByText('实时事件已连接', { exact: false });
   await expect(ready).toBeVisible();
@@ -225,10 +220,7 @@ test("a command's card is titled by its description", async ({ page, request }) 
   await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
     messages: rows.map(([, value]) => value), entryIds: rows.map(([id]) => id), oldestEntryId: rows[0][0], hasMore: false,
   } } }));
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Pi 历史/ }).click();
   const tools = page.getByRole('region', { name: '工具活动' });
   await tools.locator('.session-process-toggle').click();
@@ -248,10 +240,7 @@ test('a sub-agent that runs in the background by default shows its progress, not
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
   await page.route('**/api/agent/seed-pi/lease', route => route.fulfill({ json: { success: true, running: true } }));
   await page.addInitScript(fakePageStream);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Pi 历史/ }).click();
   await patient(page.getByText('实时事件已连接', { exact: false })).toBeVisible();
   const emit = (...frames: Frame[]) => page.evaluate(events => window.testToolStream.emit(events), frames);
@@ -323,10 +312,7 @@ test('tool cards show readable actions, arguments, file edits, plans and grouped
   let running = true;
   await page.route('**/api/agent/seed-pi/lease', route => route.fulfill({ json: { success: true, running } }));
   await page.addInitScript(fakePageStream);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   await page.getByRole('button', { name: 'Pi 历史' }).click();
   await expect(page.getByText('实时事件已连接', { exact: false })).toBeVisible();
   const tools = page.getByRole('region', { name: '工具活动' });

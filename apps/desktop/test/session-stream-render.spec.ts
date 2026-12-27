@@ -1,6 +1,7 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionTools.tsx
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 import { installRenderHook, longHistory } from './render-counts.ts';
 import type { Row } from './render-counts.ts';
 
@@ -33,11 +34,7 @@ const streamingRow = (page: Page) => thread(page).locator('article[data-streamin
 async function startStreaming(page: Page) {
   await page.addInitScript(installRenderHook);
   await routeHistory(page, longHistory());
-  await page.goto('/');
-  await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: '主机设置' });
-  await settings.getByLabel('主机密钥').fill('fixture-secret');
-  await settings.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
   await expect(thread(page).getByText('模块 239', { exact: true })).toBeVisible();
   // The prompt's echo names the row the history keeps it under.

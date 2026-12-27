@@ -5,6 +5,9 @@ import { basename } from 'node:path';
 import { chromium, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
+/** For a picture that takes more than the shot itself: another theme, another size. */
+export const takesShots = process.env.CLIENT_SHOTS === '1';
+
 function skipOn(target: Page | Locator) {
   const shared = Object.getPrototypeOf(target) as { screenshot: (options?: { path?: string }) => Promise<Buffer> };
   const take = shared.screenshot;

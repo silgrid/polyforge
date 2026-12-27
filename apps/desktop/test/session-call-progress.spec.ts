@@ -1,6 +1,7 @@
 // carries: packages/ui/src/session/TurnActivity.tsx, packages/contract/src/wire/client/wire.ts
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 
 // While the model writes a call's arguments (half a minute for a long Write) or thinks, the reply shows no text: the
 // turn's at-work line names what it is at, as the host reports it (packages/session/src/adapters/call-progress.ts).
@@ -16,11 +17,7 @@ test.beforeEach(async ({ request }) => {
 
 /** Opens seed-pi and starts a turn, whose reply streams its first chunk and holds. */
 async function startTurn(page: Page) {
-  await page.goto('/');
-  await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: '主机设置' });
-  await settings.getByLabel('主机密钥').fill('fixture-secret');
-  await settings.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
   await page.getByLabel('消息', { exact: true }).fill('写一个大文件');
   await page.getByLabel('消息', { exact: true }).press('Enter');

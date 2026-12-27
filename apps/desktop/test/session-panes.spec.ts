@@ -1,6 +1,7 @@
 // carries: apps/desktop/src/renderer/**, apps/desktop/src/shared/**, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/session-panes.css, packages/ui/src/session/tab-drag.ts
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 import { goToSettings } from './settings-nav.ts';
 import { checkTabs, dragTab, longTitles, setScale, tabSessions } from './session-tabs.ts';
 
@@ -15,7 +16,6 @@ const overflows = (viewport: Locator) => viewport.evaluate(node => node.scrollWi
 
 async function expectNoPaneNav(page: Page) {
   for (const name of ['向左滚动窗格', '向右滚动窗格']) await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
-  await expect(page.getByRole('combobox', { name: '跳到会话窗格' })).toHaveCount(0);
   await expect(page.locator('.pane-workspace > :not(.pane-viewport)')).toHaveCount(0);
 }
 
@@ -25,23 +25,10 @@ async function split(pane: Locator, axis: '左右分屏' | '上下分屏') {
   await pane.getByRole('button', { name: axis, exact: true }).click();
 }
 
-async function signIn(page: Page) {
-  const login = page.getByRole('button', { name: '设置主机', exact: true });
-  await expect.poll(() => login.evaluate(button => {
-    const { x, y, width, height } = button.getBoundingClientRect();
-    return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
-  })).toBe(true);
-  await login.click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-}
-
 test.use({ viewport: { width: 1440, height: 980 } });
 test.beforeEach(async ({ page, request }) => {
   // The panes' widths below are measured beside a right panel dragged to 389px (wider than the default).
   expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack', clientState: { rightSidebarWidth: 389 } } })).ok()).toBe(true);
-  await page.goto('/');
   await signIn(page);
 });
 

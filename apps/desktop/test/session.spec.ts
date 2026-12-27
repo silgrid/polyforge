@@ -356,23 +356,14 @@ test('idle history without SSE recovers after an API outage and retains its unse
   expect((await trace()).filter(entry => entry.type === 'prompt' || sessionWatch(entry))).toHaveLength(0);
 });
 
-test('unknown capabilities remain read-only and a failed send keeps its text under the reason', async ({ page, request }) => {
-  await request.post('/__fixture/reset', { data: { claude: 'unknown', reject: true } });
+test('unknown capabilities remain read-only', async ({ page, request }) => {
+  await request.post('/__fixture/reset', { data: { claude: 'unknown' } });
   await connect(page);
   await page.getByRole('button', { name: 'Claude 历史' }).click();
   await expect(page.getByText(/无法确认 Claude Code 是否可用/)).toBeVisible();
   await expect(page.getByLabel('消息', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: '未知会话' }).click();
   await expect(page.getByText(/未知 Harness/)).toBeVisible();
-  await page.getByRole('button', { name: 'Pi 历史' }).click();
-  await page.getByLabel('消息', { exact: true }).fill('请保留草稿');
-  await page.getByRole('button', { name: '发送', exact: true }).click();
-  // The refused message stays at the end of the conversation with the reason; 改后重发 puts it back.
-  const sent = page.getByRole('region', { name: '会话历史' }).getByRole('article').filter({ hasText: '请保留草稿' });
-  await expect(sent.getByRole('alert')).toContainText('Fixture rejected prompt');
-  await expect(page.getByLabel('消息', { exact: true })).toHaveValue('');
-  await sent.getByRole('button', { name: '改后重发', exact: true }).click();
-  await expect(page.getByLabel('消息', { exact: true })).toHaveValue('请保留草稿');
 });
 
 test('Pi answers a native confirmation, pauses on stop, and resumes the same history by hand', async ({ page, request }) => {

@@ -1,6 +1,7 @@
 // carries: packages/ui/src/settings/SettingsInterface.tsx, apps/desktop/src/renderer/settings/nav.tsx, packages/ui/src/kit/settings/types.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { signIn as enter } from './page-fixture.ts';
 import { expectSettingsPage, goToSettings } from './settings-nav.ts';
 
 // 设置 › 界面: 外观 holds the theme, the font sizes and the layout; a choice of a few short options is segments, the
@@ -8,7 +9,6 @@ import { expectSettingsPage, goToSettings } from './settings-nav.ts';
 // a preview under it. No page needs a word of help, and none says a banned word.
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-const nav = (page: Page) => settings(page).getByRole('navigation', { name: '设置分类', exact: true });
 const go = goToSettings;
 const shown = (page: Page) => settings(page).locator('.pf-settings-page:not([hidden])');
 const section = (page: Page, name: string) => shown(page).getByRole('region', { name, exact: true });
@@ -16,11 +16,7 @@ const banned = ['工作站', '客户端', '宿主机', 'Cell'];
 
 async function signIn(page: Page) {
   expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await enter(page);
 }
 
 async function open(page: Page) {

@@ -1,6 +1,7 @@
 // carries: packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/workspace/SettingsWorkspaces.tsx, packages/ui/src/hub/SettingsProjects.tsx, apps/desktop/test/fixture.mjs
 import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 import { aihubRows, goToSettings, settingsPage, settingsTab } from './settings-nav.ts';
 
 // The built-in AIHub's first use: a host whose hub runs with its identity and has no project makes one on its 项目 tab and
@@ -38,11 +39,7 @@ async function open(page: Page, options: Record<string, unknown>, which: 'AIHub'
   if (reset) expect((await page.request.post('/__fixture/reset', { data: options })).ok()).toBe(true);
   // Each open signs in afresh (a second open in one test starts signed out).
   await page.context().clearCookies();
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, tab(which));
 }

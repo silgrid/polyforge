@@ -35,8 +35,7 @@ const field = (page: Page, name: string) => detail(page).locator('.work-fields d
 const starts = (page: Page) => detail(page).getByRole('button', { name: /开跑/ });
 
 async function shot(page: Page, name: string) {
-  const dir = process.env.SESSION_LANE_SHOTS;
-  if (dir) await page.screenshot({ path: `${dir}/${name}.png`, animations: 'disabled' });
+  await page.screenshot({ path: test.info().outputPath(`${name}.png`), animations: 'disabled' });
 }
 async function open(page: Page) {
   await page.route('**/api/polyforge/work-items**', route => {

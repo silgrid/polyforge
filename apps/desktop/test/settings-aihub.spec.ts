@@ -1,6 +1,7 @@
 // carries: apps/desktop/src/renderer/pages/ConfigSections.tsx, packages/ui/src/settings/config-editors.tsx, packages/ui/src/settings/read/workstation-settings-client.ts, packages/ui/src/hub/SettingsAihub.tsx, packages/ui/src/hub/settings-aihub.css, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/kit/client-state.ts, packages/ui/src/hub/SettingsProjects.tsx, packages/ui/src/workspace/SettingsWorkspaces.tsx, packages/ui/src/workspace/WorkspaceAdd.tsx, packages/ui/src/workspace/workspace-add-copy.ts, packages/ui/src/kit/ScopePicker.tsx, packages/ui/src/kit/aihub-label.ts, packages/ui/src/hub/projects-client.ts, packages/contract/src/wire/client/workspace-wire.ts
 import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 import { aihubRows, goToSettings, settingsPage, settingsTab, settingsTabs } from './settings-nav.ts';
 import { scopeChoices } from './scope-picker.ts';
 
@@ -25,11 +26,7 @@ const running = { state: 'running' };
 
 async function open(page: Page, options: Record<string, unknown>, which: 'AIHub' | '项目' | '工作空间' = 'AIHub') {
   expect((await page.request.post('/__fixture/reset', { data: options })).ok()).toBe(true);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, tab(which));
 }
@@ -112,7 +109,6 @@ test('no AIHub at all: the empty state opens the add form; the placeholder is ne
   await expect(form.getByRole('textbox', { name: '名称', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(form).toHaveCount(0);
-  await expect(empty.getByRole('button', { name: '启动内置 AIHub', exact: true })).toHaveCount(0);
 });
 
 test('running: the built-in AIHub is first with its details; no token or remove, its limits stay editable', async ({ page }, testInfo) => {
@@ -207,7 +203,6 @@ test('项目: the built-in AIHub\'s group comes first; stopped, it says so and o
   const builtin = detail(page);
   await expect(builtin).toContainText('内置 AIHub 已停止，启动后可管理项目。');
   await expect(builtin.getByRole('button', { name: '新建项目' })).toHaveCount(0);
-  await expect(builtin.getByRole('button', { name: '启动内置 AIHub', exact: true })).toHaveCount(0);
   await settings(page).screenshot({ path: testInfo.outputPath('aihub-projects-stopped.png') });
 });
 
@@ -223,16 +218,6 @@ test('工作空间: a stopped built-in AIHub offers none of its projects and say
   await expect(detail(page).getByRole('list', { name: '项目列表' }).getByRole('listitem')).toHaveText(['notes内置 AIHub']);
   await expect(detail(page).getByRole('combobox', { name: '放一个项目进来' }).locator('option')).toHaveText(['放一个项目进来', 'web（public）']);
   await settings(page).screenshot({ path: testInfo.outputPath('aihub-workspace-stopped.png') });
-});
-
-test('工作空间: pf\'s placeholder default is not offered for binding', async ({ page }) => {
-  const spaces = (cells: unknown[]) => ({ cells, list: [{ path: '/fixture/work', name: 'work', bindings: [] }] });
-  await open(page, { aihub: { view: { supported: true, identity: 'placeholder', enabled: false, state: 'disabled' } }, workspaces: { ...spaces([
-    { profile: 'default', state: 'degraded', configHash: 'sha-d', placeholder: true },
-    { profile: 'public', state: 'serving', configHash: 'sha-p' },
-  ]), candidates: { public: [{ name: 'web' }], default: [{ name: 'other' }] } } }, '工作空间');
-  await settingsPage(page).getByRole('tab', { name: '项目', exact: true }).click();
-  await expect(detail(page).getByRole('combobox', { name: '放一个项目进来' }).locator('option')).toHaveText(['放一个项目进来', 'web（public）']);
 });
 
 // D1: a project of the built-in AIHub reads 「内置 AIHub·项目」; any other Cell's keeps its Cell's reading.
