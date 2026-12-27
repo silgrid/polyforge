@@ -2,7 +2,7 @@ import { socket as routes } from '@polyforge/contract';
 import { dispatchTool } from '../run/index.ts';
 
 import { readFileSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { basename, isAbsolute, join } from 'node:path';
 import { byteText, diagnosticString, GoRawJSON } from '@polyforge/kernel';
 import { api, compact, decode, rawMembers, replyString, trimSpace } from '@polyforge/contract/host';
 import { readError } from '../../shared/input.ts';
@@ -17,7 +17,7 @@ import { callBoundMs, maxCallMs, stepDaemonIDEnv, stepMarkerEnv } from '../../ke
 import { finish, finishRead, memoryHits, out, renderMemories } from '../../render/index.ts';
 import { memoryShowWith } from '../../shared/memory.ts';
 import { recallTypeFilter } from '@polyforge/memory';
-import { stationClient } from '@polyforge/execution';
+import { plan, stationClient } from '@polyforge/execution';
 import * as d from '../../transport/daemon.ts';
 
 /** The /step/call op: one call to the station (Go: ctx.stepCall), the answer's body as is. */
@@ -34,6 +34,7 @@ export const step: Verb = {
     'pf step handoff --status <done|fail|ask> --body @file\n' +
     '       pf step run [--label L] [--unit ID] [--repo R] [--expect pass|fail] [--heavy] [--exclusive] -- <command>\n' +
     '       pf step plan [--tier fast|light|full] [--repo R] [--check-carries]\n' +
+    '       pf step plan --base <commit> [--tier fast|light|full]   (outside a step: the checkout in the current directory, compared with that commit)\n' +
     '       pf step recall [--type T] [--tags a,b] [--limit N] [--any] <query>\n' +
     '       pf step memory show <id> [--max-bytes N]\n' +
     '       pf step remember --type experience.wrap --title S [--tags a,b] <content | - (stdin) | @file>\n' +
@@ -53,6 +54,7 @@ export const step: Verb = {
   setup() {},
   async run(cli, _fs, args) {
     if (cli.step === '' && args[0] === 'note') return sessionNote(cli, args.slice(1));
+    if (cli.step === '' && args[0] === 'plan' && args.includes('--base')) return sessionPlan(cli, args.slice(1));
     const handoffHelp = args.length === 2 && args[0] === 'handoff' && (args[1] === '-h' || args[1] === '--help');
     if (cli.step === '' && !handoffHelp) {
       throw new Error(`step: runs inside a workflow step only (${stepMarkerEnv} and ${stepDaemonIDEnv} are not set): it is a step's entry point into the daemon that started it`);
@@ -83,6 +85,16 @@ export const step: Verb = {
     throw new Error(`step: unknown subcommand ${diagnosticString(sub)} (see \`pf help step\`)`);
   },
 };
+
+/** What a step would run for the checkout in the current directory: its files as they are, its commits since --base. */
+async function sessionPlan(cli: CliContext, args: string[]): Promise<void> {
+  const f = subFlags(cli, 'step plan');
+  const base = f.string('base', '', 'the commit the change starts from');
+  const tier = f.string('tier', 'light', 'fast, light or full');
+  if (parseCommandArgs(f, args).length > 0) throw new Error('step plan: unexpected argument');
+  const repo = { name: basename(cli.cwd), dir: cli.cwd, branch: '', target: '', base: base.value };
+  cli.stdout.write(JSON.stringify(await plan([repo], cli.cwd, { tier: tier.value as 'light' })) + '\n');
+}
 
 const envMaxWaitMs = 10 * 60_000;
 const EnvBusyRetryMs = 10_000;

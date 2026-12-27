@@ -49,6 +49,7 @@ func w320aeRequireNoAudit(t *testing.T, label string, r stepPlan) {
 // in the JSON report and the line report alike, on the full tier only.
 func TestAuditEngineGoWithNpmTree(t *testing.T) {
 	files := w25e2eGoModule("fixture.test/w320")
+	files["tools/audit-deps"] = ""
 	files["webui/package.json"] = "{\"name\":\"webui\"}\n"
 	files["webui/package-lock.json"] = "{\"lockfileVersion\":3}\n"
 	files["tools/site/npm-shrinkwrap.json"] = "{\"lockfileVersion\":3}\n"
@@ -83,6 +84,7 @@ func TestAuditEngineNpmTrees(t *testing.T) {
 		"demo/package.json":      "{\"name\":\"demo\"}\n",
 		"demo/package-lock.json": "{\"lockfileVersion\":3}\n",
 		"lib/a.ts":               "export const a = 1;\n",
+		"tools/audit-deps":       "",
 	}
 	dir, _ := w25e2eFixture(t, files)
 	w320aeRequireAudit(t, "npm root + demo", projectPlan(t, dir, "origin/main", "full"), w320AuditCmd(" --npm '.' --npm 'demo'"))
@@ -130,6 +132,7 @@ func TestAuditEngineNoAnalyzer(t *testing.T) {
 // (AC1: the integrate lane's full gate runs exactly this command).
 func TestAuditEngineDeclaredLevel(t *testing.T) {
 	files := w25e2eGoModule("fixture.test/w320lvl")
+	files["tools/audit-deps"] = ""
 	files["web/package.json"] = "{\"name\":\"web\"}\n"
 	files["web/package-lock.json"] = "{\"lockfileVersion\":3}\n"
 	base := " --go --npm 'web'"
@@ -175,6 +178,7 @@ func TestAuditEngineDeclaredLevel(t *testing.T) {
 // and ignored; a check_* line naming audit binds nothing to it.
 func TestAuditEngineConfCannotReach(t *testing.T) {
 	files := w25e2eGoModule("fixture.test/w320conf")
+	files["tools/audit-deps"] = ""
 	files[".polyforge/verify-scope.conf"] = "" +
 		"fast_gate=echo fast\n" +
 		"full_command=echo replaced-full\n" +
@@ -212,6 +216,7 @@ func TestAuditEngineConfCannotReach(t *testing.T) {
 // delivery re-runs) ends in it too.
 func TestAuditEngineSelection(t *testing.T) {
 	files := w260SelNpmFiles()
+	files["tools/audit-deps"] = ""
 	files["package-lock.json"] = "{\"lockfileVersion\":3}\n"
 	dir, _ := w25e2eFixture(t, files)
 	w25e2eWrite(t, dir, "components/Panel.tsx", "export const Panel = 2;\n")

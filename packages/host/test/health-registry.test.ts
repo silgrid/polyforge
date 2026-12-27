@@ -9,7 +9,7 @@ const expected = [
   'config', 'workspace mapping', 'workspace dirs', 'workspace layout', 'workspace scratch', 'capsule retention',
   'rebuildable artifacts', 'disk watermark', 'workspace repo clones', 'light verification fallbacks',
   'pf build', 'null device', 'audit tools', 'host prerequisites',
-  'environment declarations', 'git identity', 'server reach', 'daemon socket', 'config reload', 'daemon command path',
+  'environment declarations', 'repository checks', 'git identity', 'server reach', 'daemon socket', 'config reload', 'daemon command path',
   'workspace yaml', 'workflow lanes', 'lanes available', 'aihub projects', 'auth',
 ];
 

@@ -5,7 +5,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { memoryWriterLine } from '@polyforge/memory';
@@ -122,6 +123,42 @@ test('step context: the token is the Bearer and no Cell is resolved or named; wi
     assert.match(prof.stderr, /^pf: DAEMON-403: --profile alpha refused inside a workflow step or task/);
     assert.equal(seen.length, n);
   });
+});
+
+test('step plan --base outside a step plans the checkout in the current directory', T, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'c6-plan-'));
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd: dir, stdio: 'ignore' });
+  try {
+    git('init', '-q');
+    for (const file of ['one', 'two']) {
+      writeFileSync(join(dir, file), file);
+      git('add', '-A');
+      git('commit', '-qm', file);
+    }
+    // The declaration is not committed.
+    mkdirSync(join(dir, '.polyforge'));
+    writeFileSync(join(dir, '.polyforge/verify-scope.conf'), 'stack=npm\nfast_gate=touch ran\nscoped_command=one|touch ran one\nscoped_command=two|touch ran two\nfull_command=touch ran all\n');
+    await inStep(() => ({ body: '{}' }), async (step, seen) => {
+      const env = { PF_DAEMON_SOCKET: step.PF_DAEMON_SOCKET! };
+      const planned = async (...args: string[]) => {
+        const r = await runPf(['step', 'plan', '--base', 'HEAD~1', ...args], env, { cwd: dir });
+        assert.equal(r.code, 0, r.stderr);
+        return (JSON.parse(r.stdout) as { commands: { cwd: string; argv: string[] }[] }).commands.map(c => [c.cwd, ...c.argv]);
+      };
+      assert.deepEqual(await planned(), [[dir, 'sh', '-c', 'touch ran'], [dir, 'sh', '-c', 'touch ran two']]);
+      assert.deepEqual(await planned('--tier', 'full'), [[dir, 'sh', '-c', 'touch ran'], [dir, 'sh', '-c', 'touch ran all']]);
+      const bare = await runPf(['step', 'plan'], env, { cwd: dir });
+      assert.equal(bare.code, 1);
+      assert.match(bare.stderr, /^pf: step: runs inside a workflow step only/);
+      const inside = await runPf(['step', 'plan', '--base', 'HEAD~1'], step, { cwd: dir });
+      assert.equal(inside.code, 1);
+      assert.match(inside.stderr, /--base/);
+      assert.equal(existsSync(join(dir, 'ran')), false);
+      assert.equal(seen.length, 0);
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('pf step note: the note, its list and the wrap mark go to the station as note.*; the evidence lines join; no work item or time is sent', T, async () => {

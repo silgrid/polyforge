@@ -463,6 +463,8 @@ top of the git work tree — on every full-tier run, a nested engine root's
 included (its audit command names the file as `--ledger`, relative to that
 root); its path is fixed (no key selects another file, and a file of that
 name under a nested root is never read). An absent file exempts nothing.
+The planner appends the audit only in a repository that carries
+`tools/audit-deps` at its root.
 Line-oriented like the verification conf: `#` comment lines and blank lines
 are ignored, leading and trailing whitespace is ignored, and every other
 line is one row:

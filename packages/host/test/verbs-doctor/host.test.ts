@@ -14,6 +14,7 @@ import { auditToolsCheck, devNullCheck, type LookPath } from '../../src/verbs/do
 import { diskCheck, diskSeams, statfsDisk, usedPct, type DiskFS } from '../../src/verbs/doctor/disk.ts';
 import { lightFallbackKind, lightFallbacksCheck } from '../../src/verbs/doctor/lightfallbacks.ts';
 import { hostRequiresRow } from '../../src/verbs/doctor/hostrequires.ts';
+import { repoChecksCheck } from '../../src/verbs/doctor/repochecks.ts';
 import { commandPathCheck, daemonCommandPathCheck } from '../../src/verbs/doctor/commandpath.ts';
 import { checkOf, doctorChecks, onceRow, zeroStatus, type DoctorRun } from '../../src/verbs/doctor/ladder.ts';
 import { deadSocket, doctorJSON, find, machine, Temps } from './helpers.ts';
@@ -255,6 +256,28 @@ test('the host prerequisites row lists each declared tool as one item of --json 
   ]);
   // The human words are those of the row without items.
   assert.ok(c.detail.startsWith("unmet under the step PATH, probed from each clone's root: `demo`"), c.detail);
+});
+
+test('a repository with a manifest and no declared checks is named', T, () => {
+  const ws = join(t.dir(), 'ws');
+  const add = (name: string, ...files: string[]) => {
+    for (const file of files) {
+      mkdirSync(join(ws, '.repo', name, file, '..'), { recursive: true });
+      writeFileSync(join(ws, '.repo', name, file), '');
+    }
+  };
+  add('declared', '.git', 'go.mod', '.polyforge/verify-scope.conf');
+  add('docs', '.git', 'README.md');
+  add('not-a-clone', 'package.json');
+  assert.deepEqual(repoChecksCheck({ present: [ws, t.dir()] }),
+    ['pass', 'every mapped repository with a manifest declares its checks (.polyforge/verify-scope.conf)']);
+  for (const [name, manifest] of [['go', 'go.mod'], ['node', 'package.json'], ['py', 'pyproject.toml'], ['py-old', 'requirements.txt'], ['rs', 'Cargo.toml']] as const) add(name, '.git', manifest);
+  const [status, detail, items] = repoChecksCheck({ present: [ws] });
+  const named = ['go', 'node', 'py', 'py-old', 'rs'];
+  assert.equal(status, 'pass');
+  assert.ok(detail.includes(named.map(name => `${name} (${ws})`).join(', ')), detail);
+  assert.doesNotMatch(detail, /declared \(|docs|not-a-clone/);
+  assert.deepEqual(items?.map(item => item.name), named);
 });
 
 test('TestDoctorHostRequiresOwnConf', T, async () => {

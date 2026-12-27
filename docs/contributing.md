@@ -327,7 +327,8 @@ whole gate with `pf ops exclusive -- bash tools/gate/run.sh`.
   package but `./test`); a hand check after a merge runs
   `GOWORK=off go test ./internal/...` on its own.
 - **Dependency audit.** The planner can append `sh tools/audit-deps` for Go
-  and npm surfaces, including the configured production threshold. An
+  and npm surfaces, including the configured production threshold; a
+  repository that does not carry `tools/audit-deps` gets no audit. An
   exemption must be current and recorded in `.polyforge/audit-exemptions.conf`.
   A failed tool or unavailable advisory source is not a clean audit.
 - **The local gate.** The repository's full verification runs on a gate
