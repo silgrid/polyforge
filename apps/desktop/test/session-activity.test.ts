@@ -54,8 +54,15 @@ test('background work comes after waiting and running, before unread; the host\'
   const idle = { live: false, sessions: new Map() };
   const activity = sessionActivity(rows, list, new Set(), backgroundSessions(list, idle));
   assert.deepEqual(['waits', 'runs', 'bg', 'new'].map(activity), ['awaiting', 'running', 'background', 'unread']);
-  const live = { live: true, sessions: new Map([['new', []]]) };
+  const live = { live: true, sessions: new Map([['new', [{ taskId: 'bg-1', kind: 'bash' as const, label: 'npm run dev', status: 'running' as const }]]]) };
   assert.deepEqual([...backgroundSessions(list, live)], ['new']);
+});
+
+test('a session with only a timer has no mark', { timeout: 5_000 }, () => {
+  const timer = { taskId: 'cron-1', kind: 'cron' as const, label: '看时间', status: 'running' as const, nextAt: 1_798_383_361_177 };
+  const agent = { taskId: 'lane', kind: 'agent' as const, label: '复核', status: 'running' as const };
+  const live = { live: true, sessions: new Map([['timer', [timer]], ['both', [timer, agent]]]) };
+  assert.deepEqual([...backgroundSessions(undefined, live)], ['both']);
 });
 
 test('the host\'s frames: a snapshot makes the store live, each report changes one session, a lost stream is no longer live', { timeout: 5_000 }, () => {
