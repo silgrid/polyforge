@@ -317,7 +317,8 @@ class Station implements EngineHost {
     await Promise.all([connection?.stop(), c.shutdown(cause)]);
   }
 
-  async #startHub(c: HubEngine): Promise<void> {
+  /** `align` false leaves reconcile() to start(), which wakes the butlers only once their socket is open. */
+  async #startHub(c: HubEngine, align = true): Promise<void> {
     let timer: NodeJS.Timeout | undefined;
     const bound = new Promise<'bound'>((r) => (timer = setTimeout(() => r('bound'), hubStartBoundMs)));
     try {
@@ -336,14 +337,14 @@ class Station implements EngineHost {
       await hubStarted(c.core);
       const connection = this.#connection(c);
       this.#services.hubs.set(c.profile, connection);
-      await connection.reconcile();
+      if (align) await connection.reconcile();
     } catch (error) {
       await this.#stopHub(c, 'connection startup failed');
       throw error;
     } finally { clearTimeout(timer); }
   }
 
-  /** Go Host.Run up to serving: the data-dir guard, the served-layout stamp, the Cells (default first), the socket. */
+  /** Go Host.Run up to serving: the data-dir guard, the served-layout stamp, the Cells (default first), the socket, the Cells' reconcile(). */
   async start(): Promise<void> {
     if (this.#started) throw new Error('the station was started already');
     this.#started = true;
@@ -357,21 +358,29 @@ class Station implements EngineHost {
     try {
       await stampServedLayout(this.dataDir, this.#now());
       if (this.#opts.hostPausedOnStart?.()) this.#services.slots.pause();
-      for (const e of this.#registry.sorted()) {
-        if (e.hub === null) continue;
-        const c = engineOf(e.hub);
-        try {
-          await this.#startHub(c);
-        } catch (err) {
-          if (e.profile === DefaultProfile) throw err;
-          log(`daemon: Cell ${e.profile} isolated: ${(err as Error).message}`);
-          this.#registry.install({ ...e, hub: null, invalid: `load failure: ${(err as Error).message}` });
+      const eachHub = async (run: (c: HubEngine) => Promise<void>) => {
+        for (const e of this.#registry.sorted()) {
+          if (e.hub === null) continue;
+          const c = engineOf(e.hub);
+          try {
+            await run(c);
+          } catch (err) {
+            if (e.profile === DefaultProfile) throw err;
+            await this.#stopHub(c, 'connection startup failed');
+            log(`daemon: Cell ${e.profile} isolated: ${(err as Error).message}`);
+            this.#registry.install({ ...e, hub: null, invalid: `load failure: ${(err as Error).message}` });
+          }
         }
-      }
-      // a shutdown that arrived while the Cells started (a signal during startup) leaves nothing to serve
-      if (this.#shutdown !== null) throw new EngineRefusal('the station shut down during its startup', ENGINE_EXIT.OK);
+        // a shutdown that arrived meanwhile (a signal during startup) leaves nothing to serve
+        if (this.#shutdown !== null) throw new EngineRefusal('the station shut down during its startup', ENGINE_EXIT.OK);
+      };
+      await eachHub(c => this.#startHub(c, false));
       this.#server = await listenStation({ socket: this.socket, router: this.router, tokens: this.#tokens });
+      // Not through #connection(): it refuses during a shutdown, which must still end 0.
+      await eachHub(async c => this.#connections.get(c.profile)?.reconcile());
     } catch (err) {
+      // a shutdown closes the socket itself, and a second close rejects
+      if (this.#shutdown === null) await this.#server?.close();
       await this.#shutdownHubs('default Cell start failure or socket refused');
       this.#lock.release();
       const refusal = err instanceof EngineRefusal ? err : new EngineRefusal((err as Error).message, err instanceof NeedsOperatorError ? ENGINE_EXIT.NEEDS_OPERATOR : ENGINE_EXIT.FAILURE, { cause: err });

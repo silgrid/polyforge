@@ -11,6 +11,9 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -2118,13 +2121,34 @@ func TestSharedDirectoryDisjointProjectsServeBothCells(t *testing.T) {
 	}
 }
 
+// slowFirstRequest fronts inst's AIHub and holds the request after each arm for 3 s, that one alone: a gate on every
+// request would outlast the station's start bound.
+func slowFirstRequest(t *testing.T, inst *v1Install) (string, func()) {
+	t.Helper()
+	target, err := url.Parse(inst.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var armed atomic.Bool
+	proxy := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) { r.SetURL(target) }}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if armed.CompareAndSwap(true, false) {
+			time.Sleep(3 * time.Second)
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	return server.URL, func() { armed.Store(true) }
+}
+
 // TestSharedDirectoryKill9RestoresBothCells under the
 // crash-equals-shutdown rule: with one directory mapped by two Cells
 // (disjoint projects), each Cell's work item holds mid-step, the Host is
 // killed -9 and relaunched; both jobs are restored running in their own
 // Cells, neither Cell sets the other's capsule aside, and each answer by its
 // <project>#<seq> from the shared directory reaches its item, which runs to
-// the end.
+// the end. Alpha starts slowly: a ticket butler the default Cell wakes needs
+// the socket, which opens only after the last Cell.
 func TestSharedDirectoryKill9RestoresBothCells(t *testing.T) { // suite: kill9
 	def := newV1Install(t)
 	alpha := newV1Install(t)
@@ -2137,7 +2161,8 @@ func TestSharedDirectoryKill9RestoresBothCells(t *testing.T) { // suite: kill9
 	shared := t.TempDir()
 	h := w348NewHost(t)
 	h.writeHost(def.url, def.adminKey, 2, []w348WS{{path: shared, projects: []string{"e2e"}}})
-	h.writeCell("alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: shared, projects: []string{"alpha-only"}}})
+	alphaURL, slowAlpha := slowFirstRequest(t, alpha)
+	h.writeCell("alpha", alphaURL, alpha.adminKey, 0, []w348WS{{path: shared, projects: []string{"alpha-only"}}})
 	w348LaunchWithPlans(t, h, plans, alpha.workflowsPath(), 30*time.Second)
 
 	slugDef, slugAlpha := wiSlug(t, def, wiDef), wiSlug(t, alpha, wiAlpha)
@@ -2154,6 +2179,9 @@ func TestSharedDirectoryKill9RestoresBothCells(t *testing.T) { // suite: kill9
 	w348WantCapsule(t, h, alpha, "alpha", wiAlpha, "alpha-only")
 
 	w348Kill9(t, h)
+	// Only this start: the first one's request is the heartbeat that registers the machine, and a ticket claimed before
+	// that has no holder at the AIHub.
+	slowAlpha()
 	w348LaunchWithPlans(t, h, plans, alpha.workflowsPath(), 30*time.Second)
 
 	// Each Cell restores its own held job, in place.
