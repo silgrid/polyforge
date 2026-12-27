@@ -44,8 +44,10 @@ const actions = new Map([['set', ['harness', 'name', 'value', 'version']], ['del
 const hostNames = new Set(['PATH', 'HOME', 'PWD', 'NODE_COMPILE_CACHE', 'CLAUDE_CONFIG_DIR', 'PI_CODING_AGENT_DIR']);
 const hostPrefixes = ['PF_', 'POLYFORGE_'];
 // Claude: the switches every Claude step carries (its settings.json env block would win over them), and the sign-in
-// with the settings sources.
+// with the settings sources. The switch for nonessential traffic is the owner's: only steps and tasks carry it, so an
+// ordinary session has it from here.
 const claudeSwitches = new Set(Object.keys(claudeStepEnv()));
+claudeSwitches.delete('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC');
 const claudeSignIn = new Set([...claudeSignInEnv, ...claudeManagedSettingsEnv]);
 const piNames = new Set(['PI_CODING_AGENT_SESSION_DIR']);
 

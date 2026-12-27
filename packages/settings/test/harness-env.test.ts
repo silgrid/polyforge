@@ -172,6 +172,22 @@ test('names polyforge or the sign-in sets, bad names and bad values are refused'
   assert.ok('claude' in service.write({ action: 'set', harness: 'claude', name: 'V0', value: 'changed', version }));
 });
 
+test('the switch for nonessential traffic is the owner\'s to set, though every Claude step carries it', { timeout: 30_000 }, async t => {
+  const fx = await isolated(t);
+  const service = createHarnessEnv({ state: fx.state });
+  const name = 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC';
+  let version = 'missing';
+  for (const value of ['1', '0']) {
+    const next = service.write({ action: 'set', harness: 'claude', name, value, version });
+    assert.ok('claude' in next);
+    assert.deepEqual(next.claude.rows, [{ name, value }]);
+    version = next.claude.version;
+  }
+  const next = service.write({ action: 'delete', harness: 'claude', name, version });
+  assert.ok('claude' in next);
+  assert.deepEqual(next.claude.rows, []);
+});
+
 test('a read carries the value of a plain variable, never of one whose name looks like a secret nor of a managed one', { timeout: 30_000 }, async t => {
   const fx = await isolated(t);
   await mkdir(fx.claudeDir, { recursive: true });
