@@ -156,6 +156,8 @@ for shname in "${shells[@]}"; do
   check 'C8e 408 x2 is retried: exit 0' '[ $rc = 0 ] && [ "$(sha "$d/m4.bin")" = "$H20" ] && [ "$(grep -c "\"status\":408" "$log")" = 2 ]'
   run "$sh" "$S1" "$H1" "$d/m5.bin" "$O/status=429:2,n=$tag/f1.bin"
   check 'C8f 429 x2 is retried: exit 0' '[ $rc = 0 ] && [ "$(sha "$d/m5.bin")" = "$H1" ] && [ "$(reqs)" = 3 ]'
+  run "timeout 15 $sh" "$S20" "$H20" "$d/m6.bin" "$O/rate=100000,refuse=0/f20.bin"
+  check 'C8g one segment refused while the others are still on their way: exit 5 at once' '[ $rc = 5 ] && [ "$last" = download-http-status ] && ! curls_left'
 
   echo '-- C9 size mismatch'
   run "$sh" $((S20 + 1)) "$H20" "$d/z.bin" "$O/-/f20.bin"

@@ -161,8 +161,9 @@ sf_pass() {
         sf_r=$(cat "$sf_run/$sf_i.rc"); [ "$sf_r" = ok ] || [ -n "$sf_bad" ] || sf_bad=$sf_r
       else sf_left=$((sf_left + 1)); fi
     done
-    [ -n "$sf_bad" ] && [ "$sf_left" -gt 0 ] && : > "$sf_run/abort"
     [ "$sf_left" -eq 0 ] && break
+    # An aborted worker leaves no .rc behind: the wait below ends them.
+    [ -n "$sf_bad" ] && { : > "$sf_run/abort"; break; }
     sf_progress "$sf_sum" 0
     sleep 1
   done
