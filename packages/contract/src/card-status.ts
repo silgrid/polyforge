@@ -36,6 +36,8 @@ export const displayStatusReads: Readonly<Record<WorkItemDisplayStatus, readonly
   queued: ['ready'], ready: ['ready'], parked: ['parked', 'running', 'paused'], start_failed: ['ready', 'running', 'needs_owner'], wrapping: ['wrapping'], draft: ['draft'],
   done: ['done'], canceled: ['canceled'], failed: ['failed'],
 };
+/** Who of a ticket waits for its account's allowance, a step or `butler`, and when the host has it go on (ISO). */
+export type QuotaWait = { step: string; until: string };
 /** Facts the host knows about one ticket; absent fields mean the host has no such record. */
 export type LocalRunFacts = {
   wi: string; project: string; slug?: string;
@@ -47,6 +49,7 @@ export type LocalRunFacts = {
   parkWhy?: string; unmappedReason?: string; failWhy?: string; reworkWhy?: string; finishReason?: string; step?: string;
   /** A test command of its step waits for the host's exclusive one. */
   gated?: boolean;
+  quota?: QuotaWait;
   /** The ticket butler's process state on this host, with why it is down. */
   butler?: { state: string; reason?: string };
 };
@@ -96,7 +99,7 @@ export type CardStatusFacts = {
 };
 /** What 「重试」 on a card does: submit the ticket again, or restart its butler. */
 export type CardRetry = 'submit' | 'butler';
-export type CardState = { status: CardStatusValue; group: CardGroupValue; reason?: string; retry?: CardRetry };
+export type CardState = { status: CardStatusValue; group: CardGroupValue; reason?: string; retry?: CardRetry; quota?: QuotaWait };
 export type Blocker = { slug: string; status: string };
 const ended: Record<string, string> = { failed: '已失败', canceled: '已取消' };
 /** What a ticket waits for: the predecessors not done, apart those that ended and will not be. */
@@ -149,7 +152,7 @@ export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined 
     if (run.status === 'active' && (run.butler?.state === 'starting' || run.butler?.state === 'restarting')) {
       return { status: 'butler_starting', group: 'running' };
     }
-    if (run.status === 'active') return { status: 'running', group: 'running', ...(run.gated ? { reason: '等全套门禁跑完' } : {}) };
+    if (run.status === 'active') return { status: 'running', group: 'running', ...(run.gated ? { reason: '等全套门禁跑完' } : {}), ...(run.quota ? { quota: run.quota } : {}) };
   }
   if (facts.manualState === 'executing') return { status: 'running', group: 'running' };
   if (facts.manualState === 'paused') return { status: 'paused', group: 'running' };

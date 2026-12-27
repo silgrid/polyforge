@@ -34,6 +34,8 @@ export interface GuardOptions {
   slots: Slots;
   stepTimeoutMs: number;
   deadlineCause?(session: string, budgetMs: number): string | undefined;
+  /** How long the session has waited for its account's allowance in all: no step's budget counts it. */
+  heldMs?(session: string): number;
   stop(wi: string, session: string, cause?: string): Promise<void>;
   /** The hub queue deduplicates by ticket and ledgerSeq, including completed writes. */
   pendingwrites: { enqueue(comment: DecisionComment): Promise<void> };
@@ -396,10 +398,17 @@ export class Guard {
   #watch(run: Run, ms: number) {
     const { wi, session } = run;
     let verdict: LedgerEntry['change'] | undefined;
+    const heldMs = () => this.#options.heldMs?.(session!) ?? 0;
+    let counted = heldMs();
     const arm = (delay: number) => {
       const timer = setTimeout(() => {
         void this.#turn(wi, async () => {
           if (this.#timers.get(wi) !== timer) return;
+          const waited = heldMs() - counted;
+          if (!verdict && waited > 0) {
+            counted += waited;
+            return arm(waited);
+          }
           // Stopping clears the live supervision snapshot, including on a retry.
           if (!verdict) {
             const cause = this.#options.deadlineCause?.(session!, ms);

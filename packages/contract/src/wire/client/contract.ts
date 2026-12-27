@@ -4,7 +4,7 @@ import type {
   ToolArgs, ToolDiff, Workspace, WorkspaceBrowse, WorkspaceFolder, WorkspaceFolderDeleted, WorkspaceIndex,
 } from '../../index.ts';
 import { harnessFacts, type CandidateHarness } from '../../candidate.ts';
-import type { CardGroupValue, CardRetry, CardStatusValue, WorkItemDisplayStatus } from '../../card-status.ts';
+import type { CardGroupValue, CardRetry, CardStatusValue, QuotaWait, WorkItemDisplayStatus } from '../../card-status.ts';
 import type { ReviewVerdict, TicketBrief } from './jobs-wire.ts';
 
 export type Harness = CandidateHarness;
@@ -180,6 +180,8 @@ export type CardRow = {
   key: string; wi?: string; taskId?: string; profile: string; workspace: string; project: string;
   slug?: string; goal?: string; status: CardStatusValue; group: CardGroupValue;
   reason?: string; retry?: CardRetry; waiting?: 'taking' | 'waiting'; step?: string; model?: string; context?: ContextUsage;
+  /** A running ticket that waits for an account's allowance. */
+  quota?: QuotaWait;
 } & QueueCardFacts;
 /** What a card of the 队列 group also carries. */
 export type QueueCardFacts = {
@@ -233,10 +235,13 @@ export type JobDetail = {
 };
 /**
  * Where a run's members get their letters: each step's mailbox id and its ticket butler's. `woken`: the steps a letter
- * woke outside their round, `live` while at work.
+ * woke outside their round, `live` while at work. `quota`: the live steps, and the ticket butler as `butler`, that wait
+ * for an account's allowance or did — `until` (ISO) when the host has one go on, only while it waits; `heldMs` how long
+ * a step has waited in all, which its time and budget leave out.
  */
 export type RunMembers = {
   agents: Record<string, string>; butler: string; woken: Record<string, { session: string; live: boolean; model?: string }>;
+  quota?: Record<string, { until?: string; heldMs: number }>;
 };
 export type JobCandidate = { harness: Harness; model: string; effort?: string };
 /** One step of `pf override <wi>`: the overlay aspects and what its next dispatch takes. */

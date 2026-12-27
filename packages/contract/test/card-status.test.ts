@@ -33,6 +33,17 @@ test('each status table row yields its status, group and reason', () => {
   ];
   for (const [facts, expected] of cases) assert.deepEqual(deriveCardStatus(facts), expected, JSON.stringify(facts));
 });
+test('a ticket that waits for an allowance is running and says until when; one that is not running does not', () => {
+  const quota = { step: 'build', until: '2026-12-27T16:05:00.000Z' };
+  assert.deepEqual(deriveCardStatus(W({ quota, butler: { state: 'running' } })), { status: 'running', group: 'running', quota });
+  for (const facts of [W({ quota, status: 'needs_owner', awaiting: 'owner', ownerPaused: true }), W({ quota }, { hasQuestion: true }),
+    W({ quota, status: 'done', awaiting: null })]) {
+    const state = deriveCardStatus(facts)!;
+    assert.notEqual(state.status, 'running');
+    assert.equal(state.quota, undefined, state.status);
+  }
+  assert.deepEqual(deriveWorkItemState(W({ quota })), { status: 'running' });
+});
 test('the three butler statuses have their words and groups, and a filter by one reads the tickets that can hold it', () => {
   const row = (value: string) => cardStatuses.find(status => status.value === value);
   assert.deepEqual([row('stuck'), row('butler_down'), row('butler_starting')], [{ value: 'stuck', label: '停票等你', group: 'waiting' },

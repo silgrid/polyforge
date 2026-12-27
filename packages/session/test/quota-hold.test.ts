@@ -5,7 +5,7 @@ import { test, type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createClaudeAdapter, createPiAdapter, sessions, type Adapter, type RuntimeInput } from '@polyforge/session/service';
 import { markTurn } from '../src/adapters/types.ts';
-import { claudeAccounts } from '../../../test/fixtures/claude-accounts.mts';
+import { claudeAccounts, handClock } from '../../../test/fixtures/claude-accounts.mts';
 import { later } from '../../../test/fixtures/teardown.ts';
 
 const T = { timeout: 60_000 };
@@ -14,18 +14,9 @@ const goOn = '订阅额度恢复了，从停下的地方接着做；已经做完
 const [asDefault, asB] = ['login of default', 'login of B'];
 type Kind = 'step' | 'butler' | 'chat';
 
-/** A host whose hours-long timers the test fires itself, and whose clock it moves on. */
 function host(t: TestContext) {
   const h = claudeAccounts(t);
-  const realTimer = globalThis.setTimeout, realNow = Date.now;
-  const long: { ms: number; fire(): void }[] = [];
-  let ahead = 0;
-  t.mock.method(Date, 'now', () => realNow() + ahead);
-  t.mock.method(globalThis, 'setTimeout', ((run: (...args: unknown[]) => void, ms = 0, ...rest: unknown[]) => {
-    if (ms < 20 * 60_000) return realTimer(run, ms, ...rest);
-    long.push({ ms, fire: () => run(...rest) });
-    return realTimer(() => {}, 0);
-  }) as never);
+  const clock = handClock(t);
   const events: { kind: string; until?: string; cause?: string }[] = [];
   const service = sessions({
     state: h.state, workspace: h.workspace, limits: { stallWindowMs: -1, stepTimeoutMs: 0 },
@@ -37,7 +28,7 @@ function host(t: TestContext) {
   later(t, () => Promise.all([...service.hosts.keys()].map(id => service.close(id))));
   const reset = Math.ceil(Date.now() / 1000) * 1000 + 3_600_000;
   return {
-    ...h, service, events, reset,
+    ...h, ...clock, service, events, reset,
     async open(kind: Kind) {
       const { id } = await service.start(user, { harness: 'claude', cwd: h.workspace,
         ...(kind === 'step' && { profile: { kind: 'step' as const, env: {} } }),
@@ -52,9 +43,6 @@ function host(t: TestContext) {
       return turn;
     },
     held: (id: string, until = reset + 60_000) => h.until('the wait', () => service.quotaUntil(id) === until && !service.hosts.get(id)!.held),
-    /** The timer of the wait in force. */
-    timer: () => long.at(-1)!,
-    pass(ms: number) { ahead += ms; },
     waits: () => events.filter(event => event.kind === 'step.quota_wait').map(event => event.until),
     ended: () => events.filter(event => event.kind === 'step.ended').map(event => event.cause),
   };
@@ -70,11 +58,9 @@ test('a step held at its limit goes on once in its session', T, async t => {
   await h.held(id);
   assert.equal(turn.over, undefined);
   assert.deepEqual(h.ended(), []);
-  assert.ok(Math.abs(h.timer().ms - 3_660_000) < 30_000, String(h.timer().ms));
   h.lift();
-  const timer = h.timer();
-  timer.fire();
-  timer.fire();
+  h.fire(h.reset + 60_000);
+  h.fire(h.reset + 60_000);
   await turn.done;
   assert.equal(turn.over, 'done');
   await h.until('the end', () => h.ended().length === 1);
@@ -93,7 +79,7 @@ test("a held butler's turn does not fail", T, async t => {
   await h.held(id);
   assert.equal(turn.over, undefined);
   h.lift();
-  h.timer().fire();
+  h.fire(h.reset + 60_000);
   await turn.done;
   assert.equal(turn.over, 'done');
   assert.deepEqual(h.prompts(), [['wake', asDefault], [goOn, asDefault]]);
@@ -104,7 +90,7 @@ test("a held butler's turn does not fail", T, async t => {
   h.service.endQuotaWait(id);
   await parked.done;
   assert.equal(parked.over, 'done');
-  h.timer().fire();
+  h.fire(h.reset + 61_000);
   await delay(200);
   assert.equal(h.prompts().length, 3);
 });
@@ -147,7 +133,7 @@ test('a stopped session does not go on', T, async t => {
   assert.equal(turn.over, 'Session stopped.');
   assert.equal(h.service.quotaUntil(id), undefined);
   h.lift();
-  h.timer().fire();
+  h.fire(h.reset + 60_000);
   await delay(200);
   assert.deepEqual(h.prompts(), [['brief', asDefault]]);
   assert.deepEqual(h.ended(), []);
@@ -163,7 +149,7 @@ test('a refusal after the reset waits for the new reset', T, async t => {
   const next = h.reset + 86_400_000;
   h.limit(asDefault, next);
   h.pass(3_700_000);
-  h.timer().fire();
+  h.fire(h.reset + 60_000);
   await h.held(id, next + 60_000);
   assert.equal(turn.over, undefined);
   assert.deepEqual(h.waits(), [iso(h.reset + 60_000), undefined, iso(next + 60_000)]);
@@ -179,7 +165,7 @@ test('a refusal that names no new reset ends the step', T, async t => {
   const turn = h.turn(id, 'brief');
   await h.held(id);
   h.pass(3_700_000);
-  h.timer().fire();
+  h.fire(h.reset + 60_000);
   await turn.done;
   assert.match(turn.over!, /5-hour limit/);
   await h.until('the end', () => h.ended().length === 1);
@@ -252,10 +238,10 @@ test('the account never changes by itself', T, async t => {
   assert.equal(h.prompts().length, 1);
   const next = h.reset + 86_400_000;
   h.limit(asDefault, next);
-  h.timer().fire();
+  h.fire(h.reset + 60_000);
   await h.held(id, next + 60_000);
   h.lift();
-  h.timer().fire();
+  h.fire(next + 60_000);
   await turn.done;
   assert.deepEqual([...new Set(h.rows().map(row => row.signIn))], [asDefault]);
 });

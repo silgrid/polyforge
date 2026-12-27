@@ -1,4 +1,4 @@
-import type { CandidateHarness, LaneStep, Principal } from '@polyforge/contract';
+import type { CandidateHarness, LaneStep, Principal, QuotaWait } from '@polyforge/contract';
 import { auditEnabled, frozenLane, heads } from './snapshot.ts';
 export { auditEnabled, heads, type Repo, type Snapshot } from './snapshot.ts';
 import { stepServices, activeStep, type StepServices } from './step.ts';
@@ -34,6 +34,7 @@ export type ToolOptions = StartOptions & ProjectServices & {
   progress?(run: Run, draftReason?: string): Promise<void> | void;
   canReclaim?(wi: string): Promise<boolean>;
   inject?(run: Run, step: string): Promise<string>;
+  quota?(run: Run): QuotaWait | undefined;
 };
 type Ticket = { wi: string };
 export type ToolInputs = {
@@ -120,7 +121,7 @@ export function runTools(options: ToolOptions) {
     '/run/show': async ({ wi }: Ticket) => {
       const { lane, ...run } = guard.get(wi);
       const last = handoffs(dir(wi)).at(-1);
-      const show = { ...run, lane: lane.header.lane, heads: await heads(present(guard.get(wi))),
+      const show = { ...run, lane: lane.header.lane, quota: options.quota?.(guard.get(wi)), heads: await heads(present(guard.get(wi))),
         handoff: last && { ...last, body: last.body.slice(0, 2000) },
         evidence: evidence(dir(wi)).slice(-10).map(({ id, label, exit }) => ({ id, label, exit })),
         questions: [...await options.questions?.(wi) ?? []] };

@@ -403,3 +403,27 @@ test('guard onChange sees commit, replay and discard, and a throwing listener ne
   assert.ok(replayed.includes('w:3'), JSON.stringify(replayed));
   await fresh.close();
 });
+
+test("a step's budget leaves out what it waited for its allowance", async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const stopped: string[] = [];
+  let held = 700;
+  const { g, events } = await fixture(t, { heldMs: () => held, stop: async (_, session) => { stopped.push(session); } });
+  const steps = [{ id: 'build', run: 'session', budget: '2s' }];
+  await g.open('w', { ...lane, header: { ...lane.header, steps } }, {});
+  await g.apply('w', { kind: 'step.started', session: 's', step: 'build' });
+  // It works for 500 ms, waits until 10 s, and has 1.5 s of work left.
+  for (let at = 500; at < 10_000; at += 500) { t.mock.timers.tick(500); held += at > 500 ? 500 : 0; await tick(); }
+  t.mock.timers.tick(500);
+  held += 500;
+  await tick();
+  t.mock.timers.tick(1000);
+  await tick();
+  assert.deepEqual(stopped, []);
+  assert.equal(g.get('w').session, 's');
+  t.mock.timers.tick(500);
+  await tick();
+  assert.deepEqual(stopped, ['s']);
+  assert.equal(events.at(-1), 'step.overtime');
+  await g.close();
+});

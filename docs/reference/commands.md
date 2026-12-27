@@ -195,6 +195,9 @@ Host operation readiness probes are separate from the doctor verdict.
 local user. A step or task agent cannot direct a run. `pf submit` has the host
 claim the ticket; submission alone does not mean a step has started.
 Use `pf run show <wi>` to see the current step, round and outstanding work.
+`quota` (`{step, until}`) is there while a step, or the ticket butler as
+`butler`, waits for its subscription allowance: `until` is when the host has it
+go on by itself, in the same session.
 The station returns JSON for these tools.
 
 | Invocation | Action |

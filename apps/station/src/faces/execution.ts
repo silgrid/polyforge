@@ -29,7 +29,7 @@ export function executionPages(services: StationServices, { lanes, custom, settl
       // host's generic failure.
       const run = runOf(hub, call.params.wi);
       if (run.lane.project !== project) throw new HttpError(404, 'Unknown run');
-      const members: RunMembers = hub.guard.members(run.wi);
+      const members: RunMembers = { ...hub.guard.members(run.wi), quota: hub.quotaOf?.(run) };
       json(call.res, 200, { run, ledger: hub.guard.ledger(run.wi), members });
     },
   };

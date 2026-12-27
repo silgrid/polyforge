@@ -424,6 +424,9 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       return;
     }
     ensureTicket(project, run.wi);
+    // A parked ticket's butler leaves as its turn ends, so a turn that waits for an allowance ends now.
+    const butler = run.status === 'needs_owner' && rowFor(project, run.wi)?.view().sessionId;
+    if (butler) sessions.endQuotaWait(butler);
   }
   async function ensure(project: string, cwd: string, config: Partial<ProjectSettings>) {
     unread.delete(project);

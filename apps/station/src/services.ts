@@ -31,6 +31,7 @@ export interface Connected {
   tools: ReturnType<typeof runTools>;
   activityRows(): import('@polyforge/contract/host').api.MachineLiveJob[];
   cardFacts?(): Promise<import('@polyforge/contract').LocalCardFacts>;
+  quotaOf?(run: Run): import('@polyforge/contract').RunMembers['quota'];
   retryClaimed?(wi: string): unknown;
   parkOf?(run: Run): 'parked' | 'paused' | undefined;
   answerWaiting?(wi: string, text: string): Promise<{ id: string } | undefined>;
@@ -110,7 +111,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     }
     const butler = connection.projects.rowFor(run.lane.project, run.wi)?.view().sessionId;
     return connection.tools.undelivered(id) || [...waking].some(key => key.startsWith(`${found.profile}\0${run.wi}\0`)) ||
-      [...memberSessions(connection, run), butler].some(other => other && other !== id && service.hosts.get(other)?.status().running) ||
+      [...memberSessions(connection, run), butler].some(other => other && other !== id && (service.hosts.get(other)?.status().running || service.quotaUntil(other))) ||
       memberMail(connection, run).length > 0;
   }
   function sessionLimits(id: string): TurnLimits {
@@ -156,7 +157,13 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       const id = topic.slice('session/'.length);
       if (kind === 'session.row') {
         mailbox.sessionRow(id, data);
-        if (data.type === 'agent_settled' || data.type === 'prompt_done') recheckForSession(id);
+        // The service judges the turn after it told of its end: one that waits for its allowance is not over.
+        if (data.type === 'agent_settled' || data.type === 'prompt_done') queueMicrotask(() => recheckForSession(id));
+        return;
+      }
+      const { butler } = service.store.sessions.get(id) ?? {};
+      if (butler) {
+        bus.publish(topics.run(butler.cell, butler.wi), kind, { ...data, wi: butler.wi });
         return;
       }
       const located = viewOf(id);
@@ -456,7 +463,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
             ? await service.admit({ id, text, sendId: message.id, source, mode: 'steer' })
             : await service.deliver(owner, { id, text, sendId: message.id, source: formal ? 'user' : source });
           if (result === 'queued') return { outcome: 'accepted', queued: true };
-          if ('accepted' in result) return result.accepted ? { outcome: 'accepted' } : later(result.reason);
+          if ('accepted' in result) return result.accepted ? { outcome: 'accepted' } : { outcome: 'deferred', reason: result.reason };
           if (result.outcome === 'accepted') return { outcome: 'accepted', queued: true };
           return { outcome: result.outcome === 'deferred' || transientMail(new Error(result.reason)) ? 'deferred' : 'failed', reason: result.reason };
         } catch (error) {

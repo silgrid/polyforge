@@ -30,6 +30,12 @@ test('a step whose test command waits for the whole gate says so on its running 
   const facts = localRunFacts(h.run, h.ledger, { claimed: true, projectMapped: true, gated: true });
   assert.deepEqual(deriveCardStatus({ run: facts }), { status: 'running', group: 'running', reason: '等全套门禁跑完' });
 });
+test('a step or butler that waits for its allowance keeps its card running, with when it goes on; the owner\'s pause drops it', () => {
+  const quota = { step: 'butler', until: '2026-12-27T16:05:00.000Z' };
+  const card = ({ run, ledger }: ReturnType<typeof history>) => deriveCardStatus({ run: localRunFacts(run, ledger, { claimed: true, projectMapped: true, quota }) });
+  assert.deepEqual([card(history(started())), card(history(started(), ended(), parked('owner 暂停')))],
+    [{ status: 'running', group: 'running', quota }, { status: 'paused', group: 'running' }]);
+});
 test('a manual pause, rework exhaustion, an old accept and executing runs map from the ledger', () => {
   assert.deepEqual([state(history(started(), ended(), parked('owner 暂停'))),
     state(history(started(), ended(), { kind: 'decision', action: 'rework', target: 'build', why: '测试没过' })),

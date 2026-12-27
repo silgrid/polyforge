@@ -254,7 +254,11 @@ merge from a green-looking paragraph.
 ## Butler decisions
 
 `pf run start <wi>` claims and snapshots. Read `pf run show <wi>` for the
-current step and round, settings, recent results and open questions.
+current step and round, settings, recent results and open questions. A step or
+ticket butler whose Claude subscription allowance is used up keeps its turn: a
+minute after the reset the host tells the same session to go on, on the account
+in use then, and `quota` says until when. The wait counts against no budget and
+adds nothing to the ledger; pausing, stopping or canceling the ticket ends it.
 `pf agent start --role step <wi> <step> [--context TEXT] [--resume] [--harness H --model M [--effort E]]` starts or
 promotes a step session asynchronously: an awake step is promoted in the same session (an
 explicit model replaces it), `--resume` continues its previous session (a step

@@ -142,6 +142,12 @@ test('cards and watch carry the running step, in-flight model and context usage'
   assert.deepEqual(workflowSteps(detail), [{ name: 'build', status: 'in_progress' }, { name: 'test', status: 'pending' }, { name: 'merge', status: 'pending' }]);
 });
 
+test('a card carries who waits for an allowance and until when, or nothing of it', () => {
+  const quota = { step: 'build', until: '2026-12-27T16:05:00.000Z' };
+  assert.deepEqual(jobList({ cards: [card('lab', { quota })], failures: [] }).cards, [card('lab', { quota })]);
+  assert.deepEqual(jobList({ cards: [card('lab', { quota: { step: 'build' } })], failures: [] }).cards, [card('lab')]);
+});
+
 test('cards keep the queued waiting marker and drop an unknown one', () => {
   for (const waiting of ['taking', 'waiting'] as const) {
     assert.deepEqual(jobList({ cards: [{ ...card('lab'), status: 'queued', group: 'queue', waiting }], failures: [] }).cards,
