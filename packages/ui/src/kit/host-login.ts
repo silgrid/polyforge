@@ -69,6 +69,13 @@ type Deps = {
   now(): number;
 };
 
+const renewals = new Set<() => void>();
+/** `listener` runs each time the page has a login again: what a lost one refused can be read now. */
+export function onLoginRenewed(listener: () => void) {
+  renewals.add(listener);
+  return () => { renewals.delete(listener); };
+}
+
 type SignInAgain = (options: { reload: false }) => Promise<unknown>;
 type Reauth = () => Promise<boolean>;
 
@@ -95,21 +102,22 @@ export function loginRenewal({ app, signIn, now }: Deps): LoginRenewal {
       else wait.resolve();
     }
   };
-  const renewed = () => {
+  const signedIn = () => {
     renewedAt = now();
+    for (const listener of renewals) listener();
+  };
+  const renewed = () => {
     appFailure = undefined;
     show({ declined: false });
     settle();
+    signedIn();
   };
 
   /** The Mac app (signInAgain without reloading) or a phone app's shell (reauth, Android and iPhone alike); a failure is kept for appRetryMs. */
   async function viaApp(signInAgain: () => Promise<unknown>, failed: (result: unknown) => string) {
     let result: unknown;
     try { result = await signInAgain(); } catch (error) { result = { ok: false, message: errorText(error) }; }
-    if (result === true || record(result).ok === true) {
-      renewedAt = now();
-      return;
-    }
+    if (result === true || record(result).ok === true) return signedIn();
     appFailure = { at: now(), message: failed(result) };
     throw new Error(appFailure.message);
   }

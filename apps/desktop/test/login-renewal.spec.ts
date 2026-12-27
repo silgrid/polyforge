@@ -230,3 +230,27 @@ test('a rotated host key: the Mac app\'s sign-in is refused, the pane says so cl
   await expect(prompt(page)).toHaveCount(0);
   await expect(page.getByLabel('主机密钥')).toHaveCount(0);
 });
+
+test('a running session refused for the lost login has its live output back soon after the later sign-in', async ({ page, request }) => {
+  await signIn(page);
+  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Pi 历史' }).click();
+  const session = page.getByRole('main');
+  await session.getByRole('textbox', { name: '消息', exact: true }).fill('继续');
+  await session.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(page.locator('[data-streaming]')).toBeVisible();
+  await page.context().clearCookies();
+  expect((await request.post('/__fixture/drop', { data: { id: 'seed-pi' } })).ok()).toBe(true);
+  await expect(prompt(page)).toBeVisible();
+  await prompt(page).getByRole('button', { name: '稍后', exact: true }).click();
+  const refusal = page.locator('.session-notice').filter({ hasText: '登录已过期' });
+  await expect(refusal).toBeVisible();
+  // The connection bar may lie over the notice's button: the stream is down too.
+  await page.getByRole('button', { name: '重新登录' }).dispatchEvent('click');
+  await prompt(page).getByLabel('主机密钥').fill('fixture-secret');
+  await prompt(page).getByRole('button', { name: '登录', exact: true }).click();
+  await expect(prompt(page)).toHaveCount(0);
+  await expect(page.getByText(/实时事件已连接/)).toHaveCount(1, { timeout: 5_000 });
+  await expect(refusal).toHaveCount(0);
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
+  await expect(page.getByText('流式回答完成', { exact: true })).toHaveCount(1);
+});

@@ -393,3 +393,34 @@ test('an 排队 cut off by a closed page while it went as the next message goes 
   await expect(copies(again, '完了再总结')).toHaveCount(1);
   await expect(again.getByText(/未送达/)).toHaveCount(0);
 });
+
+// The network goes while the event stream still stands, as before its watchdog notices: only new requests fail.
+for (const [button, text, how] of [['发送', '断网时发的消息', 'prompt'], ['引导', '断网时发的引导', 'steer']] as const) {
+  test(`offline before the event stream is known lost, a message sent by ${button} waits without spinning, then goes by itself, once`, async ({ page, request, context }) => {
+    await open(page, /^Claude 历史/, 'Claude 历史回答');
+    await composer(page).fill('先跑一轮');
+    await page.getByRole('button', { name: '发送', exact: true }).click();
+    await expect(state(page)).toHaveText('运行中');
+    if (how === 'prompt') {
+      await release(request);
+      await expect(state(page)).toHaveText('空闲');
+    }
+    let reads = 0;
+    page.on('request', sent => { if (sent.url().endsWith('/api/agent/seed-claude/lease')) reads++; });
+    // The first message is one of them.
+    const arrived = async () => ((await (await request.get('/__fixture/trace')).json()) as { type?: string }[])
+      .filter(entry => entry.type === 'prompt').length;
+    await context.setOffline(true);
+    await composer(page).fill(text);
+    await page.getByRole('button', { name: button, exact: true }).click();
+    await page.waitForTimeout(3_000);
+    expect(reads).toBeLessThan(10);
+    await expect(row(page, text)).toHaveAttribute('data-state', 'held');
+    await context.setOffline(false);
+    await expect.poll(arrived, { timeout: 10_000 }).toBe(2);
+    await page.waitForTimeout(3_000);
+    expect(await arrived()).toBe(2);
+    await expect(copies(page, text).or(row(page, text))).toHaveCount(1);
+    await expect(page.getByText(/未送达|发送结果未知/)).toHaveCount(0);
+  });
+}

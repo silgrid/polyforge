@@ -9,7 +9,7 @@ import { connectionLink } from '../kit/connection-status.ts';
 import type { ConnectionLink } from '../kit/connection-status.ts';
 import { randomUuid } from '@polyforge/contract';
 import { usePullRefresh, usePullUpRefresh } from '../kit/pull-refresh.ts';
-import { connectionLost } from '../kit/host-login.ts';
+import { connectionLost, onLoginRenewed } from '../kit/host-login.ts';
 import { checkAttachmentLimits, prepareAttachments } from './SessionAttachments.tsx';
 import type { ComposerAttachment } from './SessionAttachments.tsx';
 import { useFileLinks } from '../kit/FileLinks.tsx';
@@ -1118,6 +1118,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
      */
     async function flush() {
       if (closed || opening || flushing || streamFailed || retryInFlight || unavailable || !leased) return;
+      // Its request could not go either; it runs again once the connection is back (subscribeConnection below).
+      if (connectionSnapshot().sources.includes('request')) return;
       if (retryWaiting.current && Date.now() < retryAt.current) return;
       retryWaiting.current = false;
       const entry = nextToSend(outbox.list(id));
@@ -1241,6 +1243,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       if (historyStale && !streamFailed && !retryInFlight) void readHistory();
       void flush();
     });
+    const unsubscribeLogin = onLoginRenewed(() => { if (refusal) void sync(); });
     const opened = sync();
     void readHistory().then(async () => {
       const value = await opened;
@@ -1331,6 +1334,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       window.removeEventListener('focus', onFocus);
       window.removeEventListener('online', onOnline);
       unsubscribeQueue();
+      unsubscribeLogin();
       unsubscribe();
       api.current = null;
       if (watcher) {
