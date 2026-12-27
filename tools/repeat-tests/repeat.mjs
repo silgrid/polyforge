@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // repeat.mjs BASE: runs the tests the change BASE..HEAD adds or edits (select.mjs), and only those, over and over on a
 // busy machine, so a test that passes most of the time is red in the work item that wrote it. Every test runs once
-// first, within its own 10-minute cap (installing, compiling and building the page aside); that time counts towards
+// first, in a round capped at 10 minutes (installing, compiling and building the page aside); that time counts towards
 // the 120 seconds of running tests, and the time left tops every test up to 10 runs and takes it on towards 50. A
 // first round that uses the 120 seconds leaves no repeat rounds. It then says how often each one ran. One red run
 // stops it, exit 1, that run's whole output printed. A test that finishes no run is red too, listed by name after the
@@ -219,16 +219,23 @@ export async function repeat({ root, base, seconds = 120, once = 600, least = 10
       { times: least - 1, cap: seconds, own: false },
       { times: most - least, cap: seconds, own: false },
     ];
+    const missing = () => chosen.flatMap(({ path, tests }) => tests
+      .filter(t => {
+        const prefix = `${path}:${t.line} `;
+        return ![...counts].some(([name, runs]) => name.startsWith(prefix) && runs > 0);
+      })
+      .map(t => key(path, t)));
     for (const { times, cap, own } of phases) {
       if (times <= 0 || red !== undefined) continue;
-      if (!own && used >= seconds) continue;
+      if (!own && (used >= seconds || missing().length > 0)) continue;
       const began = used;
       for (let i = 0; i < all.length && red === undefined; i++) {
         const left = own ? cap - (used - began) : cap - used;
         if (left <= 0) break;
-        const share = left / (all.length - i);
+        // the first round hands each kind the whole remaining cap so a slow test beside others finishes its run
+        const share = own ? left : left / (all.length - i);
         // a share this small would go into starting the runner
-        if (share < cap / 24) continue;
+        if (!own && share < cap / 24) continue;
         const done = await all[i](times, share);
         used += done.used;
         red = done.red;
