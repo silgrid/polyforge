@@ -27,3 +27,24 @@ test('station assembles a local directory without a Hub connection', async t => 
   const resolved = station.directory.resolve(owner, `agent:${session.id.slice(0, 8)}@localhost`);
   assert.equal(resolved.kind, 'unique');
 });
+
+test('a list of sessions asks once for each directory', async t => {
+  const state = await mkdtemp(join(tmpdir(), 'station-directory-'));
+  t.after(() => rm(state, { recursive: true, force: true }));
+  const adapter: Adapter = { available: async () => true, start: async () => assert.fail('nothing starts') };
+  const asked: string[] = [];
+  const workspaces = {
+    of: (cwd: string) => { asked.push('of'); return cwd; },
+    deletedAt: () => { asked.push('deleted'); return undefined; },
+    disabledAt: () => { asked.push('disabled'); return false; },
+    protectedPath: () => false,
+  };
+  const station = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter }, workspaces } as unknown as Parameters<typeof stationServices>[0]);
+  for (let i = 0; i < 3; i++) station.sessions.store.create('pi', state);
+  asked.length = 0;
+  assert.deepEqual(station.directory.list(owner).map(member => member.workspace), [state, state, state]);
+  assert.deepEqual(asked.sort(), ['deleted', 'disabled', 'of']);
+  asked.length = 0;
+  assert.deepEqual(station.sessions.rows(owner).sessions.map(row => row.workspace), [state, state, state]);
+  assert.deepEqual(asked.sort(), ['deleted', 'of']);
+});

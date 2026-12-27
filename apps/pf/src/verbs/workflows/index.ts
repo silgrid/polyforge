@@ -9,7 +9,7 @@ import { readHostFacts } from '@polyforge/execution';
 
 async function rootsOf(cli: CliContext, verb: string) {
   const roots = await cli.laneRoots();
-  if (!roots) throw new Error(`${verb}: no lane set — the station does not answer or names no workflows dir; start the station (the host's service manager runs it)`);
+  if (!roots) throw new Error(`${verb}: no lane set — the station does not answer or names no workflows dir; start the station (open the Polyforge app and connect to this host)`);
   return roots;
 }
 
@@ -80,7 +80,7 @@ export const workflowsVerb: Verb = {
     const { reachable, laneRoots } = await readHostFacts(cli);
     if (!laneRoots) {
       const reason = reachable ? 'the daemon reports no workflows dir' :
-        "the daemon is not reachable, so its installed workflows dir is unknown; start the station (the host's service manager runs it)";
+        "the daemon is not reachable, so its installed workflows dir is unknown; start the station (open the Polyforge app and connect to this host)";
       return emit({ format: LANE_FORMAT, lanes: [], daemon_reachable: reachable, reason });
     }
     const rows = await inspectLanes(laneRoots);

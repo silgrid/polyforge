@@ -41,8 +41,12 @@ export function useMentionSearch(sessionId: string, query: string | undefined) {
       if (signal.aborted) return;
       const answer = body as unknown as AihubAgents;
       const found = aihubMentions(answer).filter(row => word === q || mentionMatches(row, q));
-      setOthers(current => ({ query: q, rows: [...(after ? current.rows : []), ...found], next: answer.next_cursor,
-        loading: false, at: Date.now() }));
+      setOthers(current => {
+        // Two AIHubs may know one session.
+        const old = after ? current.rows : [];
+        return { query: q, rows: [...old, ...found.filter(row => !old.some(({ address }) => address === row.address))], next: answer.next_cursor,
+          loading: false, at: Date.now() };
+      });
     }, failure => {
       if (signal.aborted) return;
       setOthers(current => ({ ...(after ? current : { rows: [] }), query: q, error: errorText(failure), loading: false, at: Date.now() }));

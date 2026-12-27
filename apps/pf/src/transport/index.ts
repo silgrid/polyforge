@@ -88,7 +88,7 @@ export async function holdExclusive(socket: string, token: string, command: stri
 }
 
 function stationDownDetail(socket: string, reason: string): string {
-  return `the daemon does not answer (dial unix ${socket}: ${reason}): AIHub business goes through the daemon's Cell connection and never dials a Hub directly — start the station (the host's service manager runs it); pf doctor works without it`;
+  return `the daemon does not answer (dial unix ${socket}: ${reason}): AIHub business goes through the daemon's Cell connection and never dials a Hub directly — start the station (open the Polyforge app and connect to this host); pf doctor works without it`;
 }
 
 /** The AIHub client's HubTransport over the station socket (the /aihub proxy route); a dial failure is DAEMON-410. */

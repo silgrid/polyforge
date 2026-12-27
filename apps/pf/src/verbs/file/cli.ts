@@ -316,12 +316,14 @@ async function runShow(cli: CliContext, args: string[]): Promise<void> {
   });
 }
 
+const actions = 'create|edit|comment|show|dep|review|analysis|followup|note|release';
+
 /** The `pf file` verb: create, edit, comment, show, dep, review, analysis (the verb's own set has no flags: the tail goes to the action). */
 export const fileVerb: Verb = {
   usage: fileUsage,
   setup() {},
   async run(cli, _fs, args) {
-    if (args.length === 0) throw new Error('file: expected create|edit|comment|show|dep|review (see `pf help file`)');
+    if (args.length === 0) throw new Error(`file: expected ${actions} (see \`pf help file\`)`);
     const [sub, ...rest] = args as [string, ...string[]];
     switch (sub) {
       case 'create':
@@ -345,7 +347,7 @@ export const fileVerb: Verb = {
       case 'release':
         return runRelease(cli, rest);
       default:
-        throw new Error(`file: unknown action ${diagnosticString(sub)}`);
+        throw new Error(`file: unknown action ${diagnosticString(sub)} (expected ${actions})`);
     }
   },
 };

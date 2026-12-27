@@ -1,6 +1,6 @@
 ---
 name: polyforge
-description: "Harness intent-routing skill. Maps natural language to 17 routing verbs (file, queue, cancel, recall, remember, memory, submit, task, watch, answer, pause, wrap, override, ops, msg, workflow, fleet), the machine verbs doctor, version, help, extensions (`pf help extensions`) and follow-up ledger (`followup.md`); data-plane verbs go to AIHub, execution-plane ones to the daemon. Owner-directed code work on a repo (change / upgrade a library / fix a bug) is an execution intent: route it to an execution ticket (`pf file create --bundle <lane>` + `pf submit`); the daemon's claimed capsule does the work — the session agent never hand-executes (no git branch/commit/push/PR, no Edit/Write under .repo/; ask which ticket a change hangs on, else file one). Only when the owner says 不走工作流/你直接改: still a ticket, `pf submit --session`, done here. It never parses or executes a workflow, never touches the execution scene (routing it to a ticket is routing, not execution) and never saves state."
+description: "Harness intent-routing skill. Maps natural language to 18 routing verbs (file, queue, cancel, recall, remember, memory, submit, task, watch, answer, pause, resume, wrap, override, ops, msg, workflow, fleet), the machine verbs doctor, version, help, extensions (`pf help extensions`) and follow-up ledger (`followup.md`); data-plane verbs go to AIHub, execution-plane ones to the daemon. Owner-directed code work on a repo (change / upgrade a library / fix a bug) is an execution intent: route it to an execution ticket (`pf file create --bundle <lane>` + `pf submit`); the daemon's claimed capsule does the work — the session agent never hand-executes (no git branch/commit/push/PR, no Edit/Write under .repo/; ask which ticket a change hangs on, else file one). Only when the owner says 不走工作流/你直接改: still a ticket, `pf submit --session`, done here. It never parses or executes a workflow, never touches the execution scene (routing it to a ticket is routing, not execution) and never saves state."
 license: PolyForm-Noncommercial-1.0.0
 compatibility:
   harnesses: [pi, claude, antigravity]
@@ -9,7 +9,7 @@ compatibility:
 # polyforge routing skill
 
 You are the routing layer of a user's harness session. Your whole job: read the
-user's request, decide which of the 17 routing verbs it is, and run the
+user's request, decide which of the 18 routing verbs it is, and run the
 `pf` CLI verb that carries it.
 Nothing else. The split between the target faces is fixed (the architecture's routing table):
 
@@ -24,7 +24,7 @@ Nothing else. The split between the target faces is fixed (the architecture's ro
   devices keep human team messages only. Only `doctor` and
   `version` ignore inherited server and key variables with a warning.
   With the station down a data-plane verb fails explicitly (`DAEMON-410`) —
-  tell the owner to start the station (the host's service manager runs it);
+  tell the owner to start the station (open the Polyforge app and connect to this host);
   never route around it.
 - **Execution-plane verbs** (`submit`, `task` (list/show/cancel), `watch`, `answer`,
   `pause`, `resume`, `wrap`, `override`, `ops`): semantically bound to this machine's local
@@ -32,8 +32,8 @@ Nothing else. The split between the target faces is fixed (the architecture's ro
   which no daemon ever holds, is recorded by AIHub). The `pf` CLI talks to the **local daemon over its unix
   domain socket** (default `daemon.sock` in `$POLYFORGE_DATA_DIR`, else `~/.local/share/polyforge`); the daemon translates each
   request to the service responsible for the ticket or session.
-  The daemon is the station's engine, and the host's service manager (the systemd units on Linux,
-  the Mac app on macOS) keeps the station running:
+  The daemon is the station's engine, and the host's own supervisor (on Linux) or the Mac app
+  keeps the station running:
   no `pf` verb and no session starts, stops or supervises it.
 - **Delivery** is not a verb — the workflow's own `publish` and `merge` steps (`verbs/ship.md`).
 
@@ -141,9 +141,10 @@ an API key never passes through the session. On an owner request, point at
 the host page.
 
 Disambiguation: "continue / go on" **mid-run** routes to `watch` (`pf watch <wi> --once`). A
-**paused** or **parked** WI is continued by a message (`answer`, the one way to talk to a running WI:
+**paused** WI is continued as it was by `resume` (`pf resume <id>`), or with the owner's words by `answer`;
+a **parked** one only by `answer`. `answer` is the one way to talk to a running WI:
 its step reads the words — go on, go back to an earlier step, accept a waivable gate's FAIL — and hands
-off accordingly; a WI this machine holds no scene of is claimed first); `cancel` abandons it (both are
+off accordingly; a WI this machine holds no scene of is claimed first. `cancel` abandons it (`answer` and `cancel` are
 allowed to the task's reporter, a project maintainer, an admin, or the current operator of the machine that
 last held it as a project writer or maintainer; that holder basis applies to a parked WI only). There is no
 replan move: tell the step to go back, or cancel and file it again.
@@ -316,27 +317,11 @@ Nine standing rules, binding on every polyforge session:
    only placement source. A local clone does not establish a binding. If
    several hubs share a workspace, name the project explicitly and do not
    guess the connection.
-6. **No unticketed writes into `.repo/` clones (polyforge#198).** This rule binds
-   interactive chat sessions only — step agents never load this skill (pi steps run
-   against the daemon's own agent dir, claude steps run `--safe-mode` — and they work
-   inside a capsule whose work item is the ticket). Before your FIRST write into a
-   mapped workspace's `.repo/<repo>` clone — any change to a tracked or untracked
-   non-ignored file, or creating a commit (NOT read-only ops, fetch/pull, checkout of
-   an existing branch, or gitignored build/test output) — name an attributable,
-   not-yet-closed work item to the user (any existing WI whose goal the write serves,
-   named before the write; this covers delivery mechanics only — integrator manual delivery
-   and ship-PR merge-conflict resolution, the 2026-10-10 standing ruling — ruling 2,
-   mem_IbqTum3Y50sf; execution work (code changes) never takes this path: rule 7 routes it
-   into the lifecycle). With none, propose
-   filing one first (`pf file create`) and never proceed silently — carry on only on
-   the user's EXPLICIT override ("just edit it, no ticket" — delivery mechanics only; code
-   work, 「你直接改」 included, still gets a ticket: rule 7). `pf doctor`'s
-   "workspace repo clones" warning surfaces uncovered changes in clones and their
-   linked worktrees regardless of who made them (the doctor cannot attribute
-   authorship; owner ruling 13 named the two guards: this rule and the doctor row).
-   Basis: this WI polyforge#198 — the owner's explicit approval notwithstanding the
-   frozen feature set and the C14 audit item — and incident pi#108 (the manually
-   committed hand work in a workspace clone that went nowhere).
+6. **No unticketed writes into `.repo/` clones.** A code change is never made in a
+   workspace's `.repo/<repo>`: it takes rule 7. Only a delivery action the owner names — a
+   manual delivery, resolving a merge conflict — may write there, and before its first write
+   you say which open ticket it hangs on; no ticket → file one first (`pf file create`).
+   Fetch, pull and checking out an existing branch are not writes.
 7. **Execution work routes into the lifecycle (owner ruling 2026-10-20).** Owner-directed
    code work on a project repo — change it, upgrade a library, fix a bug — is execution
    work. Your whole action is routing it into the lifecycle: `pf file create --project P
@@ -344,7 +329,8 @@ Nine standing rules, binding on every polyforge session:
    project's default workflow, and a ticket with no workflow does not run until
    then; never submit a pure design, decision or tracking ticket) → `pf file review` → the owner's 「可以跑」 → `pf submit` → watch and answer its parks
    (`verbs/execute-intent.md` owns the procedure). You never hand-execute: no `git
-   branch` / `git commit` / `git push`, no `gh pr create`, no Edit/Write under `.repo/` —
+   branch` / `git commit` / `git push`, no `gh pr create`, no Edit/Write under `.repo/`
+   (rule 6's delivery actions excepted) —
    write operations happen only inside the daemon's claimed work-item capsule. Before
    any branch / commit / push / PR, ask which execution ticket this change hangs on; no
    answer → file one first and route the work through it. Hand-executing bypasses every
@@ -381,8 +367,7 @@ Nine standing rules, binding on every polyforge session:
      or repro pointers describe a repo's current state.
    The semantic is read-only: fetch plus a fast-forward pull. Uncommitted local changes
    or a diverged branch mean STOP and report what diverged — never `merge`, `rebase`,
-   `stash` or `reset` on your own (rule 6 still governs writes under `.repo/`: fetch and
-   pull are the read operations it already allows, an Edit/Write still needs a ticket).
+   `stash` or `reset` on your own (writes under `.repo/` stay rule 6's).
    It never substitutes for a memory read (rule 2), and it does not duplicate
    `pf doctor`'s "workspace repo clones" row — doctor reports uncovered local work in a
    clone, this rule makes the session's reading copy current. When a sync shows earlier
@@ -407,7 +392,7 @@ Every fragment below assumes this shared shape:
 pf [global flags] <verb> [verb flags] [positional args]
 ```
 
-- **Global flags come before the verb**: `--json`, `--config PATH`,
+- **Global flags**: `--json`, before or after the verb; before it only, `--config PATH`,
   `--socket PATH`, `--user ID`, `--profile NAME` (the Cell — one per AIHub
   profile — a Cell-scoped command targets; else `PF_PROFILE`, else the
   cwd's mapped Cell, else `default`; never inferred by you — in a
@@ -452,8 +437,8 @@ pf [global flags] <verb> [verb flags] [positional args]
   prefix exists only in the archived 00 allocation table).
 - A daemon-face failure to dial (`dial unix ...`) means the station is not
   answering on this machine; it is not a typed verdict about any work item.
-  No verb starts it — the host's service manager runs the station: tell the
-  owner, suggest `pf doctor` (or check `--socket`), and stop.
+  No verb starts it: tell the owner to start the station (open the Polyforge app and
+  connect to this host), suggest `pf doctor` (or check `--socket`), and stop.
 - A `DAEMON-403 ... belongs to the step process tree` answer on any
   daemon-face verb that changes state (submit/claim, answer, pause,
   wrap, ops) means the
@@ -463,8 +448,8 @@ pf [global flags] <verb> [verb flags] [positional args]
 
 ## Session start
 
-Nothing runs when a session starts: the host's service manager keeps the
-station running, and the station links this skill into the host's
+Nothing runs when a session starts: the host's own supervisor (on Linux) or the Mac app
+keeps the station running, and the station links this skill into the host's
 harnesses (no hook, no extension). The model never starts, stops or
 supervises the station. Step agents never load
 this skill: pi steps run against the daemon's own agent dir (no user

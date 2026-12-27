@@ -544,7 +544,8 @@ export class PageClient {
   /** `requestId`: the command's request ID, the same when it goes again after its answer was lost (AnswerLost). */
   async command(id: string, command: Command, requestId?: string) {
     try {
-      const response = await this.json(pageAgent.command, { params: { id }, body: command, key: requestId });
+      const response = await this.json(pageAgent.command, { params: { id }, body: command, key: requestId,
+        ...(command.type === 'prompt' && command.images?.length && { timeoutMs: 300_000 }) });
       if (response.success !== true) throw new HttpError(string(response.error).slice(0, 2000) || '主机未确认命令。', 200, response);
     } catch (error) {
       if (command.type === 'prompt' && error instanceof HttpError && error.payload.accepted === false) {

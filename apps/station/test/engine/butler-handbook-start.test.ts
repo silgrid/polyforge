@@ -188,8 +188,8 @@ test("the page's search for other hosts' agents reaches this host's AIHub, page 
     machine_id: 'm-far', machine_name: 'far', last_active_at: '2026-12-25T01:00:00Z' };
   host.aihub.agents = { status: 200, body: JSON.stringify({ agents: [far], next_cursor: 'c2' }) };
   const search = (more = '') => get(`/api/aihub-agents?session=${session}${more}`);
-  assert.deepEqual(await search(), { status: 200, body: { agents: [far], next_cursor: 'c2', me: 'usr_me', profile: 'default' } });
-  await search(`&q=${encodeURIComponent('#640 部署')}&after=c2`);
+  assert.deepEqual(await search(), { status: 200, body: { agents: [far], next_cursor: 'default:c2', me: 'usr_me', profile: 'default' } });
+  await search(`&q=${encodeURIComponent('#640 部署')}&after=default:c2`);
   assert.deepEqual(host.asked().filter(uri => uri.startsWith('/api/v1/agents')).map(uri => Object.fromEntries(new URL(uri, 'http://hub').searchParams)), [
     { limit: '8', not_machine: 'fixture' }, { q: '#640 部署', after: 'c2', limit: '8', not_machine: 'fixture' },
   ]);

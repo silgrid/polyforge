@@ -155,8 +155,8 @@ Transport: like every data-plane verb this one goes through the local daemon
 to the resolved Cell's AIHub connection (`--profile NAME` / `PF_PROFILE` /
 the cwd's mapped Cell / `default`); `--server`, `--api-key`, `PF_SERVER` and
 `PF_API_KEY` are refused, and with the station down it fails with
-`DAEMON-410` (tell the owner to start the station — the host's service
-manager runs it).
+`DAEMON-410` (tell the owner to start the station — open the Polyforge app and
+connect to this host).
 
 Reach: a human session only. Inside a workflow step `pf remember` is
 refused `DAEMON-403` (the step's one write is `pf step remember`, above);
