@@ -7,7 +7,7 @@ export type RunStepsInput = {
   /** The steps a letter woke outside their round. */
   woken?: RunMembers['woken'];
   quota?: RunMembers['quota'];
-  /** When `quota` was read: a step that waits has worked no longer than until then. */
+  /** When `quota` was read: a step that waits has worked until then at most. */
   readAt?: number;
 };
 export type RunStepState = 'pending' | 'running' | 'done' | 'skipped' | 'stopped';
