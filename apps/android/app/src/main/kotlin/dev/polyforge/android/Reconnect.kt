@@ -9,12 +9,13 @@ import java.time.Instant
  *
  * Rules:
  * - Never reload the page to "reconnect": the page keeps its state; its own SSE/fetch reconnection, the proxy's CONNECT
- *   retry (≤ 8 s) and the host-login re-auth bring it back. Only a page whose main frame failed is reloaded, once, after
- *   a probe through the node succeeded.
+ *   retry (≤ 8 s) and the host-login re-auth bring it back. Only a page whose main frame failed is reloaded, each time
+ *   after a probe through the node succeeded.
  * - Network callbacks are debounced; a settled burst is judged by the default network before and after: another Network
  *   or interface = a real change (stale proxy tunnels closed). Either way a quiet probe through the node decides; only a
  *   failed probe starts the recovery flow (Bar: the page's connection bar, CONN-BAR, or the loading screen's note), and
- *   only repeated failures show the error state with 「重试」.
+ *   only repeated failures show the error state with 「重试」, which goes on probing while the app is in front and leaves
+ *   by itself once the host answers.
  * - Every trigger and decision lands in a ring buffer for 「复制诊断」.
  */
 class ConnectionWatch(private val now: () -> Long, val cfg: Config = Config()) {
@@ -27,6 +28,8 @@ class ConnectionWatch(private val now: () -> Long, val cfg: Config = Config()) {
         val recoveryProbeMs: Long = 10_000,
         val maxFailedProbes: Int = 3,
         val retryPauseMs: Long = 2_000,
+        /** Between two probes of the error state. */
+        val failedPauseMs: Long = 10_000,
         val logSize: Int = 120,
     )
 
@@ -100,15 +103,22 @@ class ConnectionWatch(private val now: () -> Long, val cfg: Config = Config()) {
         foreground = on
         if (!on) {
             changedWhileAway = false
-            if (state is State.Failed || state == State.Idle) return emptyList() // the error state stays until 重试 / a network event
-            val bar = state is State.Recovering
+            if (state == State.Idle) return emptyList()
             note("background: checks paused (checked again on return)")
             changedWhileAway = true
-            state = State.Idle; gen++
-            return if (bar) listOf(Action.Bar(false)) else emptyList()
+            gen++
+            if (state is State.Failed) return emptyList() // the error state stays on the screen
+            val recovering = state as? State.Recovering
+            if (recovering?.pageBroken != true) state = State.Idle // a broken page still needs its reload
+            return if (recovering != null) listOf(Action.Bar(false)) else emptyList()
         }
         if (!active || !changedWhileAway) return emptyList()
         changedWhileAway = false
+        if (state is State.Failed) return probeFailed(0)
+        if ((state as? State.Recovering)?.pageBroken == true) {
+            state = State.Recovering(0, pageBroken = true, noNetwork = false)
+            return listOf(Action.Bar(true), Action.Probe(++gen, cfg.recoveryProbeMs, 0, waitNode = true))
+        }
         note("foreground after network events in the background → check")
         state = State.Settling(now(), setOf("while away"))
         return listOf(Action.Settle(cfg.debounceMs))
@@ -187,25 +197,41 @@ class ConnectionWatch(private val now: () -> Long, val cfg: Config = Config()) {
                 listOf(Action.Bar(true), Action.CloseTunnels("probe failed"), Action.Probe(++gen, cfg.recoveryProbeMs, 0, waitNode = true))
             }
             is State.Recovering -> if (ok) {
-                note("recovered: probe ok $detail" + if (s.pageBroken) " → reload (the page's main frame had failed)" else " → page kept")
-                state = State.Idle
-                val out = mutableListOf<Action>(Action.Bar(false))
-                if (s.pageBroken) { autoReloads++; out += Action.Reload("main frame failed during the outage") }
-                out
+                recovered(s.pageBroken, detail)
             } else {
                 val f = s.failures + 1
                 if (f >= cfg.maxFailedProbes) {
                     note("probe failed $detail ($f/${cfg.maxFailedProbes}) → failed: error state")
-                    state = State.Failed(s.pageBroken)
-                    listOf(Action.Bar(false), Action.Error(UNREACHABLE))
+                    fail(s.pageBroken)
                 } else {
                     note("probe failed $detail ($f/${cfg.maxFailedProbes}), again")
                     state = s.copy(failures = f)
                     listOf(Action.Probe(++gen, cfg.recoveryProbeMs, cfg.retryPauseMs, waitNode = true))
                 }
             }
+            // A probe that fails again is not noted: a long outage would push its start out of the log.
+            is State.Failed -> if (ok) listOf(Action.HideError) + recovered(s.pageBroken, detail) else probeFailed(cfg.failedPauseMs)
             else -> emptyList()
         }
+    }
+
+    private fun recovered(pageBroken: Boolean, detail: String): List<Action> {
+        note("recovered: probe ok $detail" + if (pageBroken) " → reload (the page's main frame had failed)" else " → page kept")
+        state = State.Idle
+        if (!pageBroken) return listOf(Action.Bar(false))
+        autoReloads++
+        return listOf(Action.Bar(false), Action.Reload("main frame failed during the outage"))
+    }
+
+    private fun fail(pageBroken: Boolean): List<Action> {
+        state = State.Failed(pageBroken)
+        return listOf(Action.Bar(false), Action.Error(UNREACHABLE)) + probeFailed(cfg.failedPauseMs)
+    }
+
+    /** The error state's next probe; in the background it waits for the return. */
+    private fun probeFailed(delayMs: Long): List<Action> {
+        if (!foreground) { changedWhileAway = true; return emptyList() }
+        return listOf(Action.Probe(++gen, cfg.recoveryProbeMs, delayMs, waitNode = true))
     }
 
     /** The node came back after a background close (A17): it needs Running and a path before the page's requests flow. */
@@ -213,12 +239,21 @@ class ConnectionWatch(private val now: () -> Long, val cfg: Config = Config()) {
         note("node restarted after a background close → recovery start")
         if (!active) return emptyList()
         changedWhileAway = false
-        state = State.Recovering(0, pageBroken = (state as? State.Recovering)?.pageBroken ?: false, noNetwork = false)
-        return listOf(Action.Bar(true), Action.CloseTunnels("node restarted"), Action.Probe(++gen, cfg.recoveryProbeMs, 0, waitNode = true))
+        val failed = state as? State.Failed
+        val pageBroken = failed?.pageBroken ?: (state as? State.Recovering)?.pageBroken ?: false
+        state = State.Recovering(0, pageBroken, noNetwork = false)
+        return listOfNotNull(Action.HideError.takeIf { failed != null }, Action.Bar(true), Action.CloseTunnels("node restarted"),
+            Action.Probe(++gen, cfg.recoveryProbeMs, 0, waitNode = true))
     }
 
     /**
-     * The page's main frame failed with a network error (no HTTP answer). A page that already got one automatic reload
+     * Whether a failed main frame is the watch's to bring back (pageFailed), not an error to show: no answer from the
+     * host (`httpStatus` 0), or, after the watch's own reload, a proxy in front of it saying it is not up yet.
+     */
+    fun recovers(httpStatus: Int, tls: Boolean) = active && !tls && (httpStatus == 0 || httpStatus in 502..504 && autoReloads > 0)
+
+    /**
+     * The page's main frame failed and `recovers` says it is the watch's. A page that already got one automatic reload
      * and failed again shows the error at once; otherwise recovery runs and reloads once a probe succeeds.
      */
     fun pageFailed(detail: String): List<Action> {
@@ -229,8 +264,7 @@ class ConnectionWatch(private val now: () -> Long, val cfg: Config = Config()) {
             is State.Failed -> { state = State.Failed(true); emptyList() }
             else -> if (autoReloads >= 1) {
                 note("→ failed: error state (the automatic reload did not help)")
-                state = State.Failed(true)
-                listOf(Action.Bar(false), Action.Error(UNREACHABLE))
+                fail(pageBroken = true)
             } else {
                 note("→ recovery start (reload once the host answers)")
                 state = State.Recovering(0, pageBroken = true, noNetwork = false)
@@ -272,7 +306,7 @@ class ConnectionWatch(private val now: () -> Long, val cfg: Config = Config()) {
     }
 
     companion object {
-        const val UNREACHABLE = "经内置 Tailscale 多次尝试都没有连通。请检查手机网络，或确认主机在线。页面已保留，连通后可以接着用。"
+        const val UNREACHABLE = "经内置 Tailscale 多次尝试都没有连通。请检查手机网络，或确认主机在线。页面已保留，正在自动重试，连通后会自己回到页面。"
 
         /** Another Network, or (both known) another interface. No network before = nothing to compare with = real. */
         fun isReal(before: Net?, after: Net?): Boolean {
@@ -298,9 +332,6 @@ object BackgroundPolicy {
         debugOverrideSec != null && debugOverrideSec > 0 -> debugOverrideSec * 1000L
         else -> clampMinutes(minutes) * 60_000L
     }
-
-    /** The keep-alive service runs while the setting is on and the embedded node is in use (started). */
-    fun serviceWanted(keepAlive: Boolean, embedded: Boolean, nodeStarted: Boolean) = keepAlive && embedded && nodeStarted
 
     fun minutesText(m: Int) = if (m >= 60) "1 小时" else "$m 分钟"
 }

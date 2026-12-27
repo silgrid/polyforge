@@ -20,7 +20,7 @@ I1–I18). Bundle id `dev.polyforge.ios`, display name 「Polyforge」, iOS 18.0
 ```sh
 . ~/.local/swift-env.sh                       # swift.org Swift 6.4.3 in ~/.local/swift (signature-verified)
 cd V/ios/PolyforgeCore && swift test          # 66 tests; the shim test runs the JS in node
-. ~/.local/pf286-android-env.sh               # Go 1.27
+. V/../tools/android-env.sh                   # Go 1.27
 cd V/ios && unshare -n sh -c 'ip link set lo up && exec "$@"' netns ./scripts/check-tsbridge-ios.sh
 ```
 

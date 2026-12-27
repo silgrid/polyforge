@@ -8,16 +8,18 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * A host for JVM tests that answers the pairing and device API as specified (codes, Set-Cookie
  * attributes, the shared 8-failures-a-minute limit, one session per device, 401 on an unknown session). Only what the
  * shell sends is modelled. `legacy = true` behaves as a dev.25 host (no device API: 401 before any route). provenance-ok: the parameter's own name
+ * `name`: the name its origin carries, `localhost` for a second host the phone tells apart from one at 127.0.0.1.
  */
-class FakeHost(val password: String = "host-key", val legacy: Boolean = false) : AutoCloseable {
+class FakeHost(val password: String = "host-key", val legacy: Boolean = false, val name: String = "127.0.0.1") : AutoCloseable {
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-    val origin get() = "http://127.0.0.1:${server.address.port}"
+    val origin get() = "http://$name:${server.address.port}"
     /** Every request: method, path, headers (lowercase names), body. */
     data class Seen(val method: String, val path: String, val headers: Map<String, String>, val body: String)
     val seen = CopyOnWriteArrayList<Seen>()
@@ -37,6 +39,8 @@ class FakeHost(val password: String = "host-key", val legacy: Boolean = false) :
     val inFlight = AtomicInteger(0)
     @Volatile var maxInFlight = 0
     @Volatile var loginDelayMs = 0L
+    /** Set: a device login stays in flight until it opens. */
+    @Volatile var loginGate: CountDownLatch? = null
     /** GET /api/devices/ca: the host's own certificate as PEM; null = a host without one (404 no-host-ca). */
     @Volatile var caPem: String? = null
     /** GET /api/alerts (a logged-in session): its answer; null = a host before alerts (404). */
@@ -94,7 +98,7 @@ class FakeHost(val password: String = "host-key", val legacy: Boolean = false) :
         if (ex.requestURI.rawPath == "/api/devices/login") {
             val n = inFlight.incrementAndGet()
             synchronized(this) { if (n > maxInFlight) maxInFlight = n }
-            try { if (loginDelayMs > 0) Thread.sleep(loginDelayMs) } finally { inFlight.decrementAndGet() }
+            try { loginGate?.await(); if (loginDelayMs > 0) Thread.sleep(loginDelayMs) } finally { inFlight.decrementAndGet() }
         }
         synchronized(this) { handleLocked(ex) }
     }

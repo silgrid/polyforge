@@ -7,11 +7,11 @@
 # After the build: every PT_LOAD segment of every libgojni.so must be 16 KB aligned (exit 1 otherwise), and
 # build/tsbridge/licenses-go.json lists the Go modules linked into the AAR with their license texts (tools/golicenses,
 # shown in the app's 设置 → 开源许可 together with the Maven dependencies).
-# Needs the toolchain from ~/.local/pf286-android-env.sh (Go 1.27, NDK r28c, JDK 21); gomobile/gobind come from the
+# Needs the toolchain from tools/android-env.sh (Go 1.27, NDK r28c, JDK 21); gomobile/gobind come from the
 # tool directives in tsbridge/go.mod (the pinned x/mobile with a current x/tools).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-: "${ANDROID_HOME:?source ~/.local/pf286-android-env.sh}" "${ANDROID_NDK_HOME:?}"
+: "${ANDROID_HOME:?source tools/android-env.sh}" "${ANDROID_NDK_HOME:?}"
 targets=${ABIS:-android/arm64,android/amd64}
 out=$here/build/tsbridge
 STAGE=${STAGE:-/tmp/polyforge-tsbridge-build}

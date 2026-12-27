@@ -21,6 +21,25 @@ class ReconnectTest {
 
     private fun watching() { w.setActive(true, wifi) }
 
+    /** Watching, and the host stopped answering: the error state, with the probe that goes on behind it. */
+    private fun failed(): Action.Probe {
+        watching()
+        w.network("link", wifi); t += 1_500
+        var a = w.settled(wifi)
+        repeat(4) { a = w.probed(probes(a).single().gen, false, "x") }
+        assertEquals(State.Failed(false), w.state)
+        return probes(a).single()
+    }
+
+    /** Watching, and the page failed again after its automatic reload: the error state of a broken page. */
+    private fun failedPage(): Action.Probe {
+        watching()
+        assertTrue(w.probed(probes(w.pageFailed("x")).single().gen, true, "").any { it is Action.Reload })
+        val a = w.pageFailed("x")
+        assertEquals(State.Failed(true), w.state)
+        return probes(a).single()
+    }
+
     @Test fun eventsWhileNotWatchingOnlyLog() {
         assertTrue(w.network("available", cell).isEmpty())
         assertEquals(cell, w.stable)
@@ -91,6 +110,79 @@ class ReconnectTest {
         assertTrue(w.probed(probes(retry).single().gen, true, "").none { it is Action.Reload })
     }
 
+    @Test fun theErrorStateKeepsProbingAndLeavesByItself() {
+        var p = failed()
+        val logged = w.log.size
+        repeat(20) {
+            assertEquals(10_000, p.delayMs)
+            assertEquals(10_000, p.timeoutMs)
+            assertTrue(p.waitNode)
+            p = w.probed(p.gen, false, "x").single() as Action.Probe // nothing on the screen changes
+            assertEquals(State.Failed(false), w.state)
+        }
+        assertEquals("a long outage does not push its start out of the diagnostics", logged, w.log.size)
+        val ok = w.probed(p.gen, true, "")
+        assertTrue(ok.contains(Action.HideError))
+        assertTrue("the page is kept", ok.none { it is Action.Reload })
+        assertEquals(State.Idle, w.state)
+    }
+
+    @Test fun aBrokenPageIsReloadedAgainAfterAReloadThatFailed() {
+        var p = failedPage()
+        repeat(2) {
+            assertEquals(10_000, p.delayMs)
+            assertTrue(p.waitNode)
+            val ok = w.probed(p.gen, true, "")
+            assertTrue(ok.contains(Action.HideError) && ok.any { it is Action.Reload })
+            val again = w.pageFailed("x")
+            assertEquals(ConnectionWatch.UNREACHABLE, again.filterIsInstance<Action.Error>().single().message)
+            assertEquals(State.Failed(true), w.state)
+            p = probes(again).single()
+        }
+    }
+
+    @Test fun theErrorStateStopsProbingInTheBackgroundAndLooksAgainOnReturn() {
+        val p = failed()
+        assertTrue(w.setForeground(false).isEmpty())
+        assertTrue("the probe that was waiting is dropped", w.probed(p.gen, false, "blocked").isEmpty())
+        w.network("available", cell)
+        assertTrue(w.state is State.Failed)
+        val back = w.setForeground(true).single() as Action.Probe
+        assertEquals(0, back.delayMs)
+        assertTrue(back.waitNode)
+        val ok = w.probed(back.gen, true, "")
+        assertTrue(ok.contains(Action.HideError) && ok.none { it is Action.Reload })
+        assertEquals(State.Idle, w.state)
+    }
+
+    @Test fun aPageThatFailsAgainInTheBackgroundIsLookedAtOnReturn() {
+        watching()
+        w.probed(probes(w.pageFailed("x")).single().gen, true, "")
+        w.setForeground(false)
+        val a = w.pageFailed("x")
+        assertTrue(a.any { it is Action.Error } && probes(a).isEmpty())
+        val back = w.setForeground(true).single() as Action.Probe
+        assertTrue(w.probed(back.gen, true, "").any { it is Action.Reload })
+    }
+
+    @Test fun aNodeRestartOnTheErrorStateHidesItAndReloadsABrokenPage() {
+        val old = failedPage()
+        val a = w.nodeRestarted()
+        assertTrue(a.contains(Action.HideError) && a.contains(Action.Bar(true)))
+        assertTrue(w.probed(old.gen, true, "").isEmpty())
+        assertTrue(w.probed(probes(a).single().gen, true, "").any { it is Action.Reload })
+    }
+
+    /** The Tailscale login screen takes over: the watch stops, and a probe still under way answers for nobody. */
+    @Test fun aProbeOfTheErrorStateIsStaleOnceTheWatchStopped() {
+        val p = failed()
+        w.setActive(false, wifi)
+        assertTrue(w.probed(p.gen, true, "").isEmpty())
+        w.setActive(true, wifi)
+        assertTrue(w.probed(p.gen, false, "x").isEmpty())
+        assertEquals(State.Idle, w.state)
+    }
+
     /** CONN-BAR: 「立即重试」 on the page's bar probes at once during a recovery, retries the error state, and is a no-op otherwise. */
     @Test fun retryNowFromThePageProbesAtOnce() {
         watching()
@@ -110,22 +202,14 @@ class ReconnectTest {
     }
 
     @Test fun retryNowOnTheErrorStateIsItsRetry() {
-        watching()
-        w.network("link", wifi); t += 1_500
-        var a = w.settled(wifi)
-        repeat(4) { a = w.probed(probes(a).single().gen, false, "x") }
-        assertTrue(w.state is State.Failed)
+        failed()
         val r = w.retryNow()
         assertTrue(r.contains(Action.HideError) && r.contains(Action.Bar(true)))
         assertEquals(0, probes(r).single().delayMs)
     }
 
     @Test fun aNetworkEventWhileFailedTriesAgainByItself() {
-        watching()
-        w.network("link", wifi); t += 1_500
-        var a = w.settled(wifi)
-        repeat(4) { a = w.probed(probes(a).single().gen, false, "x") }
-        assertTrue(w.state is State.Failed)
+        failed()
         val b = w.network("available", cell)
         assertTrue(b.contains(Action.HideError) && probes(b).single().waitNode)
     }
@@ -157,7 +241,7 @@ class ReconnectTest {
         assertEquals(listOf<Action>(Action.Bar(false)), w.probed(probes(a).single().gen, true, ""))
     }
 
-    @Test fun aFailedMainFrameReloadsOnceAfterAWorkingProbeThenGivesUp() {
+    @Test fun aFailedMainFrameReloadsAfterAWorkingProbeThenShowsTheErrorState() {
         watching()
         val a = w.pageFailed("ERR_TUNNEL_CONNECTION_FAILED")
         val ok = w.probed(probes(a).single().gen, true, "")
@@ -226,10 +310,56 @@ class ReconnectTest {
         assertEquals(60_000L, BackgroundPolicy.closeAfterMs(-5, keepAlive = false, debugOverrideSec = 0))
         assertEquals(15_000L, BackgroundPolicy.closeAfterMs(10, keepAlive = false, debugOverrideSec = 15))
         assertNull(BackgroundPolicy.closeAfterMs(10, keepAlive = true, debugOverrideSec = 15))
-        assertTrue(BackgroundPolicy.serviceWanted(keepAlive = true, embedded = true, nodeStarted = true))
-        assertFalse(BackgroundPolicy.serviceWanted(keepAlive = true, embedded = true, nodeStarted = false))
-        assertFalse(BackgroundPolicy.serviceWanted(keepAlive = false, embedded = true, nodeStarted = true))
-        assertFalse(BackgroundPolicy.serviceWanted(keepAlive = true, embedded = false, nodeStarted = true))
         assertEquals("1 小时", BackgroundPolicy.minutesText(60))
+    }
+
+    /** Back in the foreground (`actions`): one probe, and once it answers the broken page is reloaded. */
+    private fun assertReloadsOnReturn(actions: List<Action>) {
+        val a = if (actions.any { it is Action.Settle }) w.settled(wifi) else actions
+        assertTrue("$a", w.probed(probes(a).single().gen, true, "").any { it is Action.Reload })
+    }
+
+    @Test fun aBrokenPageLeftWhileRecoveringIsReloadedOnReturn() {
+        watching()
+        w.pageFailed("net::ERR_CONNECTION_RESET")
+        assertEquals(listOf(Action.Bar(false)), w.setForeground(false))
+        val back = w.setForeground(true)
+        assertTrue("$back", back.contains(Action.Bar(true)))
+        assertReloadsOnReturn(back)
+    }
+
+    @Test fun aPageThatFailsInTheBackgroundIsReloadedOnReturn() {
+        watching()
+        w.setForeground(false)
+        w.network("blocked", wifi)
+        w.pageFailed("net::ERR_NETWORK_ACCESS_DENIED")
+        assertReloadsOnReturn(w.setForeground(true))
+    }
+
+    @Test fun aBrokenPageIsReloadedAfterTheNodeRestarted() {
+        watching()
+        w.pageFailed("net::ERR_CONNECTION_RESET")
+        w.setForeground(false); w.setForeground(true)
+        assertReloadsOnReturn(w.nodeRestarted())
+    }
+
+    /** The machine is back and its proxy answers for a host that is not up yet: 502 until it is. */
+    @Test fun aGatewayErrorAfterTheAutomaticReloadGoesOnTrying() {
+        watching()
+        assertFalse("a first open that meets one shows it", w.recovers(502, tls = false))
+        assertTrue(w.recovers(0, tls = false))
+        assertFalse(w.recovers(0, tls = true))
+        var a = w.pageFailed("net::ERR_CONNECTION_REFUSED")
+        repeat(2) {
+            a = w.probed(probes(a).single().gen, true, "")
+            assertTrue("$a", a.any { it is Action.Reload })
+            assertTrue(w.recovers(502, tls = false))
+            a = w.pageFailed("HTTP 502")
+            assertTrue("$a", a.any { it is Action.Error })
+        }
+        assertFalse("the host's own answer is shown", w.recovers(403, tls = false))
+        w.probed(probes(a).single().gen, true, "")
+        w.pageLoaded()
+        assertFalse(w.recovers(502, tls = false))
     }
 }

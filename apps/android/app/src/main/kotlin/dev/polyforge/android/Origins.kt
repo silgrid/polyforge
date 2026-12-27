@@ -40,9 +40,6 @@ object Origins {
         return "$scheme://$host" + if (port < 0 || default) "" else ":$port"
     }
 
-    /** The host part of an origin, without brackets (as Targets has it). */
-    fun target(origin: String): Targets.Target? = Targets.parse(origin)
-
     /**
      * What the user typed into 「手动填写」: an address with or without scheme (no scheme = http, the LAN/IP case of the
      * owner's example), optionally followed by `/` or `/app/…`. Query, fragment and other paths are refused, so the
@@ -108,7 +105,7 @@ object Origins {
     @Volatile var tailnetSuffix: String? = null
 
     /** Tailnet hosts (*.ts.net, 100.64.0.0/10, the tailnet's suffix) are carried in WireGuard: never shown as cleartext. */
-    fun isTailnet(origin: String): Boolean = target(origin)?.let { t ->
+    fun isTailnet(origin: String): Boolean = Targets.parse(origin)?.let { t ->
         Targets.isTailnet(t, listOfNotNull(tailnetSuffix?.trim('.')?.takeIf { it.isNotEmpty() }?.let { ".$it" }))
     } ?: false
 

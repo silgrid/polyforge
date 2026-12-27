@@ -28,11 +28,8 @@ if [[ $mode == android ]]; then
   repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
   cd "$repo"
   unset NODE_ENV TAR_OPTIONS
-  android_env=${ANDROID_ENV:-$HOME/.local/pf286-android-env.sh}
-  if [[ -z ${ANDROID_HOME:-} && -f $android_env ]]; then
-    # shellcheck source=/dev/null
-    . "$android_env"
-  fi
+  # shellcheck source=tools/android-env.sh
+  . "$repo/tools/android-env.sh"
   if [[ -n $fixed_version ]]; then
     version=$(node --input-type=module -e '
       import { parseReleasePayloadVersion } from "./packages/contract/src/release-order.mjs";
@@ -57,8 +54,8 @@ if [[ $mode == android ]]; then
   apk=polyforge-android-$version-arm64.apk
   snap=polyforge-android-$version-src.tar.gz
   tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -C "$work" -cf - android | gzip -n > "$work/$snap"
-  (cd apps/android && ./gradlew --offline --no-daemon --console=plain -Ppf.devVersion="$version" :app:testDebugUnitTest :app:assembleDebug)
-  install -m 0644 apps/android/app/build/outputs/apk/debug/app-debug.apk "$work/$apk"
+  (cd "$work/android" && ./gradlew --no-daemon --console=plain -Ppf.devVersion="$version" :app:testDebugUnitTest :app:assembleDebug)
+  install -m 0644 "$work/android/app/build/outputs/apk/debug/app-debug.apk" "$work/$apk"
   (cd "$work" && sha256sum "$apk") > "$work/$apk.sha256"
   digest=$(node "$repo/tools/release/lib/content-digest.mjs" android "$work/$apk" "$work/$snap")
   printf '%s  %s\n' "$digest" "$apk" > "$work/$apk.content-digest"

@@ -12,12 +12,12 @@
 RELEASE_CONFIG_REQUIRED=(PF_RELEASE_SIGNING_KEY PF_RELEASE_PUBLIC_KEY
   PF_RELEASE_DATA_DIR PF_RELEASE_MIRROR PF_RELEASE_STATE_DIR PF_RELEASE_SCRATCH
   PF_RELEASE_DL_ORIGIN PF_RELEASE_SITE_ORIGIN PF_RELEASE_VM_HOST PF_RELEASE_VM_PUB_USER PF_RELEASE_VM_PUB_KEY)
-# Only some commands need these (vm/provision.sh; android-smoke): they check their own.
-RELEASE_CONFIG_OPTIONAL=(PF_RELEASE_VM_ROOT_KEY PF_RELEASE_VM_HOSTKEY PF_RELEASE_VM_SSH_ALLOW_FROM PF_RELEASE_ANDROID_ENV)
+# Only vm/provision.sh needs these; it checks them itself.
+RELEASE_CONFIG_OPTIONAL=(PF_RELEASE_VM_ROOT_KEY PF_RELEASE_VM_HOSTKEY PF_RELEASE_VM_SSH_ALLOW_FROM)
 # Accepted and skipped: no variable, no check. PF_RELEASE_LEGACY_ORIGIN named the retired old /bundle/dev* server;
-# the kit still requires it in the same file. Transition: drop this
-# list once the old-server rollback window closes.
-RELEASE_CONFIG_IGNORED=(PF_RELEASE_LEGACY_ORIGIN)
+# the kit still requires it in the same file. Transition: drop it once the old-server rollback window closes.
+# PF_RELEASE_ANDROID_ENV named the shell file tools/android-env.sh replaces. Transition: drop it once v0.3.0 is released.
+RELEASE_CONFIG_IGNORED=(PF_RELEASE_LEGACY_ORIGIN PF_RELEASE_ANDROID_ENV)
 
 release_config_file() { printf '%s\n' "${PF_RELEASE_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/polyforge-release/release.env}"; }
 

@@ -376,7 +376,8 @@ def sc_bg(origin, minutes):
 
 
 def sc_outage(origin):
-    """The tailnet path breaks (forwarder paused 75 s): recovery bar, then the error state with 重试; back after 重试."""
+    """The tailnet path breaks (forwarder paused 75 s): recovery bar, then the error state; the page comes back
+    without a tap once the path works again."""
     set_marker("outage"); t0 = now_dev()
     sh(["docker", "pause", T.FWD])
     LAB_.report("eth0")  # any network event: the shell probes, the probe fails
@@ -386,16 +387,16 @@ def sc_outage(origin):
     err = E.wait_for(70, desc="web-error")
     shot("outage-b-error")
     sh(["docker", "unpause", T.FWD])
-    ok = False
-    if err is not None:  # (no network event first: one would retry by itself)
-        E.tap_text("重试")
-        ok = page_ok(origin, 40) is not None
+    end = time.time() + 40  # no network event here: the error state's own probes bring the page back
+    while time.time() < end and E.find(desc="web-error") is not None:
+        time.sleep(1)
+    ok = E.find(desc="web-error") is None and page_ok(origin, 40) is not None
     root("ip -6 addr del 2001:db8:5::30/64 dev eth0")
     ls = lines_since(t0)
-    check("outage: probe fails → 「正在恢复连接」 bar → error state with 重试 → 重试 brings the page back",
+    check("outage: probe fails → 「正在恢复连接」 bar → error state → the page comes back by itself",
           err is not None and ok and any(re.search(r"conn: .*recovery start", ln) for ln in ls) and any(re.search(r"conn: .*→ failed", ln) for ln in ls),
-          json.dumps({"error": (err.get("text") or "")[:60] if err is not None else None, "afterRetry": ok}, ensure_ascii=False))
-    shot("outage-c-after-retry")
+          json.dumps({"error": (err.get("text") or "")[:60] if err is not None else None, "cameBack": ok}, ensure_ascii=False))
+    shot("outage-c-back")
 
 
 def sc_restart(station, down_s=15):

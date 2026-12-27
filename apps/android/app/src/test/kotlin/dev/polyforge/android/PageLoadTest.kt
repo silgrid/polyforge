@@ -38,7 +38,6 @@ class PageLoadTest {
     @Test fun nothingLoadsBeforeBegin() {
         assertEquals(PageLoad.Outcome.Idle, load.outcome)
         assertNull(load.view())
-        assertFalse(load.blankCheckAllowed())
     }
 
     @Test fun aSlowDownloadThatKeepsMovingNeverTimesOut() {
@@ -104,7 +103,6 @@ class PageLoadTest {
         assertEquals(PageLoad.Mark.ACTIVE, load.view()!!.rows.first { it.step == PageLoad.Step.START }.mark)
         assertEquals(PageLoad.Outcome.Ready, load.marker(1, ready))
         assertNull(load.view())
-        assertTrue(load.blankCheckAllowed())
     }
 
     @Test fun aPageWithoutTheBootGuardIsReadyAtItsLoadEvent() {
@@ -140,6 +138,21 @@ class PageLoadTest {
         var total = 6_500_000L
         repeat(10) { pass(9_000); total += 150_000; load.bytes(total); assertEquals(PageLoad.Outcome.Loading, load.tick()) }
         assertEquals(PageLoad.Outcome.Ready, load.marker(2, ready))
+    }
+
+    /** Another host is opened: the WebView still shows the page before it until the new one's navigation. */
+    @Test fun signalsOfThePageBeforeANewOpenAreIgnored() {
+        openTailnet()
+        assertEquals(PageLoad.Outcome.Ready, load.marker(1, ready))
+        load.begin(listOf(PageLoad.Step.LOGIN, PageLoad.Step.DOWNLOAD, PageLoad.Step.START))
+        load.document(1); load.script()
+        assertEquals(PageLoad.Outcome.Loading, load.marker(1, ready))
+        assertFalse(load.inPagePhase)
+        load.navigation(2)
+        assertTrue(load.inPagePhase)
+        load.document(2)
+        assertEquals(PageLoad.Outcome.Ready, load.marker(2, ready))
+        assertFalse(load.inPagePhase)
     }
 
     @Test fun noDocumentYetNoVerdictFromMarkers() {
@@ -191,7 +204,6 @@ class PageLoadTest {
         load.navigation(2)
         assertEquals(PageLoad.Outcome.Loading, load.outcome)
         assertEquals(listOf(PageLoad.Step.DOWNLOAD, PageLoad.Step.START), load.view()!!.rows.map { it.step })
-        assertFalse("a page still loading is never reloaded by the resume check", load.blankCheckAllowed())
     }
 
     @Test fun beforeThePagePhaseNoTimeoutFromThisModel() {

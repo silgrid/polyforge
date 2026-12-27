@@ -53,7 +53,7 @@ val LocalPf = staticCompositionLocalOf { LightPalette }
 private fun scheme(p: PfPalette): ColorScheme {
     val base = if (p.dark) darkColorScheme() else lightColorScheme()
     return base.copy(
-        primary = p.blue, onPrimary = p.onBlue, primaryContainer = p.blueBg, onPrimaryContainer = if (p.dark) p.blueHover else p.blueHover,
+        primary = p.blue, onPrimary = p.onBlue, primaryContainer = p.blueBg, onPrimaryContainer = p.blueHover,
         secondary = p.dim, onSecondary = p.surface, secondaryContainer = p.hover, onSecondaryContainer = p.text,
         tertiary = p.amber, onTertiary = p.surface, tertiaryContainer = p.amberBg, onTertiaryContainer = p.amber,
         error = p.red, onError = p.surface, errorContainer = p.redBg, onErrorContainer = p.red,
