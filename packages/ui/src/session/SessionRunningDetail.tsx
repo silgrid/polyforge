@@ -395,11 +395,13 @@ function placeDetail(box: HTMLElement, list?: Element | null) {
  * drags its height (the arrow keys move it too; kept on this device). Non-modal: Esc or 「关闭」 closes it, and focus
  * returns to where it was.
  */
-export function SessionRunningDetail({ transport, connectionKey, sessionId, harness, task, args, result, relay, onClose, onOpenCard }: {
+export function SessionRunningDetail({ transport, connectionKey, sessionId, harness, readOnly, task, args, result, relay, onClose, onOpenCard }: {
   transport: Transport;
   connectionKey: string;
   sessionId: string;
   harness: string;
+  /** A Step's record: no 停止, no 插话 or 转话, no worktree removal. */
+  readOnly: boolean;
   task: BackgroundTask;
   /** The arguments of the call that started it, when its card is known. */
   args?: ToolArgs;
@@ -531,6 +533,7 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
     }} onKeyDown={(event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;
       event.preventDefault();
+      event.stopPropagation(); // A step's flyout around it stays.
       if (confirming) setConfirming(false);
       else onClose();
     }}>
@@ -545,8 +548,8 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
       <div className="session-running-detail-state">
         <span className="session-running-detail-status" data-status={task.status}>{agentLabel[task.status]}</span>
         <span className="session-running-detail-time">{elapsed(task.startedAt, endedAt ?? now)}</span>
-        {(jump || running && !agent) && <span className="session-running-detail-actions">
-          {running && !agent && <button type="button" className="session-running-detail-action" data-action="stop" title="停止任务"
+        {(jump || running && !agent && !readOnly) && <span className="session-running-detail-actions">
+          {running && !agent && !readOnly && <button type="button" className="session-running-detail-action" data-action="stop" title="停止任务"
             disabled={stop !== 'idle' || confirming} onClick={() => { setStopError(''); setConfirming(true); }}>
             <SessionIcon name="stop" />停止</button>}
           {jump && <button type="button" className="session-running-detail-action" title="定位到卡片" onClick={() => onOpenCard?.(jump)}>
@@ -566,13 +569,13 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
     {stop === 'sent' && running && <p className="session-running-detail-muted session-running-detail-note" role="status">已请求停止，等待主机确认。</p>}
     {stopError && <p className="session-running-detail-error session-running-detail-note" role="alert">{stopError}</p>}
     {agent && task.worktree && <WorktreePanel worktree={task.worktree} running={running}
-      read={() => call(transport, 'subagentWorktree', target)} remove={() => call(transport, 'removeSubagentWorktree', target)} />}
+      {...readOnly ? {} : { read: () => call(transport, 'subagentWorktree', target), remove: () => call(transport, 'removeSubagentWorktree', target) }} />}
     {agent
       ? <AgentBody read={() => call(transport, 'backgroundTranscript', target)} running={running} prompt={prompt} result={result}
         waiting={running ? task.waiting : undefined}
         onProfile={setProfile} onTranscript={setTranscript} />
       : <TaskLog read={before => call(transport, 'backgroundOutput', before === undefined ? target : { ...target, before })} running={running} />}
-    {agent && relayed && <SteerBox transcript={transcript} reason={steerReason}
+    {agent && !readOnly && relayed && <SteerBox transcript={transcript} reason={steerReason}
       hint={relay.foreground ? '先把它转到后台（转到后台后主会话不再等它的结果），再交给主会话用 SendMessage 转给它'
         : '交给主会话，由它用 SendMessage 转给这个子 Agent'}
       send={async message => {
@@ -586,7 +589,7 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
         const refused = relay.send(relayText(message));
         if (refused) throw new Error(relay.foreground ? `已转到后台，但转话没有发出：${refused}` : refused);
       }} />}
-    {agent && !relayed && <SteerBox transcript={transcript} reason={steerReason}
+    {agent && !readOnly && !relayed && <SteerBox transcript={transcript} reason={steerReason}
       send={message => call(transport, 'steerBackground', { ...target, message })} />}
   </section>;
 }

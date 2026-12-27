@@ -23,12 +23,16 @@ export function Composer({ state: pane }: { state: ReturnType<typeof useSessionP
     refreshHistory, answer, messages, harness, state, needsConfirmation, tone, forkPhase, showStop, stopDisabled, stopButton,
     elsewhere, place, unstarted, actions, composerOpen, composerForm, menus, textarea, removeReference, removeMention, landmark } = pane;
   const embedded = landmark !== 'main' || record;
+  const background = <SessionBackground items={runningWork(tools, history.tools, tasks)} onOpen={key => { setDetail(undefined); setReveal({ key }); }}
+    reveal={reveal} asked={dialogs.at(-1)?.dialog.id} onDetail={taskId => setDetail(tasks.find(task => task.taskId === taskId))}
+    onGone={() => (input.current ?? summaryToggle.current)?.focus({ preventScroll: true })} />;
   if (record) return <div className="session-dock"><div className="session-dock-column">
     <div className="session-notices">{error && <p className="session-notice" role="alert">{error}</p>}</div>
     <div className="session-meta">
       <span className="session-sr-only">{ready ? '实时事件已连接' : '主机 API'}</span>
       <ContextMeter usage={usage} harness={session.harness} showUnknown />
       <SessionState word="只读" />
+      {background}
     </div>
   </div></div>;
   return <div className="session-dock" data-slide="input"><div className="session-dock-column">
@@ -64,9 +68,7 @@ export function Composer({ state: pane }: { state: ReturnType<typeof useSessionP
           <span className="session-sr-only">{ready ? '实时事件已连接' : '主机 API'}</span>
         </span> : <span className="session-sr-only">{ready ? '实时事件已连接' : '主机 API'}</span>}
         <SessionState word={unavailable ? '只读' : needsConfirmation ? '待你确认' : state} tone={tone} />
-        <SessionBackground items={runningWork(tools, history.tools, tasks)} onOpen={key => { setDetail(undefined); setReveal({ key }); }}
-          reveal={reveal} asked={dialogs.at(-1)?.dialog.id} onDetail={taskId => setDetail(tasks.find(task => task.taskId === taskId))}
-          onGone={() => (input.current ?? summaryToggle.current)?.focus({ preventScroll: true })} />
+        {background}
         {needsConfirmation && showStop && !session.archived && stopButton}
         <button ref={summaryToggle} className="session-plain" type="button" aria-expanded={summaryOpen} aria-controls={summaryId}
           onClick={() => setSummaryOpen(open => !open)}>{summaryOpen ? '收起总结' : '总结'}</button>

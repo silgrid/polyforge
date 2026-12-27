@@ -1,10 +1,11 @@
-// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionContextMeter.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/session-running-detail.css, packages/ui/src/session/session-view.css, packages/ui/src/execution/StepFlyout.tsx, packages/ui/src/execution/step-flyout.css, packages/ui/src/execution/step-tool.ts
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionContextMeter.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/SessionRunningDetail.tsx, packages/ui/src/session/session-running-detail.css, packages/ui/src/session/session-view.css, packages/ui/src/execution/StepFlyout.tsx, packages/ui/src/execution/step-flyout.css, packages/ui/src/execution/step-tool.ts
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { button, expectFinger, missed } from './finger-target.ts';
+import { runningButton, runningList } from './running-popover.ts';
 import { createServer as createVite } from 'vite';
 import type { ViteDevServer } from 'vite';
 // @ts-expect-error The existing workstation fixture is JavaScript.
@@ -329,7 +330,7 @@ test('record mode closes its watch when the lease answers not-running, then poll
   expect(await watches()).toBe(opened);
 });
 
-test('record mode hides sub-agent detail and worktree interactions', async ({ page, request }) => {
+test('record mode opens a sub-agent\'s detail to read only, with no worktree interactions', async ({ page, request }) => {
   expect((await request.post(`${origin}/__fixture/reset`, { data: { sessions: [
     { id: 'step-1', name: '步骤会话', kind: 'step', harness: 'pi' } ] } })).ok()).toBe(true);
   expect((await request.post(`${origin}/__fixture/emit`, { data: { id: 'step-1', event: { type: 'agent_start' } } })).ok()).toBe(true);
@@ -342,19 +343,22 @@ test('record mode hides sub-agent detail and worktree interactions', async ({ pa
   const identity = { toolCallId: 'call-1', toolName: 'Agent', toolKey };
   await request.post(`${origin}/__fixture/emit`, { data: { id: 'step-1', event: { type: 'tool_execution_start', ...identity,
     args: { description: '隔离改动', prompt: '改 src/app.ts', isolation: 'worktree' } } } });
+  await request.post(`${origin}/__fixture/emit`, { data: { id: 'step-1', event: { type: 'subagent_update', ...identity,
+    agent: { status: 'completed', toolCount: 0, tools: [], agentId: '7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d' } } } });
   await request.post(`${origin}/__fixture/emit`, { data: { id: 'step-1', event: { type: 'tool_execution_end', ...identity, isError: false,
-    agent: { status: 'completed', toolCount: 0, tools: [], agentId: '7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d' },
     worktree: { agentId: '7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d', path: '/workspace/.polyforge-worktrees/app-7a1b2c3d',
       branch: 'polyforge/agent-7a1b2c3d', state: 'kept' } } } });
   const card = region.locator(`details[data-tool-key="${toolKey}"]`);
   await expect(card).toBeVisible();
-  // No 查看详情 in record mode: the sub-agent drawer and its relay/stop/detach controls cannot be opened.
-  await expect(card.getByRole('button', { name: '查看详情' })).toHaveCount(0);
-  await expect(page.getByRole('dialog', { name: '子 Agent 详情' })).toHaveCount(0);
   await card.locator('summary').click();
   const worktree = card.getByRole('region', { name: '隔离 worktree' });
   await expect(worktree).toBeVisible();
   await expect(worktree.getByRole('button', { name: '移除 worktree' })).toHaveCount(0);
+  await card.getByRole('button', { name: '查看详情' }).click();
+  const detail = page.getByRole('dialog', { name: '子 Agent 详情' });
+  await expect(detail.getByRole('heading', { level: 2 })).toHaveText('隔离改动');
+  await expect(detail.getByRole('button', { name: /停止|移除 worktree|发送/ })).toHaveCount(0);
+  await expect(detail.getByRole('textbox')).toHaveCount(0);
   expect((await trace()).filter(entry => /\/worktree$/.test(entry.pathname ?? ''))).toEqual([]);
 });
 
@@ -401,6 +405,89 @@ test('步骤浮框：一步的事实、下一轮和会话；Esc 和 ✕ 关掉�
   await page.keyboard.press('Escape');
   await expect(flyout(page)).toHaveCount(0);
   await expect(step(page, '构建')).toBeFocused();
+});
+
+const agentDetail = (page: Page) => flyout(page).getByRole('dialog', { name: '子 Agent 详情' });
+const taskDetail = (page: Page) => flyout(page).getByRole('dialog', { name: '后台任务详情' });
+/** Opens 构建's flyout, its session running and watched. */
+async function openRunningStep(page: Page) {
+  await openFlyoutPage(page);
+  const post = (path: string, data: object) => page.request.post(`${origin}/__fixture/${path}`, { data: { id: 'step-build-1', ...data } });
+  expect((await post('emit', { event: { type: 'agent_start' } })).ok()).toBe(true);
+  await step(page, '构建').click();
+  await expect(flyout(page).getByText('会话 step-build-1')).toBeVisible();
+  await expect.poll(async () => JSON.stringify(await (await page.request.get(`${origin}/__fixture/streams`)).json()), { timeout: 20_000 })
+    .toContain('step-build-1');
+  return post;
+}
+/** A sub-agent that takes steers and a command, both in the background. */
+async function openStepWork(page: Page) {
+  const post = await openRunningStep(page);
+  const work = [
+    { task: { taskId: '6f1d2c3b-0a9e-4c8d-b7a6-5e4f3d2c1b0a', kind: 'agent', label: '核对文档', startedAt: Date.now() - 12_000, detail: 'transcript', steerable: true,
+      worktree: { path: '/workspace/.polyforge-worktrees/app-6f1d2c3b', branch: 'polyforge/agent-6f1d2c3b', state: 'active' } },
+    transcript: { subagentType: 'explore', messages: [{ role: 'user', content: '核对 README 的三处说明' },
+      { role: 'assistant', content: [{ type: 'text', text: '第一处已核对。' }] }] } },
+    { task: { taskId: 'build', kind: 'bash', label: 'npm run build', startedAt: Date.now() - 5_000, detail: 'output' }, log: 'line 1 构建输出\n' },
+  ];
+  const report = async (status: string) => {
+    for (const { task, ...rest } of work) expect((await post('background', { task: { ...task, status }, ...status === 'running' ? rest : {} })).ok()).toBe(true);
+  };
+  await report('running');
+  await expect(runningButton(page)).toHaveText('后台 2');
+  return { end: () => report('completed') };
+}
+
+test('步骤浮框：后台 N 列出子代理和任务，详情只能看，Esc 一层一层关', async ({ page }) => {
+  const work = await openStepWork(page);
+  const list = await runningList(page);
+  await expect(list.getByRole('listitem')).toHaveText([/核对文档/, /npm run build/]);
+  await list.getByRole('button', { name: /核对文档/ }).click();
+  await expect(agentDetail(page).getByText('第一处已核对。')).toBeVisible();
+  await expect(agentDetail(page).getByRole('region', { name: '隔离 worktree' })).toContainText('polyforge/agent-6f1d2c3b');
+  await expect(agentDetail(page).getByRole('textbox')).toHaveCount(0);
+  await expect(agentDetail(page).getByRole('alert')).toHaveCount(0);
+  await list.getByRole('button', { name: /npm run build/ }).click();
+  await expect(taskDetail(page).getByRole('region', { name: '任务日志' })).toContainText('line 1 构建输出');
+  await expect(taskDetail(page).getByRole('button')).toHaveText(['']); // 关闭详情 alone, an icon.
+  await expect(taskDetail(page)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(taskDetail(page)).toHaveCount(0);
+  await expect(list).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(list).toHaveCount(0);
+  await expect(flyout(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(flyout(page)).toHaveCount(0);
+  await step(page, '构建').click();
+  await expect(runningButton(page)).toHaveText('后台 2', { timeout: 20_000 });
+  await work.end();
+  await expect(runningButton(page)).toHaveCount(0);
+});
+
+test('步骤浮框：前台子代理也算进后台 N，点它到卡片，卡片的详情只能看', async ({ page }) => {
+  const post = await openRunningStep(page);
+  const agentId = '7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
+  const toolKey = '00000000-0000-4000-8000-000000000902';
+  const identity = { toolCallId: 'call-2', toolName: 'Agent', toolKey };
+  // The host has its session though no background task reports on it.
+  await page.route(/\/background\/[^/]+\/transcript/, route => route.fulfill({ json: { agentId,
+    context: { messages: [{ role: 'assistant', content: [{ type: 'text', text: '正在看第二处。' }] }], hasMore: false } } }));
+  for (const event of [{ type: 'tool_execution_start', ...identity, args: { description: '前台核对', prompt: '核对三处说明' } },
+    { type: 'subagent_update', ...identity, agent: { status: 'running', toolCount: 0, tools: [], agentId } }]) {
+    expect((await post('emit', { event })).ok()).toBe(true);
+  }
+  await expect(runningButton(page)).toHaveText('后台 1');
+  await (await runningList(page)).getByRole('button', { name: /前台核对/ }).click();
+  const card = flyout(page).locator(`details[data-tool-key="${toolKey}"]`);
+  await expect(card).toHaveAttribute('open', '');
+  await card.getByRole('button', { name: '查看详情' }).click();
+  await expect(agentDetail(page).getByText('正在看第二处。')).toBeVisible();
+  await expect(agentDetail(page).getByRole('textbox')).toHaveCount(0);
+  await expect(flyout(page).getByRole('button', { name: '移除 worktree' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(agentDetail(page)).toHaveCount(0);
+  await expect(flyout(page)).toBeVisible();
 });
 
 test('步骤浮框：退回过的步骤能换看第几轮，还没重跑的一轮没有会话', async ({ page }) => {
@@ -554,5 +641,27 @@ test('步骤浮框在手机上占满屏，后面的页面点不到，按钮能�
   await page.keyboard.press('Escape');
   await expect(flyout(page)).toHaveCount(0);
   await expect(step(page, '构建')).toBeFocused();
+  await context.close();
+});
+
+test('步骤浮框在手机上：后台 N 点开能看子代理', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true });
+  const page = await context.newPage();
+  const work = await openStepWork(page);
+  await runningButton(page).tap();
+  const list = page.getByRole('list', { name: '运行中的子 Agent 和任务' });
+  for (const row of await list.getByRole('button').all()) expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await list.getByRole('button', { name: /核对文档/ }).tap();
+  await expect(agentDetail(page).getByText('第一处已核对。')).toBeVisible();
+  await expect(agentDetail(page).getByRole('textbox')).toHaveCount(0);
+  for (const layer of [agentDetail(page), list, flyout(page)]) {
+    await expect(layer).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(layer).toHaveCount(0);
+  }
+  await step(page, '构建').click();
+  await expect(runningButton(page)).toHaveText('后台 2', { timeout: 20_000 });
+  await work.end();
+  await expect(runningButton(page)).toHaveCount(0);
   await context.close();
 });

@@ -66,7 +66,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
             : !messages.length && !streamed && (history.tools.length || history.hasMore
               ? <p className="history-note">暂无文本消息</p>
               : <p className="session-empty-note">开启一段新对话。</p>)}
-          <AgentDetailContext.Provider value={state.record ? undefined : openAgent}>
+          <AgentDetailContext.Provider value={openAgent}>
           <WorktreeActionsContext.Provider value={state.record ? undefined : worktreeActions}>
           <MessageLocks.Provider value={messageLocks}>
           <FileLinkProvider value={fileLinks.open}>
@@ -101,7 +101,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
       {turns.length > 0 && <TurnRail turns={turns} seeking={seeking} targetPrefix={turnPrefix} rail={rail} thread={thread} follow={follow} track={trackTurn}
         ticketInputs={ticketInputs} members={members} onJump={goToTurn} />}
       {shownDetail && <SessionRunningDetail key={shownDetail.taskId} transport={transport} connectionKey={key} sessionId={id}
-        harness={session.harness} task={shownDetail} args={detailCard?.args} result={detailCard?.agent?.result}
+        harness={session.harness} readOnly={state.record} task={shownDetail} args={detailCard?.args} result={detailCard?.agent?.result}
         // A foreground agent's call holds the turn until it ends: the host moves it to the background before a 转话.
         relay={session.harness === 'claude' ? { send: relay, ready: relayRefusal, ...(shownDetail.status === 'running' && detailCard?.agent
           && detailCard.agent.background !== true ? { foreground: true as const } : {}) } : undefined} onClose={() => setDetail(undefined)} onOpenCard={card => { setDetail(undefined); setReveal({ key: card }); }} />}
