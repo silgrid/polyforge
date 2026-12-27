@@ -41,7 +41,7 @@ export type ToolInputs = {
   '/run/show': Ticket;
   '/run/check': Ticket & { step: string };
   '/run/evidence': Ticket & { step?: string; label?: string; head?: string };
-  '/run/decide': Ticket & Omit<Decision, 'kind'> & { expect: Expect; question?: string };
+  '/run/decide': Ticket & Omit<Decision, 'kind' | 'released'> & { expect: Expect; question?: string };
   '/run/stop': Ticket;
   '/run/sync': Ticket & { continue?: boolean };
   '/run/publish': Ticket;
@@ -65,13 +65,21 @@ export function runTools(options: ToolOptions) {
   const dir = (wi: string) => capsuleDir(root, wi);
   const { command, cleanup } = commands(options);
   const life = lifecycle(options, cleanup);
-  async function decide({ wi, expect, question, ...decision }: ToolInputs['/run/decide']) {
+  async function decide(input: ToolInputs['/run/decide']) {
+    const { wi, expect, question, ...rest } = input;
+    const decision = { ...rest } as Omit<Decision, 'kind'>;
+    // Only decide sets released, from perOwner; a caller value must not become the permission record.
+    delete decision.released;
     if (decision.action === 'park') {
       delete decision.target;
       if (isReplanBlock(decision.why)) {
         if (!decision.why.slice(ReplanReasonPrefix.length).trim()) throw new Error('Replan requires a reason');
         decision.target = guard.get(wi).lane.header.steps[0].id;
       }
+    }
+    if (decision.action === 'rework' && decision.perOwner) {
+      // Keyed on released, not perOwner: a ledger with a perOwner rework that parked still replays as parked.
+      decision.released = true;
     }
     // A decision without citations speaks for the step it decides on: its latest evidence.
     if (!decision.evidence?.length) {

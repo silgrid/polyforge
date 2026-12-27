@@ -143,6 +143,6 @@ merge（或跳过合并时的 publish）成功后，由票管家按手册「收�
 
 ## 返工与停票
 
-- 「返工」= 把票退回到它已经走过的一步（`pf run decide --rework <步>`）。守卫层计数，超过 `max_rework` 直接停票等 owner。
+- 「返工」= 把票退回到它已经走过的一步（`pf run decide --rework <步>`）。守卫层计数，超过 `max_rework` 直接停票等 owner。所有者放行后用 `--rework <步> --per-owner <消息号>`，不再停第二次。
 - merge 报 `base-moved`、等必要检查超时、sync 冲突后的续开、偶发重跑：不算返工，用 `--next`。
 - 步骤会话没交接就结束（崩溃、超时、模型不可用）：同一原因续开一次（`--resume`）；第二次还这样就问 owner。build 因 review 没起来而停下的不算，按「build 与 review 怎么配合」办。
