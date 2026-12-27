@@ -212,11 +212,13 @@ A decision takes exactly one action: `--next STEP`, `--rework STEP`,
 with repeated `--evidence ID`; a decision that cites none automatically
 references the step's latest recorded evidence. `--park` requires
 `--question TEXT` and sends that question to the owner's inbox in the same
-operation — exactly one message per park, never a separate send. When a
-rework exceeds `max_rework` the run becomes `needs_owner`. Use `--per-owner
-MESSAGE_ID` only for an explicit owner instruction on the item. If the
-expected step or round has changed, read the run again before deciding. For
-example:
+operation — exactly one message per park, never a separate send. Once
+`max_rework` is spent, `--rework` parks the run as `needs_owner` and sends no
+question: ask the owner. `--rework STEP --per-owner MESSAGE_ID` then returns
+to that step without parking. It still counts, so the next return without a
+permission parks again. Use `--per-owner MESSAGE_ID` only for an explicit
+owner instruction on the item. If the expected step or round has changed,
+read the run again before deciding. For example:
 
 ```sh
 pf run show demo#7

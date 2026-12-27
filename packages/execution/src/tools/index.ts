@@ -73,6 +73,10 @@ export function runTools(options: ToolOptions) {
         decision.target = guard.get(wi).lane.header.steps[0].id;
       }
     }
+    if (decision.action === 'rework' && decision.perOwner) {
+      // Keyed on released, not perOwner: a ledger with a perOwner rework that parked still replays as parked.
+      decision.released = true;
+    }
     // A decision without citations speaks for the step it decides on: its latest evidence.
     if (!decision.evidence?.length) {
       const latest = evidence(dir(wi)).findLast(e => e.step === guard.get(wi).step);
