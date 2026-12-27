@@ -5,10 +5,8 @@ import type { NativeAihubKind, NativeCheckMode, NativeManage, NativePrepared, Na
 export const NATIVE_REMOTE_IPC = {
   available: 'client-native-remote:available',
   action: 'client-native-remote:action',
-  update: 'client-native-remote:update',
   check: 'client-native-remote:check',
   checkProgress: 'client-native-remote:check-progress',
-  updateChanged: 'client-native-remote:update-changed',
 } as const;
 /** 两种模式下检查项的固定顺序（含条件项；account/root 二者只出现其一，位置相同）。 */
 export const NATIVE_CHECK_ORDER: Readonly<Record<NativeCheckMode, readonly string[]>> = {
@@ -48,9 +46,11 @@ export type NativeRemoteBridge = {
   }>>;
   /** Runs on the saved SSH target with the app key; without one it answers code:'not-found'. */
   check(hostId: WorkstationId, input: HostCheckAction): Promise<SshResult<{ status?: HostStatus; start?: HostStartResult }>>;
-  /** The update card of this Mac's own host page: read what waits, start it, follow it. */
+  /**
+   * The update card's three questions, which a page asks its own host (host-update-http.ts). The app itself answers that
+   * there is no update: only an older Mac host's page still asks it, and would not open without this member. Deleted
+   * with the menu's own host update (updateOffer in darwin-host-app.ts).
+   */
   update(action: 'check' | 'start' | 'poll'): Promise<SshResult<{ prepared?: NativePrepared | null; progress?: NativeProgress | null }>>;
-  /** This Mac's own host began or moved an update, wherever it was started: read update('poll') now. An older app has none. */
-  onUpdateChange?(listener: () => void): () => void;
   onCheckProgress(listener: (event: NativeRemoteProgress) => void): () => void;
 };

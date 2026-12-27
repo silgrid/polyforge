@@ -19,7 +19,7 @@ export const candidate: HostUpdateCandidate = { version: '0.3.0-rc.6', channel: 
 export const progress = (status: HostUpdateProgress['status'], rest: Partial<HostUpdateProgress> = {}): HostUpdateProgress =>
   ({ status, op: { id: 'op_page', kind: 'upgrade', to: candidate.version }, events: [], ...rest });
 export const at = (step: string) => progress('running', { events: [{ step, ev: 'step' }] });
-export const interrupted = () => progress('failed', { interrupted: true, reason: '更新中断，请用电脑到主机管理续跑。',
+export const interrupted = () => progress('failed', { interrupted: true, reason: '更新中断，请在电脑上续跑。',
   events: [{ step: 'migrate', ev: 'step' }] });
 
 export async function fakeHostUpdate(page: Page, state: Partial<FakeHostUpdate> = {}): Promise<FakeHostUpdate> {

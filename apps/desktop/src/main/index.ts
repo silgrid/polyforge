@@ -49,7 +49,7 @@ import { registerLinuxSandbox } from './linux-sandbox.ts';
 import { authFailure, failureStatus, netCall, netRequest, probe, signIn } from './remote-auth.ts';
 import { classifyVersionAnswer, connectionReportAfterProbe, hostVersionIssue, offlineReasonOf } from './offline-reason.ts';
 import { NATIVE_MIN_HOST, NativeClientError } from '../shared/native-remote.ts';
-import { LAUNCHER_WORKSTATIONS_REFRESH, NATIVE_REMOTE_IPC } from '../shared/native-remote-bridge.ts';
+import { LAUNCHER_WORKSTATIONS_REFRESH } from '../shared/native-remote-bridge.ts';
 import { isRemoteId, LOCAL_ID, RemoteWorkstations } from './remote-workstations.ts';
 import type { RemoteRecord } from './remote-workstations.ts';
 import { themeSourceCache } from './theme-source-cache.ts';
@@ -1385,7 +1385,6 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
   },
   aihubSource: arch => aihubSource(channelFetch, arch, currentChannel()), saved: () => remotes.list(), addHost, replaceHost,
   readdressed: applyReaddressed,
-  localUpdate: async action => darwinLocal?.update(action),
   native: {
   clientVersion,
   catalogue: platform => readNativeHostCatalogue((url, init) => net.fetch(url, init), {
@@ -1621,10 +1620,6 @@ void app.whenReady().then(() => {
       appName,
       clientVersion,
       changed: announce,
-      updateChanged() {
-        for (const host of allHosts()) if (host.id === LOCAL_ID && !host.contents.isDestroyed()) host.contents.send(NATIVE_REMOTE_IPC.updateChanged);
-      },
-      channelName: currentChannelName,
       tray: { setMenu: items => tray?.setContextMenu(Menu.buildFromTemplate(items)), setToolTip: text => tray?.setToolTip(text) },
       notify: body => new Notification({ title: appName, body }).show(),
       confirm: async (message, confirm) => (await dialog.showMessageBox({ type: 'warning', message, buttons: ['取消', confirm], defaultId: 0, cancelId: 0 })).response === 1,
@@ -1643,14 +1638,14 @@ void app.whenReady().then(() => {
       quitApp: () => app.quit(),
       login: app,
       blocker: powerSaveBlocker,
-      fetch: url => net.fetch(url),
+      fetch: (url, init) => net.fetch(String(url), init),
       openExternal(url) { void shell.openExternal(url); },
       ipc: ipcMain,
       async channel() {
         const found = await readNativeHostCatalogue((url, init) => net.fetch(url, init), {
           channel: currentChannelName(), platform: 'darwin/arm64', clientVersion,
         });
-        return found ? { version: found.selection.version, sha256: found.sha256, source: { type: 'channel', url: found.url } } : undefined;
+        return found ? { version: found.selection.version, sha256: found.sha256, platform: 'darwin/arm64', url: found.url } : undefined;
       },
     });
     void darwinLocal.boot().then(announce, error => console.error('Cannot start the local host:', error));
