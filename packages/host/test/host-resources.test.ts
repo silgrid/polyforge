@@ -112,6 +112,24 @@ test("a Mac's host (Kiri): no limit on the container, so the virtual machine's c
     { limitCores: 2, limitSource: 'cgroup', usageUsec: 5, throttledUsec: null, throttledPeriods: null });
 });
 
+test('a machine without a container: the root cgroup has no limit files, so its own cores and memory', { timeout: 20_000 }, async t => {
+  const root = await scratch(t);
+  await files(join(root, 'cgroup'), {
+    'cpu.stat': 'usage_usec 5\n',
+    'cpuset.cpus.effective': '0-7\n',
+    'memory.stat': 'anon 1024\nfile 2048\nkernel 512\n',
+  });
+  await files(join(root, 'proc'), { 'meminfo': 'MemTotal: 16000 kB\n', 'cpuinfo': 'processor\t: 0\n\nprocessor\t: 1\n' });
+  const read = () => readHostResources({ cgroup: join(root, 'cgroup'), proc: join(root, 'proc') });
+  const { cpu, memory } = await read();
+  assert.deepEqual(cpu, { limitCores: 8, limitSource: 'kernel', usageUsec: 5, throttledUsec: null, throttledPeriods: null });
+  assert.deepEqual(memory, { limitBytes: 16000 * 1024, limitSource: 'kernel', currentBytes: null, anonBytes: 1024,
+    kernelBytes: 512, fileBytes: 2048, oomKills: null });
+  // Without cpuset.cpus.effective the kernel's processors count.
+  await rm(join(root, 'cgroup', 'cpuset.cpus.effective'));
+  assert.deepEqual([(await read()).cpu.limitCores, (await read()).cpu.limitSource], [2, 'kernel']);
+});
+
 test('nothing readable (cgroup v1, outside a container): every part null or empty, never an error', { timeout: 20_000 }, async t => {
   const root = await scratch(t);
   const read = await readHostResources({ cgroup: join(root, 'no-cgroup'), proc: join(root, 'no-proc') }, 5);

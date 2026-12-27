@@ -6,7 +6,7 @@ import { GeneratedDir, isRepoClone, repoCloneDir, ReposDir } from '@polyforge/wo
 import { readDir } from './gofs.ts';
 import type { DoctorRun } from './ladder.ts';
 import { runBounded } from './proc.ts';
-import { row, type DoctorCheck, type DoctorCheckItem, type Row } from './report.ts';
+import { row, startStation, type DoctorCheck, type DoctorCheckItem, type Row } from './report.ts';
 
 /** Wall clock bound for each individual probe. */
 export const hostRequiresSeams = { timeoutMs: 30_000 };
@@ -14,7 +14,7 @@ export const hostRequiresSeams = { timeoutMs: 30_000 };
 /** Go hostRequiresCheck: the skip judgement and the row's arguments from the station's status. */
 export async function hostRequiresCheck(r: DoctorRun): Promise<Row> {
   if (!r.sockOK) {
-    return ['skip', 'not run: the daemon is unreachable, so the PATH its steps run under is unknown (start the station — the host\'s service manager runs it — then re-run the doctor)'];
+    return ['skip', `not run: the daemon is unreachable, so the PATH its steps run under is unknown (${startStation}, then re-run the doctor)`];
   }
   if (r.status.step_path === '') return ['skip', 'not run: the daemon reports no step PATH, so the PATH a probe must run under is unknown'];
   return row(await hostRequiresRow(r.present, r.status.step_path, hostRequiresSeams.timeoutMs, r.env));

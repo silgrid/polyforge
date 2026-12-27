@@ -35,11 +35,11 @@ function fixture(t: TestContext, current = v1, platform = thisHost) {
   const { channel: rc, envelope } = testChannel();
   const channel = (name: ChannelName) => ({ ...rc, name, root: `/channels/${name}` });
   const files = new Map<string, Buffer>(), asked: string[] = [];
-  /** A package whose `node` only notes how it was started, in place of running hostop. */
-  function pack(version: string, page = '', packed: string = platform) {
+  /** A package whose `node` only notes how it was started and exits with `code`, in place of running hostop. */
+  function pack(version: string, page = '', packed: string = platform, code = 0) {
     const tree = mkdtempSync(join(root, 'tree-'));
     mkdirSync(join(tree, 'runtime/bin'), { recursive: true });
-    writeFileSync(join(tree, 'runtime/bin/node'), `#!/bin/sh\necho "$PWD $*" >> ${launched}\n`, { mode: 0o755 });
+    writeFileSync(join(tree, 'runtime/bin/node'), `#!/bin/sh\necho "$PWD $*" >> ${launched}\nexit ${code}\n`, { mode: 0o755 });
     writeFileSync(join(tree, 'page'), page);
     writeFileSync(join(tree, '.release.json'), JSON.stringify({ version, platform: packed }));
     execFileSync('tar', ['-cf', `${tree}.tar`, '-C', tree, ...readdirSync(tree)]);
@@ -210,6 +210,19 @@ test('a download shows how far it is and ends with the station, a failure shows 
   await g.update.start();
   assert.notEqual(g.update.progress()!.op.id, failed.op.id);
   await until('hostop started', () => g.launches().length === 1);
+});
+
+test('a hostop that ends before its first event shows as failed, and the next click tries again', T, async t => {
+  const f = fixture(t);
+  f.publish('dev', v2, f.pack(v2, '', undefined, 2));
+  await f.update.start();
+  await until('the failure', () => f.update.progress()?.status === 'failed');
+  const failed = f.update.progress()!;
+  assert.equal(failed.reason, '更新程序没有启动成功（退出码 2），请再点一次。');
+  assert.equal(failed.interrupted, undefined);
+  await f.update.start();
+  assert.notEqual(f.update.progress()!.op.id, failed.op.id);
+  await until('hostop started again', () => f.launches().length === 2);
 });
 
 test('an update whose process is gone is interrupted', T, async t => {
