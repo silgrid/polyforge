@@ -24,7 +24,7 @@ Nothing else. The split between the target faces is fixed (the architecture's ro
   devices keep human team messages only. Only `doctor` and
   `version` ignore inherited server and key variables with a warning.
   With the station down a data-plane verb fails explicitly (`DAEMON-410`) —
-  tell the owner to start the station (the host's service manager runs it);
+  tell the owner to start the station (open the Polyforge app and connect to this host);
   never route around it.
 - **Execution-plane verbs** (`submit`, `task` (list/show/cancel), `watch`, `answer`,
   `pause`, `resume`, `wrap`, `override`, `ops`): semantically bound to this machine's local
@@ -32,8 +32,8 @@ Nothing else. The split between the target faces is fixed (the architecture's ro
   which no daemon ever holds, is recorded by AIHub). The `pf` CLI talks to the **local daemon over its unix
   domain socket** (default `daemon.sock` in `$POLYFORGE_DATA_DIR`, else `~/.local/share/polyforge`); the daemon translates each
   request to the service responsible for the ticket or session.
-  The daemon is the station's engine, and the host's service manager (the systemd units on Linux,
-  the Mac app on macOS) keeps the station running:
+  The daemon is the station's engine, and the host's own supervisor (on Linux) or the Mac app
+  keeps the station running:
   no `pf` verb and no session starts, stops or supervises it.
 - **Delivery** is not a verb — the workflow's own `publish` and `merge` steps (`verbs/ship.md`).
 
@@ -437,8 +437,8 @@ pf [global flags] <verb> [verb flags] [positional args]
   prefix exists only in the archived 00 allocation table).
 - A daemon-face failure to dial (`dial unix ...`) means the station is not
   answering on this machine; it is not a typed verdict about any work item.
-  No verb starts it — the host's service manager runs the station: tell the
-  owner, suggest `pf doctor` (or check `--socket`), and stop.
+  No verb starts it: tell the owner to start the station (open the Polyforge app and
+  connect to this host), suggest `pf doctor` (or check `--socket`), and stop.
 - A `DAEMON-403 ... belongs to the step process tree` answer on any
   daemon-face verb that changes state (submit/claim, answer, pause,
   wrap, ops) means the
@@ -448,8 +448,8 @@ pf [global flags] <verb> [verb flags] [positional args]
 
 ## Session start
 
-Nothing runs when a session starts: the host's service manager keeps the
-station running, and the station links this skill into the host's
+Nothing runs when a session starts: the host's own supervisor (on Linux) or the Mac app
+keeps the station running, and the station links this skill into the host's
 harnesses (no hook, no extension). The model never starts, stops or
 supervises the station. Step agents never load
 this skill: pi steps run against the daemon's own agent dir (no user

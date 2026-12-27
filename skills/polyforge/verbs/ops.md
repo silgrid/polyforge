@@ -35,12 +35,12 @@ those values (variables) or to set them (credentials). Only a `personal`
 environment deploys by hand: a `shared` one is the integrate lane's, a
 `production` one the release lane's.
 
-The daemon is the station's engine: the host's service manager starts the
-station, restarts it when it exits and stops it — no `pf` verb and no
+The daemon is the station's engine: the host's own supervisor (on Linux) or the Mac app
+starts the station, restarts it when it exits and stops it — no `pf` verb and no
 session starts, stops or supervises it. An execution-plane verb answered
 `dial unix …` (or `DAEMON-410` naming an unreachable daemon) means the
 station is not answering: nothing is executing here. Tell the owner (the
-station needs starting — the host's service manager runs it), run
+station needs starting — open the Polyforge app and connect to this host), run
 `pf doctor` for the cause, and stop — never route around it.
 
 ## Recovery

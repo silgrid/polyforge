@@ -1956,7 +1956,7 @@ A running AIHub server looks after two things on its own disk:
 
 ## The station's engine — what the daemon became (dev.29)
 
-The service manager owns station lifetime. On restart the guard recovers
+The host's own supervisor (on Linux) or the Mac app owns station lifetime. On restart the guard recovers
 runs, then starts the tickets submitted before it stopped. Jobs, tasks and heavy commands share
 host-wide capacity. Connections have independent identities, workspaces,
 projects and pending writes. A disconnected hub need not stop work on
