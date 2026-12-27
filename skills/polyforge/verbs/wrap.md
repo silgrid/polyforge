@@ -40,9 +40,9 @@ children are terminal; a bundle-bound parent is an execution ticket like
 any other: it waits for its children to merge, runs its own workflow
 and is closed by its daemon (`verbs/file.md`, Parents and children).
 An unbound parent that is `ready` and whose children all finished with
-none failed is closed by AIHub as its last child closes (or as it moves
-into ready), its note one line per child; wrap it yourself when a failed
-child leaves it to a person.
+none failed is closed by AIHub as its last child closes (or its last open
+or failed child is detached, or as it moves into ready), its note one line
+per child; wrap it yourself when a failed child leaves it to a person.
 
 **Done, only the owner's check is left** (a check on a real device, say): do
 not leave the ticket in the queue as if nobody had started it, and do not wrap

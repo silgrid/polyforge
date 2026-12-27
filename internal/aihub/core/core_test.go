@@ -245,6 +245,24 @@ func TestWorkItemCRUD(t *testing.T) {
 	}
 }
 
+// A project may be named like a work item id; its work items are still
+// found by slug and path name, and an id is still an id.
+func TestProjectNamedLikeAWorkItemIDResolves(t *testing.T) {
+	env := newEnv(t)
+	if _, err := env.Admin.CreateProject(CreateProjectRequest{Name: "wi_tools"}, env.UserID); err != nil {
+		t.Fatalf("create project: %v", err)
+	}
+	wi, err := env.WIs.Create(CreateRequest{Project: "wi_tools", Goal: "first", Reporter: env.UserID})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	for _, ref := range []string{"wi_tools#1", "wi_tools-1", wi.ID} {
+		if got, err := env.WIs.Get(ref, GetOptions{}); err != nil || got.ID != wi.ID {
+			t.Errorf("get %s: %v, want %s", ref, err, wi.ID)
+		}
+	}
+}
+
 // TestTerminalTransitions walks the non-claim state machine over the
 // session model: session-end wrap terminalizes (and the session row is
 // cleared), a terminal WI is read-only, the pause → attach → blocked →

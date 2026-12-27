@@ -595,7 +595,8 @@ func (m *WIManager) Resolve(idOrSlug string) (string, error) {
 // resolveWith is Resolve on a given reader (the create transaction must
 // resolve on its own connection: the store is single-connection).
 func resolveWith(q queryRower, idOrSlug string) (string, error) {
-	if strings.HasPrefix(idOrSlug, "wi_") {
+	// an id is letters and digits; a project may be named wi_… too
+	if strings.HasPrefix(idOrSlug, "wi_") && !strings.ContainsAny(idOrSlug, "#-") {
 		return idOrSlug, nil
 	}
 	project, seqStr, ok := splitSlug(idOrSlug, '#')
@@ -1243,6 +1244,10 @@ func (m *WIManager) PatchJudged(idOrSlug string, fields map[string]json.RawMessa
 	if detach {
 		if err := appendEventTx(tx, id, Now(), actor, "wi_detached",
 			map[string]any{"parent_id": oldParent.String}); err != nil {
+			return nil, err
+		}
+		// the detached child may have been the last that held the parent back
+		if err := closeFinishedParentTx(tx, oldParent.String, Now()); err != nil {
 			return nil, err
 		}
 	}
