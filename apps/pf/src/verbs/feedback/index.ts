@@ -14,19 +14,20 @@ const usage =
   'pf feedback preview [--wi WI] [--step S] [--log FILE]... [--include chat,code] [--error-code CODE] [--kind bug|suggestion] [--client-version V]\n' +
   'pf feedback issue --from FILE|- [--submit]\n\n' +
   'A report for the harness maintainers, filed as a public GitHub issue with\n' +
-  'the user\'s account. preview prints a draft (JSON): the versions, the system and container\n' +
-  'engine, with --wi that work item\'s state, steps and recent events, with --log\n' +
-  'the last 200 lines (32 KB at most) of each file. The step agent conversation\n' +
-  '(--include chat, needs --wi; --step picks the step) and the code changes in\n' +
-  'the current directory (--include code: git diff HEAD) are left out unless\n' +
-  'asked for. Show the draft to the user, fill in "summary" (what happened) and\n' +
-  '"expected", delete any item or set its "keep" to false, then hand it to issue.\n\n' +
+  'the user\'s account. preview prints a draft (JSON): the versions, the system\n' +
+  'and container engine, with --wi that work item\'s state, steps and recent\n' +
+  'events, with --log the last 200 lines (32 KB at most) of each file. The step\n' +
+  'agent conversation (--include chat, needs --wi; --step picks the step) and\n' +
+  'the code changes in the current directory (--include code: git diff HEAD) are\n' +
+  'left out unless asked for. Show the draft to the user, fill in "summary" (what\n' +
+  'happened) and "expected", delete any item or set its "keep" to false, then\n' +
+  'hand it to issue.\n\n' +
   'issue checks the draft for secret-shaped text (a hit refuses CORE-422 naming\n' +
   'the item) and prints a link to a prefilled new GitHub issue. Without --submit\n' +
   'nothing is sent: the user opens the link and submits it with their own GitHub\n' +
-  'account, and the issue is public. A body too long for the link is cut; the rest is\n' +
-  'printed below the link, to paste into the issue. A screenshot can be pasted\n' +
-  'on the GitHub page.\n\n' +
+  'account, and the issue is public. A body too long for the link is cut; the\n' +
+  'rest is printed below the link, to paste into the issue. A screenshot can be\n' +
+  'pasted on the GitHub page.\n\n' +
   'With --submit, issue files the whole report itself, with the GitHub account\n' +
   'gh is signed in to on this host, and prints "Submitted: <issue link>". Run it\n' +
   'only after the user read the draft and agreed. When gh is missing, not signed\n' +

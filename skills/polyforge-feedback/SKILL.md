@@ -53,7 +53,7 @@ pf feedback issue --from <临时文件> --submit
 - `CORE-422 … holds something shaped like a secret`：有一项像密钥，什么都没发出去。给用户看是哪一项，一起删掉或改掉，再从第 3 步来。
 - `CORE-400`：没写发生了什么（`summary` 是空的），或正文超过 GitHub 的 65536 字上限。补上，或和用户商量去掉一项，再从第 3 步来。
 
-用户问自己提过的反馈：「我的反馈」的链接在 `pf feedback --help` 里，`pf` 不另外留记录。
+用户问自己提过的反馈：「我的反馈」的链接在 `pf help feedback` 最后，`pf` 不另外留记录。
 
 ## 6. 边界
 
