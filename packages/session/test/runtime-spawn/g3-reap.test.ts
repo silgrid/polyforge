@@ -44,7 +44,7 @@ for (const binary of ['script', 'fakepi', 'fakeclaude']) test(`after kill -9 of 
 
   // the station comes back: a fresh registry, the marker sweep over the WI
   const restarted = new TokenRegistry();
-  await reapOrphans({ wi, capsuleDir: c.dir, daemonID: 'm-g3', clearIndexLocks: null, boundMs: 5_000, log: () => {} });
+  await reapOrphans({ wi, capsuleDir: c.dir, daemonID: 'm-g3', boundMs: 5_000, log: () => {} });
   await waitGone(agent);
   assert.equal(restarted.resolve('Bearer ' + token), null, 'the orphan token resolves after the restart');
 });

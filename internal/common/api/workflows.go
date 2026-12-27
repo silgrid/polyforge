@@ -10,13 +10,11 @@ import "regexp"
 
 // Lane pin sources: a lane of the executing host's installed lanes, by
 // content hash, and a workspace-local lane (only a host mapping that
-// workspace runs it). Builtin and Public are the sources stored pins of
-// earlier releases carry: read, never written.
+// workspace runs it). A stored pin of an earlier release may still name
+// "builtin" or "public": read, never written.
 const (
 	LaneSourceInstalled = "installed"
 	LaneSourceWorkspace = "workspace"
-	LaneSourceBuiltin   = "builtin"
-	LaneSourcePublic    = "public"
 )
 
 // WorkflowNameRe is a lane's name rule.

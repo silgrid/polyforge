@@ -10,11 +10,9 @@ package api
 //
 // States: waiting (a fresh snapshot with at least one live queue entry),
 // none (a fresh snapshot that proves this ticket queues on no key), stale
-// (a cached snapshot whose source is older than LeaseStaleAfter) and
+// (a cached snapshot whose source is older than 15 s) and
 // unavailable (no evidence at all). A reader that predates this field
 // ignores it: every field is optional on the wire.
-
-import "time"
 
 // Landing-lock projection states.
 const (
@@ -23,10 +21,6 @@ const (
 	LeaseStale       = "stale"
 	LeaseUnavailable = "unavailable"
 )
-
-// LeaseStaleAfter is the ticket's decided freshness window (Q2): three
-// 5 s daemon poll cycles. A cached projection older than it is stale.
-const LeaseStaleAfter = 15 * time.Second
 
 // LeaseProjection is one ticket's read-only landing-lock projection. ObservedAt
 // is when the server observed the queue; AsOf is the server's answer time.

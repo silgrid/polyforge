@@ -10,7 +10,7 @@ import type { HubCore } from './core.ts';
 /** Go api.MachineRoleInteractive / MachineRoleRunner. */
 export const MachineRoleInteractive = 'interactive';
 export const MachineRoleRunner = 'runner';
-/** Go api.LauncherClaude / LauncherPiWeb. */
+/** The launcher kinds a heartbeat reports. */
 export const LauncherClaude = 'claude';
 export const LauncherPiWeb = 'pi-web';
 

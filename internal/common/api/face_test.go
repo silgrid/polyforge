@@ -7,7 +7,7 @@ import (
 
 func TestMachineFaceRoundTrip(t *testing.T) {
 	hb := MachineHeartbeat{MachineID: "m1", LiveWIIDs: []string{}, PublicKey: "pk",
-		Launcher: LauncherPiWeb, Role: MachineRoleInteractive, Capability: &CapabilityCard{
+		Launcher: "pi-web", Role: MachineRoleInteractive, Capability: &CapabilityCard{
 			Methods: []string{MethodProgressQuery, MethodArtifactRead}, Version: MachineFaceVersion}}
 	raw, err := json.Marshal(hb)
 	if err != nil {

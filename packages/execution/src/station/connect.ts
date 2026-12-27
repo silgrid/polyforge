@@ -570,7 +570,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       if (wi.includes('.quarantined.')) continue;
       const dir = capsuleDir(root, wi);
       if (!existsSync(join(dir, 'ledger.jsonl'))) continue;
-      await reapOrphans({ wi, daemonID: machine, capsuleDir: dir, clearIndexLocks: null });
+      await reapOrphans({ wi, daemonID: machine, capsuleDir: dir });
       tickets.push(wi);
     }
     // Recovery can publish and resume sessions. Check ownership before replaying the ledger.
@@ -592,7 +592,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       const missing = files.map(file => join(dir, 'lane', file)).find(path => !existsSync(path));
       if (!missing) continue;
       pending.delete(wi);
-      if (!opened) await reapOrphans({ wi, daemonID: machine, capsuleDir: dir, clearIndexLocks: null });
+      if (!opened) await reapOrphans({ wi, daemonID: machine, capsuleDir: dir });
       let quarantine = '';
       const note = existsSync(dir) ? `lane snapshot missing: ${missing}` : `capsule missing: ${dir}`;
       // Replay publishes the worktree. Keep a damaged copy out of both replay and the next checkout.
