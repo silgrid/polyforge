@@ -50,7 +50,7 @@
 .step-next-skip small { display: block; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .step-next-skip > input { appearance: none; flex: none; box-sizing: border-box; width: 34px; height: 20px; margin: 0; padding: 2px; border: 0; border-radius: 99px; corner-shape: round;
   background: var(--muted); cursor: pointer; }
-.step-next-skip > input::before { content: ''; display: block; width: 16px; height: 16px; border-radius: 50%; corner-shape: round; background: #fff; transition: transform .15s; }
+.step-next-skip > input::before { content: ''; display: block; width: 16px; height: 16px; border-radius: 50%; corner-shape: round; background: var(--surface); transition: transform .15s; }
 .step-next-skip > input:checked { background: var(--blue); }
 .step-next-skip > input:checked::before { transform: translateX(14px); }
 .step-next-skip > input:disabled { opacity: .5; cursor: default; }

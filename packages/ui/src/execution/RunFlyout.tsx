@@ -77,7 +77,10 @@ export function RunFlyout({ row, anchor, phone, catalogs, onClose, onOpenWorkIte
     const place = () => {
       const rect = anchor.current?.getBoundingClientRect();
       if (!rect) return;
-      setPlace(phone ? { top: rect.top } : { right: Math.max(0, window.innerWidth - rect.left + 12) });
+      if (phone) { setPlace({ top: rect.top }); return; }
+      // Readable even where the panel leaves too little space beside it, as a step's flyout is.
+      const right = Math.min(window.innerWidth - rect.left + 12, Math.max(12, window.innerWidth - 332));
+      setPlace({ right, width: Math.min(580, window.innerWidth - right - 12) });
     };
     place();
     const resize = new ResizeObserver(place);

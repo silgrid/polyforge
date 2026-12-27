@@ -204,17 +204,20 @@
     .work-detail { align-content: start; min-height: 0; overflow: auto; overscroll-behavior: contain; }
   }
 }
-/* One column, the detail in the list's place: the 工作流 page and a phone. */
+/* One column, the detail in the list's place: the 工作流 page and a phone, where it also takes the page head's, its own
+   title row 「← #1 标题」 heading it. */
 @media (max-width: 900px) {
   :is(.work-columns:not(.work-items-columns), .work-workspace[data-phone] .work-columns) { grid-template-columns: minmax(0, 1fr); }
   :is(.work-columns:not(.work-items-columns), .work-workspace[data-phone] .work-columns).has-selection > .work-list-pane,
   :is(.work-columns:not(.work-items-columns), .work-workspace[data-phone] .work-columns):not(.has-selection) > .work-detail { display: none; }
+  .work-workspace[data-phone] .work-content:has(.work-columns.has-selection) > .work-navigation { display: none; }
   .work-workspace[data-phone] .work-content .work-detail-back { display: inline-flex; }
 }
 @container (max-width: 650px) {
   :is(.work-columns:not(.work-items-columns), .work-workspace[data-phone] .work-columns) { grid-template-columns: minmax(0, 1fr); }
   :is(.work-columns:not(.work-items-columns), .work-workspace[data-phone] .work-columns).has-selection > .work-list-pane,
   :is(.work-columns:not(.work-items-columns), .work-workspace[data-phone] .work-columns):not(.has-selection) > .work-detail { display: none; }
+  .work-workspace[data-phone] .work-content:has(.work-columns.has-selection) > .work-navigation { display: none; }
   .work-workspace[data-phone] .work-content .work-detail-back { display: inline-flex; }
 }
 /* The work page off a phone keeps the list and the detail side by side down to a 500px page — a window with the right
@@ -253,10 +256,8 @@
   .work-execution-actions .work-link { padding-inline: 3px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
   .work-execution-body { gap: 8px; padding: 0; }
 }
-/* A phone: 建工单 is the title row's 「＋」; a detail hides the page's head, its own title row
-   「← #1 标题」 heading it. */
+/* A phone: 建工单 is the title row's 「＋」. */
 .work-workspace[data-phone] .work-head-actions .work-create-open { width: var(--phone-button); min-height: var(--phone-button); padding-inline: 0; }
-.work-workspace[data-phone] .work-content:has(.work-columns.has-selection) > .work-navigation { display: none; }
 .work-workspace[data-phone] .work-detail-title { justify-content: start; }
 .work-workspace[data-phone] .work-detail-title h2 { flex: 1 1 auto; min-width: 0; }
 .work-workspace[data-phone] .work-detail-title .work-detail-back { flex: none; width: 40px; min-height: 40px; margin-inline-start: -8px; }

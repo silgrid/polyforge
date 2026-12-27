@@ -12,7 +12,9 @@ export type RailMenuItem = { label: string; run: () => void; checked?: boolean; 
  */
 export function RailMenu({ label, items, icon: Icon, button }: { label: string; items: RailMenuItem[]; icon: RailIcon; button?: boolean }) {
   const ref = useRef<HTMLDetailsElement>(null);
-  return <details ref={ref} className="shell-group-menu" {...menuClosing}>
+  return <details ref={ref} className="shell-group-menu" {...menuClosing}
+    // A list that scrolls would clip the menu of a row near its bottom.
+    onToggle={event => { if (event.currentTarget.open) event.currentTarget.lastElementChild!.scrollIntoView({ block: 'nearest' }); }}>
     <summary {...(button ? { className: 'desktop-button', 'data-kind': 'icon' } : { className: 'shell-button shell-icon-button' })} aria-label={label} title={label}><Icon name="more" /></summary>
     <div className="shell-group-popover" role="menu" aria-label={label}>
       {items.map(item => <button key={item.label} type="button" role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}

@@ -15,7 +15,7 @@ const bundle = (code: string) => buildSync({
 }).outputFiles[0].text;
 
 async function render(page: import('@playwright/test').Page, code: string) {
-  await page.setContent('<h2 style="font:600 14px system-ui;margin:16px 24px 0">LaneGraph 每步状态</h2><main style="padding:24px;max-width:1100px"></main>');
+  await page.setContent('<style>:root{--blue:rgb(39,91,182);--blue-bg:rgb(232,241,255)}</style><h2 style="font:600 14px system-ui;margin:16px 24px 0">LaneGraph 每步状态</h2><main style="padding:24px;max-width:1100px"></main>');
   await page.addStyleTag({ content: css });
   await page.addScriptTag({ content: bundle(code) });
 }
