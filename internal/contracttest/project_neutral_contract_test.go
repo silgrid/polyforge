@@ -1,6 +1,6 @@
 package test
 
-// carries: workflows/*, tools/audit-deps, packages/execution/src/tools/plan.ts, packages/host/src/verbs/doctor/capsulegc.ts, packages/host/src/verbs/doctor/rebuildables.ts, packages/workspace/src/layout/workspace.ts, skills/polyforge/SKILL.md, docs/reference/commands.md
+// carries: workflows/*, tools/audit-deps, packages/execution/src/tools/plan.ts, packages/host/src/verbs/doctor/capsulegc.ts, packages/host/src/verbs/doctor/rebuildables.ts, packages/workspace/src/layout/workspace.ts, skills/polyforge/SKILL.md, skills/project-onboarding/SKILL.md, docs/reference/commands.md
 
 import (
 	"io/fs"
@@ -17,7 +17,7 @@ var projectNeutral = []struct {
 	paths  []string
 	banned string
 }{
-	{[]string{"workflows"}, `(?i)silgrid|osp-ws|/root/|pi-web|webui|backward[- ]compatibility|compat shim|daemon or aihub|daemon/aihub`},
+	{[]string{"workflows", "skills/project-onboarding"}, `(?i)silgrid|osp-ws|/root/|pi-web|webui|backward[- ]compatibility|compat shim|daemon or aihub|daemon/aihub`},
 	// the scripts the integrate lane calls, and doctor's rebuildables cleanup: a repository's own declaration names its directories
 	{[]string{"tools/audit-deps", "packages/execution/src/tools/plan.ts"}, `pi-web|webui`},
 	{[]string{"packages/host/src/verbs/doctor/capsulegc.ts", "packages/host/src/verbs/doctor/rebuildables.ts"}, `pi-web|webui|\.next|node_modules`},
