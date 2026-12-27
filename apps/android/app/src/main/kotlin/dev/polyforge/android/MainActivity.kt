@@ -905,6 +905,14 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         }
     }
 
+    override fun askRename(host: Host) { m.dialog = Dialog.Rename(host) }
+
+    override fun rename(host: Host, name: String) {
+        app.hosts.rename(host.id, name)
+        refreshHosts()
+        m.dialog = null
+    }
+
     override fun askRemove(host: Host) { m.dialog = Dialog.Remove(host) }
 
     override fun askForgetTrust(host: Host) { m.dialog = Dialog.ForgetTrust(host) }

@@ -69,6 +69,9 @@ class HostStore(private val file: File) {
         return list[i]
     }
 
+    /** The user's own name for a host; an empty one goes back to its address. */
+    fun rename(id: String, name: String) = update(id) { it.copy(name = name.trim().ifEmpty { Origins.displayName(it.origin) }) }
+
     @Synchronized
     fun remove(id: String) { write(all().filter { it.id != id }) }
 

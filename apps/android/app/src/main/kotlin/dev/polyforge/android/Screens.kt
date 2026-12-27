@@ -56,6 +56,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 
@@ -96,6 +97,8 @@ sealed class HostStatus(val label: String) {
 sealed class Dialog {
     data class Revoked(val host: Host, val message: String) : Dialog()
     data class Cleartext(val origin: String, val key: String) : Dialog()
+    /** 「⋯ › 改名…」: the user's own name for the host. */
+    data class Rename(val host: Host) : Dialog()
     data class Remove(val host: Host) : Dialog()
     /** 设置 → 主机证书 → 「移除信任」: the host's pinned certificate (PinnedCa) goes, the host stays. */
     data class ForgetTrust(val host: Host) : Dialog()
@@ -163,6 +166,9 @@ interface Actions {
     fun manual()
     fun settings()
     fun hosts()
+    fun askRename(host: Host)
+    /** Gives the host the name the user typed; an empty one goes back to its address. */
+    fun rename(host: Host, name: String)
     fun askRemove(host: Host)
     /** 「⋯ › 刷新状态」: look at that host again now (ANDSTATUS). */
     fun refreshStatus(host: Host)
@@ -269,9 +275,9 @@ private fun HostCard(h: Host, m: UiModel, a: Actions) {
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(h.name, style = MaterialTheme.typography.titleMedium, color = p.text, maxLines = 1)
+                    Text(h.name, style = MaterialTheme.typography.titleMedium, color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(Origins.displayName(h.origin), style = PfType.mono, color = p.muted, maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        overflow = TextOverflow.Ellipsis)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Tag(connectionMode(h.origin, m.ts.mode), if (Origins.isTailnet(h.origin)) Tone.Blue else Tone.Neutral)
                         if (h.cleartext) Tag("明文", Tone.Amber, Symbols.NoEncryption)
@@ -295,6 +301,8 @@ private fun HostCard(h: Host, m: UiModel, a: Actions) {
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = p.surface) {
                     if (!h.revoked) DropdownMenuItem(text = { Text("刷新状态", color = p.text) }, leadingIcon = { PfIcon(Symbols.Refresh, p.muted) },
                         onClick = { menu = false; a.refreshStatus(h) })
+                    DropdownMenuItem(text = { Text("改名…", color = p.text) }, leadingIcon = { PfIcon(Symbols.Edit, p.muted) },
+                        onClick = { menu = false; a.askRename(h) })
                     DropdownMenuItem(text = { Text("移除此主机", color = p.red) }, leadingIcon = { PfIcon(Symbols.Delete, p.red) },
                         onClick = { menu = false; a.askRemove(h) })
                 }
@@ -580,7 +588,7 @@ fun SettingsScreen(m: UiModel, a: Actions, settings: AppSettings, webViewVersion
                         Row(Modifier.fillMaxWidth().padding(start = PfSpace.page, end = 4.dp, top = 12.dp, bottom = 12.dp)
                             .semantics { contentDescription = "pinned-ca-${h.origin}" }, verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(h.name, style = MaterialTheme.typography.bodyLarge, color = p.text, maxLines = 1)
+                                Text(h.name, style = MaterialTheme.typography.bodyLarge, color = p.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text("指纹 " + (h.pinnedCa?.let { shortFingerprint(PinnedCa.display(it)) } ?: "无法读取"), style = PfType.mono, color = p.muted, maxLines = 1)
                             }
                             PfLink("移除信任", { a.askForgetTrust(h) }, color = p.red)
@@ -918,6 +926,19 @@ fun Dialogs(m: UiModel, a: Actions) {
             confirm = { PfPrimary("退出登录", { a.dismissDialog(); a.tsLogoutConfirmed() }) },
             dismiss = { PfLink("取消", a::dismissDialog) }) {
             DialogText("这台手机会从 tailnet 中移除（控制端作废它的密钥），ts.net 主机在重新登录前打不开。已配对的主机和设备凭据保留。")
+        }
+        is Dialog.Rename -> {
+            val address = Origins.displayName(d.host.origin)
+            var name by remember { mutableStateOf(d.host.name.takeIf { it != address } ?: "") }
+            PfDialog(Symbols.Edit, Tone.Blue, "给主机改名", a::dismissDialog,
+                confirm = { PfPrimary("保存", { a.rename(d.host, name) }) },
+                dismiss = { PfLink("取消", a::dismissDialog) }) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(name, { name = it }, placeholder = { Text(address) }, singleLine = true, shape = PfShapes.control,
+                        colors = pfFieldColors(), modifier = Modifier.fillMaxWidth().semantics { contentDescription = "host-name" })
+                    Text("留空就显示地址", style = MaterialTheme.typography.bodySmall, color = p.muted)
+                }
+            }
         }
         is Dialog.Remove -> PfDialog(Symbols.Delete, Tone.Red, "移除此主机？", a::dismissDialog,
             confirm = { PfPrimary("移除", { a.dismissDialog(); a.remove(d.host) }) },

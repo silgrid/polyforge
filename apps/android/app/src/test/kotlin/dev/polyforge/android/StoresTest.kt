@@ -100,6 +100,22 @@ class StoresTest {
         assertFalse("no secrets in hosts.json", f.readText().contains("credential"))
     }
 
+    @Test fun aHostKeepsTheNameItWasGivenAndAnEmptyOneIsItsAddress() {
+        val f = File(tmp.newFolder(), "hosts.json")
+        val s = HostStore(f)
+        val a = s.put(Host(s.newId(), "203.0.113.10:8443", "https://203.0.113.10:8443", "d1", "Pixel", 1, 7, ca = PinnedCa.pem(TestPki.serverA.leaf)))
+        s.rename(a.id, "  工作站 ")
+        assertEquals("only the name changes, and it is on disk", a.copy(name = "工作站"), HostStore(f).get(a.id))
+        for (empty in listOf("", "   ")) {
+            s.rename(a.id, "工作站")
+            s.rename(a.id, empty)
+            assertEquals(a, HostStore(f).get(a.id))
+        }
+        s.update(a.id) { it.copy(revoked = true) }
+        s.rename(a.id, "旧电脑")
+        assertEquals("a host that removed this phone too", a.copy(name = "旧电脑", revoked = true), HostStore(f).get(a.id))
+    }
+
     @Test fun hostStoreIgnoresAnUnreadableFile() {
         val f = File(tmp.newFolder(), "hosts.json"); f.writeText("{nope")
         assertEquals(emptyList<Host>(), HostStore(f).all())
