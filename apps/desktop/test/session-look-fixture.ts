@@ -68,11 +68,26 @@ const rows: [string, Record<string, unknown>][] = [
   ['a2', reply(fixed, 101)],
 ];
 
-/** The App fixture with seed-pi holding the conversation above, opened in its tab. */
-export async function openLookSession(page: Page, request: APIRequestContext) {
+const agent = (status: string, tools: { name: string; args: Record<string, unknown>; status: string }[], result?: string) =>
+  ({ status, toolCount: tools.length, tools, result });
+const nightly = [{ name: 'Read', args: { file_path: 'src/nightly.ts' }, status: 'success' }];
+
+/** One more turn, a step of each outcome in its process: done, failed, an edit, a sub-agent done and one never heard of again. */
+export const outcomes: [string, Record<string, unknown>][] = [
+  ['u3', user('再跑一遍全部冒烟。', 120)],
+  ['o1', tool(21, 'read', { path: 'R/lib/steps/smoke-local.sh' }, 'channel_url="file://$STAGE_DIR/channel"')],
+  ['o2', { ...tool(22, 'Bash', { command: 'R/test/run-tests.sh' }, 'smoke-local 超时\n\n11 通过，1 失败'), isError: true }],
+  ['o3', { ...tool(23, 'edit', { path: 'R/lib/wait.sh' }), diff: { patch: '--- R/lib/wait.sh\n+++ R/lib/wait.sh\n@@ -1 +1 @@\n-sleep 30\n+sleep 60', added: 1, removed: 1 } }],
+  ['o4', { ...tool(24, 'Agent', { description: '核对夜间任务' }), agent: agent('completed', nightly, '夜间任务不受影响。') }],
+  ['o5', { ...tool(25, 'Agent', { description: '核对别的步骤' }), agent: agent('running', nightly) }],
+  ['a3', reply('等待时间改长后通过。', 160)],
+];
+
+/** The App fixture with seed-pi holding the conversation above, `more` rows after it, opened in its tab. */
+export async function openLookSession(page: Page, request: APIRequestContext, more: typeof rows = []) {
   expect((await request.post('/__fixture/reset', { data: { usage: { usedTokens: 41_200, contextWindow: 200_000 } } })).ok()).toBe(true);
   await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
-    messages: rows.map(([, row]) => row), entryIds: rows.map(([id]) => id), oldestEntryId: rows[0][0], hasMore: false } } }));
+    messages: [...rows, ...more].map(([, row]) => row), entryIds: [...rows, ...more].map(([id]) => id), oldestEntryId: rows[0][0], hasMore: false } } }));
   await page.route('**/api/sessions/seed-pi/permissions', route => route.fulfill({ json: permissionView({ requested: 'guard', active: 'guard' }) }));
   await page.route('**/api/agent/*', route => {
     const body = route.request().postDataJSON();

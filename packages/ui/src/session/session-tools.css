@@ -1,4 +1,4 @@
-/* Tool card variants. The shared card frame stays in session-view.css. */
+/* The kinds of tool call. The line and its sheet are in session-view.css. */
 
 .session-tool-body code,
 .session-tool-args dd,
@@ -60,24 +60,10 @@
 
 .session-tool-count,
 .session-tool-delta {
+  order: 1;
   flex: none;
-  margin-inline-start: auto;
   font-size: calc(12px * var(--pf-ui-scale, 1));
   white-space: nowrap;
-}
-
-.session-tool-count {
-  padding: 2px 7px;
-  border-radius: var(--r8);
-  background: var(--hover);
-  color: var(--dim);
-  font-weight: var(--pf-ui-medium);
-  line-height: 17px;
-}
-
-.session-tool-count + .session-tool-status,
-.session-tool-delta + .session-tool-status {
-  margin-inline-start: 0;
 }
 
 .session-tool-delta [data-change='add'] {
@@ -88,26 +74,20 @@
   color: var(--red);
 }
 
-/* An applied edit reports its counts; only a failed or unconfirmed one needs a status. */
-.session-tool[data-kind='edit'][data-state='success'] .session-tool-status {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-
-/* A path in a card's title reads as pi-web's preview: 11px mono in the muted colour, after the call's name. */
+/* A path in a call's name reads as its preview: mono in the muted colour, after the name. */
 .session-tool-path {
   color: var(--muted);
-  font-weight: 400;
-  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 
-/* Each line is a block so a changed line is shaded across the whole width. */
+/* Each line is a block so a changed line is shaded across the whole width, out to the sheet's edges. */
+.session-tool-body > .session-tool-patch {
+  margin-inline: -14px;
+}
+
 .session-tool-patch > span {
   display: block;
+  padding-inline: 14px;
   min-height: 1.6em;
 }
 
@@ -170,15 +150,15 @@
 
 .session-tool-group {
   display: grid;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
 }
 
 .session-tool-group > h3 {
-  margin: 3px 0 0;
-  color: var(--dim);
+  margin: 0;
+  color: var(--muted);
   font-size: calc(12px * var(--pf-ui-scale, 1));
-  font-weight: var(--pf-ui-bold);
+  font-weight: 400;
 }
 
 .session-tool-group > .session-tool + .session-tool {
