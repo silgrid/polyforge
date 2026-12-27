@@ -16,7 +16,7 @@ import { GeneratedDir, isRepoClone, repoCloneDir, ReposDir } from '@polyforge/wo
 import { diagnosticString } from '@polyforge/kernel';
 import { readDir } from './gofs.ts';
 import type { DoctorRun } from './ladder.ts';
-import { capRows, row, type DoctorCheck, type DoctorCheckItem, type Row } from './report.ts';
+import { capRows, row, startStation, type DoctorCheck, type DoctorCheckItem, type Row } from './report.ts';
 
 /** the file a repo's verification container is built from */
 export const dockerfileVerify = '.polyforge/Dockerfile.verify';
@@ -55,7 +55,7 @@ export function daemonCommandPathCheck(daemonUp: boolean, path: string, goRepos:
   const c: DoctorCheck = { name: 'daemon command path', status: '', detail: '' };
   if (!daemonUp) {
     c.status = 'skip';
-    c.detail = 'not run: the daemon is unreachable, so the PATH its steps run under is unknown (start the station — the host\'s service manager runs it — then re-run the doctor)';
+    c.detail = `not run: the daemon is unreachable, so the PATH its steps run under is unknown (${startStation}, then re-run the doctor)`;
     return c;
   }
   const tools = ['pf', 'git'];
