@@ -174,10 +174,3 @@ export async function mappedItems(ctx: WorkContext, m: { projects(): string[] },
   }
   return items;
 }
-
-// ---------------------------------------------------------------------------
-// cancel
-// ---------------------------------------------------------------------------
-
-/** cancel: terminate a non-active work item; the server's body. */
-export const cancel: Op<{ id: string }, RawJSON | null> = (ctx, input) => ctx.hub.cancelWorkItem(input.id);

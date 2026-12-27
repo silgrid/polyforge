@@ -77,16 +77,16 @@ test('the built-in address follows PF_STATION_AIHUB_PORT: the port the host name
   }
 });
 
-test('the default Cell the routes share: its identity from pf; its state is never known to the station', linux, async t => {
+test('the default Cell the routes share: its identity from pf', linux, async t => {
   const builtin = await stationHost(t, config(true));
   assert.deepEqual(await createHostAihub({ file: configFile(builtin.station.pf.configPath) }).defaultHub(),
-    { identity: 'builtin', state: 'unsupported' });
+    { identity: 'builtin' });
   const placeholder = await stationHost(t, config(false));
   assert.deepEqual(await createHostAihub({ file: configFile(placeholder.station.pf.configPath) }).defaultHub(),
-    { identity: 'placeholder', state: 'unsupported' });
+    { identity: 'placeholder' });
 });
 
-test('projects: the placeholder default is left out, the built-in AIHub comes first, and while it is down pf is not asked', async t => {
+test('projects: the placeholder default is left out, the built-in AIHub comes first', async t => {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'pf-aihub-projects-')));
   t.after(() => rm(base, { recursive: true, force: true }));
   const hub = projectsHub(base, {
@@ -94,7 +94,7 @@ test('projects: the placeholder default is left out, the built-in AIHub comes fi
       { profile: 'default', state: 'degraded', server: 'http://localhost:8420' }],
     hubs: { public: { me: 'usr_owner', users: owner, projects: [] }, default: { me: 'usr_owner', users: owner, projects: [] } },
   });
-  let defaultHub: DefaultHub = { identity: 'placeholder', state: 'unsupported' };
+  let defaultHub: DefaultHub = { identity: 'placeholder' };
   const served = await serveRoute(t, signedIn(hubPages(hub.pf, base, async () => defaultHub)));
   /** Whether the default Cell's AIHub was asked anything. */
   const askedDefault = () => hub.calls().some(call => call.profile === 'default');
@@ -102,32 +102,23 @@ test('projects: the placeholder default is left out, the built-in AIHub comes fi
   assert.deepEqual((await served.raw('/api/settings/projects')).body.cells.map((row: { profile: string }) => row.profile), ['public']);
   assert.ok(!askedDefault());
 
-  defaultHub = { identity: 'builtin', state: 'stopped' };
-  const stopped = (await served.raw('/api/settings/projects')).body.cells;
-  assert.deepEqual(stopped[0], { profile: 'default', state: 'degraded', server: 'http://localhost:8420', builtin: true, canCreate: false,
-    createBlock: '内置 AIHub 已停止，启动后可管理项目。', issue: { reason: 'stopped', error: '内置 AIHub 已停止，启动后可管理项目。' } });
-  assert.equal(stopped[1].profile, 'public');
-  assert.ok(!askedDefault());
-  defaultHub = { identity: 'builtin', state: 'starting' };
-  assert.equal((await served.raw('/api/settings/projects')).body.cells[0].issue.error, '内置 AIHub 正在启动，就绪后可管理项目。');
-  defaultHub = { identity: 'builtin', state: 'failed' };
-  assert.equal((await served.raw('/api/settings/projects')).body.cells[0].issue.error, '内置 AIHub 出现故障，可在「连接」页查看原因。');
-
-  // Running: its projects as any Cell's, an admin may create (「还没有项目」 offers 「新建项目」).
-  defaultHub = { identity: 'builtin', state: 'running' };
-  const up = (await served.raw('/api/settings/projects')).body.cells[0];
+  // Its projects as any Cell's, an admin may create (「还没有项目」 offers 「新建项目」).
+  defaultHub = { identity: 'builtin' };
+  const cells = (await served.raw('/api/settings/projects')).body.cells;
+  assert.equal(cells[1].profile, 'public');
+  const up = cells[0];
   assert.equal(up.profile, 'default');
   assert.equal(up.builtin, true);
   assert.equal(up.canCreate, true);
   assert.deepEqual(up.projects, []);
   assert.equal(up.me.admin, true);
   // A foreign default Cell reads as before.
-  defaultHub = { identity: 'foreign', state: 'unsupported' };
+  defaultHub = { identity: 'foreign' };
   const foreign = (await served.raw('/api/settings/projects')).body.cells.find((row: { profile: string }) => row.profile === 'default');
   assert.equal(foreign.builtin, undefined);
 });
 
-test('workspaces: the index marks the built-in AIHub and the placeholder; binding a stopped built-in AIHub is refused', async t => {
+test('workspaces: the index marks the built-in AIHub and the placeholder, which nothing binds to', async t => {
   const base = await realpath(await mkdtemp(join(tmpdir(), 'pf-aihub-workspaces-')));
   t.after(() => rm(base, { recursive: true, force: true }));
   const root = join(base, 'workspace');
@@ -135,33 +126,24 @@ test('workspaces: the index marks the built-in AIHub and the placeholder; bindin
   for (const dir of [root, state, join(root, 'alpha')]) await mkdir(dir, { recursive: true });
   const hub = projectsHub(join(base, 'station'), { cells: [{ profile: 'default', state: 'degraded' }, { profile: 'public', state: 'serving' }],
     hubs: { default: { me: 'usr_owner', users: owner, projects: projectRows(['alpha', 'beta']) } } });
-  let defaultHub: DefaultHub = { identity: 'builtin', state: 'stopped' };
+  let defaultHub: DefaultHub = { identity: 'builtin' };
   hub.cell('public', { server: 'https://hub.example.test' });
   const service = createWorkspaces({ pf: hub.pf, root, state, builtin: async () => defaultHub });
   const served = await serveRoute(t, signedIn(workspacePages(service)));
   const index = async () => { service.invalidate(); return (await served.raw('/api/workspaces')).body; };
 
   assert.deepEqual((await index()).cells.map((row: Record<string, unknown>) => [row.profile, row.builtin, row.placeholder]),
-    [['default', 'stopped', undefined], ['public', undefined, undefined]]);
-  // Its project list is not asked for while it is down.
-  assert.deepEqual((await served.raw('/api/workspaces/projects?profile=default')).body, { candidates: null, reason: 'stopped' });
-  // Binding a workspace to it is refused with the reason; nothing is written.
+    [['default', 'unknown', undefined], ['public', undefined, undefined]]);
   assert.equal((await served.raw('/api/workspaces/register', { method: 'POST', body: { path: join(root, 'alpha') } })).status, 200);
   const { configHash } = (await index()).cells[0];
-  const bind = await served.raw('/api/workspaces/binding', { method: 'PUT', body: { path: join(root, 'alpha'), profile: 'default',
-    projects: ['alpha'], expectHash: configHash } });
-  assert.deepEqual([bind.status, bind.body.error], [409, '内置 AIHub 未运行，启动后才能绑定它的项目。']);
-
-  // Running: it binds like any Cell.
-  defaultHub = { identity: 'builtin', state: 'running' };
-  assert.equal((await index()).cells[0].builtin, 'running');
+  // It binds like any Cell.
   const bound = await served.raw('/api/workspaces/binding', { method: 'PUT', body: { path: join(root, 'alpha'), profile: 'default',
     projects: ['alpha'], expectHash: configHash } });
   assert.equal(bound.status, 200, JSON.stringify(bound.body));
   assert.deepEqual((await served.raw('/api/workspaces/projects?profile=default')).body.candidates.map((row: { name: string }) => row.name),
     ['alpha', 'beta']);
 
-  defaultHub = { identity: 'placeholder', state: 'unsupported' };
+  defaultHub = { identity: 'placeholder' };
   assert.equal((await index()).cells[0].placeholder, true);
   const placeholder = await served.raw('/api/workspaces/binding', { method: 'PUT', body: { path: join(root, 'alpha'), profile: 'default',
     projects: ['beta'], expectHash: (await index()).cells[0].configHash } });

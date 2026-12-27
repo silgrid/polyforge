@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { durationText, durationNs } from '../../src/kernel/duration.ts';
 import { reportJSON } from '../../src/verbs/doctor/verb.ts';
-import { watchQuery } from '../../src/transport/index.ts';
 import { decodeMemoryMeta, memoryWriterLine } from '@polyforge/memory';
 
 test('durations keep signed nanoseconds, compound units, fractions and both micro signs', () => {
@@ -34,10 +33,6 @@ test('doctor JSON keeps check order, required empty details, omitted optional fi
     { status: 'fail', name: 'b', detail: '<', cell: 'z', items: [{ subject: 's', name: 'entry', status: 'fail', detail: '', hint: 'h' }] },
   ], cells: { z: { probe_error: 'err', execution_disabled: 'off', harnesses: {} }, a: { harnesses: { pi: { found: false, bin: 'pi' } } } } }),
   '{"ok":false,"checks":[{"name":"a","status":"pass","detail":""},{"name":"b","status":"fail","detail":"\\u003c","cell":"z","items":[{"subject":"s","name":"entry","status":"fail","hint":"h"}]}],"cells":{"a":{"harnesses":{"pi":{"bin":"pi","found":false}}},"z":{"execution_disabled":"off","probe_error":"err"}}}');
-});
-
-test('watch query keeps sorted keys, literal tilde, escaped punctuation and form spaces', () => {
-  assert.equal(watchQuery({ step: 'a ~+!*', after: '1' }), 'after=1&step=a+~%2B%21%2A');
 });
 
 test('memory metadata keeps raw writer values and exact integer lengths', () => {

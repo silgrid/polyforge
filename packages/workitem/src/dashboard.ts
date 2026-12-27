@@ -75,7 +75,6 @@ const text = {
   workItem: '工单 ID 无效。',
   registry: '无法读取 AIHub 列表。',
   inactive: (state: string) => `此 AIHub 当前不可用：${state}。`,
-  stopped: '内置 AIHub 未运行。',
   keyRejected: 'AIHub 拒绝了此主机保存的密钥。',
   unsupported: '此 AIHub 版本过旧，不支持大盘，请联系 AIHub 管理员升级。',
   unreadable: '无法读取此 AIHub 的工单。',
@@ -87,9 +86,6 @@ const text = {
   machinesUnavailable: '无法读取机器列表。',
   machine: '机器 ID 无效。',
 } as const;
-
-/** The built-in AIHub's states in which nothing answers for the default Cell. */
-const builtinDown = new Set(['stopped', 'disabled', 'starting', 'failed']);
 
 /** One read's outcome: its value, or why it failed (pf's refusal, or an answer without what the read needs). */
 type Read<T> = { value: T; failure?: undefined } | { value?: undefined; failure: ReadFailure };
@@ -288,7 +284,7 @@ function readError(problem: ReadFailure, message: string) {
 
 /**
  * The dashboard routes. `cwd`: the workstation root, where pf runs; `scope`: the workspace registry (a project's bound
- * workspaces); `builtin`: the default Cell's identity and the built-in AIHub's state (host-aihub.ts); `now`: the clock
+ * workspaces); `builtin`: the default Cell's identity (host-aihub.ts); `now`: the clock
  * (readAt, the queue wait, the kept reads).
  */
 export function createDashboardService({ source, cwd, scope, builtin, now = Date.now }: {
@@ -310,9 +306,6 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
     if (listed.failure) throw failure(503, text.registry);
     const row = hubRows(listed.value)?.find(entry => entry.profile === profile);
     if (!row || defaultHub?.identity === 'placeholder') throw failure(404, text.unknownProfile);
-    if (defaultHub?.identity === 'builtin' && builtinDown.has(defaultHub.state)) {
-      return { profile, issue: { reason: 'stopped', error: text.stopped } };
-    }
     if (row.state !== 'serving' && row.state !== 'degraded') return { profile, issue: { reason: 'inactive', error: text.inactive(row.state) } };
     return { profile };
   }

@@ -3,7 +3,7 @@
 // the station process); failures are log-only with a bounded backoff; the first beat goes at once.
 //
 // The live summary (ARCH-TELEMETRY §2.2): once a receipt carries telemetry_version ≥ 1 every beat
-// carries `live` — this Cell's GET /status jobs projected (engine/live.ts), its slots and its drain; a receipt without
+// carries `live` — this Cell's GET /status jobs projected, its slots and its drain; a receipt without
 // it (an AIHub that takes no live summary) stops it at the next beat. Between beats the loop reads the summary's key
 // every liveTiming.watchEveryMs; a change sends the next beat early,
 // debounceMs after the change was seen and never sooner than debounceMs after the previous beat, so a Cell beats at

@@ -241,11 +241,6 @@ export function conflicts(def: Party | null, named: readonly Party[]): Map<strin
   return out;
 }
 
-/** Every workspace conflict between two Cells' mappings, symlinks resolved, in a's then b's order. */
-export function workspaceClashes(a: readonly WorkspaceProjects[], b: readonly WorkspaceProjects[]): Clash[] {
-  return clashesOf(resolveWorkspaces(a), resolveWorkspaces(b));
-}
-
 /** Clashes rendered as reasons: one per pair of workspaces, a shared directory's projects joined. */
 export function clashReasons(cs: readonly Clash[]): string[] {
   const out: string[] = [];

@@ -3,7 +3,7 @@ import type { Hub } from '@polyforge/contract/host';
 import { PfError, errorText } from '@polyforge/kernel';
 import { resolveHost, type RuntimeConfig, type Plan } from '@polyforge/settings';
 import { AihubClient, type HubTransport } from '../aihub/index.ts';
-import { DefaultProfile, normalizeServer } from '@polyforge/settings';
+import { normalizeServer } from '@polyforge/settings';
 import { LiveState } from '../config/liveconfig.ts';
 import {
   HubCore, HostCapabilities, ExecDisabledNoWorkspace, executionDisabled, heartbeatLoop, initialFace, loadOrCreateMachineKey,
@@ -97,10 +97,6 @@ export class HubEngine implements Hub {
       },
     });
     this.hub.onMachineNotRegistered = () => requestReRegister(this.core);
-  }
-
-  hostLive(): LiveState {
-    return this.profile === DefaultProfile ? this.live : this.host.defaultLive() ?? this.live;
   }
 
   plan(): Plan { return this.live.getMapping(); }

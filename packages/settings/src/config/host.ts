@@ -48,10 +48,6 @@ export function defaultMaxConcurrentBars(r: HostResources = hostResources()): nu
   return Math.max(1, Math.floor(r.cpus / 16));
 }
 
-export function resolveContainerEngine(configured: string): string {
-  return configured || 'docker';
-}
-
 export function durationMs(value: string): number {
   const ns = durationNanos(value);
   if (ns === null) throw new Error('Invalid duration');

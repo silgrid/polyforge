@@ -7,7 +7,7 @@
 // by Content-Length, chunked, or the server's close. The wire is
 // interface.md §2.
 
-import { AihubClient, decodeAnswer, query, type HubTransport } from '@polyforge/hub';
+import { AihubClient, decodeAnswer, type HubTransport } from '@polyforge/hub';
 import { ENGINE_TIMEOUT_MS, StationDownError, engineHost, parseWireError, proxyBase } from '@polyforge/execution';
 import type { EngineTransport } from '@polyforge/contract/host';
 
@@ -124,10 +124,4 @@ export function newProxyClient(socket: string, profile: string, opts: { token?: 
     timeoutMs: opts.timeoutMs ?? ENGINE_TIMEOUT_MS,
     transport: udsHubTransport({ socket, token: opts.token, refusal: opts.refusal }),
   });
-}
-
-
-/** The socket calls' query string: the hub client's own encoder over a record of fields. */
-export function watchQuery(fields: Record<string, string>): string {
-  return query(new URLSearchParams(fields));
 }

@@ -398,7 +398,6 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
 
   async function changeMaintenance(req: IncomingMessage, res: ServerResponse, url: URL, token: string, origin: URL) {
     if (req.headers.origin !== origin.origin) throw new HttpError(403, 'Workstation Origin required.');
-    if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed.');
     if (url.search) throw new HttpError(400, 'Maintenance does not accept query parameters.');
     const input = await readJson(req, 256);
     if (Object.keys(input).length !== 1 || (input.action !== 'enter' && input.action !== 'leave')) {
@@ -610,7 +609,6 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   async function harnessList(call: PageCall) {
     const { req, res, token } = call;
     const method = call.operation.method;
-    if (method !== 'GET' && method !== 'POST') throw new HttpError(405, 'Method not allowed.');
     let requested: Harness | undefined;
     const input = method === 'POST' ? await readJson(req, 1024) : undefined;
     if (input && Object.hasOwn(input, 'registry')) {
@@ -658,9 +656,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
 
   async function models(call: PageCall) {
     const { req, res, url, token } = call;
-    const method = call.operation.method;
     if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
-    if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
     const verify = () => authorizeRequest(token);
     const body = await readJson(req, maxModelProbeRequestBytes);
     verify();
@@ -688,7 +684,6 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     const method = call.operation.method;
     if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
     const verify = () => authorizeRequest(token);
-    if (method !== 'GET' && method !== 'POST') throw new HttpError(405, 'Method not allowed.');
     const body = method === 'POST' ? await readJson(req, maxInstructionsRequestBytes) : undefined;
     verify();
     // A paired phone (its app or its browser) neither reads nor writes them: its page says to edit them on a computer.
@@ -711,9 +706,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
 
   async function types(call: PageCall) {
     const { req, res, url, token } = call;
-    const method = call.operation.method;
     if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
-    if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
     const verify = () => authorizeRequest(token);
     const body = await readJson(req, 64 * 1024);
     verify();
@@ -812,8 +805,6 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
 
   async function streamOpen(call: PageCall) {
     const { res, url, token } = call;
-    const method = call.operation.method;
-    if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
     if (url.search) throw new HttpError(400, 'The event stream does not accept query parameters.');
     authorizeRequest(token);
     return events.open(res, token);
@@ -834,7 +825,6 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   async function permissions(call: PageCall) {
     const { req, res, token, params } = call;
     const method = call.operation.method;
-    if (method !== 'GET' && method !== 'POST') throw new HttpError(405, 'Method not allowed.');
     const session = store.sessions.get(params.id);
     if (!session) throw new HttpError(404, 'Session not found.');
     if (method === 'POST' && session.kind === 'workflow') {
@@ -880,8 +870,6 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
 
   async function browse(call: PageCall) {
     const { res, url, token, params, operation } = call;
-    const method = call.operation.method;
-    if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
     const route = operation.path.split('/').at(-1) as 'files' | 'file-preview' | 'file-image' | 'file-search' | 'file-index' | 'workspace-search';
     // workspace-search asks for a session: its link, its directory searched already, its own workspace first.
     const session = route === 'workspace-search' ? store.sessions.get(params.id) : filePlace(params.id);
@@ -901,9 +889,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
 
   async function upload(call: PageCall) {
     const { req, res, url, token, params } = call;
-    const method = call.operation.method;
     try {
-      if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
       const session = store.sessions.get(params.id);
       if (!session) throw new HttpError(404, 'Session not found.');
       if (workspaces.deletedAt(session.cwd)) throw new HttpError(409, removedSession);
@@ -928,8 +914,6 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
 
   async function worktrees(call: PageCall) {
     const { res, url, token, params } = call;
-    const method = call.operation.method;
-    if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
     if (url.search) throw new HttpError(400, 'The worktrees route does not accept query parameters.');
     const session = store.sessions.get(params.id);
     if (!session) throw new HttpError(404, 'Session not found.');
@@ -951,12 +935,10 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
 
   async function agent(call: PageCall) {
     const { req, res, token, params, operation } = call;
-    const method = call.operation.method;
     const id = params.id;
     const action = operation.path.endsWith('/lease') ? '/lease' : '';
     const session = store.sessions.get(id);
     if (!session) throw new HttpError(404, 'Session not found.', { accepted: false });
-    if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
     if (action === '/lease') {
       const host = readHost(session);
       if (!host) throw new HttpError(409, 'Session is not running.', { code: 'not-running' });

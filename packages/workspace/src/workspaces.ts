@@ -7,7 +7,7 @@ import { ConfigConflict, dataDir, defaultConfigPath, readSmallFile, writeFileAto
 import type { ConfigFile, ProjectBinding, WorkspaceSection } from '@polyforge/settings';
 import { createClientState } from '@polyforge/settings/service';
 import { matchWorkspace, object as record } from '@polyforge/contract';
-import type { Binding, BindingConflict, BuiltinState, CellRef, DefaultHubIdentity, HubState, InitResult, Principal, Workspace, WorkspaceBrowse, WorkspaceBrowseEntry, WorkspaceDirectoryVerdict, WorkspaceFolder, WorkspaceIndex, WorkspaceProtectedReason } from '@polyforge/contract';
+import type { Binding, BindingConflict, CellRef, DefaultHubIdentity, HubState, InitResult, Principal, Workspace, WorkspaceBrowse, WorkspaceBrowseEntry, WorkspaceDirectoryVerdict, WorkspaceFolder, WorkspaceIndex, WorkspaceProtectedReason } from '@polyforge/contract';
 import { failure as problem, PfError, readDirectoryEntries } from '@polyforge/kernel';
 import { PfRefusal, settled } from '@polyforge/contract/host';
 import { mapLimited, profileName as profilePattern, projectName as projectPattern } from './data-scope.ts';
@@ -51,7 +51,6 @@ function validFolderName(value: unknown): value is string {
 const folderNameProblem = '名称不能为空、不能含 /、"、\\ 或控制字符，不能是 . 或 ..，最多 64 个字符。';
 
 const writable = (cell?: CellRef) => cell?.state === 'serving' || cell?.state === 'degraded';
-const builtinDown = new Set<BuiltinState>(['starting', 'stopped', 'failed', 'disabled']);
 const conflictText = ({ profile, project, path, name }: BindingConflict) => `项目 ${project} 已绑定到工作空间 ${name ?? path}（AIHub ${profile}）。`;
 
 function bindings(projects: Projects = {}): Binding[] {
@@ -105,7 +104,7 @@ function sessionHistory(state: string) {
 
 export function createWorkspaces({ source, root, state, activity, builtin, installRoot, platform = process.platform, home = homedir(), now = Date.now }: {
   source: WorkspaceSource; root: string; state: string; activity?: WorkspaceActivity; installRoot?: string; platform?: NodeJS.Platform; home?: string;
-  builtin?: () => Promise<{ identity?: DefaultHubIdentity; state: BuiltinState | 'unsupported' }>; now?: () => number;
+  builtin?: () => Promise<{ identity?: DefaultHubIdentity }>; now?: () => number;
 }) {
   const { file, resolvePath } = source;
   const store = workspaces(file);
@@ -237,7 +236,7 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
         if (hub.value) cell.configHash = bindingHash(hub.cas, revisions);
         else cell.unreadable = true;
       }
-      if (profile === 'default' && local?.identity === 'builtin') cell.builtin = local.state === 'unsupported' ? 'unknown' : local.state;
+      if (profile === 'default' && local?.identity === 'builtin') cell.builtin = 'unknown';
       if (profile === 'default' && local?.identity === 'placeholder') cell.placeholder = true;
       list.cells.push(cell);
     }
@@ -524,8 +523,6 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
 
   async function candidates(profile: string | null) {
     if (!profile || !profilePattern.test(profile)) throw problem(400, '需要一个有效的 AIHub 名。');
-    const cell = profile === 'default' ? await builtin?.() : undefined;
-    if (cell?.identity === 'builtin' && cell.state !== 'unsupported' && builtinDown.has(cell.state)) return { candidates: null, reason: 'stopped' };
     const result = await settled(source.projects(profile));
     const items = result instanceof PfRefusal ? undefined : record(result)?.items;
     if (!Array.isArray(items)) return { candidates: null, reason: 'unavailable' };
@@ -553,7 +550,6 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
     const cell = view.cells.find(row => row.profile === profile);
     if (!writable(cell)) throw problem(409, '该 AIHub 当前不可写。');
     if (projects.length && cell?.placeholder) throw problem(409, '此主机没有默认 AIHub，不能绑定它的项目。');
-    if (projects.length && cell?.builtin && builtinDown.has(cell.builtin)) throw problem(409, '内置 AIHub 未运行，启动后才能绑定它的项目。');
     if (cell?.configHash !== expectHash) throw new ConfigConflict();
     const names: string[] = projects;
     const conflicts: BindingConflict[] = [];

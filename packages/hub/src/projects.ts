@@ -2,7 +2,7 @@ import { projectsCreate, projectsGet, projectsList, projectsMembersAdd, projects
   whoami as whoamiOp } from './verbs/admin/ops.ts';
 import { descriptionChars, newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '@polyforge/contract';
 import type {
-  AihubState, ProjectDetail, ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectRow, ProjectsHub, ProjectsIssue, ProjectsMe,
+  ProjectDetail, ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectRow, ProjectsHub, ProjectsIssue, ProjectsMe,
 } from '@polyforge/contract';
 import { hubRows, serverUrl } from './cells.ts';
 import { isProfile, record, profileOf, type Accounts, type Data, type ReadInput, type WriteInput as Change } from './service/accounts.ts';
@@ -30,18 +30,9 @@ const projectsText = {
   writeUnknown: '无法确认操作是否已生效，请刷新核对。',
   registry: '无法读取 AIHub 列表',
   inactive: '此 AIHub 当前未运行，无法读取项目。',
-  builtinStopped: '内置 AIHub 已停止，启动后可管理项目。',
-  builtinStarting: '内置 AIHub 正在启动，就绪后可管理项目。',
-  builtinFailed: '内置 AIHub 出现故障，可在「连接」页查看原因。',
   repoUnwritable: '此项目有仓库的名称或地址为空或带首尾空白，pf 无法原样写回，暂不能在此修改仓库。',
   repoUnreadable: '无法识别此项目的仓库列表，暂不能在此修改仓库。',
 } as const;
-
-/** The built-in AIHub's states in which pf cannot reach it, and what the 项目 tab says then. */
-const builtinDown: Partial<Record<AihubState, string>> = {
-  stopped: projectsText.builtinStopped, disabled: projectsText.builtinStopped,
-  starting: projectsText.builtinStarting, failed: projectsText.builtinFailed,
-};
 
 type Action = 'whoami' | 'list' | 'detail' | 'search' | 'create' | 'member-add' | 'member-role' | 'member-remove'
   | 'max-running' | 'repo-add' | 'repo-edit' | 'repo-remove';
@@ -410,18 +401,11 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
     // pf's unset default Cell (no AIHub listens there) has no projects to show.
     const rows = registry.filter(({ profile }) => profile !== 'default' || defaultHub?.identity !== 'placeholder')
       .map(({ profile, state, row }) => ({ profile, state, server: serverAddress(row.server) }));
-    // The built-in AIHub comes first; while it is not running nothing asks pf for its projects.
+    // The built-in AIHub comes first.
     const isBuiltin = (profile: string) => profile === 'default' && defaultHub?.identity === 'builtin';
     rows.sort((a, b) => Number(isBuiltin(b.profile)) - Number(isBuiltin(a.profile)));
-    const hubs = await Promise.all(rows.map(async (row): Promise<ProjectsHub> => {
-      if (!isBuiltin(row.profile)) return hubProjects(row.profile, row.state, row.server);
-      const down = builtinDown[defaultHub!.state as AihubState];
-      if (down) {
-        return { profile: row.profile, state: row.state, ...(row.server ? { server: row.server } : {}), builtin: true,
-          canCreate: false, createBlock: down, issue: { reason: 'stopped', error: down } };
-      }
-      return { ...await hubProjects(row.profile, row.state, row.server), builtin: true };
-    }));
+    const hubs = await Promise.all(rows.map(async ({ profile, state, server }): Promise<ProjectsHub> =>
+      ({ ...await hubProjects(profile, state, server), ...(isBuiltin(profile) ? { builtin: true } : {}) })));
     verify();
     return { cells: hubs };
   }

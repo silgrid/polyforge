@@ -1,9 +1,8 @@
 // cellconfig.ts — one Cell's assembled configuration (Go daemon.Config) and its assembly from the launch and the
-// Cell's file (Go daemon/main.go: the base Config of Main, cellConfig, hostMachineID).
+// Cell's file (Go daemon/main.go: the base Config of Main, cellConfig).
 // The identity half of cellConfig (daemon id, identity domain, effective connection) is the identity assembly's
 // assembleCellIdentity.
 
-import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { defaultMaxConcurrentJobs, DefaultProfile, durationMs, resolveHost, type RuntimeConfig, type Plan } from '@polyforge/settings';
 import { validateHub } from '../config/connection.ts';
@@ -82,12 +81,6 @@ export interface HubBuildInput {
   flagStepTimeout: boolean;
   flagStallWindow: boolean;
   flagHeartbeat: boolean;
-}
-
-/** Go hostMachineID: "m-<short hostname, lowercased, [^a-z0-9-] → ->". */
-export function hostMachineID(): string {
-  const host = hostname().split('.')[0] ?? '';
-  return 'm-' + host.toLowerCase().replace(/[^a-z0-9-]/g, '-');
 }
 
 export function flagPinned(set: ReadonlySet<string>): Set<string> {

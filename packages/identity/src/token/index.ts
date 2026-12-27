@@ -7,7 +7,6 @@ export type { Claims, TokenKind };
 export interface TokenIssuer {
   mint(claims: Claims): string;
   revokeDispatch(wi: string, step: string, spawnN: number): number;
-  revokeWI(wi: string): number;
 }
 
 /** A header that fails to resolve never falls back to the user face. */
@@ -59,10 +58,6 @@ export class TokenRegistry implements TokenIssuer, TokenResolver {
 
   revokeDispatch(wi: string, step: string, spawnN: number): number {
     return this.#revokeWhere((c) => c.wi === wi && c.step === step && c.spawnN === spawnN);
-  }
-
-  revokeWI(wi: string): number {
-    return this.#revokeWhere((c) => c.wi === wi);
   }
 
   /** The number of live tokens. */
