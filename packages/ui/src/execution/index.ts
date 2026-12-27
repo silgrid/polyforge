@@ -1,5 +1,5 @@
 export { LiveRun, useInboxRefresh, type RunProps } from './LivePanels.tsx';
-export { RunView, type RunSnapshot, type RunSettings, type RunSettingsHook, type RunSettingsTarget, type RunTicketButler, type ButlerSessionSlots, type RunViewProps } from './RunView.tsx';
+export { RunView, type RenderStep, type RunSnapshot, type RunSettings, type RunSettingsHook, type RunSettingsTarget, type RunTicketButler, type ButlerSessionSlots, type RunViewProps } from './RunView.tsx';
 export * from './run-steps.ts';
 export { ButlerAsk, type WorkLabels } from './ButlerAsk.tsx';
 export { RunPane, useButlers, type ButlerRead, type RunPaneFocus } from './RunPane.tsx';

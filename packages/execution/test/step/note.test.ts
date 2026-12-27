@@ -35,7 +35,7 @@ test('note.add: the own work item, the host stamp, the dispatch, a stable dedup;
   const call = (await f.ledger()).find((l) => l.kind === 'call' && l.verb === 'note.add')!;
   assert.deepEqual(
     [sent.kind, sent.title, sent.body, sent.evidence, sent.step, sent.round, sent.spawn, sent.noted_at],
-    ['decision', 'chose the cache', 'cheaper', 'npm test → 0', 'build', 2, 2, call.at],
+    ['decision', 'chose the cache', 'cheaper', 'npm test → 0', 'build', 1, 2, call.at],
   );
   assert.match(sent.dedup, /^[0-9a-f]{64}$/);
   await f.call('note.add', { kind: 'decision', title: 'chose the cache', body: 'cheaper', evidence: 'npm test → 0' });

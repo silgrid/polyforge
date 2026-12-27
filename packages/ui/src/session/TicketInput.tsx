@@ -1,7 +1,7 @@
 import { createContext, memo, useContext, useId, useMemo, useState } from 'react';
 import type { Message } from '@polyforge/contract';
 import { CopyButton } from '../kit/CopyButton.tsx';
-import { InputSender, MessageRow, pressable } from './SessionMessage.tsx';
+import { InputSender, MessageRow, useTapped } from './SessionMessage.tsx';
 import type { MessageActions } from './SessionMessage.tsx';
 import { membersIn, readTicketInput } from './ticket-input.ts';
 import type { TicketInput, TicketMembers, TicketWords } from './ticket-input.ts';
@@ -40,23 +40,20 @@ function Bubble({ input, at, messageKey, targetId, selected, onError }: {
   input: TicketInput; at?: number; messageKey?: string; targetId?: string; selected?: boolean; onError: (message: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  // Without a hover, a tap on the bubble shows its copy button.
-  const [tapped, setTapped] = useState(false);
+  const { row, shown, tap } = useTapped();
   const rawId = useId();
   const { from, who, line, raw, more } = input;
-  return <article className="session-message" data-role="user" data-from={from} data-message-key={messageKey} id={targetId}
-    tabIndex={targetId ? -1 : undefined} data-selected={selected || undefined} data-actions-shown={open || tapped || undefined}
-    onClick={event => { if (!(event.target as Element).closest(pressable)) setTapped(!tapped); }}>
-    <InputSender who={who} at={at}>
-      <div className="session-message-actions" role="group" aria-label="消息操作">
-        <CopyButton className="session-plain" title={raw === undefined ? '复制消息' : '复制原文'} text={raw ?? line} onFailed={() => onError('复制失败，请手动复制。')} />
-      </div>
-    </InputSender>
+  return <article ref={row} className="session-message" data-role="user" data-from={from} data-message-key={messageKey} id={targetId}
+    tabIndex={targetId ? -1 : undefined} data-selected={selected || undefined} data-actions-shown={open || shown || undefined} onClick={tap}>
+    <InputSender who={who} at={at} />
     <div className="session-message-body">
       <p className="session-message-text">{line}</p>
       {raw !== undefined && <button type="button" className="session-input-more" aria-expanded={open} aria-controls={open ? rawId : undefined}
         onClick={() => setOpen(!open)}>{open ? '收起' : more}</button>}
       {open && <pre id={rawId} className="session-input-raw" tabIndex={0}>{raw}</pre>}
+    </div>
+    <div className="session-message-actions" role="group" aria-label="消息操作">
+      <CopyButton className="session-plain" title={raw === undefined ? '复制消息' : '复制原文'} text={raw ?? line} onFailed={() => onError('复制失败，请手动复制。')} />
     </div>
   </article>;
 }

@@ -8,7 +8,7 @@ import { QueueTab } from './QueueTab.tsx';
 import { CardGroup, cardRef, hasConversation } from './RunCards.tsx';
 import { RunFlyout } from './RunFlyout.tsx';
 import { stepCell, TicketConversation } from './TicketConversation.tsx';
-import type { RunSettingsHook, RunTicketButler } from './RunView.tsx';
+import type { RenderStep, RunSettingsHook, RunTicketButler } from './RunView.tsx';
 import { useInboxRefresh } from './LivePanels.tsx';
 import { readButlers, runAsks, type ButlerRow, type ButlerView } from './butler-client.ts';
 import type { WorkLabels } from './ButlerAsk.tsx';
@@ -67,7 +67,7 @@ type Props = {
   /** The work-item display vocabulary (ui/workitem's labels), injected by the shell: see WorkLabels. */
   labels: WorkLabels;
   /** A Step session's record view, rendered by the app's record-mode SessionPanel. */
-  renderStep: (session: string) => ReactNode;
+  renderStep: RenderStep;
 };
 
 /**

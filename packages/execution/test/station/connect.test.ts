@@ -282,6 +282,18 @@ test('a summary that cannot be written holds back no stop', T, async t => {
   }
 });
 
+test("a run's live row counts the starts of its step, not the run's turns", T, async t => {
+  const { connection: { guard, activityRows } } = await connected(t, {});
+  const wi = 'wi1', started = { kind: 'step.started', step: 'build', session: 's1' } as const;
+  await guard.open(wi, { project: 'demo', repos: [], header: { lane: 'lane', steps: [{ id: 'build', run: 'session', brief: 'build.md' }] } } as never, {});
+  await guard.apply(wi, started);
+  await guard.apply(wi, { kind: 'step.handed_off', session: 's1' });
+  await guard.apply(wi, { kind: 'decision', action: 'next', target: 'build', why: 'again' }, guard.get(wi));
+  await guard.apply(wi, started);
+  assert.deepEqual(activityRows().map(({ step, round }) => [step, round]), [['build', 2]]);
+  assert.equal(guard.get(wi).round, 3);
+});
+
 /** Tickets whose hub status is what this host last told it, over an AIHub that can go away. */
 async function held(t: TestContext) {
   const hub = { status: 'running', clean: false, away: false, calls: [] as string[], onVerify: () => {} };

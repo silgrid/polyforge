@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionMessage.tsx, packages/ui/src/kit/model-controls.tsx, packages/ui/src/session/session-view.css, packages/ui/src/kit/model-controls.css
+// carries: packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/TicketInput.tsx, packages/ui/src/kit/model-controls.tsx, packages/ui/src/session/session-view.css, packages/ui/src/kit/model-controls.css
 // Shared by session-actions-chips.spec.ts (desktop) and mobile-actions-chips.spec.ts (phones), owner 2026-12-04:
 // - a message's actions (复制 · 从此处编辑 · 新会话 under a prompt, 复制 under a reply) show as on the desktop: hidden until
 //   the message is hovered or a button has keyboard focus; a phone has no hover, so a tap on the message shows them and a
@@ -7,6 +7,8 @@
 // - the composer's Harness, model and Effort pickers are their text only, without the chevron after it.
 import { expect } from '@playwright/test';
 import type { APIRequestContext, Locator, Page, TestInfo } from '@playwright/test';
+import { letterText } from '@polyforge/contract';
+import { cardOf, conversation, openPane, routeHistory, wake, world } from './run-world.ts';
 
 const at = (minute: number) => Date.UTC(2026, 10, 30, 8, minute);
 export const text = (role: 'user' | 'assistant', value: string, minute: number) =>
@@ -19,12 +21,12 @@ export const messages = [text('user', '第一问', 1), text('assistant', '先查
 const model = { id: 'glm-5.3', provider: 'fixture' };
 const catalog = { models: [{ ...model, name: 'glm-5.3', efforts: ['low', 'medium', 'high'] }, { id: 'kimi-k2', provider: 'fixture', name: 'kimi-k2' }] };
 
-export const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
-export const message = (page: Page, value: string) => thread(page).getByRole('article').filter({ hasText: value });
-export const actions = (page: Page, value: string) => message(page, value).getByRole('group', { name: '消息操作' });
+export const thread = (page: Page | Locator) => page.getByRole('region', { name: '会话历史' });
+export const message = (page: Page | Locator, value: string) => thread(page).getByRole('article').filter({ hasText: value });
+export const actions = (page: Page | Locator, value: string) => message(page, value).getByRole('group', { name: '消息操作' });
 /** The prompt's bubble or the reply's text: where a finger lands on the message. */
-export const body = (page: Page, value: string) => message(page, value).locator('.session-message-body');
-export const buttons = (page: Page, value: string) => actions(page, value).getByRole('button');
+export const body = (page: Page | Locator, value: string) => message(page, value).locator('.session-message-body');
+export const buttons = (page: Page | Locator, value: string) => actions(page, value).getByRole('button');
 
 async function signIn(page: Page) {
   await page.goto('/');
@@ -70,7 +72,7 @@ export const look = (button: Locator) => button.evaluate(el => {
 });
 
 /** Every action button of the message shows (`true`) or is hidden (`false`); `pointer` also checks a hidden one takes no tap. */
-export async function expectShown(page: Page, value: string, shown: boolean, pointer = false) {
+export async function expectShown(page: Page | Locator, value: string, shown: boolean, pointer = false) {
   const list = buttons(page, value);
   const count = await list.count();
   expect(count, `${value} has action buttons`).toBeGreaterThan(0);
@@ -158,3 +160,27 @@ export async function checkPicker(page: Page, name: string, size: { height: numb
   await expect(menu).toHaveCount(0);
   await expect(chip).toBeFocused();
 }
+
+/** A ticket butler's session in the 运行态 panel: an event of the host, a step's letter and the owner's message, each answered. */
+export async function openButler(page: Page) {
+  const timestamp = Date.now() - 60_000;
+  await routeHistory(page, 'butler-wi_a', [
+    { role: 'user', timestamp, text: wake('step.handed_off', { step: 'build', round: 1, seq: 3, status: 'active' }) },
+    { role: 'assistant', timestamp, text: '核对过交接，派审查。' },
+    { role: 'user', requestId: 'm-1', timestamp, text: letterText({ id: 'm-1', from: 'session:0faf1898-ea66-41bb-8a09-6fa48381bdee', source: 'step' }, '缺一条测试，已退回。') },
+    { role: 'assistant', timestamp, text: '收到，已退回构建。' },
+    { role: 'user', requestId: 'r-1', timestamp, text: '审查还要多久？' },
+    { role: 'assistant', timestamp, text: '大约十分钟。' },
+  ]);
+  await openPane(page, world({ wi: 'wi_a', slug: 'polyforge#500', goal: '登录页修复', changes: [{ kind: 'step.started', step: 'build', session: 'step-build' }] }));
+  await cardOf(page, 'polyforge#500').click();
+  await expect(message(conversation(page), '大约十分钟。')).toBeVisible();
+}
+
+/** The tops and bottoms of a message's sender line, card and actions row, and the top of the message after it. */
+export const layout = (item: Locator) => item.evaluate(node => {
+  const box = (part?: Element | null) => { const { top, bottom } = part!.getBoundingClientRect(); return { top, bottom, height: bottom - top }; };
+  const all = [...node.closest('.session-thread')!.querySelectorAll('.session-message')];
+  return { sender: box(node.querySelector('.session-input-who')), card: box(node.querySelector('.session-message-body')),
+    actions: box(node.querySelector('.session-message-actions')), next: box(all[all.indexOf(node) + 1]) };
+});

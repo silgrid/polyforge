@@ -49,6 +49,11 @@ export interface Run extends Expect {
   tool?: Tool;
 }
 
+/** Which round of a step runs, as the pages count it: how often the step started. The run's own round counts its decisions too. */
+export const startsOf = (ledger: readonly LedgerEntry[], step: string): number =>
+  ledger.filter(({ change }) => change.kind === 'step.started' ? change.step === step
+    : change.kind === 'tool.started' && (change.step ?? change.tool) === step).length;
+
 export function returnedToDraft(run: Run): boolean {
   return run.status === 'needs_owner' && run.awaiting === null;
 }

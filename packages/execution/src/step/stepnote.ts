@@ -19,6 +19,7 @@ import { ERROR_CODES, type api, compact, runnotes } from '@polyforge/contract/ho
 import type { EngineResponse } from '@polyforge/contract/host';
 import { answerError, answerJSON } from '@polyforge/contract/host';
 import { stepHubRefusal } from './hub-data.ts';
+import { startsOf } from '../guard/index.ts';
 import type { StepCall } from './stepcall.ts';
 
 interface AddArgs {
@@ -57,7 +58,8 @@ export async function noteVerb(sc: StepCall, verb: string, raw: GoRawJSON | unde
       const title = trimSpace(a.title ?? '');
       if (title === '' || /[\r\n]/.test(title)) return answerError(ERROR_CODES.ErrDaemonBadInput, 'note: --title is one non-empty line');
       const text: Required<AddArgs> = { kind, title, body: a.body ?? '', evidence: a.evidence ?? '' };
-      const round = sc.j.attempt;
+      // A step a letter woke outside its turn is in no round.
+      const round = sc.j.attempt && startsOf(sc.cell.guard.ledger(sc.j.wi), sc.j.step);
       const req: api.RunNoteAdd = {
         ...text,
         step: sc.j.step,
