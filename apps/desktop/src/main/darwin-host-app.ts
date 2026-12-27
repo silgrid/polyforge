@@ -433,6 +433,8 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
   return {
     async boot() {
       await supervise();
+      // Before the channel is read: an operation just resumed may end, its record gone, while the network is slow.
+      if (supervisor) adopt();
       await refreshOffer().catch(() => {});
       render();
       adopt();

@@ -491,7 +491,7 @@ test('a Mac uninstall runs hostop uninstall, told to delete the data only when t
 });
 
 /** An installed host whose hostop ends an uninstall in the real one's order; the app supervises it for real. */
-function uninstallingHost(t: TestContext, deleteData = false) {
+function uninstallingHost(t: TestContext, deleteData = false, over: Partial<DarwinAppDeps> = {}) {
   const paths = home(t), dir = join(paths.releases, A), started = join(paths.home, 'started');
   release(paths, A, 'a');
   symlinkSync(`releases/${A}`, paths.current);
@@ -526,6 +526,7 @@ if (process.argv.includes('--delete-data')) rmSync(state, { recursive: true });
         writeFileSync(p.hostOp, JSON.stringify({ ...JSON.parse(readFileSync(p.hostOp, 'utf8')), ...processOwner(child.pid!) }));
       }),
     }),
+    ...over,
   });
   return { ...f, paths, dir, started: () => readFileSync(started, 'utf8').trimEnd().split('\n').map(line => JSON.parse(line) as string[]) };
 }
@@ -546,7 +547,13 @@ test('a Mac uninstall that deletes the data leaves nothing behind', { timeout: 4
 });
 
 test('an uninstall cut off midway still deletes the data after the app reopens', { timeout: 40_000 }, async t => {
-  const f = uninstallingHost(t);
+  const f = uninstallingHost(t, false, {
+    // A slow network: the resumed hostop is done before the channel answers.
+    channel: async () => {
+      while (existsSync(f.paths.state)) await new Promise(resolve => setTimeout(resolve, 50));
+      return undefined;
+    },
+  });
   writeFileSync(f.paths.hold, '');
   const args = ['uninstall', '--op', 'op_1', '--from', A, '--client', 'mac-app', '--delete-data'];
   writeFileSync(f.paths.hostOp, interruptedOp({ kind: 'uninstall', to: undefined, step: 'uninstall-files',
@@ -556,6 +563,7 @@ test('an uninstall cut off midway still deletes the data after the app reopens',
   assert.deepEqual(f.started(), [[...args, '--resume']]);
   assert.deepEqual([existsSync(f.paths.install), existsSync(f.paths.state)], [false, false]);
   assert.equal(f.host.op()?.done, 'committed');
+  assert.equal(f.host.running, false);
 });
 
 test('the app update first pauses the local host and refuses while a host operation runs', async t => {
