@@ -153,19 +153,16 @@ and test names. Name tests after behavior rather than work items or lanes.
 
 ## Comment provenance lint
 
-`go run ./tools/commentlint <base> <head>` judges the comment lines a
-change adds or edits (AGENTS.md, "Comments") under the rules of
+`go run ./tools/commentlint -all-check HEAD`, the local gate's
+`Q.comment-lint-all` item (`tools/gate/`, below), judges every comment
+line of the tree (AGENTS.md, "Comments") under the rules of
 `.polyforge/comment-lint.conf`: a `polyforge#<n>` or `#<n>` reference or a
 ruling date (`owner <m>-<d>`, 裁定) fails, a version (`dev.<n>`, `rc.<n>`,
 `v<x>.<y>.<z>`) is reported as a warning, a URL is allowed; docs,
 conformance goldens, test data and fixtures are not judged. A comment line
 that must keep such a reference carries `provenance-ok: <reason>`; the
-marker without a reason fails. The local gate's `Q.comment-lint-all` item
-(`tools/gate/`, below) judges the whole tree by the same rules
-(`-all-check HEAD`); by hand, against the branch's base:
-`go run ./tools/commentlint $(git merge-base origin/main HEAD) HEAD`.
-`go run ./tools/commentlint -all HEAD` counts the provenance already in
-the tree (a backlog, cleaned as the code around it is touched; exit 0).
+marker without a reason fails.
+`go run ./tools/commentlint -all HEAD` prints the same count and exits 0.
 
 The same rules decide what a pull request title must carry: pf CI's
 `ticket-ref` job (`.github/workflows/pf-ticket-ref.yml`) runs

@@ -119,71 +119,10 @@ func lint(t *testing.T, dir string, args ...string) (int, string) {
 	return rc, out.String()
 }
 
-func TestOnlyChangedCommentLinesAreJudged(t *testing.T) {
-	dir := repo(t)
-	base := commit(t, dir, map[string]string{
-		".polyforge/comment-lint.conf": testConf,
-		"a.go":                         "package a\n\n// old note, proj#1 (left alone)\nvar x = 1\n",
-		"docs/a.md":                    "proj#9\n",
-	})
-	head := commit(t, dir, map[string]string{
-		"a.go": "package a\n\n// old note, proj#1 (left alone)\nvar x = 1\n\n// new: why, proj#2\nvar y = \"proj#3 in a string\"\n" +
-			"// fixed in v1.2.3\n// see https://github.com/up/stream/issues/proj#4\n" +
-			"// owner 12-07 said so\n",
-		"b.sh":      "echo hi # quiet\n",
-		"docs/a.md": "proj#9 proj#10\n",
-	})
-	rc, out := lint(t, dir, base, head)
-	if rc != 1 {
-		t.Fatalf("a ticket in a new comment fails: rc %d\n%s", rc, out)
-	}
-	for _, want := range []string{"a.go:6: comment provenance (ticket)", "a.go:8: warning: comment provenance (version)", "a.go:10: comment provenance (ruling)"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("want %q in\n%s", want, out)
-		}
-	}
-	for _, not := range []string{"a.go:3:", "a.go:7:", "a.go:9:", "docs/a.md", "b.sh"} {
-		if strings.Contains(out, not) {
-			t.Errorf("%q must not be reported (untouched line, string, allowed URL, excluded path, clean comment):\n%s", not, out)
-		}
-	}
-}
-
-func TestSuppressionNeedsAReason(t *testing.T) {
-	dir := repo(t)
-	base := commit(t, dir, map[string]string{".polyforge/comment-lint.conf": testConf, "a.ts": "export {};\n"})
-	head := commit(t, dir, map[string]string{"a.ts": "export {};\n// proj#5 names the upstream contract provenance-ok: the id is the protocol's\n"})
-	if rc, out := lint(t, dir, base, head); rc != 0 {
-		t.Fatalf("a suppression with a reason passes: rc %d\n%s", rc, out)
-	}
-	head2 := commit(t, dir, map[string]string{"a.ts": "export {};\n// proj#5 names the upstream contract provenance-ok: the id is the protocol's\n// proj#6 provenance-ok:\n"})
-	rc, out := lint(t, dir, head, head2)
-	if rc != 1 || !strings.Contains(out, "a.ts:3: comment provenance (suppression without a reason)") {
-		t.Fatalf("a suppression without a reason fails: rc %d\n%s", rc, out)
-	}
-}
-
-func TestWarningsAloneExitZero(t *testing.T) {
-	dir := repo(t)
-	base := commit(t, dir, map[string]string{".polyforge/comment-lint.conf": testConf, "a.py": "x = 1\n"})
-	head := commit(t, dir, map[string]string{"a.py": "x = 1\n# v0.2.4 hosts read this shape\n"})
-	rc, out := lint(t, dir, base, head)
-	if rc != 0 || !strings.Contains(out, "a.py:2: warning: comment provenance (version)") {
-		t.Fatalf("a version alone warns and passes: rc %d\n%s", rc, out)
-	}
-	t.Setenv("GITHUB_ACTIONS", "true")
-	var buf bytes.Buffer
-	run([]string{base, head}, &buf, &buf)
-	if !strings.Contains(buf.String(), "::warning file=a.py,line=2::") {
-		t.Fatalf("under GitHub Actions a warning is an annotation:\n%s", buf.String())
-	}
-}
-
 func TestNoConfDeclaresNothing(t *testing.T) {
 	dir := repo(t)
-	base := commit(t, dir, map[string]string{"a.go": "package a\n"})
 	head := commit(t, dir, map[string]string{"a.go": "package a\n// proj#1\n"})
-	rc, out := lint(t, dir, base, head)
+	rc, out := lint(t, dir, "-all-check", head)
 	if rc != 0 || !strings.Contains(out, "declares no rule") {
 		t.Fatalf("no conf: rc %d\n%s", rc, out)
 	}
@@ -207,10 +146,9 @@ func TestAllCountsTheWholeTree(t *testing.T) {
 	}
 }
 
-// The whole-tree forms judge old comments and new ones alike, with the
-// change mode's verdict: a suppression with a reason counts nowhere, a
-// warning lands in the backlog only, and -all-check fails on every line
-// a fail rule hits — the two new rule classes included.
+// A suppression with a reason, an allowed URL and a string count nowhere, a
+// warning lands in the backlog only, and -all-check fails on every line a
+// fail rule hits.
 func TestFullTreeCountsAndChecks(t *testing.T) {
 	dir := repo(t)
 	head := commit(t, dir, map[string]string{
@@ -219,7 +157,9 @@ func TestFullTreeCountsAndChecks(t *testing.T) {
 			"// previously each render read the whole tree\n" +
 			"// the mapping comes from lanes/D29/THEME/handoff.md\n" +
 			"// the pin stays: v1.0.0\n" +
-			"// proj#5 names the upstream id provenance-ok: the id is the protocol's\n",
+			"// proj#5 names the upstream id provenance-ok: the id is the protocol's\n" +
+			"// see https://github.com/up/stream/issues/proj#4\n" +
+			"const id = \"proj#3 in a string\";\n",
 		"b.go":      "package b\n// 原来这里直接读文件，改为经适配层\n// proj#9 provenance-ok:\n",
 		"docs/c.md": "previously proj#1\n",
 	})
@@ -252,9 +192,9 @@ func TestFullTreeCountsAndChecks(t *testing.T) {
 			t.Errorf("want %q in the check:\n%s", want, out)
 		}
 	}
-	for _, not := range []string{"a.ts:4:", "a.ts:5:", "docs/c.md"} {
+	for _, not := range []string{"a.ts:4:", "a.ts:5:", "a.ts:6:", "a.ts:7:", "docs/c.md"} {
 		if strings.Contains(out, not) {
-			t.Errorf("%q must not be reported (a warning, a suppressed line, an excluded path):\n%s", not, out)
+			t.Errorf("%q must not be reported (a warning, a suppressed line, an allowed URL, a string, an excluded path):\n%s", not, out)
 		}
 	}
 	clean := commit(t, dir, map[string]string{

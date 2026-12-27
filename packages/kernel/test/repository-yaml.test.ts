@@ -20,7 +20,7 @@ test('every YAML file of the repository (and every skill and lane Markdown front
   const failures: string[] = [];
   let n = 0;
   const headers = new Set<string>();
-  for (const dir of ['workflows', 'skills', 'internal', 'deploy', '.github', 'apps/station', 'apps/ios', 'docs', 'tools/scenario/lanes']) {
+  for (const dir of ['workflows', 'skills', 'internal', 'deploy', '.github', 'apps/station', 'docs', 'tools/scenario/lanes']) {
     const files = yamlFiles(join(repoRoot, dir));
     for (const f of files) {
       let text = readFileSync(f, 'utf8');

@@ -33,7 +33,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 | G0 | `make build vet fmt xrefs`、Go 单元包（`make test` 的单元命令）、fragments-composed（拼好升级说明后，只重跑会读它的测试） | 整棵树相同 |
 | AU | govulncheck 版本对钉值、`tools/audit-deps` 依赖审计（要联网，结果随公告变） | 每次 |
 | G2 | pi 不低于钉值、`test/e2e-parallel.sh`（netns，开发入口；崩溃集归 G3、正式入口集归 G6、文档几条归 Q.docs-pins，这里跳过）、要联网的两例另跑 | 整棵树相同 |
-| G3 | 守卫崩溃矩阵、十一个 SIGKILL 双重启、正式入口 kill -9 集（名单见 `lib/e2e.sh`）：名单分六路并行，每路独立 workspace、日志与耗时缓存，分片跨门禁沿用 G2.e2e 记下的耗时均衡（无记录则轮发）；跑到的个数必须等于名单（G6.entry 同一接法） | 去掉 docs、tools/release、apps/android、apps/ios |
+| G3 | 守卫崩溃矩阵、十一个 SIGKILL 双重启、正式入口 kill -9 集（名单见 `lib/e2e.sh`）：名单分六路并行，每路独立 workspace、日志与耗时缓存，分片跨门禁沿用 G2.e2e 记下的耗时均衡（无记录则轮发）；跑到的个数必须等于名单（G6.entry 同一接法） | 去掉 docs、tools/release、apps/android |
 | G5 | 原生主机恢复矩阵（`host-native`，跑 `apps/hostop/test/`） | 每次 |
 | G6 | 正式入口黑盒（名单见 `lib/e2e.sh`） | 同 G3 |
 | G7 | 跨版本兼容（`lib/compat.mjs`）：只在 `--release` 时跑 | 每次 |

@@ -1,16 +1,15 @@
 // Command commentlint finds provenance in code comments — work item
-// numbers, ruling dates, version provenance — on the comment lines a change
-// adds or edits. Comments state why and the constraints; history and
-// provenance belong in the tracker (AGENTS.md, "Comments").
+// numbers, ruling dates, version provenance — in a revision's whole tree.
+// Comments state why and the constraints; history and provenance belong in
+// the tracker (AGENTS.md, "Comments").
 //
-//	go run ./tools/commentlint <base> <head>   judge the comment lines head adds or edits since base
 //	go run ./tools/commentlint -all <rev>      count every comment line of rev's tree per rule (a backlog; exit 0)
 //	go run ./tools/commentlint -all-check <rev>
 //	                                           the same count, failing when a comment line hits a fail rule
 //	go run ./tools/commentlint -ticket-ref <rev> <title>
 //	                                           require a work item number in a pull request title
 //
-// It reads the commits' trees, never the working tree. The rules are the
+// It reads the revision's tree, never the working tree. The rules are the
 // repository's, .polyforge/comment-lint.conf in the judged tree:
 //
 //	fail=<name>|<regexp>   a hit fails the run
@@ -20,9 +19,8 @@
 //	exclude=<glob>         never judge matching paths (* within a segment, ** across)
 //
 // A comment line carrying "provenance-ok: <reason>" is not judged; the
-// marker without a reason fails. Under GitHub Actions the findings are
-// annotations. Exit 0 when nothing fails, 1 when a rule fails, 2 when the
-// revisions or the rules cannot be read.
+// marker without a reason fails. Exit 0 when nothing fails, 1 when a rule
+// fails, 2 when the revision or the rules cannot be read.
 //
 // The whole-tree forms judge product code and tests alike with the same
 // rules: -all reports the backlog (per rule, per directory, per file) and
@@ -87,7 +85,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	revs := fs.Args()
-	const usage = "usage: commentlint <base> <head> | commentlint -all <rev> | commentlint -all-check <rev> | commentlint -ticket-ref <rev> <title>"
+	const usage = "usage: commentlint -all <rev> | commentlint -all-check <rev> | commentlint -ticket-ref <rev> <title>"
 	if (*all && *allCheck) || (*all && *ticketRef) || (*allCheck && *ticketRef) {
 		fmt.Fprintln(stderr, usage)
 		return 2
@@ -99,15 +97,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return titleRef(revs[0], revs[1], stdout, stderr)
 	}
-	if (*all || *allCheck) && len(revs) != 1 {
+	if (!*all && !*allCheck) || len(revs) != 1 {
 		fmt.Fprintln(stderr, usage)
 		return 2
 	}
-	if !*all && !*allCheck && len(revs) != 2 {
-		fmt.Fprintln(stderr, usage)
-		return 2
-	}
-	tree := revs[len(revs)-1]
+	tree := revs[0]
 	c, ok, err := loadConf(tree)
 	if err != nil {
 		fmt.Fprintln(stderr, "commentlint:", err)
@@ -117,18 +111,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "commentlint: %s in %s declares no rule; nothing to judge\n", confPath, tree)
 		return 0
 	}
-	if *all || *allCheck {
-		s, err := scanAll(c, tree)
-		if err != nil {
-			fmt.Fprintln(stderr, "commentlint:", err)
-			return 2
-		}
-		if *all {
-			return s.count(c, tree, stdout)
-		}
-		return s.check(c, tree, stdout)
+	s, err := scanAll(c, tree)
+	if err != nil {
+		fmt.Fprintln(stderr, "commentlint:", err)
+		return 2
 	}
-	return judge(c, revs[0], revs[1], stdout, stderr)
+	if *all {
+		return s.count(c, tree, stdout)
+	}
+	return s.check(c, tree, stdout)
 }
 
 func titleRef(rev, title string, stdout, stderr io.Writer) int {
@@ -281,83 +272,6 @@ func (c conf) hits(text string) []rule {
 	return hs
 }
 
-// verdict judges one comment line: the failing rule's name, else the
-// warning rule's, else "".
-func (c conf) verdict(text string) (name string, fail bool) {
-	hs := c.hits(text)
-	for _, r := range hs {
-		if r.fail {
-			return r.name, true
-		}
-	}
-	for _, r := range hs {
-		if !r.fail {
-			return r.name, false
-		}
-	}
-	return "", false
-}
-
-func judge(c conf, base, head string, stdout, stderr io.Writer) int {
-	added, err := addedLines(base, head)
-	if err != nil {
-		fmt.Fprintln(stderr, "commentlint:", err)
-		return 2
-	}
-	var paths []string
-	for p := range added {
-		if c.judged(p) && lang(p, nil) != "" {
-			paths = append(paths, p)
-		}
-	}
-	sort.Strings(paths)
-	blobs, err := readBlobs(head, paths)
-	if err != nil {
-		fmt.Fprintln(stderr, "commentlint:", err)
-		return 2
-	}
-	gh := os.Getenv("GITHUB_ACTIONS") == "true"
-	fails, warns := 0, 0
-	for _, p := range paths {
-		cm := comments(p, blobs[p])
-		var lines []int
-		for n := range added[p] {
-			if _, ok := cm[n]; ok {
-				lines = append(lines, n)
-			}
-		}
-		sort.Ints(lines)
-		for _, n := range lines {
-			name, fail := c.verdict(cm[n])
-			if name == "" {
-				continue
-			}
-			text := trunc(strings.TrimSpace(cm[n]))
-			switch {
-			case gh && fail:
-				fmt.Fprintf(stdout, "::error file=%s,line=%d::comment provenance (%s): %s\n", p, n, name, text)
-			case gh:
-				fmt.Fprintf(stdout, "::warning file=%s,line=%d::comment provenance (%s): %s\n", p, n, name, text)
-			case fail:
-				fmt.Fprintf(stdout, "%s:%d: comment provenance (%s): %s\n", p, n, name, text)
-			default:
-				fmt.Fprintf(stdout, "%s:%d: warning: comment provenance (%s): %s\n", p, n, name, text)
-			}
-			if fail {
-				fails++
-			} else {
-				warns++
-			}
-		}
-	}
-	fmt.Fprintf(stdout, "commentlint: %d failing and %d warning comment line(s) among the lines %s adds or edits since %s (%s)\n", fails, warns, head, base, confPath)
-	if fails > 0 {
-		fmt.Fprintln(stdout, "commentlint: a comment states why and the constraints; move the provenance to the work item, or mark a needed one `provenance-ok: <reason>`")
-		return 1
-	}
-	return 0
-}
-
 // fullHit is one comment line a fail rule hits in the whole tree: where,
 // by which rule, and the line's text.
 type fullHit struct {
@@ -371,7 +285,7 @@ type fullHit struct {
 type areaCount struct{ fails, warns int }
 
 // fullScan is one revision's whole tree judged comment line by comment
-// line, with the change mode's verdict: hits counts the lines carrying
+// line: hits counts the lines carrying
 // provenance; rule counts per rule, file and dir per area, and failing
 // collects the lines a fail rule hits, the count the checking form fails
 // on. A line marked "provenance-ok: <reason>" counts nowhere, the marker
@@ -557,47 +471,6 @@ func sortedAreas(counts map[string]areaCount) []string {
 		return keys[i] < keys[j]
 	})
 	return keys
-}
-
-var hunkRe = regexp.MustCompile(`^@@ -[0-9]+(?:,[0-9]+)? \+([0-9]+)(?:,([0-9]+))? @@`)
-
-// addedLines answers, per path of head, the line numbers head adds or edits since base.
-func addedLines(base, head string) (map[string]map[int]bool, error) {
-	out, err := gitOut("-c", "core.quotePath=false", "diff", "-U0", "--no-color", "--no-ext-diff", "--diff-filter=AMR", "-M", base, head)
-	if err != nil {
-		return nil, err
-	}
-	res := map[string]map[int]bool{}
-	cur := ""
-	sc := bufio.NewScanner(bytes.NewReader(out))
-	sc.Buffer(make([]byte, 1024*1024), 64*1024*1024)
-	for sc.Scan() {
-		line := sc.Text()
-		switch {
-		case strings.HasPrefix(line, "+++ "):
-			cur = strings.TrimPrefix(strings.TrimPrefix(line, "+++ "), "b/")
-			if line == "+++ /dev/null" {
-				cur = ""
-			}
-		case strings.HasPrefix(line, "@@ ") && cur != "":
-			m := hunkRe.FindStringSubmatch(line)
-			if m == nil {
-				continue
-			}
-			start, _ := strconv.Atoi(m[1])
-			count := 1
-			if m[2] != "" {
-				count, _ = strconv.Atoi(m[2])
-			}
-			if res[cur] == nil {
-				res[cur] = map[int]bool{}
-			}
-			for n := start; n < start+count; n++ {
-				res[cur][n] = true
-			}
-		}
-	}
-	return res, sc.Err()
 }
 
 // readBlobs answers rev's bytes of each path (one git cat-file --batch).

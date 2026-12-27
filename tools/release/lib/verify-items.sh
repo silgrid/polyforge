@@ -48,12 +48,12 @@ CLIENT_DESKTOP=(apps/desktop/test/desktop-smoke.mjs)
 # what the client's tests read outside apps/desktop (test/inputs-reach.mjs keeps these lists whole): the unit tests the
 # brand icons, the Android launcher icon and the home page's favicon (brand-icon), the hostop tree the native install
 # tests read (native-ordinary-install) and tools/dev-build.sh (dev-client-identity); the
-# browser specs the Android and iOS shells' sources their shims mirror (android-shim, ios-shim), the brand mark and the
+# browser specs the Android shell's source its shim mirrors (android-shim), the brand mark and the
 # hostop one builds and runs (native-manage-readdress)
 CLIENT_UNIT_READS=('apps/brand/*' conformance/tables/candidate-vectors.json apps/android/app/src/main/res/values/ic_launcher.xml apps/site/src/favicon.svg
   'apps/hostop/*' tools/dev-build.sh tools/unit-env.mjs)
 CLIENT_BROWSER_READS=(test/ts/github-fixture.mts 'apps/brand/*' apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt
-  apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift 'apps/hostop/*' tools/third-party.mjs)
+  'apps/hostop/*' tools/third-party.mjs)
 # the station checks' own test files (the globs their commands run)
 WS_SERVICE_TESTS=('apps/station/test/*.test.ts')
 WS_BUNDLE_TESTS=('apps/station/bundle/*.test.mjs')
@@ -63,11 +63,11 @@ SITE_SEGFETCH_TESTS=(apps/site/test/segfetch.test.sh)
 GATE_STATION=(tools/test-station.sh)
 GATE_NETNS=(tools/netns-run.sh)
 # Paths no check reads (README「按项复用」has the evidence) but the files the inputs above name in them (docs/ for
-# site-test, test/fixtures/transcripts/ for service-test, a few apps/android, apps/ios, apps/brand files for the client):
+# site-test, test/fixtures/transcripts/ for service-test, a few apps/android, apps/brand files for the client):
 # an input wins. A change elsewhere here leaves every result standing. A changed path that is neither a check's input
 # nor here cannot be judged: every check runs.
 VERIFY_NOT_INPUTS=('docs/*' 'test/*' 'internal/*' 'cmd/*' go.mod go.sum Makefile 'conformance/*' 'deploy/*'
-  '.github/*' '.polyforge/*' 'tools/*' 'apps/android/*' 'apps/ios/*' 'apps/brand/*' apps/TESTING-real-devices.md
+  '.github/*' '.polyforge/*' 'tools/*' 'apps/android/*' 'apps/brand/*' apps/TESTING-real-devices.md
   apps/.gitignore AGENTS.md CLAUDE.md README.md LICENSE NOTICE .gitignore .nvmrc)
 
 # inputs GLOB... [--not GLOB...]: under VERIFY_INPUTS_OF (verify_inputs) print the globs (excluded ones as !GLOB) and the

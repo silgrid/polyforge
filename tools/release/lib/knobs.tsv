@@ -2,7 +2,7 @@
 # Columns (tab-separated): name  kind  class  reach  where  note
 #   kind   env (process environment) | build-env (build scripts only) | android-extra (intent extra) | android-file
 #          (a file in the app's private dir) | android-component (a component: the APK check reports it exported, in
-#          the package but not exported, or absent) | ios | hook (a string that must never be in a shipped JS bundle) |
+#          the package but not exported, or absent) | hook (a string that must never be in a shipped JS bundle) |
 #          marker (a test-only code path without a name of its own)
 #   class  bypass (can replace or switch off a signature, sha256 or TLS-trust check: must be unreachable in a release)
 #          trust (redirects a trust-relevant endpoint, the checks stay on) | test (timing, tracing, fault injection,
@@ -10,7 +10,7 @@
 #   reach  env (whoever sets the process environment: the image, compose, the Mac's docker run) | intent (any app on the
 #          phone, through an exported component) | run-as (the phone's owner with USB debugging: adb run-as/devtools)
 #          | build | none (code only: tests replace a variable)
-#   where  the files that read it, as <root>/<path> (roots: client, pf, station, hostop, site, android, ios, packages),
+#   where  the files that read it, as <root>/<path> (roots: client, pf, station, hostop, site, android, packages),
 #          comma-separated
 # The release gate (lib/steps/knob-audit.sh) fails on a knob read in the product that is not listed here, on any env
 # knob set in a host image, compose file or the Mac's start arguments, and on a bypass knob reachable in the APK.
@@ -18,11 +18,6 @@ SEGFETCH_BACKOFF	env	test	env	site/segfetch.sh	retry backoff seconds; SIZE and S
 SEGFETCH_STALL_SECONDS	env	test	env	site/segfetch.sh	stall timeout; SIZE and SHA256 stay mandatory
 PF_TSBRIDGE_VERBOSE	env	test	none	android/tsbridge/tsbridge.go	=1 keeps tsnet's backend log (Go tests; an Android app process has no settable environment)
 fetchRoots	marker	test	none	android/tsbridge/fetch.go	Go tests replace the native fetch's root pool (nil = system roots)
-directDial	marker	test	none	ios/tsbridge-ios/fetch_direct.go	Go tests replace the iOS direct dialer
-SKIP_TESTS	build-env	build	build	ios/scripts/mac-build.sh	skips the Swift tests in the Mac build script
-stage-tsbridge	marker	build	build	ios/scripts/stage-tsbridge.sh	--with-tests also stages *_test.go (build script)
-HostStore.corrupt	marker	test	none	ios/PolyforgeCore/Sources/PolyforgeCore/HostStore.swift	test hook of the in-memory credential store (code only; iOS app paused, nothing shipped)
-ios-webview-inspectable	ios	debug	run-as	ios/App/Sources/WebHost.swift	#if DEBUG: WKWebView isInspectable (Safari Web Inspector); iOS app paused, nothing shipped
 pf.control	android-extra	trust	run-as	android/app/src/redroid/kotlin/dev/polyforge/android/TestHookActivity.kt	redroid build type only (AND4 security fix): switches the embedded Tailscale control server (EmbeddedTs.changeControl clears the node state); read by TestHookActivity, not exported (started as root by the E2E); absent from the owner's debug APK (e2e/check_apk_hooks.py, SecurityGateTest)
 pf.tsMode	android-extra	debug	run-as	android/app/src/redroid/kotlin/dev/polyforge/android/TestHookActivity.kt	redroid build type only: embedded / phone-app Tailscale mode
 pf.bgCloseSec	android-extra	debug	run-as	android/app/src/redroid/kotlin/dev/polyforge/android/TestHookActivity.kt	redroid build type only: background close delay of the node in seconds (overrides the 1–60 min setting)

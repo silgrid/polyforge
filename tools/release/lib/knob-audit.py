@@ -79,7 +79,7 @@ def load_registry(path):
             if len(cols) != 6:
                 raise SystemExit(f"{path}:{n}: want 6 tab-separated columns (name kind class reach where note), got {len(cols)}")
             name, kind, klass, reach, where, note = cols
-            if kind not in {"env", "build-env", "android-extra", "android-file", "android-component", "ios", "hook", "marker"}:
+            if kind not in {"env", "build-env", "android-extra", "android-file", "android-component", "hook", "marker"}:
                 raise SystemExit(f"{path}:{n}: unknown kind {kind}")
             if klass not in {"bypass", "trust", "test", "debug", "build"}:
                 raise SystemExit(f"{path}:{n}: unknown class {klass}")

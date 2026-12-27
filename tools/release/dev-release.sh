@@ -102,7 +102,6 @@ while (( $# )); do
         --from) FROM=$2 ;;
       esac
       shift 2 ;;
-    --pf-artifact|--pf-from-git) die "$1 已删除：pf 从发布提交编译（W/source.tar，make dev-build），见 README" ;;
     --dry-run) DRY=1; shift ;;
     --security) SECURITY=true; shift ;;
     --keep-going) KEEP_GOING=1; shift ;;
