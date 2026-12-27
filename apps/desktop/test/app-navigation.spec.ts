@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, packages/ui/src/workspace/WorkspaceAdd.tsx, packages/ui/src/workspace/workspace-add.css, packages/ui/src/kit/session-filter.ts, packages/contract/src/wire/client/workspace-wire.ts, packages/ui/src/session/pane-layout.ts, packages/ui/src/kit/shell-preferences.ts, packages/ui/src/kit/client-state.ts, packages/ui/src/kit/pull-refresh.ts, apps/brand/icon-small.svg, packages/ui/src/kit/ThemeMenu.tsx, packages/ui/src/session/list/index.ts, apps/desktop/src/renderer/ticket-chat.tsx, packages/ui/src/session/PanePicker.tsx, packages/ui/src/session/pane-picker.ts, packages/ui/src/kit/session-opening.*, packages/ui/src/kit/model-label.ts
+// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, packages/ui/src/workspace/WorkspaceAdd.tsx, packages/ui/src/workspace/workspace-add.css, packages/ui/src/kit/session-filter.ts, packages/contract/src/wire/client/workspace-wire.ts, packages/ui/src/session/pane-layout.ts, packages/ui/src/kit/shell-preferences.ts, packages/ui/src/kit/client-state.ts, packages/ui/src/kit/pull-refresh.ts, apps/brand/icon-small.svg, packages/ui/src/kit/ThemeMenu.tsx, packages/ui/src/session/list/index.ts, apps/desktop/src/renderer/ticket-chat.tsx, packages/ui/src/session/PanePicker.tsx, packages/ui/src/session/pane-picker.ts, packages/ui/src/kit/session-opening.*, packages/ui/src/kit/model-label.ts, apps/desktop/src/renderer/refresh-check.ts
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { button as finger, expectFinger, missed } from './finger-target.ts';
@@ -281,6 +281,28 @@ test('a reload reopens the last panes and tabs of this workstation and skips ses
   await expect(panes.first()).toHaveAttribute('data-session', 'seed-pi');
   await expect(selected(page)).toHaveAttribute('data-session', 'seed-unknown');
   await expect(selected(page).getByRole('tab')).toHaveText(['未知会话']);
+});
+
+test('a reload with an unsent draft asks first: staying keeps the draft, an emptied box reloads unasked', async ({ page }) => {
+  await signIn(page);
+  await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
+  // Typed by hand: the browser asks only on a page the user acted on.
+  await composer(page).click();
+  await page.keyboard.type('没发出的一句');
+  const asked: string[] = [];
+  page.on('dialog', dialog => { asked.push(dialog.type()); void dialog.dismiss(); });
+  // The reload stopped by 「留下」 never ends for Playwright.
+  await page.reload({ timeout: 3000 }).catch(() => undefined);
+  expect(asked).toEqual(['beforeunload']);
+  await expect(composer(page)).toHaveValue('没发出的一句');
+
+  await composer(page).click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Delete');
+  await expect(composer(page)).toHaveValue('');
+  await page.reload();
+  await expect(composer(page)).toBeVisible();
+  expect(asked).toHaveLength(1);
 });
 
 // On a 普通屏, the design's values through ./screens.ts (it shows them at 13/12).

@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/kit/pull-refresh.ts, apps/desktop/test/fixture.mjs
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/kit/pull-refresh.ts, apps/desktop/test/fixture.mjs, apps/desktop/src/renderer/refresh-check.ts, apps/desktop/src/renderer/pages/SessionNavigation.tsx
 // On a phone at 390. A phone may come back from sleep,
 // the background or another network with no visibility change, its watch dead though it looks connected
 // (/__fixture/mute: the host stops sending the session's events, the page stream says nothing). The newest end is the
@@ -250,6 +250,33 @@ test('刷新页面 asks before it loses an unsent message: 取消 keeps it, 仍�
   await expect.poll(() => loads.length, { timeout: 20_000 }).toBe(1);
   await expect(streaming(page)).toContainText('（第一段）', { timeout: 20_000 });
   await expect(ask).toHaveCount(0);
+});
+
+for (const app of [false, true]) test(app ? '刷新页面 asks once in the phone app, whose own reload never asks @phone-390-only'
+  : '刷新页面 asks once: the browser adds no question of its own @phone-390-only', async ({ page, request }) => {
+  if (app) await page.addInitScript(() => {
+    Object.defineProperty(window, 'polyforgeClient', { configurable: true, value: Object.freeze({
+      platform: 'android', version: '0.1.0-test', onBack: () => () => undefined,
+    }) });
+  });
+  await streamingReply(page, request);
+  const asked: string[] = [];
+  page.on('dialog', dialog => { asked.push(dialog.type()); void dialog.accept(); });
+  const box = page.getByLabel('消息', { exact: true });
+  // Typed by hand: the browser asks only on a page the user acted on.
+  const write = async (text: string) => { await box.tap(); await page.keyboard.type(text); await expect(box).toHaveValue(text); };
+  await write('还没发出的话');
+  await page.getByRole('button', { name: '会话导航', exact: true }).click();
+  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: '刷新页面', exact: true }).tap();
+  const loaded = page.waitForEvent('load');
+  await page.getByRole('dialog', { name: '刷新页面？', exact: true }).getByRole('button', { name: '仍要刷新', exact: true }).click();
+  await loaded;
+  expect(asked).toEqual([]);
+  await expect(streaming(page)).toContainText('（第一段）', { timeout: 20_000 });
+  await expect(box).toHaveValue('');
+  await write('又写了一句');
+  await page.reload();
+  expect(asked).toEqual(app ? [] : ['beforeunload']);
 });
 
 test('刷新页面 asks before it loses a message that did not go or may not have gone @phone-390-only', async ({ page, request }) => {

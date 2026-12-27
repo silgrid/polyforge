@@ -2,7 +2,7 @@ import { useContext, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import type { Session } from '@polyforge/contract';
 import { BrandVersion } from '../BrandVersion.tsx';
-import { prepareRefresh } from '../refresh-check.ts';
+import { prepareRefresh, reloadAnyway } from '../refresh-check.ts';
 import { SettingsVersionPopover } from '../settings/SettingsVersionPopover.tsx';
 import { PortsButton, PortsPopover } from '@polyforge/ui/files/shell';
 import { RailMenu } from '@polyforge/ui/kit/components';
@@ -114,7 +114,7 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
         {phone && <button type="button" className="shell-button shell-icon-button shell-brand-refresh" aria-label="刷新页面" title="刷新页面"
           onClick={() => void refreshPage()}><Icon name="refresh" /></button>}</div>
       {losing && <ConfirmDialog title="刷新页面？" message={`还没发出或保存，刷新后会丢：${losing.join('、')}。`} confirmLabel="仍要刷新" danger
-        onCancel={() => setLosing(undefined)} onConfirm={() => location.reload()} />}
+        onCancel={() => setLosing(undefined)} onConfirm={reloadAnyway} />}
       {/* The folded strip's three cards (a desktop's only): each opens its flyout beside the strip. */}
       {railFolded && <div className="shell-fold-strip">
         <RailFlyout label="polyforge" icon={<Icon name="grid" />}>{close => <>

@@ -182,21 +182,6 @@ export function useDirtyPaths(id: string | undefined, edits: FileEdits = fileEdi
   return useSyncExternalStore(edits.subscribe, () => id ? edits.dirtyPaths(id) : noPaths, () => noPaths);
 }
 
-// Leaving the page (reload, close, another address) asks first while any edit is unsaved; the browser words the question.
-if (typeof window !== 'undefined') {
-  const ask = (event: BeforeUnloadEvent) => {
-    event.preventDefault();
-    event.returnValue = '';
-  };
-  let asking = false;
-  fileEdits.subscribe(() => {
-    if (fileEdits.anyDirty() === asking) return;
-    asking = !asking;
-    if (asking) window.addEventListener('beforeunload', ask);
-    else window.removeEventListener('beforeunload', ask);
-  });
-}
-
 /** The indentation Tab inserts: a tab where the file indents with tabs (or must: Makefiles, Go), else spaces by the file's step (4 by default). */
 export function indentUnit(text: string, path: string): string {
   const name = path.split('/').pop()?.toLowerCase() ?? '';

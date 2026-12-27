@@ -1,4 +1,4 @@
-import { unsentKinds } from '@polyforge/ui/kit/browser';
+import { phoneShell, unsentKinds } from '@polyforge/ui/kit/browser';
 
 /** A part of the page that must be saved before a host-page refresh can safely reload it. */
 export type RefreshParticipant = {
@@ -49,6 +49,21 @@ async function runPrepare(): Promise<RefreshReady> {
     return { ok: false, reason: `以下内容影响刷新：${labelsOf(dirty).join('、')}，未刷新，请手动刷新。`, parts: labelsOf(dirty) };
   }
   return { ok: true };
+}
+
+let leaving = false;
+/** Reloads the page without asking: the user was just told what it loses. */
+export function reloadAnyway() {
+  leaving = true;
+  location.reload();
+}
+
+// Reload, close or another address asks first while anything of the page would be lost. A phone app's page never asks:
+// the app switches hosts by loading the next one here, and a page that stayed would leave the app on the other host.
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', event => {
+    if (!leaving && !phoneShell() && [...participants.values()].some(dirtyOf)) event.preventDefault();
+  });
 }
 
 /** Flushes saveable dirty participants, then blocks if anything still has unsaved changes. */
