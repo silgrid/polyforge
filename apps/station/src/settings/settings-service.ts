@@ -2,12 +2,12 @@ import { constants } from 'node:fs';
 import { access, open, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import { hubNamePattern, object as record, nameProviders, parseProjectSettings, readCandidate, type Catalog, type ProjectSettings } from '@polyforge/contract';
+import { hubNamePattern, object as record, nameProviders, readCandidate, type Catalog } from '@polyforge/contract';
 import { failureReport, PfRefusal, pfStatus, readFailure, settled, type Pf } from '@polyforge/contract/host';
 import { engineTextPrefix } from '@polyforge/execution';
 import { cellSettings, cellsAddIssue, cellsFrom, configUnavailable, hubs } from '@polyforge/hub';
 import { readRegistry, registryTimeoutMs } from '@polyforge/hub/host';
-import { capacityFrom, configFile, conflict, defaultConfigPath, hostWrites, save, text, valueOrUndefined } from '@polyforge/settings';
+import { capacityFrom, configFile, conflict, defaultConfigPath, hostWrites, projectSettings, save, text, valueOrUndefined } from '@polyforge/settings';
 import { readPi } from '@polyforge/settings/service';
 import { versionJSON } from '@polyforge/host';
 import { defaultHubFacts, defaultHubIdentity } from '@polyforge/hub/host';
@@ -235,11 +235,7 @@ export function createSettingsService({ pf, cwd, selectPi, catalogClaude, catalo
         const ws = spaces.resolve(cwd);
         const lanes = await inspectLanes(roots);
         const chain = file.read('host').value.default_models;
-        const projects: ProjectSettings[] = [];
-        for (const [project, binding] of Object.entries(ws?.projects ?? {})) {
-          const record = await pf.hub('project settings', { profile: binding.hub, cwd }, ctx => ctx.hub.getProjectSettings(project), { timeoutMs: readTimeoutMs });
-          projects.push(parseProjectSettings(record.settings));
-        }
+        const projects = Object.entries(ws?.projects ?? {}).map(([project, { hub }]) => projectSettings(path, hub, project));
         return new Map(ids.map(id => {
           const names = (list?: string[]) => list?.some(candidate => {
             const read = readCandidate(candidate, { strict: false });

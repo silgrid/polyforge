@@ -332,18 +332,6 @@ function integerField(raw?: string): number | bigint | undefined {
   return Number.isSafeInteger(Number(n)) ? Number(n) : n;
 }
 
-/** One project's stored settings object and revision as AIHub answers them. */
-export interface ProjectSettingsRecord {
-  settings: unknown;
-  settings_rev: number;
-}
-
-function projectSettingsRecord(project: api.Project): ProjectSettingsRecord {
-  const raw = project.settings;
-  const settings = raw instanceof GoRawJSON ? JSON.parse(raw.text) : raw ?? {};
-  return { settings, settings_rev: Number(project.settings_rev ?? 0) };
-}
-
 /** One executable ready-queue row and the facts of its content (the auto-pull's acceptance and analysis checks). */
 export interface ReadyItem {
   item: api.WorkItem;
@@ -885,14 +873,6 @@ export class AihubClient {
   }
   getProject(idOrName: string): Promise<Buffer | null> {
     return this.#raw('GET', '/api/v1/projects/' + p(idOrName));
-  }
-  /** One project's stored settings and revision (absent fields read as their empty defaults). */
-  async getProjectSettings(idOrName: string): Promise<ProjectSettingsRecord> {
-    return projectSettingsRecord(await this.#typed(api.Project, 'GET', '/api/v1/projects/' + p(idOrName)));
-  }
-  /** Replaces one project's settings under a compare-and-set on expected_rev; a stale revision is refused with 409. */
-  async putProjectSettings(idOrName: string, req: api.ProjectSettingsRequest): Promise<ProjectSettingsRecord> {
-    return projectSettingsRecord(await this.#typed(api.Project, 'PUT', '/api/v1/projects/' + p(idOrName) + '/settings', new GoTypedBody(api.ProjectSettingsRequest, req)));
   }
   patchProject(idOrName: string, req: api.ProjectPatchRequest): Promise<Buffer | null> {
     return this.#raw('PATCH', '/api/v1/projects/' + p(idOrName), new GoTypedBody(api.ProjectPatchRequest, req));

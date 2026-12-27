@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defaultMaxConcurrentJobs } from '@polyforge/settings';
+import { writeProjectSettings } from '../../../../test/fixtures/project-settings.ts';
 
 const T = { timeout: 60_000 };
 const MAIN = fileURLToPath(new URL('../../src/main.ts', import.meta.url));
@@ -123,7 +124,7 @@ test('a station answers GET /status on its socket, and SIGTERM ends it 0', T, as
   }
 });
 
-test('an imported legacy project settings file enables project automation while explicit launch bounds win', T, async () => {
+test('a project settings file enables project automation while explicit launch bounds win', T, async () => {
   const w = await world();
   const original = await readFile(w.config, 'utf8');
   await writeFile(w.config, `[host]
@@ -131,8 +132,8 @@ max_jobs = 7
 max_tasks = 4
 step_timeout = "45m"
 stall_window = "8m"
-${original}project.p.butler.auto_start = true
-`);
+${original}`);
+  writeProjectSettings(w.config, 'default', 'p', { butler: { auto_run: true } });
   const args = flags(w);
   args.splice(args.indexOf('--config'), 2);
   const r = station(w, [...args, '--step-timeout', '10m']);

@@ -1,11 +1,12 @@
 import { parseProjectSettings } from '@polyforge/contract';
 import { errorText } from '@polyforge/kernel';
+import { ConfigConflict, readProjectSettings, saveProjectSettings } from '@polyforge/settings';
 import { HttpError, json, readJson } from '../http.ts';
 import type { Connected, StationServices } from '../services.ts';
 import type { PageBindings } from './page.ts';
 
-/** AIHub project settings for the project page: the station's logged-in users, forwarded on the Cell's own client. */
-export function projectSettingsPages(services: StationServices): PageBindings {
+/** This host's settings of a project for the project page: any of the station's logged-in users reads and writes them. */
+export function projectSettingsPages(services: StationServices, configPath: string): PageBindings {
   function connection(hub: string): Connected {
     const found = services.hubs.get(hub);
     if (!found) throw new HttpError(404, '未知的 AIHub。');
@@ -15,8 +16,9 @@ export function projectSettingsPages(services: StationServices): PageBindings {
     'GET /api/projects/{hub}/{project}/settings': async call => {
       if (call.url.search) throw new HttpError(400, '此接口不接受查询参数。');
       call.verify();
-      const record = await connection(call.params.hub).client.getProjectSettings(call.params.project);
-      json(call.res, 200, record as unknown as Record<string, unknown>);
+      const { hub, project } = call.params;
+      connection(hub);
+      json(call.res, 200, readProjectSettings(configPath, hub, project));
     },
     'PUT /api/projects/{hub}/{project}/settings': async call => {
       if (call.url.search) throw new HttpError(400, '此接口不接受查询参数。');
@@ -24,17 +26,19 @@ export function projectSettingsPages(services: StationServices): PageBindings {
       const body = await readJson(call.req, 96 * 1024);
       call.verify();
       const expected = body.expected_rev;
-      if (Object.keys(body).sort().join(',') !== 'expected_rev,settings' ||
-          typeof expected !== 'number' || !Number.isSafeInteger(expected) || expected < 0) {
+      if (Object.keys(body).sort().join(',') !== 'expected_rev,settings' || typeof expected !== 'string') {
         throw new HttpError(400, '需要 settings 与 expected_rev。');
       }
       let settings;
       try { settings = parseProjectSettings(body.settings); }
       catch (error) { throw new HttpError(400, errorText(error)); }
-      const found = connection(call.params.hub);
-      const record = await found.client.putProjectSettings(call.params.project, { settings, expected_rev: expected });
+      const { hub, project } = call.params;
+      const found = connection(hub);
+      let record;
+      try { record = saveProjectSettings(configPath, hub, project, settings, expected); }
+      catch (error) { throw error instanceof ConfigConflict ? new HttpError(409, error.message) : error; }
       void found.reconcile().catch(error => services.log(errorText(error)));
-      json(call.res, 200, record as unknown as Record<string, unknown>);
+      json(call.res, 200, record);
     },
   };
 }

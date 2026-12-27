@@ -10,10 +10,10 @@ import { versionJSON } from '@polyforge/host';
 import { defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, hostResources } from '@polyforge/settings';
 import { createSettingsService } from '../../src/settings/settings-service.ts';
 import { pfConcurrency } from '@polyforge/contract/host';
-import { ok } from '../station-fake.ts';
 import { offlinePf as disconnected } from '../../src/assemble.ts';
 import { withRegistry } from '../../src/assemble.ts';
 const offlinePf = () => withRegistry(disconnected());
+import { writeProjectSettings } from '../../../../test/fixtures/project-settings.ts';
 import { settingsStation } from './settings-station.ts';
 
 async function setup(context: TestContext) {
@@ -196,12 +196,12 @@ test('a Cell model credential source write is no settings kind', async context =
 test('finds the host default chain and lane steps that name each Pi model, by provider or bare id, with or without an effort', async context => {
   const { cwd, service, trace, station, configDir } = await setup(context);
   station.state({ limit: 2, tiers: { default: ['pi:fixture/swift:high'] }, workspaces: { [cwd]: ['docs'] } });
-  station.hub('GET', '/api/v1/projects/docs', ok({ id: 'docs', name: 'docs', status: 'active', settings: { workflows: { integrate: { step: { collect: { models: ['pi:fixture/swift:high'] } } }, other: { step: { collect: { models: ['pi:fixture/other:high'] } } } } }, settings_rev: 1 }));
+  writeProjectSettings(join(configDir, 'config.toml'), 'default', 'docs', { workflows: { integrate: { step: { collect: { models: ['pi:fixture/swift:high'] } } }, other: { step: { collect: { models: ['pi:fixture/other:high'] } } } } });
   await mkdir(join(station.root, 'custom-workflows/broken'), { recursive: true });
   await writeFile(join(station.root, 'custom-workflows/broken/LANE.md'), 'not a lane');
   assert.deepEqual(await service.modelReferences('fixture', ['swift', 'swift:high', 'other']), new Map([
     ['swift', ['主机默认回退链', 'Workflow integrate · 步骤 collect']], ['swift:high', []], ['other', []]]));
-  assert.deepEqual([...trace()].sort(), ['default|GET /aihub/api/v1/projects/docs', '|GET /status']);
+  assert.deepEqual(trace(), ['|GET /status']);
   assert.deepEqual(await service.modelReferences('gateway-fixture', ['swift']), new Map([['swift', []]]));
   station.state({ limit: 2, tiers: { default: ['claude:swift', 'pi:swift:low'] } });
   assert.deepEqual(await service.modelReferences('polyforge-gateway', ['swift']), new Map([['swift', ['主机默认回退链']]]));

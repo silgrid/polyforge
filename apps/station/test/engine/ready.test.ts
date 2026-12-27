@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import type { Identity } from '@polyforge/contract/host';
 import { createEngine, parseEngineArgs } from '../../src/engine/index.ts';
+import { writeProjectSettings } from '../../../../test/fixtures/project-settings.ts';
 import { recordingHub } from '../../../../test/ts/hub.mts';
 
 test('the schedule files ready on a declared lane under one key; a butler files drafts of its own project only', async t => {
@@ -17,8 +18,6 @@ test('the schedule files ready on a declared lane under one key; a butler files 
   const writes: Record<string, unknown>[] = [];
   const rule = { lane: 'integrate', goal: 'batch', count: ['echo', '{"count":3,"key":"head"}'], min: 3, every_minutes: 1 };
   const hub = await recordingHub(t, ({ method, uri, body }) => {
-    const project = /^\/api\/v1\/projects\/([^/]+)$/.exec(uri)?.[1];
-    if (project) return { status: 200, body: JSON.stringify({ id: project, name: project, status: 'active', settings_rev: 1, settings: { butler: { file: [rule] } } }) };
     if (uri === '/api/v1/me') return { status: 200, body: JSON.stringify({ display_name: 'owner', primary_machine_id: 'm-here' }) };
     if (method === 'POST' && uri === '/api/v1/work-items') {
       writes.push(JSON.parse(body.toString()));
@@ -28,6 +27,7 @@ test('the schedule files ready on a declared lane under one key; a butler files 
   });
   await writeFile(config, `[hub.default]\nserver = "${hub.url}"\n[workspace."${join(root, 'ws')}"]\nname = "ws"\nproject.demo.hub = "default"\n` +
     `[workspace."${bare}"]\nname = "bare"\nproject.other.hub = "default"\n`, { mode: 0o600 });
+  for (const project of ['demo', 'other']) writeProjectSettings(config, 'default', project, { butler: { file: [rule] } });
   const launch = parseEngineArgs(['--config', config, '--server', hub.url, '--api-key', 'fixture', '--socket', join(root, 'station.sock'),
     '--machine-id', 'm-here', '--data-dir', join(root, 'data'), '--workflows-dir', join(import.meta.dirname, '../../../../workflows'), '--heartbeat-every', '0']);
   const logs: string[] = [];

@@ -109,7 +109,6 @@ test('connect marks a no-closing-session run wrapping before its follow-ups, and
   const calls: string[] = [];
   let wrapping = false;
   const client = {
-    getProjectSettings: async () => ({ settings: {}, settings_rev: 1 }),
     getWorkItem: async () => ({ id: 'wi', project: 'demo', status: 'running' }),
     getWorkItemRaw: async () => Buffer.from('{}'),
     async sessionEnd(wi: string, body: { status: string }) {
@@ -159,7 +158,6 @@ async function closing(t: TestContext) {
   const closes: string[] = [];
   const hub = { refuse: false, atDone: () => {} };
   const { root, connection, logs, ticket } = await connected(t, {
-    getProjectSettings: async () => ({ settings: {}, settings_rev: 1 }),
     getWorkItem: async (wi: string) => ({ id: wi, project: 'demo', status: 'running' }),
     getWorkItemRaw: async (wi: string) => Buffer.from(JSON.stringify({ id: wi, project: 'demo', slug: wi })),
     async sessionEnd(wi: string, { status }: { status: string }) {

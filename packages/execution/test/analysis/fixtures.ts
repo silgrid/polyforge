@@ -12,6 +12,7 @@ import { AihubClient, type HubAnswer, type HubExchange } from '@polyforge/hub';
 import { parseHeader, type LaneHeader as Lane } from '@polyforge/workflow';
 import { formatTime } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
+import { projectSettings } from '@polyforge/settings';
 import {
   ErrClosed,
   ErrLimit,
@@ -105,8 +106,6 @@ export class Hub {
   readonly gate = new Map<string, Promise<void>>();
   /** project → its repos (GET /api/v1/projects/{p}) */
   readonly projectRepos = new Map<string, string[]>();
-  /** project → its settings (the same answer) */
-  readonly projectSettings = new Map<string, Record<string, unknown>>();
   /** the memory search answer */
   memAnswer = '{"items":[]}';
   /** the dependency edges written (POST /work-items/{id}/dependencies) */
@@ -337,8 +336,7 @@ export class Hub {
     }
     if ((m = /^\/api\/v1\/projects\/([^/]+)$/.exec(p))) {
       const name = decodeURIComponent(m[1]!);
-      return json(200, JSON.stringify({ id: 'prj_' + name, name, repos: (this.projectRepos.get(name) ?? []).map((n) => ({ name: n })),
-        settings: this.projectSettings.get(name) ?? {}, settings_rev: 1 }));
+      return json(200, JSON.stringify({ id: 'prj_' + name, name, repos: (this.projectRepos.get(name) ?? []).map((n) => ({ name: n })) }));
     }
     if (p === '/api/v1/memories/search') {
       void query;
@@ -649,6 +647,8 @@ export const DEFAULT_MANAGER: 'real' | 'production' | 'fake' = (process.env.E7_M
 /** One Cell's analysis face over the fake hub and a task manager (Go w72World / w72RestartWorld). */
 export class World {
   readonly root: string;
+  /** names the directory of the projects' settings files; no file is written there */
+  get configPath() { return join(this.root, 'config.toml'); }
   dataDir!: string;
   ws!: string;
   wf!: string;
@@ -712,6 +712,7 @@ export class World {
         return self.ws;
       },
       laneOf: (_project, bundle) => laneOf(self.wf, bundle),
+      settings: (project) => projectSettings(this.configPath, 'default', project),
       log: (line) => self.logs.push(line),
     });
     const hooks = this.face.taskHooks();

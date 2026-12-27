@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { Identity } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
+import { writeProjectSettings } from '../../../../test/fixtures/project-settings.ts';
 import { T, World, writeLane, type Ticket } from '../analysis/fixtures.ts';
 
 const brief = '**做什么：** 做一件事\n**为什么：** 因为需要\n**做完后：** 事情可用';
@@ -129,7 +130,7 @@ test('免审查记下日期、人和原话，转等你确认', T, async t => {
 test('没绑工作流的票按项目的默认工作流检查，只在通过和免审查时绑上', T, async t => {
   const { w, ticket, review } = await world(t);
   writeLane(w.wf, 'mine', 'steps:\n  - { id: build, run: session, brief: work.md }\n');
-  w.hub.projectSettings.set('proj', { default_workflow: 'mine' });
+  writeProjectSettings(w.configPath, 'default', 'proj', { default_workflow: 'mine' });
   ticket({ bundle: null });
   const sent = await review({ content: conclusion('退回') });
   assert.deepEqual([sent.code, sent.json.bound_bundle, w.hub.tickets.get('proj#42')!.bundle], [200, undefined, null]);
@@ -138,11 +139,13 @@ test('没绑工作流的票按项目的默认工作流检查，只在通过和�
     const r = await review(request);
     assert.deepEqual([r.code, r.json.bound_bundle, w.hub.tickets.get('proj#42')!.bundle], [200, 'mine', 'mine'], r.body);
   }
-  w.hub.projectSettings.set('proj', { default_workflow: 'gone' });
+  writeProjectSettings(w.configPath, 'default', 'proj', { default_workflow: 'gone' });
   ticket({ bundle: null });
   assert.match((await review({ skip: '不用审' })).json.detail, /默认工作流 gone 在本机不可用/);
-  w.hub.projectSettings.set('proj', { default_workflow: 7 });
-  assert.match((await review({ skip: '不用审' })).json.detail, /无法确定默认工作流/);
+  const file = writeProjectSettings(w.configPath, 'default', 'proj', { default_workflow: 7 });
+  const unusable = await review({ skip: '不用审' });
+  assert.equal(unusable.json.code, 'DAEMON-414');
+  assert.ok(unusable.json.detail.includes('无法确定默认工作流') && unusable.json.detail.includes(file), unusable.body);
   assert.deepEqual([w.hub.tickets.get('proj#42')!.status, w.hub.tickets.get('proj#42')!.bundle], ['draft', null]);
 });
 
@@ -156,7 +159,7 @@ test('项目没设默认工作流：绑 develop', T, async t => {
 test('票自己指定的工作流优先于项目默认', T, async t => {
   const { w, ticket, review } = await world(t);
   writeLane(w.wf, 'mine', 'steps:\n  - { id: build, run: session, brief: work.md }\n');
-  w.hub.projectSettings.set('proj', { default_workflow: 'gone' });
+  writeProjectSettings(w.configPath, 'default', 'proj', { default_workflow: 'gone' });
   ticket({ bundle: 'mine' });
   const r = await review({ content: conclusion('通过') });
   assert.deepEqual([r.code, r.json.bound_bundle, w.hub.tickets.get('proj#42')!.bundle], [200, undefined, 'mine'], r.body);

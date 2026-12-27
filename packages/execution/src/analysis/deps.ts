@@ -2,7 +2,7 @@
 // (AnalysisPorts). The engine assembly builds one AnalysisFace per Cell and
 // its task manager through newTaskManager (tasks.ts), which binds the analysis hooks.
 
-import type { LaneHeader } from '@polyforge/contract';
+import type { LaneHeader, ProjectSettings } from '@polyforge/contract';
 import type { TaskConfig as Config, Manager, TaskSlots as Slots } from '@polyforge/session/service';
 import type { Hub } from '@polyforge/contract/host';
 import type { AihubClient } from '@polyforge/hub';
@@ -10,7 +10,7 @@ import type { StepHub } from '../step/index.ts';
 import type { AnalysisFace } from './face.ts';
 
 /** Task agents hold no AIHub credential: every call runs on the Cell's own client. */
-export type AnalysisHub = StepHub & Pick<AihubClient, 'patchWorkItem' | 'addComment' | 'listRunSummariesRaw' | 'getProjectSettings' |
+export type AnalysisHub = StepHub & Pick<AihubClient, 'patchWorkItem' | 'addComment' | 'listRunSummariesRaw' |
   'acquireLease' | 'releaseLease' | 'writeAnalysisFacts' | 'dependenciesRaw'>;
 
 /** The task manager calls the scheduler and the routes make (E8 Manager satisfies it). */
@@ -35,6 +35,8 @@ export interface AnalysisPorts {
   workspaceFor(project: string): string;
   /** project's lane by name; null when this host has none of that name */
   laneOf(project: string, bundle: string): LaneHeader | null;
+  /** this host's settings of the project, mapped here or not */
+  settings(project: string): ProjectSettings;
   /** the station log (Go fmt.Fprintf(os.Stderr, …)); one line, no newline */
   log(line: string): void;
   /** the clock; default new Date() */

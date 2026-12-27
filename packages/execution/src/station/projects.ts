@@ -9,7 +9,7 @@ import type { TokenRegistry } from '@polyforge/identity';
 import { errorText, PfError } from '@polyforge/kernel';
 import { createHarnesses, piCatalog } from '@polyforge/session';
 import type { SessionLifecycle } from '@polyforge/session/service';
-import type { ProjectSettings } from '@polyforge/settings';
+import { InvalidSettings, type ProjectSettings } from '@polyforge/settings';
 import { ticketButlerModels } from '@polyforge/workspace';
 import { readPi } from '@polyforge/settings/service';
 import { butlerHandbookPreface, type workflow } from '@polyforge/workflow';
@@ -27,17 +27,8 @@ async function within<T>(ms: number, task: Promise<T>): Promise<T> {
   try { return await Promise.race([task, late]); } finally { clearTimeout(timer); }
 }
 
-/** AIHub answered a project's settings and they do not parse. */
-export class InvalidSettings extends PfError {
-  readonly problems: SettingsProblems;
-  constructor(detail: string, { unknown, invalid }: SettingsProblems) {
-    super('DAEMON-414', detail);
-    this.problems = { unknown, ...(invalid !== undefined && { invalid }) };
-  }
-}
-
 /** A mapped project whose settings cannot be used now: none of its tickets starts. */
-export type UnreadProject = { pair: { profile: string; project: string; workspace: string }; reason: string; problems?: SettingsProblems };
+export type UnreadProject = { pair: { profile: string; project: string; workspace: string }; reason: string; file?: string; problems?: SettingsProblems };
 
 export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guard, tokens: TokenRegistry,
   root: string, handbook: ReturnType<typeof workflow>['handbook'], settings: (project: string) => Promise<Partial<ProjectSettings>>,
@@ -464,7 +455,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       const old = rows.get(project), told = unread.get(project)?.reason;
       if (failure?.code === 'DAEMON-414') {
         unread.set(project, { pair: { profile: hub, project, workspace: cwd }, reason: failure.detail,
-          ...(failure instanceof InvalidSettings && { problems: failure.problems }) });
+          ...(failure instanceof InvalidSettings && { file: failure.file, problems: failure.problems }) });
       } else unread.delete(project);
       // A program tells its own reads; what only this line-up decides is told here.
       if (unread.get(project)?.reason !== told || (old && !config && !unread.has(project))) bus.publish(topics.wi(hub, project), 'queue.changed', {});

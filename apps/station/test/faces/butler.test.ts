@@ -29,14 +29,9 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
   for (const part of ['common', 'ticket']) {
     writeFileSync(join(factory, '_butler', `${part}.md`), `# ${part} 手册\n${part} 规矩正文\n`);
   }
-  const settingsReply = (uri: string) => {
-    const match = /^\/api\/v1\/projects\/([^/]+)$/.exec(uri);
-    if (!match) return { status: 200, body: '{}' };
-    const name = match[1]!;
-    return { status: 200, body: JSON.stringify({ id: name, name, status: 'active', settings: {}, settings_rev: 0 }) };
-  };
-  const defaultHub = await recordingHub(t, ({ uri }) => settingsReply(uri));
-  const secondHub = await recordingHub(t, ({ uri }) => settingsReply(uri));
+  const answer = { status: 200, body: '{}' };
+  const defaultHub = await recordingHub(t, () => answer);
+  const secondHub = await recordingHub(t, () => answer);
   let config = '';
   for (const [name, url, projects] of [['default', defaultHub.url, ['alpha', 'beta']], ['second', secondHub.url, ['alpha']]] as const) {
     const workspace = join(root, name);

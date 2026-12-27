@@ -86,7 +86,7 @@ const project: ConfigCheck = (value, key) => {
   configRequireValue(!!value && typeof value === 'object' && !Array.isArray(value), key);
   const record = value as Record<string, unknown>;
   for (const [name, item] of Object.entries(record)) {
-    if (name !== 'hub') configInvalid(`${key}.${name}`, 'Invalid config.toml', ' (项目设置已迁到「设置 › AIHub › 项目」)');
+    if (name !== 'hub') configInvalid(`${key}.${name}`, 'Invalid config.toml', ' (项目设置已迁到「设置 › AIHub › 项目」，存在 projects/<AIHub>/<项目>.json)');
     string(item, `${key}.${name}`);
   }
   configRequireValue(Object.hasOwn(record, 'hub'), `${key}.hub`);
