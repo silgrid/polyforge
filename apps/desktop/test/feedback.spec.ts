@@ -348,6 +348,7 @@ test('a summary overwrites no words, and none found leaves the box empty', async
   let dialog = await askSummary(page);
   await expect(dialog.getByText('正在总结…', { exact: true })).toBeVisible();
   await dialog.getByLabel('发生了什么').fill('我先写的问题');
+  await expect(page.locator('.session-state')).toHaveText('运行中');
   expect((await page.request.post(`${origin}/__fixture/release`, { data: { id: 'seed-pi',
     reply: { role: 'assistant', content: [{ type: 'text', text: '自动总结' }] } } })).ok()).toBe(true);
   await expect(dialog.getByText('正在总结…', { exact: true })).toHaveCount(0);
@@ -359,6 +360,7 @@ test('a summary overwrites no words, and none found leaves the box empty', async
   for (const wording of ['没有发现 Polyforge 的问题。', '没有发现Polyforge的问题']) {
     dialog = await askSummary(page);
     await expect(dialog.getByText('正在总结…', { exact: true })).toBeVisible();
+    await expect(page.locator('.session-state')).toHaveText('运行中');
     expect((await page.request.post(`${origin}/__fixture/release`, { data: { id: 'seed-pi',
       reply: { role: 'assistant', content: [{ type: 'text', text: wording }] } } })).ok()).toBe(true);
     await expect(dialog.getByText('没有找到问题，可以自己写', { exact: true })).toBeVisible();
