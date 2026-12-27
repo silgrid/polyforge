@@ -178,12 +178,14 @@ working on purpose — see the [upgrade notes](upgrade.md) for the flow.
 
 **Rotating the certificate or changing the address.** The host's SSH
 management dialog offers **修改对外地址 / 轮换证书**: it rewrites the
-host's recorded origins to the address you name, optionally deletes the
-certificate pair and signs a fresh one for the new address, then restarts
-the station and waits for its page. Rotation throws away the old
-certificate — the desktop rereads and re-pins the new one over SSH, and
-the phones need the new certificate: the Android app re-pairs from a
-new code, an iPhone installs the new certificate again. Changing the
+host's recorded origins to the address you name, optionally signs a fresh
+certificate pair for the new address, then restarts the station and waits
+for its page. The new pair is signed first and only then replaces the old
+one: when signing fails, the old certificate and address stay. A change
+that fails holds nothing back; correct it and save again. Rotation throws
+away the old certificate — the desktop rereads and re-pins the new one
+over SSH, and the phones need the new certificate: the Android app
+re-pairs from a new code, an iPhone installs the new certificate again. Changing the
 address without rotating keeps a certificate that still names the old
 one, so an iPhone needs the rotation ticked and the new certificate
 installed again. The host's health page warns while the certificate has
