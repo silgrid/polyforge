@@ -155,6 +155,19 @@ test('the rounds a step is shown by are its starts, not the run\'s turns, which 
   assert.deepEqual([roundOf('build', 1), roundOf('review', 3), roundOf('build', 5), roundOf('build', 4)], [1, 1, 2, undefined]);
 });
 
+test('a step started again without a rework is in its next round', () => {
+  const rows: [string, Change][] = [
+    ['10:00:00', start('s1', 'build')], ['10:01:00', end('s1')], ['10:02:00', { kind: 'decision', action: 'next', target: 'build', why: '再改一次' }],
+    ['10:03:00', start('s1', 'build')], ['10:04:00', { kind: 'step.ended', session: 's1', cause: 'station_restart' }], ['10:05:00', start('s1', 'build')],
+  ];
+  const build = viewOf(rows, '10:06:00').steps[0]!, roundOf = turnRounds(trace(rows));
+  assert.deepEqual([build.round, build.reworks], [3, 0]);
+  assert.deepEqual(build.sessions.map(({ round, turn }) => [round, turn, roundOf('build', turn)]), [[1, 1, 1], [2, 3, 2], [3, 4, 3]]);
+  // Sent back, it is in the round it has not started.
+  const back = viewOf([...rows, ['10:06:00', end('s1')], ['10:07:00', { kind: 'decision', action: 'rework', target: 'build', why: '退回' }]], '10:08:00').steps[0]!;
+  assert.deepEqual([back.round, stepWord(back), back.sessions.length], [4, '等第 4 轮', 3]);
+});
+
 test('a woken step runs beside the current one and counts no round', () => {
   const lane: LaneStep[] = [{ id: 'build', run: 'session' }, { id: 'review', run: 'session', metric: 'review' }, { id: 'verify', run: 'session' }, { id: 'sync', run: 'tool:sync' }];
   const working = { session: 'w1', live: true, model: 'pi:zai/glm-5.3:medium' }, stopped = { ...working, live: false };
@@ -224,4 +237,19 @@ test('a step that ended keeps its wait out of its time', () => {
   const took = (change: Change) => viewOf([['10:00:00', start('s1', 'build')], ['16:00:00', change]], '17:00:00').steps[0]!.durationMs! / 60_000;
   assert.equal(took(end('s1')), 360);
   assert.equal(took({ kind: 'step.handed_off', session: 's1', heldMs: 300 * 60_000 }), 60);
+});
+
+test('a sync that queues for the landing lock is not done', () => {
+  const lane: LaneStep[] = [{ id: 'build', run: 'session' }, { id: 'sync', run: 'tool:sync' }];
+  const begun: Change = { kind: 'tool.started', tool: 'sync', step: 'sync' };
+  const queued: [string, Change][] = [['10:00:00', start('s1', 'build')], ['10:01:00', end('s1')], ['10:02:00', { kind: 'decision', action: 'next', target: 'sync', why: '同步' }],
+    ['10:03:00', begun], ['10:03:01', { kind: 'tool.done', tool: 'sync', result: { status: 'waiting', repos: [] } }]];
+  const look = (rows: [string, Change][], woken?: RunStepsInput['woken']) => {
+    const step = viewOf(rows, '10:09:00', { steps: lane, woken }).steps[1]!;
+    return [step.state, stepWord(step), step.durationMs, step.round];
+  };
+  assert.deepEqual(look(queued), ['pending', '等合并锁', undefined, 1]);
+  assert.deepEqual(look(queued, { sync: { session: 'w1', live: true } }), ['running', '处理来信', undefined, 1]);
+  assert.deepEqual(look([...queued, ['10:04:00', { kind: 'decision', action: 'park', why: '停票' }]]), ['pending', undefined, undefined, 1]);
+  assert.deepEqual(look([...queued, ['10:04:00', begun], ['10:04:10', { kind: 'tool.done', tool: 'sync', result: { status: 'ff', repos: [] } }]]), ['done', undefined, 10_000, 2]);
 });

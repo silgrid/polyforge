@@ -16,7 +16,7 @@ import type { RateTier, StreamRateStart } from './stream-token-rate.ts';
 import type { FilePreview, SentAttachment } from '../kit/session-upload.ts';
 
 /** What a tap on a message presses itself, rather than showing or hiding the message's actions. */
-export const pressable = 'a, button, input, textarea, select, summary, label, [role="button"]';
+const pressable = 'a, button, input, textarea, select, summary, label, [role="button"]';
 
 /** The streamed reply's text blocks by content index. */
 export type Blocks = Record<number, string>;
@@ -293,10 +293,34 @@ function ThinkingFold({ text, durationMs, live }: { text: string; durationMs?: n
   </div>;
 }
 
-/** Who an input in a step's or a ticket butler's session is from, and when, over it; its actions on the same line. */
-export function InputSender({ who, at, children }: { who: string; at?: number; children?: ReactNode }) {
-  return <div className="session-input-who">{children}<h2>{who}</h2>
+/** Who an input in a step's or a ticket butler's session is from, and when, over it. */
+export function InputSender({ who, at }: { who: string; at?: number }) {
+  return <div className="session-input-who"><h2>{who}</h2>
     {at !== undefined && <time dateTime={new Date(at).toISOString()} title={dateMinute(at)}>{clockMinute(at)}</time>}</div>;
+}
+
+/**
+ * A phone has no hover: a tap on a message shows its actions, as hovering it does on a desktop (session-view.css), and a
+ * second tap or a tap elsewhere hides them; a tap on its own buttons or links does neither.
+ */
+export function useTapped() {
+  const [shown, setShown] = useState(false);
+  const row = useRef<HTMLElement>(null);
+  // Hidden on the tap's click, before its target's own handler (capture), not on its pointerdown: a row that folds away
+  // (a phone's quiet time) would move what the finger is on before the click lands.
+  useEffect(() => {
+    if (!shown) return;
+    const away = (event: Event) => {
+      if (!(event.target instanceof Node && row.current?.contains(event.target))) setShown(false);
+    };
+    document.addEventListener('click', away, true);
+    return () => document.removeEventListener('click', away, true);
+  }, [shown]);
+  const tap = (event: MouseEvent<HTMLElement>) => {
+    if (!matchMedia('(hover: none)').matches || (event.target instanceof Element && event.target.closest(pressable))) return;
+    setShown(on => !on);
+  };
+  return { row, shown, tap };
 }
 
 /** Memoized: a finished row renders again only when its own props change, not for each streamed chunk or call update. */
@@ -337,28 +361,11 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
   // pi-web's message actions: 复制 · 从此处编辑 · 新会话 · time under a prompt; 复制 · time under a turn's answer.
   const timed = value.timestamp !== undefined && (!assistant || final) && !streaming;
   const canCopy = !streaming && Boolean(value.text.trim());
-  // A phone has no hover (owner 2026-12-04): a tap on the message shows its actions, as hovering it does on a desktop
-  // (session-view.css), and a second tap or a tap elsewhere hides them; a tap on its own buttons or links does neither.
-  const [shown, setShown] = useState(false);
-  const row = useRef<HTMLElement>(null);
-  // Hidden on the tap's click, before its target's own handler (capture), not on its pointerdown: a row that folds away
-  // (a phone's quiet time, polyforge#318) would move what the finger is on before the click lands.
-  useEffect(() => {
-    if (!shown) return;
-    const away = (event: Event) => {
-      if (!(event.target instanceof Node && row.current?.contains(event.target))) setShown(false);
-    };
-    document.addEventListener('click', away, true);
-    return () => document.removeEventListener('click', away, true);
-  }, [shown]);
+  const { row, shown, tap: press } = useTapped();
   // A quiet time (a phone's, close to the message before) shows with the actions a tap shows.
   const time = timed && !named && (!quietTime || shown)
     ? <time dateTime={new Date(value.timestamp!).toISOString()}>{dateMinute(value.timestamp!)}</time> : null;
-  const tap = (event: MouseEvent<HTMLElement>) => {
-    if (!(canCopy || edit || fork || (timed && quietTime)) || !matchMedia('(hover: none)').matches) return;
-    if (event.target instanceof Element && event.target.closest(pressable)) return;
-    setShown(on => !on);
-  };
+  const tap = canCopy || edit || fork || (timed && quietTime) ? press : undefined;
   // A reply of thinking alone, its thinking not shown: nothing of it shows.
   if (assistant && !value.text && !value.images && !thinking) return null;
   const toolbar = (canCopy || time || edit || fork) && <div className="session-message-actions" role="group" aria-label="消息操作">
@@ -374,7 +381,7 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
     data-message-key={messageKey} data-selected={selected || undefined} data-editing={edit === 'editing' || undefined}
     data-intermediate={assistant && !final || undefined} data-actions-shown={shown || undefined} tabIndex={targetId ? -1 : undefined}
     data-pending={pending?.phase} onClick={tap}>
-    {named && <InputSender who="你" at={value.timestamp}>{toolbar}</InputSender>}
+    {named && <InputSender who="你" at={value.timestamp} />}
     {(assistant || sent?.text) && <div className="session-message-body">
       {!assistant && !named && <h2 className="session-sr-only">你</h2>}
       {switchedName !== undefined && <p className="session-model-switch" title={switchedTitle}>改用 <span className="session-model-name">{switchedName}</span></p>}
@@ -391,7 +398,7 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
     {sent && sent.attachments.length > 0 && <ul className="session-attachment-records" aria-label="消息附件">
       {sent.attachments.map(item => <li key={item.path}><AttachmentRecord attachment={item} sessionId={sessionId} /></li>)}
     </ul>}
-    {!named && toolbar}
+    {toolbar}
     {pending?.status}
   </article>;
 });

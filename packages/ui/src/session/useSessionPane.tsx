@@ -18,6 +18,7 @@ import type { OpenDialog } from './SessionDialog.tsx';
 import { MessageRow, StreamRate, StreamedReply } from './SessionMessage.tsx';
 import type { Blocks, MessageActions } from './SessionMessage.tsx';
 import { TicketInputRow, TicketWordsContext, useTicketMembers } from './TicketInput.tsx';
+import { turnGiven } from './ticket-input.ts';
 import type { TrackTurn, Turn } from './TurnRail.tsx';
 import { TurnActivity } from './TurnActivity.tsx';
 import { reuseHistory } from './history-reuse.ts';
@@ -227,7 +228,10 @@ export type SessionPanelProps = {
   placeholder?: string;
   /** A step's or a ticket butler's session: the system, other AIs and the owner write to it, and each input says who. */
   ticketInputs?: boolean;
+  /** Goes to where a step's round began, the run's `turn` that gave it, or without one to the latest; another object goes again. */
+  goTo?: GoTo;
 };
+export type GoTo = { turn?: number };
 
 export type PanelProps = Omit<SessionPanelProps, 'sessionId' | 'session' | 'composer' | 'updateComposer'> & {
   session: Session; composer: ComposerState; updateComposer: (update: (current: ComposerState) => ComposerState) => void;
@@ -236,7 +240,7 @@ export type PanelProps = Omit<SessionPanelProps, 'sessionId' | 'session' | 'comp
 
 export function useSessionPane({ transport, session, connection, onSettled, onActivity, onToolEnd, composer, updateComposer, onFork, fork, onForgetFork,
   sendKey = 'enter', showThinking = true, location, harnessChoice, onManageConnections, onNewSession, readOnly, record = false, landmark = 'region',
-  label = '当前会话', showLocation = true, onAnswer, placeholder, ticketInputs = false }: PanelProps) {
+  label = '当前会话', showLocation = true, onAnswer, placeholder, ticketInputs = false, goTo }: PanelProps) {
   const { id } = session;
   const { key } = connection;
   const workflow = session.kind === 'workflow';
@@ -1937,6 +1941,14 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   useLayoutEffect(() => {
     if (seeking !== undefined && turns.some(turn => turn.key === seeking && turn.message)) jumpToTurn(seeking);
   }, [turns, seeking]);
+  const went = useRef<GoTo>(undefined);
+  useLayoutEffect(() => {
+    if (!goTo || loading || went.current === goTo) return;
+    went.current = goTo;
+    if (goTo.turn === undefined) return jumpToLatest();
+    const start = turns.find(({ text }) => turnGiven(text) === goTo.turn);
+    if (start) void goToTurn(start);
+  }, [goTo, loading, turns]);
 
   // From the running list: the card's fold opens on this render, then the card opens and comes into view.
   useEffect(() => {
