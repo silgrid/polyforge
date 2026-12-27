@@ -36,17 +36,17 @@ func checkMergePolicy(t *testing.T, key string) {
 	if code, _ := h.call(t, "POST", "/api/web-auth", map[string]any{"password": "policy-fixture"}); code != 200 {
 		t.Fatalf("settings login HTTP %d", code)
 	}
-	read := func() (map[string]any, float64) {
+	read := func() (map[string]any, string) {
 		t.Helper()
 		code, page := h.call(t, "GET", "/api/projects/default/"+v1Project+"/settings", nil)
 		if code != 200 {
 			t.Fatalf("read project settings: HTTP %d %v", code, page)
 		}
 		settings, _ := page["settings"].(map[string]any)
-		rev, _ := page["settings_rev"].(float64)
+		rev, _ := page["settings_rev"].(string)
 		return settings, rev
 	}
-	write := func(rev float64, steps map[string]any, want int, diagnostic string) {
+	write := func(rev string, steps map[string]any, want int, diagnostic string) {
 		t.Helper()
 		code, body := h.call(t, "PUT", "/api/projects/default/"+v1Project+"/settings", map[string]any{
 			"settings": map[string]any{"workflows": map[string]any{vehicleLane: map[string]any{"step": steps}}}, "expected_rev": rev,
@@ -67,12 +67,15 @@ func checkMergePolicy(t *testing.T, key string) {
 	write(current, map[string]any{"review": map[string]any{"skip": true, "by": "human"}}, 400, "settings.workflows."+vehicleLane+".step.review")
 	write(current, map[string]any{"review": map[string]any{key: wrong}}, 400, "settings.workflows."+vehicleLane+".step.review."+key)
 	steps := map[string]any{"review": review, "merge": policy}
-	write(initial, steps, 409, "settings_rev")
+	write(initial, steps, 409, "配置已更改，请刷新后重试。")
 	write(current, steps, 200, "")
 	saved, final := read()
 	workflows, _ := saved["workflows"].(map[string]any)
 	vehicle, _ := workflows[vehicleLane].(map[string]any)
 	if current == final || !reflect.DeepEqual(vehicle["step"], steps) {
 		t.Fatalf("wrong persisted policies: %v", saved["workflows"])
+	}
+	if raw := w22Read(t, fixtureProjectFile(d.configPath(), v1Project)); !strings.Contains(string(raw), `"by": "human"`) {
+		t.Fatalf("the page's save is not in this host's file: %s", raw)
 	}
 }

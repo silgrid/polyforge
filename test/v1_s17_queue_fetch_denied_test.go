@@ -70,8 +70,8 @@ func TestAutoPullKeyRevokedQueueFetchDenied(t *testing.T) {
 
 	writePlanExtra(t, inst, wiA, nil, nil, map[string]any{"session_turn": true, "by_step": map[string][]map[string]any{"fix": {holdAction("fix", hold)}}})
 	d := newSessionDaemon(t, inst, optAPIKey(issued.Plain))
-	fixtureProjectSettings(t, inst, v1Project, map[string]any{"butler": map[string]any{"auto_run": true}})
 	cfg := d.configPath()
+	fixtureProjectSettings(t, cfg, v1Project, map[string]any{"butler": map[string]any{"auto_run": true}})
 	d.start()
 	t.Cleanup(func() { releaseHold(t, hold); killOrphans(wiA) })
 
@@ -95,9 +95,6 @@ func TestAutoPullKeyRevokedQueueFetchDenied(t *testing.T) {
 
 	// Changing the host default chain triggers a reload and real discovery without waiting for the one-minute timer.
 	refresh := func(model string) {
-		fixtureProjectSettings(t, inst, v1Project, map[string]any{
-			"butler": map[string]any{"auto_run": true},
-		})
 		w3Update(t, cfg, "host", map[string]any{"default_models": []string{model}})
 		if code, body := w348UDS(t, d.sock, "POST", "/config/reload", nil, ""); code != 200 {
 			t.Fatalf("reload project: %d %s", code, body)

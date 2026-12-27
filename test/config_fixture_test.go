@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -152,30 +151,26 @@ func fixtureProject(t *testing.T, path, ws, project string, value map[string]any
 	return fixtureUpdate(t, path, section, map[string]any{"project": entries}, cas)
 }
 
-func fixtureProjectSettings(t *testing.T, inst *v1Install, project string, settings map[string]any) {
+// fixtureProjectFile is where a host keeps its settings of a project on the default AIHub.
+func fixtureProjectFile(config, project string) string {
+	return filepath.Join(filepath.Dir(config), "projects", "default", project+".json")
+}
+
+func fixtureProjectSettings(t *testing.T, config, project string, settings map[string]any) {
 	t.Helper()
 	if settings == nil {
 		settings = map[string]any{}
 	}
-	raw, err := inst.client.GetProject(project)
+	raw, err := json.Marshal(settings)
 	if err != nil {
-		t.Fatalf("read project %s for settings: %v", project, err)
+		t.Fatal(err)
 	}
-	var row struct {
-		SettingsRev int `json:"settings_rev"`
-	}
-	if err := json.Unmarshal(raw, &row); err != nil {
-		t.Fatalf("decode project %s settings_rev: %v", project, err)
-	}
-	if err := inst.client.Do("PUT", "/api/v1/projects/"+url.PathEscape(project)+"/settings",
-		map[string]any{"settings": settings, "expected_rev": row.SettingsRev}, nil); err != nil {
-		t.Fatalf("write project %s settings: %v", project, err)
-	}
+	w079Edit(t, fixtureProjectFile(config, project), string(raw))
 }
 
 func setFixtureProject(t *testing.T, d *v1Daemon, project map[string]any) {
 	t.Helper()
-	fixtureProjectSettings(t, d.inst, v1Project, project)
+	fixtureProjectSettings(t, d.configPath(), v1Project, project)
 }
 
 func stepModels(step string, models ...string) map[string]any {
