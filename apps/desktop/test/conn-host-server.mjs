@@ -90,6 +90,7 @@ const adapter = {
       close() {
         held.delete(input.id);
         runtimes.delete(input.id);
+        setImmediate(() => input.onExit());
       },
     };
   },

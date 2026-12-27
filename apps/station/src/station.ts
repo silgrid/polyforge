@@ -440,7 +440,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     try { authorizeRequest(token); } catch (error) {
       throw error instanceof HttpError ? new HttpError(error.status, error.message, { ...error.extra, ok: false, outcome: 'refused' }) : error;
     }
-    json(call.res, 200, services.sessions.patch(call.principal, { ...input, id: call.params.id }));
+    json(call.res, 200, await services.sessions.patch(call.principal, { ...input, id: call.params.id }));
   }
 
   async function deleteWithHistory(call: PageCall): Promise<void> {

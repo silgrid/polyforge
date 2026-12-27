@@ -583,6 +583,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         for (;;) {
           const session = service.store.sessions.get(id);
           if (!session || !wanted()) return;
+          if (session.archived) throw new PfError('', '会话已归档。');
           const free = service.hostFor(session).openingAvailable();
           if (free && !ready) {
             ready = await question();

@@ -156,7 +156,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   // The 运行态 panel offers the shell's own workstation's models (its settings scope).
   const panelModels = useDispatchModelsOf(state.workstationSettings, state.settingsScope);
   const { origin, hosts, appHosts, restoring, password, setPassword, layout, dispatchPanes, composers, teamUnread,
-    creating, dialog, setDialog, nativeRemote, nativeSsh, nativeAvailable, workspaceRevision, erasure,
+    creating, dialog, setDialog, nativeRemote, nativeSsh, nativeAvailable, workspaceRevision, erasure, archiving, setArchived,
     erasingSession, erasing, removeWorktrees, setRemoveWorktrees, addPath, dialogPane, settings,
     setSettings, phone, clientState, clientStore, theme, compact, shownTheme,
     preferences, stateSettled, runningJobs, keptFiles, fileReveal, setFileReveal, terminalRequest, setTerminalRequest,
@@ -513,6 +513,12 @@ export function App({ transport }: { transport: BrowserTransport }) {
             onChange={event => setRemoveWorktrees(event.target.checked)} />同时移除这 {keptWorktrees.length} 个子代理工作树</label>
           <p>勾选后其中未提交的改动会一并删除，分支上有提交时保留分支。不勾选时它们留在主机上，之后只能在终端里用 git worktree remove 移除。</p>
         </>}
+      </>} />}
+    {archiving.subject && connection && <ConfirmActionDialog action={archiving} title="归档会话？" confirmLabel="归档" danger={false}
+      onConfirm={({ row }) => setArchived(row, true)} body={<>
+        <p>归档「{archiving.subject.row.title}」会停掉{archiving.subject.stops.length
+          ? `：${archiving.subject.stops.join('、')}` : '它还在跑的东西，定时任务也会停'}。</p>
+        {archiving.subject.timers && <p>取消归档后再发一句话，循环的定时任务会接着跑。</p>}
       </>} />}
     <HostMemoryNotice onHostNotice={onHostNotice} />
   </div></FeedbackProvider></UnsentDraftContext.Provider>;

@@ -387,12 +387,13 @@ export class PageClient {
 
   /**
    * PATCH /api/sessions/<id> with one change — `{name}`, `{archived}`, `{public}` or `{seenAt}` — answering the row's new name. A
-   * refusal (`outcome: 'refused'`) changed nothing and reads as the host's reason.
+   * refusal (`outcome: 'refused'`) changed nothing and reads as the host's reason. An archive stops a running session
+   * first, which the host waits up to 10 s for.
    */
   async updateSession(id: string, change: { name: string } | { archived: boolean } | { public: boolean } | { seenAt: number }): Promise<string> {
     let response: Record<string, unknown>;
     try {
-      response = await this.json(pageSessions.patch, { params: { id }, body: change, timeoutMs: 15_000 });
+      response = await this.json(pageSessions.patch, { params: { id }, body: change, timeoutMs: 'archived' in change ? 30_000 : 15_000 });
     } catch (error) {
       throw writeFailure(error);
     }

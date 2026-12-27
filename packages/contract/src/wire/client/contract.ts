@@ -332,7 +332,7 @@ type Operations = {
   deleteSession: [{ key: string; id: string }, void];
   /** Renames a session; '' drops the name, so it is named by its first message again. Answers the name it lists. */
   renameSession: [{ key: string; id: string; name: string }, string];
-  /** 归档 (true) or restores (false) a session; the workstation refuses an archive while the session runs. */
+  /** 归档 (true) or restores (false) a session; an archive stops what the session runs first. */
   archiveSession: [{ key: string; id: string; archived: boolean }, void];
   publishSession: [{ key: string; id: string; public: boolean }, void];
   /** Records on the host that the owner has seen the session's messages up to `at` (its `lastMessageAt`). */

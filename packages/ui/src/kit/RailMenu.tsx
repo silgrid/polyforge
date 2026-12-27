@@ -7,10 +7,10 @@ export type RailIcon = ComponentType<{ name: 'session' | 'more' }>;
 export type RailMenuItem = { label: string; run: () => void; checked?: boolean; disabled?: boolean; danger?: boolean };
 
 /**
- * A row's 「⋯」 menu (a workspace group's, a session's): its items, disabled ones kept in place, and `note` under them
- * saying why. Esc or focus leaving it closes it. `button`: its button is the pages' own (ui/Button.tsx), not the shell's.
+ * A row's 「⋯」 menu (a workspace group's, a session's): its items, disabled ones kept in place. Esc or focus
+ * leaving it closes it. `button`: its button is the pages' own (ui/Button.tsx), not the shell's.
  */
-export function RailMenu({ label, items, note, icon: Icon, button }: { label: string; items: RailMenuItem[]; note?: string; icon: RailIcon; button?: boolean }) {
+export function RailMenu({ label, items, icon: Icon, button }: { label: string; items: RailMenuItem[]; icon: RailIcon; button?: boolean }) {
   const ref = useRef<HTMLDetailsElement>(null);
   return <details ref={ref} className="shell-group-menu" {...menuClosing}>
     <summary {...(button ? { className: 'desktop-button', 'data-kind': 'icon' } : { className: 'shell-button shell-icon-button' })} aria-label={label} title={label}><Icon name="more" /></summary>
@@ -21,7 +21,6 @@ export function RailMenu({ label, items, note, icon: Icon, button }: { label: st
           if (ref.current) ref.current.open = false;
           item.run();
         }}>{item.label}</button>)}
-      {note && <p className="shell-menu-note">{note}</p>}
     </div>
   </details>;
 }

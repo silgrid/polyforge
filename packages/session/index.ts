@@ -879,7 +879,7 @@ export function sessions(options: SessionOptions) {
    * message time when this service first listed it, so only messages after that read as unread (nothing is written). */
   const seenSince = new Map<string, number>();
 
-  /** Why session `id` cannot be archived or deleted now: a turn, an input request, a start, a fork or background work holds it. */
+  /** Whether something holds session `id` now: a turn, an input request, a start, a fork or background work. */
   function sessionBusy(id: string): boolean {
     const host = live.get(id);
     const status = host?.status();
@@ -1062,9 +1062,9 @@ export function sessions(options: SessionOptions) {
   }
 
   /** PATCH /api/sessions/<id>, with exactly one of: `{name}` renames it, `{archived}` archives or restores it (an
-   * archive refused while it runs), `{public}` lists it in the teammates' agent directory or not, `{seenAt}` records the latest message time the owner has seen (it only moves
+   * archive stops what it runs first, as a delete does; a restore starts nothing), `{public}` lists it in the teammates' agent directory or not, `{seenAt}` records the latest message time the owner has seen (it only moves
    * forward and never past now). */
-  function patch(_principal: Principal, input: Record<string, unknown> & Ref) {
+  async function patch(_principal: Principal, input: Record<string, unknown> & Ref) {
     const keys = Object.keys(input).filter(key => key !== 'id');
     if (keys.length !== 1 || !['name', 'archived', 'public', 'seenAt'].includes(keys[0]!)) {
       throw refused(400, '请只修改会话名称、归档状态、是否公开或已读位置中的一项。', { ok: false, outcome: 'refused' });
@@ -1080,11 +1080,15 @@ export function sessions(options: SessionOptions) {
       if ((name || undefined) !== item.title) store.update(item, { title: name || undefined });
     } else if (key === 'archived') {
       if (typeof input.archived !== 'boolean') throw refused(400, '归档状态无效。', { ok: false, outcome: 'refused' });
-      if (input.archived && sessionBusy(item.id)) throw refused(409, '会话正在运行，不能归档。', { ok: false, outcome: 'refused' });
       if (!input.archived && item.archived === true && item.kind === 'workflow' && !existsSync(item.cwd)) {
         throw refused(409, '工作流已删除，归档会话不能恢复。', { ok: false, outcome: 'refused' });
       }
-      if (input.archived !== (item.archived === true)) store.update(item, { archived: input.archived || undefined });
+      if (input.archived && !item.archived) {
+        // Marked first: what waits for the session's turn to end (a letter, a draft) finds it archived, not free.
+        store.update(item, { archived: true });
+        try { await live.get(item.id)?.stopFor('归档'); }
+        catch (error) { store.update(item, { archived: undefined }); throw error; }
+      } else if (!input.archived && item.archived) store.update(item, { archived: undefined });
     } else if (key === 'public') {
       if (typeof input.public !== 'boolean') throw refused(400, '公开状态无效。', { ok: false, outcome: 'refused' });
       if (input.public && (item.kind || item.dispatch)) throw refused(409, '只有普通会话能公开给队友。', { ok: false, outcome: 'refused' });
@@ -1102,14 +1106,14 @@ export function sessions(options: SessionOptions) {
   /** POST /api/sessions/<id>/delete: deletes a session for good — its `sessions/<uuid>/` directory (metadata, history
    * projection and the runtime directory holding Pi's own session JSONL), for a Claude session Claude Code's own
    * transcript, for a Pi session what the Bundle's extensions kept of its background work. The working directory is
-   * not touched. A runtime still there, running or idle, is stopped first and awaited (SessionHost.stopForDelete,
+   * not touched. A runtime still there, running or idle, is stopped first and awaited (SessionHost.stopFor,
    * at most 10 s); after that the checks and the removal run without awaiting, so a prompt that started meanwhile
    * refuses the delete. */
   async function erase(_principal: Principal, { id, removeWorktrees }: Ref & { removeWorktrees: boolean }) {
     const item = store.sessions.get(id);
     if (!item) throw refused(404, 'Session not found.', { ok: false, outcome: 'refused' });
     requireWorkflowHostSession(_principal, item);
-    await live.get(id)?.stopForDelete();
+    await live.get(id)?.stopFor('删除');
     // Before anything of the session goes: its agent records are what makes a worktree trusted for removal.
     if (removeWorktrees && item.harness === 'pi') {
       const roots = worktreeRoots();
