@@ -1719,7 +1719,9 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     shown.current = { last, streamed };
   }, [last, streamed]);
   function measureDistance(el: HTMLElement) {
-    const far = el.scrollHeight - el.scrollTop - el.clientHeight > el.clientHeight / 4;
+    // The phone's note takes its line from the slide; the reader's distance from the bottom is to the slide's foot.
+    const room = el.parentElement?.clientHeight || el.clientHeight;
+    const far = el.scrollHeight - el.scrollTop - room > room / 4;
     setDistant(far);
     if (!far) setUnseen(false);
   }
