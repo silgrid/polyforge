@@ -2,7 +2,6 @@ import { randomBytes } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { type AihubClient, LeaseJournal } from '@polyforge/hub';
 import { hubFailure } from '@polyforge/hub/host';
-import { asPfError } from '@polyforge/kernel';
 
 export interface LandingOptions {
   client: Pick<AihubClient, 'acquireLease' | 'renewLease' | 'releaseLease' | 'lookupLease'>;
@@ -168,8 +167,8 @@ export class Landing {
           .catch(() => client.releaseLease('landing', request));
       } else await client.releaseLease('landing', request);
     } catch (err) {
-      // A request AIHub does not know, or whose lease expired, holds nothing.
-      if (!['CORE-404', 'CORE-409'].includes(asPfError(err)?.code ?? '')) throw err;
+      // A refused request is not this host's to give back; nobody renews it, so it runs out by itself.
+      if (hubFailure(err)) throw err;
     }
     await this.#journal.remove(request_id);
     this.#unreleased.delete(request_id);

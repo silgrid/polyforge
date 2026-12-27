@@ -15,7 +15,7 @@ async function setup(t: TestContext, renewMs = 10000) {
   const queued = Promise.withResolvers<void>();
   const lost = Promise.withResolvers<void>();
   const events: string[] = [];
-  const state: { offline: boolean; denied?: Error; refuseToken: boolean; lookup?: Error; acquire?: Error; asked: number; renewals: number } =
+  const state: { offline: boolean; denied?: Error; refuseToken: boolean; lookup?: Error; release?: Error; acquire?: Error; asked: number; renewals: number } =
     { offline: false, refuseToken: false, asked: 0, renewals: 0 };
   const calls: string[] = [];
   const holders = new Map<string, string>();
@@ -41,6 +41,7 @@ async function setup(t: TestContext, renewMs = 10000) {
       return { status: 'held', kind, key: req.key, request_id: req.request_id };
     },
     async releaseLease(kind, req) {
+      if (state.release) throw state.release;
       if (state.offline || (state.refuseToken && req.token)) throw new Error('release unavailable');
       if (holders.get(req.key) === req.request_id) holders.delete(req.key);
       requests.delete(req.request_id);
@@ -225,3 +226,25 @@ test('a lease that expired while the host was down does not block the next sync'
   state.lookup = undefined;
   await restarted.landing.leave('b');
 });
+
+for (const [name, waits] of [['has the lock', false], ['queues for it', true]] as const) {
+  test(`a ticket whose session is taken away while it ${name} does not block the next sync`, { timeout: 30_000 }, async t => {
+    const { g, create, state, holders, root } = await setup(t);
+    if (waits) holders.set('r/main', 'another host');
+    assert.equal(await g.landing.enter('a', ['r']), !waits);
+    // AIHub answers so to every release and lookup of a ticket this machine holds no session of.
+    state.release = state.lookup = new PfError('AUTH-403', 'machine m does not hold the current session of a', new GoRawJSON('{"reason":"LEASE_SESSION_NOT_HELD"}'));
+    const restarted = create();
+    await restarted.recover();
+    await g.landing.leave('a');
+    // Nobody renews the lease, so it runs out.
+    holders.clear();
+    for (const guard of [g, restarted]) {
+      assert.equal(await guard.landing.enter('b', ['r']), true);
+      const journal = JSON.parse(await readFile(join(root, 'landing-leases.json'), 'utf8'));
+      assert.deepEqual(journal.map((entry: { work_item: string }) => entry.work_item), ['b']);
+      state.release = undefined;
+      await guard.landing.leave('b');
+    }
+  });
+}
