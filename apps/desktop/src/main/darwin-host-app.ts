@@ -265,15 +265,21 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
       interrupted: { id, kind, step, startedAt, ...(from !== undefined && { from }), ...(to !== undefined && { to }), resumable: false, ...(code && { code }) } };
   }
 
-  /** The dead owner's local host-op record (if any) that resume may take over: no record, a live owner, a stuck
-   * record or a non-local kind is refused. */
-  function resumableRecord(): HostOpState | undefined {
+  /** The local host-op record (if any) still to end: no record, a stuck record or a non-local kind is none. */
+  function localRecord(): HostOpState | undefined {
     if (!existsSync(paths.hostOp)) return undefined;
     try {
       const state = parseHostOpState(readFileSync(paths.hostOp, 'utf8'));
-      if (state.phase === 'stuck' || isHostOpOwnerAlive(state) || !localKinds.has(state.kind as LocalOpView['kind'])) return undefined;
+      if (state.phase === 'stuck' || !localKinds.has(state.kind as LocalOpView['kind'])) return undefined;
       return state;
     } catch { return undefined; }
+  }
+
+  /** The dead owner's local host-op record (if any) that resume may take over: no record, a live owner, a stuck
+   * record or a non-local kind is refused. */
+  function resumableRecord(): HostOpState | undefined {
+    const state = localRecord();
+    return state && !isHostOpOwnerAlive(state) ? state : undefined;
   }
 
   /** One operation's 2 s poll loop shared by a fresh operate() and a resume: progress, terminal end, log excerpt and
@@ -480,6 +486,17 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
       await supervise();
       await refreshOffer().catch(() => {});
       render();
+      // An operation left running across an app restart (its process gone after power loss or still alive after
+      // the app crashed): follow it under its recorded id, through the same poll loop and notification as a new one.
+      // A click (resume, install...) during the channel read above may already be following or preparing it: then
+      // this is not a second follower. No await may separate this check from runOperation, which sets operating.
+      if (operating || preparing) return;
+      const record = localRecord();
+      if (!record) return;
+      const kind = record.kind as LocalOpView['kind'];
+      const deleteData = kind === 'uninstall' && record.cmd.includes('--delete-data');
+      void runOperation(kind, record.startedAt, record.to ?? record.from,
+        async () => ({ id: record.id, child: undefined }), deleteData);
     },
     get running() { return !!supervisor; },
     /** Whether an operation stopped halfway: the host's page and row then offer 重新安装 instead of 打开. */
