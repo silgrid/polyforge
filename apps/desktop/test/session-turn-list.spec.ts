@@ -310,6 +310,40 @@ test('a return during an outage does not ask for the earlier page over and over,
   await expect(message(page, 21)).toBeAttached();
 });
 
+test('scrolling to words only a screen reader sees leaves the thread in place', async ({ page, request }) => {
+  await openList(page, request);
+  await marker(page, 3).click();
+  await expectJumped(page, 3);
+  const top = (await thread(page).boundingBox())!.y;
+  const hidden = thread(page).locator('.session-sr-only').last();
+  await hidden.evaluate(el => el.scrollIntoView());
+  await settle(page);
+  expect(await page.locator('.session-transcript-frame').evaluate(el => el.scrollTop)).toBe(0);
+  expect((await thread(page).boundingBox())!.y).toBe(top);
+  await expect(hidden.locator('..')).toBeInViewport();
+});
+
+test('an earlier page the host refuses is not asked for again until the reader scrolls', async ({ page, request }) => {
+  const { state } = await openList(page, request);
+  state.mode = 'fail';
+  await thread(page).evaluate(el => { el.scrollTop = 0; });
+  const refusal = page.getByRole('alert').filter({ hasText: '历史文件读不出来' });
+  await expect(refusal).toBeVisible();
+  await refusal.evaluate(el => {
+    const seen = Object.assign(window, { refusalGone: false });
+    new MutationObserver(() => { seen.refusalGone ||= !el.isConnected; }).observe(document.body, { subtree: true, childList: true });
+  });
+  await page.waitForTimeout(2_000);
+  expect(state.requests.length).toBeLessThanOrEqual(5);
+  await expect(refusal).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { refusalGone: boolean }).refusalGone)).toBe(false);
+  state.mode = 'answer';
+  await thread(page).hover();
+  await page.mouse.wheel(0, 40);
+  await expect(message(page, 36)).toBeAttached();
+  await expect(refusal).toHaveCount(0);
+});
+
 test('a return to the calls of an opened process finds them where they were', async ({ page, request }) => {
   await openList(page, request, { shortEnd: count, thinking: true });
   await returnKeepsAnOpenedProcess(page);
