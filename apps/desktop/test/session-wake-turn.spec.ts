@@ -567,6 +567,7 @@ test('a long wake read back folds once the page holds its notice, and does not r
   await routePages(page, () => [asked[0]!, ...earlier, asked[2]!, agentDone, ...steps(49)], reads);
   await open(page, /^Claude 历史/);
   await expect(wakeLine(page)).toHaveAccessibleName(/^过程详情：\s*开发版频道 · 子 Agent 已完成$/);
+  await expect(thread(page).getByText('暂无文本消息')).toHaveCount(0);
   const own = await settledReads(page, reads);
   expect(own).toBeLessThanOrEqual(1);
   await expect(thread(page).locator('details.session-tool')).toHaveCount(0);
@@ -580,6 +581,8 @@ test('a wake longer than a page reads back as the one line it was, named by its 
   await routePages(page, () => [...asked, agentDone, ...steps(200)], reads);
   await open(page, /^Claude 历史/);
   await expect(wakeLine(page)).toHaveAccessibleName(/^过程详情：\s*开发版频道 · 子 Agent 已完成$/);
+  // The line says what is there: no 「暂无文本消息」 over it.
+  await expect(thread(page).getByText('暂无文本消息')).toHaveCount(0);
   expect(await settledReads(page, reads)).toBeLessThanOrEqual(1);
   await expect(thread(page).locator('details.session-tool')).toHaveCount(0);
   await wakeLine(page).click();

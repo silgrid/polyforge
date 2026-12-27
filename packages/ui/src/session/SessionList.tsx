@@ -65,9 +65,11 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
           {readFailure !== undefined ? <HistoryFailure reason={readFailure} onRetry={retryHistory} />
             : loading && !cached ? <HistorySkeleton />
             : loading ? null
-            : !messages.length && !streamed && (history.tools.length || history.hasMore
-              ? <p className="history-note">暂无文本消息</p>
-              : <p className="session-empty-note">开启一段新对话。</p>)}
+            // Without a message a wake is one line, which says what is there.
+            : !messages.length && !streamed && !history.wake && !history.notices?.some(notice => notice.source !== 'compaction' && notice.source !== 'error')
+              && (history.tools.length || history.hasMore
+                ? <p className="history-note">暂无文本消息</p>
+                : <p className="session-empty-note">开启一段新对话。</p>)}
           <AgentDetailContext.Provider value={openAgent}>
           <WorktreeActionsContext.Provider value={state.record ? undefined : worktreeActions}>
           <MessageLocks.Provider value={messageLocks}>
