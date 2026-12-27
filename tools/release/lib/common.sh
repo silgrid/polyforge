@@ -939,12 +939,10 @@ android_min_host() {
 }
 # shellcheck source=android-source.sh
 . "$LIB/android-source.sh"
-# android_env_source: load ANDROID_ENV, else PF_RELEASE_ANDROID_ENV, else ~/.local/pf286-android-env.sh when present.
+# android_env_source: put the pinned Android tools on PATH (tools/android-env.sh install downloads them).
 android_env_source() {
-  local env=${ANDROID_ENV:-${PF_RELEASE_ANDROID_ENV:-$HOME/.local/pf286-android-env.sh}}
-  [[ -f $env ]] || return 0
-  # shellcheck disable=SC1090
-  . "$env"
+  # shellcheck source=../../android-env.sh
+  . "$KIT/../android-env.sh"
 }
 # android_rebuild_same_source SRC VERSION RELEASE_APK BUILD_LOG SAME_LOG [full|arm64]: rebuild SRC offline and compare its
 # arm64 debug APK with RELEASE_APK (full also builds x86_64 and runs same-source; dev versions pass pf.devVersion).

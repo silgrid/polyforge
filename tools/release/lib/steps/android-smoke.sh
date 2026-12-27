@@ -6,7 +6,7 @@
 # phone. So the smoke runs the same source's x86_64 build natively AND the released bytes through the bridge:
 #  1. the source: ARTIFACTS/android/<v>/android-src.tar.gz (android-pin.sh's 4th argument), else ANDROID_SMOKE_SRC, else
 #     V/android as it is now → W/android-src (android_snapshot: no build outputs, with the tsbridge AAR).
-#  2. build it offline (~/.local/pf286-android-env.sh): :app:assembleDebug (arm64, the released build type) and
+#  2. build it offline (tools/android-env.sh): :app:assembleDebug (arm64, the released build type) and
 #     :app:assembleRedroid (x86_64, debug + x86_64; no test CA: the station is plain http).
 #  3. same-source (lib/smoke/android-smoke.py): the rebuilt arm64 debug APK IS the released APK (bytes, or entries when
 #     only the signature block differs) and the x86_64 build has the released versionName, versionCode and
@@ -26,7 +26,6 @@ set -euo pipefail
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
 need_context
 BUDGET=${ANDROID_SMOKE_BUDGET:-600}
-ANDROID_ENV=${ANDROID_ENV:-${PF_RELEASE_ANDROID_ENV:-}}   # release config (optional key): JDK 21, SDK 36, build-tools
 out=$W/android-smoke
 src=$W/android-src
 item=$(android_item "$VERSION") || die "android：$VERSION 的存档记录无效"
@@ -38,10 +37,8 @@ release_apk=$(jq -r .file <<< "$item")
 src_tar=$ARTIFACTS/android/$VERSION/android-src.tar.gz
 say "发布的 APK：$release_apk（arm64-v8a）。Redroid 是 x86_64，发布文件不能在 Redroid 上原生运行（钉住的 Redroid 镜像有 arm64 原生桥，只能经二进制翻译跑，不等于真 arm64 手机）：冒烟主跑同一源码的 x86_64 redroid 构建（先证明该源码重建出的 arm64 APK 就是发布的 APK），再经翻译跑一遍发布文件本身。"
 if ! dry; then
-  [[ -n $ANDROID_ENV && -f $ANDROID_ENV ]] || die "缺安卓工具链环境 ${ANDROID_ENV:-（发布配置没有 PF_RELEASE_ANDROID_ENV）}（JDK 21、SDK 36、build-tools；见 V/android/README.md）"
-  # shellcheck disable=SC1090
-  . "$ANDROID_ENV"
-  for t in adb node docker; do command -v "$t" > /dev/null || die "缺 $t"; done
+  android_env_source
+  for t in adb node docker; do command -v "$t" > /dev/null || die "缺 $t（安卓工具用 tools/android-env.sh install 装）"; done
   exec 8> "$HEAVY_LOCK"
   flock 8
 fi

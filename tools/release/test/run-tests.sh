@@ -130,11 +130,11 @@ no 'dev-build.sh android：--version 必须是开发版本' env HOME="$DBH" bash
 no 'dev-build.sh aihub：--version 必须是开发版本' env HOME="$DBH" bash "$KIT/../dev-build.sh" aihub --version 0.3.0-rc.5
 DBA=$T/devbuild-android; DBA_LOG=$T/devbuild-android.log
 mkdir -p "$DBA/tools/release/lib" "$DBA/packages/contract/src" "$DBA/apps/android/app" "$DBA/bt"
-cp "$KIT/../dev-build.sh" "$DBA/tools/"; cp "$LIB/content-digest.mjs" "$LIB/client-package-check.mjs" "$LIB/dev-channel-version.mjs" "$LIB/android-source.sh" "$DBA/tools/release/lib/"
+cp "$KIT/../dev-build.sh" "$KIT/../android-env.sh" "$DBA/tools/"; cp "$LIB/content-digest.mjs" "$LIB/client-package-check.mjs" "$LIB/dev-channel-version.mjs" "$LIB/android-source.sh" "$DBA/tools/release/lib/"
 cp "$REPO/packages/contract/src/release-order.mjs" "$DBA/packages/contract/src/"
 printf 'val minHost = "0.3.0-dev.26"\n// versionName = devBuild?.versionName ?: "0.3.0-rc.2"\n' > "$DBA/apps/android/app/build.gradle.kts"
 printf '#!/bin/sh\necho aar >> "$BUILD_LOG"\nmkdir -p build/tsbridge\nprintf "aar\\n" > build/tsbridge/tsbridge.aar\nprintf "{}\\n" > build/tsbridge/licenses-go.json\n' > "$DBA/apps/android/build-aar.sh"
-printf '#!/bin/sh\necho "gradlew $*" >> "$BUILD_LOG"\nmkdir -p app/build/outputs/apk/debug\nprintf "APK %%s\\n" "$*" > app/build/outputs/apk/debug/app-debug.apk\n' > "$DBA/apps/android/gradlew"
+printf '#!/bin/sh\necho "gradlew $*" >> "$BUILD_LOG"\n[ ! -e app/build ] || { echo "app/build is not clean"; exit 1; }\nmkdir -p app/build/outputs/apk/debug\nprintf "APK %%s\\n" "$*" > app/build/outputs/apk/debug/app-debug.apk\n' > "$DBA/apps/android/gradlew"
 chmod +x "$DBA/apps/android/build-aar.sh" "$DBA/apps/android/gradlew"
 printf '#!/bin/sh\nfor last; do :; done\necho "Signer #1 certificate SHA-256 digest: %s"\n' "$(printf 'c%.0s' {1..64})" > "$DBA/bt/apksigner"
 chmod +x "$DBA/bt/apksigner"
@@ -150,6 +150,10 @@ ok 'dev-build.sh android：先 build-aar，同一 pf.devVersion 跑单测与 ass
 ok 'dev-build.sh android：缺省版本取当天开发频道下一个号（读不到从 1 起）' bash -c '
   v="0.3.0-dev.$(date -u +%Y%m%d).1"; out=$(env HOME="$1" BUILD_LOG="$2" ANDROID_BUILD_TOOLS="$3" PF_DEV_CHANNEL_ORIGIN=http://127.0.0.1:9 bash "$4/tools/dev-build.sh" android 2>&1) || { echo "$out"; exit 1; }
   [[ $out == *"$1/.polyforge/dev-builds/android/polyforge-android-$v-arm64.apk"* ]]' _ "$DBA" "$T/devbuild-android-default.log" "$DBA/bt" "$DBA"
+mkdir -p "$DBA/apps/android/app/build"; echo old > "$DBA/apps/android/app/build/old"
+ok 'dev-build.sh android：在干净副本里打包，仓库里的旧结果不混进去' bash -c '
+  env HOME="$1" BUILD_LOG="$2" ANDROID_BUILD_TOOLS="$3" bash "$1/tools/dev-build.sh" android --version 0.3.0-dev.20261217.10 || exit 1
+  [[ $(cd "$1/apps/android/app/build" && find . -type f) == ./old ]]' _ "$DBA" "$T/devbuild-android-clean.log" "$DBA/bt"
 DB=$T/devbuild-clean; mkdir -p "$DB/tools/release/lib" "$DB/packages/contract/src" "$DB/apps/desktop" "$DB/node_modules/ssh2/build"
 cp "$KIT/../dev-build.sh" "$DB/tools/"; cp "$LIB/client-package-check.mjs" "$LIB/dev-channel-version.mjs" "$LIB/content-digest.mjs" "$DB/tools/release/lib/"
 cp "$REPO/packages/contract/src/release-order.mjs" "$DB/packages/contract/src/"
@@ -1606,6 +1610,10 @@ ok '配置：还写着 PF_RELEASE_LEGACY_ORIGIN 不报错，也不读进变量�
   printf "%s\nPF_RELEASE_LEGACY_ORIGIN=http://192.0.2.66:8080\n" "$1" > "$2/legacy.env"; chmod 600 "$2/legacy.env"
   PF_RELEASE_CONFIG=$2/legacy.env bash -c ". \"\$1\"; release_config_load && [[ -z \${PF_RELEASE_LEGACY_ORIGIN:-} ]]" _ "$3"' \
   _ "$CFG_NOLEGACY" "$T" "$LIB/config.sh"
+ok '配置：还写着 PF_RELEASE_ANDROID_ENV 不报错，也不读进变量' bash -c '
+  printf "%s\nPF_RELEASE_ANDROID_ENV=/opt/android-env.sh\n" "$1" > "$2/android-env.env"; chmod 600 "$2/android-env.env"
+  PF_RELEASE_CONFIG=$2/android-env.env bash -c ". \"\$1\"; release_config_load && [[ -z \${PF_RELEASE_ANDROID_ENV:-} ]]" _ "$3"' \
+  _ "$CFG_OK" "$T" "$LIB/config.sh"
 eq '配置：common.sh 的 VM、账号、私钥、镜像目录都来自配置' "192.0.2.10 pubtest $T/no-pub-key $T/no-signing-key.pem $T/no-mirror $T/no-state" \
   bash -c '. "$1"; echo "$VM_IP $PUB_USER $PUB_SSH_KEY $KEY $MIRROR $STATE_DIR"' _ "$LIB/common.sh"
 eq '配置：pub_ssh 用配置的账号与主机' "pubtest@192.0.2.10 ping" bash -c '. "$1"; ssh() { for a; do :; done; printf "%s %s\n" "${@: -2:1}" "${@: -1}"; }; pub_ssh ping' _ "$LIB/common.sh"
