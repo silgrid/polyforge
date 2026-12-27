@@ -19,9 +19,15 @@ function analyzer(root: string) {
   return stacks.length === 1 ? stacks[0][0] : 'none';
 }
 function forced(stack: string, file: string) {
-  const triggers: Record<string, RegExp> = { go: /^go\.(mod|sum|work|work\.sum)$/, npm: /^(package(-lock)?\.json|npm-shrinkwrap\.json|tsconfig.*\.json|yarn\.lock|pnpm-lock\.yaml)$/,
+  const triggers: Record<string, RegExp> = { go: /^go\.(mod|sum|work|work\.sum)$/, npm: /^(package(-lock)?\.json|npm-shrinkwrap\.json|tsconfig.*\.json|yarn\.lock|pnpm-(lock|workspace)\.yaml)$/,
     python: /^(pyproject\.toml|requirements.*\.txt|setup\.py|setup\.cfg|pytest\.ini|tox\.ini|conftest\.py)$/, rust: /^(Cargo\.(lock|toml)|build\.rs|rust-toolchain.*)$/ };
   return triggers[stack]?.test(file) ?? false;
+}
+/** How the package manager the lock file names installs, runs a script and starts the type checker. */
+function packageManager(root: string) {
+  const has = (file: string) => existsSync(join(root, file));
+  const pm = has('package-lock.json') ? undefined : has('pnpm-lock.yaml') ? 'pnpm' : has('yarn.lock') ? 'yarn' : undefined;
+  return pm ? { pm, install: `${pm} install --frozen-lockfile`, tsc: `${pm} tsc` } : { pm: 'npm', install: 'npm ci', tsc: 'node_modules/.bin/tsc' };
 }
 type Deferred = { name: string; repo: string; missing: string[] };
 function capabilityHost(repo: Repo) {
@@ -111,6 +117,7 @@ async function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boole
     try { Object.assign(scripts, JSON.parse(text(root, 'package.json') || '{}').scripts); }
     catch { diagnostics.push('invalid package.json'); s.full = true; }
   }
+  const { pm, install, tsc } = packageManager(root);
   const extra = ['npm', 'rust', 'python'].includes(stack) ? suites(s, scripts) : undefined;
   const narrowed = stack === 'go' ? goScope(s) : sourceTests(s);
   if (configured.fast.length) for (const [cmd, id] of configured.fast) add('fast', cmd, id);
@@ -118,10 +125,10 @@ async function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boole
   else if (stack === 'python') add('fast', 'python -m compileall -q');
   else if (stack === 'rust') add('fast', 'cargo build --all-targets');
   else if (stack === 'npm') {
-    if (!existsSync(join(root, 'node_modules'))) add('fast', 'npm ci');
-    if (scripts.lint) add('fast', 'npm run lint');
-    if (files.includes('tsconfig.json')) add('fast', 'node_modules/.bin/tsc --noEmit');
-    if (scripts.test) add('fast', 'npm test');
+    if (!existsSync(join(root, 'node_modules'))) add('fast', install);
+    if (scripts.lint) add('fast', `${pm} run lint`);
+    if (files.includes('tsconfig.json')) add('fast', `${tsc} --noEmit`);
+    if (scripts.test) add('fast', `${pm} test`);
   }
   if (tier !== 'fast') {
     if (!s.full && tier !== 'full') {
@@ -157,7 +164,7 @@ async function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boole
         for (const [name, cmd] of Object.entries(scripts).sort()) {
           const hits = extra.all.filter(f => cmd.includes(f));
           if (!hits.length) continue;
-          if (!['lint', 'test'].includes(name) || configured.fast.length) add('full', `npm run ${name}`);
+          if (!['lint', 'test'].includes(name) || configured.fast.length) add('full', `${pm} run ${name}`);
           for (const f of hits) refs.add(f);
         }
         for (const c of extra.commands(extra.all.filter(f => !refs.has(f)), false)) add('full', c);
@@ -165,7 +172,7 @@ async function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boole
       const surfaces = allFiles.includes('go.mod') ? ['--go'] : [];
       const trees = new Set(allFiles.filter(f => /(^|\/)(package-lock|npm-shrinkwrap)\.json$/.test(f)).map(dirname));
       for (const dir of [...trees].sort()) surfaces.push(`--npm '${dir.replaceAll("'", "'\\''")}'`);
-      if (audit && stack !== 'none' && surfaces.length) {
+      if (audit && stack !== 'none' && surfaces.length && existsSync(join(repo.dir, 'tools/audit-deps'))) {
         if (conf.one('audit_prod_level')) surfaces.push('--npm-prod-level ' + conf.one('audit_prod_level'));
         const top = relative(root, repo.dir);
         if (top) surfaces.push(`--ledger '${top}/.polyforge/audit-exemptions.conf'`);

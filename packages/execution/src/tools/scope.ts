@@ -176,7 +176,7 @@ export function suites(s: Scope, scripts: Record<string, string>) {
   const patterns = conf.all('suite_glob');
   const runner = conf.one('e2e_runner');
   const words = runner?.split(/\s+/) ?? [];
-  if (words[0] === 'npm' && words[1] === 'run') words.push(...(scripts[words[2]] ?? '').split(/\s+/));
+  if (['npm', 'pnpm', 'yarn'].includes(words[0]) && words[1] === 'run') words.push(...(scripts[words[2]] ?? '').split(/\s+/));
   const targets = new Set(words.map(word => word.replace(/^\.\//, '')));
   const candidates = files.filter(f => !targets.has(f) && (patterns.length ? patterns.some(g => matches(g, f)) : defaults.test(f)));
   const edges = new Map<string, Set<string>>();
