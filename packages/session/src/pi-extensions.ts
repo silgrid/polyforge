@@ -53,12 +53,12 @@ export function piBackgroundTask(value: unknown): Value | undefined {
 }
 
 /**
- * The progress of a foreground `Agent` call in its update or result `details` (PROTOCOL.md §5), for the host's
- * `subagent_update`. A background agent's call returns at once; its progress comes as entries.
+ * The sub-agent in an `Agent` call's update or result `details` (PROTOCOL.md §5), for the host's `subagent_update`. A
+ * background agent's call returns at once with it running; the rest comes as notifies (piBackgroundAgent).
  */
-export function piForegroundAgent(toolName: unknown, result: unknown): Value | undefined {
+export function piCallAgent(toolName: unknown, result: unknown): Value | undefined {
   const details = record(record(result)?.details);
-  return toolName === 'Agent' && details?.kind === 'polyforge-subagent' && details.background !== true ? details : undefined;
+  return toolName === 'Agent' && details?.kind === 'polyforge-subagent' ? details : undefined;
 }
 
 /**
@@ -90,17 +90,27 @@ export interface PiExtensionLaunch {
 /** The extensions' state for one Pi (V Settings → Harness → piExtensions). */
 export type PiExtensionStatus = { state: 'enabled' | 'pending' } | { state: 'degraded'; reason: string };
 
+/** What a Bundle extension's notify says to the host: its text, read as JSON. */
+function notified(event: Frame): Frame | undefined {
+  if (event.type !== 'extension_ui_request' || event.method !== 'notify' || typeof event.message !== 'string') return;
+  try {
+    return record(JSON.parse(event.message));
+  } catch {
+    return;
+  }
+}
+
+/** A background sub-agent's progress and end, sent after its call returned (PROTOCOL.md §5), as `subagent_update`. */
+export function piBackgroundAgent(event: Frame): Value | undefined {
+  const agent = notified(event);
+  return typeof agent?.polyforgeAgent === 'string' ? { type: 'subagent_update', toolCallId: agent.polyforgeAgent, toolName: 'Agent', agent } : undefined;
+}
+
 /**
  * The handshake an extension sends from session_start: a notify whose text is `{polyforgeExtension, protocol, version, tools}`.
  */
 export function piExtensionHandshake(event: Frame): { id: string; protocol: unknown; tools: unknown } | undefined {
-  if (event.type !== 'extension_ui_request' || event.method !== 'notify' || typeof event.message !== 'string') return;
-  let hello: Frame | undefined;
-  try {
-    hello = record(JSON.parse(event.message));
-  } catch {
-    return;
-  }
+  const hello = notified(event);
   return typeof hello?.polyforgeExtension === 'string'
     ? { id: hello.polyforgeExtension, protocol: hello.protocol, tools: hello.tools } : undefined;
 }

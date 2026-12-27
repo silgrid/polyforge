@@ -182,14 +182,14 @@ function AgentCard({ run, settled }: { run: ToolRun; settled: boolean }) {
           // A call still running when its agent ended or went silent has no reported outcome.
           const state = tool.status === 'running' && (agent.status !== 'running' || unconfirmed) ? 'unknown' : tool.status;
           return <li key={index} data-state={state}>
-            <span title={tool.name}>{toolTitle(tool.name, tool.args)}</span><span className="session-tool-pill">{toolStateLabel[state]}</span>
+            <span title={argText(tool.args, 'command') ?? tool.name}>{toolTitle(tool.name, tool.args)}</span><span className="session-tool-pill">{toolStateLabel[state]}</span>
           </li>;
         })}</ol>
       </>}
       {agent.result && <><p>{agent.status === 'running' ? '最新输出' : '结果摘要'}</p>
         <pre tabIndex={0} aria-label="子 Agent 结果">{agent.result}</pre></>}
       {/* The call's own result repeats the agent's, or is a background launch's receipt; a failure still shows. */}
-      {(run.result ?? run.partial) && (run.status === 'error' || (!agent.result && run.args?.run_in_background !== true)) && <ResultBlock run={run} />}
+      {(run.result ?? run.partial) && (run.status === 'error' || (!agent.result && !agent.background)) && <ResultBlock run={run} />}
       {run.worktree && <CardWorktree worktree={run.worktree} running={agent.status === 'running' && !unconfirmed} />}
     </div>
   </details>;
