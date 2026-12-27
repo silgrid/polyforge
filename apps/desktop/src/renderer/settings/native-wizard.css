@@ -9,10 +9,10 @@
 .native-wizard-row2 input { min-height: 30px; }
 .native-wizard-grow { flex: 1; min-width: 0; }
 .native-wizard-field { display: grid; gap: 4px; min-width: 0; }
-.native-wizard-seg { display: inline-flex; border: var(--hair) solid var(--line); border-radius: var(--r8); overflow: hidden; width: max-content; }
+.native-wizard-seg { display: inline-flex; border: var(--hair) solid var(--line-box); border-radius: var(--r8); overflow: hidden; width: max-content; }
 .native-wizard-seg button { height: calc(28px * var(--pf-ui-scale, 1)); padding: 0 14px; border: 0; background: var(--surface);
   color: var(--text); font: inherit; font-size: calc(13px * var(--pf-ui-scale, 1)); cursor: pointer; }
-.native-wizard-seg button + button { border-inline-start: var(--hair) solid var(--line); }
+.native-wizard-seg button + button { border-inline-start: var(--hair) solid var(--line-soft); }
 .native-wizard-seg button.on { background: var(--blue-bg); color: var(--blue); font-weight: var(--pf-ui-medium); }
 .native-wizard-key > summary, .native-wizard-log > summary { cursor: pointer; color: var(--blue); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .native-wizard-key[open] > summary, .native-wizard-log[open] > summary { margin-bottom: 8px; }

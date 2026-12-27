@@ -32,6 +32,9 @@ const rules: Record<string, (found: Declaration) => boolean> = {
   'a grey line is var(--hair) wide': ({ property, value }) => /^border/.test(property)
     && (/-width$/.test(property) ? /\b1px\b/.test(value)
       : new RegExp(String.raw`\b1px solid (transparent$|${literal}|${grey}|color-mix\(in srgb, ${grey})`, 'i').test(value)),
+  // On a button --line is --line-box, the outline's grey.
+  'the line between two buttons is lighter than their outline': ({ selector, property, value }) => /^border/.test(property)
+    && /\bbutton \+ button$/.test(selector) && /var\(--line(-box)?\)/.test(value),
   'a radius is one of --r4 … --r20': ({ property, value }) => /radius$/.test(property)
     && [...value.matchAll(/(?<![\w.-])([\d.]+)px/g)].some(([, size]) => Number(size) >= 3 && !/^999?$/.test(size!)),
   'no weight is over 500 but a message’s prose': ({ file, selector, property, value }) => /^font(-weight)?$/.test(property)
@@ -56,8 +59,9 @@ test('the rules catch the old forms and nothing else', () => {
     return Object.keys(rules).findIndex(name => rules[name]!(found!));
   };
   assert.deepEqual(['a { border: 1px solid var(--line); }', 'a { border-top: 1px solid transparent }', 'a { border: 1px solid #e4e6ea }',
-    'a { border-width: 1px 0 0 }', 'a { border-radius: 5px; }', 'a { --x-radius: 7px; }', 'a { font-weight: 650; }', 'a { font: 650 11px serif }',
-    '.session-markdown em { font-weight: 600 }', 'a { box-shadow: 0 8px 28px rgb(0 0 0 / .18) }'].map(catches), [0, 0, 0, 0, 1, 1, 2, 2, 2, 3]);
+    'a { border-width: 1px 0 0 }',
+    '.x button + button { border-left: var(--hair) solid var(--line) }', 'a { border-radius: 5px; }', 'a { --x-radius: 7px; }', 'a { font-weight: 650; }', 'a { font: 650 11px serif }',
+    '.session-markdown em { font-weight: 600 }', 'a { box-shadow: 0 8px 28px rgb(0 0 0 / .18) }'].map(catches), [0, 0, 0, 0, 1, 2, 2, 3, 3, 3, 4]);
   assert.deepEqual(['a { border: 1px dashed var(--line) }', 'a { border: 1px solid var(--red) }', 'a { border-radius: 2px }',
     'a { border-radius: 50% }', 'a { border-radius: 999px }', '.session-markdown :is(strong, b) { font-weight: 600 }',
     'a { font: calc(12px * var(--x, 1))/1.55 serif }', 'a { box-shadow: 0 0 0 2px rgb(0 0 0 / .1) }'].map(catches), Array(8).fill(-1));

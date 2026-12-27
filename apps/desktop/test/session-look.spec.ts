@@ -144,9 +144,10 @@ test.describe('the steps and the composer', () => {
     expect(state - (name.x + name.width)).toBeLessThanOrEqual(8);
     expect(await left(agent!.locator('.session-tool-preview'))).toBeGreaterThan(state);
 
-    // Steps in a row sit 4px apart, 24px tall each.
+    // Steps in a row sit 4px apart, 24px tall each, a sub-agent's too.
     const [first, second] = [(await done!.boundingBox())!, (await failed!.boundingBox())!];
     expect(first.height).toBe(24);
+    expect((await agent!.boundingBox())!.height).toBe(24);
     expect(second.y - first.y - first.height).toBe(4);
 
     // Open, its content is one light sheet under the name.

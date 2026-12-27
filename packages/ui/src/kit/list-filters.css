@@ -52,7 +52,7 @@
   color: var(--text); white-space: nowrap; cursor: default; }
 .checkbox-select-option:hover { background: var(--hover); }
 .checkbox-select-option:has(input:disabled) { color: var(--text); }
-.checkbox-select-option input { margin: 0; accent-color: var(--blue); }
+.checkbox-select-option input { margin: 0; }
 .checkbox-select-rule { margin: 3px 4px; border: 0; border-top: var(--hair) solid var(--line); }
 /* The single-choice popover (ChoiceSelect): long choices (a project's 「AIHub·项目」) end in an ellipsis, the list scrolls. */
 .choice-select-popup { max-width: min(360px, calc(100vw - 24px)); max-height: min(60vh, 420px); overflow: auto; }

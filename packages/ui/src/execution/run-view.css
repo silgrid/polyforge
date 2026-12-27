@@ -18,7 +18,7 @@
 .run-step-tab { position: relative; display: grid; justify-items: center; gap: 2px; min-width: 0; padding: 10px 4px 11px; border: var(--hair) solid transparent;
   border-bottom: 0; border-radius: var(--r12) var(--r12) 0 0; background: none; color: inherit; cursor: pointer; font: inherit; }
 .run-step-tab:hover { background: var(--hover); }
-.run-step-tab[aria-selected='true'] { z-index: 1; margin-bottom: -1px; border-color: var(--line); background: var(--surface); }
+.run-step-tab[aria-selected='true'] { z-index: 1; margin-bottom: -1px; border-color: var(--line-soft); background: var(--surface); }
 .run-step-tab::before { content: ''; position: absolute; top: 20px; right: calc(50% + 17px); width: calc(100% - 34px); height: 2px; border-radius: 1px; background: var(--line-solid); }
 .run-step-tab:first-child::before { display: none; }
 .run-step-tab[data-state='done']::before, .run-step-tab[data-state='running']::before { background: var(--green); }

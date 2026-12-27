@@ -2,10 +2,10 @@
    tokens follow the root's data-theme. */
 /* Pi or Claude Code: on a desktop a list left of the details (below); on a narrow window a segmented choice above them. */
 .pf-settings-harness-list { display: flex; flex-wrap: wrap; width: fit-content; max-width: 100%; margin-bottom: 14px; overflow: hidden;
-  border: var(--hair) solid var(--line); border-radius: var(--r8); }
+  border: var(--hair) solid var(--line-box); border-radius: var(--r8); }
 .pf-settings .pf-settings-harness-list button { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 3px 14px;
   border: 0; border-radius: 0; background: transparent; color: var(--text); font-size: calc(13px * var(--pf-ui-scale, 1)); cursor: pointer; }
-.pf-settings .pf-settings-harness-list button + button { border-inline-start: var(--hair) solid var(--line); }
+.pf-settings .pf-settings-harness-list button + button { border-inline-start: var(--hair) solid var(--line-soft); }
 .pf-settings .pf-settings-harness-list button:not([aria-pressed='true']):hover { background: var(--hover); }
 .pf-settings .pf-settings-harness-list button[aria-pressed='true'] { background: var(--blue-bg); color: var(--blue); }
 .pf-settings .pf-settings-harness-list button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }

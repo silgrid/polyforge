@@ -14,9 +14,9 @@
   font-size: calc(12.5px * var(--pf-ui-scale, 1)); }
 .step-flyout-used { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .step-flyout-used > b { color: var(--text); font-weight: var(--pf-ui-medium); }
-.step-flyout-rounds { display: flex; border: var(--hair) solid var(--line); border-radius: var(--r12); overflow: auto hidden; }
+.step-flyout-rounds { display: flex; border: var(--hair) solid var(--line-box); border-radius: var(--r12); overflow: auto hidden; }
 .step-flyout-rounds button { flex: none; min-height: 26px; padding: 2px 11px; border: 0; background: none; color: inherit; cursor: pointer; font: inherit; }
-.step-flyout-rounds button + button { border-inline-start: var(--hair) solid var(--line); }
+.step-flyout-rounds button + button { border-inline-start: var(--hair) solid var(--line-soft); }
 .step-flyout-rounds button[aria-pressed='true'] { background: var(--blue-bg); color: var(--blue); }
 .step-flyout-rounds button:focus-visible { outline-offset: -2px; }
 .step-flyout-model > .run-step-settings-section { margin-inline-start: auto; }

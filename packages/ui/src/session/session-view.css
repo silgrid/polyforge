@@ -1166,6 +1166,7 @@
   flex: none;
   color: var(--muted);
   font-size: calc(11px * var(--pf-ui-scale, 1));
+  line-height: 1.5;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }

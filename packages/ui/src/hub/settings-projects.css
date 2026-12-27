@@ -30,4 +30,3 @@
 .pf-projects-results label[data-checked] { background: var(--blue-bg); }
 .pf-projects-results label[data-member] { color: var(--muted); }
 .pf-projects-results label > span { min-width: 0; overflow-wrap: anywhere; }
-.pf-projects-results input { accent-color: var(--blue); }
