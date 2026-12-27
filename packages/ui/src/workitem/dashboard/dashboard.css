@@ -204,7 +204,6 @@ button.dash-metric-value:hover { color: var(--blue); }
 .dash-steps li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 4px 6px; border-radius: var(--r8); }
 .dash-steps li[aria-current='step'] { background: var(--blue-bg); }
 .dash-step-index { color: var(--muted); font-family: var(--pf-font-mono); }
-.dash-question { padding: 6px 8px; border-radius: var(--r8); background: var(--amber-bg); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .dash-relay { display: grid; justify-items: start; gap: 6px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .dash-detail-jumps { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 
@@ -289,7 +288,6 @@ button.dash-metric-value:hover { color: var(--blue); }
   .dash-compact th[data-label] { flex: 1 1 100%; }
   .dash-table .dash-group th { padding: 6px 12px; }
   .dash-rows li { flex-wrap: wrap; padding-inline-end: 0; }
-  .dash-answer { padding: 0 12px 8px; }
   .dash-toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
   .dash-toolbar > :is(.dash-status-tabs, .dash-chip) { grid-column: 1 / -1; }
   .dash-toolbar > .dash-chip { justify-self: start; }

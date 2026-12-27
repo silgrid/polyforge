@@ -266,7 +266,7 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
           await initialReads(session);
         }, manageCopy.checking, 'refresh')}>{manageCopy.refresh}</Button></p>
         {progress && <>
-          {!barHidden && <InstallStepBar at={installStageOf({ connected: true, checked: true, events: progress.events, ...(barDone && { done: barDone }) })} />}
+          {!barHidden && <InstallStepBar at={installStageOf({ connected: true, events: progress.events, ...(barDone && { done: barDone }) })} />}
           <p role="status">{progress.reason ?? statusText[progress.status]}</p>
           {!busy && <InstallStepList events={progress.events} done={barDone} />}
           {busy && (progress.interrupted

@@ -1,14 +1,12 @@
 import { phoneShell, unsentKinds } from '@polyforge/ui/kit/browser';
 
-/** A part of the page that must be saved before a host-page refresh can safely reload it. */
+/** A part of the page that must be saved or done before a host-page refresh can safely reload it. */
 export type RefreshParticipant = {
   id: string;
   dirty(): boolean;
-  flush?(): Promise<boolean>;
 };
 
 const participants = new Map<string, RefreshParticipant>();
-let queue: Promise<unknown> = Promise.resolve();
 
 /** Registers a participant; repeated ids share one slot and the returned unregister is idempotent. */
 export function registerRefreshParticipant(p: RefreshParticipant): () => void {
@@ -28,29 +26,6 @@ const labelsOf = (rows: readonly RefreshParticipant[]) => [...new Set(rows.map(p
 /** `parts`: what a refresh now would lose or cut off, as the page names it. */
 export type RefreshReady = { ok: true } | { ok: false; reason: string; parts: string[] };
 
-async function runPrepare(): Promise<RefreshReady> {
-  const attempted = new Map<string, RefreshParticipant>();
-  const failures: RefreshParticipant[] = [];
-  for (;;) {
-    const next = [...participants.values()].find(p => p.flush && dirtyOf(p) && attempted.get(p.id) !== p);
-    if (!next) break;
-    attempted.set(next.id, next);
-    let saved = false;
-    try { saved = await next.flush!(); } catch { saved = false; }
-    if (participants.get(next.id) !== next) continue;
-    if (!saved) failures.push(next);
-  }
-  const failed = failures.filter(p => participants.get(p.id) === p);
-  const dirty = [...participants.values()].filter(dirtyOf);
-  if (failed.length) {
-    return { ok: false, reason: `无法保存${labelsOf(failed).join('、')}，未刷新，请手动刷新。`, parts: labelsOf([...failed, ...dirty]) };
-  }
-  if (dirty.length) {
-    return { ok: false, reason: `以下内容影响刷新：${labelsOf(dirty).join('、')}，未刷新，请手动刷新。`, parts: labelsOf(dirty) };
-  }
-  return { ok: true };
-}
-
 let leaving = false;
 /** Reloads the page without asking: the user was just told what it loses. */
 export function reloadAnyway() {
@@ -66,9 +41,10 @@ if (typeof window !== 'undefined') {
   });
 }
 
-/** Flushes saveable dirty participants, then blocks if anything still has unsaved changes. */
-export function prepareRefresh(): Promise<RefreshReady> {
-  const run = queue.then(runPrepare, runPrepare);
-  queue = run.catch(() => {});
-  return run;
+/** Blocks a refresh while anything has unsaved changes, and names it. */
+export async function prepareRefresh(): Promise<RefreshReady> {
+  const dirty = [...participants.values()].filter(dirtyOf);
+  if (!dirty.length) return { ok: true };
+  const parts = labelsOf(dirty);
+  return { ok: false, reason: `以下内容影响刷新：${parts.join('、')}，未刷新，请手动刷新。`, parts };
 }

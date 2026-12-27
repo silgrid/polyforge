@@ -43,7 +43,7 @@ export type AppFileResult = { ok: true } | { ok: false; code: 'cancelled' | 'ref
 export type PageBridge = {
   windowChrome?: WindowChrome;
   setThemeSource(theme: 'system' | 'light' | 'dark', canvas?: string): void;
-  platform?: 'android' | 'ios';
+  platform?: 'android';
   onBack?(listener: () => boolean): () => void;
   onBottomInset?(listener: (px: number) => void): () => void;
   onKeyboard?(listener: (px: number) => void): () => void;

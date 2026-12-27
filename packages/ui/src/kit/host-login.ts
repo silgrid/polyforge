@@ -1,7 +1,7 @@
 // The page's one way back from a lost login (a 401 while it works: the session cookie expired, or the host key was
 // rotated and the host dropped every login). Every request that meets one waits for the same renewal (pi-web.ts
 // Relogin), then goes again once. The Mac app holds the host's key and signs in again by itself; a phone app's
-// shell (Android, iPhone) logs the device in again with its credential (bridge `reauth`); a browser holds neither, so the page asks for
+// shell (Android) logs the device in again with its credential (bridge `reauth`); a browser holds neither, so the page asks for
 // the key once (LoginRenewal.tsx). The pages that fetch on their own go through fetchWithLogin, by the same rules, and
 // read their host's JSON through hostJson, whose failures are one HostError in the page's words.
 import { probeTimeoutMs, requestAnswered, requestReporter } from './request-links.ts';
@@ -113,7 +113,7 @@ export function loginRenewal({ app, signIn, now }: Deps): LoginRenewal {
     signedIn();
   };
 
-  /** The Mac app (signInAgain without reloading) or a phone app's shell (reauth, Android and iPhone alike); a failure is kept for appRetryMs. */
+  /** The Mac app (signInAgain without reloading) or a phone app's shell (reauth); a failure is kept for appRetryMs. */
   async function viaApp(signInAgain: () => Promise<unknown>, failed: (result: unknown) => string) {
     let result: unknown;
     try { result = await signInAgain(); } catch (error) { result = { ok: false, message: errorText(error) }; }

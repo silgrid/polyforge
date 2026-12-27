@@ -363,7 +363,7 @@ test('a selection outlives the keyboard opening and closing, and is copied after
 
 test('粘贴 reads the clipboard through the phone app; without the app and the browser\'s read it names the keyboard\'s own clipboard @phone-390-only', async ({ page }) => {
   test.skip(!supported, 'Requires the Linux PTY runtime.');
-  // The app's bridge (M-BRIDGE's readClipboard), as the Android and iPhone apps of dev.30 offer it.
+  // The app's bridge (M-BRIDGE's readClipboard), as the Android app of dev.30 offers it.
   await page.addInitScript(() => {
     const reads: string[] = [];
     Object.assign(window, { __reads: reads, polyforgeClient: { async readClipboard() {

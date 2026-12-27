@@ -6,7 +6,7 @@ import { cleartextOrigin, loopbackOrigin } from '@polyforge/ui/settings/read';
 
 /**
  * The ticket of a pairing link of this page's own host: `<origin>/app/pair#v1.<ticket>[.<pin>]` (the QR code's text; the
- * optional pin is the host certificate's SHA-256, which the phone apps check — a browser ignores it).
+ * optional pin is the host certificate's SHA-256, which the Android app checks — a browser ignores it).
  */
 export function pairingLinkTicket(text: string, origin: string): { ticket: string } | { error: string } {
   let url: URL;

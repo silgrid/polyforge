@@ -98,7 +98,7 @@
   .memory-text { margin-top: 6px; }
 }
 
-/* A phone app (Android, iPhone) in one column: a picked memory's detail takes the list's place until 返回列表 — the
+/* The phone app (Android) in one column: a picked memory's detail takes the list's place until 返回列表 — the
    back gesture presses it (mobile-shell.ts) —, as the work items' detail does; before a pick the list shows alone. A browser
    keeps the two stacked. */
 .memory-detail-back { display: none; }

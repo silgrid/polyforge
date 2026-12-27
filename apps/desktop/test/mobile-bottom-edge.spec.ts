@@ -1,7 +1,7 @@
 // carries: packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/style.css, apps/desktop/src/renderer/app-shell.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/shared/client-app-bridge.ts, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt, apps/desktop/test/phone-fixture.ts
 // The page reaches the screen's bottom edge, on a phone at 390: in the Android app the
 // page says it pads its own bottom (the shim's onBottomInset, ShellPolicy.kt), the app lays the WebView under the
-// navigation bar and tells the page its height; in the iPhone app and an installed PWA the home indicator's safe area
+// navigation bar and tells the page its height; in an installed web app the home indicator's safe area
 // is the browser's. Either way the bottom strip is padding inside the page, painted in the colour of what ends above
 // it: the composer's surface on a session (or under a side panel), the canvas on a data page — never a band of
 // another colour under the composer. Without an inset (a browser, an older app) there is no strip.
@@ -53,7 +53,7 @@ test('in the Android app the page lies over the navigation bar: the strip under 
   expect(foot.y + foot.height).toBeLessThanOrEqual(height - 48);
 });
 
-test('in the iPhone app the home indicator\'s safe area is the same strip, in the composer\'s colour @phone-390-only', async ({ page }) => {
+test('in an installed web app the home indicator\'s safe area is the same strip, in the composer\'s colour @phone-390-only', async ({ page }) => {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom: 34, left: 0, right: 0 } });
   await openPhoneApp(page);

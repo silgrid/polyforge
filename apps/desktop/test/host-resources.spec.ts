@@ -64,7 +64,6 @@ test('a Linux host in a browser: its own limits, curves after two reads, each di
   await expect(tile(page, 'CPU').locator('.debug-tile-head > span')).toHaveText(/核$/, { timeout: 12_000 });
   await expect(tile(page, '网络')).toContainText(/接收 [\d.]+ [KM]B\/s/);
   await expect(tile(page, '网络').getByRole('img')).toHaveAccessibleName(/^网络，最近 5 分钟/);
-  await expect(card(page).locator('.debug-resources-hint')).toHaveCount(0);
   // About one read in 5 s.
   const from = resourceReads(log.seen).length;
   await page.clock.runFor(10_500);

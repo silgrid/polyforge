@@ -204,19 +204,19 @@
     .work-detail { align-content: start; min-height: 0; overflow: auto; overscroll-behavior: contain; }
   }
 }
-/* One column, the detail in the list's place: the 工作流 page and a phone, where it also takes the page head's, its own
+/* One column, the detail in the list's place: a phone, where it also takes the page head's, its own
    title row 「← #1 标题」 heading it. */
 @media (max-width: 900px) {
-  :is(.work-columns:not(.work-items-columns), .work-workspace[data-phone] .work-columns) { grid-template-columns: minmax(0, 1fr); }
-  :is(.work-columns:not(.work-items-columns), .work-workspace[data-phone] .work-columns).has-selection > .work-list-pane,
-  :is(.work-columns:not(.work-items-columns), .work-workspace[data-phone] .work-columns):not(.has-selection) > .work-detail { display: none; }
+  .work-workspace[data-phone] .work-columns { grid-template-columns: minmax(0, 1fr); }
+  .work-workspace[data-phone] .work-columns.has-selection > .work-list-pane,
+  .work-workspace[data-phone] .work-columns:not(.has-selection) > .work-detail { display: none; }
   .work-workspace[data-phone] .work-content:has(.work-columns.has-selection) > .work-navigation { display: none; }
   .work-workspace[data-phone] .work-content .work-detail-back { display: inline-flex; }
 }
 @container (max-width: 650px) {
-  :is(.work-columns:not(.work-items-columns), .work-workspace[data-phone] .work-columns) { grid-template-columns: minmax(0, 1fr); }
-  :is(.work-columns:not(.work-items-columns), .work-workspace[data-phone] .work-columns).has-selection > .work-list-pane,
-  :is(.work-columns:not(.work-items-columns), .work-workspace[data-phone] .work-columns):not(.has-selection) > .work-detail { display: none; }
+  .work-workspace[data-phone] .work-columns { grid-template-columns: minmax(0, 1fr); }
+  .work-workspace[data-phone] .work-columns.has-selection > .work-list-pane,
+  .work-workspace[data-phone] .work-columns:not(.has-selection) > .work-detail { display: none; }
   .work-workspace[data-phone] .work-content:has(.work-columns.has-selection) > .work-navigation { display: none; }
   .work-workspace[data-phone] .work-content .work-detail-back { display: inline-flex; }
 }

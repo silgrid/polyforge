@@ -209,9 +209,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     conversation: clientState.conversationPanel, memory: clientState.memoryPanel, 'work-items': clientState.workItemsPanel,
     workflows: clientState.workflowsPanel, aihub: clientState.dashboardPanel,
   };
-  const [centerPage, setCenterPageState] = useState<CenterPage>(reloadPlace?.page ?? 'conversation');
+  const [centerPage, setCenterPage] = useState<CenterPage>(reloadPlace?.page ?? 'conversation');
   useReloadPlace({ page: centerPage, ...(settings && { settings: { page: settingsShown } }) });
-  async function setCenterPage(next: CenterPage) { setCenterPageState(next); return true; }
   const conversations = useRef<HTMLDivElement>(null);
   const focusNewSession = useRef<string>(undefined);
   const stationMenu = useRef<HTMLDetailsElement>(null);
@@ -663,7 +662,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     else closeMobileNav();
   });
   useBackLayer('panel', panelOpen && viewport <= 1000, closePanel);
-  useBackLayer('page', !onConversationPage, () => { void setCenterPage('conversation'); return true; });
+  useBackLayer('page', !onConversationPage, () => setCenterPage('conversation'));
   useBackLayer('session', onConversationPage && viewport <= 760 && Boolean(session) && !mobileNav, () => {
     navFromBack.current = true;
     setMobileNav(true);
@@ -753,7 +752,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   /**
    * Opens 设置 at `page` and where on it (settings/types.ts SettingsTarget: a host that refused its saved key is
    * `{ host, focus: 'key' }`, the rail's 「需要先更新镜像」 is 此主机 at `{ section: 'image' }`). Without a page, on the
-   * page shown last (S17, kept in the client state), else the first; a phone (the phone apps too) on
+   * page shown last (S17, kept in the client state), else the first; a phone (the phone app too) on
    * 设置's list.
    */
   menuSettings.current = () => openSettings();
@@ -829,20 +828,20 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   /**
    * The host's preview origin, as the rail's 端口 reads it with the port list (PreviewDialog.tsx): 网页 tabs load their
    * page there, another origin than this page, whose window has the apps' bridges, so they open when the host names one
-   * (web-tab-context.ts). The iPhone app frames the host's own origin only: there is none in it. On a phone a tab opens
-   * before the origin is read too, and waits for it: a page of its own would be a browser's, without the login.
+   * (web-tab-context.ts). On a phone a tab opens before the origin is read too, and waits for it: a page of its own would
+   * be a browser's, without the login.
    */
-  const [readOrigin, setPreviewOrigin] = useState<string | null>();
-  const previewOrigin = phoneShell() === 'ios' ? null : readOrigin;
+  const [previewOrigin, setPreviewOrigin] = useState<string | null>();
   const webTabs = phone ? previewOrigin !== null : !!previewOrigin;
 
   /**
    * A dev server's page or a static one in a 网页 tab (web-tab-context.ts OpenWebTab). `stay`: an open tab keeps the
    * page it is on (a row of 端口, which names the port alone).
    */
-  async function openWebTab(address: string, stay = false) {
+  function openWebTab(address: string, stay = false) {
     const row = webTab(address);
-    if (!webTabs || !row || !(await setCenterPage('conversation'))) return;
+    if (!webTabs || !row) return;
+    setCenterPage('conversation');
     if (session) webTabOpeners.current.set(row.id, session.id);
     dispatchPanes({ type: 'open', row });
     if (!stay) dispatchPanes({ type: 'web-page', id: row.id, path: row.path, reload: true });
@@ -867,8 +866,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   }
 
   /** `text`: goes after what the session's message box holds, which takes the focus. */
-  async function openSession(row: Session, pane = layout.selected, text?: string) {
-    if (!(await setCenterPage('conversation'))) return;
+  function openSession(row: Session, pane = layout.selected, text?: string) {
+    setCenterPage('conversation');
     if (connection && text) {
       updateSessionComposer(connection.key, row.id, current => ({ ...current, draft: draftWith(current.draft, text) }));
       focusNewSession.current = row.id;
@@ -970,8 +969,9 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   }
 
   /** 「另起新会话继续」 of a read-only session: a general conversation in the same pane, its draft carrying the gist. */
-  async function continueSession(pane: number, draft: string) {
-    if (!connection || !startHarness || !(await setCenterPage('conversation'))) return;
+  function continueSession(pane: number, draft: string) {
+    if (!connection || !startHarness) return;
+    setCenterPage('conversation');
     void startSession(root, startHarness, (row, key) => {
       setGeneralExpanded(true);
       focusNewSession.current = row.id;
@@ -984,9 +984,10 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
    * Design: 「+」 opens a new session tab at once; its Harness can change in the composer until the first message.
    * `first`: the Harness and model it starts with, else this host's usual Harness. `opened` hears of the session.
    */
-  async function newSession(pane = layout.selected, cwd = contextCwd(pane), draft?: string, first?: { harness: Harness; requested: HarnessPicks },
+  function newSession(pane = layout.selected, cwd = contextCwd(pane), draft?: string, first?: { harness: Harness; requested: HarnessPicks },
     opened?: (row: Session) => void) {
-    if (!connection || harnessSetup.loading || !(await setCenterPage('conversation'))) return;
+    if (!connection || harnessSetup.loading) return;
+    setCenterPage('conversation');
     setDialog(undefined);
     setMobileNav(false);
     if (viewport <= 1000 && (phoneShell() ? phonePanel : drawers.conversation ?? 'closed') !== 'closed') setPanel('closed', 'conversation');

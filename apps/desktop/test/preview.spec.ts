@@ -9,7 +9,7 @@
 // not answer says so. A workspace's static page, /files/<workspace>/…, opens such a tab too, one for each folder or file
 // of its www/, and loads anew when it is opened again; served here as the host serves it (faces/files.ts createWww) from
 // real files. On a 390 px phone 「端口」 is a dialog in the drawer and a row opens a new tab; a static page opens a 网页 tab
-// there and in the Android app, whose back button closes it, and a page of its own in the iPhone app. The fixture stands
+// there and in the Android app, whose back button closes it. The fixture stands
 // in for the host: GET /api/preview/ports (and the preview origin it names), a page under /preview/<port>/ and, for a
 // port in previewDown, the host's 502 page; a server of this spec on the slot's port + 19 is the preview origin.
 // Screenshots go to PF_PREVIEW_SHOTS when it is set.
@@ -916,12 +916,12 @@ test.describe('on a 390 px phone', () => {
   });
 
   /** The phone app around the page, by its bridge; `pressBack` is its back button. */
-  async function inApp(page: Page, platform: 'android' | 'ios') {
-    await page.addInitScript(([home, platform]) => {
+  async function inApp(page: Page) {
+    await page.addInitScript(home => {
       if (location.origin !== home || window !== window.top) return;
       const win = window as unknown as Record<string, unknown>;
-      win.polyforgeClient = { platform, version: 'test', onBack(listener: () => boolean) { win.pressBack = listener; return () => {}; } };
-    }, [host, platform]);
+      win.polyforgeClient = { platform: 'android', version: 'test', onBack(listener: () => boolean) { win.pressBack = listener; return () => {}; } };
+    }, host);
   }
   /** One press of the app's back button; true when the page handled it. */
   const pressBack = (page: Page) => page.evaluate(() => (window as unknown as { pressBack: () => boolean }).pressBack());
@@ -1001,7 +1001,7 @@ test.describe('on a 390 px phone', () => {
   });
 
   test('in the Android app back closes the 网页 tab and shows the session it came from', async ({ page, request }) => {
-    await inApp(page, 'android');
+    await inApp(page);
     await openSessions(page, request, filesReply);
     const popups = popupsOf(page);
     await openPage(page, '测试报告', reportBase, '测试报告 第 1 版');
@@ -1034,7 +1034,7 @@ test.describe('on a 390 px phone', () => {
   });
 
   test('a static page tapped before the port list is read waits in its tab, not in a browser', async ({ page, request }) => {
-    await inApp(page, 'android');
+    await inApp(page);
     let release = () => {};
     const held = new Promise<void>(resolve => { release = resolve; });
     await page.route('**/api/preview/ports', async route => { await held; await route.continue(); });
@@ -1068,7 +1068,7 @@ test.describe('on a 390 px phone', () => {
   });
 
   test('back leaves a 网页 tab this visit did not open from a link', async ({ page, request }) => {
-    await inApp(page, 'android');
+    await inApp(page);
     await openSessions(page, request, filesReply);
     await openPage(page, '测试报告', reportBase, '测试报告 第 1 版');
     await page.waitForTimeout(600); // the layout saves 300 ms after a change
@@ -1086,7 +1086,7 @@ test.describe('on a 390 px phone', () => {
       await (await openPorts(page, 2)).getByRole('button', { name: '在网页标签打开端口 8080' }).click();
       await expect(devPage(page, 8080).getByRole('heading')).toHaveText('fixture preview /preview/8080/', slow);
     });
-    await inApp(page, 'android');
+    await inApp(page);
     // The page knows the host's preview origin before the link is looked at.
     const read = page.waitForResponse('**/api/preview/ports');
     await page.reload();
@@ -1103,34 +1103,8 @@ test.describe('on a 390 px phone', () => {
     await expect(webTabs(page)).toHaveCount(1);
   });
 
-  test('the iPhone app opens no 网页 tab', async ({ page, request }) => {
-    await openSessions(page, request, filesReply);
-    await leftByDesktop(page, async () => {
-      await link(page, '性能对比').click();
-      await expect(shownPage(page, compareBase).getByRole('heading')).toHaveText('性能对比', slow);
-    });
-    await inApp(page, 'ios');
-    const read = page.waitForResponse('**/api/preview/ports');
-    await page.reload();
-    await read;
-    const kept = tabOf(page, compareBase);
-    await expect(kept.getByRole('link', { name: '打开网页' })).toHaveAttribute('href', `${compareBase}/`, slow);
-    await settle(page);
-    await expect(kept.locator('iframe')).toHaveCount(0);
-    await pressBack(page);
-    await settle(page);
-    await expect(kept).toBeVisible();
-    await tab(page, 'Pi 历史').tap();
-    const report = link(page, '测试报告').first();
-    await expect(report).toBeVisible(slow);
-    const [popup] = await Promise.all([page.context().waitForEvent('page'), report.tap()]);
-    await expect(popup).toHaveURL(`${host}/files/work/report/`, slow);
-    await popup.close();
-    await expect(webTabs(page)).toHaveCount(1);
-  });
-
   test('the Android app says what to do when the preview port is out of reach', async ({ page, request }) => {
-    await inApp(page, 'android');
+    await inApp(page);
     await openSessions(page, request, filesReply, unanswered);
     await expect(link(page, '测试报告').first()).toHaveAttribute('href', `${unanswered}/files/work/report/`, slow);
     await link(page, '测试报告').first().tap();

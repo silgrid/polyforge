@@ -17,7 +17,7 @@ import './rail-glass.css';
 import '@polyforge/ui/kit/components';
 
 applyWindowChrome();
-// A phone app's shell (Android, iPhone): <html data-shell>, its back gesture and the soft keyboard (mobile-shell.ts).
+// The phone app's shell (Android): <html data-shell>, its back gesture and the soft keyboard (mobile-shell.ts).
 installMobileShell();
 // The installable web app (pwa.ts): the service worker the host serves at /app/sw.js, Android Chrome's install prompt,
 // and the status bar colour following the page's theme.

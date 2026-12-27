@@ -2,7 +2,6 @@
 // login was refused. The dialogs own the state and the bridge calls; these components only show it. Every sentence
 // comes from packages/ui/src/kit/workstation-copy.ts.
 import { useEffect, useId, useState } from 'react';
-import type { Ref } from 'react';
 import { useNow } from '@polyforge/ui/kit/browser';
 import type { RemoteInstallField, SshFailure, SshHostKey, SshIdentity, SshTarget } from '../../shared/client-app-bridge.ts';
 import type { NativeBusyOp } from '../../shared/native-remote.ts';
@@ -36,13 +35,12 @@ export type SshFormValues = { host: string; port: string; user: string; method: 
  * 「SSH 登录」: server, port, user (root only), and the login method: the app key's append command (it carries the
  * key, so the key is not shown apart) or a one-time password.
  */
-export function SshLoginFields({ values, identity, identityError, problem, busy, passwordRef, hostHint = sshCopy.hostHint, onChange, onTouch }: {
+export function SshLoginFields({ values, identity, identityError, problem, busy, hostHint = sshCopy.hostHint, onChange, onTouch }: {
   values: SshFormValues;
   identity?: SshIdentity;
   identityError?: string;
   problem(field: RemoteInstallField): string | undefined;
   busy: boolean;
-  passwordRef?: Ref<HTMLInputElement>;
   /** Where the server's default comes from (a host's address by default; a shared AIHub's address for its SSH login). */
   hostHint?: string;
   onChange(next: Partial<SshFormValues>): void;
@@ -80,7 +78,7 @@ export function SshLoginFields({ values, identity, identityError, problem, busy,
     </fieldset>
     {values.method === 'password'
       ? <Field label={sshCopy.password} error={problem('password')}>
-        <input ref={passwordRef} name="sshPassword" type="password" value={values.password} autoComplete="off" spellCheck={false}
+        <input name="sshPassword" type="password" value={values.password} autoComplete="off" spellCheck={false}
           disabled={busy} onChange={event => onChange({ password: event.target.value })} onBlur={() => onTouch('password')} />
       </Field>
       : <div className="workstation-dialog-pubkey" role="group" aria-label={sshCopy.publicKey}>

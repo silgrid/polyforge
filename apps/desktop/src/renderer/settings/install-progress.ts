@@ -4,8 +4,6 @@ import type { NativeBusyOp, NativeCheck, NativeCheckMode, NativeCheckStatus, Nat
 /** install/upgrade/rollback 的当前阶段：0 连接 1 检查 2 安装 3 完成。 */
 export function installStageOf(input: {
   connected: boolean;
-  /** 预检列表已得：接口定稿的参数；归段规则本身不按它分支（已登录未开始即停在 ②）。 */
-  checked?: boolean;
   events: readonly { step: string; ev: string }[];
   done?: 'committed' | 'rolled-back' | 'failed';
 }): 0 | 1 | 2 | 3 {

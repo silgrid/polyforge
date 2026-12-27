@@ -2,7 +2,7 @@
 // file — opens it over the page, whole in the window. The wheel (a trackpad pinch too) and two fingers zoom around the
 // pointer, a double click or tap switches between the fit and a closer look, a drag pans the zoomed image without
 // losing it, and Esc, × or a click beside the image closes it, focus back on the image. 「打开原图」 shows the image in a
-// window of its own and 「下载」 saves it under its name. The phone apps have no such window, and save through their own
+// window of its own and 「下载」 saves it under its name. The phone app has no such window, and saves through its own
 // saveFile (save-file.ts): there the one action is 「保存」, shown only where the app offers saveFile.
 // A ```svg or ```mermaid picture and an .svg file (MarkdownDiagram.tsx) zoom the same way as the
 // sanitised SVG itself, never a bitmap of it: as wide as the window, sharp at any zoom; their card's 「SVG」 saves them.

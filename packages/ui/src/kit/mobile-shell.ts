@@ -1,18 +1,17 @@
-// The phone apps' shell around this page (plan-android §2.2–§2.4; the iPhone app, plan-ios §3, the same way): detection,
+// The Android app's shell around this page (plan-android §2.2–§2.4): detection,
 // the back gesture's overlay stack and the soft keyboard. A Mac app and a browser are detected as no shell; the stack and
 // the keyboard inset then stay idle.
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { PageBridge } from './page-bridge.ts';
 
-/** The phone apps: both offer the same page (plan-android §4); only the keyboard differs (slideKeyboard, watchKeyboard). */
-export type ShellPlatform = 'android' | 'ios';
+/** The phone app this page may run in. */
+export type ShellPlatform = 'android';
 
 /**
- * Appended to the WebView's user agent by each phone app — Android `settings.userAgentString += " PolyforgeAndroid/<v>"`,
- * iOS `applicationNameForUserAgent = "Mobile/15E148 PolyforgeIOS/<v>"` (V/ios/App/Sources/WebHost.swift): the fallback
- * when the bridge did not arrive (a WebView without document-start scripts).
+ * Appended to the WebView's user agent by the phone app — Android `settings.userAgentString += " PolyforgeAndroid/<v>"`:
+ * the fallback when the bridge did not arrive (a WebView without document-start scripts).
  */
-export const shellUserAgentTokens = { android: 'PolyforgeAndroid/', ios: 'PolyforgeIOS/' } as const satisfies Record<ShellPlatform, string>;
+export const shellUserAgentTokens = { android: 'PolyforgeAndroid/' } as const satisfies Record<ShellPlatform, string>;
 
 type Bridge = Partial<PageBridge>;
 const bridge = () => (window as Window & { polyforgeClient?: Bridge }).polyforgeClient;
@@ -38,7 +37,7 @@ export const phoneShell = () => platform;
 const phoneLayout = '(max-width: 700px) and (pointer: coarse)';
 
 /**
- * A phone: one of the phone apps, at any width (turned sideways too), or a browser at the phone layout. There Enter
+ * A phone: the phone app, at any width (turned sideways too), or a browser at the phone layout. There Enter
  * only breaks the line in a message box, and its send button sends (owner 2026-12-05).
  */
 export const onPhone = (win: Window = window) => platform !== undefined || win.matchMedia(phoneLayout).matches;
@@ -64,7 +63,7 @@ export const desktopOnlyText = '请在电脑或平板上操作。';
 // ---- The back gesture's overlay stack ----
 
 /**
- * What a back press (Android's back button or gesture, the iPhone app's left-edge swipe) closes, top first after the page's modal dialogs, popovers and menus (found in the DOM): the
+ * What a back press (Android's back button or gesture) closes, top first after the page's modal dialogs, popovers and menus (found in the DOM): the
  * navigation drawer (drawn over everything else), a level inside the right panel (the files panel's editor back to the
  * file, the file back to the tree), the right panel, a detail's 「返回列表」 (`[data-back-action]`, found in the DOM), a data page
  * (工单, 记忆) back to the conversations, a 网页 tab a link opened back to that link's session, and an open conversation
@@ -221,19 +220,13 @@ function watchField(win: Window) {
 /**
  * Keeps the focused field (the composer) above the keyboard: --pf-keyboard-inset for app-shell.css, then, once the size
  * has stopped changing, scrolls it in.
- * In the iPhone app the keyboard always covers the page (WKWebView keeps its size; the home indicator's safe area lies
- * under the keyboard, app-shell.css takes the larger of the two) and WebKit pans the page up to the field: the page lifts
- * its content by the inset instead and scrolls the window back to the top, so the top bar stays in view.
  */
-function watchKeyboard(win: Window, root: HTMLElement, ios: boolean) {
+function watchKeyboard(win: Window, root: HTMLElement) {
   const viewport = win.visualViewport;
   const reveal = watchField(win);
   let last = -1;
   let settled: number | undefined;
   const update = () => {
-    const covered = viewport ? win.innerHeight - viewport.height : 0;
-    // WebKit's pan hides the top bar: scroll back to the top; the scroll event then lifts the content by the whole cover.
-    if (ios && covered >= 120 && (win.scrollY !== 0 || viewport!.offsetTop !== 0)) win.scrollTo(0, 0);
     const inset = keyboardInset(win.innerHeight, viewport);
     if (inset !== last) {
       last = inset;
@@ -243,8 +236,6 @@ function watchKeyboard(win: Window, root: HTMLElement, ios: boolean) {
     settled = win.setTimeout(reveal, 120);
   };
   viewport?.addEventListener('resize', update);
-  // WebKit's pan to the focused field moves the visual viewport without resizing it.
-  if (ios) viewport?.addEventListener('scroll', update);
   win.addEventListener('resize', update);
   update();
 }
@@ -370,7 +361,7 @@ function slideKeyboard(app: Bridge, win: Window, root: HTMLElement) {
 }
 
 /**
- * Once at start: marks <html data-shell="android|ios"> in a phone app (app-shell.css hides there what phones do not
+ * Once at start: marks <html data-shell="android"> in the phone app (app-shell.css hides there what phones do not
  * offer), hands its back gesture to handleBack, and watches the soft keyboard. Without an app nothing changes but the
  * keyboard inset, which stays 0 on a desktop.
  */
@@ -388,5 +379,5 @@ export function installMobileShell(win: Window = window) {
   if (typeof app?.onBottomInset === 'function') {
     app.onBottomInset(px => root.style.setProperty('--pf-app-inset-bottom', `${Number.isFinite(px) && px > 0 ? Math.round(px) : 0}px`));
   }
-  watchKeyboard(win, root, platform === 'ios');
+  watchKeyboard(win, root);
 }

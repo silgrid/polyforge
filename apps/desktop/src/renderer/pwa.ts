@@ -1,4 +1,4 @@
-// The host page as an installable web app (PWA lane, dev.27): an iPhone (the native app is paused) or any phone browser
+// The host page as an installable web app (PWA lane, dev.27): an iPhone or any phone browser
 // reaches the host's https ts.net address through the official Tailscale app, signs in by scanning the pairing QR code
 // (PairLanding.tsx, a "web" device of devices.ts) and adds the page to its Home Screen (InstallGuide.tsx). This module:
 // display-mode detection, the service worker's registration (the host serves /app/sw.js, station/src/
@@ -21,7 +21,7 @@ export function appleMobile(userAgent: string, touchPoints = 0): boolean {
 }
 
 /**
- * A Polyforge app around the page (the Mac app's bridge; the phone apps' bridge or user agent token, after
+ * A Polyforge app around the page (the Mac app's bridge; the phone app's bridge or user agent token, after
  * installMobileShell): never an installed web app, and it registers no worker.
  */
 export const inAppShell = () => bridge() !== undefined || phoneShell() !== undefined;

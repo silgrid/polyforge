@@ -182,13 +182,6 @@ function hubAnswer(hubs, cell, method, path, query, body) {
     return row ? [200, { contacts: row.members.filter(member => member.user_id !== owner).map(member => ({ id: member.user_id, display_name: displayNames[member.user_id] })) }]
       : missing(`project ${match[1]}`);
   }
-  // The workflow registry (dev.31): the station reads a project's installs when it claims a work item filed with no
-  // lane pin and for the lane reads of its drain, the 工作流 page each mapped AIHub's catalog (the tombstones too) and
-  // each mapped project's installs — this AIHub has the registry, no public workflow, and no project installs anything.
-  if (method === 'GET' && path === '/api/v1/workflows') return [200, []];
-  if (method === 'GET' && (match = /^\/api\/v1\/projects\/([^/]+)\/workflows$/.exec(path))) {
-    return project(match[1]) ? [200, { installs: [] }] : missing(`project ${match[1]}`);
-  }
   if (method === 'GET' && (match = /^\/api\/v1\/projects\/([^/]+)$/.exec(path))) {
     const row = project(match[1]);
     return row ? [200, { ...row, status: 'active' }] : missing(`project ${match[1]}`);
@@ -1545,7 +1538,6 @@ async function run() {
     await check(dashDetail.locator('.dash-detail-head .dash-tag')).toHaveText('已暂停');
     await check(dashDetail).toContainText('大盘端到端的工单。');
     await check(dashDetail.locator('.dash-empty')).toHaveText('此工单当前不在执行，没有可读的步骤。');
-    await check(dashDetail.locator('.dash-question')).toHaveCount(0);
     await expectReadOnly();
     // Up to here the page only read: every /api/dashboard* request was a GET, each route but a local job's progress (this
     // station has no running steps) was asked, and the station asked the AIHub for nothing but reads (its

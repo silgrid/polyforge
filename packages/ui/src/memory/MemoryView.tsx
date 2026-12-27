@@ -265,7 +265,7 @@ function MemoryResults({ pair, q, type, workspace, icon: Icon, ...actions }: Act
               : <ListEnd state={paged.end} error={paged.error} onLoad={paged.more} noun="记忆" count={paged.rows.length} read={first} />}
     </section>
     <section className="memory-detail" ref={detail} aria-label="记忆详情" data-picked={picked || undefined}>
-      {/* One column (a phone): the detail replaces the list until 返回列表; a phone app's back (Android button, iPhone edge swipe) presses it. */}
+      {/* One column (a phone): the detail replaces the list until 返回列表; a phone app's back button presses it. */}
       {picked && <button type="button" className="shell-button memory-detail-back" data-back-action
         onClick={() => setSelected(undefined)}><BackIcon strokeWidth={1.25} />返回列表</button>}
       {active ? <MemoryDetail key={memoryKey(active)} item={active} pair={pair} workspace={workspace} icon={Icon} {...actions} />
