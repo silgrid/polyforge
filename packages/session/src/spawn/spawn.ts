@@ -67,16 +67,3 @@ export const EnvCellTargets = 'PF_CELL_TARGETS';
  * it to block the file writes and commands the step's lane denies. One name, packages/session/src/access's.
  */
 export { EnvStepAccess } from '../access/index.ts';
-
-/** EnvParamPrefix starts the name a step param reaches the step process under: envParamName. */
-export const EnvParamPrefix = 'PF_PARAM_';
-
-/**
- * EnvParamName answers the environment variable of the step param name (Params.params): EnvParamPrefix and the
- * name upper-cased — the name's shape (workflow ParamName, ^[a-z][a-z0-9_]{0,63}$) keeps the result a legal
- * variable name and ASCII, where String#toUpperCase is Go's strings.ToUpper. The step environment drops every
- * inherited PF_* name, so the step's value is always the station's.
- */
-export function envParamName(name: string): string {
-  return EnvParamPrefix + name.toUpperCase();
-}

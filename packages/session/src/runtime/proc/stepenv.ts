@@ -23,8 +23,8 @@ import { PfError, lookPath } from '@polyforge/kernel';
 import { EnvScratchDir, EnvScratchRawDir } from '@polyforge/workspace';
 
 import {
-  EnvCapsule, EnvCell, EnvCellServer, EnvCellTargets, EnvCommitTrailer, EnvContainerEngine, EnvDeployEnv, EnvLaneDir, EnvParamPrefix,
-  EnvPython, EnvRound, EnvSharedDir, EnvSpawn, EnvStep, EnvStepAccess, EnvToolWindow, envParamName,
+  EnvCapsule, EnvCell, EnvCellServer, EnvCellTargets, EnvCommitTrailer, EnvContainerEngine, EnvDeployEnv, EnvLaneDir,
+  EnvPython, EnvRound, EnvSharedDir, EnvSpawn, EnvStep, EnvStepAccess, EnvToolWindow,
 } from '../../spawn/index.ts';
 import { EnvStepToken, EnvTaskToken } from '@polyforge/identity';
 import { agyManagedEnv, daemonEnvAllowed, envNameRe } from './env.ts';
@@ -32,7 +32,7 @@ import { agyManagedEnv, daemonEnvAllowed, envNameRe } from './env.ts';
 /**
  * The PF_* names a step or task process may carry — closed, never a glob:
  * - docs/reference/workflow-contract.md "The step interface" → Environment and "Scripts":
- *   PF_WI_ID … PF_CONTAINER_ENGINE (PF_PARAM_<NAME> is EnvParamPrefix + the upper-cased name);
+ *   PF_WI_ID … PF_CONTAINER_ENGINE (PF_PARAM_<NAME> is the upper-cased name);
  * - the task agent's identity PF_TASK_ID (docs/reference/uds-routes.md:8, task/dispatch.go taskEnv) and its scratch
  *   pair PF_SCRATCH_DIR / PF_SCRATCH_RAW_DIR (task/dispatch.go taskEnv);
  * - the dispatch tokens PF_STEP_TOKEN / PF_TASK_TOKEN (plan-arch §3, TS-SPLIT F4);
@@ -56,11 +56,8 @@ export const STEP_ENV_PF_NAMES: readonly string[] = Object.freeze([
   'PF_STEP_WORKSPACE_RULES',
 ]);
 
-/** A step param's variable prefix (common/spawn EnvParamPrefix, K0's): PF_PARAM_ + the name upper-cased. */
-export { EnvParamPrefix };
-
 /**
- * The shape of a step param's variable: EnvParamPrefix + an upper-cased workflow.ParamName
+ * The shape of a step param's variable: PF_PARAM_ + an upper-cased workflow.ParamName
  * (registry.go:147 `^[a-z][a-z0-9_]{0,63}$`).
  */
 export const envParamNameRe = /^PF_PARAM_[A-Z][A-Z0-9_]{0,63}$/;
@@ -279,61 +276,6 @@ export async function linkStepTMP(capsuleDir: string, linkRoot = StepTMPLinkRoot
   }
 }
 
-/** The part of the runtime Config stepEnvAdditions and stepToolWindowMs read (D1a core.ts Config). */
-export interface StepEnvConfig {
-  stepEnv?: (() => StepEnv) | null;
-  toolWindowMs?: number;
-}
-
-/** The part of one derivation's SpawnParams stepEnvAdditions and stepToolWindowMs read. */
-export interface StepEnvParams {
-  capsuleDir?: string;
-  laneDir?: string;
-  round?: number;
-  stepID?: string;
-  spawnN?: number;
-  params?: Readonly<Record<string, string>> | null;
-  toolWindowMs?: number;
-  /** the candidate the dispatch runs ("" = the harness's default model) and its harness, for PF_COMMIT_TRAILER */
-  model?: string;
-  harness?: string;
-}
-
-/**
- * The step-environment entries of one derivation (stepenv.go:317 stepEnvAdditions): the station's
- * step env when cfg binds a source (with its PATH composed for harnessBin), TMPDIR and PF_CAPSULE,
- * PF_LANE_DIR and PF_SHARED_DIR, PF_ROUND (round > 0), PF_STEP and PF_SPAWN (a named step with
- * spawnN > 0) and PF_PARAM_<NAME> per param in name order. `path` as in stepPath.
- */
-export async function stepEnvAdditions(
-  cfg: StepEnvConfig, p: StepEnvParams, harnessBin: string, path?: string,
-): Promise<Record<string, string>> {
-  const out: Record<string, string> = {};
-  if (cfg.stepEnv) {
-    const e = cfg.stepEnv();
-    Object.assign(out, stepEnvVars(e));
-    const composed = await stepPath(e, harnessBin, path);
-    if (composed !== '') out.PATH = composed;
-  }
-  if (p.capsuleDir) {
-    out.TMPDIR = stepTMPLink(p.capsuleDir);
-    out[EnvCapsule] = p.capsuleDir;
-  }
-  if (p.laneDir) {
-    out[EnvLaneDir] = p.laneDir;
-    out[EnvSharedDir] = join(dirname(p.laneDir), '_shared');
-  }
-  if ((p.round ?? 0) > 0) out[EnvRound] = String(p.round);
-  if (p.stepID && (p.spawnN ?? 0) > 0) {
-    out[EnvStep] = p.stepID;
-    out[EnvSpawn] = String(p.spawnN);
-    out[EnvCommitTrailer] = commitTrailer(p.model ?? '', p.harness ?? '');
-  }
-  const params = p.params ?? {};
-  for (const name of Object.keys(params).sort(byteOrder)) out[envParamName(name)] = params[name]!;
-  return out;
-}
-
 /**
  * A step's commit signature line (EnvCommitTrailer): the candidate's model without its provider (a generated
  * provider name says nothing to a reader), "default model" when none is pinned.
@@ -341,14 +283,4 @@ export async function stepEnvAdditions(
 export function commitTrailer(model: string, harness: string): string {
   const name = model.slice(model.lastIndexOf('/') + 1) || 'default model';
   return `Co-Authored-By: ${name} via ${harness || 'pi'} <noreply@polyforge.invalid>`;
-}
-
-/** Go's slices.Sorted over string keys: byte-wise (the param names are ASCII). */
-function byteOrder(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
-
-/** The tool window a derivation runs under (stepenv.go:349 stepToolWindow): the step's own when declared, else the global. */
-export function stepToolWindowMs(cfg: StepEnvConfig, p: StepEnvParams): number {
-  return (p.toolWindowMs ?? 0) > 0 ? p.toolWindowMs! : (cfg.toolWindowMs ?? 0);
 }
