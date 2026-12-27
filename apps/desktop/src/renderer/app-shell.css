@@ -456,7 +456,7 @@
 .shell-resize:focus-visible { outline: none; }
 .shell-resize-left { grid-column: 2; grid-row: 1 / -1; }
 .shell-resize-right { position: absolute; z-index: 1; inset: 0 auto 0 -2px; width: 6px; }
-.app-shell:has(.shell-resize:active) { cursor: col-resize; user-select: none; }
+.app-shell:not([data-phone]):has(.shell-resize:active) { cursor: col-resize; user-select: none; }
 
 @media (max-width: 1000px) {
   .shell-panel-slot { position: absolute; z-index: 2; inset: 0 0 0 auto; width: min(460px, 100%); box-shadow: var(--desktop-menu-shadow); }

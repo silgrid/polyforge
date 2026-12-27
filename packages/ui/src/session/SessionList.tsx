@@ -1,4 +1,4 @@
-import { useLayoutEffect } from 'react';
+import { useLayoutEffect, useMemo } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { FileLinkProvider } from '../kit/FileLinks.tsx';
 import { MessageLocks, MessageRow, StreamingMessage } from './SessionMessage.tsx';
@@ -18,11 +18,13 @@ import { readingPositions, readPosition } from './useSessionPane.tsx';
 export function SessionList({ state, end }: { state: ReturnType<typeof useSessionPane>; end?: ReactNode }) {
   const { transport, session, id, key, cached, history, readFailure, live, arrivals, reply, activity,
     waitingSince, replying, tools, status, loading, paging, pending, paused, setDetail, backgroundAgents, openAgent,
-    reveal, setReveal, worktreeActions, setError, fileLinks, turnFailed, refreshing, distant, unseen, setOlderSentinel, api,
+    reveal, setReveal, locateCard, worktreeActions, setError, fileLinks, turnFailed, refreshing, distant, unseen, setOlderSentinel, api,
     thread, phone, turnPrefix, rail, trackTurn, seeking, positionKey, restoring, follow, scrolled, savePosition, followReply, runtimeModel, ticketInputs, members,
     relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streamed, speaking, measureDistance,
     jumpToLatest, messages, pendingMessage, working, turns, detailCard, shownDetail, messageLocks, renderMessage,
     pendingLine, renderHead, goToTurn } = state;
+  const streamedRow = useMemo(() => streamed ? <StreamingMessage key="streamed" reply={reply} sessionId={id} onError={setError} onGrow={followReply} />
+    : undefined, [followReply, id, reply, setError, streamed]);
   const ended = Boolean(end) && (!loading || Boolean(cached));
   // It appeared under a reader at the bottom, who stays there; one reading higher up is left where they are.
   useLayoutEffect(() => {
@@ -73,12 +75,11 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
           <HistoryImageSession.Provider value={id}>
           <SessionTools runs={tools} history={history} live={live} arrivals={arrivals.current} renderMessage={renderMessage} renderHead={renderHead}
             replying={replying} speaking={speaking}
-            streamed={streamed ? <StreamingMessage key="streamed" reply={reply} sessionId={id} onError={setError} onGrow={followReply} />
-              : undefined}
+            streamed={streamedRow}
             // A prompt the Harness has not echoed yet stands after the transcript: the at-work line goes under it.
             runtimeModel={runtimeModel} working={working && !pending} activity={pending ? undefined : activity} waitingSince={waitingSince}
             running={status.running || Boolean(streamed) || replying} interrupted={paused || turnFailed} foldKey={positionKey} reveal={reveal?.key}
-            background={backgroundAgents} onLocate={key => setReveal({ key })} />
+            background={backgroundAgents} onLocate={locateCard} />
           {pending && <MessageRow key={`pending-${pending.requestId}`} value={pendingMessage} named={ticketInputs} sessionId={id} onError={setError}
             pending={{ phase: pending.phase, images: pending.images, status: pendingLine(pending) }} />}
           {pending?.phase === 'sent' && <WorkingLine activity={activity} working waitingSince={waitingSince}

@@ -21,7 +21,7 @@ import { TicketInputRow, TicketWordsContext, useTicketMembers } from './TicketIn
 import type { TrackTurn, Turn } from './TurnRail.tsx';
 import { TurnActivity } from './TurnActivity.tsx';
 import { reuseHistory } from './history-reuse.ts';
-import { HeardRows, historyBefore, joinEarlier, keepLoadedHistory, keepWake } from './session-history.ts';
+import { HeardRows, historyBefore, joinEarlier, keepLoadedHistory, keepWake, recentHistory } from './session-history.ts';
 import type { HeardRow } from './session-history.ts';
 import { cachedHistory, keepHistory } from './history-cache.ts';
 import { useSessionPermissions } from './SessionPermissions.tsx';
@@ -61,6 +61,7 @@ const stableStreamMs = 15_000;
 // The first read of a session shown from nothing holds fewer rows, so it shows sooner; the earlier ones follow as the
 // thread scrolls up, and later reads hold the host's default.
 const firstPage = 20;
+const noCatalog: readonly never[] = [];
 /** What a row takes in the thread, on the high side: a tool card's line and the gap after it. */
 const foldedRowHeight = 48;
 /** Away this long (a phone asleep, the app in the background), a watch that looks connected is watched again on return. */
@@ -239,7 +240,10 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const { harnessOf } = useContext(TicketWordsContext);
   const unavailable = record ? undefined : runtimeCapability(session.harness, connection.claude, connection.harnesses);
   // What this page showed of the session last time it was open: shown at once while the first read brings it up to date.
-  const [cached] = useState(() => cachedHistory(`${key}:${id}`));
+  const [cached] = useState(() => {
+    const kept = cachedHistory(`${key}:${id}`);
+    return kept && recentHistory(kept, readingPositions.get(`${key}:${id}`)?.anchor?.key.slice('entry-'.length));
+  });
   const [history, setHistory] = useState<History>(cached ?? empty);
   // The first read failed with nothing shown: why ('' when the connection is down), until a read succeeds.
   const [readFailure, setReadFailure] = useState<string>();
@@ -394,7 +398,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const savePosition = useRef(0);
   // Where the reader left the thread: a taller box pulls scrollTop back before its observer runs.
   const scrolled = useRef(0);
-  const beforePrepend = useRef<{ height: number; top: number } | null>(null);
+  const beforePrepend = useRef<ReadingPosition & { height: number } | null>(null);
   // The streaming row grew since the size observer last ran (followReply).
   const streamGrew = useRef(false);
   useLayoutEffect(() => { notify.current = { onSettled, onActivity, onToolEnd }; }, [onSettled, onActivity, onToolEnd]);
@@ -405,20 +409,23 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   useLayoutEffect(() => {
     const el = thread.current;
     if (!el) return;
-    const anchor = beforePrepend.current;
+    const before = beforePrepend.current;
     const saved = restoring.current;
-    if (anchor) {
-      const added = el.scrollHeight - anchor.height;
-      el.scrollTop = anchor.top + added;
-      scrolled.current += added;
+    // The scrollTop that puts `place`'s message back where it stood, if it is drawn.
+    const topFor = ({ anchor }: ReadingPosition) => {
+      const target = anchor && [...el.querySelectorAll<HTMLElement>('[data-message-key]')].find(item => item.dataset.messageKey === anchor.key);
+      return target && el.scrollTop + target.getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.offset;
+    };
+    if (before) {
+      // By the message being read, as newer rows may be drawn under it at once; with none, by how much taller the thread is.
+      const pulled = scrolled.current - before.top;
+      el.scrollTop = follow.current ? el.scrollHeight : topFor(before) ?? before.top + el.scrollHeight - before.height;
+      scrolled.current = el.scrollTop + pulled;
       beforePrepend.current = null;
     } else if (saved && (!loading || cached)) {
       // Return to the message that was at the top when this tab was last shown.
       restoring.current = undefined;
-      const target = saved.anchor && [...el.querySelectorAll<HTMLElement>('[data-message-key]')]
-        .find(item => item.dataset.messageKey === saved.anchor!.key);
-      if (saved.follow) el.scrollTop = el.scrollHeight;
-      else el.scrollTop = target ? el.scrollTop + target.getBoundingClientRect().top - el.getBoundingClientRect().top - saved.anchor!.offset : saved.top;
+      el.scrollTop = saved.follow ? el.scrollHeight : topFor(saved) ?? saved.top;
       trackTurn.current?.();
     } else if (follow.current) el.scrollTop = el.scrollHeight;
     streamGrew.current = false;
@@ -1251,7 +1258,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
           const joined = joinEarlier(page, historyView, before);
           if (!joined) return false;
           const el = thread.current;
-          if (el) beforePrepend.current = { height: el.scrollHeight, top: el.scrollTop };
+          if (el) beforePrepend.current = { ...readPosition(el, false), height: el.scrollHeight };
           paged = true;
           historyView = joined;
           setHistory(historyView);
@@ -1294,7 +1301,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   // With no model to start the runtime with, a send could only fail; the hint under the composer says why.
   const { noModels } = sessionOptions;
   // Model names come from the catalog only once a menu has read it; until then a reply shows its model ID.
-  const catalogModels = sessionOptions.value?.catalog?.models ?? [];
+  const catalogModels = sessionOptions.value?.catalog?.models ?? noCatalog;
   // A reply still streaming has no model of its own yet: the runtime's is the one writing it.
   const runtimeModel = sessionOptions.value?.runtime.model;
   const permissions = useSessionPermissions(id, !record && !unavailable && !session.archived && !workflow, status.running);
@@ -1666,7 +1673,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   // Earlier history loads as the top comes near (pi-web: the sentinel's prefetch, 1.5 viewports ahead).
   useEffect(() => {
     const root = thread.current;
-    if (!olderSentinel || !root) return;
+    if (!olderSentinel || !root || offline) return;
     let near = false;
     const read = () => {
       // An earlier page that arrived but is not drawn yet: these are the old rows' places. This runs again once it is.
@@ -1689,7 +1696,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       root.removeEventListener('scroll', read);
     };
     // `paging` renews the observer when a page read ends, so a sentinel still in reach asks for the next one.
-  }, [olderSentinel, history, paging]);
+  }, [olderSentinel, history, paging, offline]);
 
   async function answer(request: OpenDialog, value: Answer) {
     if (!api.current) throw new Error('会话已切换。');
@@ -1719,7 +1726,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   }
   const messages = useMemo(() => [...history.messages, ...live], [history.messages, live]);
   // A phone writes a message's time only ten minutes or more after the one before.
-  const quiet = phone ? quietTimes(messages) : undefined;
+  const quiet = useMemo(() => phone ? quietTimes(messages) : undefined, [phone, messages]);
   const pendingText = pending?.text;
   const pendingMessage = useMemo<Message>(() => ({ role: 'user', text: pendingText ?? '' }), [pendingText]);
   // A step's record knows its Harness from the run only.
@@ -1851,19 +1858,22 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     },
   }));
 
-  function renderMessage(message: Message, index: number, { switched, final }: MessageLook) {
+  // Kept while nothing the rows show changes: a key typed in the composer then renders none of the transcript.
+  const editable = forkAllowed && !record && !unavailable && !session.archived;
+  const forkable = editable && !workflow && Boolean(onFork);
+  const renderMessage = useCallback((message: Message, index: number, { switched, final }: MessageLook) => {
     const key = messageKey(message, index);
     const entryId = message.entryId;
-    const user = message.role === 'user' && entryId !== undefined && !record && !unavailable && !session.archived;
+    const user = message.role === 'user' && entryId !== undefined;
     const switchedTo = switched && message.model ? modelDisplay(catalogModels, { id: message.model, provider: message.provider }) : undefined;
     const row = { value: message, messageKey: key, sessionId: id, selected: turnTarget === key, onError: setError, actions: messageActions,
-      edit: user && forkAllowed ? editing === entryId ? 'editing' as const : 'ready' as const : undefined,
-      fork: user && forkAllowed && !workflow && onFork ? fork?.phase === 'submitting' && fork.entryId === entryId ? 'busy' as const : 'ready' as const : undefined };
+      edit: user && editable ? editing === entryId ? 'editing' as const : 'ready' as const : undefined,
+      fork: user && forkable ? fork?.phase === 'submitting' && fork.entryId === entryId ? 'busy' as const : 'ready' as const : undefined };
     const targetId = `${turnPrefix}-${key}`;
     if (ticketInputs && message.role === 'user') return <TicketInputRow key={key} {...row} targetId={targetId} members={members} />;
     return <MessageRow key={key} {...row} switchedName={switchedTo?.name} switchedTitle={switchedTo?.title}
       targetId={message.role === 'user' ? targetId : undefined} final={final} quietTime={quiet?.has(message)} />;
-  }
+  }, [catalogModels, editable, editing, fork, forkable, id, members, messageActions, quiet, ticketInputs, turnPrefix, turnTarget]);
 
   /** The sent message's state under it, with what can be done about it (pending-send.ts). */
   function pendingLine(sent: PendingSend) {
@@ -1883,13 +1893,14 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
    * A turn's head, pi-web's small line over a reply (no avatar, owner 2026-12-03): the harness and its model, 「pi/glm-5.3」;
    * while the turn's reply streams, its estimated tokens and rate beside them.
    */
-  function renderHead(model?: ModelRef, streaming = false) {
+  const renderHead = useCallback((model?: ModelRef, streaming = false) => {
     const shown = model && modelDisplay(catalogModels, model);
     return <div className="session-turn-head">
       <h2>{harness}{shown && <span className="session-model-name" title={shown.title}>/{shown.name}</span>}</h2>
       {streaming && <StreamRate reply={reply} activity={activity} />}
     </div>;
-  }
+  }, [activity, catalogModels, harness, reply]);
+  const locateCard = useCallback((key: string) => setReveal({ key }), []);
 
   /** A loaded turn's message goes to the thread's top; a turn not loaded is read back to first. */
   async function goToTurn({ key, entryId, message }: Turn) {
@@ -1944,7 +1955,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
 
   return { transport, session, location, label, ticketInputs, members, id, key, cached, history, readFailure, live, arrivals, reply, activity,
     waitingSince, replying, tools, status, loading, paging, ready, pending, paused, setDetail, backgroundAgents, openAgent,
-    reveal, setReveal, worktreeActions, setError, fileLinks, turnFailed, refreshing, distant, unseen, setOlderSentinel, api,
+    reveal, setReveal, locateCard, worktreeActions, setError, fileLinks, turnFailed, refreshing, distant, unseen, setOlderSentinel, api,
     thread, phone, turnPrefix, rail, trackTurn, seeking, positionKey, restoring, follow, scrolled, savePosition, followReply, runtimeModel,
     relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streamed, speaking, measureDistance,
     jumpToLatest, messages, pendingMessage, harness, working, turns, detailCard, shownDetail, messageLocks, renderMessage,

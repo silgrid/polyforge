@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/**, apps/desktop/src/shared/**, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/tab-drag.ts
+// carries: apps/desktop/src/renderer/**, apps/desktop/src/shared/**, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/session-panes.css, packages/ui/src/session/tab-drag.ts
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { goToSettings } from './settings-nav.ts';
@@ -21,6 +21,7 @@ async function expectNoPaneNav(page: Page) {
 
 async function split(pane: Locator, axis: '左右分屏' | '上下分屏') {
   await pane.locator('summary[aria-label="窗格布局"]').click();
+  await expect(pane.locator('xpath=..')).toHaveCSS('z-index', '1');
   await pane.getByRole('button', { name: axis, exact: true }).click();
 }
 

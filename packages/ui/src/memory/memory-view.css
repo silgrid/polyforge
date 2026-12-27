@@ -1,7 +1,6 @@
 .shell-rail-links .shell-memory-nav[aria-current] { color: var(--text); background: var(--nav-active); }
 .shell-conversations { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .shell-conversations[data-memory-open='true'] { visibility: hidden; }
-.shell-center:has(.memory-workspace) { position: relative; }
 
 .memory-workspace {
   position: absolute;

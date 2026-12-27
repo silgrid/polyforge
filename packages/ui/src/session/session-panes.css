@@ -10,7 +10,7 @@
 .pane-canvas { position: relative; }
 /* All panes are siblings so changing the split tree leaves existing SessionViews mounted. */
 .pane-placement { position: absolute; min-width: 0; min-height: 0; }
-.pane-placement:has(.pane-menu[open]) { z-index: 1; }
+.pane-placement:has(> .conversation-pane > .pane-tabbar > .pane-menu[open]) { z-index: 1; }
 .conversation-pane {
   display: grid;
   grid-template-rows: var(--shell-tabs-height) minmax(0, 1fr);

@@ -22,7 +22,7 @@
 .pf-settings[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
 .pf-settings::backdrop { background: var(--desktop-scrim); }
 /* No scrollbar-gutter on the root: a reserved gutter sits outside the backdrop and leaves a bright strip at the right edge. */
-html:has(.pf-settings[open]) { overflow: hidden; }
+html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
 /* :where keeps these resets below the shared dialog, button and field rules (desktop-surfaces.css). */
 .pf-settings *, .pf-settings *::before, .pf-settings *::after { box-sizing: border-box; }
 .pf-settings :where(h2, h3, h4, p, dl) { margin: 0; }

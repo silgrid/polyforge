@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { History, HistoryNotice, HistoryTool, Message } from '@polyforge/contract';
-import { HeardRows, historyBefore, joinEarlier, keepLoadedHistory, keepWake } from '@polyforge/ui/session/model';
+import { HeardRows, historyBefore, joinEarlier, keepLoadedHistory, keepWake, recentHistory } from '@polyforge/ui/session/model';
 
 const message = (entryId: string | undefined, text = entryId ?? 'live'): Message =>
   ({ role: 'user', text, ...(entryId === undefined ? {} : { entryId }) });
@@ -192,4 +192,25 @@ test('the turns follow the newest read, and an edit cuts them', { timeout: 10_00
   assert.deepEqual(historyBefore(shown, 'd').turns, turns('a', 'b', 'c'));
   assert.deepEqual(historyBefore({ ...shown, turns: turns('a', 'b', 'c') }, 'd').turns, turns('a', 'b', 'c'));
   assert.equal('turns' in historyBefore(history(['a', 'b']), 'b'), false);
+});
+
+test('a return to a session keeps its last turns, or those from the turn being read on', () => {
+  // 40 turns of 4 rows: a question, two calls and an answer.
+  const rows = Array.from({ length: 160 }, (_, n) => `r${n}`);
+  const whole: History = { ...history(rows, { toolIds: rows.filter((_, n) => n % 4 === 1 || n % 4 === 2) }),
+    messages: rows.flatMap((id, n) => n % 4 === 0 ? [message(id)] : n % 4 === 3 ? [{ ...message(id), role: 'assistant' as const }] : []) };
+  const latest = recentHistory(whole);
+  // The last 100 rows, from a question on; the rows before them are the next page.
+  assert.deepEqual([latest.entryIds[0], latest.entryIds.at(-1), latest.before, latest.hasMore], ['r60', 'r159', 'r60', true]);
+  assert.equal(latest.messages[0]!.entryId, 'r60');
+  assert.equal(latest.tools[0]!.entryId, 'r61');
+  // Read further up, an answer included: from its question on. Near the end, as at the end.
+  assert.equal(recentHistory(whole, 'r43').entryIds[0], 'r40');
+  // A question: what ends the turn before may stand over it.
+  assert.equal(recentHistory(whole, 'r40').entryIds[0], 'r36');
+  assert.equal(recentHistory(whole, 'r150').entryIds[0], 'r60');
+  // Nothing to leave out: the same object, its own cursor kept.
+  assert.equal(recentHistory(whole, 'r0'), whole);
+  const short = history(['a', 'b', 'c'], { hasMore: true, before: 'a' });
+  assert.equal(recentHistory(short), short);
 });

@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/mobile-shell.ts, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionPermissions.tsx, packages/ui/src/execution/TicketConversation.tsx, packages/ui/src/execution/run-pane.css, packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/messaging/team-messages.css, apps/desktop/src/renderer/app-shell.css, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt, apps/desktop/test/render-counts.ts
+// carries: packages/ui/src/kit/mobile-shell.ts, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionPermissions.tsx, packages/ui/src/execution/TicketConversation.tsx, packages/ui/src/execution/run-pane.css, packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/messaging/team-messages.css, apps/desktop/src/renderer/app-shell.css, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt, apps/desktop/test/render-counts.ts
 // The Android app's keyboard: the app says its final height once (the shim's onKeyboard, ShellPolicy.kt), and the page
 // slides its composer and messages there by itself, laid out once when it opens and once when it closes. The slide's
 // CSS transitions are paused here and set to chosen moments, so what is painted midway is read, not guessed. A page
@@ -143,6 +143,19 @@ test('a long session at its end: composer and messages slide up together and bac
   for (const at of [close.start, ...close.middle, close.after]) expect(at.under).toBeLessThanOrEqual(1);
   expect(close.after).toEqual(open.before);
   expect(await page.evaluate(() => window.__renderCounts.commits), 'React commits').toBe(0);
+});
+
+test('typing lays out none of a long session @phone-390-only', async ({ page }) => {
+  await page.addInitScript(installRenderHook);
+  await openSession(page, longHistory());
+  const box = page.getByLabel('消息', { exact: true });
+  await box.focus();
+  await page.waitForTimeout(500);
+  await page.evaluate(() => { Object.assign(window.__renderCounts, { commits: 0, transcripts: 0 }); });
+  await box.pressSequentially('abcdefghij');
+  await expect(box).toHaveValue('abcdefghij');
+  expect(await page.evaluate(() => window.__renderCounts.commits)).toBeGreaterThanOrEqual(10);
+  expect(await page.evaluate(() => window.__renderCounts.transcripts)).toBe(0);
 });
 
 test('left to run, the slide takes its 285 ms, never turns back and lays the list out once each way @phone-390-only', async ({ page }) => {
