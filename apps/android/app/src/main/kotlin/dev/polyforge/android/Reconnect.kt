@@ -108,13 +108,17 @@ class ConnectionWatch(private val now: () -> Long, val cfg: Config = Config()) {
             changedWhileAway = true
             gen++
             if (state is State.Failed) return emptyList() // the error state stays on the screen
-            val bar = state is State.Recovering
-            state = State.Idle
-            return if (bar) listOf(Action.Bar(false)) else emptyList()
+            val recovering = state as? State.Recovering
+            if (recovering?.pageBroken != true) state = State.Idle // a broken page still needs its reload
+            return if (recovering != null) listOf(Action.Bar(false)) else emptyList()
         }
         if (!active || !changedWhileAway) return emptyList()
         changedWhileAway = false
         if (state is State.Failed) return probeFailed(0)
+        if ((state as? State.Recovering)?.pageBroken == true) {
+            state = State.Recovering(0, pageBroken = true, noNetwork = false)
+            return listOf(Action.Bar(true), Action.Probe(++gen, cfg.recoveryProbeMs, 0, waitNode = true))
+        }
         note("foreground after network events in the background → check")
         state = State.Settling(now(), setOf("while away"))
         return listOf(Action.Settle(cfg.debounceMs))
@@ -243,7 +247,13 @@ class ConnectionWatch(private val now: () -> Long, val cfg: Config = Config()) {
     }
 
     /**
-     * The page's main frame failed with a network error (no HTTP answer). A page that already got one automatic reload
+     * Whether a failed main frame is the watch's to bring back (pageFailed), not an error to show: no answer from the
+     * host (`httpStatus` 0), or, after the watch's own reload, a proxy in front of it saying it is not up yet.
+     */
+    fun recovers(httpStatus: Int, tls: Boolean) = active && !tls && (httpStatus == 0 || httpStatus in 502..504 && autoReloads > 0)
+
+    /**
+     * The page's main frame failed and `recovers` says it is the watch's. A page that already got one automatic reload
      * and failed again shows the error at once; otherwise recovery runs and reloads once a probe succeeds.
      */
     fun pageFailed(detail: String): List<Action> {

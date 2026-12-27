@@ -312,4 +312,54 @@ class ReconnectTest {
         assertNull(BackgroundPolicy.closeAfterMs(10, keepAlive = true, debugOverrideSec = 15))
         assertEquals("1 小时", BackgroundPolicy.minutesText(60))
     }
+
+    /** Back in the foreground (`actions`): one probe, and once it answers the broken page is reloaded. */
+    private fun assertReloadsOnReturn(actions: List<Action>) {
+        val a = if (actions.any { it is Action.Settle }) w.settled(wifi) else actions
+        assertTrue("$a", w.probed(probes(a).single().gen, true, "").any { it is Action.Reload })
+    }
+
+    @Test fun aBrokenPageLeftWhileRecoveringIsReloadedOnReturn() {
+        watching()
+        w.pageFailed("net::ERR_CONNECTION_RESET")
+        assertEquals(listOf(Action.Bar(false)), w.setForeground(false))
+        val back = w.setForeground(true)
+        assertTrue("$back", back.contains(Action.Bar(true)))
+        assertReloadsOnReturn(back)
+    }
+
+    @Test fun aPageThatFailsInTheBackgroundIsReloadedOnReturn() {
+        watching()
+        w.setForeground(false)
+        w.network("blocked", wifi)
+        w.pageFailed("net::ERR_NETWORK_ACCESS_DENIED")
+        assertReloadsOnReturn(w.setForeground(true))
+    }
+
+    @Test fun aBrokenPageIsReloadedAfterTheNodeRestarted() {
+        watching()
+        w.pageFailed("net::ERR_CONNECTION_RESET")
+        w.setForeground(false); w.setForeground(true)
+        assertReloadsOnReturn(w.nodeRestarted())
+    }
+
+    /** The machine is back and its proxy answers for a host that is not up yet: 502 until it is. */
+    @Test fun aGatewayErrorAfterTheAutomaticReloadGoesOnTrying() {
+        watching()
+        assertFalse("a first open that meets one shows it", w.recovers(502, tls = false))
+        assertTrue(w.recovers(0, tls = false))
+        assertFalse(w.recovers(0, tls = true))
+        var a = w.pageFailed("net::ERR_CONNECTION_REFUSED")
+        repeat(2) {
+            a = w.probed(probes(a).single().gen, true, "")
+            assertTrue("$a", a.any { it is Action.Reload })
+            assertTrue(w.recovers(502, tls = false))
+            a = w.pageFailed("HTTP 502")
+            assertTrue("$a", a.any { it is Action.Error })
+        }
+        assertFalse("the host's own answer is shown", w.recovers(403, tls = false))
+        w.probed(probes(a).single().gen, true, "")
+        w.pageLoaded()
+        assertFalse(w.recovers(502, tls = false))
+    }
 }

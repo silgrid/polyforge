@@ -494,7 +494,10 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
             }
             is ConnectionWatch.Action.CloseTunnels -> TsNode.closeTunnels(a.why)
             is ConnectionWatch.Action.Bar -> { barFromWatch = a.show; bar() }
-            is ConnectionWatch.Action.Error -> showError(a.message, "连不上主机")
+            is ConnectionWatch.Action.Error -> {
+                showError(a.message, "连不上主机")
+                if (!opening.pageReady) run(watch.pageFailed("it had not started"))
+            }
             ConnectionWatch.Action.HideError -> m.webError = null
             is ConnectionWatch.Action.Reload -> shell?.reload(a.why)
         }
@@ -689,7 +692,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         if (!opening.failed(shell?.hostId, watching = m.screen == Screen.Web)) { shell?.stopLoading(); return }
         val origin = m.webHost?.origin
         // A network error on a tailnet page: the watch recovers (probe, then one reload) before any error shows.
-        if (httpStatus == 0 && !tls && watch.active) { run(watch.pageFailed(message)); return }
+        if (watch.recovers(httpStatus, tls)) { run(watch.pageFailed(message)); return }
         showError(if (httpStatus == 403 && origin != null && EmbeddedTs.carries(origin)) Tailnet.d2Hint(message, EmbeddedTs.loginName()) else message)
     }
 
