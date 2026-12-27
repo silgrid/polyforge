@@ -67,6 +67,7 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
     {detail.loading && !header ? <p className="wf-muted" role="status">正在读取工作流…</p>
       : error || !header ? <div className="wf-detail-error" role="alert">
         <ErrorDetail>{error || '无法读取工作流。'}</ErrorDetail>
+        {entry.error && !builtin && !readOnly && <p className="wf-muted">点「编辑」，改好后点「保存」，就能恢复。</p>}
         <div className="wf-detail-actions"><Button onClick={onRetry}>重试读取</Button></div>
       </div>
       : <>

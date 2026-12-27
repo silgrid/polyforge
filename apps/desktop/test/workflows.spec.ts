@@ -8,10 +8,10 @@ const home = '/workspace/polyforge';
 type Json = Record<string, unknown>;
 const phoneAgent = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36';
 
-type FakeLane = { id?: string; name: string; builtin: boolean; versionLabel: string; hash: string; header: any; files: Record<string, string>; pending?: boolean };
+type FakeLane = { id?: string; name: string; builtin: boolean; versionLabel: string; hash: string; header: any; files: Record<string, string>; pending?: boolean; error?: string };
 type FakeCopy = { id: string; kind: 'new' | 'edit' | 'clone'; baseHash: string; lastSavedName?: string; createdAt: string;
   files: Record<string, string>; hash: string; headerHint?: any; name?: string; summary?: string; errors?: string[] };
-type FakeOptions = { noLanes?: boolean; workspaces?: Json[] | 'unreadable'; defaultModels?: string[]; buildModels?: string[]; bareLane?: boolean; noneAcceptanceLane?: boolean;
+type FakeOptions = { noLanes?: boolean; workspaces?: Json[] | 'unreadable'; defaultModels?: string[]; buildModels?: string[]; bareLane?: boolean; noneAcceptanceLane?: boolean; brokenLanes?: boolean;
   removeConflictOnce?: boolean;
   writeConflictTimes?: number; writeBusyTimes?: number; discardPendingOnce?: boolean; saveConflictOnce?: boolean;
   copies?: Json[]; versions?: Record<string, Json[]>; versionContent?: Record<string, Json>; pendingLane?: boolean;
@@ -49,7 +49,12 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
     if (options.noneAcceptanceLane) lanes.set('no-acceptance', { name: 'no-acceptance', builtin: false, versionLabel: '1', hash: `sha256:${'e'.repeat(64)}`,
       header: { format: 1, lane: 'no-acceptance', summary: '无需验收', acceptance: 'none', steps: teamSteps }, files: filesFor(teamSteps) });
   }
-  const entryOf = (lane: FakeLane) => ({ name: lane.name, source: lane.builtin ? 'factory' : 'workspace', version: lane.builtin ? 1 : 0,
+  if (options.brokenLanes) for (const [name, builtin] of [['handmade', false], ['shipped', true]] as const) {
+    lanes.set(name, { ...seedLane(name, builtin, '', teamSteps, '', 'f'), error: 'LANE.md 格式错误：需要 format: 1',
+      files: { ...filesFor(teamSteps), 'LANE.md': `---\nlane: ${name}\nsummary: 手工放的流程\n---\n正文\n` } });
+  }
+  const entryOf = (lane: FakeLane) => lane.error ? { name: lane.name, source: lane.builtin ? 'factory' : 'workspace', version: lane.builtin ? 1 : 0,
+    builtin: lane.builtin, readonly: lane.builtin, error: lane.error } : ({ name: lane.name, source: lane.builtin ? 'factory' : 'workspace', version: lane.builtin ? 1 : 0,
     hash: lane.hash, builtin: lane.builtin, readonly: lane.builtin, versionLabel: lane.versionLabel, header: lane.header,
     ...(lane.id ? { id: lane.id } : {}), ...(lane.pending ? { pending: true } : {}) });
   const readOf = (lane: FakeLane) => ({ files: lane.files, header: lane.header,
@@ -131,6 +136,7 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
     if (pathname === '/api/lanes') return send({ lanes: [...lanes.values()].map(entryOf) });
     if (pathname === '/api/lanes/read') {
       const lane = lanes.get(searchParams.get('name') ?? '');
+      if (lane?.error) return send({ error: lane.error, code: 'lane-invalid' }, 422);
       return lane ? send(readOf(lane)) : send({ error: 'lane not found' }, 404);
     }
     if (pathname === '/api/lanes/copies' && method === 'GET') {
@@ -145,7 +151,7 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
         const existing = [...copies.values()].find(copy => copy.kind === 'edit' && (copy.lastSavedName === sourceName || (lane.id !== undefined && copy.id === lane.id)));
         if (existing) return send(copyView(existing));
         const id = lane.id && !copies.has(lane.id) ? lane.id : `wf_${(++copySerial).toString(16).padStart(16, '0')}`;
-        const files = { ...lane.files, 'LANE.md': laneMd(sourceName, lane.header.summary, lane.files['LANE.md']) };
+        const files = lane.error ? { ...lane.files } : { ...lane.files, 'LANE.md': laneMd(sourceName, lane.header.summary, lane.files['LANE.md']) };
         const hash = hashFiles(files);
         const copy: FakeCopy = { id, kind: 'edit', baseHash: hash,
           lastSavedName: sourceName, createdAt: new Date().toISOString(), files, hash, headerHint: lane.header };
@@ -658,6 +664,12 @@ test.describe('on a phone, workflows are read-only single column with back', () 
     expect(await page.evaluate(() => (window as unknown as { __wfEnsureCalls: unknown[] }).__wfEnsureCalls)).toEqual([]);
     expect(bodies.filter(item => item.path.startsWith('/api/lanes/copies'))).toEqual([]);
   });
+  test('a broken workflow does not offer the repair a phone cannot make', async ({ page }) => {
+    await fakeHost(page, { brokenLanes: true }); await page.goto(url);
+    await list(page).getByRole('button', { name: /^handmade/ }).click();
+    await expect(detail(page).getByRole('alert').first()).toContainText('LANE.md 格式错误', { timeout: 20_000 });
+    await expect(detail(page).getByText('就能恢复')).toHaveCount(0);
+  });
   test('the workflow rules wrap inside the page without overflowing', async ({ page }) => {
     await fakeHost(page); await page.goto(url);
     await list(page).getByRole('button', { name: /^develop/ }).click();
@@ -793,6 +805,28 @@ test('a broken header still shows its error and the raw LANE.md', async ({ page 
   await expect(editor(page).getByRole('alert').first()).toContainText('LANE.md 格式错误：lane');
   await expect(editor(page).getByRole('textbox', { name: 'LANE.md 原文' })).toHaveValue(/summary: 坏/);
   await expect(editor(page).getByText(noStepsHint)).toHaveCount(0);
+});
+
+const repairHint = '点「编辑」，改好后点「保存」，就能恢复。';
+test('a broken workflow says how to repair it', async ({ page }, info) => {
+  await fakeHost(page, { brokenLanes: true }); await page.goto(url);
+  await list(page).getByRole('button', { name: /^shipped/ }).click();
+  await expect(detailPane(page).getByRole('alert').first()).toContainText('LANE.md 格式错误', wait);
+  await expect(detailPane(page).getByText(repairHint)).toHaveCount(0);
+  await list(page).getByRole('button', { name: /^handmade/ }).click();
+  await expect(detailPane(page).getByRole('alert').first()).toContainText('LANE.md 格式错误', wait);
+  await expect(detailPane(page).getByText(repairHint)).toBeVisible(wait);
+  await page.screenshot({ path: `${process.env.WF_SCREENSHOT_DIR ?? info.outputDir}/workflow-broken-1440.png` });
+  await detailPane(page).getByRole('button', { name: '编辑', exact: true }).click();
+  const raw = editor(page).getByRole('textbox', { name: 'LANE.md 原文' });
+  await expect(raw).toHaveValue(/summary: 手工放的流程/, wait);
+  await raw.fill('---\nformat: 1\nlane: handmade\nsummary: 手工放的流程\nsteps:\n  - id: work\n    run: tool:sync\n---\n正文\n');
+  await editor(page).getByRole('button', { name: '保存', exact: true }).click(wait);
+  await expect(page.getByRole('dialog')).toContainText('正式版本现在打不开', wait);
+  await page.getByRole('dialog').getByRole('button', { name: '确认保存' }).click(wait);
+  await expect(editor(page)).toHaveCount(0, wait);
+  await expect(detailPane(page).getByRole('img', { name: '主路径与返工' })).toBeVisible(wait);
+  await expect(detailPane(page).getByText(repairHint)).toHaveCount(0);
 });
 
 test('clearing the summary is refused at 保存 with its reason', async ({ page }) => {
