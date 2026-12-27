@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import type { LaneStep } from '@polyforge/contract';
-import { completeRun, wrapsUp, type LedgerEntry, type Run } from '../../src/index.ts';
+import { completeRun, laneStats, wrapsUp, type LedgerEntry, type Run, type RunSummary } from '../../src/index.ts';
 
 test('only a declared close-out session needs the hub before the done decision', () => {
   const review: LaneStep = { id: 'review', run: 'session', back: ['fix'] };
@@ -78,4 +78,38 @@ test('run summaries bucket review, fixup and verification rounds by the declared
   assert.deepEqual(summary.review.fixup, { runs: 1, done: 1 });
   assert.deepEqual(summary.verification.rounds.map(row => [row.round, row.status]), [[5, 'fail']]);
   assert.equal(summary.verification.first_red, true);
+});
+
+test('a ticket parked and then finished is one run in the statistics', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'completion-'));
+  t.after(() => rmSync(root, { recursive: true }));
+  const wi = 'W1';
+  mkdirSync(join(root, wi));
+  const lane = { project: 'alpha', header: { lane: 'demo', steps: [{ id: 'build', run: 'session' }] },
+    lane_pin: { source: 'factory', name: 'demo', version: 1, hash: 'sha256:abc' } };
+  const run = { wi, lane } as unknown as Run;
+  const ledger: LedgerEntry[] = [
+    { seq: 1, at: '2026-12-08T10:00:00Z', change: { kind: 'run.opened', lane, settings: {} } },
+    { seq: 2, at: '2026-12-08T10:01:00Z', change: { kind: 'decision', action: 'park', why: 'env: no key' } },
+  ];
+  const written: RunSummary[] = [];
+  const claimed = ['2026-12-08T10:00:00Z', '2026-12-08T11:00:00Z'];
+  const client = {
+    async workItemNotes() { return { notes: [] }; },
+    async getWorkItemRaw() { return JSON.stringify({ slug: 'alpha#1', project: 'alpha', session_started_at: claimed[written.length] }); },
+    async writeRunSummary(_wi: string, summary: RunSummary) { written.push(summary); },
+  } as unknown as Parameters<typeof completeRun>[0];
+  // Each claim writes the capsule's identity again.
+  const claim = (id: string, at: string) => writeFileSync(join(root, wi, 'capsule.json'), JSON.stringify({ capsule_id: id, created_at: at }));
+  claim('c1', claimed[0]);
+  await completeRun(client, 'm1', root, run, ledger, { status: 'parked', reason: 'parked:env: no key', reason_kind: 'parked' });
+  claim('c2', claimed[1]);
+  ledger.push({ seq: 3, at: claimed[1], change: { kind: 'run.resumed' } }, { seq: 4, at: '2026-12-08T11:05:00Z', change: { kind: 'decision', action: 'done', why: 'complete' } });
+  await completeRun(client, 'm1', root, run, ledger);
+  assert.deepEqual(written.map(s => s.outcome.status), ['parked', 'done']);
+  assert.equal(written[0].capsule.id, written[1].capsule.id);
+  const { overall } = laneStats(written);
+  assert.equal(overall.tickets, 1);
+  assert.deepEqual(overall.final, { done: 1, parked: 0, failed: 0 });
+  assert.equal(overall.parked.tickets, 1);
 });

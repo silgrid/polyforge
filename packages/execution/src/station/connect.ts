@@ -333,6 +333,10 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   }
   /** Nothing waits for it, and no close fails with it: the next start takes what is left. */
   const dropClones = (wi: string) => void dropRepos(capsuleDir(root, wi), log).catch(error => log(`${wi}: repos/ not removed: ${errorText(error)}`));
+  /** Statistics: a summary that cannot be written holds back no stop. */
+  const summarizeStop = (run: Run, status: 'parked' | 'failed', reason: string) => completeRun(client, machine, root, run, guard.ledger(run.wi),
+    { status, reason: reason.slice(0, 1000), reason_kind: status === 'parked' ? 'parked' : 'other' })
+    .catch(error => log(`Run summary of ${run.wi}: ${errorText(error)}`));
   async function progress(run: Run, draftReason?: string) {
     const id = claims.sessionID(run.wi);
     if (!id) {
@@ -357,6 +361,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       if (!clean && !c.plan().projects().includes(run.lane.project)) {
         await client.sessionEnd(run.wi, { session_id: id, status: 'parked', note: unmapped(run.lane.project) });
       } else if (note && !(await mailbox.questions({ hub, project: run.lane.project }, run.wi)).length) {
+        await summarizeStop(run, 'parked', note);
         await client.sessionEnd(run.wi, { session_id: id, status: 'parked', note });
         claims.forget(run.wi);
       } else {
@@ -372,6 +377,9 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
         if (status === 'done') {
           await client.sessionEnd(run.wi, { session_id: id, status: 'wrapping' });
           await completeRun(client, machine, root, run, guard.ledger(run.wi));
+        } else {
+          const last = guard.ledger(run.wi).at(-1)!.change;
+          await summarizeStop(run, 'failed', last.kind === 'decision' ? last.why : '');
         }
         await client.sessionEnd(run.wi, { session_id: id, status, clean_pause: false });
         await claims.forget(run.wi);

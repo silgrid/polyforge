@@ -108,7 +108,11 @@ function wakeQueue(options: QueueOptions) {
       for (const answer of answers) consumeOwnerAnswer(root, answer.wi, answer.id);
     } catch (error) {
       onError(error);
-      for (const [key, event] of batch) if (!pending.has(key)) wake(key, event, retryDelayMs);
+      // An event of the failed turn waits with it.
+      clearTimeout(window);
+      window = undefined;
+      due = false;
+      for (const [key, event] of batch) wake(key, pending.get(key) ?? event, retryDelayMs);
     } finally {
       busy = false;
       void drain();

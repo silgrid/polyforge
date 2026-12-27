@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createBus } from '@polyforge/events';
 import { TokenRegistry } from '@polyforge/identity';
-import { Slots, connect } from '../../src/index.ts';
+import { Slots, connect, type RunSummary } from '../../src/index.ts';
 import { inboxLoop } from '../../src/station/watch.ts';
 
 const T = { timeout: 30_000 };
@@ -156,7 +156,8 @@ async function until(done: () => boolean, what: string) {
 /** Opens tickets that each have one pushed repository clone, over a hub that can refuse to close them. */
 async function closing(t: TestContext) {
   const closes: string[] = [];
-  const hub = { refuse: false, atDone: () => {} };
+  const summaries: RunSummary[] = [];
+  const hub = { refuse: false, refuseSummary: false, atDone: () => {} };
   const { root, connection, logs, ticket } = await connected(t, {
     getWorkItem: async (wi: string) => ({ id: wi, project: 'demo', status: 'running' }),
     getWorkItemRaw: async (wi: string) => Buffer.from(JSON.stringify({ id: wi, project: 'demo', slug: wi })),
@@ -167,7 +168,10 @@ async function closing(t: TestContext) {
     },
     async sessionVerify() { return { matches: true, status: 'running', clean_pause: false }; },
     async workItemNotes() { return { notes: [] }; },
-    async writeRunSummary() {},
+    async writeRunSummary(_wi: string, summary: RunSummary) {
+      if (hub.refuseSummary) throw Error('no summaries today');
+      summaries.push(summary);
+    },
     async searchMemories() { return '{"items":[]}'; },
     async writeAttrs() {},
     async listWorkItems() { return []; },
@@ -193,8 +197,9 @@ async function closing(t: TestContext) {
       header: { lane: 'lane', steps: [{ id: 'build', run: 'session', brief: 'build.md' }] } } as never, {});
     return { wi, capsule, repo, repos: join(capsule, 'repos') };
   }
-  const end = (wi: string, action: 'done' | 'fail') => connection.guard.apply(wi, { kind: 'decision', action, why: 'why' }, connection.guard.get(wi));
-  return { connection, written, closes, hub, git, open, end };
+  const end = (wi: string, action: 'done' | 'fail' | 'park', why = 'why') =>
+    connection.guard.apply(wi, { kind: 'decision', action, why }, connection.guard.get(wi));
+  return { connection, written, logs, closes, summaries, hub, git, open, end };
 }
 
 test("a done ticket's repositories go once AIHub has closed it", T, async t => {
@@ -245,4 +250,31 @@ test('a failed removal neither fails the close nor the start', T, async t => {
   await rm(join(repos, '.app.removed'), { recursive: true });
   await connection.recover();
   await until(() => !existsSync(repos), 'the next start did not remove them');
+});
+
+test('a parked and a failed ticket each leave a run summary with their reason', T, async t => {
+  const { closes, summaries, open, end } = await closing(t);
+  await open('wi1');
+  await open('wi2');
+  await end('wi1', 'park', 'env: the test key is missing');
+  await end('wi2', 'fail', 'the plan does not hold');
+  assert.deepEqual(closes, ['wi1 parked', 'wi2 failed']);
+  assert.deepEqual(summaries.map(s => [s.work_item.id, s.outcome]), [
+    ['wi1', { status: 'parked', reason: 'parked:env: the test key is missing', reason_kind: 'parked' }],
+    ['wi2', { status: 'failed', reason: 'the plan does not hold', reason_kind: 'other' }],
+  ]);
+});
+
+test('a summary that cannot be written holds back no stop', T, async t => {
+  const { connection, closes, logs, hub, open, end } = await closing(t);
+  hub.refuseSummary = true;
+  await open('wi1');
+  await open('wi2');
+  await end('wi1', 'park', 'env: the test key is missing');
+  await end('wi2', 'fail');
+  assert.deepEqual(closes, ['wi1 parked', 'wi2 failed']);
+  for (const wi of ['wi1', 'wi2']) {
+    assert.equal(connection.claims.sessionID(wi), undefined);
+    assert.ok(logs.includes(`Run summary of ${wi}: no summaries today`), wi);
+  }
 });
