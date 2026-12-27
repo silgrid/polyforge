@@ -11,7 +11,7 @@ import './lazy-styles.ts?of=@polyforge/ui/files';
 import { fileEdits } from '@polyforge/ui/files/model';
 import { registerRefreshParticipant } from './refresh-check.ts';
 import { latestRead } from './latest-read.ts';
-import { PrepDecision, ReleaseDecision, RunPane, runAsks, type RunTicketButler } from '@polyforge/ui/execution';
+import { PrepDecision, ReleaseDecision, RunPane, runAsks, type RenderStep, type RunTicketButler } from '@polyforge/ui/execution';
 import { availableLanes, projectSettings } from './lanes.ts';
 import { candidateLabel, stepLabel, WorkStatus } from '@polyforge/ui';
 import { useDispatchModels, useDispatchModelsOf, useJobRunSettings, WorkExecution } from './pages/work-execution.tsx';
@@ -198,8 +198,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const roundTaking = useRoundTaking(state);
   const chatAsking = useChatAsking(state);
   // Step sessions are left out of the session list: the run views open them by id in the panel's record mode.
-  const renderStep = (session: string) => connection
-    ? <SessionPanel transport={transport} connection={connection} sessionId={session} record label="步骤记录" showLocation={false} ticketInputs />
+  const renderStep: RenderStep = (session, goTo) => connection
+    ? <SessionPanel transport={transport} connection={connection} sessionId={session} record label="步骤记录" showLocation={false} ticketInputs goTo={goTo} />
     : null;
   // 「管理主机」窗口：主机列表行的 ⋯，或向导完成/失败页移交的会话。有保存 SSH target 的原生远程行用它；
   // 本机行、Docker 行和没有 target 的行仍去设置里各自的主机页（target 只在原生 SSH 安装/连接流程里保存）。

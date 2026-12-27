@@ -4,7 +4,7 @@ export * from '../SessionRows.tsx';
 export * from '../SessionSender.tsx';
 export * from '../SessionTools.tsx';
 export * from '../SessionView.tsx';
-export { emptyComposer, forkUnknownText, toggleReference, type ComposerState, type ForkAttempt, type ToolEnd } from '../useSessionPane.tsx';
+export { emptyComposer, forkUnknownText, toggleReference, type ComposerState, type ForkAttempt, type GoTo, type ToolEnd } from '../useSessionPane.tsx';
 export { unsentSteering } from '../SessionRunningDetail.tsx';
 export { SessionPickPopover } from '../SessionPickPopover.tsx';
 export { SessionPopover, type SessionPopoverProps } from '../SessionPopover.tsx';

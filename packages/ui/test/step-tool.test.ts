@@ -10,13 +10,12 @@ const ledger = (...changes: LedgerEntry['change'][]): LedgerEntry[] => changes.m
 const lines = (tool: 'sync' | 'publish' | 'merge', repo: object) =>
   toolLines({ kind: 'tool.done', tool, result: { status: 'x', repos: [{ name: 'app', head: '8c07d5e1111', base: 'b', ...repo }] } });
 
-test('a program step reads its own last run of the ledger, and how often it ran', () => {
+test('a program step reads its own last run of the ledger, undefined while that one runs', () => {
   const rows = ledger({ kind: 'tool.started', tool: 'sync', step: 'sync' }, { kind: 'tool.done', tool: 'sync', cause: 'station_restart' },
     { kind: 'tool.started', tool: 'publish', step: 'publish' }, { kind: 'tool.done', tool: 'publish', result: { status: 'published', repos: [] } },
     { kind: 'tool.started', tool: 'sync', step: 'sync' });
-  assert.deepEqual(stepTool(rows, 'sync'), { rounds: 2 });
-  assert.deepEqual([stepTool(rows, 'publish').rounds, stepTool(rows, 'publish').done?.tool, stepTool(rows, 'merge')], [1, 'publish', { rounds: 0 }]);
-  assert.equal(stepTool(rows.slice(0, 2), 'sync').done?.cause, 'station_restart');
+  assert.deepEqual([stepTool(rows, 'sync'), stepTool(rows, 'publish')?.tool, stepTool(rows, 'merge')], [undefined, 'publish', undefined]);
+  assert.equal(stepTool(rows.slice(0, 2), 'sync')?.cause, 'station_restart');
 });
 
 test('the recorded result reads in words, a line for each repository', () => {

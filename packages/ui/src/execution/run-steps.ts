@@ -11,7 +11,8 @@ export type RunStepsInput = {
   readAt?: number;
 };
 export type RunStepState = 'pending' | 'running' | 'done' | 'skipped' | 'stopped';
-export type RunStepSession = { session: string; at: string; round: number; model?: string };
+/** `round`: which start of the step it is; `turn`: the run's turn that gave it. */
+export type RunStepSession = { session: string; at: string; round: number; turn: number; model?: string };
 export type RunDecisionView = {
   seq: number; at: string; action: Decision['action']; target?: string; why: string;
   evidence?: string[]; perOwner?: string; from?: string; to?: string;
@@ -75,11 +76,11 @@ export function runSteps({ header, ledger, now, skip = [], woken = {}, quota = {
   const states = new Map<string, StepState>();
   const stateOf = (id: string): StepState => {
     let state = states.get(id);
-    if (!state) { state = { round: 1, reworks: 0, sessions: [], decisions: [] }; states.set(id, state); }
+    if (!state) { state = { round: 0, reworks: 0, sessions: [], decisions: [] }; states.set(id, state); }
     return state;
   };
   let run: Run | undefined, open: string | undefined;
-  const whole: RunDecisionView[] = [];
+  const whole: RunDecisionView[] = [], roundOf = turnRounds(ledger);
   for (const entry of ledger) {
     const previous = run;
     run = project('', previous, entry);
@@ -87,8 +88,9 @@ export function runSteps({ header, ledger, now, skip = [], woken = {}, quota = {
     if (change.kind === 'step.started' || change.kind === 'tool.started') {
       const step = run.step, state = stateOf(step);
       const model = change.kind === 'step.started' ? change.model : undefined;
+      state.round = roundOf(step, run.round)!;
       state.attempt = { startedAt: at, startMs: ms, open: true, ...(model === undefined ? {} : { model }) };
-      if (change.kind === 'step.started') state.sessions.push({ session: change.session, at, round: state.round, ...(model === undefined ? {} : { model }) });
+      if (change.kind === 'step.started') state.sessions.push({ session: change.session, at, round: state.round, turn: run.round, ...(model === undefined ? {} : { model }) });
       open = step;
     } else if (change.kind === 'step.ended' || change.kind === 'step.handed_off'
       || change.kind === 'step.overtime' || change.kind === 'tool.done') {
@@ -110,7 +112,7 @@ export function runSteps({ header, ledger, now, skip = [], woken = {}, quota = {
         const target = change.target!;
         stateOf(target).reworks++;
         const index = header.steps.findIndex(step => step.id === target);
-        if (index >= 0) for (const step of header.steps.slice(index)) { const state = stateOf(step.id); if (state.attempt) state.round++; delete state.attempt; }
+        if (index >= 0) for (const step of header.steps.slice(index)) delete stateOf(step.id).attempt;
       }
     }
   }
@@ -130,7 +132,7 @@ export function runSteps({ header, ledger, now, skip = [], woken = {}, quota = {
     const model = shown?.model ?? attempt?.model;
     const durationMs = attempt ? Math.max(0, (attempt.open ? (quotaUntil ? readAt : now) - (held?.heldMs ?? 0) : attempt.endedMs ?? attempt.startMs) - attempt.startMs) : undefined;
     return {
-      id: step.id, state: status, skipped: status === 'skipped', round: state.round, reworks: state.reworks,
+      id: step.id, state: status, skipped: status === 'skipped', round: attempt ? state.round : state.round + 1, reworks: state.reworks,
       ...(attempt ? { startedAt: attempt.startedAt } : {}),
       ...(durationMs === undefined ? {} : { durationMs }),
       ...(model === undefined ? {} : { model }),

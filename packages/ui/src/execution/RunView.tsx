@@ -5,7 +5,7 @@ import type { LaneHeader, RunMembers, Session, Transport } from '@polyforge/cont
 import type { LedgerEntry, Run } from '@polyforge/execution/model';
 import { clockMinute, dateMinute, formatDuration, useNow } from '@polyforge/ui/kit/browser';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
-import { SessionPopover, TicketWordsContext, type TicketWords } from '@polyforge/ui/session/pane';
+import { SessionPopover, TicketWordsContext, type GoTo, type TicketWords } from '@polyforge/ui/session/pane';
 import { ButlerAsk, type WorkLabels } from './ButlerAsk.tsx';
 import { RetryButton } from './RetryButton.tsx';
 import { butlerStateLabels, readRunSummary, restartButler, type ButlerPending, type RunSummary } from './butler-client.ts';
@@ -37,6 +37,8 @@ export type RunTicketButler = {
   /** The ticket's running butler was opened: what its last opened session's composer holds goes to this one's. */
   onOpened?: (ticket: string, session: string) => void;
 };
+/** Shows a step's session, read-only. */
+export type RenderStep = (session: string, goTo?: GoTo) => ReactNode;
 export type RunViewProps = {
   snapshot?: RunSnapshot;
   hub: string;
@@ -47,7 +49,7 @@ export type RunViewProps = {
   labels: WorkLabels;
   catalogs?: SettingsHarnessCatalogs;
   phone?: boolean;
-  renderStep: (session: string) => ReactNode;
+  renderStep: RenderStep;
   /** The owner's unanswered questions of this ticket, asked here whatever state it is in. */
   asks?: readonly ButlerPending[];
   /** The owner answered: the questions and the cards are read again. */
@@ -131,8 +133,16 @@ function modelName(step: RunStepView, labels: WorkLabels, catalogs?: SettingsHar
   return step.model ? labels.candidateLabel(step.model, catalogs) : '模型未知';
 }
 
-function StepSessionPopover({ title, label, session, renderStep, place, className, content }: {
-  title: string; label: string; session: string; renderStep: (session: string) => ReactNode;
+/** Where a session opened, for as long as it is open: a round that starts meanwhile does not move its reader. */
+function OpenedAt({ turn, render }: { turn?: number | null; render: (goTo?: GoTo) => ReactNode }) {
+  const [goTo] = useState(() => turn === undefined ? undefined : turn === null ? {} : { turn });
+  return render(goTo);
+}
+
+function StepSessionPopover({ title, label, session, turn, renderStep, place, className, content }: {
+  title: string; label: string; session: string; renderStep: RenderStep;
+  /** Opens at the start of this turn's round; null: at the latest. Without it, where the session was last read. */
+  turn?: number | null;
   place: (box: HTMLElement) => void; className: string; content: ReactNode;
 }) {
   return <SessionPopover label={label} buttonClassName={className} buttonContent={content}
@@ -143,7 +153,7 @@ function StepSessionPopover({ title, label, session, renderStep, place, classNam
         <button type="button" className="run-step-popover-close" aria-label="关闭步骤会话"
           onClick={() => { close(); focusToggle(); }}>✕</button>
       </header>
-      <div className="run-step-popover-body">{renderStep(session)}</div>
+      <div className="run-step-popover-body"><OpenedAt turn={turn} render={goTo => renderStep(session, goTo)} /></div>
     </>}
   </SessionPopover>;
 }
@@ -197,7 +207,7 @@ function StepStrip({ view, labels, selectedId, waitingId, onSelect }: {
 
 function StepCard({ step, sessionStep, labels, catalogs, place, renderStep, settings }: {
   step: RunStepView; sessionStep: boolean; labels: WorkLabels; catalogs?: SettingsHarnessCatalogs;
-  place: (box: HTMLElement) => void; renderStep: (session: string) => ReactNode; settings?: ReactNode;
+  place: (box: HTMLElement) => void; renderStep: RenderStep; settings?: ReactNode;
 }) {
   const label = labels.stepLabel(step.id);
   const budgetMs = step.budgetMs;
@@ -245,8 +255,8 @@ function StepCard({ step, sessionStep, labels, catalogs, place, renderStep, sett
         {step.sessions.map((item, index) => {
           const sessionLabel = `第 ${index + 1} 次 · ${dateMinute(item.at)}`;
           return <StepSessionPopover key={`${item.session}:${index}`} title={`${label} · 第 ${item.round} 轮`}
-            label={sessionLabel} session={item.session} renderStep={renderStep} place={place}
-            className="shell-button run-session-button" content={sessionLabel} />;
+            label={sessionLabel} session={item.session} turn={index + 1 < step.sessions.length ? item.turn : null}
+            renderStep={renderStep} place={place} className="shell-button run-session-button" content={sessionLabel} />;
         })}
       </div>
     </details>}
@@ -255,7 +265,7 @@ function StepCard({ step, sessionStep, labels, catalogs, place, renderStep, sett
 
 function RunningStepRow({ step, labels, catalogs, renderStep, place }: {
   step: RunStepView; labels: WorkLabels; catalogs?: SettingsHarnessCatalogs;
-  renderStep: (session: string) => ReactNode; place: (box: HTMLElement) => void;
+  renderStep: RenderStep; place: (box: HTMLElement) => void;
 }) {
   const label = labels.stepLabel(step.id);
   const duration = step.word || step.durationMs === undefined ? undefined : formatDuration(step.durationMs);

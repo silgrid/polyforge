@@ -155,6 +155,19 @@ test('the rounds a step is shown by are its starts, not the run\'s turns, which 
   assert.deepEqual([roundOf('build', 1), roundOf('review', 3), roundOf('build', 5), roundOf('build', 4)], [1, 1, 2, undefined]);
 });
 
+test('a step started again without a rework is in its next round', () => {
+  const rows: [string, Change][] = [
+    ['10:00:00', start('s1', 'build')], ['10:01:00', end('s1')], ['10:02:00', { kind: 'decision', action: 'next', target: 'build', why: '再改一次' }],
+    ['10:03:00', start('s1', 'build')], ['10:04:00', { kind: 'step.ended', session: 's1', cause: 'station_restart' }], ['10:05:00', start('s1', 'build')],
+  ];
+  const build = viewOf(rows, '10:06:00').steps[0]!, roundOf = turnRounds(trace(rows));
+  assert.deepEqual([build.round, build.reworks], [3, 0]);
+  assert.deepEqual(build.sessions.map(({ round, turn }) => [round, turn, roundOf('build', turn)]), [[1, 1, 1], [2, 3, 2], [3, 4, 3]]);
+  // Sent back, it is in the round it has not started.
+  const back = viewOf([...rows, ['10:06:00', end('s1')], ['10:07:00', { kind: 'decision', action: 'rework', target: 'build', why: '退回' }]], '10:08:00').steps[0]!;
+  assert.deepEqual([back.round, stepWord(back), back.sessions.length], [4, '等第 4 轮', 3]);
+});
+
 test('a woken step runs beside the current one and counts no round', () => {
   const lane: LaneStep[] = [{ id: 'build', run: 'session' }, { id: 'review', run: 'session', metric: 'review' }, { id: 'verify', run: 'session' }, { id: 'sync', run: 'tool:sync' }];
   const working = { session: 'w1', live: true, model: 'pi:zai/glm-5.3:medium' }, stopped = { ...working, live: false };

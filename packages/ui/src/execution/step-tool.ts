@@ -1,15 +1,15 @@
 import type { LedgerEntry, ToolDone } from '@polyforge/execution/model';
 
-/** How often the program ran a step, and how its last run ended; `done` is absent while that one still runs. */
-export function stepTool(ledger: readonly LedgerEntry[], step: string): { rounds: number; done?: ToolDone } {
-  let rounds = 0, open = false, done: ToolDone | undefined;
+/** How the program's last run of a step ended; undefined while that one still runs. */
+export function stepTool(ledger: readonly LedgerEntry[], step: string): ToolDone | undefined {
+  let open = false, done: ToolDone | undefined;
   for (const { change } of ledger) {
     if (change.kind === 'tool.started') {
       open = change.step === step;
-      if (open) { rounds++; done = undefined; }
+      if (open) done = undefined;
     } else if (change.kind === 'tool.done' && open) { done = change; open = false; }
   }
-  return { rounds, ...(done ? { done } : {}) };
+  return done;
 }
 
 type RepoResult = { name: string; head?: string; status: string; files?: string[]; pr?: string; commit?: string };

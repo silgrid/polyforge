@@ -7,7 +7,7 @@ import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import type { ReactNode } from 'react';
 import { cardRef, cardTitle } from './RunCards.tsx';
 import type { ButlerPending } from './butler-client.ts';
-import { RunView } from './RunView.tsx';
+import { RunView, type RenderStep } from './RunView.tsx';
 import type { WorkLabels } from './ButlerAsk.tsx';
 
 function TaskDetail({ row, catalogs, onOpenTask, labels }: {
@@ -68,7 +68,7 @@ export function RunFlyout({ row, anchor, phone, catalogs, onClose, onOpenWorkIte
   /** The owner's unanswered questions of this ticket, and what is read again after an answer: see RunView. */
   asks?: readonly ButlerPending[];
   onAnswered: () => unknown;
-  renderStep: (session: string) => ReactNode;
+  renderStep: RenderStep;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const { key, wi } = row;
