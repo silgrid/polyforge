@@ -15,15 +15,14 @@ export const claudeManagedSettingsEnv: readonly string[] = ['CLAUDE_CODE_MANAGED
 // Settings must know the reserved names without loading the step runtime.
 export const ClaudeNoInbox: Readonly<Record<string, string>> = Object.freeze({ CLAUDE_CODE_HARBOR_KITE: '0' });
 
+const claudeHostEnv: Readonly<Record<string, string>> = { ...ClaudeNoInbox, DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' };
+
+/** A one-shot task's: nothing waits for work it would leave in the background. */
 export function claudeIsolationEnv(): Record<string, string> {
-  return {
-    ...ClaudeNoInbox,
-    CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
-    DISABLE_AUTOUPDATER: '1',
-    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-  };
+  return { ...claudeHostEnv, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' };
 }
 
+/** A step's: its session waits for its background work, but would not see what a sub-agent's own sub-agent leaves running. */
 export function claudeStepEnv(): Record<string, string> {
-  return { ...claudeIsolationEnv(), CLAUDE_CODE_STARTUP_FAILURE_RESULTS: '1', CLAUDE_CODE_ENABLE_TASKS: 'false' };
+  return { ...claudeHostEnv, CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: '1', CLAUDE_CODE_STARTUP_FAILURE_RESULTS: '1', CLAUDE_CODE_ENABLE_TASKS: 'false' };
 }

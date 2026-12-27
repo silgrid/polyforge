@@ -81,9 +81,9 @@ workspace. Pi
 steps receive that file as an appended system prompt when Pi's native
 ancestor context loader does not already load it (avoiding duplicates),
 while retaining their independent agent directory, skill and tool
-restrictions; managed Pi subagents receive the same rules once. A Pi step's
-subagents run in the background by default: its reply can end while they run,
-and the step waits for them (Handoff, below). Claude
+restrictions; managed Pi subagents receive the same rules once. A Pi or
+Claude Code step's subagents run in the background by default: its reply can
+end while they run, and the step waits for them (Handoff, below). Claude
 Code steps keep their isolation flags and receive the workspace rules once
 in the step brief. Antigravity steps receive the mapped workspace rules once
 in the step brief as well, and run under its ACP policy with the

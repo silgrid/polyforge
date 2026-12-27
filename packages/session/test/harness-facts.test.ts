@@ -87,7 +87,7 @@ test('TestHarnessStatusesNeverCarryValues: claude found and verified, set/unset 
   assert.equal(cl.auth_token_env, 'set');
   assert.equal(cl.api_key_env, 'unset');
   assert.equal(cl.base_url_env, 'unset');
-  assert.equal(cl.background_tasks, 'disabled by the adapter (CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1, --tools allowlist)');
+  assert.equal(cl.background_tasks, 'on for steps (the step waits for them), disabled for tasks (CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1)');
   assert.equal(hs.pi.found, false, 'a missing pi binary reported found');
   assert.equal(hs.pi.bin, '/nonexistent/pi');
   assert.equal(hs.antigravity.found, false, 'a missing agy binary reported found');
@@ -197,10 +197,10 @@ test('TestClaudeConfigFacts: the operator settings.json env facts, harness dirs,
   await writeSettings('{"env":{"ANTHROPIC_AUTH_TOKEN":"tok-SENTINEL","CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC":"1","DISABLE_AUTOUPDATER":"1"}}');
   assert.equal((await probe()).settings_warning, undefined);
   await writeSettings('{"env":{"ANTHROPIC_AUTH_TOKEN":"tok-SENTINEL","CLAUDE_CODE_ENABLE_TASKS":"true","CLAUDE_CODE_HARBOR_KITE":"1",' +
-    '"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS":"0","CLAUDE_CODE_STARTUP_FAILURE_RESULTS":"0"}}');
+    '"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH":"3","CLAUDE_CODE_STARTUP_FAILURE_RESULTS":"0"}}');
   // the names in the adapter's (Go ClaudeStepEnv) order
   assert.equal((await probe()).settings_warning, `the env block of ${settings} sets CLAUDE_CODE_HARBOR_KITE, ` +
-    'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, CLAUDE_CODE_STARTUP_FAILURE_RESULTS, CLAUDE_CODE_ENABLE_TASKS to another value ' +
+    'CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH, CLAUDE_CODE_STARTUP_FAILURE_RESULTS, CLAUDE_CODE_ENABLE_TASKS to another value ' +
     "than the claude adapter's: the env block wins over the step's environment, so claude steps lose that switch — " +
     "remove the key or give it the adapter's value");
 

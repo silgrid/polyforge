@@ -133,10 +133,13 @@ func TestMixedHarnessWorkItem(t *testing.T) {
 		}
 	}
 	// Only settings.json may supply the sentinel; the raw process environment must not.
-	for _, k := range []string{"background_off", "autoupdater_off", "startup_results", "tasks_off", "nonessential_off", "settings_auth_token_set"} {
+	for _, k := range []string{"autoupdater_off", "startup_results", "tasks_off", "nonessential_off", "settings_auth_token_set"} {
 		if cl[0][k] != true {
 			t.Fatalf("claude spawn %s = %v (entry %v)", k, cl[0][k], cl[0])
 		}
+	}
+	if cl[0]["background_off"] != false {
+		t.Fatalf("a claude step runs without background tasks: %v", cl[0])
 	}
 	if cl[0]["auth_token_set"] != false || cl[0]["env_count_auth_token"] != float64(0) {
 		t.Fatalf("the adapter injected a credential: %v", cl[0])

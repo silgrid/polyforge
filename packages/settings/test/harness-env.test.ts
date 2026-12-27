@@ -147,7 +147,7 @@ test('names polyforge or the sign-in sets, bad names and bad values are refused'
     assert.throws(set('pi', name), status(400), name);
   }
   // Claude: the switches every Claude step carries, and the sign-in (授权状态 owns it).
-  for (const name of ['CLAUDE_CODE_HARBOR_KITE', 'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS', 'DISABLE_AUTOUPDATER', 'CLAUDE_CODE_ENABLE_TASKS',
+  for (const name of ['CLAUDE_CODE_HARBOR_KITE', 'CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH', 'DISABLE_AUTOUPDATER', 'CLAUDE_CODE_ENABLE_TASKS',
     'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK',
     'CLAUDE_CODE_MANAGED_SETTINGS_PATH']) {
     assert.throws(set('claude', name), status(400), name);

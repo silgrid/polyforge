@@ -299,9 +299,9 @@ function backgroundWake(holdMs = 0) {
 
 // Background work of the main session's and of a sub-agent's (#328): the main session runs a background Agent and a
 // background Bash. The sub-agent's own background command reports at the top level, naming the sub-agent's call, as
-// Claude sends it; the agent stops with that command still running, which Claude reports as `completed` with a summary
-// saying it waits on its own background work, and wakes the main agent for it; the agent runs again (task_started),
-// ends, and its end comes twice.
+// Claude sends it; the agent stops with that command still running, which Claude reports as `completed` with its reply
+// as the summary, and wakes the main agent for it; the command ends, the agent runs again (task_started), ends, and its
+// end comes twice.
 function backgroundNoise() {
   const assistant = content => emit({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', model: activeModel, content } });
   const user = content => emit({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null });
@@ -316,15 +316,17 @@ function backgroundNoise() {
     { type: 'tool_result', tool_use_id: bash.id, content: 'Command running in background with ID: noise-bash' }]);
   finish('已派出复核');
   setTimeout(() => {
+    emit({ type: 'assistant', parent_tool_use_id: agent.id, message: { role: 'assistant', model: activeModel,
+      content: [{ type: 'tool_use', id: 'toolu_sub_bash', name: 'Bash', input: { command: 'npm test', run_in_background: true } }] } });
     emit({ type: 'system', subtype: 'task_started', task_id: 'sub-bash', tool_use_id: 'toolu_sub_bash', task_type: 'local_bash', description: 'npm test',
       is_backgrounded: true });
-    emit({ type: 'system', subtype: 'task_notification', task_id: 'sub-bash', tool_use_id: 'toolu_sub_bash', status: 'completed', summary: 'npm test' });
     emit({ type: 'system', subtype: 'task_notification', task_id: 'noise-agent', tool_use_id: agent.id, status: 'completed',
-      summary: 'Agent "复核" is waiting on its own background work' });
+      summary: '先看到这，等命令' });
     // Claude wakes the main agent for the wait all the same: a turn of its own, with nothing ended to note.
     emit({ type: 'system', subtype: 'init', model: activeModel, ...echo });
     assistant([textFrame('复核还在等它自己的命令')]);
     emit({ type: 'result', subtype: 'success', user_message_uuids: [] });
+    emit({ type: 'system', subtype: 'task_notification', task_id: 'sub-bash', tool_use_id: 'toolu_sub_bash', status: 'completed', summary: 'npm test' });
     emit(started);
     for (let n = 0; n < 2; n++) {
       emit({ type: 'system', subtype: 'task_notification', task_id: 'noise-agent', tool_use_id: agent.id, status: 'completed', summary: 'Agent "复核" finished' });
@@ -337,8 +339,8 @@ function backgroundNoise() {
 }
 
 // A background Agent that starts two background commands of its own and stops to wait on them (claude 2.1.x): its own
-// Bash calls in its frames, their tasks at the top level naming those calls, its `completed` saying it waits, the level
-// of live tasks without it; one command ends, then the agent runs again (task_started, frames), and ends.
+// Bash calls in its frames, their tasks at the top level naming those calls, its `completed` with its reply as the summary, the
+// level of live tasks without it; one command ends, then the agent runs again (task_started, frames), and ends.
 function subagentWaiting() {
   const assistant = (content, more = {}) => emit({ type: 'assistant', parent_tool_use_id: null, ...more, message: { role: 'assistant', model: activeModel, content } });
   const user = (content, more = {}) => emit({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, ...more });
@@ -360,7 +362,7 @@ function subagentWaiting() {
     user([{ type: 'tool_result', tool_use_id: g2.id, content: 'Command running in background with ID: wait-g2' },
       { type: 'tool_result', tool_use_id: g3.id, content: 'Command running in background with ID: wait-g3' }], child);
     emit({ type: 'system', subtype: 'task_notification', task_id: 'wait-agent', tool_use_id: agent.id, status: 'completed',
-      summary: 'Agent "跑门禁" is waiting on its own background work' });
+      summary: '门禁在跑，等结果' });
     level([{ task_id: 'wait-g2', task_type: 'local_bash' }, { task_id: 'wait-g3', task_type: 'local_bash' }]);
     setTimeout(() => {
       emit({ type: 'system', subtype: 'task_notification', task_id: 'wait-g2', tool_use_id: g2.id, status: 'completed', summary: 'run-g.sh G2' });

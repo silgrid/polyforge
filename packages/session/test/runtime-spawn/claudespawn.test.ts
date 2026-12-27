@@ -26,16 +26,17 @@ test('command_path unset: a claude step\'s PATH is that of the environment the s
 test('TestClaudeEnvStripsInheritedClaudeCode: markers, switches and CLAUDE_CONFIG_DIR never inherited; the adapter own once', T, async (t) => {
   await claudeHome(t);
   setEnv(t, {
-    CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'cli', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '0', CLAUDE_CODE_SSE_PORT: '1234',
+    CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'cli', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1', CLAUDE_CODE_SSE_PORT: '1234',
     CLAUDE_CONFIG_DIR: '/cfg', ANTHROPIC_BASE_URL: 'http://x',
   });
   const cmd = { env: launchEnvironment('claude', { kind: 'step', env: claudeStepEnv() }, process.env) };
-  for (const gone of ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SSE_PORT', 'CLAUDE_CONFIG_DIR', 'ANTHROPIC_BASE_URL']) {
+  for (const gone of ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS', 'CLAUDE_CODE_SSE_PORT',
+    'CLAUDE_CONFIG_DIR', 'ANTHROPIC_BASE_URL']) {
     assert.equal(gone in cmd.env, false, gone);
   }
   assert.equal(cmd.env.HOME, process.env.HOME);
   assert.equal(cmd.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, '1');
-  assert.equal(cmd.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, '1');
+  assert.equal(cmd.env.CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH, '1');
   assert.equal(cmd.env.CLAUDE_CODE_STARTUP_FAILURE_RESULTS, '1');
 });
 
@@ -115,8 +116,9 @@ test('the shared isolation profile: args, env switches, withEnv replaces each ad
   assert.deepEqual(claudeIsolationArgs(), ['--safe-mode', '--setting-sources', 'user', '--settings', '{"enabledPlugins":{"cc-plugin-agents-md@builtin":false}}']);
   assert.deepEqual(claudeToolArgs('Read'), ['--tools', 'Read', '--allowedTools', 'Read', '--permission-mode', 'dontAsk',
     '--permission-prompts', 'none', '--strict-mcp-config', '--disable-slash-commands']);
-  assert.deepEqual(Object.keys(claudeIsolationEnv()), ['CLAUDE_CODE_HARBOR_KITE', 'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS', 'DISABLE_AUTOUPDATER', 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC']);
-  assert.deepEqual(claudeStepEnv(), { ...claudeIsolationEnv(), CLAUDE_CODE_STARTUP_FAILURE_RESULTS: '1', CLAUDE_CODE_ENABLE_TASKS: 'false' });
+  const shared = { CLAUDE_CODE_HARBOR_KITE: '0', DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' };
+  assert.deepEqual(claudeIsolationEnv(), { ...shared, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' });
+  assert.deepEqual(claudeStepEnv(), { ...shared, CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: '1', CLAUDE_CODE_STARTUP_FAILURE_RESULTS: '1', CLAUDE_CODE_ENABLE_TASKS: 'false' });
   assert.deepEqual(ClaudeNoInbox, { CLAUDE_CODE_HARBOR_KITE: '0' });
   assert.deepEqual(withEnv({ A: '1', DISABLE_AUTOUPDATER: '0', B: '2' }, { DISABLE_AUTOUPDATER: '1' }), { A: '1', B: '2', DISABLE_AUTOUPDATER: '1' });
   assert.deepEqual(Object.keys(withEnv({ A: '1', DISABLE_AUTOUPDATER: '0', B: '2' }, { DISABLE_AUTOUPDATER: '1' })), ['A', 'B', 'DISABLE_AUTOUPDATER']);

@@ -1105,7 +1105,7 @@ export function sessions(options: SessionOptions) {
       // A task id goes to Claude only as one of its own ids are written.
       if (part === 'output' && !backgroundId(taskId)) throw refused(404, '找不到这个后台任务。');
       // Claude serves only the tail of a command's output: `before` and `maxBytes` are taken and answered with it.
-      return part === 'output' ? await hostFor(session).backgroundOutput(taskId)
+      return part === 'output' ? await (live.get(id) ?? hostFor(session)).backgroundOutput(taskId)
         : await claudeBackgroundTranscript(id, taskId, Number(tail) || undefined);
     }
     if (session.harness !== 'pi' || part === 'detach') throw refused(404, 'Session not found.');

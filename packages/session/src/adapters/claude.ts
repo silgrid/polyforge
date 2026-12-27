@@ -75,14 +75,6 @@ type Subagent = {
 const subagentToolMemory = 32;
 const agentRunMemory = 256;
 const ownCallMemory = 4096;
-
-/**
- * An agent that stopped with background work of its own still running: Claude reports it `completed`, its summary
- * saying it waits on that work (claude 2.1.x, `Agent "…" is waiting on its own background work`), and runs it again when
- * the work ends. It has not ended: its card stays running and nothing wakes the main session for it.
- */
-const waitsOnOwnWork = (raw: Record<string, unknown>) =>
-  typeof raw.summary === 'string' && /\bis waiting on its own background work\.?$/.test(raw.summary.trim());
 const subagentToolsShown = 12;
 const subTaskMemory = 64;
 const subagentTextLimit = 2048;
@@ -601,6 +593,13 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
    */
   /** A task event's end status: its notification's status, else its patch's (a notification without one is completed). */
   const taskStatus = (raw: Frame) => shellTaskStatus(raw.subtype === 'task_notification' ? raw.status ?? 'completed' : record(raw.patch).status);
+
+  /**
+   * An agent whose reply ended with a command of its own still running: Claude reports it `completed` and runs it again
+   * when the command ends. It has not ended: its card stays running and nothing wakes the main session for it.
+   */
+  const waitsOnOwnWork = (raw: Frame) => raw.status === 'completed' && [...subTasks.values()].some(task =>
+    task.status === 'running' && task.parent === agentTasks.get(raw.task_id as string)?.toolCallId);
 
   function shellTask(raw: Frame): void {
     const taskId = raw.task_id as string;
