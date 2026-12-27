@@ -164,11 +164,11 @@ object TsNode : Host {
     }
 
     /** Clears the stored node state (another control server, or after a logout that could not reach it). Node closed. */
-    fun forget() = exec.execute {
+    fun forget(done: () -> Unit) = exec.execute {
         if (started) { try { Tsbridge.close() } catch (_: Exception) { }; started = false; state = "Stopped" }
         store.clear(); info = JSONObject(); authUrl = ""
         log("state cleared")
-        notifyListeners()
+        notifyListeners(); done()
     }
 
     /** The proxy allowlist, at once (a native request may follow right away; Tsbridge.setTargets only takes a lock). */

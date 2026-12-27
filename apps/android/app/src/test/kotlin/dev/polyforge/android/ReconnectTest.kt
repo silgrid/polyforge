@@ -310,10 +310,6 @@ class ReconnectTest {
         assertEquals(60_000L, BackgroundPolicy.closeAfterMs(-5, keepAlive = false, debugOverrideSec = 0))
         assertEquals(15_000L, BackgroundPolicy.closeAfterMs(10, keepAlive = false, debugOverrideSec = 15))
         assertNull(BackgroundPolicy.closeAfterMs(10, keepAlive = true, debugOverrideSec = 15))
-        assertTrue(BackgroundPolicy.serviceWanted(keepAlive = true, embedded = true, nodeStarted = true))
-        assertFalse(BackgroundPolicy.serviceWanted(keepAlive = true, embedded = true, nodeStarted = false))
-        assertFalse(BackgroundPolicy.serviceWanted(keepAlive = false, embedded = true, nodeStarted = true))
-        assertFalse(BackgroundPolicy.serviceWanted(keepAlive = true, embedded = false, nodeStarted = true))
         assertEquals("1 小时", BackgroundPolicy.minutesText(60))
     }
 }

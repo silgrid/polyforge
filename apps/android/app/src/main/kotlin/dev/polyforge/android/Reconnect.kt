@@ -323,8 +323,5 @@ object BackgroundPolicy {
         else -> clampMinutes(minutes) * 60_000L
     }
 
-    /** The keep-alive service runs while the setting is on and the embedded node is in use (started). */
-    fun serviceWanted(keepAlive: Boolean, embedded: Boolean, nodeStarted: Boolean) = keepAlive && embedded && nodeStarted
-
     fun minutesText(m: Int) = if (m >= 60) "1 小时" else "$m 分钟"
 }
