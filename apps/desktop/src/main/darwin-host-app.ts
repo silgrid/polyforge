@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { readFile, rm } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { MenuItemConstructorOptions } from 'electron';
 import {
@@ -248,7 +248,7 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
 
   /** One operation's 2 s poll loop shared by a fresh operate() and a resume: progress, terminal end, log excerpt and
    * the supervisor's start all follow the same path. */
-  async function follow(id: string, kind: LocalOpView['kind'], deleteData: boolean, child: OpChild | void) {
+  async function follow(id: string, kind: LocalOpView['kind'], child: OpChild | void) {
     let exited = false;
     // A failed spawn emits 'error' and never 'exit': both count, or the view would wait forever.
     child?.once('exit', () => { exited = true; });
@@ -261,7 +261,8 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
       await supervise();
       // Read before the record: a hostop that ends while it is read has left its result by the next poll.
       const gone = exited;
-      const view = await readDarwinOp(paths, id);
+      // An uninstall that deletes the data takes its own records along: no state directory is its committed end.
+      const view = kind === 'uninstall' && !existsSync(paths.state) ? { done: 'committed' as const } : await readDarwinOp(paths, id);
       if (gone && !view.done && view.step === undefined) {
         const tail = hostLogTail(join(darwinHostLogDir(paths), 'hostop.log'), 5);
         opView = { ...opView!, done: 'failed', code: 'hostop-exited-early', ...(tail && { log: tail }) };
@@ -279,8 +280,6 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
         await supervisor?.quit();
         supervisor = undefined;
         stopPower();
-        // Last, as the plan orders it: the operation's own records live in the state directory.
-        if (deleteData) await rm(paths.state, { recursive: true, force: true });
         writeLoginItem(deps.login, false, deps.platform);
         deps.notify(outcome.uninstalled);
         break;
@@ -301,7 +300,7 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
 
   /** Runs one operation's view from its first moment to its failed or terminal end; the supervisor follows after it. */
   async function runOperation(kind: LocalOpView['kind'], startedAt: string, version: string | undefined,
-    start: () => Promise<{ id: string; child: OpChild | void }>, deleteData = false) {
+    start: () => Promise<{ id: string; child: OpChild | void }>) {
     operating = true;
     // A fresh view from the first moment: a throw before the operation even starts must still end in a failed view,
     // not in whatever the previous operation left there.
@@ -310,7 +309,7 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     try {
       const { id, child } = await start();
       followed = id;
-      await follow(id, kind, deleteData, child);
+      await follow(id, kind, child);
     } catch (error) {
       const message = error instanceof Error ? error.message : '本机主机操作失败。';
       // The row's own end state: its button comes back and offers 重试 instead of staying disabled forever.
@@ -327,10 +326,10 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
 
   function operate(kind: 'install' | 'upgrade' | 'rollback' | 'uninstall', version: string, deleteData = false) {
     return runOperation(kind, new Date().toISOString(), version, async () => {
-      const op = await darwinOp(paths, kind, version);
+      const op = await darwinOp(paths, kind, version, undefined, deleteData);
       const child = startDarwinOp(paths, op, deps.launch);
       return { id: op.id, child };
-    }, deleteData);
+    });
   }
 
   /** Follows an operation this app did not start: the page's update, or one left from before the app started. */
@@ -340,8 +339,7 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     const record = localRecord();
     if (!record || record.id === followed) return;
     const kind = record.kind as LocalOpView['kind'];
-    void runOperation(kind, record.startedAt, record.to ?? record.from, async () => ({ id: record.id, child: undefined }),
-      kind === 'uninstall' && record.cmd.includes('--delete-data'));
+    void runOperation(kind, record.startedAt, record.to ?? record.from, async () => ({ id: record.id, child: undefined }));
   }
 
   const actions = {
@@ -399,11 +397,10 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
       const kind = record.kind as LocalOpView['kind'];
       const version = record.to ?? record.from;
       const launch = deps.launch ?? ((argv: readonly string[], logFile: string) => spawnDetached(argv, logFile));
-      const deleteData = kind === 'uninstall' && record.cmd.includes('--delete-data');
       void runOperation(kind, record.startedAt, version, () => {
         const child = launch([...record.cmd, '--resume'], join(darwinHostLogDir(paths), 'hostop.log'));
         return Promise.resolve({ id: record.id, child });
-      }, deleteData);
+      });
       return true;
     },
     uninstall() {
