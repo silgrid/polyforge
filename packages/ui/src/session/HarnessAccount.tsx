@@ -250,7 +250,7 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
       ...(can.includes('sign-out') ? [{ label: '退出登录', disabled: locked, run: () => void command({ action: 'sign-out', ...of(id) }, id) }] : []),
       ...(can.includes('remove') ? [{ label: '移除', disabled: locked, danger: true, run: () => removing.ask(id) }] : []),
     ];
-    return <section key={id} className="pf-set-block pf-settings-account" data-quota={compact && !many || undefined} data-row={many || undefined} aria-label={title}>
+    return <section key={id} className="pf-set-block pf-settings-account" data-quota={compact && !many || undefined} data-row={many || undefined} data-in-use={many && inUse || undefined} aria-label={title}>
       <div className="pf-settings-harness-line">
         <div className="pf-settings-grow">
           <div className="pf-settings-harness-connection-name"><span className="pf-account-name">
@@ -332,7 +332,7 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
   return <>
     <div className={apart ? 'pf-set-group pf-set-card' : undefined}>
     {rows.map(block)}
-    {gateway?.manual && <section className="pf-set-block pf-settings-account" data-row aria-label={gateway.name}>
+    {gateway?.manual && <section className="pf-set-block pf-settings-account" data-row data-in-use={gateway.inUse} aria-label={gateway.name}>
       <div className="pf-settings-harness-line">
         <div className="pf-settings-grow">
           <div className="pf-settings-harness-connection-name"><strong>{gateway.name}</strong>{gatewayUse?.badge}</div>

@@ -101,8 +101,9 @@ export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove
           placeholder={hasApiKey ? '已配置' : '待配置'} />
       </SettingRow>
     </InlineGroup>;
-  const title = <span className="pf-settings-harness-connection-name"><strong>{name}</strong>{use?.badge}{badge}</span>;
-  return <section className={fold ? undefined : 'pf-settings-connection'} aria-label={`连接 ${name}`}>
+  const title = <span className="pf-settings-harness-connection-name">
+    {use ? <span className="pf-account-name"><strong>{name}</strong><small>· API 网关</small></span> : <strong>{name}</strong>}{use?.badge}{badge}</span>;
+  return <section className={fold ? undefined : 'pf-settings-connection'} data-in-use={use?.badge ? true : undefined} aria-label={`连接 ${name}`}>
     {fold ? <FoldRow {...fold} name={use ? title : name} note={[address, connection.lastCheck && `最近测试：${dateMinute(connection.lastCheck)}`].filter(Boolean).join(' · ')} control={<>{!use && badge}{use?.action}{check}
       {onRemove && <RemoveButton label={`删除连接 ${name}`} disabled={disabled || removing} onClick={ask} />}</>}>{editor}</FoldRow> : <>
       <SettingRow label={title}>{use?.action}{check}</SettingRow>
