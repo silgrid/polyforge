@@ -47,7 +47,9 @@ test('real station scenario: built-in and custom workflows, detail, and deleting
     } }));
     await page.goto(origin); await page.addScriptTag({ content: script(`
       import { WorkflowPage } from './src/renderer/pages/WorkflowPage.tsx';
-      root.render(<WorkflowPage />);
+      import { useFixtureWorkspaces } from './test/fixture-workspaces.ts';
+      const Page = () => <WorkflowPage workspaces={useFixtureWorkspaces()} />;
+      root.render(<Page />);
     `) }); const nav = page.getByRole('navigation', { name: '工作流列表' });
     await expect(nav.getByRole('button', { name: /^alpha/ })).toBeVisible(); await nav.getByRole('button', { name: /^alpha/ }).click();
     const detail = page.getByRole('region', { name: '工作流详情' }); await expect(detail.getByRole('heading', { name: 'alpha' })).toBeVisible();
@@ -96,7 +98,9 @@ test('workflow page shows the workflows of the host without a workspace picker',
   }); await page.goto('https://fixture.invalid/');
   await page.addScriptTag({ content: script(`
     import { WorkflowPage } from './src/renderer/pages/WorkflowPage.tsx';
-    root.render(<WorkflowPage />);
+    import { useFixtureWorkspaces } from './test/fixture-workspaces.ts';
+    const Page = () => <WorkflowPage workspaces={useFixtureWorkspaces()} />;
+    root.render(<Page />);
   `) }); await expect(page.getByRole('navigation', { name: '工作流列表' }).getByRole('button', { name: /^check/ })).toBeVisible();
   await expect(page.getByRole('group', { name: '工作空间' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '新建', exact: true })).toBeVisible();

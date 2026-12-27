@@ -3,7 +3,7 @@ import { errorText, type LaneCopySummary, type LaneEntry } from '@polyforge/cont
 import { isBuiltin, pendingSave } from '@polyforge/ui';
 import { WorkflowEditor, type EnsureWorkflowSession, type RenderWorkflowSession, type WorkflowEditorPlace } from '../workflow-editor.tsx';
 import { usePhone } from '@polyforge/ui/kit/browser';
-import { Button, Dialog, EmptyState, ErrorDetail, Field, useScope, type ScopeActions } from '@polyforge/ui/kit/components';
+import { Button, Dialog, EmptyState, ErrorDetail, Field, useScope, type ScopeActions, type ScopeWorkspaces } from '@polyforge/ui/kit/components';
 import type { ComposerState } from '@polyforge/ui/session/pane';
 import { pageLanes } from '../lanes.ts';
 import { LaneAnalysisDialog } from '../workflow-analysis.tsx';
@@ -18,15 +18,15 @@ function useNarrow(limit = 900) {
   }, [limit]); return narrow;
 }
 /** 工作流: the host's one set, whatever workspace is open. The projects are only needed by 分析 and the project settings link. */
-export function WorkflowPage({ revision, blocked, ensureSession, renderSession, updateComposer, sessionShare, onSessionShare, onOpenProjectSettings, configure }: Pick<ScopeActions, 'configure'> & {
-  revision?: number; blocked?: string;
+export function WorkflowPage({ workspaces, blocked, ensureSession, renderSession, updateComposer, sessionShare, onSessionShare, onOpenProjectSettings, configure }: Pick<ScopeActions, 'configure'> & {
+  workspaces: ScopeWorkspaces; blocked?: string;
   ensureSession?: EnsureWorkflowSession; renderSession?: RenderWorkflowSession;
   updateComposer?: (sessionId: string, update: (current: ComposerState) => ComposerState) => void;
   sessionShare?: number; onSessionShare?: (share: number) => void;
   /** Opens a project's 工作流 tab in 设置 › AIHub at the selected workflow. */
   onOpenProjectSettings?: (target: { cell: string; project: string; workflow?: string }) => void;
 }) {
-  const scope = useScope(undefined, 'pair', !blocked, revision); const client = blocked ? undefined : pageLanes;
+  const scope = useScope(undefined, 'pair', workspaces, !blocked); const client = blocked ? undefined : pageLanes;
   const phone = usePhone(); const narrow = useNarrow();
   const readOnly = phone || narrow; const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;

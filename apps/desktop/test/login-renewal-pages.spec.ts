@@ -1,6 +1,7 @@
-// carries: packages/ui/src/kit/host-login.ts, apps/desktop/src/renderer/browser-transport.ts, packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/workitem/WorkDetails.tsx, packages/ui/src/memory/MemoryView.tsx, packages/ui/src/kit/ScopePicker.tsx, packages/ui/src/settings/read/workstation-settings-client.ts, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts, packages/ui/src/execution/RunPane.tsx, packages/ui/src/workitem/WorkItemParts.tsx
+// carries: packages/ui/src/kit/host-login.ts, apps/desktop/src/renderer/browser-transport.ts, packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/workitem/WorkDetails.tsx, packages/ui/src/memory/MemoryView.tsx, packages/ui/src/kit/ScopePicker.tsx, packages/ui/src/settings/read/workstation-settings-client.ts, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts, packages/ui/src/execution/RunPane.tsx, packages/ui/src/workitem/WorkItemParts.tsx, apps/desktop/src/renderer/useDesktop.tsx
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
+import { goToSettings } from './settings-nav.ts';
 
 // The pages that fetch on their own (work items, memory and the scope picker, settings) meet a lost login the way the
 // transport does (login-renewal.spec.ts): the page signs in again — in a browser by asking for the key once — and the
@@ -159,6 +160,34 @@ test('after 「稍后」, a connection that expires too shows the page\'s own lo
   await expect(page.getByRole('heading', { name: '连接主机' })).toHaveCount(0);
   await expect(notice(page)).toHaveCount(0);
   await expect(prompt(page)).toHaveCount(0);
+});
+
+test('a sign-in after the connection expired keeps the draft; 「退出此浏览器」 drops it', async ({ page }) => {
+  const box = page.locator('.conversation-pane[data-selected="true"]').getByRole('textbox', { name: '消息', exact: true });
+  const reconnect = async () => {
+    await expect(page.getByRole('heading', { name: '连接主机' })).toBeVisible();
+    await page.getByRole('button', { name: '设置主机', exact: true }).click();
+    await page.getByLabel('主机密钥').fill('fixture-secret');
+    await page.getByRole('button', { name: '连接', exact: true }).click();
+    await expect(box).toBeVisible();
+  };
+  await signIn(page);
+  await rail(page).getByRole('button', { name: 'Pi 历史' }).click();
+  await box.fill('登录过期前写的草稿');
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await page.context().clearCookies();
+  await prompt(page).getByRole('button', { name: '稍后', exact: true }).click();
+  // Closing 设置 reads the harnesses, which meets the lost login too.
+  await page.getByRole('button', { name: '关闭设置', exact: true }).click();
+  await reconnect();
+  await expect(box).toHaveValue('登录过期前写的草稿');
+
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await goToSettings(page, '此主机');
+  await page.getByRole('button', { name: '退出此浏览器', exact: true }).click();
+  await page.getByRole('dialog', { name: '退出此浏览器？' }).getByRole('button', { name: '退出', exact: true }).click();
+  await reconnect();
+  await expect(box).toHaveValue('');
 });
 
 /** The Mac app's host bridge, faked: it signs the page's host in by itself, and here refuses with `message` (login-renewal.spec.ts). */

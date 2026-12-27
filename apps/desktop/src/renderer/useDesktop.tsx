@@ -17,6 +17,7 @@ import { emptyComposer } from '@polyforge/ui/session/pane';
 import type { ComposerState } from '@polyforge/ui/session/pane';
 import { useSessionList } from '@polyforge/ui/session/list';
 import { useWorkspaceRead } from '@polyforge/ui/workspace';
+import type { ScopeWorkspaces } from '@polyforge/ui/kit/components';
 import { useWorkstationSettings } from './SettingsView.tsx';
 import { reloadPlace, useReloadPlace } from './reload-place.ts';
 import type { CenterPage } from './reload-place.ts';
@@ -147,7 +148,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const workspaces = useWorkspaceRead(transport, connected?.key);
   const loadWorkspaces = workspaces.load;
   const adoptWorkspaces = workspaces.adopt;
-  const workspaceRevision = workspaces.revision;
   // The workspace a sidebar dialog acts on, and the directory the add dialog starts from.
   const [showArchived, setShowArchived] = useState(false);
   const [addPath, setAddPath] = useState<string>();
@@ -256,7 +256,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     setConnection(undefined);
     setPreviewOrigin(undefined);
     dispatchPanes({ type: 'reset' });
-    setComposers(undefined);
     setTeamUnread(0);
     setFilter('');
     setExpandedGroup(undefined);
@@ -270,6 +269,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const expireConnection = useCallback((key: string) => {
     if (currentConnectionKey.current !== key) return;
     clearConnection();
+    // The Mac app loads the page again once signed in: a draft kept here would only hold that load.
+    if (autoSignIn.current) setComposers(undefined);
     setDialog(undefined);
     setSettings(undefined);
     setBusy(false);
@@ -318,7 +319,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const activateConnection = useCallback((result: Connection) => {
     currentConnectionKey.current = result.key;
     setConnection(result);
-    setComposers({ key: result.key, sessions: new Map() });
+    // This page's one host again: what was typed before the login was lost is still there.
+    setComposers(current => ({ key: result.key, sessions: current?.sessions ?? new Map() }));
     setTeamUnread(0);
     // Reopen the last panes and tabs of this workstation; sessions that are gone are skipped.
     const restored = restorePaneLayout(clientStore.snapshot().paneLayout, new Map(result.list.sessions.map(row => [row.id, row])));
@@ -405,6 +407,11 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const railTitle = (name: string) => railFolded ? name : undefined;
   const workspaceState = workspaces.state;
   const workspaceIndex = workspaceState?.index;
+  /** What the data views pick their workspace and project from: the shell's own read. */
+  const scopeWorkspaces: ScopeWorkspaces = { index: workspaceIndex, error: workspaceState?.error, revision: workspaces.revision,
+    reload: () => { if (connection) void loadWorkspaces(connection.key); } };
+  // Opening a data page reads the workspaces again: a binding may have changed elsewhere.
+  useEffect(() => { if (memoryOpen || workItemsOpen || workflowsOpen) scopeWorkspaces.reload(); }, [centerPage]); // eslint-disable-line react-hooks/exhaustive-deps
   const removedWorkspaceLabel = '已注销';
   const removedWorkspaceTitle = `${removedWorkspaceLabel}的工作空间`;
   const registered = workspaceIndex?.workspaces ?? [];
@@ -926,6 +933,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   async function signOut() {
     await transport.signOut();
     clearConnection();
+    setComposers(undefined);
     setSettings(undefined);
   }
 
@@ -975,7 +983,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     if (!connection || harnessSetup.loading || !(await setCenterPage('conversation'))) return;
     setDialog(undefined);
     setMobileNav(false);
-    if (viewport <= 1000 && drawers.conversation && drawers.conversation !== 'closed') setPanel('closed', 'conversation');
+    if (viewport <= 1000 && (phoneShell() ? phonePanel : drawers.conversation ?? 'closed') !== 'closed') setPanel('closed', 'conversation');
     const harness = first?.harness ?? startHarness;
     if (!harness) {
       toast('没有可用的 Harness，请先在设置中安装');
@@ -1044,7 +1052,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     setSettings, setSettingsShown, theme, preferences, setJobsRevision, currentConnectionKey, harnessSetup, claude,
     all, sessionFilter, station, localStation, settingsScope, debugVersions, sessionDefaults,
     managedConnections, usersAccess, connections, setTheme, signOut, refresh, appHosts, password, setPassword, dispatchPanes,
-    composers, teamUnread, creating, setDialog, nativeRemote, nativeSsh, nativeAvailable, workspaceRevision, erasingSession,
+    composers, teamUnread, creating, setDialog, nativeRemote, nativeSsh, nativeAvailable, scopeWorkspaces, erasingSession,
     erasing, removeWorktrees, setRemoveWorktrees, addPath, dialogPane, chatSendKey, paneMinWidth, compact,
     chatShowThinking, shownTheme, stateSettled, runningJobs, keptFiles, fileReveal, setFileReveal, terminalRequest,
     setTerminalRequest, setFileWorkspace, toolButtons, focusPanel, forkAttempts, busy, modalError, setMobileNav,

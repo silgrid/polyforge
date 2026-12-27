@@ -1,14 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { Binding, CellRef, Workspace } from '@polyforge/contract';
-import { errorText } from '@polyforge/contract';
-import { workspaceIndex } from '@polyforge/contract';
+import type { Binding, CellRef, Workspace, WorkspaceIndex } from '@polyforge/contract';
 import { cellLabel, projectLabel } from './aihub-label.ts';
 import { useClientState } from './client-state.ts';
 import { ChoiceSelect } from './CheckboxSelect.tsx';
 import type { ChoiceGroup } from './CheckboxSelect.tsx';
 import { Button, EmptyState, ErrorDetail } from './ui/index.ts';
 import { WorkspaceIcon } from './ui/icons.tsx';
-import { hostJson } from './host-login.ts';
 import './scope-picker.css';
 
 /**
@@ -46,7 +43,7 @@ export type Scope = {
   option?: ScopeOption;
   /**
    * The query every request of the view carries: workspace, then profile and project when one is selected. One object
-   * per selection and workspace index read: a view that reads with it as a dependency reads again after a refresh.
+   * per selection and workspace revision: a view that reads with it as a dependency reads again after a refresh.
    */
   params: Readonly<Record<string, string>>;
   /** Identity of the selection, for state that belongs to one selection. */
@@ -58,18 +55,15 @@ export type Scope = {
   retry: () => void;
 };
 
-/** `cells`: the Cells that are the host's built-in AIHub, for the options' names. */
-type Index = { workspaces: Workspace[]; cells: Pick<CellRef, 'profile' | 'builtin'>[]; unavailable?: string };
-
-/** `GET /api/workspaces`: the registered workspaces with each Cell's projects (packages/contract/src/wire/client/workspace-wire.ts). */
-export async function readIndex(signal: AbortSignal): Promise<Index> {
-  const { workspaces, cells, unavailable } = workspaceIndex(await hostJson('/api/workspaces', { signal }));
-  // A disabled workspace (停用) is hidden from every picker until it is enabled again.
-  return { workspaces: workspaces.filter(row => !row.disabled), cells, ...(unavailable !== undefined ? { unavailable } : {}) };
-}
+/**
+ * The shell's one read of the registered workspaces (ui/workspace useWorkspaceRead): `index` stays while a reread runs or
+ * fails, `error` is a refusal of the host's (no answer is the connection bar's), `revision` moves when the index or a
+ * Cell's projects changed.
+ */
+export type ScopeWorkspaces = { index?: WorkspaceIndex; error?: string; revision: number; reload: () => void };
 
 /** The Cell·项目 pairs (or the Cells) of some bindings, each once, in binding order. */
-function optionsOf(bindings: readonly Binding[], mode: ScopeMode, cells: Index['cells'] = []): ScopeOption[] {
+function optionsOf(bindings: readonly Binding[], mode: ScopeMode, cells: readonly Pick<CellRef, 'profile' | 'builtin'>[] = []): ScopeOption[] {
   const options = new Map<string, ScopeOption>();
   for (const { profile, projects } of bindings) {
     if (!projects.length) continue;
@@ -89,15 +83,11 @@ function optionsOf(bindings: readonly Binding[], mode: ScopeMode, cells: Index['
 /**
  * The scope a data view reads. The workspace defaults to the session's own, then the one last picked in any data
  * view (client state `dataWorkspace`), then the first registered one. A view without `scope` reads globally.
- * `revision` is the shell's workspace signal: when it changes the index is read again, the current selection staying
- * on screen meanwhile, so the views' state survives a workspace or Cell change made elsewhere.
+ * The selection survives a workspace or Cell change made elsewhere; `params` is renewed with it, so the views read again.
  */
-export function useScope(scope: DataScope | undefined, mode: ScopeMode, enabled = true, revision = 0): Scope {
+export function useScope(scope: DataScope | undefined, mode: ScopeMode, { index, error, revision, reload }: ScopeWorkspaces, enabled = true): Scope {
   const global = scope === undefined;
   const basis = scope?.workspace;
-  const [retries, setRetries] = useState(0);
-  // `generation` counts the reads that landed: each one renews `params`.
-  const [read, setRead] = useState<{ generation: number; index?: Index; error?: string }>();
   // The page's UI state: `dataWorkspace` is the workspace last picked here. The global view keeps no choice.
   const [clientState, clientStore] = useClientState();
   const [stateKnown, setStateKnown] = useState(false);
@@ -110,24 +100,15 @@ export function useScope(scope: DataScope | undefined, mode: ScopeMode, enabled 
     void clientStore.load().finally(() => { if (current) setStateKnown(true); });
     return () => { current = false; };
   }, [global, enabled, clientStore]);
-  useEffect(() => {
-    if (!enabled) return;
-    const controller = new AbortController();
-    const land = (next: { index?: Index; error?: string }) => {
-      if (!controller.signal.aborted) setRead(previous => ({ generation: (previous?.generation ?? 0) + 1, ...next }));
-    };
-    void readIndex(controller.signal).then(index => land({ index }), error => land({ error: errorText(error) }));
-    return () => controller.abort();
-  }, [enabled, revision, retries]);
 
-  const current = read;
-  const workspaces = current?.index?.workspaces ?? [];
+  // A disabled workspace (停用) is hidden from every picker until it is enabled again.
+  const workspaces = index?.workspaces.filter(row => !row.disabled) ?? [];
   const registered = (path: unknown) => typeof path === 'string' && workspaces.some(row => row.path === path) ? path : undefined;
   const remembered = stateKnown ? registered(clientState.dataWorkspace) ?? workspaces[0]?.path : undefined;
   const path = global ? undefined
     : (picked?.basis === basis ? registered(picked?.path) : undefined) ?? registered(basis) ?? remembered;
   const workspace = workspaces.find(row => row.path === path);
-  const cells = current?.index?.cells;
+  const cells = index?.cells;
   const groups: ScopeGroup[] = global ? [{ options: optionsOf(workspaces.flatMap(row => row.bindings), mode, cells) }]
     : workspaces.map(row => ({ workspace: row, options: optionsOf(row.bindings, mode, cells) }));
   const options = global ? groups[0].options : groups.find(group => group.workspace === workspace)?.options ?? [];
@@ -135,10 +116,9 @@ export function useScope(scope: DataScope | undefined, mode: ScopeMode, enabled 
   const option = choice ?? (mode === 'filter' ? undefined : options[0]);
 
   let status: ScopeStatus;
-  if (!current) status = { kind: 'loading' };
-  else if (current.error !== undefined) status = { kind: 'error', message: current.error };
-  else if (current.index?.unavailable !== undefined) {
-    status = { kind: 'error', message: '无法读取 Polyforge 配置。', detail: current.index.unavailable };
+  if (!index) status = error === undefined ? { kind: 'loading' } : { kind: 'error', message: error };
+  else if (index.unavailable !== undefined) {
+    status = { kind: 'error', message: '无法读取 Polyforge 配置。', detail: index.unavailable };
   } else if (!workspaces.length) {
     status = { kind: 'empty', need: 'workspace', message: '暂无工作空间' };
   } else if (!global && !workspace) status = { kind: 'loading' };
@@ -152,8 +132,8 @@ export function useScope(scope: DataScope | undefined, mode: ScopeMode, enabled 
     ...(option ? { profile: option.profile, ...(option.project ? { project: option.project } : {}) } : {}),
   };
   const key = JSON.stringify(selection);
-  // One object per selection and index read: views use it as an effect dependency.
-  const params = useMemo(() => selection, [key, current?.generation]); // eslint-disable-line react-hooks/exhaustive-deps
+  // One object per selection and revision: views use it as an effect dependency.
+  const params = useMemo(() => selection, [key, revision]); // eslint-disable-line react-hooks/exhaustive-deps
   return {
     mode, global, status, workspaces, workspace, options, groups, option, params, key,
     selectOption(key) { setChosen({ workspace: path, key }); },
@@ -162,10 +142,7 @@ export function useScope(scope: DataScope | undefined, mode: ScopeMode, enabled 
       clientStore.update({ dataWorkspace: next });
       setChosen({ workspace: next, key });
     },
-    retry() {
-      setRead(undefined);
-      setRetries(value => value + 1);
-    },
+    retry: reload,
   };
 }
 

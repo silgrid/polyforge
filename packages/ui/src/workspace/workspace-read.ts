@@ -1,6 +1,6 @@
 // The workspace index read and its retry : one read per connection, reread after an
 // operation changed the workspaces or a Cell, and again once the page's connection is back after one read got no
-// answer. The views hear of a change through `revision`; the shell and its pages read the index itself.
+// answer. The shell and the data views (kit/ScopePicker.tsx useScope) share it; the views read their own data again on `revision`.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Transport, WorkspaceIndex } from '@polyforge/contract';
 import { errorText } from '@polyforge/contract';
@@ -26,8 +26,8 @@ export function useWorkspaceRead(transport: Transport, connectionKey: string | u
   const outage = useAfterOutage();
 
   /**
-   * Takes a workspace index of connection `key`. The data views hear of it when it differs from the last one of the same
-   * connection (their first read is their own) or when `changed` says an operation changed what they read.
+   * Takes a workspace index of connection `key`. The data views read again when it differs from the last one of the same
+   * connection (they start with the first one) or when `changed` says an operation changed what they read.
    */
   const take = useCallback((key: string, index: WorkspaceIndex | undefined, changed: boolean) => {
     const signature = index && JSON.stringify(index);
