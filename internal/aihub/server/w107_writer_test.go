@@ -106,6 +106,13 @@ func TestMemoryWriterDetailsOverHTTP(t *testing.T) {
 	if kind != nil || details != nil {
 		t.Fatalf("writerless create serves %v / %v, want null and null: %s", kind, details, raw)
 	}
+	// A plain member, no admin, reads both by id and by keyword.
+	_, reader := memberUser(t, e, "w107-reader", "viewer")
+	for _, path := range []string{"/api/v1/memories/" + created.ID, "/api/v1/memories/search?q=writerless&limit=5"} {
+		if code, raw := e.do(t, "GET", path, reader, nil, nil); code != http.StatusOK || !strings.Contains(string(raw), `"owner_display_name":"w107-writer"`) {
+			t.Fatalf("a member's GET %s: %d %s", path, code, raw)
+		}
+	}
 
 	// A kind outside the enum is MEM-400, never silently stored.
 	code, raw = w107Write(t, e, writer, map[string]any{

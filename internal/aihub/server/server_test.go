@@ -279,6 +279,9 @@ func TestClaimFlowOverHTTP(t *testing.T) {
 	}
 	// Session claim over HTTP: the response carries claim + work_item and
 	// NEVER the secret (B3) nor any hash.
+	if code, _ := e.do(t, "POST", "/api/v1/work-items/"+wi.ID+"/claim", e.key, map[string]string{"machine_id": "m1"}, nil); code != 400 {
+		t.Fatalf("a claim without a session_id: %d, want 400", code)
+	}
 	secret := "0123456789abcdef0123456789abcdef"
 	var resp struct {
 		Claim struct {

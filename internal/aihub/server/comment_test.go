@@ -79,7 +79,7 @@ func w284Send(e *srvEnv, key, id, body, replyTo string) (int, []byte, error) {
 func TestWorkItemCommentsTwoUsersAppend(t *testing.T) {
 	e := newSrvEnv(t)
 	id := createExecWIOverHTTP(t, e, "comment target")
-	_, memberKey := memberUser(t, e, "w284-commenter", "writer")
+	memberID, memberKey := memberUser(t, e, "w284-commenter", "writer")
 
 	var first w284CommentRow
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/comments", e.key,
@@ -104,8 +104,11 @@ func TestWorkItemCommentsTwoUsersAppend(t *testing.T) {
 		if list[0].ID != first.ID || list[1].ID != second.ID {
 			t.Fatalf("%q comments are not in insertion order: %+v", query, list)
 		}
-		if list[0].Author != e.adminID || list[1].Author == "" || list[0].CreatedAt == "" {
+		if list[0].Author != e.adminID || list[1].Author != memberID || list[0].CreatedAt == "" || list[1].CreatedAt == "" {
 			t.Fatalf("%q comments lost author/time: %+v", query, list)
+		}
+		if list[0].Body != "first note" || list[1].Body != "second note" {
+			t.Fatalf("%q comments lost their bodies: %+v", query, list)
 		}
 		if list[1].ReplyTo != first.ID {
 			t.Fatalf("%q reply_to = %q, want %q", query, list[1].ReplyTo, first.ID)
