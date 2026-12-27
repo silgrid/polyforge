@@ -12,11 +12,12 @@ scope from a missing work item.
 Execution-plane verb: routed to the local daemon (the pause route: a close
 of the current run with reason `paused`). The daemon seals the
 capsule read-only and closes the session as `paused`; the work item
-becomes `paused` and the only way back is the `answer` verb. The session
-is KEPT (it is not cleared like a wrap/fail/block): `pf answer` on a paused
-work item clears `clean_pause` on the hub and tells the holder daemon, which
-re-attaches to the kept session and continues in place (a holder that was
-down attaches on its next start).
+becomes `paused`. The session is KEPT (it is not cleared like a
+wrap/fail/block). `pf resume <id>` continues it as it was, `pf answer <id>`
+continues it with the owner's words: either clears `clean_pause` on the hub
+and tells the holder daemon, which re-attaches to the kept session and
+continues in place (a holder that was down attaches on its next start). A
+parked work item continues only with `pf answer`.
 
 ## Triggers
 
@@ -27,12 +28,13 @@ down attaches on its next start).
 
 ```
 pf pause <id>
+pf pause --host
 ```
 
-No flags. The daemon performs the close itself: the final commit and the
+With an id, the daemon performs the close itself: the final commit and the
 push of the capsule's revision history, then its local run (the agent
 process tree) stops. The hub keeps the work item's session, marked
-`clean_pause`, so the holder daemon can re-attach it on `pf answer`.
+`clean_pause`, so the holder daemon can re-attach it on `pf resume` or `pf answer`.
 
 ## Success
 

@@ -94,7 +94,8 @@ only queues until the step wakes, and letters queue while a tool step runs or
 the ticket is parked. A failed delivery leaves one failure notice in the
 sender's mailbox; mail still pending for a finished ticket's members or butler
 fails and notifies its sender, and its unanswered questions are marked read. `pf agent self` and `show` read this host's directory and
-need no AIHub or selected project; `--to` / `--member` are exclusive. `pf agent list` adds the
+need no AIHub or selected project; `--to` / `--member` are exclusive. Found nowhere on this host, or fitting several, `pf agent show`
+exits 1 with or without `--json` (which still prints the answer). `pf agent list` adds the
 agents of other hosts from AIHub (yours, and the ones teammates made public), says whose each is, on which host and
 when it was last active, the latest first, and ends with a line when an AIHub has more or gave
 none; when the workspace is bound to several AIHubs a last column names the row's, the one to give `--profile`; narrow it with `--name`, `--project` or `--wi`. A step sees its own ticket only.
