@@ -15,6 +15,27 @@ export type ClaudeRow = { event: 'start' | 'prompt' | 'closing' | 'exit'; kind: 
 
 export const gateway = 'token for https://gateway.example.com';
 
+/** Keeps each timer of 20 minutes and more for the test to fire, which moves the clock to when it is due, or on at its word. */
+export function handClock(t: TestContext) {
+  const timer = globalThis.setTimeout, now = Date.now, long: { due: number; run(): void }[] = [];
+  let ahead = 0;
+  t.mock.method(Date, 'now', () => now() + ahead);
+  t.mock.method(globalThis, 'setTimeout', ((run: (...args: unknown[]) => void, ms = 0, ...rest: unknown[]) => {
+    if (ms < 20 * 60_000) return timer(run, ms, ...rest);
+    long.push({ due: Date.now() + ms, run: () => run(...rest) });
+    return timer(() => {}, 0);
+  }) as never);
+  return {
+    pass(ms: number) { ahead += ms; },
+    fire(due: number) {
+      const found = long.findLast(entry => Math.abs(entry.due - due) < 5_000);
+      if (!found) throw new Error(`No timer due at ${new Date(due).toISOString()}`);
+      ahead += Math.max(0, due - Date.now());
+      found.run();
+    },
+  };
+}
+
 /** `stateAt`: where the host keeps its state, under `root`. */
 export function claudeAccounts(t: TestContext, stateAt = 'state') {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'pf-claude-accounts-')));
@@ -59,6 +80,14 @@ export function claudeAccounts(t: TestContext, stateAt = 'state') {
     prompts: () => rows().filter(row => row.event === 'prompt').map(row => [row.text, row.signIn]),
     /** Makes the file the fixture waits for. */
     tell: (name: 'go' | 'bg-end' | 'slow' | 'gone') => writeFileSync(join(home, name), ''),
+    /** The allowance of `signIn` is used up until `resetsAt` (ms, a whole second; none: a 429 that names no reset). */
+    limit(signIn: string, resetsAt?: number) {
+      if (resetsAt === undefined) rmSync(join(home, 'reset'), { force: true });
+      else writeFileSync(join(home, 'reset'), String(resetsAt / 1000));
+      writeFileSync(join(home, 'limit'), signIn);
+    },
+    /** There is allowance again. */
+    lift: () => rmSync(join(home, 'limit')),
     until: async (what: string, met: () => boolean) => {
       for (const end = Date.now() + 20_000; !met(); await delay(5)) if (Date.now() > end) throw new Error(`Timed out waiting for ${what}: ${JSON.stringify(rows())}`);
     },

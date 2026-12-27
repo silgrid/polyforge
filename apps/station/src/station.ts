@@ -293,7 +293,9 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     const harness = accountHarness(call);
     const body = await readJson(call.req, maxSignInRequestBytes);
     authorizeRequest(call.token);
-    return json(call.res, 200, catalogsChanged(await harnessAccounts.act(harness, call.token, body)));
+    const accounts = catalogsChanged(await harnessAccounts.act(harness, call.token, body));
+    if (body.action === 'enable') services.sessions.retryQuota();
+    return json(call.res, 200, accounts);
   }
   async function quotaAction(call: PageCall) {
     const harness = accountHarness(call);

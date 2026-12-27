@@ -56,7 +56,7 @@ async function connected(t: TestContext, client: object) {
   const bus = createBus();
   const sessions = {
     store: { history: () => ({ messages: [] }), sessions: new Map() },
-    deadlineCause: () => undefined,
+    deadlineCause: () => undefined, quotaUntil: () => undefined, heldMs: () => 0,
     progress: () => undefined,
     start: async () => { throw Error('no sessions in this fixture'); },
     resume: async () => { throw Error('no sessions in this fixture'); },

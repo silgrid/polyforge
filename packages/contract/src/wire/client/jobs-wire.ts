@@ -77,7 +77,7 @@ export function jobList(data: Record<string, unknown>): Output<'jobs'> {
         !statuses.has(status as string) || !groups.has(group as string) ||
         (wi !== undefined && !validWorkItem(wi)) || (taskId !== undefined && !line(taskId, 128)) ||
         (waiting !== undefined && waiting !== 'taking' && waiting !== 'waiting')) return [];
-    const context = contextUsage(card.context);
+    const context = contextUsage(card.context), quota = record(card.quota);
     return [{
       key, profile, workspace, project, status: status as import('../../card-status.ts').CardStatusValue,
       group: group as import('../../card-status.ts').CardGroupValue,
@@ -85,7 +85,8 @@ export function jobList(data: Record<string, unknown>): Output<'jobs'> {
       ...(line(slug, 512) ? { slug } : {}), ...(words(goal, 16_000) ? { goal } : {}),
       ...(words(reason, 2_000) ? { reason } : {}), ...(retry === 'submit' || retry === 'butler' ? { retry: retry as import('../../card-status.ts').CardRetry } : {}), ...(waiting === 'taking' || waiting === 'waiting' ? { waiting: waiting as 'taking' | 'waiting' } : {}),
       ...(line(step) ? { step } : {}), ...(line(model, 256) ? { model } : {}),
-      ...(context ? { context } : {}), ...queueFacts(card),
+      ...(context ? { context } : {}), ...(line(quota.step) && line(quota.until) ? { quota: { step: quota.step, until: quota.until } } : {}),
+      ...queueFacts(card),
     }];
   });
   const truncated = (Array.isArray(data.truncated) ? data.truncated : []).flatMap((value): CardsTruncated[] => {

@@ -34,6 +34,8 @@ export interface GuardOptions {
   slots: Slots;
   stepTimeoutMs: number;
   deadlineCause?(session: string, budgetMs: number): string | undefined;
+  /** How long the session has waited for its account's allowance in all: no step's budget counts it. */
+  heldMs?(session: string): number;
   stop(wi: string, session: string, cause?: string): Promise<void>;
   /** The hub queue deduplicates by ticket and ledgerSeq, including completed writes. */
   pendingwrites: { enqueue(comment: DecisionComment): Promise<void> };
@@ -69,6 +71,8 @@ export class Guard {
   readonly #runs = new Map<string, Run>();
   readonly #tails = new Map<string, Promise<unknown>>();
   readonly #timers = new Map<string, NodeJS.Timeout>();
+  /** By ticket, what the session had already waited for its allowance, woken by a letter, when its step was dispatched. */
+  readonly #heldFrom = new Map<string, number>();
   readonly #sync = new Map<string, NodeJS.Timeout>();
   readonly #capsules = new Map<string, Capsule>();
 
@@ -139,6 +143,12 @@ export class Guard {
     const taken = this.#recovered.filter(member => member.wi === wi);
     this.#recovered.splice(0, Infinity, ...this.#recovered.filter(member => member.wi !== wi));
     return taken;
+  }
+
+  /** How long the current step has waited for its account's allowance since it was dispatched. */
+  heldMs(wi: string): number {
+    const session = this.#runs.get(wi)?.session;
+    return session ? (this.#options.heldMs?.(session) ?? 0) - this.#heldFrom.get(wi)! : 0;
   }
 
   /** The budget of a step, whether or not it is the current one. */
@@ -396,10 +406,17 @@ export class Guard {
   #watch(run: Run, ms: number) {
     const { wi, session } = run;
     let verdict: LedgerEntry['change'] | undefined;
+    this.#heldFrom.set(wi, this.#options.heldMs?.(session!) ?? 0);
+    let counted = 0;
     const arm = (delay: number) => {
       const timer = setTimeout(() => {
         void this.#turn(wi, async () => {
           if (this.#timers.get(wi) !== timer) return;
+          const waited = this.heldMs(wi) - counted;
+          if (!verdict && waited > 0) {
+            counted += waited;
+            return arm(waited);
+          }
           // Stopping clears the live supervision snapshot, including on a retry.
           if (!verdict) {
             const cause = this.#options.deadlineCause?.(session!, ms);

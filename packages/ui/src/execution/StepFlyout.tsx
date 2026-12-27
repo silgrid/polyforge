@@ -87,7 +87,8 @@ export function StepFlyout({ step, run, ledger, waiting = false, labels, catalog
   const model = shown?.model;
   const limit = step.budgetMs === undefined ? '未设上限' : `最多 ${Math.round(step.budgetMs / 60_000)} 分钟`;
   const state = past ? '已结束' : waiting ? '停下等你' : stepWord(step) ?? stateText[step.state];
-  const facts = past ? '' : [...(idle || step.durationMs === undefined ? [] : [`用时 ${formatDuration(step.durationMs, true)}`]),
+  const facts = past ? '' : [...(step.quotaUntil ? [`预计 ${clockMinute(step.quotaUntil)} 恢复后自动继续`] : []),
+    ...(idle || step.durationMs === undefined ? [] : [`用时 ${formatDuration(step.durationMs, true)}`]),
     ...(idle || !step.startedAt ? [] : [`${clockMinute(step.startedAt)} 开始`]), limit].join(' · ');
   const nothing = step.state === 'skipped' ? '这一步跳过了，没有会话。' : started ? '这一轮还没开始，没有会话。' : '这一步还没开始，没有会话。';
   return <dialog ref={box} className="step-flyout" aria-label={`${name}${rounds > 0 ? ` · 第 ${round} 轮` : ''}`} data-phone={phone || undefined} style={place}

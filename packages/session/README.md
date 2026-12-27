@@ -52,6 +52,13 @@ not a request. No new network operation is mounted here. Session refusals are
   token lifetimes, retries and report retention. `probe(principal, {harness})`
   checks adapter availability. The harnesses' accounts are a
   service of their own (below).
+- A step or ticket butler whose Claude account has used up its allowance, and was told when it resets, keeps
+  its turn: `step.quota_wait` carries `until` when it begins to wait and no `until` when it goes on. A minute past the
+  reset the session itself is told to go on, on the account in use then. Refused with a new reset it waits for that
+  one; with none the turn ends as any other 429 does. The owner's message, or `retryQuota()` after another account
+  was put in use, tries at once; other input stays deferred, and the wait counts against no limit (`heldMs(id)`).
+  `quotaUntil(id)` is when it goes on, `endQuotaWait(id)` ends the held turn normally, and closing the session drops it.
+  Nothing here picks an account. Ordinary sessions and tasks do not wait.
 - `limits.stallWindowMs` sets the silence reminder (negative disables);
   `limits.stepTimeoutMs` sets the cumulative limit for this turn. `step.stalled`,
   `step.overtime` and `step.model_wait` are notifications, not workflow decisions.

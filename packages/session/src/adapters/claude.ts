@@ -94,6 +94,8 @@ type Turn = {
   /** A turn Claude started by itself (wake): it has no input of ours to track a steer against. */
   own?: true;
   error?: string;
+  /** When the used-up allowance that failed it resets. */
+  resetsAt?: number;
   token?: string;
 };
 
@@ -305,6 +307,8 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
   let boundaryTimer: ReturnType<typeof setTimeout> | undefined;
   let interrupt: { id: string; acknowledged: boolean } | undefined;
   let interruptTimer: ReturnType<typeof setTimeout> | undefined;
+  // Claude tells a used-up allowance's reset once, not again at each request it refuses until then.
+  let limitReset = 0;
   let model: string | undefined;
   let effort: string | undefined;
   // Whether Claude confirmed the point: its mode in the launch's set_permission_mode reply.
@@ -1081,7 +1085,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     if (interrupt && !interrupt.acknowledged) return;
     const aborted = !!interrupt;
     const error = turn.error;
-    const token = turn.token;
+    const { token, resetsAt } = turn;
     turn = undefined;
     // A background sub-agent still running reports on after its turn: its frames, its end (subagentTask).
     for (const [id, agent] of agents) if (!agent.background || agent.status !== 'running') agents.delete(id);
@@ -1090,7 +1094,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     if (error && !aborted) {
       const recorded = modelMissing.test(error);
       if (recorded) emit({ type: 'message_end', message: turnErrorNotice(error) });
-      emit({ type: 'prompt_error', errorMessage: error, ...(recorded ? { recorded } : {}) });
+      emit({ type: 'prompt_error', errorMessage: error, ...(recorded ? { recorded } : {}), ...(resetsAt && { resetsAt }) });
     }
     emit(markTurn({ type: 'agent_settled', aborted }, token));
   }
@@ -1167,6 +1171,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
       const errors = Array.isArray(raw.errors) ? raw.errors.filter(error => typeof error === 'string').join('\n') : '';
       const message = typeof raw.result === 'string' && raw.result ? raw.result : errors || String(raw.subtype ?? 'Claude 运行失败。');
       current.error ??= message.slice(0, 2000);
+      if (raw.api_error_status === 429 && limitReset > Date.now()) current.resetsAt = limitReset;
     }
     // result.modelUsage and total_cost_usd are the session's running totals (sub-agents included, continued across a
     // --resume), never added up; an errored result reporting zeros keeps the last ones.
@@ -1272,6 +1277,10 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     }
     if (raw.type === 'system' && raw.subtype === 'init') wake();
     if (raw.type === 'command_lifecycle') return lifecycle(raw);
+    if (raw.type === 'rate_limit_event') {
+      const { status, resetsAt } = record(raw.rate_limit_info);
+      limitReset = status === 'rejected' && typeof resetsAt === 'number' ? resetsAt * 1000 : 0;
+    }
     if (!turn?.nativeActive) return;
     if (raw.type === 'system' && raw.subtype === 'api_retry') {
       // As Pi reports its own. Claude names no end of one: the reply's words, or the turn's end, are it.

@@ -3,7 +3,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { parseCandidate } from '@polyforge/contract';
 import type { LaneHeader, RunMembers, Session, Transport } from '@polyforge/contract';
 import type { LedgerEntry, Run } from '@polyforge/execution/model';
-import { dateMinute, formatDuration, useNow } from '@polyforge/ui/kit/browser';
+import { clockMinute, dateMinute, formatDuration, useNow } from '@polyforge/ui/kit/browser';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import { SessionPopover, TicketWordsContext, type TicketWords } from '@polyforge/ui/session/pane';
 import { ButlerAsk, type WorkLabels } from './ButlerAsk.tsx';
@@ -67,8 +67,10 @@ const actionText: Record<RunDecisionView['action'], string> = {
 /** The run's steps, their clock running; the step settings are read again when the run moves to another step. */
 export function useRunSteps({ header, ledger, members }: RunSnapshot, settings?: RunSettings): RunSteps {
   const now = useNow(1000, true);
-  const view = useMemo(() => runSteps({ header, ledger, now, woken: members?.woken, ...(settings ? { skip: settings.skipped } : {}) }),
-    [header, ledger, now, members?.woken, settings?.skipped]);
+  // Every read brings members of its own, so their identity tells when they were read.
+  const readAt = useMemo(() => Date.now(), [members]); // eslint-disable-line react-hooks/exhaustive-deps
+  const view = useMemo(() => runSteps({ header, ledger, now, readAt, woken: members?.woken, quota: members?.quota, ...(settings ? { skip: settings.skipped } : {}) }),
+    [header, ledger, now, readAt, members, settings?.skipped]);
   const stepKey = `${view.running ?? ''}|${view.current ?? ''}`;
   const previousStep = useRef(stepKey);
   useEffect(() => {
@@ -199,14 +201,15 @@ function StepCard({ step, sessionStep, labels, catalogs, place, renderStep, sett
 }) {
   const label = labels.stepLabel(step.id);
   const budgetMs = step.budgetMs;
-  const over = budgetMs !== undefined && step.durationMs !== undefined && step.durationMs > budgetMs;
+  // The host stops a step at its limit, so one that is done kept to it: its time still has its waits for an allowance in it.
+  const over = step.state !== 'done' && budgetMs !== undefined && step.durationMs !== undefined && step.durationMs > budgetMs;
   const pct = budgetMs && budgetMs > 0 ? Math.min(100, Math.max(0, (step.durationMs ?? 0) / budgetMs * 100)) : 0;
   const duration = step.durationMs === undefined ? undefined : formatDuration(step.durationMs);
   const limit = budgetMs === undefined ? '未设上限' : `最多 ${formatDuration(budgetMs)}`;
   const latest = step.sessions.at(-1), newest = step.woken ?? latest;
   const showModel = sessionStep && step.state !== 'pending' && step.state !== 'skipped';
   const meta = step.state === 'skipped' ? limit
-    : [step.state === 'done' ? stateText.done : undefined, limit,
+    : [step.quotaUntil && `预计 ${clockMinute(step.quotaUntil)} 恢复后自动继续`, step.state === 'done' ? stateText.done : undefined, limit,
       over ? '已超时' : undefined].filter(Boolean).join(' · ');
   return <div className="run-step-card">
     <div className="run-step-now">
@@ -265,7 +268,7 @@ function RunningStepRow({ step, labels, catalogs, renderStep, place }: {
   return <StepSessionPopover title={step.woken ? label : `${label} · 第 ${step.round} 轮`} label={`正在运行的步骤 ${label}`}
     session={session} renderStep={renderStep} place={place} className="shell-button run-running-row"
     content={<>
-      <i className="run-running-dot" aria-hidden="true" /><b>{label}{step.word ?? '正在运行'}</b>
+      <i className="run-running-dot" aria-hidden="true" /><b>{label}{step.quotaUntil ? '在等额度' : step.word ?? '正在运行'}</b>
       <span className="run-running-meta">{[duration, model].filter(Boolean).join(' · ')}</span>
       <em>看它在做什么 ›</em>
     </>} />;

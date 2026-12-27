@@ -1,4 +1,4 @@
-import type { LocalRunFacts } from '@polyforge/contract';
+import type { LocalRunFacts, QuotaWait } from '@polyforge/contract';
 import { StuckReasonPrefix } from '../butler/stuck.ts';
 import { returnedToDraft, type Guard, type LedgerEntry, type Run } from '../guard/index.ts';
 /** Whether the operator paused this run by hand (the last decision is a park naming the operator pause). */
@@ -22,7 +22,7 @@ export function parkNote(guard: Pick<Guard, 'ledger'>, run: Run): string | undef
 export const unmappedReason = (project: string) => `项目 ${project} 在这台机器上没有对应的工作空间`;
 /** The card facts of one guard run, read from its ledger record. */
 export function localRunFacts(run: Run, ledger: readonly LedgerEntry[], options: {
-  claimed: boolean; projectMapped: boolean; finishReason?: string; gated?: boolean; butler?: { state: string; reason?: string };
+  claimed: boolean; projectMapped: boolean; finishReason?: string; gated?: boolean; quota?: QuotaWait; butler?: { state: string; reason?: string };
 }): LocalRunFacts {
   const own = { ledger: () => [...ledger] };
   const note = parkNote(own, run);
@@ -39,7 +39,7 @@ export function localRunFacts(run: Run, ledger: readonly LedgerEntry[], options:
     ...(parkWhy ? { parkWhy } : {}), ...(!options.projectMapped ? { unmappedReason: unmappedReason(run.lane.project) } : {}),
     ...(failWhy ? { failWhy } : {}), ...(reworkWhy ? { reworkWhy } : {}),
     ...(options.finishReason ? { finishReason: options.finishReason } : {}), ...(run.step ? { step: run.step } : {}),
-    ...(options.gated ? { gated: true } : {}),
+    ...(options.gated ? { gated: true } : {}), ...(options.quota ? { quota: options.quota } : {}),
     ...(options.butler ? { butler: { state: options.butler.state, ...(options.butler.reason ? { reason: options.butler.reason } : {}) } } : {}),
   };
 }

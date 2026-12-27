@@ -3,7 +3,7 @@ import type { Translator } from '../parse/index.ts';
 import { clockStart, fillDefaults, judge, silenceFor, stalestTool, Tracker } from '../supervise/index.ts';
 import type { Harness } from '../store.ts';
 
-export type WatchEvent = 'step.stalled' | 'step.overtime' | 'step.model_wait' | 'step.ended';
+export type WatchEvent = 'step.stalled' | 'step.overtime' | 'step.model_wait' | 'step.quota_wait' | 'step.ended';
 export type TurnLimits = {
   stallWindowMs?: number; stepTimeoutMs?: number; silenceWindowMs?: number; toolWindowMs?: number; modelErrorGraceMs?: number;
 };
@@ -14,6 +14,8 @@ export function watchTurn(harness: Harness | 'acp', limits: TurnLimits, notify: 
   let stalledAt = -1;
   let closed = false;
   let awaiting = false;
+  let heldAt: number | undefined;
+  let heldMs = 0;
   const tracker = new class extends Tracker {
     override errorSeen(text: string) {
       super.errorSeen(text);
@@ -63,6 +65,7 @@ export function watchTurn(harness: Harness | 'acp', limits: TurnLimits, notify: 
     clearTimeout(quota);
   }
   function check() {
+    if (heldAt !== undefined) return;
     const now = new Date();
     const s = tracker.snapshot(now);
     // Waiting for a wake is not missing output: only the cumulative step budget applies.
@@ -115,10 +118,24 @@ export function watchTurn(harness: Harness | 'acp', limits: TurnLimits, notify: 
       clearTimeout(timer);
       check();
     },
+    /** The account's allowance is used up: nothing is judged and no time counts until the next request. */
+    hold() {
+      heldAt ??= Date.now();
+      clearTimeout(timer);
+      clearTimeout(quota);
+      quota = undefined;
+    },
+    heldMs: () => heldMs + (heldAt === undefined ? 0 : Date.now() - heldAt),
     /** A continuation request begins: the same tracker restores its model wait, keeping start time and budget. */
     requestStarted() {
       if (closed) return;
       awaiting = false;
+      if (heldAt !== undefined) {
+        const gap = Date.now() - heldAt;
+        tracker.observeTick(new Date(heldAt), gap);
+        heldMs += gap;
+        heldAt = undefined;
+      }
       tracker.waitingModel();
       clearTimeout(timer);
       check();

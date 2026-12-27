@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { candidatePicks, canonicalAgentAddress, harnessFacts, parseAddress, type Catalog, type HarnessUse, type LaneHeader, type LocalCardFacts } from '@polyforge/contract';
+import { candidatePicks, canonicalAgentAddress, harnessFacts, parseAddress, type Catalog, type HarnessUse, type LaneHeader, type LocalCardFacts, type QuotaWait, type RunMembers } from '@polyforge/contract';
 import { type api, type cli } from '@polyforge/contract/host';
 import { topics, type Bus } from '@polyforge/events';
 import { pendingwrites } from '@polyforge/hub';
@@ -218,7 +218,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       onPushFailed: (wi, reason) => finishFailures.set(wi, `推送失败：${reason}`),
       onPushSucceeded: wi => { if (finishFailures.get(wi)?.startsWith('推送失败：')) finishFailures.delete(wi); } },
     get stepTimeoutMs() { return Number(c.live.getStepTimeout()) / 1e6; },
-    deadlineCause: sessions.deadlineCause,
+    deadlineCause: sessions.deadlineCause, heldMs: sessions.heldMs,
     landing: { client, branch: wi => (guard.get(wi).lane as Snapshot).repos[0]?.target ?? 'main' },
     pendingwrites: pendingwrites.decisionWrites(root, client),
     stop: (_, id, cause) => tools.close(id, cause),
@@ -233,6 +233,17 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     butlerSession: (wi, project) => projects.rowFor(project, wi)?.view().sessionId,
     logicalButler: project => `butler:${hub}/${project}` as LocalAddress,
   });
+  /** The ticket's live steps, its current one first, and its butler that wait for an account's allowance or did. */
+  function quotaOf(run: Run): NonNullable<RunMembers['quota']> {
+    const woken = Object.entries(guard.members(run.wi).woken).flatMap(([step, { live, session }]) => live ? [{ step, session }] : []);
+    const butler = { step: 'butler', session: projects.rowFor(run.lane.project, run.wi)?.view().sessionId };
+    return Object.fromEntries([{ step: run.step, session: run.session }, ...woken, butler].flatMap(({ step, session = '' }) => {
+      const until = sessions.quotaUntil(session), heldMs = session === run.session ? guard.heldMs(run.wi) : sessions.heldMs(session);
+      return until || heldMs ? [[step, { ...(until && { until: new Date(until).toISOString() }), heldMs }]] : [];
+    }));
+  }
+  const quotaWait = (run: Run): QuotaWait | undefined =>
+    Object.entries(quotaOf(run)).flatMap(([step, { until }]) => until ? [{ step, until }] : [])[0];
   const held = () => guard.list().filter(active);
   const pausedFingerprints = new Map<string, string>();
   async function verifyHolder(wi: string, id: string, pausing = false) {
@@ -415,7 +426,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       if (missing.length) log(`daemon: claim ${wi}: no local clone under .repo/ for repo(s) ${missing.join(', ')} — the claim clones fresh`);
       return claim;
     },
-    progress, async cancel(wi) {
+    progress, quota: quotaWait, async cancel(wi) {
       await client.cancelWorkItem(wi);
       starts.cancel(wi);
       // Cancel already revoked the session. The guard's fail decision is local.
@@ -705,6 +716,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
         claimed: claims.sessionID(run.wi) !== undefined,
         projectMapped: mapped.includes(run.lane.project),
         gated: slots.gate.snapshot().waiting.some(row => row.wi === run.wi && !row.exclusive),
+        quota: quotaWait(run),
         butler: projects.rowFor(run.lane.project, run.wi)?.view(),
         ...(finishFailures.has(run.wi) ? { finishReason: finishFailures.get(run.wi)! } : {}),
       })),
@@ -758,7 +770,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     });
     return { cell: hub, mappings, executions, butlers };
   }
-  return { root, client, hub, guard, tools, manual, projects, claims, tasks, analysis, held, activityRows, statusJobs, submittedJobs, cardFacts, verify,
+  return { root, client, hub, guard, tools, quotaOf, manual, projects, claims, tasks, analysis, held, activityRows, statusJobs, submittedJobs, cardFacts, verify,
     starts, lanes, recover, reconcile, stop, workspace, machine, settings, directory, memberMailbox: memberMail,
     /** Makes sure the ticket has a capsule here, for words kept in it before it runs. */
     async placeCapsule(wi: string) {
