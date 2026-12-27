@@ -109,7 +109,7 @@
 .pane-workspace[data-resizing='rows'] * { cursor: row-resize; user-select: none; }
 
 /* A session picked at a button (SessionPickPopover.tsx): what goes along, the sessions scrolling by themselves, a new one. */
-.session-pick { position: fixed; inset: auto; box-sizing: border-box; width: min(300px, calc(100vw - 16px)); margin: 0; padding: 8px; overflow: auto; overscroll-behavior: contain; outline: 0;
+.session-pick { position: fixed; inset: auto; box-sizing: border-box; width: min(400px, calc(100vw - 16px)); margin: 0; padding: 8px; overflow: auto; overscroll-behavior: contain; outline: 0;
   border: var(--hair) solid var(--line); border-radius: var(--r12); --hover: var(--glass-hover); --muted: var(--glass-muted); background: var(--glass); backdrop-filter: var(--glass-blur); color: var(--text); box-shadow: var(--desktop-menu-shadow); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .session-pick:popover-open { display: flex; flex-direction: column; }
 .session-pick > * { flex: none; }
