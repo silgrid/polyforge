@@ -5,7 +5,7 @@ import { download, megabytes } from '@polyforge/host';
 import { messageOf, runFile, StepFailure } from '@polyforge/kernel';
 import { spawn } from 'node:child_process';
 import { renameSync, rmSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -17,7 +17,8 @@ export type AppDownload = { url: string; sha256: string };
 const system = { hdiutil: '/usr/bin/hdiutil', ditto: '/usr/bin/ditto', open: '/usr/bin/open' };
 /** In the app's own folder: on the same volume, and written before anything stops for the update. */
 const beside = (app: string) => ({ fresh: `${app}.new`, old: `${app}.old` });
-const remove = (path: string) => rm(path, { recursive: true, force: true });
+// rm of fs/promises takes an app's app.asar for a folder in Electron and fails; rmSync does not.
+const remove = async (path: string) => rmSync(path, { recursive: true, force: true });
 
 /** Downloads the DMG and copies its app to `<app>.new`; a failure or an abort leaves neither. */
 export async function prepareApp(app: string, { url, sha256 }: AppDownload, { request, signal, show, tools = system }:
@@ -42,8 +43,8 @@ export async function prepareApp(app: string, { url, sha256 }: AppDownload, { re
     if (digests.sha256!.toString('hex') !== sha256) throw new StepFailure('package-invalid', '应用安装包校验失败，已拒绝更新。');
     show('preparing');
     await Promise.all([remove(fresh), remove(old), mkdir(volume)]);
-    await run('应用安装包打不开', tools.hdiutil, ['attach', '-quiet', '-readonly', '-nobrowse', '-noautoopen', '-mountpoint', volume, dmg]);
     try {
+      await run('应用安装包打不开', tools.hdiutil, ['attach', '-quiet', '-readonly', '-nobrowse', '-noautoopen', '-mountpoint', volume, dmg]);
       const name = (await readdir(volume)).find(entry => entry.endsWith('.app'))!;
       await run(`无法把新版本放到 ${dirname(app)}`, tools.ditto, [join(volume, name), fresh]);
     } finally { await runFile(tools.hdiutil, ['detach', '-quiet', '-force', volume], { timeoutMs: 60_000, env: process.env }); }

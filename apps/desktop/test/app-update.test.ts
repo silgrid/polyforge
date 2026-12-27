@@ -72,6 +72,11 @@ test('the host stops taking work only after the new app is ready', async () => {
   const kept = fixture({ ask: async () => true, async pause() { return false; } });
   await kept.update.check();
   assert.deepEqual(after(kept.calls).map(call => (call as unknown[])[0]), ['prepare', 'show', 'discard']);
+
+  // The user quits while the host's steps are waited for: the app does not come back as the new one.
+  const quitting: ReturnType<typeof fixture> = fixture({ ask: async () => true, async pause() { quitting.update.cancel(); return true; } });
+  await quitting.update.check();
+  assert.deepEqual(after(quitting.calls).map(call => (call as unknown[])[0]), ['prepare', 'show', 'discard']);
 });
 
 test('the package is the manifest\'s DMG', async () => {

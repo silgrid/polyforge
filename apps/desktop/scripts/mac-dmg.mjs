@@ -1,6 +1,6 @@
 // The Mac DMG: volume `Polyforge` with the signed Polyforge.app and an `Applications` link beside it, for
-// the browser download (open, drag the app onto Applications). package-mac.mjs builds it from the very bundle it zips;
-// install-mac.sh and the in-app update keep using the zip. No .DS_Store (window size, icon positions, background): Finder
+// the browser download (open, drag the app onto Applications) and the in-app update. package-mac.mjs builds it from the
+// very bundle it zips; install-mac.sh keeps using the zip. No .DS_Store (window size, icon positions, background): Finder
 // shows its default view. The DMG is not signed itself and does not change Gatekeeper: an ad-hoc app is blocked on first
 // open from a DMG exactly as from the zip.
 //   Linux: an HFS+ image from mkfs.hfsplus (hfsprogs), filled by libdmg-hfsplus `hfsplus addall` (symlinks kept as

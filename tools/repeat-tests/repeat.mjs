@@ -104,9 +104,11 @@ const rounds = once => async (times, seconds) => {
 
 function node(root, files, counts) {
   const runs = files.map(({ path, tests }) => {
+    // the workspace the file belongs to; a package.json without test:unit only says how its folder's modules load
+    const unit = at => existsSync(join(root, at, 'package.json')) ? JSON.parse(readFileSync(join(root, at, 'package.json'), 'utf8')).scripts?.['test:unit'] ?? '' : '';
     let dir = dirname(path);
-    while (dir !== '.' && !existsSync(join(root, dir, 'package.json'))) dir = dirname(dir);
-    const script = existsSync(join(root, dir, 'package.json')) ? JSON.parse(readFileSync(join(root, dir, 'package.json'), 'utf8')).scripts?.['test:unit'] ?? '' : '';
+    while (dir !== '.' && !unit(dir)) dir = dirname(dir);
+    const script = unit(dir);
     // the packages run from source, as no checkout builds them
     const flags = [...new Set(['--conditions=source', '--test', ...script.match(/--[\w-]+(?:=\S+)?/g) ?? []])];
     const file = relative(dir, path);

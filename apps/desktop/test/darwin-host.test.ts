@@ -1163,6 +1163,9 @@ function updatingHost(t: TestContext, over: Partial<DarwinAppDeps> = {}) {
   writeFileSync(join(unpacked, '.release.json'), JSON.stringify({ version: B, platform: 'darwin/arm64' }));
   const tar = execFileSync('tar', ['-cf', '-', '-C', unpacked, '.release.json']);
   let body!: ReadableStreamDefaultController<Uint8Array>;
+  // A test that ends early leaves no download behind.
+  const ended = new AbortController();
+  t.after(() => { ended.abort(); body?.error(ended.signal.reason); });
   const gates: (() => void)[] = [];
   const launched: (readonly string[])[] = [];
   const menus: MenuItemConstructorOptions[][] = [];
@@ -1173,7 +1176,7 @@ function updatingHost(t: TestContext, over: Partial<DarwinAppDeps> = {}) {
     paths, platform: 'darwin', login,
     tray: { setMenu: items => menus.push(items), setToolTip() {} }, notify() {}, confirm: async () => false,
     confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
-    fetch: async () => new Response(new ReadableStream({ start(controller) { body = controller; } }), { headers: { 'content-length': String(tar.length) } }),
+    fetch: async () => (ended.signal.throwIfAborted(), new Response(new ReadableStream({ start(controller) { body = controller; } }), { headers: { 'content-length': String(tar.length) } })),
     openExternal: () => {},
     channel: async () => ({ version: B, sha256: createHash('sha256').update(tar).digest('hex'), platform: 'darwin/arm64', url: 'https://dl.example/x.tar' }),
     start: async () => ({ quit: async () => true }),
@@ -1249,7 +1252,7 @@ async function pageUpdate(t: TestContext) {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const notes: string[] = [];
   const f = updatingHost(t, { notify: text => { notes.push(text); }, channel: async () => undefined,
-    launch() { throw new Error('no operation expected'); }, wait: () => new Promise(resolve => setTimeout(resolve, 5)) });
+    launch() { throw new Error('no operation expected'); }, wait: () => new Promise(resolve => { if (existsSync(f.paths.hostDir)) setTimeout(resolve, 5); }) });
   await f.host.boot();
   assert.equal(f.head(), '本机主机运行中');
   mkdirSync(join(f.paths.hostDir, 'ops'), { recursive: true });

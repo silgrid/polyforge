@@ -65,7 +65,7 @@ export function createAppUpdate(release: string | undefined, host: AppUpdateHost
     try {
       try { await host.prepare({ url: channelUrl(`mac/${file}`, channel), sha256 }, signal, host.show); }
       finally { host.show(undefined); }
-      if (await host.pause()) host.quit();
+      if (await host.pause() && !signal.aborted) host.quit();
       else await host.discard();
     } catch (error) {
       if (!signal.aborted) host.notice(updateFailed(messageOf(error)));
