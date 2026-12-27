@@ -22,7 +22,7 @@ const fixture = new URL('./fixtures/claude.mjs', import.meta.url);
 const recordings = new URL('../../../../test/fixtures/transcripts/claude-2.1.319/', import.meta.url);
 const tinyGif = { type: 'image', mimeType: 'image/gif', data: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' } as const;
 
-async function environment(t: TestContext, replay = '', permission = '', thinking = '', delayed = '') {
+async function environment(t: TestContext, replay = '', permission = '', thinking = '', delayed = '', timers = '') {
   const root = await mkdtemp(join(tmpdir(), 'pf-station-claude-'));
   const cwd = join(root, 'working tree');
   // The adapter and the fixture read Claude's default ~/.claude under HOME; a stale variable must not reach the child.
@@ -38,6 +38,7 @@ async function environment(t: TestContext, replay = '', permission = '', thinkin
     PF_STATION_CLAUDE_FIXTURE_PERMISSION: permission,
     PF_STATION_CLAUDE_FIXTURE_THINKING: thinking,
     PF_STATION_CLAUDE_FIXTURE_DELAYED: delayed,
+    PF_STATION_CLAUDE_FIXTURE_TIMERS: timers,
     PF_STATION_PASSWORD: 'fixture-workstation-password',
     HOME: home,
     CLAUDE_CONFIG_DIR: join(root, 'stale config'),
@@ -64,10 +65,10 @@ async function environment(t: TestContext, replay = '', permission = '', thinkin
   await copyFile(fixture, executable);
   await chmod(executable, 0o700);
   const id = randomUUID();
-  async function launch(access?: Access, saveImage?: RuntimeInput['saveImage'], kind?: RuntimeInput['kind']) {
+  async function launch(access?: Access, saveImage?: RuntimeInput['saveImage'], kind?: RuntimeInput['kind'], dispatch?: RuntimeInput['dispatch']) {
     const events: Frame[] = [];
     const { promise: exit, resolve: onExit } = Promise.withResolvers<Error | undefined>();
-    const runtime = await claude.start({ id, cwd, stateDir, access, ...(kind ? { kind } : {}), onEvent: event => events.push(event), onExit,
+    const runtime = await claude.start({ id, cwd, stateDir, access, ...(kind ? { kind } : {}), ...(dispatch ? { dispatch } : {}), onEvent: event => events.push(event), onExit,
       ...(saveImage ? { saveImage } : {}) });
     children.push({ runtime, exit });
     const event = async (type: string, from = 0) => {
@@ -673,6 +674,54 @@ test('a Claude that refuses the thinking request still starts and runs its turns
   await s.event('agent_settled');
   assert.ok(s.events.some(event => event.type === 'message_end' && event.message.role === 'assistant'));
   await s.close();
+});
+
+test('the session\'s timers follow the list Claude gives as it starts and as each turn ends', testOptions, async t => {
+  const weekly = { id: 'cron-week', schedule: '0 9 * * 1', recurring: true, prompt: '看一下\n发布结果', next_fire_at: 1_798_450_200_000 };
+  const often = { id: 'cron-often', schedule: '*/5 * * * *', recurring: true, prompt: '看时间', next_fire_at: 1_798_383_361_176.7095 };
+  const h = await environment(t, '', '', '', '', JSON.stringify([weekly, often]));
+  const s = await h.launch();
+  const reports = (from = 0) => s.events.slice(from).filter(event => event.type === 'background_task')
+    .map(({ taskId, kind, label, status, nextAt }) => ({ taskId, kind, label, status, nextAt }));
+  const week = { taskId: 'cron-week', kind: 'cron', label: '看一下\n发布结果', nextAt: 1_798_450_200_000 };
+  const five = { taskId: 'cron-often', kind: 'cron', label: '看时间', nextAt: 1_798_383_361_177 };
+  // Before any prompt: a resumed session's timers.
+  assert.deepEqual(reports(), [{ ...week, status: 'running' }, { ...five, status: 'running' }]);
+  const asked = (await h.records()).filter(row => row.kind === 'initialize');
+  assert.deepEqual(asked.map(row => row.frame.request), [{ subtype: 'initialize', hooks: { Stop: [{ hookCallbackIds: ['crons'] }] } }]);
+
+  // A turn that ends with one timer fewer and the other's next time moved.
+  let from = s.events.length;
+  await s.runtime.prompt(`timers ${JSON.stringify([{ ...often, next_fire_at: 1_798_383_661_176.7095 }])}`);
+  await s.event('agent_settled', from);
+  assert.deepEqual(reports(from), [{ ...week, status: 'completed' }, { ...five, nextAt: 1_798_383_661_177, status: 'running' }]);
+
+  from = s.events.length;
+  await s.runtime.prompt('timers []');
+  await s.event('agent_settled', from);
+  assert.deepEqual(reports(from), [{ ...five, nextAt: 1_798_383_661_177, status: 'completed' }]);
+  // Every call of the hook is answered with an empty success, which lets the turn end as it would without it.
+  const answers = turns(await h.records()).filter(frame => frame.type === 'control_response').map(frame => frame.response);
+  assert.deepEqual(answers, [1, 2].map(turn => ({ subtype: 'success', request_id: `stop-${turn}`, response: {} })));
+  // The page reads the next time too.
+  const event = agentEvent(s.events.find(item => item.type === 'background_task'), 'session');
+  assert.equal(event?.type === 'background' && event.task.nextAt, 1_798_450_200_000);
+  await s.close();
+});
+
+test('a step registers no timers; a Claude that refuses to is a session as before', testOptions, async t => {
+  const h = await environment(t, '', '', '', '', 'refuse');
+  const s = await h.launch();
+  assert.equal((await h.records()).filter(row => row.kind === 'initialize').length, 1);
+  await s.runtime.prompt('hello');
+  await s.event('agent_settled');
+  await s.close();
+  const log = join(h.root, 'step.jsonl');
+  const step = await h.launch(undefined, undefined, undefined, { kind: 'step', env: { PF_WI_ID: 'wi', CLAUDE_FIXTURE_LOG: log } });
+  await step.close();
+  const kinds = (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line).kind);
+  assert.ok(kinds.includes('thinking'));
+  assert.ok(!kinds.includes('initialize'));
 });
 
 test('a background Bash or Monitor is reported as background work while it runs; a foreground Bash is not', testOptions, async t => {

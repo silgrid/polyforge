@@ -27,7 +27,7 @@ type RuntimeSlot = {
   resumeAt?: string; cut?: string; echo?: Data; exited?: () => void;
 };
 // Events a runtime emits by itself around a prompt, before the native harness has answered anything.
-const ownEvents = new Set(['connected', 'agent_start', 'queue_update', 'prompt_error']);
+const ownEvents = new Set(['connected', 'agent_start', 'queue_update', 'prompt_error', 'background_task']);
 // `saved` is the call's last stored row. A sub-agent that outlives its call appends one final row. `startedAt` is when
 // the call's first frame arrived (epoch ms).
 type ToolCall = { toolKey: string; toolName: string; ended: boolean; saved: ToolProjection; agentSaved?: boolean; startedAt: number };
@@ -200,7 +200,7 @@ export class SessionHost {
     // runs, so a page opening the idle session watches it for that work (its watch replays it, subscribe).
     const { contextUsage, usageStats } = this.session;
     return { running, awaitingInput, interrupted: !running && this.session.inFlight, ...(contextUsage ? { contextUsage } : {}),
-      ...(usageStats ? { usageStats } : {}), ...(this.background.size ? { background: this.background.size } : {}) };
+      ...(usageStats ? { usageStats } : {}), ...(this.working ? { background: this.working } : {}) };
   }
 
   /** A turn, an input request, a starting or retiring runtime, a fork or an options change holds the session. */
@@ -240,7 +240,10 @@ export class SessionHost {
   backgroundTasks(): BackgroundTask[] { return [...this.background.values()]; }
 
   /** Whether the live runtime still runs background work (it ends with the runtime). */
-  get backgroundRunning(): boolean { return this.background.size > 0; }
+  get backgroundRunning(): boolean { return this.working > 0; }
+
+  /** How much background work runs now: a timer waiting for its time (`kind: 'cron'`) runs nothing. */
+  private get working(): number { return [...this.background.values()].filter(task => task.kind !== 'cron').length; }
 
   /**
    * The 调试 panel's row (debug-snapshot.ts): states, counts and times from this host's own fields and the runtime's

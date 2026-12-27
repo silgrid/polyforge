@@ -232,7 +232,7 @@ export function subagentWorktreeState(value: unknown, agentId: string): Subagent
   };
 }
 
-const taskKinds = new Set(['bash', 'monitor', 'agent']);
+const taskKinds = new Set(['bash', 'monitor', 'agent', 'cron']);
 const taskStates = new Set(['running', 'completed', 'failed', 'stopped']);
 
 /** A `background_task` event: background work outside a call's own frames, bounded as the workstation sends it. */
@@ -244,6 +244,7 @@ export function backgroundTask(value: unknown): BackgroundTask | undefined {
     taskId: event.taskId, kind: event.kind as BackgroundTask['kind'], status: event.status as BackgroundTask['status'],
     label: event.label.slice(0, 500),
     ...(epochMs(event.startedAt) ? { startedAt: event.startedAt } : {}),
+    ...(epochMs(event.nextAt) ? { nextAt: event.nextAt } : {}),
     ...(validToolKey(event.toolKey) ? { toolKey: event.toolKey } : {}),
     ...(event.detail === 'output' || event.detail === 'transcript' ? { detail: event.detail } : {}),
     ...(event.steerable === true && event.kind === 'agent' && event.status === 'running' ? { steerable: true as const } : {}),

@@ -276,6 +276,29 @@ test('a watch that joins later gets the running sub-agents and background work, 
   assert.deepEqual(watch(), []);
 });
 
+test('a timer is listed and replayed, and is no running work', async t => {
+  const { host, events, emit, exit } = await session(t);
+  const timer = { type: 'background_task', taskId: 'cron-1', kind: 'cron', label: '看时间', status: 'running', nextAt: 1_798_383_361_177 };
+  const replayed = () => {
+    const seen: Event[] = [];
+    host.subscribe(event => seen.push(event))();
+    return seen.filter(event => event.type === 'background_task').map(({ startedAt: _, ...event }) => event);
+  };
+  emit(timer);
+  assert.deepEqual(replayed(), [timer]);
+  assert.equal(host.status().background, undefined);
+  assert.equal(host.backgroundRunning, false);
+  // Work that runs beside it counts alone.
+  emit({ type: 'background_task', taskId: 'build', kind: 'bash', label: 'npm run build', status: 'running' });
+  assert.equal(host.status().background, 1);
+  assert.equal(host.backgroundRunning, true);
+  // It does not outlive its runtime.
+  exit();
+  assert.deepEqual(events.filter(event => event.taskId === 'cron-1').map(event => [event.status, event.nextAt]),
+    [['running', 1_798_383_361_177], ['stopped', 1_798_383_361_177]]);
+  assert.deepEqual(replayed(), []);
+});
+
 test('a watch that joins later hears of the calls still running', async t => {
   const { host, events, emit } = await session(t);
   emit({ type: 'tool_execution_start', toolCallId: 'done', toolName: 'Read', args: { file_path: 'done.md' } });

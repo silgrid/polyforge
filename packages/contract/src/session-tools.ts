@@ -28,16 +28,19 @@ export const backgroundId = (value: unknown): value is string =>
  */
 export type SubagentWorktree = { agentId?: string; path: string; branch: string; state: 'active' | 'kept' | 'removed' };
 /**
- * Background work a runtime reports outside a tool call's own frames: Claude's background Bash and Monitor tasks, and
- * (from the Pi extensions) background commands and sub-agents. `toolKey` names the transcript card it belongs to;
+ * Background work a runtime reports outside a tool call's own frames: Claude's background Bash and Monitor tasks and the
+ * timers its session holds, and (from the Pi extensions) background commands and sub-agents. `toolKey` names the transcript card it belongs to;
  * `detail` says which detail route can read it.
  */
 export type BackgroundTask = {
   taskId: string;
-  kind: 'bash' | 'monitor' | 'agent';
+  /** `cron`: a timer of the session's (Claude's CronCreate, ScheduleWakeup) waiting for its time: it runs nothing meanwhile. */
+  kind: 'bash' | 'monitor' | 'agent' | 'cron';
   label: string;
   status: 'running' | 'completed' | 'failed' | 'stopped';
   startedAt?: number;
+  /** When a timer next runs (epoch ms); absent when Claude does not say. */
+  nextAt?: number;
   toolKey?: string;
   detail?: 'output' | 'transcript';
   /** A running Pi sub-agent that takes steers from the page (`POST …/background/<taskId>/steer`). */
