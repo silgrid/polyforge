@@ -53,6 +53,21 @@ test('a host page downloads only its own host\'s session files and the pictures 
   assert.equal(allowsHostDownload('not an origin', [download]), false);
 });
 
+test('a file of the workspace\'s static pages downloads, from the host\'s origin and its preview origin', () => {
+  const previewOrigin = 'https://host.example.ts.net:8444';
+  for (const url of [`${origin}/files/osp-ws/report/data.csv`, `${previewOrigin}/files/osp-ws/kit/%E5%8C%85.zip?v=2`]) {
+    assert.equal(allowsHostDownload(origin, [url], 'application/octet-stream'), true, url);
+  }
+  for (const urls of [
+    ['https://other.example/files/osp-ws/a.zip'],
+    ['http://host.example.ts.net:8444/files/osp-ws/a.zip'],
+    [`${previewOrigin}/preview/5173/a.zip`],
+    [`${previewOrigin}/files/osp-ws/..%2f..%2fapi/x`],
+    // A redirect that ends elsewhere.
+    [`${previewOrigin}/files/osp-ws/a.zip`, 'https://other.example/a.zip'],
+  ]) assert.equal(allowsHostDownload(origin, urls, 'application/octet-stream'), false, JSON.stringify(urls));
+});
+
 test('an allowed download opens the save panel in Downloads, shows progress, and reports its end', () => {
   const progress: number[] = [];
   const finished: string[] = [];
@@ -73,7 +88,7 @@ test('an allowed download opens the save panel in Downloads, shows progress, and
   a.emit('done', {}, 'completed');
   assert.deepEqual(finished, ['/Users/me/Downloads/数据包.tar.gz']);
   b.emit('done', {}, 'interrupted');
-  assert.deepEqual(failed, ['「notes.txt」没有下载完：连接中断或主机拒绝了下载。请在文件栏重新下载。']);
+  assert.deepEqual(failed, ['「notes.txt」没有下载完：连接中断或主机拒绝了下载。请重新下载。']);
   // Only a download of unknown size runs: indeterminate; a cancelled save panel ends it without a word.
   assert.equal(progress.at(-1), 2);
   c.emit('done', {}, 'cancelled');
@@ -85,8 +100,11 @@ test('the app hands its host pages\' downloads to host-downloads.ts instead of r
   const main = readFileSync('src/main/index.ts', 'utf8');
   const handler = main.slice(main.indexOf("profile.on('will-download'"));
   assert.match(handler, /^profile\.on\('will-download', \(event, item, contents\) => \{/);
+  // A preview window's page counts as its host's, as a 网页 tab's does (a frame of the host page).
+  assert.match(main.slice(main.indexOf('function openPreview(')), /^function openPreview\([^]{0,400}?previewOrigins\.set\(contents, origin\);/);
+  assert.match(handler.slice(0, 600), /allHosts\(\)\.find\(view => view\.contents === contents\)\?\.origin \?\? previewOrigins\.get\(contents\);/);
   assert.match(handler.slice(0, 600),
-    /allowsHostDownload\(host\.origin, item\.getURLChain\(\), item\.getMimeType\(\)\)\) hostDownloads\.save\(item\);\s+else event\.preventDefault\(\);/);
+    /allowsHostDownload\(origin, item\.getURLChain\(\), item\.getMimeType\(\)\)\) hostDownloads\.save\(item\);\s+else event\.preventDefault\(\);/);
 });
 
 test('an image the page holds — a blob of its own host, of an image type — downloads too (the image zoom\'s 「下载」)', () => {

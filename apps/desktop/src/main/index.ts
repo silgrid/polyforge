@@ -104,6 +104,8 @@ function lockImageWindow(window: Electron.BrowserWindow, url: string) {
 
 /** The windows of the previews host pages opened, one for each address. */
 const previewWindows = createPreviewWindows();
+/** The host origin of each preview window's page, for its downloads. */
+const previewOrigins = new WeakMap<WebContents, string>();
 /** Links off a host, from its page (网页 tabs among it) and from preview windows alike. */
 const openInBrowser = oncePerSecond(url => void shell.openExternal(url));
 
@@ -119,6 +121,7 @@ function openPreview(origin: string, profile: Electron.Session, url: string, sho
   const window = new BrowserWindow({ width: 1200, height: 800, title: '网页', autoHideMenuBar: true,
     webPreferences: { ...isolatedPreferences, session: profile } });
   const contents = window.webContents;
+  previewOrigins.set(contents, origin);
   const leave = (next: string, how: 'navigate' | 'window') => {
     const where = previewExit(origin, next, how);
     if (where === 'host') showHost();
@@ -1584,11 +1587,11 @@ void app.whenReady().then(() => {
   nativeTheme.themeSource = themeCache.initial;
   nativeTheme.on('updated', applyWindowBackground);
   app.on('session-created', profile => {
-    // A host page's own session files (the files panel's 「下载」) and the images it holds (the image zoom's 「下载」) go
-    // to the save panel; nothing else downloads.
+    // A host page's own session files (the files panel's 「下载」), the images it holds (the image zoom's 「下载」) and the
+    // files a static page links to, in a 网页 tab or a preview window, go to the save panel; nothing else downloads.
     profile.on('will-download', (event, item, contents) => {
-      const host = allHosts().find(view => view.contents === contents);
-      if (host && allowsHostDownload(host.origin, item.getURLChain(), item.getMimeType())) hostDownloads.save(item);
+      const origin = allHosts().find(view => view.contents === contents)?.origin ?? previewOrigins.get(contents);
+      if (origin && allowsHostDownload(origin, item.getURLChain(), item.getMimeType())) hostDownloads.save(item);
       else event.preventDefault();
     });
   });
