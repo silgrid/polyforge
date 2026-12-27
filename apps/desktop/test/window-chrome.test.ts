@@ -23,7 +23,7 @@ test('the macOS client windows inset their title bar and centre the traffic ligh
   // One set of options for the launcher and the workstation window: their traffic lights sit at the same place.
   assert.deepEqual(windowOptions('darwin', false), {
     title: 'Polyforge', backgroundColor: '#f7f7f8', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 12, y: 16 },
-    vibrancy: 'sidebar', visualEffectState: 'active',
+    vibrancy: 'under-window', visualEffectState: 'active',
   });
   // AppKit's buttons are 16 high: the same gap above and below them in the 48-px top of the brand block, where its mark
   // and name centre (app-shell.css --shell-lights-height), and the launcher's top strip of the same height; the toolbar
@@ -64,7 +64,7 @@ test('the window background follows the system theme, or the canvas of the page 
   assert.equal(windowBackground(true, undefined), '#1e1e20');
   assert.deepEqual(windowOptions('darwin', true), {
     title: 'Polyforge', backgroundColor: '#1e1e20', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 12, y: 16 },
-    vibrancy: 'sidebar', visualEffectState: 'active',
+    vibrancy: 'under-window', visualEffectState: 'active',
   });
   assert.deepEqual(windowOptions('linux', true), { title: 'Polyforge', backgroundColor: '#1e1e20' });
 });
