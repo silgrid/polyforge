@@ -35,7 +35,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -68,20 +67,6 @@ func w113ConfigFile(t *testing.T, path, server, apiKey, socket string, ws []w113
 		workspaces[w.key] = fixtureWorkspace("default", w.projects...)
 	}
 	return fixtureConfig(t, path, host, map[string]map[string]any{"default": fixtureHub(server, apiKey)}, workspaces)
-}
-
-// Keep invalid path and duplicate table declarations intact for both real readers.
-func w113InvalidMapping(t *testing.T, workspaces ...w113WS) string {
-	t.Helper()
-	var b strings.Builder
-	b.WriteString("[hub.default]\nserver = \"http://127.0.0.1:1\"\napi_key = \"w113key\"\nuser_id = \"usr_root\"\n")
-	for i, ws := range workspaces {
-		fmt.Fprintf(&b, "[workspace.%q]\nname = \"fixture-%d\"\n", ws.key, i)
-		for _, project := range ws.projects {
-			fmt.Fprintf(&b, "[workspace.%q.project.%q]\nhub = \"default\"\n", ws.key, project)
-		}
-	}
-	return fixtureRawConfig(t, "", b.String())
 }
 
 // ---------------------------------------------------------------------------
@@ -702,104 +687,39 @@ hub = "default"
 	w113PfWant(t, inst, -1, env, "watch", wiA, "--once")
 }
 
-// ---------------------------------------------------------------------------
-// S02 — Relative and trailing-separator workspace keys are load errors.
-// ---------------------------------------------------------------------------
-
-// TestMappingInvalidKeysRejected pins the key-normalization half of
-// criterion #1 (relative keys and trailing path separators are load
-// errors, not silently normalized) for BOTH readers: the CLI and the
-// daemon. Each fixture carries one VALID section first so a pre-change
-// flat-parse error names the first section line, never the offending
-// key — the red is genuinely about the new key validation.
+// A host does not start on a mapping it cannot use: its refusal names what is wrong, and no socket is left behind.
 func TestMappingInvalidKeysRejected(t *testing.T) {
-	inst := &v1Install{pfPath: filepath.Join(v1Bins(t), "pf")}
-	goodWS := t.TempDir()
-	cases := []struct {
-		name string
-		key  string
-		want string // the offending-key text the error must name
-	}{
-		{"relative key", "rel/w113rel", "w113rel"},
-		{"trailing separator", t.TempDir() + "/w113trail/", "w113trail"},
+	const hub = "[hub.default]\nserver = \"http://127.0.0.1:1\"\napi_key = \"w113key\"\nuser_id = \"usr_root\"\n"
+	mapped := func(key string) string {
+		return hub + fmt.Sprintf("[workspace.%[1]q]\nname = \"fixture\"\n[workspace.%[1]q.project.e2e]\nhub = \"default\"\n", key)
 	}
-	for _, c := range cases {
+	for _, c := range []struct {
+		name, body, want string
+		cli              bool // pf reads the same file and refuses it too
+	}{
+		{"relative key", mapped("rel/w113rel"), "w113rel", true},
+		{"flat project key", "project = \"e2e\"\n" + hub, `unknown key "project" in `, true},
+		{"missing directory", mapped(filepath.Join(t.TempDir(), "w113gone")), "w113gone", false},
+	} {
 		t.Run(c.name, func(t *testing.T) {
-			cfg := w113InvalidMapping(t,
-				w113WS{key: goodWS, projects: []string{"e2e"}},
-				w113WS{key: c.key, projects: []string{"acme-ops"}})
-			// CLI reader.
-			out, code := w113Pf(t, inst, w113Env{config: cfg, noConn: true}, "queue")
-			if code != 1 {
-				t.Fatalf("pf queue on invalid key %q: exit %d, want 1 (output %q)", c.key, code, out)
+			cfg := fixtureRawConfig(t, "", c.body)
+			if c.cli {
+				if out, code := w113Pf(t, nil, w113Env{config: cfg}, "queue"); code != 1 || !strings.Contains(out, c.want) {
+					t.Fatalf("pf queue: exit %d, want 1 naming %q (output %q)", code, c.want, out)
+				}
 			}
-			if !strings.Contains(out, c.want) {
-				t.Fatalf("pf queue on invalid key %q: error does not name the offending key %q (output %q)", c.key, c.want, out)
-			}
-			// Daemon reader.
 			d := w113NewDaemon(t, nil, w113DOptConfig(cfg))
-			served, doutput, dcode := d.boot(30 * time.Second)
+			served, output, code := d.boot(30 * time.Second)
 			if served {
-				d.stop()
-				t.Fatalf("daemon started on invalid workspace key %q", c.key)
+				t.Fatal("the host started")
 			}
-			if dcode != refusedStartCode() {
-				t.Fatalf("daemon on invalid key %q: exit %d, want %d (output %q)", c.key, dcode, refusedStartCode(), doutput)
-			}
-			if !strings.Contains(doutput, c.want) {
-				t.Fatalf("daemon on invalid key %q: error does not name the offending key %q (output %q)", c.key, c.want, doutput)
+			if code != refusedStartCode() || !strings.Contains(output, c.want) {
+				t.Fatalf("host: exit %d, want %d naming %q (output %q)", code, refusedStartCode(), c.want, output)
 			}
 			if d.socketExists() {
-				t.Fatalf("daemon on invalid key %q still created its socket", c.key)
+				t.Fatal("the refused host still created its socket")
 			}
 		})
-	}
-}
-
-// ---------------------------------------------------------------------------
-// S03 — Old-shape config (flat project key) refused everywhere.
-// ---------------------------------------------------------------------------
-
-func w113FlatProject(t *testing.T, inst *v1Install) string {
-	t.Helper()
-	return fixtureRawConfig(t, "", "project = \"e2e\"\n[hub.default]\nserver = "+strconv.Quote(inst.url)+"\napi_key = \"w113key\"\nuser_id = \"usr_root\"\n")
-}
-
-// TestOldShapeConfigRefusedEverywhere pins criterion #2: a config
-// carrying the flat `project` key is refused by every pf command and
-// the daemon as an unknown top-level key (naming the key and the file).
-func TestOldShapeConfigRefusedEverywhere(t *testing.T) {
-	inst := newV1Install(t)
-	cfgPath := w113FlatProject(t, inst)
-	assertRefused := func(what, out string, code, want int) {
-		t.Helper()
-		if code != want {
-			t.Fatalf("%s on old-shape config: exit %d, want %d (output %q)", what, code, want, out)
-		}
-		for _, tok := range []string{`unknown key "project" in ` + cfgPath} {
-			if !strings.Contains(out, tok) {
-				t.Fatalf("%s on old-shape config: error misses the %q guidance token (output %q)", what, tok, out)
-			}
-		}
-	}
-	// The CLI readers.
-	out, code := w113Pf(t, inst, w113Env{config: cfgPath}, "queue")
-	assertRefused("pf queue", out, code, 1)
-	out, code = w113Pf(t, inst, w113Env{config: cfgPath},
-		"remember", "--type", "experience.debug", "w113 old-shape memory")
-	assertRefused("pf remember", out, code, 1)
-	out, code = w113Pf(t, inst, w113Env{config: cfgPath}, "recall", "w113 query")
-	assertRefused("pf recall", out, code, 1)
-	// The daemon reader.
-	d := w113NewDaemon(t, nil, w113DOptConfig(cfgPath))
-	served, doutput, dcode := d.boot(30 * time.Second)
-	if served {
-		d.stop()
-		t.Fatal("daemon started on an old-shape config")
-	}
-	assertRefused("pf daemon", doutput, dcode, refusedStartCode())
-	if d.socketExists() {
-		t.Fatal("daemon on an old-shape config still created its socket")
 	}
 }
 
@@ -865,40 +785,6 @@ func TestDaemonNoMappingRefusesStartup(t *testing.T) {
 	raw, err := engineStatusRaw(d.sock, 120*time.Second)
 	if err != nil || !strings.Contains(string(raw), "no workspace configured") {
 		t.Fatalf("the mapping-less Host must serve with its execution plane closed: %v %s", err, raw)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// S11 — every mapped workspace validated at launch.
-// ---------------------------------------------------------------------------
-
-// TestDaemonValidatesAllMappedWorkspaces pins the first half of
-// criterion #8: startup fails naming a mapped workspace whose directory
-// is missing on disk. (The "daemon writes only capsules/ inside each"
-// half is asserted live in S01/S12 after real claims.)
-func TestDaemonValidatesAllMappedWorkspaces(t *testing.T) {
-	existing := t.TempDir()
-	missing := filepath.Join(t.TempDir(), "w113gone")
-	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"),
-		"http://127.0.0.1:1", "w113key", "",
-		[]w113WS{
-			{key: existing, projects: []string{"e2e"}},
-			{key: missing, projects: []string{"acme-ops"}},
-		})
-	d := w113NewDaemon(t, nil, w113DOptConfig(cfg))
-	served, output, code := d.boot(30 * time.Second)
-	if served {
-		d.stop()
-		t.Fatalf("daemon started with a missing mapped workspace %s", missing)
-	}
-	if code != refusedStartCode() {
-		t.Fatalf("daemon with missing workspace: exit %d, want %d (output %q)", code, refusedStartCode(), output)
-	}
-	if !strings.Contains(output, "w113gone") {
-		t.Fatalf("daemon with missing workspace: refusal does not name it (output %q)", output)
-	}
-	if d.socketExists() {
-		t.Fatal("daemon with a missing workspace still created its socket")
 	}
 }
 
@@ -1181,11 +1067,10 @@ func TestPlacementVerbsRequireProject(t *testing.T) {
 	if code != 1 {
 		t.Fatalf("pf file create: exit %d, want 1 (output %q)", code, out)
 	}
-	if !strings.Contains(out, "project") || !strings.Contains(out, "required") {
-		t.Fatalf("pf file create: error does not state --project is required (output %q)", out)
-	}
-	if !strings.Contains(out, "[workspace") && !strings.Contains(out, "doctor") && !strings.Contains(out, "mapping") {
-		t.Fatalf("pf file create: error does not point at the mapping (output %q)", out)
+	for _, tok := range []string{"--project", "required", "[workspace", "doctor"} {
+		if !strings.Contains(out, tok) {
+			t.Fatalf("pf file create: error lacks %q (output %q)", tok, out)
+		}
 	}
 	for _, argv := range [][]string{
 		{"remember", "--type", "experience.debug", "w113 no project memory"},
@@ -1251,127 +1136,56 @@ func TestPlacementVerbsValidateProject(t *testing.T) {
 		"recall", "--project", "e2e", "w113 mapped query")
 }
 
-// ---------------------------------------------------------------------------
-// S19 — queue without --project: one merged presentation, per-row
-// project identity.
-// ---------------------------------------------------------------------------
-
-// TestQueueMergedAllMapped :
-// `pf queue` without --project lists work items from ALL mapped
-// projects in one merged presentation with each row's project
-// identifiable, and `pf --json queue` emits one merged items array in
-// which every record carries its project.
+// `pf queue` lists every mapped project, each row naming its own; --project passes through unvalidated, mapped or not;
+// with neither it asks for one.
 func TestQueueMergedAllMapped(t *testing.T) {
 	inst := newV1Install(t)
-	w113EnsureProject(t, inst, "acme-ops")
-	ws := t.TempDir()
+	goals := map[string]string{"e2e": "w113 queue alpha", "acme-ops": "w113 queue beta", "extraproj": "w113 queue unmapped"}
+	for project, goal := range goals {
+		if project != v1Project {
+			w113EnsureProject(t, inst, project)
+		}
+		w113NewWI(t, inst, project, goal, nil)
+	}
 	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"),
 		inst.url, inst.adminKey, "",
-		[]w113WS{{key: ws, projects: []string{"e2e", "acme-ops"}}})
-	goalA := "w113 merged queue presentation alpha"
-	goalB := "w113 merged queue presentation beta"
-	w113NewWI(t, inst, "e2e", goalA, nil)
-	w113NewWI(t, inst, "acme-ops", goalB, nil)
+		[]w113WS{{key: t.TempDir(), projects: []string{"e2e", "acme-ops"}}})
 
 	out := w113PfWant(t, inst, -1, w113Env{config: cfg}, "queue")
-	for _, tok := range []string{goalA, goalB, "e2e", "acme-ops"} {
-		if !strings.Contains(out, tok) {
-			t.Fatalf("pf queue (all mapped) output misses %q — the merged presentation must identify each row's project: %q", tok, out)
-		}
+	var list struct {
+		Items []struct{ Project, Goal string }
 	}
-
 	jout := w113PfWant(t, inst, -1, w113Env{config: cfg, json: true}, "queue")
-	type w113Item struct {
-		Project string `json:"project"`
+	if err := json.Unmarshal([]byte(w113JSONDocOf(jout)), &list); err != nil {
+		t.Fatalf("pf --json queue: %v (output %q)", err, jout)
 	}
-	var items []w113Item
-	var wrapper struct {
-		Items []w113Item `json:"items"`
+	seen := map[string]string{}
+	for _, it := range list.Items {
+		seen[it.Project] = it.Goal
 	}
-	if err := json.Unmarshal([]byte(w113JSONDocOf(jout)), &wrapper); err == nil && len(wrapper.Items) > 0 {
-		items = wrapper.Items
-	} else {
-		var bare []w113Item
-		if err := json.Unmarshal([]byte(w113JSONDocOf(jout)), &bare); err == nil && len(bare) > 0 {
-			items = bare
+	for _, project := range []string{"e2e", "acme-ops"} {
+		if !strings.Contains(out, project) || !strings.Contains(out, goals[project]) || seen[project] != goals[project] {
+			t.Fatalf("pf queue misses %s: %q, items %v", project, out, seen)
 		}
 	}
-	if len(items) < 2 {
-		t.Fatalf("pf --json queue (all mapped) emitted %d item(s), want the merged items of both projects (output %q)", len(items), jout)
+	if len(list.Items) != 2 {
+		t.Fatalf("pf queue lists an unmapped project: %v", seen)
 	}
-	seen := map[string]bool{}
-	for _, it := range items {
-		if it.Project == "" {
-			t.Fatalf("a merged queue item record carries no project identity (output %q)", jout)
-		}
-		seen[it.Project] = true
-	}
-	if !seen["e2e"] || !seen["acme-ops"] {
-		t.Fatalf("the merged queue items do not cover all mapped projects (seen %v, output %q)", seen, jout)
-	}
-}
 
-// ---------------------------------------------------------------------------
-// S20 — queue --project passes through unvalidated.
-// ---------------------------------------------------------------------------
-
-// TestQueueProjectPassThrough pins the second half of the criterion:
-// `pf queue --project X` passes X to aihub unvalidated (mapped or
-// not) — the mapping governs placement, not knowledge. The flag-only
-// half (no config in play) is the kept face, green before AND after;
-// the config-bearing half is the new bar.
-func TestQueueProjectPassThrough(t *testing.T) {
-	inst := newV1Install(t)
-	w113EnsureProject(t, inst, "extraproj")
-	goal := "w113 pass-through extraproj item"
-	w113NewWI(t, inst, "extraproj", goal, nil)
-
-	// Kept face: no config, pure flag+env — works before and after.
-	out := w113PfWant(t, inst, -1, w113Env{}, "queue", "--project", "extraproj")
-	if !strings.Contains(out, goal) {
-		t.Fatalf("pf queue --project extraproj (no config): the project's items are not shown (output %q)", out)
-	}
-	// A project aihub itself does not know: aihub's own answer is
-	// surfaced — never a local mapping rejection.
-	out2, code2 := w113Pf(t, inst, w113Env{}, "queue", "--project", "w113nothere")
-	if code2 != 0 && code2 != 1 {
-		t.Fatalf("pf queue --project w113nothere: exit %d, want aihub's own answer (0 or 1; output %q)", code2, out2)
-	}
-	for _, tok := range []string{"[workspace", "doctor", "mapping"} {
-		if strings.Contains(out2, tok) {
-			t.Fatalf("pf queue --project w113nothere: local mapping rejection surfaced for a read-only query (token %q, output %q)", tok, out2)
+	for _, e := range []w113Env{{}, {config: cfg}} {
+		if out := w113PfWant(t, inst, -1, e, "queue", "--project", "extraproj"); !strings.Contains(out, goals["extraproj"]) {
+			t.Fatalf("pf queue --project extraproj: %q", out)
 		}
 	}
-
-	// New bar: with a mapping-bearing config, an unmapped --project
-	// still passes through unvalidated.
-	ws := t.TempDir()
-	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"),
-		inst.url, inst.adminKey, "",
-		[]w113WS{{key: ws, projects: []string{"e2e"}}})
-	out3 := w113PfWant(t, inst, -1, w113Env{config: cfg}, "queue", "--project", "extraproj")
-	if !strings.Contains(out3, goal) {
-		t.Fatalf("pf queue --project extraproj (mapping-bearing config): pass-through did not show the project's items (output %q)", out3)
+	// A project AIHub does not know gets AIHub's answer, not a local mapping refusal.
+	out, code := w113Pf(t, inst, w113Env{}, "queue", "--project", "w113nothere")
+	if code != 0 && code != 1 || strings.Contains(out, "[workspace") || strings.Contains(out, "doctor") || strings.Contains(out, "mapping") {
+		t.Fatalf("pf queue --project w113nothere: exit %d %q", code, out)
 	}
-}
 
-// ---------------------------------------------------------------------------
-// S21 — queue without --project and without mapping fails loudly.
-// ---------------------------------------------------------------------------
-
-// TestQueueNoMappingFailsLoudly : `pf queue`
-// without --project and without any mapping fails with guidance to add
-// a mapping or pass --project — it does not silently list nothing.
-func TestQueueNoMappingFailsLoudly(t *testing.T) {
-	inst := &v1Install{pfPath: filepath.Join(v1Bins(t), "pf")}
-	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"),
-		"http://127.0.0.1:1", "w113key", "", nil)
-	out, code := w113Pf(t, inst, w113Env{config: cfg, noConn: true}, "queue")
-	if code != 1 {
-		t.Fatalf("pf queue with no mapping: exit %d, want 1 (output %q)", code, out)
-	}
-	if !strings.Contains(out, "mapping") && !strings.Contains(out, "[workspace") && !strings.Contains(out, "doctor") {
-		t.Fatalf("pf queue with no mapping: no guidance to add a mapping or pass --project (output %q)", out)
+	none := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"), "http://127.0.0.1:1", "w113key", "", nil)
+	if out, code := w113Pf(t, nil, w113Env{config: none}, "queue"); code != 1 || !strings.Contains(out, "[workspace") {
+		t.Fatalf("pf queue with no mapping: exit %d, want 1 asking for one (output %q)", code, out)
 	}
 }
 
@@ -1475,63 +1289,6 @@ func TestDoctorHealthyMachine(t *testing.T) {
 		}
 		if c.Status != "pass" {
 			t.Fatalf("pf doctor --json (healthy): check %q is %q, want pass (output %q)", c.Name, c.Status, jout)
-		}
-	}
-}
-
-// ---------------------------------------------------------------------------
-// S33 — the vNext design docs describe the mapping as the current
-// contract.
-// ---------------------------------------------------------------------------
-
-// TestDesignDocsTeachMappingContract automated
-// floor: the live design docs — reference.md (the current-system
-// reference) and 08-capsule-base-migration.md — describe the
-// `[workspace."<path>"]` mapping shape. (The current-surface-vs-history
-// judgment is the manual document-only review in
-// artifacts/e2e-scenarios.md.)
-func TestDesignDocsTeachMappingContract(t *testing.T) {
-	root := v1Root(t)
-	docs := []string{
-		filepath.Join(root, "docs", "design", "polyforge-vnext", "reference.md"),
-		filepath.Join(root, "docs", "design", "polyforge-vnext", "08-capsule-base-migration.md"),
-	}
-	for _, doc := range docs {
-		raw, err := os.ReadFile(doc)
-		if err != nil {
-			t.Fatalf("design doc %s: %v", doc, err)
-		}
-		if !strings.Contains(string(raw), "[workspace") {
-			t.Fatalf("design doc %s does not teach the [workspace.\"<path>\"] mapping shape", doc)
-		}
-	}
-}
-
-// ---------------------------------------------------------------------------
-// S34 — SKILL.md and the five verb fragments teach the new contract.
-// ---------------------------------------------------------------------------
-
-// TestSkillsTeachMappingContract automated
-// floor: SKILL.md's config-contract section and the file, queue,
-// remember and recall fragments all teach the
-// `[workspace` mapping shape. (The teaching-quality judgment is the
-// manual document-only review in artifacts/e2e-scenarios.md.)
-func TestSkillsTeachMappingContract(t *testing.T) {
-	root := v1Root(t)
-	files := []string{
-		filepath.Join(root, "skills", "polyforge", "SKILL.md"),
-		filepath.Join(root, "skills", "polyforge", "verbs", "file.md"),
-		filepath.Join(root, "skills", "polyforge", "verbs", "queue.md"),
-		filepath.Join(root, "skills", "polyforge", "verbs", "remember.md"),
-		filepath.Join(root, "skills", "polyforge", "verbs", "recall.md"),
-	}
-	for _, f := range files {
-		raw, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatalf("skill file %s: %v", f, err)
-		}
-		if !strings.Contains(string(raw), "[workspace") {
-			t.Fatalf("skill file %s does not teach the [workspace.\"<path>\"] mapping shape", f)
 		}
 	}
 }

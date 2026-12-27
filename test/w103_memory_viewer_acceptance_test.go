@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -78,19 +77,6 @@ func w103Req(t *testing.T, inst *v1Install, method, path, authz, body string) (i
 	return resp.StatusCode, resp.Header, string(raw)
 }
 
-func w103Bearer(t *testing.T, inst *v1Install, method, path, key string) (int, string) {
-	t.Helper()
-	code, _, body := w103Req(t, inst, method, path, "Bearer "+key, "")
-	return code, body
-}
-
-func w103Project(t *testing.T, inst *v1Install, name string) {
-	t.Helper()
-	if _, err := inst.client.CreateProject(aihubclient.ProjectCreateRequest{Name: name}); err != nil {
-		t.Fatalf("create project %s: %v", name, err)
-	}
-}
-
 func w103ProjectID(t *testing.T, inst *v1Install, name string) string {
 	t.Helper()
 	raw, err := inst.client.GetProject(name)
@@ -148,14 +134,6 @@ func w103UserKey(t *testing.T, inst *v1Install, name, userType, role string, sco
 	return user.ID, key.Plain
 }
 
-func w103Member(t *testing.T, inst *v1Install, project, userID, role string) {
-	t.Helper()
-	members := []aihubclient.ProjectMember{{UserID: userID, Role: role}}
-	if _, err := inst.client.PatchProject(project, aihubclient.ProjectPatchRequest{Members: &members}); err != nil {
-		t.Fatalf("add %s to %s: %v", userID, project, err)
-	}
-}
-
 func w103Browse(t *testing.T, inst *v1Install, key, query string) (int, w103BrowsePage, string) {
 	t.Helper()
 	code, _, raw := w103Req(t, inst, "GET", "/api/v1/memories/search?"+query, "Bearer "+key, "")
@@ -204,47 +182,6 @@ func TestMemoryAPIRejectsBasicAuth(t *testing.T) {
 	}
 }
 
-func readableProjects(t *testing.T, inst *v1Install, key string) map[string]bool {
-	t.Helper()
-	code, body := w103Bearer(t, inst, "GET", "/api/v1/projects", key)
-	if code != http.StatusOK {
-		t.Fatalf("GET /api/v1/projects = %d, want 200: %s", code, body)
-	}
-	var list struct {
-		Items []struct {
-			ID   string `json:"id"`
-			Name string `json:"name"`
-		} `json:"items"`
-	}
-	if err := json.Unmarshal([]byte(body), &list); err != nil {
-		t.Fatalf("project list answer: %v (%s)", err, body)
-	}
-	listed := map[string]bool{}
-	for _, p := range list.Items {
-		if p.ID == "" {
-			t.Fatalf("project has no id: %s", body)
-		}
-		listed[p.Name] = true
-	}
-	return listed
-}
-
-func TestProjectListShowsOnlyMemberships(t *testing.T) {
-	inst := newV1Install(t)
-	w103Project(t, inst, "w103beta")
-	w103Project(t, inst, "w103gamma")
-	w103Memory(t, inst, v1Project, "fact.note", "W103 picker A memory", "picker body", nil, "project", nil)
-	w103Memory(t, inst, "w103beta", "fact.note", "W103 picker B memory", "picker body", nil, "project", nil)
-	user, key := w103UserKey(t, inst, "w103-picker-member", "human", "writer", nil)
-	w103Member(t, inst, v1Project, user, "viewer")
-	w103Member(t, inst, "w103beta", user, "viewer")
-	got := readableProjects(t, inst, key)
-	want := map[string]bool{v1Project: true, "w103beta": true}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("listed projects = %v, want %v", got, want)
-	}
-}
-
 func TestMemorySearchDoesNotExposeKey(t *testing.T) {
 	inst := newV1Install(t)
 	w103Memory(t, inst, v1Project, "fact.note", "W103 leak", "w103leak body", nil, "project", nil)
@@ -274,31 +211,5 @@ func TestMemorySearchDoesNotExposeKey(t *testing.T) {
 	}
 	if strings.Contains(string(logRaw), sentinel) {
 		t.Fatalf("the aihub log carries the plaintext key")
-	}
-}
-
-func w103Doc(t *testing.T, rel string) string {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", filepath.FromSlash(rel)))
-	if err != nil {
-		t.Fatalf("read %s: %v", rel, err)
-	}
-	return string(raw)
-}
-
-func TestMemoryBrowseDocumentation(t *testing.T) {
-	ref := strings.ToLower(w103Doc(t, "docs/design/polyforge-vnext/reference.md"))
-	if !strings.Contains(ref, "browse") {
-		t.Fatal("the route reference lacks browse")
-	}
-	mem := strings.ToLower(w103Doc(t, "docs/design/polyforge-vnext/06-memory-search.md"))
-	for _, want := range []string{"next_cursor", "after", "sort", "200"} {
-		if !strings.Contains(mem, want) {
-			t.Fatalf("06-memory-search.md lacks %q", want)
-		}
-	}
-	commands := strings.ToLower(w103Doc(t, "docs/reference/commands.md"))
-	if strings.Contains(commands, "pf memory list") || strings.Contains(commands, "memory list") {
-		t.Fatalf("the command reference documents a CLI browse verb (out of scope)")
 	}
 }

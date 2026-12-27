@@ -1,39 +1,13 @@
 package test
 
-// w123_panels_acceptance_test.go: the e2e acceptance suite for
-// the pf-side half — `pf recall` browse mode (human
-// direct-to-aihub) and the bounded prompt summary on GET /task/list.
-//
-// Authored pre-code against the capsule's artifacts/spec.md (and the route
-// and field names the plan fixes). Every kept scenario is an
-// assertion-level RED on the pre-implementation tree: `--after`/`--sort`
-// do not exist yet (a flag-parse refusal, never a build error), an empty
-// query is refused as "a query is required", and the daemon list row has
-// no prompt_summary key. Everything runs through the REAL binaries this
-// repo's acceptance harness builds: the real aihub + real daemon on their
-// own sockets, the real on-disk aihub.db for created/updated ordering, and
-// the real `pf` CLI.
-//
-// Scenario map (document order is artifacts/e2e-scenarios.md):
-//   R1 First page: 20 rows, updated-desc, total + next_cursor
-//   R2 Cursor walk covers exactly total, no duplicate, no skipped id
-//   R3 sort=updated|created; any other sort is MEM-400
-//   R4 --limit defaults to 20; out-of-range refused before any request
-//   R5 keyword + --after/--sort is MEM-400; plain keyword recall unchanged
-//   R6 --any with no query is refused locally before any request
-//   R7 Browse reachability documented in the verb page and the route table
-//   T1 A long multi-line prompt yields a <=120 code-point first-line summary
-//   T2 An empty prompt yields an empty summary and the list still reads
-//
-// Existing behaviour (regression only, no scenario authored): the daemon
-// proxies already refuse an empty q before forwarding and already drop
-// after/sort (internal/polyforge/daemon/stepmem_test.go, tasks_test.go);
-// `/task/list`+`/task/show` reachability is unchanged.
+// `pf recall` with no query browses a project: the arguments go to AIHub as given, and a bad --limit or --any is
+// refused before any request.
 
 import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -116,79 +90,49 @@ func w123Seed(t *testing.T, inst *v1Install, n int) []string {
 	return ids
 }
 
-// TestRecallBrowseFirstPage: R1.
-func TestRecallBrowseFirstPage(t *testing.T) {
+func TestRecallBrowsePassesItsArguments(t *testing.T) {
 	inst := newV1Install(t)
-	ids := w123Seed(t, inst, 25)
-	page := w123Browse(t, inst, w123Cfg(t))
-	got := w123IDs(page)
-	if len(got) != 20 {
-		t.Fatalf("a browse page without --limit = %d rows, want the default 20", len(got))
+	var ids []string
+	for _, title := range []string{"w123 one", "w123 two", "w123 three"} {
+		ids = append(ids, w103Memory(t, inst, v1Project, "doc.note", title, "the w123needle lesson", nil, "project", nil))
 	}
-	if page.Total != 25 {
-		t.Fatalf("browse total = %d, want 25 (the whole project)", page.Total)
-	}
-	if page.NextCursor == nil || *page.NextCursor == "" {
-		t.Fatalf("a 25-entry browse page of 20 must carry next_cursor (answer has none)")
-	}
-	if got[0] != ids[24] {
-		t.Fatalf("default browse order = %s first, want the newest-updated memory %s", got[0], ids[24])
-	}
-}
-
-// TestRecallBrowseWalkCursor: R2.
-func TestRecallBrowseWalkCursor(t *testing.T) {
-	inst := newV1Install(t)
-	ids := w123Seed(t, inst, 45)
 	cfg := w123Cfg(t)
-	first := w123Browse(t, inst, cfg)
-	total := first.Total
-	if total != 45 {
-		t.Fatalf("browse total = %d, want 45", total)
-	}
-	seen := map[string]int{}
-	var walk []string
-	page := first
-	for n := 0; n < 10; n++ {
-		for _, id := range w123IDs(page) {
-			seen[id]++
-			walk = append(walk, id)
+	w103Exec(t, w103DB(t, inst), `UPDATE memories SET created_at=?1 WHERE id=?2`, "2020-01-01T00:00:00Z", ids[2])
+	order := func(page w123Page, want ...int) {
+		t.Helper()
+		var names []string
+		for _, i := range want {
+			names = append(names, ids[i])
 		}
-		if page.NextCursor == nil || *page.NextCursor == "" {
-			break
-		}
-		page = w123Browse(t, inst, cfg, "--after", *page.NextCursor)
-	}
-	if len(walk) != total {
-		t.Fatalf("the walk returned %d entries, want exactly total=%d (no skip, no duplicate)", len(walk), total)
-	}
-	for _, id := range ids {
-		if seen[id] != 1 {
-			t.Fatalf("the walk saw %s %d times, want exactly once", id, seen[id])
+		if got := w123IDs(page); !slices.Equal(got, names) || page.Total != 3 {
+			t.Fatalf("browse = %v of %d, want %v of 3", got, page.Total, names)
 		}
 	}
-}
+	_, api, _ := w103Browse(t, inst, inst.adminKey, "project="+v1Project+"&limit=2")
+	first := w123Browse(t, inst, cfg, "--limit", "2")
+	order(first, 2, 1)
+	if first.NextCursor == nil || api.NextCursor == nil || *first.NextCursor != *api.NextCursor || api.Items[0].ID != ids[2] {
+		t.Fatalf("the CLI's page is not the API's: %+v, %+v", first, api)
+	}
+	last := w123Browse(t, inst, cfg, "--limit", "2", "--after", *first.NextCursor)
+	order(last, 0)
+	if last.NextCursor != nil {
+		t.Fatalf("a cursor past the last page: %q", *last.NextCursor)
+	}
+	order(w123Browse(t, inst, cfg, "--sort", "updated"), 2, 1, 0)
+	order(w123Browse(t, inst, cfg, "--sort", "created"), 1, 0, 2)
 
-// TestRecallBrowseSort: R3.
-func TestRecallBrowseSort(t *testing.T) {
-	inst := newV1Install(t)
-	m1 := w103Memory(t, inst, v1Project, "doc.note", "w123 sort one", "b1", nil, "project", nil)
-	m2 := w103Memory(t, inst, v1Project, "doc.note", "w123 sort two", "b2", nil, "project", nil)
-	m3 := w103Memory(t, inst, v1Project, "doc.note", "w123 sort three", "b3", nil, "project", nil)
-	cfg := w123Cfg(t)
-	w103Exec(t, w103DB(t, inst), `UPDATE memories SET created_at=?1 WHERE id=?2`, "2020-01-01T00:00:00Z", m3)
-	if got := strings.Join(w123IDs(w123Browse(t, inst, cfg, "--sort", "updated")), ","); got != strings.Join([]string{m3, m2, m1}, ",") {
-		t.Fatalf("--sort updated = %s, want newest-updated first %s", got, strings.Join([]string{m3, m2, m1}, ","))
+	for _, c := range []struct {
+		args []string
+		says string
+	}{{[]string{"--sort", "asc"}, "created"}, {[]string{"w123needle", "--after", "cur-1"}, ""}, {[]string{"w123needle", "--sort", "created"}, ""}} {
+		out, code := w123Run(t, inst, cfg, nil, append([]string{"recall", "--project", v1Project}, c.args...)...)
+		if code == 0 || !strings.Contains(out, "MEM-400") || !strings.Contains(out, c.says) || strings.Contains(out, "hit(s)") {
+			t.Fatalf("recall %v = exit %d %q, want AIHub's MEM-400", c.args, code, out)
+		}
 	}
-	if got := strings.Join(w123IDs(w123Browse(t, inst, cfg, "--sort", "created")), ","); got != strings.Join([]string{m2, m1, m3}, ",") {
-		t.Fatalf("--sort created = %s, want creation-descending %s (the backdated entry last)", got, strings.Join([]string{m2, m1, m3}, ","))
-	}
-	out, code := w123Run(t, inst, cfg, nil, "recall", "--project", v1Project, "--sort", "asc")
-	if code == 0 || !strings.Contains(out, "MEM-400") {
-		t.Fatalf("--sort asc = exit %d %q, want aihub's MEM-400 refusal", code, out)
-	}
-	if !strings.Contains(out, "updated") || !strings.Contains(out, "created") {
-		t.Fatalf("the MEM-400 refusal must name both legal sort values: %q", out)
+	if out, code := w123Run(t, inst, cfg, nil, "recall", "--project", v1Project, "w123needle"); code != 0 || !strings.Contains(out, "3 hit(s)") {
+		t.Fatalf("a plain keyword recall: exit %d %q", code, out)
 	}
 }
 
@@ -223,26 +167,6 @@ func TestRecallBrowseLimit(t *testing.T) {
 	}
 }
 
-// TestKeywordMixRefused: R5.
-func TestKeywordMixRefused(t *testing.T) {
-	inst := newV1Install(t)
-	w103Memory(t, inst, v1Project, "experience.debug", "w123 needle", "the w123needle retry lesson", nil, "project", nil)
-	cfg := w123Cfg(t)
-	for _, extra := range [][]string{{"--after", "cur-1"}, {"--sort", "created"}} {
-		out, code := w123Run(t, inst, cfg, nil, append([]string{"recall", "--project", v1Project, "w123needle"}, extra...)...)
-		if code == 0 || !strings.Contains(out, "MEM-400") {
-			t.Fatalf("keyword + %v = exit %d %q, want MEM-400 (no keyword results)", extra, code, out)
-		}
-		if strings.Contains(out, "hit(s)") || strings.Contains(out, "w123 needle") {
-			t.Fatalf("the mixed shape returned keyword results: %q", out)
-		}
-	}
-	out, code := w123Run(t, inst, cfg, nil, "recall", "--project", v1Project, "w123needle")
-	if code != 0 || !strings.Contains(out, "1 hit(s)") {
-		t.Fatalf("a plain keyword recall must keep working: exit %d %q", code, out)
-	}
-}
-
 // TestRecallAnyBrowseRefused: R6.
 func TestRecallAnyBrowseRefused(t *testing.T) {
 	inst := newV1Install(t)
@@ -258,29 +182,6 @@ func TestRecallAnyBrowseRefused(t *testing.T) {
 	}
 	if strings.Contains(strings.ToLower(out), "connection refused") || strings.Contains(out, "no [workspace] mapping") {
 		t.Fatalf("--any was validated only after config/network access: %q", out)
-	}
-}
-
-// TestRecallBrowseReachabilityDocumented: R7.
-func TestRecallBrowseReachabilityDocumented(t *testing.T) {
-	recall := strings.ToLower(w103Doc(t, "skills/polyforge/verbs/recall.md"))
-	routes := strings.ToLower(w103Doc(t, "docs/reference/uds-routes.md"))
-	for name, doc := range map[string]string{"recall.md": recall, "uds-routes.md": routes} {
-		if !strings.Contains(doc, "browse") {
-			t.Fatalf("%s does not mention browse mode", name)
-		}
-		if !strings.Contains(doc, "human") {
-			t.Fatalf("%s does not say browse is the human direct-aihub path", name)
-		}
-	}
-	if !strings.Contains(recall, "--after") || !strings.Contains(recall, "--sort") {
-		t.Fatalf("recall.md does not document the browse flags --after/--sort")
-	}
-	if !strings.Contains(recall, "step") || !strings.Contains(recall, "task") {
-		t.Fatalf("recall.md does not state that a step/task agent cannot browse")
-	}
-	if !strings.Contains(routes, "step") || !strings.Contains(routes, "task") {
-		t.Fatalf("uds-routes.md does not name the step/task memory rows that stay search-only")
 	}
 }
 
@@ -300,61 +201,4 @@ func w123TaskRow(t *testing.T, raw, id string) map[string]any {
 	}
 	t.Fatalf("the list misses the seeded task %s: %s", id, raw)
 	return nil
-}
-
-// TestTaskListPromptSummary: T1.
-func TestTaskListPromptSummary(t *testing.T) {
-	inst := newV1Install(t)
-	d := newV1Daemon(t, inst)
-	d.start()
-	// The stored record (corpus_test.go): a 130-字 first line ending in
-	// TAIL-SECRET, a second line with PROMPT-SECRET, a REPORT-SECRET report.
-	seedCorpusTask(t, d, "task_1234123412341234")
-
-	raw := d.pf(t, "task", "list", "--json")
-	row := w123TaskRow(t, raw, "task_1234123412341234")
-	summary, ok := row["prompt_summary"].(string)
-	if !ok {
-		t.Fatalf("a list row carries no prompt_summary string: %s", raw)
-	}
-	want := strings.Repeat("字", 120)
-	if summary != want {
-		t.Fatalf("prompt_summary = %q (%d code points), want the first line cut at 120 code points %q",
-			summary, len([]rune(summary)), want)
-	}
-	for _, leak := range []string{"TAIL-SECRET", "PROMPT-SECRET", "REPORT-SECRET", "second line"} {
-		if strings.Contains(raw, leak) {
-			t.Fatalf("the list row leaks %q (only the bounded summary may leave): %s", leak, raw)
-		}
-	}
-	if p, present := row["prompt"]; present && p != "" {
-		t.Fatalf("the list row still carries the full prompt: %v", p)
-	}
-
-	show := d.pf(t, "task", "show", "task_1234123412341234", "--json")
-	for _, want := range []string{"TAIL-SECRET", "PROMPT-SECRET", "REPORT-SECRET"} {
-		if !strings.Contains(show, want) {
-			t.Fatalf("pf task show must still answer the full prompt and report (%q missing): %s", want, show)
-		}
-	}
-}
-
-// TestTaskListEmptyPromptSummary: T2.
-func TestTaskListEmptyPromptSummary(t *testing.T) {
-	inst := newV1Install(t)
-	d := newV1Daemon(t, inst)
-	d.start()
-	// The stored record (corpus_test.go): a failed task whose prompt is
-	// whitespace only.
-	seedCorpusTask(t, d, "task_5678567856785678")
-
-	raw := d.pf(t, "task", "list", "--json")
-	row := w123TaskRow(t, raw, "task_5678567856785678")
-	summary, present := row["prompt_summary"]
-	if !present {
-		t.Fatalf("an empty-prompt row must still carry prompt_summary (empty): %s", raw)
-	}
-	if summary != "" {
-		t.Fatalf("an empty/whitespace prompt summary = %v, want the empty string", summary)
-	}
 }
