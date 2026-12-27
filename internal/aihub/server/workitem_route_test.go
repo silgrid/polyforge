@@ -8,10 +8,8 @@ package server
 // reference the suite first captures what every route answers while no
 // work item resolves to it, then creates a work item that resolves to
 // that same reference and requires byte-identical answers from a caller
-// without access.
-//
-// The file is self-contained against the pre-change tree, so the
-// external oracle can run it red on the base and green on the branch.
+// without access: a non-member, or a key scoped to another project. Which
+// role may do what is roles_matrix_test.go's.
 
 import (
 	"crypto/ed25519"
@@ -73,6 +71,40 @@ func w74rPath(r w74rRoute, ref string) string {
 	p := strings.ReplaceAll(r.pattern, "{id}", ref)
 	p = strings.ReplaceAll(p, "{blocking}", "wi_w74r_blocker")
 	return strings.ReplaceAll(p, "{kind}", "blocks")
+}
+
+// wiaNorm blanks the echoed reference so the existing and the missing
+// answer compare byte-for-byte.
+func wiaNorm(body []byte, ref string) string { return strings.ReplaceAll(string(body), ref, "<ref>") }
+
+// wiaConcealed proves one route's answer for an existing work item is
+// byte-identical (modulo the echoed reference) to its answer for a
+// missing reference: 404 CORE-404, no work-item state or holder data.
+func wiaConcealed(t *testing.T, e *srvEnv, key, ref, missing, name, method, suffix string, body any) {
+	t.Helper()
+	sm, bm := e.do(t, method, "/api/v1/work-items/"+missing+suffix, key, body, nil)
+	if sm != 404 || !strings.Contains(string(bm), api.ErrCoreNotFound) {
+		t.Errorf("%s: missing reference answered %d %s, want 404 %s", name, sm, bm, api.ErrCoreNotFound)
+	}
+	se, be := e.do(t, method, "/api/v1/work-items/"+ref+suffix, key, body, nil)
+	if se != sm || wiaNorm(be, ref) != wiaNorm(bm, missing) {
+		t.Errorf("%s: existing answered %d %s; missing answered %d %s", name, se, be, sm, bm)
+	}
+	for _, leak := range []string{`"session_fingerprint"`, `"holder_machine"`} {
+		if strings.Contains(string(be), leak) {
+			t.Errorf("%s: concealed answer leaked %s: %s", name, leak, be)
+		}
+	}
+}
+
+// wiaEventCount answers the WI's event count straight from the store.
+func wiaEventCount(t *testing.T, e *srvEnv, wiID string) int {
+	t.Helper()
+	var n int
+	if err := e.db.QueryRow(`SELECT COUNT(*) FROM wi_events WHERE work_item_id=?1`, wiID).Scan(&n); err != nil {
+		t.Fatalf("count events of %s: %v", wiID, err)
+	}
+	return n
 }
 
 // TestWorkItemRouteEnumeratorFindsNewRoute: the enumerator derives its

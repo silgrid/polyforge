@@ -3,15 +3,13 @@ package server
 // wrap_nobundle_test.go — POST /api/v1/work-items/{id}/wrap: the terminal
 // verdict on a work item with no bundle. queued/paused/blocked becomes
 // wrapped (failed with "fail") with closed_at and a work_item_closed
-// event; execution tickets, held work items and terminal ones are refused;
-// the gate is cancel's (reporter, project maintainer, admin).
+// event; execution tickets, held work items and terminal ones are refused.
 
 import (
 	"encoding/json"
 	"strings"
 	"testing"
 
-	"github.com/silgrid/polyforge/internal/aihub/core"
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
@@ -192,59 +190,5 @@ func TestHubWrapEpicWaitsForChildren(t *testing.T) {
 	var got wrappedWI
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+epic+"/wrap", e.key, nil, &got); code != 200 || got.Status != api.StatusDone {
 		t.Fatalf("wrap of an epic with terminal children: %d %s", code, raw)
-	}
-}
-
-func TestHubWrapAuthorizationMatchesCancel(t *testing.T) {
-	e := newSrvEnv(t)
-	mk := func(name string) (string, string) {
-		u, err := e.admin.CreateUser(name, name+"@example.com", "writer", "human")
-		if err != nil {
-			t.Fatal(err)
-		}
-		k, err := e.admin.CreateAPIKey(u.ID, name, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return u.ID, k.Plain
-	}
-	repID, repKey := mk("wraprep")
-	otherID, otherKey := mk("wrapmember")
-	maintID, maintKey := mk("wrapmaint")
-	_, outKey := mk("wrapout")
-	if _, err := e.admin.PatchProject("alpha", core.ProjectPatchRequest{
-		Members: &[]api.ProjectMember{
-			{UserID: repID, Role: "writer"},
-			{UserID: otherID, Role: "writer"},
-			{UserID: maintID, Role: "maintainer"},
-		},
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	id := createPlainWI(t, e, repKey, "reporter's ticket")
-	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/wrap", otherKey, map[string]any{}, nil); code != 403 {
-		t.Fatalf("plain member wrap: %d %s", code, raw)
-	}
-	// An outsider is concealed — the missing-work-item answer,
-	// byte-identical to an unknown reference.
-	code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/wrap", outKey, map[string]any{}, nil)
-	if code != 404 || errCodeOf(raw) != api.ErrCoreNotFound {
-		t.Fatalf("outsider wrap: %d %s", code, raw)
-	}
-	if ev := closedEvents(t, e, id); len(ev) != 0 {
-		t.Fatalf("refused wrap recorded %v", ev)
-	}
-	var got wrappedWI
-	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/wrap", repKey, map[string]any{}, &got); code != 200 || got.Status != api.StatusDone {
-		t.Fatalf("reporter wrap: %d %s", code, raw)
-	}
-	id2 := createPlainWI(t, e, repKey, "maintainer wraps")
-	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id2+"/wrap", maintKey, map[string]any{}, &got); code != 200 || got.Status != api.StatusDone {
-		t.Fatalf("maintainer wrap: %d %s", code, raw)
-	}
-	id3 := createPlainWI(t, e, repKey, "admin wraps")
-	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id3+"/wrap", e.key, map[string]any{}, &got); code != 200 || got.Status != api.StatusDone {
-		t.Fatalf("admin wrap: %d %s", code, raw)
 	}
 }

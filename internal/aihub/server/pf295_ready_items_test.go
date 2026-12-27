@@ -54,6 +54,12 @@ func TestReadyQueueItemsView(t *testing.T) {
 	if len(fullItems) != 2 || len(fullRunning) != 1 {
 		t.Fatalf("default answer: %d items, %d running: %s", len(fullItems), len(fullRunning), full["items"])
 	}
+	// The running row carries the session block.
+	_, _, fp, _ := wibSession(t, e, running)
+	if row := fullRunning[0]; string(row["id"]) != `"`+running+`"` || fp == "" || string(row["session_fingerprint"]) != `"`+fp+`"` ||
+		string(row["session_machine"]) != `"m-pf295"` || string(row["clean_pause"]) == "true" {
+		t.Fatalf("the running row lost its session block: %s", full["running"])
+	}
 	for _, row := range fullItems {
 		if _, ok := row["content_facts"]; ok {
 			t.Fatalf("a default row carries content_facts: %v", pf295Keys(row))

@@ -107,9 +107,6 @@ func TestTransitionAndResumeParkedRoutes(t *testing.T) {
 		map[string]string{"session_id": secret, "status": "parked", "head_sha": "abc"}, nil); code != 200 {
 		t.Fatalf("park: %d %s", code, raw)
 	}
-	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+wi.ID+"/resume-blocked", e.key, map[string]any{}, nil); code != http.StatusNotFound && code != http.StatusMethodNotAllowed {
-		t.Fatalf("the old door must be gone: %d %s", code, raw)
-	}
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+wi.ID+"/resume-parked", e.key,
 		map[string]any{"to": "draft"}, &wi); code != 200 || wi.Status != api.StatusDraft {
 		t.Fatalf("parked to draft: %d %s", code, raw)

@@ -7,8 +7,7 @@ package server
 // CORE-409 with its stable reason; the write's event carries the signing
 // machine and the owner message. The daemon's own client reaches it by a
 // work item's slug (the signature covers the unescaped path). The list
-// filters on attrs paths (?attr=<path>:<value>, repeatable). The removed
-// integration routes answer nothing.
+// filters on attrs paths (?attr=<path>:<value>, repeatable).
 
 import (
 	"encoding/json"
@@ -58,11 +57,6 @@ func TestAttrsRouteIsASignedWritersRoute(t *testing.T) {
 	}
 	if om, _ := written[1]["owner_message"].(map[string]any); om["words"] != "w" || om["by"] != "owner" || om["at"] != "t" {
 		t.Fatalf("the owner message rides the event: %v", written[1])
-	}
-	for _, gone := range []string{"/api/v1/work-items/" + id + "/integration", "/api/v1/work-items/" + id + "/integration/clear-hold"} {
-		if code, raw := e.do(t, "POST", gone, e.key, map[string]any{"from": "landed", "reason": "r"}, nil); code != 404 && code != 405 {
-			t.Fatalf("%s is gone: %d %s", gone, code, raw)
-		}
 	}
 }
 

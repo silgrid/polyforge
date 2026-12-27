@@ -1,14 +1,13 @@
 package server
 
-// The §4.6 repo inventory on the HTTP surface: a create carrying a
-// client url, any key other than name (a base commit included) or a name
-// that is not one of the project's repos is refused with CORE-400 and
-// persists nothing; a PATCH of the frozen inventory is refused IMMUTABLE.
+// The §4.6 repo inventory on the HTTP surface: a create carrying the
+// removed base array is refused with CORE-400 and persists nothing; a PATCH
+// of the frozen inventory is refused IMMUTABLE. The refused entries are
+// core/inventory_test.go's.
 
 import (
 	"encoding/json"
 	"net/http"
-	"strings"
 	"testing"
 
 	"github.com/silgrid/polyforge/internal/common/api"
@@ -51,22 +50,6 @@ func nothingPersisted(t *testing.T, e *srvEnv) {
 }
 
 func TestWIRepoInventoryHTTPRefusals(t *testing.T) {
-	const repoURL = "https://example.com/polyforge.git"
-
-	t.Run("create/base-in-entry", func(t *testing.T) {
-		e := newSrvEnv(t)
-		code, raw := e.do(t, "POST", "/api/v1/work-items", e.key, map[string]any{
-			"project": "alpha", "goal": "a frozen base is not supported",
-			"repo_inventory": []map[string]any{{"name": "polyforge", "base": "abc123"}},
-		}, nil)
-		var envl api.Error
-		if code != http.StatusBadRequest || json.Unmarshal(raw, &envl) != nil || envl.Code != api.ErrCoreBadInput ||
-			!strings.Contains(envl.Detail, "unknown repo_inventory key") {
-			t.Fatalf("a base entry must be refused CORE-400 as an unknown key, got %d %s", code, raw)
-		}
-		nothingPersisted(t, e)
-	})
-
 	t.Run("create/removed-base-array", func(t *testing.T) {
 		e := newSrvEnv(t)
 		code, raw := e.do(t, "POST", "/api/v1/work-items", e.key, map[string]any{
@@ -85,26 +68,6 @@ func TestWIRepoInventoryHTTPRefusals(t *testing.T) {
 				t.Fatalf("repo_inventory_base %v must mean no bases, got %d %s", empty, code, raw)
 			}
 		}
-	})
-
-	t.Run("create/client-url", func(t *testing.T) {
-		e := newSrvEnv(t)
-		code, raw := e.do(t, "POST", "/api/v1/work-items", e.key, map[string]any{
-			"project": "alpha", "goal": "the daemon never clones a filer-supplied url",
-			"repo_inventory": []map[string]any{{"name": "polyforge", "url": repoURL}},
-		}, nil)
-		refuseShape(t, code, raw, "INVENTORY_URL_NOT_ALLOWED")
-		nothingPersisted(t, e)
-	})
-
-	t.Run("create/unknown-project-repo", func(t *testing.T) {
-		e := newSrvEnv(t)
-		code, raw := e.do(t, "POST", "/api/v1/work-items", e.key, map[string]any{
-			"project": "alpha", "goal": "a name-only entry must be a project repo",
-			"repo_inventory": []map[string]any{{"name": "nope"}},
-		}, nil)
-		refuseShape(t, code, raw, "REPO_NOT_IN_PROJECT")
-		nothingPersisted(t, e)
 	})
 
 	t.Run("patch/frozen", func(t *testing.T) {

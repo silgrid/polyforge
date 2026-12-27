@@ -90,38 +90,6 @@ func errCodeOf(body []byte) string {
 	return ae.Code
 }
 
-func TestProgressQueryAuthorizesBeforeRouting(t *testing.T) {
-	e := newSrvEnv(t)
-	outsider, err := e.admin.CreateUser("outsider", "outsider@example.com", "writer", "human")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ok, err := e.admin.CreateAPIKey(outsider.ID, "outsider", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	priv, _ := signedMachineFor(t, e, "m-outsider", outsider.ID)
-	wi := newRunningWI(t, e, "m-outsider")
-
-	// A caller with no project read is concealed: the
-	// same missing-work-item answer an unknown reference gets, before
-	// anything is enqueued.
-	code, body := signedPost(t, e, ok.Plain, "m-outsider", priv,
-		"/api/v1/work-items/"+wi+"/progress-query", api.ProgressQuery{WorkItem: wi})
-	missing, mbody := signedPost(t, e, ok.Plain, "m-outsider", priv,
-		"/api/v1/work-items/wi_missing/progress-query", api.ProgressQuery{WorkItem: "wi_missing"})
-	if code != http.StatusNotFound || errCodeOf(body) != api.ErrCoreNotFound || code != missing ||
-		strings.ReplaceAll(string(body), wi, "<ref>") != strings.ReplaceAll(string(mbody), "wi_missing", "<ref>") {
-		t.Fatalf("a caller with no project read must get the missing-work-item answer before routing: %d %s vs %d %s", code, body, missing, mbody)
-	}
-	e.srv.pending.mu.Lock()
-	pending := len(e.srv.pending.items)
-	e.srv.pending.mu.Unlock()
-	if pending != 0 {
-		t.Fatalf("an unauthorized query was enqueued: %d pending", pending)
-	}
-}
-
 func TestProgressQueryTypedHolderBranches(t *testing.T) {
 	e := newSrvEnv(t)
 	e.srv.StaleAfter = 2 * time.Second

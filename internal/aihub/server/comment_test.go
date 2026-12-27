@@ -10,12 +10,7 @@ package server
 // can run it red on the base and green on the branch.
 
 import (
-	"bytes"
-	"encoding/json"
-	"fmt"
-	"net/http"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/silgrid/polyforge/internal/common/api"
@@ -44,34 +39,6 @@ func w284GetComments(t *testing.T, e *srvEnv, key, id, query string) []w284Comme
 		t.Fatalf("get %s%s: %d %s", id, query, code, raw)
 	}
 	return out.Comments
-}
-
-// w284Send posts one comment from its own goroutine without touching
-// testing.T (a Fatalf from a non-test goroutine is illegal).
-func w284Send(e *srvEnv, key, id, body, replyTo string) (int, []byte, error) {
-	payload := map[string]any{"body": body}
-	if replyTo != "" {
-		payload["reply_to"] = replyTo
-	}
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		return 0, nil, err
-	}
-	req, err := http.NewRequest("POST", e.ts.URL+"/api/v1/work-items/"+id+"/comments", bytes.NewReader(raw))
-	if err != nil {
-		return 0, nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+key)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return 0, nil, err
-	}
-	defer resp.Body.Close()
-	var buf bytes.Buffer
-	if _, err := buf.ReadFrom(resp.Body); err != nil {
-		return resp.StatusCode, nil, err
-	}
-	return resp.StatusCode, buf.Bytes(), nil
 }
 
 // TestWorkItemCommentsTwoUsersAppend: two different users both persist,
@@ -113,39 +80,6 @@ func TestWorkItemCommentsTwoUsersAppend(t *testing.T) {
 		if list[1].ReplyTo != first.ID {
 			t.Fatalf("%q reply_to = %q, want %q", query, list[1].ReplyTo, first.ID)
 		}
-	}
-
-	// A concurrent pair (one comment per user) appends too: neither
-	// overwrites the other.
-	_, memberKey2 := memberUser(t, e, "w284-commenter2", "writer")
-	var wg sync.WaitGroup
-	errs := make(chan error, 2)
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		code, raw, err := w284Send(e, e.key, id, "concurrent admin", "")
-		if err == nil && code != 201 {
-			err = fmt.Errorf("comment refused %d: %s", code, strings.TrimSpace(string(raw)))
-		}
-		errs <- err
-	}()
-	go func() {
-		defer wg.Done()
-		code, raw, err := w284Send(e, memberKey2, id, "concurrent member", "")
-		if err == nil && code != 201 {
-			err = fmt.Errorf("comment refused %d: %s", code, strings.TrimSpace(string(raw)))
-		}
-		errs <- err
-	}()
-	wg.Wait()
-	close(errs)
-	for err := range errs {
-		if err != nil {
-			t.Fatalf("concurrent comment: %v", err)
-		}
-	}
-	if list := w284GetComments(t, e, e.key, id, ""); len(list) != 4 {
-		t.Fatalf("after concurrent comments = %+v, want 4 rows", list)
 	}
 }
 

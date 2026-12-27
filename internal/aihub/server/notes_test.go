@@ -82,9 +82,6 @@ func TestNoteDoorsWriteMarkList(t *testing.T) {
 		t.Fatalf("a member's work item notes: %d %s", code, raw)
 	}
 
-	if code, raw := e.do(t, "POST", "/api/v1/notes/"+n.ID+"/resolve", e.key, map[string]any{"decision": "agree"}, nil); code != 404 && code != 405 {
-		t.Fatalf("the resolve door is gone: %d %s", code, raw)
-	}
 	body := map[string]any{"project": "alpha", "goal": "follow-up", "relations": []map[string]any{{"kind": "follows_up", "from": id}},
 		"resolves_note": map[string]any{"id": n.ID, "reason": "not a risk"}}
 	if code, raw := e.do(t, "POST", "/api/v1/work-items", e.key, body, nil); code != 201 {

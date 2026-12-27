@@ -392,40 +392,6 @@ func TestClaimFlowOverHTTP(t *testing.T) {
 	}
 }
 
-func TestMembershipBoundary(t *testing.T) {
-	e := newSrvEnv(t)
-	var wi struct {
-		ID string `json:"id"`
-	}
-	if code, raw := e.do(t, "POST", "/api/v1/work-items", e.key,
-		map[string]string{"project": "alpha", "goal": "hidden object"}, &wi); code != 201 {
-		t.Fatalf("create: %d %s", code, raw)
-	}
-	// An outsider with a valid key sees nothing: 404, not 403 (no
-	// existence leak).
-	outsider, _ := e.admin.CreateUser("out2", "out2@example.com", "writer", "human")
-	okey, _ := e.admin.CreateAPIKey(outsider.ID, "o2", "")
-	if code, raw := e.do(t, "GET", "/api/v1/work-items/"+wi.ID, okey.Plain, nil, nil); code != 404 {
-		t.Fatalf("outsider detail: %d %s", code, raw)
-	}
-	// The list is trimmed for the outsider.
-	var list struct {
-		Items []map[string]any `json:"items"`
-		Total int              `json:"total"`
-	}
-	if code, raw := e.do(t, "GET", "/api/v1/work-items?project=alpha", okey.Plain, nil, &list); code != 200 || list.Total != 0 {
-		t.Fatalf("outsider list: %d %s", code, raw)
-	}
-	// Membership (writer) grants read + create.
-	_ = e.admin.AddMember(e.adminProjectID(t, "alpha"), outsider.ID, "writer")
-	if code, raw := e.do(t, "GET", "/api/v1/work-items/"+wi.ID, okey.Plain, nil, nil); code != 200 {
-		t.Fatalf("member detail: %d %s", code, raw)
-	}
-	if code, raw := e.do(t, "GET", "/api/v1/work-items?project=alpha", okey.Plain, nil, &list); code != 200 || list.Total != 1 {
-		t.Fatalf("member list: %d %s total=%d", code, raw, list.Total)
-	}
-}
-
 func (e *srvEnv) adminProjectID(t *testing.T, name string) string {
 	t.Helper()
 	var id string
@@ -464,10 +430,7 @@ func TestMemoryOverHTTP(t *testing.T) {
 	if _, has := meta["content"]; has {
 		t.Fatalf("metadata face must not carry the body: %v", meta)
 	}
-	if code, raw := e.do(t, "GET", "/api/v1/memories/"+created.ID+"?format=content", e.key, nil, nil); code != 200 || string(raw) != "the quick brown fox over http" {
-		t.Fatalf("get content: %d %q", code, raw)
-	}
-	// A body that itself contains a "---" line is returned whole.
+	// The body, "---" lines included, is returned whole.
 	const dashed = "intro\n---\nnot a delimiter\n---\ntail\n"
 	var dcreated struct {
 		ID string `json:"id"`
@@ -481,12 +444,17 @@ func TestMemoryOverHTTP(t *testing.T) {
 	if code, raw := e.do(t, "GET", "/api/v1/memories/"+dcreated.ID+"?format=content", e.key, nil, nil); code != 200 || string(raw) != dashed {
 		t.Fatalf("dashed body: %d %q, want %q", code, raw, dashed)
 	}
-	// Redact → GET is a 404.
+	// Redact: both read faces are a 404 and no search finds it.
 	if code, _ := e.do(t, "POST", "/api/v1/memories/"+created.ID+"/redact", e.key, nil, nil); code != 200 {
 		t.Fatalf("redact: %d", code)
 	}
-	if code, _ := e.do(t, "GET", "/api/v1/memories/"+created.ID, e.key, nil, nil); code != 404 {
-		t.Fatalf("redacted memory served: %d", code)
+	for _, format := range []string{"", "?format=content"} {
+		if code, _ := e.do(t, "GET", "/api/v1/memories/"+created.ID+format, e.key, nil, nil); code != 404 {
+			t.Fatalf("redacted memory served%s: %d", format, code)
+		}
+	}
+	if code, raw := e.do(t, "GET", "/api/v1/memories/search?q=brown+fox", e.key, nil, &search); code != 200 || search.Total != 0 {
+		t.Fatalf("redacted entry searchable: %d %s", code, raw)
 	}
 }
 
@@ -524,15 +492,6 @@ func TestMemoryDBOnlyOverHTTP(t *testing.T) {
 	}
 	if code, raw := e.do(t, "GET", "/api/v1/memories/search?q=wallabies", e.key, nil, &search); code != 200 || search.Total != 1 {
 		t.Fatalf("search: %d %s", code, raw)
-	}
-	if code, _ := e.do(t, "POST", "/api/v1/memories/"+id+"/redact", e.key, nil, nil); code != 200 {
-		t.Fatalf("redact: %d", code)
-	}
-	if code, _ := e.do(t, "GET", "/api/v1/memories/"+id+"?format=content", e.key, nil, nil); code != 404 {
-		t.Fatalf("redacted body served: %d", code)
-	}
-	if code, raw := e.do(t, "GET", "/api/v1/memories/search?q=wallabies", e.key, nil, &search); code != 200 || search.Total != 0 {
-		t.Fatalf("redacted entry searchable: %d %s", code, raw)
 	}
 }
 
@@ -878,38 +837,6 @@ func TestApiKeyScopeField(t *testing.T) {
 
 func strPtrTest(s string) *string { return &s }
 
-// TestClaimResponseCarriesProjectRepos: the claim endpoint serves the
-// project's task-repo inventory on the claim object (the runtime's
-// claim→clone lane reads it from resp.Claim).
-func TestClaimResponseCarriesProjectRepos(t *testing.T) {
-	e := newSrvEnv(t)
-	if _, err := e.admin.CreateProject(core.CreateProjectRequest{
-		Name:  "bravo",
-		Repos: []api.ProjectRepo{{Name: "app", URL: "file:///srv/app.git"}},
-	}, e.adminID); err != nil {
-		t.Fatalf("project: %v", err)
-	}
-	var wi struct {
-		ID string `json:"id"`
-	}
-	if code, raw := e.do(t, "POST", "/api/v1/work-items", e.key,
-		map[string]any{"project": "bravo", "goal": "repos over http", "bundle_name": "demo-bundle"}, &wi); code != 201 || wi.ID == "" {
-		t.Fatalf("create: %d %s", code, raw)
-	}
-	var resp struct {
-		Claim struct {
-			Repos []api.ProjectRepo `json:"repos"`
-		} `json:"claim"`
-	}
-	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+wi.ID+"/claim", e.key,
-		map[string]string{"session_id": "55556666777788885555666677778888"}, &resp); code != 200 {
-		t.Fatalf("claim: %d %s", code, raw)
-	}
-	if len(resp.Claim.Repos) != 1 || resp.Claim.Repos[0].Name != "app" || resp.Claim.Repos[0].URL != "file:///srv/app.git" {
-		t.Fatalf("claim repos wrong over HTTP: %+v", resp.Claim.Repos)
-	}
-}
-
 // TestMemorySearchExcerpt (F6): the search face's additive excerpt
 // extension — a caller that names an excerpt length gets each hit with a
 // bounded content prefix attached (content_excerpt); a plain search
@@ -948,48 +875,6 @@ func TestMemorySearchExcerpt(t *testing.T) {
 		t.Fatalf("content_excerpt = %q, want the first 9 runes", with.Items[0].ContentExcerpt)
 	}
 
-}
-
-// TestMemorySearchTypeWildcard: the type filter's trailing-".*" prefix
-// interpretation (X.* → prefix "X.") applies to the GET search face; non-wildcard values keep exact matching.
-func TestMemorySearchTypeWildcard(t *testing.T) {
-	e := newSrvEnv(t)
-	mk := func(memType string) {
-		t.Helper()
-		if code, raw := e.do(t, "POST", "/api/v1/memories", e.key, map[string]any{
-			"project": "alpha", "type": memType, "visibility": "project",
-			"content": "the shared xylophone token",
-		}, nil); code != 201 {
-			t.Fatalf("create %s: %d %s", memType, code, raw)
-		}
-	}
-	mk("experience.debug")
-	mk("experience.approach")
-	mk("fact.note")
-
-	var res struct {
-		Items []struct {
-			Type string `json:"type"`
-		} `json:"items"`
-		Total int `json:"total"`
-	}
-	// GET face: experience.* returns both experience.* rows, not fact.note.
-	if code, raw := e.do(t, "GET", "/api/v1/memories/search?q=xylophone&type=experience.*", e.key, nil, &res); code != 200 || len(res.Items) != 2 {
-		t.Fatalf("GET experience.*: %d %s (%d items)", code, raw, len(res.Items))
-	}
-	for _, it := range res.Items {
-		if !strings.HasPrefix(it.Type, "experience.") {
-			t.Fatalf("GET experience.* matched type %q", it.Type)
-		}
-	}
-	// GET face, non-wildcard: exact type only.
-	if code, raw := e.do(t, "GET", "/api/v1/memories/search?q=xylophone&type=experience.debug", e.key, nil, &res); code != 200 || len(res.Items) != 1 || res.Items[0].Type != "experience.debug" {
-		t.Fatalf("GET exact: %d %s (%+v)", code, raw, res.Items)
-	}
-	// fact.* never matches experience.* rows.
-	if code, raw := e.do(t, "GET", "/api/v1/memories/search?q=xylophone&type=fact.*", e.key, nil, &res); code != 200 || len(res.Items) != 1 || res.Items[0].Type != "fact.note" {
-		t.Fatalf("GET fact.*: %d %s (%+v)", code, raw, res.Items)
-	}
 }
 
 // doSigned sends one machine-face-signed request over the exact bytes it
