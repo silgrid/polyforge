@@ -91,3 +91,17 @@ test("the owner's permission sends a run past the rework limit once", async t =>
   }
   assert.equal(parks, 1);
 });
+
+test('a rework past the limit parks even when the caller sends released without a message', async t => {
+  const w = world(t, { ...header, max_rework: 0 });
+  await w.start();
+  await w.tools.call(butler(w.wi), '/agent/start', { role: 'step', wi: w.wi, step: 'work' });
+  await w.tools.call(w.worker, '/step/handoff', { status: 'done', body: 'ok' });
+  const forged = { wi: w.wi, action: 'rework', target: 'work', why: 'no owner message',
+    expect: w.guard.get(w.wi), released: true };
+  const sent = (await w.tools.call(butler(w.wi), '/run/decide', forged as never)).run;
+  const last = w.guard.ledger(w.wi).at(-1)!.change;
+  assert.ok(last.kind === 'decision');
+  assert.deepEqual([sent.status, sent.awaiting, sent.rework, last.perOwner, last.released],
+    ['needs_owner', 'owner', 0, undefined, undefined]);
+});
