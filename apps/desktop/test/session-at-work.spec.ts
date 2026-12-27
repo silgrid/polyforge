@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { emit, open } from './session-quiet.ts';
-import { retry, send } from './session-turn-error.ts';
+import { raw, retry, send } from './session-turn-error.ts';
 
 // While a turn runs and waits for no answer, the bottom line names what it is at and for how long: the call it waits
 // for (description first; several name the last started and count the rest), a reply being written, or a retry; not a
@@ -161,4 +161,15 @@ test('a retry shows no time', async ({ page, request }) => {
   await expect(line(page)).toHaveText('服务出错，正在重试（第 1 次，共 3 次）');
   await expect(line(page).locator('.session-working-detail')).toHaveCount(0);
   await expect(line(page)).not.toContainText(/\d+ 秒/);
+});
+
+test('a retry is named instead of the command still running', async ({ page, request }) => {
+  await open(page, /^Pi 历史/);
+  await send(page, '边跑边重试');
+  await emit(request, 'seed-pi', { type: 'tool_execution_start', ...call(1, 'Bash', { command: 'npm test' }, { startedAt: Date.now() - 80_000 }) });
+  await expect(line(page)).toContainText('正在运行：npm test');
+  // Only the announcement: the turn's new start, which retry() sends too, ends the calls.
+  await emit(request, 'seed-pi', { type: 'auto_retry_start', attempt: 1, maxAttempts: 3, delayMs: 2_000, errorMessage: raw });
+  await expect(line(page)).toHaveText('服务出错，正在重试（第 1 次，共 3 次）');
+  await expect(line(page).locator('.session-working-detail')).toHaveCount(0);
 });

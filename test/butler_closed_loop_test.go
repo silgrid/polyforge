@@ -541,7 +541,7 @@ func TestButlerClosedLoopParksAtReworkLimit(t *testing.T) {
 		"review": {butlerLoopFail("review", "red one"), butlerLoopFail("review", "red two"), butlerLoopFail("review", "red three")},
 	}, "fix", "review")
 	t.Cleanup(func() { killOrphans(wi) })
-	_, dir := butlerLoopStart(t, inst, wi)
+	d, dir := butlerLoopStart(t, inst, wi)
 
 	// The lane's budget is two reworks; the third rework decision parks the
 	// run in needs_owner awaiting the owner.
@@ -569,17 +569,9 @@ func TestButlerClosedLoopParksAtReworkLimit(t *testing.T) {
 	if reworks != 3 {
 		t.Fatalf("rework comments: %d, want 3 (%v)", reworks, butlerLoopComments(t, inst, wi))
 	}
-	// Past the wake window nothing advances: no new dispatch, no new
-	// ledger entry — the parked run stays parked.
-	parked := len(ledger)
-	dispatches := len(w159Spawns(t, dir, "fakepi.jsonl"))
-	time.Sleep(2 * time.Second)
-	if again := butlerLoopLedger(t, dir); len(again) != parked {
-		t.Fatalf("the parked run advanced: %v", butlerLoopMoves(again))
-	} else if run := butlerLoopRunState(t, dir); run.Status != "needs_owner" || run.Awaiting != "owner" {
+	butlerLoopWantStill(t, d, dir, butlerLoopCounts(t, d, dir))
+	if run := butlerLoopRunState(t, dir); run.Status != "needs_owner" || run.Awaiting != "owner" {
 		t.Fatalf("the parked run changed: %+v", run)
-	} else if got := len(w159Spawns(t, dir, "fakepi.jsonl")); got != dispatches {
-		t.Fatalf("the parked run dispatched again: %d → %d", dispatches, got)
 	}
 }
 
@@ -820,21 +812,29 @@ func TestButlerClosedLoopReworkLimitOwnerAnswerAndRestart(t *testing.T) {
 	butlerLoopWakeBytes(t, inst, d, wi, dir, 5)
 }
 
-// butlerLoopRestartQuietly restarts the host of a parked run and wants nothing repeated: no ledger entry, dispatch,
-// butler prompt or owner question.
+// butlerLoopRestartQuietly restarts the host of a parked run and wants nothing repeated.
 func butlerLoopRestartQuietly(t *testing.T, d *v1Daemon, dir string) *v1Daemon {
 	t.Helper()
-	counts := func(d *v1Daemon) [4]int {
-		return [4]int{len(butlerLoopLedger(t, dir)), len(w159Spawns(t, dir, "fakepi.jsonl")), len(butlerJournal(t, d)), len(butlerLoopOwnerBox(t, d))}
-	}
-	before := counts(d)
+	before := butlerLoopCounts(t, d, dir)
 	d.stop()
 	d = restartSameDaemon(t, d, "parked-restart.log")
-	time.Sleep(5 * time.Second)
-	if after := counts(d); after != before {
-		t.Fatalf("the restart changed the parked run: ledger, spawns, journal, questions %v -> %v", before, after)
-	}
+	butlerLoopWantStill(t, d, dir, before)
 	return d
+}
+
+// butlerLoopCounts counts a run's ledger entries, dispatches, butler journal lines and owner questions.
+func butlerLoopCounts(t *testing.T, d *v1Daemon, dir string) [4]int {
+	t.Helper()
+	return [4]int{len(butlerLoopLedger(t, dir)), len(w159Spawns(t, dir, "fakepi.jsonl")), len(butlerJournal(t, d)), len(butlerLoopOwnerBox(t, d))}
+}
+
+// butlerLoopWantStill wants a parked run's counts unchanged past the wake window; every wake writes a journal line.
+func butlerLoopWantStill(t *testing.T, d *v1Daemon, dir string, before [4]int) {
+	t.Helper()
+	time.Sleep(5 * time.Second)
+	if after := butlerLoopCounts(t, d, dir); after != before {
+		t.Fatalf("the parked run did not stay still: ledger, spawns, journal, questions %v -> %v", before, after)
+	}
 }
 
 // butlerLoopWaitArchived waits until every ticket butler session of wi is archived.

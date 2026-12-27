@@ -509,7 +509,6 @@ test('in a browser 18 heights of the keyboard render no message of a 480-message
     for (let step = 1; step <= 18; step++) {
       cover = 120 + step * 10;
       visual.dispatchEvent(new Event('resize'));
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       heights.add(list.clientHeight);
     }
     await new Promise(resolve => setTimeout(resolve, 500));

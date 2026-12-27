@@ -125,6 +125,8 @@ test('a message refused by Claude\'s own turn and sent when it ended shows once,
   // The turn ended: the message goes as the next prompt; the history holds it before the stream does.
   await expect(state(page)).toHaveText('运行中');
   await expect(copies(page, '等这一轮结束再发')).toHaveCount(1);
+  // 运行中 and the row hold before the message leaves the page; only the host's answer to it writes 流式.
+  await expect(page.locator('[data-streaming]')).toContainText('流式');
   await flush(page, request, '已接上');
   await expectOnce(page, request, '等这一轮结束再发', '自行发起这一轮的回答');
 });

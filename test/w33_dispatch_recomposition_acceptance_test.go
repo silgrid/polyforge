@@ -301,7 +301,9 @@ func TestInvalidYamlBlocksAndResumeContinues(t *testing.T) {
 		return r.Step == "fix" && r.Awaiting == "butler" && r.Session == ""
 	})
 	// Let the fix hand-off wake finish before the operator checkpoint, so
-	// the two operator decisions do not race a butler decision.
+	// the two operator decisions do not race a butler decision; a paused
+	// host's minute check wakes nobody in between either.
+	d.pf(t, "pause", "--host")
 	waitUntil(t, 30*time.Second, "the fix hand-off wake settled", func() bool {
 		for _, row := range butlerJournal(t, d) {
 			if row["type"] == "butler_error" && row["wi"] == wi && row["event"] == "step.handed_off" {
@@ -325,6 +327,7 @@ func TestInvalidYamlBlocksAndResumeContinues(t *testing.T) {
 	}
 	w079Edit(t, cfg, valid)
 	engineReloadOK(t, d.sock, "default")
+	d.pf(t, "resume", "--host")
 	d.pf(t, "answer", wi, "--text", "continue")
 	waitDispatchRun(t, dir, 180*time.Second)
 	inst.waitWIStatus(t, wi, "done", 90*time.Second)

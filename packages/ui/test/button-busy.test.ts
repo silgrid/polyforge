@@ -2,9 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ACTION_SLOW_MS, createAction } from '../src/kit/action.ts';
 
-const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-
-test('createAction is immediately busy, single-flight, slow after 300ms and keeps failures until reset', async () => {
+test('createAction is immediately busy, single-flight, slow after 300ms and keeps failures until reset', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const store = createAction();
   let seen: boolean | undefined;
   const stop = store.subscribe(() => { seen = store.getSnapshot().busy; });
@@ -16,9 +15,9 @@ test('createAction is immediately busy, single-flight, slow after 300ms and keep
   assert.deepEqual(store.getSnapshot(), { busy: true, active: 'save', slow: '', error: '', failed: '' });
   assert.equal(await store.run(async () => { calls++; }, 'ignored'), undefined);
   assert.equal(calls, 1);
-  await pause(ACTION_SLOW_MS - 100);
+  t.mock.timers.tick(ACTION_SLOW_MS - 1);
   assert.equal(store.getSnapshot().slow, '');
-  await pause(130);
+  t.mock.timers.tick(1);
   assert.equal(store.getSnapshot().slow, '正在保存…');
   release();
   assert.equal(await first, 'done');

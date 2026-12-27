@@ -1989,8 +1989,9 @@ const messageBox = (page: Page) => selectedPane(page).getByRole('textbox', { nam
 
 test('agent index: the four groups in order with their counts, who wrote whom and how each stands, the latest first', async ({ page }) => {
   await openAgent(page);
+  // The headings are there before the rows; every row comes with one read.
+  await expect(roundRows(page, '待处理').locator('strong')).toHaveText(['联调脚本报 401，能不能换成新的测试密钥', '第 2 块要改数据库字段，要不要保留旧字段', '测试库的连接数够不够，要不要调大']);
   expect(await texts(agentList(page).getByRole('heading'))).toEqual(['待处理3', '其他主机2', '本机23', '已归档1']);
-  expect(await texts(roundRows(page, '待处理').locator('strong'))).toEqual(['联调脚本报 401，能不能换成新的测试密钥', '第 2 块要改数据库字段，要不要保留旧字段', '测试库的连接数够不够，要不要调大']);
   const said = (group: string) => roundRows(page, group).evaluateAll(rows => rows.map(row =>
     [row.querySelector('small')!.textContent, row.querySelector('.agent-round-state')!.textContent, row.querySelector('.agent-round-state')!.hasAttribute('data-asks')]));
   expect(await said('待处理')).toEqual([['张三的「登录改造」 → 你', '待处理', true], ['#640 的票管家 → 你', '待处理', true], ['李四的「环境」 → 你', '待处理', true]]);
@@ -2025,6 +2026,8 @@ test('agent index: every group folds with its count left, only 已归档 at firs
   await expect(roundRows(page, '本机')).toHaveCount(0);
   await expect(groupHead(page, '本机')).toHaveText('本机23');
   await page.reload();
+  // The panel is built anew once the sign-in is back, on 团队: the count shows after that.
+  await expect(agentTab(page)).toHaveAccessibleDescription(/条未读/);
   await agentTab(page).click();
   await expect(roundRows(page, '已归档')).toHaveCount(1);
   expect(await open()).toEqual({ 待处理: 'false', 其他主机: 'true', 本机: 'false', 已归档: 'true' });
@@ -2212,6 +2215,7 @@ test('agent index: an AIHub that does not answer keeps the rows and counts it la
   await openAgent(page);
   const refresh = () => panel(page).getByRole('button', { name: '刷新 Agent', exact: true }).click();
   const heads = () => texts(agentList(page).getByRole('heading')), missing = agentList(page).getByText('没有列全：AIHub「public」没有答复', { exact: true });
+  await expect(roundRow(page, '测试库的连接数')).toBeVisible();
   // Marked, and the read after that one is the first it does not answer.
   missingHubs = [{ profile: 'public', reason: 'AIHub「public」没有答复' }];
   await roundRow(page, '测试库的连接数').click();
@@ -2239,6 +2243,7 @@ test('agent index: an AIHub that does not answer keeps the rows and counts it la
   await expect.poll(heads).toEqual(['待处理3', '其他主机3', '本机23', '已归档2']);
   missingHubs = [{ profile: 'public', reason: 'AIHub「public」没有答复' }];
   await page.reload();
+  await expect(agentTab(page)).toHaveAccessibleDescription(/条未读/);
   await agentTab(page).click();
   await expect(missing).toBeVisible();
   expect(await heads()).toEqual(['待处理3', '本机23']);
