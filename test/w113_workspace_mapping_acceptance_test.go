@@ -509,6 +509,9 @@ func w113Woken(t *testing.T, d *w113Daemon, wi, project, ws string) bool {
 	root := filepath.Join(d.dataDir, "station", "sessions")
 	found := false
 	for _, id := range w113TopLevel(t, root) {
+		if strings.HasPrefix(id, ".") { // A session being made: renamed into place once it is whole.
+			continue
+		}
 		var meta struct {
 			Cwd    string
 			Butler struct{ Cell, Project string }
