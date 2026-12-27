@@ -120,7 +120,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   };
   const tokens = new TokenRegistry();
   const opened: string[] = [];
-  const starts = ticketStarts({ root, log: line => logs.push(line), waitingForSlot: () => false, stopping: () => false, admission() {}, changed() {},
+  const starts = ticketStarts({ root, log: line => logs.push(line), waitingForSlot: () => false, stopping: () => false, admission() {}, changed() {}, gone() {},
     claims: { sessionID: () => undefined, projectOf: () => undefined, pending: () => [] },
     open: async wi => { opened.push(wi); await guard.open(wi, lane, {}); }, opened: wi => guard.list().some(run => run.wi === wi), ticket: async () => ({ status: 'ready' }) });
   for (const wi of extra?.submitted ?? []) starts.submit(wi, { project: 'demo', slug: '', at: new Date().toISOString() });

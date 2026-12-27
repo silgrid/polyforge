@@ -749,6 +749,23 @@ test('a second pf answer before the ticket runs is kept with the first; one to a
   await toldOnce(t, prompts, '磁盘清好了', '顺便看下日志');
 });
 
+for (const how of ['while it waits for a slot', 'after its claim is refused'] as const) test(`an answer kept for a ticket another host takes ${how} is said to be undelivered, once, with its words`, T, async t => {
+  const { w, c, hub, refresh, prompts } = await released(t);
+  const told = () => w.services.mailbox.notices('answer-lost:').map(({ ref, slug, reason }) => [ref?.wi, slug, reason]);
+  if (how === 'while it waits for a slot') w.services.slots.setMax('job', 0);
+  else hub.state.claim = () => ({ status: 409, code: 'CORE-409', reason: 'NOT_CLAIMABLE' });
+  await c.answerWaiting('wi_stop', '磁盘清好了');
+  if (hub.state.claim) await t.waitFor(() => assert.ok(c.starts.failure('wi_stop')), { timeout: 20_000 });
+  await refresh();
+  assert.deepEqual([told(), c.starts.list().length], [[], 1]);
+  hub.tickets.wi_stop.status = 'running';
+  await refresh();
+  const notice = ['wi_stop', 'p#1', '这张票已不在等开跑，可能被别的主机领走了。你的答复没有送到：「磁盘清好了」'];
+  await t.waitFor(() => assert.deepEqual(told(), [notice]), { timeout: 20_000 });
+  await refresh();
+  assert.deepEqual([told(), c.starts.list(), prompts], [[notice], [], []]);
+});
+
 test('a host that stops once the old run is gone, before the start: the ticket starts by itself after the restart, with the words', T, async t => {
   const first = await released(t);
   t.mock.method(first.c.starts, 'launch', () => {});
