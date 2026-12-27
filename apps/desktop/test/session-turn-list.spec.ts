@@ -3,7 +3,7 @@
 import { expect as quick, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { emit } from './session-quiet.ts';
-import { atTop, count, expectCurrent, expectJumped, expectRail, id, jumpToUnloaded, labels, leaveAndReturn, marker, markers, message, openList, returnDrawsWhatIsRead, returnKeepsATurnsEnd, returnKeepsThePlaceAsRowsCome, rowOf, settle, thread, under } from './turn-list.ts';
+import { atTop, count, expectCurrent, expectJumped, expectRail, id, jumpToUnloaded, labels, leaveAndReturn, marker, markers, message, openList, returnDrawsWhatIsRead, returnKeepsAnOpenedProcess, returnKeepsATurnsEnd, returnKeepsThePlaceAsRowsCome, rowOf, settle, thread, under } from './turn-list.ts';
 import { rail } from './turn-rail.ts';
 
 const expect = quick.configure({ timeout: 20_000 });
@@ -308,4 +308,9 @@ test('a return during an outage does not ask for the earlier page over and over,
   await expect(message(page, 21)).toHaveCount(0);
   down = false;
   await expect(message(page, 21)).toBeAttached();
+});
+
+test('a return to the calls of an opened process finds them where they were', async ({ page, request }) => {
+  await openList(page, request, { shortEnd: count, thinking: true });
+  await returnKeepsAnOpenedProcess(page);
 });

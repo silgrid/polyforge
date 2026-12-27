@@ -1971,8 +1971,9 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
 export function readPosition(el: HTMLElement, follow: boolean): ReadingPosition {
   if (follow) return { follow, top: el.scrollTop };
   const top = el.getBoundingClientRect().top;
-  const items = el.querySelectorAll<HTMLElement>('[data-message-key]');
-  // Binary search for the first message that is still visible at the top edge.
+  const items = el.querySelectorAll<HTMLElement>('[data-message-key^="entry-"]');
+  // Binary search for the first message still visible at the top edge, of those with a history entry: another is keyed by
+  // its index, which a return to the session does not find.
   let low = 0;
   let high = items.length;
   while (low < high) {
