@@ -64,7 +64,12 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
     stdout.write((jsonFlag.value ? versionJSON() : version) + '\n');
     return 0;
   }
-  const args = gfs.args();
+  const given = gfs.args();
+  // --json reads the same before and after the command; what follows a bare -- belongs to another program.
+  const dash = given.indexOf('--');
+  const own = dash < 0 ? given : given.slice(0, dash);
+  const json = jsonFlag.value || own.includes('--json');
+  const args = [...own.filter(arg => arg !== '--json'), ...given.slice(own.length)];
   if (args.length === 0) {
     printUsage(stderr, table);
     return 2;
@@ -78,7 +83,7 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
       try {
         return await printCommandUsage(stdout, args[1]!, table);
       } catch (e) {
-        renderError({ json: jsonFlag.value, stderr }, e);
+        renderError({ json, stderr }, e);
         return e instanceof VerbMissingError ? 2 : exitCode(e);
       }
     }
@@ -96,13 +101,13 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
   if (taskID !== '' && stepWorkItem(env) === '') {
     const err = taskRefusal(cmd, args, env);
     if (err) {
-      renderError({ json: jsonFlag.value, stderr }, err);
+      renderError({ json, stderr }, err);
       return exitCode(err);
     }
   }
 
   const cli = new CliContext({
-    json: jsonFlag.value, stdout, stderr, stdin: io.stdin, configPath: cfgFlag.value,
+    json, stdout, stderr, stdin: io.stdin, configPath: cfgFlag.value,
     flagSocket: socketFlag.value, flagUser: userFlag.value,
     flagProfile: profileFlag.value, env, cwd: io.cwd, now: io.now,
   });

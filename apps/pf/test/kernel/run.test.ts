@@ -9,9 +9,11 @@ import assert from 'node:assert/strict';
 import { envelopeLine } from '@polyforge/contract/host';
 import { versionJSON } from '../../src/kernel/index.ts';
 import { probeTable } from './probes.ts';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { repoRoot, runPf } from './helpers.ts';
+import { fakeStation } from '../verbs-step/station.ts';
 import { hostPauseExpectation } from '../replay/host-pause-expectations.ts';
 import { deadSocketPath } from '../isolation.ts';
 
@@ -28,13 +30,13 @@ test('run: the station socket missing → the DAEMON-410 envelope under --json, 
     r.stderr,
     envelopeLine({
       code: 'DAEMON-410',
-      detail: `the Host's effective workspace index could not be read (GET /profiles: Get "http://daemon/profiles": dial unix ${DEAD}: connect: no such file or directory), so this command's Cell is unknown and nothing was sent — start or repair the station (the host's service manager runs it) and retry, or name the Cell with --profile; pf doctor works without it`,
+      detail: `the Host's effective workspace index could not be read (GET /profiles: Get "http://daemon/profiles": dial unix ${DEAD}: connect: no such file or directory), so this command's Cell is unknown and nothing was sent — start or repair the station (open the Polyforge app and connect to this host) and retry, or name the Cell with --profile; pf doctor works without it`,
     }),
   );
   // --profile skips the index: the /aihub proxy's own dial failure is the DAEMON-410
   const p = await runPf(['--profile', 'alpha', 'cancel', 'wi_x'], { PF_DAEMON_SOCKET: DEAD }, { table: probeTable });
   assert.equal(p.code, 1);
-  assert.equal(p.stderr, `pf: DAEMON-410: the daemon does not answer (dial unix ${DEAD}: connect: no such file or directory): AIHub business goes through the daemon's Cell connection and never dials a Hub directly — start the station (the host's service manager runs it); pf doctor works without it\n`);
+  assert.equal(p.stderr, `pf: DAEMON-410: the daemon does not answer (dial unix ${DEAD}: connect: no such file or directory): AIHub business goes through the daemon's Cell connection and never dials a Hub directly — start the station (open the Polyforge app and connect to this host); pf doctor works without it\n`);
 });
 
 test('run: inside a step every data/management verb, doctor, and --profile are refused before any wire call', { timeout: 10_000 }, async () => {
@@ -72,11 +74,39 @@ test('run: the version face (--version, version, --json, arity)', { timeout: 10_
   assert.deepEqual(await runPf(['version', 'x', 'y'], {}), { code: 1, stdout: '', stderr: 'pf: version: unexpected arguments [x y]\n' });
 });
 
+test('--json reads the same before and after the command, and stays with what follows --', { timeout: 60_000 }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'pf-json-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const env = { HOME: dir, XDG_CONFIG_HOME: join(dir, 'config'), PF_DAEMON_SOCKET: DEAD };
+  const now = () => new Date('2026-12-01T00:00:00Z');
+  for (const argv of [['doctor'], ['version'], ['fleet', 'alerts'], ['memory', 'show', 'mem_x'], ['task', 'list'], ['watch', 'wi_x', '--once']]) {
+    const before = await runPf(['--json', ...argv], env, { cwd: dir, now });
+    assert.doesNotThrow(() => JSON.parse(before.stdout || before.stderr), argv.join(' '));
+    assert.deepEqual(await runPf([...argv, '--json'], env, { cwd: dir, now }), before, argv.join(' '));
+  }
+  const log = join(dir, 'run.log');
+  const station = await fakeStation(() => ({ body: JSON.stringify({ id: '1', path: log, cwd: dir }) }));
+  t.after(() => station.close());
+  const print = 'process.stdout.write(JSON.stringify(process.argv.slice(1)))';
+  const ran = await runPf(['step', 'run', '--', process.execPath, '-e', print, 'x', '--json'],
+    { ...env, PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_DAEMON_SOCKET: station.sock }, { cwd: dir });
+  assert.equal(ran.code, 0, ran.stderr);
+  assert.equal(readFileSync(log, 'utf8'), '["x","--json"]');
+});
+
 test('resume requires a single ticket or --host alone', async () => {
-  for (const args of [[], ['--host', 'wi_abc'], ['wi_abc', 'wi_def']]) {
-    assert.deepEqual(await runPf(['resume', ...args], {}), {
-      code: 1, stdout: '', stderr: 'pf: resume: expected --host without a work item\n',
-    });
+  for (const [args, said] of [[[], 'resume: expected exactly one work item id or --host'], [['wi_abc', 'wi_def'], 'resume: expected exactly one work item id or --host'],
+    [['--host', 'wi_abc'], 'resume --host: takes no work item']] as const) {
+    assert.deepEqual(await runPf(['resume', ...args], {}), { code: 1, stdout: '', stderr: `pf: ${said}\n` });
+  }
+});
+
+test('a missing or unknown sub-command is told what there is', async () => {
+  const run = 'run: expected start|show|evidence|check|decide|sync|publish|merge|stop|wrap|landings|known-red|release-object (see `pf help run`)';
+  const file = 'create|edit|comment|show|dep|review|analysis|followup|note|release';
+  for (const [args, said] of [[['run'], run], [['run', 'bogus'], run],
+    [['file'], `file: expected ${file} (see \`pf help file\`)`], [['file', 'bogus'], `file: unknown action "bogus" (expected ${file})`]] as const) {
+    assert.deepEqual(await runPf([...args], {}), { code: 1, stdout: '', stderr: `pf: ${said}\n` });
   }
 });
 

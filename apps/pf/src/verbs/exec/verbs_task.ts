@@ -10,7 +10,6 @@
 import { cli as cliT, decode, encodeDocument, marshal, quote } from '@polyforge/contract/host';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
-import { type FlagSet } from '../../kernel/flag.ts';
 import { WrappedError, diagnosticString } from '@polyforge/kernel';
 import { durationText as formatDuration } from '../../kernel/duration.ts';
 import { taskList, taskShow } from '@polyforge/execution';
@@ -31,19 +30,12 @@ function taskPage(source: string): TaskListDoc {
   return { tasks: tasks.map(task => decode(cliT.TaskTask, encodeDocument(task))) };
 }
 
-const str = (fs: FlagSet, name: string): string => fs.lookup(name)!.value.string();
-
 export const taskVerb: Verb = {
   usage: 'pf task list [--json]\n' +
     '       pf task show <id> [--json]\n' +
     '       pf task cancel <id>',
-  setup(fs) {
-    // --json also works after the verb (`pf task show <id> --json`): mirrored into the invocation before dispatch
-    fs.bool('json', false, 'machine-readable output');
-  },
-  async run(cli, fs, args) {
-    // Go: ctx.JSON = true — the post-position --json governs the output and the error envelope alike
-    if (str(fs, 'json') === 'true') (cli as { json: boolean }).json = true;
+  setup() {},
+  async run(cli, _fs, args) {
     if (args.length === 0) throw new Error('task: expected list|show|cancel (see `pf help task`)');
     switch (args[0]) {
       case 'list':

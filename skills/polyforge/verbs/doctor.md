@@ -19,8 +19,8 @@ which removes the declared directories the `rebuildable artifacts` row
 counted and lists them with the declaration each was read from. The host
 itself runs `pf --json doctor --prune-scratch --prune-repos` once a day, the
 first time ten minutes after its start, and writes both rows to its log. The
-daemon-down case names its remedy in the detail: start the station (the host's service
-manager runs it; on native Linux check the systemd service),
+daemon-down case names its remedy in the detail: start the station (open the
+Polyforge app and connect to this host),
 then `pf doctor` again.
 
 The host's signed-in 健康检查 page runs `pf doctor --page`: 16 of the
@@ -134,7 +134,7 @@ the host, built-in and custom; the result does not depend on the current directo
 | `repository checks` | reports, never warns or fails: names every `.repo/<name>` clone of the mapped workspaces whose root holds a `package.json`, `go.mod`, `pyproject.toml`, `requirements.txt` or `Cargo.toml` and no `.polyforge/verify-scope.conf` — its work items run the default checks only. Reads the clone's working tree; runs nothing | — (ask a session to onboard the repository: the `project-onboarding` skill writes the file; update the clone after it merges) |
 | `git identity` | the station HOME's git identity — the one every commit on this host takes (Host-level: one row for the machine): `~/.gitconfig` (with its includes) names a default `user.name` and `user.email` — the capsule's own commits (their remote is the AIHub) and the seal pushes take it; every `.repo/<name>` clone of every Cell's mapped workspaces (each directory once) resolves a committer identity from its remote (`git var GIT_COMMITTER_IDENT`, as a commit would: the per-remote `includeIf "hasconfig:remote.*.url:…"` rules count); and, when `~/.gitconfig` has such rules, git is 2.36 or newer (an older git ignores them). The probes run with the invocation's HOME and the system config, every inherited `GIT_*` stripped; `warn` at most — never `fail`, never moves `ok` or the exit code; `skip` when HOME is unset | each gap named: the missing default key(s), the git version, each clone with git's own last line — set the default identity or a rule for the remote in 设置 › 主机 › Git 与 GitHub (or `git config --global user.name` / `user.email`) |
 | `server reach` | the Cell's aihub answers at all (any HTTP answer counts; the row runs once per Cell, its read carrying the Cell's `X-PF-Profile`) | the dial failure |
-| `daemon socket` | the local daemon answers GET /status over its unix socket (Host-level: one row for the machine) | the socket path and the dial error — the daemon is not running: start the station (the host's service manager runs it), then re-run the doctor |
+| `daemon socket` | the local daemon answers GET /status over its unix socket (Host-level: one row for the machine) | the socket path and the dial error — the daemon is not running: start the station (open the Polyforge app and connect to this host), then re-run the doctor |
 | config&nbsp;reload | the running daemon reports no restart-only changes pending for this Cell | `warn` names pending and flag-overridden keys; restart the station for pending changes. `skip` if the daemon or its reload state is unavailable. |
 | `auth` | the api key gets past aihub's auth boundary (the same signed read the projects check uses; per Cell) | the typed 401/403 answer — fix the Cell's `api_key` (its own config file) |
 
@@ -245,12 +245,12 @@ per check with its status and detail; `--json` prints the document only.
 | exit 1, `workspace dirs` fail | a mapped directory is missing | Create it (the daemon never does) or fix the `[workspace]` key. |
 | exit 1, `aihub projects` fail | a mapped project is unknown to aihub, the key's user is not a member of it (aihub answers 404 for both), or the project read fails | File/register the project on aihub, add the key's user in the project's Members view, or fix the mapping; the detail names the project and its workspace. |
 | exit 1, `server reach` fail | aihub unreachable through the daemon | Check the connection's configured `server` in Settings › AIHub and whether the aihub host is up. |
-| exit 1, `daemon socket` fail | no live daemon | Start the station (the host's service manager runs it), then re-run `pf doctor`. |
+| exit 1, `daemon socket` fail | no live daemon | Start the station (open the Polyforge app and connect to this host), then re-run `pf doctor`. |
 | exit 1, `auth` fail | the credential is rejected | Check the connection in Settings › AIHub. Never request a key in chat. |
 | exit 2 | usage error (unknown flag) | Fix the invocation. |
 
 A `dial unix …` inside the daemon-socket check's detail means the daemon
 is not running on this machine — it is a finding, not a crash of the
 doctor itself. The same holds for every execution-plane verb: on
-`dial unix …` start the station (the host's service manager runs it), then
+`dial unix …` start the station (open the Polyforge app and connect to this host), then
 retry the verb once.

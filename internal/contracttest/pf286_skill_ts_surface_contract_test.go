@@ -126,7 +126,7 @@ func TestSkillRoutesTheReplacementPaths(t *testing.T) {
 		// Cells and keys (O1, O-a): the host page, never the CLI or the agent
 		"Cells and their API keys are managed on the host page",
 		// the station's keeper (no session adapter starts anything)
-		"the host's service manager keeps the station running",
+		"the host's own supervisor (on Linux) or the Mac app keeps the station running",
 	} {
 		if !strings.Contains(skill, want) {
 			t.Errorf("skills/polyforge/SKILL.md lacks %q", want)

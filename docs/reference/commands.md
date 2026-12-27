@@ -15,7 +15,8 @@ vs execution plane, work item, claim) are defined on the
 pf [--json] [--config PATH] [--socket PATH] [--user ID] [--profile NAME] <verb> ...
 ```
 
-Global flags come before the verb. `pf --version` or `pf version` reports
+`--json` reads the same before and after the verb; every other global flag
+goes before it. `pf --version` or `pf version` reports
 the installed build; `pf --json version` also includes protocol capabilities,
 the supported lane format range and, for development builds, the source commit.
 
@@ -1115,7 +1116,8 @@ shows them, and a resumed or reworked session keeps the same address.
 
 These directory and mailbox commands use the station's host-scoped directory and local mailbox; for
 the agents of this host they need no AIHub or Cell mapping. `pf agent show` resolves one member of
-this host; `--to` and `--member` are mutually exclusive.
+this host; `--to` and `--member` are mutually exclusive. When none fits, or several do, it
+exits 1 with or without `--json`, which still prints the answer.
 `pf agent list` joins this host's agents with those of other hosts, the most recently active
 first. From AIHub come the owner's own sessions and the ones teammates made public (the ticket
 butlers too, once a filter is given), out of each AIHub the caller's workspace is bound to (a
@@ -1954,7 +1956,7 @@ A running AIHub server looks after two things on its own disk:
 
 ## The station's engine — what the daemon became (dev.29)
 
-The service manager owns station lifetime. On restart the guard recovers
+The host's own supervisor (on Linux) or the Mac app owns station lifetime. On restart the guard recovers
 runs, then starts the tickets submitted before it stopped. Jobs, tasks and heavy commands share
 host-wide capacity. Connections have independent identities, workspaces,
 projects and pending writes. A disconnected hub need not stop work on
