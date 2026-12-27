@@ -3,7 +3,7 @@
 import { expect as quick, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { emit } from './session-quiet.ts';
-import { atTop, count, expectCurrent, expectJumped, expectRail, id, jumpToUnloaded, labels, marker, markers, message, openList, rowOf, settle, thread, under } from './turn-list.ts';
+import { atTop, count, expectCurrent, expectJumped, expectRail, id, jumpToUnloaded, labels, marker, markers, message, openList, returnDrawsWhatIsRead, returnKeepsATurnsEnd, rowOf, settle, thread, under } from './turn-list.ts';
 import { rail } from './turn-rail.ts';
 
 const expect = quick.configure({ timeout: 20_000 });
@@ -275,4 +275,12 @@ test('a clicked turn near the end stays the big one', async ({ page, request }) 
   await settle(page);
   await expectCurrent(page, 39);
   await expect(message(page, 39)).toHaveAttribute('data-selected', 'true');
+});
+
+test('a return to the session draws what is being read, not all that was', async ({ page, request }) => {
+  await returnDrawsWhatIsRead(page, await openList(page, request));
+});
+
+test('a return to the calls that end a turn finds them where they were', async ({ page, request }) => {
+  await returnKeepsATurnsEnd(page, await openList(page, request));
 });

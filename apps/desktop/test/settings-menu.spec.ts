@@ -34,6 +34,7 @@ async function open(page: Page, fixture: object = data) {
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await expect(settings(page)).toBeVisible();
+  await expect(page.locator('html')).toHaveCSS('overflow', 'hidden');
 }
 const current = (page: Page) => nav(page).locator('[aria-current="page"]');
 /** The menu's buttons, top to bottom. */

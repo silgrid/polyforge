@@ -1,12 +1,12 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionTools.tsx
 // How often a long session's messages render, for session-stream-render.spec.ts and mobile-keyboard-slide.spec.ts.
 
-type Counts = { commits: number; completed: number; streaming: number; keys: string[] };
+type Counts = { commits: number; completed: number; streaming: number; transcripts: number; keys: string[] };
 declare global { interface Window { __renderCounts: Counts; __renderWalk: boolean } }
 
 /** A stand-in for React DevTools' global hook: React's production build reports each commit to it. */
 export function installRenderHook() {
-  const counts = { commits: 0, completed: 0, streaming: 0, keys: [] as string[] };
+  const counts = { commits: 0, completed: 0, streaming: 0, transcripts: 0, keys: [] as string[] };
   window.__renderCounts = counts;
   window.__renderWalk = true;
   // The fibers of the last committed tree: one found again was not rendered in this commit, nor was anything under it.
@@ -28,12 +28,13 @@ export function installRenderHook() {
         if (fiber.child) stack.push(fiber.child);
         if (fiber.sibling) stack.push(fiber.sibling);
         const node = fiber.stateNode;
-        if (fiber.tag !== 5 || !(node instanceof HTMLElement) || !node.matches('article.session-message')) continue;
+        if (fiber.tag !== 5 || !(node instanceof HTMLElement) || !node.matches('article.session-message, section.session-tools')) continue;
         let owner = fiber.return;
         while (owner && !component.has(owner.tag)) owner = owner.return;
         // PerformedWork (flag 1): the component ran, rather than bailing out.
         if (!owner || previous.has(owner) || (owner.alternate !== null && !(owner.flags & 1))) continue;
-        if (node.dataset.streaming !== undefined) counts.streaming++;
+        if (node.tagName === 'SECTION') counts.transcripts++;
+        else if (node.dataset.streaming !== undefined) counts.streaming++;
         else {
           counts.completed++;
           if (node.dataset.messageKey) counts.keys.push(node.dataset.messageKey);

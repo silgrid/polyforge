@@ -136,6 +136,20 @@ export function historyBefore(history: History, entryId: string): History {
   return { ...history, ...keepRows(history, at), ...(turn >= 0 && { turns: history.turns!.slice(0, turn) }) };
 }
 
+/**
+ * What a return to the session draws of `history`, from a question on: its last 100 rows, or more when the reader is
+ * further up. `reading` is the first message under the thread's top; the calls that end the turn before may stand over
+ * it, so the rows start at the turn of the row before. Earlier ones are read again when asked for.
+ */
+export function recentHistory(history: History, reading?: string): History {
+  const at = reading === undefined ? -1 : history.entryIds.indexOf(reading);
+  const turns = new Set(history.messages.flatMap(message => message.role === 'user' ? message.entryId ?? [] : []));
+  const latest = Math.max(0, history.entryIds.length - 100);
+  const from = history.entryIds.findLastIndex((id, index) => index <= (at < 0 ? latest : Math.min(Math.max(0, at - 1), latest)) && turns.has(id));
+  if (from <= 0) return history;
+  return { ...history, ...keepRows(history, history.entryIds.length, from), hasMore: true, before: history.entryIds[from] };
+}
+
 /** Rows `from` to `end` of `history`, each message, call and notice as its own object; a message without a row goes. */
 function keepRows(history: History, end: number, from = 0): Pick<History, 'entryIds' | 'messages' | 'tools' | 'notices'> {
   const entryIds = history.entryIds.slice(from, end);

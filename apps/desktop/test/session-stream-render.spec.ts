@@ -73,7 +73,7 @@ const scrollThread = (page: Page, by: number) => thread(page).evaluate(async (el
 }, Number.isFinite(by) ? by : null);
 
 const resetCounts = (page: Page, walk = true) => page.evaluate(walking => {
-  Object.assign(window.__renderCounts, { commits: 0, completed: 0, streaming: 0, keys: [] });
+  Object.assign(window.__renderCounts, { commits: 0, completed: 0, streaming: 0, transcripts: 0, keys: [] });
   window.__renderWalk = walking;
 }, walk);
 const readCounts = (page: Page) => page.evaluate(() => ({ ...window.__renderCounts, keys: [...window.__renderCounts.keys] }));
@@ -164,6 +164,28 @@ test('completed messages do not re-render while a reply streams into a long sess
   await expect(streamingRow(page)).toHaveCount(0);
   await expect(thread(page).getByText('流式回答完成', { exact: true })).toBeVisible();
   await expect(thread(page).getByText('总结全部模块', { exact: true })).toBeVisible();
+});
+
+test('typing in the message box lays out none of a long session, idle or replying', async ({ page, request }) => {
+  await startStreaming(page);
+  const box = page.getByLabel('消息', { exact: true });
+  const typed = async (text: string) => {
+    await resetCounts(page);
+    await box.pressSequentially(text);
+    await expect(box).toHaveValue(text);
+    const { commits, transcripts, completed } = await readCounts(page);
+    expect(commits).toBeGreaterThanOrEqual(text.length);
+    expect({ transcripts, completed }).toEqual({ transcripts: 0, completed: 0 });
+    await box.fill('');
+  };
+  await typed('steer this way');
+  // The count is one that moves: a chunk's end, a call or a new row lays the transcript out.
+  await resetCounts(page);
+  await release(request);
+  await expect(thread(page).getByText('流式回答完成', { exact: true })).toBeVisible();
+  await page.waitForTimeout(1_000);
+  expect((await readCounts(page)).transcripts).toBeGreaterThan(0);
+  await typed('and the next');
 });
 
 test('a turn\'s end re-renders none of the messages the history held before it: only the rows it adds', async ({ page, request }) => {

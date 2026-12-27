@@ -1,7 +1,7 @@
 // carries: packages/ui/src/session/TurnRail.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-history.ts, packages/ui/src/session/session-view.css, packages/ui/src/session/connection/index.ts, packages/contract/src/wire/client/page-client.ts
 // The turn rail on a phone lists the turns session-turn-list.spec.ts sees on a desktop: the same table of them (turn-list.ts).
 import { expect, test } from '@playwright/test';
-import { count, expectCurrent, expectRail, jumpToUnloaded, openList } from './turn-list.ts';
+import { count, expectCurrent, expectRail, jumpToUnloaded, openList, returnDrawsWhatIsRead, returnKeepsATurnsEnd } from './turn-list.ts';
 
 test('the rail lists the desktop\'s turns, and an unloaded one is reached', async ({ page, request }) => {
   test.setTimeout(60_000);
@@ -11,4 +11,12 @@ test('the rail lists the desktop\'s turns, and an unloaded one is reached', asyn
   await jumpToUnloaded(page, history);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   expect(await page.locator('.session-thread').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test('a return to the session draws what is being read, not all that was', async ({ page, request }) => {
+  await returnDrawsWhatIsRead(page, await openList(page, request));
+});
+
+test('a return to the calls that end a turn finds them where they were', async ({ page, request }) => {
+  await returnKeepsATurnsEnd(page, await openList(page, request));
 });

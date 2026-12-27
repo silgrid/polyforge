@@ -419,7 +419,8 @@ function noticed(run: ToolRun, status: SubagentRun['status']): ToolRun {
 const launches = (run: ToolRun) => run.name === 'bg_run' || run.name === 'Monitor' || run.args?.run_in_background === true || run.agent?.background === true
   || /^Command [^\n]*background/.test(run.result ?? ''); // Claude moved a running command there
 
-export function SessionTools({ runs, history, live, arrivals, renderMessage, renderHead, streamed, replying = false, speaking = false, runtimeModel,
+/** Memoized: it lays out the whole transcript, so it renders only when a prop changes (SessionList keeps them). */
+export const SessionTools = memo(function SessionTools({ runs, history, live, arrivals, renderMessage, renderHead, streamed, replying = false, speaking = false, runtimeModel,
   working = false, activity, waitingSince, running = false, interrupted = false, foldKey = '', reveal, background, onLocate }: {
   runs: ToolRuns;
   history: History;
@@ -679,7 +680,7 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
     {/* The at-work line stands at the bottom of the messages whenever the turn runs and waits for no answer. */}
     <WorkingLine activity={activity} working={working} waitingSince={waitingSince} call={runningCall(runs)} replying={speaking} />
   </section>;
-}
+});
 
 /** The unfinished call the turn waits for, named as its card is (description first); several at once name the last
  * started one and count the rest. A call only seen by its progress, or one running in the background (a sub-agent that

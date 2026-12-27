@@ -126,3 +126,61 @@ export async function jumpToUnloaded(page: Page, { state, release }: Awaited<Ret
   await expectRail(page, 3);
   expect(state.requests.filter(search => search.includes('from='))).toHaveLength(1);
 }
+
+/** Shows another session, then this one again. */
+async function leaveAndReturn(page: Page) {
+  if (page.viewportSize()!.width < 700) await page.getByRole('button', { name: '会话导航', exact: true }).click();
+  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Claude 历史/ }).click();
+  await expect(message(page, count)).toHaveCount(0);
+  await page.getByRole('tablist', { name: '会话标签' }).getByRole('tab', { name: /^Pi 历史/ }).click();
+  await expect(message(page, count)).toBeAttached();
+  await settle(page);
+}
+const drawn = (page: Page) => thread(page).locator('[data-message-key]').count();
+
+/** After the whole session was read back to turn 3: the end is drawn anew alone, a turn read further up from that turn on. */
+export async function returnDrawsWhatIsRead(page: Page, history: Awaited<ReturnType<typeof openList>>) {
+  await jumpToUnloaded(page, history);
+  expect(await drawn(page)).toBeGreaterThan(70);
+  await page.getByRole('button', { name: '回到最新消息', exact: true }).click();
+  const gap = () => thread(page).evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight);
+  await expect.poll(gap).toBeLessThan(2);
+  await leaveAndReturn(page);
+  expect(await gap()).toBeLessThan(2);
+  expect(await drawn(page)).toBeLessThan(25);
+  await expectRail(page, count);
+  // The turns not drawn are read again when asked for.
+  await marker(page, 3).click();
+  await expectJumped(page, 3);
+  await marker(page, 20).click();
+  await expectJumped(page, 20);
+  await leaveAndReturn(page);
+  await atTop(page, 20);
+  await expect(message(page, 3)).toHaveCount(0);
+  await expectRail(page, 20);
+}
+
+/** Turn 20 ends on calls after its answer: a reader among them is given their place back, not the turn after them. */
+export async function returnKeepsATurnsEnd(page: Page, history: Awaited<ReturnType<typeof openList>>) {
+  const { rows } = history.state;
+  rows.splice(rows.findIndex(([entry]) => entry === rowOf(21)), 0, ...Array.from({ length: 25 }, (_, k): Row => [`end-${k}`, call(20, 50 + k)]));
+  await jumpToUnloaded(page, history);
+  await marker(page, 21).click();
+  await expectJumped(page, 21);
+  await thread(page).evaluate(el => { el.scrollTop -= 200; });
+  await settle(page);
+  // What stands at the thread's top, and where.
+  const place = () => thread(page).evaluate(el => {
+    const { top } = el.getBoundingClientRect();
+    const card = [...el.querySelectorAll<HTMLElement>('details[data-tool-key]')].find(item => item.getBoundingClientRect().bottom > top)!;
+    return { card: card.dataset.toolKey, under: Math.round(card.getBoundingClientRect().top - top) };
+  });
+  const before = { ...await place(), next: await under(page, 21) };
+  expect(before.next).toBeGreaterThan(150);
+  await leaveAndReturn(page);
+  const after = { ...await place(), next: await under(page, 21) };
+  expect(after.card).toBe(before.card);
+  expect(Math.abs(after.under - before.under)).toBeLessThanOrEqual(1);
+  expect(Math.abs(after.next - before.next)).toBeLessThanOrEqual(1);
+  await expect(message(page, 3)).toHaveCount(0);
+}
