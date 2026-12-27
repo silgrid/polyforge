@@ -72,7 +72,7 @@ test('host fields only write in the writable host scope, without duplicating cap
   let canWriteCapacity = false;
   await page.route('**/api/settings', route => route.fulfill({ json: {
     cells: [publicCell], canWriteCells: true, canWriteCapacity,
-    capacity: { cpus: 8, memoryMiB: 4096, rows: ['max_jobs', 'max_tasks', 'heavy_slots', 'heavy_load_threshold']
+    capacity: { cpus: 8, memoryMiB: 4096, rows: ['max_jobs', 'max_tasks', 'heavy_slots']
       .map(key => ({ key, value: null, default: 2 })) },
     config: { host: { value: { command_path: ['/bin'] }, cas: 'host-a' }, hub: {}, workspace: {} },
   } }));

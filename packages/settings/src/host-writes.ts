@@ -9,8 +9,7 @@ import { ConfigConflict, hostResources, resolveHost, type ConfigFile, type HostC
 
 type Data = Record<string, unknown>;
 
-export const capacityKeys = ['max_jobs', 'max_tasks', 'heavy_slots', 'heavy_load_threshold'] as const;
-type CapacityKey = typeof capacityKeys[number];
+export const capacityKeys = ['max_jobs', 'max_tasks', 'heavy_slots'] as const;
 
 /** A one-line JSON string of at most `max` runes, no control characters; undefined for anything else. */
 export function text(value: unknown, max = 256): value is string {
@@ -27,9 +26,8 @@ export function capacityFrom(host: HostConfig) {
   return { cpus, memoryMiB, rows: capacityKeys.map(key => ({ key, value: host[key] ?? null, default: defaults[key] })) };
 }
 
-export function validCapacity(key: CapacityKey, value: unknown): value is number | null {
-  return value === null || (typeof value === 'number' && value > 0 && value <= 100_000 &&
-    (key === 'heavy_load_threshold' || Number.isSafeInteger(value)));
+export function validCapacity(value: unknown): value is number | null {
+  return value === null || (typeof value === 'number' && value > 0 && value <= 100_000 && Number.isSafeInteger(value));
 }
 
 export function validChain(value: unknown): value is string[] {
@@ -115,8 +113,8 @@ export function hostWrites(file: ConfigFile, reload: (profile: string) => Promis
       }
       if (kind === 'host-capacity') {
         const known = capacityKeys.find(k => k === key);
-        if (Object.keys(input).length !== 4 || !known || !validCapacity(known, value) || !validCapacity(known, expected) || value === expected) {
-          invalid(key === 'heavy_load_threshold' ? '负载闸门须为正数。' : '运行容量须为正整数。');
+        if (Object.keys(input).length !== 4 || !known || !validCapacity(value) || !validCapacity(expected) || value === expected) {
+          invalid('运行容量须为正整数。');
         }
         if ((host[known] ?? null) !== expected) conflict('运行容量已变化，请刷新后重试。');
         const after = await applyHost({ [known]: value }, cas, '运行容量', known === 'max_jobs' ? 'host.max_jobs' : known);

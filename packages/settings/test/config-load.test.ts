@@ -44,7 +44,7 @@ test('host defaults use host resources and expand only home-relative paths witho
   const defaults = settings.resolveHost({}, env);
   assert.deepEqual(defaults, {
     socket: '/data/daemon.sock', max_jobs: settings.defaultMaxConcurrentJobs(), max_tasks: 2,
-    heavy_slots: settings.defaultMaxConcurrentBars(), heavy_load_threshold: settings.defaultBarLoadThreshold(),
+    heavy_slots: settings.defaultMaxConcurrentBars(),
     default_models: [], step_timeout: '3h', stall_window: '30m', command_path: ['/usr/local/bin', '/usr/bin', '/bin'],
     claude_bin: 'claude', agent_language: 'en', harness_root: '/data/harness', operator_agent_dir: '/demo/.pi/agent',
     transient_error_patterns: [], model_error_patterns: [], slow_model_median: '60s', slow_model_p90: '180s', container_engine: 'docker',

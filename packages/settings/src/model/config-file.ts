@@ -11,7 +11,6 @@ export interface HostConfig {
   max_jobs?: number;
   max_tasks?: number;
   heavy_slots?: number;
-  heavy_load_threshold?: number;
   default_models?: string[];
   step_timeout?: string;
   stall_window?: string;
@@ -62,13 +61,13 @@ export type SectionPatch<S extends Section> = S extends 'host' ? Patch<HostConfi
 export interface Version { cas: string }
 export type Snapshot<T> = Version & { value: T };
 
-const { text, nonblank, string, bool, positive, count } = configChecks();
+const { text, nonblank, string, bool, count } = configChecks();
 const path = text(s => /^(?:~)?\//.test(s) && !s.includes('\0'));
 const models = configCandidateList();
 const duration = (s: string) => (durationNanos(s) ?? 0n) > 0n;
 
 const host = configFields<HostConfig>({
-  socket: path, max_jobs: count, max_tasks: count, heavy_slots: count, heavy_load_threshold: positive,
+  socket: path, max_jobs: count, max_tasks: count, heavy_slots: count,
   default_models: models, step_timeout: text(duration), stall_window: text(s => (durationNanos(s) ?? 0n) !== 0n),
   command_path: configList(text(s => s.startsWith('/') && !/[:\0]/.test(s)), true),
   claude_bin: text(s => nonblank(s) && !s.includes('\0')),

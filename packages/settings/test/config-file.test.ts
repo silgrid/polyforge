@@ -41,7 +41,7 @@ test('processes wait for the file lock, reread under it and keep both unrelated 
 });
 
 const host: HostConfig = {
-  socket: '~/demo.sock', max_jobs: 5, max_tasks: 1, heavy_slots: 2, heavy_load_threshold: 0.75,
+  socket: '~/demo.sock', max_jobs: 5, max_tasks: 1, heavy_slots: 2,
   default_models: ['pi:example/model', 'claude:demo'], step_timeout: '1h30m', stall_window: '-1s',
   command_path: ['/tools', '/tools/bin'], claude_bin: 'assistant', agent_language: 'zh',
   harness_root: '~/demo', operator_agent_dir: '/agents', transient_error_patterns: ['# lost', 'a"b', '\\d+'],
@@ -110,11 +110,20 @@ test('a rejected table names the header and its location without quoting its set
   });
 });
 
+test('a config that still names a dropped setting loads, and the next host edit removes it', async t => {
+  const { file, path, text } = fixture(t, '[host]\nmax_jobs = 3\nheavy_load_threshold = 18\n' + hubText);
+  const { value, cas } = file.read('host');
+  assert.deepEqual(value, { max_jobs: 3 });
+  assert.deepEqual(configFile(path).read().host, { max_jobs: 3 });
+  await file.update('host', { max_tasks: 4 }, { cas });
+  assert.equal(text(), '[host]\nmax_jobs = 3\nmax_tasks = 4\n' + hubText);
+});
+
 test('invalid TOML or schema never rewrites the file or echoes a credential', async t => {
   const { file, path, text } = fixture(t);
   for (const source of [
     '[host]\nmax_jobs=3\nmax_jobs=4', '[host]\n[host]', '[host]\nstep_timeout = "0s"',
-    '[host]\ncommand_path = ["relative"]', '[host]\nheavy_load_threshold = -1', '[host]\npython = "x"',
+    '[host]\ncommand_path = ["relative"]', '[host]\npython = "x"',
     '[host]\nmodel_error_patterns = [""]', '[host]\nmax_jobs = 0.5', '[host]\ncontainer_engine = "local"',
     '[host]\ndefault_models=["other:x"]', '[host]\nstall_window="0m"', '[hub.bad]\napi_key = "dummy#token',
     '[other]\nx=true', 'server="https://hub.invalid"', '[workspace."relative"]\nname="bad"',
