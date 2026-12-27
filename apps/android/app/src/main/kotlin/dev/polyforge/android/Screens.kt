@@ -149,7 +149,6 @@ class UiModel {
     /** 设置 → 后台 (AND4). */
     var bgMinutes by mutableStateOf(BackgroundPolicy.DEFAULT_MINUTES)
     var keepAlive by mutableStateOf(false)
-    var keepAliveRunning by mutableStateOf(false)
     var notificationsDenied by mutableStateOf(false)
     /** 设置 → 告警通知. */
     var alertsOn by mutableStateOf(true)
@@ -571,10 +570,10 @@ fun SettingsScreen(m: UiModel, a: Actions, settings: AppSettings, webViewVersion
                         modifier = Modifier.padding(start = 4.dp, top = 6.dp))
                     if (control.trim() != settings.tsControl) PfLink("使用这个控制服务器", { a.setControl(control) })
                 }
-
-                SectionLabel("后台")
-                BackgroundCard(m, a)
             }
+
+            SectionLabel("后台")
+            BackgroundCard(m, a)
 
             SectionLabel("告警通知")
             AlertsCard(m, a)
@@ -657,12 +656,12 @@ fun muteUntilText(until: Long): String {
     return if (c.get(java.util.Calendar.DAY_OF_YEAR) == today.get(java.util.Calendar.DAY_OF_YEAR) && c.get(java.util.Calendar.YEAR) == today.get(java.util.Calendar.YEAR)) hm else "明天 $hm"
 }
 
-/** 设置 → 后台 (AND4): 「后台保持连接」 and the close delay. */
+/** 设置 → 后台 (AND4): 「后台保持连接」 and, for the embedded node, the close delay. */
 @Composable
 fun BackgroundCard(m: UiModel, a: Actions) {
     val p = LocalPf.current
     PfCard(padding = PaddingValues(0.dp)) {
-        SettingRow("后台保持连接", "通知栏常驻一条通知，App 在后台时内置 Tailscale 继续运行。会多耗一些电。", icon = Symbols.Notifications,
+        SettingRow("后台保持连接", "通知栏常驻一条通知，App 在后台时保持连接，也能收到告警。会多耗一些电。", icon = Symbols.Notifications,
             onClick = { a.setKeepAlive(!m.keepAlive) }) {
             Switch(checked = m.keepAlive, onCheckedChange = { a.setKeepAlive(it) }, modifier = Modifier.semantics { contentDescription = "keep-alive-switch" },
                 colors = SwitchDefaults.colors(checkedTrackColor = p.blue, checkedThumbColor = p.onBlue, uncheckedTrackColor = p.hover,
@@ -670,6 +669,7 @@ fun BackgroundCard(m: UiModel, a: Actions) {
         }
         if (m.keepAlive && m.notificationsDenied) Notice("没有通知权限：保持连接照常工作，只是通知栏里看不到它。", Tone.Amber, Symbols.Warning,
             modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp))
+        if (m.ts.mode != AppSettings.TsMode.EMBEDDED) return@PfCard
         RowDivider(52.dp)
         val steps = listOf(1, 2, 5, 10, 15, 30, 45, 60)
         val i = steps.indexOfFirst { it >= m.bgMinutes }.let { if (it < 0) steps.lastIndex else it }
