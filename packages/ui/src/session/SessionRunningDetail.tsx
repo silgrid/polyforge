@@ -466,7 +466,9 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
       if (keepFocus.current || document.activeElement?.closest('.session-running')) return; // On the row that switches it.
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
       // A row goes with its work: the open list's button (it comes first), for the next Esc to close the list.
-      else view?.querySelector<HTMLElement>('.session-background[aria-expanded="true"], .session-composer textarea')?.focus({ preventScroll: true });
+      // A step's record has no composer: its flyout's first button, for the next Esc to close the flyout.
+      else (view?.querySelector<HTMLElement>('.session-background[aria-expanded="true"], .session-composer textarea')
+        ?? view?.closest('dialog')?.querySelector('button'))?.focus({ preventScroll: true });
     };
   }, []);
   const latest = useRef({ onClose, confirming });
