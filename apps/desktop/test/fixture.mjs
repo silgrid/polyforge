@@ -320,19 +320,19 @@ function createProjectsHub(options = {}, aihub, created) {
     const project = cell && visible(cell).find(item => item.name === projectName);
     if (!cell) return send(response, { error: '请指定有效的 AIHub。' }, 400);
     if (!project) return send(response, { error: '项目不存在，或你已不是该项目的成员。', code: 'CORE-404', detail: 'CORE-404: project not found' }, 404);
-    if (method === 'GET') return send(response, { settings: structuredClone(project.settings), settings_rev: project.settings_rev });
+    const record = () => ({ settings: project.settings, settings_rev: String(project.settings_rev), file: `/fixture/config/projects/${hub}/${projectName}.json` });
+    if (method === 'GET') return send(response, record());
     if (method !== 'PUT') return send(response, { error: 'Method not allowed.' }, 405);
-    if (!manages(cell, project)) return refuse(response, 403, '只有项目维护者或管理员能修改项目设置。', { code: 'AUTH-403' });
     if (!input || typeof input !== 'object' || Array.isArray(input) || !input.settings || typeof input.settings !== 'object' || Array.isArray(input.settings)) {
       return refuse(response, 400, '项目设置须为 JSON 对象。', { code: 'CORE-400' });
     }
     if (Buffer.byteLength(JSON.stringify(input.settings)) > 64 * 1024) return refuse(response, 413, '项目设置超过 64 KiB。', { code: 'CORE-413' });
-    if (input.expected_rev !== project.settings_rev) {
+    if (input.expected_rev !== String(project.settings_rev)) {
       return refuse(response, 409, '项目设置已被他人修改，请刷新后重试。', { code: 'CORE-409' });
     }
     project.settings = structuredClone(input.settings);
     project.settings_rev += 1;
-    return send(response, { settings: structuredClone(project.settings), settings_rev: project.settings_rev });
+    return send(response, record());
   }
 
   /**

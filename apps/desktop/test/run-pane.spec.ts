@@ -935,11 +935,11 @@ test('默认选「卡住了，等你」第一张，没有就选「运行中」�
 test('设置读不了的项目：两个页签都有它的标签和原因，没有票时也有；有不认识的项时能打开它的设置页', async ({ page }, info) => {
   const queued = queueWorld().cards.filter(card => card.project === 'sandbox');
   const state = { ...world({ wi: 'wi_s', slug: 'sandbox#88' }) };
-  const rows = [...state.rows, { cell: 'default', project: 'docs', pending: [], unread: { reason: '项目设置读不到（AIHub 不可达或拒绝读取）' } },
-    { cell: 'default', project: 'polyforge', pending: [], unread: { reason: 'Invalid', unknown: ['butler.project', 'old'] } }];
+  const rows = [...state.rows, { cell: 'default', project: 'docs', pending: [], unread: { reason: '项目设置读不出来：Unexpected end of JSON input（/fixture/config/projects/default/docs.json）' } },
+    { cell: 'default', project: 'polyforge', pending: [], unread: { reason: 'Invalid', unknown: ['butler.project', 'old'], file: '/fixture/config/projects/default/polyforge.json' } }];
   const hub = [{ id: 'default', name: 'default', state: 'serving', server: 'https://hub.example.test/', limit: 0, effectiveLimit: 8, workspaces: [] }];
-  const unknown = 'polyforge：项目设置里有不认识的项 butler.project、old。修好之前它的工单不会开跑。';
-  const down = 'docs：项目设置读不到（AIHub 不可达或拒绝读取）。修好之前它的工单不会开跑。';
+  const unknown = 'polyforge：项目设置里有不认识的项 butler.project、old。修好之前它的工单不会开跑。文件：/fixture/config/projects/default/polyforge.json';
+  const down = 'docs：项目设置读不出来：Unexpected end of JSON input（/fixture/config/projects/default/docs.json）。修好之前它的工单不会开跑。';
   await page.setViewportSize({ width: 1280, height: 900 });
   await openWorld(page, { ...state, rows, cards: [...state.cards, ...queued] }, hub);
   for (const [name, count] of [['运行卡片', 1], ['队列卡片', queued.length]] as const) {
@@ -947,7 +947,7 @@ test('设置读不了的项目：两个页签都有它的标签和原因，没�
     const cards = pane(page).getByRole('region', { name });
     const tabs = cards.getByRole('group', { name: '按项目筛选卡片' }).getByRole('button');
     await expect(tabs).toHaveText([`全部 ${count}`, 'docs 0', 'polyforge 0', `sandbox ${count}`]);
-    await expect(cards.getByRole('status').filter({ hasText: down })).toBeVisible();
+    await expect(cards.getByRole('status').filter({ hasText: down })).toHaveText(down);
     await expect(cards.getByRole('status').filter({ hasText: down }).getByRole('button')).toHaveCount(0);
     await expect(cards.getByRole('status').filter({ hasText: unknown })).toBeVisible();
     await shot(page, info, `unread-${name === '运行卡片' ? 'run' : 'queue'}-1280`);

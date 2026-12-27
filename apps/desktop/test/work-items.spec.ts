@@ -308,7 +308,7 @@ async function mock(page: Page, options: {
       const key = `${decodeURIComponent(settingsMatch[1])}.${decodeURIComponent(settingsMatch[2])}`;
       await options.settingsGates?.[key];
       if (options.settingsError?.[key]) return send({ error: options.settingsError[key] }, 503);
-      return send({ settings: options.projectSettings?.[key] ?? {}, settings_rev: 1 });
+      return send({ settings: options.projectSettings?.[key] ?? {}, settings_rev: '1' });
     }
     if (pathname === '/api/settings') return send({ harnessCatalogs: catalogs });
     if (pathname === '/api/lanes') {
