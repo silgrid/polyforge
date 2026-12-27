@@ -60,7 +60,7 @@
 .pane-tab-select:focus-visible, .pane-tabbar .shell-icon-button:focus-visible { outline-offset: -2px; }
 .pane-tab-close { width: 24px; min-height: 0; flex: none; color: var(--dim); }
 .pane-tab-add, .pane-close, .pane-menu { align-self: center; flex: none; margin-inline: 2px; }
-.pane-close { border-inline-start: var(--hair) solid var(--line); }
+.pane-close { border-inline-start: var(--hair) solid var(--line-soft); }
 .pane-menu summary { list-style: none; }
 .pane-menu summary::-webkit-details-marker { display: none; }
 .pane-menu[open] summary { background: var(--hover); }

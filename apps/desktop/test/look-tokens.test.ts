@@ -26,7 +26,7 @@ const declarations = (file: string, text: string): Declaration[] => {
 
 const prose = new Map([['packages/ui/src/kit/session-markdown.css',
   ['.session-markdown :is(h1, h2, h3, h4, h5, h6)', '.session-markdown :is(strong, b)', '.session-markdown-table th']]]);
-const grey = String.raw`var\(--(line|line-soft|line-box|nav-line|tool-line|tool-divider|session-tool-line|session-user-line|pf-term-line|pf-term-button-line)\b`;
+const grey = String.raw`var\(--(line|line-soft|line-box|pf-term-line|pf-term-button-line)\b`;
 const literal = String.raw`#[\da-f]{3}|\b(rgb|hsl)a?\(`;
 const rules: Record<string, (found: Declaration) => boolean> = {
   'a grey line is var(--hair) wide': ({ property, value }) => /^border/.test(property)

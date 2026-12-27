@@ -5,6 +5,7 @@
 // hover while the time stays. Values: pi-web 0.2.4 measured; the bubble, the steps and the composer this design's own.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { contrasts } from './contrast.ts';
 import { fontSize, fontWeight, screens } from './screens.ts';
 import { openLookSession, outcomes, scrollThread } from './session-look-fixture.ts';
 import { chooseTheme } from './theme-mist-fixture.ts';
@@ -120,16 +121,10 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
 const step = (page: Page, key: number) => thread(page).locator(`details.session-tool[data-tool-key$="7${key}"]`);
 const width = async (locator: Locator) => (await locator.boundingBox())!.width;
 const left = async (locator: Locator) => Math.round((await locator.boundingBox())!.x);
-/** A text's contrast with the nearest painted ground behind it (these grounds are opaque). */
-const contrast = (locator: Locator) => locator.evaluate(node => {
-  const canvas = document.createElement('canvas').getContext('2d')!;
-  const rgb = (color: string) => { canvas.clearRect(0, 0, 1, 1); canvas.fillStyle = color; canvas.fillRect(0, 0, 1, 1); return [...canvas.getImageData(0, 0, 1, 1).data]; };
-  const light = (color: string) => rgb(color).slice(0, 3).map(part => part / 255).map(part => part <= .04045 ? part / 12.92 : ((part + .055) / 1.055) ** 2.4)
-    .reduce((sum, part, index) => sum + part * [.2126, .7152, .0722][index]!, 0);
-  const behind = (element: Element): string => { const color = getComputedStyle(element).backgroundColor; return rgb(color)[3] ? color : behind(element.parentElement!); };
-  const [a, b] = [light(getComputedStyle(node).color), light(behind(node))].sort((x, y) => y - x);
-  return (a! + .05) / (b! + .05);
-});
+const contrast = async (locator: Locator) => {
+  await locator.scrollIntoViewIfNeeded();
+  return (await contrasts(locator))[0]!.ratio;
+};
 
 test.describe('the steps and the composer', () => {
   test.use({ deviceScaleFactor: 2 });

@@ -3,15 +3,14 @@
 // A screenshot without the browser's white (omitBackground) has the page's own alpha, as the app's transparent view does.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { contrasts } from './contrast.ts';
 import { candidate, fakeHostUpdate, offer, openHostPage } from './host-update-fixture.ts';
 import { chooseTheme, themeButton } from './theme-mist-fixture.ts';
 
-// RAIL_GLASS_SHOTS=<directory>: pictures of the sidebar over the stand-in desktop.
-const shots = process.env.RAIL_GLASS_SHOTS;
 const slow = { timeout: 20_000 };
 const html = (page: Page) => page.locator('html');
 
-test.use({ viewport: { width: 1440, height: 900 }, ...(shots ? { deviceScaleFactor: 2 } : {}) });
+test.use({ viewport: { width: 1440, height: 900 } });
 
 /** The Mac app's bridge; `glass`: whether this app has glassRail. `window.glassCalls` counts its calls. */
 async function macBridge(page: Page, glass = true) {
@@ -74,49 +73,6 @@ const desktop = (page: Page) => sheet(page, `
     radial-gradient(50% 24% at 24% 30%, #8fd0ff, transparent), radial-gradient(60% 26% at 0% 52%, #ffb59c, transparent),
     radial-gradient(70% 34% at 20% 74%, #d79bf0, transparent), radial-gradient(80% 34% at 0% 100%, #8f86f2, transparent), #c9cdf0 !important; }
   html[data-theme='dark'] { --material: rgb(30 30 33 / .68); }`);
-
-/** The contrast of every text in `selector` with the painted pixels behind it, the lowest first. */
-async function contrasts(page: Page, selector: string): Promise<[string, number][]> {
-  const texts = await page.evaluate(selector => {
-    const pixel = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })!;
-    return [...document.querySelectorAll(`${selector} *`)].flatMap(element => {
-      const node = [...element.childNodes].find(child => child.nodeType === Node.TEXT_NODE && child.textContent!.trim());
-      if (!node || !element.checkVisibility({ opacityProperty: true })) return [];
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      const { x, y, width, height } = range.getBoundingClientRect();
-      // Out of sight (a label for screen readers, a row below the list's fold) paints nothing to read.
-      const hit = document.elementFromPoint(x + width / 2, y + height / 2);
-      if (width < 2 || !hit || !(hit.contains(element) || element.contains(hit))) return [];
-      pixel.clearRect(0, 0, 1, 1);
-      pixel.fillStyle = getComputedStyle(element).color;
-      pixel.fillRect(0, 0, 1, 1);
-      return [{ text: element.textContent!.trim(), color: [...pixel.getImageData(0, 0, 1, 1).data].slice(0, 3), x, y, width, height }];
-    });
-  }, selector);
-  const show = await sheet(page, `${selector} * { color: transparent !important; }`);
-  const png = (await page.screenshot({ animations: 'disabled', scale: 'css' })).toString('base64');
-  await show();
-  return page.evaluate(async ({ png, texts }) => {
-    const image = await createImageBitmap(new Blob([Uint8Array.from(atob(png), char => char.charCodeAt(0))]));
-    const canvas = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
-    canvas.drawImage(image, 0, 0);
-    const light = (color: number[]) => {
-      const [r, g, b] = color.map(value => value / 255 <= .04045 ? value / 255 / 12.92 : ((value / 255 + .055) / 1.055) ** 2.4);
-      return .2126 * r! + .7152 * g! + .0722 * b!;
-    };
-    return texts.map(({ text, color, x, y, width, height }): [string, number] => {
-      const own = light(color);
-      const { data } = canvas.getImageData(Math.round(x), Math.round(y), Math.round(width), Math.round(height));
-      let least = 21;
-      for (let at = 0; at < data.length; at += 4) {
-        const behind = light([data[at]!, data[at + 1]!, data[at + 2]!]);
-        least = Math.min(least, (Math.max(own, behind) + .05) / (Math.min(own, behind) + .05));
-      }
-      return [text, Number(least.toFixed(2))];
-    }).sort((a, b) => a[1] - b[1]);
-  }, { png, texts });
-}
 
 test('a page whose app has glassRail asks once and is see-through behind its sidebar only, folded or not', async ({ page }) => {
   await macBridge(page);
@@ -211,9 +167,9 @@ test('over a colourful desktop every text of the sidebar, and of the opaque upda
     await expect(html(page)).toHaveAttribute('data-theme', theme);
     await expect(themeButton(page)).toHaveAccessibleName(`主题：${label}`);
     await page.mouse.move(900, 500);
-    const rail = await contrasts(page, '.shell-rail');
+    const rail = await contrasts(page.locator('.shell-rail'));
     expect(rail.length, 'the texts of the sidebar').toBeGreaterThan(10);
-    expect(rail.filter(([, contrast]) => contrast < 4.5), theme).toEqual([]);
+    expect(rail.filter(({ ratio }) => ratio < 4.5), theme).toEqual([]);
     const card = await page.locator('.native-host-update-card').evaluate(element => {
       const { backgroundColor } = getComputedStyle(element);
       element.style.background = 'var(--surface)';
@@ -222,9 +178,8 @@ test('over a colourful desktop every text of the sidebar, and of the opaque upda
       return { backgroundColor, surface };
     });
     expect(card.backgroundColor).toBe(card.surface);
-    const texts = await contrasts(page, '.native-host-update-card');
+    const texts = await contrasts(page.locator('.native-host-update-card'));
     expect(texts.length, 'the texts of the card').toBeGreaterThanOrEqual(4);
-    expect(texts.filter(([, contrast]) => contrast < 4.5), theme).toEqual([]);
-    if (shots) await page.screenshot({ path: `${shots}/${theme}-card.png`, animations: 'disabled' });
+    expect(texts.filter(({ ratio }) => ratio < 4.5), theme).toEqual([]);
   }
 });

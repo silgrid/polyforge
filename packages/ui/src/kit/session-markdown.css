@@ -2,7 +2,7 @@
    pi-web; pi-web app/globals.css:1145-1330, 1473-1532), in this client's tokens so light and dark both read; also where
    other pages show Markdown (memories, files). Token colours of highlighted code: code-highlight.css. */
 
-/* pi-web's --bg-subtle: the quiet fill of inline code, quotes, even table rows and the session's tool card bodies. */
+/* pi-web's --bg-subtle: the quiet fill of inline code, quotes, even table rows and what is behind a failed turn. */
 :root {
   --session-subtle: rgb(0 0 0 / .03);
 }

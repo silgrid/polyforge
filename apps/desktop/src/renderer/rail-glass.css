@@ -13,7 +13,7 @@
     --line: rgb(20 22 40 / .1);
     --line-soft: var(--line);
     /* A step darker than the page's, to read over any desktop. */
-    --muted: #5b5b63;
+    --muted: var(--glass-muted);
     background: linear-gradient(to bottom, var(--rail-top), transparent 35%, transparent 68%, var(--rail-bottom)), var(--rail-tint);
   }
   html[data-glass][data-theme='dark'] .shell-rail {
@@ -23,7 +23,6 @@
     --nav-active: rgb(255 255 255 / .13);
     --nav-hover: rgb(255 255 255 / .07);
     --line: rgb(255 255 255 / .1);
-    --muted: #bcbcc4;
   }
   html[data-glass][data-theme='mist'] .shell-rail {
     --rail-tint: rgb(226 239 235 / .46);
@@ -32,7 +31,6 @@
     --nav-active: rgb(20 66 52 / .13);
     --nav-hover: rgb(20 66 52 / .07);
     --line: rgb(20 66 52 / .14);
-    --muted: #4a6057;
   }
   html[data-glass] .shell-rail :is(.shell-session-item[data-current], [aria-current='page']) { --muted: var(--dim); }
   /* The 5px between the sidebar and the page: the toolbar's colour beside it, then the page's. */
