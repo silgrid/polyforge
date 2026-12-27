@@ -6,6 +6,7 @@ import { WorkflowPage } from '../src/renderer/pages/WorkflowPage.tsx';
 import type { WorkflowSessionRequest } from '../src/renderer/workflow-editor.tsx';
 import { prepareRefresh } from '../src/renderer/refresh-check.ts';
 import { ToastHost } from '@polyforge/ui/kit/components';
+import { useFixtureWorkspaces } from './fixture-workspaces.ts';
 import '../src/renderer/style.css';
 import '../src/renderer/app-shell.css';
 const query = new URLSearchParams(location.search);
@@ -38,6 +39,7 @@ function Fixture() {
   const drafts = useRef<Record<string, string>>({});
   const [composers, setComposers] = useState<Record<string, string>>({});
   const [sessionShare, setSessionShare] = useState<number>();
+  const workspaces = useFixtureWorkspaces(!query.get('blocked'));
   function updateComposer(sessionId: string, update: (current: ComposerState) => ComposerState) {
     const previous = { draft: drafts.current[sessionId] ?? '', attachments: [], references: [] };
     const next = update(previous);
@@ -49,7 +51,7 @@ function Fixture() {
     <div className="shell-rail"><div className="shell-brand">Polyforge</div></div>
     <header className="shell-topbar"><span>本机</span></header>
     <div className="shell-main"><div className="shell-center"><div className="shell-center-page">
-      <WorkflowPage blocked={query.get('blocked') ?? undefined}
+      <WorkflowPage workspaces={workspaces} blocked={query.get('blocked') ?? undefined}
         onOpenProjectSettings={target => { (window as unknown as { __wfOpenProject?: unknown }).__wfOpenProject = target; }}
         ensureSession={async request => {
           ensureCalls.push(request);

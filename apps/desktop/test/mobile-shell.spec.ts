@@ -303,6 +303,18 @@ test('a new session with no Harness in the Android shell says so and opens 设�
   await expect(settingsTitle(page)).toHaveText('Harness');
 });
 
+test('a new session closes the panel over it', async ({ page }) => {
+  await signIn(page);
+  await tool(page, '运行态').click();
+  const panels = page.locator('#workstation-panels');
+  await expect(panels).toBeVisible();
+  await navButton(page).click();
+  await rail(page).getByRole('button', { name: '新建对话', exact: true }).click();
+  await expect(rail(page)).toBeHidden();
+  await expect(panels).toBeHidden();
+  await expect(composer(page)).toBeVisible();
+});
+
 // Every way into 设置 opens it in the app (M-NAV batch 3): the drawer's 设置 on its list, an entry that names a place
 // straight at its page — the data pages' 「设置 Polyforge」 — and back goes up a level. The drawer manages no workspace
 // on a phone: no 「⋯」 on a workspace.

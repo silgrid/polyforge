@@ -569,3 +569,18 @@ test('a new key for the shown host signs it in again as the page\'s one sign-in:
   await expect(options(page).getByRole('button', { name: '添加远程主机' })).toBeDisabled();
   expect(await named(page, 'open')).toEqual([]);
 });
+
+test('a page kept with 「留下」 after its host signed in again switches hosts as before', async ({ page }) => {
+  await openSignedIn(page, { rows: [localRow(false), { ...office, current: true }, lab] });
+  // Signed in, but the reload that follows was stopped.
+  await setResults(page, { signInAgain: { ok: true } });
+  await openHostSettings(page);
+  const key = settings(page).getByRole('region', { name: '连接', exact: true }).getByLabel('主机密钥', { exact: true });
+  await key.fill('rotated');
+  await key.press('Enter');
+  await expect.poll(() => named(page, 'signInAgain')).toEqual([[]]);
+  await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
+  await summary(page).click();
+  await options(page).getByRole('button', { name: /^实验室/ }).click();
+  await expect.poll(() => named(page, 'open')).toEqual([[lab.id]]);
+});

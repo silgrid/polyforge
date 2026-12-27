@@ -161,6 +161,15 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
     wrote(snapshot => ({ ...project(snapshot), config: fresh?.config }));
     if (current?.snapshot?.config && !fresh) refresh();
   };
+  /** A host value's write; one the host refuses as changed reads the settings again, so the next names what it holds now. */
+  const writeHost = async (input: object) => {
+    try {
+      return await request('/api/settings/config', undefined, 'POST', input);
+    } catch (failure) {
+      if (failure instanceof HostError && failure.status === 409) refresh();
+      throw failure;
+    }
+  };
   const editSection = active && !loading && !error && current?.snapshot?.config ? async (input: SectionChange) => {
     try {
       await request('/api/settings/config', undefined, 'POST', input);
@@ -170,23 +179,23 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
     }
   } : undefined;
   const onSaveTier: SettingsViewProps['onSaveTier'] = current?.snapshot?.canWriteTiers ? async input => {
-    await request('/api/settings/config', undefined, 'POST', { kind: 'tier', ...input });
+    await writeHost({ kind: 'tier', ...input });
     // The host default chain is the one row listed; emptied, it reads 未配置 again.
     const candidates = [...input.candidates];
     await update(snapshot => ({ ...snapshot,
       tiers: (snapshot.tiers ?? []).map(item => item.id === input.id ? { ...item, candidates } : item) }));
   } : undefined;
   const onSetHostCapacity: SettingsViewProps['onSetHostCapacity'] = current?.snapshot?.canWriteCapacity ? async input => {
-    const result = await request('/api/settings/config', undefined, 'POST', { kind: 'host-capacity', ...input });
+    const result = await writeHost({ kind: 'host-capacity', ...input });
     await update(snapshot => ({ ...snapshot, capacity: result.capacity as SettingsCapacity }));
   } : undefined;
   const onSetCellLimit: SettingsViewProps['onSetCellLimit'] = current?.snapshot?.canWriteCells ? async input => {
-    const result = await request('/api/settings/config', undefined, 'POST', { kind: 'cell-limit', ...input });
+    const result = await writeHost({ kind: 'cell-limit', ...input });
     const cell = result.cell as SettingsCell;
     await update(snapshot => ({ ...snapshot, cells: snapshot.cells?.map(row => row.id === cell.id ? { ...row, ...cell } : row) }));
   } : undefined;
   const onSetHostTimeout: SettingsViewProps['onSetHostTimeout'] = current?.snapshot?.canWriteCapacity ? async input => {
-    const result = await request('/api/settings/config', undefined, 'POST', { kind: 'host-timeout', ...input });
+    const result = await writeHost({ kind: 'host-timeout', ...input });
     const field = input.key === 'step_timeout' ? 'stepTimeout' : 'stallWindow';
     await update(snapshot => ({ ...snapshot, [field]: result.value as string | null }));
   } : undefined;

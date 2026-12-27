@@ -14,6 +14,7 @@ import { ToastHost } from '@polyforge/ui/kit/components';
 import { FeedbackContext } from '@polyforge/ui/kit/browser';
 import { call } from '@polyforge/ui/kit/browser';
 import { workstationTransport } from '../src/renderer/workstation-transport.ts';
+import { useFixtureWorkspaces } from './fixture-workspaces.ts';
 import '../src/renderer/style.css';
 import '../src/renderer/app-shell.css';
 
@@ -49,6 +50,7 @@ function PaneFixture({ transport, connection }: { transport: ReturnType<typeof w
   const butlers = useButlers(true);
   const cards = useCards(transport, connectionKey, open, [{ profile: 'public', project: 'polyforge' }, { profile: 'lab', project: 'sandbox' }]);
   const models = useDispatchModels('fixture');
+  const workspaces = useFixtureWorkspaces();
   const renderStep = (session: string) => <SessionPanel transport={transport} connection={connection} sessionId={session} record label="步骤记录" showLocation={false} />;
   const ticketButler = {
     transport, connectionKey: connection.key,
@@ -61,7 +63,7 @@ function PaneFixture({ transport, connection }: { transport: ReturnType<typeof w
     <header className="shell-topbar"><span>本机</span>
       {!open && <button type="button" className="shell-button" onClick={() => setOpen(true)}>打开运行态</button>}</header>
     <div className="shell-main">
-      <div className="shell-center"><WorkItemsView scope={scope} focusRequest={focus} onFocusDone={() => setFocus(undefined)}
+      <div className="shell-center"><WorkItemsView scope={scope} workspaces={workspaces} focusRequest={focus} onFocusDone={() => setFocus(undefined)}
         decide={decide} lanes={availableLanes} projectSettings={projectSettings} catalogs={models?.catalogs}
         runView={(item, workspace) => <WorkExecution item={{ id: item.id, profile: item.profile, project: item.project, workspace }}
           models={models} phone={false} renderStep={renderStep} ticketButler={ticketButler}
@@ -83,8 +85,8 @@ function Fixture() {
   const query = new URLSearchParams(location.search);
   const [view, setView] = useState(query.get('view') === 'memory' ? 'memory' : 'work');
   const [opened, setOpened] = useState('');
-  // The shell's workspace signal, moved by the test as a change on the host would: the page reads its scope and list again.
-  const [revision, setRevision] = useState(0);
+  // The shell's workspaces; 「主机有变化」 moves them as a change on the host would: the page reads its list again.
+  const workspaces = useFixtureWorkspaces(!query.get('blocked'));
   // The session 「在会话里建」 or 「在会话里聊」 asked for, the way App's newSession gets it.
   const [session, setSession] = useState('');
   // What a 「反馈」 of the page asked the dialog for, the way App's FeedbackProvider is asked.
@@ -101,15 +103,15 @@ function Fixture() {
         {/* The shell's session list: a session row is how the sidebar leaves these pages (no 「返回会话」, owner 2026-12-02). */}
         <button className="shell-button" type="button" aria-current={view === 'session' ? 'page' : undefined}
           onClick={() => setView('session')}>当前会话</button>
-        <button className="shell-visually-hidden" type="button" onClick={() => setRevision(value => value + 1)}>主机有变化</button>
+        <button className="shell-visually-hidden" type="button" onClick={workspaces.changed}>主机有变化</button>
       </nav>
     </div>
     <header className="shell-topbar"><span>本机</span></header>
     <div className="shell-main"><div className="shell-center">
       {view === 'work' && <WorkItemsView onOpenRunning={setOpened} blocked={query.get('blocked') ?? undefined} scope={scope}
         connectionAction={{ label: '设置 Polyforge', run: () => setOpened('settings') }} decide={decide} lanes={availableLanes} projectSettings={projectSettings}
-        workspaceRevision={revision} onFileInSession={query.get('chat') === 'none' ? undefined : (cwd, draft) => setSession(JSON.stringify([cwd, draft]))} />}
-      {view === 'memory' && <MemoryView icon={Icon} target="当前会话" scope={scope} sessionWorkspace={scope.workspace}
+        workspaces={workspaces} onFileInSession={query.get('chat') === 'none' ? undefined : (cwd, draft) => setSession(JSON.stringify([cwd, draft]))} />}
+      {view === 'memory' && <MemoryView icon={Icon} target="当前会话" scope={scope} workspaces={workspaces} sessionWorkspace={scope.workspace}
         onToggleReference={() => undefined} />}
       {view === 'session' && <h1>会话</h1>}
     </div></div>

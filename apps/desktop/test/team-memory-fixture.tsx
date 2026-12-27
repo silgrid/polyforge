@@ -9,6 +9,7 @@ import { MemoryView } from '@polyforge/ui/memory';
 import { emptyComposer, toggleReference } from '@polyforge/ui/session/pane';
 import type { ComposerState } from '@polyforge/ui/session/pane';
 import { TeamMessages } from '@polyforge/ui/messaging';
+import { useFixtureWorkspaces } from './fixture-workspaces.ts';
 import '../src/renderer/style.css';
 import '../src/renderer/app-shell.css';
 
@@ -34,8 +35,8 @@ function Fixture() {
   const [opened, setOpened] = useState<string[]>([]);
   const [unread, setUnread] = useState(0);
   const [contactsWidth, setContactsWidth] = useState<number>();
-  // The shell's workspace signal (App's workspaceRevision): 「重读工作空间」 sends it.
-  const [revision, setRevision] = useState(0);
+  // The shell's workspaces; 「重读工作空间」 says one changed.
+  const workspaces = useFixtureWorkspaces();
   // `draft=<length>` starts the session's composer with a draft of that many characters.
   const [composer, setComposer] = useState<ComposerState>(() => ({ ...emptyComposer, draft: '草'.repeat(Number(query.get('draft') ?? 0)) }));
   const shell = { height: '100vh', position: 'relative', display: 'flex' } as CSSProperties;
@@ -46,7 +47,7 @@ function Fixture() {
     const { references } = composer;
     return <div className="app-shell" data-theme="light">
       <div className="shell-center" style={shell}>
-        <MemoryView icon={Icon} target={query.get('session') === 'none' ? undefined : session} workspaceRevision={revision}
+        <MemoryView icon={Icon} target={query.get('session') === 'none' ? undefined : session} workspaces={workspaces}
           connectionAction={{ label: '设置 Polyforge', run: () => setOpened(current => [...current, 'settings']) }}
           {...query.get('hub') ? {} : {
             scope, sessionWorkspace: referencing === 'none' ? undefined : referencing,
@@ -57,12 +58,12 @@ function Fixture() {
       </div>
       <output className="shell-visually-hidden" aria-label="已引用的记忆">{JSON.stringify(references)}</output>
       <output className="shell-visually-hidden" aria-label="打开的设置">{opened.join(' ')}</output>
-      <button type="button" className="shell-visually-hidden" onClick={() => setRevision(value => value + 1)}>重读工作空间</button>
+      <button type="button" className="shell-visually-hidden" onClick={workspaces.changed}>重读工作空间</button>
     </div>;
   }
   return <div className="app-shell" data-theme="light">
     <div style={{ ...shell, width: 520 }}>
-      <TeamMessages open icon={Icon} scope={scope} onClose={() => undefined} onUnread={setUnread} onOpenWorkItem={id => setOpened(current => [...current, id])}
+      <TeamMessages open icon={Icon} scope={scope} workspaces={workspaces} onClose={() => undefined} onUnread={setUnread} onOpenWorkItem={id => setOpened(current => [...current, id])}
         contactsWidth={contactsWidth} onContactsWidth={setContactsWidth} onOpenSession={() => undefined} onTakeRound={() => undefined} sessionName={() => undefined} />
     </div>
     <output className="shell-visually-hidden" aria-label="打开的工单">{opened.join(' ')}</output>

@@ -8,7 +8,7 @@ import type { ListNoteProps } from '../kit/ReadFailure.tsx';
 import { SafeSessionMarkdown } from '../kit/SafeSessionMarkdown.tsx';
 import { ChoiceSelect, ListSearch } from '../kit/CheckboxSelect.tsx';
 import { ScopePicker, ScopeState, useScope } from '../kit/ScopePicker.tsx';
-import type { DataScope } from '../kit/ScopePicker.tsx';
+import type { DataScope, ScopeWorkspaces } from '../kit/ScopePicker.tsx';
 import { Button, EmptyState } from '../kit/ui/index.ts';
 import { BackIcon } from '../kit/ui/icons.tsx';
 import { HostError, hostJson } from '../kit/host-login.ts';
@@ -278,17 +278,16 @@ function MemoryResults({ pair, q, type, workspace, icon: Icon, ...actions }: Act
  * The memories of one Pair (Cell·项目). With `scope` the Pair is picked within a workspace — the session's by default —
  * and a memory can be referenced only by a session of that same workspace; without it the view is global (AIHub).
  */
-export function MemoryView({ blocked, icon: Icon, connectionAction, onAddWorkspace, scope, workspaceRevision, ...actions }: Actions & {
+export function MemoryView({ blocked, icon: Icon, connectionAction, onAddWorkspace, scope, workspaces, ...actions }: Actions & {
   blocked?: string; connectionAction?: ConnectionAction; scope?: DataScope;
   /** Opens the add-workspace dialog, offered when no workspace is registered yet. */
   onAddWorkspace?: () => void;
-  /** The shell's workspace signal; see useScope. */
-  workspaceRevision?: number;
+  workspaces: ScopeWorkspaces;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const [search, setSearch] = useState('');
   const [type, setType] = useState('');
-  const range = useScope(scope, 'pair', !blocked, workspaceRevision);
+  const range = useScope(scope, 'pair', workspaces, !blocked);
   const { status } = range;
   const q = search.trim();
   useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);

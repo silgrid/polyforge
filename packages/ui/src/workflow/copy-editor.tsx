@@ -102,9 +102,11 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
         if (!omitIfHash && !ifHash) { setError('副本内容标识缺失，请重新载入。'); return; }
         try {
           const next = await client.writeCopy(copyId, { path, content, ...(ifHash ? { ifHash } : {}) });
-          if (!alive.current) return;
           if (pendingRef.current.get(path) === content) pendingRef.current.delete(path);
-          copyRef.current = next; setCopy(next);
+          copyRef.current = next;
+          // Closed meanwhile: nothing to show, but the other files still go.
+          if (!alive.current) continue;
+          setCopy(next);
           setFiles(previous => {
             const merged = { ...next.files };
             for (const [pendingPath, pendingContent] of pendingRef.current) merged[pendingPath] = pendingContent;

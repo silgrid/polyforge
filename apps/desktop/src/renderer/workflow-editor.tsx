@@ -38,12 +38,7 @@ export function WorkflowEditor({ copyId, title, harness, ensureSession, renderSe
   useEffect(() => {
     const offCopy = registerRefreshParticipant({ id: 'workflow-copy', dirty: () => copyDirtyRef.current });
     const offSession = registerRefreshParticipant({ id: 'workflow-session', dirty: () => sessionBusyRef.current });
-    const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (!copyDirtyRef.current && !sessionBusyRef.current) return;
-      event.preventDefault(); event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => { offCopy(); offSession(); window.removeEventListener('beforeunload', onBeforeUnload); };
+    return () => { offCopy(); offSession(); };
   }, []);
   useEffect(() => {
     let active = true;

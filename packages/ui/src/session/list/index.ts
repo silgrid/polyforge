@@ -39,6 +39,8 @@ export type SessionListInput = {
   onForked: (row: Session, pane: number) => void;
   /** A session was created: the sidebar's search clears so the new session shows. */
   onCreated: () => void;
+  /** A session was deleted for good: what the page holds of it goes too. */
+  onErased: (id: string) => void;
 };
 
 /**
@@ -47,7 +49,7 @@ export type SessionListInput = {
  * connection (`connection.list`); every change writes back through `patchConnection`.
  */
 export function useSessionList({ transport, connection, panes, inView, root, dispatchPanes, patchConnection,
-  refresh, currentConnectionKey, onForked, onCreated }: SessionListInput) {
+  refresh, currentConnectionKey, onForked, onCreated, onErased }: SessionListInput) {
   const [created, setCreated] = useState<Session[]>([]);
   const createInFlight = useRef<symbol>(undefined);
   const [creating, setCreating] = useState(false);
@@ -232,6 +234,7 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     }
     if (currentConnectionKey.current !== key) return;
     for (const pane of panes) if (pane.tabs.some(tab => tab.id === row.id)) dispatchPanes({ type: 'close-tab', pane: pane.id, id: row.id });
+    onErased(row.id);
     setCreated(current => current.filter(item => item.id !== row.id));
     patchConnection(key, current =>
       ({ ...current, list: { ...current.list, sessions: current.list.sessions.filter(item => item.id !== row.id) } }));

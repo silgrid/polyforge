@@ -156,7 +156,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   // The 运行态 panel offers the shell's own workstation's models (its settings scope).
   const panelModels = useDispatchModelsOf(state.workstationSettings, state.settingsScope);
   const { origin, hosts, appHosts, restoring, password, setPassword, layout, dispatchPanes, composers, teamUnread,
-    creating, dialog, setDialog, nativeRemote, nativeSsh, nativeAvailable, workspaceRevision, erasure, archiving, setArchived,
+    creating, dialog, setDialog, nativeRemote, nativeSsh, nativeAvailable, scopeWorkspaces, erasure, archiving, setArchived,
     erasingSession, erasing, removeWorktrees, setRemoveWorktrees, addPath, dialogPane, settings,
     setSettings, phone, clientState, clientStore, theme, compact, shownTheme,
     preferences, stateSettled, runningJobs, keptFiles, fileReveal, setFileReveal, terminalRequest, setTerminalRequest,
@@ -341,7 +341,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         </div>
         {memoryOpen && <MemoryView key={connection?.key} icon={Icon} blocked={dataBlocked}
           connectionAction={dataConnectionAction} onAddWorkspace={addWorkspaceAction} target={referenceTarget?.title} scope={dataScope}
-          workspaceRevision={workspaceRevision}
+          workspaces={scopeWorkspaces}
           sessionWorkspace={referenceTarget ? placed(referenceTarget).workspace ?? undefined : undefined}
           referencedIds={referenceTarget ? (composers?.sessions.get(referenceTarget.id) ?? emptyComposer).references.map(item => item.id) : undefined}
           truncatedIds={referenceTarget ? (composers?.sessions.get(referenceTarget.id) ?? emptyComposer).references.flatMap(item => item.truncated ? [item.id] : []) : undefined}
@@ -351,7 +351,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           }} />}
         {workItemsOpen && <div className="shell-center-page">
           <WorkItemsView key={connection?.key} blocked={dataBlocked} scope={dataScope}
-            workspaceRevision={workspaceRevision}
+            workspaces={scopeWorkspaces}
             connectionAction={dataConnectionAction} onAddWorkspace={addWorkspaceAction} focusRequest={workItemFocus}
             onFocusDone={() => setWorkItemFocus(undefined)} onFileInSession={canCreate ? (cwd, draft) => newSession(layout.selected, cwd, draft) : undefined}
             catalogs={workModels?.catalogs} runView={(item, workspace) => connection && <WorkExecution
@@ -368,7 +368,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         </div>}
         {workflowsOpen && <div className="shell-center-page">
           <WorkflowPage key={connection?.key} blocked={dataBlocked}
-            revision={workspaceRevision} configure={dataConnectionAction}
+            workspaces={scopeWorkspaces} configure={dataConnectionAction}
             ensureSession={connection ? request => call(transport, 'ensureWorkflowSession', { key: connection.key, ...request }) : undefined}
             onOpenProjectSettings={target => openSettings('projects', { cell: target.cell, project: target.project, section: 'workflows', ...(target.workflow ? { workflow: target.workflow } : {}) })}
             updateComposer={connection ? (sessionId, update) => updateSessionComposer(connection.key, sessionId, update) : undefined}
@@ -424,7 +424,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
             }));
           }} />}
         <TeamMessages key={JSON.stringify(['messages', connection?.key])}
-          open={panelOpen && panel === 'messages'} blocked={dataBlocked} icon={Icon} scope={dataScope} workspaceRevision={workspaceRevision}
+          open={panelOpen && panel === 'messages'} blocked={dataBlocked} icon={Icon} scope={dataScope} workspaces={scopeWorkspaces}
           onClose={closePanel} onUnread={reportTeamUnread}
           contactsWidth={clientState.contactsWidth} onContactsWidth={width => clientStore.update({ contactsWidth: width })}
           onAsk={connection?.device ? undefined : chatAsking.ask} onOpenWorkItem={openWorkItem}

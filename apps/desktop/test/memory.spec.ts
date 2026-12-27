@@ -1,4 +1,4 @@
-// carries: packages/ui/src/memory/MemoryView.tsx, packages/ui/src/memory/memory-view.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/ScopePicker.tsx, packages/ui/src/kit/ui/EmptyState.tsx
+// carries: packages/ui/src/memory/MemoryView.tsx, packages/ui/src/memory/memory-view.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/ScopePicker.tsx, packages/ui/src/kit/ui/EmptyState.tsx, packages/ui/src/workspace/workspace-read.ts
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -276,11 +276,12 @@ test('disconnected, empty, unreadable and workspace-less memory have distinct st
   await page.screenshot({ path: testInfo.outputPath('client-memory-unavailable-1440x980.png') });
   await back(page, 'Pi 历史');
   noWorkspaces = true;
-  const reads = memoryRequests.length;
   await memoryNav(page).click();
   // No workspace yet: the memory and work pages show the same empty state, whose button opens the add-workspace dialog.
   const memoryPage = page.getByRole('main', { name: '记忆', exact: true });
   await expect(memoryPage.getByText('暂无工作空间', { exact: true })).toBeVisible();
+  // Until then the page listed the workspaces it had, so it read once more.
+  const reads = memoryRequests.length;
   await memoryPage.getByRole('button', { name: '添加工作空间', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(1);
   await page.keyboard.press('Escape');
@@ -313,6 +314,28 @@ test('a memory read without an answer is the connection bar\'s alone; one the ho
   await proxied;
   await expect(memoryList(page).getByRole('alert')).toHaveCount(0);
   await expect(memoryList(page)).not.toContainText('主机服务暂时连不上');
+});
+
+test('workspaces read without an answer: the page waits without a word of its own and lists by itself, one already read lists at once', async ({ page }) => {
+  let down = true;
+  // Cut before the sign-in: the shell has not read the workspaces once.
+  await page.route(url => url.pathname === '/api/workspaces', route => down ? route.abort('connectionrefused') : route.fallback());
+  await signIn(page);
+  await memoryNav(page).click();
+  const main = page.getByRole('main', { name: '记忆', exact: true });
+  await expect(main.getByText('正在读取工作空间…', { exact: true })).toBeVisible();
+  await page.waitForTimeout(1000);
+  await expect(main.getByRole('alert')).toHaveCount(0);
+  await expect(main).not.toContainText('无法连接主机');
+  await expect(main.getByRole('button', { name: '重试', exact: true })).toHaveCount(0);
+  down = false;
+  await expect(memoryList(page).getByRole('button', { name: rows[0].title })).toBeVisible({ timeout: 20_000 });
+
+  await back(page, 'Pi 历史');
+  down = true;
+  await memoryNav(page).click();
+  await expect(memoryList(page).getByRole('button', { name: rows[0].title })).toBeVisible();
+  await expect(main.getByRole('alert')).toHaveCount(0);
 });
 
 // The harness owns the reference state App.tsx keeps per session, so the toggle contract is tested without the shell.

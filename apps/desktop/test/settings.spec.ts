@@ -675,6 +675,31 @@ test('此主机 › 同时运行的上限 shows the resource defaults, saves a v
   ]);
 });
 
+test('a host limit another page changed is refused once, then the next save goes', async ({ page }) => {
+  await signIn(page);
+  await openWorkstationPage(page);
+  await settingsTab(page, '运行').click();
+  const capacity = settings(page).getByRole('region', { name: '同时运行的上限', exact: true });
+  const tasks = capacity.getByRole('textbox', { name: '同时跑的任务', exact: true });
+  await expect(tasks).toHaveValue('');
+  expect((await page.request.post(`${origin}/api/settings/config`, { headers: { origin },
+    data: { kind: 'host-capacity', key: 'max_tasks', value: 3, expected: null } })).ok()).toBe(true);
+  const reread = page.waitForResponse(response => response.url() === `${origin}/api/settings`);
+  await tasks.fill('4');
+  await tasks.press('Enter');
+  await expect(capacity.getByRole('alert')).toHaveText('运行容量已变化，请刷新后重试。');
+  await expect(tasks).toHaveValue('4');
+  expect(hostFile()).toMatch(/^max_tasks = 3$/m);
+  // The page reads what the host holds now by itself; the draft stays.
+  await (await reread).finished();
+  await expect(settings(page).getByText('正在读取主机设置…')).toHaveCount(0);
+  await expect(tasks).toHaveValue('4');
+  await tasks.press('Enter');
+  await expect(savedAt(tasks)).toBeVisible();
+  await expect(capacity.getByRole('alert')).toHaveCount(0);
+  expect(hostFile()).toMatch(/^max_tasks = 4$/m);
+});
+
 test('此主机 › 运行 edits the host\'s 单步超时 and 无响应超时; one the host would not take says why', async ({ page }) => {
   const writes: Record<string, unknown>[] = [];
   page.on('request', request => {
@@ -1148,28 +1173,33 @@ test('recovers from a read failure and does not claim a conflicting write saved'
   const cellConfig = settingsPage(page);
   const limit = cellConfig.getByRole('textbox', { name: '同时跑的工单', exact: true });
   await expect(limit).toHaveValue('2');
-  station.state({ limit: 5, tiers: {} });
+  const fast = 'pi:fixture/swift:high';
+  station.state({ limit: 5, tiers: { default: [fast] } });
   await limit.fill('4');
   await limit.press('Enter');
-  // The refusal stays in red on its field with the draft, and nothing claims a save; Esc goes back to the value read.
+  // The refusal stays in red on its field with the draft, and nothing claims a save; Esc goes to the value the host holds now.
   await expect(refusal(page)).toContainText('AIHub 并发上限已变化');
   await expect(limit).toHaveAttribute('aria-invalid', 'true');
   await expect(limit).toHaveValue('4');
   await expect(settings(page).getByText('并发上限已保存')).toHaveCount(0);
   await limit.press('Escape');
-  await expect(limit).toHaveValue('2');
+  await expect(limit).toHaveValue('5');
   await expect(refusal(page)).toHaveCount(0);
   expect(stored().limit).toBe(5);
-  // Removing a candidate applies once confirmed; refused (the host's chain changed since it was read), the list stays as it
-  // was and the confirmation says why.
+  // Removing a candidate applies once confirmed; refused (the host's chain changed since it was read), the list becomes the
+  // host's and the confirmation says why.
   const chain = await openChain(page);
+  await expect(chain.getByRole('listitem')).toHaveText([/^PiFast ModelEffort 高fixture首选删除$/]);
+  const now = [fast, 'pi:gateway-fixture/swift'];
+  station.state({ limit: 5, tiers: { default: now } });
   await chain.getByRole('button', { name: '删除 Fast Model · fixture · 思考 高' }).click();
   const confirm = page.getByRole('dialog', { name: '从主机默认回退链删除模型？' });
   await confirm.getByRole('button', { name: '删除', exact: true }).click();
   await expect(confirm.getByRole('alert')).toHaveText('主机默认回退链已变化，请刷新后重试。');
   await confirm.getByRole('button', { name: '取消' }).click();
-  await expect(chain.getByRole('listitem')).toHaveText([/^PiFast ModelEffort 高fixture首选删除$/]);
+  await expect(chain.getByRole('listitem')).toHaveText([/^PiFast ModelEffort 高fixture首选删除$/, /^PiGateway Modelgateway-fixture回退 1删除$/]);
   await expect(settings(page).getByText('已删除 Fast Model · fixture · 思考 高')).toHaveCount(0);
+  expect(stored().tiers.default).toEqual(now);
 });
 
 // The last model's removal unsets host.default_models rather than storing an empty chain.
@@ -1367,26 +1397,39 @@ test('主机默认回退链: the last model\'s removal returns it to 未配置 o
   expect(configFile(configPath()).read({ hub: 'default' })).toEqual(other);
 });
 
-test('主机默认回退链: a refused reorder says why under the moved row, a refused removal in its confirmation', async ({ page }) => {
-  station.state({ limit: 2, tiers: { default: ['pi:fixture/swift', 'pi:gateway-fixture/swift'] } });
+test('主机默认回退链: a refused reorder says why under the moved row, a refused removal in its confirmation; the list becomes the host\'s', async ({ page }) => {
+  const fast = 'pi:fixture/swift', gateway = 'pi:gateway-fixture/swift', old = 'pi:fixture/old-model';
+  const host = (...chain: string[]) => station.state({ limit: 2, tiers: { default: chain } });
+  host(fast, gateway);
   await signIn(page);
   await openSettings(page);
-  const chain = await openChain(page);
-  const rows = chain.locator('.pf-settings-candidates').getByRole('listitem'); // the chain's own rows, not its confirmation's points
+  let chain = await openChain(page);
+  const rows = settings(page).locator('.pf-settings-candidates').getByRole('listitem'); // the chain's own rows, not its confirmation's points
   await expect(rows).toHaveCount(2);
   // The host's list changed since it was read: pf refuses the write.
-  station.state({ limit: 2, tiers: { default: ['pi:gateway-fixture/swift'] } });
+  host(gateway);
   await chain.getByRole('button', { name: '调整候选顺序：Gateway Model · gateway-fixture' }).press('Home');
-  await expect(rows.nth(1).getByRole('alert')).toHaveText('主机默认回退链已变化，请刷新后重试。');
-  await expect(rows.nth(0).getByRole('alert')).toHaveCount(0);
-  await expect(rows).toHaveText([/^PiFast ModelEffort 默认fixture首选删除$/, /^PiGateway Modelgateway-fixture回退 1删除主机默认回退链已变化，请刷新后重试。$/]);
-  await chain.getByRole('button', { name: '删除 Fast Model · fixture', exact: true }).click();
+  await expect(rows).toHaveText([/^PiGateway Modelgateway-fixture首选删除主机默认回退链已变化，请刷新后重试。$/]);
+  await expect(rows.getByRole('alert')).toHaveText('主机默认回退链已变化，请刷新后重试。');
+  // Three models read; the first is gone from the host's list by the time the second is removed.
+  host(fast, gateway, old);
+  await page.reload();
+  await openSettings(page);
+  chain = await openChain(page);
+  await expect(rows).toHaveCount(3);
+  host(gateway, old);
+  await chain.getByRole('button', { name: '删除 Gateway Model · gateway-fixture', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: '从主机默认回退链删除模型？' });
-  await expect(confirm.getByRole('listitem')).toHaveText(['Fast Model', '步骤不再尝试这个模型。']);
+  const points = ['Gateway Model', '步骤不再尝试这个模型。'];
+  await expect(confirm.getByRole('listitem')).toHaveText(points);
   await confirm.getByRole('button', { name: '删除', exact: true }).click();
+  await expect(rows).toHaveText([/^PiGateway Modelgateway-fixture首选删除$/, /^Piold-model/]);
+  // The confirmation still names the model it was opened for.
   await expect(confirm.getByRole('alert')).toHaveText('主机默认回退链已变化，请刷新后重试。');
-  await expect(rows).toHaveCount(2);
+  await expect(confirm.getByRole('listitem')).toHaveText(points);
+  expect(stored().tiers.default).toEqual([gateway, old]);
   // Closed while a removal runs, its refusal comes as a toast.
+  host(fast, gateway, old);
   const held = Promise.withResolvers<void>();
   await page.route(`${origin}/api/settings/config`, async route => { await held.promise; await route.continue(); }, { times: 1 });
   await confirm.getByRole('button', { name: '删除', exact: true }).click();
@@ -1394,8 +1437,22 @@ test('主机默认回退链: a refused reorder says why under the moved row, a r
   await page.keyboard.press('Escape');
   await expect(confirm).toHaveCount(0);
   held.resolve();
-  await expect(page.getByRole('alert').filter({ hasText: '删除 Fast Model · fixture 出错' }))
-    .toHaveText('删除 Fast Model · fixture 出错：主机默认回退链已变化，请刷新后重试。');
+  await expect(page.getByRole('alert').filter({ hasText: '删除 Gateway Model · gateway-fixture 出错' }))
+    .toHaveText('删除 Gateway Model · gateway-fixture 出错：主机默认回退链已变化，请刷新后重试。');
+  await expect(rows).toHaveCount(3);
+  // The model is gone from the host's list: its confirmation closes, and does not come back with the model.
+  host(fast);
+  await chain.getByRole('button', { name: '删除 Gateway Model · gateway-fixture', exact: true }).click();
+  await confirm.getByRole('button', { name: '删除', exact: true }).click();
+  await expect(rows).toHaveText([/^PiFast Model/]);
+  await expect(confirm).toHaveCount(0);
+  await chain.getByRole('button', { name: '添加模型', exact: true }).click();
+  const added = chain.getByRole('checkbox', { name: /^Gateway Model/ });
+  await added.check();
+  await added.press('Enter');
+  await expect(rows).toHaveCount(2);
+  await expect(confirm).toHaveCount(0);
+  expect(stored().tiers.default).toEqual([fast, gateway]);
 });
 
 test('主机默认回退链 without a model connection points to 安装与登录 instead of a picker', async ({ page }, info) => {

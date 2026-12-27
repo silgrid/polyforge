@@ -5,7 +5,7 @@ import { CommandOutcomeUnknown, errorText } from '@polyforge/contract';
 import { isCount, randomUuid } from '@polyforge/contract';
 import type { MessageDraft } from '@polyforge/contract/host';
 import { ScopePicker, useScope } from '../kit/ScopePicker.tsx';
-import type { DataScope, Scope } from '../kit/ScopePicker.tsx';
+import type { DataScope, Scope, ScopeWorkspaces } from '../kit/ScopePicker.tsx';
 import { useClientState } from '../kit/client-state.ts';
 import { AttachmentList } from '../kit/AttachmentList.tsx';
 import { pastedFiles, type PreparedImage } from '../kit/image-attachments.ts';
@@ -67,8 +67,7 @@ type Props = {
   onContactsWidth: (width: number) => void;
   /** The session's workspace: its first AIHub is read until the owner picks one; see useHub. */
   scope?: DataScope;
-  /** The shell's workspace signal; see useScope. */
-  workspaceRevision?: number;
+  workspaces: ScopeWorkspaces;
   /** How a session of this host is called; undefined for one archived or deleted. */
   sessionName: (id: string) => string | undefined;
   /** Opens a session of this host. */
@@ -191,8 +190,8 @@ function CreateGroup({ params, contacts, onClose, onCreated, onUnknown }: {
  * The AIHub 团队 reads: every workspace's AIHubs, each once. Until the owner picks one it is the first of the session's
  * workspace, then of the one last picked in a data view (as useScope chooses a workspace), then the first there is.
  */
-function useHub(session: DataScope | undefined, enabled: boolean, revision?: number): Scope {
-  const range = useScope(undefined, 'cell', enabled, revision);
+function useHub(session: DataScope | undefined, enabled: boolean, workspaces: ScopeWorkspaces): Scope {
+  const range = useScope(undefined, 'cell', workspaces, enabled);
   const [{ dataWorkspace }, clientStore] = useClientState();
   const [stateKnown, setStateKnown] = useState(false);
   const [picked, setPicked] = useState<string>();
@@ -218,9 +217,9 @@ function useHub(session: DataScope | undefined, enabled: boolean, revision?: num
  * and ×. Both tabs stay mounted, so each keeps its draft, what it has open and its unread count while the other shows; the
  * team inbox remounts per AIHub.
  */
-export function TeamMessages({ scope, workspaceRevision, onOpenSession, onTakeRound, ...props }: Props) {
+export function TeamMessages({ scope, workspaces, onOpenSession, onTakeRound, ...props }: Props) {
   const { open, blocked, icon: Icon, onClose, onUnread, contactsWidth } = props;
-  const range = useHub(scope, !blocked, workspaceRevision);
+  const range = useHub(scope, !blocked, workspaces);
   const { status } = range;
   const ready = !blocked && status.kind === 'ready';
   const [refreshSlot, setRefreshSlot] = useState<HTMLDivElement | null>(null);
@@ -287,7 +286,7 @@ export function TeamMessages({ scope, workspaceRevision, onOpenSession, onTakeRo
 }
 
 function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSession, onOpenWorkItem, list: { width, min, max }, onContactsWidth,
-  drafts: { drafts: replies, error: repliesError, aside, put, leave } }: Omit<Props, 'scope' | 'blocked' | 'workspaceRevision' | 'contactsWidth' | 'onTakeRound'> &
+  drafts: { drafts: replies, error: repliesError, aside, put, leave } }: Omit<Props, 'scope' | 'blocked' | 'workspaces' | 'contactsWidth' | 'onTakeRound'> &
   { params: Params; refreshSlot: HTMLElement | null; list: ListWidth; drafts: MessageDrafts }) {
   const [listing, setListing] = useState<Listing>();
   // A contact keeps its draft/attempt key when the workstation first assigns it a conversation ID.

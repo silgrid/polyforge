@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
-import { errorText } from '@polyforge/contract';
+import { errorText, workspaceIndex } from '@polyforge/contract';
 import type { Workspace } from '@polyforge/contract';
-import { readIndex } from './ScopePicker.tsx';
+import { hostJson } from './host-login.ts';
 import { Button, useClosed } from './ui/index.ts';
 import './session-opening.css';
 
@@ -27,8 +27,8 @@ export function useSessionOpening(open: ((workspace: string, draft: string) => v
     setState({ reading: true });
     let found: Workspace[];
     try {
-      found = (await readIndex(new AbortController().signal)).workspaces
-        .filter(row => row.bindings.some(binding => binding.profile === profile && binding.projects.includes(project)));
+      found = workspaceIndex(await hostJson('/api/workspaces')).workspaces
+        .filter(row => !row.disabled && row.bindings.some(binding => binding.profile === profile && binding.projects.includes(project)));
     } catch (error) {
       if (!gone()) setState({ note: `无法读取这台主机的工作空间：${errorText(error)}` });
       return;

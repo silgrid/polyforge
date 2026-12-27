@@ -183,7 +183,8 @@ export type InlineGroupProps<V extends Values> = {
  */
 export function InlineGroup<V extends Values>({ label, values, onSave, validate, adding = false, onCancel, keepOnLeave, autoFocus, hint,
   layout = 'stack', className, children, single }: InlineGroupProps<V>) {
-  const [draft, setDraft] = useState<V>();
+  // Only the fields typed in: the others follow the saved values, read again meanwhile or not.
+  const [draft, setDraft] = useState<Partial<V>>();
   // What a save sent shows until the saved values change, so a reply that lands a moment later does not flicker.
   const [settled, setSettled] = useState<{ base: V; shown: V }>();
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -197,7 +198,7 @@ export function InlineGroup<V extends Values>({ label, values, onSave, validate,
   const refusedField = (name?: string) => !single && name !== undefined && fields.current.has(name) ? name : undefined;
   const hostField = refusedField(refusal?.field);
   const saved = settled && same(settled.base, values) ? settled.shown : values;
-  const current = draft ?? saved;
+  const current: V = draft ? { ...saved, ...draft } : saved;
   const changed = (Object.keys(current) as (keyof V & string)[]).filter(key =>
     fields.current.get(key)?.secret ? Boolean(current[key]) : !same(current[key], saved[key]));
   const dirty = adding || changed.length > 0;
@@ -210,7 +211,7 @@ export function InlineGroup<V extends Values>({ label, values, onSave, validate,
 
   function set(name: string, value: unknown) {
     if (busy() || readOnly) return;
-    setDraft(previous => ({ ...(previous ?? saved), [name]: value }) as V);
+    setDraft(previous => ({ ...previous, [name]: value }) as Partial<V>);
     setFieldErrors(({ [name]: _, ...rest }) => rest);
     setError('');
   }

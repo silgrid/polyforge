@@ -20,7 +20,7 @@ import { Button, Dialog, EmptyState, ErrorDetail, Field, toast, useClosed } from
 import { BackIcon, CloseIcon, NextIcon } from '@polyforge/ui/kit/components';
 import { usePhone } from '@polyforge/ui/kit/browser';
 import { WorkRefs } from '@polyforge/ui/kit/components';
-import type { DataScope, Scope, ScopeOption } from '@polyforge/ui/kit/components';
+import type { DataScope, Scope, ScopeOption, ScopeWorkspaces } from '@polyforge/ui/kit/components';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import type { LaneEntry, ProjectSettings } from '@polyforge/contract';
 import { candidateLabel, endedStatus, relativeTime, statusLabel, stepLabel, WorkStatus } from './labels.tsx';
@@ -37,8 +37,7 @@ type Props = {
   onAddWorkspace?: () => void;
   /** The workspace whose Cell·项目 pairs the page reads, by default the session's; see ScopePicker. */
   scope?: DataScope;
-  /** The shell's workspace signal; see useScope. */
-  workspaceRevision?: number;
+  workspaces: ScopeWorkspaces;
   /**
    * Select this work item by wi_ ID or slug, e.g. the running-jobs pane's 「完整工单」 or a team message link, or this task
    * (the side panel's 「在任务页查看」) on the 任务 section.
@@ -695,9 +694,9 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
 }
 
 export function WorkItemsView({ onOpenRunning, blocked, connectionAction, onAddWorkspace, focusRequest, onFocusDone, scope,
-  workspaceRevision, onFileInSession, catalogs, runView, decide, lanes, projectSettings }: Props) {
+  workspaces, onFileInSession, catalogs, runView, decide, lanes, projectSettings }: Props) {
   const [section, setSection] = useState<Section>('work-items');
-  const range = useScope(scope, 'filter', !blocked, workspaceRevision);
+  const range = useScope(scope, 'filter', workspaces, !blocked);
   const { status } = range;
   const [filter, setFilter] = useState<readonly string[]>(statusLabels);
   const [type, setType] = useState('');
