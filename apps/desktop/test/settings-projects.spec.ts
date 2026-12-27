@@ -1722,8 +1722,8 @@ test('a known key with an invalid value is named without a button; a plain membe
 
 test('a settings file that is no JSON says why and where; it is read again once mended', async ({ page }) => {
   await openProjects(page, undefined, { workspaces: boundWork });
-  const reason = '项目设置不合法：/fixture/config/projects/default/polyforge.json 不是合法的 JSON';
-  await page.route('**/api/projects/default/polyforge/settings', route => route.fulfill({ status: 500, json: { error: reason, code: 'DAEMON-414' } }), { times: 1 });
+  const reason = '项目设置读不出来：Unexpected end of JSON input（/fixture/config/projects/default/polyforge.json）';
+  await page.route('**/api/projects/default/polyforge/settings', route => route.fulfill({ status: 414, json: { error: reason, code: 'DAEMON-414' } }), { times: 1 });
   await pickProject(page, 'polyforge');
   await expect(scope(page, '仅此主机')).toContainText(reason);
   await expect(scope(page, '项目共用').getByRole('textbox', { name: '同时跑的工单', exact: true })).toBeVisible();
