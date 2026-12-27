@@ -617,7 +617,8 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
   async function reconcile(): Promise<void> {
     await withLaneWrite(custom, () => reconcileLanes(custom, sessions));
   }
-  const stepHeader = () => readFile(join(factory, '_shared/step-header.md'), 'utf8').catch(() => '');
+  const stepHeader = async () => (await Promise.all(['principles.md', 'step-header.md'].map(name =>
+    readFile(join(factory, '_shared', name), 'utf8').catch(() => '')))).filter(Boolean).join('\n\n');
   const handbook = {
     read: async (part: ButlerHandbookPart) => {
       const book = handbookFile(part);

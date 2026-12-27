@@ -31,8 +31,10 @@ test('a step process is handed the host\'s own socket and config directory, not 
     env: { HOME: home, PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1' }, encoding: 'utf8' });
   git('init', '--quiet', '--bare', '--initial-branch', 'main', join(remote, 'wi_local.git'));
   const headerMarker = 'the-step-checklist-marker';
+  const principlesMarker = 'the-working-principles-marker';
   await mkdir(join(factory, '_shared'), { recursive: true });
   await writeFile(join(factory, '_shared/step-header.md'), `# 步骤会话速查\n\n${headerMarker}\n`);
+  await writeFile(join(factory, '_shared/principles.md'), `# Principles\n\n${principlesMarker}\n`);
   await mkdir(join(factory, 'sample'), { recursive: true });
   await writeFile(join(factory, 'sample', 'LANE.md'), formatLane({ format: 1, lane: 'sample', summary: 'fixture', acceptance: 'none',
     steps: [{ id: 'work', run: 'session', brief: 'work.md' }] }, 'body'));
@@ -121,4 +123,5 @@ project.demo.hub = "default"
     if (!prompt.includes(headerMarker)) await new Promise(resolve => setTimeout(resolve, 50));
   }
   assert.ok(prompt.includes(headerMarker), `the Pi prompt carries the step checklist\n${logs.join('\n')}\nfakepi:\n${prompt}`);
+  assert.ok(prompt.includes(principlesMarker), `the Pi prompt carries the working principles\nfakepi:\n${prompt}`);
 });
