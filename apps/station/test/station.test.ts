@@ -787,6 +787,8 @@ test('从此处编辑 resumes a Claude session at the prompt\'s parent and cuts 
   assert.equal((await edit(raw, id, cookie, rows[4], 'hold')).status, 200);
   await eventually(() => api.status(id), lease => lease.running);
   assert.deepEqual((await api.history(id)).messages.map(row => row.text), ['第一问\n原样', '第一答', '[图片]', '已查看', 'branch here']);
+  // The timers it reports as it starts are no answer to the prompt.
+  claude.calls.starts.at(-1)!.onEvent({ type: 'background_task', taskId: 'cron-1', kind: 'cron', label: '看时间', status: 'running', nextAt: 1_798_383_361_177 });
   claude.calls.starts.at(-1)!.onExit(new Error('fixture exit'));
   await eventually(() => api.status(id), lease => !lease.running);
   assert.deepEqual((await api.history(id)).messages.map(row => row.text), ['第一问\n原样', '第一答', '[图片]', '已查看', 'branch here']);

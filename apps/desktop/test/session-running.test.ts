@@ -46,6 +46,17 @@ test('tasks follow the sub-agents, earliest first; ended ones and a sub-agent re
   assert.deepEqual(list.map(item => [item.key, item.kind]), [['agent-key', 'agent'], ['task:build', 'bash'], ['task:watch', 'monitor']]);
 });
 
+test('timers come last, the next to run first', () => {
+  const list = runningWork(runs(true, agent('agent-key', 'running', { startedAt: 3_000 })), [], [
+    task('unsaid', { kind: 'cron', label: '没说时间' }),
+    task('late', { kind: 'cron', label: '周报', startedAt: 1, nextAt: 9_000 }),
+    task('soon', { kind: 'cron', label: '看时间', startedAt: 2, nextAt: 5_000 }),
+    task('build', { startedAt: 4_000 }),
+  ]);
+  assert.deepEqual(list.map(item => item.key), ['agent-key', 'task:build', 'task:soon', 'task:late', 'task:unsaid']);
+  assert.deepEqual(list[2], { key: 'task:soon', kind: 'cron', name: '看时间', nextAt: 5_000 });
+});
+
 test('a sub-agent picked up after a reconnect takes its name from the saved call', () => {
   assert.deepEqual(runningWork(runs(true, agent('a', 'running')), [{ key: 'a', args: { description: '窄屏复核' } }]),
     [{ key: 'a', kind: 'agent', name: '窄屏复核', target: 'a' }]);

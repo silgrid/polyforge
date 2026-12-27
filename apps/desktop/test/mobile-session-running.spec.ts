@@ -63,6 +63,26 @@ test('on a phone an idle session with two background tasks shows 空闲 and 后�
   await expect(list.getByRole('listitem')).toHaveCount(2);
 });
 
+test('on a phone a long timer keeps the list inside the screen', async ({ page, request }) => {
+  await twoInBackground(page, request);
+  const task = { taskId: 'cron-1', kind: 'cron', label: `看一下发布结果，再把 https://example.invalid/${'very-long-'.repeat(12)} 里的数字抄下来`, status: 'running',
+    nextAt: Date.now() + 3 * 86_400_000 };
+  expect((await request.post('/__fixture/background', { data: { id: 'seed-claude', task } })).ok()).toBe(true);
+  await expect(runningButton(page)).toHaveText('后台 3');
+  const list = await popoverFits(page);
+  const timer = list.getByRole('listitem').last();
+  await expect(timer).toContainText('等待中');
+  const box = (await timer.boundingBox())!;
+  for (const part of ['kind', 'state', 'time']) {
+    const inner = (await timer.locator(`.session-running-${part}`).boundingBox())!;
+    expect(inner.x, part).toBeGreaterThanOrEqual(box.x);
+    expect(inner.x + inner.width, part).toBeLessThanOrEqual(box.x + box.width);
+  }
+  const popover = page.locator('.session-running-popover');
+  expect(await popover.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+
 test('on a phone the list is as wide as the message box, one row a line; a detail opens over it, another row switches it', async ({ page, request }) => {
   await emit(request, 'seed-pi', { type: 'agent_start' });
   await open(page, /^Pi 历史/);

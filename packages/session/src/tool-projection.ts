@@ -230,7 +230,7 @@ const backgroundLabelLimit = 200;
 
 export function backgroundTask(input: unknown): BackgroundTask | undefined {
   const value = record(input);
-  if (!value || !validToolName(value.taskId) || value.taskId.length > 128 || !['bash', 'monitor', 'agent'].includes(value.kind as string) ||
+  if (!value || !validToolName(value.taskId) || value.taskId.length > 128 || !['bash', 'monitor', 'agent', 'cron'].includes(value.kind as string) ||
       !['running', 'completed', 'failed', 'stopped'].includes(value.status as string) || typeof value.label !== 'string') return;
   const line = value.label.replace(/\s+/g, ' ').trim();
   const task: BackgroundTask = {
@@ -238,6 +238,7 @@ export function backgroundTask(input: unknown): BackgroundTask | undefined {
     label: line.length > backgroundLabelLimit ? `${unpaired(line.slice(0, backgroundLabelLimit))}…` : line,
   };
   if (Number.isSafeInteger(value.startedAt) && (value.startedAt as number) > 0) task.startedAt = value.startedAt as number;
+  if (Number.isSafeInteger(value.nextAt)) task.nextAt = value.nextAt as number;
   if (typeof value.toolKey === 'string' && /^[a-f0-9-]{36}$/.test(value.toolKey)) task.toolKey = value.toolKey;
   if (value.detail === 'output' || value.detail === 'transcript') task.detail = value.detail;
   if (value.steerable === true && task.kind === 'agent' && task.status === 'running') task.steerable = true;

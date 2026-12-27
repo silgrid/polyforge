@@ -777,9 +777,9 @@ function toolSequence() {
 
 for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
   const frame = JSON.parse(line);
-  // The session's one thinking request goes in a record of its own: the tests that compare the stdin frames compare the
-  // turns' frames.
-  log({ kind: frame.request?.subtype === 'set_max_thinking_tokens' ? 'thinking' : 'stdin', frame });
+  // The session's one thinking request and its one initialize go in records of their own: the tests that compare the
+  // stdin frames compare the turns' frames.
+  log({ kind: { set_max_thinking_tokens: 'thinking', initialize: 'initialize' }[frame.request?.subtype] ?? 'stdin', frame });
   if (frame.type === 'user') {
     assert.equal(frame.message.role, 'user');
     assert.match(frame.uuid, /^[\da-f-]{36}$/i);
@@ -991,6 +991,14 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
       finish('lingering');
       continue;
     }
+    if (prompt.startsWith('timers ')) {
+      // The Stop hook the host registered, called as the turn ends with the session's timers (the words after `timers`);
+      // the turn ends once the host answers it.
+      pending = `stop-${turn}`;
+      emit({ type: 'control_request', request_id: pending, request: { subtype: 'hook_callback', callback_id: 'crons',
+        input: { hook_event_name: 'Stop', stop_hook_active: false, background_tasks: [], session_crons: JSON.parse(prompt.slice(7)) } } });
+      continue;
+    }
     if (prompt === 'permission-drift') emit({ type: 'system', subtype: 'status', permissionMode: 'plan' });
     if (prompt === 'permission-background') emit({ type: 'system', subtype: 'task_started', task_id: 'background-1', is_backgrounded: true });
     if (prompt === 'permission-background-done') emit({ type: 'system', subtype: 'task_notification', task_id: 'background-1', status: 'completed' });
@@ -1020,6 +1028,12 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     }
     assert.equal(frame.response.request_id, pending);
     assert.equal(frame.response.subtype, 'success');
+    if (pending === `stop-${turn}`) {
+      assert.deepEqual(frame.response.response, {});
+      pending = undefined;
+      finish('timers told');
+      continue;
+    }
     assert.equal(frame.response.response.toolUseID, `tool-${turn}`);
     pending = undefined;
     finish(frame.response.response.behavior);
@@ -1090,6 +1104,16 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
       emit({ type: 'control_response', response: refused
         ? { subtype: 'error', request_id: frame.request_id, error: 'Unsupported control request subtype: set_max_thinking_tokens' }
         : { subtype: 'success', request_id: frame.request_id } });
+      continue;
+    }
+    // The session's hooks, and the timers a resumed session still has (PF_STATION_CLAUDE_FIXTURE_TIMERS, a JSON list) as
+    // claude 2.1.355 gives them in its reply; `refuse` answers as a release that does not take the request.
+    if (frame.request.subtype === 'initialize') {
+      const timers = process.env.PF_STATION_CLAUDE_FIXTURE_TIMERS || '[]';
+      emit({ type: 'control_response', response: timers === 'refuse'
+        ? { subtype: 'error', request_id: frame.request_id, error: 'Already initialized' }
+        : { subtype: 'success', request_id: frame.request_id, response: { commands, models: catalog,
+          work_in_flight: { session_cron_list: JSON.parse(timers) } } } });
       continue;
     }
     if (frame.request.subtype === 'apply_flag_settings') {

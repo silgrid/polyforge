@@ -1808,7 +1808,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const actionsLocked = !canOperate || forkPhase === 'submitting';
   // One value for every user row's 「从此处编辑」 and 「新会话」 (SessionMessage.tsx MessageLocks).
   // The host refuses an edit while background work runs (its stop would end that work): the button says so beforehand.
-  const backgroundWork = tasks.length > 0;
+  const backgroundWork = tasks.some(task => task.kind !== 'cron');
   const answers = Boolean(onAnswer);
   const messageLocks = useMemo(() => ({ edit: actionsLocked || Boolean(pending) || backgroundWork || answers,
     fork: !canFork || forkPhase === 'submitting' || Boolean(fork),

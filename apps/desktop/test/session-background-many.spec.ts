@@ -100,6 +100,38 @@ test('six idle sessions with background work: every one\'s tab and sidebar mark,
   for (const name of [names[0], names[1], names[2], names[3], names[4]]) await expect(marked(row(page, name))).toHaveCount(1);
 });
 
+test('an idle session with only a timer: listed, kept over a reload, never marked as at work', async ({ page }) => {
+  const { id } = await control(page, 'session', { name: '定时会话' }) as { id: string };
+  await control(page, 'prompt', { id, text: '每 5 分钟看一次时间' });
+  const timer = { taskId: 'cron-1', kind: 'cron', label: '看时间', status: 'running', nextAt: Date.now() + 300_000 };
+  await control(page, 'background', { id, task: timer });
+  await page.goto(`${base}/app/`);
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密钥').fill('conn-fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  // The open tab, once the host keeps it: the reload opens it again.
+  const kept = page.waitForResponse(response => response.url().endsWith('/api/client-state') && response.request().method() === 'PATCH'
+    && response.ok() && Boolean(response.request().postData()?.includes(id)));
+  await row(page, '定时会话').click();
+  const button = page.locator('.conversation-pane[data-selected="true"] .session-background');
+  const waits = async () => {
+    await expect(button).toHaveText('后台 1');
+    await button.click();
+    const item = page.getByRole('list', { name: '运行中的子 Agent 和任务' }).getByRole('listitem');
+    await expect(item).toHaveCount(1);
+    await expect(item).toContainText('看时间');
+    await expect(item).toContainText('等待中');
+    await expect(marked(row(page, '定时会话'))).toHaveCount(0);
+    await expect(marked(tab(page, '定时会话'))).toHaveCount(0);
+  };
+  await waits();
+  await kept;
+  await page.reload();
+  await waits();
+  await control(page, 'background', { id, task: { ...timer, status: 'completed' } });
+  await expect(button).toHaveCount(0);
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   for (const harness of ['pi', 'claude']) test(harness === 'pi' ? '刷新页面 asks about words typed for a running sub-agent, and no more once it ended'

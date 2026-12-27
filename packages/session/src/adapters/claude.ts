@@ -346,6 +346,8 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
   const agentRuns = new Map<string, { toolCallId: string; label: string; card?: Subagent }>();
   // A call that woke an agent → the call that started it, while the woken run lasts (at most agentRunMemory).
   const wokenBy = new Map<string, string>();
+  // The session's timers (CronCreate, ScheduleWakeup) by id, each as its `background_task` was last reported.
+  const crons = new Map<string, Frame>();
   // The tasks Claude's level of live background tasks (`background_tasks_changed`) has listed: one it lists no more ended.
   const leveled = new Set<string>();
   // The host's task requests (get_task_output, stop_task, background_tasks) Claude has not answered yet, by request id.
@@ -796,6 +798,24 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     }
   }
 
+  /**
+   * The session's timers, all of them each time: Claude lists them in its `initialize` reply (a resume brings its
+   * CronCreate jobs back) and in the Stop hook's input, as each turn ends — after the call that made or deleted one, and
+   * after the turn one started. `next_fire_at` is Claude's own, its scatter included: a job may run up to 30 minutes
+   * after its cron expression says.
+   */
+  function cronLevel(list: unknown): void {
+    if (!Array.isArray(list)) return;
+    const before = new Map(crons);
+    crons.clear();
+    for (const item of list) {
+      const { id, prompt, next_fire_at: next } = record(item);
+      if (typeof id === 'string') crons.set(id, { type: 'background_task', taskId: id, kind: 'cron', label: text(prompt), nextAt: Math.round(Number(next)) });
+    }
+    for (const [id, job] of before) if (!crons.has(id)) emit({ ...job, status: 'completed' });
+    for (const job of crons.values()) emit({ ...job, status: 'running' });
+  }
+
   /** A notice row of a turn Claude starts after background work ended, as the Bundle's Pi extensions word theirs (store.ts). */
   function wakeNotice(kind: 'bg-task' | 'subagent', text: string): void {
     wakes.push({ role: 'custom', customType: `polyforge.${kind}-notification`, content: [{ type: 'text', text }], display: true,
@@ -1167,6 +1187,10 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     if (raw.type === 'control_request' && typeof raw.request_id === 'string' && raw.request_id) {
       const request = record(raw.request);
       if (request.subtype === 'can_use_tool') approveRequest(raw.request_id, request);
+      else if (request.subtype === 'hook_callback') {
+        cronLevel(record(request.input).session_crons);
+        void respond(raw.request_id, undefined, {}).catch(fail);
+      }
       else void write({ type: 'control_response', response: { subtype: 'error', request_id: raw.request_id, error: 'Unsupported host request' } }).catch(fail);
       return;
     }
@@ -1334,12 +1358,16 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
   // release that does not know the request refuses it, and the session runs on without them.
   try {
     await configureOption({ subtype: 'set_max_thinking_tokens', thinking_display: 'summarized' }, () => {});
+    // Its timers, listed as each turn ends (cronLevel); a step has no timer tools. The hook answers nothing, so a turn
+    // ends as it would without it.
+    if (!input.dispatch) await configureOption({ subtype: 'initialize', hooks: { Stop: [{ hookCallbackIds: ['crons'] }] } }, () => {},
+      reply => cronLevel(record(reply.work_in_flight).session_cron_list));
   } catch (error) {
     if (closing || exited) {
       if (!exited) await frames.exited;
       throw error;
     }
-    console.warn(`[claude] thinking summaries not requested: ${error instanceof Error ? error.message : String(error)}`);
+    console.warn(`[claude] thinking summaries or timers not requested: ${error instanceof Error ? error.message : String(error)}`);
   }
   started = true;
 

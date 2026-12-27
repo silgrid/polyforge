@@ -4,11 +4,13 @@ import { formatDuration } from '../kit/format.ts';
 /**
  * The running list above the composer (pi-web ClaudeSubagentRunningList / PiRunningList): the sub-agents still running
  * that the live turn reports on and the Pi background sub-agents, then the background work still running, each earliest
- * first. `target` is the key of the transcript card an item opens; `task` the background work whose detail it opens
+ * first, then the session's timers, the next to run first. `target` is the key of the transcript card an item opens; `task` the background work whose detail it opens
  * instead (the Pi extensions' tasks and sub-agents, `BackgroundTask.detail`); `startedAt` is unknown for a sub-agent
  * picked up without a reported start.
  */
 export type RunningItem = { key: string; kind: BackgroundTask['kind']; name: string; startedAt?: number; target?: string; task?: string;
+  /** When a timer (`kind: 'cron'`) next runs. */
+  nextAt?: number;
   /** A sub-agent that ended its turn to wait on its own background commands: since when, and how many still run. */
   waiting?: { since: number; running: number };
 };
@@ -35,13 +37,15 @@ export function runningWork(runs: { live: boolean; current: ReadonlyMap<string, 
   });
   // A background sub-agent the runtime also reports as a task is listed once, as the sub-agent.
   const listed = new Set(agents.map(item => item.target));
-  const work = tasks.filter(task => task.status === 'running' && !(task.toolKey && listed.has(task.toolKey))).map((task): RunningItem => ({
+  const timers = tasks.filter(task => task.kind === 'cron').sort((a, b) => (a.nextAt ?? Infinity) - (b.nextAt ?? Infinity))
+    .map((task): RunningItem => ({ key: `task:${task.taskId}`, kind: 'cron', name: task.label, ...(task.nextAt === undefined ? {} : { nextAt: task.nextAt }) }));
+  const work = tasks.filter(task => task.kind !== 'cron' && task.status === 'running' && !(task.toolKey && listed.has(task.toolKey))).map((task): RunningItem => ({
     key: `task:${task.taskId}`, kind: task.kind, name: task.label || task.taskId,
     ...(task.startedAt === undefined ? {} : { startedAt: task.startedAt }), ...(task.toolKey ? { target: task.toolKey } : {}),
     ...(task.detail ? { task: task.taskId } : {}), ...waitingOf(task),
   }));
   // A Pi background sub-agent (`kind: 'agent'`) lists among the sub-agents, as it would while its turn reports on it.
-  return [...earliest([...agents, ...work.filter(item => item.kind === 'agent')]), ...earliest(work.filter(item => item.kind !== 'agent'))];
+  return [...earliest([...agents, ...work.filter(item => item.kind === 'agent')]), ...earliest(work.filter(item => item.kind !== 'agent')), ...timers];
 }
 
 /** A log as far as the page has read it: the text of bytes `start`–`end` of the `total` written. */

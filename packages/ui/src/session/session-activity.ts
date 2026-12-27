@@ -23,10 +23,10 @@ export function sessionsInView(panes: readonly Pane[], { page, narrow, selected 
 
 /**
  * The sessions with background work running: as the host's frames report it while they are live (background-store.ts),
- * else as the last list read did.
+ * else as the last list read did. A timer waiting for its time runs nothing.
  */
 export function backgroundSessions(list: Pick<SessionList, 'background'> | undefined, host: HostBackground): ReadonlySet<string> {
-  return new Set(host.live ? host.sessions.keys() : list?.background);
+  return new Set(host.live ? [...host.sessions].flatMap(([id, tasks]) => tasks.some(task => task.kind !== 'cron') ? [id] : []) : list?.background);
 }
 
 /**

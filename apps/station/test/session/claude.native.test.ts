@@ -245,7 +245,7 @@ async function pointSession(t: TestContext, access: Access, calls: Record<string
   const replaced = Object.keys(env).map(key => [key, process.env[key]] as const);
   Object.assign(process.env, env);
   const events: Wire[] = [];
-  const exited = Promise.withResolvers<Error | undefined>();
+  let exited = Promise.withResolvers<Error | undefined>();
   let runtime: Runtime | undefined;
   t.after(async () => {
     runtime?.close();
@@ -261,9 +261,19 @@ async function pointSession(t: TestContext, access: Access, calls: Record<string
   });
   await mkdir(cwd);
   await mkdir(stateDir, { recursive: true });
-  runtime = await claude.start({ id, cwd, stateDir, access, onEvent: event => events.push(event), onExit: exited.resolve });
+  const start = async () => {
+    exited = Promise.withResolvers<Error | undefined>();
+    return runtime = await claude.start({ id, cwd, stateDir, access, onEvent: event => events.push(event), onExit: exited.resolve });
+  };
+  await start();
   const settled = (from: number) => until(() => events.slice(from).find(event => event.type === 'agent_settled'));
-  return { root, cwd, runtime, events, requests, settled, exit: exited.promise };
+  /** Ends the process and opens the same session again. */
+  const reopen = async () => {
+    runtime!.close();
+    assert.equal(await exited.promise, undefined);
+    return start();
+  };
+  return { root, cwd, runtime: runtime!, events, requests, settled, reopen };
 }
 
 const realClaude = { skip: process.env.PF_STATION_CLAUDE_TEST_REAL !== '1', timeout: 180_000 };
@@ -310,4 +320,31 @@ test('Claude CLI: a read-only point starts without Edit and Write (the init fram
   t.diagnostic(`tools: ${tools.join(',')}`);
   assert.ok(tools.includes('Read'));
   for (const name of ['Edit', 'Write', 'NotebookEdit']) assert.equal(tools.includes(name), false, name);
+});
+
+test('Claude CLI: a timer is reported as its turn ends, comes back with the session and goes when it is deleted', realClaude, async t => {
+  let id = '';
+  const s = await pointSession(t, allowAll, {
+    make: () => ['CronCreate', { cron: '0 9 * * 1', prompt: '看发布结果', recurring: true }],
+    drop: () => ['CronDelete', { id }],
+  });
+  const timers = (from: number) => s.events.slice(from).filter(event => event.type === 'background_task');
+  await s.runtime.prompt('make');
+  await s.settled(0);
+  const [made, ...others] = timers(0);
+  t.diagnostic(`made: ${JSON.stringify(made)}`);
+  assert.deepEqual(others, []);
+  assert.deepEqual([made?.kind, made?.label, made?.status], ['cron', '看发布结果', 'running']);
+  assert.ok(Number(made!.nextAt) > Date.now());
+  id = String(made!.taskId);
+
+  // The same session opened again, nothing said to it yet.
+  let from = s.events.length;
+  const runtime = await s.reopen();
+  assert.deepEqual(timers(from), [made]);
+
+  from = s.events.length;
+  await runtime.prompt('drop');
+  await s.settled(from);
+  assert.deepEqual(timers(from), [{ ...made, status: 'completed' }]);
 });

@@ -247,6 +247,39 @@ test('an idle session with two background tasks shows 空闲 and 后台 2', asyn
   await expect(page.getByRole('list', { name: '运行中的子 Agent 和任务' }).getByRole('listitem')).toHaveCount(2);
 });
 
+test('a timer waits in the 后台 list with its next time', async ({ page, request }) => {
+  await emitTo(request, 'seed-claude', { type: 'agent_start' });
+  await openPi(page);
+  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Claude 历史/ }).click();
+  await expect(page.locator('.session-meta .session-state')).toHaveText('运行中');
+  await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain('seed-claude');
+  // Far enough ahead to be another day: the date shows.
+  const next = new Date(Date.now() + 3 * 86_400_000);
+  const at = await page.evaluate(ms => {
+    const date = new Date(ms), two = (n: number) => String(n).padStart(2, '0');
+    return `${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}`;
+  }, next.getTime());
+  const timer = { taskId: 'cron-1', kind: 'cron', label: '看一下发布结果', status: 'running', startedAt: Date.now(), nextAt: next.getTime() };
+  const report = async (task: object) => expect((await request.post('/__fixture/background', { data: { id: 'seed-claude', task } })).ok()).toBe(true);
+  await report(timer);
+  await report({ taskId: 'lane-a', kind: 'agent', label: '核对交接', status: 'running', startedAt: Date.now() - 5_000 });
+  await expect(runningButton(page)).toHaveText('后台 2');
+  const list = await runningList(page);
+  const row = list.getByRole('listitem').last();
+  await expect(row.locator('.session-running-kind')).toHaveText('定时');
+  await expect(row.locator('.session-running-name')).toHaveText('看一下发布结果');
+  await expect(row.locator('.session-running-state')).toHaveText('等待中');
+  await expect(row.locator('.session-running-time')).toHaveText(new RegExp(`^下次 (?:\\d{4}-)?${at}$`));
+  await expect(row.locator('.session-running-state')).toHaveCSS('animation-name', 'none');
+  await expect(list.getByRole('listitem').first().locator('.session-running-state')).not.toHaveCSS('animation-name', 'none');
+  // It has no detail to open.
+  await expect(row.getByRole('button')).toBeDisabled();
+
+  await report({ ...timer, status: 'completed' });
+  await expect(list.getByRole('listitem')).toHaveCount(1);
+  await expect(runningButton(page)).toHaveText('后台 1');
+});
+
 test('the 后台 button lists the running sub-agents with their time and opens their card; it counts them apart from the state', async ({ page, request }) => {
   await openPi(page);
   await expect(message(page, 'Pi 历史回答')).toBeVisible();

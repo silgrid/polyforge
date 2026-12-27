@@ -12,7 +12,7 @@
 }
 
 .session-view .session-running > li[data-kind='agent'] { --session-kind: var(--session-agent); }
-.session-view .session-running > li:is([data-kind='bash'], [data-kind='monitor']) { --session-kind: var(--session-task); }
+.session-view .session-running > li:is([data-kind='bash'], [data-kind='monitor'], [data-kind='cron']) { --session-kind: var(--session-task); }
 
 .session-view .session-running > li[data-kind] button {
   border-color: transparent;
@@ -25,6 +25,11 @@
 
 .session-view .session-running > li[data-kind] :is(.session-icon, .session-running-state) {
   color: var(--session-kind);
+}
+
+/* A timer waits, it does not run: no pulse. */
+.session-view .session-running > li[data-kind='cron'] .session-running-state {
+  animation: none;
 }
 
 /* A sub-agent waiting on its own background commands: the same item, a shade lighter. */
