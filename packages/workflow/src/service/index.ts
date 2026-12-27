@@ -617,8 +617,11 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
   async function reconcile(): Promise<void> {
     await withLaneWrite(custom, () => reconcileLanes(custom, sessions));
   }
-  const stepHeader = async () => (await Promise.all(['principles.md', 'step-header.md'].map(name =>
-    readFile(join(factory, '_shared', name), 'utf8').catch(() => '')))).filter(Boolean).join('\n\n');
+  const stepHeader = async () => {
+    const [principles, checklist] = await Promise.all(['principles.md', 'step-header.md'].map(name =>
+      readFile(join(factory, '_shared', name), 'utf8').catch(() => '')));
+    return [principles && `## 工作原则\n\n${principles}`, checklist].filter(Boolean).join('\n\n');
+  };
   const handbook = {
     read: async (part: ButlerHandbookPart) => {
       const book = handbookFile(part);

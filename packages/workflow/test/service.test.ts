@@ -418,8 +418,8 @@ test('writes and removals check the opened content and refuse stale or missing i
   await assert.rejects(writeLane(lanes, 'gamma', files, { ifHash: hash }), laneCode('lane-conflict'));
 });
 
-test('a step opens with the shipped working principles, then the step checklist, both word for word', async t => {
+test('a step opens with the shipped working principles under their heading, then the step checklist, both word for word', async t => {
   const { stepHeader } = workflow({ factory: realFactory, custom: await temp(t, 'custom-') });
   const read = (name: string) => readFile(join(realFactory, '_shared', name), 'utf8');
-  assert.equal(await stepHeader(), `${await read('principles.md')}\n\n${await read('step-header.md')}`);
+  assert.equal(await stepHeader(), `## 工作原则\n\n${await read('principles.md')}\n\n${await read('step-header.md')}`);
 });
