@@ -9,6 +9,7 @@ import { emit, open, routeHistory } from './session-quiet.ts';
 const line = (page: Page) => page.locator('.session-working');
 const toolKey = '00000000-0000-4000-8000-000000000721';
 async function startTurn(page: Page, request: APIRequestContext) {
+  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
   await routeHistory(page, 'seed-pi', () => []);
   await emit(request, 'seed-pi', { type: 'agent_start' });
   await open(page, /^Pi 历史/);
