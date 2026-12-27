@@ -1,4 +1,4 @@
-/* 反馈问题 (FeedbackDialog.tsx) and 设置 › 帮助与反馈 (SettingsFeedback.tsx). */
+/* 反馈问题 (FeedbackDialog.tsx). */
 .feedback-dialog textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; }
 .feedback-intro, .feedback-note { margin: 0 0 8px; color: var(--muted); }
 .feedback-options { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0; padding: 0; border: 0; }

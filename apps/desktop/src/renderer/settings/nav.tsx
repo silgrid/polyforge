@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { HarnessAccount } from '@polyforge/ui/session/account';
 import { AppearancePage, appearanceSummary, PreferencesPage, TerminalPage, terminalSummary } from '@polyforge/ui/settings';
 import { SettingsUpdateChannel } from './SettingsUpdateChannel.tsx';
-import { SettingsFeedback, SettingsHealth } from '@polyforge/ui/host';
+import { SettingsHealth } from '@polyforge/ui/host';
 import { SettingsGitPage } from './SettingsGitIdentity.tsx';
 import type { ClientAppBridge } from '../../shared/client-app-bridge.ts';
 import { linuxSandboxCommand } from '../../shared/linux-sandbox.ts';
@@ -162,10 +162,6 @@ export const settingsNav: readonly SettingsNavGroup[] = [
   { id: 'workspaces', pages: [
     { id: 'workspaces', label: '工作空间', icon: 'folder', mount: 'aihub', desktopOnly: true, scope: 'host', notices: engine,
       render: context => <SettingsPolyforge {...polyforgeExtras} {...context} /> },
-  ] },
-  { id: 'help', pages: [
-    // 帮助与反馈: a report to the maintainers and 「我的反馈」, the user's GitHub issues (SettingsFeedback.tsx); a phone has it too.
-    { id: 'feedback', label: '帮助与反馈', icon: 'bug', render: ({ props }) => <SettingsFeedback connected={connected(props)} /> },
   ] },
 ];
 

@@ -30,6 +30,8 @@ const icons = {
   flow: 'M2 3h3.5v3H2zM10.5 3H14v3h-3.5zM6.2 10h3.6v3H6.2zM5.5 4.5h5M3.8 6v1.8c0 .7.5 1.2 1.2 1.2H8v1M12.2 6v1.8c0 .7-.5 1.2-1.2 1.2H8',
   // A window and the arrow out of it: 端口, a dev server's page in a new tab.
   preview: 'M9 2.5h4.5V7m0-4.5-6 6M12 9.5v4H2.5V4h4',
+  // A question mark in a circle: 反馈问题.
+  help: 'M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM6.4 6.5a1.6 1.6 0 1 1 2.5 1.3c-.6.4-.9.7-.9 1.3M8 11h.01',
   // A window with its left column and an arrow out of it or into it: 收起侧栏, 展开侧栏.
   railFold: 'M2 2.5h12v11H2zM6 2.5v11M11 6 9 8l2 2',
   railUnfold: 'M2 2.5h12v11H2zM6 2.5v11M9 6l2 2-2 2',

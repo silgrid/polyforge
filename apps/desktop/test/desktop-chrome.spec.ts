@@ -346,10 +346,10 @@ test('the theme follows the system until Settings picks light or dark, and follo
   expect(await themeSources(page)).toEqual(['system', 'dark', 'system']);
 });
 
-// The rail's foot on a desktop is three icons on one line at any width, together at its right end — 设置, 端口 with its
-// count on the icon's top right, and 收起侧栏 last —, each named and titled; the brand's icon is 34.5 px beside the name
-// at its old size.
-test('the rail\'s foot is 设置, 端口 and 收起侧栏 as icons together at its right end, one line at the narrowest rail, the port count on the icon', async ({ page, request }) => {
+// The rail's foot on a desktop is four icons on one line at any width and font size — 收起侧栏 alone at its left end; 设置,
+// 端口 with its count on the icon's top right, and 反馈问题 together at its right end —, each named and titled; the brand's
+// icon is 34.5 px beside the name at its old size.
+test('the rail\'s foot is 收起侧栏 at its left end and 设置, 端口 and 反馈问题 at its right, one line at the narrowest rail, the port count on the icon', async ({ page, request }) => {
   test.setTimeout(60_000);
   expect((await request.post('/__fixture/reset', { data: { previewPorts: [
     { port: 5173, process: 'node vite', cwd: 'work/app', owner: { kind: 'terminal' } },
@@ -363,44 +363,60 @@ test('the rail\'s foot is 设置, 端口 and 收起侧栏 as icons together at i
   expect(await size('.shell-brand-text')).toBeCloseTo(16 * await size('.shell-session-title') / 12, 2);
   const foot = rail(page).locator('.shell-rail-footer');
   const buttons = foot.getByRole('button');
-  // Side by side at the foot's right end, 收起侧栏 last: at the rail's default width and at its narrowest.
-  const atEnd = async (width: string) => {
-    const end = await foot.evaluate(element => element.getBoundingClientRect().right - parseFloat(getComputedStyle(element).paddingRight));
+  const names = ['收起侧栏', '设置', '端口', '反馈问题'];
+  // 收起侧栏 at the foot's left end, the others side by side at its right, all on one line.
+  const atEnds = async (width: string) => {
+    await expect(buttons).toHaveCount(names.length);
+    for (const [i, name] of names.entries()) {
+      await expect(buttons.nth(i)).toHaveAccessibleName(name);
+      await expect(buttons.nth(i)).toHaveAttribute('title', name);
+    }
+    const [start, end] = await foot.evaluate(element => {
+      const box = element.getBoundingClientRect(), style = getComputedStyle(element);
+      return [box.left + parseFloat(style.paddingLeft), box.right - parseFloat(style.paddingRight)];
+    });
     const boxes = await buttons.evaluateAll(items => items.map(item => item.getBoundingClientRect().toJSON() as DOMRect));
-    expect(boxes, width).toHaveLength(3);
-    expect(Math.abs(boxes[2].right - end), width).toBeLessThanOrEqual(1);
-    for (const at of [1, 2]) expect(boxes[at].left - boxes[at - 1].right, `${width} ${at}`).toBeLessThanOrEqual(4);
+    expect(Math.abs(boxes[0].left - start), width).toBeLessThanOrEqual(1);
+    expect(boxes[1].left - boxes[0].right, width).toBeGreaterThan(4);
+    for (const at of [2, 3]) {
+      expect(boxes[at].left - boxes[at - 1].right, `${width} ${at}`).toBeGreaterThanOrEqual(0);
+      expect(boxes[at].left - boxes[at - 1].right, `${width} ${at}`).toBeLessThanOrEqual(4);
+    }
+    expect(Math.abs(boxes[3].right - end), width).toBeLessThanOrEqual(1);
+    for (const box of boxes) expect(Math.abs(box.top - boxes[0].top), width).toBeLessThanOrEqual(1);
+    expect(Math.round((await foot.boundingBox())!.height), width).toBeLessThanOrEqual(Math.round(boxes[0].height) + 8);
   };
-  await atEnd('default');
+  await atEnds('default');
   await page.getByRole('separator', { name: '调整会话导航宽度' }).focus();
   await page.keyboard.press('Home');
   await expect.poll(async () => Math.round((await rail(page).boundingBox())!.width)).toBe(176);
-  await expect(buttons).toHaveCount(3);
-  await atEnd('176');
-  for (const [i, name] of ['设置', '端口', '收起侧栏'].entries()) {
-    await expect(buttons.nth(i)).toHaveAccessibleName(name);
-    await expect(buttons.nth(i)).toHaveAttribute('title', name);
-  }
-  await expect(buttons.nth(1)).toHaveAccessibleDescription('2 个在监听');
-  await expect(buttons).toHaveText(['', '2', '']);
-  const boxes = await buttons.evaluateAll(items => items.map(item => item.getBoundingClientRect().toJSON() as DOMRect));
-  for (const box of boxes) expect(Math.abs(box.top - boxes[0].top)).toBeLessThanOrEqual(1);
-  expect(Math.round((await foot.boundingBox())!.height)).toBeLessThanOrEqual(Math.round(boxes[0].height) + 8);
-  const portsIcon = (await buttons.nth(1).locator('.shell-icon').boundingBox())!;
-  const count = (await buttons.nth(1).locator('.shell-preview-count').boundingBox())!;
+  await atEnds('176');
+  await expect(buttons.nth(2)).toHaveAccessibleDescription('2 个在监听');
+  await expect(buttons).toHaveText(['', '', '2', '']);
+  const portsIcon = (await buttons.nth(2).locator('.shell-icon').boundingBox())!;
+  const count = (await buttons.nth(2).locator('.shell-preview-count').boundingBox())!;
   expect(count.x + count.width / 2).toBeGreaterThan(portsIcon.x + portsIcon.width / 2);
   expect(count.y + count.height / 2).toBeLessThan(portsIcon.y + portsIcon.height / 2);
-  expect(boxes[2].left).toBeGreaterThan(boxes[1].right);
+  // The largest interface font at the narrowest rail.
+  await buttons.nth(1).click();
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  await settings.getByRole('slider', { name: '界面字号' }).fill('18');
+  await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
+  await expect(settings).toHaveCount(0);
+  await expect.poll(async () => Math.round((await rail(page).boundingBox())!.width)).toBe(176);
+  await atEnds('176, largest font');
 });
 
 // 收起侧栏 folds the rail to a strip of icons — the brand's, the three cards' (polyforge, 工作空间, 对话; each opens a
-// flyout, rail-cards.spec.ts), 设置, 端口 and 展开侧栏 —, the pages' links, workspaces and sessions out of it; the fold is
+// flyout, rail-cards.spec.ts), 设置, 端口, 反馈问题 and 展开侧栏 —, the pages' links, workspaces and sessions out of it; the fold is
 // this device's (its storage), kept over a reload, and 展开侧栏 or the keyboard brings the rail back at its width.
 test('收起侧栏 folds the rail to a strip of icons, kept over a reload; 展开侧栏 brings it back', async ({ page }) => {
   test.setTimeout(60_000);
   await signIn(page);
   const width = Math.round((await rail(page).boundingBox())!.width);
-  await rail(page).getByRole('button', { name: '收起侧栏', exact: true }).click();
+  const collapse = rail(page).getByRole('button', { name: '收起侧栏', exact: true });
+  const height = (await collapse.boundingBox())!.y;
+  await collapse.click();
   const expand = rail(page).getByRole('button', { name: '展开侧栏', exact: true });
   await expect(expand).toBeFocused();
   const folded = async () => {
@@ -410,13 +426,19 @@ test('收起侧栏 folds the rail to a strip of icons, kept over a reload; 展�
     await expect(rail(page).locator('.shell-brand-mark')).toBeVisible();
     await expect(rail(page).locator('.shell-brand-text')).toBeHidden();
     await expect(page.getByRole('separator', { name: '调整会话导航宽度' })).toHaveCount(0);
-    for (const name of ['polyforge', '工作空间', '对话', '设置', '端口', '展开侧栏']) {
+    const foot = ['设置', '端口', '反馈问题', '展开侧栏'];
+    const tops: number[] = [];
+    for (const name of ['polyforge', '工作空间', '对话', ...foot]) {
       const button = rail(page).getByRole('button', { name, exact: true });
       await expect(button).toBeVisible();
-      if (['设置', '端口', '展开侧栏'].includes(name)) await expect(button).toHaveAttribute('title', name);
+      if (foot.includes(name)) await expect(button).toHaveAttribute('title', name);
       const box = (await button.boundingBox())!;
+      tops.push(box.y);
       expect(box.x + box.width, name).toBeLessThanOrEqual(56);
     }
+    // Top to bottom in that order, 展开侧栏 where 收起侧栏 was.
+    expect(tops).toEqual([...tops].sort((a, b) => a - b));
+    expect(Math.abs(tops.at(-1)! - height)).toBeLessThanOrEqual(1);
     for (const name of ['工单入口', '记忆', '工作流', 'AIHub']) await expect(rail(page).getByRole('button', { name, exact: true })).toHaveCount(0);
     expect((await page.locator('.shell-topbar').boundingBox())!.x).toBeLessThanOrEqual(62);
   };
@@ -425,12 +447,15 @@ test('收起侧栏 folds the rail to a strip of icons, kept over a reload; 展�
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await folded();
   expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.includes('rail')))).toEqual(['polyforge.rail-collapsed']);
-  // From the keyboard: Tab reaches 展开侧栏 after 端口, and Enter unfolds it, the focus staying on the same button.
-  await rail(page).getByRole('button', { name: '端口', exact: true }).focus();
+  // From the keyboard: Tab reaches 展开侧栏 after the cards (Esc closes the flyout the focus opened), and Enter unfolds
+  // it, the focus staying on the same button.
+  await rail(page).getByRole('button', { name: '对话', exact: true }).focus();
+  await expect(rail(page).locator('.shell-flyout')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(rail(page).locator('.shell-flyout')).toHaveCount(0);
   await page.keyboard.press('Tab');
   await expect(expand).toBeFocused();
   await page.keyboard.press('Enter');
-  const collapse = rail(page).getByRole('button', { name: '收起侧栏', exact: true });
   await expect(collapse).toBeFocused();
   expect(Math.round((await rail(page).boundingBox())!.width)).toBe(width);
   await expect(rail(page).locator('.shell-session-list')).toBeVisible();

@@ -1,10 +1,10 @@
-// Going to a 设置 page by its name, as a person does on a desktop: the menu on the left has six groups, one open at a
+// Going to a 设置 page by its name, as a person does on a desktop: the menu on the left has five groups, one open at a
 // time, and lists the open one's objects (settings/DesktopMenu.tsx); an object's page has tabs. A phone lists every page
 // at its first level (mobile-settings.spec.ts).
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
-export type SettingsGroup = '界面' | '主机' | 'Harness' | 'AIHub' | '工作空间' | '帮助与反馈';
+export type SettingsGroup = '界面' | '主机' | 'Harness' | 'AIHub' | '工作空间';
 
 export const settingsDialog = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 /** The menu on the left of 设置 (on a phone, the first level's list). */
@@ -22,7 +22,7 @@ export const settingsLists: Readonly<Record<'界面' | '主机', readonly string
 const pageIds: Readonly<Record<string, string>> = {
   外观: 'appearance', 使用偏好: 'preferences', 终端: 'terminal', 此主机: 'workstation', 健康检查: 'health',
   'Git 与 GitHub': 'github', 对外访问: 'remote', Harness: 'models', 连接: 'cells', 项目: 'projects',
-  工作空间: 'workspaces', 帮助与反馈: 'feedback',
+  工作空间: 'workspaces',
 };
 const groupOf = (name: string) => (name in { 连接: 1, 项目: 1, 用户: 1 } ? 'AIHub'
   : (['界面', '主机'] as const).find(group => settingsLists[group].includes(name)) ?? name) as SettingsGroup;

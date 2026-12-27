@@ -259,7 +259,8 @@
 }
 .shell-group-popover .shell-button { width: 100%; padding: 4px 7px; }
 .shell-group-popover [role='menuitemcheckbox'] { justify-content: space-between; }
-.shell-group-popover [aria-checked='true']::after { content: '✓' / ''; margin-inline-start: 8px; color: var(--blue); }
+/* A radio item (the theme menu's) draws its own check. */
+.shell-group-popover [role='menuitemcheckbox'][aria-checked='true']::after { content: '✓' / ''; margin-inline-start: 8px; color: var(--blue); }
 .shell-group-popover .shell-button[data-danger]:not(:disabled) { color: var(--red); }
 .shell-group-popover .shell-button:disabled { color: var(--muted); opacity: .6; }
 .shell-menu-note { max-width: 190px; margin: 2px 0 0; padding: 4px 7px 2px; border-top: var(--hair) solid var(--line); color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
@@ -293,10 +294,11 @@
 .shell-archive-head { display: flex; align-items: center; gap: 4px; padding-bottom: 3px; border-bottom: var(--hair) solid var(--line); }
 .shell-archive-head .shell-section-heading { margin-inline-start: auto; }
 .shell-archive-group { margin-top: 6px; }
-/* The rail's foot: 设置, 端口 and (a desktop's) 收起侧栏 as icons that never wrap, together at the right end; the ports'
-   count sits on the icon's top right corner, ringed in the rail's colour so it stays apart from the icon's lines. */
+/* The rail's foot, icons that never wrap: 设置, 端口 and 反馈问题 at the right end, a desktop's 收起侧栏 alone at the left; the
+   ports' count sits on the icon's top right corner, ringed in the rail's colour so it stays apart from the icon's lines. */
 .shell-rail-footer { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 2px;
   padding-top: 6px; border-top: var(--hair) solid var(--line); }
+.shell-rail-fold { margin-inline-end: auto; }
 .shell-rail-footer .shell-preview-nav { position: relative; }
 .shell-rail-footer .shell-preview-count { position: absolute; inset-block-start: calc(50% - 13px); inset-inline-start: calc(50% + 1px);
   min-width: 15px; height: 15px; margin: 0; padding: 0 3px; box-shadow: 0 0 0 1.5px var(--sub);
@@ -313,6 +315,8 @@
 .app-shell[data-rail-folded] .shell-rail-links .shell-button { justify-content: center; padding-inline: 0; }
 .app-shell[data-rail-folded] .shell-rail-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .app-shell[data-rail-folded] .shell-rail-footer { flex-direction: column; margin-top: auto; }
+/* 展开侧栏 last, at the height 收起侧栏 has in the open rail. */
+.app-shell[data-rail-folded] .shell-rail-fold { order: 1; margin-inline-end: 0; }
 /* The Mac app's traffic lights keep the window's top left over the narrow strip: the icon goes under their row, and the
    toolbar's first control starts where they end. */
 :root[data-titlebar='inset'] .app-shell[data-rail-folded] .shell-brand {

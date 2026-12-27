@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import type { Session } from '@polyforge/contract';
 import { BrandVersion } from '../BrandVersion.tsx';
@@ -9,6 +9,7 @@ import { RailMenu } from '@polyforge/ui/kit/components';
 import { SessionRow } from '@polyforge/ui/session/pane';
 import { RailFlyout } from '@polyforge/ui/kit/components';
 import { BackIcon, ConfirmDialog } from '@polyforge/ui/kit/components';
+import { FeedbackContext } from '@polyforge/ui/kit/browser';
 import brandMark from '../pwa/favicon.svg';
 import { HostUpdateDot } from '../NativeHostUpdateCard.tsx';
 import { Icon } from './ShellIcon.tsx';
@@ -26,6 +27,7 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
     canCreate, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
     showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
     archiveSession, publishSession, pulledRefresh, listPull, newSession } = state;
+  const feedback = useContext(FeedbackContext);
   /** What 刷新页面 would lose, while it asks. */
   const [losing, setLosing] = useState<readonly string[]>();
   async function refreshPage() {
@@ -239,17 +241,18 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
       </div>
       {connection && archivedCount > 0 && !archiveOpen && <button type="button" className="shell-button shell-archive-toggle"
         onClick={() => setShowArchived(true)}><Icon name="archive" />已归档 {archivedCount}</button>}
-      {/* The foot is icons only, together at its right end, so it stays one line at the narrowest rail and in the
-          folded strip. */}
+      {/* The foot is icons only, so it stays one line at the narrowest rail and in the folded strip. */}
       <div className="shell-rail-footer">
+        {!phone && <button type="button" className="shell-button shell-icon-button shell-rail-fold" aria-label={foldLabel}
+          title={foldLabel} aria-controls="session-navigation" onClick={() => foldRail(!railFolded)}>
+          <Icon name={railFolded ? 'railUnfold' : 'railFold'} />{railFolded && updateMark && <HostUpdateDot mark={updateMark} />}</button>}
         <button type="button" className="shell-button shell-icon-button" aria-label="设置" title="设置" onClick={() => openSettings()}><Icon name="settings" /></button>
         {phone ? <PortsButton key={connection?.key ?? 'disconnected'} disabled={!connection} onClick={showPreview}
             onOrigin={setPreviewOrigin} icon={<Icon name="preview" />} />
           : <PortsPopover key={connection?.key ?? 'disconnected'} disabled={!connection} sessionTitle={sessionTitle}
             onOpen={webTabs ? port => void openWebTab(`/preview/${port}/`, true) : undefined} onOrigin={setPreviewOrigin} icon={<Icon name="preview" />} />}
-        {!phone && <button type="button" className="shell-button shell-icon-button shell-rail-fold" aria-label={foldLabel}
-          title={foldLabel} aria-controls="session-navigation" onClick={() => foldRail(!railFolded)}>
-          <Icon name={railFolded ? 'railUnfold' : 'railFold'} />{railFolded && updateMark && <HostUpdateDot mark={updateMark} />}</button>}
+        <button type="button" className="shell-button shell-icon-button" aria-label="反馈问题" title="反馈问题" disabled={!feedback}
+          onClick={() => feedback?.({})}><Icon name="help" /></button>
       </div>
     </aside>;
 }

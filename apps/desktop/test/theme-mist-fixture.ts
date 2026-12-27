@@ -86,8 +86,15 @@ export async function chooseTheme(page: Page, label: '跟随系统' | '浅色' |
   await expect(themeButton(page)).toHaveAccessibleName(`主题：${label}`);
 }
 
+/** The open theme menu draws one check, on `label`: an icon of its own after the choice's, and none of the shared popover's. */
+export async function expectOneCheck(page: Page, label: string) {
+  const checks = await themeMenu(page).getByRole('menuitemradio').evaluateAll(items => items.map(item =>
+    [item.textContent, item.querySelectorAll('.shell-icon').length, getComputedStyle(item, '::after').content]));
+  expect(checks).toEqual(['跟随系统', '浅色', '雾青', '深色'].map(name => [name, name === label ? 2 : 1, 'none']));
+}
+
 /**
- * The top bar's theme menu, on a desktop or a phone: the same four choices as 设置 › 外观, the current one checked; a pick
+ * The top bar's theme menu, on a desktop or a phone: the same four choices as 设置 › 外观, the current one with one check; a pick
  * applies and is saved (a reload keeps it); 跟随系统 follows the system's changes; Esc and a click outside close it.
  */
 export async function checkThemeMenu(page: Page) {
@@ -104,6 +111,7 @@ export async function checkThemeMenu(page: Page) {
   const items = menu.getByRole('menuitemradio');
   await expect(items).toHaveText(['跟随系统', '浅色', '雾青', '深色']);
   for (const [i, checked] of ['true', 'false', 'false', 'false'].entries()) await expect(items.nth(i)).toHaveAttribute('aria-checked', checked);
+  await expectOneCheck(page, '跟随系统');
   // Below the button, its right edge at the button's, inside the window.
   const [box, list] = [await button.boundingBox(), await menu.boundingBox()];
   expect(list!.y).toBeGreaterThanOrEqual(box!.y + box!.height - 1);
