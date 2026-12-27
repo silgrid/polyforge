@@ -183,7 +183,8 @@ export async function startDarwinHost(paths: DarwinHostPaths, onCrashLoop: () =>
     logDir: darwinHostLogDir(paths),
     hostOpActive: () => hostOpActive(paths),
     onCrashLoop,
-    command: service => service === 'aihub' ? {
+    // An uninstall takes the release away before the hold file: nothing may start (and write its log) after that.
+    command: service => !existsSync(paths.current) ? undefined : service === 'aihub' ? {
       file: join(paths.current, 'bin/pf'),
       args: ['aihub', '--data-dir', join(paths.state, 'aihub/data'), '--listen', `127.0.0.1:${aihubPort}`],
       options: { cwd: '/', env: { ...env, PF_AIHUB_BUILTIN: '1' } },

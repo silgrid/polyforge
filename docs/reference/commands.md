@@ -73,10 +73,10 @@ or `--profile`, and do not change work-item pause state. `pf --json pause
 set, not that the host is idle: repeat until `idle` is true (a work item
 whose pause settled does not keep the host busy). New work is
 refused (`DAEMON-409` on submits and claims); already-admitted work can
-finish. If `host/host-op.json` exists at startup, the native station starts
-paused and holds queued claims and crash recovery; tickets' butlers started
-while paused hold their wakes until the host resumes, then are woken once
-immediately. `pf --json resume --host`
+finish. If `host/host-op.json` exists at startup, a readdress's record
+excepted, the native station starts paused and holds queued claims and
+crash recovery; tickets' butlers started while paused hold their wakes until
+the host resumes, then are woken once immediately. `pf --json resume --host`
 answers `{"paused":false}` and reopens admission; it does not resume a
 paused work item. Both calls are idempotent. Step and task tokens get
 `DAEMON-403`. Do not combine `--host` with a work item or `--profile`.

@@ -36,12 +36,13 @@ export async function macAihubPort(paths: DarwinHostPaths, probe: AihubPortProbe
 
 /** The operation for installing or upgrading to `version`, or rolling back to previous.json's version. */
 export async function darwinOp(paths: DarwinHostPaths, kind: 'install' | 'upgrade' | 'rollback' | 'uninstall', version: string,
-  aihubPort: (paths: DarwinHostPaths) => Promise<number> = macAihubPort): Promise<DarwinOp> {
+  aihubPort: (paths: DarwinHostPaths) => Promise<number> = macAihubPort, deleteData = false): Promise<DarwinOp> {
   const id = newHostOpId(4);
   const sourceOf = async (v: string): Promise<HostOpSource> =>
     JSON.parse(await readFile(join(paths.releases, v, '.release.json'), 'utf8')).source;
   const client = 'mac-app';
-  if (kind === 'uninstall') return { id, kind, from: version, releaseDir: join(paths.releases, version), releaseSource: await sourceOf(version), client };
+  if (kind === 'uninstall') return { id, kind, from: version, releaseDir: join(paths.releases, version), releaseSource: await sourceOf(version), client,
+    ...(deleteData && { deleteData }) };
   if (kind !== 'rollback') {
     const releaseDir = join(paths.releases, version);
     const releaseSource = await sourceOf(version);

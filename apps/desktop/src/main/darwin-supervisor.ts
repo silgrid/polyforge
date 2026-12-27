@@ -21,7 +21,7 @@ export type Options = {
   aihubPort?: number;
   /** `<state>/host/logs`: each service's stdout and stderr land in `<logDir>/<service>.log` (nothing when unset). */
   logDir?: string;
-  /** A service's command; undefined (only the node's, while host.json turns it off) is never started. */
+  /** A service's command; undefined (the node's while host.json turns it off, every one's once the release is gone) is never started. */
   command(service: Service): Command | undefined;
   hostOpActive?(): boolean;
   onCrashLoop?(service: Service): void;
