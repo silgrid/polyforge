@@ -468,9 +468,18 @@ test('步骤浮框：后台 N 列出子代理和任务，详情只能看，Esc �
   // The row that opened the detail went with its work: Esc still closes the detail, then the flyout.
   await page.keyboard.press('Escape');
   await expect(agentDetail(page)).toHaveCount(0);
-  await expect(flyout(page)).toBeVisible();
+  await expect(flyout(page)).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(flyout(page)).toHaveCount(0);
+  // The same with the list alone open.
+  await openStepWork(page);
+  await runningList(page);
+  await work.end();
+  await expect(runningButton(page)).toHaveCount(0);
+  await expect(flyout(page)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(flyout(page)).toHaveCount(0);
+  await expect(step(page, '构建')).toBeFocused();
 });
 
 test('步骤浮框：前台子代理也算进后台 N，点它到卡片，卡片的详情只能看', async ({ page }) => {

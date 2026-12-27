@@ -25,7 +25,7 @@ export function Composer({ state: pane }: { state: ReturnType<typeof useSessionP
   const embedded = landmark !== 'main' || record;
   const background = <SessionBackground items={runningWork(tools, history.tools, tasks)} onOpen={key => { setDetail(undefined); setReveal({ key }); }}
     reveal={reveal} asked={dialogs.at(-1)?.dialog.id} onDetail={taskId => setDetail(tasks.find(task => task.taskId === taskId))}
-    onGone={() => (input.current ?? summaryToggle.current)?.focus({ preventScroll: true })} />;
+    onGone={() => (input.current ?? summaryToggle.current ?? pane.thread.current?.closest('dialog'))?.focus({ preventScroll: true })} />;
   if (record) return <div className="session-dock"><div className="session-dock-column">
     <div className="session-notices">{error && <p className="session-notice" role="alert">{error}</p>}</div>
     <div className="session-meta">
