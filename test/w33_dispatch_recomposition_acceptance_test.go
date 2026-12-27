@@ -15,7 +15,7 @@ import (
 
 func w33StepModels(t *testing.T, d *v1Daemon, models ...string) {
 	t.Helper()
-	fixtureProjectSettings(t, d.inst, "e2e", w079Steps(map[string]any{
+	fixtureProjectSettings(t, d.configPath(), "e2e", w079Steps(map[string]any{
 		"fix": w079Models(models...), "review": w079Models(models...),
 	}))
 }

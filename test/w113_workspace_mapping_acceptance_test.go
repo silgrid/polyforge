@@ -1395,7 +1395,7 @@ func TestDrainIteratesAllMappedProjects(t *testing.T) {
 			{key: wsB, projects: []string{"acme-ops"}},
 		})
 	for _, project := range []string{"e2e", "acme-ops"} {
-		fixtureProjectSettings(t, inst, project, map[string]any{"butler": map[string]any{"auto_run": true}})
+		fixtureProjectSettings(t, cfg, project, map[string]any{"butler": map[string]any{"auto_run": true}})
 	}
 	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg))
 	d.start()
@@ -1426,7 +1426,7 @@ func TestDoctorHealthyMachine(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	d := w113NewDaemon(t, inst, w113DOptConfig(cfgPath))
 	models := []string{fixtureHostChain[0]}
-	fixtureProjectSettings(t, inst, "e2e", map[string]any{"memory_policy": map[string]any{"record": []string{"r"}}})
+	fixtureProjectSettings(t, cfgPath, "e2e", map[string]any{"memory_policy": map[string]any{"record": []string{"r"}}})
 	project := map[string]any{"hub": "default"}
 	fixtureConfig(t, cfgPath, map[string]any{"socket": d.sock, "default_models": models},
 		map[string]map[string]any{"default": fixtureHub(inst.url, inst.adminKey)},

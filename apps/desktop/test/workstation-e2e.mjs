@@ -770,19 +770,16 @@ async function run() {
     assert.equal(bound.status(), 200);
     await check(settingsPage(page).getByRole('listitem', { name: 'teamroom', exact: true })).toBeVisible();
     await check(settingsPage(page).getByRole('alert')).toHaveCount(0);
-    // Binding checks the repos before submit, then reconcile reads the AIHub project settings.
-    // The engine's own reconcile, once a minute, may land in between: it reads the settings once more, and the queue again.
-    const boundReads = start => hubs.requests.slice(bindMark).filter(line => line.startsWith(`messages-e2e GET /api/v1/projects/teamroom${start}`));
-    const minute = boundReads('/ready-queue').length > 1 ? 1 : 0;
-    const settingsReads = boundReads('').filter(line => line.endsWith('/teamroom')).length;
-    assert.ok(settingsReads === 2 || settingsReads === 2 + minute, `${settingsReads} reads of the bound project`);
+    // Binding checks the repos before submit; the project's settings are this host's own, so no reconcile reads the project again.
+    const projectReads = hubs.requests.slice(bindMark).filter(line => line === 'messages-e2e GET /api/v1/projects/teamroom').length;
+    assert.equal(projectReads, 1, `${projectReads} reads of the bound project`);
     assert.equal(bound.request().postDataJSON().expectHash, unbound);
     const updated = (await bound.json()).configHash;
     assert.notEqual(updated, unbound);
     assert.equal(updated, await bindingHash());
     assert.notEqual(registered().cas, beforeBinding.cas);
     assert.equal(registered().value.project.teamroom.hub, 'messages-e2e');
-    // Binding writes only the hub mapping; project memory policy lives in AIHub settings, not config.toml.
+    // Binding writes only the hub mapping; project memory policy lives in the project's own settings file, not config.toml.
     assert.deepEqual(policies(), []);
     assert.deepEqual(Object.keys(registered().value.project.teamroom), ['hub']);
     const staleBinding = await page.request.put(`${origin}/api/workspaces/binding`, {

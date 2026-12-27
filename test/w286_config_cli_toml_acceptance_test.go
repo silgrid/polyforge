@@ -2,10 +2,10 @@
 package test
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/cookiejar"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -149,18 +149,7 @@ func TestInitLeavesProjectPolicyUnwritten(t *testing.T) {
 	if w3SHA(t, cfg) != before || w3SHA(t, yaml) != untouched {
 		t.Fatal("init changed config.toml or workspace YAML")
 	}
-	raw, err := inst.client.GetProject(v1Project)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var project struct {
-		Settings    map[string]any `json:"settings"`
-		SettingsRev int            `json:"settings_rev"`
-	}
-	if err := json.Unmarshal(raw, &project); err != nil {
-		t.Fatal(err)
-	}
-	if project.SettingsRev != 0 || len(project.Settings) != 0 {
-		t.Fatalf("init wrote project settings: rev %d settings %v", project.SettingsRev, project.Settings)
+	if _, err := os.Stat(fixtureProjectFile(cfg, v1Project)); !os.IsNotExist(err) {
+		t.Fatalf("init wrote project settings: %v", err)
 	}
 }

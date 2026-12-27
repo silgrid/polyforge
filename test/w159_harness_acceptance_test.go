@@ -19,7 +19,7 @@ func w159HarnessRoot(t *testing.T, inst *v1Install, ws, claudeBin string, daemon
 	sock := filepath.Join(shortTmp(t, "w159sock"), "d.sock")
 	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"), inst.url, inst.adminKey, sock,
 		[]w113WS{{key: ws, projects: []string{"e2e"}}})
-	fixtureProjectSettings(t, inst, "e2e", w159Project)
+	fixtureProjectSettings(t, cfg, "e2e", w159Project)
 	root := t.TempDir() // an explicit --harness-root: it holds no claude dir any more
 	home := t.TempDir()
 	ccDir := claudeFixture(t, home)
@@ -270,7 +270,7 @@ func w159NoToken(t *testing.T, root string) {
 	}
 }
 
-// The retired `harness` key in AIHub project settings refuses the claim
+// The retired `harness` key in this host's project settings refuses the claim
 // (DAEMON-414, the WI stays queued) and fails doctor's workspace yaml row;
 // a prefixed chain passes doctor's claude check (the check runs because a
 // resolved candidate is claude:…) without ever showing the token, and a
@@ -288,14 +288,14 @@ func TestRetiredHarnessKeyRefusedAndDoctor(t *testing.T) {
 		})
 	}
 	// The daemon booted with valid project settings; a boot refusal would never exercise claim admission.
-	fixtureProjectSettings(t, inst, "e2e", project(map[string]any{"harness": "claude", "models": []string{"claude-opus-5-5"}}))
+	fixtureProjectSettings(t, cfg, "e2e", project(map[string]any{"harness": "claude", "models": []string{"claude-opus-5-5"}}))
 	wi := w113NewWI(t, inst, "e2e", "w159 mismatch", envelopeVehicle())
 	out, code := w113Pf(t, inst, w113Env{socket: d.sock}, "submit", wi)
 	t.Run("refusal", func(t *testing.T) {
 		w079RefusalOutput(t, wi, out, code, "项目设置不合法",
 			"Invalid project settings: settings.workflows."+vehicleLane+".step.review.harness (allowed: models, skip, by, params)", "settings.workflows."+vehicleLane+".step.review.harness")
-		if strings.Contains(out, "项目设置读不到") {
-			t.Fatalf("submit refusal conflates invalid project settings with an unreachable AIHub: %q", out)
+		if strings.Contains(out, "项目设置读不出来") {
+			t.Fatalf("submit refusal conflates invalid project settings with an unreadable file: %q", out)
 		}
 	})
 	t.Run("unclaimed", func(t *testing.T) {
@@ -320,7 +320,7 @@ func TestRetiredHarnessKeyRefusedAndDoctor(t *testing.T) {
 			t.Fatalf("doctor workspace yaml row does not report the retired key: %+v", row)
 		}
 		// the key gone, the unprefixed id refuses on its own
-		fixtureProjectSettings(t, inst, "e2e", project(map[string]any{"models": []string{"claude-opus-5-5"}}))
+		fixtureProjectSettings(t, cfg, "e2e", project(map[string]any{"models": []string{"claude-opus-5-5"}}))
 		row = doctorRow(t, 1)
 		if row.Status != "fail" || !strings.Contains(row.Detail, "settings.workflows."+vehicleLane+".step.review.models[0]") {
 			t.Fatalf("doctor workspace yaml row does not report the unprefixed candidate: %+v", row)
@@ -328,7 +328,7 @@ func TestRetiredHarnessKeyRefusedAndDoctor(t *testing.T) {
 
 		// fixed: doctor's claude check passes on the fake (verified version,
 		// token set) and never prints the token
-		fixtureProjectSettings(t, inst, "e2e", w159Project)
+		fixtureProjectSettings(t, cfg, "e2e", w159Project)
 		doc := w079PfWant(t, inst, -1, env, "--json", "doctor")
 		if strings.Contains(doc, w159Token) {
 			t.Fatal("doctor output carries the token value")
