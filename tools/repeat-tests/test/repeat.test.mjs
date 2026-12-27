@@ -186,6 +186,19 @@ test('${name}', async () => { ${ran(name, '')}${delay ? ` await new Promise(r =>
   assert.ok([...counts].some(([name, n]) => name.startsWith('test/two.spec.ts:') && n > 0));
 });
 
+test('a slow test beside another kind still finishes in the first round cap', async t => {
+  const { dir, base, change } = checkout(t, { 'package.json': '{}', 'go.mod': 'module x\n\ngo 1.21\n', 'b/b.go': 'package b\n' });
+  change({
+    'a/slow.test.mjs': `import { test } from 'node:test';\ntest('slow', () => new Promise(r => setTimeout(r, 5000)));\n`,
+    'b/b_test.go': 'package b\n\nimport "testing"\n\nfunc TestQuick(t *testing.T) {}\n',
+  });
+  const lines = [];
+  const { code, counts } = await repeat({ root: dir, base, seconds: 8, once: 8, spin: 0, log: line => lines.push(line) });
+  assert.equal(code, 0, lines.join('\n'));
+  assert.ok((counts.get('a/slow.test.mjs:2 slow') ?? 0) >= 1, lines.join('\n'));
+  assert.ok((counts.get('b/b_test.go:5 TestQuick') ?? 0) >= 1, lines.join('\n'));
+});
+
 test('a change selects the cases its lines lie in; one that meets none selects the whole file', async t => {
   const file = ({ helper = 1, two = 2, inner = 3, three = `test(\`three \${name}\`, () => {\n  use('three');\n});\n` } = {}) => `import { test } from 'node:test';
 const use = value => value + ${helper};
