@@ -3,8 +3,7 @@
 // exit report. attachStdio is the harness-neutral core under attachPi, attachClaude and attachOnce:
 //
 //   - stdout: bounded lines (LineReader) handed to onLine in order; a blank line is not handed on;
-//   - stderr: a bounded copy (the last bytes for a resident step harness, the first for a one-shot task), mirrored
-//     to a writer when the caller asks (Go mirrors a step's stderr to the station's);
+//   - stderr: a bounded copy (the last bytes for a resident step harness, the first for a one-shot task);
 //   - stdin: one line per write, in order; closeInput ends it (pi reads EOF as its orderly shutdown request, claude
 //     exits on it once idle), and every later write fails;
 //   - exit: once the process is reaped, the stdout reader and the stderr copy each get their own bound to catch up
@@ -54,8 +53,6 @@ export interface StdioOptions {
   stderrBytes?: number;
   /** Which stderr bytes are kept: the last ones ('tail', a resident harness) or the first ('head', attachOnce). */
   stderrKeep?: 'tail' | 'head';
-  /** A writer every stderr chunk is mirrored to (null = none). */
-  stderrMirror?: Writable | null;
   /** The stdout catch-up bound after the reap (StdoutDrainMs). */
   stdoutDrainMs?: number;
   /** The stderr catch-up bound after the reap (StderrDrainMs). */
@@ -184,7 +181,6 @@ export function attachStdio(proc: HarnessProcess, onLine: (line: string) => void
   const maxLine = o.maxLineBytes ?? MaxLineBytes;
   const keepHead = o.stderrKeep === 'head';
   const stderrMax = o.stderrBytes ?? StderrTailBytes;
-  const mirror = o.stderrMirror ?? null;
   const pid = proc.pid ?? 0;
 
   // stdin: the command channel
@@ -258,7 +254,7 @@ export function attachStdio(proc: HarnessProcess, onLine: (line: string) => void
     });
   }
 
-  // stderr: a bounded copy, mirrored on request
+  // stderr: a bounded copy
   const errPipe = newPipe(proc.stderr !== null);
   let kept = Buffer.alloc(0);
   if (proc.stderr !== null) {
@@ -272,7 +268,6 @@ export function attachStdio(proc: HarnessProcess, onLine: (line: string) => void
         kept = Buffer.concat([kept, b]);
         if (kept.length > stderrMax) kept = Buffer.from(kept.subarray(kept.length - stderrMax));
       }
-      mirror?.write(b);
     });
     const end = () => markCaught(errPipe);
     stderr.on('end', end);

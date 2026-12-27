@@ -1,6 +1,4 @@
 import { socket as routes } from '@polyforge/contract';
-import { marshal, protocol } from '@polyforge/contract/host';
-import { GoRawJSON } from '@polyforge/kernel';
 import type { RawJSON } from '@polyforge/execution';
 import type { EngineTransport } from '@polyforge/contract/host';
 import { stationClient } from '@polyforge/execution';
@@ -40,11 +38,6 @@ export function overrideView(engine: EngineTransport, wi: string): Promise<RawJS
   return stationClient(engine)(routes.getJobsOverrides, { params: { wi } });
 }
 
-/** Go OverrideWrite: one overlay change; the operator rides the body. */
-export function overrideWrite(engine: EngineTransport, wi: string, req: protocol.OverrideWriteRequest): Promise<RawJSON> {
-  return stationClient(engine)(routes.postJobsOverrides, { params: { wi }, body: new GoRawJSON(marshal(protocol.OverrideWriteRequest, req)) });
-}
-
 /** Go ParamsView: every declared step param's final value and source. */
 export function paramsView(engine: EngineTransport, wi: string): Promise<RawJSON> {
   return stationClient(engine)(routes.getJobsParams, { params: { wi } });
@@ -72,11 +65,6 @@ export function hostPause(engine: EngineTransport, paused: boolean): Promise<Raw
 /** Go TaskList: GET /task/list. */
 export function taskListRoute(engine: EngineTransport): Promise<RawJSON> {
   return stationClient(engine)(routes.getTaskList);
-}
-
-/** Go TaskShow: GET /task/show/{id} (the id path-escaped: Go put it in the URL as written). */
-export function taskShowRoute(engine: EngineTransport, id: string): Promise<RawJSON> {
-  return stationClient(engine)(routes.getTaskShow, { params: { id } });
 }
 
 /** Go TaskCancel: POST /task/cancel/{id} with an empty object. */

@@ -450,7 +450,7 @@ test('GET only, listed parameters once each, a known AIHub; no answer names a fo
 const statuses: DashboardStatus[] = ['running', 'paused', 'parked', 'ready'];
 void statuses;
 
-test('an AIHub that is not serving, or a built-in AIHub that is not running, reads nothing and says why', async t => {
+test('an AIHub that is not serving reads nothing and says why; the placeholder default is no AIHub', async t => {
   const f = await fixture(t, { me, projects: projects(), items: [wi('running')] });
   f.s.cell('broken', {});
   f.s.patch('broken', { valid: false, state: 'invalid' });
@@ -461,10 +461,7 @@ test('an AIHub that is not serving, or a built-in AIHub that is not running, rea
   assert.equal((await f.get('/api/dashboard/item?profile=broken&wi=wi_x1')).status, 503);
   assert.deepEqual(f.hubCalls(), []);
 
-  const stopped = await fixture(t, { me, projects: projects(), items: [] }, { builtin: async () => ({ identity: 'builtin', state: 'stopped' }) });
-  assert.deepEqual((await stopped.get('/api/dashboard?profile=default')).body.issue, { reason: 'stopped', error: '内置 AIHub 未运行。' });
-  assert.deepEqual(stopped.hubCalls(), []);
-  const placeholder = await fixture(t, { me, projects: projects(), items: [] }, { builtin: async () => ({ identity: 'placeholder', state: 'unknown' }) });
+  const placeholder = await fixture(t, { me, projects: projects(), items: [] }, { builtin: async () => ({ identity: 'placeholder' }) });
   assert.equal((await placeholder.get('/api/dashboard?profile=default')).status, 404);
 });
 

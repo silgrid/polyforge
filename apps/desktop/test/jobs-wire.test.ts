@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  jobDetail, jobDispatchChange, jobDispatchResult, jobDispatchView, jobExecution, jobList, jobTranscript, listFailure, parseCandidate,
-  runningTask, taskElapsed, workflowSteps, workListing, workRow,
+  jobDetail, jobDispatchChange, jobDispatchResult, jobDispatchView, jobList, listFailure, parseCandidate, runningTask, taskElapsed,
+  workflowSteps, workListing, workRow,
 } from '@polyforge/contract';
 import type { JobDispatchChange } from '@polyforge/contract';
 import { isCandidateParts } from '@polyforge/contract';
@@ -236,52 +236,6 @@ test('dispatch settings travel through the connected workstation with the select
   assert.equal(calls.length, 4);
 });
 
-test('transcript pages keep the pf timeline, skip unreadable entries and name why a transcript is unavailable', () => {
-  const page = {
-    work_item: 'wi_A1', slug: 'polyforge#287',
-    dispatches: [
-      { spawn: 1, step: 'build', round: 1, harness: 'pi', started_at: '2026-11-30T10:00:00.12Z' },
-      { spawn: 3, step: 'build', round: 2, harness: 'pi', resume: true, started_at: '2026-11-30T10:31:00.7Z', running: true },
-      { spawn: 2, step: 'review', harness: 'claude', missing: true },
-    ],
-    selection: { step: 'build', round: 2, spawns: [3] },
-    entries: [
-      { seq: 1, spawn: 3, at: '2026-11-30T10:31:00.912Z', role: 'user', kind: 'text', text: '# This dispatch', truncated: true, full_chars: 9120 },
-      { seq: 2, spawn: 3, role: 'assistant', kind: 'thinking', text: 'The review failed' },
-      { seq: 3, spawn: 3, role: 'assistant', kind: 'tool_call', tool: 'bash', tool_call_id: 'call_1', input: '{"command":"go test"}' },
-      { seq: 4, spawn: 3, role: 'tool', kind: 'tool_result', tool: 'bash', tool_call_id: 'call_1', text: '--- FAIL', is_error: true },
-      { seq: 5, spawn: 3, role: 'robot', kind: 'text', text: 'unknown role' },
-    ],
-    total: 5, after: 0, next_after: 5, more: false,
-  };
-  const read = jobTranscript({ transcript: page }, 'wi_A1');
-  assert.ok(read?.page);
-  assert.deepEqual(read.page.dispatches.map(row => [row.spawn, row.round, row.running, row.missing]),
-    [[1, 1, undefined, undefined], [3, 2, true, undefined], [2, undefined, undefined, true]]);
-  assert.deepEqual(read.page.selection, { step: 'build', round: 2, spawns: [3] });
-  assert.deepEqual(read.page.entries.map(entry => [entry.seq, entry.kind]), [[1, 'text'], [2, 'thinking'], [3, 'tool_call'], [4, 'tool_result']]);
-  assert.deepEqual(read.page.entries[0], { seq: 1, spawn: 3, role: 'user', kind: 'text', at: '2026-11-30T10:31:00.912Z',
-    text: '# This dispatch', truncated: true, fullChars: 9120 });
-  assert.deepEqual(read.page.entries[2], { seq: 3, spawn: 3, role: 'assistant', kind: 'tool_call', tool: 'bash', toolCallId: 'call_1',
-    input: '{"command":"go test"}' });
-  assert.equal(read.page.entries[3].isError, true);
-  assert.equal(read.page.nextAfter, 5);
-  assert.equal(read.page.more, false);
-
-  // Another work item's page, a broken cursor or a dispatch without its step is no page at all.
-  assert.equal(jobTranscript({ transcript: { ...page, work_item: 'wi_B2' } }, 'wi_A1'), null);
-  assert.equal(jobTranscript({ transcript: { ...page, next_after: -1 } }, 'wi_A1'), null);
-  assert.equal(jobTranscript({ transcript: { ...page, dispatches: [{ spawn: 1, harness: 'pi' }] } }, 'wi_A1'), null);
-  assert.equal(jobTranscript({ transcript: { ...page, selection: { spawns: ['3'] } } }, 'wi_A1'), null);
-  // A dispatch journaled without a round is selected by its spawn alone.
-  assert.deepEqual(jobTranscript({ transcript: { ...page, selection: { spawn: 2, spawns: [2] } } }, 'wi_A1')?.page?.selection, { spawn: 2, spawns: [2] });
-  assert.equal(jobTranscript({}, 'wi_A1'), null);
-
-  assert.deepEqual(jobTranscript({ transcript: null, unavailable: '本机无此工单的步骤记录' }, 'wi_A1'), { unavailable: '本机无此工单的步骤记录' });
-  assert.equal(jobTranscript({ transcript: null }, 'wi_A1'), null);
-  assert.equal(jobTranscript({ transcript: null, unavailable: '' }, 'wi_A1'), null);
-});
-
 test('no AIHub · 项目 linked is an empty list, not a failure; an unreadable scope still is one', () => {
   assert.deepEqual(jobList({ cards: null, unconfigured: true, failures: [] }), { cards: null, unconfigured: true, failures: [] });
   assert.deepEqual(jobList({ cards: null, error: '无法读取工作空间的 AIHub 配置。', failures: [] }),
@@ -344,20 +298,6 @@ test('a page of the 工单 list: its rows, the next cursor and what could not be
   // A later page nothing could read is no page: it fails with the host's reason.
   assert.throws(() => workListing({ items: [], unavailable: 'lab', reason: 'pf 读不到 lab' }, false, 'c1'), /pf 读不到 lab/);
   assert.throws(() => workListing({ items: [], unavailable: '' }, false, 'c1'), /无法读取更多工单。/);
-});
-
-test('a work item\'s execution: its steps, why there are none here, or why the host could not read them', { timeout: 10_000 }, () => {
-  const read = jobExecution({ status: snapshot }, wi, 'lab');
-  assert.deepEqual([read?.watch?.wi, read?.watch?.reportedSlug, read?.watch?.steps.length], [wi, 'work', 2]);
-  // pf's status without a slug: the page's own wi stands in, and no slug is reported.
-  const { slug: _slug, ...bare } = snapshot;
-  assert.deepEqual([jobExecution({ status: bare }, wi, 'lab')?.watch?.slug, jobExecution({ status: bare }, wi, 'lab')?.watch?.reportedSlug], [wi, undefined]);
-  assert.deepEqual(jobExecution({ status: null, note: '在另一台机器上执行' }, wi, 'lab'), { note: '在另一台机器上执行' });
-  assert.deepEqual(jobExecution({ status: null }, wi, 'lab'), { note: '暂无执行步骤' });
-  assert.deepEqual(jobExecution({ status: null, error: '读不到', reason: 'pf watch 失败', detail: 'exit 2' }, wi, 'lab'),
-    { failed: '读不到', failure: { reason: 'pf watch 失败', detail: 'exit 2' } });
-  assert.equal(jobExecution({ status: { ...snapshot, wi: 'wi_other' } }, wi, 'lab'), null);
-  assert.equal(jobExecution({ status: snapshot }, null, 'lab'), null);
 });
 
 test('a task\'s length: its recorded wall time, else start to end, else start to now while it runs', { timeout: 10_000 }, () => {

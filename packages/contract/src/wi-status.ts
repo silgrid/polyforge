@@ -17,5 +17,3 @@ export const workItemStatuses = [
 
 /** The terminal statuses: the work item runs no more. */
 export const terminalWorkItemStatuses: readonly string[] = ['done', 'canceled', 'failed'];
-/** The unfinished statuses, in display order. */
-export const unfinishedWorkItemStatuses: readonly string[] = workItemStatuses.map(s => s.value).filter(s => !terminalWorkItemStatuses.includes(s));

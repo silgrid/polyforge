@@ -38,8 +38,6 @@ export type {
   ClaudeStepCompiled,
   PiStepPolicy,
   PiStepCompiled,
-  CompileClaudeSession,
-  CompilePiSession,
 } from './types.ts';
 
 export { allowAll, presets, presetIds } from './presets.ts';
@@ -50,7 +48,6 @@ export {
   networks,
   actionClasses,
   accessKeys,
-  stepAccessKeys,
   type AccessErrorCode,
   AccessError,
   normalizeAction,

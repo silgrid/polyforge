@@ -39,7 +39,7 @@ import { randomBytes } from 'node:crypto';
 import { PfError, errorText, utf8Prefix, writeAsync } from '@polyforge/kernel';
 import { ERROR_CODES, decode } from '../../../contract/index.ts';
 import { CapsuleJSON, DirRepos, GitignoreContent, Identity } from './layout.ts';
-import { ctxError, environ, exitCode, isDeadline, runGitCtx, wrapError, type GitResult } from './exec.ts';
+import { ctxError, environ, exitCode, runGitCtx, wrapError, type GitResult } from './exec.ts';
 import { seams } from './seams.ts';
 import { diagnoseOversize, leaveOutOversize, announceOversize, infoExcludePath, escapeIgnore } from './oversize.ts';
 import { compareNames, missing } from '../repo-files.ts';
@@ -65,13 +65,6 @@ export interface Opts {
   eventSink?: EventSink | null;
   /** the job's once-per-ref state for carrier_push_failed; null/undefined raises every failure */
   carrierAlerts?: CarrierAlerts | null;
-  /**
-   * Go's Opts.Ctx: when set, bounds every carrier-lane git call (the task
-   * carrier and the WIP lane). When it ends the call's git process group is
-   * killed and the lane skips what is left. An abort whose reason is a
-   * TimeoutError reads as "deadline exceeded", any other as "cancelled".
-   */
-  signal?: AbortSignal | null;
 }
 
 /** Wall-clock durations of a publish attempt's git commit and git push calls (integer milliseconds; 0 = the call did not happen). */
@@ -128,52 +121,14 @@ export async function lock(workItemID: string): Promise<() => void> {
 // ---------------------------------------------------------------------------
 // Opts helpers (Go's methods on Opts)
 
-/** expired reports whether o.signal is set and has ended. */
-export function expired(o: Opts): boolean {
-  return !!o.signal?.aborted;
-}
-
-/** laneCancelled reports a cancelled carrier lane (a pause, recovery or shutdown), which is not a failure. */
-export function laneCancelled(o: Opts): boolean {
-  return !!o.signal?.aborted && !isDeadline(o.signal);
-}
-
-/** ended names why an expired o.signal ended, for the lane's failure details. */
-export function ended(o: Opts): string {
-  return o.signal && isDeadline(o.signal) ? 'deadline exceeded' : 'cancelled';
-}
-
-/**
- * bound is Go's o.bound applied to a call that runs under signal: the call
- * also ends at o.signal's DEADLINE (an abort whose reason is a
- * TimeoutError), never at its cancellation — Go's bound reads only
- * o.Ctx.Deadline().
- */
-function bound(o: Opts, signal: AbortSignal | null): AbortSignal | null {
-  const os_ = o.signal;
-  if (!os_) return signal;
-  const deadline = new AbortController();
-  const fire = (): void => {
-    if (isDeadline(os_)) deadline.abort(os_.reason);
-  };
-  if (os_.aborted) fire();
-  else os_.addEventListener('abort', fire, { once: true });
-  return signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal;
-}
-
 /** Go's Opts.Env: the inherited environ + the external git-dir binding (GIT_DIR, GIT_WORK_TREE). */
 export function optsEnv(o: Opts): string[] {
   return [...environ(), 'GIT_DIR=' + o.gitDir, 'GIT_WORK_TREE=' + o.capsuleDir];
 }
 
-/**
- * gitT runs one carrier-lane git call: killed with its process group when
- * o.signal ends (Go's o.bound cut the timeout to the context's deadline; an
- * AbortSignal carries no deadline, its abort kills the call at the same
- * moment).
- */
-export function gitT(o: Opts, timeoutMs: number, env: readonly string[] | null, dir: string, ...args: string[]): Promise<GitResult> {
-  return seams.gitTimedCtx(o.signal ?? null, timeoutMs, env, dir, ...args);
+/** gitT runs one carrier-lane git call, killed with its process group at timeoutMs. */
+export function gitT(timeoutMs: number, env: readonly string[] | null, dir: string, ...args: string[]): Promise<GitResult> {
+  return seams.gitTimedCtx(null, timeoutMs, env, dir, ...args);
 }
 
 /**
@@ -569,18 +524,10 @@ export async function pushTaskRefsLocked(o: Opts, chainOK: boolean): Promise<{ r
   const failed: string[] = [];
   for (const e of ents) {
     if (!e.isDirectory() || e.name.startsWith('.')) continue;
-    if (expired(o)) {
-      process.stderr.write(`gitops: ${o.workItemID}: task-ref push for repo ${e.name} skipped: ${ended(o)}\n`);
-      carrierFailed(o, e.name, chainOK, ended(o));
-      failed.push(e.name);
-      continue;
-    }
     const src = await carrierSourceT(o, reposDir, e.name);
-    let reason = src.reason;
-    if (reason !== '' && expired(o)) reason = ended(o) + ' (' + reason + ')';
-    if (reason !== '') {
-      process.stderr.write(`gitops: ${o.workItemID}: task-ref push for repo ${e.name} refused (task-repo state may not survive a re-claim): ${reason}\n`);
-      carrierFailed(o, e.name, chainOK, 'carrier push refused: ' + reason);
+    if (src.reason !== '') {
+      process.stderr.write(`gitops: ${o.workItemID}: task-ref push for repo ${e.name} refused (task-repo state may not survive a re-claim): ${src.reason}\n`);
+      carrierFailed(o, e.name, chainOK, 'carrier push refused: ' + src.reason);
       failed.push(e.name);
       continue;
     }
@@ -609,8 +556,7 @@ export async function pushTaskRefsLocked(o: Opts, chainOK: boolean): Promise<{ r
         o.carrierAlerts?.clear(taskRefName(s.name));
         continue;
       }
-      let detail = r.err.message;
-      if (expired(o)) detail = ended(o) + ': ' + detail;
+      const detail = r.err.message;
       process.stderr.write(`gitops: ${o.workItemID}: task-ref push for repo ${s.name} failed (task-repo state may not survive a re-claim): ${detail}: ${r.out.trim()}\n`);
       carrierFailed(o, s.name, chainOK, detail);
       failed.push(s.name);
@@ -618,7 +564,7 @@ export async function pushTaskRefsLocked(o: Opts, chainOK: boolean): Promise<{ r
       // tip is not contained in this head means the carrier and this
       // worktree DIVERGED: raised as an error event, once per repo per job.
       if (
-        isNonFastForward(r.err, r.out) && chainOK && !laneCancelled(o) && o.eventSink &&
+        isNonFastForward(r.err, r.out) && chainOK && o.eventSink &&
         firstDiverged(o.carrierAlerts, taskRefName(s.name))
       ) {
         o.eventSink(EventTaskRefDiverged, { repo: s.name, ref: taskRefName(s.name), error: eventDetail(r.err.message) });
@@ -674,11 +620,11 @@ export async function carrierSourceT(o: Opts, reposDir: string, name: string): P
   }
   if (reason !== '') return { objects: '', sha: '', reason: 'repos/' + name + ': ' + reason };
   const objects = path.join(gitDir, 'objects');
-  const abs = await gitT(o, seams.carrierCheckTimeoutMs, env, dir, ...flags, 'rev-parse', '--absolute-git-dir');
+  const abs = await gitT(seams.carrierCheckTimeoutMs, env, dir, ...flags, 'rev-parse', '--absolute-git-dir');
   if (abs.err || abs.out.trim() !== gitDir) {
     return { objects: '', sha: '', reason: 'git does not resolve repos/' + name + ' to its own .git directory' };
   }
-  const h = await gitT(o, seams.carrierCheckTimeoutMs, env, dir, ...flags, 'rev-parse', '--verify', '-q', 'HEAD^{commit}');
+  const h = await gitT(seams.carrierCheckTimeoutMs, env, dir, ...flags, 'rev-parse', '--verify', '-q', 'HEAD^{commit}');
   if (h.err) return { objects, sha: '', reason: '' }; // unborn HEAD
   return { objects, sha: h.out.trim(), reason: '' };
 }
@@ -722,7 +668,7 @@ async function carrierSelfContainBorrowedStore(o: Opts, dir: string, gitDir: str
       }
     }
   }
-  const rp = await gitT(o, seams.carrierPushTimeoutMs, env, dir, ...flags, 'repack', '-a', '-d');
+  const rp = await gitT(seams.carrierPushTimeoutMs, env, dir, ...flags, 'repack', '-a', '-d');
   if (rp.err) {
     process.stderr.write(`gitops: ${o.workItemID}: cannot self-contain ${dir} (repack): ${rp.err.message}: ${rp.out.trim()}\n`);
     return carrierAlternatesRefusal;
@@ -733,7 +679,7 @@ async function carrierSelfContainBorrowedStore(o: Opts, dir: string, gitDir: str
     return carrierAlternatesRefusal;
   }
   if (seams.carrierHealCut) await seams.carrierHealCut(dir);
-  const fsck = await gitT(o, seams.carrierPushTimeoutMs, env, dir, ...flags, 'fsck', '--connectivity-only');
+  const fsck = await gitT(seams.carrierPushTimeoutMs, env, dir, ...flags, 'fsck', '--connectivity-only');
   if (fsck.err) {
     process.stderr.write(`gitops: ${o.workItemID}: cannot self-contain ${dir} (still incomplete without the borrowed store): ${fsck.err.message}: ${fsck.out.trim()}\n`);
     try {
@@ -796,7 +742,7 @@ async function pushCarrier(
   try {
     if (t.err) return { out: t.out, behind: false, err: t.err };
     const tmp = t.tmp;
-    const u = await gitT(o, seams.carrierCheckTimeoutMs, env, tmp, ...carrierTmpFlags(tmp), 'update-ref', 'refs/pf-carrier/tmp', sha);
+    const u = await gitT(seams.carrierCheckTimeoutMs, env, tmp, ...carrierTmpFlags(tmp), 'update-ref', 'refs/pf-carrier/tmp', sha);
     if (u.err) return { out: u.out, behind: false, err: u.err };
     const ref = taskRefName(name);
     const boundary = await carrierBoundary(o, env, tmp, reposDir, name, sha, credAdditions);
@@ -812,7 +758,7 @@ async function pushCarrier(
     if (!p.err || !isNonFastForward(p.err, p.out)) return { out: p.out, behind: false, err: p.err };
     const tip = await carrierTip(o, env, tmp, ref, credAdditions);
     if (tip === '') return { out: p.out, behind: false, err: p.err };
-    if (await carrierIsAncestor(o, env, tmp, sha, tip)) return { out: p.out, behind: true, err: null };
+    if (await carrierIsAncestor(env, tmp, sha, tip)) return { out: p.out, behind: true, err: null };
     if (!(await carrierContainsTip(o, env, tmp, tip, sha))) return { out: p.out, behind: false, err: p.err };
     const rp = await carrierReconcilePush(o, env, tmp, sha, ref, tip, credAdditions);
     return { out: rp.out, behind: false, err: rp.err };
@@ -839,7 +785,7 @@ async function carrierBoundary(
   const up = await carrierUpstreamBoundary(o, reposDir, name, sha);
   if (up.usable && up.roots !== '') return up.roots;
   const tip = await carrierTip(o, env, tmp, taskRefName(name), credAdditions);
-  if (tip !== '' && tip !== sha && (await carrierIsAncestor(o, env, tmp, tip, sha))) return tip;
+  if (tip !== '' && tip !== sha && (await carrierIsAncestor(env, tmp, tip, sha))) return tip;
   const base = await carrierBaselineBoundary(o, env, tmp, name, sha);
   if (base !== '') return base;
   return sha;
@@ -860,9 +806,9 @@ async function carrierUpstreamBoundary(o: Opts, reposDir: string, name: string, 
   } catch {
     return { roots: '', usable: false };
   }
-  const refs = await gitT(o, seams.carrierCheckTimeoutMs, env, dir, ...flags, 'for-each-ref', '--format=%(objectname)', 'refs/remotes/origin');
+  const refs = await gitT(seams.carrierCheckTimeoutMs, env, dir, ...flags, 'for-each-ref', '--format=%(objectname)', 'refs/remotes/origin');
   if (refs.err || refs.out.trim() === '') return { roots: '', usable: false };
-  const r = await gitT(o, seams.carrierCheckTimeoutMs, env, dir, ...flags, 'rev-list', '--boundary', headSha, '--not', '--exclude=origin/polyforge/*', '--remotes=origin');
+  const r = await gitT(seams.carrierCheckTimeoutMs, env, dir, ...flags, 'rev-list', '--boundary', headSha, '--not', '--exclude=origin/polyforge/*', '--remotes=origin');
   if (r.err) return { roots: '', usable: false };
   const found: string[] = [];
   for (let line of r.out.split('\n')) {
@@ -877,13 +823,13 @@ async function carrierUpstreamBoundary(o: Opts, reposDir: string, name: string, 
 /** carrierBaselineBoundary answers the recorded per-repo baseline (capsule.json repos) when it is an ancestor of head, or "". */
 async function carrierBaselineBoundary(o: Opts, env: string[], tmp: string, name: string, headSha: string): Promise<string> {
   const baseline = await capsuleRepoBaseline(o.capsuleDir, name);
-  if (baseline === '' || baseline === headSha || !(await carrierIsAncestor(o, env, tmp, baseline, headSha))) return '';
+  if (baseline === '' || baseline === headSha || !(await carrierIsAncestor(env, tmp, baseline, headSha))) return '';
   return baseline;
 }
 
 /** carrierIsAncestor reports whether ancestor is reachable from commit in the temporary repo's borrowed object store. */
-async function carrierIsAncestor(o: Opts, env: string[], tmp: string, ancestor: string, commit: string): Promise<boolean> {
-  const r = await gitT(o, seams.carrierCheckTimeoutMs, env, tmp, ...carrierTmpFlags(tmp), 'merge-base', '--is-ancestor', ancestor, commit);
+async function carrierIsAncestor(env: string[], tmp: string, ancestor: string, commit: string): Promise<boolean> {
+  const r = await gitT(seams.carrierCheckTimeoutMs, env, tmp, ...carrierTmpFlags(tmp), 'merge-base', '--is-ancestor', ancestor, commit);
   return r.err === null;
 }
 
@@ -907,7 +853,7 @@ async function capsuleRepoBaseline(capsuleDir: string, name: string): Promise<st
 
 /** carrierTip reads the hub's current tip of ref with one ls-remote from tmp ("" when the hub holds no such ref or the read fails). */
 async function carrierTip(o: Opts, env: string[], tmp: string, ref: string, credAdditions: readonly string[]): Promise<string> {
-  const r = await gitT(o, seams.carrierPushTimeoutMs, [...env, ...credAdditions], tmp, ...carrierTmpFlags(tmp), ...carrierProtocolFlags(o), 'ls-remote', o.remoteURL, ref);
+  const r = await gitT(seams.carrierPushTimeoutMs, [...env, ...credAdditions], tmp, ...carrierTmpFlags(tmp), ...carrierProtocolFlags(o), 'ls-remote', o.remoteURL, ref);
   if (r.err) return '';
   for (const line of r.out.split('\n')) {
     const f = line.match(/\P{White_Space}+/gu) ?? [];
@@ -918,9 +864,9 @@ async function carrierTip(o: Opts, env: string[], tmp: string, ref: string, cred
 
 /** carrierContainsTip reports whether every entry of the hub tip's tree is present unchanged in head's tree. */
 async function carrierContainsTip(o: Opts, env: string[], tmp: string, tip: string, headSha: string): Promise<boolean> {
-  const tipEntries = await carrierTreeEntries(o, env, tmp, tip);
+  const tipEntries = await carrierTreeEntries(env, tmp, tip);
   if (!tipEntries) return false;
-  const headEntries = await carrierTreeEntries(o, env, tmp, headSha);
+  const headEntries = await carrierTreeEntries(env, tmp, headSha);
   if (!headEntries) return false;
   for (const [p, entry] of tipEntries) {
     if (headEntries.get(p) !== entry) return false;
@@ -929,8 +875,8 @@ async function carrierContainsTip(o: Opts, env: string[], tmp: string, tip: stri
 }
 
 /** carrierTreeEntries answers every non-tree entry of commit's tree as path -> "mode type object", or null when it cannot be read. */
-async function carrierTreeEntries(o: Opts, env: string[], tmp: string, commit: string): Promise<Map<string, string> | null> {
-  const r = await gitT(o, seams.carrierCheckTimeoutMs, env, tmp, ...carrierTmpFlags(tmp), 'ls-tree', '-r', '-z', commit);
+async function carrierTreeEntries(env: string[], tmp: string, commit: string): Promise<Map<string, string> | null> {
+  const r = await gitT(seams.carrierCheckTimeoutMs, env, tmp, ...carrierTmpFlags(tmp), 'ls-tree', '-r', '-z', commit);
   if (r.err) return null;
   const entries = new Map<string, string>();
   for (const rec of r.out.split('\x00')) {
@@ -954,7 +900,7 @@ export async function carrierTempRepo(o: Opts, env: string[], objects: string): 
   } catch (err) {
     return { tmp: '', out: '', err: asError(err) };
   }
-  const r = await gitT(o, seams.carrierCheckTimeoutMs, env, tmp, 'init', '-q', '--bare', '--template=', tmp);
+  const r = await gitT(seams.carrierCheckTimeoutMs, env, tmp, 'init', '-q', '--bare', '--template=', tmp);
   if (r.err) return { tmp, out: r.out, err: r.err };
   if (objects === '') return { tmp, out: '', err: null };
   try {
@@ -992,7 +938,7 @@ function carrierReconcilePush(o: Opts, env: string[], tmp: string, sha: string, 
 /** carrierPushWithOpts is carrierPush with extra push options before the remote and refspec. */
 function carrierPushWithOpts(o: Opts, env: string[], tmp: string, refspec: string, credAdditions: readonly string[], ...opts: string[]): Promise<GitResult> {
   const args = [...carrierTmpFlags(tmp), ...carrierProtocolFlags(o), 'push', '--no-recurse-submodules', ...opts, o.remoteURL, refspec];
-  return gitT(o, seams.carrierPushTimeoutMs, [...env, ...credAdditions], tmp, ...args);
+  return gitT(seams.carrierPushTimeoutMs, [...env, ...credAdditions], tmp, ...args);
 }
 
 /** carrierFailed raises carrier_push_failed for repo — only when the chain push landed, once since the repo's last success. */
@@ -1000,9 +946,8 @@ export function carrierFailed(o: Opts, repo: string, chainOK: boolean, detail: s
   carrierRefFailed(o, repo, taskRefName(repo), chainOK, detail);
 }
 
-/** carrierRefFailed is carrierFailed for any carrier-lane ref (the task carrier or the WIP ref); a cancelled lane raises nothing. */
+/** carrierRefFailed is carrierFailed for any carrier-lane ref (the task carrier or the WIP ref). */
 export function carrierRefFailed(o: Opts, repo: string, ref: string, chainOK: boolean, detail: string): void {
-  if (laneCancelled(o)) return;
   if (!chainOK || !o.eventSink || !first(o.carrierAlerts, ref)) return;
   o.eventSink(EventCarrierPushFailed, { repo, ref, error: eventDetail(detail) });
 }
@@ -1036,15 +981,14 @@ export async function fetchCarrierRef(signal: AbortSignal | null, o: Opts, dir: 
       const env = await hubEnv(o, false, cred.additions);
       // ls-remote --exit-code answers 2 when no ref matches: the
       // language-independent "no carrier yet" signal.
-      const bounded = bound(o, signal);
-      const ls = await seams.gitTimedCtx(bounded, seams.chainRemoteTimeoutMs, env, dir, 'ls-remote', '--exit-code', o.remoteURL, ref);
+      const ls = await seams.gitTimedCtx(signal, seams.chainRemoteTimeoutMs, env, dir, 'ls-remote', '--exit-code', o.remoteURL, ref);
       if (ls.err) {
         if (exitCode(ls.err) === 2) return '';
         throw ls.err;
       }
       // The carrier is rooted at a shallow boundary: --update-shallow lets
       // the fetch record it.
-      const f = await seams.gitTimedCtx(bounded, seams.chainRemoteTimeoutMs, env, dir, 'fetch', '--quiet', '--no-tags', '--update-shallow', o.remoteURL, ref);
+      const f = await seams.gitTimedCtx(signal, seams.chainRemoteTimeoutMs, env, dir, 'fetch', '--quiet', '--no-tags', '--update-shallow', o.remoteURL, ref);
       if (f.err) throw f.err;
       const r = await seams.git(env, dir, 'rev-parse', 'FETCH_HEAD');
       if (r.err) throw r.err;

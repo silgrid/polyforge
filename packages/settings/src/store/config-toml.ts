@@ -33,9 +33,7 @@ export function render(section: Section, value: object | undefined): string {
   const { project, ...fields } = value as Table;
   const lines = [`[${name}]`, ...rows(fields)];
   for (const [id, entry] of Object.entries(project ?? {})) {
-    const { step, ...settings } = entry as Table;
-    lines.push('', `[${name}.project.${key(id)}]`, ...rows(settings));
-    for (const [id, v] of Object.entries(step ?? {})) lines.push(`step.${key(id)} = ${encode(v)}`);
+    lines.push('', `[${name}.project.${key(id)}]`, ...rows(entry));
   }
   return lines.join('\n') + '\n';
 }

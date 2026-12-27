@@ -166,15 +166,6 @@ export type Availability = 'available' | 'unavailable' | 'unknown';
 /** `claude`: whether Claude Code can run, by the harness snapshot read on connecting (`unknown` when that read failed). */
 export type Connection = { key: string; address: string; claude: Availability;
   harnesses?: readonly HarnessInstallation[]; list: SessionList; device?: boolean };
-export type JobRow = {
-  wi: string; slug: string; profile: string; status: string; project?: string; goal?: string; currentStep?: string;
-  /** A submitted ticket before its run: `taking` while the host takes it, `waiting` without a free slot. */
-  submitted?: 'taking' | 'waiting';
-  /** The in-flight dispatch's `<harness>:<model>[:<effort>]`. */
-  model?: string;
-  /** The running step session's context use: counts and a model id only. */
-  context?: ContextUsage;
-};
 /** One card of `GET /api/polyforge/cards`: a ticket, an analysis, or a running task. */
 export type CardRow = {
   key: string; wi?: string; taskId?: string; profile: string; workspace: string; project: string;

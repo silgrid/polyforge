@@ -1,5 +1,5 @@
 // token (plan-arch §3): the per-dispatch token registry. The 7 cases cover
-// mint/resolve/revokeDispatch/revokeWI: the route scope belongs to the
+// mint/resolve/revokeDispatch: the route scope belongs to the
 // station's guard; what stays here is the identity — a malformed, unknown or revoked token resolves to null,
 // never to a face.
 import { test } from 'node:test';
@@ -93,7 +93,7 @@ test('a task token: pftk_ prefix, kind task', { timeout: 5_000 }, () => {
   assert.equal(reg.resolve('Bearer pfst_' + h.slice('Bearer pftk_'.length)), null);
 });
 
-test('revokeDispatch drops every token of a dispatch (the fence moved); revokeWI drops the work item', { timeout: 5_000 }, () => {
+test('revokeDispatch drops every token of a dispatch (the fence moved)', { timeout: 5_000 }, () => {
   const reg = new TokenRegistry();
   const t1 = reg.mint(disp);
   const t1b = reg.mint(disp);
@@ -105,9 +105,7 @@ test('revokeDispatch drops every token of a dispatch (the fence moved); revokeWI
   assert.equal(reg.resolve(bearer(t1b)), null);
   assert.equal(reg.resolve(bearer(t2))?.spawnN, 2);
   assert.equal(reg.revokeDispatch('wi_a', 's1', 1), 0);
-  assert.equal(reg.revokeWI('wi_a'), 2);
-  assert.equal(reg.resolve(bearer(t2)), null);
-  assert.equal(reg.resolve(bearer(t3)), null);
+  assert.equal(reg.resolve(bearer(t3))?.step, 's2');
   assert.equal(reg.resolve(bearer(tOther))?.wi, 'wi_b');
-  assert.equal(reg.size(), 1);
+  assert.equal(reg.size(), 3);
 });

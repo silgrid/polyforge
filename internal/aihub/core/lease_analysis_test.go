@@ -286,8 +286,8 @@ func TestLeaseAnalysisInvisibleToLanding(t *testing.T) {
 	if g.Status != LeaseStatusGranted {
 		t.Fatalf("landing beside an analysis round = %+v, want granted", g)
 	}
-	p, err := m.LandingSnapshot("alpha#1")
-	if err != nil || p.State != api.LeaseNone {
-		t.Fatalf("landing projection = %+v %v, want none", p, err)
+	p, err := m.LandingSnapshots([]string{"alpha#1"})
+	if err != nil || p["alpha#1"].State != api.LeaseNone {
+		t.Fatalf("landing projection = %+v %v, want none", p["alpha#1"], err)
 	}
 }

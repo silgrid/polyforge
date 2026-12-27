@@ -770,12 +770,6 @@ func (m *AdminManager) operatorHasPeer(operatorID, machineID string, staleAfter 
 	return n > 0
 }
 
-// OperatorHasPeer is the server-side multi_machine check (the caller's
-// operator has another machine with a fresh heartbeat, excluding callers).
-func (m *AdminManager) OperatorHasPeer(operatorID, machineID string, staleAfter time.Duration) (bool, error) {
-	return m.operatorHasPeer(operatorID, machineID, staleAfter), nil
-}
-
 // Rekey overwrites a machine's bound public key (admin only at the server
 // face). There is no key-history table: the old key simply stops verifying.
 func (m *AdminManager) Rekey(machineID, publicKey string) error {
@@ -842,11 +836,6 @@ func (m *AdminManager) ResolveHolder(wi string, staleAfter time.Duration) (*api.
 		}
 	}
 	return h, nil
-}
-
-// HolderOfWI is ResolveHolder with the default stale window.
-func (m *AdminManager) HolderOfWI(wi string) (*api.HolderInfo, error) {
-	return m.ResolveHolder(wi, machineStaleDefault)
 }
 
 // MachineRow is one machines read-model row (the admin machines face).

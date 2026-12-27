@@ -690,19 +690,6 @@ type leaseStmt interface {
 	QueryRow(query string, args ...any) *sql.Row
 }
 
-// LandingSnapshot answers one ticket's read-only landing-lock projection.
-// See LandingSnapshots for the batch read.
-func (m *LeaseManager) LandingSnapshot(workItemID string) (*api.LeaseProjection, error) {
-	out, err := m.LandingSnapshots([]string{workItemID})
-	if err != nil {
-		return nil, err
-	}
-	if p := out[workItemID]; p != nil {
-		return p, nil
-	}
-	return &api.LeaseProjection{State: api.LeaseNone}, nil
-}
-
 // LandingSnapshots answers many tickets' read-only projections in one
 // query (a list page never costs one query per row): each
 // ticket's live queue entries, each with its 1-based position among the

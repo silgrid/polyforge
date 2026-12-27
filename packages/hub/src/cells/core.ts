@@ -97,7 +97,7 @@ export interface HubPorts {
    * it does not resolve). A bind writes no pin: the first claim pins the lane on the host that runs it.
    */
   laneExclusive(project: string, lane: string): Promise<boolean>;
-  /** the heartbeat's live jobs: this Cell's GET /status rows projected (engine/live.ts) */
+  /** the heartbeat's live jobs: this Cell's GET /status rows projected */
   liveJobs(): Promise<api.MachineLiveJob[]>;
   /** the heartbeat's live slots: this Cell's job ceiling, held and pending slots, its task limit and running tasks */
   liveSlots(): Promise<api.MachineLiveSlots>;

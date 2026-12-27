@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { redactedDetail } from '@polyforge/kernel';
-import { encodeDocument, marshal } from './gojson.ts';
+import { marshal } from './gojson.ts';
 import type { GoType } from './gotype.ts';
 
 type Data = Record<string, unknown>;
@@ -106,11 +106,6 @@ export function jsonOf(raw: Uint8Array | null | undefined): unknown {
  */
 export function wire<T>(type: GoType<T>, value: T): unknown {
   return JSON.parse(marshal(type, value));
-}
-
-/** A --json document whose parts carry their own encoding (GoTyped), in the pages' JSON shape. */
-export function wireDoc(value: unknown): unknown {
-  return JSON.parse(encodeDocument(value));
 }
 
 // ---- refusals as the routes answer them (U4) ------------------------------------------------------------------

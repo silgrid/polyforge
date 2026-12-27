@@ -15,7 +15,7 @@ import { durationText as formatDuration } from '../../kernel/duration.ts';
 import { taskList, taskShow } from '@polyforge/execution';
 import type { Op, RawJSON } from '@polyforge/execution';
 import { finish, finishRead, printTable } from '../../render/index.ts';
-import { taskCancel, taskListRoute, taskShowRoute } from '../../transport/daemon.ts';
+import { taskCancel, taskListRoute } from '../../transport/daemon.ts';
 import { formatRFC3339, isZeroTime, replyFields, text, timeMs } from '../../shared/response.ts';
 
 /** The GET /task/list answer. */

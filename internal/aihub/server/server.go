@@ -28,7 +28,6 @@ import (
 type Server struct {
 	DB       *core.DB
 	WIs      *core.WIManager
-	Owners   *core.OwnerManager
 	Sessions *core.SessionManager
 	Admin    *core.AdminManager
 	Mems     *memory.Store
@@ -78,7 +77,6 @@ func New(db *core.DB, dataDir string, gitMgr *git.Manager) *Server {
 	s := &Server{
 		DB:           db,
 		WIs:          core.NewWIManager(db),
-		Owners:       core.NewOwnerManager(db),
 		Sessions:     core.NewSessionManager(db),
 		Admin:        core.NewAdminManager(db),
 		Mems:         memory.NewStore(db, dataDir),

@@ -80,24 +80,6 @@ export function canonicalAgentAddress(id: string): AgentLocalAddress {
   return `agent:${id}@localhost`;
 }
 
-export function isLocalAgentAddress(value: unknown): value is AgentLocalAddress {
-  const parsed = parseAgentAddress(value);
-  return parsed?.domain === LocalDomain && !parsed.short;
-}
-
-export function isAgentAddress(value: unknown): value is AgentLocalAddress | AgentHubAddress {
-  return parseAgentAddress(value) !== undefined;
-}
-
-export function isOwnerLocalAddress(value: unknown): value is OwnerLocalAddress {
-  return value === OwnerLocalAddress;
-}
-
-export function isUserHubAddress(value: unknown): value is UserHubAddress {
-  const parsed = parseAddress(value);
-  return parsed?.kind === 'user' && parsed.domain === HubDomain;
-}
-
 /** Whether an id or short prefix matches an agent's canonical UUID, ignoring dashes on the prefix side. */
 export function agentIdMatches(candidate: string, id: string): boolean {
   if (!/^[0-9a-f]{4,36}$/u.test(candidate) || !uuid.test(id)) return false;

@@ -5,7 +5,6 @@ import {
   OwnerLocalAddress,
   agentIdMatches,
   canonicalAgentAddress,
-  isLocalAgentAddress,
   looksLikeCredential,
   parseAddress,
   parseAgentAddress,
@@ -34,9 +33,6 @@ test('addresses parse to canonical forms and short prefixes carry the full id on
     kind: 'user', id: 'owner', domain: 'localhost', canonical: OwnerLocalAddress,
   });
   assert.equal(canonicalAgentAddress(id), `agent:${id}@localhost`);
-  assert.equal(isLocalAgentAddress(`agent:${id}@localhost`), true);
-  assert.equal(isLocalAgentAddress(`agent:${id.slice(0, 8)}@localhost`), false);
-  assert.equal(isLocalAgentAddress(`agent:${id}@aihub`), false);
   assert.equal(agentIdMatches(id.slice(0, 8), id), true);
   assert.equal(agentIdMatches('0faf1899', id), false);
 });

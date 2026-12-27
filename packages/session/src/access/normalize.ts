@@ -6,7 +6,7 @@
 
 import { posix } from 'node:path';
 import { presetIds, presets } from './presets.ts';
-import type { Access, Action, ActionClass, Autonomy, Files, Network, PresetId, StepAccess } from './types.ts';
+import type { Access, Action, ActionClass, Autonomy, Files, Network, PresetId } from './types.ts';
 
 export const autonomies: readonly Autonomy[] = Object.freeze(['full', 'edits', 'ask']);
 export const fileScopes: readonly Files[] = Object.freeze(['any', 'workspace', 'read-only']);
@@ -15,8 +15,6 @@ export const actionClasses: readonly ActionClass[] = Object.freeze(['push', 'des
 
 /** The keys of a whole point, in their canonical order. */
 export const accessKeys: readonly (keyof Access)[] = Object.freeze(['autonomy', 'files', 'network', 'confirm', 'deny']);
-/** The keys a step may declare. */
-export const stepAccessKeys: readonly (keyof StepAccess)[] = Object.freeze(['files', 'network', 'deny']);
 
 export type AccessErrorCode = 'not-object' | 'unknown-key' | 'bad-value';
 

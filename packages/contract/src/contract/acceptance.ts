@@ -1,8 +1,8 @@
 // acceptance.ts — the one definition of a work item's acceptance section
 // and whether a lane requires one (port of
 // internal/common/workflow/acceptance.go): its
-// heading, its criteria (with the step each names as its carrier, the
-// `<criterion> — carried by <step id>` form) and its text.
+// heading and its criteria (with the step each names as its carrier, the
+// `<criterion> — carried by <step id>` form).
 //
 // The Go regexps are RE2: `\s` is [\t\n\f\r ], `\b` an ASCII word boundary
 // (a JS regexp without the u flag), `(?i)` folds case — spelled out here as
@@ -103,23 +103,6 @@ function acceptanceList(doc: string, whole: boolean): { items: AcceptanceCriteri
     (items ??= []).push({ id, text, carrier: '' });
   }
   return { items, found };
-}
-
-/** AcceptanceSection: the text of doc's first acceptance section (found false when none). */
-export function acceptanceSection(doc: string): { text: string; found: boolean } {
-  let b = '';
-  let found = false;
-  for (const line of doc.split('\n')) {
-    const t = trimSpace(line);
-    if (!found) {
-      found = isAcceptanceHeading(t);
-      continue;
-    }
-    if (t.startsWith('# ') || t.startsWith('## ')) break;
-    b += trimRightASCII(line, ' \t\r') + '\n';
-  }
-  if (!found) return { text: '', found: false };
-  return { text: trimSpace(b), found: true };
 }
 
 /** HasAcceptance: whether content's acceptance section lists at least one criterion. */

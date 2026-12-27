@@ -1,4 +1,4 @@
-import { createContext, useContext, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { errorText } from '@polyforge/contract';
@@ -21,7 +21,7 @@ import type { SettingsTarget } from './types.ts';
  *
  * Buttons (inventory §3.2):
  * 1. At most one primary a screen, for the one step this page is for; closing 设置 is ×/Esc, never a primary.
- * 2. A destructive action's entry is a small secondary button (or in a row's 「⋯」), in the DangerZone or at its block's
+ * 2. A destructive action's entry is a small secondary button (or in a row's 「⋯」), at its block's
  *    end on a line of its own, never beside an everyday button; red is only the confirm dialog's confirm key. Every
  *    删除 / 移除 asks first; a switch or a check applies at once.
  * 3. A button sits by what it acts on: a row's at the row's right, a section's at its head's right, a page's at the
@@ -176,33 +176,6 @@ export function ScopeTag({ scope }: { scope: SettingsScope }) {
   return <small className="pf-settings-scope-tag">{settingsScopeText(scope)}</small>;
 }
 
-const samePlace = (scope: SettingsScope, page: SettingsScope | undefined) => page !== undefined && settingsScopeText(scope) === settingsScopeText(page);
-
-/** A section's head without a section around it; prefer Section. */
-export function SectionHead({ title, scope, actions, id }: { title: string; scope?: SettingsScope; actions?: ReactNode; id?: string }) {
-  const page = useContext(pageScope);
-  return <div className="pf-settings-section-head">
-    <h3 id={id}>{title}</h3>{scope && !samePlace(scope, page) && <ScopeTag scope={scope} />}
-    {actions && <div className="pf-settings-actions">{actions}</div>}
-  </div>;
-}
-
-/**
- * A titled part of a page: its title (15/600, with a rule and 24px above unless it opens the page), where it writes
- * (`scope`), and its own actions at the head's right (「刷新」 reads this section again). `id` names it for
- * openSettings(page, { section }): the dialog scrolls it into view once it shows.
- */
-export function Section({ title, scope, actions, id, className, children }: {
-  title: string; scope?: SettingsScope; actions?: ReactNode; id?: string; className?: string; children: ReactNode;
-}) {
-  const titleId = useId();
-  return <section className={className ? `pf-settings-group ${className}` : 'pf-settings-group'} aria-labelledby={titleId}
-    data-settings-section={id}>
-    <SectionHead id={titleId} title={title} scope={scope} actions={actions} />
-    {children}
-  </section>;
-}
-
 /**
  * A read's state, the one way every page shows it (CU5): 「正在读取…」 while it runs; a failure in one sentence, the
  * host's words under 「详情」, and 「重试」 when it can be read again. Nothing once read.
@@ -237,14 +210,6 @@ export function PageNotices({ notices }: { notices: readonly (PageNotice | false
     {rest.length > 0 && (open ? rest.map(notice) : <button type="button" className="pf-settings-more" onClick={() => setOpen(true)}>
       另有 {rest.length} 条</button>)}
   </div>;
-}
-
-/**
- * 「危险操作」 at a page's end: each row a small secondary button with one line on what it loses. The confirm dialog
- * (ui ConfirmDialog with `danger`) carries the red key, at most 3 points of ≤25 字.
- */
-export function DangerZone({ children, title = '危险操作' }: { children: ReactNode; title?: string }) {
-  return <Section title={title} className="pf-settings-danger-zone">{children}</Section>;
 }
 
 /** What a download has so far: bytes received, and the whole when the server said it. */

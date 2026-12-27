@@ -4,7 +4,7 @@
 import { candidateName, candidateText } from '@polyforge/ui/kit/state';
 import { relativeTime as formattedRelativeTime } from '../kit/session-time.ts';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
-import { cardGroups, cardStatuses, sessionLane, terminalWorkItemStatuses, workItemDisplayStatuses, workItemStatuses } from '@polyforge/contract';
+import { sessionLane, terminalWorkItemStatuses, workItemDisplayStatuses, workItemStatuses } from '@polyforge/contract';
 import './labels.css';
 
 // Lane step ids are project-neutral; an id without a label shows as is.
@@ -27,11 +27,6 @@ const statuses = new Map<string, string>([
   ['failed_gate', '门禁失败'], ['skipped', '已跳过'], ['cancelled', '已取消'],
   ['capped', '已达上限'], ['interrupted', '已中断'],
 ]);
-/** The card group label of a display status; undefined for a work-item-only status. */
-export const statusGroupLabel = (status: string) => {
-  const group = cardStatuses.find(s => s.value === status)?.group;
-  return group ? cardGroups.find(g => g.value === group)?.label : undefined;
-};
 export const statusLabel = (status: string) => statuses.get(status) ?? (status || '未知');
 /** A work item that has ended: it runs no more. */
 export const endedStatus = (status: string) => terminalWorkItemStatuses.includes(status) || ['completed', 'cancelled'].includes(status);

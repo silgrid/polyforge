@@ -111,16 +111,14 @@ test('the copy names hosts only through TERM and never says 工作站, 客户端
   assert.equal(fail.httpsOnly, '这个地址是 HTTPS，请改用 https://');
   assert.deepEqual(dialog.tabs, { ssh: '通过 SSH', existing: '连接已有主机' });
   assert.equal(manual.certRetry, '信任证书并连接');
-  assert.equal(manual.pendingInspect, '正在读取证书…');
   assert.equal(ssh.authKey, 'SSH 公钥（本应用）');
   assert.equal(ssh.publicKey, 'SSH 公钥（本应用）');
   assert.equal(ssh.copyKey, '复制 SSH 公钥（本应用）');
   assert.equal(ssh.regenerated, 'SSH 公钥（本应用）已重新生成，需要重新加到服务器。');
-  assert.equal(ssh.hostKeyPathHint, '服务器上的主机密钥在 /var/lib/polyforge/station/host/host-key（root 安装，用 sudo cat 查看）或 ~/.local/state/polyforge/station/host/host-key（普通账户）。');
   assert.equal(ssh.fail['password-not-allowed'], '服务器禁止密码登录：先以 root 运行追加命令，再用 SSH 公钥（本应用）。');
   assert.equal(settings.link, '地址与主机密钥');
   for (const text of [dialog.key, err.key, err.keyChars, dialog.testOk, fail.keyRejected('x'), manual.certRetry,
-    ssh.authKey, ssh.publicKey, ssh.regenerated, ssh.copyKey, ssh.keyNotOnServer, ssh.passwordRejected, ssh.hostKeyPathHint,
+    ssh.authKey, ssh.publicKey, ssh.regenerated, ssh.copyKey, ssh.keyNotOnServer, ssh.passwordRejected,
     ssh.fail['password-not-allowed'], settings.link, settings.removeBody[0], settings.signOutHelp, settings.signOutBody]) assert.doesNotMatch(text, /应用公钥|主机密码/);
   assert.equal(wizard.clientUpdate('0.3.0-rc.6', true), '请用开发版重新构建应用（需要 0.3.0-rc.6 或更新版本）。');
   assert.equal(wizard.clientUpdate('0.3.0-rc.6', false), '请先更新应用（需要 0.3.0-rc.6 或更新版本）。');

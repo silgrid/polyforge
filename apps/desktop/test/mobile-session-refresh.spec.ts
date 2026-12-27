@@ -304,8 +304,7 @@ test('刷新页面 asks before it loses an unsent message: 取消 keeps it, 仍�
   await expect(ask).toHaveCount(0);
 });
 
-for (const app of [false, true]) test(app ? '刷新页面 asks once in the phone app, whose own reload never asks @phone-390-only'
-  : '刷新页面 asks once: the browser adds no question of its own @phone-390-only', async ({ page, request }) => {
+for (const app of [false, true]) test(`刷新页面 asks once${app ? ' in the phone app, whose own reload never asks' : ': the browser adds no question of its own'} @phone-390-only`, async ({ page, request }) => {
   if (app) await page.addInitScript(() => {
     Object.defineProperty(window, 'polyforgeClient', { configurable: true, value: Object.freeze({
       platform: 'android', version: '0.1.0-test', onBack: () => () => undefined,

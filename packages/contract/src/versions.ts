@@ -84,33 +84,10 @@ export function clientMinVersion(version: string): string {
   return parsed && parsed.dev !== null ? parsed.base : version;
 }
 
-const sign = (value: number): -1 | 0 | 1 => value < 0 ? -1 : value > 0 ? 1 : 0;
-
-/**
- * The order of two host package versions. Ordinary releases follow the release order; development versions order by
- * their base release, then date and sequence number, and release-order.mjs is used when it recognizes them.
- */
+/** The order of two host package versions, ordinary releases and development versions alike: the release order. */
 export function compareHostVersions(left: string, right: string): -1 | 0 | 1 {
-  const a = parseHostVersion(left), b = parseHostVersion(right);
-  if (!a || !b) throw new TypeError('Expected two host package versions');
-  if (a.dev === null && b.dev === null) return sign(compareReleaseVersions(a.base, b.base));
-  const leftParsed = parseReleasePayloadVersion(left), rightParsed = parseReleasePayloadVersion(right);
-  const kindOf = (parsed: { kind: string }) => parsed.kind;
-  if (leftParsed && rightParsed && (kindOf(leftParsed) === 'dev' || kindOf(rightParsed) === 'dev')) {
-    return sign(compareReleaseVersions(left, right));
-  }
-  if (a.dev !== null && b.dev !== null) {
-    const base = sign(compareReleaseVersions(a.base, b.base));
-    if (base) return base;
-    const [aDate, aNumber] = a.dev.split('.');
-    const [bDate, bNumber] = b.dev.split('.');
-    if (aDate !== bDate) return aDate! < bDate! ? -1 : 1;
-    return sign(Number(aNumber) - Number(bNumber));
-  }
-  const core = (version: string) => /^(\d+)\.(\d+)\.(\d+)/.exec(version)!.slice(1).map(Number);
-  const leftCore = core(a.base), rightCore = core(b.base);
-  for (let i = 0; i < 3; i++) if (leftCore[i] !== rightCore[i]) return leftCore[i]! < rightCore[i]! ? -1 : 1;
-  return a.dev !== null ? -1 : 1;
+  if (!parseHostVersion(left) || !parseHostVersion(right)) throw new TypeError('Expected two host package versions');
+  return compareReleaseVersions(left, right);
 }
 
 /**

@@ -6,6 +6,5 @@ export * from './starts.ts';
 export * from './completion.ts';
 export * from './revalidate.ts';
 export * from './watch.ts';
-export * from './live.ts';
 export * from './routes.ts';
 export * from './owner-answers.ts';

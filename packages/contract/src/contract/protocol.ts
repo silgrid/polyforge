@@ -64,33 +64,8 @@ export const Decision: GoType<Decision> = go.struct("protocol.Decision", () => [
   go.field("replied_at", go.string, 'omitempty'),
 ]);
 
-/** protocol.DecisionDismiss */
-export interface DecisionDismiss {
-  ids?: number[] | null; // IDs []int64
-  all?: boolean; // All bool
-}
-export const DecisionDismiss: GoType<DecisionDismiss> = go.struct("protocol.DecisionDismiss", () => [
-  go.field("ids", go.slice(go.int), 'omitempty'),
-  go.field("all", go.bool, 'omitempty'),
-]);
 
-/** protocol.DecisionDismissAnswer */
-export interface DecisionDismissAnswer {
-  dismissed: number; // Dismissed int
-}
-export const DecisionDismissAnswer: GoType<DecisionDismissAnswer> = go.struct("protocol.DecisionDismissAnswer", () => [
-  go.field("dismissed", go.int),
-]);
 
-/** protocol.DecisionFeed */
-export interface DecisionFeed {
-  decisions: Decision[] | null; // Decisions []protocol.Decision
-  attention: number; // Attention int
-}
-export const DecisionFeed: GoType<DecisionFeed> = go.struct("protocol.DecisionFeed", () => [
-  go.field("decisions", go.slice(Decision)),
-  go.field("attention", go.int),
-]);
 
 /** protocol.EventEntry */
 export interface EventEntry {
@@ -108,23 +83,6 @@ export const EventEntry: GoType<EventEntry> = go.struct("protocol.EventEntry", (
   go.field("seq", go.int, 'omitempty'),
 ]);
 
-/** protocol.OBMsg */
-export interface OBMsg {
-  kind: string; // Kind protocol.OBMsgKind
-  spawn_n: number; // SpawnN int
-  work_item: string; // WorkItem string
-  reason: string; // Reason string
-  detail?: string; // Detail string
-  session_fp?: string; // SessionFP string
-}
-export const OBMsg: GoType<OBMsg> = go.struct("protocol.OBMsg", () => [
-  go.field("kind", go.string),
-  go.field("spawn_n", go.int),
-  go.field("work_item", go.string),
-  go.field("reason", go.string),
-  go.field("detail", go.string, 'omitempty'),
-  go.field("session_fp", go.string, 'omitempty'),
-]);
 
 /** protocol.Origin */
 export interface Origin {
@@ -310,27 +268,6 @@ export const ParamsView: GoType<ParamsView> = go.struct("protocol.ParamsView", (
   go.field("steps", go.slice(ParamsStepView)),
 ]);
 
-/** protocol.RTMsg */
-export interface RTMsg {
-  kind: string; // Kind protocol.RTMsgKind
-  spawn_n: number; // SpawnN int
-  work_item: string; // WorkItem string
-  agent_pid?: number; // AgentPID int
-  reason?: string; // Reason string
-  detail?: string; // Detail string
-  unconfirmed?: boolean; // Unconfirmed bool
-  session_id?: string; // SessionID string
-}
-export const RTMsg: GoType<RTMsg> = go.struct("protocol.RTMsg", () => [
-  go.field("kind", go.string),
-  go.field("spawn_n", go.int),
-  go.field("work_item", go.string),
-  go.field("agent_pid", go.int, 'omitempty'),
-  go.field("reason", go.string, 'omitempty'),
-  go.field("detail", go.string, 'omitempty'),
-  go.field("unconfirmed", go.bool, 'omitempty'),
-  go.field("session_id", go.string, 'omitempty'),
-]);
 
 /** protocol.TranscriptAnswer */
 export interface TranscriptAnswer {

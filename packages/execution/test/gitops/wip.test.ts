@@ -20,10 +20,9 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { DirRepos } from '../../src/gitops/layout.ts';
-import { CarrierAlerts, pushTaskWIP, type Opts } from '../../src/gitops/index.ts';
-import { EventCarrierPushFailed, lock, taskRefName } from '../../src/gitops/gitops.ts';
+import { pushTaskWIP, type Opts } from '../../src/gitops/index.ts';
+import { EventCarrierPushFailed, taskRefName } from '../../src/gitops/gitops.ts';
 import { EventTaskWIPSkipped, effectiveInfoFile, taskWIPRefName } from '../../src/gitops/wip.ts';
 import { seams } from '../../src/gitops/seams.ts';
 
@@ -386,30 +385,6 @@ test('TestPushTaskWIPSkipsAMergeInProgress', { timeout: 60_000 }, async (t) => {
   }
 });
 
-// N2: an expired Deadline cuts every lane call: nothing is pushed.
-test('TestPushTaskWIPHonoursDeadline', { timeout: 60_000 }, async (t) => {
-  const { o, repo } = await wipEnv(t, 'wi_wip9');
-  const events = captureEvents(o);
-  writeT(path.join(repo, 'new.txt'), 'x\n');
-  // context.WithDeadline(now - 1s): already ended, for its deadline
-  o.signal = AbortSignal.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
-  const start = Date.now();
-  await pushTaskWIP(o, true, true);
-  assert.ok(!bareRefSHA(o.remoteURL, taskWIPRefName('demo-src')).ok, 'a WIP was pushed past the deadline');
-  const el = Date.now() - start;
-  assert.ok(el <= 30_000, `the lane ran ${el}ms past an expired deadline`);
-  // the alerts say why: the deadline, not a misleading layout refusal
-  let n = 0;
-  for (const e of events()) {
-    if (e.kind !== EventCarrierPushFailed) continue;
-    n++;
-    if (!(e.body.error as string).includes('deadline exceeded')) {
-      assert.fail(`carrier_push_failed after the deadline = ${JSON.stringify(e)}, want it to name the deadline`);
-    }
-  }
-  assert.ok(n > 0, 'no carrier_push_failed for the lost snapshot');
-});
-
 // S-A: a file git cannot read (root-owned build output, mode 000) is left
 // out and reported; the rest of the work is still saved. Root reads any
 // file regardless of mode, so the test needs a non-root euid.
@@ -456,69 +431,13 @@ test('TestPushTaskWIPInfoAttributesAndIgnoredEmbedded', { timeout: 60_000 }, asy
   assert.ok(!sk.includes('build'), `an embedded repo under an ignored dir was reported: ${JSON.stringify(sk)}`);
 });
 
-// A cancelled WIP lane (the driver or job context ending mid-push) kills
-// its hung git call's process group and releases the per-WI lock at once,
-// so the work item's next close does not wait out the lane's deadline; it
-// raises no carrier_push_failed and keeps the once-per-ref alert.
-test('TestPushTaskWIPStopsPromptlyOnCancel', { timeout: 120_000 }, async (t) => {
-  const { o, repo } = await wipEnv(t, 'wi_wip_cancel');
-  const events = captureEvents(o);
-  const alerts = new CarrierAlerts();
-  o.carrierAlerts = alerts;
-  writeT(path.join(repo, 'new.txt'), 'x\n');
-  const marker = path.join(tempDir(t), 'push-entered');
-  fs.mkdirSync(path.join(o.remoteURL, 'hooks'), { recursive: true, mode: 0o755 });
-  fs.writeFileSync(path.join(o.remoteURL, 'hooks', 'pre-receive'), "#!/bin/sh\ntouch '" + marker + "'\nsleep 120\n", { mode: 0o755 });
-  // context.WithTimeout(5m) + cancel()
-  const ac = new AbortController();
-  o.signal = AbortSignal.any([ac.signal, AbortSignal.timeout(5 * 60_000)]);
-  t.after(() => ac.abort());
-  let finished = false;
-  const done = pushTaskWIP(o, true, true).then(() => {
-    finished = true;
-  });
-  const deadline = Date.now() + 30_000;
-  for (;;) {
-    if (fs.existsSync(marker)) break;
-    if (Date.now() > deadline) {
-      ac.abort();
-      await done;
-      assert.fail("the lane's push never reached the hub");
-    }
-    await sleep(10);
-  }
-  ac.abort();
-  const start = Date.now();
-  await Promise.race([done, sleep(10_000, undefined, { ref: false })]);
-  assert.ok(finished, 'the cancelled lane did not return');
-  let release: (() => void) | null = null;
-  await Promise.race([
-    lock(o.workItemID).then((r) => {
-      release = r;
-    }),
-    sleep(5_000, undefined, { ref: false }),
-  ]);
-  if (release === null) assert.fail('the per-WI lock is still held after the cancelled lane returned');
-  (release as () => void)();
-  const el = Date.now() - start;
-  assert.ok(el <= 2_000, `the cancelled lane released the lock after ${el}ms, want about at once`);
-  // a cancellation is not a failure: no carrier_push_failed, and the
-  // once-per-ref alert stays for a real failure
-  for (const e of events()) {
-    if (e.kind === EventCarrierPushFailed) assert.fail(`a cancelled lane raised ${JSON.stringify(e)}`);
-  }
-  for (const ref of [taskRefName('demo-src'), taskWIPRefName('demo-src')]) {
-    assert.ok(alerts.first(ref), `the cancelled lane consumed the alert for ${ref}`);
-  }
-});
-
 // B4: the task repo's config is read without includes — an include.path
 // naming another file that sets core.excludesFile is not followed, while
 // a key set in the repo config itself still wins. A pin, not a repro:
 // `git config --file` already defaults to --no-includes, so this holds
 // on the code the audit read too.
 test('TestEffectiveInfoFileIgnoresRepoIncludes', { timeout: 60_000 }, async (t) => {
-  const { o, repo } = await wipEnv(t, 'wi_wip_inc');
+  const { repo } = await wipEnv(t, 'wi_wip_inc');
   const xdg = tempDir(t);
   setEnv(t, 'XDG_CONFIG_HOME', xdg);
   const gc = path.join(tempDir(t), 'gitconfig');
@@ -527,9 +446,9 @@ test('TestEffectiveInfoFileIgnoresRepoIncludes', { timeout: 60_000 }, async (t) 
   const included = path.join(tempDir(t), 'included.cfg');
   writeT(included, '[core]\n\texcludesFile = /from/the/included/file\n');
   mustRun('git', '-C', repo, 'config', 'include.path', included);
-  let got = await effectiveInfoFile(o, repo, tempDir(t), 'core.excludesFile', 'ignore');
+  let got = await effectiveInfoFile(repo, tempDir(t), 'core.excludesFile', 'ignore');
   assert.equal(got, path.join(xdg, 'git', 'ignore'), `effective excludes file = ${JSON.stringify(got)}, want the XDG default (the include must not be followed)`);
   mustRun('git', '-C', repo, 'config', 'core.excludesFile', '/set/directly');
-  got = await effectiveInfoFile(o, repo, tempDir(t), 'core.excludesFile', 'ignore');
+  got = await effectiveInfoFile(repo, tempDir(t), 'core.excludesFile', 'ignore');
   assert.equal(got, '/set/directly', `effective excludes file = ${JSON.stringify(got)}, want the repo config's own value`);
 });

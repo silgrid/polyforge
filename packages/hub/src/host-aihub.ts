@@ -1,4 +1,4 @@
-import type { AihubState, DefaultHubIdentity } from '@polyforge/contract';
+import type { DefaultHubIdentity } from '@polyforge/contract';
 import type { ConfigFile } from '@polyforge/settings';
 
 // The host's built-in AIHub as the station sees it: [hub.default] (a native hostop writes the loopback server it
@@ -6,8 +6,8 @@ import type { ConfigFile } from '@polyforge/settings';
 // projects.ts and workspaces.ts: `builtin` when the default Cell names the built-in address and has a key,
 // `placeholder` when it names the built-in address and has no key, `foreign` when it names another address.
 
-/** The default Cell as projects.ts and workspaces.ts see it: its identity and, for the built-in AIHub, its state. */
-export type DefaultHub = { identity?: DefaultHubIdentity; state: AihubState | 'unknown' | 'unsupported' };
+/** The default Cell as projects.ts and workspaces.ts see it. */
+export type DefaultHub = { identity?: DefaultHubIdentity };
 
 const cacheMs = 1_000;
 
@@ -49,7 +49,7 @@ export function defaultHubIdentity({ apiKey, server }: { apiKey?: boolean; serve
 
 /**
  * The default Cell for the project and workspace routes: its identity from pf, shared for a second. The station runs
- * no built-in AIHub of its own, so its state is never known here (`unsupported`).
+ * no built-in AIHub of its own, so it never knows that one's state.
  */
 export function createHostAihub({ file }: { file: ConfigFile }) {
   let identityRead: { at: number; value: Promise<DefaultHubIdentity | undefined> } | undefined;
@@ -63,7 +63,7 @@ export function createHostAihub({ file }: { file: ConfigFile }) {
 
   async function defaultHub(): Promise<DefaultHub> {
     const found = await identity();
-    return { ...(found ? { identity: found } : {}), state: 'unsupported' };
+    return found ? { identity: found } : {};
   }
 
   return { defaultHub };

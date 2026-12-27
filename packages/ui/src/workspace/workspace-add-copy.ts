@@ -66,7 +66,6 @@ export const folderDeleteFailed = (state: FolderDeleteState): FolderDeleteState 
 export const folderDeleteSucceeded = (): undefined => undefined;
 
 export const folderBaseName = (path: string) => path === '/' ? '/' : path.slice(path.lastIndexOf('/') + 1);
-export const parentDirectory = (path: string) => path.slice(0, Math.max(path.lastIndexOf('/'), 0)) || '/';
 export function breadcrumbs(path: string): { name: string; path: string }[] {
   if (!path) return [];
   const crumbs = [{ name: '/', path: '/' }]; let at = '';

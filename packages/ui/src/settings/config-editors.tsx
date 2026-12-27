@@ -1,6 +1,5 @@
-import { useState } from 'react';
 import type { HostConfig, HubSection, Patch, Snapshot, Version } from '@polyforge/settings';
-import { InlineField, InlineSecret } from '../kit/settings/inline.tsx';
+import { InlineField } from '../kit/settings/inline.tsx';
 import { SettingRow } from '../kit/settings/layout.tsx';
 import { lines, number } from '../kit/settings/field.tsx';
 
@@ -42,42 +41,13 @@ export function HostEditor({ snapshot, update, extraOnly }: {
   </section>;
 }
 
-export function HubEditor({ snapshot, update, setServer, rotateKey, heartbeatOnly }: {
-  heartbeatOnly?: boolean;
+export function HubEditor({ snapshot, update }: {
   snapshot: Snapshot<HubSection | undefined>;
-  update?: Edit<Pick<HubSection, 'max_jobs' | 'heartbeat_every'>>;
-  setServer?: (server: string, version: Version) => Promise<unknown>;
-  rotateKey?: (key: string, version: Version) => Promise<unknown>;
+  update?: Edit<Pick<HubSection, 'heartbeat_every'>>;
 }) {
-  const [editing, setEditing] = useState(false);
   const { value, cas } = snapshot;
   if (!value) return null;
   return <section key={cas} aria-label="AIHub 配置">
-    {!heartbeatOnly && <>
-    {editing ? <>
-      <SettingRow label="AIHub 地址">
-        <InlineField label="AIHub 地址" layout="bare" autoFocus value={value.server} onSave={setServer && (async s => {
-          await setServer(s.trim(), { cas });
-          setEditing(false);
-        })} />
-        <button type="button" onClick={() => setEditing(false)}>取消</button>
-      </SettingRow>
-    </> : <SettingRow label="AIHub 地址">
-      <code>{value.server}</code>
-      <button type="button" disabled={!setServer} onClick={() => setEditing(true)}>修改</button>
-    </SettingRow>}
-    <SettingRow label="机器 ID"><code>{value.machine_id ?? '未知'}</code></SettingRow>
-    <SettingRow label="AIHub 密钥">
-      <InlineSecret label="AIHub 密钥" layout="bare" configured={false} placeholder="输入新密钥" trim={false} onSave={rotateKey && (async s => {
-        if (!s || /\s/.test(s)) throw new Error('请输入新的 AIHub 密钥。');
-        await rotateKey(s, { cas });
-      })} />
-    </SettingRow>
-    <SettingRow label="并发上限">
-      <InlineField label="并发上限" layout="bare" inputMode="numeric" value={String(value.max_jobs ?? '')} placeholder="沿用主机上限"
-        onSave={update && (async s => { await update({ max_jobs: number(s) }, { cas }); })} />
-    </SettingRow>
-    </>}
     <SettingRow label="心跳间隔">
       <InlineField label="心跳间隔" layout="bare" value={value.heartbeat_every ?? ''}
         onSave={update && (async s => { await update({ heartbeat_every: s.trim() || null }, { cas }); })} />

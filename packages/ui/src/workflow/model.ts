@@ -1,5 +1,4 @@
 import { errorText, HttpError, type LaneEntry, type LaneFiles, type LaneHeader, type LaneStep } from '@polyforge/contract';
-export const RUNS: readonly LaneStep['run'][] = ['session', 'tool:sync', 'tool:publish', 'tool:merge'];
 export function versionText(value: string | undefined) {
   if (!value) return '版本未知'; return /^\d+$/.test(value) ? `v${value}` : value;
 }
