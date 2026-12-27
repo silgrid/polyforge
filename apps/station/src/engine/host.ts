@@ -74,7 +74,8 @@ export interface EngineHost {
   readonly dataDir: string;
   /**
    * Go Host.Run up to its serving point: the data-dir lock, every Cell started (default first — its failure rejects
-   * with EngineRefusal; a named Cell's isolates it), the socket bound (E0 listenStation). Call once.
+   * with EngineRefusal; a named Cell's isolates it), the socket bound (E0 listenStation), then every Cell's
+   * reconcile(), which wakes its butlers. Call once.
    */
   start(): Promise<void>;
   /** Settles with the run's exit code (ENGINE_EXIT) once the run ended: a shutdown, the default Cell stopping, a dead socket. */
