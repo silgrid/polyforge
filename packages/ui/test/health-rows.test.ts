@@ -200,7 +200,7 @@ test('the repositories without checks of their own are counted in a row that nee
     ...(names.length ? { items: names.map(name => ({ name, status: 'pass' as const })) } : {}) }] } });
   const rows = checked('go', 'node', 'py', 'py-old', 'rs');
   assert.deepEqual([rows[0]!.title, rows[0]!.group, rows[0]!.status, rows[0]!.summary, rows[0]!.detail], ['项目的检查', 'workspace', 'pass',
-    '有 5 个仓库没写自己的检查，工单只跑默认的几条，名字见原文。在会话里说「接入这个项目」就能写好。', 'see: go, node, py, py-old, rs']);
+    '有 5 个仓库没写自己的检查：go、node、py、py-old、rs。工单只跑默认的几条。在会话里说「接入这个项目」就能写好。', 'see: go, node, py, py-old, rs']);
   assert.equal(rows.some(needsCare), false);
   assert.equal(checked()[0]!.summary, '正常');
 });
