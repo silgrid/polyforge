@@ -488,6 +488,9 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
       render();
       // An operation left running across an app restart (its process gone after power loss or still alive after
       // the app crashed): follow it under its recorded id, through the same poll loop and notification as a new one.
+      // A click (resume, install...) during the channel read above may already be following or preparing it: then
+      // this is not a second follower. No await may separate this check from runOperation, which sets operating.
+      if (operating || preparing) return;
       const record = localRecord();
       if (!record) return;
       const kind = record.kind as LocalOpView['kind'];
