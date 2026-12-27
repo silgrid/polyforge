@@ -90,7 +90,7 @@ export async function checkComposer(page: Page, budget: { box: number; total: nu
   // The box holds only the textarea and 发送.
   expect(await inBox.locator('button:visible, textarea:visible, select:visible').count()).toBe(2);
 
-  // Above it the place, the state and 总结.
+  // Above it the place, the state (for a screen reader) and 总结.
   const meta = page.locator('.session-meta');
   await expect(meta.locator('.session-location')).toBeVisible();
   await expect(meta.locator('.session-state')).toHaveText('空闲');

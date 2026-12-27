@@ -1,8 +1,8 @@
 // carries: packages/host/src/feedback.ts
 // /api/feedback/{preview,issue}, the page's 反馈 over the station's in-process pf feedback: a work item's draft
-// through its Cell (the page's error card and step come along), a session's chat only when ticked, a reviewed draft
-// answered as a prefilled GitHub issue link with kept items only and nothing written under the data dir, a secret
-// refused; a work item outside the scope and malformed bodies refused.
+// through its Cell (the page's error card and step come along), a reviewed draft answered as a prefilled GitHub issue
+// link with kept items only and nothing written under the data dir, a secret refused; a work item outside the scope and
+// malformed bodies refused, the removed chatText field among them.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -47,13 +47,8 @@ test('a work item\'s draft comes through its Cell with the card\'s error first; 
   assert.equal(draft.items.some((item: { id: string }) => item.id === 'chat' || item.id === 'code'), false);
 });
 
-test('a session\'s conversation is carried only when ticked; without a reachable Cell the draft still has the system', T, async t => {
+test('without a reachable Cell the draft still has the system', T, async t => {
   const { s, served } = await fixture(t);
-  const plain = await post(served, '/api/feedback/preview', { workspace: ws, chatText: 'user: hi' });
-  assert.equal(plain.status, 200, JSON.stringify(plain.body));
-  assert.deepEqual(plain.body.draft.items.map((item: { id: string }) => item.id), ['system']);
-  const ticked = await post(served, '/api/feedback/preview', { workspace: ws, chatText: 'user: hi', include: ['chat'] });
-  assert.deepEqual(ticked.body.draft.items.map((item: { id: string; content: string }) => [item.id, item.content]), [['system', ticked.body.draft.items[0].content], ['chat', 'user: hi']]);
   s.down('stopped');
   const offline = await post(served, '/api/feedback/preview', {});
   assert.equal(offline.status, 200, JSON.stringify(offline.body));
@@ -91,6 +86,7 @@ test('a work item outside the scope and unknown fields are refused; only the two
   assert.equal((await post(served, '/api/feedback/preview', { wi: 'team#7' })).status, 400);
   assert.equal((await post(served, '/api/feedback/preview', { include: ['mail'] })).status, 400);
   assert.equal((await post(served, '/api/feedback/preview', { secretPath: '/etc' })).status, 400);
+  assert.equal((await post(served, '/api/feedback/preview', { workspace: ws, chatText: 'user: hi' })).status, 400);
   assert.equal((await post(served, '/api/feedback/issue', { draft: { summary: 'x' }, screenshot: 'aGk=' })).status, 400);
   assert.equal((await served.raw('/api/feedback/issue')).status, 405);
   assert.equal((await post(served, '/api/feedback/send', { draft: { summary: 'x' } })).status, 404);
