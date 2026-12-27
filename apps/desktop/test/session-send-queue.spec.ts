@@ -416,8 +416,12 @@ for (const [button, text, how] of [['发送', '断网时发的消息', 'prompt']
     await page.waitForTimeout(3_000);
     expect(reads).toBeLessThan(10);
     await expect(row(page, text)).toHaveAttribute('data-state', 'held');
+    // The network's return is told a second time while the send still reads the status: the watch is replaced under it.
+    await page.route(/\/api\/agent\/seed-claude\/lease$/, async route => { await page.waitForTimeout(500); await route.fallback(); });
     await context.setOffline(false);
-    await expect.poll(arrived, { timeout: 10_000 }).toBe(2);
+    await page.waitForTimeout(150);
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect.poll(arrived, { timeout: 15_000 }).toBe(2);
     await page.waitForTimeout(3_000);
     expect(await arrived()).toBe(2);
     await expect(copies(page, text).or(row(page, text))).toHaveCount(1);

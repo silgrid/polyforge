@@ -473,7 +473,8 @@ export class Workstation {
             const lease = await state.api.status(session.id).catch((error: unknown) => {
               throw error instanceof TimedOut ? new HostUnavailable(error.message, { cause: error }) : error;
             });
-            this.watched(state, session.id, input.watch, watch);
+            // Subscribed anew meanwhile: nothing was sent either, and the queue sends it again.
+            if (!watch.ready || !this.isCurrent(state, watch)) throw new HostUnavailable('当前会话的事件流已断开或切换。');
             if (lease.awaiting || (delivery === undefined ? lease.running : !lease.running)) throw new Error('会话状态已变化，请先核对当前运行状态。');
           }
           await state.api.command(session.id, {
