@@ -331,12 +331,14 @@ export class Workstation {
     const listed = state.sessions.get(id);
     const workflow = listed ? undefined : state.workflowSessions.get(id);
     const session = listed ?? workflow;
-    // Step sessions are left out of the session list: history, status and watch address them directly, while
-    // interactive actions need a listed session or a workflow session this page ensured.
+    // Step sessions are left out of the session list: history, background work's log and transcript, status and watch
+    // address them directly, while interactive actions need a listed session or a workflow session this page ensured.
     if (action === 'history') {
       return state.api.history(id, input.before as string | undefined, input.tail as number | undefined,
         input.from as string | undefined);
     }
+    if (action === 'backgroundOutput') return state.api.backgroundOutput(id, input.taskId as string, input.before as number | undefined);
+    if (action === 'backgroundTranscript') return state.api.backgroundTranscript(id, input.taskId as string);
     if (action === 'status') {
       if (session) return state.api.status(session.id);
       try { return await state.api.status(id); }
@@ -480,15 +482,13 @@ export class Workstation {
         } finally { state.sending.delete(session.id); }
         return;
       }
-      case 'backgroundOutput':
       case 'stopBackground':
       case 'detachAgent':
       case 'steerBackground':
-      case 'backgroundTranscript':
       case 'subagentWorktree':
       case 'removeSubagentWorktree': {
         // The Pi extensions' ids: one plain path segment (pi-extensions/PROTOCOL.md §3).
-        const { taskId, before } = input as { taskId: string; before?: number };
+        const taskId = input.taskId as string;
         if (action === 'stopBackground') return state.api.stopBackground(session.id, taskId);
         if (action === 'detachAgent') return state.api.detachAgent(session.id, taskId);
         if (action === 'steerBackground') {
@@ -496,10 +496,8 @@ export class Workstation {
           if (!message || new TextEncoder().encode(message).length > steerMaxBytes) throw new Error(`插话内容需为 1–${steerMaxBytes} 字节的文字。`);
           return state.api.steerBackground(session.id, taskId, message);
         }
-        if (action === 'backgroundTranscript') return state.api.backgroundTranscript(session.id, taskId);
         if (action === 'subagentWorktree') return state.api.subagentWorktree(session.id, taskId);
-        if (action === 'removeSubagentWorktree') return state.api.removeSubagentWorktree(session.id, taskId);
-        return state.api.backgroundOutput(session.id, taskId, before);
+        return state.api.removeSubagentWorktree(session.id, taskId);
       }
       case 'resume': {
         this.watched(state, session.id, input.watch);

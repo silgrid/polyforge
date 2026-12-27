@@ -89,6 +89,9 @@ function fixture() {
     }
     const history = /^\/api\/sessions\/([\w-]+)$/.exec(url.pathname);
     if (history) return Response.json({ sessionId: history[1], context: { messages: [], entryIds: [] } });
+    const work = /^\/api\/sessions\/step-1\/background\/([\w-]+)\/(output|transcript)$/.exec(url.pathname);
+    if (work) return Response.json(work[2] === 'output' ? { text: '日志', startByte: 0, endByte: 6, totalBytes: 6 }
+      : { agentId: work[1], context: { messages: [{ role: 'assistant', content: [{ type: 'text', text: '第一处已核对。' }] }] } });
     const match = /^\/api\/agent\/([\w-]+)(?:\/(lease))?$/.exec(url.pathname);
     assert.ok(match && init?.signal, `Unexpected mock request: ${url}`);
     const [, id, endpoint] = match;
@@ -584,7 +587,7 @@ test('a send carries its request ID; a resend of an unknown outcome skips the st
   assert.ok(!lost.ok && lost.outcome === 'unknown' && lost.answerLost, JSON.stringify(lost));
 });
 
-test('a Step session outside the list allows history, status and watch; every interactive action stays refused', async t => {
+test('a Step session outside the list allows history, status, watch and reading its background work; every interactive action stays refused', async t => {
   const { ws, connect, streams, packets, posts, closes, commands, mock } = fixture();
   t.after(() => ws.close());
   const key = await connect();
@@ -618,12 +621,16 @@ test('a Step session outside the list allows history, status and watch; every in
   assert.deepEqual(await ws.call('unwatch', { key, watch: 'step-view' }), watched);
   await settle();
   assert.equal(streams.length, 1);
-  // Every session action other than history, status and watch still needs the session in the list and sends nothing.
+  assert.deepEqual(await ws.call('backgroundOutput', { key, id, taskId: 'task' }),
+    { ok: true, value: { text: '日志', startByte: 0, endByte: 6, totalBytes: 6 } });
+  const transcript = await ws.call('backgroundTranscript', { key, id, taskId: 'agent' });
+  assert.ok(transcript.ok, JSON.stringify(transcript));
+  assert.match(JSON.stringify(transcript.value), /第一处已核对。/);
+  // Every other session action still needs the session in the list and sends nothing.
   const before = commands.length;
   const actions = ['deleteSession', 'deleteSessionWithHistory', 'renameSession', 'archiveSession', 'publishSession', 'markSessionSeen',
     'sessionWorktrees', 'fork', 'harnessOptions', 'configureHarness', 'sessionCommands', 'send', 'stop', 'resume', 'answer',
-    'backgroundOutput', 'stopBackground', 'detachAgent', 'steerBackground', 'backgroundTranscript', 'subagentWorktree',
-    'removeSubagentWorktree', 'openTerminal'];
+    'stopBackground', 'detachAgent', 'steerBackground', 'subagentWorktree', 'removeSubagentWorktree', 'openTerminal'];
   for (const action of actions) {
     const input = { key, id, watch: 'step-view', taskId: 'task', text: 'x', terminal: 'term', cols: 80, rows: 24 };
     const reply = await (ws.call as (action: string, input: unknown) => ReturnType<Workstation['call']>)(action, input);
