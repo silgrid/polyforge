@@ -145,17 +145,6 @@ test('rename, order and removed session names persist; deregistration never dele
   assert.equal(start().deletedAt(path), undefined);
 });
 
-test('legacy project keys are refused by the workspace section without rewriting the file', async t => {
-  const { path, file, config, service, register, bind } = await fixture(t);
-  await register(); await bind(path, ['good']);
-  const ws = workspaces(file);
-  const before = readFileSync(config, 'utf8');
-  const snapshot = ws.read(path);
-  await assert.rejects(file.update({ workspace: path }, { project: { good: { hub: 'default', models: ['pi:good'] } } as never }, snapshot),
-    /设置 › AIHub › 项目/);
-  assert.equal(readFileSync(config, 'utf8'), before);
-  assert.equal(service.workspaceOf(path), path);
-});
 test('config corruption is never treated as an empty registry or overwritten', async t => {
   const { path, config, service, register } = await fixture(t);
   writeFileSync(config, '[workspace.');

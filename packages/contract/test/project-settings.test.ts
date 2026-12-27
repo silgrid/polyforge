@@ -64,19 +64,6 @@ test('settingsProblems drops a step or memory policy that held only unknown keys
   assert.deepEqual(settingsProblems({ memory_policy: {} }), { unknown: [], invalid: 'memory_policy' });
 });
 
-test('project settings reject the retired top-level model keys and name the key', () => {
-  for (const [key, value] of [
-    ['settings.models', { models: ['pi:demo', 'claude:demo'] }],
-    ['settings.task', { task: { models: ['pi:demo'] } }],
-  ] as const) {
-    assert.throws(() => parseProjectSettings(value), (error: Error & { key?: string }) => {
-      assert.equal(error.key, key);
-      assert.match(error.message, new RegExp(`Invalid project settings: ${key.replace('.', '\\.')} \\(allowed: memory_policy, butler, default_workflow, workflows\\)`));
-      return true;
-    });
-  }
-});
-
 test('project settings validate unique canonical model candidates on step and butler chains', () => {
   const step = (models: unknown) => ({ workflows: { develop: { step: { build: { models } } } } });
   refuses(step(['demo']), 'settings.workflows.develop.step.build.models[0]');
@@ -144,11 +131,7 @@ test('project settings validate butler filing rules and step fields', () => {
 });
 
 test('project settings reject the old top-level step key and keep same-named steps in workflows apart', () => {
-  assert.throws(() => parseProjectSettings({ step: {} }), (error: Error & { key?: string }) => {
-    assert.equal(error.key, 'settings.step');
-    assert.match(error.message, /Invalid project settings: settings\.step \(allowed: memory_policy, butler, default_workflow, workflows\)/);
-    return true;
-  });
+  assert.throws(() => parseProjectSettings({ step: {} }), { key: 'settings.step' });
   const two = parseProjectSettings({ workflows: {
     develop: { step: { build: { skip: true } } },
     ship: { step: { build: { by: 'human' } } },

@@ -139,6 +139,10 @@ test('the proxy forwards the escaped path, query and body through the named Cell
   assert.equal(dec(res.body), '{"id":"wi_9"}');
   assert.deepEqual(h.second.hub.forwards, [{ method: 'POST', pathQuery: '/api/v1/work-items/p%233/comments?x=1&y=%2F', body: '{"body":"hi"}', contentType: 'application/json' }]);
   assert.deepEqual(h.def.hub.forwards, []);
+  for (const target of ['work-items/workbench%231', 'projects/a%3Fb/ready-queue?status=queued', 'projects/a%2Fb/ready-queue', 'projects/a%25b/ready-queue']) {
+    assert.equal((await h.call('GET', `/aihub/api/v1/${target}`, user('second'))).status, 201, target);
+    assert.equal(h.second.hub.forwards.at(-1)!.pathQuery, `/api/v1/${target}`, 'decoded nowhere');
+  }
   const outside = await h.call('GET', '/aihub/web/index.html', user(''));
   assert.equal(outside.status, 400);
   assert.equal(JSON.parse(outside.text).detail, 'the data-plane proxy forwards /api/v1/* paths only (got /web/index.html)');

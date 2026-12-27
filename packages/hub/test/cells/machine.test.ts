@@ -9,6 +9,7 @@ import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'n
 import { join } from 'node:path';
 import type { api } from '../../../contract/index.ts';
 import {
+  ChosenRoleFile,
   DaemonIDFile,
   MachineKeyFile,
   MachineRoleInteractive,
@@ -22,6 +23,7 @@ import {
   initialFace,
   loadOrCreateMachineKey,
   noteHeartbeat,
+  readChosenRole,
   resolveDaemonID,
   setMachineKey,
 } from '../../src/cells/index.ts';
@@ -120,17 +122,15 @@ test('Go TestMachineKeySurvivesRestartAndIsStable: the key is a 0600 file and a 
   assert.equal(keyBytes(k2), keyBytes(k1), 'the key changed across restart');
 });
 
-test('Go TestMachineKeysAreDistinctAcrossDaemons: two state dirs, two keys', T, async (t) => {
-  const a = await loadOrCreateMachineKey(tempDir(t));
-  const b = await loadOrCreateMachineKey(tempDir(t));
-  assert.notEqual(a.publicKeyB64, b.publicKeyB64);
-});
-
 test('Go TestMachineKeyCorruptRefuses: a corrupt key refuses with a repair hint, never regenerates', T, async (t) => {
   const dir = tempDir(t);
   writeFileSync(join(dir, MachineKeyFile), 'not-a-seed', { mode: 0o600 });
   await assert.rejects(loadOrCreateMachineKey(dir), /corrupt/);
   assert.equal(readFileSync(join(dir, MachineKeyFile), 'utf8'), 'not-a-seed', 'the corrupt file is left for the operator');
+  writeFileSync(join(dir, MachineKeyFile), 'abcd');
+  await assert.rejects(loadOrCreateMachineKey(dir), /corrupt/, 'hex, but not 32 bytes');
+  writeFileSync(join(dir, MachineKeyFile), '9D61B19DEFFD5A60BA844AF492EC2CC44449C5697B326919703BAC031CAE7F60');
+  assert.equal((await loadOrCreateMachineKey(dir)).publicKeyB64, '11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=', 'an upper-case seed');
 });
 
 test('Go TestMachineKeyInterruptedFirstCreateIsRecovered: an empty key file (a crash mid first create) is created once more', T, async (t) => {
@@ -153,15 +153,6 @@ test('Go TestMachineKeyStrayTempIsIgnored: a crash\'s stray temp file neither bl
   for (const name of readdirSync(dir)) {
     assert.ok(!(name.startsWith(`.${MachineKeyFile}.tmp-`) && name !== stray), `a successful create left temp residue ${name}`);
   }
-});
-
-test('Go TestResolveDaemonID: the first start records the id; the stored id wins; an explicit match is fine, an explicit mismatch refuses', T, async (t) => {
-  const dir = tempDir(t);
-  assert.equal(await resolveDaemonID(dir, 'm-host', false), 'm-host');
-  assert.equal(readFileSync(join(dir, DaemonIDFile), 'utf8').trim(), 'm-host');
-  assert.equal(await resolveDaemonID(dir, 'm-renamed', false), 'm-host', 'the stored id wins over a different default');
-  assert.equal(await resolveDaemonID(dir, 'm-host', true), 'm-host', 'an explicit matching value');
-  await assert.rejects(resolveDaemonID(dir, 'm-other', true), /refusing to switch identity/);
 });
 
 test('Go TestCellIdentityIsPerCell: a named Cell records its own daemon-id under cells/<profile>; a differing machine_id refuses; default untouched', T, async (t) => {
@@ -208,73 +199,52 @@ test('Go TestHostCellsHoldSeparateMachineKeys: each Cell holds its own machine k
   assert.equal(rows.find((p) => p.profile === 'default')!.heartbeat, undefined, 'the default Cell has not beaten (heartbeat,omitempty)');
 });
 
+test('the chosen machine role is read back; anything but interactive or runner is none', T, async (t) => {
+  const dir = tempDir(t);
+  assert.equal(await readChosenRole(dir), '', 'no file');
+  for (const [content, want] of [
+    ['{"role":"interactive"}', 'interactive'], ['{"Role":"runner"}', 'runner'], ['{"role":"boss"}', ''], ['{"role":1}', ''], ['[1]', ''], ['not json', ''],
+  ] as const) {
+    writeFileSync(join(dir, ChosenRoleFile), content);
+    assert.equal(await readChosenRole(dir), want, content);
+  }
+});
 
-const machineBase = (displayName: string): HubBase => ({
-  displayName, socketPath: '/tmp/none.sock', flagPinned: new Set(), workflowsDir: '', piBin: '',
+const machineBase: HubBase = {
+  displayName: 'host', socketPath: '/tmp/none.sock', flagPinned: new Set(), workflowsDir: '', piBin: '',
   operatorAgentDir: '', operatorAgentDirExplicit: false, python: '', containerEngine: '', maxConcurrent: 2, recallTopK: 0,
   heartbeatEveryMs: 60_000, launcher: '', envWarnings: [],
   supervision: { silenceWindowMs: 0, toolWindowMs: 0, stepTimeoutMs: 0, stallWindowMs: 0, modelErrorGraceMs: 0, revalidateEveryMs: 0 },
-});
+};
 
-test('default Machine ID is m- plus 12 random lowercase letters or digits, persisted once and unchanged by display name', T, async (t) => {
+test('default Machine ID is m- plus 12 random lowercase letters or digits, persisted once and unchanged by display name; each Cell has its own, and explicit and recorded ids win', T, async (t) => {
   const root = tempDir(t);
   const path = join(root, 'config.toml');
-  const file = configOf('[hub.default]\nserver = "http://hub-default:1"\napi_key = "k-default"\n', path);
-  const build = (displayName: string) => hubConfig(machineBase(displayName), {
-    profile: 'default', file, hostRoot: join(root, 'data'), configPath: path, harnessRoot: '', gitRemoteBase: '',
+  const section = (profile: string, extra = '') => `[hub.${profile}]\nserver = "http://hub-${profile}:1"\napi_key = "k-${profile}"\n${extra}`;
+  const build = (profile: string, { displayName = 'host', extra = '', data = 'data' } = {}) => hubConfig({ ...machineBase, displayName }, {
+    profile, file: configOf(section('default', extra) + section('alpha'), path), hostRoot: join(root, data), configPath: path, harnessRoot: '', gitRemoteBase: '',
     flagServer: '', flagAPIKey: '', flagMachineID: '', flagClaudeBin: '', flagStepTimeout: false, flagStallWindow: false, flagHeartbeat: false,
   });
-  const first = await build('name-a');
+  const recorded = (dir: string) => readFileSync(join(dir, DaemonIDFile), 'utf8').trim();
+  const first = await build('default');
   assert.match(first.machineID, /^m-[a-z0-9]{12}$/);
-  assert.equal(readFileSync(join(first.dataDir, DaemonIDFile), 'utf8').trim(), first.machineID);
-  const renamed = await build('name-b');
+  assert.equal(recorded(first.dataDir), first.machineID);
+  const renamed = await build('default', { displayName: 'name-b' });
   assert.equal(renamed.machineID, first.machineID, 'a display-name change keeps the machine identity');
   assert.equal(renamed.displayName, 'name-b');
-});
-
-test('two Cells generate distinct default ids while explicit and persisted ids keep priority', T, async (t) => {
-  const root = tempDir(t);
-  const path = join(root, 'config.toml');
-  const file = configOf(`[hub.default]
-server = "http://hub-default:1"
-api_key = "k-default"
-[hub.alpha]
-server = "http://hub-alpha:1"
-api_key = "k-alpha"
-`, path);
-  const build = (profile: string) => hubConfig(machineBase('host'), {
-    profile, file, hostRoot: join(root, 'data'), configPath: path, harnessRoot: '', gitRemoteBase: '',
-    flagServer: '', flagAPIKey: '', flagMachineID: '', flagClaudeBin: '', flagStepTimeout: false, flagStallWindow: false, flagHeartbeat: false,
-  });
-  const def = await build('default');
   const alpha = await build('alpha');
-  assert.match(def.machineID, /^m-[a-z0-9]{12}$/);
   assert.match(alpha.machineID, /^m-[a-z0-9]{12}$/);
-  assert.notEqual(def.machineID, alpha.machineID, 'each Cell gets its own default');
-  const explicit = configOf(`[hub.default]
-server = "http://hub-default:1"
-api_key = "k-default"
-machine_id = "m-explicit"
-`, path);
-  const configured = await hubConfig(machineBase('host'), {
-    profile: 'default', file: explicit, hostRoot: join(root, 'other'), configPath: path, harnessRoot: '', gitRemoteBase: '',
-    flagServer: '', flagAPIKey: '', flagMachineID: '', flagClaudeBin: '', flagStepTimeout: false, flagStallWindow: false, flagHeartbeat: false,
-  });
-  assert.equal(configured.machineID, 'm-explicit');
-  const legacyData = join(root, 'legacy');
-  const persisted = join(legacyData, 'cells', 'default');
+  assert.notEqual(alpha.machineID, first.machineID, 'each Cell gets its own default');
+  const explicit = 'machine_id = "m-explicit"\n';
+  assert.equal((await build('default', { extra: explicit, data: 'other' })).machineID, 'm-explicit');
+  await assert.rejects(build('default', { extra: explicit }), /refusing to switch identity/, 'an explicit id over another recorded one');
+  const persisted = join(root, 'legacy', 'cells', 'default');
   mkdirSync(persisted, { recursive: true });
   writeFileSync(join(persisted, DaemonIDFile), 'm-old-host\n');
-  const legacy = configOf('[hub.default]\nserver = "http://hub-default:1"\napi_key = "k-default"\n', path);
-  const legacyCfg = await hubConfig(machineBase('host'), {
-    profile: 'default', file: legacy, hostRoot: legacyData, configPath: path, harnessRoot: '', gitRemoteBase: '',
-    flagServer: '', flagAPIKey: '', flagMachineID: '', flagClaudeBin: '', flagStepTimeout: false, flagStallWindow: false, flagHeartbeat: false,
-  });
-  assert.equal(legacyCfg.machineID, 'm-old-host', 'existing persisted ids are kept');
-  const again = await hubConfig(machineBase('host'), {
-    profile: 'default', file: legacy, hostRoot: legacyData, configPath: path, harnessRoot: '', gitRemoteBase: '',
-    flagServer: '', flagAPIKey: '', flagMachineID: '', flagClaudeBin: '', flagStepTimeout: false, flagStallWindow: false, flagHeartbeat: false,
-  });
-  assert.equal(again.machineID, legacyCfg.machineID);
-  assert.equal(readFileSync(join(persisted, DaemonIDFile), 'utf8').trim(), legacyCfg.machineID);
+  for (let start = 0; start < 2; start++) assert.equal((await build('default', { data: 'legacy' })).machineID, 'm-old-host', 'existing persisted ids are kept');
+  assert.equal(recorded(persisted), 'm-old-host');
+  assert.equal(await resolveDaemonID(persisted, 'm-renamed', false), 'm-old-host', 'the stored id wins over a different default');
+  assert.equal(await resolveDaemonID(persisted, 'm-old-host', true), 'm-old-host', 'an explicit matching value');
+  writeFileSync(join(persisted, DaemonIDFile), '  \n');
+  await assert.rejects(resolveDaemonID(persisted, '', false), /^Error: daemon id is empty$/);
 });
