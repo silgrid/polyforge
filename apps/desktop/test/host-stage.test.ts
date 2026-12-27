@@ -187,14 +187,14 @@ test('the background reaches the window and every page, attached or not, and a p
 
 const clear = '#00000000';
 
-test('on a Mac the shown window has the sidebar material, and only a page that asked is transparent over it', () => {
+test('on a Mac the shown window has the under-window material, and only a page that asked is transparent over it', () => {
   const fake = fakeWindow();
   const stage = stageOf(fake, 'darwin');
   const [launcher, a, b] = [fake.view('launcher'), fake.view('a'), fake.view('b')];
   const pages = () => [launcher.background, a.background, b.background];
   stage.show(asView(launcher));
   fake.turn('show');
-  assert.deepEqual([fake.window.material, fake.window.background], ['sidebar', clear]);
+  assert.deepEqual([fake.window.material, fake.window.background], ['under-window', clear]);
   stage.stage(asView(a));
   stage.show(asView(a));
   stage.stage(asView(b));
@@ -204,7 +204,7 @@ test('on a Mac the shown window has the sidebar material, and only a page that a
   // Another theme: the others follow it, the window and the page with the glass sidebar stay transparent.
   stage.setBackground('#1e1e20');
   assert.deepEqual(pages(), ['#1e1e20', clear, '#1e1e20']);
-  assert.deepEqual([fake.window.material, fake.window.background], ['sidebar', clear]);
+  assert.deepEqual([fake.window.material, fake.window.background], ['under-window', clear]);
   // Switched away and back.
   stage.show(asView(b));
   stage.show(asView(a));
@@ -218,14 +218,14 @@ test('a hidden or minimized Mac window is opaque without the material, in the th
   assert.deepEqual([fake.window.material, fake.window.background], [null, '#f7f7f8']);
   for (const [away, back] of [['minimize', 'restore'], ['hide', 'show']] as const) {
     fake.turn(back);
-    assert.deepEqual([fake.window.material, fake.window.background], ['sidebar', clear], back);
+    assert.deepEqual([fake.window.material, fake.window.background], ['under-window', clear], back);
     stage.setBackground('#f7f7f8');
     fake.turn(away);
     assert.deepEqual([fake.window.material, fake.window.background], [null, '#f7f7f8'], away);
     stage.setBackground('#1e1e20');
     assert.deepEqual([fake.window.material, fake.window.background], [null, '#1e1e20'], away);
     fake.turn(back);
-    assert.deepEqual([fake.window.material, fake.window.background], ['sidebar', clear], back);
+    assert.deepEqual([fake.window.material, fake.window.background], ['under-window', clear], back);
   }
 });
 

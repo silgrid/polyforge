@@ -1,10 +1,9 @@
-/* The Mac app's glass sidebar (ui/window-chrome.ts marks <html data-glass>): the window's sidebar material shows through
-   the page behind the sidebar, under a light tint. Only while the shell is on screen and the sidebar is a column of it:
-   up to 760px it is a drawer over the page's text, and stays opaque, as does every page without the shell. */
+/* The Mac app's glass sidebar (ui/window-chrome.ts marks <html data-glass>): the window's under-window material shows
+   through the page behind the sidebar, with no colour of its own. Only while the shell is on screen and the sidebar is a
+   column of it: up to 760px it is a drawer over the page's text, and stays opaque, as does every page without the shell. */
 @media (width > 760px) {
   html[data-glass]:has(.app-shell:not([data-state-pending])), html[data-glass] .app-shell { background: transparent; }
   html[data-glass] .shell-rail {
-    --rail-tint: rgb(244 246 251 / .2);
     --rail-top: rgb(110 145 240 / .12);
     --rail-bottom: rgb(143 137 184 / .11);
     --nav-active: rgb(20 22 40 / .1);
@@ -13,30 +12,29 @@
     --line: rgb(20 22 40 / .1);
     --line-soft: var(--line);
     /* Further from the glass than the page's, to read over any desktop: darker here, lighter in the dark theme. */
-    --muted: #36363d;
-    --rail-dim: #2e2e34;
-    background: linear-gradient(to bottom, var(--rail-top), transparent 35%, transparent 68%, var(--rail-bottom)), var(--rail-tint);
+    --muted: #2e2e34;
+    --rail-dim: #28282d;
+    background: linear-gradient(to bottom, var(--rail-top), transparent 35%, transparent 68%, var(--rail-bottom));
   }
   html[data-glass][data-theme='dark'] .shell-rail {
-    --rail-tint: rgb(27 27 31 / .2);
     --rail-top: rgb(110 145 240 / .1);
     --rail-bottom: rgb(143 137 184 / .09);
-    --nav-active: rgb(255 255 255 / .13);
+    --nav-active: rgb(255 255 255 / .1);
     --nav-hover: rgb(255 255 255 / .07);
     --line: rgb(255 255 255 / .1);
-    --text: #f6f6f8;
-    --muted: #e0e0e4;
-    --rail-dim: #eeeef2;
+    --text: #fff;
+    --muted: #f2f2f5;
+    --rail-dim: #fff;
+    color: var(--text);
   }
   html[data-glass][data-theme='mist'] .shell-rail {
-    --rail-tint: rgb(226 239 235 / .2);
     --rail-top: rgb(74 150 190 / .12);
     --rail-bottom: rgb(143 137 184 / .1);
     --nav-active: rgb(20 66 52 / .13);
     --nav-hover: rgb(20 66 52 / .07);
     --line: rgb(20 66 52 / .14);
-    --muted: #2a3d36;
-    --rail-dim: #22342d;
+    --muted: #21312b;
+    --rail-dim: #1b2a25;
   }
   html[data-glass] .shell-rail :is(.shell-session-item[data-current], [aria-current='page']) { --muted: var(--rail-dim); }
   /* The 5px between the sidebar and the page: the toolbar's colour beside it, then the page's. */

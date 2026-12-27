@@ -19,7 +19,7 @@ Electron 安装包提供窗口和启动页：启动页列出本机（Mac 原生�
 - 变量都在 `src/renderer/style.css` 开头，浅色、深色、雾青各一份；启动页 `src/launcher/style.css` 自带一份它用到的。灰线的粗细是 `--hair`（高清屏半个像素，普通屏一个像素、颜色另调淡），分隔线用 `--line`，按钮、输入框和卡片的外框是略深的 `--line-box`；线色当底色用时写 `--line-solid`，因为前两个是半透明的。圆角只有 `--r4`、`--r6`、`--r8`、`--r12`、`--r16`、`--r20` 六档，影子用 `--desktop-menu-shadow` 和 `--desktop-dialog-shadow`，字重最粗 500，只有回复正文里的标题、加粗和表头是 600。别的样式文件写了自己的数值，`test/look-tokens.test.ts` 会失败。
 - 打开的菜单是半透明的：底用 `--glass`，加 `--glass-blur`，里面的 `--hover`、`--muted` 换成 `--glass-hover`、`--glass-muted`。改这几个值后跑 `test/look-contrast.spec.ts`，它量菜单上每个字的对比度。
 - 会话里的工具步骤是一行灰字：箭头、名称、状态、内容预览。做完的不显示「已完成」（文字仍在，读屏能读到），子 Agent 一直显示状态，「失败」和「结果未知」是带底色的小标签。点开后内容在下面一块浅底里。
-- 毛玻璃侧栏只有 Mac 应用有，由页面主动要：桥上有 `windowChrome.glassRail` 时，页面给 `<html>` 加 `data-glass` 并调用它一次，主进程只把这一个页面的底改成透明，露出窗口的系统侧栏材质；样式在 `src/renderer/rail-glass.css`。旧应用、浏览器、启动页、旧主机的页面和 760px 以内的抽屉都是实色。窗口最小化或隐藏时，主进程先换回实色，恢复时再打开。
+- 毛玻璃侧栏只有 Mac 应用有，由页面主动要：桥上有 `windowChrome.glassRail` 时，页面给 `<html>` 加 `data-glass` 并调用它一次，主进程只把这一个页面的底改成透明，露出窗口底层的系统材质（under-window）；样式在 `src/renderer/rail-glass.css`。旧应用、浏览器、启动页、旧主机的页面和 760px 以内的抽屉都是实色。窗口最小化或隐藏时，主进程先换回实色，恢复时再打开。
 
 ## 构建与验证
 
