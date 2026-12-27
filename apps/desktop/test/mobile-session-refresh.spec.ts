@@ -19,7 +19,6 @@ async function fixture(request: APIRequestContext, path: string, data: Record<st
   expect((await request.post(`/__fixture/${path}`, { data })).ok(), path).toBe(true);
 }
 
-/** Signed in, Pi 历史 open, a prompt sent: its reply streams (the fixture's 「流式…」), the page watching. */
 /** A long history of turns, emitted before the page opens; `streamingReply` then sends a prompt at its foot. */
 async function longHistory(request: APIRequestContext) {
   for (let turn = 0; turn < 20; turn++) {
@@ -30,6 +29,7 @@ async function longHistory(request: APIRequestContext) {
   }
 }
 
+/** Signed in, Pi 历史 open, a prompt sent: its reply streams (the fixture's 「流式…」), the page watching. */
 async function streamingReply(page: Page, request: APIRequestContext, long = false) {
   await fixture(request, 'reset', {});
   if (long) await longHistory(request);
@@ -467,6 +467,9 @@ test('the note moves nothing for a reader further up @phone-390-only', async ({ 
     expect(Math.abs(after - read.top), 'the row being read did not move').toBeLessThanOrEqual(1);
     release.resolve();
     await expect(indicator(page)).toBeHidden({ timeout: 10_000 });
+    const gone = await page.evaluate(key => [...document.querySelectorAll<HTMLElement>('.session-message')]
+      .find(row => row.dataset.messageKey === key)!.getBoundingClientRect().top, read.key);
+    expect(Math.abs(gone - read.top), 'the row being read did not move when the note went').toBeLessThanOrEqual(1);
     // A reader about 60 px above the bottom (under 80, still counted as at the bottom): the note brings them to the bottom.
     await scrollUp(60);
     await showConnecting();
@@ -505,4 +508,40 @@ test('a pull taken back gives the line back @phone-390-only', async ({ page, req
     expect(box.height, 'the thread makes room as the note appears').toBeLessThan(base);
   });
   await checkRest();
+});
+
+
+// While a session reconnects, a reader scrolling through the quarter-screen line where 「连接中…」 comes and goes
+// sees the note come once on the way down and go once on the way up: the note's own line must not change the measure.
+test('the 连接中… note comes once and goes once as a reader scrolls through its line @phone-390-only', async ({ page, request }) => {
+  await streamingReply(page, request, true);
+  const watch = /\/api\/stream\/[\w-]+\/watch$/;
+  const reached = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.route(watch, async route => {
+    if (!route.request().postDataJSON().session) return route.continue();
+    reached.resolve();
+    await release.promise;
+    await route.continue();
+  });
+  const shownAt = (top: number) => thread(page).evaluate(async (el, value) => {
+    el.scrollTop = value;
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    return document.querySelector<HTMLElement>('.shell-pull[data-edge="bottom"]')!.getBoundingClientRect().height > 0;
+  }, top);
+  const changes = (seen: boolean[]) => seen.filter((shown, n) => n > 0 && shown !== seen[n - 1]).length;
+  try {
+    const end = await thread(page).evaluate(el => el.scrollHeight - el.clientHeight);
+    expect(await shownAt(end - 260)).toBe(false);
+    await fixture(request, 'drop', { id: 'seed-pi' });
+    await reached.promise;
+    await page.waitForTimeout(1500);
+    const down: boolean[] = [], up: boolean[] = [];
+    for (let under = 260; under >= 60; under -= 4) down.push(await shownAt(end - under));
+    for (let under = 60; under <= 260; under += 4) up.push(await shownAt(end - under));
+    expect(down.at(-1), 'near the bottom the note shows').toBe(true);
+    expect(up.at(-1), 'far up it does not').toBe(false);
+    expect(changes(down), 'on the way down the note comes once').toBe(1);
+    expect(changes(up), 'on the way up the note goes once').toBe(1);
+  } finally { release.resolve(); }
 });
