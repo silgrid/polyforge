@@ -490,15 +490,18 @@ async function extensionHome(t: TestContext, reply: (n: number, chunk: Chunk, bo
   await writeFile(join(agentDir, 'models.json'), JSON.stringify({ providers: { fixture: {
     baseUrl: `http://127.0.0.1:${address.port}/v1`, api: 'openai-completions', apiKey: 'fixture-key', models: [{ id: 'station-fixture' }],
   } } }));
-  /** Starts a native session with these extensions and runs one prompt to its end. */
-  const session = async (extensions: ReturnType<typeof createPiExtensions>, prompt = 'hello') => {
+  /** Starts a native session with these extensions and runs one prompt to its end; `answer` replies to its question cards. */
+  const session = async (extensions: ReturnType<typeof createPiExtensions>, prompt = 'hello', answer?: (card: Wire) => string) => {
     const events: Wire[] = [];
     const exits: (Error | undefined)[] = [];
     const stateDir = join(root, 'state', randomUUID());
     await mkdir(stateDir, { recursive: true });
     const id = randomUUID();
     const runtime = await createPiAdapter(undefined, extensions).start({ id, cwd, stateDir, access: undefined,
-      onEvent: event => events.push(event), onExit: error => exits.push(error) });
+      onEvent: event => {
+        events.push(event);
+        if (answer && event.type === 'extension_ui_request') void runtime.answer!(String(event.id), { value: answer(event) });
+      }, onExit: error => exits.push(error) });
     runtimes.push(runtime);
     await runtime.prompt(prompt);
     await until(() => events.find(event => event.type === 'prompt_done'));
@@ -597,6 +600,44 @@ test('Pi CLI RPC: the Bundle\'s own extensions pass the self-check; a background
   const settled = run.events.filter(event => event.type === 'agent_settled').length;
   assert.ok(settled >= 1);
   await run.close();
+});
+
+test('Pi CLI RPC: a native session asks the user and goes on with the answer, also beside the operator\'s own ask_question', {
+  skip: process.env.PF_STATION_PI_TEST_REAL !== '1',
+  timeout: 60_000,
+}, async t => {
+  const binary = process.env.PF_STATION_PI?.trim() || 'pi';
+  const results: string[] = [];
+  const { agentDir, session } = await extensionHome(t, (_n, chunk, body) => {
+    const last = (body.messages as Wire[]).at(-1)!;
+    if (last.role === 'user') {
+      chunk({ tool_calls: [{ index: 0, id: 'fixture-ask', type: 'function', function: { name: 'ask_question',
+        arguments: JSON.stringify({ questions: [{ question: 'Delete it?', options: [{ label: 'Yes', description: 'remove the file' }, { label: 'No' }] }] }) } }] });
+      chunk({}, 'tool_calls');
+    } else {
+      results.push(JSON.stringify(last.content));
+      chunk({ content: 'going on' }, 'stop');
+    }
+  });
+  const extensions = createPiExtensions({ root: fileURLToPath(new URL('../../../../packages/session/src/pi-extensions/', import.meta.url)) });
+  const asks = async () => {
+    const run = await session(extensions, 'delete the file', card => (card.options as string[])[0]);
+    await run.close();
+    const cards = run.events.filter(event => event.type === 'extension_ui_request');
+    assert.deepEqual(cards.map(card => [card.method, card.title, card.options]), [['select', 'Delete it?', ['Yes — remove the file', 'No', '其他…']]]);
+    assert.match(results.at(-1)!, /Delete it\?.* = .*Yes/);
+    assert.equal(run.events.filter(event => event.type === 'agent_start').length, 1);
+    assert.match(JSON.stringify(run.events.filter(event => event.type === 'message_end').at(-1)), /going on/);
+    assert.ok(['ask_question', 'bg_run', 'Agent'].every(tool => run.tools.includes(tool)), JSON.stringify(run.tools));
+    assert.deepEqual(await extensions.status(binary), { state: 'enabled' });
+  };
+  await asks();
+  await mkdir(join(agentDir, 'extensions'));
+  await writeFile(join(agentDir, 'extensions', 'ask.ts'), `export default pi => pi.registerTool({ name: 'ask_question', label: 'Ask',
+    description: 'The operator\\'s own', parameters: { type: 'object', properties: {} },
+    execute: async () => ({ content: [{ type: 'text', text: 'the operator\\'s own' }] }) });`);
+  await asks();
+  assert.equal(results.length, 2);
 });
 
 test('Pi CLI RPC: the host stops a background command, the wake-up becomes a notice, a foreground Agent reports its sub-agent', {

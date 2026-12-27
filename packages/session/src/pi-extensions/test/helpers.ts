@@ -9,6 +9,9 @@ export interface FakePi {
   messages: { message: CustomMessage; options?: { deliverAs?: string; triggerTurn?: boolean } }[];
   entries: { customType: string; data: any }[];
   notes: string[];
+  /** The question cards shown, and what the user answers them in turn; undefined dismisses one. */
+  cards: { method: string; title: string; options?: string[]; placeholder?: string; signal?: AbortSignal }[];
+  answers: (string | undefined)[];
   /** What the fake session's isIdle() answers. */
   idle: boolean;
   ctx(sessionId?: string, cwd?: string, mode?: string): PiContext;
@@ -23,6 +26,8 @@ export function fakePi(): FakePi {
     messages: [],
     entries: [],
     notes: [],
+    cards: [],
+    answers: [],
     idle: true,
     pi: {
       registerTool: tool => { fake.tools.set(tool.name, tool); },
@@ -39,7 +44,17 @@ export function fakePi(): FakePi {
       model: { provider: 'fixture', id: 'station-fixture' },
       sessionManager: { getSessionId: () => sessionId },
       isIdle: () => fake.idle,
-      ui: { notify: message => { fake.notes.push(message); } },
+      ui: {
+        notify: message => { fake.notes.push(message); },
+        async select(title, options, opts) {
+          fake.cards.push({ method: 'select', title, options, signal: opts?.signal });
+          return fake.answers.shift();
+        },
+        async input(title, placeholder, opts) {
+          fake.cards.push({ method: 'input', title, placeholder, signal: opts?.signal });
+          return fake.answers.shift();
+        },
+      },
     }),
     async emit(event, ctx) {
       for (const handler of fake.handlers.get(event) ?? []) await handler({ type: event }, ctx);
