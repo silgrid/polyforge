@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { noIndex, runPf, scratch, startStation } from '../verbs-file/helpers.ts';
+import { noIndex, runPf, scratch, fakeStation } from '../helpers.ts';
 import { markNeedsInteraction, renderWITable, summaryRow, type WIView } from '../../src/verbs/queue/render.ts';
 
 const row = (slug: string, waiting: { slug: string; status: string; via?: string }[]): WIView => ({
@@ -35,7 +35,7 @@ test('the merged summary document keeps a row\'s waiting_on, and sends none for 
   const sc = await scratch();
   const items = [{ id: 'wi_1', slug: 'polyforge#1', project: 'polyforge', status: 'ready', waiting_on: 'owner' },
     { id: 'wi_2', slug: 'polyforge#2', project: 'polyforge', status: 'ready' }];
-  const st = await startStation(sc.dir, {
+  const st = await fakeStation({
     'GET /profiles': noIndex,
     'GET /aihub/api/v1/work-items/summary?project=polyforge': { status: 200, body: JSON.stringify({ items, total: 2, next_cursor: '' }) },
   });

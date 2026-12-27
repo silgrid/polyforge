@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FlagHelpError, FlagSet, KVList, OptString, StringList, parseCommandArgs } from '../../src/kernel/flag.ts';
-import { repoRoot, Sink } from './helpers.ts';
+import { repoRoot, Sink } from '../helpers.ts';
 import { durationNs } from '../../src/kernel/duration.ts';
 
 interface Def {

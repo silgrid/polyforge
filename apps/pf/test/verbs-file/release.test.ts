@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { noIndex, runPf, scratch, startStation, type Answer, type Seen } from './helpers.ts';
+import { noIndex, runPf, scratch, fakeStation, type Answer, type Seen } from '../helpers.ts';
 
 type WI = Record<string, unknown> & { id: string; slug: string; status: string };
 
@@ -60,7 +60,7 @@ test('file release check and confirm: the gate decides, the confirmation binds a
   const sc = await scratch();
   const writes: { method: string; path: string; body: unknown }[] = [];
   const items = [release('needs_owner'), wi({ id: 'wi_2', status: 'running', milestone: 'v2' }), batch];
-  const st = await startStation(sc.dir, hubRoutes(items, writes));
+  const st = await fakeStation(hubRoutes(items, writes));
   try {
     const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
     let r = await runPf(['file', 'release', 'check', 'wi_1'], env);
@@ -93,7 +93,7 @@ test('file release check and confirm: the gate decides, the confirmation binds a
 test('file release waive and plan: the waiver is sent as given, the plan lands in the content', { timeout: 30_000 }, async () => {
   const sc = await scratch();
   const writes: { method: string; path: string; body: unknown }[] = [];
-  const st = await startStation(sc.dir, hubRoutes([release('draft', '## 范围\n\nx\n\n## 已定\n'), wi({ id: 'wi_5', status: 'ready' })], writes));
+  const st = await fakeStation(hubRoutes([release('draft', '## 范围\n\nx\n\n## 已定\n'), wi({ id: 'wi_5', status: 'ready' })], writes));
   try {
     const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
     for (const bad of [['file', 'release', 'waive', 'wi_5'], ['file', 'release', 'waive', 'wi_5', '--reason', 'r'], ['file', 'release', 'plan', 'wi_1'],
@@ -130,7 +130,7 @@ test('file release waive and plan: the waiver is sent as given, the plan lands i
 test('file create: past the cutoff the work goes to the next version, --after-cutoff keeps it', { timeout: 30_000 }, async () => {
   const sc = await scratch();
   const writes: { method: string; path: string; body: unknown }[] = [];
-  const st = await startStation(sc.dir, hubRoutes([release('draft', '## 版本计划\n\n- 加票截止：2026-01-01T00:00:00Z\n- 下一版：v3\n')], writes));
+  const st = await fakeStation(hubRoutes([release('draft', '## 版本计划\n\n- 加票截止：2026-01-01T00:00:00Z\n- 下一版：v3\n')], writes));
   try {
     const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
     let r = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'late', '--milestone', 'v2'], env);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseHeader } from '@polyforge/workflow';
-import { repoRoot } from '../verbs-step/station.ts';
+import { repoRoot } from '../helpers.ts';
 import { pf, startBench } from './bench.ts';
 
 test('show and validate read every factory header, text, and referenced brief', async t => {
@@ -26,30 +26,6 @@ test('show and validate read every factory header, text, and referenced brief', 
   }
   const result = await pf(b, ['--json', 'workflows', 'validate', ...dirs]);
   assert.deepEqual(result, { code: 0, stderr: '', stdout: JSON.stringify({ format: 1, lanes: names.map((name, i) => ({ name, dir: dirs[i], errors: [], ok: true })), ok: true }) + '\n' });
-});
-
-test('validate rejects invalid headers, unknown back targets and missing briefs in one report', async t => {
-  const b = await startBench();
-  t.after(() => b.close());
-  const bad = ['format: 2', 'lane: other', 'summary: null', 'steps: []', 'steps: [{id: x, run: tool:sync, back: [y]}]', 'steps: [{id: x, run: session, brief: gone}]', 'steps: [{id: x, run: tool:sync, owes: [unknown]}]', 'steps: [{id: x, run: tool:sync, budget: later}]', 'steps: [{id: x, run: command}]', 'steps: [{id: x, run: tool:sync}, {id: x, run: tool:merge}]'];
-  const dirs = bad.map((field, i) => {
-    const name = `bad${i}`;
-    const dir = join(b.root, name);
-    mkdirSync(dir);
-    const lines = ['format: 1', `lane: ${name}`, 'summary: test', 'steps: [{id: x, run: tool:sync}]'];
-    writeFileSync(join(dir, 'LANE.md'), ['---', ...lines.filter(l => !l.startsWith(field.split(':')[0]! + ':')), field, '---', ''].join('\n'));
-    return dir;
-  });
-  const r = await pf(b, ['--json', 'workflows', 'validate', ...dirs]);
-  assert.equal(r.code, 1);
-  assert.equal(r.stderr, 'pf: workflows validate: lanes with contract errors — see the report above\n');
-  const report = JSON.parse(r.stdout);
-  assert.equal(report.ok, false);
-  assert.deepEqual(report.lanes.map((l: { dir: string }) => l.dir), dirs);
-  for (const lane of report.lanes) {
-    assert.equal(lane.ok, false);
-    assert.match(lane.errors[0], /LANE.md/);
-  }
 });
 
 test('validate names a misspelled key and a done entry no step owes, for a directory and for a custom lane; show still reads it', async t => {

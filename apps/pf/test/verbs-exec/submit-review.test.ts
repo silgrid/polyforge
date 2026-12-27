@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { noIndex, runPf, scratch, startStation, type Answer, type Seen } from '../verbs-file/helpers.ts';
+import { noIndex, runPf, scratch, fakeStation, type Answer, type Seen } from '../helpers.ts';
 const T = { timeout: 20_000 };
 const reviewed = '## Acceptance\n\n- AC1 it works\n\n## 分析\n\n- fixture\n';
 
@@ -30,7 +30,7 @@ async function fixture(t: { after(fn: () => Promise<void>): void }, wi: Record<s
     Object.assign(now, fields, transition ? { status: transition.to } : {});
     return { status: 200, body: JSON.stringify(now) };
   };
-  const st = await startStation(sc.dir, {
+  const st = await fakeStation({
     'GET /profiles': noIndex,
     'GET /status': { status: 200, body: JSON.stringify({ machine_id: 'm1', workflows_dir: lanes, custom_workflows_dir: join(sc.dir, 'custom-workflows'), jobs: [], queue: {} }) },
     'GET /aihub/api/v1/work-items/pf-42': () => ({ status: 200, body: JSON.stringify(now) }),

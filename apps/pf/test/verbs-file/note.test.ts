@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { noIndex, runPf, scratch, startStation } from './helpers.ts';
+import { noIndex, runPf, scratch, fakeStation } from '../helpers.ts';
 
 const note = (id: string, wi: string, extra: Record<string, unknown> = {}) => ({
   id, work_item_id: wi, slug: 'polyforge#' + wi.slice(-1), kind: 'decision', title: 'title ' + id, body: '', evidence: '', step: 'build', round: 1,
@@ -13,7 +13,7 @@ const ticket = (wi: string) => ({ id: wi, slug: 'polyforge#' + wi.slice(-1), goa
 
 test('file note list: every page, one document; the human face groups by work item', { timeout: 20_000 }, async () => {
   const sc = await scratch();
-  const st = await startStation(sc.dir, {
+  const st = await fakeStation({
     'GET /profiles': noIndex,
     'GET /aihub/api/v1/notes?milestone=rc.2&project=polyforge&state=follow_up': {
       status: 200, body: JSON.stringify({ notes: [note('win_1', 'wi_1')], tickets: [ticket('wi_1')], next_cursor: 'win_1' }),

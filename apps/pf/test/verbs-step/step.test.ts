@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { memoryWriterLine } from '@polyforge/memory';
 import { GoRawJSON } from '@polyforge/kernel';
-import { fakeStation, runPf, type Answer, type Seen } from './station.ts';
+import { fakeStation, runPf, type Answer, type Seen } from '../helpers.ts';
 
 const T = { timeout: 15_000 };
 
@@ -22,7 +22,7 @@ async function inStep(handler: (verb: string, args: Record<string, unknown>, req
     return handler(call.verb ?? '', call.args ?? {}, req);
   });
   try {
-    await fn({ PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_DAEMON_SOCKET: st.sock }, st.seen);
+    await fn({ PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_DAEMON_SOCKET: st.socket }, st.seen);
   } finally {
     await st.close();
   }
@@ -109,7 +109,7 @@ test('step context: the token is the Bearer and no Cell is resolved or named; wi
     assert.equal(r.code, 0, r.stderr);
     // a step may read a snapshot (watch is an execution-plane verb): no GET /profiles, no X-PF-Profile, the Bearer
     assert.equal((await runPf(['--json', 'watch', 'wi_1', '--once'], tok)).code, 0);
-    assert.deepEqual(seen.map((s) => [s.method, s.url, s.headers.authorization, s.headers['x-pf-profile']]), [
+    assert.deepEqual(seen.map((s) => [s.method, s.path, s.headers.authorization, s.headers['x-pf-profile']]), [
       ['POST', '/step/call', 'Bearer pfst_x', undefined],
       ['GET', '/jobs/wi_1/watch?after=0', 'Bearer pfst_x', undefined],
     ]);

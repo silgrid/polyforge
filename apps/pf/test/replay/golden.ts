@@ -2,8 +2,7 @@
 // The format is the Go recorder's (internal/polyforge/cli/record_test.go, file comment): one JSON object per
 // line, request lines ("daemon" | "hub") before the "run" line of the same run number; run 0 tags a request
 // made outside any pf run (a test driving a client directly), which no pf invocation can reproduce.
-// The extended (CREC) recording adds what a run starts from (environ, cwd, the test-built trees as a delta per
-// run) and the socket each request reached; a recording without them still reads (the fields are optional).
+// A run carries what it starts from: environ, cwd and the test-built trees as a delta per run.
 
 import { readFileSync, readdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -21,8 +20,8 @@ export interface ReqRec {
   status: number;
   response_headers: Record<string, string>;
   response: string;
-  /** The unix socket the CLI sent it to (CREC; absent in older recordings). */
-  socket?: string;
+  /** The unix socket the CLI sent it to. */
+  socket: string;
 }
 
 /** One entry of a recorded tree: a dir, a file (text, base64 bytes, or only its size), a symlink, a socket. */
@@ -53,23 +52,21 @@ export interface RunRec {
   exit: number;
   stdout: string;
   stderr: string;
-  /** The variables the run saw, as the process had them (CREC); replaces the env inference when present. */
-  environ?: Record<string, string>;
-  /** The working directory the CLI saw (CREC). */
-  cwd?: string;
-  /** The process's own working directory, when the CLI's cwd seam answered another one (CREC). */
+  /** The variables the run saw, as the process had them. */
+  environ: Record<string, string>;
+  /** The working directory the CLI saw. */
+  cwd: string;
+  /** The process's own working directory, when the CLI's cwd seam answered another one. */
   cwd_os?: string;
   /** The test-built trees before the run: the whole tree on a test's first run, then what the test changed
-   * since the previous run ended (CREC). */
-  tree?: Record<string, TreeEntry>;
-  /** Paths the test removed since the previous run ended (CREC). */
+   * since the previous run ended. */
+  tree: Record<string, TreeEntry>;
+  /** Paths the test removed since the previous run ended. */
   tree_gone?: string[];
-  /** What the run itself changed in the trees: entries it made or changed (CREC). */
-  tree_after?: Record<string, TreeEntry>;
-  /** Paths the run itself removed (CREC). */
+  /** What the run itself changed in the trees: entries it made or changed. */
+  tree_after: Record<string, TreeEntry>;
+  /** Paths the run itself removed. */
   tree_after_gone?: string[];
-  /** Normalized paths two real paths shared with different content (CREC): not reproducible. */
-  tree_clash?: string[];
 }
 
 /** One top-level Go test's recording. */

@@ -11,21 +11,17 @@ import type { Skip, TestFacts } from './replay.ts';
 
 /** Why a run cannot be replayed, by kind. */
 export const WHY = {
-  host: 'host-dependent: a full `pf doctor` report carries the host disk usage, the setup tools on PATH and other machine facts',
   dispatch: 'cmd/pf/main.go intercepts argv[0] daemon/aihub/supervise before cli.Run; the recording drove cli.Run in-process',
   utf8: 'argv is not valid UTF-8; the recording keeps U+FFFD in its place',
-  atFile: 'an @file operand: its content is not in a recording without a tree (files keeps only operands that name a file by plain path)',
   clock: 'the output is relative to the wall clock (an age or duration)',
 } as const;
 
 /** Reasons the recording itself shows (no table entry needed). A skipped run still runs for the state it
- * leaves (a doctor --prune-* report the next run reads), except a server verb that would not return. */
+ * leaves, except a server verb that would not return. */
 export function ruleFor(run: RunRec): Skip | undefined {
-  if (/disk watermark|setup tools/.test(run.stdout + run.stderr)) return { why: WHY.host, exec: true };
   const verb = run.argv[0];
   if (verb === 'daemon' || verb === 'aihub' || verb === 'supervise') return { why: WHY.dispatch, exec: false };
   if (run.argv.some((a) => a.includes('\uFFFD'))) return { why: WHY.utf8, exec: true };
-  if (run.tree === undefined && run.argv.some((a) => /^@(?:<tmp>|\/)/.test(a))) return { why: WHY.atFile, exec: true };
   return undefined;
 }
 

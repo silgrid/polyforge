@@ -12,7 +12,7 @@ import type { OpContext } from '@polyforge/execution';
 import type { EngineRequest } from '@polyforge/contract/host';
 import { watchArtifact, watchOnce, watchTranscript } from '@polyforge/execution';
 import { renderTranscript } from '@polyforge/execution';
-import { fakeStation, runPf } from '../verbs-step/station.ts';
+import { fakeStation, runPf } from '../helpers.ts';
 
 const T = { timeout: 15_000 };
 
@@ -60,15 +60,15 @@ test('watchArtifact: GET /jobs/<wi>/artifact?path=<query-escaped>', T, async () 
 
 test('pf watch --artifact: the human face of a pointer and of content (newline added when missing); --json is the answer as is', T, async () => {
   let answer = '';
-  const st = await fakeStation((r) => (r.url === '/profiles' ? { body: '{"index":[]}' } : { body: answer }));
+  const st = await fakeStation((r) => (r.path === '/profiles' ? { body: '{"index":[]}' } : { body: answer }));
   try {
-    const env = { PF_DAEMON_SOCKET: st.sock };
+    const env = { PF_DAEMON_SOCKET: st.socket };
     answer = '{"work_item":"wi_1","slug":"p#1","status":"paused","pointer":true,"path":"plan.md"}';
     assert.deepEqual(await runPf(['watch', 'wi_1', '--once', '--artifact', 'plan.md'], env), { code: 0, stdout: 'artifact:   plan.md (p#1, paused) — pointer only; the work item is not running\n', stderr: '' });
     answer = `{"work_item":"wi_1","path":"plan.md","content":"${Buffer.from('a\nb').toString('base64')}"}`;
     assert.deepEqual(await runPf(['watch', 'wi_1', '--once', '--artifact', 'plan.md'], env), { code: 0, stdout: 'artifact:   plan.md (3 bytes)\na\nb\n', stderr: '' });
     assert.deepEqual(await runPf(['--json', 'watch', 'wi_1', '--artifact', 'plan.md'], env), { code: 0, stdout: answer + '\n', stderr: '' });
-    assert.ok(st.seen.some((s) => s.url === '/jobs/wi_1/artifact?path=plan.md'));
+    assert.ok(st.seen.some((s) => s.path === '/jobs/wi_1/artifact?path=plan.md'));
   } finally {
     await st.close();
   }
@@ -77,10 +77,10 @@ test('pf watch --artifact: the human face of a pointer and of content (newline a
 test('pf watch --once ends with the work item\'s run notes from its AIHub: none prints nothing; an AIHub that cannot answer says so; --json is the snapshot alone', T, async () => {
   let notes: { status?: number; body: string } = { body: '{"notes":[],"tickets":[]}' };
   const snapshot = '{"work_item":"wi_1","slug":"p#1","known":true,"events":[],"last_seq":0}';
-  const st = await fakeStation((r) => (r.url === '/profiles' ? { body: '{"index":[]}' } : r.url.startsWith('/jobs/') ? { body: snapshot }
-    : r.url === '/aihub/api/v1/work-items/wi_1/notes' ? notes : { status: 404, body: '{"code":"CORE-404","detail":"no route"}' }));
+  const st = await fakeStation((r) => (r.path === '/profiles' ? { body: '{"index":[]}' } : r.path.startsWith('/jobs/') ? { body: snapshot }
+    : r.path === '/aihub/api/v1/work-items/wi_1/notes' ? notes : { status: 404, body: '{"code":"CORE-404","detail":"no route"}' }));
   try {
-    const env = { PF_DAEMON_SOCKET: st.sock };
+    const env = { PF_DAEMON_SOCKET: st.socket };
     const head = 'work item:  p#1 (wi_1)\nstatus:     queued/preparing\nnote:       submitted, not yet registered with a monitor (queued/preparing, not an error)\n';
     assert.deepEqual(await runPf(['watch', 'wi_1', '--once'], env), { code: 0, stdout: head, stderr: '' });
     const note = (id: string, kind: string, state: string, title: string) =>
@@ -93,7 +93,7 @@ test('pf watch --once ends with the work item\'s run notes from its AIHub: none 
     assert.equal(failed.code, 0);
     assert.match(failed.stdout, /\nnotes:      unavailable \(.*404.*\)\n$/);
     assert.deepEqual(await runPf(['watch', 'wi_1', '--once', '--json'], env), { code: 0, stdout: snapshot + '\n', stderr: '' });
-    assert.equal(st.seen.filter((s) => s.url.endsWith('/notes')).length, 3);
+    assert.equal(st.seen.filter((s) => s.path.endsWith('/notes')).length, 3);
   } finally {
     await st.close();
   }

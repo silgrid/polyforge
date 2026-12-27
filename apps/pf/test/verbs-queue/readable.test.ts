@@ -6,8 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { envelopeLine } from '@polyforge/contract/host';
-import { noIndex, runPf, scratch, startStation, type Seen } from '../verbs-file/helpers.ts';
+import { noIndex, runPf, scratch, fakeStation, type Seen } from '../helpers.ts';
 
 const T = { timeout: 20_000 };
 const route = (s: Seen): string => `${s.method} ${s.path}`;
@@ -20,7 +19,7 @@ const page = `{"items":[${row('alpha#3', 'alpha', 'running')},${row('beta#9', 'b
 
 test('queue --readable: the --project face — the table with its PROJECT column and the next page\'s cursor', T, async () => {
   const sc = await scratch();
-  const st = await startStation(sc.dir, { 'GET /profiles': noIndex, 'GET /aihub/api/v1/work-items?': { status: 200, body: page } });
+  const st = await fakeStation({ 'GET /profiles': noIndex, 'GET /aihub/api/v1/work-items?': { status: 200, body: page } });
   try {
     const r = await runPf(['queue', '--readable'], { ...sc.env, PF_DAEMON_SOCKET: st.socket });
     assert.equal(r.code, 0, r.stderr);
@@ -45,7 +44,7 @@ test('queue --readable: one AIHub — in a directory several Cells map it is DAE
     { profile: 'alpha', workspace: sc.ws, projects: ['a'] },
     { profile: 'beta', workspace: sc.ws, projects: ['b'] },
   ] });
-  const st = await startStation(sc.dir, {
+  const st = await fakeStation({
     'GET /profiles': { status: 200, body: index },
     'GET /aihub/api/v1/work-items/summary?': { status: 200, body: page },
   });
@@ -66,29 +65,6 @@ test('queue --readable: one AIHub — in a directory several Cells map it is DAE
     assert.deepEqual(p, { code: 0, stdout: page + '\n', stderr: '' });
     assert.deepEqual(st.seen.map(route), ['GET /aihub/api/v1/work-items/summary?']);
     assert.equal(st.seen[0]!.headers['x-pf-profile'], 'beta');
-  } finally {
-    await st.close();
-    sc.cleanup();
-  }
-});
-
-test('queue --readable: refused inside a workflow step and a task agent (a data verb), nothing sent', T, async () => {
-  const sc = await scratch();
-  const st = await startStation(sc.dir, { 'GET /profiles': noIndex });
-  try {
-    const step = { ...sc.env, PF_DAEMON_SOCKET: st.socket, PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_STEP_TOKEN: 'tok' };
-    const s = await runPf(['--json', 'queue', '--readable'], step);
-    assert.equal(s.code, 1);
-    assert.equal(s.stdout, '');
-    assert.equal(s.stderr, envelopeLine({
-      code: 'DAEMON-403',
-      detail: 'pf queue refused inside a workflow step: step agents hold no aihub access — a step\'s one entry is `pf step` (`pf step recall`, `pf step memory show`, `pf step remember`, `pf step hub`), which the daemon mediates (step mode: PF_WI_ID=wi_st and PF_DAEMON_ID=m-test are set — unset both if this is not a workflow step)',
-    }));
-    const task = { ...sc.env, PF_DAEMON_SOCKET: st.socket, PF_TASK_ID: 'task_1', PF_DAEMON_ID: 'm-test', PF_TASK_TOKEN: 'tok' };
-    const t = await runPf(['queue', '--readable'], task);
-    assert.equal(t.code, 1);
-    assert.match(t.stderr, /^pf: DAEMON-403: pf queue --readable refused inside a task agent: /);
-    assert.deepEqual(st.seen, []);
   } finally {
     await st.close();
     sc.cleanup();

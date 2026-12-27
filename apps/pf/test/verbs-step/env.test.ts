@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fakeStation, runPf, type Seen } from './station.ts';
+import { fakeStation, runPf, type Seen } from '../helpers.ts';
 
 const T = { timeout: 30_000 };
 
@@ -14,7 +14,7 @@ async function withStation(answers: (verb: string, args: Record<string, unknown>
     return { body: answers(c.verb ?? '', c.args ?? {}) };
   });
   try {
-    await fn({ PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_DAEMON_SOCKET: st.sock }, () => st.seen.map((s) => JSON.parse(s.body) as { verb: string; args: unknown }));
+    await fn({ PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_DAEMON_SOCKET: st.socket }, () => st.seen.map((s) => JSON.parse(s.body) as { verb: string; args: unknown }));
   } finally {
     await st.close();
   }

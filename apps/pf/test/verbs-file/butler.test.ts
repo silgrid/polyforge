@@ -5,15 +5,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { readyLanesOf } from '@polyforge/execution';
-import { runPf, scratch, startStation } from './helpers.ts';
+import { fakeStation, noIndex, runPf, scratch } from '../helpers.ts';
 
 const T = { timeout: 20_000 };
-const noIndex = { status: 200, body: '{"profiles":[],"index":[]}' };
 const created = { status: 201, body: JSON.stringify({ id: 'wi_b', slug: 'pf-9', project: 'polyforge', status: 'draft', goal: 'g', updated_at: 't1' }) };
 
 async function station(dir: string) {
   const filed: string[] = [];
-  const st = await startStation(dir, {
+  const st = await fakeStation({
     'GET /profiles': noIndex,
     'POST /aihub/api/v1/work-items': async ({ body }) => { filed.push(body); return created; },
   });

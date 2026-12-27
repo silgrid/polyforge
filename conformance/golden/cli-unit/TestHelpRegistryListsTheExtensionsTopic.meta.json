@@ -1,7 +1,7 @@
 {
-  "commit": "a72118d69b294772dc0498c85854fd0acf5ddfb8",
-  "describe": "v0.3.0-dev.20261221.3-494-ga72118d69",
-  "pf_under_test": "this tree's pf: the answer line says a person writes it, not a butler",
-  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestHelpRegistryListsTheExtensionsTopic",
-  "recorded_at": "2026-12-23T22:13:14.463Z"
+  "commit": "e9ff016da0ac0c37bc9b5116f3219062ee38cc4b",
+  "describe": "v0.3.0-dev.20261226.1-463-ge9ff016da",
+  "pf_under_test": "this tree's pf",
+  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestUsageErrors,TestHelpRegistryListsTheExtensionsTopic",
+  "recorded_at": "2026-12-27T22:03:09.659Z"
 }
