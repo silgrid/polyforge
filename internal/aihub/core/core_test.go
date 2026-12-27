@@ -9,6 +9,7 @@ package core
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/silgrid/polyforge/internal/common/api"
@@ -454,6 +455,10 @@ func TestUnknownIDsAnswerNotFound(t *testing.T) {
 		"deactivate project": func(ref string) error { _, err := env.Admin.DeactivateProject(ref); return err },
 		"restore project":    func(ref string) error { _, err := env.Admin.RestoreProject(ref); return err },
 		"me":                 func(ref string) error { _, err := env.Admin.Me(ref); return err },
+		"verify session": func(ref string) error {
+			_, err := NewSessionManager(env.DB).Verify(ref, strings.Repeat("a", 32))
+			return err
+		},
 		"add comment": func(ref string) error {
 			_, err := env.WIs.AddComment(ref, env.UserID, api.AddCommentRequest{Body: "x"})
 			return err
