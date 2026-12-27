@@ -47,12 +47,12 @@ export function createStage(window: BaseWindow, background: string, platform: st
   window.on('resize', layout);
   window.on('enter-full-screen', layout);
   window.on('leave-full-screen', layout);
-  // On macOS the window is the system's sidebar material under its pages. A window coming back from the Dock or hiding
-  // gets the material late and would show the desktop, so until it is back it is an opaque colour.
+  // On macOS the window is the system's under-window material under its pages. A window coming back from the Dock or
+  // hiding gets the material late and would show the desktop, so until it is back it is an opaque colour.
   const backdrop = () => {
     if (window.isDestroyed()) return;
     const material = platform === 'darwin' && window.isVisible() && !window.isMinimized();
-    if (platform === 'darwin') window.setVibrancy(material ? 'sidebar' : null);
+    if (platform === 'darwin') window.setVibrancy(material ? 'under-window' : null);
     window.setBackgroundColor(material ? CLEAR : color);
   };
   if (platform === 'darwin') {
