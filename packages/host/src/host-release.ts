@@ -3,8 +3,8 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { download, fail, megabytes, type DownloadOptions } from './tool-install.ts';
 
-/** A Linux host package as its channel's signed envelope names it. */
-export type HostRelease = { version: string; platform: 'linux/amd64' | 'linux/arm64'; sha256: string; url: string };
+/** A host package as its channel's signed envelope names it. */
+export type HostRelease = { version: string; platform: 'linux/amd64' | 'linux/arm64' | 'darwin/arm64'; sha256: string; url: string };
 
 /**
  * Makes `<releases>/<version>` from the package: downloaded, checked against the envelope's digest, unpacked beside it,

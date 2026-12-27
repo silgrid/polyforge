@@ -49,24 +49,18 @@ async function native(t: TestContext) {
   return api;
 }
 
-test('a remote Linux host answers its page with its update', async t => {
-  if (process.platform !== 'linux') t.mock.property(process, 'platform', 'linux');
-  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 404 }));
+for (const [name, platform, target] of [
+  ['a remote Linux host answers its page with its update', 'linux', process.arch === 'arm64' ? 'linux-arm64' : 'linux-amd64'],
+  ['a Mac host answers its page with its update', 'darwin', 'darwin-arm64'],
+] as const) test(name, async t => {
+  if (process.platform !== platform) t.mock.property(process, 'platform', platform);
+  const asked = t.mock.method(globalThis, 'fetch', async (_url: string) => new Response(null, { status: 404 }));
   const api = await native(t);
   assert.deepEqual(await api('GET', '/api/host/update'),
     { code: 200, body: { status: 'committed', op: { id: 'op_1', kind: 'upgrade', to: '0.3.0-rc.6' }, events: [{ step: 'commit', ev: 'committed' }] } });
   assert.deepEqual(await api('GET', '/api/host/update/candidate'), { code: 200, body: null });
   const { code, body } = await api('POST', '/api/host/update');
   assert.deepEqual([code, body.error], [409, '没有可更新的版本，请刷新页面。']);
-});
-
-test('a Mac host offers no update to its page', async t => {
-  if (process.platform !== 'darwin') t.mock.property(process, 'platform', 'darwin');
-  const asked = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 404 }));
-  const api = await native(t);
-  assert.deepEqual(await api('GET', '/api/host/update/candidate'), { code: 200, body: null });
-  assert.deepEqual(await api('GET', '/api/host/update'), { code: 200, body: null });
-  const { code, body } = await api('POST', '/api/host/update');
-  assert.deepEqual([code, body.error], [409, '没有可更新的版本，请刷新页面。']);
-  assert.equal(asked.mock.callCount(), 0);
+  const read = asked.mock.calls.map(({ arguments: [url] }) => String(url));
+  assert.ok(read.length > 0 && read.every(url => url.endsWith(`/bundle/${target}/manifest.json`)), String(read));
 });

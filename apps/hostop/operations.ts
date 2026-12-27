@@ -37,8 +37,6 @@ export interface HostPlatform {
   hubReady(): Promise<boolean>;
   restartIdentity(): Promise<string | null>;
   recordPrevious(from: string, to: string, snapshot: string): Promise<void>;
-  /** The client's record of a version unpacked and waiting for a click; once that version runs, nothing waits. */
-  dropPrepared(version: string): void;
   dropOlder(): void;
 }
 
@@ -226,7 +224,6 @@ export async function runLifecycle(run: HostOpRun, p: HostPlatform, opts: { roll
     ['commit', async () => {
       const { snapshot } = run.read();
       if (from && from !== to && snapshot) await p.recordPrevious(from, to, snapshot);
-      if (kind !== 'rollback') p.dropPrepared(to);
       await commit(to, initial.step === 'commit');
     }],
   ];

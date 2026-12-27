@@ -433,10 +433,6 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
     },
     async clearQuarantine() { rmSync(quarantine, { recursive: true, force: true }); },
     async recordPrevious(from, to, snapshot) { await atomic(previous, `${JSON.stringify({ version: from, current: to, snapshot })}\n`); },
-    dropPrepared(version) {
-      const path = join(host, 'prepared.json');
-      if (regular(path) && obj(json(path)).version === version) { rmSync(path); sync(host); }
-    },
     dropOlder() {
       const version = current();
       if (!version) return;

@@ -178,7 +178,7 @@ export function githubPages(github: ReturnType<typeof createGitHub>): PageBindin
   };
 }
 
-/** Without `update` (a Mac's own host, which its app updates) there is no version to update to and no update. */
+/** Without `update` (a station that runs outside a host package) there is no version to update to and no update. */
 export function updatePages(update?: HostUpdate): PageBindings {
   const input = (call: PageCall) => noQuery(call, '查询参数无效。');
   return {

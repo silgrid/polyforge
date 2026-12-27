@@ -183,8 +183,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     ...(config.native && process.platform === 'linux' ? { nativeLinux: { port: config.port, installRoot: config.native.installRoot } } : {}),
     ...(config.native && process.platform === 'darwin' ? { nativeTailscale: { state, installRoot: config.native.installRoot } } : {}),
     certExpiry: () => certExpiryDays(config.native?.tls) });
-  // A remote Linux host updates itself from its page; the Mac app updates its own.
-  const hostUpdate = config.native && process.platform === 'linux' ?
+  const hostUpdate = config.native ?
     createHostUpdate({ installRoot: config.native.installRoot, state, version: config.native.release.version }) : undefined;
   // 预览 (preview.ts): /preview/<port>/ to a dev server inside the host behind the host login, never to the host's own
   // services; GET /api/preview/ports is the page's list and names the preview origin the 网页 tab loads a port from
