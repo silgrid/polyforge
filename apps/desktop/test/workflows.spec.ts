@@ -125,7 +125,7 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
     }
     if (pathname === '/api/client-state') return send({state:{}});
     if (pathname === '/api/projects/public/polyforge/settings') return send({ settings: { models: ['claude:project/model'],
-      workflows: { develop: { step: { build: { models: options.buildModels ?? ['pi:step/model'] } } } } }, settings_rev: 1 });
+      workflows: { develop: { step: { build: { models: options.buildModels ?? ['pi:step/model'] } } } } }, settings_rev: '1' });
     if (pathname === '/api/settings') return send({ config: { host: { value: { default_models: options.defaultModels ?? ['pi:host/model'] } }, hub: {}, workspace: {
       [home]: { value: { name: 'polyforge', project: { polyforge: { hub: 'public', models: ['claude:project/model'] } } } } } } });
     if (pathname === '/api/lanes') return send({ lanes: [...lanes.values()].map(entryOf) });

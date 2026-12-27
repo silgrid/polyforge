@@ -935,11 +935,11 @@ test('默认选「卡住了，等你」第一张，没有就选「运行中」�
 test('设置读不了的项目：两个页签都有它的标签和原因，没有票时也有；有不认识的项时能打开它的设置页', async ({ page }, info) => {
   const queued = queueWorld().cards.filter(card => card.project === 'sandbox');
   const state = { ...world({ wi: 'wi_s', slug: 'sandbox#88' }) };
-  const rows = [...state.rows, { cell: 'default', project: 'docs', pending: [], unread: { reason: '项目设置读不到（AIHub 不可达或拒绝读取）' } },
-    { cell: 'default', project: 'polyforge', pending: [], unread: { reason: 'Invalid', unknown: ['butler.project', 'old'] } }];
+  const rows = [...state.rows, { cell: 'default', project: 'docs', pending: [], unread: { reason: '项目设置不合法：/fixture/config/projects/default/docs.json 不是合法的 JSON' } },
+    { cell: 'default', project: 'polyforge', pending: [], unread: { reason: 'Invalid', unknown: ['butler.project', 'old'], file: '/fixture/config/projects/default/polyforge.json' } }];
   const hub = [{ id: 'default', name: 'default', state: 'serving', server: 'https://hub.example.test/', limit: 0, effectiveLimit: 8, workspaces: [] }];
-  const unknown = 'polyforge：项目设置里有不认识的项 butler.project、old。修好之前它的工单不会开跑。';
-  const down = 'docs：项目设置读不到（AIHub 不可达或拒绝读取）。修好之前它的工单不会开跑。';
+  const unknown = 'polyforge：项目设置里有不认识的项 butler.project、old。修好之前它的工单不会开跑。文件：/fixture/config/projects/default/polyforge.json';
+  const down = 'docs：项目设置不合法：/fixture/config/projects/default/docs.json 不是合法的 JSON。修好之前它的工单不会开跑。';
   await page.setViewportSize({ width: 1280, height: 900 });
   await openWorld(page, { ...state, rows, cards: [...state.cards, ...queued] }, hub);
   for (const [name, count] of [['运行卡片', 1], ['队列卡片', queued.length]] as const) {

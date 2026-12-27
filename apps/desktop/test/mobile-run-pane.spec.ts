@@ -49,11 +49,12 @@ test('手机卡片排成网格：一样宽、不超过 180，不超出容器', a
 test('手机上设置读不了的项目：两个页签都写原因和到电脑上清掉，不超出屏幕，不出打不开的「打开项目设置」', async ({ page }) => {
   const state = world({ wi: 'wi_s', slug: 'sandbox#88' });
   await openPane(page, { ...state, rows: [...state.rows,
-    { cell: 'default', project: 'polyforge', pending: [], unread: { reason: 'Invalid', unknown: ['butler.project', 'workflows.develop.step.verification.old'] } }] });
+    { cell: 'default', project: 'polyforge', pending: [], unread: { reason: 'Invalid', unknown: ['butler.project', 'workflows.develop.step.verification.old'],
+      file: '/var/lib/polyforge/station/config/projects/default/polyforge.json' } }] });
   for (const name of ['运行卡片', '队列卡片']) {
     if (name === '队列卡片') await toQueue(page);
     const line = pane(page).getByRole('region', { name }).getByRole('status').filter({ hasText: 'polyforge：项目设置里有不认识的项 butler.project、' });
-    await expect(line).toContainText('修好之前它的工单不会开跑。请在电脑上打开项目设置清掉。');
+    await expect(line).toContainText('修好之前它的工单不会开跑。请在电脑上打开项目设置清掉。文件：/var/lib/polyforge/station/config/projects/default/polyforge.json');
     await expect(line.getByRole('button')).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
     if (process.env.RUN_PANE_SHOTS && page.viewportSize()!.width === 360) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/unread-${name === '运行卡片' ? 'run' : 'queue'}-360.png` });

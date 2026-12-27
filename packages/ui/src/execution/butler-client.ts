@@ -23,8 +23,8 @@ export type ButlerPending = {
 export type ButlerRow = {
   cell: string; project: string;
   pending: ButlerPending[];
-  /** Its settings cannot be used now, so none of its tickets starts; the problems where AIHub answered them. */
-  unread?: { reason: string } & Partial<SettingsProblems>;
+  /** Its settings on this host cannot be used now, so none of its tickets starts; the problems and the file they are in, once it reads as JSON. */
+  unread?: { reason: string; file?: string } & Partial<SettingsProblems>;
   /** The latest archived ticket butler session per work item. */
   ended?: ButlerEnded[];
   /** The running ticket butler of the work item a `?wi=` read names. */

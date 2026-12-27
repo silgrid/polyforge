@@ -15,7 +15,7 @@ import { readProject, readProjects, searchUsers, writeProject } from './projects
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from '../kit/settings/types.ts';
 import { Button, Empty, failureDetail, Icon, ObjectPage, ReadState, StatusBadge, TabPanel, usePageTab } from '../kit/settings/ui.tsx';
 import { HelpTip, ScrollList, SettingBlock, SettingsCard, SettingRow, SettingsSection } from '../kit/settings/layout.tsx';
-import { PROJECT_READONLY_NOTE, projectTabs, ProjectSettingsTab, SettingsProblem, useProjectSettings } from './ProjectSettings.tsx';
+import { projectTabs, ProjectSettingsTab, SettingsProblem, useProjectSettings } from './ProjectSettings.tsx';
 import './settings-projects.css';
 import { useReadAgain } from '../kit/after-outage.ts';
 import { cellName } from '../kit/aihub-label.ts';
@@ -197,6 +197,21 @@ export function HubProjects({ props, projects, profile, connected, navigate, onS
   </SettingsCard>;
 }
 
+const scopes = { host: ['仅此主机', '别的主机各设各的'], shared: ['项目共用', '改了对所有成员和主机生效'] } as const;
+
+/** The part of a project's tab that is this host's own, or that every member and host shares. */
+function ScopeGroup({ scope, readOnly, children }: { scope: keyof typeof scopes; readOnly?: boolean; children: ReactNode }) {
+  const id = useId();
+  const [title, note] = scopes[scope];
+  return <section className="pf-project-scope" aria-labelledby={id}>
+    <header>
+      <h3 id={id}>{title}</h3><span>{note}</span>
+      {readOnly && <p className="pf-project-readonly" role="note">只读：需要维护者（maintainer）权限才能修改项目设置。</p>}
+    </header>
+    {children}
+  </section>;
+}
+
 function ProjectPanel({ data, read, refresh, onWrite, navigate, target, props, revision }: {
   data: ProjectDetail; read: Read<ProjectDetail>; refresh: ReactNode; onWrite: (input: ProjectWrite) => Promise<void>;
   navigate: Navigate; target: SettingsTarget; props: SettingsViewProps; revision: number;
@@ -207,37 +222,42 @@ function ProjectPanel({ data, read, refresh, onWrite, navigate, target, props, r
   const maintainers = members.filter(member => member.role === 'maintainer').length;
   const move = useMoveProject(props);
   const canManage = project.canManage && !issue;
+  const readOnly = !project.canManage && !issue;
   const maxRunning = project.maxRunning;
   const settingsOf = (shown: Parameters<typeof ProjectSettingsTab>[0]['tab']) => <ProjectSettingsTab tab={shown} state={settingsState}
-    canManage={canManage} catalogs={props.harnessCatalogs}
-    profile={data.profile} project={project.name} initialWorkflow={target.workflow}
+    catalogs={props.harnessCatalogs} profile={data.profile} project={project.name} initialWorkflow={target.workflow}
     renderHandbook={props.renderHandbook} renderLaneGraph={props.renderLaneGraph} stepUsesSession={props.stepUsesSession}
     hostModels={props.tiers?.find(tier => tier.id === 'default')?.candidates} onOpenConnections={() => navigate('models', { section: 'auth' })} />;
   return <ObjectPage className="pf-project-page" title={project.name} badge={project.status === 'deactivated' ? { label: '已停用', tone: 'amber' } : undefined}
     actions={refresh} tabs={projectTabs} tab={tab} onTab={setTab}>
-    {!project.canManage && !issue && <p className="pf-set-value pf-project-readonly" role="note">{PROJECT_READONLY_NOTE}</p>}
     {issue && <Issue issue={issue} profile={data.profile} navigate={navigate} />}
     {read.error && <ErrorDetail className="pf-settings-error" detail={read.error.detail}>{read.error.message}</ErrorDetail>}
-    {settingsState.record?.problems && <SettingsProblem problems={settingsState.record.problems} state={settingsState} canManage={canManage} />}
+    {settingsState.record?.problems && <SettingsProblem problems={settingsState.record.problems} file={settingsState.record.file} state={settingsState} />}
     <TabPanel id="overview">
-      <SettingsSection id="overview">
-        <SettingRow label="工作空间" error={placeProblem(props.workspaces, data.profile)}>
-          <PlaceSelect props={props} profile={data.profile} project={project.name} onMove={move} />
-        </SettingRow>
-        <SettingRow label="同时跑的工单">
-          <InlineField label="同时跑的工单" layout="bare" value={maxRunning === undefined ? '' : String(maxRunning)} inputMode="numeric"
-            placeholder={maxRunning === undefined ? '未知' : '默认 8'}
-            onSave={canManage ? async value => {
-              if (Number(value) !== maxRunning) await onWrite({ action: 'max-running', profile: data.profile, project: project.name, maxRunning: Number(value) });
-            } : undefined}
-            validate={value => /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 1000 ? undefined : '请填 1–1000 的整数。'} />
-        </SettingRow>
-        {project.description && <SettingRow label="描述"><span className="pf-set-value">{project.description}</span></SettingRow>}
-      </SettingsSection>
-      <RepoSection data={data} onWrite={onWrite} />
-      {settingsOf('overview')}
+      <ScopeGroup scope="host">
+        <SettingsSection id="overview">
+          <SettingRow label="工作空间" error={placeProblem(props.workspaces, data.profile)}>
+            <PlaceSelect props={props} profile={data.profile} project={project.name} onMove={move} />
+          </SettingRow>
+        </SettingsSection>
+        {settingsOf('overview')}
+      </ScopeGroup>
+      <ScopeGroup scope="shared" readOnly={readOnly}>
+        <SettingsSection>
+          <SettingRow label="同时跑的工单">
+            <InlineField label="同时跑的工单" layout="bare" value={maxRunning === undefined ? '' : String(maxRunning)} inputMode="numeric"
+              placeholder={maxRunning === undefined ? '未知' : '默认 8'}
+              onSave={canManage ? async value => {
+                if (Number(value) !== maxRunning) await onWrite({ action: 'max-running', profile: data.profile, project: project.name, maxRunning: Number(value) });
+              } : undefined}
+              validate={value => /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 1000 ? undefined : '请填 1–1000 的整数。'} />
+          </SettingRow>
+          {project.description && <SettingRow label="描述"><span className="pf-set-value">{project.description}</span></SettingRow>}
+        </SettingsSection>
+        <RepoSection data={data} onWrite={onWrite} />
+      </ScopeGroup>
     </TabPanel>
-    <TabPanel id="members">
+    <TabPanel id="members"><ScopeGroup scope="shared" readOnly={readOnly}>
       <SettingsCard>
         <ScrollList tall><ul className="pf-set-list" aria-label="成员列表">
           {members.map(member => <MemberRow key={member.id} member={member} canManage={project.canManage}
@@ -256,10 +276,10 @@ function ProjectPanel({ data, read, refresh, onWrite, navigate, target, props, r
           <GroupSelect name="role" label="角色" layout="bare" options={roleOptions} />
         </AddRow>}
       </SettingsCard>
-    </TabPanel>
-    <TabPanel id="workflows">{tab === 'workflows' && settingsOf('workflows')}</TabPanel>
+    </ScopeGroup></TabPanel>
+    <TabPanel id="workflows">{tab === 'workflows' && <ScopeGroup scope="host">{settingsOf('workflows')}</ScopeGroup>}</TabPanel>
     {/* Mounted while another tab shows: it may hold unsaved text. */}
-    <TabPanel id="memory">{settingsOf('memory')}</TabPanel>
+    <TabPanel id="memory"><ScopeGroup scope="host">{settingsOf('memory')}</ScopeGroup></TabPanel>
   </ObjectPage>;
 }
 

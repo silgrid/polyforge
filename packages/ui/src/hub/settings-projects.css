@@ -3,10 +3,16 @@
 .pf-settings .pf-projects-head { min-height: 36px; justify-content: space-between; color: var(--muted); }
 .pf-settings .pf-projects-head > :last-child { width: 170px; }
 .pf-settings .pf-projects-search { margin-inline-start: auto; }
+.pf-project-scope > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0 0 12px 2px; }
+.pf-project-scope > header > h3 { margin: 0; font-size: calc(15px * var(--pf-ui-scale, 1)); }
+.pf-project-scope > header > :not(h3) { margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-project-scope > header > p { flex: 1 0 100%; }
+.pf-project-scope + .pf-project-scope { padding-top: 18px; border-top: var(--hair) solid var(--line); }
 .pf-projects-workflow-missing { margin: 0; }
 .pf-project-problem { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; padding: 10px 14px; border: 1px solid var(--red); border-radius: var(--r12);
   color: var(--red); overflow-wrap: anywhere; }
-.pf-project-problem > p { flex: 1; min-width: 0; }
+.pf-project-problem > div { flex: 1; min-width: 0; }
+.pf-project-problem p { margin: 0; }
 .pf-project-problem > .desktop-button { flex: none; }
 /* Why a project did not move runs under its row's select. */
 .pf-settings :is(.pf-projects, .pf-project-page) .pf-set-row-control:has(> .pf-inline-error) { flex-wrap: wrap; }
