@@ -40,8 +40,8 @@ list for this work item. Each candidate names its harness; separate the
 candidates with commas. A per-step ticket overlay takes precedence; without
 one, `--models` beats step models, which beat the host default chain
 (`host.default_models` in `config.toml`). Step models, step settings and
-butler settings live in AIHub project settings
-(Settings › AIHub › 项目) and are frozen on claim. See
+butler settings are this host's own for each project
+(Settings › AIHub › 项目); the step ones are frozen on claim. See
 docs/reference/config.md.
 
 ## Before submitting: the placement precheck
@@ -131,8 +131,8 @@ pf file review <id> --skip '<the owner's words>'  # the owner said: no review
   carrying the three lines and 「等你确认」; `结论：改后通过` or `结论：退回` →
   `draft` (the command says 「审查没过」 and still exits 0). A run cut off
   half-way is run again, after at most 300 seconds.
-- **Without a workflow** the ticket is checked against the project's
-  `default_workflow` (the built-in `develop` when unset) and bound to it in
+- **Without a workflow** the ticket is checked against this host's
+  `default_workflow` for the project (the built-in `develop` when unset) and bound to it in
   that last write, only on `通过` or `--skip`. Unreadable or invalid project
   settings, or a workflow this host lacks, refuse the review.
 - **`--skip`** runs the same checks and writes 「免审查（<date>，<who>）：<the

@@ -232,9 +232,11 @@ machines.
 This determines placement; a disconnected or unmapped project cannot run
 just because you have a clone. Even without mapped projects the station
 runs all the same. Use Settings to change the mapping. Project settings
-(models, steps, memory policy, butler filing) live on the AIHub project page
-(Settings › AIHub › 项目) and apply to every host. Repository rules
-such as `.polyforge/verify-scope.conf` travel with the repository instead.
+(models, steps, default workflow, automatic starts, memory policy, butler
+filing) are this host's own, project by project (Settings › AIHub › 项目);
+one you do not set takes its default. AIHub keeps what a project shares: its
+description, repositories, members, memories and limit of running tickets.
+Repository rules such as `.polyforge/verify-scope.conf` travel with the repository instead.
 
 ### Data plane vs execution plane (aihub vs daemon)
 
@@ -261,8 +263,8 @@ host upgrade. Custom lanes are independent copies in the host's data directory
 (`custom-workflows/<lane>/`), with their edit copies under
 `_drafts/<wf_id>/` and ids and versions in `_versions/lanes.json`. Clone a
 built-in or start a new lane to edit; a custom lane takes a name of its own.
-Edit copies are not claimed until saved. A project picks its default workflow
-and each step's models in its settings. See [authoring a bundle](bundles.md).
+Edit copies are not claimed until saved. Each host picks a project's default
+workflow and each step's models in its own settings. See [authoring a bundle](bundles.md).
 
 ### Gate
 

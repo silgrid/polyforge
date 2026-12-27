@@ -5,7 +5,8 @@ extension points are documented and stops — it dispatches no verb,
 performs no wi-lifecycle action and edits no file.
 
 For `config.toml` changes, direct the owner to Settings on the intended
-host: AIHub for connections, Workspaces for bindings and project defaults.
+host: AIHub for connections and this host's project settings, Workspaces for
+bindings.
 Never ask the owner to paste the file or a key into the conversation.
 
 Run `pf help extensions` and relay the output: one line per extension

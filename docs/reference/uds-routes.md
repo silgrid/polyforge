@@ -89,10 +89,14 @@ aggregate); `POST /ops/pause` and `POST /ops/resume` (the Host pause); `POST /op
 | GET | `/lane-analysis?project=<p>&lane=<name>` | The lane's records on this Cell, newest first, without their statistics. | user; step and task tokens refused |
 
 Page routes on the station's host face for the project page:
-`GET /api/projects/{hub}/{project}/settings` reads the AIHub project's
-`{settings, settings_rev}` through the Cell's hub client, and
-`PUT /api/projects/{hub}/{project}/settings` forwards
-`{settings, expected_rev}` (409 passthrough). Both require a logged-in
+`GET /api/projects/{hub}/{project}/settings` reads this host's
+[settings file](config.md#project-settings) of the project and answers
+`{settings, settings_rev, file}`: `settings` as the file holds them, invalid
+ones included (`{}` without a file), `settings_rev` a hash of the content and
+`file` its path; a file that is not JSON is `DAEMON-414` naming it. `PUT /api/projects/{hub}/{project}/settings` takes
+`{settings, expected_rev}` and replaces the file: 400 for invalid settings,
+409 when `expected_rev` is not the current revision. Neither asks AIHub, nor
+needs a maintainer of the project. Both require a logged-in
 host or paired-device page user; step and task tokens never reach them.
 
 Authoritative source for this table is the code itself — the station's

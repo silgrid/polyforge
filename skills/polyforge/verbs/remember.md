@@ -105,7 +105,7 @@ new one (or redact it: `pf memory redact <id>`, `verbs/memory.md`). Local dispos
 Only one step of a custom workflow writes a memory — its wrap step: the
 work item's ONE `experience.wrap` summary (title `<wi slug>: <what was
 done>`; body ≤ 2 KB: 做了什么、关键决定、遗留, guided by the workspace path's
-memory policy (`memory_policy` in AIHub project settings); an out-of-policy
+memory policy (`memory_policy` in this host's project settings); an out-of-policy
 lesson worth keeping carries a "建议新增条目：…" line and the
 `policy-proposal` tag). The shipped lanes have no wrap step and write no
 new summary; the ticket butler's `pf run wrap` still reads and reports the

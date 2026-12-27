@@ -291,12 +291,13 @@ Nine standing rules, binding on every polyforge session:
    executor, specify the outcome plus its acceptance criteria — never an
    execution path.
 5. **Each model candidate names its harness.** A project selects a hub within
-   a workspace; its models, step defaults, memory policy, task model list and
-   butler filing rules live in AIHub project settings (Settings › AIHub › 项目).
-   In Settings › AIHub › 项目, check the project's `models` and
-   `workflows.<lane>.step.<id>.models` before falling back to `host.default_models` in
+   a workspace; its default workflow, step settings, memory policy, automatic
+   starts and butler filing rules are this host's own (Settings › AIHub › 项目,
+   the file `projects/<hub>/<project>.json` beside `config.toml`); one not set
+   takes its default, and another host has its own. Check the step's `models`
+   under `workflows.<lane>.step.<id>` there before falling back to `host.default_models` in
    `config.toml`. If the station reports `DAEMON-414`, stop and report the
-   invalid setting, not its secret values. Have the owner correct it before
+   invalid setting and the file it names. Have the owner correct it before
    retrying the claim.
    A claim freezes its settings. Project edits apply to newly claimed tickets.
    A re-claim or `pf answer` keeps the snapshot. For a model change on an

@@ -132,7 +132,8 @@ and skip it for tasks.
 ## Parameters and preparation
 
 - `params:` — use string defaults. Precedence is lane default < project < work item.
-  Project values live in AIHub project settings under `workflows.<lane>.step.<id>.params`.
+  Project values are each host's own, in its project settings under
+  `workflows.<lane>.step.<id>.params`.
   The effective value reaches the step as `PF_PARAM_<NAME>`; the text of a
   brief is not a template. Keep model choices in Settings, not in the lane.
 - `acceptance: required` is the default. Include acceptance criteria and a
@@ -153,8 +154,9 @@ and skip it for tasks.
   branch's required checks (90 seconds shared across repositories) and refuses
   a failed or timed-out one; non-required checks only appear in its result.
 - `develop` merges automatically by default. For a human merge use
-  `workflows.develop.step.merge.by = "human"` in AIHub project settings. Wait for a verified
-  merge commit; both routes feed the next integration batch. For a
+  `workflows.develop.step.merge.by = "human"` in the [project
+  settings](reference/config.md#project-settings) of the host that runs the
+  ticket. Wait for a verified merge commit; both routes feed the next integration batch. For a
   publish-only result set `workflows.develop.step.merge.skip = true` instead: go directly
   from publish to wrap and record `published`, not a landing. When the
   lane ends, the ticket butler writes the wrap report and follow-ups and

@@ -154,55 +154,78 @@ the same. A project uses the serving Cell's loaded config, not another hub's map
 | --- | --- |
 | `hub` | The profile that owns this project mapping. |
 
-No other key is accepted in a project table; legacy project settings in
-`config.toml` are refused with an error pointing at Settings › AIHub › 项目.
+No other key is accepted in a project table; project settings in
+`config.toml` are refused with an error naming Settings › AIHub › 项目 and
+the project's own file, described next.
 
 ### Project settings
 
-Project settings live on the AIHub project, shared by every host:
-Settings › AIHub › 项目 (or `GET`/`PUT /api/projects/{hub}/{project}/settings`
-on the station, forwarded to AIHub with `expected_rev`). The host reads them
-through the AIHub client and validates them with `parseProjectSettings`;
-an unreachable AIHub or invalid settings is `DAEMON-414`: the project claims
-no ticket until they read again. The 运行态 panel keeps the project's tab and
-names the reason; Settings › AIHub › 项目 lists the unknown keys and removes them
-on request (the rest is written back unchanged).
+Project settings are this host's own, project by project: another host of the
+same project keeps its own, and a key you do not set takes its default. Each
+project has one file in the directory of `config.toml`,
+`projects/<hub>/<project>.json`: for example
+`/var/lib/polyforge/station/config/projects/default/demo.json` for project
+`demo` of the connection `default` on a root host. No file means defaults
+throughout. AIHub keeps what a project shares: its name, description,
+repositories, members, memories and `max_running`.
+
+```json
+{
+  "default_workflow": "develop",
+  "butler": { "auto_run": true },
+  "workflows": { "develop": { "step": { "merge": { "by": "human" } } } }
+}
+```
+
+Change them in Settings › AIHub › 项目, in the parts marked 「仅此主机」; that
+needs the host's login, not a maintainer of the project. The page uses
+`GET`/`PUT /api/projects/{hub}/{project}/settings` on the station. A file
+edited by hand needs no reload: every claim and plan review reads it anew, and
+`butler.auto_run` and the filing rules follow within 60 seconds. The host's
+account must be able to read the file.
+
+The file goes by the names of the connection and the project alone. It stays
+when the project is taken out of its workspace, moves to another one or its
+connection is removed, and applies again when the project is mapped again; it
+can be written before the project is mapped. Delete it to start over from the
+defaults.
+
+A file that is not JSON, has an unknown key or a bad value is `DAEMON-414`
+naming the file: that project claims no ticket until the file is right again,
+while running tickets and other projects go on. The 运行态 panel keeps the
+project's tab and names the reason and the file; Settings › AIHub › 项目 lists
+the unknown keys and removes them on request (the rest is written back
+unchanged).
 
 | Key | Meaning |
 | --- | --- |
-| `default_workflow` | Workflow bound to a ticket that names none when its plan review passes or is waived (`pf file review`). A non-empty workflow name; omit the key for the built-in `develop` (empty or invalid values are refused). A ticket's own workflow wins, and changing the setting does not move an already bound ticket. |
+| `default_workflow` | Workflow bound to a ticket that names none when its plan review passes or is waived on this host (`pf file review`). A non-empty workflow name; omit the key for the built-in `develop` (empty or invalid values are refused). A ticket's own workflow wins, and changing the setting does not move an already bound ticket. |
 | `memory_policy.record`, `memory_policy.skip` | Lists of memory types for wrap policy. Use distinct entries in each list. An absent policy uses the built-in default. |
-| `butler.auto_run` | Whether ready tickets start automatically on this project. Off, only submitted ones start. A ticket being claimed for a session (`pf submit --session`), or one the main session works (its workflow is `session`), is left alone. |
-| `butler.file` | Filing rules, each with a `lane`, `goal`, nonempty `count` argument list, positive `min` and `every_minutes`. The host runs `count` on that interval, on the user's primary machine only, and files a `ready` ticket when it reaches `min`. The lane must be listed in the repository's [`.polyforge/butler.conf`](#polyforgebutlerconf--the-lanes-a-filing-rule-files-ready). |
+| `butler.auto_run` | Whether ready tickets start automatically on this project. Off, the default, only submitted ones start. A ticket being claimed for a session (`pf submit --session`), or one the main session works (its workflow is `session`), is left alone. |
+| `butler.file` | Filing rules, none by default, each with a `lane`, `goal`, nonempty `count` argument list, positive `min` and `every_minutes`. The host runs `count` on that interval, on the user's primary machine only, and files a `ready` ticket when it reaches `min`. The lane must be listed in the repository's [`.polyforge/butler.conf`](#polyforgebutlerconf--the-lanes-a-filing-rule-files-ready). |
 | `butler.ticket.models` | Candidate chain for a ticket butler, falling back to `host.default_models`, then Pi. A change applies to the next ticket and to a butler restarted by hand; an open conversation keeps its model. |
-| `workflows.<lane>.step.<id>.models` | Candidate chain for the named session step in that workflow. Use `verify` for develop and epic verification. |
-| `workflows.<lane>.step.<id>.params` | String parameters keyed by names declared in the lane. |
+| `workflows.<lane>.step.<id>.models` | Candidate chain for the named session step in that workflow, falling back to `host.default_models`. Use `verify` for develop and epic verification. |
+| `workflows.<lane>.step.<id>.params` | String parameters keyed by names declared in the lane, which also gives their defaults. |
 | `workflows.<lane>.step.<id>.skip` | Boolean project skip. Cannot be combined with `by`. |
-| `workflows.<lane>.step.<id>.by` | `"human"` for a person's merge. Omit for the normal lane route. |
+| `workflows.<lane>.step.<id>.by` | `"human"` for a person's merge. Omit for the normal lane route, an automatic merge. |
 
 Only the keys in the table are accepted; a project carrying the removed
 top-level `models` or `task` keys fails validation as a whole.
 
 Step settings are grouped by workflow name, then by step id; the same step id
 in two workflows has independent settings. The settings page omits empty
-`step` maps and workflow entries when saving. The old top-level `step` key is
-no longer accepted (`parseProjectSettings` rejects it at `settings.step`) and
-is not read or migrated. If an imported `config.toml` still carries legacy
-project settings, validation refuses the whole legacy project settings
-object, so none of them are imported. Set them again on the project page,
-with step settings under `workflows.<lane>.step.<id>`.
+`step` maps and workflow entries when saving. A top-level `step` key is
+refused.
 
 A passed or waived `pf file review` binds a ticket with no workflow to the
-project's `default_workflow`, or the built-in `develop` when the key is omitted.
-Unreadable or invalid project settings, or a workflow this host does not have,
-refuse the review without changing the ticket. `pf submit` binds nothing.
+`default_workflow` this host sets for the project, or the built-in `develop`
+when the key is omitted. Unreadable or invalid project settings, or a workflow
+this host does not have, refuse the review without changing the ticket.
+`pf submit` binds nothing.
 
 A project's `max_running` stays a project column changed with `PATCH
-/api/v1/projects/{id}`; every other project preference is this settings object.
-On upgrade, old keys in `config.toml` are moved to
-`<data-dir>/imports/project-settings-<time>.json` and uploaded once when the
-AIHub project has no settings (`settings_rev == 0`); see
-[upgrade notes](../upgrade.md) and docs/upgrade.d/597.md.
+/api/v1/projects/{id}`: it caps the project's running tickets over all hosts,
+and only AIHub can count those.
 
 #### Models and parameters
 
@@ -221,8 +244,8 @@ model chains keep Antigravity for the uses it supports.
 Antigravity candidates are
 `antigravity:<model>` with no separate effort: a strength ID such as
 `gemini-4-neon-low` stays whole in the model name. Keep the order and do not repeat
-candidates. A step uses its own AIHub project
-`workflows.<lane>.step.<id>.models` for the ticket's workflow, otherwise
+candidates. A step uses the `workflows.<lane>.step.<id>.models` this host sets
+for the project and the ticket's workflow, otherwise
 `host.default_models`. A ticket butler uses `butler.ticket.models`, otherwise
 `host.default_models`, otherwise the Pi default model. An explicitly empty chain is kept
 and does not fall back to the next chain; when it ends empty, the butler uses
@@ -272,7 +295,8 @@ it does not waive release checks.
 #### Merge and skip
 
 The ticket workflow's project step settings are frozen on first claim. A re-claim or
-`pf answer` keeps the snapshot. The station refuses a step setting with
+`pf answer` keeps the snapshot, and so does a run another host continues: it
+keeps the settings of the host that claimed it first. The station refuses a step setting with
 both `skip` and `by`, even when skip is false. A ticket cannot undo a
 project-level skip. A tool step is not a session whose skip can be toggled
 by `pf override`.

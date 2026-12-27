@@ -387,8 +387,8 @@ The local station (`POST /ticket/review`) works in this order:
    「等你确认」; `改后通过` and `退回` → `draft` (exit 0 all the same).
 
 Any refusal leaves the ticket's body and status as they were. A ticket with no
-workflow is checked against the project's `default_workflow` setting, or the
-built-in `develop` when the key is omitted, and bound to it in step 3, only on
+workflow is checked against the `default_workflow` this host sets for the
+project, or the built-in `develop` when the key is omitted, and bound to it in step 3, only on
 `通过` or `--skip`; invalid settings, or a workflow this host lacks, refuse the
 review and `develop` is never used instead.
 
@@ -703,8 +703,8 @@ a status is named (`pf queue --status`, the list filter).
   step filed for what it found).
 - **The butler's creates.** A ticket butler (`PF_ACTOR=butler`) files drafts of
   its own project only; the station refuses a `ready` one (`DAEMON-403`). Only
-  the host files a work item `ready` by itself, for a filing rule of the project
-  (`butler.file`), on a lane the project's repositories list in
+  the host files a work item `ready` by itself, for a filing rule it has for the
+  project (`butler.file`), on a lane the project's repositories list in
   `.polyforge/butler.conf`; see [config.md](config.md#project-settings).
 - A run's end moves to `wrapping` (the session kept) and then `done`;
   `pf ops end-session` takes a `running`, `paused` or `wrapping` work item
