@@ -20,11 +20,13 @@ async function fixture(request: APIRequestContext, path: string, data: Record<st
 }
 
 /** Signed in, Pi 历史 open, a prompt sent: its reply streams (the fixture's 「流式…」), the page watching. */
-/** A long history, emitted before the page opens; `streamingReply` then sends a prompt at its foot. */
+/** A long history of turns, emitted before the page opens; `streamingReply` then sends a prompt at its foot. */
 async function longHistory(request: APIRequestContext) {
-  for (let turn = 0; turn < 36; turn++) {
-    const message = { role: 'assistant', content: [{ type: 'text', text: `长对话第 ${turn} 行` }] };
-    await fixture(request, 'emit', { id: 'seed-pi', history: message, event: { type: 'message_end', message } });
+  for (let turn = 0; turn < 20; turn++) {
+    for (const [role, text] of [['user', `长对话第 ${turn} 问`], ['assistant', `长对话第 ${turn} 答`]] as const) {
+      const message = { role, content: [{ type: 'text', text }] };
+      await fixture(request, 'emit', { id: 'seed-pi', history: message, event: { type: 'message_end', message } });
+    }
   }
 }
 
