@@ -163,6 +163,8 @@ for (const [theme, label] of [['light', '浅色'], ['dark', '深色'], ['mist', 
     await settingsDialog(page).getByRole('button', { name: 'Claude Code', exact: true }).click();
     const readable = async (name: string, least: number) => {
       await expectInUse(auth, name);
+      // A switch reads the settings again: a line above the rows comes and goes, and they move.
+      await expect(settingsDialog(page).locator('.pf-settings-page-head').getByRole('button', { name: '刷新', exact: true })).toBeEnabled();
       const found = await contrasts(row(name));
       expect(found.length, name).toBeGreaterThanOrEqual(least);
       expect(found.filter(({ ratio }) => ratio < 4.5), name).toEqual([]);
