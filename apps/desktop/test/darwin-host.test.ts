@@ -405,16 +405,20 @@ test('the install\'s download shows in the row\'s view, and a package that fails
   const message = new Promise<string>(resolve => { notified = resolve; });
   let push: ((chunk: Uint8Array) => void) | undefined;
   let closeStream: (() => void) | undefined;
+  // A test that ends early leaves no download behind.
+  const ended = new AbortController();
+  t.after(() => ended.abort());
   const host = darwinLocalHost({
     paths, platform: 'darwin', login,
     tray: { setMenu() {}, setToolTip() {} }, notify: text => notified(text), confirm: async () => false,
     confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
-    fetch: async () => new Response(new ReadableStream({
+    fetch: async () => (ended.signal.throwIfAborted(), new Response(new ReadableStream({
       start(controller) {
+        ended.signal.addEventListener('abort', () => controller.error(ended.signal.reason));
         push = chunk => controller.enqueue(chunk);
         closeStream = () => controller.close();
       },
-    }), { status: 200, headers: { 'content-length': '200' } }),
+    }), { status: 200, headers: { 'content-length': '200' } })),
     openExternal: () => {},
     channel: async () => ({ version: B, sha256: sha('b'), platform: 'darwin/arm64', url: 'https://dl.example/x.tar' }),
     start: async () => ({ quit: async () => true }),
