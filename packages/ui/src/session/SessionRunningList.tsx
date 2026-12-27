@@ -49,9 +49,9 @@ function RunningItems({ items, reveal, asked, onOpen, onDetail, close, focusTogg
   </ul>;
 }
 
-/** The session's state above the composer (运行中, 空闲, 待你确认…): the word alone, a live status. */
-export function SessionState({ word, tone }: { word: string; tone?: string }) {
-  return <span className="session-state" data-tone={tone}><span role="status">{word}</span></span>;
+/** The session's state above the composer (运行中, 空闲, 待你确认…): a live status for screen readers alone. */
+export function SessionState({ word }: { word: string }) {
+  return <span className="session-state session-sr-only"><span role="status">{word}</span></span>;
 }
 
 type BackgroundProps = {

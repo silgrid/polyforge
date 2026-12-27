@@ -1,6 +1,7 @@
 /* 反馈问题 (FeedbackDialog.tsx). */
 .feedback-dialog textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; }
 .feedback-intro, .feedback-note { margin: 0 0 8px; color: var(--muted); }
+.feedback-summary { margin: -4px 0 8px; color: var(--muted); }
 .feedback-options { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0; padding: 0; border: 0; }
 .feedback-options > legend { padding: 0; margin-bottom: 4px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .feedback-options label, .feedback-item-head label { display: inline-flex; align-items: center; gap: 6px; }

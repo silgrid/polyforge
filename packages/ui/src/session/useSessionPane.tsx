@@ -52,6 +52,7 @@ import type { PendingDraft, PendingSend } from './pending-send.ts';
 import { call } from '../kit/transport.ts';
 import { toast } from '../kit/ui/index.ts';
 import { FeedbackContext } from '../kit/feedback/context.ts';
+import { reportPrompt, reportSaysNone } from './session-report.ts';
 const idle: Lease = { running: false, awaiting: false };
 /** A session the view watches: one at work, or with background work (the running list above the composer shows it). */
 const watched = (lease: Lease) => lease.running || lease.awaiting || Boolean(lease.background);
@@ -117,6 +118,8 @@ export const emptyComposer: ComposerState = { draft: '', attachments: [], refere
  * queue is: a send outlives its view (a tab switch).
  */
 const echoed = new Set<string>();
+/** A feedback summary waiting on the session's turn: its request, whether the send began, and the latest reply. */
+type SummaryAsked = { requestId: string; armed: boolean; started: boolean; answer: string; resolve: (value: string | undefined) => void };
 /** The session's state changed between the read a send was based on and the send. */
 class StateChanged extends Error {}
 
@@ -297,6 +300,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   // What the stream's handlers read of the composer (its effect does not restart for it): the message waiting for its
   // echo, and how many user messages the conversation shows that the history does not hold yet.
   const pendingNow = useRef(pending);
+  const summaryAsked = useRef<SummaryAsked | null>(null);
   const retryWaiting = useRef(false);
   const retryAt = useRef(0);
   // 已暂停 lives in the composer state App.tsx keeps per session, so it survives the remount of a tab switch.
@@ -486,6 +490,14 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     return () => clearTimeout(timer);
   }, [stopPending, status.running]);
 
+  /** Resolves the summary wait once: its words, '' when none was found, undefined when it did not come. */
+  const settleSummary = (value: string | undefined, only?: SummaryAsked) => {
+    const current = summaryAsked.current;
+    if (!current || (only && current !== only)) return;
+    summaryAsked.current = null;
+    current.resolve(value);
+  };
+
   useEffect(() => {
     let closed = false;
     let current = idle;
@@ -561,6 +573,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     function heard(value?: History, echo?: Message) {
       // The turns name every user message of the session: one the reply since has pushed off the page read is heard too.
       const users = echo ? [echo] : [...value?.messages ?? [], ...value?.turns ?? []];
+      const summary = summaryAsked.current;
+      if (summary && users.some(message => message.requestId === summary.requestId)) summary.started = true;
       const named = new Set(users.flatMap(message => message.requestId ?? []));
       for (const entry of outbox.list(id)) {
         if (!named.has(entry.requestId)) continue;
@@ -926,6 +940,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       if (closed || token !== watcher?.token) return;
       switch (event.type) {
         case 'connected': {
+          const summary = summaryAsked.current;
+          if (summary?.armed && !event.resumed) settleSummary(undefined, summary);
           connectedAt = Date.now();
           connectedToken = event.resumable ? token : undefined;
           // It asked to catch up and the host keeps none of what it missed: what the view showed running may have ended.
@@ -1038,6 +1054,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
             setLive(messages => [...messages, event.message]);
           }
           if (event.message.role === 'user') heard(undefined, event.message);
+          const summaryNow = summaryAsked.current;
+          if (summaryNow?.started && event.message.role === 'assistant' && event.message.text.trim()) summaryNow.answer = event.message.text;
           break;
         case 'tool': {
           // A background sub-agent's progress is no word of the turn's own model.
@@ -1060,6 +1078,9 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         case 'usage': setUsage(event.usage); break;
         case 'settled':
           modelHeard();
+          const summaryDone = summaryAsked.current;
+          if (summaryDone) settleSummary(event.aborted || lastNotice.trim() !== '' || !summaryDone.answer.trim() ? undefined
+            : reportSaysNone(summaryDone.answer) ? '' : summaryDone.answer, summaryDone);
           lastStopped = Boolean(event.aborted);
           if (settledBeforeEcho()) {
             settledAborted = Boolean(event.aborted);
@@ -1214,6 +1235,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         setHistory(historyView);
         setLive([]);
       }
+      const summary = summaryAsked.current;
+      if (summary && request?.id === summary.requestId) summary.armed = true;
       try {
         await call(transport, 'send', { ...address, watch: watcher.token, text, images, delivery, editOf,
           ...(request && { requestId: request.id }), ...(request?.retry && { retry: true as const }) });
@@ -1336,6 +1359,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       unsubscribeQueue();
       unsubscribeLogin();
       unsubscribe();
+      settleSummary(undefined);
       api.current = null;
       if (watcher) {
         watcher.reject(new Error('会话已切换。'));
@@ -1343,6 +1367,14 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       }
     };
   }, [transport, key, id, unavailable, session.harness, reply, record]);
+
+  useEffect(() => {
+    const summary = summaryAsked.current;
+    if (!summary) return;
+    if (pending && pending.requestId === summary.requestId) {
+      if (pending.phase === 'failed' || pending.phase === 'unknown') settleSummary(undefined, summary);
+    } else if (!summary.started) settleSummary(undefined, summary);
+  }, [pending]);
 
   const sessionOptions = useSessionOptions(transport, key, id, `${session.harness}\n${session.cwd}`,
     !record && !unavailable && !session.archived, leaseKnown, status.running);
@@ -1475,15 +1507,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     return !api.current || !(status.running ? canDeliver : canSend && !noModels && !switching) ? '主会话现在不能发送消息。' : undefined;
   }
 
-  /**
-   * 转话 from a Claude sub-agent's panel (pi-web relayToClaudeSubagent): `text` goes as the main session's own message — a
-   * steer into the turn running, else its next prompt — the composer's draft left as it is. Answers why it did not go.
-   */
-  function relay(text: string): string | undefined {
-    const delivery: DeliveryMode | undefined = status.running ? 'steer' : undefined;
-    const notReady = relayRefusal();
-    if (notReady || !api.current) return notReady;
-    const requestId = randomUuid();
+  /** Sends text outside the composer's draft: straight out when idle and free, else into the queue. */
+  function sendOutsideDraft(requestId: string, text: string, delivery?: DeliveryMode) {
     const restore: PendingDraft = { draft: text, attachments: [], references: [] };
     follow.current = true;
     setSeeking(undefined);
@@ -1495,7 +1520,18 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       return;
     }
     outbox.add({ session: id, requestId, text, images: [], kind: delivery ?? 'prompt', state: 'held' }, false, restore);
-    void api.current.flush();
+    void api.current?.flush();
+  }
+
+  /**
+   * 转话 from a Claude sub-agent's panel (pi-web relayToClaudeSubagent): `text` goes as the main session's own message — a
+   * steer into the turn running, else its next prompt — the composer's draft left as it is. Answers why it did not go.
+   */
+  function relay(text: string): string | undefined {
+    const delivery: DeliveryMode | undefined = status.running ? 'steer' : undefined;
+    const notReady = relayRefusal();
+    if (notReady || !api.current) return notReady;
+    sendOutsideDraft(randomUuid(), text, delivery);
   }
 
   /** Sends `message`, the prompt at the end of the conversation; offline, or refused into a turn, it joins the queue. */
@@ -1781,7 +1817,6 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const needsConfirmation = status.awaiting && dialogs.some(({ dialog }) => dialog.method === 'confirm');
   // The turn runs and waits for no answer: the at-work line stays at the bottom of the messages.
   const working = status.running && !status.awaiting;
-  const tone = unavailable ? undefined : status.awaiting ? 'awaiting' : status.running ? 'running' : undefined;
   const forkPhase = fork?.phase;
   const showStop = status.running || stopping;
   const stopDisabled = stopping || stopPending;
@@ -1819,6 +1854,22 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const unstarted = !loading && readFailure === undefined && !history.hasMore && !messages.length && !streamed && !status.running && !status.awaiting && !pending;
   // While the chip moves this tab to another Harness, a send would start the session being left (and deleted).
   const switching = unstarted && Boolean(harnessChoice?.busy);
+  // Why 「总结」 cannot send the fixed question now, in the order the confirm popover names them.
+  const summaryRefusal = status.running || status.awaiting ? '会话正在运行'
+    : unavailable || session.archived || readOnly ? '此会话不能发消息'
+    : offline ? '连接已断开'
+    : !(canSend && !noModels && !switching && free && !onAnswer) ? '现在不能发消息'
+    : undefined;
+  /** Sends the fixed question into the session and resolves with its summary, or '' / undefined when none came. */
+  function summarize(): Promise<string | undefined> {
+    if (summaryRefusal || !api.current) return Promise.resolve(undefined);
+    settleSummary(undefined);
+    const requestId = randomUuid();
+    const { promise, resolve } = Promise.withResolvers<string | undefined>();
+    summaryAsked.current = { requestId, armed: false, started: false, answer: '', resolve };
+    sendOutsideDraft(requestId, reportPrompt);
+    return promise;
+  }
   const actions = <div className="session-send-group">
     <div className="session-actions">
       {/* Only while a turn runs, as pi-web's ChatInput: a steer goes into the turn, a follow-up after it. */}
@@ -2016,7 +2067,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     readOnly, showLocation, unavailable, attachments, references, mentions, attaching, editing, sending, stopPending, stopOverdue,
     dialogs, tasks, error, usage, input, summaryId, summaryToggle, summaryOpen, setSummaryOpen, feedback, sessionOptions,
     noModels, permissions, queuedMessages, queuePanel, offline, canOperate, canFork, submit, dropQueued, retryQueued, cancelEdit,
-    addAttachments, stop, canRefresh, refreshHistory, answer, state, needsConfirmation, tone, forkPhase, showStop,
+    addAttachments, stop, canRefresh, refreshHistory, answer, state, needsConfirmation, summaryRefusal, summarize, forkPhase, showStop,
     stopDisabled, stopButton, elsewhere, place, unstarted, actions, composerOpen, composerForm, menus, textarea,
     removeReference, removeMention, showThinking, landmark, record };
 }
@@ -2036,12 +2087,6 @@ export function readPosition(el: HTMLElement, follow: boolean): ReadingPosition 
   }
   const item = items[low];
   return { follow, top: el.scrollTop, anchor: item ? { key: item.dataset.messageKey!, offset: item.getBoundingClientRect().top - top } : undefined };
-}
-
-/** The conversation a report may carry when the user ticks it: the latest messages' words, oldest first. */
-export function recentConversation(messages: readonly Message[]): string {
-  return messages.filter(message => message.text.trim()).slice(-20)
-    .map(message => `${message.role}: ${sentAttachments(message.text).text.trim()}`).join('\n\n');
 }
 
 export function excerpt(text: string, limit: number) {

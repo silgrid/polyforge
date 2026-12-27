@@ -237,9 +237,16 @@ test('an idle session with two background tasks shows 空闲 and 后台 2', asyn
   await expect.poll(() => meta(page)).toEqual({ state: '运行中', background: ['后台 2'] });
 
   // The turn ends; its background work runs on.
+  const pill = () => page.locator('.session-meta .session-background').evaluate(node => [getComputedStyle(node).backgroundColor, getComputedStyle(node).color]);
+  const runningPill = await pill();
   expect((await request.post('/__fixture/release', { data: { id: 'seed-claude' } })).ok()).toBe(true);
   await expect.poll(() => meta(page)).toEqual({ state: '空闲', background: ['后台 2'] });
   await expect(state).toHaveText('空闲');
+  // The neutral 后台 pill looks the same idle and running, hovered too.
+  expect(await pill()).toEqual(runningPill);
+  await page.locator('.session-meta .session-background').hover();
+  expect(await pill()).toEqual(runningPill);
+  await page.mouse.move(1, 1);
   await expect(state.locator('button')).toHaveCount(0);
   const background = page.getByRole('button', { name: '后台：2 个子 Agent 或任务在运行', exact: true });
   await expect(background).toBeVisible();
@@ -298,35 +305,14 @@ test('the 后台 button lists the running sub-agents with their time and opens t
     expect((await emit(request, { type: 'tool_execution_start', ...identity(n), args: { description: `核对第 ${n} 部分`, run_in_background: true } })).ok()).toBe(true);
     expect((await emit(request, { type: 'subagent_update', ...identity(n), agent: running })).ok()).toBe(true);
   }
-  // The state word stays bare, in its colour; the 后台 button counts them; their list is not laid out above the composer.
+  // The 后台 button counts them; its neutral pill keeps its own colours, also hovered, and the list is not laid out above
+  // the composer.
   await expect.poll(() => meta(page)).toEqual({ state: '运行中', background: ['后台 2'] });
-  await expect(state).toHaveAttribute('data-tone', 'running');
   await expect(toggle).toHaveAccessibleName('后台：2 个子 Agent 或任务在运行');
-  // The state has its tone's colours; the 后台 button the neutral pill's, not the session's tone, hovered too.
-  const look = () => page.locator('.session-meta').evaluate(row => {
-    const probe = (tone?: string) => {
-      const word = document.createElement('span');
-      word.className = 'session-state';
-      if (tone) word.dataset.tone = tone;
-      row.append(word);
-      return word;
-    };
-    const colours = (node: Element) => [getComputedStyle(node).backgroundColor, getComputedStyle(node).color];
-    const [toned, neutral] = [probe('running'), probe()];
-    const shown = {
-      state: colours(row.querySelector('.session-state')!), background: colours(row.querySelector('.session-background')!),
-      toned: colours(toned), neutral: colours(neutral),
-    };
-    toned.remove();
-    neutral.remove();
-    return shown;
-  });
-  const probes = await look();
-  expect(probes.neutral).not.toEqual(probes.toned);
-  const want = { state: probes.toned, background: probes.neutral };
-  await expect.poll(async () => { const { state, background } = await look(); return { state, background }; }).toEqual(want);
+  const look = () => toggle.evaluate(node => [getComputedStyle(node).backgroundColor, getComputedStyle(node).color]);
+  const want = await look();
   await toggle.hover();
-  await expect.poll(async () => { const { state, background } = await look(); return { state, background }; }).toEqual(want);
+  await expect.poll(look).toEqual(want);
   await page.mouse.move(1, 1);
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByRole('list', { name: '运行中的子 Agent 和任务' })).toHaveCount(0);

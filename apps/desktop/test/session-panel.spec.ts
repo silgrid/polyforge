@@ -71,7 +71,7 @@ test('embedded by session id, the panel is a named region in the page, without t
   await expect(region.getByRole('region', { name: '会话历史' })).toContainText('历史提问');
   await expect(region.locator('.session-location')).toHaveCount(0);
   await expect(region.getByText('对话 · ', { exact: false })).toHaveCount(0);
-  // The state and 总结 stay.
+  // The state (for a screen reader) and 总结 stay.
   await expect(region.locator('.session-state')).toHaveText('空闲');
   await expect(region.getByRole('button', { name: '总结', exact: true })).toBeVisible();
   // An ordinary session keeps its permission picker and both message actions.
@@ -85,6 +85,39 @@ test('embedded by session id, the panel is a named region in the page, without t
   expect(await page.evaluate(() => document.scrollingElement!.scrollHeight <= innerHeight)).toBe(true);
 });
 
+test('the state is for a screen reader alone, and the row\'s buttons keep its end', async ({ page }) => {
+  await open(page);
+  const region = panel(page);
+  const state = region.locator('.session-meta .session-state');
+  await expect(region.locator('.session-state [role=status]')).toHaveText('空闲');
+  const boxOf = async (locator: Locator) => (await locator.boundingBox())!;
+  const small = async () => {
+    const box = await boxOf(state);
+    return { width: box.width, height: box.height };
+  };
+  let size = await small();
+  expect(size.width).toBeLessThanOrEqual(1);
+  expect(size.height).toBeLessThanOrEqual(1);
+  // The row has no place line here, and 总结 and 反馈 still sit at its end.
+  const meta = await boxOf(region.locator('.session-meta'));
+  const summary = await boxOf(region.getByRole('button', { name: '总结', exact: true }));
+  const feedback = await boxOf(region.getByRole('button', { name: '反馈', exact: true }));
+  expect(summary.x).toBeGreaterThan(meta.x + meta.width / 2);
+  expect(feedback.x).toBeGreaterThanOrEqual(summary.x + summary.width);
+  expect(Math.abs((feedback.x + feedback.width) - (meta.x + meta.width))).toBeLessThanOrEqual(8);
+  // Running too: the screen reader hears it and the box stays visually hidden; the buttons stay at the end.
+  await region.getByLabel('消息', { exact: true }).fill('并行核对');
+  await region.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(region.locator('.session-state [role=status]')).toHaveText('运行中');
+  size = await small();
+  expect(size.width).toBeLessThanOrEqual(1);
+  expect(size.height).toBeLessThanOrEqual(1);
+  const runningSummary = await boxOf(region.getByRole('button', { name: '总结', exact: true }));
+  const runningFeedback = await boxOf(region.getByRole('button', { name: '反馈', exact: true }));
+  expect(runningSummary.x).toBeGreaterThan(meta.x + meta.width / 2);
+  expect(Math.abs((runningFeedback.x + runningFeedback.width) - (meta.x + meta.width))).toBeLessThanOrEqual(8);
+});
+
 test('embedded and record sessions show context usage, with 用量未报告 visible when none was reported', async ({ page, request }) => {
   // An embedded session with no reported usage shows the words, not only a hidden text node.
   await open(page);
@@ -94,7 +127,7 @@ test('embedded and record sessions show context usage, with 用量未报告 visi
   await open(page);
   await expect(panel(page).locator('.session-context-meter strong')).toHaveText('1.2%');
   await expect(panel(page).locator('.session-context-meter strong')).toBeVisible();
-  // A record session shows the meter beside its read-only state, and the same words when nothing was reported.
+  // A record session shows the meter beside its read-only state (for a screen reader), and the same words when nothing was reported.
   expect((await request.post(`${origin}/__fixture/reset`, { data: { sessions: [
     { id: 'step-1', name: '步骤会话', kind: 'step', harness: 'pi' } ] } })).ok()).toBe(true);
   await page.goto(`${origin}/?session=step-1&record=1`);
