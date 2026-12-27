@@ -477,6 +477,21 @@ export async function checkMentionGroups(page: Page, request: APIRequestContext,
   expect(asked).toEqual([{ q: null, after: null, session: 'seed-pi' }, { q: null, after: '8', session: 'seed-pi' }]);
 }
 
+/** A session two AIHubs know is listed once, and the arrows walk past it into the files. */
+export async function checkMentionOnce(page: Page, request: APIRequestContext) {
+  await openComposerSession(page, request);
+  await routeSessions(page, search => ({ json: search.get('after')
+    ? { agents: [remote(0, '部署'), remote(2, '只在第二个')], me: 'u_me', profile: 'second' }
+    : { agents: [remote(0, '部署'), remote(1, '只在第一个')], me: 'u_me', profile: 'default', next_cursor: 'second:' } }));
+  await box(page).pressSequentially('@');
+  const there = group(page, '其他主机');
+  await expect(there.locator('.composer-menu-name')).toHaveText(['部署', '只在第一个'], slow);
+  await more(there, 'keys').click();
+  await expect(there.locator('.composer-menu-name')).toHaveText(['部署', '只在第一个', '只在第二个'], slow);
+  for (let step = 0; step < 30 && await chosen(fileMenu(page)).textContent() !== 'README.md'; step++) await page.keyboard.press('ArrowDown');
+  await expect(chosen(fileMenu(page))).toHaveText('README.md');
+}
+
 /** Typing on searches by session, host, teammate and project; an answer for an earlier word is dropped. */
 export async function checkMentionSearch(page: Page, request: APIRequestContext, info: TestInfo) {
   await openComposerSession(page, request);

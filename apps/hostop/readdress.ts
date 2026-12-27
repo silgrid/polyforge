@@ -43,8 +43,7 @@ export async function runReaddressOp(run: HostOpRun, p: ReaddressPlatform,
   } catch (error) {
     const code = reason(error);
     run.append({ ev: 'fail', code });
-    // The origins may already be rewritten; the same operation resumes from its recorded step.
-    run.update({ phase: 'stuck' });
+    // Never stuck: every step can run again, so the next save is a new operation and nothing else is refused meanwhile.
     run.finish({ ev: 'failed', code, detail: code });
     return 'failed';
   }

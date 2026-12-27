@@ -1,10 +1,10 @@
 package core
 
-// session_machine_test.go — claim and attach record only
-// a machine id owned by the caller. A row owned by another operator is
-// refused AUTH-403 inside the claim/attach transaction with nothing
-// written; an absent or operator-less row records NULL and the
-// claim/attach succeeds; admins follow the same rule.
+// session_machine_test.go — claim and attach record the machine id the
+// caller names unless another operator owns its row: that is refused
+// AUTH-403 inside the claim/attach transaction with nothing written. A
+// machine without a row or an operator yet is recorded by its name, so its
+// first heartbeat makes it the holder; admins follow the same rule.
 //
 // The file is self-contained against the pre-change tree, so the
 // external oracle can run it red on the base and green on the branch.
@@ -92,7 +92,7 @@ func TestClaimRecordsOnlyCallerOwnedMachine(t *testing.T) {
 		}
 	}
 
-	// An absent row and an operator-less row record NULL and succeed.
+	// An absent row and an operator-less row record the name given.
 	seedMachineRow(t, env, "m-free", "", "")
 	for _, tc := range []struct {
 		machine, name string
@@ -105,11 +105,11 @@ func TestClaimRecordsOnlyCallerOwnedMachine(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s claim: %v", tc.name, err)
 		}
-		if claim.MachineID != "" {
-			t.Fatalf("%s recorded %q, want NULL", tc.name, claim.MachineID)
+		if claim.MachineID != tc.machine {
+			t.Fatalf("%s recorded %q, want %s", tc.name, claim.MachineID, tc.machine)
 		}
-		if _, _, _, machine, _, _ := rowSession(t, env, wi); machine != nil {
-			t.Fatalf("%s stored session_machine %q, want NULL", tc.name, *machine)
+		if _, _, _, machine, _, _ := rowSession(t, env, wi); machine == nil || *machine != tc.machine {
+			t.Fatalf("%s stored session_machine %v, want %s", tc.name, machine, tc.machine)
 		}
 	}
 }
@@ -147,18 +147,80 @@ func TestAttachRecordsOnlyCallerOwnedMachine(t *testing.T) {
 		}
 	}
 
-	// An unknown machine records NULL and the attach succeeds.
+	// An unknown machine is recorded by its name.
 	claim, err := m.Attach(id, api.SessionAttachRequest{SessionID: secret, MachineID: "m-att-unknown"}, env.UserID)
 	if err != nil {
 		t.Fatalf("unknown-machine attach: %v", err)
 	}
-	if claim.MachineID != "" {
-		t.Fatalf("unknown-machine attach answered %q, want NULL", claim.MachineID)
+	if claim.MachineID != "m-att-unknown" {
+		t.Fatalf("unknown-machine attach answered %q, want m-att-unknown", claim.MachineID)
 	}
-	if _, _, _, machine, _, _ := rowSession(t, env, id); machine != nil {
-		t.Fatalf("unknown-machine attach stored %q, want NULL", *machine)
+	if _, _, _, machine, _, _ := rowSession(t, env, id); machine == nil || *machine != "m-att-unknown" {
+		t.Fatalf("unknown-machine attach stored %v, want m-att-unknown", machine)
 	}
-	if got := w74mEventMachine(t, env, id, "session_attached"); got != "" {
-		t.Fatalf("session_attached event machine_id = %q, want empty", got)
+	if got := w74mEventMachine(t, env, id, "session_attached"); got != "m-att-unknown" {
+		t.Fatalf("session_attached event machine_id = %q, want m-att-unknown", got)
+	}
+}
+
+// A claim may land before the machine's first heartbeat registers it; from
+// that heartbeat on the machine holds the session like any other.
+func TestClaimBeforeTheFirstHeartbeatKeepsItsMachine(t *testing.T) {
+	env, m := sessionEnv(t)
+	id := mustCreateExecWI(t, env, "claimed before the first heartbeat", nil, "")
+	if _, err := m.Claim(id, api.SessionClaimRequest{SessionID: strings.Repeat("c", 32), MachineID: "m-late"}, env.UserIDB); err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	registerMachine(t, env, "m-late", env.UserIDB, "pk-late")
+
+	if _, _, err := env.WIs.AddNote(id, "m-late", api.RunNoteAdd{Kind: api.NoteKinds[0], Title: "a note", NotedAt: Now(), Dedup: "d1"}); err != nil {
+		t.Fatalf("note: %v", err)
+	}
+	step, _ := json.Marshal(map[string]any{"step": "build", "since": Now(), "machine": "m-late"})
+	if _, err := env.WIs.WriteAttr(id, api.AttrsWriteRequest{Key: api.CurrentStepKey, Value: step}, env.UserIDB, "m-late"); err != nil {
+		t.Fatalf("current step: %v", err)
+	}
+	summary, _ := json.Marshal(map[string]any{
+		"schema":     api.RunSummarySchema,
+		"written_at": Now(),
+		"work_item":  map[string]any{"id": id},
+		"lane":       map[string]any{"source": api.LaneSourceInstalled, "name": "develop"},
+		"capsule":    map[string]any{"id": "cap_1", "machine": "m-late", "session_ended_at": Now()},
+		"outcome":    map[string]any{"status": api.StatusDone},
+	})
+	if _, err := NewRunSummaryManager(env.DB).Write(id, "m-late", summary); err != nil {
+		t.Fatalf("run summary: %v", err)
+	}
+	if err := m.ForceEndGuarded(id, "stuck", env.UserIDB, ForceEndGuard{Basis: api.BasisHolderOperator, HolderOperator: env.UserIDB}); err != nil {
+		t.Fatalf("the machine's operator ends the session: %v", err)
+	}
+}
+
+// A paused work item continued under a machine name not registered yet (its
+// host was renamed) is held by that name; a request naming no machine keeps
+// the recorded one.
+func TestAttachUnderANewMachineNameKeepsIt(t *testing.T) {
+	env, m := sessionEnv(t)
+	id := mustCreateExecWI(t, env, "continued under a new name", nil, "")
+	secret := strings.Repeat("d", 32)
+	if _, err := m.Claim(id, api.SessionClaimRequest{SessionID: secret, MachineID: "m-old"}, env.UserIDB); err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	for _, machine := range []string{"m-renamed", ""} {
+		if err := m.Pause(id, secret, false, "", env.UserIDB); err != nil {
+			t.Fatalf("pause: %v", err)
+		}
+		claim, err := m.Attach(id, api.SessionAttachRequest{SessionID: secret, MachineID: machine}, env.UserIDB)
+		if err != nil {
+			t.Fatalf("attach as %q: %v", machine, err)
+		}
+		if machine != "" {
+			registerMachine(t, env, machine, env.UserIDB, "pk-renamed")
+		} else if claim.MachineID != "m-renamed" {
+			t.Errorf("an attach naming no machine recorded %q, want m-renamed kept", claim.MachineID)
+		}
+	}
+	if err := m.ForceEndGuarded(id, "stuck", env.UserIDB, ForceEndGuard{Basis: api.BasisHolderOperator, HolderOperator: env.UserIDB}); err != nil {
+		t.Fatalf("the new machine's operator ends the session: %v", err)
 	}
 }

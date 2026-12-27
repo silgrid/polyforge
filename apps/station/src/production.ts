@@ -1,7 +1,8 @@
-import { lstatSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createBus } from '@polyforge/events';
 import { engineDownText, engineRetryMs, engineRetrySoonMs } from '@polyforge/execution';
+import { parseHostOpState } from '@polyforge/host';
 import { errorText } from '@polyforge/kernel';
 import { pfEnv } from './assemble.ts';
 import { configFile, defaultConfigPath } from '@polyforge/settings';
@@ -14,9 +15,10 @@ import { hostDataDir } from './engine/station.ts';
 import { customWorkflowsDir } from '@polyforge/workflow';
 import { createStation, workspaceRootsOf } from './station.ts';
 
+/** A readdress only restarts the station: it neither waits for idle nor resumes, so its record holds back no work. */
 function maintenance(state: string) {
-  try { return !!lstatSync(join(state, 'host', 'host-op.json'), { throwIfNoEntry: false }); }
-  catch { return true; }
+  try { return parseHostOpState(readFileSync(join(state, 'host', 'host-op.json'), 'utf8')).kind !== 'readdress'; }
+  catch (error) { return (error as NodeJS.ErrnoException).code !== 'ENOENT'; }
 }
 
 /** Pages stay available for repairs even when a connection refuses startup. */

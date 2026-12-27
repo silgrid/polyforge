@@ -26,10 +26,16 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
   const streamedRow = useMemo(() => streamed ? <StreamingMessage key="streamed" reply={reply} sessionId={id} onError={setError} onGrow={followReply} />
     : undefined, [followReply, id, reply, setError, streamed]);
   const ended = Boolean(end) && (!loading || Boolean(cached));
+  const note = refreshing || historyConnecting ? 1 : historyPullUp.pull;
   // It appeared under a reader at the bottom, who stays there; one reading higher up is left where they are.
   useLayoutEffect(() => {
     if (ended && thread.current && follow.current && !restoring.current) thread.current.scrollTop = thread.current.scrollHeight;
   }, [ended]);
+  // The phone's note takes its room from the thread: a reader at the bottom stays there at once. Waiting for the size
+  // observer would let the next touch find the thread off its bottom and drop the pull.
+  useLayoutEffect(() => {
+    if (phone && thread.current && follow.current && !restoring.current) thread.current.scrollTop = thread.current.scrollHeight;
+  }, [phone, note]);
   return <div className="session-transcript-frame">
       <div className="session-thread-slide" data-slide="list"><section ref={thread} className="session-thread" aria-label="会话历史" {...(phone ? historyPullUp.handlers : historyPull.handlers)} onScroll={event => {
         const el = event.currentTarget;
@@ -93,14 +99,15 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
           </AgentDetailContext.Provider>
           {ended && <div className="session-transcript-end">{end}</div>}
         </div>
-      </section></div>
+      </section>
+      {phone && <div className="shell-pull" data-edge="bottom" aria-hidden="true" data-refreshing={refreshing || historyConnecting || undefined}
+        style={{ '--pull': note } as CSSProperties}>
+        <small>{refreshing ? '正在刷新…' : historyConnecting ? '连接中…' : historyPullUp.pull >= 1 ? '松开刷新' : '继续上拉刷新'}</small><span className="shell-pull-bar" />
+      </div>}
+      </div>
       <button type="button" className="session-jump-latest" aria-label="回到最新消息" title="回到最新消息" data-shown={distant || undefined} data-slide="button"
         tabIndex={distant ? undefined : -1} aria-description={distant && unseen ? '有新消息' : undefined} onClick={jumpToLatest}>
         <SessionIcon name="output" />{unseen && <span className="session-jump-unseen" aria-hidden="true" />}</button>
-      {phone && <div className="shell-pull" data-edge="bottom" aria-hidden="true" data-refreshing={refreshing || historyConnecting || undefined}
-        style={{ '--pull': refreshing || historyConnecting ? 1 : historyPullUp.pull } as CSSProperties}>
-        <small>{refreshing ? '正在刷新…' : historyConnecting ? '连接中…' : historyPullUp.pull >= 1 ? '松开刷新' : '继续上拉刷新'}</small><span className="shell-pull-bar" />
-      </div>}
       {turns.length > 0 && <TurnRail turns={turns} seeking={seeking} targetPrefix={turnPrefix} rail={rail} thread={thread} follow={follow} track={trackTurn}
         ticketInputs={ticketInputs} members={members} onJump={goToTurn} />}
       {shownDetail && <SessionRunningDetail key={shownDetail.taskId} transport={transport} connectionKey={key} sessionId={id}

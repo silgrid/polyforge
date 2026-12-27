@@ -131,6 +131,42 @@ test('ordinary mail to a busy interactive session stays pending and retries thro
 });
 
 
+test('a letter waiting for a session goes to the owner once it is archived', { timeout: 30_000 }, async t => {
+  const state = await mkdtemp(join(tmpdir(), 'station-archive-'));
+  const prompts: string[] = [];
+  let starts = 0;
+  const adapter: Adapter = { available: async () => true, async start({ onEvent, onExit }) {
+    starts++;
+    return {
+      async prompt(text) { prompts.push(text); onEvent({ type: 'agent_start' }); onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } }); },
+      async deliver() {}, async abort() {}, close() { setImmediate(() => onExit()); },
+    };
+  } };
+  const station = stationServicesW({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const { id } = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
+  const writer = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
+  t.after(async () => {
+    for (const session of [id, writer.id]) await station.sessions.stop(owner, { id: session });
+    await rm(state, { recursive: true, force: true });
+  });
+  const running = station.sessions.turn(owner, { id, text: 'hold' }).catch(() => undefined);
+  await new Promise(resolve => setImmediate(resolve));
+  const sent = await station.mailbox.local({ kind: 'agent', address: `session:${writer.id}` }).send({ to: `session:${id}`, text: 'later' });
+  assert.deepEqual([sent.state, prompts], ['pending', ['hold']]);
+  const free: unknown[] = [];
+  station.sessions.onAvailable(id, 'user', () => { free.push(station.sessions.store.sessions.get(id)!.archived); });
+  const before = starts;
+  await station.sessions.patch(owner, { id, archived: true });
+  await running;
+  assert.ok(free.length && free.every(archived => archived === true), `told it is free while archived: ${JSON.stringify(free)}`);
+  const inbox = () => station.mailbox.local({ kind: 'user' }).inbox();
+  for (const end = Date.now() + 20_000; !(await inbox()).some(mail => mail.text === 'later'); await new Promise(resolve => setTimeout(resolve, 10))) {
+    assert.ok(Date.now() < end, 'the letter reaches the owner');
+  }
+  assert.deepEqual([prompts, starts, station.sessions.hosts.get(id)!.status().running], [['hold'], before, false]);
+});
+
+
 test('the message route sends a session\'s letter to a person through the post office, never into the chat', async t => {
   const state = await mkdtemp(join(tmpdir(), 'station-person-letter-'));
   const adapter: Adapter = { available: async () => true, async start() {

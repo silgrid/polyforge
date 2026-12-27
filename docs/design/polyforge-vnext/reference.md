@@ -164,10 +164,11 @@ not authorize). A caller without access — a non-member, or a key scoped to ano
 same missing-work-item `CORE-404` an unknown reference gets, before any body decoding;
 a member below writer keeps `AUTH-403`. The submitted `machine_id` resolves inside the claim transaction:
 a machines row owned by the caller records its id; a row owned by another operator is
-refused `AUTH-403` with nothing written (admins follow the same rule); an absent or operator-less row
-records `NULL` and the claim succeeds — a later progress/artifact query for that run gets the existing
-`CORE-410` missing-holder answer. One transaction (`core/session.go` `Claim`), checked in order: not terminal
-(`CORE-410 TERMINAL_STATE`), no session (`CORE-409 ALREADY_HELD`), `ready` (`NOT_CLAIMABLE`), no
+refused `AUTH-403` with nothing written (admins follow the same rule); a machine whose row is absent or
+operator-less is recorded by the name it gives, so its first heartbeat makes it the holder — until then a
+progress/artifact query for that run gets the `CORE-410` missing-holder answer. One
+transaction (`core/session.go` `Claim`), checked in order: not terminal (`CORE-410 TERMINAL_STATE`),
+no session (`CORE-409 ALREADY_HELD`), `ready` (`NOT_CLAIMABLE`), no
 unfinished blocker (`DEPENDENCY_BLOCKED`), bundle present (`NOT_CLAIMABLE`); then
 `UPDATE … WHERE status='ready' AND session_hash IS NULL` (0 rows → `CORE-409 RACE_LOST`); a declared inventory repo that left the project → `CORE-409 INVENTORY_REPO_GONE`. Response `{claim, work_item}`
 (`api.SessionClaimResponse`; `claim.repos` = the inventory-filtered project repos; `sealed_head` /
@@ -185,7 +186,7 @@ the membership gate — and the refusal precedes any body decoding or state chan
 keeps the route's `AUTH-403`.
 
 - `session-verify` `{session_id}` → `{work_item_id, matches, status, current_fingerprint, clean_pause}`; compare-only, no state change. Used at restart, by the claiming-journal replay, and by the M4 revalidation (§3.5).
-- `session-attach` `{work_item_id, session_id, machine_id}` → same shape as claim; same-session resume of a paused WI (restart reconciliation, `pf resume` of a paused WI via daemon `POST /jobs/{wi}/resume-paused`, `v2-converge.md#§7`). The submitted `machine_id` resolves under the same ownership rule as claim: caller-owned records, another operator's row is `AUTH-403` with nothing written, absent or operator-less records `NULL`; an absent `machine_id` keeps the recorded machine.
+- `session-attach` `{work_item_id, session_id, machine_id}` → same shape as claim; same-session resume of a paused WI (restart reconciliation, `pf resume` of a paused WI via daemon `POST /jobs/{wi}/resume-paused`, `v2-converge.md#§7`). The submitted `machine_id` resolves under the same ownership rule as claim: caller-owned records, another operator's row is `AUTH-403` with nothing written, absent or operator-less records the name given; an absent `machine_id` keeps the recorded machine.
 - `session-end` `{session_id, status: wrapping|done|failed|parked|paused|draft, note, clean_pause, head_sha, attrs}` (`api.SessionEndRequest`; `attrs` on done only; an old word — `wrapped`, `blocked` — is `CORE-400`). Hash mismatch (or a lost race on the guarded UPDATE) → `CORE-403 STALE_SESSION`.
 
 **De-membered holder (accepted mid-run behavior)**: when the operator of a running work item loses project
@@ -443,7 +444,7 @@ Registry `internal/common/api/errors.go`; HTTP status = numeric suffix. `core.Fa
 | `CORE-403` | `STALE_SESSION`: the presented session is not the holder (attach/end/pause/idempotent replay) |
 | `CORE-404` | WI/project/user missing, or hidden by the read gate |
 | `CORE-409` | State conflict: `ALREADY_HELD NOT_CLAIMABLE DEPENDENCY_BLOCKED RACE_LOST NOT_ATTACHABLE NOT_HELD NOT_PARKED SESSION_HELD STATUS_CHANGED ILLEGAL_TRANSITION DEPENDENCY_CYCLE INVENTORY_REPO_GONE OPEN_ON_BUNDLE CHILD_RUNNING LAST_MAINTAINER TICKET_NOT_RUNNING`; without a reason: project already exists, state changed concurrently, a letter's id is another sender's |
-| `CORE-410` | `TERMINAL_STATE`; also the cross-machine holder is deregistered / the WI has no holder machine |
+| `CORE-410` | `TERMINAL_STATE`; also the cross-machine holder is deregistered or has not sent its first heartbeat / the WI has no holder machine |
 | `CORE-413` | message or letter text over 16384 bytes, an alert's team message over 4096 / artifact over 4 MiB |
 | `CORE-422` | secret-shaped message or letter content (nothing stored) |
 | `CORE-429` | message anti-flood cap (60 per rolling 60 s, per person in the chat, per agent for letters, which adds `Retry-After`); machine replay quota: a machine filled one lane's anti-replay bucket (512 live signatures per machine id per lane, 600 s TTL); relay budget: a holder received 416, or one member sent it 320, relayed queries in the last 605 s |

@@ -98,8 +98,9 @@ export async function runUninstall(run: HostOpRun, p: UninstallPlatform, opts: {
     if (cancelled) { run.read(); await p.resume(); }
   } catch (error) {
     const code = error instanceof OpError ? error.message : 'hostop-uninstall-io';
-    // Nothing has changed before the services stop, so a failed pause stays retryable as a new operation.
-    if (run.read().step !== 'uninstall-pause') run.update({ phase: 'stuck' });
+    // Nothing but the pause has changed before the services stop, so a failed pause stays retryable as a new operation.
+    if (run.read().step === 'uninstall-pause') await p.resume().catch(() => {});
+    else run.update({ phase: 'stuck' });
     run.finish({ ev: 'failed', code });
     return 'failed';
   }

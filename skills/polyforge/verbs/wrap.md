@@ -40,9 +40,9 @@ children are terminal; a bundle-bound parent is an execution ticket like
 any other: it waits for its children to merge, runs its own workflow
 and is closed by its daemon (`verbs/file.md`, Parents and children).
 An unbound parent that is `ready` and whose children all finished with
-none failed is closed by AIHub as its last child closes (or as it moves
-into ready), its note one line per child; wrap it yourself when a failed
-child leaves it to a person.
+none failed is closed by AIHub as its last child closes (or its last open
+or failed child is detached, or as it moves into ready), its note one line
+per child; wrap it yourself when a failed child leaves it to a person.
 
 **Done, only the owner's check is left** (a check on a real device, say): do
 not leave the ticket in the queue as if nobody had started it, and do not wrap
@@ -127,10 +127,10 @@ list is empty).
 | `DAEMON-409` `票已失败，不能关成完成` | The run failed; nothing was registered | It is already ended as failed; new work needs a new ticket. |
 | `DAEMON-409` `the work item is parked …` | A close of a work item parked on an incomplete result (polyforge#116) or by a pause during its claim: a parked workflow never completed, so there is nothing to seal — a `wrap` or a `pause` of a parked workflow is refused | Use `pf answer <id> --text "<words>"` to continue it, or `pf cancel <id>` to abandon it — the exits of a parked workflow. |
 | `DAEMON-409` `the close is parked …` / `the release of this work item is parked …` | The work item's previous driver Run did not stop within its bounded teardown and may still be writing the capsule, so the close (or pause) — or the daemon's release of a session that is no longer its own — waits: nothing is pushed, saved, sealed or quarantined next to it | Nothing to redo: the close finishes by itself once that Run exits (`pf watch <id> --once` shows `close_parked`, then the close's own events); a daemon restart also finishes it. Do not repeat the verb meanwhile — it gets the same answer. |
-| `DAEMON-409` | The job's close is already in progress: it is retried with backoff up to the chain's bound (24 hours from the first retry), or the record is parked after a typed 4xx refusal or `retry_exhausted` — an exhausted chain's answer says `retry chain is exhausted` | Wait only while it is still retrying. If the answer says the retry chain is exhausted, or `pf watch <id> --once` shows `close_refused`, `session_verify_outage` or `retry_exhausted`, the close will not settle by itself: fix the credential or hub state and restart the station (the host's service manager runs it), which reconciles the record afresh. `pf cancel <id>` frees only the hub side. |
+| `DAEMON-409` | The job's close is already in progress: it is retried with backoff up to the chain's bound (24 hours from the first retry), or the record is parked after a typed 4xx refusal or `retry_exhausted` — an exhausted chain's answer says `retry chain is exhausted` | Wait only while it is still retrying. If the answer says the retry chain is exhausted, or `pf watch <id> --once` shows `close_refused`, `session_verify_outage` or `retry_exhausted`, the close will not settle by itself: fix the credential or hub state and restart the station, which reconciles the record afresh. `pf cancel <id>` frees only the hub side. |
 | `CORE-*` passthrough (e.g. `CORE-403`, `CORE-409`) | The server-side session end was refused | The typed Core verdict arrives verbatim — typically the session is no longer this daemon's to end; act per its detail. |
 | `DAEMON-500` | The close failed on the daemon side | The job is left mid-seal, recorded as such; the next daemon start finishes the close. Check the daemon log before retrying. |
-| `dial unix …` | The station is not answering | Nothing is executing here — tell the owner to start the station (the host's service manager runs it) (or check `--socket`). A work item with no bundle needs no daemon. |
+| `dial unix …` | The station is not answering | Nothing is executing here — tell the owner to start the station (open the Polyforge app and connect to this host) (or check `--socket`). A work item with no bundle needs no daemon. |
 | `AUTH-403` | A work item with no bundle, and you are not its reporter, a project maintainer or an admin | Ask one of them to wrap it. |
 | `CORE-409` `OPEN_CHILDREN` | A work item with no bundle that has child tickets not yet terminal (an unbound parent) | Wrap or cancel the children first, then wrap the parent. |
 | `CORE-409` / `CORE-410` | A work item with no bundle changed between the read and the wrap: a bundle was bound to it, or it became terminal | Check `pf file show <id>`: with a bundle it is an execution ticket (its daemon wraps it); if terminal, there is nothing to do. |

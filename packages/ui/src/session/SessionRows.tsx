@@ -36,8 +36,7 @@ function SessionStatus({ activity, icon: Icon }: { activity?: SessionActivity; i
 }
 
 type SessionRowActions =
-  /** `busy`: why it cannot be archived now (it runs); a running one can be renamed, and deleted after it is stopped. */
-  | { kind: 'listed'; onRename: (name: string) => Promise<void>; onArchive: () => void; onDelete: () => void; onPublish: (shared: boolean) => void; busy?: string }
+  | { kind: 'listed'; onRename: (name: string) => Promise<void>; onArchive: () => void; onDelete: () => void; onPublish: (shared: boolean) => void }
   | { kind: 'archived'; onRestore: () => void }
   | { kind: 'none' };
 
@@ -94,10 +93,10 @@ export function SessionRow({ row, icon, current, activity, onOpen, actions }: {
       </span>
       <span id={descriptionId} className="shell-visually-hidden">{activity ? `${facts} · ${activityText[activity]}` : facts}</span>
     </button>}
-    {listed && !renaming && <RailMenu icon={icon} label={`${row.title} 会话菜单`} note={listed.busy} items={[
+    {listed && !renaming && <RailMenu icon={icon} label={`${row.title} 会话菜单`} items={[
       { label: '重命名', run: () => setRenaming(true) },
       { label: '公开给队友', checked: row.public === true, run: () => listed.onPublish(!row.public) },
-      { label: '归档', run: listed.onArchive, disabled: Boolean(listed.busy) },
+      { label: '归档', run: listed.onArchive },
       { label: '删除', run: listed.onDelete, danger: true },
     ]} />}
     {actions.kind === 'archived' && <button type="button" className="shell-button shell-session-restore" aria-label={`恢复会话 ${row.title}`}

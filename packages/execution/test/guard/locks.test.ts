@@ -3,20 +3,27 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { GoRawJSON, PfError } from '@polyforge/kernel';
 import { Guard, Slots, type LandingOptions } from '../../src/guard/index.ts';
 
-async function setup(t: TestContext) {
+/** AIHub's refusal of a lease that ran out, as its client throws it. */
+const expired = () => new PfError('CORE-409', 'lease landing/r expired', new GoRawJSON('{"reason":"LEASE_LOST"}'));
+
+async function setup(t: TestContext, renewMs = 10000) {
   const root = await mkdtemp(join(tmpdir(), 'landing-'));
   const queued = Promise.withResolvers<void>();
   const lost = Promise.withResolvers<void>();
   const events: string[] = [];
-  const state = { offline: false, denied: false, refuseToken: false };
+  const state: { offline: boolean; denied?: Error; refuseToken: boolean; lookup?: Error; release?: Error; acquire?: Error; asked: number; renewals: number } =
+    { offline: false, refuseToken: false, asked: 0, renewals: 0 };
   const calls: string[] = [];
   const holders = new Map<string, string>();
   const requests = new Map<string, string>();
   const client: LandingOptions['client'] = {
     async acquireLease(kind, req) {
       const { work_item, request_id } = req;
+      if (state.acquire) { state.asked++; throw state.acquire; }
       const key = `${req.repo}/${req.branch}`;
       requests.set(request_id, key);
       if (holders.has(key)) {
@@ -28,11 +35,13 @@ async function setup(t: TestContext) {
       return { status: 'granted', key, kind, request_id, token: 'fixture-grant' };
     },
     async renewLease(kind, req) {
-      if (state.denied || holders.get(req.key) !== req.request_id) throw new Error('lost');
+      state.renewals++;
+      if (state.denied || holders.get(req.key) !== req.request_id) throw state.denied ?? expired();
       assert.equal(req.token, 'fixture-grant');
       return { status: 'held', kind, key: req.key, request_id: req.request_id };
     },
     async releaseLease(kind, req) {
+      if (state.release) throw state.release;
       if (state.offline || (state.refuseToken && req.token)) throw new Error('release unavailable');
       if (holders.get(req.key) === req.request_id) holders.delete(req.key);
       requests.delete(req.request_id);
@@ -40,12 +49,13 @@ async function setup(t: TestContext) {
     },
     async lookupLease(request_id) {
       if (state.offline) throw new Error('offline');
+      if (state.lookup) throw state.lookup;
       return { status: 'held', kind: 'landing', key: requests.get(request_id)!, request_id };
     },
   };
   const create = () => new Guard({
     root, hub: 'test', slots: new Slots({ job: 1, task: 1, heavy: 1 }), stepTimeoutMs: 60000,
-    landing: { client, branch: () => 'main', pollMs: 2, renewMs: 10000 },
+    landing: { client, branch: () => 'main', pollMs: 2, renewMs },
     bus: { publish(topic, kind) {
       events.push(`${topic}:${kind}`);
       if (kind === 'landing.lost') lost.resolve();
@@ -100,7 +110,7 @@ test('cancelling a queued group withdraws its request and releases earlier grant
 test('a lost lease invalidates the whole interval and notifies once', async t => {
   const { g, state, events, holders } = await setup(t);
   await g.landing.enter('a', ['a', 'z']);
-  state.denied = true;
+  state.denied = expired();
   const checked = await Promise.allSettled([g.landing.check('a'), g.landing.check('a')]);
   assert.deepEqual(checked.map(r => r.status), ['rejected', 'rejected']);
   await assert.rejects(g.landing.check('a'));
@@ -145,3 +155,96 @@ test('unconfirmed lease recovery blocks re-entry until the hub reconnects', asyn
   await restarted.landing.leave('a');
   assert.equal(requests.size, 0);
 });
+
+async function until(done: () => boolean, what: string) {
+  for (const end = Date.now() + 20_000; !done(); await sleep(5)) assert.ok(Date.now() < end, what);
+}
+
+test('a taken lock answers at once, queues on, and tells when it is granted', { timeout: 30_000 }, async t => {
+  const { g, events, holders } = await setup(t);
+  assert.equal(await g.landing.enter('a', ['r']), true);
+  const abort = new AbortController();
+  const answer = await Promise.race([g.landing.enter('b', ['r'], abort.signal), sleep(300, 'still waiting')]);
+  assert.equal(answer, false);
+  abort.abort();
+  assert.equal(await g.landing.enter('b', ['r']), false);
+  assert.deepEqual([g.landing.queues('a'), g.landing.queues('b')], [false, true]);
+  assert.deepEqual(events, []);
+  await g.landing.leave('a');
+  await until(() => events.length > 0, 'the grant was not told');
+  assert.equal(g.landing.queues('b'), false);
+  assert.equal(await g.landing.enter('b', ['r']), true);
+  await g.landing.check('b');
+  assert.equal(holders.size, 1);
+  assert.deepEqual(events, ['run/test/b:landing.granted']);
+});
+
+test('a queue outlives an unreachable AIHub, and its refusal of the request tells of the loss once', { timeout: 30_000 }, async t => {
+  const { g, state, events, requests } = await setup(t);
+  await g.landing.enter('a', ['r']);
+  assert.equal(await g.landing.enter('b', ['r']), false);
+  state.acquire = new Error('ECONNRESET');
+  await until(() => state.asked > 5, 'it stopped asking');
+  assert.equal(g.landing.queues('b'), true);
+  state.acquire = new PfError('CORE-404', 'no such work item');
+  await until(() => events.length > 0, 'the refusal was not told');
+  await until(() => requests.size === 1, 'the refused request was not withdrawn');
+  assert.equal(g.landing.queues('b'), false);
+  assert.deepEqual(events, ['run/test/b:landing.lost']);
+});
+
+test('AIHub away for a moment keeps the lock and its refusal ends it', { timeout: 30_000 }, async t => {
+  const { g, state, events } = await setup(t, 5);
+  await g.landing.enter('a', ['r']);
+  for (const away of [new Error('ECONNRESET'), new PfError('AUTH-401', 'unauthorized')]) {
+    state.denied = away;
+    const seen = state.renewals;
+    await until(() => state.renewals >= seen + 3, 'it stopped renewing');
+    // A merge still asks AIHub itself, so it does not go ahead on a lock nobody confirms.
+    await assert.rejects(g.landing.check('a'));
+    assert.deepEqual(events, []);
+  }
+  state.denied = undefined;
+  await g.landing.check('a');
+  state.denied = expired();
+  await until(() => events.length > 0, 'the loss was not told');
+  await sleep(30);
+  assert.deepEqual(events, ['run/test/a:landing.lost']);
+  await assert.rejects(g.landing.check('a'), /not held/);
+});
+
+test('a lease that expired while the host was down does not block the next sync', async t => {
+  const { g, create, state, holders, root } = await setup(t);
+  await g.landing.enter('a', ['r']);
+  state.lookup = expired();
+  holders.clear();
+  const restarted = create();
+  await restarted.recover();
+  assert.equal(await restarted.landing.enter('b', ['r']), true);
+  const journal = JSON.parse(await readFile(join(root, 'landing-leases.json'), 'utf8'));
+  assert.deepEqual(journal.map((entry: { work_item: string }) => entry.work_item), ['b']);
+  state.lookup = undefined;
+  await restarted.landing.leave('b');
+});
+
+for (const [name, waits] of [['has the lock', false], ['queues for it', true]] as const) {
+  test(`a ticket whose session is taken away while it ${name} does not block the next sync`, { timeout: 30_000 }, async t => {
+    const { g, create, state, holders, root } = await setup(t);
+    if (waits) holders.set('r/main', 'another host');
+    assert.equal(await g.landing.enter('a', ['r']), !waits);
+    // AIHub answers so to every release and lookup of a ticket this machine holds no session of.
+    state.release = state.lookup = new PfError('AUTH-403', 'machine m does not hold the current session of a', new GoRawJSON('{"reason":"LEASE_SESSION_NOT_HELD"}'));
+    const restarted = create();
+    await restarted.recover();
+    await g.landing.leave('a');
+    // Nobody renews the lease, so it runs out.
+    holders.clear();
+    for (const guard of [g, restarted]) {
+      assert.equal(await guard.landing.enter('b', ['r']), true);
+      const journal = JSON.parse(await readFile(join(root, 'landing-leases.json'), 'utf8'));
+      assert.deepEqual(journal.map((entry: { work_item: string }) => entry.work_item), ['b']);
+      state.release = undefined;
+      await guard.landing.leave('b');
+    }
+  });
+}

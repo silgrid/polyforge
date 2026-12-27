@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Dispatch } from 'react';
 import type { Connection, Harness, HarnessPicks, Session, SessionList, SubagentWorktreeState, Transport } from '@polyforge/contract';
 import { CommandOutcomeUnknown, errorText } from '@polyforge/contract';
-import { call, invalidateSessionOptions, placeError } from '@polyforge/ui/kit/browser';
+import { call, hostBackground, invalidateSessionOptions, placeError } from '@polyforge/ui/kit/browser';
 import { usePoll } from '@polyforge/ui/kit/browser';
 import { toast, useConfirmAction } from '@polyforge/ui/kit/components';
 import type { ForkAttempt } from '@polyforge/ui/session/pane';
@@ -63,6 +63,8 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
   // The worktrees its Pi sub-agents kept, listed in the confirmation, and whether they go with it.
   const [erasingWorktrees, setErasingWorktrees] = useState<{ id: string; rows: readonly SubagentWorktreeState[] }>();
   const [removeWorktrees, setRemoveWorktrees] = useState(false);
+  // 「归档」 asks first when it stops something: `stops` names it, empty when the page does not know what the session holds.
+  const archiving = useConfirmAction<{ row: Session; stops: string[]; timers: boolean }>();
   const request = useRef(0);
 
   /** A session list read of connection `key`: the sidebar, the rows not listed yet and the open tabs follow it. */
@@ -146,16 +148,48 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     if (currentConnectionKey.current === key) patchSession(key, row.id, { title });
   }
 
-  /** 归档 (`archived`) or 恢复 a session; an open tab stays open, read only while archived. */
-  async function archiveSession(row: Session, archived: boolean) {
+  /** 归档 (`archived`) or 恢复 a session; an open tab stays open, read only while archived. Throws what the host refuses. */
+  async function setArchived(row: Session, archived: boolean) {
     if (!connection) return;
     const key = connection.key;
     try {
       await call(transport, 'archiveSession', { key, id: row.id, archived });
-      if (currentConnectionKey.current === key) patchSession(key, row.id, { archived });
     } catch (error) {
-      if (currentConnectionKey.current === key) toast(`${archived ? '归档' : '恢复'}会话失败：${errorText(error)}`, { tone: 'error' });
+      // Another host is shown by now: its page says nothing of this one's refusal.
+      if (currentConnectionKey.current !== key) return;
+      throw error;
     }
+    if (currentConnectionKey.current === key) patchSession(key, row.id, { archived });
+  }
+
+  /** setArchived without a dialog to hold a refusal: a toast says it. */
+  async function archiveSession(row: Session, archived: boolean) {
+    try {
+      await setArchived(row, archived);
+    } catch (error) {
+      toast(`${archived ? '归档' : '恢复'}会话失败：${errorText(error)}`, { tone: 'error' });
+    }
+  }
+
+  /** 「归档」 of a listed session: the host stops what it runs, so it asks first unless the session is known to run nothing. */
+  function askArchive(row: Session) {
+    if (!connection) return;
+    const { live, sessions } = hostBackground();
+    if (!live) return archiving.ask({ row, stops: [], timers: true });
+    const awaiting = connection.list.awaiting.includes(row.id);
+    const tasks = sessions.get(row.id) ?? [];
+    const agents = tasks.filter(task => task.kind === 'agent').length;
+    const timers = tasks.filter(task => task.kind === 'cron').length;
+    const others = tasks.length - agents - timers;
+    const stops = [
+      (awaiting || connection.list.running.includes(row.id)) && '正在跑的这一轮',
+      awaiting && '待答的提问',
+      agents > 0 && `${agents} 个子 Agent`,
+      others > 0 && `${others} 个后台任务`,
+      timers > 0 && `${timers} 个定时任务`,
+    ].filter(item => item !== false);
+    if (stops.length) archiving.ask({ row, stops, timers: timers > 0 });
+    else void archiveSession(row, true);
   }
 
   /** 公开给队友, or not: whether teammates find the session in their address book. */
@@ -312,9 +346,11 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     setErasingWorktrees(undefined);
     setRemoveWorktrees(false);
     erasure.cancel();
+    archiving.cancel();
   }
 
   return { created, creating, listError, refreshing, forkAttempts, erasure, erasingSession, erasing, erasingRunning,
     keptWorktrees, removeWorktrees, setRemoveWorktrees, readList, refreshList, takeList, patchSession, renameSession,
-    archiveSession, publishSession, eraseSession, recordFork, forkFrom, startSession, deleteUnused, setListError, reset };
+    archiving, askArchive, setArchived, archiveSession, publishSession, eraseSession, recordFork, forkFrom,
+    startSession, deleteUnused, setListError, reset };
 }

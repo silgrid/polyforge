@@ -24,8 +24,7 @@ func sessionEnv(t *testing.T) (*testEnv, *SessionManager) {
 }
 
 // mustSessionClaim claims wiID with a fresh secret. The shared "m1"
-// machine fixture carries a machines row owned by the caller
-// (only a caller-owned machine id is recorded).
+// machine fixture carries a machines row owned by the caller.
 func mustSessionClaim(t *testing.T, m *SessionManager, env *testEnv, wiID, secret string) *api.SessionClaim {
 	t.Helper()
 	if _, err := env.DB.Exec(`INSERT OR IGNORE INTO machines(id, last_heartbeat_at, role, operator_id)

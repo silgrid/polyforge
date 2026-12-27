@@ -47,7 +47,7 @@ export interface DoctorSection {
 export type Row = [status: string, detail: string, items?: DoctorCheckItem[]];
 
 /** The station remedy every row that once named `pf daemon ensure` names instead (the daemon verb is cut). */
-export const startStation = 'start the station (the host\'s service manager runs it)';
+export const startStation = 'start the station (open the Polyforge app and connect to this host)';
 
 /** docRowCap bounds the rows one check's detail lists. */
 export const docRowCap = 20;

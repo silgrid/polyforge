@@ -305,9 +305,13 @@ message. Cancellation requires owner consent.
 When the butler's turn ends while the ticket waits for it and nothing is
 running, the host wakes it once with `run.stuck`. If the step, round and state
 have still not moved, the host parks the ticket with a question to the owner.
+A ticket that queues for the landing lock is left out: the grant wakes its butler.
 
-`pf run sync` takes the landing lock; after a conflict use the brief and
-`--continue`. `pf run publish` pushes forward and opens or updates the PR.
+`pf run sync` takes the landing lock. While another ticket has it, the tool
+answers `waiting` at once, touches no repository and stays in the queue:
+`landing.granted` wakes the butler, which runs sync again. A pause, a merge
+call or a restart of the host withdraws the ticket from the queue. After a
+conflict use the brief and `--continue`. `pf run publish` pushes forward and opens or updates the PR.
 A new PR is titled `<ticket>: <first line of the goal>`; an existing PR keeps
 its title.
 
@@ -341,6 +345,10 @@ ticket workflow's `settings.step` snapshot of project setting
   enter an integration batch.
 
 The merge tool waits for the target branch's required status checks from its branch rules (legacy branch protection counts as no required checks), polling every 5 seconds within one 90-second budget shared across repositories. A required check with no record on the commit counts as pending; `pass` and `skipping` pass and other finished states fail. A failed or timed-out required check is named in the error and never merged; an aborted call stops waiting. Non-required checks neither delay nor block the merge and are listed with their states in the merge result. After waiting it rechecks the landing lock and the target branch.
+
+Without `--heads`, the tool takes the head of the last evidence record, and
+refuses when that record did not pass, whatever passed before it. With no
+evidence at all it takes the head of the last handoff that ended `done`.
 
 For either merge route, check `merged` and the returned `commit` for each
 changed repository before reporting a landing. Confirmed landings enter

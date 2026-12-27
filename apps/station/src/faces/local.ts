@@ -3,7 +3,7 @@ import { PfRefusal, type AihubAgents, type api, type LocalAgent } from '@polyfor
 import { sessionIDOf } from '@polyforge/messaging';
 import type { AgentRounds, Drafts, RoundsWanted } from '@polyforge/messaging/station';
 import type { Sessions } from '@polyforge/session/service';
-import { cellsOf, scopePairs, type WorkspaceScope } from '@polyforge/workspace';
+import { cellsOf, scopePairs, type Cell, type WorkspaceScope } from '@polyforge/workspace';
 import { HttpError, json, queryKeys, readJson, requestAborted } from '../http.ts';
 import { localAction, localFilter, localList, localSelf, localUserContext, type LocalServices } from '../local.ts';
 import type { PageBindings, PageCall } from './page.ts';
@@ -26,7 +26,7 @@ export type LocalPagePorts = {
   searchAgents(at: HubAt, search: AgentSearch): Promise<api.AgentsList | PfRefusal>;
 };
 /** How many of the AIHub's agents one answer has. */
-const agentsPage = 8;
+const agentsLimit = 8;
 /** The most rounds of one group a page asks for. */
 const maxRounds = 1000;
 
@@ -52,24 +52,36 @@ export function localPages(svc: LocalServices & LocalPagePorts): PageBindings {
     call.verify();
     json(call.res, 200, await run(call.params.id!, profile));
   }
-  /** The other hosts' agents, from the AIHub the asking session's workspace is bound to. */
+  /**
+   * The other hosts' agents, from the AIHubs the asking session's workspace is bound to, one after the other. A page comes
+   * from one AIHub, and its cursor is `<AIHub>:<that AIHub's own cursor>`.
+   */
   async function aihubAgents(call: PageCall): Promise<AihubAgents> {
     const query = call.url.searchParams;
     queryKeys(query, ['session', 'q', 'after']);
     const session = svc.sessions.store.sessions.get(query.get('session') ?? '');
     if (!session) throw new HttpError(404, '找不到这个会话。');
     const workspace = svc.workspaceOf(session.cwd);
-    const [cell] = workspace === undefined ? [] : cellsOf(await scopePairs(svc.scope, workspace) ?? []);
-    if (!cell) throw new HttpError(409, '这个会话的工作空间没有绑定 AIHub 项目。');
-    const { profile, cwd } = cell;
+    const cells = workspace === undefined ? [] : cellsOf(await scopePairs(svc.scope, workspace) ?? []);
+    const q = query.get('q')?.trim();
+    const signal = requestAborted(call.res);
+    const [from, cursor] = query.get('after')?.split(/:(.*)/s) ?? [];
+    const first = Math.max(0, cells.findIndex(cell => cell.profile === from));
+    for (let at = first; at < cells.length; at++) {
+      const page = await agentsPage(cells[at]!, signal, { ...(q && { q }), ...(at === first && cursor && { after: cursor }) });
+      const following = cells[at + 1]?.profile;
+      const next = page.next_cursor ? `${cells[at]!.profile}:${page.next_cursor}` : following && `${following}:`;
+      if (page.agents.length || !following) return { ...page, ...(next && { next_cursor: next }) };
+    }
+    throw new HttpError(409, '这个会话的工作空间没有绑定 AIHub 项目。');
+  }
+  async function agentsPage({ profile, cwd }: Cell, signal: AbortSignal, search: { q?: string; after?: string }): Promise<AihubAgents> {
     const hubs = svc.hubs();
     const machine = hubs.get(profile)?.machine;
     if (!machine) throw new HttpError(503, `还没连上 AIHub「${profile}」。`);
-    const q = query.get('q')?.trim();
-    const after = query.get('after');
-    const at = { profile, cwd, signal: requestAborted(call.res) };
+    const at = { profile, cwd, signal };
     const [{ owner }, found] = await Promise.all([svc.who(at),
-      svc.searchAgents(at, { ...(q && { q }), ...(after && { after }), limit: agentsPage, notMachine: machine })]);
+      svc.searchAgents(at, { ...search, limit: agentsLimit, notMachine: machine })]);
     if (found instanceof PfRefusal) {
       // An AIHub without the directory has no such route.
       throw found.code === 'HTTP-404' ? new HttpError(409, 'AIHub 版本太旧，升级后才能选其他主机的会话。')

@@ -51,8 +51,8 @@ function serve(t: TestContext, change: Partial<LocalPagePorts> = {}, members: Di
 
 test('the AIHub directory is asked for eight agents of other machines, on the AIHub the session\'s workspace is bound to', { timeout }, async t => {
   const { raw, asked } = await serve(t);
-  assert.deepEqual(await raw(`/api/aihub-agents?session=${id(1)}`), { status: 200, body: { agents: [entry], next_cursor: 'c2', me: 'u_me' } });
-  await raw(`/api/aihub-agents?session=${id(1)}&q=${encodeURIComponent(' 部署 ')}&after=c2`);
+  assert.deepEqual(await raw(`/api/aihub-agents?session=${id(1)}`), { status: 200, body: { agents: [entry], next_cursor: 'default:c2', me: 'u_me' } });
+  await raw(`/api/aihub-agents?session=${id(1)}&q=${encodeURIComponent(' 部署 ')}&after=default:c2`);
   assert.deepEqual(asked, [
     { profile: 'default', cwd: '/w/a', search: { limit: 8, notMachine: 'm-here' } },
     { profile: 'default', cwd: '/w/a', search: { q: '部署', after: 'c2', limit: 8, notMachine: 'm-here' } },
@@ -143,6 +143,37 @@ test('with several AIHubs connected the answer names the one it read', { timeout
   const { raw, asked } = await serve(t, { hubs: () => new Map([['default', { machine: 'm-here' }], ['second', { machine: 'm-other' }]]) });
   assert.equal((await raw(`/api/aihub-agents?session=${id(2)}`)).body.profile, 'second');
   assert.deepEqual(asked.map(({ profile, search }) => [profile, search.notMachine]), [['second', 'm-other']]);
+});
+
+test('a workspace bound to two AIHubs lists the agents of one after the other', { timeout }, async t => {
+  const agent = (address: string) => ({ ...entry, address });
+  async function pages(first: api.AgentsList) {
+    const asked: unknown[] = [], pages: Record<string, any>[] = [];
+    const { raw } = await serve(t, {
+      scope: stubScope([{ workspace: '/w/a', profile: 'default', project: 'polyforge' }, { workspace: '/w/a', profile: 'second', project: 'docs' }]).scope,
+      hubs: () => new Map([['default', { machine: 'm-here' }], ['second', { machine: 'm-other' }]]),
+      who: async ({ profile }) => ({ owner: `u_${profile}` }),
+      searchAgents: async ({ profile }, { after, notMachine }) => {
+        asked.push([profile, notMachine, after]);
+        return profile === 'second' ? { agents: [agent('agent:c')] } : after ? { agents: [agent('agent:b')] } : first;
+      },
+    });
+    for (let after: string | undefined = ''; after !== undefined; after = pages.at(-1)!.next_cursor) {
+      const { status, body } = await raw(`/api/aihub-agents?session=${id(1)}${after && `&after=${encodeURIComponent(after)}`}`);
+      assert.equal(status, 200);
+      pages.push(body);
+    }
+    return { asked, pages: pages.map(({ agents, me, profile }) => [agents.map((row: api.AgentEntry) => row.address), me, profile]) };
+  }
+  const last = [['agent:c'], 'u_second', 'second'];
+  // The first AIHub's own cursor has a colon.
+  assert.deepEqual(await pages({ agents: [agent('agent:a')], next_cursor: 'c:2' }), {
+    asked: [['default', 'm-here', undefined], ['default', 'm-here', 'c:2'], ['second', 'm-other', undefined]],
+    pages: [[['agent:a'], 'u_default', 'default'], [['agent:b'], 'u_default', 'default'], last],
+  });
+  assert.deepEqual(await pages({ agents: [] }), {
+    asked: [['default', 'm-here', undefined], ['second', 'm-other', undefined]], pages: [last],
+  });
 });
 
 test('why the other hosts\' agents cannot be read is said: no project bound, not connected, an AIHub too old, a refusal', { timeout }, async t => {

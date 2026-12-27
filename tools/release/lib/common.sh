@@ -1170,13 +1170,13 @@ gate_result_check() {
 
 # cleanup_prefix PREFIX: remove the containers, volumes and networks whose names start with PREFIX (this run's,
 # pf286-devN-, pf286-rcN- or a rehearsal's pf286-rh-devN- / pf286-rh-rcN-...). Nothing else: other names, and the retired
-# channel server pf286-dev-bundle-http (should a machine still run it), are never touched.
+# channel server pf286-dev-bundle-http (the prefix rule does not take it), are never touched.
 cleanup_prefix() {
   local prefix=$1 item
   # a run's own prefix only: pf286-[rh-]<version_tag>-
   [[ $prefix =~ ^pf286-(rh-)?(dev[0-9]+|dev[0-9]{8}-[0-9]+|rc[0-9]+(-[0-9]+)?|v[0-9]+-[0-9]+-[0-9]+)(dev[0-9]+)?- ]] || die "拒绝清理前缀 $prefix"
   while IFS= read -r item; do
-    if [[ -n $item && $item == "$prefix"* && $item != "$BUNDLE_HTTP" ]]; then docker rm -fv "$item" > /dev/null; fi
+    if [[ -n $item && $item == "$prefix"* ]]; then docker rm -fv "$item" > /dev/null; fi
   done < <(docker ps -a --format '{{.Names}}')
   while IFS= read -r item; do
     if [[ -n $item && $item == "$prefix"* ]]; then docker volume rm "$item" > /dev/null; fi

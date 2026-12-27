@@ -162,3 +162,18 @@ test('an archived session is not asked', { timeout }, async t => {
   sessions.patch(owner, { id, archived: true });
   assert.throws(() => start(id), { code: 'HTTP-409' });
 });
+
+test('a question waiting for a session that is archived is not asked', { timeout }, async t => {
+  const { sessions, drafts, prompts, create, start, until, stateOf } = await station(t);
+  const id = await create();
+  sessions.hostFor(sessions.store.sessions.get(id)!);
+  const running = sessions.turn(owner, { id, text: '先做这个' }).catch(() => undefined);
+  await until(() => prompts.length === 1, 'the session is busy');
+  const draft = start(id);
+  await delay(20);
+  await sessions.patch(owner, { id, archived: true });
+  await running;
+  await until(() => stateOf(draft.id) === 'unwritten', 'the archive is seen');
+  assert.equal(drafts.list().find(row => row.id === draft.id)!.reason, '没能把问题交给会话：会话已归档。');
+  assert.deepEqual([prompts.length, sessions.hosts.get(id)!.status().running], [1, false]);
+});

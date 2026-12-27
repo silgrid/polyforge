@@ -10,7 +10,7 @@ import { buildHostop } from '../build.mjs';
 import { runAihubOp } from '../aihub.ts';
 import { parseCli } from '../cli.ts';
 import { linuxPlatform } from '../linux.ts';
-import { runLifecycle } from '../operations.ts';
+import { OpError, runLifecycle } from '../operations.ts';
 import { readHostOpEvents } from '../state.ts';
 
 const version = '0.3.0-rc.5';
@@ -115,6 +115,25 @@ test('cancel during the pause resumes the host without stopping the hub; a stopp
   s.disk.station = false;
   assert.equal(await s.exec(), 'committed');
   assert.deepEqual(s.calls, ['stop', 'clear', 'start']);
+});
+
+test('an AIHub operation whose pause fails gives the work back', async () => {
+  for (const resumeFails of [false, true]) {
+    const f = fixture('aihub-clear'), { resume } = f.platform;
+    let asked = 0;
+    f.platform.pause = async () => {
+      f.disk.paused = true;
+      if (++asked === 2) throw new OpError('hostop-pause-failed');
+      return false;
+    };
+    if (resumeFails) f.platform.resume = async () => { await resume(); throw new OpError('hostop-resume-failed'); };
+    assert.equal(await f.exec(), 'failed');
+    assert.equal(asked, 2);
+    assert.deepEqual(f.calls, ['resume']);
+    assert.equal(f.disk.paused, false);
+    assert.deepEqual([f.journal.at(-1).ev, f.journal.at(-1).code], ['failed', 'hostop-pause-failed']);
+    assert.equal(f.state.phase, 'running');
+  }
 });
 
 test('the Linux store changes: delete moves data and snapshots into one entry for the same administrator, restore and clear are replay-safe', async t => {

@@ -17,9 +17,7 @@ import (
 )
 
 // seedSessionMachine ensures a machines row for machine owned by
-// operatorID (only a caller-owned machine id is recorded
-// on a claim/attach, so fixtures asserting a recorded machine need the
-// row).
+// operatorID.
 func seedSessionMachine(t *testing.T, e *srvEnv, machine, operatorID string) {
 	t.Helper()
 	if _, err := e.db.Exec(`INSERT OR IGNORE INTO machines(id, last_heartbeat_at, role, operator_id)

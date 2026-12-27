@@ -4,7 +4,7 @@
 import { test } from '@playwright/test';
 import {
   checkCompactGuards, checkComposingKeys, checkEditedDraft, checkFileMenu, checkPaletteWithoutHostList, checkCommandlessPalette, checkSlashPalette,
-  checkMentionGroups, checkMentionMark, checkMentionRemoved, checkMentionRestored, checkMentionSearch, checkMentionSent,
+  checkMentionGroups, checkMentionMark, checkMentionOnce, checkMentionRemoved, checkMentionRestored, checkMentionSearch, checkMentionSent,
   checkMentionWithoutAihub, checkTruncatedIndex,
 } from './composer-menus.ts';
 
@@ -42,6 +42,10 @@ test('an input method composing text keeps Enter, Tab and the arrows while a men
 
 test('mention a session: an empty @ lists eight of this host\'s, the other hosts\' and the files, and … adds eight', async ({ page, request }, info) => {
   await checkMentionGroups(page, request, 'keys', info);
+});
+
+test('mention a session: one that two AIHubs know is listed once, and the arrows go on past it', async ({ page, request }) => {
+  await checkMentionOnce(page, request);
 });
 
 test('mention a session: typing searches by session, host, teammate and project, and a late answer is dropped', async ({ page, request }, info) => {

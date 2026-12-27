@@ -34,6 +34,8 @@ export function evidence(dir: string, filter: { step?: string; label?: string; h
     (!filter.head || Object.values(e.heads).some(h => h.head === filter.head)));
 }
 
+export const passed = (e: Evidence) => e.expect === 'fail' ? e.exit !== 0 : e.exit === 0;
+
 export function handoffs(dir: string) { return rows<Handoff>(join(dir, 'handoffs.jsonl')); }
 
 export function stamp(run: Run, heads: Heads): Stamp {

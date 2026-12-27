@@ -4,9 +4,10 @@ package core
 
 // parent_close_tx_test.go — a ready parent with no lane whose children
 // all finished, none failed, is closed done by the hub in the transaction
-// that closed its last child (or moved it into ready), its note one line
-// per child. A failed child, a parent not ready or a lane-bound parent
-// stays for a person or its daemon; racing closes close the parent once.
+// that closed its last child (or detached its last open or failed one, or
+// moved it into ready), its note one line per child. A failed child, a
+// parent not ready or a lane-bound parent stays for a person or its daemon;
+// racing closes close the parent once.
 
 import (
 	"encoding/json"
@@ -129,6 +130,56 @@ func TestParentLeftAloneWhenItMustNotClose(t *testing.T) {
 	}
 	if got := ctStatus(t, env, b); got != api.StatusReady {
 		t.Fatalf("a bound parent stays ready, got %s", got)
+	}
+}
+
+// Detaching the child that held an unbound ready parent back closes it, as
+// that child finishing would have.
+func TestParentClosesWhenItsLastOpenChildIsDetached(t *testing.T) {
+	env, m := sessionEnv(t)
+	unbound := func() string { return pcParent(t, env, "plan") }
+	bound := func() string { return mustCreateExecWI(t, env, "bound plan", nil, "") }
+	draft := func(p string) string {
+		wi, err := env.WIs.Create(CreateRequest{Project: "alpha", Goal: "draft child", Reporter: env.UserID, ParentID: strPtrTest(p)})
+		if err != nil {
+			t.Fatalf("create draft child: %v", err)
+		}
+		return wi.ID
+	}
+	ended := func(secret, status string) func(p string) string {
+		return func(p string) string {
+			id := pwChild(t, env, p, status+" child")
+			pwEnd(t, m, env, id, strings.Repeat(secret, 16), status)
+			return id
+		}
+	}
+	for _, tc := range []struct {
+		name     string
+		parent   func() string
+		detached func(p string) string
+		siblings []func(p string) string
+		want     string
+	}{
+		{"a draft child", unbound, draft, []func(string) string{ended("a1", api.StatusDone)}, api.StatusDone},
+		{"a failed child", unbound, ended("b1", api.StatusFailed), []func(string) string{ended("b2", api.StatusDone)}, api.StatusDone},
+		{"another child still open", unbound, draft, []func(string) string{ended("c1", api.StatusDone), draft}, api.StatusReady},
+		{"a bound parent", bound, draft, []func(string) string{ended("d1", api.StatusDone)}, api.StatusReady},
+		{"the only child", unbound, draft, nil, api.StatusReady},
+	} {
+		p := tc.parent()
+		child := tc.detached(p)
+		for _, sibling := range tc.siblings {
+			sibling(p)
+		}
+		if got := ctStatus(t, env, p); got != api.StatusReady {
+			t.Fatalf("%s: the parent is %s before the detach, want ready", tc.name, got)
+		}
+		if _, err := pwPatchParent(env, child, `null`); err != nil {
+			t.Fatalf("%s: detach: %v", tc.name, err)
+		}
+		if got := ctStatus(t, env, p); got != tc.want {
+			t.Errorf("%s detached: the parent is %s, want %s", tc.name, got, tc.want)
+		}
 	}
 }
 

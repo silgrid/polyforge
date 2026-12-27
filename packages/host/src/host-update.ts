@@ -81,6 +81,8 @@ export function createHostUpdate({ installRoot, state, version: current, platfor
         'upgrade', '--op', update.op.id, '--to', release.version, '--client', 'page'],
       { cwd: '/', env: { HOME: homedir(), PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' }, stdio: 'ignore', detached: true });
       child.unref();
+      // Shown only while hostop has written nothing of its own (progress): it ended before it began the operation.
+      child.once('exit', code => { if (code) update.reason = `更新程序没有启动成功（退出码 ${code}），请再点一次。`; });
       await once(child, 'spawn');
       update.download = undefined;
     } catch (error) { update.reason = messageOf(error); }

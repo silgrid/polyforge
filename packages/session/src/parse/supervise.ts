@@ -77,8 +77,8 @@ export const GranularityMessage: Granularity = 'message';
 export const OutputThinking: OutputKind = 'thinking';
 export const OutputText: OutputKind = 'text';
 export const OutputToolCall: OutputKind = 'toolcall';
-/** pi's subagent extension tool name (Go pi.go piSubagentTool): its updates are the sub-agent's inner activity. */
-export const PiSubagentTool = 'subagent';
+/** Pi's sub-agent tool, as its extension names it: its updates are the sub-agent's inner activity. */
+export const PiSubagentTool = 'Agent';
 
 /**
  * The record a translator acts on: null for a line that decodes to none; null after sink.noise() for one Go's

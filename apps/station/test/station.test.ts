@@ -1001,6 +1001,12 @@ test('maintenance rejects active startup, native work, turns and dialogs while k
   assert.equal(calls.closes, 1);
 });
 
+test('the station waits five minutes for a request body', async t => {
+  const { config } = await setup(t);
+  const { server } = await serve(t, config, fakeAdapter().adapter);
+  assert.equal(server.requestTimeout, 300_000);
+});
+
 test('maintenance counts an upload before its body completes and rejects a new upload while held', linuxUpload, async t => {
   const { config, workspace } = await setup(t);
   config.origin = new URL(maintenanceOrigin);
@@ -1018,7 +1024,7 @@ test('maintenance counts an upload before its body completes and rejects a new u
   assert.equal(await response, 200);
   await expectMaintenance(await maintenance(raw, cookie), true);
   assert.equal((await raw(uploadPath(sessionId), uploadOptions(cookie))).status, 409);
-  assert.equal((await readdir(join(workspace, '.polyforge-attachments'))).length, 1);
+  assert.equal((await readdir(join(workspace, '.polyforge-attachments'))).filter(name => name !== '.gitignore').length, 1);
 });
 
 test('a session command whose body straddles maintenance is rejected before dispatch', { timeout: 10_000 }, async t => {
@@ -1228,7 +1234,7 @@ test('raw attachment writes recheck auth after opening the exclusive file', linu
   }
   assert.equal((await pending).status, 401);
   const attachments = join(workspace, '.polyforge-attachments');
-  const files = await readdir(attachments);
+  const files = (await readdir(attachments)).filter(name => name !== '.gitignore');
   assert.equal(files.length, 1);
   assert.equal((await stat(join(attachments, files[0]))).size, 0);
 });
@@ -2866,7 +2872,7 @@ test('the sidebar renames, archives and restores a session, records what was see
   assert.equal((await jsonOf(await patch(used.id, { public: true }))).public, true);
   assert.equal((await rows()).get(used.id)!.public, true);
 
-  // 归档 and restore; a running session is not archived, but renamed, and deleted after it is stopped (pi-web's delete).
+  // 归档 and restore; a running session is archived, and deleted (pi-web's delete), after it is stopped; renamed while it runs.
   await api.updateSession(used.id, { archived: true });
   assert.equal((await rows()).get(used.id)!.archived, true);
   assert.equal((await api.list()).sessions.find(item => item.id === used.id)?.archived, true);
@@ -2874,7 +2880,12 @@ test('the sidebar renames, archives and restores a session, records what was see
   const runningEvents = await watch(api, running.id);
   await runningEvents.until('connected');
   await api.command(running.id, { type: 'prompt', message: 'hold' });
-  await refused(await patch(running.id, { archived: true }), 409, '会话正在运行，不能归档。');
+  await api.updateSession(running.id, { archived: true });
+  assert.equal((await runningEvents.until('prompt_error')).errorMessage, '会话已归档，本轮已停止。');
+  await runningEvents.until('prompt_done');
+  assert.deepEqual([(await rows()).get(running.id)!.archived, (await api.status(running.id)).running, adapter.calls.closes], [true, false, 2]);
+  await api.updateSession(running.id, { archived: false });
+  await api.command(running.id, { type: 'prompt', message: 'hold' });
   assert.equal(await api.updateSession(running.id, { name: '长任务' }), '长任务');
   assert.equal((await api.status(running.id)).running, true);
   const starts = adapter.calls.starts.length;
@@ -2882,7 +2893,7 @@ test('the sidebar renames, archives and restores a session, records what was see
   // The turn ended as stopped (its watch heard so), its runtime exited, and the session went.
   const stopped = await runningEvents.until('prompt_error');
   assert.equal(stopped.errorMessage, '会话已删除，本轮已停止。');
-  assert.equal(adapter.calls.closes, 1);
+  assert.equal(adapter.calls.closes, 3);
   assert.equal(adapter.calls.starts.length, starts);
   assert.equal(existsSync(join(state, 'sessions', running.id)), false);
   assert.equal((await rows()).has(running.id), false);
@@ -3014,6 +3025,60 @@ test('a disabled workspace takes no new session; a deregistered workspace\'s ses
   assert.equal(existsSync(join(state, 'sessions', used.id)), true);
   await api.deleteSessionWithHistory(used.id);
   assert.equal(existsSync(join(state, 'sessions', used.id)), false);
+});
+
+test('archiving stops what the session runs, its timers too; restoring starts nothing until the next message', { timeout: 20_000 }, async t => {
+  const { config, workspace } = await setup(t);
+  const { adapter, calls } = fakeAdapter({ exitOnClose: true });
+  const { api, raw } = await serve(t, config, adapter);
+  await api.authenticate(authorization);
+  const archived = async (id: string) => (await api.list()).sessions.find(row => row.id === id)?.archived;
+  // A session without a runtime has nothing to stop.
+  const idle = await api.create('claude', workspace);
+  await api.updateSession(idle.id, { archived: true });
+  assert.deepEqual([await archived(idle.id), calls.closes], [true, 0]);
+
+  const { id } = await api.create('claude', workspace);
+  const page = await pageStream(raw, await stationCookie(raw));
+  t.after(() => page.close());
+  const timer = async () => {
+    for (;;) {
+      const frame = (await page.frames.next()).value as Event;
+      if (frame.type !== 'background' || frame.session !== id) continue;
+      const task = frame.task as Event;
+      return [task.taskId, task.status];
+    }
+  };
+  const answered = (count: number) => eventually(async () => (await api.history(id)).messages.filter(row => row.text.startsWith('收到')).length, seen => seen === count);
+  await api.command(id, { type: 'prompt', message: '每 5 分钟看一次时间' });
+  await answered(1);
+  calls.starts.at(-1)!.onEvent({ type: 'background_task', taskId: 'cron-1', kind: 'cron', label: '看时间', status: 'running', nextAt: 1_798_383_361_177 });
+  assert.deepEqual(await timer(), ['cron-1', 'running']);
+  await api.updateSession(id, { archived: true });
+  assert.deepEqual([await archived(id), calls.closes], [true, 1]);
+  assert.deepEqual(await timer(), ['cron-1', 'stopped']);
+
+  await api.updateSession(id, { archived: false });
+  await delay(100);
+  assert.deepEqual([await archived(id), calls.starts.length], [false, 1]);
+  await api.command(id, { type: 'prompt', message: '继续' });
+  await answered(2);
+  assert.deepEqual([calls.starts.length, calls.prompts.at(-1)], [2, '继续']);
+});
+
+test('a session that does not stop within 10 s is not archived', { timeout: 30_000 }, async t => {
+  const { config, workspace } = await setup(t);
+  // This runtime never reports an exit when closed.
+  const { api, raw } = await serve(t, config, fakeAdapter().adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const { id } = await api.create('pi', workspace);
+  await api.command(id, { type: 'prompt', message: 'hold' });
+  const response = await raw(`/api/sessions/${id}`, { method: 'PATCH', headers: { cookie, 'content-type': 'application/json' },
+    body: JSON.stringify({ archived: true }) });
+  assert.equal(response.status, 504);
+  assert.deepEqual(await response.json(), { error: '会话没能在 10 秒内停止，未归档。', ok: false, outcome: 'refused' });
+  assert.equal((await api.list()).sessions.find(row => row.id === id)?.archived, false);
 });
 
 test('deleting a running session whose runtime does not stop within 10 s is refused with the reason, and nothing is deleted', { timeout: 30_000 }, async t => {

@@ -180,29 +180,24 @@ func (db *DB) waitingForBatch(ids []string) (map[string][]WaitingBlocker, error)
 // Claim (reference.md §3.2)
 
 // resolveSessionMachine resolves the machine id a claim/attach records,
-// on the caller's own transaction snapshot: a machines
-// row owned by the caller records its id; a row owned by another
-// operator is refused AUTH-403 with nothing written; an absent row, or
-// a row with no operator, records NULL and the claim/attach succeeds.
-// Admins follow the same rule — the ownership is the caller's, not the
-// role's. An empty machine_id (the attach default) keeps the recorded
-// machine and never reaches the machines table.
+// on the caller's own transaction snapshot: the id itself, unless a
+// machines row says another operator owns it, which is refused AUTH-403
+// with nothing written. A machine without a row or an operator yet is
+// recorded too: a claim may land before its first heartbeat, and only the
+// recorded name makes it the holder afterwards. Admins follow the same
+// rule — the ownership is the caller's, not the role's. An empty
+// machine_id (the attach default) keeps the recorded machine and never
+// reaches the machines table.
 func resolveSessionMachine(q queryRower, machineID, callerID string) (string, error) {
 	if machineID == "" {
 		return "", nil
 	}
 	var operator string
 	err := q.QueryRow(`SELECT COALESCE(operator_id,'') FROM machines WHERE id=?1`, machineID).Scan(&operator)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
-	if operator == "" {
-		return "", nil // an operator-less row records NULL too
-	}
-	if operator == callerID {
+	if operator == "" || operator == callerID {
 		return machineID, nil
 	}
 	return "", Fail(api.ErrAuthForbidden, "",

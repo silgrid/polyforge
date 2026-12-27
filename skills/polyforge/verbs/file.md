@@ -321,9 +321,9 @@ by hand, `check` judges it, and `confirm` takes it only in `needs_owner`.
 
 A dependency is a `blocks` edge inside one project: "B runs after A". A
 must be an execution ticket (a bundle is bound) — a registration ticket
-(an unbound parent included) runs nothing: it closes only when someone runs
-`pf wrap` on it once done (an unbound parent only after its children are
-terminal), so aihub refuses it as a blocker. B
+(an unbound parent included) runs nothing: it closes when someone runs
+`pf wrap` on it once done (an unbound parent also with its children, see
+below), so aihub refuses it as a blocker. B
 stays unclaimed — out of the ready queue, its claim refused — until A is
 **done**. A failed or canceled A never releases B: in the transaction
 that closes A that way (or that moves B into ready while A is so), AIHub
@@ -383,8 +383,10 @@ one level only (`PARENT_DEPTH`). Any work item may be a parent — a
 registration ticket or an execution ticket (polyforge#77) — and a work
 item with children may bind a bundle.
 
-- An unbound parent (no bundle) runs nothing: it is closed by hand with
-  `pf wrap` once every child is terminal (`verbs/wrap.md`).
+- An unbound parent (no bundle) runs nothing: once it is `ready` and its
+  children all finished with none failed, AIHub closes it
+  (`verbs/wrap.md`); with a failed child, close it by hand with `pf wrap`
+  once every child is terminal.
 - A bundle-bound parent waits for its children: every child that is not
   done holds it like a `blocks` blocker — out of the ready queue, its
   claim refused `DEPENDENCY_BLOCKED`, the child listed in `waiting-for:` /
@@ -397,7 +399,9 @@ item with children may bind a bundle.
   parent. A running child is refused (`CHILD_RUNNING`); a failed or
   canceled one may be detached. Detaching is the way out for a parent held
   by a child that will never merge — never `pf file dep rm`, which removes
-  only an edge.
+  only an edge. Detaching the last open or failed child of a `ready`
+  unbound parent closes that parent at once when other children remain: to
+  replace a child, file the new one first, then detach the old one.
 - An order that would make a bound parent and its child wait for each
   other — the parent ordered before its own child, or a loop through other
   edges, on `dep add` and on `create --after` alike — is refused
@@ -538,5 +542,5 @@ Transport: like every data-plane verb this one goes through the local daemon
 to the resolved Cell's AIHub connection (`--profile NAME` / `PF_PROFILE` /
 the cwd's mapped Cell / `default`); `--server`, `--api-key`, `PF_SERVER` and
 `PF_API_KEY` are refused, and with the station down it fails with
-`DAEMON-410` (tell the owner to start the station — the host's service
-manager runs it).
+`DAEMON-410` (tell the owner to start the station — open the Polyforge app and
+connect to this host).

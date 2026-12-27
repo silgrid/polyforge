@@ -1,11 +1,10 @@
 package server
 
-// session_machine_test.go — over HTTP: claim and
-// session-attach record only a machine id owned by the caller. Another
-// operator's machine is refused AUTH-403 with no state change (admins
-// follow the same rule); an unknown machine records NULL and the
-// claim succeeds, after which a progress query gets the existing
-// CORE-410 missing-holder answer.
+// session_machine_test.go — over HTTP: claim and session-attach record the
+// machine id the caller names. Another operator's machine is refused
+// AUTH-403 with no state change (admins follow the same rule); a machine
+// not registered yet is recorded by its name, and until its first heartbeat
+// a progress query gets the CORE-410 missing-holder answer.
 //
 // The file is self-contained against the pre-change tree, so the
 // external oracle can run it red on the base and green on the branch.
@@ -73,8 +72,7 @@ func TestClaimAndAttachMachineOwnershipOverHTTP(t *testing.T) {
 		t.Fatalf("admin foreign-machine claim: %d %s", code, raw)
 	}
 
-	// A caller-owned machine is recorded; an unknown machine records
-	// NULL while the claim succeeds.
+	// A caller-owned machine is recorded, and so is one not registered yet.
 	w74mSeedMachine(t, e, "m-w74m-mine", callerID)
 	var resp struct {
 		Claim struct {
@@ -92,22 +90,22 @@ func TestClaimAndAttachMachineOwnershipOverHTTP(t *testing.T) {
 	unknown := createExecWIOverHTTP(t, e, "w74m unknown claim")
 	secret := strings.Repeat("22", 16)
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+unknown+"/claim", callerKey,
-		map[string]string{"session_id": secret, "machine_id": "m-w74m-nobody"}, &resp); code != 200 || resp.Claim.MachineID != "" {
+		map[string]string{"session_id": secret, "machine_id": "m-w74m-nobody"}, &resp); code != 200 || resp.Claim.MachineID != "m-w74m-nobody" {
 		t.Fatalf("unknown-machine claim: %d %s %+v", code, raw, resp.Claim)
 	}
-	if _, _, machine := w74mRow(t, e, unknown); machine != "" {
-		t.Fatalf("unknown-machine claim stored %q, want NULL", machine)
+	if _, _, machine := w74mRow(t, e, unknown); machine != "m-w74m-nobody" {
+		t.Fatalf("unknown-machine claim stored %q, want m-w74m-nobody", machine)
 	}
-	// A progress query for the NULL-machine run: the existing CORE-410
+	// A progress query before that machine registers: the CORE-410
 	// missing-holder answer.
 	priv, _ := signedMachineFor(t, e, "m-w74m-caller", callerID)
 	if code, body := signedPost(t, e, callerKey, "m-w74m-caller", priv,
 		"/api/v1/work-items/"+unknown+"/progress-query", api.ProgressQuery{WorkItem: unknown}); code != 410 || errCodeOf(body) != api.ErrCoreGone {
-		t.Fatalf("progress query of a NULL-machine run: %d %s, want 410 %s", code, body, api.ErrCoreGone)
+		t.Fatalf("progress query of an unregistered holder: %d %s, want 410 %s", code, body, api.ErrCoreGone)
 	}
 
 	// Attach: another operator's machine is refused with the paused WI
-	// untouched; an unknown machine records NULL.
+	// untouched; an unknown machine is recorded by its name.
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+unknown+"/session-end", callerKey,
 		map[string]any{"session_id": secret, "status": "paused", "clean_pause": false}, nil); code != 200 {
 		t.Fatalf("pause: %d %s", code, raw)
@@ -117,14 +115,14 @@ func TestClaimAndAttachMachineOwnershipOverHTTP(t *testing.T) {
 	if code != 403 || errCodeOf(raw) != api.ErrAuthForbidden {
 		t.Fatalf("foreign-machine attach: %d %s", code, raw)
 	}
-	if st, hash, machine := w74mRow(t, e, unknown); st != api.StatusPaused || hash == "" || machine != "" {
+	if st, hash, machine := w74mRow(t, e, unknown); st != api.StatusPaused || hash == "" || machine != "m-w74m-nobody" {
 		t.Fatalf("rejected attach changed the row: %q/%q/%q", st, hash, machine)
 	}
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+unknown+"/session-attach", callerKey,
-		map[string]string{"session_id": secret, "machine_id": "m-w74m-nobody2"}, &resp); code != 200 || resp.Claim.MachineID != "" {
+		map[string]string{"session_id": secret, "machine_id": "m-w74m-nobody2"}, &resp); code != 200 || resp.Claim.MachineID != "m-w74m-nobody2" {
 		t.Fatalf("unknown-machine attach: %d %s %+v", code, raw, resp.Claim)
 	}
-	if st, _, machine := w74mRow(t, e, unknown); st != api.StatusRunning || machine != "" {
-		t.Fatalf("unknown-machine attach left %q/%q, want running/NULL", st, machine)
+	if st, _, machine := w74mRow(t, e, unknown); st != api.StatusRunning || machine != "m-w74m-nobody2" {
+		t.Fatalf("unknown-machine attach left %q/%q, want running/m-w74m-nobody2", st, machine)
 	}
 }

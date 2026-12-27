@@ -21,12 +21,12 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
     generalExpanded, setGeneralExpanded, workspacesExpanded, setWorkspacesExpanded, showFilter, setShowFilter, listError,
     mobileNav, filterInput, connection, loadWorkspaces, onConversationPage, memoryOpen, workItemsOpen,
     workflowsOpen, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
-    session, sessionPlace, running, awaiting, groupKey, filteredCount, agedCount, term, activity,
+    session, sessionPlace, groupKey, filteredCount, agedCount, term, activity,
     archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, workspaceGroups, openGroup,
     generalOpen, workspacesOpen, polyforgeOpen, deletedOpen, shownCount, workstationSettings, debugVersions, sessionTitle,
     canCreate, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
     showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
-    archiveSession, publishSession, pulledRefresh, listPull, newSession } = state;
+    askArchive, archiveSession, publishSession, pulledRefresh, listPull, newSession } = state;
   const feedback = useContext(FeedbackContext);
   /** What 刷新页面 would lose, while it asks. */
   const [losing, setLosing] = useState<readonly string[]>();
@@ -37,15 +37,12 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
   }
   const foldLabel = railFolded ? `展开侧栏${updateMark ? `，${updateMark}` : ''}` : '收起侧栏';
   function renderSessionRows(rows: Session[], readOnly = false) {
-    return rows.map(row => {
-      const busy = running.has(row.id) || awaiting.has(row.id) ? '会话运行中，停止后才能归档。' : undefined;
-      return <SessionRow key={row.id} row={row} icon={Icon} current={onConversationPage && row.id === session?.id} activity={activity(row.id)}
-        onOpen={() => openSession(row)} actions={readOnly ? { kind: 'none' } : row.archived
-          ? { kind: 'archived', onRestore: () => void archiveSession(row, false) }
-          : { kind: 'listed', busy, onRename: name => renameSession(row, name), onArchive: () => void archiveSession(row, true),
-            onPublish: shared => void publishSession(row, shared),
-            onDelete: () => erasure.ask(row) }} />;
-    });
+    return rows.map(row => <SessionRow key={row.id} row={row} icon={Icon} current={onConversationPage && row.id === session?.id} activity={activity(row.id)}
+      onOpen={() => openSession(row)} actions={readOnly ? { kind: 'none' } : row.archived
+        ? { kind: 'archived', onRestore: () => void archiveSession(row, false) }
+        : { kind: 'listed', onRename: name => renameSession(row, name), onArchive: () => askArchive(row),
+          onPublish: shared => void publishSession(row, shared),
+          onDelete: () => erasure.ask(row) }} />);
   }
 
   const pageLinks = <>

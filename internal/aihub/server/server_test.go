@@ -250,9 +250,7 @@ func TestErrorEnvelopeShape(t *testing.T) {
 
 func TestClaimFlowOverHTTP(t *testing.T) {
 	e := newSrvEnv(t)
-	// The claim flow asserts a recorded session machine, so the "m1"
-	// fixture needs a machines row owned by the admin caller
-	// (only a caller-owned machine id is recorded).
+	// The "m1" fixture's machines row is owned by the admin caller.
 	seedSessionMachine(t, e, "m1", e.adminID)
 	// Create an EXECUTION ticket (bundle_name set): only execution tickets
 	// are claimable.

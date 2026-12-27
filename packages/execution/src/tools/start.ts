@@ -319,8 +319,9 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     const { session } = guard.get(wi);
     stopEpoch.set(wi, (stopEpoch.get(wi) ?? 0) + 1);
     if (session) {
+      const held = guard.held(wi);
       await close(session, 'stopped');
-      if (guard.get(wi).session === session) await guard.apply(wi, { kind: 'step.ended', session, cause: 'stopped' })
+      if (guard.get(wi).session === session) await guard.apply(wi, { kind: 'step.ended', session, cause: 'stopped', ...held })
         .catch(error => { if (guard.get(wi).session === session) throw error; });
     }
     await guard.stopAll(wi, 'stopped');

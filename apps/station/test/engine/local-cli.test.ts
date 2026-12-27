@@ -152,7 +152,7 @@ test('real station host routes serve the local CLI directory and mailbox without
     { to: string };
   assert.equal(profiledSend.to, `session:${a.id}`);
   const oldForm = await pf(['--json', 'agent', 'show', '--to', `agent:${a.id}@m-other`]);
-  assert.equal(oldForm.code, 0);
+  assert.equal(oldForm.code, 1);
   assert.equal((JSON.parse(oldForm.stdout) as { reason?: string }).reason, 'invalid-address');
 
   const stepSelf = await json(['agent', 'self'], stepEnv) as unknown as { kind: string; role: string; address: string };
@@ -197,6 +197,20 @@ test('real station host routes serve the local CLI directory and mailbox without
   const taskCli = await pf(['agent', 'self'], { PF_TASK_ID: 'tsk_1', PF_DAEMON_ID: 'fixture' });
   assert.equal(taskCli.code, 1);
   assert.match(taskCli.stderr, /refused inside a task agent/);
+});
+
+test('agent show ends alike with and without --json: found, not found, ambiguous', { timeout: 20_000 }, async t => {
+  const { services, pf, a, b, agy } = await localCli(t);
+  for (const { id } of [b, agy]) services.sessions.patch(owner, { id, name: 'Twin' });
+  for (const [member, code, kind, said] of [['Worker', 0, 'unique', /^$/], ['Nobody', 1, 'unavailable', /^pf: agent show: unavailable \(not-found\)\n$/],
+    ['Twin', 1, 'ambiguous', /^pf: agent show: ambiguous \(agent:\S+@localhost, agent:\S+@localhost\)\n$/]] as const) {
+    const plain = await pf(['agent', 'show', '--member', member]);
+    const json = await pf(['--json', 'agent', 'show', '--member', member]);
+    assert.deepEqual([plain.code, json.code], [code, code], member);
+    assert.equal((JSON.parse(json.stdout) as { kind: string }).kind, kind);
+    assert.equal(plain.stdout.includes(`agent:${a.id}@localhost`), kind === 'unique');
+    for (const { stderr } of [plain, json]) assert.match(stderr, said);
+  }
 });
 
 test('only the chosen session drafts', { timeout: 20_000 }, async t => {

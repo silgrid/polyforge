@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { commit, git, save, world } from './world.ts';
 import type { ToolForge } from '@polyforge/execution';
@@ -196,4 +196,43 @@ test('one merge deadline is fixed once for the whole multi-repository loop', asy
   const before = Date.now(); const result = await w.tools.call(w.owner, '/run/merge', { wi: w.wi, heads: { r: firstHead, s: secondHead } });
   assert.equal(result.status, 'merged'); assert.equal(result.repos.length, 2); assert.equal(merges, 2); assert.equal(deadlines.length, 2);
   assert.equal(deadlines[0], deadlines[1]); assert.ok(deadlines[0]! >= before && deadlines[0]! <= Date.now() + 90000);
+});
+
+test('a merge without heads refuses a head whose last evidence is red', async t => {
+  const f = forge(), w = world(t, header, { forge: f.service });
+  const { tools, repo, owner, wi, dir } = w;
+  await w.start();
+  save(repo, 'new', 'a'); const head = commit(repo);
+  await tools.call(owner, '/run/sync', { wi });
+  await tools.call(owner, '/run/publish', { wi });
+  const ran = (exit: number) => appendFileSync(join(dir, 'evidence.jsonl'), JSON.stringify({
+    id: `e${exit}`, step: 'align', round: 1, session: 's', heads: { r: { head, clean: true } }, argv: ['check'], cwd: repo, exit }) + '\n');
+  const refused = async (what: string) => {
+    await assert.rejects(tools.call(owner, '/run/merge', { wi }), /Verified head required/, what);
+    assert.equal(f.merges(), 0);
+    // A failed merge gives the lock back.
+    await tools.call(owner, '/run/sync', { wi });
+  };
+  ran(1);
+  await refused('only a red one');
+  ran(0); ran(1);
+  await refused('a green one before it');
+  ran(0);
+  assert.equal((await tools.call(owner, '/run/merge', { wi })).status, 'merged');
+  assert.equal(f.merges(), 1);
+});
+
+test('without evidence a merge takes the head of the last handoff that ended done', async t => {
+  const f = forge(), w = world(t, header, { forge: f.service });
+  const { tools, repo, owner, wi, dir } = w;
+  await w.start();
+  save(repo, 'new', 'a'); const head = commit(repo);
+  await tools.call(owner, '/run/sync', { wi });
+  await tools.call(owner, '/run/publish', { wi });
+  const said = (status: string) => appendFileSync(join(dir, 'handoffs.jsonl'), JSON.stringify({ step: 'align', status, heads: { r: { head, clean: true } }, header: {}, body: 'b' }) + '\n');
+  said('fail');
+  await assert.rejects(tools.call(owner, '/run/merge', { wi }), /Verified head required/);
+  await tools.call(owner, '/run/sync', { wi });
+  said('done'); said('ask');
+  assert.equal((await tools.call(owner, '/run/merge', { wi })).status, 'merged');
 });

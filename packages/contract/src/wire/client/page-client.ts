@@ -387,12 +387,13 @@ export class PageClient {
 
   /**
    * PATCH /api/sessions/<id> with one change — `{name}`, `{archived}`, `{public}` or `{seenAt}` — answering the row's new name. A
-   * refusal (`outcome: 'refused'`) changed nothing and reads as the host's reason.
+   * refusal (`outcome: 'refused'`) changed nothing and reads as the host's reason. An archive stops a running session
+   * first, which the host waits up to 10 s for.
    */
   async updateSession(id: string, change: { name: string } | { archived: boolean } | { public: boolean } | { seenAt: number }): Promise<string> {
     let response: Record<string, unknown>;
     try {
-      response = await this.json(pageSessions.patch, { params: { id }, body: change, timeoutMs: 15_000 });
+      response = await this.json(pageSessions.patch, { params: { id }, body: change, timeoutMs: 'archived' in change ? 30_000 : 15_000 });
     } catch (error) {
       throw writeFailure(error);
     }
@@ -543,7 +544,8 @@ export class PageClient {
   /** `requestId`: the command's request ID, the same when it goes again after its answer was lost (AnswerLost). */
   async command(id: string, command: Command, requestId?: string) {
     try {
-      const response = await this.json(pageAgent.command, { params: { id }, body: command, key: requestId });
+      const response = await this.json(pageAgent.command, { params: { id }, body: command, key: requestId,
+        ...(command.type === 'prompt' && command.images?.length && { timeoutMs: 300_000 }) });
       if (response.success !== true) throw new HttpError(string(response.error).slice(0, 2000) || '主机未确认命令。', 200, response);
     } catch (error) {
       if (command.type === 'prompt' && error instanceof HttpError && error.payload.accepted === false) {

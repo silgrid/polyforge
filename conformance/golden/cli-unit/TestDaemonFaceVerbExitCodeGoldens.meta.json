@@ -1,7 +1,7 @@
 {
-  "commit": "fc6cbe5c0d195691d6f30fcbaf6290a32663d880",
-  "describe": "v0.3.0-dev.20261226.1-74-gfc6cbe5c0",
+  "commit": "bb1576af97e30e016df4aad51e88e5d9fd59d2e4",
+  "describe": "v0.3.0-dev.20261226.1-351-gbb1576af9",
   "pf_under_test": "this tree's pf",
-  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestDaemonFaceVerbExitCodeGoldens,TestVerbFileShowAndEditRequestShape",
-  "recorded_at": "2026-12-26T15:43:49.519Z"
+  "command": "node apps/pf/test/replay/record.ts --pf '<pf>'",
+  "recorded_at": "2026-12-27T19:46:44.577Z"
 }

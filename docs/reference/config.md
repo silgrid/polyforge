@@ -380,7 +380,9 @@ interface. Exactly one of the two files is a broken setup the boot refuses
 to guess. The install signs the pair with the host's `openssl` (the
 preflight checks for it) for the external address, 800 days, no CA and no
 chain; `hostop readdress` rewrites the origins — optionally signing a
-fresh pair — and restarts the station. The station's readiness probes
+fresh pair first, which replaces the old one only once signed — and
+restarts the station. A readdress that fails is over, never stuck: run it
+again. The station's readiness probes
 follow the mode the files decide. On a Mac local host `host.json`'s
 `tailscaleEnabled` (default on) says whether the app's supervisor runs its
 built-in `tailscaled` for the phones; a Linux host runs no Tailscale node
@@ -388,7 +390,8 @@ at all (the bundle still ships the programs).
 
 Native station reads the host login key from the first line of
 `<state>/host/host-key`, not from an environment variable.
-The existence of `<state>/host/host-op.json` starts the engine paused;
+The existence of `<state>/host/host-op.json` starts the engine paused,
+except a readdress's record, which holds back no work;
 `pf resume --host` changes only the running engine. See the
 [service README](../../apps/station/service.md) for readiness probes.
 

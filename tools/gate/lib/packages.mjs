@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { git, lines, read, rules } from '../../archmove/map.mjs';
+import { git, lines, read, rules } from '../../archlint/map.mjs';
 
 const { GATE_OUT, GATE_ITEMS, GATE_REUSE, GATE_RECORDS, GATE_TOOLS } = process.env;
 const [shell, runner, ...workspaces] = process.argv.slice(2);

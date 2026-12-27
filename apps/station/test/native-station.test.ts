@@ -183,6 +183,16 @@ test('native station boots from a version tree and keeps host admissions paused 
   const after = await call(socket, '/jobs/wi_fixture/session-claim', 'POST');
   assert.doesNotMatch(after.body, /Host is paused/);
   await end();
+  // Archiving the record changes nothing for a running station: only its start read it.
+  for (const { kind, held } of [{ kind: 'upgrade', held: true }, { kind: 'readdress', held: false }]) {
+    const record = join(state, 'host/host-op.json');
+    await writeFile(record, JSON.stringify({ v: 1, id: 'op_fixture', kind, phase: 'running', step: 'claim' }));
+    end = await start();
+    await rm(record);
+    const { body } = await call(socket, '/jobs/wi_fixture/session-claim', 'POST');
+    assert.equal(/Host is paused/.test(body), held, `${kind}: ${body}`);
+    await end();
+  }
 });
 
 test('a download in flight does not hold the station\'s exit', async t => {
