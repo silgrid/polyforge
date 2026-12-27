@@ -383,8 +383,10 @@ one level only (`PARENT_DEPTH`). Any work item may be a parent — a
 registration ticket or an execution ticket (polyforge#77) — and a work
 item with children may bind a bundle.
 
-- An unbound parent (no bundle) runs nothing: it is closed by hand with
-  `pf wrap` once every child is terminal (`verbs/wrap.md`).
+- An unbound parent (no bundle) runs nothing: once it is `ready` and its
+  children all finished with none failed, AIHub closes it
+  (`verbs/wrap.md`); with a failed child, close it by hand with `pf wrap`
+  once every child is terminal.
 - A bundle-bound parent waits for its children: every child that is not
   done holds it like a `blocks` blocker — out of the ready queue, its
   claim refused `DEPENDENCY_BLOCKED`, the child listed in `waiting-for:` /
@@ -397,7 +399,9 @@ item with children may bind a bundle.
   parent. A running child is refused (`CHILD_RUNNING`); a failed or
   canceled one may be detached. Detaching is the way out for a parent held
   by a child that will never merge — never `pf file dep rm`, which removes
-  only an edge.
+  only an edge. Detaching the last open or failed child of a `ready`
+  unbound parent closes that parent at once when other children remain: to
+  replace a child, file the new one first, then detach the old one.
 - An order that would make a bound parent and its child wait for each
   other — the parent ordered before its own child, or a loop through other
   edges, on `dep add` and on `create --after` alike — is refused

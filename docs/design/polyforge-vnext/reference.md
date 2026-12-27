@@ -166,8 +166,9 @@ a member below writer keeps `AUTH-403`. The submitted `machine_id` resolves insi
 a machines row owned by the caller records its id; a row owned by another operator is
 refused `AUTH-403` with nothing written (admins follow the same rule); a machine whose row is absent or
 operator-less is recorded by the name it gives, so its first heartbeat makes it the holder — until then a
-progress/artifact query for that run gets the `CORE-410` missing-holder answer. One transaction (`core/session.go` `Claim`), checked in order: not terminal
-(`CORE-410 TERMINAL_STATE`), no session (`CORE-409 ALREADY_HELD`), `ready` (`NOT_CLAIMABLE`), no
+progress/artifact query for that run gets the `CORE-410` missing-holder answer. One
+transaction (`core/session.go` `Claim`), checked in order: not terminal (`CORE-410 TERMINAL_STATE`),
+no session (`CORE-409 ALREADY_HELD`), `ready` (`NOT_CLAIMABLE`), no
 unfinished blocker (`DEPENDENCY_BLOCKED`), bundle present (`NOT_CLAIMABLE`); then
 `UPDATE … WHERE status='ready' AND session_hash IS NULL` (0 rows → `CORE-409 RACE_LOST`); a declared inventory repo that left the project → `CORE-409 INVENTORY_REPO_GONE`. Response `{claim, work_item}`
 (`api.SessionClaimResponse`; `claim.repos` = the inventory-filtered project repos; `sealed_head` /

@@ -5,8 +5,9 @@ package core
 // parent_close_tx_test.go — a ready parent with no lane whose children
 // all finished, none failed, is closed done by the hub in the transaction
 // that closed its last child (or detached its last open or failed one, or
-// moved it into ready), its note one line per child. A failed child, a parent not ready or a lane-bound parent
-// stays for a person or its daemon; racing closes close the parent once.
+// moved it into ready), its note one line per child. A failed child, a
+// parent not ready or a lane-bound parent stays for a person or its daemon;
+// racing closes close the parent once.
 
 import (
 	"encoding/json"
