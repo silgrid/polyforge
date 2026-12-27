@@ -52,7 +52,6 @@ export const watch: Verb = {
     "                                                      (a step agent's conversation, from the capsule on this machine)",
   setup(fs) {
     fs.bool('once', false, 'print one snapshot of <wi> and exit (status, step, ages, latest events, run notes)');
-    fs.bool('json', false, 'machine-readable output for --once / --transcript');
     fs.int64('after', 0, '--once: only events with seq above this cursor; --transcript: only entries with seq above this cursor');
     fs.bool('host', false, 'host admission and job status');
     fs.string('events', '8', 'follow the event bus, or limit snapshot events with a number');
@@ -67,10 +66,6 @@ export const watch: Verb = {
     fs.int('max-chars', TranscriptDefaultMaxChars, `--transcript: cut each text or tool input to this many characters (1..${TranscriptMaxMaxChars})`);
   },
   async run(cli, fs, args) {
-    // --json also works after the verb (`pf watch <wi> --transcript
-    // --json`): mirrored into the invocation's json so a refusal is the
-    // typed envelope too (Go: ctx.JSON = true)
-    if (boolFlag(fs, 'json')) (cli as { json: boolean }).json = true;
     transcriptFlagsValid(fs);
     const follow = stringFlag(fs, 'events') === 'stream';
     if (!follow && (fs.changed('topics') || fs.changed('since'))) throw new Error('watch: --topics and --since require --events');

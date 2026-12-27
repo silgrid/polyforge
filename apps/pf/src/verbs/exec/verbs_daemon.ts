@@ -257,14 +257,15 @@ export const resumeHostVerb: Verb = {
   usage: 'pf resume <id> | pf resume --host',
   setup(fs) { fs.bool('host', false, 'resume admissions across all Cells on this host'); },
   async run(cli, fs, args) {
-    if (!flagOn(fs, 'host') && args.length === 1) {
-      const wi = args[0]!;
-      cli.bindRef(wi);
-      const raw = await d.resumeWorkItem(await cli.engine(), wi, cli.identity().user);
-      return finishLine(cli, raw, `resumed ${closeName(raw, wi)}\n`);
+    if (flagOn(fs, 'host')) {
+      if (args.length !== 0) throw new Error('resume --host: takes no work item');
+      return changeHostPause(cli, false);
     }
-    if (!flagOn(fs, 'host') || args.length !== 0) throw new Error('resume: expected --host without a work item');
-    return changeHostPause(cli, false);
+    if (args.length !== 1) throw new Error('resume: expected exactly one work item id or --host');
+    const wi = args[0]!;
+    cli.bindRef(wi);
+    const raw = await d.resumeWorkItem(await cli.engine(), wi, cli.identity().user);
+    finishLine(cli, raw, `resumed ${closeName(raw, wi)}\n`);
   },
 };
 
