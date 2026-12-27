@@ -30,6 +30,7 @@ import { configFile, type ConfigFile } from '@polyforge/settings';
 import { emptyLocalCardFacts } from '@polyforge/contract';
 import { butlerAddress } from '@polyforge/messaging';
 import { workflow } from '@polyforge/workflow';
+import { eventually } from '../../../../test/fixtures/teardown.ts';
 
 const T = { timeout: 60_000 };
 const WORKFLOWS = fileURLToPath(new URL('../../../../workflows', import.meta.url));
@@ -463,11 +464,12 @@ test('a ticket submitted while held still waits after a restart and starts once 
   const hub = await ticketHub(t, ['wi_ticket']);
   hub.held.wi_ticket = 'component p:core is taken by p#7 (running)';
   const first = await world(true, hub.url);
+  t.after(() => first.engine.shutdown('test'));
   remotes(first.dir, hub.tickets);
   await (first.services.hub('default') as Connection).submit('wi_ticket');
   await first.engine.shutdown('test');
   const { c, card, refresh, opened } = await ticketWorld(t, hub, first.dir);
-  await t.waitFor(async () => assert.match((await card('wi_ticket')).reason ?? '', /p#7/), { timeout: 20_000 });
+  await eventually(async () => assert.match((await card('wi_ticket')).reason ?? '', /p#7/));
   assert.deepEqual([hub.claims, c.starts.submission('wi_ticket')?.slug], [[], 'p#1']);
   delete hub.held.wi_ticket;
   await refresh();
@@ -492,6 +494,7 @@ test('a held claim or an unreachable AIHub keeps the place with its reason; a re
   const hub = await ticketHub(t, ['wi_race']);
   const { w, c, card, refresh, opened } = await ticketWorld(t, hub);
   let release = () => {};
+  t.after(() => release());
   const read = new Promise<void>(resolve => { hub.state.queue = async () => {
     if (!c.starts.submission('wi_race')) return;
     hub.state.queue = undefined;
@@ -504,16 +507,16 @@ test('a held claim or an unreachable AIHub keeps the place with its reason; a re
   assert.equal((await card('wi_race')).status, 'queued', 'the card is there before the queue answers');
   release();
   await submitting;
-  await t.waitFor(async () => assert.equal((await card('wi_race')).reason, 'CLAIM_HELD'), { timeout: 20_000 });
+  await eventually(async () => assert.equal((await card('wi_race')).reason, 'CLAIM_HELD'));
   hub.state.claim = () => ({ status: 503, code: 'CORE-503', reason: 'down' });
   await refresh();
-  await t.waitFor(async () => assert.match((await card('wi_race')).reason ?? '', /CORE-503/), { timeout: 20_000 });
+  await eventually(async () => assert.match((await card('wi_race')).reason ?? '', /CORE-503/));
   assert.deepEqual([(await card('wi_race')).status, c.starts.submission('wi_race')?.slug], ['queued', 'p#1']);
   const events = join(c.root, '..', 'events', 'wi_race.jsonl');
   await assert.rejects(readFile(events), /ENOENT/, 'neither is a rejected submit');
   hub.state.claim = () => ({ status: 409, code: 'CORE-409', reason: 'DEPENDENCY_BLOCKED' });
   await refresh();
-  await t.waitFor(async () => assert.equal((await card('wi_race')).status, 'start_failed'), { timeout: 20_000 });
+  await eventually(async () => assert.equal((await card('wi_race')).status, 'start_failed'));
   const failed = await card('wi_race');
   assert.deepEqual([failed.group, failed.retry], ['queue', 'submit']);
   assert.equal(failed.reason, '前置票还没完成，等它做完再开跑');
@@ -533,7 +536,7 @@ test('a clone that fails after the claim shows why and opens on a retry without 
   const remote = join(w.dir, 'app');
   hub.repos.push({ name: 'app', url: remote });
   await c.submit('wi_clone');
-  await t.waitFor(async () => assert.equal((await card('wi_clone')).status, 'start_failed'), { timeout: 20_000 });
+  await eventually(async () => assert.equal((await card('wi_clone')).status, 'start_failed'));
   const failed = await card('wi_clone');
   assert.ok(failed.reason);
   assert.deepEqual([failed.slug, failed.retry, hub.tickets.wi_clone.status], ['p#1', 'submit', 'running']);
@@ -587,6 +590,7 @@ test('unreadable project settings leave a submitted and a claimed ticket queued 
   let settings: Record<string, unknown> | undefined = {};
   const hub = await ticketHub(t, ['wi_claimed', 'wi_sent'], () => settings);
   const first = await world(true, hub.url);
+  t.after(() => first.engine.shutdown('test'));
   remotes(first.dir, hub.tickets);
   const c1 = first.services.hub('default') as Connection;
   hub.repos.push({ name: 'app', url: join(first.dir, 'app') });
@@ -672,7 +676,7 @@ test('an answer to a released ticket is kept when its claim is refused: after a 
   const { hub, c, card, opened, prompts } = await released(t);
   hub.state.claim = () => ({ status: 409, code: 'CORE-409', reason: 'DEPENDENCY_BLOCKED' });
   assert.ok((await c.answerWaiting('wi_stop', '磁盘清好了'))?.id);
-  await t.waitFor(async () => assert.deepEqual([(await card('wi_stop')).status, (await card('wi_stop')).retry], ['start_failed', 'submit']), { timeout: 20_000 });
+  await eventually(async () => assert.deepEqual([(await card('wi_stop')).status, (await card('wi_stop')).retry], ['start_failed', 'submit']));
   assert.deepEqual(prompts, []);
   hub.state.claim = undefined;
   await c.submit('wi_stop');
@@ -1171,7 +1175,7 @@ test('a run closes only complete: refused with the fixed lines, let through by a
   const wrapped = await w.call('POST', '/jobs/wi_owner/wrap', user(), '{}');
   assert.deepEqual([wrapped.status, wrapped.json()], [200, { work_item_id: 'wi_owner', outcome: 'sealed', status: 'done' }]);
   assert.deepEqual(last('wi_owner'), { kind: 'decision', action: 'done', why: 'owner wrap，未检查' });
-  await t.waitFor(async () => assert.deepEqual([(await human.status(waiting.id)).reason, await open()], ['ticket-ended', []]), { timeout: 20_000 });
+  await eventually(async () => assert.deepEqual([(await human.status(waiting.id)).reason, await open()], ['ticket-ended', []]));
   assert.ok((await human.inbox()).some(message => message.id === `failure:${waiting.id}`));
 });
 

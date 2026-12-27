@@ -1,8 +1,11 @@
 // carries: packages/ui/src/settings/read/workstation-settings-client.ts
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { afterEach, test } from 'node:test';
+import { requestAnswered } from '@polyforge/ui/kit/browser';
 import { readWorkstationSessionDefaults, saveWorkstationSessionDefault } from '@polyforge/ui/settings/read';
 import { defaultPermission, points } from './permission-views.ts';
+
+afterEach(requestAnswered);
 
 const piModel = JSON.stringify(['fixture', 'pi-standard']);
 const native = { value: '', label: '沿用原生默认值' };

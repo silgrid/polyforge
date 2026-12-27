@@ -42,8 +42,9 @@ test('an unknown server asks for its fingerprint first; the confirmed key is rem
   } finally { await server.close(); }
 });
 
-test('a changed server key is refused with both fingerprints until the user confirms the new one', async () => {
+test('a changed server key is refused with both fingerprints until the user confirms the new one', async t => {
   const first = await sshServer();
+  t.after(() => first.close());
   const { core, userData } = installer();
   const port = first.port;
   await session(core, first);
@@ -69,9 +70,10 @@ test('a changed server key is refused with both fingerprints until the user conf
   } finally { await second.close(); }
 });
 
-test('a remembered server is asked for the same key type first, so a second host key is no change', async () => {
+test('a remembered server is asked for the same key type first, so a second host key is no change', async t => {
   const ecdsa = generateKeyPairSync('ec', { namedCurve: 'prime256v1', privateKeyEncoding: { type: 'sec1', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } }).privateKey;
   const only = await sshServer({ hostKeys: [ecdsa] });
+  t.after(() => only.close());
   const { core } = installer();
   await session(core, only);
   const authorized = readFileSync(only.authorized, 'utf8');

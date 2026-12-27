@@ -489,14 +489,14 @@ test('TestPushTaskWIPStopsPromptlyOnCancel', { timeout: 120_000 }, async (t) => 
   }
   ac.abort();
   const start = Date.now();
-  await Promise.race([done, sleep(10_000)]);
+  await Promise.race([done, sleep(10_000, undefined, { ref: false })]);
   assert.ok(finished, 'the cancelled lane did not return');
   let release: (() => void) | null = null;
   await Promise.race([
     lock(o.workItemID).then((r) => {
       release = r;
     }),
-    sleep(5_000),
+    sleep(5_000, undefined, { ref: false }),
   ]);
   if (release === null) assert.fail('the per-WI lock is still held after the cancelled lane returned');
   (release as () => void)();

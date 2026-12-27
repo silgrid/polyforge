@@ -11,7 +11,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { readConfig } from '@polyforge/settings/service';
 import { formatLane } from '@polyforge/workflow';
 import { recordingHub, type HubReply } from '../../../../test/ts/hub.mts';
-import { later } from '../../../../test/fixtures/teardown.ts';
+import { eventually, later } from '../../../../test/fixtures/teardown.ts';
 import { parseEngineArgs } from '../../src/engine/index.ts';
 import { production } from '../../src/production.ts';
 
@@ -124,7 +124,7 @@ async function stopped(t: TestContext, letters: boolean) {
         ref: { wi: `wi_${project}` }, scope: { hub: 'default', project } });
       // The butler may still be ending its first turn; whichever letter it takes, the last one waits.
       for (let n = 0; n < 2; n++) await send(`letter ${n}`);
-      await t.waitFor(async () => assert.equal((await send('waiting letter')).state, 'pending'), { timeout: 20_000 });
+      await eventually(async () => assert.equal((await send('waiting letter')).state, 'pending'));
     }
   }
   await first.close();

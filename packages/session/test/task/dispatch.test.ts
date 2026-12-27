@@ -416,7 +416,9 @@ echo '{"type":"message_update","usage":{"input":1,"output":1,"cacheRead":0,"cach
 echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"ok"}]}}'
 `, { tokens, hub: 'cell-g6', daemonID: 'm-g6', socketPath: '/data/station.sock', baseEnv: () => station, envSecrets: () => ['fake-push-e8'],
     workspaceRoots: () => ['/workspace/osp-ws'] });
-  const running = r.run(never, await piSpec(t, 1000, { taskID: 'task_00000000000000e8', workItem: 'wi_g6', attempt: 2 }));
+  const over = new AbortController();
+  t.after(() => over.abort());
+  const running = r.run(over.signal, await piSpec(t, 1000, { taskID: 'task_00000000000000e8', workItem: 'wi_g6', attempt: 2 }));
   let pid = 0;
   for (let i = 0; i < 200 && pid === 0; i++) {
     pid = Number((await readFile(pidFile, 'utf8').catch(() => '')).trim()) || 0;

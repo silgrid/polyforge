@@ -206,11 +206,12 @@ function lockFree(path: string): Promise<boolean> {
   });
 }
 
-test('the data-dir lock: a kill -9 ends it with the station (crash equals shutdown), the next start takes it; a clean end releases it', T, async () => {
+test('the data-dir lock: a kill -9 ends it with the station (crash equals shutdown), the next start takes it; a clean end releases it', T, async t => {
   const w = await world();
   try {
     const lock = join(w.dataDir, 'daemon.lock');
     const first = station(w, flags(w));
+    t.after(() => first.child.kill('SIGKILL'));
     await waitStatus(first, w.sock);
     assert.equal(await lockFree(lock), false, 'a serving station holds the lock');
     assert.equal((await readFile(lock, 'latin1')).trim(), String(first.child.pid), 'the pid stamp names the holder');

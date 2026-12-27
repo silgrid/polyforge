@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import type { HostStatus } from '@polyforge/host';
 import { hostBusyMessage, hostReady, hostVerdict } from '../src/shared/host-ready.ts';
 import type { NativeDesktop } from '../src/main/remote-install-native.ts';
@@ -28,7 +28,7 @@ const desktop: NativeDesktop = {
   catalogue: async () => null,
 };
 
-async function fixture(saved = true, missing = false) {
+async function fixture(t: TestContext, saved = true, missing = false) {
   const savedRows = saved ? [{ id: hostId, name: 'box', origin: 'https://box.example:8443' }] : [];
   const server = await sshServer({ exec: script => {
     if (script.includes('hostop.mjs') && script.endsWith("'status'")) return missing
@@ -39,6 +39,7 @@ async function fixture(saved = true, missing = false) {
       ...Array.from({ length: 25 }, (_, i) => `line ${i}`), 'pf daemon: new verdict', ''].join('\n') };
     return undefined;
   } });
+  t.after(() => server.close());
   const { core, userData } = installer({ saved: () => savedRows, native: desktop });
   await new SshStore(userData).saveTarget(hostId, server.target);
   const id = await session(core, server);
@@ -47,8 +48,7 @@ async function fixture(saved = true, missing = false) {
 }
 
 test('savedHostCheck runs status and start-host on the saved target without an extra recheck probe', async t => {
-  const f = await fixture();
-  t.after(() => f.server.close());
+  const f = await fixture(t);
   assert.deepEqual(await f.core.savedHostCheck(1, hostId, { action: 'status' }), { ok: true, status });
   assert.deepEqual(await f.core.savedHostCheck(1, hostId, { action: 'start-host' }), { ok: true, start: { started: true } });
   assert.equal(f.server.execs.filter(exec => exec.script.includes('hostop.mjs')).length, 2);
@@ -81,14 +81,12 @@ test('concurrent start-host requests for one saved host run once and a failure a
 });
 
 test('savedHostCheck without a saved target answers not-found', async t => {
-  const f = await fixture(false);
-  t.after(() => f.server.close());
+  const f = await fixture(t, false);
   assert.equal(code(await f.core.savedHostCheck(1, hostId, { action: 'status' })), 'not-found');
 });
 
 test('nativeAction status, start-host and station-log reuse the session flow', async t => {
-  const f = await fixture();
-  t.after(() => f.server.close());
+  const f = await fixture(t);
   const check = await f.core.nativeAction(1, f.id, { action: 'status' });
   assert.deepEqual(check, { ok: true, status });
   const started = await f.core.nativeAction(1, f.id, { action: 'start-host', hostId });
@@ -100,8 +98,7 @@ test('nativeAction status, start-host and station-log reuse the session flow', a
 });
 
 test('savedHostCheck and session requests reuse one connection until closed or replaced', async t => {
-  const f = await fixture();
-  t.after(() => f.server.close());
+  const f = await fixture(t);
   assert.deepEqual(await f.core.savedHostCheck(1, hostId, { action: 'status' }), { ok: true, status });
   assert.equal(f.server.open, 1);
   assert.deepEqual(await f.core.savedHostCheck(1, hostId, { action: 'start-host' }), { ok: true, start: { started: true } });
@@ -117,8 +114,7 @@ test('savedHostCheck and session requests reuse one connection until closed or r
 });
 
 test('a dropped reused connection logs in once more on the next request', async t => {
-  const f = await fixture();
-  t.after(() => f.server.close());
+  const f = await fixture(t);
   assert.equal((await f.core.savedHostCheck(1, hostId, { action: 'status' })).ok, true);
   assert.equal(f.server.open, 1);
   f.server.drop();
@@ -149,8 +145,7 @@ for (const path of ['savedHostCheck', 'nativeAction'] as const) {
     f.server.execs.filter(exec => exec.script.includes('hostop.mjs') && exec.script.endsWith(`'${action}'`)).length;
 
   test(`${path}: a read-only action on a dropped connection not yet noticed logs in once more and succeeds`, async t => {
-    const f = await fixture();
-    t.after(() => f.server.close());
+    const f = await fixture(t);
     assert.equal((await act(f, 'status')).ok, true);
     const logins = f.server.logins;
     await dropUnnoticed(f.server, connectionOf(f));
@@ -160,8 +155,7 @@ for (const path of ['savedHostCheck', 'nativeAction'] as const) {
   });
 
   test(`${path}: a changing action on a dropped connection not yet noticed is tried once, with no new login`, async t => {
-    const f = await fixture();
-    t.after(() => f.server.close());
+    const f = await fixture(t);
     assert.equal((await act(f, 'status')).ok, true);
     const logins = f.server.logins;
     await dropUnnoticed(f.server, connectionOf(f));
@@ -171,8 +165,7 @@ for (const path of ['savedHostCheck', 'nativeAction'] as const) {
   });
 
   test(`${path}: a command that ran and failed keeps the connection and its error`, async t => {
-    const f = await fixture(true, true);
-    t.after(() => f.server.close());
+    const f = await fixture(t, true, true);
     const first = await act(f, 'status');
     assert.equal(first.ok === false && first.reason, 'not-installed');
     const logins = f.server.logins;
@@ -183,8 +176,7 @@ for (const path of ['savedHostCheck', 'nativeAction'] as const) {
 }
 
 test('concurrent saved checks share one login and a close racing them leaves no connection', async t => {
-  const f = await fixture();
-  t.after(() => f.server.close());
+  const f = await fixture(t);
   const [first, second] = await Promise.all([
     f.core.savedHostCheck(1, hostId, { action: 'status' }),
     f.core.savedHostCheck(1, hostId, { action: 'status' }),
@@ -201,8 +193,7 @@ test('concurrent saved checks share one login and a close racing them leaves no 
 });
 
 test('removing a saved host then checking status drops its reused connection', async t => {
-  const f = await fixture();
-  t.after(() => f.server.close());
+  const f = await fixture(t);
   assert.deepEqual(await f.core.savedHostCheck(1, hostId, { action: 'status' }), { ok: true, status });
   assert.equal(f.server.open, 1);
   f.savedRows.length = 0;
@@ -211,8 +202,7 @@ test('removing a saved host then checking status drops its reused connection', a
 });
 
 test('an uninstalled host carries the structured reason from both status paths', async t => {
-  const f = await fixture(true, true);
-  t.after(() => f.server.close());
+  const f = await fixture(t, true, true);
   for (const refused of [await f.core.savedHostCheck(1, hostId, { action: 'status' }),
     await f.core.nativeAction(1, f.id, { action: 'status' })]) {
     assert.equal(refused.ok, false);
@@ -249,7 +239,7 @@ const notRunningStatus: HostStatus = { ...status, hold: false, hostOp: null, sup
 const readyStatus: HostStatus = { ...status, hold: false, hostOp: null, supervisor: { running: true }, services: { aihub: { running: true }, station: { running: true } },
   ports: { page: { port: 8443, listening: true }, preview: { port: 8444, listening: false }, aihub: { port: 8420, listening: false } } };
 const savedChecksOf = (core: unknown) => (core as { savedChecks: Map<string, unknown> }).savedChecks;
-async function recoverFixture(options: { saved?: boolean; target?: boolean; denyKey?: boolean } = {}) {
+async function recoverFixture(t: TestContext, options: { saved?: boolean; target?: boolean; denyKey?: boolean } = {}) {
   const savedRows = options.saved === false ? [] : [{ id: hostId, name: 'box', origin: 'https://box.example:9543' }];
   let statusCalls = 0;
   const server = await sshServer({ exec: script => {
@@ -257,6 +247,7 @@ async function recoverFixture(options: { saved?: boolean; target?: boolean; deny
     if (script.includes('hostop.mjs') && script.endsWith("'start-host'")) return { stdout: '{"started":true}\n' };
     return undefined;
   } });
+  t.after(() => server.close());
   const { core, userData } = installer({ saved: () => savedRows, native: desktop });
   mkdirSync(join(server.authorized, '..'), { recursive: true });
   writeFileSync(server.authorized, `${(await core.identity()).publicKey}\n`);
@@ -291,20 +282,20 @@ test('hostBusyMessage names a held host', () => {
   assert.equal(hostBusyMessage({ ...readyStatus, hold: true }), WORKSTATION_COPY.hostCheck.holdBody);
 });
 test('recoverSaved starts an offline saved host with the app key and releases its temporary connection', async t => {
-  const f = await recoverFixture(); t.after(() => f.server.close());
+  const f = await recoverFixture(t);
   assert.deepEqual(await f.core.recoverSaved(hostId), { ok: true, outcome: { kind: 'started' } });
   assert.equal(await until(() => f.server.open === 0), true); assert.equal(savedChecksOf(f.core).size, 0);
 });
 test('recoverSaved without a saved row or saved target answers not-found and opens no SSH connection', async t => {
-  const noRow = await recoverFixture({ saved: false }); t.after(() => noRow.server.close());
+  const noRow = await recoverFixture(t, { saved: false });
   assert.equal(code(await noRow.core.recoverSaved(hostId)), 'not-found');
   assert.equal(noRow.server.execs.length, 0);
   assert.equal(code(await noRow.core.recoverSaved('r-ffffffffffffffff')), 'not-found');
-  const noTarget = await recoverFixture({ target: false }); t.after(() => noTarget.server.close());
+  const noTarget = await recoverFixture(t, { target: false });
   assert.equal(code(await noTarget.core.recoverSaved(hostId)), 'not-found');
 });
 test('recoverSaved passes an SSH login failure through and leaves no connection open', async t => {
-  const f = await recoverFixture({ denyKey: true }); t.after(() => f.server.close());
+  const f = await recoverFixture(t, { denyKey: true });
   const result = await f.core.recoverSaved(hostId);
   assert.equal(result.ok, false); assert.equal(code(result), 'auth-rejected');
   assert.equal(await until(() => f.server.open === 0), true);

@@ -14,6 +14,7 @@ import { formatLane } from '@polyforge/workflow';
 import { recordingHub } from '../../../test/ts/hub.mts';
 import { parseEngineArgs } from '../src/engine/index.ts';
 import { production } from '../src/production.ts';
+import { eventually } from '../../../test/fixtures/teardown.ts';
 
 const T = { timeout: 60_000 };
 type Item = { id: string; status: string; bundle_name: string; project: string; lane_pin?: LanePin };
@@ -108,7 +109,7 @@ async function host(t: TestContext) {
     async answer(hub: string, wi: string) {
       items.get(wi)!.status = 'ready';
       await call(hub, `/jobs/${wi}/answer`, { answer_text: 'go on', answered_by: 'usr_root', wake: 'parked' });
-      await t.waitFor(async () => assert.equal((await call(hub, '/run/show', { wi })).status, 'active', logs.at(-1)), { timeout: 10_000 });
+      await eventually(async () => assert.equal((await call(hub, '/run/show', { wi })).status, 'active', logs.at(-1)), 10_000);
       return { pin: items.get(wi)!.lane_pin!, brief: await readFile(join(lane(hub, wi), 'work.md'), 'utf8') };
     } };
 }

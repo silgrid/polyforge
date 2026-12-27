@@ -135,7 +135,7 @@ async function table(t: TestContext, limits?: { entries: number; bytes: number }
     });
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  t.after(() => new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); }));
   const { port } = server.address() as { port: number };
   const send = async (path: string, key?: string) => {
     const response = await fetch(`http://127.0.0.1:${port}${path}`, { method: 'POST', headers: key ? { 'idempotency-key': key } : {} });
