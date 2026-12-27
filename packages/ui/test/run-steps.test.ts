@@ -6,7 +6,7 @@ import { budgetToMs, stepWord, runSteps, turnRounds, type RunStepsInput } from '
 
 type LedgerEntry = RunStepsInput['ledger'][number];
 type Change = LedgerEntry['change'];
-type Options = { max_rework?: number; steps?: LaneStep[]; skip?: string[]; woken?: RunStepsInput['woken'] };
+type Options = { max_rework?: number; steps?: LaneStep[]; skip?: string[]; woken?: RunStepsInput['woken']; quota?: RunStepsInput['quota'] };
 const steps: LaneStep[] = [
   { id: 'build', run: 'session', budget: '60m' },
   { id: 'review', run: 'session', budget: '30m' },
@@ -23,7 +23,7 @@ const trace = (rows: [string, Change][], options: Options = {}): LedgerEntry[] =
   ...rows.map(([hms, change], index) => ({ seq: index + 2, at: t(hms), change })),
 ];
 const viewOf = (rows: [string, Change][], now: string, options: Options = {}) =>
-  runSteps({ header: { steps: options.steps ?? steps }, ledger: trace(rows, options), now: Date.parse(t(now)), ...(options.skip ? { skip: options.skip } : {}), woken: options.woken });
+  runSteps({ header: { steps: options.steps ?? steps }, ledger: trace(rows, options), now: Date.parse(t(now)), ...(options.skip ? { skip: options.skip } : {}), woken: options.woken, quota: options.quota });
 
 test('a reworked step runs its second round while the later steps that ran wait for theirs', () => {
   const view = viewOf([
@@ -196,4 +196,26 @@ test('a woken step runs beside the current one and counts no round', () => {
   // A ticket that stopped has nobody at work and nothing to wait for.
   const parked: [string, Change][] = [...building, ['10:01:00', end('s1')], ['10:01:00', { kind: 'decision', action: 'park', why: '停' }]];
   for (const review of [working, stopped]) assert.deepEqual(look(parked, { review }).words('review').slice(0, 2), ['pending', undefined]);
+});
+
+test('a step waiting for its allowance counts only its work', () => {
+  const look = (now: string, quota?: RunStepsInput['quota'], readAt?: string, rows: [string, Change][] = []) => {
+    const build = runSteps({ header: { steps }, ledger: trace([['10:00:00', start('s1', 'build')], ...rows]), now: Date.parse(t(now)),
+      quota, ...(readAt ? { readAt: Date.parse(t(readAt)) } : {}) }).steps[0]!;
+    return [build.state, stepWord(build), build.quotaUntil, build.durationMs! / 60_000];
+  };
+  const until = t('20:01:00');
+  // Refused at 10:20 and read at 10:30: however long the page stands open, 20 minutes were worked.
+  for (const now of ['10:30:00', '19:59:00']) {
+    assert.deepEqual(look(now, { build: { until, heldMs: 10 * 60_000 } }, '10:30:00'), ['running', '等额度', until, 20]);
+  }
+  // Going on, its clock runs again and leaves the whole wait out.
+  assert.deepEqual(look('20:06:00', { build: { heldMs: 581 * 60_000 } }, '20:02:00'), ['running', undefined, undefined, 25]);
+  // Another member's wait is not this step's.
+  assert.deepEqual(look('10:30:00', { butler: { until, heldMs: 0 } }, '10:30:00'), ['running', undefined, undefined, 30]);
+
+  // A step a letter woke says so too, beside the round it did before.
+  const woken = viewOf([['10:00:00', start('s1', 'build')], ['10:20:00', end('s1')], ['10:20:00', start('s2', 'review')]], '11:00:00',
+    { woken: { build: { session: 's1', live: true } }, quota: { build: { until, heldMs: 60_000 } } }).steps[0]!;
+  assert.deepEqual([woken.state, stepWord(woken), woken.quotaUntil, woken.durationMs], ['running', '等额度', until, 20 * 60_000]);
 });

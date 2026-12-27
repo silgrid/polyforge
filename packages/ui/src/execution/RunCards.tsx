@@ -1,5 +1,6 @@
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { cardStatuses, type CardRow } from '@polyforge/contract';
+import { clockMinute } from '@polyforge/ui/kit/browser';
 import type { WorkLabels } from './ButlerAsk.tsx';
 import type { WaitingLine } from './cards.ts';
 
@@ -41,7 +42,8 @@ export function CardGroup({ value, label, lines, labels, pressed, expanded, onOp
         </button></li>;
       const { row } = line;
       const ref = isTask(row) ? '任务' : cardRef(row), title = cardTitle(row);
-      const tail = row.reason ?? (row.step && labels.stepLabel(row.step));
+      const { quota } = row, tail = quota ? `${quota.step === 'butler' ? '票管家' : labels.stepLabel(quota.step)}在等额度，预计 ${clockMinute(quota.until)} 恢复`
+        : row.reason ?? (row.step && labels.stepLabel(row.step));
       const talks = hasConversation(row);
       return <li key={line.key}>
         <button type="button" className="run-card" data-card={line.key}
@@ -51,7 +53,7 @@ export function CardGroup({ value, label, lines, labels, pressed, expanded, onOp
           onClick={() => onOpen(line)}>
           <b title={ref}>{ref}</b>
           <span className="run-card-title" title={title}>{title}</span>
-          <span className="run-card-meta">
+          <span className="run-card-meta" data-quota={quota ? '' : undefined}>
             {labels.workStatus({ value: row.status })}
             {tail && <small title={tail}>{tail}</small>}
           </span>

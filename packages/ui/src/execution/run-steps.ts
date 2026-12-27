@@ -6,6 +6,9 @@ export type RunStepsInput = {
   header: RunStepsHeader; ledger: readonly LedgerEntry[]; now: number; skip?: readonly string[];
   /** The steps a letter woke outside their round. */
   woken?: RunMembers['woken'];
+  quota?: RunMembers['quota'];
+  /** When `quota` was read: a step that waits has worked no longer than until then. */
+  readAt?: number;
 };
 export type RunStepState = 'pending' | 'running' | 'done' | 'skipped' | 'stopped';
 export type RunStepSession = { session: string; at: string; round: number; model?: string };
@@ -19,8 +22,10 @@ export type RunStepView = {
   sessions: RunStepSession[]; decisions: RunDecisionView[];
   /** The session a letter woke, while it is the step's newest: no round of it, `sessions` leaves it out. */
   woken?: { session: string; model?: string };
-  /** What a woken step does or waits for. */
+  /** What a woken step does or waits for, or that the step waits for its account's allowance. */
   word?: string;
+  /** When the host has a step that waits for its allowance go on. */
+  quotaUntil?: string;
 };
 export type RunSteps = {
   steps: RunStepView[]; current?: string; running?: string;
@@ -49,7 +54,7 @@ const abnormal = (change: LedgerEntry['change']) =>
   change.kind === 'step.ended' || change.kind === 'step.overtime'
   || ((change.kind === 'step.handed_off' || change.kind === 'tool.done') && Boolean(change.cause));
 
-/** What a woken step does or waits for, or what one that ran before a rework waits for. */
+/** What a step does or waits for beside its clock, or what one that ran before a rework waits for. */
 export const stepWord = ({ word, state, round }: RunStepView) => word ?? (state === 'pending' && round > 1 ? `等第 ${round} 轮` : undefined);
 
 /** Which round of a step the page shows (its nth start) began at a run's turn: the run counts its decisions too. */
@@ -66,7 +71,7 @@ export function turnRounds(ledger: readonly LedgerEntry[]): (step: string, turn:
   return (step, turn) => rounds.get(`${step}@${turn}`);
 }
 
-export function runSteps({ header, ledger, now, skip = [], woken = {} }: RunStepsInput): RunSteps {
+export function runSteps({ header, ledger, now, skip = [], woken = {}, quota = {}, readAt = now }: RunStepsInput): RunSteps {
   const states = new Map<string, StepState>();
   const stateOf = (id: string): StepState => {
     let state = states.get(id);
@@ -119,10 +124,11 @@ export function runSteps({ header, ledger, now, skip = [], woken = {} }: RunStep
     const shown = live || !attempt ? record : undefined;
     const status: RunStepState = live ? 'running' : attempt ? (attempt.open ? 'running' : attempt.stopped ? 'stopped' : 'done')
       : skipSet.has(step.id) || laterStarted ? 'skipped' : 'pending';
-    const word = !shown || run?.status !== 'active' ? undefined
+    const held = quota[step.id], quotaUntil = held?.until;
+    const word = quotaUntil ? '等额度' : !shown || run?.status !== 'active' ? undefined
       : live ? step.metric === 'review' ? '在审单元' : '处理来信' : status === 'pending' ? '等下一块' : undefined;
     const model = shown?.model ?? attempt?.model;
-    const durationMs = attempt ? Math.max(0, (attempt.open ? now : attempt.endedMs ?? attempt.startMs) - attempt.startMs) : undefined;
+    const durationMs = attempt ? Math.max(0, (attempt.open ? (quotaUntil ? readAt : now) - (held?.heldMs ?? 0) : attempt.endedMs ?? attempt.startMs) - attempt.startMs) : undefined;
     return {
       id: step.id, state: status, skipped: status === 'skipped', round: state.round, reworks: state.reworks,
       ...(attempt ? { startedAt: attempt.startedAt } : {}),
@@ -132,6 +138,7 @@ export function runSteps({ header, ledger, now, skip = [], woken = {} }: RunStep
       sessions: state.sessions, decisions: state.decisions,
       ...(shown ? { woken: shown } : {}),
       ...(word === undefined ? {} : { word }),
+      ...(quotaUntil === undefined ? {} : { quotaUntil }),
     };
   });
   const running = header.steps.find(step => stateOf(step.id).attempt?.open)?.id, current = run?.step || undefined;

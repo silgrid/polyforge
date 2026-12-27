@@ -36,6 +36,9 @@
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .run-card-meta { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .run-card-meta small { min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+/* Who waits for its allowance and until when is read whole, on lines of its own. */
+.run-card-meta[data-quota] { flex-wrap: wrap; gap: 2px 6px; }
+.run-card-meta[data-quota] small { flex-basis: 100%; white-space: normal; word-break: keep-all; }
 .run-card .work-status { max-width: none; white-space: nowrap; }
 .run-retry { display: grid; justify-items: start; gap: 4px; }
 
