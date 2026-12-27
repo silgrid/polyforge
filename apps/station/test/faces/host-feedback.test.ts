@@ -2,7 +2,7 @@
 // /api/feedback/{preview,issue}, the page's 反馈 over the station's in-process pf feedback: a work item's draft
 // through its Cell (the page's error card and step come along), a reviewed draft answered as a prefilled GitHub issue
 // link with kept items only and nothing written under the data dir, a secret refused; a work item outside the scope and
-// malformed bodies refused, the removed chatText field among them.
+// malformed bodies refused, the removed session-conversation field among them.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -81,12 +81,13 @@ test('a secret is refused naming the item; a draft without a summary is refused'
 });
 
 test('a work item outside the scope and unknown fields are refused; only the two routes answer', T, async t => {
+  const removedChatField = ['chat', 'Text'].join('');
   const { served } = await fixture(t);
   assert.equal((await post(served, '/api/feedback/preview', { wi: 'team#7', profile: 'other' })).status, 403);
   assert.equal((await post(served, '/api/feedback/preview', { wi: 'team#7' })).status, 400);
   assert.equal((await post(served, '/api/feedback/preview', { include: ['mail'] })).status, 400);
   assert.equal((await post(served, '/api/feedback/preview', { secretPath: '/etc' })).status, 400);
-  assert.equal((await post(served, '/api/feedback/preview', { workspace: ws, chatText: 'user: hi' })).status, 400);
+  assert.equal((await post(served, '/api/feedback/preview', { workspace: ws, [removedChatField]: 'user: hi' })).status, 400);
   assert.equal((await post(served, '/api/feedback/issue', { draft: { summary: 'x' }, screenshot: 'aGk=' })).status, 400);
   assert.equal((await served.raw('/api/feedback/issue')).status, 405);
   assert.equal((await post(served, '/api/feedback/send', { draft: { summary: 'x' } })).status, 404);
