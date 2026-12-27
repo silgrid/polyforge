@@ -160,9 +160,6 @@ func main() {
 		"argv":      os.Args,
 		"agent_dir": os.Getenv("PI_CODING_AGENT_DIR"),
 	})
-	if !drv.plan.SessionTurn {
-		go runDriveLoop(drv)
-	}
 	serveRPC()
 	// The crash drills need the WI agent to survive its parent's death.
 	parkForever()
@@ -370,13 +367,6 @@ func (drv *driveEnv) answerPrompt(id, message string) {
 		drv.emitScriptedTurn(*act)
 		return
 	}
-	if act := drv.currentAction(); drv.promptsSeen > 1 && act != nil && act.OnMessage != nil {
-		// a later message into the resident session (the owner-message
-		// relay, PR 6d): the scripted on_message turn, in this dispatch
-		drv.journal("on_message", map[string]any{"spawn_n": drv.spawnN, "n_in_session": drv.promptsSeen, "message": message})
-		drv.runEnvelopeAction(*act.OnMessage)
-		return
-	}
 	// the initial instruction: a plain assistant turn — unless this
 	// dispatch's action is the zero-signal harness (Silent: not even
 	// the greeting turn; rule 0's shape)
@@ -425,20 +415,6 @@ func emitAssistantTurn(d *driveEnv, text, errMsg string) {
 	if d != nil {
 		d.appendTranscript(map[string]any{"t": "turn", "at": nowStamp(), "text": text, "stop_reason": stopOf(errMsg)})
 	}
-}
-
-// emitErrorRound streams one error-ended assistant turn the way pi does
-// when the provider call fails before any content (no deltas), closing
-// with agent_end carrying willRetry (true while pi's own auto-retry
-// still has attempts left).
-func emitErrorRound(errMsg string, willRetry bool) {
-	message := map[string]any{"role": "assistant", "content": []any{}, "stopReason": "error", "errorMessage": errMsg}
-	emitRecord(map[string]any{"type": "agent_start"})
-	emitRecord(map[string]any{"type": "turn_start"})
-	emitRecord(map[string]any{"type": "message_start", "message": map[string]any{"role": "assistant", "content": []any{}}})
-	emitRecord(map[string]any{"type": "message_end", "message": message})
-	emitRecord(map[string]any{"type": "turn_end", "message": message, "toolResults": []any{}})
-	emitRecord(map[string]any{"type": "agent_end", "messages": []any{message}, "willRetry": willRetry})
 }
 
 // emitOpenTurn opens a turn and never closes it: the in-flight silence
