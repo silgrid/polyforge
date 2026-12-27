@@ -244,6 +244,12 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     currentConnectionKey,
     onForked: (row, pane) => { openSession(row, pane); setFilter(''); },
     onCreated: () => setFilter(''),
+    onErased: id => setComposers(current => {
+      if (!current?.sessions.has(id)) return current;
+      const sessions = new Map(current.sessions);
+      sessions.delete(id);
+      return { ...current, sessions };
+    }),
   });
   const { created, creating, listError, setListError, refreshing, forkAttempts, erasure, erasingSession, erasing, erasingRunning,
     keptWorktrees, removeWorktrees, setRemoveWorktrees, readList, renameSession, archiving, askArchive, setArchived,

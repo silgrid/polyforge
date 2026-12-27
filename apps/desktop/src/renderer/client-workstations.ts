@@ -72,7 +72,7 @@ export type ClientHosts = {
    * switch or sign-in from this page is still running, so this one did not start.
    */
   open(row: ClientWorkstation): Promise<WorkstationResult | undefined>;
-  /** Signs this window's host in again with its saved key; on success the main process reloads the page. */
+  /** Signs this window's host in again with its saved key; on success the main process reloads the page, which may ask first. */
   signInAgain(): Promise<WorkstationResult | undefined>;
 };
 
@@ -128,10 +128,9 @@ export function useClientWorkstations(): ClientHosts | undefined {
   const signInAgain = useCallback(async () => {
     if (!bridge || busy()) return undefined;
     setPending({ signingIn: true });
-    const result = await settle(() => bridge.signInAgain());
-    // A success reloads the page: the controls stay disabled until then.
-    if (!result.ok) setPending({ signingIn: false });
-    return result;
+    // A success reloads the page a moment later; a page kept at that question goes on with the new login.
+    try { return await settle(() => bridge.signInAgain()); }
+    finally { setPending({ signingIn: false }); }
   }, [bridge]);
 
   const current = rows?.find(row => row.current);

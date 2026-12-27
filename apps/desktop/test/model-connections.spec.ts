@@ -591,8 +591,8 @@ test('a connection another page changed is refused once, then the next save goes
     const auth = page.getByRole('region', { name: '授权状态（登录）', exact: true });
     await auth.getByRole('button', { name: /^甲/ }).click();
     const name = auth.getByLabel('显示名称').first();
-    const { id, version, protocol, address } = await stored();
-    await write({ action: 'edit', id, version, name: '乙', protocol, address });
+    const { id, version, address } = await stored();
+    await write({ action: 'edit', id, version, name: '乙', protocol: 'openai-responses', address });
 
     // Offline: the connection stays editable, as its list is not read again.
     const offline = (url: URL) => url.pathname === route;
@@ -613,7 +613,8 @@ test('a connection another page changed is refused once, then the next save goes
     await name.press('Enter');
     await expect(auth.getByRole('button', { name: /^丙/ })).toBeVisible();
     await expect(auth.getByRole('alert')).toHaveCount(0);
-    expect((await stored()).name).toBe('丙');
+    // Only the typed field goes over the other page's change.
+    expect(await stored()).toMatchObject({ name: '丙', protocol: 'openai-responses', address });
   });
 });
 

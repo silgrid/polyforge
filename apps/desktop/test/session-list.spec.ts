@@ -159,6 +159,9 @@ test('delete asks first, naming the session and the harness file it removes; its
   await start(page, request);
   await row(page, 'Pi 历史 Pi').click();
   await expect(selected(page).getByText('Pi 历史回答')).toBeVisible();
+  // Typed by hand: a reload asks about a draft only on a page the user acted on.
+  await selected(page).getByRole('textbox', { name: '消息', exact: true }).click();
+  await page.keyboard.type('写了一半');
   const deletes: string[] = [];
   page.on('request', request => { if (request.method() === 'POST' && request.url().endsWith('/delete')) deletes.push(new URL(request.url()).pathname); });
 
@@ -177,7 +180,11 @@ test('delete asks first, naming the session and the harness file it removes; its
   expect(deletes).toEqual(['/api/sessions/seed-pi/delete']);
   await expect(row(page, 'Pi 历史 Pi')).toHaveCount(0);
   await expect(selected(page).getByRole('tab', { name: /Pi 历史/ })).toHaveCount(0);
+  // Its draft went with it: nothing is left for a reload to ask about.
+  const asked: string[] = [];
+  page.on('dialog', dialog => { asked.push(dialog.type()); void dialog.accept(); });
   await page.reload();
+  expect(asked).toEqual([]);
   await expect(row(page, 'Claude 历史 Claude Code')).toBeVisible();
   await expect(row(page, 'Pi 历史 Pi')).toHaveCount(0);
 
