@@ -4,6 +4,7 @@ import { ContextMeter } from './SessionContextMeter.tsx';
 import { DialogCard } from './SessionDialog.tsx';
 import { SessionPermissionPicker } from './SessionPermissions.tsx';
 import { SessionBackground, SessionState } from './SessionRunningList.tsx';
+import { SessionPopover } from './SessionPopover.tsx';
 import { runningWork } from './session-running.ts';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
 import { ModelControls } from '../kit/model-controls.tsx';
@@ -11,7 +12,7 @@ import { SendQueueList } from './SendQueueList.tsx';
 import type { useSessionPane } from './useSessionPane.tsx';
 
 import type { Message, History } from '@polyforge/contract';
-import { type SessionLocation, continuation, forkUnknownText, recentConversation, excerpt } from './useSessionPane.tsx';
+import { type SessionLocation, continuation, forkUnknownText, excerpt } from './useSessionPane.tsx';
 import { sentAttachments } from '../kit/session-upload.ts';
 
 export function Composer({ state: pane }: { state: ReturnType<typeof useSessionPane> }) {
@@ -20,7 +21,7 @@ export function Composer({ state: pane }: { state: ReturnType<typeof useSessionP
     pending, sending, stopPending, stopOverdue, dialogs, tasks, setDetail, reveal, setReveal, error, fileLinks, usage, input,
     summaryId, summaryToggle, summaryOpen, setSummaryOpen, feedback, sessionOptions, noModels, permissions, queuedMessages,
     queuePanel, offline, canOperate, submit, dropQueued, retryQueued, cancelEdit, addAttachments, stop, canRefresh,
-    refreshHistory, answer, messages, harness, state, needsConfirmation, tone, forkPhase, showStop, stopDisabled, stopButton,
+    refreshHistory, answer, messages, harness, state, needsConfirmation, summaryRefusal, summarize, forkPhase, showStop, stopDisabled, stopButton,
     elsewhere, place, unstarted, actions, composerOpen, composerForm, menus, textarea, removeReference, removeMention, landmark } = pane;
   const embedded = landmark !== 'main' || record;
   const background = <SessionBackground items={runningWork(tools, history.tools, tasks)} onOpen={key => { setDetail(undefined); setReveal({ key }); }}
@@ -67,13 +68,13 @@ export function Composer({ state: pane }: { state: ReturnType<typeof useSessionP
           <span title={place.title}>{place.text}</span>
           <span className="session-sr-only">{ready ? '实时事件已连接' : '主机 API'}</span>
         </span> : <span className="session-sr-only">{ready ? '实时事件已连接' : '主机 API'}</span>}
-        <SessionState word={unavailable ? '只读' : needsConfirmation ? '待你确认' : state} tone={tone} />
+        <SessionState word={unavailable ? '只读' : needsConfirmation ? '待你确认' : state} />
         {background}
         {needsConfirmation && showStop && !session.archived && stopButton}
         <button ref={summaryToggle} className="session-plain" type="button" aria-expanded={summaryOpen} aria-controls={summaryId}
           onClick={() => setSummaryOpen(open => !open)}>{summaryOpen ? '收起总结' : '总结'}</button>
-        {feedback && <button className="session-plain" type="button" onClick={() => feedback({ workspace: session.workspace ?? undefined,
-          chat: () => recentConversation(messages) })}>反馈</button>}
+        {feedback && <FeedbackAction feedback={feedback} workspace={session.workspace ?? undefined}
+          refusal={summaryRefusal} summarize={summarize} />}
       </div>
       <SessionSummary id={summaryId} open={summaryOpen} messages={messages} history={history} cwd={session.cwd} location={location} />
       {composerOpen && <form ref={composerForm} className="session-composer" data-running={status.running && !needsConfirmation || undefined}
@@ -121,6 +122,31 @@ export function Composer({ state: pane }: { state: ReturnType<typeof useSessionP
       {noModels && <p className="session-composer-hint" role="status">暂无可用模型。
         {onManageConnections && <button type="button" className="session-link" onClick={onManageConnections}>管理连接</button>}</p>}
     </div></div>;
+}
+
+/** 「反馈」 on the session row: a first confirmation asking whether the session should summarize the problem. */
+function FeedbackAction({ feedback, workspace, refusal, summarize }: {
+  feedback: NonNullable<ReturnType<typeof useSessionPane>['feedback']>;
+  workspace?: string; refusal?: string; summarize: () => Promise<string | undefined>;
+}) {
+  return <SessionPopover label="反馈" buttonClassName="session-plain" buttonContent="反馈" under=".feedback-dialog">
+    {({ close, focusToggle }) => {
+      const pick = (ask: boolean) => {
+        focusToggle();
+        close();
+        const summary = ask ? summarize() : undefined;
+        feedback({ ...(workspace && { workspace }), ...(summary && { summary }) });
+      };
+      return <div className="session-feedback-confirm">
+        <p>让会话总结 Polyforge 问题？</p>
+        {refusal && <p className="session-feedback-reason">{refusal}</p>}
+        <div className="session-feedback-actions">
+          <button type="button" disabled={Boolean(refusal)} onClick={() => pick(true)}>总结</button>
+          <button type="button" onClick={() => pick(false)}>自己写</button>
+        </div>
+      </div>;
+    }}
+  </SessionPopover>;
 }
 
 function SessionSummary({ id, open, messages, history, cwd, location }: {

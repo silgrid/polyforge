@@ -89,6 +89,7 @@ func TestOverrideWhileBlockedAppliesAfterResumeClaim(t *testing.T) {
 		{"do": "envelope", "id": "review", "outcome": "ask", "blocker": map[string]any{"reason": "env: blocked for the overlay window"}},
 		{"do": "envelope", "id": "review", "outcome": "completed"},
 	}, nil)
+	parkAsksNothing(t, d.inst, wi)
 	d.start()
 	dir := submitModelPlan(t, d, wi)
 	waitModelRun(t, dir, "active", "review", 120*time.Second)

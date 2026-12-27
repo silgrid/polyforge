@@ -442,6 +442,7 @@ test('a field low in a dialog taller than the room over the keyboard stays in si
   await openSession(page, turns(20));
   await page.setViewportSize({ width: 390, height: 640 });
   await page.getByRole('button', { name: '反馈', exact: true }).click();
+  await page.locator('.session-popover:popover-open').getByRole('button', { name: '自己写', exact: true }).click();
   const dialog = page.locator('.desktop-dialog[open]');
   const field = dialog.getByRole('textbox').nth(1);
   // In sight: also of what the dialog itself scrolls.
@@ -467,6 +468,7 @@ test('a dialog opened from over the keyboard glides down after it, without a jum
   await openSession(page, turns(60));
   await slide(page, keyboard, session);
   await page.getByRole('button', { name: '反馈', exact: true }).click();
+  await page.locator('.session-popover:popover-open').getByRole('button', { name: '自己写', exact: true }).click();
   const dialog = page.locator('.desktop-dialog[open]');
   await expect(dialog).toBeVisible();
   // As one that has only buttons: the field in the page lost the focus, and nothing took it for the keyboard.

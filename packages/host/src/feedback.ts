@@ -27,7 +27,7 @@ function text(value: unknown, max: number): string | undefined {
 }
 
 function previewInput(body: Data) {
-  const keys = ['wi', 'profile', 'workspace', 'step', 'include', 'errorCode', 'errorText', 'chatText', 'clientVersion'];
+  const keys = ['wi', 'profile', 'workspace', 'step', 'include', 'errorCode', 'errorText', 'clientVersion'];
   if (Object.keys(body).some(key => !keys.includes(key))) invalid();
   const wi = text(body.wi, 200);
   const step = text(body.step, 64);
@@ -39,7 +39,7 @@ function previewInput(body: Data) {
   return {
     wi, step, code, include: [...new Set(include as string[])], profile: wi ? body.profile as string : undefined,
     workspace: workspaceParam(body.workspace ?? undefined),
-    errorText: text(body.errorText, maxText), chatText: text(body.chatText, maxText), clientVersion: text(body.clientVersion, 64),
+    errorText: text(body.errorText, maxText), clientVersion: text(body.clientVersion, 64),
   };
 }
 
@@ -57,14 +57,12 @@ export function createFeedback(root: string, scope: WorkspaceScope, ops: Feedbac
   async function preview(_principal: Principal, { body, verify }: Input, _signal: AbortSignal) {
     const input = previewInput(body);
     const at = await placeOf(input, verify);
-    // Only a work item's conversation comes from pf; session chat is supplied by the page.
     const draft = await ops.preview(at, {
-      wi: input.wi ?? '', step: input.step ?? '', include: input.include.filter(value => value === 'code' || input.wi), logs: [],
+      wi: input.wi ?? '', step: input.step ?? '', include: input.include, logs: [],
       errorCode: input.code ?? '', kind: 'bug', clientVersion: input.clientVersion ?? '',
     });
     const items = [...draft.items ?? []];
     if (input.errorText) items.unshift(draftItem('error', 'Error shown', input.errorText));
-    if (input.chatText && input.include.includes('chat') && !input.wi) items.push(draftItem('chat', 'Session conversation', input.chatText));
     return { draft: { ...draft, items } };
   }
 

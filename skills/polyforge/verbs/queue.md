@@ -43,8 +43,9 @@ an old word — `queued`, `blocked`, `wrapped` — is refused `CORE-400`);
 
 The ten statuses: `draft` (being written, not handed over), `needs_owner`
 (waits for the maintainer — a reviewed plan to confirm, a gate), `ready`
-(claimable), `running`, `paused`, `parked` (the run stopped and waits for
-a person), `wrapping` (finished, the wrap-up still holds the session),
+(claimable), `running`, `paused` (by its owner, or while its question to the
+owner waits), `parked` (the run stopped, gave its claim up and waits for a
+person), `wrapping` (finished, the wrap-up still holds the session),
 then the terminal `done`, `canceled` and `failed`.
 
 `--source W` filters by who filed the work item (`?source=`, list mode

@@ -10,7 +10,8 @@
 # headscale_0.29.8 linux_amd64 binary, sha256 checked), ADB_PORT (default 15555, bound to 127.0.0.1 only), REDROID_IMAGE,
 # REDROID_PREFIX (default pf286-d26-redroid) and REDROID_NET (the lab's /24 as its first three octets, default
 # 172.31.226): a second lab beside the first takes its own prefix, /24, ADB_PORT and WORK (the e2e scripts read the same
-# lab from PF_REDROID_PREFIX, PF_REDROID_NET and ADB_PORT, e2e/run_e2e.py).
+# lab from PF_REDROID_PREFIX, PF_REDROID_NET and ADB_PORT, e2e/run_e2e.py). REDROID_CPUS caps the device's CPUs (docker
+# run --cpus; default 0 = no cap).
 # Names: every container, the network and the /data volume start with the prefix. Nothing else is touched.
 #
 # binder_linux on this kernel is "[permanent]" (no module_exit): it cannot be rmmod'ed; it stays loaded until the host
@@ -88,7 +89,7 @@ up() {
   docker inspect "$P-direct" >/dev/null 2>&1 || docker run -d --name "$P-direct" --network "$NET" --ip "$DIRECT_IP" \
     -v "$WORK/bin/s0-testhost:/s0-testhost:ro" alpine /s0-testhost -direct :8080 >/dev/null
   if ! docker inspect "$P" >/dev/null 2>&1; then
-    docker run -d --name "$P" --privileged --network "$NET" --ip "$DEV_IP" -p 127.0.0.1:"$ADB_PORT":5555 -v "$P-data":/data \
+    docker run -d --name "$P" --privileged --cpus "${REDROID_CPUS:-0}" --network "$NET" --ip "$DEV_IP" -p 127.0.0.1:"$ADB_PORT":5555 -v "$P-data":/data \
       "$REDROID_IMAGE" androidboot.redroid_width=1080 androidboot.redroid_height=2340 androidboot.redroid_dpi=420 \
       androidboot.redroid_gpu_mode=guest >/dev/null
   fi
@@ -118,5 +119,5 @@ down() {
 
 case ${1:-} in
   up) up ;; down) down ;; status) status ;;
-  *) sed -n '2,19p' "$0"; exit 2 ;;
+  *) sed -n '2,20p' "$0"; exit 2 ;;
 esac

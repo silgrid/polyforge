@@ -29,7 +29,7 @@ func TestDocsTeachTheThreeMergeRoutes(t *testing.T) {
 	develop := w254Read(t, lane)
 	need(lane, develop, "run: tool:merge", "`landed`（合入了）", "`published`（项目跳过合并")
 	merge := w521Section(develop, "merge（工具）")
-	need(lane, merge, "`pf run merge <票>`", "按「验证过的 head」合入",
+	need(lane, merge, "`pf run merge <票> --heads '{\"<仓名>\":\"<已验证的完整提交号>\"}'`", "按「验证过的 head」合入",
 		"只有合并提交才能落地：选择 Create a merge commit，拒绝 Rebase and merge 和 Squash and merge",
 		"合并提交须在目标分支历史中，第二父提交须为验证过的 head")
 	// Both routes live under merge; keep each integration rule on its own bullet.

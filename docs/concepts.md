@@ -35,9 +35,10 @@ it into ready), summing its children up in the close's note.
 Its status says where it stands, one of ten: in preparation — `draft`
 (being written), `needs_owner` (waits for the maintainer: a reviewed
 plan to confirm, a gate), `ready` (claimable); held by a session — `running`,
-`paused`, `wrapping` (the run finished, its close still holds the
-session); `parked` (the run stopped and waits for a person, who resumes
-it for another round, sends it back to `draft` for a new direction, or
+`paused` (its owner paused it, or it asked its owner a question and goes on
+with the answer), `wrapping` (the run finished, its close still holds the
+session); `parked` (the run stopped, gave its claim up and waits for a person,
+who resumes it for another round, sends it back to `draft` for a new direction, or
 cancels it); terminal — `done`, `canceled`, `failed`. One table
 (`conformance/tables/wi-status.json`) holds every legal move and the door
 that makes it; AIHub refuses any other. A work item also records where it

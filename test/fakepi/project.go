@@ -1,8 +1,13 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -165,6 +170,34 @@ func (e projectWake) call(verb string, args ...string) ([]byte, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+// parkAskingNothing parks the run on the station's own route.
+func (e projectWake) parkAskingNothing(r projectRun, why string) error {
+	body, err := json.Marshal(map[string]any{"wi": e.WI, "action": "park", "why": why, "expect": map[string]any{"step": r.Step, "round": r.Round}})
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequest(http.MethodPost, "http://daemon/run/decide", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+os.Getenv("PF_BUTLER_TOKEN"))
+	req.Header.Set("X-PF-Profile", os.Getenv("PF_PROFILE"))
+	client := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", os.Getenv("PF_DAEMON_SOCKET"))
+	}}}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		out, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("run decide: HTTP %d: %s", resp.StatusCode, out)
+	}
+	return nil
 }
 
 func (e projectWake) start(step string, args ...string) ([]byte, error) {
@@ -495,6 +528,12 @@ func (e projectWake) play(d *driveEnv, dir string, newClaim bool) error {
 			_, err := e.call("decide", append(args, "--expect", fmt.Sprintf("%s@%d", r.Step, r.Round), "--why", why)...)
 			return err
 		}
+		park := func(why, question string) error {
+			if script.ParkAsksNothing {
+				return e.parkAskingNothing(r, why)
+			}
+			return decide(why, "--park", "--question", question)
+		}
 		var target stepEntry
 		switch {
 		case toolDone != "":
@@ -568,7 +607,7 @@ func (e projectWake) play(d *driveEnv, dir string, newClaim bool) error {
 				}
 			}
 			if r.Handoff.Status != "done" {
-				return decide(r.parkReason(), "--park", "--question", r.Handoff.Body)
+				return park(r.parkReason(), r.Handoff.Body)
 			}
 			// The step's declared owes are checked before its done hand-off
 			// advances the run: the check reads the evidence it cites.
@@ -606,9 +645,9 @@ func (e projectWake) play(d *driveEnv, dir string, newClaim bool) error {
 				return step(r.Step, "--context", note)
 			}
 			history.exitLimit = script.ProjectExitLimit
-			flags, park := history.retry(r)
-			if park != "" {
-				return decide(park, "--park", "--question", "How should this stuck step proceed?")
+			flags, stuck := history.retry(r)
+			if stuck != "" {
+				return park(stuck, "How should this stuck step proceed?")
 			}
 			return step(r.Step, flags...)
 		}

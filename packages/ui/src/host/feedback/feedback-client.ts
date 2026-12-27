@@ -19,12 +19,11 @@ export type FeedbackIssue = { title: string; url: string; rest: string };
 const route = '/api/feedback';
 
 export async function readDraft(seed: FeedbackSeed, include: readonly ('chat' | 'code')[], clientVersion?: string): Promise<FeedbackDraft> {
-  const chatText = include.includes('chat') && !seed.wi ? seed.chat?.() : undefined;
   const data = await hostJson(`${route}/preview`, {
     method: 'POST', body: {
       ...(seed.wi && { wi: seed.wi, profile: seed.profile }), ...(seed.step && { step: seed.step }),
       ...(seed.workspace && { workspace: seed.workspace }), ...(seed.errorCode && { errorCode: seed.errorCode }),
-      ...(seed.errorText && { errorText: seed.errorText }), ...(chatText && { chatText }),
+      ...(seed.errorText && { errorText: seed.errorText }),
       ...(clientVersion && { clientVersion }), include,
     },
   });
