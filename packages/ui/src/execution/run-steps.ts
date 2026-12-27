@@ -1,5 +1,6 @@
 import type { RunMembers } from '@polyforge/contract';
 import { project, type Decision, type LedgerEntry, type Run } from '@polyforge/execution/model';
+import { queues } from './step-tool.ts';
 
 export type RunStepsHeader = { max_rework?: number; steps: readonly { id: string; run: string; budget?: string; metric?: string }[] };
 export type RunStepsInput = {
@@ -34,7 +35,7 @@ export type RunSteps = {
   whole: RunDecisionView[]; defaultStep?: string;
 };
 
-type Attempt = { startedAt: string; startMs: number; open: boolean; endedMs?: number; stopped?: boolean; model?: string; heldMs?: number };
+type Attempt = { startedAt: string; startMs: number; open: boolean; endedMs?: number; stopped?: boolean; queued?: boolean; model?: string; heldMs?: number };
 type StepState = { attempt?: Attempt; round: number; reworks: number; sessions: RunStepSession[]; decisions: RunDecisionView[] };
 const wholeActions: readonly Decision['action'][] = ['accept', 'done', 'fail', 'park'];
 const budgetUnits: Record<string, number> = { ms: 1, s: 1_000, m: 60_000, h: 3_600_000 };
@@ -95,7 +96,7 @@ export function runSteps({ header, ledger, now, skip = [], woken = {}, quota = {
     } else if (change.kind === 'step.ended' || change.kind === 'step.handed_off'
       || change.kind === 'step.overtime' || change.kind === 'tool.done') {
       const attempt = stateOf(open ?? run.step).attempt;
-      if (attempt?.open) { attempt.open = false; attempt.endedMs = ms; attempt.stopped = abnormal(change); if ('heldMs' in change) attempt.heldMs = change.heldMs; }
+      if (attempt?.open) { attempt.open = false; attempt.endedMs = ms; attempt.stopped = abnormal(change); attempt.queued = change.kind === 'tool.done' && queues(change); if ('heldMs' in change) attempt.heldMs = change.heldMs; }
       open = undefined;
     } else if (change.kind === 'decision') {
       const from = previous?.step || undefined, to = run.step || undefined;
@@ -124,13 +125,13 @@ export function runSteps({ header, ledger, now, skip = [], woken = {}, quota = {
     // A record of a woken step stays after it stops, so the ledger's own rounds go before one that is not at work.
     const record = attempt?.open ? undefined : woken[step.id], live = run?.status === 'active' && Boolean(record?.live);
     const shown = live || !attempt ? record : undefined;
-    const status: RunStepState = live ? 'running' : attempt ? (attempt.open ? 'running' : attempt.stopped ? 'stopped' : 'done')
+    const status: RunStepState = live ? 'running' : attempt ? (attempt.open ? 'running' : attempt.stopped ? 'stopped' : attempt.queued ? 'pending' : 'done')
       : skipSet.has(step.id) || laterStarted ? 'skipped' : 'pending';
     const held = quota[step.id], quotaUntil = held?.until;
-    const word = quotaUntil ? '等额度' : !shown || run?.status !== 'active' ? undefined
-      : live ? step.metric === 'review' ? '在审单元' : '处理来信' : status === 'pending' ? '等下一块' : undefined;
+    const word = quotaUntil ? '等额度' : run?.status !== 'active' ? undefined
+      : live ? step.metric === 'review' ? '在审单元' : '处理来信' : attempt?.queued ? '等合并锁' : shown && status === 'pending' ? '等下一块' : undefined;
     const model = shown?.model ?? attempt?.model;
-    const durationMs = attempt ? Math.max(0, (attempt.open ? (quotaUntil ? readAt : now) - (held?.heldMs ?? 0) : (attempt.endedMs ?? attempt.startMs) - (attempt.heldMs ?? 0)) - attempt.startMs) : undefined;
+    const durationMs = attempt && !attempt.queued ? Math.max(0, (attempt.open ? (quotaUntil ? readAt : now) - (held?.heldMs ?? 0) : (attempt.endedMs ?? attempt.startMs) - (attempt.heldMs ?? 0)) - attempt.startMs) : undefined;
     return {
       id: step.id, state: status, skipped: status === 'skipped', round: attempt ? state.round : state.round + 1, reworks: state.reworks,
       ...(attempt ? { startedAt: attempt.startedAt } : {}),

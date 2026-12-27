@@ -211,7 +211,7 @@ function StepCard({ step, sessionStep, labels, catalogs, place, renderStep, sett
 }) {
   const label = labels.stepLabel(step.id);
   const budgetMs = step.budgetMs;
-  // The host stops a step at its limit, so one that is done kept to it: its time still has its waits for an allowance in it.
+  // The host stops a step at its limit, so one that is done kept to it.
   const over = step.state !== 'done' && budgetMs !== undefined && step.durationMs !== undefined && step.durationMs > budgetMs;
   const pct = budgetMs && budgetMs > 0 ? Math.min(100, Math.max(0, (step.durationMs ?? 0) / budgetMs * 100)) : 0;
   const duration = step.durationMs === undefined ? undefined : formatDuration(step.durationMs);

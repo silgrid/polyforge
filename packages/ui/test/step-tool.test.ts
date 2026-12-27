@@ -23,6 +23,7 @@ test('the recorded result reads in words, a line for each repository', () => {
   assert.deepEqual(toolLines({ kind: 'tool.done', tool: 'sync', cause: 'station_restart' }), [{ text: '主机重启，这次没跑完。' }]);
   assert.deepEqual(toolLines({ kind: 'tool.done', tool: 'merge', cause: 'Sync required' }), [{ text: '没有成功：Sync required' }]);
   assert.deepEqual(toolLines({ kind: 'tool.done', tool: 'merge' }), [{ text: '已执行，没有写下结果。' }]);
+  assert.deepEqual(toolLines({ kind: 'tool.done', tool: 'sync', result: { status: 'waiting', repos: [] } }), [{ text: '别的票正在合并，排队等合并锁，轮到了自动接着跑。' }]);
   assert.deepEqual(lines('sync', { status: 'ff' }), [{ repo: 'app', text: '已是最新，没有冲突。', commit: '8c07d5e1111' }]);
   assert.match(lines('sync', { status: 'merged' })[0]!.text, /^已合入目标分支的新提交/);
   assert.equal(lines('sync', { status: 'conflict', files: ['a.ts', 'b.ts'] })[0]!.text, '有冲突，要先解决。 a.ts、b.ts');
