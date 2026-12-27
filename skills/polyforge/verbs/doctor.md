@@ -117,7 +117,7 @@ the host, built-in and custom; the result does not depend on the current directo
 | `daemon command path` | `pf`, `git` and applicable build tools resolve on the station's command path. | Check `host.command_path` and the actual tool installation; a shell profile need not apply here. |
 | `workspace mapping` | Each hub has usable enabled mappings. An unbound hub still serves reads. | Map the project in Settings › Workspaces. Check nested roots and duplicate hub/project mappings. |
 | `workspace dirs` | every mapped workspace pre-exists as a directory | the missing path(s), named |
-| `workspace yaml` | This report name identifies the project step settings check in AIHub project settings; `skip` when AIHub is unreachable. | Review stale step IDs, undeclared parameters and placeholder models against the effective `LANE.md`, and pending imports (请 maintainer 打开项目设置确认导入). |
+| `workspace yaml` | This report name identifies the check of this host's project step settings; it reads each mapped project's own file and does not ask AIHub. | Review stale step IDs, undeclared parameters and placeholder models against the effective `LANE.md`; a file that cannot be used is named by its path, and its project claims no ticket until it is right. |
 | `workflow lanes` | the host's lanes, built-in (the host package) and custom (`custom_dir` of `pf workflows list`), load through the one lane loader under the workflow contract — the same judgement as `pf workflows validate` — and no work item in preparation of a mapped project is bound to a lane this host does not have; `skip` while the daemon does not answer | `fail` naming every `WFC-*` defect of a built-in lane with its file:line and YAML path (a claim on such a lane is refused); `warn` naming every defect of a custom lane (`WFC-122` included: only that lane is unavailable), each custom lane that has the name of a built-in one (the custom one runs; rename it to use the built-in), and each queued work item bound to a missing lane (`WFC-123`: a claim refuses it and it stays queued; the reserved name `session` is not a missing lane) — fix the custom lane, re-bind the work item (`pf file edit <wi> --bundle <lane>`) or cancel it |
 | `lanes available` | the host has a lane to run work items on, built-in or custom; `skip` while the daemon does not answer | `warn` when it has none — write one on the host page (工作流) |
 | `aihub projects` | every mapped project is known to aihub and readable with the api key (its ready-queue read — the project-member face the daemon uses; no admin role needed) | the project AND its workspace, named (an ambiguous inverse or duplicate surfaces through the config check, both workspaces named) |
@@ -155,7 +155,7 @@ the capsule rows (`capsule retention`, `rebuildable artifacts`,
 hub the execution plane is closed. Even on a machine whose every Cell is
 unbound, the station still starts.
 
-For stale step settings in AIHub project settings, compare
+For stale step settings in this host's project settings, compare
 `project.<name>.workflows.<lane>.step.<id>` and
 `project.<name>.workflows.<lane>.step.<id>.params.<key>` with the effective lane header;
 a workflow not in the lane list makes every step it lists stale.

@@ -19,7 +19,8 @@ where to look in the repository's own rules.
 
 ### Model candidates
 
-Use the project's workflow step settings (`workflows.<lane>.step.<id>`) in AIHub project settings for model choices.
+Use the workflow step settings (`workflows.<lane>.step.<id>`) in this host's
+[project settings](reference/config.md#project-settings) for model choices.
 `pf submit --models` selects candidates at submission. `pf override` changes
 an individual work item, not the project's step settings.
 
@@ -74,7 +75,7 @@ and precedence.
 ### Memory policy
 
 Choose what a project records at wrap and what its step agents recall.
-AIHub project settings own `memory_policy`, not the lane header; an absent
+This host's project settings own `memory_policy`, not the lane header; an absent
 policy uses the built-in default.
 
 ### Workspace mapping

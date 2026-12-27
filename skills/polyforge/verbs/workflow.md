@@ -17,8 +17,8 @@ For `LANE.md` use the shared [lane-authoring skill](../../lane-authoring/SKILL.m
 A host has one set of workflows, shared by every workspace and project: the
 built-in lanes are read from the host package and change with a host upgrade;
 custom lanes live in `<custom_dir>/<lane>/`, where `custom_dir` is a field of
-`pf workflows list`. A project picks its default workflow and the models of
-each step in its settings (Settings › AIHub › 项目 › 工作流).
+`pf workflows list`. Each host picks a project's default workflow and the
+models of its steps for itself (Settings › AIHub › 项目 › 工作流).
 Do not edit underscore entries under `<custom_dir>` by hand, except `_shared/`.
 Built-ins are read-only: clone under a new name to edit, and only
 `lane-authoring` / the 工作流 page writes the custom lane. Validate after

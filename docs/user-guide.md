@@ -61,8 +61,10 @@ In Settings › Workspaces register the directory and map the AIHub and
 projects you work in. Without a mapping the station still serves the reads but
 cannot run a ticket there. A mapping added later applies without a restart.
 One host can serve several AIHubs. Use `pf --profile <name> …` to address
-one explicitly. Step and ticket-butler model chains, automatic starts, memory policy
-and butler filing live on the AIHub project page (Settings › AIHub › 项目). Business calls such as
+one explicitly. The default workflow, step and ticket-butler model chains, human merge,
+automatic starts, memory policy and butler filing are set on each host for itself, project
+by project, in the parts of the project page marked 「仅此主机」 (Settings › AIHub › 项目);
+one you do not set takes its default. Business calls such as
 `pf queue --project <project>` go through the station. Check the connection
 with `pf doctor`.
 
