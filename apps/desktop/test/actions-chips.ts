@@ -8,6 +8,7 @@
 import { expect } from '@playwright/test';
 import type { APIRequestContext, Locator, Page, TestInfo } from '@playwright/test';
 import { letterText } from '@polyforge/contract';
+import { signIn } from './page-fixture.ts';
 import { cardOf, conversation, openPane, routeHistory, wake, world } from './run-world.ts';
 
 const at = (minute: number) => Date.UTC(2026, 10, 30, 8, minute);
@@ -27,14 +28,6 @@ export const actions = (page: Page | Locator, value: string) => message(page, va
 /** The prompt's bubble or the reply's text: where a finger lands on the message. */
 export const body = (page: Page | Locator, value: string) => message(page, value).locator('.session-message-body');
 export const buttons = (page: Page | Locator, value: string) => actions(page, value).getByRole('button');
-
-async function signIn(page: Page) {
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-}
 
 /** seed-pi with the two turns above (or `history`, which keeps them), its first turn's process opened so the earlier reply shows. */
 export async function openThread(page: Page, request: APIRequestContext, history: object[] = messages) {

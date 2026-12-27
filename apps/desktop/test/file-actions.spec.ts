@@ -6,6 +6,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
 import { routeFiles } from './file-explorer-fixture.ts';
+import { signIn } from './page-fixture.ts';
 
 const explorer = (page: Page) => page.getByRole('complementary', { name: '文件', exact: true });
 const row = (page: Page, name: string) => explorer(page).locator('.file-explorer-item').filter({ has: page.getByRole('button', { name, exact: true }) });
@@ -63,11 +64,7 @@ async function fakeTree(page: Page) {
 test.use({ viewport: { width: 1440, height: 900 } });
 test.beforeEach(async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { clientState: { rightSidebarWidth: 389 } } })).ok()).toBe(true);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
 });
 
 async function openTree(page: Page) {

@@ -9,11 +9,9 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { CDPSession, Locator, Page } from '@playwright/test';
+import { fakeAndroidApp, pressBack } from './fake-bridges.ts';
 import { fraction, imageBox, routeReply, tiledPng } from './image-zoom-fixture.ts';
-
-declare global {
-  interface Window { __pfBack?: () => boolean }
-}
+import { signIn } from './page-fixture.ts';
 
 const shots = process.env.PF_IMGZOOM_SHOTS;
 const photo = tiledPng(1600, 1000);
@@ -46,20 +44,9 @@ const width = async (dialog: Locator) => (await imageBox(dialog)).width;
 test('in the Android app a reply\'s image opens on a tap; double tap, one finger and two fingers zoom and pan; tap beside and back close @phone-390-only',
   async ({ page, request }) => {
     expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-    await page.addInitScript(() => {
-      Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
-        platform: 'android', version: '0.1.0-test',
-        onBack(listener: () => boolean) {
-          window.__pfBack = listener;
-          return () => { if (window.__pfBack === listener) window.__pfBack = undefined; };
-        },
-      }) });
-    });
+    await fakeAndroidApp(page);
     await routeReply(page, `结果如下：\n\n![图表](data:image/png;base64,${photo.toString('base64')})`);
-    await page.goto('/');
-    await page.getByRole('button', { name: '设置主机', exact: true }).click();
-    await page.getByLabel('主机密钥').fill('fixture-secret');
-    await page.getByRole('button', { name: '连接', exact: true }).click();
+    await signIn(page);
     await page.getByRole('button', { name: '会话导航', exact: true }).click();
     await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Pi 历史' }).click();
     const trigger = page.getByRole('region', { name: '会话历史' }).getByRole('button', { name: '放大查看：图表', exact: true });
@@ -116,7 +103,7 @@ test('in the Android app a reply\'s image opens on a tap; double tap, one finger
     // The app's back closes it too, before anything else.
     await trigger.tap();
     await expect(dialog).toBeVisible();
-    expect(await page.evaluate(() => window.__pfBack!())).toBe(true);
+    expect(await pressBack(page)).toBe(true);
     await expect(dialog).toBeHidden();
     await expect(page.getByRole('region', { name: '会话历史' })).toBeVisible();
   });
@@ -124,28 +111,18 @@ test('in the Android app a reply\'s image opens on a tap; double tap, one finger
 test('in a phone app that saves files the image offers 「保存」, a finger\'s size, which hands it to the app; still no 「打开原图」 @phone-390-only',
   async ({ page, request }) => {
     expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-    await page.addInitScript(() => {
+    await fakeAndroidApp(page, () => {
       const saves: unknown[] = [];
-      (window as unknown as { __saves: unknown[] }).__saves = saves;
-      Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
-        platform: 'android', version: '0.3.0-test',
-        onBack(listener: () => boolean) {
-          window.__pfBack = listener;
-          return () => { if (window.__pfBack === listener) window.__pfBack = undefined; };
-        },
-        async saveFile(source: { bytes?: Blob }, name: string, mime: string) {
-          saves.push({ type: source.bytes?.type, size: source.bytes?.size, name, mime });
-          return { ok: true };
-        },
-      }) });
+      Object.assign(window, { __saves: saves });
+      return { async saveFile(source: { bytes?: Blob }, name: string, mime: string) {
+        saves.push({ type: source.bytes?.type, size: source.bytes?.size, name, mime });
+        return { ok: true };
+      } };
     });
     let downloads = 0;
     page.on('download', () => { downloads++; });
     await routeReply(page, `结果如下：\n\n![图表](data:image/png;base64,${photo.toString('base64')})`);
-    await page.goto('/');
-    await page.getByRole('button', { name: '设置主机', exact: true }).click();
-    await page.getByLabel('主机密钥').fill('fixture-secret');
-    await page.getByRole('button', { name: '连接', exact: true }).click();
+    await signIn(page);
     await page.getByRole('button', { name: '会话导航', exact: true }).click();
     await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Pi 历史' }).click();
     await page.getByRole('region', { name: '会话历史' }).getByRole('button', { name: '放大查看：图表', exact: true }).tap();

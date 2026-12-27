@@ -1,31 +1,28 @@
 // carries: packages/ui/src/host/settings/SettingsGitHub.tsx, packages/ui/src/host/settings/github-client.ts, packages/ui/src/host/settings/settings-github.css, apps/desktop/src/renderer/settings/SettingsGitIdentity.tsx (the page), apps/desktop/src/renderer/SettingsView.tsx, packages/host/src/github.ts
-import { execFileSync } from 'node:child_process';
-import { once } from 'node:events';
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { Server } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { expectFits, signIn, tlsFixture } from './page-fixture.ts';
 import { goToSettings, settingsTab } from './settings-nav.ts';
 import { createGitHub } from '@polyforge/host/station';
 import { githubPages } from '../../station/src/faces/host.ts';
 import { signedIn } from '../../station/test/faces/host-pages.ts';
-import { HttpError } from '../../station/src/http.ts';
 import { ghRelease } from '../../../test/ts/github-fixture.mts';
-// @ts-expect-error The existing workstation fixture is JavaScript.
-import { createFixture, fixtureAssets } from './fixture.mjs';
 
 // 设置 → 主机 → GitHub against the real route (packages/host/src/github.ts): the release is answered in memory and
 // gh is fixtures/gh-fake.sh, steered through files in the test HOME's .fake-gh.
 const fakeGh = resolve('../station/test/fixtures/gh-fake.sh');
-let server: Server;
-let origin: string;
 let root: string;
 let home: string;
 let github: ReturnType<typeof createGitHub>;
 let release: ReturnType<typeof ghRelease>;
+const host = tlsFixture((request, response, { url, origin, verify }) => {
+  if (url.pathname !== '/api/settings/github') return false;
+  verify();
+  return signedIn(githubPages(github))(request, response, url, { token: 'fixture', verify, origin: new URL(origin) });
+});
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const region = (page: Page) => settings(page).getByRole('region', { name: 'GitHub 授权', exact: true });
@@ -35,29 +32,8 @@ const refresh = (page: Page) => settings(page).locator('.pf-settings-page:not([h
 const accountRow = (page: Page) => region(page).getByRole('group', { name: 'GitHub 账号', exact: true });
 const control = (name: string, value = '') => writeFileSync(join(home, '.fake-gh', name), value);
 
-function json(response: ServerResponse, body: unknown, status = 200) {
-  response.writeHead(status, { 'content-type': 'application/json' });
-  response.end(JSON.stringify(body));
-}
-
-/** Nothing on the settings page sticks out sideways or scrolls sideways at the smallest window the settings spec checks. */
-async function expectFits(page: Page, name: string) {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  const fit = await settings(page).evaluate(dialog => {
-    const content = dialog.querySelector('.pf-settings-content')!;
-    const bounds = content.getBoundingClientRect();
-    const all = [...content.querySelectorAll('*')];
-    return {
-      content: content.scrollWidth - content.clientWidth,
-      sticking: all.filter(element => {
-        const rect = element.getBoundingClientRect();
-        return rect.width > 1 && (rect.right > bounds.right + 1 || rect.left < bounds.left - 1);
-      }).map(element => `${element.tagName.toLowerCase()}.${element.getAttribute('class') ?? ''}`),
-    };
-  });
-  expect(fit, name).toEqual({ content: 0, sticking: [] });
-  await page.setViewportSize({ width: 1440, height: 980 });
-}
+/** The smallest window the settings spec checks. */
+const smallest = { width: 1280, height: 800 };
 
 function preinstall() {
   mkdirSync(join(home, '.local', 'bin'), { recursive: true });
@@ -66,11 +42,7 @@ function preinstall() {
 }
 
 async function openGitHub(page: Page) {
-  await page.goto(origin);
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page, host);
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, 'Git 与 GitHub');
   await settingsTab(page, 'GitHub').click();
@@ -78,46 +50,6 @@ async function openGitHub(page: Page) {
 }
 
 test.use({ viewport: { width: 1440, height: 980 }, ignoreHTTPSErrors: true });
-test.beforeAll(async ({}, info) => {
-  const work = join(info.project.outputDir, 'github-fixture');
-  mkdirSync(work, { recursive: true });
-  const key = join(work, 'key.pem');
-  const cert = join(work, 'cert.pem');
-  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert,
-    '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1', '-days', '1'], { stdio: 'ignore' });
-  const assets = fixtureAssets();
-  server = createFixture({ assets, tls: { key: readFileSync(key), cert: readFileSync(cert) } });
-  const fallback = server.listeners('request')[0] as (request: IncomingMessage, response: ServerResponse) => void;
-  server.removeListener('request', fallback);
-  server.on('request', async (request, response) => {
-    const url = new URL(request.url ?? '/', origin);
-    if (url.pathname !== '/api/settings/github') return fallback.call(server, request, response);
-    const verify = () => {
-      if (!/(?:^|; )pi_web_session=fixture\.token(?:;|$)/.test(request.headers.cookie ?? '')) throw new HttpError(401, 'Fixture login required.');
-    };
-    try {
-      verify();
-      await signedIn(githubPages(github))(request, response, url, { token: 'fixture', verify, origin: new URL(origin) });
-    } catch (error) {
-      json(response, { error: error instanceof Error ? error.message : 'Fixture failed.', ...(error instanceof HttpError ? error.extra : {}) },
-        error instanceof HttpError ? error.status : 500);
-    }
-  });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('Missing test server port');
-  origin = `https://127.0.0.1:${address.port}`;
-});
-
-test.afterAll(async () => {
-  if (!server) return;
-  const closed = once(server, 'close');
-  server.close();
-  server.closeAllConnections();
-  await closed;
-});
-
 test.beforeEach(async ({ page }) => {
   root = mkdtempSync(join(tmpdir(), 'pf-github-page-'));
   home = join(root, 'home');
@@ -125,7 +57,7 @@ test.beforeEach(async ({ page }) => {
   release = ghRelease(fakeGh);
   github = createGitHub({ state: join(root, 'state'), workspace: join(root, 'workspace'), home, env: {}, request: release.request,
     platform: 'linux', arch: 'x64' });
-  expect((await page.request.post(`${origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
+  expect((await page.request.post(`${host.origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
 });
 
 test.afterEach(async () => {
@@ -168,7 +100,7 @@ test('an old gh says to update and a broken gh says why without opening ?', asyn
 });
 
 test('shows the device code, then the account, and 「退出 GitHub」 signs out after asking @host30', async ({ page, context }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: host.origin });
   preinstall();
   await openGitHub(page);
   await accountRow(page).getByRole('button', { name: '登录 GitHub' }).click();
@@ -179,7 +111,7 @@ test('shows the device code, then the account, and 「退出 GitHub」 signs out
   await expect(open).toHaveAttribute('target', '_blank');
   await expect(device.getByText(/验证码还剩 1[45]:\d\d/)).toBeVisible();
   await expect(accountRow(page).getByRole('status')).toHaveText('正在登录');
-  await expectFits(page, 'the device code');
+  await expectFits(page, 'the device code', smallest);
   await device.getByRole('button', { name: '复制验证码' }).click();
   await expect(device.getByText('已复制验证码。')).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('ABCD-1234');
@@ -192,7 +124,7 @@ test('shows the device code, then the account, and 「退出 GitHub」 signs out
   await expect(info.locator('.pf-set-row-label')).toHaveText(['账号']);
   await expect(info.locator('strong')).toHaveAttribute('title', '权限：gist、read:org、repo、workflow · 凭据在 ~/.config/gh');
   await expect(region(page).getByText('已登录 GitHub，git 推送已配置。')).toBeVisible();
-  await expectFits(page, 'the signed-in account');
+  await expectFits(page, 'the signed-in account', smallest);
 
   // Named for what it signs out of (K10), and it asks first.
   await expect(region(page).getByRole('button', { name: '退出登录' })).toHaveCount(0);

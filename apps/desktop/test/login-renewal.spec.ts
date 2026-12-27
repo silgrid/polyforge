@@ -1,6 +1,8 @@
 // carries: packages/ui/src/kit/host-login.ts, apps/desktop/src/renderer/LoginRenewal.tsx, apps/desktop/src/renderer/browser-transport.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts, apps/desktop/src/renderer/JobsPane.tsx
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
+import { fakeAndroidApp, fakeMacApp } from './fake-bridges.ts';
+import { signIn } from './page-fixture.ts';
 
 // A lost login while the page works (the session cookie expired, or the host key was rotated and every login dropped):
 // the page signs in again — by itself in the Mac app, which holds the key; in a browser by asking for the key once —
@@ -15,7 +17,8 @@ async function trace(request: APIRequestContext) {
   return await (await request.get('/__fixture/trace')).json() as { method: string; pathname: string; answer?: unknown }[];
 }
 
-async function signIn(page: Page) {
+/** Signs in through the page's own form, as the tests of a browser's login do. */
+async function signInByForm(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密钥').fill('fixture-secret');
@@ -30,28 +33,19 @@ async function openJobs(page: Page) {
 
 /** The Mac app's host bridge, faked: signInAgain signs the page's host in with the saved key, reloading unless asked not to. */
 async function macApp(page: Page, refusal?: Record<string, unknown>) {
-  await page.addInitScript(refused => {
-    const win = window as unknown as Record<string, unknown>;
+  await fakeMacApp(page, undefined, (_app, refused) => {
     const calls: unknown[] = [];
-    win.__signIns = calls;
-    const row = { id: 'r-0123456789abcdef', local: false, name: '办公室 Linux', origin: location.origin, current: true, status: 'online' };
-    win.polyforgeClient = { setThemeSource() {}, workstations: {
-      list: async () => [row], refresh: async () => [row], onChange: () => () => undefined, generateKey: async () => 'k',
-      test: async () => ({ ok: true }), add: async () => ({ ok: true, id: row.id }), open: async () => ({ ok: true }),
-      update: async () => ({ ok: true }), remove: async () => ({ ok: true }),
-      signInAgain: async (options?: { reload?: boolean }) => {
-        calls.push(options ?? null);
-        if (refused) return refused;
-        await fetch('/api/web-auth', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"password":"fixture-secret"}' });
-        if (options?.reload !== false) setTimeout(() => location.reload(), 100);
-        return { ok: true };
-      },
-    } };
+    Object.assign(window, { __signIns: calls });
+    return { workstations: { signInAgain: async options => {
+      calls.push(options ?? null);
+      if (refused) return refused;
+      await fetch('/api/web-auth', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"password":"fixture-secret"}' });
+      if (options?.reload !== false) setTimeout(() => location.reload(), 100);
+      return { ok: true };
+    } } };
   }, refusal ?? null);
   // The app shows a host it has signed in.
-  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   // A reload would drop this mark.
   await page.evaluate(() => { (window as unknown as { __loaded: boolean }).__loaded = true; });
 }
@@ -63,7 +57,7 @@ test.beforeEach(async ({ request }) => {
 });
 
 test('a browser asks once for the key when the work items read meets an expired login, then shows the list', async ({ page }, info) => {
-  await signIn(page);
+  await signInByForm(page);
   await openJobs(page);
   await page.context().clearCookies();
   // The panel's timer may meet the lost login first: the prompt it opens then lies over the button.
@@ -91,7 +85,7 @@ test('a browser asks once for the key when the work items read meets an expired 
 });
 
 test('the prompt closes on ×, Esc or 稍后 while it signs in: the sign-in is aborted and the waiting read fails as cancelled', async ({ page }, info) => {
-  await signIn(page);
+  await signInByForm(page);
   await openJobs(page);
   await page.context().clearCookies();
   const notice = page.getByRole('alert').filter({ hasText: '登录已过期' }).filter({ has: page.getByRole('button', { name: '重新登录' }) });
@@ -142,7 +136,7 @@ test('the prompt closes on ×, Esc or 稍后 while it signs in: the sign-in is a
 });
 
 test('the event stream that drops with the login opens again after the key, without a second prompt', async ({ page, request }) => {
-  await signIn(page);
+  await signInByForm(page);
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Pi 历史' }).click();
   // A running turn keeps the session watched on the page's event stream.
   const session = page.getByRole('main');
@@ -177,21 +171,17 @@ test('the Mac app signs in again with its saved key by itself: no prompt, no rel
 
 /** The Android app's shell bridge, faked: reauth logs the device in again (here: the host key) without reloading. */
 async function androidApp(page: Page, refuse = false) {
-  await page.addInitScript(refused => {
-    const win = window as unknown as Record<string, unknown>;
+  await fakeAndroidApp(page, (_app, refused) => {
     const calls: unknown[] = [];
-    win.__reauths = calls;
-    win.polyforgeClient = { platform: 'android', version: '0.1.0', onBack: () => () => undefined, setThemeSource() {},
-      reauth: async () => {
-        calls.push(true);
-        if (refused) return false;
-        const reply = await fetch('/api/web-auth', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"password":"fixture-secret"}' });
-        return reply.ok;
-      } };
+    Object.assign(window, { __reauths: calls });
+    return { setThemeSource() {}, reauth: async () => {
+      calls.push(true);
+      if (refused) return false;
+      const reply = await fetch('/api/web-auth', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"password":"fixture-secret"}' });
+      return reply.ok;
+    } };
   }, refuse);
-  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   await page.evaluate(() => { (window as unknown as { __loaded: boolean }).__loaded = true; });
 }
 const reauths = (page: Page) => page.evaluate(() => (window as unknown as { __reauths: unknown[] }).__reauths);
@@ -232,7 +222,7 @@ test('a rotated host key: the Mac app\'s sign-in is refused, the pane says so cl
 });
 
 test('a running session refused for the lost login has its live output back soon after the later sign-in', async ({ page, request }) => {
-  await signIn(page);
+  await signInByForm(page);
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Pi 历史' }).click();
   const session = page.getByRole('main');
   await session.getByRole('textbox', { name: '消息', exact: true }).fill('继续');

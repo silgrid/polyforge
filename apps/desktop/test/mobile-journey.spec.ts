@@ -10,6 +10,7 @@ import type { Page } from '@playwright/test';
 import { dashState, routeDashboard } from './aihub-dashboard-fixture.ts';
 import { androidShim } from './android-shim.ts';
 import { editableHost } from './file-edit-fixture.ts';
+import { signIn } from './page-fixture.ts';
 import { checkTabs, longTitles, tabSessions } from './session-tabs.ts';
 import { longThread, rail as turnRail } from './turn-rail.ts';
 
@@ -129,9 +130,7 @@ async function journey(page: Page) {
   page.on('pageerror', error => errors.push(error.message));
 
   // ── The app opens a host it has logged in: the host page, known as this app's.
-  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   await expect(page.locator('html')).toHaveAttribute('data-shell', 'android');
   await fitsWidth(page, 'the host page');
   // Nothing open: the app's back goes on to the app's own list.

@@ -1,9 +1,10 @@
 // carries: apps/desktop/src/renderer/ConnectionBar.tsx, apps/desktop/src/renderer/connection-bar.css, apps/desktop/src/renderer/connection-bar-state.ts, packages/ui/src/kit/connection-status.ts, apps/desktop/src/shared/client-app-bridge.ts, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx
-// The bar's fit runs at each width; the state-only stream test runs at 390 (playwright.config.ts). As on desktop, in
-// the Android app the shell's own 「正在恢复连接」 (its Tailscale node, the host unreachable) reaches the page through
+// As on desktop (connection-bar.spec.ts), in the Android app the shell's own 「正在恢复连接」 (its Tailscale node, the host unreachable) reaches the page through
 // the bridge (window.polyforgeClient.onConnection) and shows in that one bar, not in a native banner.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { fakeAndroidApp } from './fake-bridges.ts';
+import { signIn } from './page-fixture.ts';
 
 const shots = process.env.CONN_BAR_SHOTS;
 const barText = '网络断开，正在重连…';
@@ -24,32 +25,24 @@ test.beforeEach(async ({ page, request }) => {
 });
 
 /** The Android app's bridge as its shim offers it (ShellPolicy.kt Bridge.shim): the last state is replayed to a new listener. */
-async function androidShell(page: Page) {
-  await page.addInitScript(() => {
-    const w = window as Shell;
-    let down: boolean | undefined;
-    let listener: ((down: boolean) => void) | undefined;
-    w.__pfRetries = 0;
-    w.__pfConn = value => { down = value; listener?.(value); };
-    Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
-      platform: 'android', version: '0.3.0-test',
-      onBack: () => () => {},
-      onConnection(next: (down: boolean) => void) {
-        listener = next;
-        if (down !== undefined) next(down);
-        return () => { if (listener === next) listener = undefined; };
-      },
-      retryConnection() { w.__pfRetries = (w.__pfRetries ?? 0) + 1; },
-    }) });
-  });
-}
+const androidShell = (page: Page) => fakeAndroidApp(page, () => {
+  const w = window as Shell;
+  let down: boolean | undefined;
+  let listener: ((down: boolean) => void) | undefined;
+  w.__pfRetries = 0;
+  w.__pfConn = value => { down = value; listener?.(value); };
+  return {
+    onConnection(next: (down: boolean) => void) {
+      listener = next;
+      if (down !== undefined) next(down);
+      return () => { if (listener === next) listener = undefined; };
+    },
+    retryConnection() { w.__pfRetries = (w.__pfRetries ?? 0) + 1; },
+  };
+});
 
 async function openSession(page: Page) {
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   const session = page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Pi 历史/ });
   if (!(await session.isVisible())) await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await session.click();
@@ -92,22 +85,6 @@ test('in the Android app the shell reports its reconnecting to the page: a short
   if (shots && width === 360) await page.screenshot({ path: `${shots}/after-phone-360-android-restored.png` });
   await page.clock.runFor(3_000);
   await expect(bar(page)).toHaveCount(0, { timeout: 4_000 });
-});
-
-test('a session whose stream stays down shows the same bar on a phone, and nothing in the session area @phone-390-only', async ({ page, request }) => {
-  await openSession(page);
-  await page.getByLabel('消息', { exact: true }).fill('断线前的消息');
-  await page.getByRole('button', { name: '发送', exact: true }).click();
-  await expect(page.locator('[data-streaming]')).toContainText('流式');
-  await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 3 } });
-  await expect(bar(page)).toHaveText(new RegExp(`^${barText}`));
-  await expect(bar(page)).toHaveAttribute('data-sources', /\bsession\b/);
-  await expect(page.getByText(barText)).toHaveCount(1);
-  await expect(page.getByText(oldNotices)).toHaveCount(0);
-  if (shots && page.viewportSize()!.width === 390) await page.screenshot({ path: `${shots}/after-phone-390-session-down.png` });
-  await expect(bar(page).getByRole('button'), 'nothing to press').toHaveCount(0);
-  await expect(bar(page)).toHaveText('已重新连接', { timeout: 15_000 });
-  await expect(page.locator('[data-streaming]')).toContainText('流式');
 });
 
 test('the HTTP/1.1 hint on a phone: on the same surface, inside the screen, its ✕ a touch target; closed, it stays closed', async ({ page, request }) => {

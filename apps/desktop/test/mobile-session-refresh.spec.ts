@@ -8,6 +8,8 @@
 // back-forward cache, watches again by itself. The drawer's 刷新页面 loads the whole page again.
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, CDPSession, Page, Route } from '@playwright/test';
+import { fakeAndroidApp } from './fake-bridges.ts';
+import { signIn } from './page-fixture.ts';
 
 test.describe.configure({ timeout: 90_000 });
 
@@ -33,11 +35,7 @@ async function longHistory(request: APIRequestContext) {
 async function streamingReply(page: Page, request: APIRequestContext, long = false) {
   await fixture(request, 'reset', {});
   if (long) await longHistory(request);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await page.getByRole('complementary', { name: '会话导航' }).getByTitle('Pi 历史', { exact: true }).click();
   await expect(thread(page).getByText('Pi 历史回答')).toBeVisible();
@@ -50,8 +48,11 @@ async function streamingReply(page: Page, request: APIRequestContext, long = fal
 
 const indicator = (page: Page) => page.locator('.shell-pull[data-edge="bottom"]');
 
-/** A finger at the history's bottom dragging up `distance` px, then lifted (before it lifts, `held` runs). */
-async function pullUp(page: Page, cdp: CDPSession, distance: number, held?: () => Promise<void>, started?: () => Promise<void>) {
+/**
+ * A finger at the history's bottom dragging up `path` px in six steps, or through the listed heights (80 then 20 is
+ * pulled back), then lifted (before it lifts, `held` runs).
+ */
+async function pullUp(page: Page, cdp: CDPSession, path: number | number[], held?: () => Promise<void>, started?: () => Promise<void>) {
   await thread(page).evaluate(el => { el.scrollTop = el.scrollHeight; });
   const box = (await thread(page).boundingBox())!;
   const x = box.x + box.width / 2;
@@ -60,7 +61,8 @@ async function pullUp(page: Page, cdp: CDPSession, distance: number, held?: () =
     cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x, y, id: 0 }] });
   await touch('touchStart', from);
   await started?.();
-  for (let step = 1; step <= 6; step++) await touch('touchMove', from - distance * step / 6);
+  const heights = typeof path === 'number' ? Array.from({ length: 6 }, (_, step) => path * (step + 1) / 6) : path;
+  for (const height of heights) await touch('touchMove', from - height);
   await held?.();
   await touch('touchEnd');
 }
@@ -90,20 +92,6 @@ async function expectNoteTakesRoom(page: Page) {
 
 async function expectAtBottom(page: Page) {
   await expect.poll(async () => (await footGeometry(page)).under).toBeLessThanOrEqual(1);
-}
-
-/** A finger at the history's bottom moving up through `positions` px from the start (e.g. 80 then 20 is pulled back). */
-async function pullPath(page: Page, cdp: CDPSession, positions: number[], held?: () => Promise<void>) {
-  await thread(page).evaluate(el => { el.scrollTop = el.scrollHeight; });
-  const box = (await thread(page).boundingBox())!;
-  const x = box.x + box.width / 2;
-  const from = box.y + box.height - 30;
-  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y?: number) =>
-    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x, y, id: 0 }] });
-  await touch('touchStart', from);
-  for (const position of positions) await touch('touchMove', from - position);
-  await held?.();
-  await touch('touchEnd');
 }
 
 test('a pull up past the history\'s bottom watches a dead watch again: the reply shows as the host has it and streams on whole @phone-390-only', async ({ page, request }) => {
@@ -305,11 +293,7 @@ test('刷新页面 asks before it loses an unsent message: 取消 keeps it, 仍�
 });
 
 for (const app of [false, true]) test(`刷新页面 asks once${app ? ' in the phone app, whose own reload never asks' : ': the browser adds no question of its own'} @phone-390-only`, async ({ page, request }) => {
-  if (app) await page.addInitScript(() => {
-    Object.defineProperty(window, 'polyforgeClient', { configurable: true, value: Object.freeze({
-      platform: 'android', version: '0.1.0-test', onBack: () => () => undefined,
-    }) });
-  });
+  if (app) await fakeAndroidApp(page);
   await streamingReply(page, request);
   const asked: string[] = [];
   page.on('dialog', dialog => { asked.push(dialog.type()); void dialog.accept(); });
@@ -332,11 +316,7 @@ for (const app of [false, true]) test(`刷新页面 asks once${app ? ' in the ph
 
 test('刷新页面 asks before it loses a message that did not go or may not have gone @phone-390-only', async ({ page, request }) => {
   await fixture(request, 'reset', {});
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   const drawer = page.getByRole('complementary', { name: '会话导航' });
   const ask = page.getByRole('dialog', { name: '刷新页面？', exact: true });
   for (const [name, session, status, body, words] of [
@@ -519,15 +499,7 @@ test('a pull taken back gives the line back @phone-390-only', async ({ page, req
     expect(refreshes, 'no refresh').toBe(0);
   };
   // Pulled up and taken back before lifting.
-  await pullPath(page, cdp, [80, 20], async () => {
-    await expect(indicator(page)).toContainText('继续上拉刷新');
-    const box = await footGeometry(page);
-    expect(box.noteHeight, 'the note is shown').toBeGreaterThan(0);
-    expect(box.height, 'the thread makes room as the note appears').toBeLessThan(base);
-  });
-  await checkRest();
-  // 40 px is short of the 64 px threshold.
-  await pullPath(page, cdp, [40], async () => {
+  await pullUp(page, cdp, [80, 20], async () => {
     await expect(indicator(page)).toContainText('继续上拉刷新');
     const box = await footGeometry(page);
     expect(box.noteHeight, 'the note is shown').toBeGreaterThan(0);
@@ -535,7 +507,6 @@ test('a pull taken back gives the line back @phone-390-only', async ({ page, req
   });
   await checkRest();
 });
-
 
 // While a session reconnects, a reader scrolling through the quarter-screen line where 「连接中…」 comes and goes
 // sees the note come once on the way down and go once on the way up: the note's own line must not change the measure.

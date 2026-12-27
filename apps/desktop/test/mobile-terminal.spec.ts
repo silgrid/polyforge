@@ -67,7 +67,7 @@ test('the key bar sends Esc, Tab, the arrows and | ~ / -, by the cursor key mode
   try {
     await connect(page, f);
     await expect(bar(f).getByRole('button')).toHaveText(['Esc', 'Tab', 'Ctrl', 'Alt', '↑', '↓', '←', '→', '|', '~', '/', '-', '粘贴', '']);
-    for (const button of await bar(f).getByRole('button').all()) await expectFinger(button, { box: 36, reach: 44 });
+    for (const button of await bar(f).getByRole('button').all()) await expectFinger(button, { box: 36, reach: 44, wide: 44, font: '14px' });
     const sent = f.inputs().length;
     for (const name of ['Esc', 'Tab', '上', '下', '右', '左', '|', '~', '/', '-']) await key(f, name).tap();
     await expect.poll(() => f.inputs().slice(sent)).toEqual(['\x1b', '\t', '\x1b[A', '\x1b[B', '\x1b[C', '\x1b[D', '|', '~', '/', '-']);

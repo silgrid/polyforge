@@ -6,6 +6,7 @@
 // anywhere within 44 px.
 import { expect } from '@playwright/test';
 import type { APIRequestContext, Page, TestInfo } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 import { longThread } from './turn-rail.ts';
 
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
@@ -25,11 +26,7 @@ export async function openLongSession(page: Page, request: APIRequestContext, ph
   const history = longThread(30);
   await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
     messages: history, entryIds: history.map((_, index) => `row-${index}`), hasMore: false } } }));
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   if (phone) await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await page.getByRole('complementary', { name: '会话导航' }).getByTitle('Pi 历史', { exact: true }).click();
   await expect(thread(page).getByText('第 30 答')).toBeVisible();

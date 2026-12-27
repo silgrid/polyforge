@@ -4,16 +4,13 @@
 // to open on); a desktop's saved 调试 side panel is no panel at a phone's width.
 import { expect, test } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 
 test.describe.configure({ timeout: 60_000 });
 
 async function signedIn(page: Page, options: Record<string, unknown> = {}) {
   expect((await page.request.post('/__fixture/reset', { data: options })).ok()).toBe(true);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
 }
 
 test('no icon in the top bar; 设置 › 主机 › 调试 shows the panel in one column and writes no client state', async ({ page }) => {

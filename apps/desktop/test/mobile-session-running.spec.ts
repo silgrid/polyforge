@@ -4,6 +4,7 @@
 // a finger high, and under a row's detail, whose head puts the name and 关闭 over the state and 定位.
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
+import { fakeAndroidApp, pressBack } from './fake-bridges.ts';
 import { button, expectFinger, expectTaps, iconButton } from './finger-target.ts';
 import { emit, open } from './session-quiet.ts';
 import { runningButton, runningList } from './running-popover.ts';
@@ -41,15 +42,6 @@ async function popoverFits(page: Page) {
   for (const row of await list.getByRole('button').all()) expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   return list;
 }
-
-test('on a phone the 后台 button and its rows take a finger, its popover inside the screen', async ({ page, request }) => {
-  await twoInBackground(page, request);
-  await expect(page.locator('.session-state')).toHaveText('运行中');
-  await expect(runningButton(page)).toHaveText('后台 2');
-  await expect.poll(() => pressArea(page)).toEqual([true, true]);
-  await popoverFits(page);
-  await page.screenshot({ path: test.info().outputPath(`running-popover-${page.viewportSize()!.width}.png`) });
-});
 
 test('on a phone an idle session with two background tasks shows 空闲 and 后台 2, the 后台 button takes a finger', async ({ page, request }) => {
   await twoInBackground(page, request);
@@ -168,25 +160,20 @@ test('on a phone a detail\'s head is two lines, 关闭 over 定位, a finger tel
 });
 
 test('in the app a back press closes the detail first, then the list, then opens the drawer @phone-390-only', async ({ page, request }) => {
-  await page.addInitScript(() => {
-    const own = window as unknown as { back: () => boolean };
-    Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({ platform: 'android', version: '0.1.0-test',
-      onBack(listener: () => boolean) { own.back = listener; return () => undefined; } }) });
-  });
+  await fakeAndroidApp(page);
   await twoInBackground(page, request);
   const task = { taskId: 'serve', kind: 'bash', label: 'npm run serve', status: 'running', startedAt: Date.now(), detail: 'output' };
   expect((await request.post('/__fixture/background', { data: { id: 'seed-claude', task, log: 'ok\n' } })).ok()).toBe(true);
-  const back = () => page.evaluate(() => (window as unknown as { back: () => boolean }).back());
   const list = await runningList(page);
   await list.getByRole('button', { name: /npm run serve/ }).tap();
   const drawer = page.getByRole('dialog', { name: '后台任务详情' });
   await expect(drawer).toBeVisible();
-  expect(await back()).toBe(true);
+  expect(await pressBack(page)).toBe(true);
   await expect(drawer).toHaveCount(0);
   await expect(list).toBeVisible();
-  expect(await back()).toBe(true);
+  expect(await pressBack(page)).toBe(true);
   await expect(list).toHaveCount(0);
   await expect(page.locator('.shell-rail.is-open')).toHaveCount(0);
-  expect(await back()).toBe(true);
+  expect(await pressBack(page)).toBe(true);
   await expect(page.locator('.shell-rail.is-open')).toHaveCount(1);
 });

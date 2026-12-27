@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { edgeRamp, fraction, imageBox, routeReply } from './image-zoom-fixture.ts';
+import { signIn } from './page-fixture.ts';
 
 const shots = process.env.PF_DIAGZOOM_SHOTS;
 /** The stage's padding (image-zoom.css): the frame the picture fits into. */
@@ -26,11 +27,7 @@ async function shoot(page: Page, name: string) {
 }
 
 async function openSession(page: Page) {
-  await page.goto('/');
-  await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: '主机设置' });
-  await settings.getByLabel('主机密钥').fill('fixture-secret');
-  await settings.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
   return page.getByRole('region', { name: '会话历史' });
 }

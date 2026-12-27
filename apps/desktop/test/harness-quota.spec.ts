@@ -2,7 +2,8 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { HarnessQuota } from '@polyforge/contract';
-import { at, expectFits, label, long, meter, now, ok, serveQuota, signIn } from './harness-quota-fixture.ts';
+import { at, expectFits, label, long, meter, now, ok, serveQuota } from './harness-quota-fixture.ts';
+import { signIn } from './page-fixture.ts';
 import { goToSettings, settingsDialog, settingsPage } from './settings-nav.ts';
 
 // 设置 › Harness › 安装与登录: what a signed-in account has used, under its line, and how often the host asks.

@@ -4,6 +4,7 @@
 // talked through and confirmed from its card.
 import { expect, test } from '@playwright/test';
 import { button, expectFinger, missed } from './finger-target.ts';
+import { signIn } from './page-fixture.ts';
 import { ask, at, broadcast, cardOf, catalogs, composer, conversation, expectCountCorners, headOf, longHistory, openPane, pane, queueCard, queueWorld, shot, stepCell, stepFlyout, tool, toQueue, toRunning, wokenRun, world, writes } from './run-world.ts';
 
 test.describe.configure({ timeout: 60_000 });
@@ -20,11 +21,7 @@ test('手机卡片排成网格：一样宽、不超过 180，不超出容器', a
       slug: 'polyforge#473', status: 'running', group: 'running', step: 'review', goal: '运行票' },
   ];
   await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { cards, failures: [] } }));
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   await expect(tool(page).locator('.shell-tool-attention-count')).toHaveCount(0);
   if (await tool(page).getAttribute('aria-expanded') !== 'true') await tool(page).click();
   const region = pane(page).getByRole('region', { name: '运行卡片' });
@@ -67,10 +64,7 @@ test('the attention count sits at the top right of the 运行态 button, the run
 
 test('the cards fill the screen; a project tab filters them', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { butler: true, settings: { cells: [], harnessCatalogs: catalogs } } })).ok()).toBe(true);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText('3');
   await tool(page).click();
   const { width, height } = page.viewportSize()!;

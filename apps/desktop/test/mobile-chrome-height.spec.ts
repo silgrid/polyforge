@@ -7,8 +7,10 @@
 // (side-panel.spec.ts, desktop-chrome.spec.ts). A session tab is at most 140 px there (session-tabs.ts).
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { fakeAndroidApp } from './fake-bridges.ts';
 import { button, expectFinger } from './finger-target.ts';
 import { rangePreferences } from '@polyforge/ui/kit/state';
+import { signIn } from './page-fixture.ts';
 import { checkTabs, dragTab, longTitles, setScale, tabSessions } from './session-tabs.ts';
 
 /** The heights before (dev.27 at 390×844, touch), and 85% of each. */
@@ -42,12 +44,8 @@ async function controlsInside(bar: Locator, controls: Locator, height?: number) 
   }
 }
 
-async function signIn(page: Page) {
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+async function signInByTouch(page: Page) {
+  await signIn(page);
   expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
 }
 
@@ -66,7 +64,7 @@ test.beforeEach(async ({ page, request }) => {
 });
 
 test('the top bar and the session tab bar are 15% shorter, their controls inside them; the tools 36 px wide, no session name', async ({ page }) => {
-  await signIn(page);
+  await signInByTouch(page);
   await openSession(page);
   const topbar = page.locator('.shell-topbar');
   expect((await box(topbar)).height).toBe(shorter(before.topbar));
@@ -84,7 +82,7 @@ test('the top bar and the session tab bar are 15% shorter, their controls inside
 });
 
 test('every side panel tab header shrinks with the session tab bar @phone-390-only', async ({ page }) => {
-  await signIn(page);
+  await signInByTouch(page);
   await openSession(page);
   const tabbar = await box(page.locator('.pane-tabbar'));
   for (const [name, header] of [['运行态', '.jobs-pane > header'], ['团队消息', '.team-messages > header'], ['文件', '.shell-files-panel > header']] as const) {
@@ -98,7 +96,7 @@ test('every side panel tab header shrinks with the session tab bar @phone-390-on
 });
 
 test('the work page\'s 工单/任务 tabs are 32 px tall and pressed over 44 @phone-390-only', async ({ page }) => {
-  await signIn(page);
+  await signInByTouch(page);
   await navButton(page).click();
   await rail(page).getByRole('button', { name: '工单入口' }).click();
   const tabs = page.getByRole('navigation', { name: '工作分类' });
@@ -118,7 +116,7 @@ const footIcon = 40;
 const iconWidth = 44;
 const pages = ['工单入口', '记忆', '工作流', 'AIHub'];
 test('the drawer\'s rows: the pages in one row, sessions and workspaces 36 px, section titles 32 px, the foot 40 px', async ({ page }, info) => {
-  await signIn(page);
+  await signInByTouch(page);
   await navButton(page).click();
   const drawer = rail(page);
   await expect(drawer).toBeVisible();
@@ -209,7 +207,7 @@ test('the drawer\'s rows: the pages in one row, sessions and workspaces 36 px, s
 });
 
 test('the first session starts high: at most 160 px from the top of a 390 px phone @phone-390-only', async ({ page }) => {
-  await signIn(page);
+  await signInByTouch(page);
   await navButton(page).click();
   const first = rail(page).locator('.shell-session-row').first();
   await expect(first).toBeVisible();
@@ -220,7 +218,7 @@ test('the first session starts high: at most 160 px from the top of a 390 px pho
 test('the page links at the largest interface font stand in two rows, none cut, inside the drawer', async ({ page, request }, info) => {
   const largest = String(rangePreferences.uiFontSizeHighDpi.max) as `${number}`;
   expect((await request.post('/__fixture/reset', { data: { clientState: { uiFontSizeHighDpi: largest } } })).ok()).toBe(true);
-  await signIn(page);
+  await signInByTouch(page);
   await navButton(page).click();
   const drawer = rail(page);
   await expect(drawer).toBeVisible();
@@ -250,11 +248,10 @@ test('the page links at the largest interface font stand in two rows, none cut, 
 test('the phone apps keep their safe areas: the bar sits below the status bar at its shorter height @phone-390-only', async ({ page }) => {
   // The Android app pads its WebView itself (no inset); an installed web app leaves the status bar and the
   // home indicator to env(safe-area-inset-*): Chromium's override stands in for an iPhone with a Dynamic Island.
-  await page.addInitScript(() => Object.defineProperty(window, 'polyforgeClient', {
-    value: Object.freeze({ platform: 'android', version: '0.1.0-test', onBack() { return () => {}; } }) }));
+  await fakeAndroidApp(page);
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 59, bottom: 34, left: 0, right: 0 } });
-  await signIn(page);
+  await signInByTouch(page);
   await expect(page.locator('html')).toHaveAttribute('data-shell', 'android');
   expect(await page.locator('.app-shell').evaluate(element => getComputedStyle(element).paddingTop)).toBe('59px');
   const topbar = await box(page.locator('.shell-topbar'));
@@ -268,7 +265,7 @@ test('the phone apps keep their safe areas: the bar sits below the status bar at
 test('a session tab is at most 140 px wide on a phone and grows with the interface font, with no icon', async ({ page, request }, info) => {
   const titles = [...longTitles, '你好，查天气'];
   expect((await request.post('/__fixture/reset', { data: { clientState: { uiFontSizeHighDpi: '12' }, sessions: tabSessions(titles) } })).ok()).toBe(true);
-  await signIn(page);
+  await signInByTouch(page);
   for (const title of titles) {
     await navButton(page).click();
     await rail(page).getByTitle(title, { exact: true }).click();
@@ -286,7 +283,7 @@ test('a session tab is at most 140 px wide on a phone and grows with the interfa
 test('a tab held for half a second is dragged, a swipe still scrolls the tab bar', async ({ page, request }) => {
   const titles = [1, 2, 3, 4, 5].map(n => `第 ${n} 个会话的标题写得长一些`);
   expect((await request.post('/__fixture/reset', { data: { sessions: tabSessions(titles) } })).ok()).toBe(true);
-  await signIn(page);
+  await signInByTouch(page);
   for (const title of titles) {
     await navButton(page).click();
     await rail(page).getByTitle(title, { exact: true }).click();
@@ -333,7 +330,7 @@ test('a tab held for half a second is dragged, a swipe still scrolls the tab bar
 // The row under the message box (添加附件, model, Effort, 权限, the context use) 32 px instead of 39: its chips 30 px
 // tall, each still at least 44 px wide.
 test('the row under the message box is 32 px, its chips 30 px tall and a finger wide', async ({ page }) => {
-  await signIn(page);
+  await signInByTouch(page);
   await openSession(page);
   const bar = page.locator('.session-composer-bar');
   await expect(bar).toBeVisible();

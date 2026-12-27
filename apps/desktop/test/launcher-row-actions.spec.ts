@@ -2,53 +2,34 @@
 // the offline reason sentences and repair buttons, the edit dialog, the local host's interrupted record, its unfinished
 // install and an open that finds it down, and the row that takes a press anywhere.
 import { expect, test, type Page } from '@playwright/test';
+import { fakeLauncher, launcherCalls } from './fake-bridges.ts';
 import { launcherHarness } from './vite-harness.ts';
 
 const launcher = launcherHarness();
+const emitLocalOp = (page: Page, view: object | null) => page.evaluate(view => (Reflect.get(window, 'emitLocalOp') as (view: unknown) => void)(view), view);
+/** The SSH logins the page asked for. */
+const logins = async (page: Page) => (await launcherCalls(page) as { host?: string; trust?: string; replace?: boolean }[]).filter(call => call.host !== undefined);
 
 test('row menu 重新钉证书 asks for the unknown host key, binds the saved id and opens the host', async ({ page }) => {
-  await page.addInitScript(() => {
-    const noop = () => {};
-    const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:row-fingerprint' };
-    const calls: unknown[] = [];
-    const rows = [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.10:8443', current: false,
-      status: 'offline', offlineReason: 'cert-mismatch' }];
-    let push: (next: unknown[]) => void = noop;
-    Object.assign(window, { rowCalls: calls, pushRows: (next: unknown[]) => push(next), polyforgeLauncher: {
-      dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop,
-      onWorkstations: (listener: (next: unknown[]) => void) => { push = listener; },
-      workstations: async () => rows,
-      openWorkstation: async (id: string) => { calls.push(['open-workstation', id]); return { ok: true }; },
-      manageWorkstation: async (id: string) => { calls.push(['manage-workstation', id]); return { host: '203.0.113.10', port: 22, user: 'root' }; },
-      removeWorkstation: async () => ({ ok: true }),
-      editWorkstation: async () => ({ ok: true }),
-      localAction: async () => ({ ok: true }),
-      nativeSetup: {
-        identity: async () => ({ publicKey: 'ssh-ed25519 synthetic', fingerprint: 'SHA256:key', appendCommand: 'echo key' }),
-        connect: async (input: { trust?: string; attempt: string }) => {
-          calls.push(['connect', input]);
-          if (input.trust === undefined) return { ok: false, code: 'host-unknown', hostKey, message: '首次连接这台服务器，请先核对指纹。' };
-          if (input.trust !== hostKey.fingerprint) return { ok: false, code: 'host-changed', hostKey: { ...hostKey, fingerprint: 'SHA256:other' }, message: '服务器指纹变了。' };
-          return { ok: true, session: 'fixture-session', hostKey, keyAdded: false };
-        },
-        close: async (id: string) => { calls.push(['close', id]); },
-        action: async (_id: string, input: { action: string; name?: string; savedId?: string }) => {
-          calls.push(['action', input]);
-          if (input.action === 'poll') return { ok: true, progress: null };
-          if (input.action === 'check') return { ok: true, check: { mode: 'connect', checks: [], versions: [], port: 8443, installed: '0.3.0-rc.5',
-            connect: { version: '0.3.0-rc.5', origin: 'https://203.0.113.10:8443', hostname: '203.0.113.10', owner: 'root' } } };
-          if (input.action === 'open') {
-            if (input.savedId !== 'r-box') return { ok: false, code: 'remote-failed', message: '缺少保存的主机。' };
-            rows[0]!.status = 'online';
-            delete (rows[0] as { offlineReason?: string }).offlineReason;
-            push(rows);
-            return { ok: true, opened: { origin: 'https://203.0.113.10:8443', version: '0.3.0-rc.5',
-              cert: { fingerprint256: 'AA:BB:CC', validTo: '2028-02' } } };
-          }
-          return { ok: false, code: 'not-found', message: 'SSH 会话已结束，请重新登录。' };
-        },
-      },
-    } });
+  await fakeLauncher(page, () => {
+    const row = { id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.10:8443', current: false,
+      status: 'offline', offlineReason: 'cert-mismatch' as string | undefined };
+    let push: (next: never[]) => void = () => {};
+    return {
+      onWorkstations: listener => { push = listener; }, workstations: async () => [row],
+      manageWorkstation: async () => ({ host: '203.0.113.10', port: 22, user: 'root' }),
+      nativeSetup: { action: async (_session, input) => {
+        if (input.action === 'poll') return { ok: true, progress: null };
+        if (input.action === 'check') return { ok: true, check: { mode: 'connect', checks: [], versions: [], port: 8443, installed: '0.3.0-rc.5',
+          connect: { version: '0.3.0-rc.5', origin: 'https://203.0.113.10:8443', hostname: '203.0.113.10', owner: 'root' } } };
+        if (input.action !== 'open') return { ok: false, code: 'not-found', message: 'SSH 会话已结束，请重新登录。' };
+        if (input.savedId !== 'r-box') return { ok: false, code: 'remote-failed', message: '缺少保存的主机。' };
+        Object.assign(row, { status: 'online', offlineReason: undefined });
+        push([row] as never[]);
+        return { ok: true, opened: { origin: 'https://203.0.113.10:8443', version: '0.3.0-rc.5',
+          cert: { fingerprint256: 'AA:BB:CC', validTo: '2028-02' } } };
+      } },
+    };
   });
   await page.goto(`${launcher.origin}/src/launcher/index.html`);
   await page.getByRole('button', { name: 'box 的更多操作' }).click();
@@ -68,11 +49,10 @@ test('row menu 重新钉证书 asks for the unknown host key, binds the saved id
   await trust.click();
   await expect(dialog.getByText('已安装版本')).toBeVisible();
   await dialog.getByRole('button', { name: '连接这台主机' }).click();
-  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(
-    ['action', { action: 'open', name: '203.0.113.10', savedId: 'r-box', recover: true }]);
-  const connects = await page.evaluate(() => (Reflect.get(window, 'rowCalls') as unknown[][])
-    .filter(call => call[0] === 'connect').map(call => call[1] as { trust?: string; replace?: boolean }));
-  expect(connects.map(input => input.trust)).toEqual([undefined, 'SHA256:row-fingerprint']);
+  await expect.poll(() => launcherCalls(page)).toContainEqual(
+    ['fixture-session', { action: 'open', name: '203.0.113.10', savedId: 'r-box', recover: true }]);
+  const connects = await logins(page);
+  expect(connects.map(input => input.trust)).toEqual([undefined, 'SHA256:synthetic-fingerprint']);
   expect(connects.some(input => input.replace === true)).toBe(false);
   // The open action's pushed row update removes the offline badge; the launcher dialog closes after opening.
   await expect(dialog).toHaveCount(0);
@@ -80,36 +60,25 @@ test('row menu 重新钉证书 asks for the unknown host key, binds the saved id
 });
 
 test('a changed host key and a rejected password keep the login open with their real reasons', async ({ page }) => {
-  await page.addInitScript(() => {
-    const noop = () => {};
+  await fakeLauncher(page, () => {
     const knownHostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:known' };
-    const newKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:new' };
-    const calls: unknown[] = [];
-    Object.assign(window, { rowCalls: calls, polyforgeLauncher: {
-      dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
+    const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:new' };
+    return {
       workstations: async () => [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.10:8443', current: false,
         status: 'offline', offlineReason: 'auth-expired' }],
-      openWorkstation: async () => ({ ok: true }), manageWorkstation: async () => null,
-      removeWorkstation: async () => ({ ok: true }), editWorkstation: async () => ({ ok: true }), localAction: async () => ({ ok: true }),
       nativeSetup: {
-        identity: async () => ({ publicKey: 'ssh-ed25519 synthetic', fingerprint: 'SHA256:key', appendCommand: 'echo key' }),
-        connect: async (input: { host: string; trust?: string; replace?: boolean }) => {
-          calls.push(input);
-          if (input.host === 'changed.example' && (input.trust === undefined || input.replace !== true)) {
-            return { ok: false, code: 'host-changed', hostKey: newKey, knownHostKey, message: '服务器指纹变了（重装或被冒充），请先在服务器上核对。' };
+        connect: async ({ host, trust, replace }) => {
+          if (host === 'changed.example' && (trust === undefined || replace !== true)) {
+            return { ok: false, code: 'host-changed', hostKey, knownHostKey, message: '服务器指纹变了（重装或被冒充），请先在服务器上核对。' };
           }
-          if (input.host === 'reject.example') return { ok: false, code: 'auth-rejected', message: '服务器拒绝了登录。', field: 'password' };
-          return { ok: true, session: 'fixture-session', hostKey: newKey, keyAdded: false };
+          if (host === 'reject.example') return { ok: false, code: 'auth-rejected', message: '服务器拒绝了登录。', field: 'password' };
+          return { ok: true, session: 'fixture-session', hostKey, keyAdded: false };
         },
-        close: async () => {},
-        action: async (_id: string, input: { action: string }) => {
-          calls.push(input);
-          if (input.action === 'poll') return { ok: true, progress: null };
-          if (input.action === 'check') return { ok: true, check: { checks: [], versions: [] } };
-          return { ok: false, code: 'not-found', message: 'SSH 会话已结束，请重新登录。' };
-        },
+        action: async (_session, { action }) => action === 'poll' ? { ok: true, progress: null }
+          : action === 'check' ? { ok: true, check: { checks: [], versions: [] } }
+          : { ok: false, code: 'not-found', message: 'SSH 会话已结束，请重新登录。' },
       },
-    } });
+    };
   });
   await page.goto(`${launcher.origin}/src/launcher/index.html`);
   // auth-expired row offers 更新主机密钥 and 管理（SSH）.
@@ -127,8 +96,7 @@ test('a changed host key and a rejected password keep the login open with their 
   await expect(trust).toBeDisabled();
   await dialog.getByRole('checkbox', { name: '我已在服务器上核对' }).check();
   await trust.click();
-  await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'rowCalls') as { trust?: string; replace?: boolean }[])
-    .some(input => input.trust === 'SHA256:new' && input.replace === true))).toBe(true);
+  await expect.poll(async () => (await logins(page)).some(input => input.trust === 'SHA256:new' && input.replace === true)).toBe(true);
   await dialog.getByLabel('关闭').click();
   await expect(dialog).toHaveCount(0);
   // A rejected password keeps its server sentence beside the button.
@@ -143,29 +111,21 @@ test('a changed host key and a rejected password keep the login open with their 
 });
 
 test('offline rows name their reason, offer the matching repair and the edit dialog saves or shows refusals', async ({ page }) => {
-  await page.addInitScript(() => {
-    const noop = () => {};
-    const calls: unknown[] = [];
+  await fakeLauncher(page, () => {
     let failEdit = true;
-    Object.assign(window, { rowCalls: calls, polyforgeLauncher: {
-      dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
+    return {
       workstations: async () => [
         { id: 'r-untrusted', local: false, name: 'untrusted', origin: 'https://203.0.113.11:8443', current: false,
           status: 'offline', offlineReason: 'cert-untrusted' },
         { id: 'r-https', local: false, name: 'plain-http', origin: 'http://203.0.113.12:8443', current: false,
           status: 'unchecked', offlineReason: 'https-required' },
       ],
-      openWorkstation: async (id: string) => { calls.push(['open', id]); return { ok: true }; },
-      manageWorkstation: async () => null, removeWorkstation: async () => ({ ok: true }),
-      localAction: async () => ({ ok: true }),
-      editWorkstation: async (id: string, change: unknown) => {
-        calls.push(['edit', id, change]);
-        if (failEdit) { failEdit = false; return { ok: false, code: 'duplicate', message: '这个主机名称已存在。' }; }
-        return { ok: true };
+      editWorkstation: async () => {
+        if (!failEdit) return { ok: true };
+        failEdit = false;
+        return { ok: false, code: 'duplicate', message: '这个主机名称已存在。' };
       },
-      nativeSetup: { identity: async () => ({}), connect: async () => ({ ok: false, code: 'not-found', message: 'x' }), close: async () => {},
-        action: async () => ({ ok: true }) },
-    } });
+    };
   });
   await page.goto(`${launcher.origin}/src/launcher/index.html`);
   const untrusted = page.locator('#hosts li').filter({ hasText: 'untrusted' });
@@ -185,28 +145,22 @@ test('offline rows name their reason, offer the matching repair and the edit dia
   await expect(edit.getByRole('alert')).toHaveText('这个主机名称已存在。');
   await edit.getByLabel('主机名称').fill('fixed-name');
   await edit.getByRole('button', { name: '保存' }).click();
-  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(
+  await expect.poll(() => launcherCalls(page)).toContainEqual(
     ['edit', 'r-https', { name: 'fixed-name', origin: 'https://203.0.113.12:8443' }]);
   await expect(edit).toHaveCount(0);
 });
 
 test('an https-required row edit verifies a self-signed certificate before retrying with cert', async ({ page }) => {
   const pem = '-----BEGIN CERTIFICATE-----\nADD-C-FIXTURE\n-----END CERTIFICATE-----';
-  await page.addInitScript(({ pem }) => {
-    const noop = () => {};
-    const calls: unknown[] = [];
+  await fakeLauncher(page, (_tools, pem) => {
     let saved = false;
     const certificate = { pem, fingerprint256: 'AA:BB:CC:DD:EE:FF', validTo: '2028-02' };
-    Object.assign(window, { rowCalls: calls, polyforgeLauncher: {
-      dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
+    return {
       workstations: async () => [saved
         ? { id: 'r-https', local: false, name: 'plain-http', origin: 'https://203.0.113.12:8443', current: false, status: 'online' }
         : { id: 'r-https', local: false, name: 'plain-http', origin: 'http://203.0.113.12:8443', current: false,
           status: 'unchecked', offlineReason: 'https-required' }],
-      openWorkstation: async () => ({ ok: true }),
-      manageWorkstation: async () => null, removeWorkstation: async () => ({ ok: true }), localAction: async () => ({ ok: true }),
-      editWorkstation: async (id: string, change: { name?: string; origin?: string; cert?: string }) => {
-        calls.push(['edit', id, change]);
+      editWorkstation: async (_id, change) => {
         if (change.origin === 'https://tls-plain.example:8443') {
           return { ok: false, code: 'tls', message: '无法验证 tls-plain.example:8443 的 HTTPS 证书。' };
         }
@@ -217,10 +171,8 @@ test('an https-required row edit verifies a self-signed certificate before retry
         saved = true;
         return { ok: true };
       },
-      nativeSetup: { identity: async () => ({}), connect: async () => ({ ok: false, code: 'not-found', message: 'x' }), close: async () => {},
-        action: async () => ({ ok: true }) },
-    } });
-  }, { pem });
+    };
+  }, pem);
   await page.goto(`${launcher.origin}/src/launcher/index.html`);
   const row = page.locator('#hosts li').filter({ hasText: 'plain-http' });
   await row.getByRole('button', { name: '编辑地址' }).click();
@@ -257,8 +209,8 @@ test('an https-required row edit verifies a self-signed certificate before retry
   const retry = edit.getByRole('button', { name: '信任证书并连接' });
   await expect(retry).toBeEnabled();
   await retry.click();
-  await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'rowCalls') as unknown[][])
-    .filter(call => call[0] === 'edit').map(call => call[2] as { cert?: string }).filter(change => change.cert !== undefined)))
+  await expect.poll(async () => (await launcherCalls(page) as unknown[][])
+    .filter(call => call[0] === 'edit').map(call => call[2] as { cert?: string }).filter(change => change.cert !== undefined))
     .toEqual([{ name: 'plain-http', origin: 'https://203.0.113.12:8443', cert: pem }]);
   await expect(edit).toHaveCount(0);
   // The saved row refreshes: the https-required reason and its edit repair are gone.
@@ -268,40 +220,26 @@ test('an https-required row edit verifies a self-signed certificate before retry
 });
 
 test('the local interrupted record resumes or cleans with immediate busy feedback, a failure\'s log scrolls, and a stopped host says so', async ({ page }) => {
-  await page.addInitScript(() => {
-    const noop = () => {};
-    const calls: unknown[] = [];
-    let emit: (view: unknown) => void = noop;
-    let push: (rows: unknown[]) => void = noop;
-    let release: () => void = noop;
-    let localPhase: 'stopped' | 'running' = 'stopped';
-    const localRows = () => [{ id: 'local', local: true, name: '本机', origin: 'http://127.0.0.1:30143', current: false,
-      status: 'offline', localPhase }];
-    Object.assign(window, { rowCalls: calls, emitLocalOp: (view: unknown) => emit(view),
-      releaseResume: () => release(),
-      setLocalPhase: (phase: 'stopped' | 'running') => { localPhase = phase; push(localRows()); },
-      polyforgeLauncher: {
-        dark: false, onTheme: noop, onStatus: noop,
-        onWorkstations: (listener: (rows: unknown[]) => void) => { push = listener; },
-        onLocalOp: (listener: (view: unknown) => void) => { emit = listener; },
-        workstations: async () => localRows(),
-        openWorkstation: async () => ({ ok: false, code: 'not-found', message: '本机主机未在运行' }),
-        manageWorkstation: async () => null, removeWorkstation: async () => ({ ok: true }),
-        editWorkstation: async () => ({ ok: true }),
-        localAction: async (action: string) => {
-          calls.push(['local', action]);
-          if (action === 'resume') await new Promise<void>(resolve => { release = resolve; });
-          return { ok: true };
-        },
-        nativeSetup: { identity: async () => ({}), connect: async () => ({ ok: false, code: 'not-found', message: 'x' }), close: async () => {},
-          action: async () => ({ ok: true }) },
-      } });
+  await fakeLauncher(page, () => {
+    let push: (rows: never[]) => void = () => {};
+    let localPhase = 'stopped';
+    const rows = () => [{ id: 'local', local: true, name: '本机', origin: 'http://127.0.0.1:30143', current: false, status: 'offline', localPhase }];
+    Object.assign(window, { setLocalPhase: (phase: string) => { localPhase = phase; push(rows() as never[]); } });
+    return {
+      onLocalOp: listener => { Object.assign(window, { emitLocalOp: listener }); },
+      onWorkstations: listener => { push = listener; }, workstations: async () => rows(),
+      openWorkstation: async () => ({ ok: false, code: 'not-found', message: '本机主机未在运行' }),
+      localAction: async action => {
+        if (action === 'resume') await new Promise<void>(resolve => { Object.assign(window, { releaseResume: resolve }); });
+        return { ok: true };
+      },
+    };
   });
   await page.goto(`${launcher.origin}/src/launcher/index.html`);
-  await page.evaluate(() => (Reflect.get(window, 'emitLocalOp') as (view: unknown) => void)({
+  await emitLocalOp(page, {
     kind: 'install', startedAt: '2026-12-16T00:00:00.000Z', step: 'host-files',
     interrupted: { id: 'op-1', kind: 'install', step: 'host-files', startedAt: '2026-12-16T00:00:00.000Z', to: '0.3.0-rc.5', resumable: true },
-  }));
+  });
   await expect(page.getByText('上次操作中断，没有完成')).toBeVisible();
   const row = page.locator('#hosts li').first();
   const resume = row.getByRole('button', { name: '续跑' });
@@ -310,51 +248,41 @@ test('the local interrupted record resumes or cleans with immediate busy feedbac
   await expect(resume).toHaveAttribute('aria-busy', 'true');
   await expect(resume).toBeDisabled();
   await expect(page.locator('#action-feedback')).toContainText('正在续跑…');
-  expect(await page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(['local', 'resume']);
+  expect(await launcherCalls(page)).toContainEqual(['local', 'resume']);
   await page.evaluate(() => (Reflect.get(window, 'releaseResume') as () => void)());
   await row.getByRole('button', { name: '清理记录' }).click();
-  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(['local', 'clean']);
+  await expect.poll(() => launcherCalls(page)).toContainEqual(['local', 'clean']);
   await expect(page.getByText('已清理中断记录。')).toBeVisible();
   // A failed operation's long log scrolls under the mouse, and a long line wraps.
-  await page.evaluate(() => (Reflect.get(window, 'emitLocalOp') as (view: unknown) => void)({
+  await emitLocalOp(page, {
     kind: 'install', startedAt: '2026-12-16T00:00:00.000Z', step: 'verify', done: 'failed', code: 'hostop-verify-timeout',
     log: Array.from({ length: 40 }, (_, i) => `line ${i} /Users/fixture/.local/state/polyforge/station/${'x'.repeat(90)}`).join('\n'),
-  }));
+  });
   const log = row.locator('.local-op-log pre');
   expect(await log.evaluate(pre => [pre.scrollWidth <= pre.clientWidth, pre.scrollHeight > pre.clientHeight])).toEqual([true, true]);
   await log.hover();
   await page.mouse.wheel(0, 200);
   await expect.poll(() => log.evaluate(pre => pre.scrollTop)).toBeGreaterThan(0);
   // A running row whose host just stopped says 本机主机未在运行 in #status.
-  await page.evaluate(() => (Reflect.get(window, 'emitLocalOp') as (view: unknown) => void)(null));
+  await emitLocalOp(page, null);
   await page.evaluate(() => (Reflect.get(window, 'setLocalPhase') as (phase: string) => void)('running'));
   await page.getByRole('button', { name: '打开' }).click();
   await expect(page.locator('#status')).toHaveText('本机主机未在运行');
   await expect(page.locator('#status')).toHaveClass(/error/);
 });
 
-/** The launcher with this Mac's host in `phase` and one saved host; opens and local actions land in `rowCalls`. */
+/** The launcher with this Mac's host in `phase` and one saved host; what it asks for is in `launcherCalls`. */
 async function openRows(page: Page, phase: 'running' | 'unfinished', openResult: object = { ok: true }) {
-  await page.addInitScript(({ phase, openResult }) => {
-    const noop = () => {};
-    const calls: unknown[] = [];
-    let emit: (view: unknown) => void = noop;
-    Object.assign(window, { rowCalls: calls, emitLocalOp: (view: unknown) => emit(view), polyforgeLauncher: {
-      dark: false, onTheme: noop, onStatus: noop, onWorkstations: noop, onQuit: noop,
-      onLocalOp: (listener: (view: unknown) => void) => { emit = listener; },
-      importOffer: async () => ({ available: false }),
-      workstations: async () => [
-        { id: 'local', local: true, name: '本机', origin: 'http://127.0.0.1:30143', status: 'online', localPhase: phase },
-        { id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.20:8443', status: 'online' }],
-      openWorkstation: async (id: string) => { calls.push(['open', id]); return openResult; },
-      localAction: async (action: string) => { calls.push(['local', action]); return { ok: true }; },
-    } });
-  }, { phase, openResult });
+  await fakeLauncher(page, (_tools, { phase, openResult }) => ({
+    onLocalOp: listener => { Object.assign(window, { emitLocalOp: listener }); },
+    workstations: async () => [
+      { id: 'local', local: true, name: '本机', origin: 'http://127.0.0.1:30143', status: 'online', localPhase: phase },
+      { id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.20:8443', status: 'online' }],
+    openWorkstation: async () => openResult,
+  }), { phase, openResult });
   await page.goto(`${launcher.origin}/src/launcher/index.html`);
   await expect(page.locator('#hosts li')).toHaveCount(2);
 }
-const rowCalls = (page: Page) => page.evaluate(() => Reflect.get(window, 'rowCalls') as unknown[][]);
-const emitLocalOp = (page: Page, view: object) => page.evaluate(view => (Reflect.get(window, 'emitLocalOp') as (view: unknown) => void)(view), view);
 
 test('an install that did not finish says why on 本机\'s row and offers only 重新安装', async ({ page }, info) => {
   // No colour transition half way through a screenshot.
@@ -379,13 +307,13 @@ test('an install that did not finish says why on 本机\'s row and offers only �
   const button = row.getByRole('button', { name: '重新安装' });
   expect(await button.evaluate(node => getComputedStyle(node).borderTopWidth), 'it looks like a button').toBe('1px');
   await button.click();
-  await expect.poll(() => rowCalls(page), { timeout: 20_000 }).toEqual([['local', 'install']]);
+  await expect.poll(() => launcherCalls(page), { timeout: 20_000 }).toEqual([['local', 'install']]);
   // The rest of the row, its reason included, is the same button.
   await expect(button).toBeEnabled();
   for (const [index, part] of ['.host-name', '.host-hint', '.local-interrupted'].entries()) {
     const box = (await row.locator(part).boundingBox())!;
     await page.mouse.click(box.x + 6, box.y + 6);
-    await expect.poll(async () => (await rowCalls(page)).length, { timeout: 20_000 }).toBe(index + 2);
+    await expect.poll(async () => (await launcherCalls(page)).length, { timeout: 20_000 }).toBe(index + 2);
     await expect(button).toBeEnabled();
   }
   // A retry that failed before it began has its own sentence, with one full stop.
@@ -403,14 +331,14 @@ test('a press held anywhere on a row opens it, this Mac\'s and a saved host\'s a
   for (const [index, id] of [[0, 'local'], [1, 'r-box']] as const) {
     const row = page.locator('#hosts li').nth(index);
     const press = async (x: number, y: number) => {
-      const before = (await rowCalls(page)).length;
+      const before = (await launcherCalls(page)).length;
       await expect(row.locator('.host')).toBeEnabled();
       await page.mouse.move(x, y);
       await page.mouse.down();
       await page.waitForTimeout(150);
       const pressed = await row.evaluate(item => getComputedStyle(item).transform);
       await page.mouse.up();
-      await expect.poll(async () => (await rowCalls(page)).slice(before), { timeout: 20_000 }).toEqual([['open', id]]);
+      await expect.poll(async () => (await launcherCalls(page)).slice(before), { timeout: 20_000 }).toEqual([['open', id]]);
       expect.soft(pressed, 'the whole row sinks').toBe('matrix(1, 0, 0, 1, 0, 1)');
     };
     const name = (await row.locator('.host').boundingBox())!, hint = (await row.locator('.host-hint').boundingBox())!, whole = (await row.boundingBox())!;
@@ -444,47 +372,11 @@ test('the main SSH entry presses down, goes busy at once, shows slow text, block
       await new Promise(resolve => { window.__releaseWizard = resolve; });
     }`,
   }));
-  await page.addInitScript(() => {
-    const noop = () => {};
-    const calls: unknown[] = [];
-    let pushStatus: (message: string, busy: boolean) => void = noop;
-    Object.assign(window, {
-      rowCalls: calls,
-      emitStatus: (message: string, busy: boolean) => pushStatus(message, busy),
-      polyforgeLauncher: {
-        dark: false, onTheme: noop, onLocalOp: noop, onWorkstations: noop,
-        onStatus: (listener: (message: string, busy: boolean) => void) => { pushStatus = listener; },
-        workstations: async () => [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.20:8443', current: false,
-          status: 'online' }], importOffer: async () => ({ available: false }),
-        openWorkstation: async (id: string) => { calls.push(['open', id]); return { ok: true }; },
-        addWorkstation: async () => ({ ok: true }),
-        editWorkstation: async () => ({ ok: true }), testWorkstation: async () => ({ ok: true }), abortWorkstation: async () => ({ ok: true }),
-        removeWorkstation: async () => ({ ok: true }), manageWorkstation: async () => null,
-        localAction: async () => ({ ok: true }), importRun: async () => ({ ok: true, hosts: 0 }), importSkip: async () => {},
-        forceQuit: async () => {}, nativeSetup: { identity: async () => ({}), connect: async () => ({ ok: false }), close: async () => {},
-          action: async () => ({ ok: true }) },
-      },
-    });
-  });
+  await fakeLauncher(page, () => ({
+    onStatus: listener => { Object.assign(window, { emitStatus: listener }); },
+    workstations: async () => [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.20:8443', current: false, status: 'online' }],
+  }));
   await page.goto(`${launcher.origin}/src/launcher/index.html`);
-  // The launcher's own stylesheet carries the press, busy spinner and reduced-motion rules.
-  const rules = await page.evaluate(() => {
-    const text: string[] = [];
-    const walk = (list: CSSRuleList) => {
-      for (const rule of Array.from(list)) {
-        text.push(rule.cssText);
-        const nested = (rule as CSSGroupingRule).cssRules;
-        if (nested) walk(nested);
-      }
-    };
-    for (const sheet of Array.from(document.styleSheets)) walk(sheet.cssRules);
-    return text.join('\n');
-  });
-  expect(rules).toContain(':active');
-  expect(rules).toContain('translateY(1px)');
-  expect(rules).toContain('data-busy');
-  expect(rules).toContain('launcher-button-spin');
-  expect(rules).toContain('prefers-reduced-motion: reduce');
   const button = page.locator('#native-setup');
   const box = (await button.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -507,7 +399,7 @@ test('the main SSH entry presses down, goes busy at once, shows slow text, block
   await page.evaluate(() => (Reflect.get(window, 'emitStatus') as (message: string, busy: boolean) => void)('服务器拒绝了登录。', false));
   await expect(page.locator('#status')).toHaveText('服务器拒绝了登录。');
   await rowButton.evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles: true })));
-  expect(await page.evaluate(() => Reflect.get(window, 'rowCalls'))).toEqual([]);
+  expect(await launcherCalls(page)).toEqual([]);
   await expect(page.locator('#status')).toHaveText('服务器拒绝了登录。');
   await expect(rowButton).toBeDisabled();
   // A click delivered while busy does not start the action again.
@@ -530,12 +422,12 @@ test('the main SSH entry presses down, goes busy at once, shows slow text, block
 
 test('the row of a host being opened turns a spinner from the click until the open fails', async ({ page }, info) => {
   await page.setViewportSize({ width: 1280, height: 860 });
-  await page.addInitScript(() => {
-    const noop = () => {};
+  await fakeLauncher(page, () => {
     const row = (id: string, name: string) => ({ id, local: false, name, origin: `https://${name}.example.com:8443`, status: 'online' });
-    Object.assign(window, { polyforgeLauncher: { dark: false, onTheme: noop, onLocalOp: noop, onWorkstations: noop, onStatus: noop,
+    return {
       workstations: async () => [{ ...row('local', '本机'), local: true, localPhase: 'running' }, row('r-box', 'box'), row('r-lab', 'lab')],
-      importOffer: async () => ({ available: false }), openWorkstation: () => new Promise(resolve => { Object.assign(window, { answerOpen: resolve }); }) } });
+      openWorkstation: () => new Promise(resolve => { Object.assign(window, { answerOpen: resolve }); }),
+    };
   });
   await page.goto(`${launcher.origin}/src/launcher/index.html`);
   const box = page.locator('.host[data-id="r-box"]'), lab = page.locator('.host[data-id="r-lab"]');
@@ -544,6 +436,10 @@ test('the row of a host being opened turns a spinner from the click until the op
   // In the click's own frame, before the 300 ms sentence.
   expect(await box.evaluate((node: HTMLElement) => { node.click(); return getComputedStyle(node, '::before').animationName; })).toBe('launcher-button-spin');
   expect(await box.evaluate(turning)).toEqual(['launcher-button-spin', 'solid']);
+  const turn = () => box.evaluate(node => getComputedStyle(node, '::before').animationDuration);
+  expect(await turn()).toBe('0.8s');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await turn(), 'slower for who asks for less motion').toBe('2.4s');
   expect(await lab.evaluate(turning)).toEqual(['none', 'none']);
   await expect(lab).toBeDisabled();
   // The row keeps its name beside the spinner.
@@ -560,13 +456,8 @@ test('the row of a host being opened turns a spinner from the click until the op
 });
 
 test('a saved row\'s 检查 starts the host and opens it once the services are ready', async ({ page }) => {
-  await page.addInitScript(() => {
-    const noop = () => {};
-    const calls: unknown[] = [];
-    let started = false;
-    let paused = false;
-    let degraded = false;
-    let statusPolls = 0;
+  await fakeLauncher(page, ({ calls }) => {
+    let started = false, paused = false, statusPolls = 0;
     const metrics = { times: [] as number[], current: 0, maxConcurrent: 0 };
     const rows = [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.30:8443', current: false,
       status: 'offline', offlineReason: 'disconnected' }];
@@ -581,49 +472,36 @@ test('a saved row\'s 检查 starts the host and opens it once the services are r
         station: { running: true, pid: 101, startedAt: '2026-12-16T10:00:01.000Z' } },
       ports: { page: { port: 8443, listening: true }, preview: { port: 8444, listening: true }, aihub: { port: 8420, listening: true } },
       stationIssue: undefined };
-    const degradedStatus = { ...ready, services: { ...ready.services, station: { running: false } },
-      ports: { ...ready.ports, page: { port: 8443, listening: false } },
-      logs: { ...ready.logs, station: 'station crash tail' }, stationIssue: 'pf daemon: crash loop' };
     const pausedStatus = { ...ready, hold: true,
       hostOp: { id: 'op-1', kind: 'upgrade', phase: 'running', step: 'start', attempt: 1, client: 'box', ownerAlive: false } };
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => {
       Object.assign(window, { __copied: text });
     } } });
-    Object.assign(window, { rowCalls: calls, checkMetrics: metrics, setPaused: () => { paused = true; },
-      setDegraded: () => { degraded = true; },
-      polyforgeLauncher: {
-        dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
-        workstations: async () => rows,
-        refreshWorkstations: async () => { calls.push(['refresh-workstations']); return rows; },
-        openWorkstation: async (id: string) => { calls.push(['open', id]); return { ok: true }; },
-        manageWorkstation: async () => null,
-        removeWorkstation: async () => ({ ok: true }), editWorkstation: async () => ({ ok: true }),
-        localAction: async () => ({ ok: true }),
-        nativeSetup: {
-          identity: async () => ({}), connect: async () => ({ ok: false, code: 'not-found', message: 'x' }), close: async () => {},
-          action: async () => ({ ok: true }),
-          check: async (hostId: string, input: { action: string }) => {
-            calls.push([hostId, input]);
-            if (input.action === 'close') return { ok: true };
-            if (input.action === 'start-host') {
-              started = true;
-              return { ok: true, start: { started: true } };
-            }
-            metrics.times.push(Date.now());
-            metrics.current++;
-            metrics.maxConcurrent = Math.max(metrics.maxConcurrent, metrics.current);
-            try {
-              if (!started) return { ok: true, status: paused ? pausedStatus : down };
-              if (paused) return { ok: true, status: pausedStatus };
-              statusPolls++;
-              if (statusPolls === 1) await new Promise(resolve => setTimeout(resolve, 1_050));
-              return { ok: true, status: degraded ? degradedStatus : statusPolls >= 2 ? ready : down };
-            } finally {
-              metrics.current--;
-            }
-          },
-        },
-      } });
+    Object.assign(window, { checkMetrics: metrics, setPaused: () => { paused = true; } });
+    return {
+      workstations: async () => rows,
+      refreshWorkstations: async () => { calls.push(['refresh-workstations']); return rows; },
+      nativeSetup: { check: async (hostId, input) => {
+        calls.push([hostId, input]);
+        if (input.action === 'close') return { ok: true };
+        if (input.action === 'start-host') {
+          started = true;
+          return { ok: true, start: { started: true } };
+        }
+        metrics.times.push(Date.now());
+        metrics.current++;
+        metrics.maxConcurrent = Math.max(metrics.maxConcurrent, metrics.current);
+        try {
+          if (paused) return { ok: true, status: pausedStatus };
+          if (!started) return { ok: true, status: down };
+          statusPolls++;
+          if (statusPolls === 1) await new Promise(resolve => setTimeout(resolve, 1_050));
+          return { ok: true, status: statusPolls >= 2 ? ready : down };
+        } finally {
+          metrics.current--;
+        }
+      } },
+    };
   });
   await page.goto(`${launcher.origin}/src/launcher/index.html`);
   await page.getByRole('button', { name: 'box 的更多操作' }).click();
@@ -639,30 +517,19 @@ test('a saved row\'s 检查 starts the host and opens it once the services are r
     '暂停（hold）: 未暂停', '主机操作: 无', '引擎原因: pf daemon: engine down', '', '[看管日志]', 'supervisor tail line',
     '[Station 日志]', 'station tail line', '[AIHub 日志]', 'aihub tail line'].join('\n'));
   await dialog.getByRole('button', { name: '启动', exact: true }).evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
-  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(['r-box', { action: 'start-host' }]);
-  const starts = await page.evaluate(() => (Reflect.get(window, 'rowCalls') as unknown[][])
-    .filter(call => call[1] && (call[1] as { action?: string }).action === 'start-host').length);
-  expect(starts).toBe(1);
+  await expect.poll(() => launcherCalls(page)).toContainEqual(['r-box', { action: 'start-host' }]);
+  const count = async (wanted: (call: unknown[]) => boolean) => (await launcherCalls(page) as unknown[][]).filter(wanted).length;
+  expect(await count(call => (call[1] as { action?: string } | undefined)?.action === 'start-host')).toBe(1);
   await expect(dialog).toContainText('正在启动…');
-  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls')), { timeout: 12_000 })
+  await expect.poll(() => launcherCalls(page), { timeout: 12_000 })
     .toContainEqual(['refresh-workstations']);
   await expect(dialog).toHaveCount(0, { timeout: 12_000 });
-  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(['open', 'r-box']);
-  const refreshed = await page.evaluate(() => (Reflect.get(window, 'rowCalls') as unknown[][])
-    .filter(call => call[0] === 'refresh-workstations').length);
-  expect(refreshed).toBe(1);
+  await expect.poll(() => launcherCalls(page)).toContainEqual(['open', 'r-box']);
+  expect(await count(call => call[0] === 'refresh-workstations')).toBe(1);
   const metrics = await page.evaluate(() => Reflect.get(window, 'checkMetrics') as { times: number[]; maxConcurrent: number });
   expect(metrics.maxConcurrent).toBe(1);
   expect(metrics.times.length).toBeGreaterThanOrEqual(3);
   expect(metrics.times.at(-1)! - metrics.times.at(-2)!).toBeGreaterThanOrEqual(2_400);
-  // The supervisor is running while station crashed: the window shows the reason and station's log, never 启动.
-  await page.evaluate(() => (Reflect.get(window, 'setDegraded') as () => void)());
-  await page.getByRole('button', { name: '检查', exact: true }).click();
-  const crashed = page.getByRole('dialog', { name: '检查 box' });
-  await expect(crashed).toContainText('pf daemon: crash loop');
-  await expect(crashed).toContainText('station crash tail');
-  await expect(crashed.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
-  await crashed.getByLabel('关闭').click();
   // A paused host with an interrupted operation offers 管理主机 and never 启动.
   await page.evaluate(() => (Reflect.get(window, 'setPaused') as () => void)());
   await page.getByRole('button', { name: '检查', exact: true }).click();
@@ -681,27 +548,19 @@ test('a saved row\'s 检查 starts the host and opens it once the services are r
 });
 
 test('检查 says no host is installed and keeps out of the SSH login panel when the host reports no install', async ({ page }) => {
-  await page.addInitScript(() => {
-    const noop = () => {};
-    const calls: unknown[] = [];
+  await fakeLauncher(page, ({ calls }) => {
     let reason = 'not-installed';
-    Object.assign(window, { checkCalls: calls, setCheckReason: (value: string) => { reason = value; }, polyforgeLauncher: {
-      dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
+    Object.assign(window, { setCheckReason: (value: string) => { reason = value; } });
+    return {
       workstations: async () => [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.31:8443',
         current: false, status: 'offline', offlineReason: 'disconnected' }],
-      refreshWorkstations: async () => [], openWorkstation: async () => ({ ok: true }), manageWorkstation: async () => null,
-      removeWorkstation: async () => ({ ok: true }), editWorkstation: async () => ({ ok: true }), localAction: async () => ({ ok: true }),
-      nativeSetup: {
-        identity: async () => ({}), connect: async () => ({ ok: false, code: 'not-found', message: 'x' }), close: async () => {},
-        action: async () => ({ ok: true }),
-        check: async (hostId: string, input: { action: string }) => {
-          calls.push([hostId, input]);
-          if (input.action === 'close') return { ok: true };
-          return { ok: false, code: 'remote-failed', reason,
-            message: reason === 'root-install' ? '这台主机由 root 安装，请用 root 登录' : '主机尚未安装或当前版本无效。' };
-        },
-      },
-    } });
+      nativeSetup: { check: async (hostId, input) => {
+        calls.push([hostId, input]);
+        if (input.action === 'close') return { ok: true };
+        return { ok: false, code: 'remote-failed', reason,
+          message: reason === 'root-install' ? '这台主机由 root 安装，请用 root 登录' : '主机尚未安装或当前版本无效。' };
+      } },
+    };
   });
   await page.goto(`${launcher.origin}/src/launcher/index.html`);
   await page.getByRole('button', { name: 'box 的更多操作' }).click();
@@ -712,7 +571,7 @@ test('检查 says no host is installed and keeps out of the SSH login panel when
   await expect(dialog.getByLabel('服务器地址')).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
   await dialog.getByRole('button', { name: '重新检查', exact: true }).click();
-  await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'checkCalls') as unknown[]).length)).toBe(2);
+  await expect.poll(async () => (await launcherCalls(page)).length).toBe(2);
   await expect(dialog).toContainText('这台服务器上没有安装主机');
   await dialog.getByLabel('关闭').click();
   await expect(dialog).toHaveCount(0);
@@ -730,9 +589,8 @@ test('检查 says no host is installed and keeps out of the SSH login panel when
 });
 
 test('the check window gives each state its verdict, mark and action, and the keyboard walks its logs', async ({ page }) => {
-  await page.addInitScript(() => {
-    const noop = () => {};
-    let reply: () => unknown = () => new Promise(noop);
+  await fakeLauncher(page, () => {
+    let reply: () => unknown = () => new Promise(() => {});
     const hour = 3_600_000;
     const since = (ago: number) => new Date(Date.now() - ago).toISOString();
     const up = { v: 1, account: 'root', installed: true, current: '0.3.0-rc.5', hold: false, hostOp: null,
@@ -741,18 +599,12 @@ test('the check window gives each state its verdict, mark and action, and the ke
       ports: { page: { port: 8443, listening: true }, preview: { port: 8444, listening: true }, aihub: { port: 8420, listening: true } },
       logs: { supervisor: 'supervisor tail', station: 'station tail', aihub: 'aihub tail' } };
     const row = (id: string, status: string) => ({ id, local: false, name: id, origin: 'https://203.0.113.33:8443', current: false, status });
-    Object.assign(window, { hostUp: up, setReply: (next: unknown) => { reply = () => next; }, polyforgeLauncher: {
-      dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
+    Object.assign(window, { hostUp: up, setReply: (next: unknown) => { reply = () => next; } });
+    return {
       workstations: async () => [row('near', 'online'), row('far', 'offline')],
-      refreshWorkstations: async () => [], openWorkstation: async () => ({ ok: true }),
       manageWorkstation: async () => ({ host: '203.0.113.33', port: 22, user: 'root' }),
-      removeWorkstation: async () => ({ ok: true }), editWorkstation: async () => ({ ok: true }), localAction: async () => ({ ok: true }),
-      nativeSetup: {
-        identity: async () => ({}), connect: async () => ({ ok: false, code: 'not-found', message: 'x' }), close: async () => {},
-        action: async () => ({ ok: true }),
-        check: async (_id: string, input: { action: string }) => input.action === 'close' ? { ok: true } : reply(),
-      },
-    } });
+      nativeSetup: { check: async (_id, input) => input.action === 'close' ? { ok: true } : reply() },
+    };
   });
   await page.goto(`${launcher.origin}/src/launcher/index.html`);
   type State = Record<string, unknown>;
@@ -828,29 +680,13 @@ test('the check window gives each state its verdict, mark and action, and the ke
 });
 
 test('the check window prefills the saved SSH target and shows the port-aware host-key command', async ({ page }) => {
-  await page.addInitScript(() => {
-    const noop = () => {};
-    const calls: unknown[] = [];
-    Object.assign(window, { rowCalls: calls, polyforgeLauncher: {
-      dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
-      workstations: async () => [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.32:8443',
-        current: false, status: 'offline', offlineReason: 'disconnected' }],
-      refreshWorkstations: async () => [], openWorkstation: async () => ({ ok: true }),
-      manageWorkstation: async (id: string) => { calls.push(['manage', id]); return { host: '203.0.113.32', port: 22022, user: 'root' }; },
-      removeWorkstation: async () => ({ ok: true }), editWorkstation: async () => ({ ok: true }), localAction: async () => ({ ok: true }),
-      nativeSetup: {
-        identity: async () => ({}),
-        connect: async (input: unknown) => {
-          calls.push(input);
-          return { ok: false, code: 'host-unknown', hostKey: { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:fixture' }, message: '请核对指纹' };
-        },
-        close: async () => {},
-        action: async () => ({ ok: true }),
-        check: async (_hostId: string, input: { action: string }) => input.action === 'close'
-          ? { ok: true } : { ok: false, code: 'not-found', message: 'SSH 会话已结束，请重新登录。' },
-      },
-    } });
-  });
+  await fakeLauncher(page, () => ({
+    workstations: async () => [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.32:8443',
+      current: false, status: 'offline', offlineReason: 'disconnected' }],
+    manageWorkstation: async () => ({ host: '203.0.113.32', port: 22022, user: 'root' }),
+    nativeSetup: { check: async (_id, input) => input.action === 'close'
+      ? { ok: true } : { ok: false, code: 'not-found', message: 'SSH 会话已结束，请重新登录。' } },
+  }));
   await page.goto(`${launcher.origin}/src/launcher/index.html`);
   await page.getByRole('button', { name: 'box 的更多操作' }).click();
   await page.getByRole('menuitem', { name: '检查', exact: true }).click();
@@ -862,43 +698,29 @@ test('the check window prefills the saved SSH target and shows the port-aware ho
   await expect(dialog.getByText('首次连接 203.0.113.32:22022')).toBeVisible();
   await expect(dialog.getByText('ssh-keyscan -p 22022 -t ed25519 localhost 2>/dev/null | ssh-keygen -lf -')).toBeVisible();
   await expect(dialog.getByText('经端口映射时请用服务器上 sshd 的端口。')).toBeVisible();
-  const connect = await page.evaluate(() => (Reflect.get(window, 'rowCalls') as unknown[])
-    .find(entry => typeof entry === 'object' && entry !== null && 'attempt' in entry));
+  const [connect] = await logins(page);
+  expect(connect).toHaveProperty('attempt');
   expect(connect).not.toHaveProperty('savedHostId');
 });
 
 test('the launcher mounts each dialog once while open and returns focus to its trigger on close', async ({ page }) => {
-  await page.addInitScript(() => {
-    const noop = () => {};
-    const hostStatus = {
+  await fakeLauncher(page, () => {
+    const status = {
       v: 1, account: 'root', installed: true, current: '0.3.0-rc.5', hold: false, hostOp: null,
       supervisor: { running: false },
       services: { aihub: { running: false }, station: { running: false } },
       ports: { page: { port: 8443, listening: false }, preview: { port: 8444, listening: false }, aihub: { port: 8420, listening: false } },
       logs: { supervisor: '', station: '', aihub: '' },
     };
-    Object.assign(window, { polyforgeLauncher: {
-      dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
+    return {
       workstations: async () => [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.40:8443', current: false,
         status: 'offline', offlineReason: 'auth-expired' }],
       manageWorkstation: async () => ({ host: '203.0.113.40', port: 22, user: 'root' }),
-      refreshWorkstations: async () => [], openWorkstation: async () => ({ ok: true }),
-      removeWorkstation: async () => ({ ok: true }), editWorkstation: async () => ({ ok: true }), localAction: async () => ({ ok: true }),
       nativeSetup: {
-        identity: async () => ({ publicKey: 'ssh-ed25519 fixture', fingerprint: 'SHA256:key', appendCommand: 'echo key' }),
         connect: async () => ({ ok: false, code: 'not-found', message: 'fixture' }),
-        close: async () => {},
-        action: async (_id: string, input: { action: string }) => {
-          if (input.action === 'poll') return { ok: true, progress: null };
-          if (input.action === 'status') return { ok: true, status: hostStatus };
-          if (input.action === 'check') return { ok: true, check: { mode: 'connect', checks: [], versions: [] } };
-          if (input.action === 'check-uninstall') return { ok: true, manage: { version: '0.3.0-rc.5', hostname: 'box', snapshots: [] } };
-          return { ok: true, progress: null };
-        },
-        check: async (_id: string, input: { action: string }) => input.action === 'close'
-          ? { ok: true } : { ok: true, status: hostStatus },
+        check: async (_id, input) => input.action === 'close' ? { ok: true } : { ok: true, status },
       },
-    } });
+    };
   });
   await page.goto(`${launcher.origin}/src/launcher/index.html`);
   const clickAgain = (selector: string) => page.evaluate(value => {

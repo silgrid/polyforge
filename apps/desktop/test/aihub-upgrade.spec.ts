@@ -6,6 +6,8 @@
 // outcome (no rollback button). The fake main process's job changes come from the test (__aihubJob).
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { fakeMacApp } from './fake-bridges.ts';
+import { signIn } from './page-fixture.ts';
 import { aihubRows, goToSettings, settingsDialog as settings, settingsTab, settingsTabs } from './settings-nav.ts';
 
 type Call = [string, ...unknown[]];
@@ -34,12 +36,10 @@ const aihubJob = (page: Page, change: Record<string, unknown> | null) =>
 async function fakeApp(page: Page, { hostTargets = {}, aihubTargets = {}, aihub = true }: {
   hostTargets?: Record<string, unknown>; aihubTargets?: Record<string, unknown>; aihub?: boolean;
 } = {}) {
-  await page.addInitScript(({ office, hostTargets, aihubTargets, aihub }) => {
-    const win = window as unknown as Record<string, unknown>;
+  await fakeMacApp(page, [office], (_app, { hostTargets, aihubTargets, aihub }) => {
     const calls: unknown[][] = [];
     const results: Record<string, unknown> = {};
-    win.__fakeCalls = calls;
-    win.__fakeResults = results;
+    Object.assign(window, { __fakeCalls: calls, __fakeResults: results });
     const record = (name: string, ...args: unknown[]) => { calls.push([name, ...args]); };
     const next = (name: string, fallback: unknown) => {
       const value = results[name];
@@ -50,10 +50,10 @@ async function fakeApp(page: Page, { hostTargets = {}, aihubTargets = {}, aihub 
     let job: Record<string, unknown> | null = null;
     const listeners = new Set<(aihub: string, job: unknown) => void>();
     const notify = () => { for (const listener of listeners) listener('https://hub.example.test', job); };
-    win.__aihubJob = (change: Record<string, unknown> | null) => {
+    Object.assign(window, { __aihubJob: (change: Record<string, unknown> | null) => {
       job = change && { ...job, ...change };
       notify();
-    };
+    } });
     const remoteInstall: Record<string, unknown> = {
       identity: async () => ({ publicKey: 'ssh-ed25519 AAAA polyforge-mac', fingerprint: 'SHA256:mac', appendCommand: 'echo key >> /root/.ssh/authorized_keys' }),
       targets: async () => { record('targets'); return hostTargets; },
@@ -81,24 +81,14 @@ async function fakeApp(page: Page, { hostTargets = {}, aihubTargets = {}, aihub 
         onAihubUpgrade: (listener: (aihub: string, job: unknown) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
       }),
     };
-    win.polyforgeClient = {
-      setThemeSource() {},
-      workstations: {
-        list: async () => [office], refresh: async () => [office], onChange: () => () => {}, generateKey: async () => 'k',
-        test: async () => ({ ok: true }), add: async () => ({ ok: true }), open: async () => ({ ok: true }), update: async () => ({ ok: true }),
-        remove: async () => ({ ok: true }), signInAgain: async () => ({ ok: true }),
-      },
-      remoteInstall,
-    };
-  }, { office, hostTargets, aihubTargets, aihub });
+    return { remoteInstall };
+  }, { hostTargets, aihubTargets, aihub });
 }
 
 /** Signs in with the AIHubs `cells` and opens 设置 › 连接 on the first. */
 async function openAihubs(page: Page, cells: { profile: string; server: string }[]) {
   expect((await page.request.post('/__fixture/reset', { data: { settings: settingsCells(cells), projects: { cells } } })).ok()).toBe(true);
-  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '连接');
   await settingsTab(page, '高级').click();

@@ -9,13 +9,14 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { fakeAndroidApp, pressBack } from './fake-bridges.ts';
 import { expectFinger } from './finger-target.ts';
 import { editableHost } from './file-edit-fixture.ts';
 import type { HostFile } from './file-edit-fixture.ts';
+import { signIn } from './page-fixture.ts';
 
 declare global {
   interface Window {
-    __pfBack?: () => boolean;
     __fileSaves: { url?: string; name: string; mime: string }[];
     __fileSaveAnswer: unknown;
   }
@@ -27,34 +28,19 @@ const row = (page: Page, name: string) => tree(page).getByRole('button', { name,
 const button = (page: Page, name: string) => explorer(page).getByRole('button', { name, exact: true });
 /** The file's ⋯ (a <summary>, which has no button role). */
 const more = (page: Page) => explorer(page).locator('summary[aria-label="更多操作"]');
-const back = (page: Page) => page.evaluate(() => window.__pfBack!());
 
 const plan = '# 计划\n\n- 第一步\n';
 const hostFiles = (): Record<string, HostFile> => ({ 'plan.md': { text: plan }, 'main.ts': { text: 'export const answer = 42;\n' } });
 
-/**
- * The Android app's bridge: platform, version and the back button (mobile-shell.spec.ts), with `saveFile` when `saves`:
- * it records each call and answers window.__fileSaveAnswer.
- */
-async function phoneApp(page: Page, saves: boolean) {
-  await page.addInitScript(saves => {
-    window.__fileSaves = [];
-    window.__fileSaveAnswer = { ok: true };
-    Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
-      platform: 'android', version: '0.3.0-test',
-      onBack(listener: () => boolean) {
-        window.__pfBack = listener;
-        return () => { if (window.__pfBack === listener) window.__pfBack = undefined; };
-      },
-      ...saves ? {
-        async saveFile(source: { url?: string }, name: string, mime: string) {
-          window.__fileSaves.push({ url: source.url, name, mime });
-          return window.__fileSaveAnswer;
-        },
-      } : {},
-    }) });
-  }, saves);
-}
+/** The Android app, with `saveFile` when `saves`: it records each call and answers window.__fileSaveAnswer. */
+const phoneApp = (page: Page, saves: boolean) => fakeAndroidApp(page, (_app, saves) => {
+  window.__fileSaves = [];
+  window.__fileSaveAnswer = { ok: true };
+  if (saves) return { async saveFile(source: { url?: string }, name: string, mime: string) {
+    window.__fileSaves.push({ url: source.url, name, mime });
+    return window.__fileSaveAnswer;
+  } };
+}, saves);
 
 /** The host's download route for the seeded Pi session: its 1-byte probe, then the whole file as an attachment. */
 async function routeDownloads(page: Page, files: Record<string, HostFile>) {
@@ -73,10 +59,7 @@ async function routeDownloads(page: Page, files: Record<string, HostFile>) {
 
 /** Signs in, opens the seeded Pi session and its files page. */
 async function openFiles(page: Page) {
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   // The session list is a drawer at a phone's width, a sidebar in a phone app turned sideways.
   const session = page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Pi 历史/ });
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
@@ -146,10 +129,10 @@ test('in the phone app the files page goes tree → file, reads the file only, a
   await expect(explorer(page).getByRole('heading', { name: 'plan.md', level: 2 })).toBeVisible();
 
   // Back: the file → the tree (its row marked), the tree → the panel closes.
-  expect(await back(page)).toBe(true);
+  expect(await pressBack(page)).toBe(true);
   await expect(tree(page)).toBeVisible();
   await expect(row(page, 'plan.md')).toHaveAttribute('aria-current', 'true');
-  expect(await back(page)).toBe(true);
+  expect(await pressBack(page)).toBe(true);
   await expect(explorer(page)).toBeHidden();
 });
 
@@ -184,7 +167,7 @@ test('in the phone app 「⋯ → 下载」 hands the app the host route, which 
   await expect(menu.getByRole('menuitem')).toHaveText(['显示源码', '下载', '插入到草稿', '复制路径']);
   for (const item of await menu.getByRole('menuitem').all()) expect((await box(item)).height).toBeGreaterThanOrEqual(44);
   await shot(page, 'mfiles-06-menu');
-  expect(await back(page)).toBe(true);
+  expect(await pressBack(page)).toBe(true);
   await expect(menu).toBeHidden();
   await expect(explorer(page).getByRole('heading', { name: 'plan.md', level: 2 })).toBeVisible();
 

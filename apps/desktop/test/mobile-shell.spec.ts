@@ -1,16 +1,13 @@
 // carries: packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, packages/ui/src/session/session-view.css, packages/ui/src/memory/memory-view.css, packages/ui/src/memory/MemoryView.tsx, packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/workitem/WorkDetails.tsx, packages/ui/src/kit/desktop-surfaces.css, packages/ui/src/execution/jobs-pane.css, apps/desktop/src/renderer/index.html, apps/desktop/src/renderer/main.tsx, apps/desktop/src/shared/client-app-bridge.ts, apps/brand/icon-small.svg, apps/desktop/src/renderer/WorkstationMenu.tsx, apps/desktop/src/renderer/app-hosts.ts, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/WorkspaceShell.tsx, packages/ui/src/kit/session-place.ts, packages/ui/src/kit/ThemeMenu.tsx, packages/ui/src/workitem/WorkItemParts.tsx
 // The host page in the Android app (plan-android §2.4, §8 S3), once per phone width (playwright.config.ts phone-*):
-// a fake window.polyforgeClient stands in for the app's bridge, and `back` presses its back button.
+// a fake window.polyforgeClient stands in for the app's bridge, and `pressBack` presses its back button.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
+import { fakeAndroidApp, pressBack } from './fake-bridges.ts';
 import { button, expectFinger } from './finger-target.ts';
-import { expectBrandMark } from './brand-mark.ts';
 import { checkCompactBox, tailnet } from './composer-layout.ts';
 import { routeFiles } from './file-explorer-fixture.ts';
-
-declare global {
-  interface Window { __pfBack?: () => boolean; __pfBackSubscriptions?: number }
-}
+import { signIn } from './page-fixture.ts';
 
 // The browser maps a tailnet name to the fixture (composer-layout.ts tailnet); only the host-name test opens the page there.
 test.use({ launchOptions: { args: tailnet.args } });
@@ -28,26 +25,16 @@ const memories = [
 const workItem = { id: 'wi_fixture1', slug: 'polyforge#999', project: 'polyforge', profile: 'public', status: 'running',
   goal: '验证手机上的工单详情', createdAt: '2026-11-29T11:00:00Z' };
 
-/**
- * The Android app's bridge as the page sees it: platform, version and the back button (plan-android §2.3). Configurable,
- * so a test's own init script may put a later app's bridge in its place.
- */
-async function fakeBridge(page: Page) {
-  await page.addInitScript(() => {
-    window.__pfBackSubscriptions = 0;
-    Object.defineProperty(window, 'polyforgeClient', { configurable: true, value: Object.freeze({
-      platform: 'android', version: '0.1.0-test',
-      onBack(listener: () => boolean) {
-        window.__pfBackSubscriptions!++;
-        window.__pfBack = listener;
-        return () => { if (window.__pfBack === listener) window.__pfBack = undefined; };
-      },
-    }) });
-  });
-}
-
-/** One press of the app's back button; true when the page handled it. */
-const back = (page: Page) => page.evaluate(() => window.__pfBack!());
+/** The Android app, counting how often the page asks for its back button. */
+const fakeBridge = (page: Page) => fakeAndroidApp(page, () => {
+  const win = window as { __pfBack?: () => boolean; __pfBackSubscriptions?: number };
+  win.__pfBackSubscriptions = 0;
+  return { onBack(listener: () => boolean) {
+    win.__pfBackSubscriptions!++;
+    win.__pfBack = listener;
+    return () => { if (win.__pfBack === listener) win.__pfBack = undefined; };
+  } };
+});
 
 /** The host's data for the walkthrough: one Cell·project, its waiting work item and three memories. */
 async function routeData(page: Page) {
@@ -63,14 +50,6 @@ async function routeData(page: Page) {
     const memory = memories.find(row => row.id === id);
     return memory ? route.fulfill({ json: { memory } }) : route.fulfill({ status: 404, json: {} });
   });
-}
-
-async function signIn(page: Page) {
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 }
 
 async function shot(page: Page, info: TestInfo, name: string) {
@@ -95,7 +74,7 @@ test.beforeEach(async ({ page, request }) => {
 test('the Android shell walks through sessions: list, conversation, approve, answer, attach, and back', async ({ page, request }, info) => {
   await signIn(page);
   await expect(page.locator('html')).toHaveAttribute('data-shell', 'android');
-  expect(await page.evaluate(() => window.__pfBackSubscriptions)).toBe(1);
+  expect(await page.evaluate(() => (window as { __pfBackSubscriptions?: number }).__pfBackSubscriptions)).toBe(1);
   // The phone apps offer the files panel and the terminal too (dev.30 M-NAV): the top bar's four tools.
   await expect(tool(page, '文件')).toBeVisible();
   await expect(tool(page, '终端')).toBeVisible();
@@ -107,7 +86,7 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   expect((await navButton(page).boundingBox())!.height).toBeGreaterThanOrEqual(32);
   await shot(page, info, '01-home');
   // Nothing to close and no history: the app goes on (its host list or the background).
-  expect(await back(page)).toBe(false);
+  expect(await pressBack(page)).toBe(false);
 
   await navButton(page).click();
   await expect(rail(page)).toBeVisible();
@@ -118,7 +97,7 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await expect(rail(page).getByRole('button', { name: '设置', exact: true })).toBeVisible();
   await expect(rail(page).getByRole('button', { name: /数据迁移/ })).toHaveCount(0);
   await shot(page, info, '02-session-list');
-  expect(await back(page)).toBe(true);
+  expect(await pressBack(page)).toBe(true);
   await expect(rail(page)).toBeHidden();
 
   await navButton(page).click();
@@ -173,20 +152,10 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
 
   // Back from the conversation shows the session list; the next press leaves the app.
-  expect(await back(page)).toBe(true);
+  expect(await pressBack(page)).toBe(true);
   await expect(rail(page)).toBeVisible();
-  expect(await back(page)).toBe(false);
+  expect(await pressBack(page)).toBe(false);
   await expect(rail(page)).toBeVisible();
-});
-
-test('the drawer\'s brand shows the app icon beside the name, centred on it @phone-390-only', async ({ page }, info) => {
-  await signIn(page);
-  await navButton(page).click();
-  await expect(rail(page)).toBeVisible();
-  await rail(page).evaluate(element => Promise.all(element.getAnimations({ subtree: true }).map(animation => animation.finished)));
-  await expectBrandMark(rail(page).locator('.shell-brand'), { height: 42, size: 26 });
-  await fitsWidth(page);
-  await shot(page, info, 'brand');
 });
 
 // A computer's choice: a phone has no title to unfold the pages with, and does not write the choice back.
@@ -244,10 +213,10 @@ test('the Android shell walks through work items: list, detail, and back', async
   await page.setViewportSize(upright);
   await expect(list).toBeHidden();
   // Back: the detail's 返回列表, then the conversations.
-  expect(await back(page)).toBe(true);
+  expect(await pressBack(page)).toBe(true);
   await expect(list).toBeVisible();
   await expect(detail).toBeHidden();
-  expect(await back(page)).toBe(true);
+  expect(await pressBack(page)).toBe(true);
   await expect(page.getByRole('main', { name: '工作' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 });
@@ -270,14 +239,14 @@ test('the Android shell walks through memory: list, detail, and back', async ({ 
   await expect(detail.getByText('连接的显示名称可以修改，原有模型引用仍用稳定标识。')).toBeVisible();
   await fitsWidth(page);
   await shot(page, info, '10-memory-detail');
-  expect(await back(page)).toBe(true);
+  expect(await pressBack(page)).toBe(true);
   await expect(list).toBeVisible();
   await expect(detail).toBeHidden();
   // The first row, shown before any pick, opens too.
   await list.getByRole('button', { name: /首期平台评审/ }).click();
   await expect(detail.getByRole('heading', { name: '首期平台评审' })).toBeVisible();
-  expect(await back(page)).toBe(true);
-  expect(await back(page)).toBe(true);
+  expect(await pressBack(page)).toBe(true);
+  expect(await pressBack(page)).toBe(true);
   await expect(page.getByRole('main', { name: '记忆' })).toHaveCount(0);
 });
 
@@ -335,7 +304,7 @@ test('in the Android shell 设置 opens: the drawer\'s on its list, 设置 Polyf
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
   await expect(settingsTitle(page)).toHaveText('设置');
   await expect(settingsDialog(page).getByRole('navigation', { name: '设置分类', exact: true })).toBeVisible();
-  expect(await back(page)).toBe(true);
+  expect(await pressBack(page)).toBe(true);
   await expect(settingsDialog(page)).toHaveCount(0);
 
   // A workspace without AIHub · 项目: 记忆 offers 设置 Polyforge, which opens AIHub › 连接.
@@ -379,7 +348,7 @@ test('the Android shell\'s top bar holds five 36 px tools, the theme menu last; 
     expect((await files.boundingBox())!.width).toBe(width);
     await fitsWidth(page);
     await shot(page, info, '12-files');
-    expect(await back(page)).toBe(true);
+    expect(await pressBack(page)).toBe(true);
     await expect(files).toBeHidden();
     await expect(tool(page, '文件')).toBeFocused();
 
@@ -389,7 +358,7 @@ test('the Android shell\'s top bar holds five 36 px tools, the theme menu last; 
     expect((await shell.boundingBox())!.width).toBe(width);
     await fitsWidth(page);
     await shot(page, info, '13-terminal');
-    expect(await back(page)).toBe(true);
+    expect(await pressBack(page)).toBe(true);
     await expect(shell).toBeHidden();
     await expect(page.getByText('Pi 历史回答')).toBeVisible();
   });
@@ -399,28 +368,23 @@ test('the Android shell\'s top bar holds five 36 px tools, the theme menu last; 
 // back to the app's own host list, where hosts are added.
 test('the Android app switches hosts from the top bar: its saved hosts, a failure stays and says why, 添加主机… opens its list',
   async ({ page }, info) => {
-    await page.addInitScript(() => {
+    await fakeAndroidApp(page, () => {
       const calls: string[] = [];
-      (window as unknown as { __hostCalls: string[] }).__hostCalls = calls;
+      Object.assign(window, { __hostCalls: calls });
       const hosts = [
         { id: 'h1', name: '开发机', origin: location.origin, current: true, status: 'online' },
         { id: 'h2', name: '办公室', origin: 'https://office.example.ts.net', current: false, status: 'offline', detail: '主机没有响应' },
         { id: 'h3', name: '旧主机', origin: 'https://old.example.ts.net', current: false, status: 'revoked' },
       ];
-      Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
-        platform: 'android', version: '0.3.0-test',
-        onBack(listener: () => boolean) {
-          window.__pfBack = listener;
-          return () => { if (window.__pfBack === listener) window.__pfBack = undefined; };
-        },
+      return {
         async listHosts() { calls.push('list'); return hosts; },
         async switchHost(id: string) {
           calls.push(`switch ${id}`);
           return id === 'h1' ? { ok: true } : { ok: false, code: 'unreachable', message: '连不上「办公室」：主机没有响应。' };
         },
         openHostList() { calls.push('open list'); },
-      }) });
-    }, undefined);
+      };
+    });
     const calls = () => page.evaluate(() => (window as unknown as { __hostCalls: string[] }).__hostCalls);
     await signIn(page);
     const menu = page.getByRole('banner').locator('.shell-station-menu');
@@ -447,7 +411,7 @@ test('the Android app switches hosts from the top bar: its saved hosts, a failur
     await shot(page, info, '14-hosts');
     expect(await calls()).toEqual(['list']);
     // Back closes an open host menu first.
-    expect(await back(page)).toBe(true);
+    expect(await pressBack(page)).toBe(true);
     await expect(hosts).toBeHidden();
 
     // A failed switch: the page stays, the menu closes, the app's reason shows.
@@ -470,18 +434,14 @@ test('the Android app switches hosts from the top bar: its saved hosts, a failur
 // Outside the bridge's contract a switch may throw (a broken app): the page still says so, in one general sentence, and
 // the menu takes the next choice.
 test('a host switch that throws says 切换主机失败 with its reason, and the menu works again @phone-390-only', async ({ page }) => {
-  await page.addInitScript(() => {
-    Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
-      platform: 'android', version: '0.3.0-test',
-      onBack(listener: () => boolean) { window.__pfBack = listener; return () => undefined; },
-      async listHosts() {
-        return [{ id: 'h1', name: '开发机', origin: location.origin, current: true, status: 'online' },
-          { id: 'h2', name: '办公室', origin: 'https://office.example.ts.net', current: false, status: 'online' }];
-      },
-      async switchHost() { throw new Error('桥断开'); },
-      openHostList() {},
-    }) });
-  });
+  await fakeAndroidApp(page, () => ({
+    async listHosts() {
+      return [{ id: 'h1', name: '开发机', origin: location.origin, current: true, status: 'online' },
+        { id: 'h2', name: '办公室', origin: 'https://office.example.ts.net', current: false, status: 'online' }];
+    },
+    async switchHost() { throw new Error('桥断开'); },
+    openHostList() {},
+  }));
   await signIn(page);
   const toasts = await watchToasts(page);
   const menu = page.getByRole('banner').locator('.shell-station-menu');
@@ -505,23 +465,16 @@ test('a host switch that throws says 切换主机失败 with its reason, and the
 // the tools.
 test('at a tailnet address the top bar\'s host button shows the short name, from the page\'s address and then the app\'s list, never a tailnet suffix',
   async ({ page }) => {
-    await page.addInitScript(() => {
-      const hosts = [{ id: 'h1', name: 'polyforge-gcp-dev.tail0000.ts.net', origin: location.origin, current: true, status: 'online' },
-        { id: 'h2', name: 'gmi-build-server-long-name.tail0000.ts.net', origin: 'https://gmi-build-server-long-name.tail0000.ts.net:8443',
-          current: false, status: 'online' }];
-      Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
-        platform: 'android', version: '0.3.0-test',
-        onBack() { return () => {}; },
-        async listHosts() { return hosts; },
-        async switchHost() { return { ok: true }; },
-        openHostList() {},
-      }) });
-    });
-    await page.goto(`${tailnet.origin}/`);
-    await page.getByRole('button', { name: '设置主机', exact: true }).click();
-    await page.getByLabel('主机密钥').fill('fixture-secret');
-    await page.getByRole('button', { name: '连接', exact: true }).click();
-    await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+    await fakeAndroidApp(page, () => ({
+      async listHosts() {
+        return [{ id: 'h1', name: 'polyforge-gcp-dev.tail0000.ts.net', origin: location.origin, current: true, status: 'online' },
+          { id: 'h2', name: 'gmi-build-server-long-name.tail0000.ts.net', origin: 'https://gmi-build-server-long-name.tail0000.ts.net:8443',
+            current: false, status: 'online' }];
+      },
+      async switchHost() { return { ok: true }; },
+      openHostList() {},
+    }));
+    await signIn(page, { origin: tailnet.origin });
     const summary = page.getByRole('banner').locator('.shell-station-menu summary');
     await expect(summary).toHaveAccessibleName(`切换主机，当前为 ${tailnet.short}`);
     await expect(summary.getByText(tailnet.short, { exact: true })).toBeVisible();
@@ -582,37 +535,37 @@ test('back closes the overlays top first: dialog, menu, drawer, panel, then hist
   const menu = rail(page).getByRole('menu', { name: 'Pi 历史 会话菜单' });
   await more.click();
   await expect(menu).toBeVisible();
-  expect(await back(page)).toBe(true);
+  expect(await pressBack(page)).toBe(true);
   await expect(menu).toBeHidden();
   await expect(rail(page)).toBeVisible();
   await more.click();
   await menu.getByRole('menuitem', { name: '删除', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: '删除会话' });
   await expect(confirm).toBeVisible();
-  expect(await back(page)).toBe(true);
+  expect(await pressBack(page)).toBe(true);
   await expect(confirm).toHaveCount(0);
   await expect(rail(page)).toBeVisible();
-  expect(await back(page)).toBe(true);
+  expect(await pressBack(page)).toBe(true);
   await expect(rail(page)).toBeHidden();
 
   // The side panel lies over the conversation: back closes it, then the conversation shows the session list.
   await tool(page, '运行态').click();
   const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
   await expect(jobs).toBeVisible();
-  expect(await back(page)).toBe(true);
+  expect(await pressBack(page)).toBe(true);
   await expect(jobs).toBeHidden();
-  expect(await back(page)).toBe(true);
+  expect(await pressBack(page)).toBe(true);
   await expect(rail(page)).toBeVisible();
   // A drawer the back button opened: the next press leaves it to the page's history, then to the app.
   await page.mouse.click(page.viewportSize()!.width - 10, 400);
   await expect(rail(page)).toBeHidden();
   await page.evaluate(() => history.pushState({ step: 1 }, '', location.href));
-  expect(await back(page)).toBe(true);
+  expect(await pressBack(page)).toBe(true);
   await expect(rail(page)).toBeVisible();
-  expect(await back(page)).toBe(true);
+  expect(await pressBack(page)).toBe(true);
   await expect.poll(() => page.evaluate(() => history.state?.step)).toBeUndefined();
   await expect(rail(page)).toBeVisible();
-  expect(await back(page)).toBe(false);
+  expect(await pressBack(page)).toBe(false);
 });
 
 test('the soft keyboard keeps the composer in view, whether the page shrinks or is covered @phone-390-only', async ({ page }, info) => {

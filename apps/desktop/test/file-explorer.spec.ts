@@ -2,6 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { directory, file, listing, preview, routeFiles } from './file-explorer-fixture.ts';
+import { signIn } from './page-fixture.ts';
 
 const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
 const pane = (page: Page, id: string) => page.locator(`.conversation-pane[data-session="${id}"]`);
@@ -31,12 +32,7 @@ test.beforeEach(async ({ page, request }) => {
   // The single column (the tree a tab beside the file tabs): a right panel dragged to 389px, below the 520px split that the
   // default (560px at 1440) opens with; the two columns are file-ide.spec.ts's.
   expect((await request.post('/__fixture/reset', { data: { clientState: { rightSidebarWidth: 389 } } })).ok()).toBe(true);
-  await page.goto('/');
-  const login = page.getByRole('button', { name: '设置主机', exact: true });
-  await login.click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
 });
 
 test('the selected split owns the tree, its file tabs and draft insertion', async ({ page, request }, testInfo) => {

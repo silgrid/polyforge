@@ -5,12 +5,12 @@
 // and the box at its former height.
 import { test } from '@playwright/test';
 import { checkCompactComposer, openComposerSession, tailnet } from './composer-layout.ts';
+import { fakeAndroidApp } from './fake-bridges.ts';
 
 test.use({ launchOptions: { args: tailnet.args } });
 
 test('in the Android app the composer area is the compact one', async ({ page, request }, info) => {
-  await page.addInitScript(() => Object.defineProperty(window, 'polyforgeClient', {
-    value: Object.freeze({ platform: 'android', version: '0.1.0-test', onBack() { return () => {}; } }) }));
+  await fakeAndroidApp(page);
   await openComposerSession(page, request, tailnet.origin);
   await checkCompactComposer(page, request, info, 'touch');
 });

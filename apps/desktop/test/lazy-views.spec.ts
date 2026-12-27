@@ -5,6 +5,8 @@
 // 「重新加载」, which loads the page again. The views' CSS stays in the page's one stylesheet (vite-lazy-styles.mjs).
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Request, Route } from '@playwright/test';
+import { fakeMacApp } from './fake-bridges.ts';
+import { signIn } from './page-fixture.ts';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const tool = (page: Page, name: string) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name, exact: true });
@@ -36,22 +38,12 @@ const entries: Entry[] = [
     shown: page => page.getByRole('complementary', { name: '终端', exact: true }).locator('.xterm') },
 ];
 
-/**
- * Signed in at the conversation page (by the host password; `app`: as the Mac app's page is, already signed in); returns
- * the scripts and stylesheets it loaded and records each one fetched after.
- */
-async function signedIn(page: Page, { app = false } = {}) {
+/** Signed in at the conversation page; returns the scripts and stylesheets it loaded and records each one fetched after. */
+async function signedIn(page: Page) {
   const loaded = new Set<string>();
   page.on('request', (request: Request) => { if (assetScript(request.url()) || assetSheet(request.url())) loaded.add(request.url()); });
   expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
-  if (app) expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
-  await page.goto('/');
-  if (!app) {
-    await page.getByRole('button', { name: '设置主机', exact: true }).click();
-    await page.getByLabel('主机密钥').fill('fixture-secret');
-    await page.getByRole('button', { name: '连接', exact: true }).click();
-  }
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   // The host stream stays open; only the first screen's scripts and stylesheet must have settled.
   await page.waitForLoadState('load');
   await expect(page.locator('html')).not.toHaveAttribute('data-pf-fatal');
@@ -164,22 +156,10 @@ test('the files panel takes the focus once its chunk is there, as it does when i
   expect(await focused.evaluate(element => Boolean(element.closest('.shell-files-panel')))).toBe(true);
 });
 
-/** The Mac app's host bridge, enough for its host menu to offer 「添加远程主机」 (workstation-switch.spec.ts fakes all of it). */
-async function macApp(page: Page) {
-  await page.addInitScript(() => {
-    const rows = [{ id: 'local', local: true, name: '本机', origin: 'http://127.0.0.1:30143', current: true, status: 'online' }];
-    const done = async () => ({ ok: true });
-    (window as unknown as Record<string, unknown>).polyforgeClient = { setThemeSource() {}, workstations: {
-      list: async () => rows, refresh: async () => rows, onChange: () => () => undefined, generateKey: async () => 'a'.repeat(43),
-      test: done, add: done, open: done, update: done, remove: done, signInAgain: done,
-    } };
-  });
-}
-
 test('the Mac app\'s 添加远程主机 loads on first use; a chunk the host no longer has shows its failure in a dialog that × closes', async ({ page }) => {
   test.setTimeout(60_000);
-  await macApp(page);
-  const { first, loaded } = await signedIn(page, { app: true });
+  await fakeMacApp(page, [{ id: 'local', local: true, name: '本机', origin: 'http://127.0.0.1:30143', current: true, status: 'online' }]);
+  const { first, loaded } = await signedIn(page);
   const add = page.getByRole('dialog', { name: '添加远程主机', exact: true });
   const openAdd = async () => {
     await page.locator('.shell-station-menu summary').click();

@@ -1,25 +1,12 @@
 // carries: packages/ui/src/host/HostMemoryNotice.tsx, apps/desktop/src/renderer/App.tsx, packages/ui/src/kit/browser/page-stream.ts, packages/ui/src/kit/workstation-copy.ts
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { signIn } from './page-fixture.ts';
 
 // The host broadcasts `{type:'host-memory', oomKills, limitMiB}` on every open page stream after an OOM kill in its
 // cgroup (packages/memory/src/host-memory.ts); the page shows one toast per count.
 
 const text = WORKSTATION_COPY.resources.oom;
-
-async function signIn(page: Page) {
-  await page.goto('/');
-  const login = page.getByRole('button', { name: '设置主机', exact: true });
-  await expect.poll(() => login.evaluate(button => {
-    const { x, y, width, height } = button.getBoundingClientRect();
-    return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
-  })).toBe(true);
-  await login.click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-}
 
 test('a host-memory frame on the page stream shows one toast per OOM kill count', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);

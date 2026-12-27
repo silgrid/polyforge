@@ -8,6 +8,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { resetWithImages, routeImageHistory, sentPhoto } from './history-images-fixture.ts';
 import { imageBox } from './image-zoom-fixture.ts';
+import { signIn } from './page-fixture.ts';
 
 const shots = process.env.PF_HISTIMG_SHOTS;
 test.use({ viewport: { width: 1280, height: 800 } });
@@ -21,11 +22,7 @@ async function shoot(page: Page, name: string) {
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
 
 async function openPi(page: Page) {
-  await page.goto('/');
-  await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: '主机设置' });
-  await settings.getByLabel('主机密钥').fill('fixture-secret');
-  await settings.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
 }
 
