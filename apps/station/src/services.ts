@@ -612,10 +612,13 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     },
     changed: ({ id, state }) => { bus.publish(topics.drafts, 'draft.changed', { id, state }); } });
   const directory = createDirectory(() => {
+    // Each lookup reads config.toml, and the sessions share a few directories.
+    const places = new Map<string, { workspace?: string; state: ReturnType<typeof workspaceState> }>();
     const sessionRows = [...service.store.sessions.values()].map(session => {
-      const workspace = options.workspaces?.of(session.cwd);
+      let place = places.get(session.cwd);
+      if (!place) places.set(session.cwd, place = { workspace: options.workspaces?.of(session.cwd), state: workspaceState(session.cwd) });
+      const { workspace, state } = place;
       const model = session.requested?.model;
-      const state = workspaceState(session.cwd);
       return {
         id: session.id, harness: session.harness, cwd: session.cwd,
         ...(session.title && { title: session.title }),
