@@ -132,12 +132,29 @@ after(async () => {
 
 test('the page updates its own host', options, async t => {
   publish(next);
+  const older = '0.3.0-dev.20261225.9', olderSnapshot = '20261225T000000Z-before-update';
+  mkdirSync(join(install, 'releases', older), { recursive: true });
+  mkdirSync(join(install, 'releases', '.dl'), { recursive: true });
+  for (const ext of ['tar', 'lock', 'status']) writeFileSync(join(install, 'releases', '.dl', `${older}.${ext}`), '');
+  const snapshotRoot = join(home, '.local/state/polyforge/station/aihub/snapshots');
+  mkdirSync(join(snapshotRoot, olderSnapshot), { recursive: true });
   assert.deepEqual(await answer('/api/host/update/candidate'), { version: next, channel: 'dev' });
   const click = await call('/api/host/update', 'POST');
   assert.deepEqual([click.status, await click.json()], [200, { ok: true }]);
   const seen = await follow(t.signal), end = seen.at(-1);
   assert.equal(end.status, 'committed', JSON.stringify(end));
   assert.equal(end.op.to, next);
+  const releases = () => readdirSync(join(install, 'releases')).sort();
+  const packages = () => readdirSync(join(install, 'releases', '.dl')).sort();
+  const snapshots = () => readdirSync(snapshotRoot).sort();
+  const kept = ['.dl', installed, next].sort();
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline && (JSON.stringify(releases()) !== JSON.stringify(kept) || packages().length !== 0 ||
+    !snapshots().includes(olderSnapshot) || snapshots().length < 2)) await sleep(50);
+  assert.deepEqual(releases(), kept);
+  assert.deepEqual(packages(), []);
+  const remaining = snapshots();
+  assert.deepEqual([remaining.includes(olderSnapshot), remaining.length >= 2], [true, true], `snapshots remaining: ${JSON.stringify(remaining)}`);
   assert.deepEqual([...new Set(seen.map(({ op }) => op.id))], [end.op.id]);
   assert.equal((await answer('/api/version')).version, next);
   assert.equal((await answer('/api/web-auth')).authenticated, true);

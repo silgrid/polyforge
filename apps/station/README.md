@@ -6,9 +6,11 @@ Mac 原生包由 Mac 应用拉起 AIHub 和 station（见 [客户端说明](../d
 
 原生 hostop 在迁移前用候选包的 `pf aihub migrate --check` 检查数据库，只看退出码：0 已是当前 schema，3 需要迁移，1 且标准错误含 `aihub-schema-newer` 表示库比候选包更新；库锁占用时等待；其他结果一律失败、不触发迁移。
 
+升级、安装或手动回退提交成功后只留当前版和上一版：更旧的版本目录和 `releases/.dl` 里的安装包一起删除，当前版和上一版只删 `.tar`，保留 `.status` 和 `.lock`。更新前的数据快照（`<状态>/aihub/snapshots`）一份都不删；退回、失败或取消的操作什么都不删。
+
 保留数据卸载由配套桌面启动 `hostop uninstall`（以安装账户脱离会话运行，root 与普通账户都不需要 sudo）：暂停、停看管进程和它拉起的服务（`hold` + 等看管进程停完服务并退出）后，只关闭指向本机端口的 Serve 映射，删 `pf` 入口和安装目录。若安装目录已删、脚本跑不起来，客户端直接 `rm -rf` 补完并归档操作记录。状态和 AIHub 数据默认不动；带 `--delete-data` 时，写完 `committed` 之后最后一步删掉整个状态目录（操作记录随之消失，状态目录和记录都不在即卸载完成）。工作空间永远不删。
 
-内置 AIHub 的恢复、删除、清空是同一个 hostop 的三种操作（`aihub-restore --snapshot <名>`、`aihub-delete`、`aihub-clear`，都用当前版本的包），同一把锁、同一份事件日志：暂停（station 没在跑就跳过）→ 建 `hold`、停看管进程的全部服务（AIHub 恢复/删除/清理期间 station 也停；Mac 上应用见 `hold` 停两个服务，删 `hold` 后再拉起）→ 恢复快照（当前库进隔离区）/ 把库和快照整体挪进隔离区的一个条目再 `pf aihub init --user-id <默认 Cell 现在的 user_id>` 一个同一管理员的空库（只重发密钥，经设置服务写回 `config.toml` 的 `hub.default` 节，`server`、`user_id` 不变） / 永久删除隔离区 → 删 `hold`、由看管进程启动 AIHub、等就绪 → `pf resume --host`。停服务之前失败什么都没改；之后失败操作停在 `stuck`、主机保持 `hold`，对同一操作 `--resume` 从失败的那步重试。
+内置 AIHub 的恢复、删除、清空是同一个 hostop 的三种操作（`aihub-restore --snapshot <名>`、`aihub-delete`、`aihub-clear`，都用当前版本的包），同一把锁、同一份事件日志：暂停（station 没在跑就跳过）→ 建 `hold`、停看管进程的全部服务（AIHub 恢复/删除/清理期间 station 也停；Mac 上应用见 `hold` 停两个服务，删 `hold` 后再拉起）→ 恢复快照（当前库进隔离区）/ 把库和快照整体挪进隔离区的一个条目再 `pf aihub init --user-id <默认 Cell 现在的 user_id>` 一个同一管理员的空库（只重发密钥，经设置服务写回 `config.toml` 的 `hub.default` 节，`server`、`user_id` 不变） / 永久删除隔离区 → 删 `hold`、由看管进程启动 AIHub、等就绪 → `pf resume --host`。从快照恢复后总会用当前版的 `pf aihub migrate` 把恢复的库升到当前数据格式；迁移失败恢复就算失败，重试同一次恢复只补迁移、不重新恢复。停服务之前失败什么都没改；之后失败操作停在 `stuck`、主机保持 `hold`，对同一操作 `--resume` 从失败的那步重试。
 
 回滚失败停在 `stuck` 时，可以对同一操作重试，也可以启动一个新的 `hostop install`：它接过锁并沿用原操作的快照，目标版本不认现有库（`aihub-schema-newer`）时用那份快照恢复，被换下的库进隔离区。
 
