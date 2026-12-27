@@ -1,12 +1,6 @@
 // The workspace contract the host service answers (its workspaces.ts, /api/workspaces) and the page reads.
 // Bindings group the projects of one config.toml workspace section by their hub.
 
-export type WorkspaceDirectoryState =
-  | 'ok'
-  | 'registered'
-  | 'protected'
-  | 'contains-registered'
-  | 'inside-registered';
 export type WorkspaceProtectedReason =
   | 'root'
   | 'system'

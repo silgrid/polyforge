@@ -1,7 +1,7 @@
 // wistatus.ts — the work-item main statuses, the TS side of
 // conformance/tables/wi-status.json (test/wistatus.test.ts holds the two equal; the Go hub judges every move,
 // internal/aihub/core/wistatus.go). The engine's own verdict words (a close's stop_reason, a capsule's
-// workflow_status) are another vocabulary: closeStatus maps a close verdict to the status a session end sends.
+// workflow_status) are another vocabulary.
 
 export const StatusDraft = 'draft';
 export const StatusNeedsOwner = 'needs_owner';
@@ -53,35 +53,4 @@ export const ClaimForKey = 'claim_for';
 export function approvalNeeded(source: string, attrs: Record<string, unknown> | null | undefined): boolean {
   if (source === SourceAI) return true;
   return source === SourceButler && (attrs?.[ClaimForKey] ?? null) === null;
-}
-
-/**
- * verdictOf: the engine close verdict a hub status answers for (done is wrapped, parked is blocked; any other word is
- * its own) — what a hub status reported back into the engine's finish message reads as.
- */
-export function verdictOf(status: string): string {
-  switch (status) {
-    case StatusDone:
-      return 'wrapped';
-    case StatusParked:
-      return 'blocked';
-    default:
-      return status;
-  }
-}
-
-/**
- * closeStatus: the status a session end sends for an engine close verdict (protocol.Finish*): wrapped is done (sent
- * after wrapping), blocked is parked; failed and paused are their own word. Any other verdict is answered as is, and
- * the hub refuses it.
- */
-export function closeStatus(verdict: string): string {
-  switch (verdict) {
-    case 'wrapped':
-      return StatusDone;
-    case 'blocked':
-      return StatusParked;
-    default:
-      return verdict;
-  }
 }

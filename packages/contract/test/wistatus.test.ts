@@ -17,10 +17,3 @@ test('the statuses, their order and the held and terminal sets are the table\'s'
     assert.equal(wistatus.isTerminal(s.value), s.terminal, s.value);
   }
 });
-
-test('a close verdict maps to the status a session end sends', { timeout: 10_000 }, () => {
-  assert.equal(wistatus.closeStatus('wrapped'), 'done');
-  assert.equal(wistatus.closeStatus('blocked'), 'parked');
-  assert.equal(wistatus.closeStatus('failed'), 'failed');
-  assert.equal(wistatus.closeStatus('paused'), 'paused');
-});

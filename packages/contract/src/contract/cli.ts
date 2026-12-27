@@ -410,27 +410,7 @@ export const SupervisionStatus: GoType<SupervisionStatus> = go.struct("cli.Super
   go.field("stall_window", go.string),
 ]);
 
-/** cli.UnclassifiedItem */
-export interface UnclassifiedItem {
-  text: string; // Text string
-  count: number; // Count int
-  last_at: string; // LastAt string
-}
-export const UnclassifiedItem: GoType<UnclassifiedItem> = go.struct("cli.UnclassifiedItem", () => [
-  go.field("text", go.string),
-  go.field("count", go.int),
-  go.field("last_at", go.string),
-]);
 
-/** cli.UnclassifiedReport */
-export interface UnclassifiedReport {
-  window_days: number; // WindowDays int
-  items: UnclassifiedItem[] | null; // Items []cli.UnclassifiedItem
-}
-export const UnclassifiedReport: GoType<UnclassifiedReport> = go.struct("cli.UnclassifiedReport", () => [
-  go.field("window_days", go.int),
-  go.field("items", go.slice(UnclassifiedItem)),
-]);
 
 /** cli.WIView */
 export interface WIView {

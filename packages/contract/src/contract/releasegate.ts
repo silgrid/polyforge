@@ -14,8 +14,6 @@ import { trimSpace } from '../whitespace.ts';
 import { nonEmpty, objectAt, releasePlanOf, stampOf, type BatchChoice, type GateItem, type GateResult, type ReleasePlan } from './version-ticket.ts';
 import * as wistatus from './wistatus.ts';
 
-/** The attrs key the gate writes its last answer under. */
-export const ReleaseGateAttr = 'release_gate';
 /** A batch's record and a fix ticket's known red: data-format names, read whatever lane wrote them. */
 export const BatchAttr = 'integration_batch';
 export const KnownRedAttr = 'known_red';

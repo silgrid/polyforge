@@ -4,7 +4,7 @@ import type {
   CardFailure, JobCandidate, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView,
   CardsTruncated, ListFailure, NoteKind, Output, QueueCardFacts, TaskRow,
 } from './contract.ts';
-import { isCount, record } from './wire.ts';
+import { record } from './wire.ts';
 
 export const validWorkItem = (value: unknown): value is string => typeof value === 'string' && /^wi_[A-Za-z0-9]{1,64}$/.test(value);
 export const validProfile = (value: unknown): value is string => typeof value === 'string' && hubNamePattern.test(value);
@@ -122,8 +122,6 @@ export type TicketReview = { verdict: ReviewVerdict; text: string };
  * a maintainer's approval (`WorkRow.approval`).
  */
 export type PrepAction = 'confirm' | 'submit' | 'close';
-/** The answer of a close; a refused one is `{ok: false, outcome: 'refused', error, code?}`, the ticket unchanged. */
-export type CloseReply = { ok: true; action: 'close' };
 /** The answer of an accepted submit: taken at once, or queued with the reason it waits. */
 export type SubmitReply = { ok: true; action: 'submit'; state: 'claimed' | 'queued'; queuedReason?: string };
 /**
@@ -349,33 +347,6 @@ export function jobDispatchResult(data: Record<string, unknown>): JobDispatchRes
     ...(line(result.note, 1024) ? { note: result.note } : {}) };
 }
 
-/**
- * A work item's execution as the host read it: its steps (`reportedSlug`, the slug pf's own status names); `note`, why
- * it has none to show here (not started, run on another machine…); `failed`, why the host could not read it, with pf's
- * cause for its 详情.
- */
-export type JobExecution = { watch: JobDetail & { reportedSlug?: string }; note?: never; failed?: never }
-  | { note: string; watch?: never; failed?: never } | { failed: string; failure?: ListFailure; watch?: never; note?: never };
-
-/**
- * `GET /api/polyforge/watch?wi&profile[&workspace]` for the 工单 page: `{ status }` the steps, `{ status: null, note }`
- * why there are none to show here, `{ status: null, error, reason, detail }` why the host could not read them. Null
- * for steps that are not this work item's.
- */
-export function jobExecution(data: Record<string, unknown>, wi: string | null, profile: string | null): JobExecution | null {
-  if (data.status === null) {
-    if (typeof data.error === 'string' && data.error.trim()) {
-      const failure = listFailure(data);
-      return { failed: data.error.slice(0, 2000), ...(failure ? { failure } : {}) };
-    }
-    return { note: typeof data.note === 'string' && data.note.trim() ? data.note.slice(0, 2000) : '暂无执行步骤' };
-  }
-  const status = record(data.status);
-  // The list already provides the identity the page shows. The watch only needs to prove the wi and execution state.
-  const detail = wi && profile ? jobDetail({ status: { ...status, slug: status.slug ?? wi } }, wi, profile) : null;
-  return detail ? { watch: { ...detail, reportedSlug: typeof status.slug === 'string' ? status.slug : undefined } } : null;
-}
-
 /** A change sent to pf override: one action, models only for the `models` action. */
 export function jobDispatchChange(value: unknown): JobDispatchChange {
   const { action, models, ...rest } = record(value);
@@ -394,83 +365,4 @@ export function jobDispatchChange(value: unknown): JobDispatchChange {
 export function jobRefusal(data: Record<string, unknown>): string | undefined {
   const { error } = data;
   return data.ok === false && data.outcome === 'refused' && words(error, 2_000) ? error : undefined;
-}
-
-/** One dispatch of a work item's step agent, as `pf watch --transcript` indexes them. */
-type TranscriptDispatch = {
-  spawn: number; step: string; harness: string;
-  /** Absent on journal lines written before pf recorded rounds. */
-  round?: number;
-  startedAt?: string; resume?: boolean;
-  /** The work item's current dispatch with its step process alive: more entries may follow. */
-  running?: boolean;
-  /** This machine cannot read the dispatch's record. */
-  missing?: boolean;
-};
-type TranscriptRole = 'user' | 'assistant' | 'tool' | 'system';
-type TranscriptKind = 'text' | 'thinking' | 'tool_call' | 'tool_result' | 'error' | 'compaction';
-/** One timeline entry. `tool_call` carries its arguments in `input`; the other kinds carry `text`. */
-export type TranscriptEntry = {
-  seq: number; spawn: number; role: TranscriptRole; kind: TranscriptKind; at?: string;
-  text?: string; tool?: string; toolCallId?: string; input?: string; isError?: boolean;
-  /** pf cut `text` or `input`; `fullChars` is the original length in code points. */
-  truncated?: boolean; fullChars?: number;
-};
-export type TranscriptPage = {
-  dispatches: TranscriptDispatch[];
-  /** pf's resolved selection: a step's round, or the one dispatch `spawn` names. */
-  selection: { step?: string; round?: number; spawn?: number; spawns: number[] };
-  entries: TranscriptEntry[];
-  total: number;
-  /** The `seq` to ask for the next page or, while a dispatch runs, the next increment. */
-  nextAfter: number;
-  more: boolean;
-};
-/** A page, or the reason the workstation cannot read this work item's step records. */
-export type TranscriptRead = { page: TranscriptPage; unavailable?: never } | { page?: never; unavailable: string };
-
-const transcriptRoles = new Set<unknown>(['user', 'assistant', 'tool', 'system']);
-const transcriptKinds = new Set<unknown>(['text', 'thinking', 'tool_call', 'tool_result', 'error', 'compaction']);
-const longText = (value: unknown): value is string => typeof value === 'string' && value.length <= 300_000;
-
-function transcriptDispatch(value: unknown): TranscriptDispatch | undefined {
-  const { spawn, step, harness, round, started_at, resume, running, missing } = record(value);
-  if (!isCount(spawn) || !line(step) || !line(harness, 64) || (round !== undefined && !isCount(round))) return;
-  return { spawn, step, harness, ...(round !== undefined ? { round } : {}), ...(isoTime(started_at) ? { startedAt: started_at } : {}),
-    ...(resume === true ? { resume } : {}), ...(running === true ? { running } : {}), ...(missing === true ? { missing } : {}) };
-}
-
-function transcriptEntry(value: unknown): TranscriptEntry | undefined {
-  const { seq, spawn, role, kind, at, text, tool, tool_call_id, input, is_error, truncated, full_chars } = record(value);
-  if (!isCount(seq) || !seq || !isCount(spawn) || !transcriptRoles.has(role) || !transcriptKinds.has(kind) ||
-      (text !== undefined && !longText(text)) || (input !== undefined && !longText(input))) return;
-  return { seq, spawn, role: role as TranscriptRole, kind: kind as TranscriptKind,
-    ...(typeof at === 'string' && Number.isFinite(Date.parse(at)) ? { at } : {}),
-    ...(text !== undefined ? { text } : {}), ...(line(tool) ? { tool } : {}), ...(line(tool_call_id, 512) ? { toolCallId: tool_call_id } : {}),
-    ...(input !== undefined ? { input } : {}), ...(is_error === true ? { isError: true } : {}),
-    ...(truncated === true ? { truncated: true, ...(isCount(full_chars) ? { fullChars: full_chars } : {}) } : {}) };
-}
-
-/**
- * `GET /api/polyforge/transcript`: `{ transcript }` carries pf's answer as is, `{ transcript: null, unavailable }` the reason
- * pf could not read it. Null for anything else, including a page of another work item.
- */
-export function jobTranscript(data: Record<string, unknown>, wi: string): TranscriptRead | null {
-  // The workstation words why, e.g. no step record of the work item on this machine.
-  if (data.transcript === null) return words(data.unavailable, 2_000) ? { unavailable: data.unavailable } : null;
-  const { work_item, dispatches, selection, entries, total, next_after, more } = record(data.transcript);
-  const { step, round, spawn, spawns } = record(selection);
-  if ((work_item !== undefined && work_item !== wi) || !Array.isArray(dispatches) || !Array.isArray(entries) ||
-      !Array.isArray(spawns) || !spawns.every(isCount) || !isCount(total) || !isCount(next_after) || typeof more !== 'boolean' ||
-      (step !== undefined && !line(step)) || (round !== undefined && !isCount(round)) || (spawn !== undefined && !isCount(spawn))) return null;
-  const rows = dispatches.slice(0, 1000).map(transcriptDispatch);
-  if (rows.some(row => !row)) return null;
-  // An entry this client cannot read is left out; the cursor still moves past it.
-  const timeline = entries.flatMap(value => transcriptEntry(value) ?? []);
-  return { page: {
-    dispatches: rows as TranscriptDispatch[],
-    selection: { ...(step !== undefined ? { step } : {}), ...(round !== undefined ? { round } : {}),
-      ...(spawn !== undefined ? { spawn } : {}), spawns: spawns as number[] },
-    entries: timeline, total, nextAfter: next_after, more,
-  } };
 }
