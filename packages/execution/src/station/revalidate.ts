@@ -38,8 +38,11 @@ export function revalidation({ root, guard, claims, verify, lost, log }: Options
       missing = true;
     }
     if (claims.sessionID(wi) !== id) return false;
-    // The draft close may have reached the hub before the local claim was removed.
-    if ((status === 'draft' || status === 'ready') && draftReason(guard.ledger(wi))) {
+    // The close may have reached the hub before the local claim was removed.
+    const stop = guard.ledger(wi).findLast(entry => entry.change.kind !== 'run.settings')?.change;
+    const action = stop?.kind === 'decision' ? stop.action : undefined;
+    if (((status === 'draft' || status === 'ready') && draftReason(guard.ledger(wi)))
+      || (status === 'done' && action === 'done') || (status === 'failed' && action === 'fail')) {
       claims.forget(wi);
       return false;
     }

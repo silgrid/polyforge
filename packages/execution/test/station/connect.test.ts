@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createBus } from '@polyforge/events';
+import { AihubError, AihubTransportError } from '@polyforge/hub';
 import { TokenRegistry } from '@polyforge/identity';
 import { Slots, connect, type Change, type RunSummary } from '../../src/index.ts';
 import { localRunFacts } from '../../src/station/card-facts.ts';
@@ -159,16 +160,19 @@ async function until(done: () => boolean, what: string) {
 async function closing(t: TestContext) {
   const closes: string[] = [];
   const summaries: RunSummary[] = [];
-  const hub = { refuse: false, refuseSummary: false, atDone: () => {} };
+  const hub = { refuse: undefined as Error | undefined, refused: [] as string[], refuseSummary: false, ended: '', atDone: () => {} };
   const { root, connection, logs, ticket } = await connected(t, {
     getWorkItem: async (wi: string) => ({ id: wi, project: 'demo', status: 'running' }),
     getWorkItemRaw: async (wi: string) => Buffer.from(JSON.stringify({ id: wi, project: 'demo', slug: wi })),
     async sessionEnd(wi: string, { status }: { status: string }) {
       if (status === 'done') hub.atDone();
-      if (status === 'done' && hub.refuse) throw Error('AIHub is away');
+      if (hub.refuse && ['done', 'failed', 'parked'].includes(status)) {
+        hub.refused.push(wi);
+        throw hub.refuse;
+      }
       closes.push(`${wi} ${status}`);
     },
-    async sessionVerify() { return { matches: true, status: 'running', clean_pause: false }; },
+    async sessionVerify() { return { matches: !hub.ended, status: hub.ended || 'running', clean_pause: false }; },
     async workItemNotes() { return { notes: [] }; },
     async writeRunSummary(wi: string, summary: RunSummary) {
       if (hub.refuseSummary) throw Error('no summaries today');
@@ -208,12 +212,12 @@ async function closing(t: TestContext) {
 test("a done ticket's repositories go once AIHub has closed it", T, async t => {
   const { connection, written, closes, hub, open, end } = await closing(t);
   const { wi, capsule, repos, repo } = await open('wi1');
-  hub.refuse = true;
+  hub.refuse = Error('AIHub is away');
   hub.atDone = () => assert.ok(existsSync(join(repo, '.git')), 'the clone is there until AIHub has the close');
   await assert.rejects(end(wi, 'done'), /away/);
   await sleep(300);
   assert.ok(existsSync(join(repo, '.git')));
-  hub.refuse = false;
+  hub.refuse = undefined;
   const ledger = await readFile(join(capsule, 'ledger.jsonl'), 'utf8');
   await connection.recover();
   assert.equal(closes.at(-1), `${wi} done`);
@@ -223,6 +227,49 @@ test("a done ticket's repositories go once AIHub has closed it", T, async t => {
   const show = await connection.tools.call({ kind: 'user' }, '/run/show', { wi });
   assert.deepEqual([show.status, show.heads], ['done', {}]);
   assert.deepEqual(written(), []);
+});
+
+test('a stop that AIHub did not take is sent again by itself until it answers', T, async t => {
+  const { connection, closes, hub, open, end } = await closing(t);
+  const claimed = () => ['wi1', 'wi2', 'wi3'].filter(wi => connection.claims.sessionID(wi));
+  hub.refuse = new AihubTransportError('AIHub is away');
+  for (const [wi, action, status] of [['wi1', 'done', 'done'], ['wi2', 'fail', 'fail'], ['wi3', 'park', 'needs_owner']] as const) {
+    await open(wi);
+    assert.equal((await end(wi, action, 'env: the test key is missing')).status, status);
+  }
+  assert.deepEqual(claimed(), ['wi1', 'wi2', 'wi3']);
+  // Back, but not well yet.
+  hub.refuse = new AihubError('CORE-503', 'starting');
+  await until(() => hub.refused.length === 6, 'AIHub was not told again');
+  hub.refuse = undefined;
+  await until(() => !claimed().length, 'the claims stayed');
+  assert.deepEqual(closes.filter(row => !row.endsWith('wrapping')).sort(), ['wi1 done', 'wi2 failed', 'wi3 parked']);
+});
+
+test('a stop that AIHub refuses says why and is not sent again', T, async t => {
+  const { hub, open, end } = await closing(t);
+  await open('wi1');
+  await open('wi2');
+  hub.refuse = new AihubError('CORE-403', 'the session is not yours');
+  await assert.rejects(end('wi1', 'done'), /the session is not yours/);
+  // One that is sent again after the same wait.
+  hub.refuse = new AihubTransportError('AIHub is away');
+  await end('wi2', 'done');
+  await until(() => hub.refused.length > 2, 'AIHub was not told again');
+  assert.deepEqual(hub.refused, ['wi1', 'wi2', 'wi2']);
+});
+
+test('a close whose answer was lost is no ticket taken by another host', T, async t => {
+  const { connection, hub, open, end } = await closing(t);
+  for (const [wi, action, ended] of [['wi1', 'done', 'done'], ['wi2', 'fail', 'failed']] as const) {
+    const { capsule } = await open(wi);
+    hub.refuse = new AihubTransportError('the answer was lost');
+    await end(wi, action);
+    hub.ended = ended;
+    await connection.verify();
+    assert.deepEqual([connection.claims.sessionID(wi), existsSync(capsule), connection.guard.get(wi).status], [undefined, true, action]);
+    hub.ended = '';
+  }
 });
 
 test('unpushed work keeps the repositories of a done ticket and a failed ticket keeps its own', T, async t => {
