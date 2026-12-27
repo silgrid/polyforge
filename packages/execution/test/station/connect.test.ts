@@ -168,8 +168,9 @@ async function closing(t: TestContext) {
     },
     async sessionVerify() { return { matches: true, status: 'running', clean_pause: false }; },
     async workItemNotes() { return { notes: [] }; },
-    async writeRunSummary(_wi: string, summary: RunSummary) {
+    async writeRunSummary(wi: string, summary: RunSummary) {
       if (hub.refuseSummary) throw Error('no summaries today');
+      if (['parked', 'failed', 'done'].some(end => closes.includes(`${wi} ${end}`))) throw Error('the session has ended');
       summaries.push(summary);
     },
     async searchMemories() { return '{"items":[]}'; },

@@ -40,14 +40,14 @@
       }
     },
     "capsule": {
-      "description": "Source: capsule.json and the session this summary closes.",
+      "description": "Source: the run's ledger and the session this summary closes.",
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "machine", "first_claim_at", "session_claimed_at", "session_ended_at"],
       "properties": {
-        "id": {"description": "capsule.json capsule_id.", "type": "string", "minLength": 1},
+        "id": {"description": "<work item id>@<first_claim_at>: the same for every summary of one ledger.", "type": "string", "minLength": 1},
         "machine": {"description": "The writing host's machine id (it holds the session).", "type": "string", "minLength": 1},
-        "first_claim_at": {"description": "capsule.json created_at: the first claim created the capsule.", "type": "string", "format": "date-time"},
+        "first_claim_at": {"description": "The time of the ledger's first entry, written at the first claim.", "type": "string", "format": "date-time"},
         "session_claimed_at": {"description": "The claim (or re-claim after a resume) that opened the session this summary closes.", "type": "string", "format": "date-time"},
         "session_ended_at": {"description": "The session end this summary accompanies (the writer's clock).", "type": "string", "format": "date-time"}
       }
