@@ -42,7 +42,7 @@ test('every page is reached from the menu and keeps at least 560px', async ({ pa
   expect(await pageWidth(page)).toBeGreaterThanOrEqual(560);
   // Each page's title is its object's name: the host's, the first Harness's, the first workspace's.
   const titles: Record<string, RegExp> = { 此主机: /已连接$/, Harness: /^Pi/, 工作空间: /^work$/ };
-  for (const name of [...settingsLists['界面'], ...settingsLists['主机'], 'Harness', '工作空间', '帮助与反馈']) {
+  for (const name of [...settingsLists['界面'], ...settingsLists['主机'], 'Harness', '工作空间']) {
     await go(page, name);
     await expectSettingsPage(page, name);
     await expect(settingsPage(page).getByRole('heading', { level: 2 })).toHaveText(titles[name] ?? name);

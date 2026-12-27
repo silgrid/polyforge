@@ -40,7 +40,7 @@ export type DesktopMenuData = {
 
 const unregistered = 'unregistered';
 /** Each group's icon, before its name. */
-const groupIcons: Record<string, ComponentProps<typeof Icon>['name']> = { interface: 'moon', host: 'computer', agents: 'spark', aihub: 'grid', workspaces: 'folder', feedback: 'bug' };
+const groupIcons: Record<string, ComponentProps<typeof Icon>['name']> = { interface: 'moon', host: 'computer', agents: 'spark', aihub: 'grid', workspaces: 'folder' };
 
 export function desktopMenu(props: SettingsViewProps, nav: readonly SettingsNavGroup[], projects: ProjectList, target: SettingsTarget,
   hosts: ClientHosts | undefined): DesktopMenuData {
@@ -76,7 +76,6 @@ export function desktopMenu(props: SettingsViewProps, nav: readonly SettingsNavG
         ...spaces.map(space => ({ page: 'workspaces' as const, target: { workspace: space.path }, label: space.name, dim: Boolean(space.disabled) })),
         ...props.workspaces?.unregistered.length ? [{ page: 'workspaces' as const, target: { workspace: unregistered }, label: '未登记的映射' }] : [],
       ] },
-      { id: 'feedback', label: '帮助与反馈', items: [] },
     ] };
 }
 
@@ -164,8 +163,8 @@ export function DesktopMenu({ menu, page, target, pick }: {
       {menu.groups.map(({ id, label, items: rows }) => {
         const expanded = open.group === id;
         const dot = id === 'aihub' && !expanded && menu.hubs.some(hub => hub.dot);
-        // A group with nothing in it is its page: the feedback, or an empty list with its way to add one.
-        const alone: SettingsPage | undefined = rows.length ? undefined : id === 'feedback' ? id : id === 'aihub' ? 'cells' : 'workspaces';
+        // A group with nothing in it is its page: an empty list with its way to add one.
+        const alone: SettingsPage | undefined = rows.length ? undefined : id === 'aihub' ? 'cells' : 'workspaces';
         return <div key={id} role="group" aria-label={label}>
           <div className="pf-menu-head">
             {alone ? <button type="button" className="pf-menu-row" data-settings-page={alone} onClick={() => { pick(alone); setUnfolded(false); }}

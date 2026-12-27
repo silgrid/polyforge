@@ -348,6 +348,7 @@ test('a session is made public to teammates, and not any more, in its menu', asy
   for (const shared of [true, false]) {
     const toggle = item(await menu(page, 'Pi 历史'));
     await expect(toggle).toBeChecked({ checked: !shared });
+    expect(await toggle.evaluate(element => getComputedStyle(element, '::after').content)).toMatch(shared ? /^none$/ : /✓/);
     await toggle.click();
     await expect.poll(() => patches.at(-1)).toEqual({ path: '/api/sessions/seed-pi', body: { public: shared } });
   }

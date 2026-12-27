@@ -191,7 +191,7 @@ test('at 390 wide every page fits and no row\'s label and control overlap', asyn
   await signIn(page);
   await open(page);
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const name of ['外观', '使用偏好', '终端', '此主机', '健康检查', 'Git 与 GitHub', '对外访问', '帮助与反馈']) {
+  for (const name of ['外观', '使用偏好', '终端', '此主机', '健康检查', 'Git 与 GitHub', '对外访问']) {
     await go(page, name);
     await expect(shown(page).locator('.pf-settings-page-head h2')).toContainText(name === '此主机' ? '已连接' : name);
     const fit = await page.evaluate(() => {

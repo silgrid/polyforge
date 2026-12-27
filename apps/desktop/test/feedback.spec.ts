@@ -1,4 +1,4 @@
-// carries: packages/ui/src/host/feedback/*, packages/ui/src/host/settings/SettingsFeedback.tsx, apps/desktop/src/renderer/settings/nav.tsx, packages/ui/src/kit/ui/ErrorDetail.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/host/src/feedback.ts
+// carries: packages/ui/src/host/feedback/*, packages/ui/src/kit/ui/ErrorDetail.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/host/src/feedback.ts
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -7,7 +7,7 @@ import type { Server } from 'node:https';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Browser, Page } from '@playwright/test';
-import { goToSettings, pickSettings, settingsTab } from './settings-nav.ts';
+import { pickSettings, settingsTab } from './settings-nav.ts';
 import { feedbackPages } from '../../station/src/faces/host.ts';
 import { signedIn } from '../../station/test/faces/host-pages.ts';
 import type { FeedbackOps } from '@polyforge/host/station';
@@ -20,8 +20,8 @@ import { createFixture, fixtureAssets } from './fixture.mjs';
 // 反馈 against the real route (packages/host/src/feedback.ts) over a scripted pf feedback: the dialog shows every item
 // the draft carries, each untickable and removable, chat and code unticked, and says the issue is public; what goes into
 // the GitHub link is what the user kept, and 「到 GitHub 提交」 opens it (github.com answered by the spec, nothing leaves).
-// A rest too long for the link goes to the clipboard. The entries: 设置 › 帮助与反馈 (with 「我的反馈」 linking to the
-// user's GitHub issues), an error card's 「反馈这个问题」, the session page's 「反馈」, and a phone.
+// A rest too long for the link goes to the clipboard. 「我的反馈」 in the dialog links to the user's GitHub issues. The
+// entries: 反馈问题 at the rail's foot, an error card's 「反馈这个问题」, the session page's 「反馈」, and a phone.
 let server: Server;
 let origin: string;
 
@@ -66,11 +66,8 @@ async function signIn(page: Page) {
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 }
 
-async function openHelp(page: Page) {
-  await signIn(page);
-  await page.getByRole('button', { name: '设置', exact: true }).click();
-  await goToSettings(page, '帮助与反馈');
-}
+const footButton = (page: Page) => page.locator('.shell-rail-footer').getByRole('button', { name: '反馈问题', exact: true });
+const myIssues = 'https://github.com/silgrid/polyforge/issues?q=is%3Aissue+author%3A%40me';
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const feedback = (page: Page) => page.getByRole('dialog', { name: '反馈问题', exact: true });
@@ -133,25 +130,23 @@ async function submitToGitHub(page: Page) {
   await opened.close();
 }
 
-test('设置 › 帮助与反馈: every item shows and can be unticked or removed; chat and code are left out until ticked; the kept ones open on GitHub', async ({ page }) => {
+test('反馈问题 at the rail\'s foot: every item shows and can be unticked or removed; code is left out until ticked; the kept ones open on GitHub', async ({ page }) => {
   test.setTimeout(60_000);
-  await openHelp(page);
-  await expect(settings(page).getByRole('link', { name: '在 GitHub 查看', exact: true }))
-    .toHaveAttribute('href', 'https://github.com/silgrid/polyforge/issues?q=is%3Aissue+author%3A%40me');
-  // What was typed here goes along; nothing typed, nothing to submit.
-  const submit = settings(page).getByRole('button', { name: '提交', exact: true });
-  await expect(submit).toBeDisabled();
-  await settings(page).getByRole('textbox', { name: '遇到什么问题' }).fill('构建失败');
-  await submit.click();
+  // Without a host there is nothing to gather from.
+  await page.goto(origin);
+  await expect(footButton(page)).toBeDisabled();
+  await signIn(page);
+  await footButton(page).click();
 
   const dialog = feedback(page);
   await expect(dialog).toContainText('将公开发布到 GitHub');
-  await expect(dialog.getByLabel('发生了什么')).toHaveValue('构建失败');
+  await expect(dialog.getByRole('link', { name: '我的反馈', exact: true })).toHaveAttribute('href', myIssues);
+  await expect(dialog.getByLabel('发生了什么')).toHaveValue('');
   await expect(dialog.locator('input[type="file"]')).toHaveCount(0);
   await expect(dialog.locator('.feedback-item')).toHaveCount(2);
   await expect(item(page, '版本')).toContainText('pf: v0.3.0-rc.3');
   await expect(item(page, '系统与容器引擎')).toContainText('container engine: docker');
-  // Settings knows no session or work item: there is no conversation to offer; the code changes are unticked.
+  // The rail's foot knows no session or work item: there is no conversation to offer; the code changes are unticked.
   await expect(dialog.getByRole('checkbox', { name: '附上聊天内容' })).toHaveCount(0);
   await expect(dialog.getByRole('checkbox', { name: '附上代码改动' })).not.toBeChecked();
   expect(world.previews.at(-1)?.include).toEqual([]);
@@ -163,7 +158,6 @@ test('设置 › 帮助与反馈: every item shows and can be unticked or remove
   await dialog.getByRole('button', { name: '删除 系统与容器引擎', exact: true }).click();
   await expect(item(page, '系统与容器引擎')).toHaveCount(0);
 
-  await dialog.getByLabel('发生了什么').fill('');
   await dialog.getByRole('button', { name: '到 GitHub 提交', exact: true }).click();
   await expect(dialog.getByRole('alert')).toHaveText('请写一句发生了什么。');
   expect(world.sent).toEqual([]);
@@ -182,11 +176,11 @@ test('a body too long for the link: the rest goes to the clipboard and the dialo
   test.setTimeout(60_000);
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
   world.rest = 'the rest of the report\n';
-  await openHelp(page);
-  await settings(page).getByRole('textbox', { name: '遇到什么问题' }).fill('很长的报告');
-  await settings(page).getByRole('button', { name: '提交', exact: true }).click();
+  await signIn(page);
+  await footButton(page).click();
   const dialog = feedback(page);
   await expect(item(page, '系统与容器引擎')).toBeVisible();
+  await dialog.getByLabel('发生了什么').fill('很长的报告');
   await submitToGitHub(page);
   await expect(dialog).toContainText('其余内容已复制到剪贴板，请粘贴到 issue 正文末尾。');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('the rest of the report\n');
@@ -246,21 +240,20 @@ async function phonePage(browser: Browser) {
   return { context, page: await context.newPage() };
 }
 
-test('a phone has 帮助与反馈 and the same dialog, within 360 px', async ({ browser }) => {
+test('a phone has 反馈问题 at its drawer\'s foot and the same dialog, within 360 px', async ({ browser }) => {
   test.setTimeout(60_000);
   const { context, page } = await phonePage(browser);
   try {
     await signIn(page);
     await page.getByRole('button', { name: '会话导航', exact: true }).click();
-    await page.getByRole('button', { name: '设置', exact: true }).click();
-    await settings(page).getByRole('button', { name: /^帮助与反馈/ }).click();
-    await settings(page).getByRole('button', { name: '反馈问题', exact: true }).click();
+    await footButton(page).click();
     const dialog = feedback(page);
     await expect(item(page, '系统与容器引擎')).toBeVisible();
     const fit = await dialog.evaluate(element => ({ right: element.getBoundingClientRect().right, scroll: element.scrollWidth - element.clientWidth }));
     expect(fit.right).toBeLessThanOrEqual(360);
     expect(fit.scroll).toBe(0);
     await expect(dialog).toContainText('将公开发布到 GitHub');
+    await expect(dialog.getByRole('link', { name: '我的反馈', exact: true })).toHaveAttribute('href', myIssues);
     await dialog.getByLabel('发生了什么').fill('手机上发');
     await context.route('https://github.com/**', route => route.fulfill({ contentType: 'text/html', body: '<title>GitHub</title>' }));
     await submitToGitHub(page);

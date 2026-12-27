@@ -112,11 +112,11 @@ async function signIn(page: Page) {
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 }
 
-/** 「端口」 at the rail's foot, beside 「设置」, an icon with the count on it: the desktop's popover. */
+/** 「端口」 at the rail's foot, between 「设置」 and 「反馈问题」, an icon with the count on it: the desktop's popover. */
 async function openPorts(page: Page, count?: number) {
   const foot = rail(page).locator('.shell-rail-footer');
   const ports = foot.getByRole('button', { name: '端口', exact: true });
-  await expect(foot.getByRole('button')).toHaveText(['', count ? `${count}` : '', '']);
+  await expect(foot.getByRole('button')).toHaveText(['', '', count ? `${count}` : '', '']);
   if (count) await expect(ports).toHaveAccessibleDescription(`${count} 个在监听`);
   await expect(rail(page).locator('.shell-rail-links').getByRole('button', { name: /预览|端口/ })).toHaveCount(0);
   await ports.click();
@@ -129,7 +129,7 @@ async function openPorts(page: Page, count?: number) {
 async function openPhonePorts(page: Page, count?: number) {
   await page.getByRole('button', { name: '会话导航', exact: true }).click();
   const foot = rail(page).locator('.shell-rail-footer');
-  await expect(foot.getByRole('button')).toHaveText(['', count ? `${count}` : '']);
+  await expect(foot.getByRole('button')).toHaveText(['', count ? `${count}` : '', '']);
   if (count) {
     const ports = foot.getByRole('button', { name: '端口', exact: true });
     await expect(ports).toHaveAccessibleDescription(`${count} 个在监听`);

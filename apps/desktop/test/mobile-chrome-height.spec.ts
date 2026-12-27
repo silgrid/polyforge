@@ -146,17 +146,19 @@ test('the drawer\'s rows: the pages in one row, sessions and workspaces 36 px, s
     expect(Math.round((await box(drawer.getByRole('button', { name, exact: true }))).height), name).toBe(titleRow);
   }
   expect(Math.round((await box(drawer.locator('.shell-projects-heading').first())).height)).toBe(titleRow);
-  // 设置 and 端口 as icons side by side at the drawer's foot's right end, each 44 × 40 px, named and titled.
+  // 设置, 端口 and 反馈问题 as icons side by side at the drawer's foot's right end, each 44 × 40 px, named and titled.
   const footer = drawer.locator('.shell-rail-footer');
   const refresh = drawer.locator('.shell-brand').getByRole('button', { name: '刷新页面', exact: true });
   await expect(refresh).toHaveAttribute('title', '刷新页面');
-  const foot = ['设置', '端口'].map(name => footer.getByRole('button', { name, exact: true }));
-  await expect(footer.getByRole('button')).toHaveText(['', '']);
+  const footNames = ['设置', '端口', '反馈问题'];
+  const foot = footNames.map((_, at) => footer.getByRole('button').nth(at));
+  await expect(footer.getByRole('button')).toHaveText(['', '', '']);
   const rect = (locator: Locator) => locator.evaluate(element => element.getBoundingClientRect().toJSON() as DOMRect);
   for (const [at, button] of foot.entries()) {
     const { width, height } = await rect(button);
     expect([Math.round(width), Math.round(height)], `${at}`).toEqual([iconWidth, footIcon]);
-    await expect(button).toHaveAttribute('title', ['设置', '端口'][at]);
+    await expect(button).toHaveAccessibleName(footNames[at]);
+    await expect(button).toHaveAttribute('title', footNames[at]);
   }
   const reload = await rect(refresh);
   expect([Math.round(reload.width), Math.round(reload.height)]).toEqual([iconWidth, footIcon]);
@@ -165,14 +167,17 @@ test('the drawer\'s rows: the pages in one row, sessions and workspaces 36 px, s
   expect((await rect(name)).right).toBeLessThanOrEqual(reload.left);
   expect(await name.locator('.shell-brand-text').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   expect(reload.right).toBeLessThanOrEqual((await rect(drawer)).right);
-  expect(await top(foot[1])).toBe(await top(foot[0]));
+  for (const button of foot) expect(await top(button)).toBe(await top(foot[0]));
   // 1 px and the foot's line above them, nothing below but the safe area.
   expect((await rect(foot[0])).top - await top(footer)).toBe(2);
   expect((await rect(foot[0])).bottom).toBe((await rect(drawer)).bottom);
   const end = await footer.evaluate(element => element.getBoundingClientRect().right - parseFloat(getComputedStyle(element).paddingRight));
-  const [settings, ports] = [await rect(foot[0]), await rect(foot[1])];
-  expect(Math.abs(ports.right - end)).toBeLessThanOrEqual(1);
-  expect(ports.left - settings.right).toBeLessThanOrEqual(4);
+  const [settings, ports, report] = await Promise.all(foot.map(rect));
+  expect(Math.abs(report.right - end)).toBeLessThanOrEqual(1);
+  for (const gap of [ports.left - settings.right, report.left - ports.right]) {
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThanOrEqual(4);
+  }
   const workspace = drawer.locator('.shell-workspace .shell-directory-toggle').first();
   expect(Math.round((await box(workspace)).height)).toBe(row);
   // The whole workspace row, its 「＋」 included; a session's 「⋯」 with its row.

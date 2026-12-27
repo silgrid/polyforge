@@ -7,6 +7,12 @@ import { issueLink, readDraft } from './feedback-client.ts';
 import type { FeedbackDraft, FeedbackIssue, FeedbackItem } from './feedback-client.ts';
 import './feedback.css';
 
+/**
+ * The signed-in user's own issues on GitHub, where a report's state lives. Keep in step with @polyforge/host feedback
+ * MY_ISSUES_URL (the page bundle does not import it).
+ */
+const feedbackMyIssuesUrl = 'https://github.com/silgrid/polyforge/issues?q=is%3Aissue+author%3A%40me';
+
 const versionsId = 'versions';
 
 const labels: Record<string, string> = {
@@ -38,7 +44,7 @@ export function FeedbackDialog({ seed, clientVersion, onClose }: { seed: Feedbac
   const [draft, setDraft] = useState<FeedbackDraft>();
   const [keep, setKeep] = useState<Record<string, boolean>>({});
   const [removed, setRemoved] = useState<string[]>([]);
-  const [summary, setSummary] = useState(seed.summary ?? '');
+  const [summary, setSummary] = useState('');
   const [expected, setExpected] = useState('');
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
   const [error, setError] = useState<string>();
@@ -120,7 +126,8 @@ export function FeedbackDialog({ seed, clientVersion, onClose }: { seed: Feedbac
     {/* An error inside the dialog does not offer another report. */}
     <FeedbackContext.Provider value={undefined}>
       <p className="feedback-intro feedback-public">将公开发布到 GitHub：在 GitHub 上用你自己的账号提交给 polyforge 维护者，所有人都能看到。</p>
-      <p className="feedback-intro">下面每一项都会写进 issue，提交前可以展开查看、取消勾选或删掉。截图可以在 GitHub 页面上直接粘贴。</p>
+      <p className="feedback-intro">下面每一项都会写进 issue，提交前可以展开查看、取消勾选或删掉。截图可以在 GitHub 页面上直接粘贴。以前提交的在「<a
+        className="feedback-entry" href={feedbackMyIssuesUrl} target="_blank" rel="noopener noreferrer">我的反馈</a>」。</p>
       <Field label="发生了什么" error={summaryError}>
         <textarea rows={3} value={summary} maxLength={4000} data-autofocus onChange={event => setSummary(event.target.value)} />
       </Field>

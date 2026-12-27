@@ -1,7 +1,7 @@
 // carries: apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/DesktopMenu.tsx, apps/desktop/src/renderer/settings/nav.tsx, apps/desktop/src/renderer/settings-view.css, packages/ui/src/kit/settings/ui.tsx, packages/ui/src/kit/settings/layout.tsx, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/hub/SettingsProjects.tsx, packages/ui/src/workspace/SettingsWorkspaces.tsx
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { aihubRows, expectSettingsPage, goToSettings, openSettingsGroup, pickSettings, settingsDialog as settings, settingsGroup, settingsHead,
+import { aihubRows, goToSettings, openSettingsGroup, pickSettings, settingsDialog as settings, settingsGroup, settingsHead,
   settingsNav as nav, settingsPage, settingsTab, settingsTabs } from './settings-nav.ts';
 import type { SettingsGroup } from './settings-nav.ts';
 
@@ -44,7 +44,7 @@ test.use({ viewport: { width: 1280, height: 800 } });
 
 test('one group of the menu is open at a time, the shown page\'s first; closing it leaves the page', async ({ page }) => {
   await open(page);
-  await expect(rows(page)).toHaveText(['界面', '外观', '使用偏好', '终端', '主机', 'Harness', 'AIHub', '', '工作空间', '', '帮助与反馈']);
+  await expect(rows(page)).toHaveText(['界面', '外观', '使用偏好', '终端', '主机', 'Harness', 'AIHub', '', '工作空间', '']);
   await expect(current(page)).toHaveText('外观');
   const objects = { 界面: ['外观', '使用偏好', '终端'], 主机: ['此主机', '健康检查', 'Git 与 GitHub', '对外访问'],
     Harness: ['Pi', 'Claude Code', 'Antigravity'], AIHub: ['default', 'team'], 工作空间: ['work', 'old', '未登记的映射'] };
@@ -63,12 +63,6 @@ test('one group of the menu is open at a time, the shown page\'s first; closing 
   for (const group of heads) await expect(settingsHead(page, group).locator('svg'), group).toHaveCount(1);
   await settingsHead(page, '主机').click();
   await expect(nav(page).locator('[data-level] svg')).toHaveCount(0);
-  await settingsHead(page, '主机').click();
-  // 帮助与反馈 has nothing under it: it is its page, and leaves no group open.
-  await goToSettings(page, '终端');
-  await goToSettings(page, '帮助与反馈');
-  await expectSettingsPage(page, '帮助与反馈');
-  await expect(nav(page).locator('[data-level]')).toHaveCount(0);
 });
 
 test('an AIHub shows the projects a workspace here uses, the rest on asking; another AIHub takes their place', async ({ page }) => {
@@ -133,11 +127,11 @@ test('the menu works from the keyboard: a closed group\'s objects are no stop, a
   const focused = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent);
   await settingsHead(page, '界面').focus();
   const stops = [await focused()];
-  for (let step = 0; step < 10; step++) {
+  for (let step = 0; step < 9; step++) {
     await page.keyboard.press('Tab');
     stops.push(await focused());
   }
-  expect(stops).toEqual(['界面', '外观', '使用偏好', '终端', '主机', 'Harness', 'AIHub', '添加 AIHub', '工作空间', '添加工作空间', '帮助与反馈']);
+  expect(stops).toEqual(['界面', '外观', '使用偏好', '终端', '主机', 'Harness', 'AIHub', '添加 AIHub', '工作空间', '添加工作空间']);
   await settingsHead(page, 'Harness').focus();
   await page.keyboard.press('Enter');
   await expect(settingsHead(page, 'Harness')).toHaveAttribute('aria-expanded', 'true');
@@ -205,7 +199,7 @@ test('every object\'s page has no way back, one title and no scrolling as a whol
     // Not installed: the install card alone.
     ['Harness', 'Antigravity', []],
     ['AIHub', 'team', ['项目', '连接', '用户', '高级']], ['AIHub', 'delta', ['概况', '工作流', '记忆', '成员']],
-    ['工作空间', 'work', ['项目', '基本信息', '维护']], ['帮助与反馈', '帮助与反馈', []],
+    ['工作空间', 'work', ['项目', '基本信息', '维护']],
   ];
   const long: string[] = [];
   for (const [group, name, tabs] of objects) {

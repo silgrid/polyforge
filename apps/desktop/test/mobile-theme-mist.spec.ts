@@ -3,7 +3,7 @@
 // app hears it as light with its canvas, for the colour behind its system bars.
 import { expect, test } from '@playwright/test';
 import { androidShim } from './android-shim.ts';
-import { colour, line, mist, mistLine, mistTokens, pickTheme, savedTheme, settingsDialog, signIn, themeColours, tokens } from './theme-mist-fixture.ts';
+import { colour, expectOneCheck, line, mist, mistLine, mistTokens, pickTheme, savedTheme, settingsDialog, signIn, themeButton, themeColours, themeMenu, tokens } from './theme-mist-fixture.ts';
 
 test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
@@ -46,6 +46,10 @@ test('on a phone 雾青 sits beside the other swatches and repaints the page; a 
   expect(await colour(page.locator('.shell-main'))).toBe(mist('--surface'));
   expect(await themeColours(page)).toEqual(['#f4f8f7', '#f4f8f7']);
   await expect.poll(() => savedTheme(page)).toBe('mist');
+  await themeButton(page).click();
+  await expect(themeMenu(page)).toBeVisible();
+  await expectOneCheck(page, '雾青');
+  await page.keyboard.press('Escape');
 
   await page.reload();
   await expect(html).toHaveAttribute('data-theme', 'mist');
