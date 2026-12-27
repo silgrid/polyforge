@@ -612,6 +612,7 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
   async function reconcile(): Promise<void> {
     await withLaneWrite(custom, () => reconcileLanes(custom, sessions));
   }
+  const stepHeader = () => readFile(join(factory, '_shared/step-header.md'), 'utf8').catch(() => '');
   const handbook = {
     read: async (part: ButlerHandbookPart) => {
       const book = handbookFile(part);
@@ -632,6 +633,7 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
       listCopies, readCopy, writeCopy, openCopy, discardCopy, saveCopy, versions, versionContent, startFromVersion,
     },
     handbook,
+    stepHeader,
   };
 }
 export * from './lanes.ts';
