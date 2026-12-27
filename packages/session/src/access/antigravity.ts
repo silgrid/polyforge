@@ -132,6 +132,6 @@ export const antigravityPolicy: AcpPolicy = {
   sessionParams: () => ({
     _meta: { antigravity: { systemPrompt: { append: 'Follow the instructions in the prompt.' } } },
   }),
-  launch: input => ({ env: input.dispatch ? { ...agyManagedEnv } : { ...agyManagedEnv } }),
+  launch: () => ({ env: { ...agyManagedEnv } }),
   permission: agyPermission,
 };

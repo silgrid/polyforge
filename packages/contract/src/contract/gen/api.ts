@@ -3,8 +3,8 @@
 
 import { go, type GoType } from '../gotype.ts';
 
-/** The 111 types of conformance/schema/api/, in Go field order. */
-export const TYPE_COUNT = 111;
+/** The 108 types of conformance/schema/api/, in Go field order. */
+export const TYPE_COUNT = 108;
 
 /** api.APIKeyCreateRequest (conformance/schema/api/APIKeyCreateRequest.schema.json) */
 export interface APIKeyCreateRequest {
@@ -342,30 +342,6 @@ export interface AlertsList {
 }
 export const AlertsList: GoType<AlertsList> = go.struct("api.AlertsList", () => [
   go.field("alerts", go.slice(Alert)),
-]);
-
-/** api.AnalyzeResult (conformance/schema/api/AnalyzeResult.schema.json) */
-export interface AnalyzeResult {
-  message_id: string; // MessageID string
-  task_id: string; // TaskID string
-  project: string; // Project string
-  type: string; // Type string
-  summary: string; // Summary string
-  suggested_actions: string[] | null; // SuggestedActions []string
-  model: string; // Model string
-  duration: string; // Duration string
-  reply_draft?: string; // ReplyDraft string
-}
-export const AnalyzeResult: GoType<AnalyzeResult> = go.struct("api.AnalyzeResult", () => [
-  go.field("message_id", go.string),
-  go.field("task_id", go.string),
-  go.field("project", go.string),
-  go.field("type", go.string),
-  go.field("summary", go.string),
-  go.field("suggested_actions", go.slice(go.string)),
-  go.field("model", go.string),
-  go.field("duration", go.string),
-  go.field("reply_draft", go.string, 'omitempty'),
 ]);
 
 /** api.ArtifactAnswer (conformance/schema/api/ArtifactAnswer.schema.json) */
@@ -1180,20 +1156,6 @@ export const MessagePage: GoType<MessagePage> = go.struct("api.MessagePage", () 
   go.field("after_seq", go.int, 'omitempty'),
 ]);
 
-/** api.MessagePromptResult (conformance/schema/api/MessagePromptResult.schema.json) */
-export interface MessagePromptResult {
-  prompt: string; // Prompt string
-  task_id: string; // TaskID string
-  model: string; // Model string
-  duration: string; // Duration string
-}
-export const MessagePromptResult: GoType<MessagePromptResult> = go.struct("api.MessagePromptResult", () => [
-  go.field("prompt", go.string),
-  go.field("task_id", go.string),
-  go.field("model", go.string),
-  go.field("duration", go.string),
-]);
-
 /** api.OwnerMessage (conformance/schema/api/OwnerMessage.schema.json) */
 export interface OwnerMessage {
   words: string; // Words string
@@ -1214,20 +1176,6 @@ export interface ProgressQuery {
 export const ProgressQuery: GoType<ProgressQuery> = go.struct("api.ProgressQuery", () => [
   go.field("work_item", go.string),
   go.field("artifact_path", go.string, 'omitempty'),
-]);
-
-/** api.ProgressQueryAnswer (conformance/schema/api/ProgressQueryAnswer.schema.json) */
-export interface ProgressQueryAnswer {
-  holder_machine: string; // HolderMachine string
-  local?: boolean; // Local bool
-  snapshot?: unknown; // Snapshot json.RawMessage
-  artifact?: ArtifactAnswer | null; // Artifact *api.ArtifactAnswer
-}
-export const ProgressQueryAnswer: GoType<ProgressQueryAnswer> = go.struct("api.ProgressQueryAnswer", () => [
-  go.field("holder_machine", go.string),
-  go.field("local", go.bool, 'omitempty'),
-  go.field("snapshot", go.raw, 'omitempty'),
-  go.field("artifact", go.ptr(ArtifactAnswer), 'omitempty'),
 ]);
 
 /** api.Project (conformance/schema/api/Project.schema.json) */

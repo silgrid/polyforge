@@ -22,13 +22,6 @@ const (
 	MachineRoleRunner      = "runner"
 )
 
-// Launcher kinds reported by a daemon.
-const (
-	LauncherClaude         = "claude"
-	LauncherPiWeb          = "pi-web"
-	LauncherNonInteractive = "non-interactive"
-)
-
 // Machine face methods a capability card can advertise.
 const (
 	MethodProgressQuery = "progress.query"
@@ -68,17 +61,6 @@ func (c *CapabilityCard) Has(method string) bool {
 type ProgressQuery struct {
 	WorkItem     string `json:"work_item"`
 	ArtifactPath string `json:"artifact_path,omitempty"`
-}
-
-// ProgressQueryAnswer is aihub's relay of the holder's answer. Snapshot is
-// the holder's unmodified protocol.WatchSnapshot JSON (progress) or the
-// artifact content (artifact). Local tells the caller that it is itself
-// the holder (the caller then renders its own local snapshot).
-type ProgressQueryAnswer struct {
-	HolderMachine string          `json:"holder_machine"`
-	Local         bool            `json:"local,omitempty"`
-	Snapshot      json.RawMessage `json:"snapshot,omitempty"`
-	Artifact      *ArtifactAnswer `json:"artifact,omitempty"`
 }
 
 // ArtifactAnswer is the holder's answer to an artifact query.

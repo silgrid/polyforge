@@ -9,7 +9,7 @@ import { reapOrphans } from '../../src/runtime/proc/reap.ts';
 import { procStat } from '../../src/runtime/proc/procinfo_linux.ts';
 import { alive, groupMembers, marked, owning, readPid, runMarker, startTree, until } from './helpers.ts';
 
-const quiet = { log: () => {}, clearIndexLocks: null };
+const quiet = { log: () => {} };
 
 test('TestReapOrphansEnvMarkerSweepWithoutJournal', { timeout: 30_000 }, () => owning(async (o) => {
   const wi = runMarker('wi_reap2');

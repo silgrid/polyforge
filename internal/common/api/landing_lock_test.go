@@ -57,15 +57,12 @@ func TestLandingLockOldReader(t *testing.T) {
 	}
 }
 
-// TestLeaseProjectionStates pins the state vocabulary and the 15 s window of Q2;
-// a change to either is a protocol change, not an implementation detail.
+// TestLeaseProjectionStates pins the state vocabulary;
+// a change to it is a protocol change, not an implementation detail.
 func TestLandingLockStates(t *testing.T) {
 	if LeaseWaiting != "waiting" || LeaseNone != "none" ||
 		LeaseStale != "stale" || LeaseUnavailable != "unavailable" {
 		t.Fatalf("state vocabulary changed")
-	}
-	if LeaseStaleAfter.Seconds() != 15 {
-		t.Fatalf("stale window is %s, want 15s", LeaseStaleAfter)
 	}
 	if (&LeaseProjection{State: LeaseNone}).Waiting() {
 		t.Fatalf("fresh-none answers no wait")

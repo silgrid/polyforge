@@ -217,7 +217,7 @@ aihub proxy only — pushes a step makes to an external origin are not fenced.
 
 ### 4.1 HTTP routes <!-- §4.1 -->
 
-Registered from `internal/aihub/server/server.go` `routes()` — 98 registrations: 87 of its own (86 `m.HandleFunc` plus the `m.Handle("/git/", …)` mount), the seven of agent mail (`server/agent_mail.go` `agentMailRoutes`) and the four of the global workflows (`server/registry.go` `registryRoutes`, not tabled here). Every `/api/v1/` answer of at least 1 KiB is gzip-compressed for a request whose `Accept-Encoding` takes gzip (`server/gzip.go`, polyforge#286; `Vary: Accept-Encoding` on each): never the `/machines/inbox` long-poll, an answer whose handler flushes, one neither JSON nor text, nor `/git/`. Auth: **key** = Bearer API
+Registered from `internal/aihub/server/server.go` `routes()` — 95 registrations: 87 of its own (86 `m.HandleFunc` plus the `m.Handle("/git/", …)` mount), the seven of agent mail (`server/agent_mail.go` `agentMailRoutes`) and the one of the global workflows (`server/registry.go` `registryRoutes`, not tabled here). Every `/api/v1/` answer of at least 1 KiB is gzip-compressed for a request whose `Accept-Encoding` takes gzip (`server/gzip.go`, polyforge#286; `Vary: Accept-Encoding` on each): never the `/machines/inbox` long-poll, an answer whose handler flushes, one neither JSON nor text, nor `/git/`. Auth: **key** = Bearer API
 key (`s.auth`), **admin** = key of a `role=admin` user (`s.authAdmin`). Project access
 (`canRead`/`canWrite`): any membership (`viewer`/`writer`/`maintainer`) reads, `writer`+ writes, a global
 admin does both; a key scoped to one project is refused elsewhere (`AUTH-403` on project routes).

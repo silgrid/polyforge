@@ -19,8 +19,6 @@ export interface ReapOptions {
   capsuleDir: string;
   /** This station's daemon id (PF_DAEMON_ID; Go's cfg.MachineID). */
   daemonID: string;
-  /** Kept for the station's call shape: every caller passes null. */
-  clearIndexLocks: (() => Promise<string[]>) | null;
   /** Default cleanupBoundMs. */
   boundMs?: number;
   /** One diagnostic line (no trailing newline); default: stderr. */

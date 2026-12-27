@@ -665,57 +665,6 @@
         }
       ]
     },
-    "api/AnalyzeResult.schema.json": {
-      "title": "github.com/silgrid/polyforge/internal/common/api.AnalyzeResult",
-      "fields": [
-        {
-          "name": "message_id",
-          "go": "MessageID",
-          "type": "string"
-        },
-        {
-          "name": "task_id",
-          "go": "TaskID",
-          "type": "string"
-        },
-        {
-          "name": "project",
-          "go": "Project",
-          "type": "string"
-        },
-        {
-          "name": "type",
-          "go": "Type",
-          "type": "string"
-        },
-        {
-          "name": "summary",
-          "go": "Summary",
-          "type": "string"
-        },
-        {
-          "name": "suggested_actions",
-          "go": "SuggestedActions",
-          "type": "[]string"
-        },
-        {
-          "name": "model",
-          "go": "Model",
-          "type": "string"
-        },
-        {
-          "name": "duration",
-          "go": "Duration",
-          "type": "string"
-        },
-        {
-          "name": "reply_draft",
-          "go": "ReplyDraft",
-          "type": "string",
-          "omitempty": true
-        }
-      ]
-    },
     "api/ArtifactAnswer.schema.json": {
       "title": "github.com/silgrid/polyforge/internal/common/api.ArtifactAnswer",
       "fields": [
@@ -2398,31 +2347,6 @@
         }
       ]
     },
-    "api/MessagePromptResult.schema.json": {
-      "title": "github.com/silgrid/polyforge/internal/common/api.MessagePromptResult",
-      "fields": [
-        {
-          "name": "prompt",
-          "go": "Prompt",
-          "type": "string"
-        },
-        {
-          "name": "task_id",
-          "go": "TaskID",
-          "type": "string"
-        },
-        {
-          "name": "model",
-          "go": "Model",
-          "type": "string"
-        },
-        {
-          "name": "duration",
-          "go": "Duration",
-          "type": "string"
-        }
-      ]
-    },
     "api/OwnerMessage.schema.json": {
       "title": "github.com/silgrid/polyforge/internal/common/api.OwnerMessage",
       "fields": [
@@ -2455,34 +2379,6 @@
           "name": "artifact_path",
           "go": "ArtifactPath",
           "type": "string",
-          "omitempty": true
-        }
-      ]
-    },
-    "api/ProgressQueryAnswer.schema.json": {
-      "title": "github.com/silgrid/polyforge/internal/common/api.ProgressQueryAnswer",
-      "fields": [
-        {
-          "name": "holder_machine",
-          "go": "HolderMachine",
-          "type": "string"
-        },
-        {
-          "name": "local",
-          "go": "Local",
-          "type": "bool",
-          "omitempty": true
-        },
-        {
-          "name": "snapshot",
-          "go": "Snapshot",
-          "type": "json.RawMessage",
-          "omitempty": true
-        },
-        {
-          "name": "artifact",
-          "go": "Artifact",
-          "type": "*api.ArtifactAnswer",
           "omitempty": true
         }
       ]
