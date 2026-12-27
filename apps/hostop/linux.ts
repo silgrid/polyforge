@@ -5,6 +5,7 @@ import { request } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { dirname, join, posix } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { newerRelease } from '@polyforge/contract';
 import { ensureHostCert, hostTlsPaths, type HostCertRun } from '@polyforge/host';
 import { OpError, type HostPlatform, type RestorePurpose } from './operations.ts';
 import type { AihubPlatform } from './aihub.ts';
@@ -408,8 +409,9 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
       } else await services.start(hostConfig().port);
     },
     async restoreSnapshot(v, name) {
-      if (node(asidePath('manual')) && regular(join(data, 'aihub.db'))) return;
-      await restore(v, name, 'manual');
+      if (!node(asidePath('manual')) || !regular(join(data, 'aihub.db'))) await restore(v, name, 'manual');
+      // A restored snapshot may carry an older data format; migrate is idempotent and must run on a replayed restore too.
+      await self.migrate(v);
     },
     async deleteStore(v) {
       const current = identity();
@@ -434,6 +436,26 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
     dropPrepared(version) {
       const path = join(host, 'prepared.json');
       if (regular(path) && obj(json(path)).version === version) { rmSync(path); sync(host); }
+    },
+    dropOlder() {
+      const version = current();
+      if (!version) return;
+      let record: Record<string, unknown>;
+      try { record = obj(json(previous)); } catch { return; }
+      if (record.current !== version || typeof record.version !== 'string') return;
+      const keepVersion = record.version;
+      const releases = join(install, 'releases'), downloads = join(releases, '.dl');
+      const removed: string[] = [];
+      for (const entry of readdirSync(releases)) {
+        if (entry === keepVersion || !newerRelease(version, entry)) continue;
+        rmSync(join(releases, entry), { recursive: true, force: true });
+        removed.push(entry);
+      }
+      if (!node(downloads)?.isDirectory()) return;
+      const remove = new Set(removed.flatMap(name => [`${name}.tar`, `${name}.lock`, `${name}.status`]));
+      remove.add(`${version}.tar`);
+      remove.add(`${keepVersion}.tar`);
+      for (const name of readdirSync(downloads)) if (remove.has(name)) rmSync(join(downloads, name), { force: true });
     },
   };
   return self;
