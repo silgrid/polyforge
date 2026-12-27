@@ -113,6 +113,7 @@ export class Guard {
 
   #writeMembers(wi: string, members: Members) {
     this.#members.write(wi, members);
+    this.#emit(wi, 'member.changed', { wi });
   }
 
   /** The session's step and round as the ledger or a woken member sees it. */

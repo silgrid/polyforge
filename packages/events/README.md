@@ -3,7 +3,7 @@
 Use one `createBus()` per station. Pass `bus.publish` to sessions and `bus` to the guard and shared slots. No event log is stored on disk. `topics` builds exact addresses:
 
 - `wi/<hub>/<project>`: `wi.ready`, `wi.submitted`, `wi.closed`, `wi.held`, `ticket.start_failed`
-- `run/<hub>/<wi>`: guard changes including `step.handed_off`, `step.ended`, `step.overtime`, `tool.done`, `run.recovered`, `landing.lost`
+- `run/<hub>/<wi>`: guard changes including `step.handed_off`, `step.ended`, `step.overtime`, `tool.done`, `run.recovered`, `landing.lost`, and `member.changed` when a step is woken by a letter or stops, which has no `seq`
 - `session/<id>`: `session.row`, `step.ended`, `step.stalled`, `step.model_wait`, `step.overtime`
 - `mailbox/<address>`: `msg.received`, `msg.status` and `msg.ack` for mailbox state
 - `butler/<hub>/<project>`: `butler.state`, a ticket butler's process state with why it is down

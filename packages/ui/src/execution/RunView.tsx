@@ -9,7 +9,7 @@ import { SessionPopover, TicketWordsContext, type TicketWords } from '@polyforge
 import { ButlerAsk, type WorkLabels } from './ButlerAsk.tsx';
 import { RetryButton } from './RetryButton.tsx';
 import { butlerStateLabels, readRunSummary, restartButler, type ButlerPending, type RunSummary } from './butler-client.ts';
-import { nextRound, runSteps, turnRounds, type RunDecisionView, type RunStepView, type RunSteps } from './run-steps.ts';
+import { runSteps, stepWord, turnRounds, type RunDecisionView, type RunStepView, type RunSteps } from './run-steps.ts';
 import { useAnswers, type Answers } from './useAnswers.ts';
 import { useTicketButler } from './useTicketButler.ts';
 import './run-view.css';
@@ -65,10 +65,10 @@ const actionText: Record<RunDecisionView['action'], string> = {
 };
 
 /** The run's steps, their clock running; the step settings are read again when the run moves to another step. */
-export function useRunSteps({ header, ledger }: RunSnapshot, settings?: RunSettings): RunSteps {
+export function useRunSteps({ header, ledger, members }: RunSnapshot, settings?: RunSettings): RunSteps {
   const now = useNow(1000, true);
-  const view = useMemo(() => runSteps({ header, ledger, now, ...(settings ? { skip: settings.skipped } : {}) }),
-    [header, ledger, now, settings?.skipped]);
+  const view = useMemo(() => runSteps({ header, ledger, now, woken: members?.woken, ...(settings ? { skip: settings.skipped } : {}) }),
+    [header, ledger, now, members?.woken, settings?.skipped]);
   const stepKey = `${view.running ?? ''}|${view.current ?? ''}`;
   const previousStep = useRef(stepKey);
   useEffect(() => {
@@ -175,18 +175,19 @@ function StepStrip({ view, labels, selectedId, waitingId, onSelect }: {
       const label = labels.stepLabel(step.id);
       const waiting = step.id === waitingId;
       const text = waiting ? '停下等你'
+        : step.word ? step.word
         : step.reworks > 0 ? `退回 ${step.reworks} 次`
         : step.state === 'skipped' ? stateText.skipped
-        : step.state === 'pending' ? nextRound(step) ?? stateText.pending
+        : step.state === 'pending' ? stepWord(step) ?? stateText.pending
         : step.durationMs === undefined ? stateText[step.state] : formatDuration(step.durationMs);
-      const word = waiting ? '停下等你' : nextRound(step) ?? stateText[step.state];
+      const word = waiting ? '停下等你' : stepWord(step) ?? stateText[step.state];
       return <button key={step.id} type="button" role="tab" className="run-step-tab"
         data-state={step.state} data-waiting={waiting ? 'owner' : undefined} aria-selected={selectedId === step.id}
         aria-label={`${label} ${word}`} title={`${label} · ${word}`}
         onClick={() => onSelect(step.id)} onKeyDown={event => move(event, index)}>
         <span className="run-step-dot" aria-hidden="true">{waitIcon(step.state, waiting)}</span>
         <strong>{label}</strong>
-        <small data-back={step.reworks > 0 && !waiting || undefined}>{text}</small>
+        <small data-back={step.reworks > 0 && !waiting && !step.word || undefined}>{text}</small>
       </button>;
     })}
   </div>;
@@ -202,7 +203,7 @@ function StepCard({ step, sessionStep, labels, catalogs, place, renderStep, sett
   const pct = budgetMs && budgetMs > 0 ? Math.min(100, Math.max(0, (step.durationMs ?? 0) / budgetMs * 100)) : 0;
   const duration = step.durationMs === undefined ? undefined : formatDuration(step.durationMs);
   const limit = budgetMs === undefined ? '未设上限' : `最多 ${formatDuration(budgetMs)}`;
-  const latest = step.sessions.at(-1);
+  const latest = step.sessions.at(-1), newest = step.woken ?? latest;
   const showModel = sessionStep && step.state !== 'pending' && step.state !== 'skipped';
   const meta = step.state === 'skipped' ? limit
     : [step.state === 'done' ? stateText.done : undefined, limit,
@@ -211,16 +212,16 @@ function StepCard({ step, sessionStep, labels, catalogs, place, renderStep, sett
     <div className="run-step-now">
       <div className="run-step-time">
         <p>
-          {step.state === 'pending' ? <b>{nextRound(step) ?? stateText.pending}</b>
+          {step.state === 'pending' ? <b>{stepWord(step) ?? stateText.pending}</b>
             : step.state === 'skipped' ? <b>{stateText.skipped}</b>
             : <>
               {step.state === 'stopped' && <span className="run-step-state-text">{stateText.stopped}</span>}
-              <b>{duration ?? stateText[step.state]}</b>
+              <b>{step.word ?? duration ?? stateText[step.state]}</b>
               {meta && <span>{meta}</span>}
             </>}
           {(step.state === 'pending' || step.state === 'skipped') && meta && <span>{meta}</span>}
         </p>
-        {budgetMs !== undefined && step.state !== 'pending' && step.state !== 'skipped'
+        {budgetMs !== undefined && step.startedAt
           && <div className="run-step-progress"><i style={{ width: `${over ? 100 : pct}%` }} /></div>}
       </div>
       {showModel && <div className="run-step-fact"><span>实际模型</span>
@@ -228,7 +229,7 @@ function StepCard({ step, sessionStep, labels, catalogs, place, renderStep, sett
       {step.startedAt && <div className="run-step-fact"><span>开始</span>
         <b><time dateTime={step.startedAt}>{dateMinute(step.startedAt)}</time></b></div>}
       <div className="run-step-fact"><span>轮次</span><b>第 {step.round} 轮</b></div>
-      {latest && <StepSessionPopover title={`${label} · 第 ${latest.round} 轮`} label="看会话" session={latest.session}
+      {newest && <StepSessionPopover title={step.woken ? label : `${label} · 第 ${latest!.round} 轮`} label="看会话" session={newest.session}
         renderStep={renderStep} place={place} className="shell-button run-step-open" content="看会话" />}
     </div>
     {step.decisions.length > 0 && <DecisionFold label="这步的决定" listLabel="决定台账"
@@ -249,24 +250,22 @@ function StepCard({ step, sessionStep, labels, catalogs, place, renderStep, sett
   </div>;
 }
 
-function RunningStepRow({ view, labels, catalogs, renderStep, place }: {
-  view: RunSteps; labels: WorkLabels; catalogs?: SettingsHarnessCatalogs;
+function RunningStepRow({ step, labels, catalogs, renderStep, place }: {
+  step: RunStepView; labels: WorkLabels; catalogs?: SettingsHarnessCatalogs;
   renderStep: (session: string) => ReactNode; place: (box: HTMLElement) => void;
 }) {
-  const running = view.running ? view.steps.find(step => step.id === view.running) : undefined;
-  if (!running) return null;
-  const label = labels.stepLabel(running.id);
-  const duration = running.durationMs === undefined ? undefined : formatDuration(running.durationMs);
-  const session = running.sessions.at(-1)?.session;
+  const label = labels.stepLabel(step.id);
+  const duration = step.word || step.durationMs === undefined ? undefined : formatDuration(step.durationMs);
+  const session = (step.woken ?? step.sessions.at(-1))?.session;
   if (!session) return <p className="run-running-row run-running-tool">
     <i className="run-running-dot" aria-hidden="true" /><strong>正在运行的步骤 {label}</strong>
     {duration && <span>{duration}</span>}
   </p>;
-  const model = running.model ? modelName(running, labels, catalogs) : undefined;
-  return <StepSessionPopover title={`${label} · 第 ${running.round} 轮`} label={`正在运行的步骤 ${label}`}
+  const model = step.model ? modelName(step, labels, catalogs) : undefined;
+  return <StepSessionPopover title={step.woken ? label : `${label} · 第 ${step.round} 轮`} label={`正在运行的步骤 ${label}`}
     session={session} renderStep={renderStep} place={place} className="shell-button run-running-row"
     content={<>
-      <i className="run-running-dot" aria-hidden="true" /><b>{label}正在运行</b>
+      <i className="run-running-dot" aria-hidden="true" /><b>{label}{step.word ?? '正在运行'}</b>
       <span className="run-running-meta">{[duration, model].filter(Boolean).join(' · ')}</span>
       <em>看它在做什么 ›</em>
     </>} />;
@@ -319,10 +318,11 @@ export function useTicketWords(snapshot: RunSnapshot | undefined, title: string 
   return useMemo(() => {
     if (!snapshot) return { stepLabel, title };
     const { ledger, members } = snapshot;
-    // A step session is not in the page's session list: its Harness is the one the ledger says it started with.
-    const harnesses = new Map(ledger.flatMap(({ change }) => {
-      const harness = change.kind === 'step.started' && change.model ? parseCandidate(change.model)?.harness : undefined;
-      return change.kind === 'step.started' && harness ? [[change.session, harness] as const] : [];
+    // A step session is not in the page's session list: its Harness is the one its round or its letter started it with.
+    const begun = [...ledger.flatMap(({ change }) => change.kind === 'step.started' ? [change] : []), ...Object.values(members?.woken ?? {})];
+    const harnesses = new Map(begun.flatMap(({ session, model }) => {
+      const harness = model ? parseCandidate(model)?.harness : undefined;
+      return harness ? [[session, harness] as const] : [];
     }));
     return { stepLabel, title, roundOf: turnRounds(ledger), harnessOf: session => harnesses.get(session),
       members: new Map([...Object.entries(members?.agents ?? {}).map(([step, id]) => [id, step] as const), ...(members?.butler ? [[members.butler, 'butler'] as const] : [])]) };
@@ -370,7 +370,8 @@ function RunBody(props: RunViewProps & { snapshot: RunSnapshot; answers: Answers
     box.style.maxWidth = 'none';
     box.style.maxHeight = 'none';
   }, []);
-  const runningRow = <RunningStepRow view={view} labels={labels} catalogs={catalogs} renderStep={renderStep} place={placePopover} />;
+  const runningRows = view.steps.filter(step => step.state === 'running').map(step => <RunningStepRow key={step.id} step={step}
+    labels={labels} catalogs={catalogs} renderStep={renderStep} place={placePopover} />);
   const [composer, setComposer] = useState<boolean>();
   const speak = (id: string) => {
     answers.choose(id);
@@ -394,8 +395,8 @@ function RunBody(props: RunViewProps & { snapshot: RunSnapshot; answers: Answers
     </section>
     {ticketButler
       ? <TicketButlerSection cell={hub} project={project} wi={wi} ticketButler={ticketButler} onAnswer={onAnswer} onComposer={setComposer}
-        beforeComposer={<>{runningRow}
+        beforeComposer={<>{runningRows}
           {onAnswer && composer && <p className="run-muted run-answer-note" role="status">在这里发出的话是正式答复{question && `，答的是「${question.title}」`}。</p>}</>} />
-      : runningRow}
+      : runningRows}
   </div></TicketWordsContext>;
 }

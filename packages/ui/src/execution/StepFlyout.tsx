@@ -4,7 +4,7 @@ import type { LedgerEntry } from '@polyforge/execution/model';
 import { clockMinute, formatDuration } from '@polyforge/ui/kit/browser';
 import { candidateName, candidateText, type SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import type { WorkLabels } from './ButlerAsk.tsx';
-import { nextRound, type RunStepView } from './run-steps.ts';
+import { stepWord, type RunStepView } from './run-steps.ts';
 import { stepTool, toolLines } from './step-tool.ts';
 import './run-pane.css';
 import './run-view.css';
@@ -73,8 +73,9 @@ export function StepFlyout({ step, run, ledger, waiting = false, labels, catalog
   useEffect(() => () => { if (closing.current) latest.current()?.focus({ preventScroll: true }); }, []);
 
   const name = labels.stepLabel(step.id);
-  const session = run === 'session';
-  const idle = step.state === 'pending' || step.state === 'skipped';
+  // A letter gives a step the program runs a session of its own.
+  const session = run === 'session' || Boolean(step.woken);
+  const idle = step.startedAt === undefined;
   const tool = session ? undefined : stepTool(ledger, step.id);
   // A step sent back and not started again has its next round ahead of it, with nothing to read yet.
   const started = session ? step.sessions.length : tool!.rounds;
@@ -82,10 +83,10 @@ export function StepFlyout({ step, run, ledger, waiting = false, labels, catalog
   const [picked, setPicked] = useState<{ step: string; round: number }>();
   const round = session && picked?.step === step.id && picked.round <= rounds ? picked.round : rounds;
   const past = round < rounds;
-  const shown = past || !idle ? step.sessions[round - 1] : undefined;
+  const shown = !past && step.woken || (past || !idle ? step.sessions[round - 1] : undefined);
   const model = shown?.model;
   const limit = step.budgetMs === undefined ? '未设上限' : `最多 ${Math.round(step.budgetMs / 60_000)} 分钟`;
-  const state = past ? '已结束' : waiting ? '停下等你' : nextRound(step) ?? stateText[step.state];
+  const state = past ? '已结束' : waiting ? '停下等你' : stepWord(step) ?? stateText[step.state];
   const facts = past ? '' : [...(idle || step.durationMs === undefined ? [] : [`用时 ${formatDuration(step.durationMs, true)}`]),
     ...(idle || !step.startedAt ? [] : [`${clockMinute(step.startedAt)} 开始`]), limit].join(' · ');
   const nothing = step.state === 'skipped' ? '这一步跳过了，没有会话。' : started ? '这一轮还没开始，没有会话。' : '这一步还没开始，没有会话。';

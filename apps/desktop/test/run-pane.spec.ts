@@ -5,7 +5,7 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { broadcast, cardOf, composer, conversation, expectCountCorners, headOf, longHistory, openPane as openWorld, pane, queueCard, queueCards, queueWorld, shot as themes, stepCell, stepFlyout,
-  thread, tool, toQueue, toRunning, world } from './run-world.ts';
+  thread, tool, toQueue, toRunning, wokenRun, world } from './run-world.ts';
 import type { Ticket } from './run-world.ts';
 
 const catalogs = {
@@ -1084,4 +1084,51 @@ test('票管家在没看着时换代：再点开那张票，没发出的字搬�
   await expect(composer(page)).toHaveValue('打了一半');
   await cardOf(page, 'docs#700').click();
   await expect(composer(page)).toHaveValue('');
+});
+
+test('面板的步骤条: 审单元时审查和构建同时亮，点开是它的会话，停下后写等下一块', async ({ page }) => {
+  const building = [{ kind: 'step.started', step: 'build', session: 'step-build', model: 'claude:claude-opus-5-5:high' }];
+  const woken = (step: string, session: string, live: boolean) => ({ [step]: { session, live, model: 'pi:zai/glm-5.3:medium' } });
+  let run = wokenRun('wi_a', building, woken('review', 'step-review', true));
+  await page.route('**/api/polyforge/runs/wi_a?*', route => route.fulfill({ json: run }));
+  await openWorld(page, world({ wi: 'wi_a' }));
+  await cardOf(page, 'polyforge#500').click();
+  const build = stepCell(page, '构建'), review = stepCell(page, '审查'), sync = stepCell(page, '同步'), box = stepFlyout(page);
+  for (const cell of [build, review]) await expect(cell).toHaveAttribute('data-state', 'running');
+  await expect(review.locator('small')).toHaveText('在审单元');
+  await expect(review).toHaveAccessibleName('审查，在审单元，看这一步的会话');
+  await themes(page, 'WOKEN_SHOTS', 'panel-1-both');
+  await review.click();
+  await expect(box).toHaveAccessibleName('审查');
+  await expect(box.locator('.step-flyout-state')).toHaveText('在审单元');
+  await expect(box.locator('.step-flyout-model')).toContainText('本轮 GLM 5.3');
+  await expect(box.locator('header')).not.toContainText('第 1 轮');
+  const session = box.getByRole('region', { name: '步骤记录', exact: true });
+  await expect(session).toContainText('正在写 syncFactory 的测试。');
+  await themes(page, 'WOKEN_SHOTS', 'panel-2-flyout');
+
+  run = wokenRun('wi_a', building, woken('review', 'step-review', false));
+  await broadcast(page);
+  await expect(review.locator('small')).toHaveText('等下一块');
+  await expect(review).toHaveAttribute('data-state', 'pending');
+  await expect(build).toHaveAttribute('data-state', 'running');
+  await review.click();
+  await expect(box).toHaveCount(0);
+  await themes(page, 'WOKEN_SHOTS', 'panel-3-next');
+  await review.click();
+  await expect(session).toContainText('正在写 syncFactory 的测试。');
+
+  // A step the program runs has a session while a letter has it at work, and its result once the program ran it.
+  run = wokenRun('wi_a', building, woken('sync', 'step-review-1', true));
+  await broadcast(page);
+  await expect(sync.locator('small')).toHaveText('处理来信');
+  await sync.click();
+  await expect(session).toContainText('上一轮审查提出了 3 个阻断问题。');
+  await expect(box).not.toContainText('由程序执行');
+  run = wokenRun('wi_a', [...building, { kind: 'step.handed_off', session: 'step-build' }, { kind: 'decision', action: 'next', target: 'sync', why: '同步' },
+    { kind: 'tool.started', tool: 'sync', step: 'sync' }, { kind: 'tool.done', tool: 'sync', result: { repos: [{ name: 'polyforge', status: 'ff' }] } }], woken('sync', 'step-review-1', false));
+  await broadcast(page);
+  await expect(sync).toHaveAttribute('data-state', 'done');
+  await expect(box).toContainText('不用模型，由程序执行');
+  await expect(box).toContainText('已是最新，没有冲突。');
 });
