@@ -14,6 +14,7 @@ import (
 func reclaimReview(t *testing.T, d *v1Daemon, wi, dir string) {
 	t.Helper()
 	inst := d.inst
+	wantClaimGivenUp(t, inst, wi)
 	before := recoveryRunAt(dir)
 	if before.Step != "review" || before.Status != "needs_owner" || before.Awaiting != "owner" || before.Session != "" {
 		t.Fatalf("expected interrupted review parked for owner: %+v", before)
@@ -72,6 +73,7 @@ func waitReclaimedReview(t *testing.T, dir string, round int, bound time.Duratio
 	})
 }
 
+// The butler parks without a question, so the ticket's next run is a new claim.
 // The tool runs as a direct child of the review harness. Kill that
 // process before the hand-off, leaving the station alive to count the exit.
 func crashReviewWI(t *testing.T, inst *v1Install, title, authored string) string {
@@ -79,7 +81,7 @@ func crashReviewWI(t *testing.T, inst *v1Install, title, authored string) string
 	wi := inst.newWI(t, title, nil, nil)
 	crash := map[string]any{"id": "review", "run": []string{`kill -KILL "$PPID"`}}
 	actions := []map[string]any{recoveryFix(authored), crash, crash, crash, {"id": "review", "ms": 120000}}
-	writePlanExtra(t, inst, wi, actions, nil, map[string]any{"project_exit_limit": 3})
+	writePlanExtra(t, inst, wi, actions, nil, map[string]any{"project_exit_limit": 3, "park_asks_nothing": true})
 	return wi
 }
 

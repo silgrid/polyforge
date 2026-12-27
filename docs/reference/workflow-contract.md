@@ -294,7 +294,8 @@ retry pending comments after a disconnect.
 
 `--park` requires `--question TEXT` and sends that question to the
 owner's inbox in the same operation — exactly one message per park,
-never a separate send. An owner question sent with `pf msg send --to
+never a separate send. The host keeps the ticket claimed (`paused` at AIHub)
+and goes on with the answer in place. An owner question sent with `pf msg send --to
 owner` does not park the item. When acting on permission, `--per-owner
 MESSAGE_ID` names the owner's message. Only `--done` checks it: anything but
 the owner's formal answer on this item is refused. `--rework` records the ID

@@ -48,6 +48,46 @@ func sessionEnvironment(d *v1Daemon) []string {
 	return []string{"PF_STATION_PI=" + d.inst.fakepiPath, "PF_STATION_STATE=" + filepath.Join(d.dataDir, "station"), "PF_STATION_WORKSPACE=" + d.workspace}
 }
 
+// parkAsksNothing has the scripted butler of wi park without a question, so the park gives the claim up.
+func parkAsksNothing(t *testing.T, inst *v1Install, wi string) {
+	t.Helper()
+	path := filepath.Join(inst.planDir, wi+".json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &plan); err != nil {
+		t.Fatal(err)
+	}
+	plan["park_asks_nothing"] = json.RawMessage(`true`)
+	if raw, err = json.Marshal(plan); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// wantClaimGivenUp checks a parked ticket at the hub: it waits for its owner, unclaimed and not claimable.
+func wantClaimGivenUp(t *testing.T, inst *v1Install, wi string) {
+	t.Helper()
+	item, err := inst.client.GetWorkItem(wi)
+	if err != nil {
+		t.Fatalf("get work item: %v", err)
+	}
+	if item.WaitingOn == nil || *item.WaitingOn != "owner" {
+		t.Fatalf("parked work item waiting_on = %v, want owner", item.WaitingOn)
+	}
+	if item.ClosedAt != nil {
+		t.Fatalf("parked work item must not be closed, got closed_at %q", *item.ClosedAt)
+	}
+	if sess := inst.sessionOf(t, wi); sess.Fingerprint != "" {
+		t.Fatalf("parked work item still names session %q", sess.Fingerprint)
+	}
+	refuseClaim(t, inst, wi, "NOT_CLAIMABLE")
+}
+
 func prepareSessionPlan(t *testing.T, inst *v1Install, wi string, steps ...string) {
 	t.Helper()
 	path := filepath.Join(inst.planDir, wi+".json")

@@ -72,10 +72,10 @@ test('connection details save the selected AIHub revision through the section ed
   await openAt(page, { page: 'cells', cell: 'team', section: 'config' });
   await expect(settingsTab(page, '连接')).toHaveAttribute('aria-selected', 'true');
   await settingsTab(page, '高级').click();
-  const limit = settings(page).getByRole('region', { name: 'AIHub 配置' }).getByLabel('并发上限', { exact: true });
-  await limit.fill('6');
-  await limit.press('Enter');
-  await expect(page.locator('output')).toHaveText('["team",{"max_jobs":6},{"cas":"fixture-team"}]');
+  const heartbeat = settings(page).getByRole('region', { name: 'AIHub 配置' }).getByLabel('心跳间隔', { exact: true });
+  await heartbeat.fill('45s');
+  await heartbeat.press('Enter');
+  await expect(page.locator('output')).toHaveText('["team",{"heartbeat_every":"45s"},{"cas":"fixture-team"}]');
 });
 
 test('{ page: cells, cell, focus: key } selects that AIHub and puts the caret in its key', async ({ page }) => {

@@ -1725,7 +1725,7 @@ closed and the command may be run again: nothing is registered twice. (The one
 exception: AIHub refused its own close. The run is closed on this host then, and
 its card says 「关票失败：…」.) An AIHub that cannot be reached is no error: the
 command succeeds, and the host tells AIHub again every 5 seconds until it
-answers, with 「关票失败：…」 on the card meanwhile.
+answers, with 「推送失败：…」 or 「关票失败：…」 on the card meanwhile.
 A step that is only awake to talk to another is stopped by the wrap. Without a
 wrap summary it registers 「所有者直接关票，没有写收尾摘要。」; `pf run wrap`
 still needs one. A run that waits for its owner (answer it first), went back to draft or has failed
