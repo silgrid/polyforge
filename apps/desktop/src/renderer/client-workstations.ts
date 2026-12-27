@@ -10,7 +10,7 @@ const members = ['list', 'refresh', 'onChange', 'generateKey', 'test', 'add', 'o
 const remoteMembers = ['identity', 'targets', 'connect', 'close'] as const satisfies readonly (keyof RemoteInstall)[];
 
 /**
- * The app's bridge on this page, any version: the Mac app's, or a phone app's (Android, iPhone: platform, onBack, reauth,
+ * The app's bridge on this page, any version: the Mac app's, or a phone app's (Android: platform, onBack, reauth,
  * setThemeSource only, so workstationsBridge and remoteInstallBridge stay undefined there); a browser has none.
  */
 export function clientApp(): Partial<ClientAppBridge> | undefined {

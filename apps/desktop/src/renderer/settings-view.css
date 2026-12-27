@@ -279,7 +279,6 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
 @media (any-pointer: coarse) { .pf-settings-handle { width: 44px; height: 44px; } }
 /* A candidate's connection beside its model name; 「请先在 Harness 里配置模型连接」 and its 「去 Harness ›」. */
 .pf-settings-chain-model > .pf-settings-muted { margin-inline-start: 8px; }
-.pf-settings-chain-hint { margin: 8px 0 0; }
 
 @media (max-width: 700px) {
   .pf-settings { width: calc(100% - 12px); height: calc(100dvh - max(12px, env(safe-area-inset-top) + var(--pf-safe-bottom))); }
@@ -392,9 +391,8 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
 /* The other finger targets of the pages: a fold's summary (详情, a catalog), a list's rows. */
 .pf-settings[data-phone] :is(.pf-settings-list-row, .pf-settings-harness-list button, summary:not(.desktop-button)) { min-height: 44px; }
 .pf-settings[data-phone] summary:not(.desktop-button) { padding-block: 12px; }
-/* What a desktop shows on hover only, shown on a phone: a subagent type's model in full, the folder a project is taken by. */
+/* What a desktop shows on hover only, shown on a phone: a subagent type's model in full. */
 .pf-settings[data-phone] .pf-subagent-type-badge { white-space: normal; overflow-wrap: anywhere; }
-.pf-settings[data-phone] .pf-settings-taken[title]::after { content: ' · ' attr(title); }
 /* A page's dialogs on a phone: a confirm (ui ConfirmDialog, the small dialog) is a sheet across the screen's foot, its
    two keys sharing the row; the others (an edit, a wizard) fill the screen. Both stay above an iPhone's keyboard. */
 .pf-settings[data-phone] .desktop-dialog[data-size='small'] {
@@ -420,25 +418,8 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
 .pf-settings[data-phone] .desktop-dialog-head h2 { font-size: calc(17px * var(--pf-ui-scale, 1)); }
 .pf-settings[data-phone] .desktop-dialog-close.desktop-button { width: var(--phone-button); }
 .pf-settings[data-phone] .desktop-dialog-footer .desktop-button { font-size: inherit; }
-/* 工作空间: per-AIHub project choices. */
-.pf-settings-projects { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; min-width: 0; }
-.pf-settings-projects legend { margin-bottom: 4px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-/* One project a line (InlineChecks lays its options out in a row). */
-.pf-settings-projects .pf-inline-check-options { display: grid; gap: 4px; }
-.pf-settings-projects .pf-inline-check-row { display: flex; align-items: start; gap: 8px; }
-.pf-settings-projects .pf-inline-check-row > label { flex: 1; min-width: 0; }
-.pf-settings-projects .pf-inline-check-row > .pf-settings-jump { flex: none; margin-top: 5px; white-space: nowrap; }
-.pf-settings-projects .pf-inline-check-options label { display: flex; align-items: start; gap: 8px; padding: 4px 6px; border: var(--hair) solid transparent; border-radius: var(--r8); font-size: calc(13px * var(--pf-ui-scale, 1)); }
-.pf-settings-projects label > span { min-width: 0; overflow-wrap: anywhere; }
-.pf-settings-projects label small { display: block; }
-.pf-settings-projects label[data-invalid] { border-color: var(--red); color: var(--red); }
-.pf-settings-projects input { margin-top: 2px; }
-/* A project the AIHub maps to another workspace names it; 「从 A 解绑后绑到这里」 sits under the refusal. */
-.pf-settings-projects span[data-taken] { color: var(--muted); }
-.pf-settings-projects .pf-settings-taken { color: var(--red); }
-.pf-settings-conflict { display: grid; gap: 4px; justify-items: start; margin-top: 6px; }
 .pf-settings-note { margin: 6px 0 0; padding: 6px 8px; border-radius: var(--r8); background: var(--sub); color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.pf-settings-projects + .pf-settings-muted, .pf-settings .desktop-dialog-body > small { display: block; }
+.pf-settings .desktop-dialog-body > small { display: block; }
 .pf-settings .desktop-field input[aria-invalid] { border-color: var(--red); }
 /* A download's bar (settings/ui.tsx DownloadBar). */
 .pf-settings-download-bar { position: relative; height: 4px; border-radius: 2px; background: var(--line-solid); overflow: hidden; }

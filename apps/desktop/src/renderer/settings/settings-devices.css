@@ -2,7 +2,6 @@
    phone a card. The QR code alone stays black on white in either theme, as cameras read it best. */
 .pf-settings-devices { min-width: 0; }
 .pf-settings-devices-pair p { margin: 0; }
-.pf-settings-devices-ways { margin: 0; padding: 0; list-style: none; }
 .pf-settings-devices a.desktop-button { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
 .pf-settings-devices a.desktop-button svg { width: 14px; height: 14px; }
 .pf-settings-devices-cert code { font-family: var(--pf-font-mono); font-size: calc(11px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; user-select: all; }

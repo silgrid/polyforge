@@ -3,7 +3,7 @@
 // tall: on a phone's touch screen the top bar, the session tab bar and every side panel's tab header keep 85% of
 // their old height, in whole pixels, and their controls shrink with them yet stay 32 px targets at least; the work
 // page's 工单/任务 tabs are 32 px, pressed over 44. The top bar names no session; its four tools are 36 px wide. The row under the message box is 32 px.
-// The safe areas of the iPhone app and an installed PWA stay outside the bar. A desktop keeps its sizes
+// The safe areas of an installed web app stay outside the bar. A desktop keeps its sizes
 // (side-panel.spec.ts, desktop-chrome.spec.ts). A session tab is at most 140 px there (session-tabs.ts).
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
@@ -248,7 +248,7 @@ test('the page links at the largest interface font stand in two rows, none cut, 
 });
 
 test('the phone apps keep their safe areas: the bar sits below the status bar at its shorter height @phone-390-only', async ({ page }) => {
-  // The Android app pads its WebView itself (no inset); the iPhone app and an installed PWA leave the status bar and the
+  // The Android app pads its WebView itself (no inset); an installed web app leaves the status bar and the
   // home indicator to env(safe-area-inset-*): Chromium's override stands in for an iPhone with a Dynamic Island.
   await page.addInitScript(() => Object.defineProperty(window, 'polyforgeClient', {
     value: Object.freeze({ platform: 'android', version: '0.1.0-test', onBack() { return () => {}; } }) }));

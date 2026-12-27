@@ -19,8 +19,8 @@ test('雾青 is a light scheme: color-scheme, diagrams and the client apps treat
   assert.equal(themeScheme('mist'), 'light');
   assert.equal(themeScheme('light'), 'light');
   assert.equal(themeScheme('dark'), 'dark');
-  // The Mac, Android and iOS apps accept only system, light or dark (window-chrome.ts isThemeSource, ShellPolicy.kt,
-  // Bridge.swift) and throw on anything else: 雾青 reaches them as light, with its own canvas beside it (the Mac window
+  // The Mac and Android apps accept only system, light or dark (window-chrome.ts isThemeSource, ShellPolicy.kt)
+  // and throw on anything else: 雾青 reaches them as light, with its own canvas beside it (the Mac window
   // and Android's system bars take it; an app without it ignores the second argument).
   assert.deepEqual(appThemeSource('mist'), ['light', '#ecf3f0']);
   assert.deepEqual(appThemeSource('light'), ['light', '#f7f7f8']);

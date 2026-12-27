@@ -109,12 +109,3 @@
 .debug-disks li > div > span { margin-inline-start: auto; flex: none; font-variant-numeric: tabular-nums; }
 .debug-bar { display: block; height: 4px; border-radius: 2px; background: var(--line-solid); overflow: hidden; }
 .debug-bar > span { display: block; height: 100%; border-radius: 2px; background: var(--blue); }
-.debug-resources-hint { display: grid; gap: 6px; margin: 0; color: var(--muted); }
-p.debug-resources-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.debug-resources-hint p { margin: 0; }
-.debug-command { position: relative; display: grid; }
-.debug-command pre { margin: 0; padding: 8px 10px; padding-inline-end: 64px; overflow-x: auto; border-radius: var(--r8); color: var(--text);
-  background: var(--sub); font-family: var(--pf-font-mono); font-size: 0.95em; white-space: pre; }
-.debug-command-copy { position: absolute; inset: 4px 4px auto auto; display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px;
-  border: var(--hair) solid var(--line); border-radius: var(--r8); color: var(--muted); background: var(--surface); font: inherit; cursor: pointer; }
-.debug-command-copy svg { width: 12px; height: 12px; }

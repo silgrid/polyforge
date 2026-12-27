@@ -1,7 +1,7 @@
-// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/WorkstationMenu.tsx, apps/desktop/src/renderer/SettingsView.tsx, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/FileView.tsx, packages/ui/src/files/WorkspaceShell.tsx, packages/ui/src/session/ComposerMenus.tsx, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/workflow/**, packages/ui/src/workitem/dashboard/*, apps/desktop/src/shared/client-app-bridge.ts, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt, apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift
-// One walk through the whole host page in each phone app (dev.30 M-E2E), at 390: the page's features one after another in one page load, each left through the app's back, where the
-// mobile-*.spec.ts beside this one check a feature each. The bridge is the app's own document-start shim (Android's
-// from ShellPolicy.kt, iPhone's from Bridge.swift) over a fake native side that keeps the app's saved hosts and its
+// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/WorkstationMenu.tsx, apps/desktop/src/renderer/SettingsView.tsx, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/FileView.tsx, packages/ui/src/files/WorkspaceShell.tsx, packages/ui/src/session/ComposerMenus.tsx, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/workflow/**, packages/ui/src/workitem/dashboard/*, apps/desktop/src/shared/client-app-bridge.ts, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt
+// One walk through the whole host page in the Android app (dev.30 M-E2E), at 390: the page's features one after another in one page load, each left through the app's back, where the
+// mobile-*.spec.ts beside this one check a feature each. The bridge is the app's own document-start shim (from
+// ShellPolicy.kt) over a fake native side that keeps the app's saved hosts and its
 // clipboard: the host menu → 设置 and its pages → files (tree, a file read only) → the terminal's key bar and 粘贴
 // through the app → the composer's 「/」 and 「@」, the tabs' width, a turn marker's jump → 工作流,
 // read-only → the AIHub page's 「⋯ → 管理 AIHub 连接」 (a phone keeps the main things).
@@ -10,17 +10,14 @@ import type { Page } from '@playwright/test';
 import { dashState, routeDashboard } from './aihub-dashboard-fixture.ts';
 import { androidShim } from './android-shim.ts';
 import { editableHost } from './file-edit-fixture.ts';
-import { iosShim } from './ios-shim.ts';
 import { checkTabs, longTitles, tabSessions } from './session-tabs.ts';
 import { longThread, rail as turnRail } from './turn-rail.ts';
 
-type Shell = 'android' | 'ios';
 type Sent = { t?: string; id?: number; method?: string; host?: string; handled?: boolean };
 declare global {
   interface Window { __journeySent: Sent[]; __journeyBack?: () => boolean }
 }
 
-const iphoneAgent = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 PolyforgeIOS/0.3.0 (30)';
 const pasted = 'JOURNEY_PASTE';
 const plan = '# 计划\n\n- 第一步\n';
 
@@ -50,8 +47,8 @@ const calls = async (page: Page) => (await sent(page)).flatMap(m => m.t === 'cal
  * keeps it across the page it loads after a switch), its clipboard, and its back button as `window.__journeyBack`;
  * then the app's own shim over it.
  */
-async function phoneApp(page: Page, shell: Shell, origin: string) {
-  await page.addInitScript(({ shell, pasted }) => {
+async function phoneApp(page: Page) {
+  await page.addInitScript(pasted => {
     const log: Sent[] = [];
     window.__journeySent = log;
     const hosts = () => {
@@ -68,17 +65,6 @@ async function phoneApp(page: Page, shell: Shell, origin: string) {
       return { ok: true };
     };
     const root = window as unknown as Record<string, unknown>;
-    if (shell === 'ios') {
-      root.webkit = { messageHandlers: { polyforgeIOS: { postMessage: async (m: Sent) => {
-        log.push(m);
-        if (m.t === 'clipboard') return { text: pasted, truncated: false };
-        if (m.t === 'hosts') return hosts();
-        if (m.t === 'switch') return change(m.host!);
-        return true;
-      } } } };
-      window.__journeyBack = () => (root.__polyforgeIOSBack as () => boolean)();
-      return;
-    }
     let presses = 0;
     const port = {
       onmessage: null as ((event: { data: string }) => void) | null,
@@ -99,11 +85,11 @@ async function phoneApp(page: Page, shell: Shell, origin: string) {
       port.onmessage!({ data: JSON.stringify({ t: 'back', id }) });
       return log.find(m => m.t === 'back' && m.id === id)?.handled === true;
     };
-  }, { shell, pasted });
-  await page.addInitScript(shell === 'ios' ? iosShim('0.3.0 (30)', origin) : androidShim('0.3.0-dev.30'));
+  }, pasted);
+  await page.addInitScript(androidShim('0.3.0-dev.30'));
 }
 
-/** One press of the app's back button (Android) or its left-edge swipe (iPhone); true when the page handled it. */
+/** One press of the app's back button; true when the page handled it. */
 const back = (page: Page) => page.evaluate(() => window.__journeyBack!());
 
 /** Nothing reaches past the window's right edge. */
@@ -121,8 +107,7 @@ async function settingsLevel(page: Page, title: string, path?: string) {
   await fitsWidth(page, `设置 ${title}`);
 }
 
-async function journey(page: Page, shell: Shell) {
-  const origin = new URL(test.info().project.use.baseURL!).origin;
+async function journey(page: Page) {
   const cell = { id: 'default', name: 'default', state: 'serving', server: 'https://default.example.test/', limit: 0, effectiveLimit: 8,
     workspaces: [] };
   expect((await page.request.post('/__fixture/reset', { data: {
@@ -131,7 +116,7 @@ async function journey(page: Page, shell: Shell) {
     workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] }],
       cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }] },
   } })).ok()).toBe(true);
-  await phoneApp(page, shell, origin);
+  await phoneApp(page);
   const files = { 'plan.md': { text: plan }, 'main.ts': { text: 'export const answer = 42;\n' } };
   const saves = await editableHost(page, files);
   const history = longThread(30);
@@ -147,10 +132,8 @@ async function journey(page: Page, shell: Shell) {
   expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
   await page.goto('/');
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-  await expect(page.locator('html')).toHaveAttribute('data-shell', shell);
+  await expect(page.locator('html')).toHaveAttribute('data-shell', 'android');
   await fitsWidth(page, 'the host page');
-  // The iPhone's status bar stays clear: the top bar starts below it.
-  if (shell === 'ios') expect((await page.locator('.shell-topbar').boundingBox())!.y).toBeGreaterThanOrEqual(58.5);
   // Nothing open: the app's back goes on to the app's own list.
   expect(await back(page)).toBe(false);
 
@@ -180,7 +163,7 @@ async function journey(page: Page, shell: Shell) {
   await expect.poll(() => unlessReloading(page.evaluate(() => sessionStorage.getItem('journey-host')))).toBe('h2');
   await expect.poll(async () => (await unlessReloading(calls(page)))?.length, 'the app loaded the host: a new page').toBe(0);
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-  await expect(page.locator('html')).toHaveAttribute('data-shell', shell);
+  await expect(page.locator('html')).toHaveAttribute('data-shell', 'android');
   await hostMenu.locator('summary').tap();
   await expect(hostMenu.locator('summary')).toHaveAccessibleName('切换主机，当前为 办公室');
   expect(await back(page)).toBe(true);
@@ -216,7 +199,7 @@ async function journey(page: Page, shell: Shell) {
   }
   const pane = page.locator('.conversation-pane');
   await expect(pane.getByRole('tab')).toHaveCount(2);
-  await checkTabs(pane, [longTitles[0], 'Pi 历史'], 140, `${shell} tabs`);
+  await checkTabs(pane, [longTitles[0], 'Pi 历史'], 140, 'android tabs');
   await expect(page.getByRole('region', { name: '会话历史' }).getByText('第 30 答')).toBeVisible();
   await fitsWidth(page, 'the session');
 
@@ -341,15 +324,5 @@ async function journey(page: Page, shell: Shell) {
 test.describe.configure({ timeout: 180_000 });
 
 test('the Android app: one walk through hosts, 设置, files, the terminal, the session, 工作流 and AIHub @phone-390-only', async ({ page }) => {
-  await journey(page, 'android');
-});
-
-test.describe('the iPhone app', () => {
-  test.use({ userAgent: iphoneAgent });
-  test('one walk through hosts, 设置, files, the terminal, the session, 工作流 and AIHub @phone-390-only', async ({ page }) => {
-    // An iPhone with a Dynamic Island in portrait: the status bar and the home indicator (mobile-ios-shell.spec.ts).
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 59, bottom: 34, left: 0, right: 0 } });
-    await journey(page, 'ios');
-  });
+  await journey(page);
 });

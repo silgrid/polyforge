@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ReactNode, Ref } from 'react';
 import { copyText } from '@polyforge/ui/kit/browser';
 import { countdown, dateMinute } from '@polyforge/ui/kit/browser';
 import { ConfirmActionDialog, ErrorDetail, useConfirmAction } from '@polyforge/ui/kit/components';
@@ -38,7 +37,7 @@ type Failure = { message: string };
 /** The open QR code: when this page received it, so the countdown never depends on the host's clock. */
 type Shown = Pairing & { receivedAt: number };
 
-export function SettingsDevices({ ref, connected, addressQr }: { ref?: Ref<HTMLDivElement>; connected: boolean; addressQr?: ReactNode }) {
+export function SettingsDevices({ connected }: { connected: boolean }) {
   const [list, setList] = useState<DeviceList>();
   const [loading, setLoading] = useState(connected);
   const [readError, setReadError] = useState<HostError>();
@@ -159,11 +158,10 @@ export function SettingsDevices({ ref, connected, addressQr }: { ref?: Ref<HTMLD
   // Its place is the code's, at the list's end.
   const add = !phone && canPair && list && <SettingBlock><button type="button" className="pf-set-link" data-settings-target="pair"
     disabled={pending === 'pair' || full} onClick={() => void pair()}>{pending === 'pair' ? '正在生成…' : '添加手机'}</button></SettingBlock>;
-  return <div ref={ref} id="settings-devices" className="pf-settings-devices" tabIndex={-1}
+  return <div id="settings-devices" className="pf-settings-devices" tabIndex={-1}
     data-settings-section="devices" data-settings-target={!phone && !canPair && !loading ? 'pair' : undefined}>
     <SettingsSection title="手机" actions={refresh}>
     {!connected ? <SettingBlock><Empty>未连接主机</Empty></SettingBlock> : <>
-      {addressQr && <SettingBlock>{addressQr}</SettingBlock>}
       {phone ? <SettingBlock><p className="pf-settings-note" role="note">添加手机请在电脑上操作；这里可以移除已添加的手机。</p></SettingBlock> : <>
         {full && canPair && <SettingBlock><p className="pf-settings-note" role="note">已满 {list!.max} 台，请先移除不用的手机。</p></SettingBlock>}
         {list && !list.canPair && <SettingBlock><p className="pf-settings-note" role="note">只有用主机密钥登录的页面能添加手机。</p></SettingBlock>}

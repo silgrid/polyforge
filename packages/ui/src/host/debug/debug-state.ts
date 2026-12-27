@@ -151,7 +151,7 @@ export function pollFailed(reading: ServerReading, failure: PollFailure, roundTr
 
 // ---- The page's surroundings ----
 
-export type PageShell = 'browser' | 'mac-app' | 'android' | 'ios';
+export type PageShell = 'browser' | 'mac-app' | 'android';
 export type PageEnv = { shell: PageShell; protocol: string | null; scheme: 'https' | 'http'; loopback: boolean };
 
 export const loopbackHost = (hostname: string) => ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(hostname);

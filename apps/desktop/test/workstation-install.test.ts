@@ -10,7 +10,7 @@ import { LOCAL_ORIGIN } from '../src/shared/local-workstation-bridge.ts';
 import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import {
   authorizedKeyCommand, draftIssue, hostKeyCheckCommand, issueFailure, keyIssue,
-  loopbackHost, nameIssue, parseAddress, parseOrigin, parseRemoteMarker, parseSshTarget, remoteIssueFailure, ROOT_AUTHORIZED_KEYS,
+  nameIssue, parseAddress, parseOrigin, parseRemoteMarker, parseSshTarget, remoteIssueFailure, ROOT_AUTHORIZED_KEYS,
   splitPastedAddress, sshAuthIssue,
 } from '../src/shared/workstation-install.ts';
 import type { WorkstationAddress } from '../src/shared/workstation-install.ts';
@@ -30,7 +30,7 @@ test('a pasted address with a scheme splits into the protocol select and the res
   assert.equal(splitPastedAddress('ftp://office.example.com'), undefined);
 });
 
-test('an address takes HTTP or HTTPS on any host name; a loopback host is known as one', () => {
+test('an address takes HTTP or HTTPS on any host name', () => {
   assert.deepEqual(address('http', 'office.example.com:8080'),
     { ok: true, origin: 'http://office.example.com:8080', scheme: 'http', host: 'office.example.com', port: 8080 });
   assert.deepEqual(address('http', '10.0.0.5'), { ok: true, origin: 'http://10.0.0.5', scheme: 'http', host: '10.0.0.5', port: 80 });
@@ -38,8 +38,6 @@ test('an address takes HTTP or HTTPS on any host name; a loopback host is known 
     { ok: true, origin: 'https://office.example.com', scheme: 'https', host: 'office.example.com', port: 443 });
   assert.equal(address('https', '[::1]:9443').origin, 'https://[::1]:9443');
   assert.deepEqual(parseOrigin('HTTP://box.lan:30143'), { ok: true, origin: 'http://box.lan:30143', scheme: 'http', host: 'box.lan', port: 30143 });
-  for (const host of ['localhost', 'box.localhost', '127.0.0.1', '127.1.2.3', '[::1]']) assert.equal(loopbackHost(host), true, host);
-  for (const host of ['localhost.example.com', '10.0.0.5', '128.0.0.1', '[::]', '[::2]', '127.example.com']) assert.equal(loopbackHost(host), false, host);
 });
 
 test('an address must be a root origin: a path, query, fragment or credentials are refused', () => {

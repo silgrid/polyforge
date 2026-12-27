@@ -2,14 +2,14 @@ import { expect, test } from '@playwright/test';
 
 test.describe.configure({ timeout: 45_000 });
 
-for (const profile of ['android', 'ios', 'browser'] as const) {
+for (const profile of ['android', '主屏幕 App', 'browser'] as const) {
   test(`the ${profile} composer ends at the bottom inset @phone-390-only`, async ({ page, request }, info) => {
     const width = page.viewportSize()!.width;
-    const height = profile === 'ios' ? 844 : profile === 'android' ? 873 : 800;
-    const safe = profile === 'android' ? 24 : profile === 'ios' ? 34 : 0;
+    const height = profile === '主屏幕 App' ? 844 : profile === 'android' ? 873 : 800;
+    const safe = profile === 'android' ? 24 : profile === '主屏幕 App' ? 34 : 0;
     await page.setViewportSize({ width, height });
-    if (profile !== 'browser') await page.addInitScript(({ platform, inset }) => {
-      Object.assign(window, { polyforgeClient: { platform, ...(platform === 'android' && {
+    if (profile === 'android') await page.addInitScript(inset => {
+      Object.assign(window, { polyforgeClient: { platform: 'android',
         onBottomInset(listener: (px: number) => void) {
           listener(inset);
           return () => {};
@@ -18,9 +18,9 @@ for (const profile of ['android', 'ios', 'browser'] as const) {
           Object.assign(window, { testKeyboard: listener });
           return () => {};
         },
-      }) } });
-    }, { platform: profile, inset: safe });
-    if (profile === 'ios') {
+      } });
+    }, safe);
+    if (profile === '主屏幕 App') {
       const cdp = await page.context().newCDPSession(page);
       await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { bottom: safe, bottomMax: safe } });
     }
@@ -39,7 +39,7 @@ for (const profile of ['android', 'ios', 'browser'] as const) {
     await page.getByLabel('消息', { exact: true }).focus();
     const keyboard = async (px: number) => {
       if (profile === 'android') await page.evaluate(px => (window as unknown as { testKeyboard: (px: number) => void }).testKeyboard(px), px);
-      else if (profile === 'ios') await page.evaluate(px => document.documentElement.style.setProperty('--pf-keyboard-inset', `${px}px`), px);
+      else if (profile === '主屏幕 App') await page.evaluate(px => document.documentElement.style.setProperty('--pf-keyboard-inset', `${px}px`), px);
       else await page.setViewportSize({ width, height: height - px });
     };
     await keyboard(300);

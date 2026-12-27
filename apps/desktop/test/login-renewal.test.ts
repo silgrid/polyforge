@@ -185,13 +185,13 @@ test('cancelling the prompt while it signs in aborts the sign-in (owner 12-03): 
   assert.deepEqual(renewal.snapshot(), { declined: false });
 });
 
-test('in the iPhone app the shell signs in again the same way (bridge reauth, platform ios): one call, no prompt, a refusal kept a minute', async () => {
+test('in the Android app the shell signs in again (bridge reauth): one call, no prompt, a refusal kept a minute', async () => {
   const asked: number[] = [];
   let answer = true;
   let now = 0;
-  // As V/ios Bridge.swift's shim: reauth answers true or false only; no workstations.
-  const iphone = { platform: 'ios' as const, version: '0.3.0 (1)', reauth: async () => { asked.push(now); return answer; } };
-  const renewal = loginRenewal({ app: () => iphone, signIn: noSignIn, now: () => now });
+  // As ShellPolicy.kt's shim: reauth answers true or false only; no workstations.
+  const android = { platform: 'android' as const, version: '0.3.0 (1)', reauth: async () => { asked.push(now); return answer; } };
+  const renewal = loginRenewal({ app: () => android, signIn: noSignIn, now: () => now });
   await Promise.all([renewal.renew(), renewal.renew(), renewal.renew()]);
   assert.deepEqual(asked, [0]);
   assert.equal(renewal.snapshot().prompt, undefined);

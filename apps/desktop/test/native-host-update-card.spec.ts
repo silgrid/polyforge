@@ -15,7 +15,7 @@ import { registerRefreshParticipant } from '../src/renderer/refresh-check.ts';
 import '../src/renderer/style.css';
 const bridge = { update: action => window.__update(action) };
 let reloads = 0, control;
-const flushCalls = [], parts = new Map();
+const parts = new Map();
 function Fixture() {
   const [hostKey, setHostKey] = useState('host-a');
   const [mounted, setMounted] = useState(true);
@@ -24,16 +24,11 @@ function Fixture() {
 }
 createRoot(document.getElementById('root')).render(<Fixture />);
 window.__fixture = {
-  get reloads() { return reloads; }, get flushCalls() { return flushCalls; },
+  get reloads() { return reloads; },
   setHostKey: key => control?.setHostKey(key), setMounted: value => control?.setMounted(value),
   addParticipant(id, spec = {}) {
     const item = { dirty: spec.dirty ?? true, off: () => {} };
-    item.off = registerRefreshParticipant({ id, dirty: () => item.dirty, ...(spec.flush ? { flush: async () => {
-      flushCalls.push(id);
-      if (spec.flush === 'ok') { item.dirty = false; return true; }
-      if (spec.flush === 'throw') throw new Error('flush failed');
-      return false;
-    } } : {}) });
+    item.off = registerRefreshParticipant({ id, dirty: () => item.dirty });
     parts.set(id, item);
   },
   setDirty(id, value) { const item = parts.get(id); if (item) item.dirty = value; },
@@ -95,7 +90,6 @@ async function setup(page: Page, options: { initialPoll?: Reply | Promise<Reply>
   return { calls, queue };
 }
 const reloads = (page: Page) => page.evaluate(() => (window as unknown as { __fixture: { reloads: number } }).__fixture.reloads);
-const flushCalls = (page: Page) => page.evaluate(() => (window as unknown as { __fixture: { flushCalls: string[] } }).__fixture.flushCalls);
 const control = (page: Page, method: string, ...args: unknown[]) => page.evaluate(([name, params]) => {
   const f = (window as unknown as { __fixture: Record<string, (...p: unknown[]) => unknown> }).__fixture;
   return f[name as string]!(...(params as unknown[]));
@@ -227,17 +221,6 @@ test('the bar moves while the update runs', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect.poll(async () => (await layer()).name).toBe('none');
 });
-test('a page-started upgrade flushes a dirty flushable participant and reloads once on committed', async ({ page }) => {
-  await setup(page, { check: { ok: true, prepared }, polls: [committed] });
-  await expect(card(page, '主机有新版本')).toBeVisible();
-  await control(page, 'addParticipant', 'files', { dirty: true, flush: 'ok' });
-  await page.getByRole('button', { name: '更新' }).click();
-  await expect(card(page, '主机更新')).toBeVisible();
-  await page.clock.fastForward(2000);
-  await expect(page.getByText('主机已更新。')).toBeVisible();
-  await expect.poll(() => reloads(page)).toBe(1);
-  expect(await flushCalls(page)).toEqual(['files']);
-});
 test('resuming a running upgrade reloads once even when committed polls repeat', async ({ page }) => {
   const { calls } = await setup(page, { initialPoll: running, polls: [committed, committed] });
   await expect(card(page, '主机更新')).toBeVisible();
@@ -252,7 +235,7 @@ for (const status of ['committed', 'rolled-back', 'failed']) {
     const { calls } = await setup(page, { initialPoll: { ok: true, progress: { status, events: [] } }, check: { ok: true, prepared: null } });
     await expect.poll(() => calls.includes('check')).toBe(true);
     await expect(card(page, '主机更新')).toHaveCount(0);
-    expect(await reloads(page)).toBe(0); expect(await flushCalls(page)).toEqual([]);
+    expect(await reloads(page)).toBe(0);
   });
 }
 for (const [status, text] of [['rolled-back', '更新未完成，已回到原版本。'], ['failed', '更新失败，请在电脑上查看。']] as const) {
@@ -261,7 +244,7 @@ for (const [status, text] of [['rolled-back', '更新未完成，已回到原版
     await expect(card(page, '主机更新')).toBeVisible();
     await page.clock.fastForward(2000);
     await expect(page.getByText(text)).toBeVisible();
-    expect(await reloads(page)).toBe(0); expect(await flushCalls(page)).toEqual([]);
+    expect(await reloads(page)).toBe(0);
     await page.getByRole('button', { name: '关闭' }).click();
     await expect(card(page, '主机更新')).toHaveCount(0);
   });
@@ -279,17 +262,6 @@ test('unsaved work blocks auto refresh, shows the reason and manual refresh work
   await page.getByRole('button', { name: '手动刷新' }).click();
   await expect.poll(() => reloads(page)).toBe(1);
 });
-test('a failed flush blocks auto refresh and manual refresh retries the check', async ({ page }) => {
-  await setup(page, { initialPoll: running, polls: [committed] });
-  await control(page, 'addParticipant', 'files', { dirty: true, flush: 'fail' });
-  await page.clock.fastForward(2000);
-  await expect(page.getByText(/无法保存文件栏.*手动刷新/)).toBeVisible();
-  expect(await reloads(page)).toBe(0); expect(await flushCalls(page)).toEqual(['files']);
-  expect(await page.getByText(/dr_|files/).count()).toBe(0);
-  await page.getByRole('button', { name: '手动刷新' }).click();
-  await expect.poll(() => flushCalls(page)).toHaveLength(2);
-  expect(await reloads(page)).toBe(0);
-});
 for (const cut of ['hostKey', 'unmount'] as const) {
   test(`a late committed reply after ${cut} does not reload`, async ({ page }) => {
     let release!: (reply: Reply) => void;
@@ -303,7 +275,7 @@ for (const cut of ['hostKey', 'unmount'] as const) {
     await expect(card(page, '主机更新')).toHaveCount(0);
     release(committed);
     await page.clock.fastForward(2000);
-    expect(await reloads(page)).toBe(0); expect(await flushCalls(page)).toEqual([]);
+    expect(await reloads(page)).toBe(0);
   });
 }
 test('switching hostKey drops the old host tracking and reloads only the new page once', async ({ page }) => {

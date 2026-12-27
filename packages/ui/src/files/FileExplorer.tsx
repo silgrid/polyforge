@@ -322,7 +322,7 @@ function foldersTo(path: string, kind: FileReveal['kind']) {
 // Two layouts (file-ide-layout.ts), picked by the panel's measured width: wide, the tree on the left (its own header, a
 // draggable divider, hidable) and the file tabs with the open file on the right, as an IDE; narrow, one column where the
 // tree is the pinned first tab. Both share the open tabs, the expanded folders and the marked row. A phone (usePhone:
-// the phone apps, a phone's browser) has no tabs: a whole-screen page of one level at a time — the tree under its folder's
+// the phone app, a phone's browser) has no tabs: a whole-screen page of one level at a time — the tree under its folder's
 // header, then a file under its own (FileView.tsx), read only — that 返回 and the back gesture step out of.
 export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, expanded: paths = [], onExpandedChange,
   tabs = noTabs, onTabsChange, viewport, width: expectedWidth, treeWidth, onTreeWidthChange, treeHidden = false, onTreeHiddenChange, reveal,
@@ -477,7 +477,7 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
     setDownloading(paths => new Set(paths).add(path));
     setDownloadNote(undefined);
     try {
-      // A phone app says where the file went itself (Android's 「已存到「下载」」, the iPhone's share sheet).
+      // A phone app says where the file went itself (Android's 「已存到「下载」」).
       const saved = await downloadSessionFile(session.id, path);
       if (saved.ok && saved.via === 'browser') note(`已开始下载 ${name}。`, false);
     } catch (error) {

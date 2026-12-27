@@ -45,7 +45,7 @@ export type DebugPanelProps = {
 };
 
 const failedText = '调试面板无法显示，请关闭后重新打开。';
-const shellLabels: Record<PageEnv['shell'], string> = { browser: '浏览器', 'mac-app': 'Mac 应用', android: 'Android 应用', ios: 'iPhone 应用' };
+const shellLabels: Record<PageEnv['shell'], string> = { browser: '浏览器', 'mac-app': 'Mac 应用', android: 'Android 应用' };
 const endLabels: Record<StreamEnd, string> = { timeout: '超时', host: '主机关闭', error: '出错', page: '页面关闭' };
 const runtimeLabels: Record<DebugSessionRow['runtime'], string> = { none: '无', starting: '启动中', ready: '就绪', retiring: '退出中' };
 const busyLabels: Record<keyof DebugSessionRow['busy'], string> = {

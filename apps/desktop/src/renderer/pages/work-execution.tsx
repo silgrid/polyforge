@@ -45,7 +45,7 @@ export function useJobRunSettings(target: RunSettingsTarget & { workspace?: stri
  * The 工单 page's run view: one shared RunView with the work item's run ledger, selected-step settings and ticket butler.
  * A work item this host holds no run of says so instead of the run.
  */
-export function WorkExecution({ item, models, phone, asks, onAnswered, renderStep, ticketButler, labels, takingOver }: {
+export function WorkExecution({ item, models, phone, asks, onAnswered, renderStep, ticketButler }: {
   item: { id: string; profile: string; project: string; goal?: string; workspace?: string; currentStep?: string };
   models?: StepModels;
   phone: boolean;
@@ -53,12 +53,10 @@ export function WorkExecution({ item, models, phone, asks, onAnswered, renderSte
   onAnswered?: () => void;
   renderStep: RenderStep;
   ticketButler?: RunTicketButler;
-  labels?: WorkLabels;
-  takingOver?: 'taking' | 'waiting';
 }) {
   const read = useCallback((hub: string, wi: string, signal: AbortSignal) => readRun(item.project, hub, wi, signal), [item.project]);
   return <LiveRun hub={item.profile} wi={item.id} project={item.project} title={item.goal} read={read} renderStep={renderStep}
-    labels={labels ?? workLabels} catalogs={models?.catalogs} phone={phone} asks={asks} onAnswered={onAnswered}
+    labels={workLabels} catalogs={models?.catalogs} phone={phone} asks={asks} onAnswered={onAnswered}
     useSettings={target => useJobRunSettings({ ...target, workspace: item.workspace }, models)}
-    ticketButler={ticketButler} takingOver={takingOver} />;
+    ticketButler={ticketButler} />;
 }

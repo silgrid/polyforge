@@ -232,16 +232,15 @@ export type ClientAppBridge = PageBridge & {
   appUpdate?: ClientAppUpdate;
   /** The Mac app's 「更新频道」 (main/channel.ts); absent in an older Mac app, a phone app and a browser. */
   updateChannel?: ClientUpdateChannel;
-  // ---- Phone apps: Android (plan-android §2.3) and iPhone (plan-ios §3, V/ios/PolyforgeCore/Sources/PolyforgeCore/
-  // Bridge.swift); a Mac app and a browser have none of these. Neither phone app offers workstations or remoteInstall:
-  // each keeps its own host list (the page's host menu reads it, listHosts below). ----
-  /** The phone app's version (Android versionName, iOS CFBundleShortVersionString and build). */
+  // ---- The phone app: Android (plan-android §2.3); a Mac app and a browser have none of these. It offers no
+  // workstations or remoteInstall: it keeps its own host list (the page's host menu reads it, listHosts below). ----
+  /** The phone app's version (Android versionName). */
   version?: string;
   /**
    * A request of the page met a lost login (401): the phone app logs the device in again with its credential
-   * (POST /api/devices/login, one at a time per device), puts the new cookie in the WebView's cookie store (the iPhone
-   * app: the host's own WKWebsiteDataStore) and resolves true once it is there, without reloading; the page then sends
-   * the request again (renderer/host-login.ts). False when it could not (device removed or host key rotated, offline, rate-limited): the app tells the user itself. An app
+   * (POST /api/devices/login, one at a time per device), puts the new cookie in the WebView's cookie store and
+   * resolves true once it is there, without reloading; the page then sends the request again
+   * (renderer/host-login.ts). False when it could not (device removed or host key rotated, offline, rate-limited): the app tells the user itself. An app
    * without it gets the page's host key prompt.
    */
   reauth?(): Promise<boolean>;
@@ -277,7 +276,7 @@ export type ClientAppBridge = PageBridge & {
   openHostList?(): void;
 };
 
-// ---- Saving, sharing and the clipboard in the phone apps (dev.30, M-BRIDGE) ----
+// ---- Saving, sharing and the clipboard in the phone app (dev.30, M-BRIDGE) ----
 
 /**
  * A host in a phone app's saved list. `status` is the app's last look: 'online'; 'offline' or 'refused' (`detail` says

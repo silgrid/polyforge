@@ -101,14 +101,6 @@ function installHost(host: string) {
   return host.length <= 253 && hostName.test(host) && (!/^[0-9.]+$/.test(host) || ipv4.test(host));
 }
 
-/**
- * A host only its own server reaches, where install-workstation.sh still takes HTTP (its loopback bind): localhost,
- * *.localhost, 127.0.0.0/8 and [::1]. A host the Mac installs on is published on another address: HTTPS only.
- */
-export function loopbackHost(host: string): boolean {
-  return host === 'localhost' || host.endsWith('.localhost') || host === '[::1]' || (ipv4.test(host) && host.startsWith('127.'));
-}
-
 function validPort(port: unknown): port is number {
   return Number.isInteger(port) && (port as number) >= 1 && (port as number) <= 65535;
 }

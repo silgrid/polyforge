@@ -202,7 +202,7 @@ test('in the phone app 「⋯ → 下载」 hands the app the host route, which 
   await expect.poll(() => page.evaluate(() => window.__fileSaves)).toEqual([
     { url: `/api/sessions/seed-pi/file-download?${new URLSearchParams({ path: 'plan.md' })}`, name: 'plan.md', mime: '' },
   ]);
-  // The app tells (Android's 「已存到「下载」 · 打开」, the iPhone's share sheet): the page adds nothing.
+  // The app tells (Android's 「已存到「下载」 · 打开」): the page adds nothing.
   await expect(explorer(page).getByRole('alert')).toHaveCount(0);
   await expect(explorer(page).getByText('已开始下载')).toHaveCount(0);
 

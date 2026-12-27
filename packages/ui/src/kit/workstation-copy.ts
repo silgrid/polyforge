@@ -20,8 +20,6 @@ export const WORKSTATION_COPY = {
   menu: {
     localHint: '这台设备',
     offline: '离线',
-    /** A saved host answering as another host (WorkstationStatus 'host-mismatch'). */
-    hostMismatch: '地址不符',
     /** The end of a Mac app's row : that host's page in 设置. */
     manage: '管理…',
     manageRow: (name: string) => `管理 ${name}…`,
@@ -132,7 +130,6 @@ export const WORKSTATION_COPY = {
     disconnected: '未连接',
     refreshing: '正在刷新…',
     opening: `正在打开${TERM.host}…`,
-    removing: '正在移除…',
     /** A remote host's network block on its card: the proxy switch. */
     /** A remote host's proxy mode (ClientWorkstation.proxy), a switch on its card. */
     proxy: '直连（不经过系统代理）',
@@ -165,9 +162,6 @@ export const WORKSTATION_COPY = {
     heading: `连接${TERM.host}`,
     saved: `已保存的${TERM.host}`,
     empty: `还没有保存的${TERM.remote}。`,
-    form: `连接已有${TERM.host}`,
-    submit: '保存并连接',
-    reading: `正在读取已保存的${TERM.host}…`,
     installing: `正在安装${TERM.host}…`,
     starting: `正在启动${TERM.host}…`,
     removing: (name: string) => `正在移除 ${name}…`,

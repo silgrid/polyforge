@@ -1,13 +1,11 @@
-// carries: packages/ui/src/kit/save-file.ts, packages/ui/src/kit/ImageZoom.tsx, packages/ui/src/kit/MarkdownDiagram.tsx, apps/desktop/src/shared/client-app-bridge.ts, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt, apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift
+// carries: packages/ui/src/kit/save-file.ts, packages/ui/src/kit/ImageZoom.tsx, packages/ui/src/kit/MarkdownDiagram.tsx, apps/desktop/src/shared/client-app-bridge.ts, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt
 // The page's one way to save a file (dev.30 M-BRIDGE, owner Q3). In a browser a diagram's 「SVG」 and an image's 「下载」
 // still go to the browser's downloads; with a phone app that offers saveFile they go to the app instead, its failure
-// in the page's words. Then the two apps' own shims, read from their sources as the apps inject them, over a fake
-// native side: Android sends a header, ArrayBuffer chunks and an end (a host route read by the page itself, only the
-// host's /api/), iPhone a host route as its URL and bytes as base64 chunks; both read the clipboard through the app
-// and list and switch the app's saved hosts.
+// in the page's words. Then the Android app's own shim, read from its source as the app injects it, over a fake
+// native side: it sends a header, ArrayBuffer chunks and an end (a host route read by the page itself, only the
+// host's /api/), reads the clipboard through the app, and lists and switches the app's saved hosts.
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import type { ClientAppBridge } from '../src/shared/client-app-bridge.ts';
@@ -219,69 +217,3 @@ test('the Android app\'s shim streams a file as a header, ArrayBuffer chunks and
     expect(asked).toEqual([{ t: 'call', id: asked[0].id, method: 'hosts' }, { t: 'switch', id: asked[1].id, host: 'aaaaaaaaaaaaaaaa' },
       { t: 'switch', id: asked[2].id, host: 'bbbbbbbbbbbbbbbb' }, { t: 'hostList' }]);
   });
-
-/** Bridge.shim(version:origin:) of Bridge.swift for `origin`: its Swift string template with the interpolations filled. */
-function iosShim(origin: string) {
-  const swift = readFileSync(resolve('../ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift'), 'utf8');
-  const body = /public static func shim\(version: String, origin: String\) -> String \{\n\s*"""\n([\s\S]*?)\n\s*"""/.exec(swift)?.[1];
-  if (!body) throw new Error('Bridge.swift: shim template not found');
-  const values: Record<string, string> = {
-    'jsString(origin)': JSON.stringify(origin), 'jsString(version)': JSON.stringify('0.3.0 (30)'), handlerName: 'polyforgeIOS',
-    'jsString(backFunction)': JSON.stringify('__polyforgeIOSBack'), chunkBytes: '196608', maxText: '262144',
-  };
-  return body.replace(/\\\(([^)]*\)?)\)/g, (_, name: string) => {
-    if (!(name in values)) throw new Error(`Bridge.swift: unknown interpolation ${name}`);
-    return values[name];
-  });
-}
-
-test('the iPhone app\'s shim hands the app a host route as its URL and bytes as base64 chunks; it lists and switches hosts', async ({ page, baseURL }) => {
-  const origin = new URL(baseURL!).origin;
-  await page.addInitScript(() => {
-    window.__native = [];
-    (window as unknown as Record<string, unknown>).webkit = { messageHandlers: { polyforgeIOS: { postMessage: async (m: { t: string }) => {
-      window.__native.push(m);
-      if (m.t === 'end' || (m.t === 'save' && 'url' in m) || (m.t === 'share' && 'text' in m)) return { ok: true };
-      if (m.t === 'clipboard') return { text: '备忘录里的字', truncated: false };
-      if (m.t === 'hosts') return [{ id: 'aaaaaaaaaaaaaaaa', name: '家里', origin: location.origin, current: true, status: 'online' }];
-      if (m.t === 'switch') return (m as unknown as { host: string }).host === 'aaaaaaaaaaaaaaaa' ? { ok: true } : { ok: false, code: 'revoked', message: '此设备已被主机移除，请重新扫码。' };
-      return true;
-    } } } };
-  });
-  await page.addInitScript(iosShim(origin));
-  const history = await openReply(page);
-  await expect(page.locator('html')).toHaveAttribute('data-shell', 'ios');
-  await svgButton(history).click();
-  await expect.poll(async () => (await transfers(page)).length).toBe(3);
-  const [header, chunk, end] = await transfers(page);
-  expect(header).toEqual({ t: 'save', id: header.id, name: 'image.svg', mime: 'image/svg+xml' });
-  expect(chunk).toMatchObject({ t: 'chunk', id: header.id });
-  const bytes = Buffer.from(chunk.data as string, 'base64');
-  expect(bytes.toString('utf8')).toContain('<rect class="box"');
-  expect(end).toEqual({ t: 'end', id: header.id, size: bytes.length });
-
-  await page.evaluate(() => { window.__native.length = 0; });
-  const results = await page.evaluate(async () => [
-    await (window as unknown as AppWindow).polyforgeClient.saveFile({ url: '/api/sessions/seed-pi/file-download?path=big.bin' }, 'big.bin', ''),
-    await (window as unknown as AppWindow).polyforgeClient.saveFile({ url: '/app/' }, 'x', ''),
-    await (window as unknown as AppWindow).polyforgeClient.share({ text: '你好' }),
-    await (window as unknown as AppWindow).polyforgeClient.readClipboard(),
-    await (window as unknown as AppWindow).polyforgeClient.listHosts(),
-    await (window as unknown as AppWindow).polyforgeClient.switchHost('aaaaaaaaaaaaaaaa'),
-    await (window as unknown as AppWindow).polyforgeClient.switchHost('cccccccccccccccc'),
-    (window as unknown as AppWindow).polyforgeClient.openHostList() ?? null,
-  ]);
-  expect(results).toEqual([{ ok: true }, { ok: false, code: 'refused', message: '只能保存当前主机的文件。' }, { ok: true },
-    { text: '备忘录里的字', truncated: false }, [{ id: 'aaaaaaaaaaaaaaaa', name: '家里', origin, current: true, status: 'online' }],
-    { ok: true }, { ok: false, code: 'revoked', message: '此设备已被主机移除，请重新扫码。' }, null]);
-  const sent = await transfers(page);
-  expect(sent).toEqual([
-    { t: 'save', id: sent[0].id, url: `${origin}/api/sessions/seed-pi/file-download?path=big.bin`, name: 'big.bin', mime: '' },
-    { t: 'share', id: sent[1].id, text: '你好' },
-    { t: 'clipboard' },
-    { t: 'hosts' },
-    { t: 'switch', host: 'aaaaaaaaaaaaaaaa' },
-    { t: 'switch', host: 'cccccccccccccccc' },
-    { t: 'hostList' },
-  ]);
-});

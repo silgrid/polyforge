@@ -513,9 +513,9 @@
 .session-delete-worktrees code, .session-delete-worktrees small { overflow-wrap: anywhere; }
 .session-delete-worktrees small { color: var(--muted); }
 .session-delete-worktrees-choice { display: flex; align-items: center; gap: 6px; }
-/* ---- Phones and the phone apps (plan-android §2.4, plan-ios §3; mobile-shell.ts marks <html data-shell="android|ios">) ---- */
-/* Safe areas (index.html viewport-fit=cover): zero on a desktop. The iPhone app lays its WKWebView under the status bar
-   and the home indicator, the Android app under the navigation bar (--pf-safe-bottom, style.css), and leave them to
+/* ---- Phones and the phone app (plan-android §2.4; mobile-shell.ts marks <html data-shell="android">) ---- */
+/* Safe areas (index.html viewport-fit=cover): zero on a desktop. An installed web app lies under the status bar and the
+   home indicator, the Android app under the navigation bar (--pf-safe-bottom, style.css), and leave them to
    these. The bottom also keeps the composer above a soft keyboard that covers the page (--pf-keyboard-inset,
    mobile-shell.ts): zero where the browser shrinks the page for it instead. */
 .app-shell {

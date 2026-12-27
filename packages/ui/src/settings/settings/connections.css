@@ -51,10 +51,9 @@
 /* A confirmation's points (at most three) and where a refusal points to (S10: 「去默认值 ›」「去主机默认回退链 ›」). */
 .pf-settings-confirm-points { display: grid; gap: 2px; margin: 0 0 6px; padding-inline-start: 1.2em; }
 .pf-settings-jumps { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 2px 0 6px; }
-.pf-settings .pf-settings-jump, .desktop-dialog .pf-settings-jump, .pf-settings-chain-hint .pf-settings-jump {
+.pf-settings .pf-settings-jump, .desktop-dialog .pf-settings-jump {
   padding: 0; border: 0; background: none; color: var(--blue); font: inherit; font-size: calc(12px * var(--pf-ui-scale, 1)); cursor: pointer;
 }
-.pf-settings-chain-hint .pf-settings-jump { margin-inline-start: 8px; }
 
 /* The gateway's model list: searchable, hundreds of rows scroll in a fixed height; off-screen rows skip layout. */
 .pf-model-picker { display: grid; gap: 6px; min-width: 0; padding: 8px 0; }

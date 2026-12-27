@@ -204,17 +204,17 @@
     .work-detail { align-content: start; min-height: 0; overflow: auto; overscroll-behavior: contain; }
   }
 }
-/* One column, the detail in the list's place: the 工作流 page and a phone. */
+/* One column, the detail in the list's place: a phone. */
 @media (max-width: 900px) {
-  :is(.work-columns:not(.work-items-columns), .work-workspace[data-phone] .work-columns) { grid-template-columns: minmax(0, 1fr); }
-  :is(.work-columns:not(.work-items-columns), .work-workspace[data-phone] .work-columns).has-selection > .work-list-pane,
-  :is(.work-columns:not(.work-items-columns), .work-workspace[data-phone] .work-columns):not(.has-selection) > .work-detail { display: none; }
+  .work-workspace[data-phone] .work-columns { grid-template-columns: minmax(0, 1fr); }
+  .work-workspace[data-phone] .work-columns.has-selection > .work-list-pane,
+  .work-workspace[data-phone] .work-columns:not(.has-selection) > .work-detail { display: none; }
   .work-workspace[data-phone] .work-content .work-detail-back { display: inline-flex; }
 }
 @container (max-width: 650px) {
-  :is(.work-columns:not(.work-items-columns), .work-workspace[data-phone] .work-columns) { grid-template-columns: minmax(0, 1fr); }
-  :is(.work-columns:not(.work-items-columns), .work-workspace[data-phone] .work-columns).has-selection > .work-list-pane,
-  :is(.work-columns:not(.work-items-columns), .work-workspace[data-phone] .work-columns):not(.has-selection) > .work-detail { display: none; }
+  .work-workspace[data-phone] .work-columns { grid-template-columns: minmax(0, 1fr); }
+  .work-workspace[data-phone] .work-columns.has-selection > .work-list-pane,
+  .work-workspace[data-phone] .work-columns:not(.has-selection) > .work-detail { display: none; }
   .work-workspace[data-phone] .work-content .work-detail-back { display: inline-flex; }
 }
 /* The work page off a phone keeps the list and the detail side by side down to a 500px page — a window with the right
