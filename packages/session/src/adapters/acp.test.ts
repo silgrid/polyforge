@@ -514,6 +514,7 @@ test('step launches keep the step environment allow-list and access policies are
     /not a step environment name/);
   assert.equal((await h.entries()).filter(entry => entry.kind === 'launch').length, rejectedCount);
   await assert.rejects(h.launch({ access: presets.ask }), /does not support this permission point/);
+  await assert.rejects(h.launch({ access: presets.ask, dispatch: { kind: 'step', env: {} } }), /does not accept a session permission point/);
   await assert.rejects(h.launch({ dispatch: { kind: 'step', env: { PF_STEP: 'build' }, access: { network: 'off' } } }),
     /does not support step access points/);
   await assert.rejects(h.launch({ access: presets.ask, policy: { stepRefusal: () => undefined } }),

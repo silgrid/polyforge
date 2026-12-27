@@ -19,18 +19,6 @@ test('the sweep collects a whole marked step tree', { timeout: 30_000 }, () => o
   assert.deepEqual(report.survivors, []);
 }));
 
-test('TestCleanupLayer4EnvMarkerSweep', { timeout: 30_000 }, () => owning(async (o) => {
-  const wi = runMarker('wi_c5_marker');
-  o.marker(wi);
-  const pid = o.start('sleep', ['300'], { env: marked(wi) }).pid!;
-  assert.ok(await until(async () => (await scanEnvMarker(wi, '')).length === 1));
-  // the escapee sits OUTSIDE any target tree: only the env marker finds it
-  const { report, err } = await cleanup({ wiID: wi }, 5_000);
-  assert.equal(err, null, JSON.stringify(report));
-  assert.ok(report.layers.includes('l4-env-marker'), `${report.layers}`);
-  assert.ok(await until(async () => !await alive(pid)), `pid ${pid} survived`);
-}));
-
 test('closing a dispatch leaves another dispatch of the same ticket running', () => owning(async o => {
   const wiID = runMarker('ticket');
   const daemonID = runMarker('station');

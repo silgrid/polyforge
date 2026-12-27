@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { agySkillDirectory, agySkillTarget, linkSessionSkills, skillProblems, skillTargets } from '../src/session-skills.ts';
+import { linkSessionSkills, skillProblems, skillTargets } from '../src/session-skills.ts';
 
 /** A Bundle runtime layout: <state>/components/releases/<id>/station/skills/polyforge, and the service account's HOME. */
 async function setup(t: TestContext) {
@@ -48,23 +48,6 @@ test('the skill is linked for Claude, Pi and Antigravity at their user-level ski
   assert.equal((await lstat(join(home, '.claude'))).mode & 0o777, 0o700);
   assert.deepEqual(await linkSessionSkills({ skill, home }), [claude, pi, agy].map(target => ({ target, outcome: 'current' })));
   assert.deepEqual(skillProblems(await linkSessionSkills({ skill, home }), home), []);
-});
-
-test('Claude and Pi discover the same lane-authoring skill shipped by the Pi package', async t => {
-  const { home, release } = await setup(t);
-  const skill = await release('authoring');
-  const source = new URL('../../../skills/lane-authoring/SKILL.md', import.meta.url);
-  const dir = join(skill, '..', 'lane-authoring');
-  await mkdir(dir);
-  await writeFile(join(dir, 'SKILL.md'), await readFile(source));
-  await linkSessionSkills({ home, skill });
-  for (const base of ['.claude/skills', '.pi/agent/skills', '.agents/skills']) {
-    const target = join(home, base, 'lane-authoring');
-    assert.equal(await readlink(target), dir);
-    assert.match(await readFile(join(target, 'SKILL.md'), 'utf8'), /^---\nname: lane-authoring\ndescription: .+\n---\n/);
-  }
-  const manifest = JSON.parse(await readFile(new URL('../../../package.json', import.meta.url), 'utf8'));
-  assert.ok(manifest.pi.skills.includes('./skills/lane-authoring'));
 });
 
 test('a Bundle switch moves the links to the new release, also when the old one was pruned', async t => {
@@ -213,28 +196,20 @@ test("an operator's own output-format skill is kept, named for the health check,
   assert.equal(await readlink(agyFormat), own);
 });
 
-test('Antigravity skills are linked under ~/.agents/skills beside Claude and Pi', async t => {
-  const { home, release, agy } = await setup(t);
-  const skill = await release('agy-public');
-  assert.equal(agySkillDirectory, '.agents/skills');
-  assert.equal(agySkillTarget(home), agy);
-  assert.deepEqual(skillTargets(home), [join(home, '.claude', 'skills', 'polyforge'), join(home, '.pi', 'agent', 'skills', 'polyforge'), agy]);
-  await linkSessionSkills({ skill, home });
-  assert.equal(await readlink(agy), skill);
-});
-
-for (const name of ['ticket-talk', 'polyforge-feedback', 'project-onboarding']) test(`the ${name} skill is linked for Claude, Pi and Antigravity at their user-level skill directories`, async t => {
+for (const name of ['lane-authoring', 'ticket-talk', 'polyforge-feedback', 'project-onboarding']) test(`the ${name} skill is linked for Claude, Pi and Antigravity at their user-level skill directories`, async t => {
   const { home, release } = await setup(t);
   const skill = await release('talk');
   const dir = join(skill, '..', name);
   await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: fixture\n---\n`);
+  await writeFile(join(dir, 'SKILL.md'), await readFile(new URL(`../../../skills/${name}/SKILL.md`, import.meta.url)));
   await linkSessionSkills({ skill, home });
   for (const base of ['.claude/skills', '.pi/agent/skills', '.agents/skills']) {
     const target = join(home, base, name);
     assert.equal(await readlink(target), dir);
     assert.match(await readFile(join(target, 'SKILL.md'), 'utf8'), new RegExp(`^---\\nname: ${name}\\ndescription: .+\\n---\\n`));
   }
+  const manifest = JSON.parse(await readFile(new URL('../../../package.json', import.meta.url), 'utf8'));
+  assert.ok(manifest.pi.skills.includes(`./skills/${name}`));
 });
 
 test('feedback has one skill, and it submits only after showing the report', async () => {

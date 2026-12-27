@@ -10,7 +10,7 @@ const questions = [
   { question: 'Pick several?', multiSelect: true, options: [{ label: 'X' }, { label: 'Y' }] },
   { question: 'Custom choice?', options: [{ label: 'Z' }] },
 ];
-// The cards Claude Code's AskUserQuestion shows for the same questions (adapters/fixtures/harness-parity.claude.json).
+// The cards Claude Code's AskUserQuestion shows for the same questions (adapters/claude.test.ts).
 const cards = [
   { method: 'select', title: 'Choice: Pick one?', options: ['A — Alpha', '其他…'] },
   { method: 'input', title: 'Pick several?\nX\nY', placeholder: '可选多项，用逗号分隔' },

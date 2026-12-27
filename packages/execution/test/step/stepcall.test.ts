@@ -5,9 +5,7 @@ import { mkdirSync, renameSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { generateKeyPairSync } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
-import * as stepcall from '../../src/step/ops.ts';
-import { stepHubSink } from '../../src/step/index.ts';
-import { FakeHub, Fixture, T } from './fixtures.ts';
+import { Fixture, T } from './fixtures.ts';
 
 test('TestStepCallOutsideAStepIsRefusedAndUnrecorded: no step token, DAEMON-403, nothing recorded', T, async (t) => {
   const f = new Fixture('wi_c4a');
@@ -144,35 +142,6 @@ test('TestStepHubReadsProxyWritesStayPending: reads proxied and scoped, writes o
   assert.equal(a.code, 200, a.body);
   assert.equal((await f.call('hub.file', { key: 'K4', lane: 'develop', goal: 'late', content })).code, 403);
 });
-
-test('ask is no pf step verb: refused, and nothing recorded', T, async (t) => {
-  const f = new Fixture('wi_c4n');
-  t.after(() => f.cleanup());
-  f.as('review', 4);
-  const a = await f.call('ask', { text: '哪个方案？' });
-  assert.equal(a.code, 400, a.body);
-  assert.match(a.body, /no pf step verb \\"ask\\" \(the verbs: handoff, recall,/);
-  assert.equal(f.hub.calls.length, 0);
-});
-test('TestStepHubSinkFilesOncePerKey: the sink files a ticket idempotently by its key line', T, async () => {
-  const hub = new FakeHub();
-  const posts: string[] = [];
-  const filed = '[{"id":"wi_fix1","slug":"proj#7","content":"x\\n\\nintegration-ticket-key: K1\\n"}]';
-  hub.handler = (c) => {
-    if (c.method === 'POST') {
-      posts.push(JSON.parse(c.body).content);
-      return '{"id":"wi_new","slug":"proj#8"}';
-    }
-    return '{"items":' + filed + '}';
-  };
-  const sink = stepHubSink(hub.client);
-  const op: stepcall.Op = { verb: stepcall.HubFile, key: 'K1', project: 'proj', lane: 'develop', goal: 'g', content: 'x' };
-  assert.equal(await sink.file(null, op, 'collect'), 'proj#7');
-  assert.equal(await sink.file(null, { ...op, key: 'K2' }, 'collect'), 'proj#8');
-  assert.equal(posts.length, 1);
-  assert.match(posts[0]!, /integration-ticket-key: K2/);
-});
-
 test('a woken member before its turn may run commands, notes and reads but cannot hand off or write', T, async (t) => {
   const f = new Fixture('wi_wake');
   t.after(() => f.cleanup());

@@ -541,6 +541,8 @@ test('forwards an applied edit patch, builds a write patch and reports context u
   ]);
   // Pi omits contextUsage before a model has answered, so the first settlement reports nothing.
   await runtime.prompt('report usage');
+  // The reply names the model that wrote it, not the one asked for.
+  assert.deepEqual(runtime.options!().model, { id: 'pi-routed', provider: 'fixture' });
   const deadline = Date.now() + 2_000;
   while (!events.some(event => event.type === 'context_usage') && Date.now() < deadline) await setImmediate();
   assert.deepEqual(events.filter(event => event.type === 'context_usage'), [{ type: 'context_usage', usedTokens: 4321, contextWindow: 200000,

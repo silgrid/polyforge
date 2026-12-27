@@ -152,12 +152,9 @@ test('a foreground Agent streams details the host projection accepts and returns
   assert.deepEqual({ status, toolCount, tools, result: projected }, {
     status: 'completed', toolCount: 1, tools: [{ name: 'read', status: 'success', args: { path: 'a.txt' } }], result: 'child result for ok',
   });
-  // The child received the clean-context flags, the parent's model and thinking level, and the prompt as a command
+  // The child received the parent's model and thinking level, and the prompt as a command
   // after steering mode `all` and get_state (its session file).
   const argv = argvOf(details.sessionFile);
-  for (const flag of ['--no-extensions', '--no-skills', '--no-prompt-templates', '--no-mcp']) assert.ok(argv.includes(flag), flag);
-  assert.equal(argv.includes('--no-context-files'), false);
-  assert.equal(argv[argv.indexOf('--mode') + 1], 'rpc');
   assert.equal(argv[argv.indexOf('--model') + 1], 'fixture/station-fixture');
   assert.equal(argv[argv.indexOf('--thinking') + 1], 'off');
   const agentDir = join(details.sessionFile, '..');

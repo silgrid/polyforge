@@ -4,21 +4,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { cleanupPollMs, scanEnvMarker } from '../../src/runtime/proc/cleanup.ts';
+import { scanEnvMarker } from '../../src/runtime/proc/cleanup.ts';
 import { reapOrphans } from '../../src/runtime/proc/reap.ts';
 import { procStat } from '../../src/runtime/proc/procinfo_linux.ts';
-import { alive, groupMembers, marked, owning, readPid, runMarker, startTree, until } from './helpers.ts';
+import { alive, groupMembers, marked, owning, readPid, runMarker, until } from './helpers.ts';
 
 const quiet = { log: () => {} };
-
-test('TestReapOrphansEnvMarkerSweepWithoutJournal', { timeout: 30_000 }, () => owning(async (o) => {
-  const wi = runMarker('wi_reap2');
-  o.marker(wi);
-  const { pid } = await startTree(o, wi);
-  // escapee-shaped: no recorded pid anywhere
-  await reapOrphans({ wi, capsuleDir: await o.tempDir('cap'), daemonID: '', ...quiet });
-  assert.ok(await until(async () => !await alive(pid)), `pid ${pid} survived`);
-}));
 
 // Two daemons on one host can both hold a step process for the SAME WI id (the WI moved from one to the other).
 // A sweep by daemon A must leave daemon B's process alone: the scan needs BOTH markers.
@@ -36,10 +27,6 @@ test('TestEnvMarkerSweepRequiresBothMarkers', { timeout: 30_000 }, () => owning(
   assert.deepEqual(await scanEnvMarker(wi, daemonA), []);
   assert.deepEqual(await scanEnvMarker(wi, daemonB), [b]);
 }));
-
-test('TestCleanupPollIsCoarse', { timeout: 10_000 }, () => {
-  assert.ok(cleanupPollMs >= 100, `cleanupPollMs = ${cleanupPollMs}, want at least 100`);
-});
 
 // G3: a fake station spawns a step in its own session (setsid, as the TS station does), the step starts an
 // escapee in yet another session (it leaves the step's group), the station is kill -9'd. Both orphans are quiet

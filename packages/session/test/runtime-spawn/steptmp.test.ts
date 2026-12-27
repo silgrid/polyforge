@@ -5,9 +5,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { chmod, lstat, mkdir, readdir, readlink, rm, symlink } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import { linkStepTMP, stepEnvAdditions, stepTMPDir, stepTMPLink, StepTMPLinkRoot } from '../../src/runtime/proc/index.ts';
+import { linkStepTMP, stepTMPDir, stepTMPLink, StepTMPLinkRoot } from '../../src/runtime/proc/index.ts';
 import { cleanup, tempDir } from './helpers.ts';
 
 const T = { timeout: 30_000 };
@@ -33,13 +33,13 @@ server.on('error', (err) => { console.error(err.code); process.exit(1); });
 
 test('a step with a capsule path past 100 bytes can listen on a unix socket under its TMPDIR, the files in the capsule', T, async (t) => {
   const capsule = await longCapsule(t);
-  const env = await stepEnvAdditions({}, { capsuleDir: capsule }, 'pi', '');
-  cleanup(t, () => rm(stepTMPLink(capsule), { force: true }));
+  const TMPDIR = stepTMPLink(capsule);
+  cleanup(t, () => rm(TMPDIR, { force: true }));
   assert.equal(await linkStepTMP(capsule), true);
-  const { stdout } = await run(process.execPath, ['-e', listenUnder], { env: { PATH: process.env.PATH ?? '', TMPDIR: env.TMPDIR! } });
+  const { stdout } = await run(process.execPath, ['-e', listenUnder], { env: { PATH: process.env.PATH ?? '', TMPDIR } });
   const made = stdout.trim().split('/').pop()!;
   assert.ok((await readdir(stepTMPDir(capsule))).includes(made), 'the step\'s temporary directory is in the capsule');
-  assert.ok(env.TMPDIR!.length < 40, env.TMPDIR);
+  assert.ok(TMPDIR.length < 40, TMPDIR);
 });
 
 test('the link is this user\'s, under a private root; links whose capsule is gone are dropped', T, async (t) => {
@@ -47,12 +47,13 @@ test('the link is this user\'s, under a private root; links whose capsule is gon
   const root = await tempDir(t, 'pf-steplink-');
   assert.equal(await linkStepTMP(capsule, root), true);
   const link = stepTMPLink(capsule, root);
+  const links = dirname(link);
   assert.equal(await readlink(link), stepTMPDir(capsule));
-  assert.equal((await lstat(join(root, `pf-${process.getuid!()}`))).mode & 0o777, 0o700);
-  const stale = join(root, `pf-${process.getuid!()}`, 'gone');
+  assert.equal((await lstat(links)).mode & 0o777, 0o700);
+  const stale = join(links, 'gone');
   await symlink(join(root, 'no-such-capsule'), stale);
   assert.equal(await linkStepTMP(capsule, root), true);
-  assert.deepEqual(await readdir(join(root, `pf-${process.getuid!()}`)), [link.split('/').pop()]);
+  assert.deepEqual(await readdir(links), [basename(link)]);
 });
 
 test('a link root others can write to gets no link: the step keeps the capsule path', T, async (t) => {

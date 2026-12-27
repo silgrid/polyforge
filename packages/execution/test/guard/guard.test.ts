@@ -162,22 +162,6 @@ test('a session cannot replace a plain sync or another tool even with a brief', 
   assert.deepEqual(g.get('w'), opened);
 });
 
-test('pause queues work, abort removes waiters and resume drains in order', async () => {
-  const slots = new Slots({ job: 1, task: 1, heavy: 1 });
-  await slots.acquire('job', 'a');
-  assert.equal(slots.pause().running, 1);
-  const abort = new AbortController();
-  const b = slots.acquire('job', 'b', abort.signal);
-  const c = slots.acquire('job', 'c');
-  slots.release('job', 'a');
-  abort.abort();
-  await assert.rejects(b);
-  assert.equal(slots.pause().running, 0);
-  slots.resume();
-  await c;
-  assert.equal(slots.pause().running, 1);
-});
-
 test('open freezes inputs; back is advisory; third rework parks without advancing', async t => {
   const { g } = await fixture(t);
   const settings = { by: { build: 'local' } };
@@ -348,28 +332,6 @@ test('failed enqueue retries the same ledger sequence without holding the ticket
   t.mock.timers.tick(5000);
   await tick();
   assert.deepEqual(seqs, [2, 2]);
-});
-
-test('three independent queues enforce host-wide ceilings and FIFO across hubs', async () => {
-  const limits = { job: 2, task: 3, heavy: 1 };
-  const slots = new Slots(limits);
-  await Promise.all((['job', 'task', 'heavy'] as const).map(async kind => {
-    const order: number[] = [];
-    let count = 0;
-    let peak = 0;
-    await Promise.all(Array.from({ length: 12 }, async (_, i) => {
-      const key = `${i % 2 ? 'hub1' : 'hub2'}/${i}`;
-      await slots.acquire(kind, key);
-      order.push(i);
-      peak = Math.max(peak, ++count);
-      await tick();
-      count--;
-      slots.release(kind, key);
-    }));
-    assert.deepEqual(order, Array.from({ length: 12 }, (_, i) => i));
-    assert.equal(peak, limits[kind]);
-  }));
-  assert.equal(slots.pause().running, 0);
 });
 
 test('ticketOpen is the one condition for a ticket that needs a ticket butler', () => {

@@ -10,32 +10,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AihubClient, type HubAnswer, type HubExchange } from '@polyforge/hub';
 import { parseHeader, type LaneHeader as Lane } from '@polyforge/workflow';
-import { formatTime } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import { projectSettings } from '@polyforge/settings';
 import {
-  ErrClosed,
-  ErrLimit,
-  ErrNotFound,
-  ErrNotRunning,
-  ErrorCancelled,
-  Manager,
-  TaskSlots as Slots,
-  TaskStore as Store,
-  StuckError,
-  type TaskRunner as Runner,
-  type RunOutcome,
-  type RunSpec,
-  type TaskSpawnSpec as SpawnSpec,
+  Manager, TaskSlots as Slots, TaskStore as Store, type TaskRunner as Runner, type RunOutcome, type RunSpec,
   type TaskRecord as Task,
 } from '@polyforge/session/service';
-import { parseCandidate } from '@polyforge/session/service';
 import type { Claims } from '@polyforge/identity';
 import type { TaskDefaults as Defaults } from '@polyforge/session/service';
 import type { EngineResponse } from '@polyforge/contract/host';
 import { DEFAULT_PROFILE, type Identity } from '@polyforge/contract/host';
 import { Router } from '@polyforge/identity';
-import { AnalysisFace, newTaskManager, registerAnalysis, type AnalysisTasks, type TaskHooks } from '../../src/analysis/index.ts';
+import { AnalysisFace, newTaskManager, registerAnalysis, type AnalysisTasks } from '../../src/analysis/index.ts';
 import { registerReview } from '../../src/review/index.ts';
 
 export const T = { timeout: 60_000 };
@@ -430,193 +416,6 @@ export class GateRunner implements Runner {
   }
 }
 
-/** The task bound the fake manager shares with the face (E8 Slots' surface). */
-export class FakeSlots {
-  #max = 2;
-  #running = 0;
-  setMax(n: number): void {
-    this.#max = n <= 0 ? 2 : n;
-  }
-  max(): number {
-    return this.#max;
-  }
-  running(): number {
-    return this.#running;
-  }
-  acquire(): boolean {
-    if (this.#running >= this.#max) return false;
-    this.#running++;
-    return true;
-  }
-  release(): void {
-    this.#running--;
-  }
-}
-
-/** What a manager the world builds gets: the face's hooks, the bound, the runner, the clock. */
-export interface ManagerParts {
-  hooks: TaskHooks;
-  slots: FakeSlots;
-  runner: Runner;
-  dataDir: string;
-  /** the project's task candidates (Go TaskModels) */
-  candidates: (project: string) => string[];
-  /** called at the admission point (the slot taken, before the record exists) with the spec's analysis_of */
-  onAdmitted?: (wi: string) => void;
-}
-
-let idN = 0;
-function testTaskID(): string {
-  idN++;
-  return 'task_' + (Date.now() % 0xffffffff).toString(16).padStart(8, '0') + idN.toString(16).padStart(8, '0');
-}
-
-/**
- * A stand-in of E8's Manager with the same F21 semantics (spawn → admit, the bound, a running record, the candidates in
- * order, one terminal state, then release → done; close() the linearization point), kept for the two
- * race-seam tests only.
- * Every other test runs on E8's Manager over the real task-reports Store (DEFAULT_MANAGER).
- */
-export class FakeManager implements AnalysisTasks {
-  readonly #p: ManagerParts;
-  readonly #live = new Map<string, { t: Task; ac: AbortController; user: boolean }>();
-  readonly #store = new Map<string, Task>();
-  readonly #runs = new Set<Promise<void>>();
-  #closed = false;
-  /** every spawn the manager admitted, in order (the W72 audit) */
-  readonly admitted: Array<{ id: string; wi: string; afterClose: boolean }> = [];
-
-  constructor(p: ManagerParts) {
-    this.#p = p;
-  }
-
-  async spawn(spec: SpawnSpec): Promise<Task> {
-    if (this.#closed) throw new ErrClosed();
-    const cands = this.#p.candidates(spec.project);
-    if (cands.length === 0) throw new Error(`task spawn refused: no task models for project ${spec.project}: set host.default_models in config.toml`);
-    const dir = await this.#p.hooks.workDir(spec.project);
-    if (this.#closed) throw new ErrClosed();
-    await this.#p.hooks.admit();
-    if (this.#closed) {
-      this.#p.hooks.done();
-      throw new ErrClosed();
-    }
-    if (!this.#p.slots.acquire()) {
-      this.#p.hooks.done();
-      throw new ErrLimit(this.#p.slots.running(), this.#p.slots.max());
-    }
-    this.#p.onAdmitted?.(spec.analysis_of ?? '');
-    const now = formatTime(new Date());
-    const t: Task = {
-      id: testTaskID(),
-      spec: { ...spec, candidates: cands, max_duration_ns: 40 * 60e9, max_tokens: 1_000_000 },
-      state: 'running',
-      created_at: now,
-      started_at: now,
-      wall_consumed_ns: 0,
-      tokens_consumed: 0,
-    };
-    const e = { t, ac: new AbortController(), user: false };
-    this.#live.set(t.id, e);
-    this.admitted.push({ id: t.id, wi: spec.analysis_of ?? '', afterClose: this.#closed });
-    const run = this.#run(e, dir);
-    this.#runs.add(run);
-    void run.finally(() => this.#runs.delete(run));
-    return structuredClone(t);
-  }
-
-  async #run(e: { t: Task; ac: AbortController; user: boolean }, dir: string): Promise<void> {
-    await Promise.resolve();
-    const t = e.t;
-    let report = '';
-    let completed = false;
-    let capped = false;
-    let lastErr: Error | null = null;
-    const attempts: NonNullable<Task['attempts']> = [];
-    const cands = t.spec.candidates ?? [];
-    for (let i = 0; i < cands.length; i++) {
-      if (e.ac.signal.aborted) break;
-      const out = await this.#p.runner.run(e.ac.signal, {
-        candidate: parseCandidate(cands[i]!),
-        prompt: t.spec.prompt ?? '',
-        maxTokens: t.spec.max_tokens,
-        workDir: dir,
-        taskID: t.id,
-        workItem: t.spec.analysis_of ?? '',
-        attempt: i + 1,
-        scratchTaskDir: '',
-        scratchRawDir: '',
-        limits: {} as RunSpec['limits'],
-      });
-      report = out.result.report;
-      if (out.err instanceof StuckError) {
-        attempts.push({ candidate: cands[i], cause: out.err.stuckCause, evidence: out.err.evidence });
-        continue;
-      }
-      if (out.err !== null) {
-        lastErr = out.err;
-        break;
-      }
-      if (out.result.tokenCapped) capped = true;
-      else completed = true;
-      break;
-    }
-    const final: Task = { ...t, report, ended_at: formatTime(new Date()) };
-    if (attempts.length > 0) final.attempts = attempts;
-    if (completed) final.state = 'completed';
-    else if (e.user) {
-      final.state = 'interrupted';
-      final.error = ErrorCancelled;
-    } else if (capped) {
-      final.state = 'capped';
-      final.truncated = true;
-    } else if (e.ac.signal.aborted) {
-      final.state = 'interrupted';
-      final.error = 'the daemon stopped while the task ran';
-    } else {
-      final.state = 'failed';
-      final.error = lastErr?.message ?? 'no model candidate could complete the task';
-    }
-    this.#store.set(final.id, final);
-    this.#p.slots.release();
-    this.#p.hooks.done();
-    this.#live.delete(final.id);
-  }
-
-  /** a finished record in the store (Go store.Save in a test) */
-  async seed(t: Task): Promise<void> {
-    this.#store.set(t.id, structuredClone(t));
-  }
-
-  async list(): Promise<Task[]> {
-    const all = new Map<string, Task>(this.#store);
-    for (const [id, e] of this.#live) all.set(id, e.t);
-    return [...all.values()].map((t) => structuredClone(t)).reverse();
-  }
-
-  async show(id: string): Promise<Task> {
-    const t = this.#live.get(id)?.t ?? this.#store.get(id);
-    if (t === undefined) throw new ErrNotFound();
-    return structuredClone(t);
-  }
-
-  async cancel(id: string): Promise<void> {
-    const e = this.#live.get(id);
-    if (e === undefined) {
-      if (this.#store.has(id)) throw new ErrNotRunning();
-      throw new ErrNotFound();
-    }
-    e.user = true;
-    e.ac.abort(new Error(ErrorCancelled));
-  }
-
-  async close(): Promise<void> {
-    this.#closed = true;
-    for (const e of this.#live.values()) e.ac.abort(new Error('the station stopped'));
-    while (this.#runs.size > 0) await Promise.allSettled([...this.#runs]);
-  }
-}
-
 /** World options. */
 export interface WorldOptions {
   /** the data dir (a restart world shares one) */
@@ -633,16 +432,13 @@ export interface WorldOptions {
   /** the project's task candidates (default pi:w72/m) */
   candidates?: string[];
   /**
-   * the task manager: E8's Manager over the real Store with the admission probe ('real'), the production assembly
-   * newTaskManager builds ('production'), or the stand-in (a race seam, 'fake')
+   * the task manager: E8's Manager over the real Store ('real', the default) or the production assembly
+   * newTaskManager builds ('production')
    */
-  manager?: 'real' | 'production' | 'fake';
+  manager?: 'real' | 'production';
   /** the manager's live supervision windows (Config.limits) */
   limits?: Defaults;
 }
-
-/** The manager a World builds unless it names one (E7_MANAGER=fake|real overrides). */
-export const DEFAULT_MANAGER: 'real' | 'production' | 'fake' = (process.env.E7_MANAGER as 'real' | 'production' | 'fake' | undefined) ?? 'real';
 
 /** One Cell's analysis face over the fake hub and a task manager (Go w72World / w72RestartWorld). */
 export class World {
@@ -654,19 +450,15 @@ export class World {
   wf!: string;
   hub!: Hub;
   runner!: GateRunner;
-  slots!: FakeSlots | Slots;
+  slots!: Slots;
   face!: AnalysisFace;
   tasks!: AnalysisTasks;
-  /** the stand-in manager (null with E8's) */
-  fake!: FakeManager | null;
   router!: Router;
   readonly logs: string[] = [];
   shuttingDown = false;
   execDisabled!: string;
   drain: Error | null = null;
   candidates!: string[];
-  /** the manager's admission probe (W72) */
-  onAdmitted: ((wi: string) => void) | null = null;
 
   constructor(opts: WorldOptions = {}) {
     this.root = mkdtempSync(join(tmpdir(), 'pf-e7-'));
@@ -690,20 +482,14 @@ export class World {
     this.execDisabled = opts.execDisabled ?? '';
     this.candidates = opts.candidates ?? ['pi:w72/m'];
     const self = this;
-    const kind = opts.manager ?? DEFAULT_MANAGER;
-    if (kind !== 'fake') {
-      const slots = new Slots();
-      slots.setMax(2);
-      this.slots = slots;
-    } else {
-      this.slots = new FakeSlots();
-    }
+    this.slots = new Slots();
+    this.slots.setMax(2);
     const client = opts.machine === undefined ? this.hub.client : this.hub.clientFor(opts.machine);
     this.face = new AnalysisFace({
       hub: client,
       dataDir: this.dataDir,
       root: join(this.dataDir, 'runs'),
-      slots: this.slots as unknown as Slots,
+      slots: this.slots,
       shuttingDown: () => self.shuttingDown,
       execDisabledRefusal: () => (self.execDisabled === '' ? null : new PfError('DAEMON-409', 'execution is disabled on this machine: ' + self.execDisabled)),
       drainRefusal: () => self.drain,
@@ -720,34 +506,17 @@ export class World {
       if (self.candidates.length === 0) throw new PfError('', `task spawn refused: no task models for project ${project}`);
       return [...self.candidates];
     };
-    if (kind === 'production') {
-      this.fake = null;
-      this.tasks = newTaskManager(this.face, {
-        store: new Store(this.dataDir),
-        runner: this.runner,
-        resolve,
-        limits: opts.limits === undefined ? null : () => opts.limits!,
-      });
-    } else if (kind === 'real') {
-      this.fake = null;
-      this.tasks = new Manager({
-        store: new Store(this.dataDir),
-        runner: this.runner,
-        resolve,
-        ...hooks,
-        // the admission point, observed (W72)
-        admit: async () => {
-          await hooks.admit();
-          self.onAdmitted?.('');
-        },
-        slots: this.slots as Slots,
-        limits: opts.limits === undefined ? null : () => opts.limits!,
-      });
-    } else {
-      this.fake = new FakeManager({ hooks, slots: this.slots as FakeSlots, runner: this.runner, dataDir: this.dataDir, candidates: () => self.candidates, onAdmitted: (wi) => self.onAdmitted?.(wi) });
-      this.tasks = this.fake;
+    const options = {
+      store: new Store(this.dataDir),
+      runner: this.runner,
+      resolve,
+      limits: opts.limits === undefined ? null : () => opts.limits!,
+    };
+    if (opts.manager === 'production') this.tasks = newTaskManager(this.face, options);
+    else {
+      this.tasks = new Manager({ ...options, ...hooks, slots: this.slots });
+      this.face.bindTasks(this.tasks);
     }
-    if (kind !== 'production') this.face.bindTasks(this.tasks);
     this.router = new Router({ hubs: { resolve: (profile) => ({ profile }) } });
     registerAnalysis(this.router, { face: () => this.face });
     registerReview(this.router, { face: () => this.face });
@@ -785,8 +554,7 @@ export class World {
 
   /** A finished record in the store (Go store.Save in a test). */
   async seed(t: Task): Promise<void> {
-    if (this.fake !== null) await this.fake.seed(t);
-    else await new Store(this.dataDir).save(t);
+    await new Store(this.dataDir).save(t);
   }
 
   async close(): Promise<void> {

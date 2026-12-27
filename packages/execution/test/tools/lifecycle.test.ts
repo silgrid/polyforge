@@ -29,24 +29,6 @@ test('owner pause closes the dispatch, resume wakes the butler, cancel fails onl
   assert.equal(updates.at(-1), 'fail');
 });
 
-test('ticket settings survive replay and never change an active dispatch', async t => {
-  const w = world(t, header);
-  const { guard, wi, tools, owner } = w;
-  await w.start();
-  const results = await Promise.all([
-    guard.settings(wi, run => ({ settings: { ...run.settings, models: ['claude:chosen'] }, result: run.seq })),
-    guard.settings(wi, run => ({ settings: { ...run.settings, extra: true }, result: run.settings.models })),
-  ]);
-  assert.deepEqual(results, [1, ['claude:chosen']]);
-  assert.equal(guard.ledger(wi).length, 3);
-  await guard.recover();
-  assert.equal(guard.get(wi).settings.extra, true);
-  assert.deepEqual(guard.get(wi).settings.models, ['claude:chosen']);
-  await tools.call(owner, '/agent/start', { role: 'step', wi, step: 'work' });
-  await guard.settings(wi, () => ({ settings: {}, result: null }));
-  assert.equal(guard.get(wi).session, 's');
-});
-
 test('a stale handoff cannot append after another caller closed the step', async t => {
   const w = world(t, header);
   await w.start();

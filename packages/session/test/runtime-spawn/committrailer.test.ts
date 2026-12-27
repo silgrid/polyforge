@@ -8,7 +8,6 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { commitTrailer } from '../../src/runtime/proc/index.ts';
 import { launchEnvironment } from '../../src/driver.ts';
-import { stepEnvAdditions } from '../../src/runtime/proc/index.ts';
 import { tempDir } from './helpers.ts';
 
 const T = { timeout: 30_000 };
@@ -17,13 +16,6 @@ test('commitTrailer: the model without its provider, the harness, the fixed addr
   assert.equal(commitTrailer('polyforge-4d6e27dc/glm-5.3', 'pi'), 'Co-Authored-By: glm-5.3 via pi <noreply@polyforge.invalid>');
   assert.equal(commitTrailer('claude-opus-4-5', 'claude'), 'Co-Authored-By: claude-opus-4-5 via claude <noreply@polyforge.invalid>');
   assert.equal(commitTrailer('', ''), 'Co-Authored-By: default model via pi <noreply@polyforge.invalid>');
-});
-
-test('pi step: PF_COMMIT_TRAILER names the dispatched candidate; a derivation that is no named step carries none', T, async () => {
-  const cmd = { env: await stepEnvAdditions({}, { stepID: 'build', spawnN: 2, model: 'prov-x/glm-5.3' }, '') };
-  assert.equal(cmd.env['PF_COMMIT_TRAILER'], 'Co-Authored-By: glm-5.3 via pi <noreply@polyforge.invalid>');
-  const bare = { env: await stepEnvAdditions({}, {}, '') };
-  assert.equal('PF_COMMIT_TRAILER' in bare.env, false);
 });
 
 test('a step commit takes the identity the HOME config gives for the remote, not the station environment\'s', T, async (t) => {

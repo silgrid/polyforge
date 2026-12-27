@@ -1,5 +1,5 @@
 // Test helpers of the step spawners: temp dirs, process.env overrides restored after
-// each case, /bin/sh and node stand-ins for the harness binary, the Go test
+// each case, /bin/sh stand-ins for the harness binary, the Go test
 // double test/fakepi built once per test process with GOWORK=off, and process probes. Every process a test starts
 // leads its own group (the spawners start them detached) and is killed with it when the test ends; nothing else is
 // ever signalled. Teardowns run through cleanup(), last in first out like Go's t.Cleanup.
@@ -9,7 +9,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { TestContext } from 'node:test';
-import { TokenRegistry } from '@polyforge/identity';
 
 export const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
 
@@ -76,24 +75,12 @@ export async function claudeHome(t: TestContext): Promise<string> {
   return join(home, '.claude');
 }
 
-/** A fresh token registry and the spawner options over it. */
-export function tokenOpts(hub = 'default'): { tokens: TokenRegistry; hub: string } {
-  return { tokens: new TokenRegistry(), hub };
-}
-
 /** Go standIn: an executable /bin/sh script in dir. */
 export async function standIn(dir: string, body: string, name = 'harness'): Promise<string> {
   const bin = join(dir, name);
   await writeFile(bin, '#!/bin/sh\n' + body);
   await chmod(bin, 0o755);
   return bin;
-}
-
-/** A node stand-in: script (an ES module body) run by this node through a /bin/sh wrapper named name in dir. */
-export async function nodeStandIn(dir: string, script: string, name = 'harness'): Promise<string> {
-  const file = join(dir, name + '.mjs');
-  await writeFile(file, script);
-  return standIn(dir, `exec '${process.execPath}' '${file}' "$@"\n`, name);
 }
 
 let built: { dir: string; bin: string } | undefined;
@@ -169,16 +156,6 @@ export async function until(what: string, cond: () => boolean | Promise<boolean>
     if (Date.now() > deadline) throw new Error(`${what} (within ${boundMs}ms)`);
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
-}
-
-/** Polls until path exists and answers its content. */
-export async function waitFile(path: string, boundMs = 10_000): Promise<string> {
-  let text: string | null = null;
-  await until(`${path} never appeared`, async () => {
-    text = await readFile(path, 'utf8').catch(() => null);
-    return text !== null;
-  }, boundMs);
-  return text!;
 }
 
 /** /proc/<pid>/environ as name → value. */

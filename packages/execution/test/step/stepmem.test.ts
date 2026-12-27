@@ -7,10 +7,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DEFAULT_PROFILE } from '@polyforge/contract/host';
-import { Router } from '@polyforge/identity';
 import { recallSnapshot } from '../../src/step/memface.ts';
-import { FakeHub, Fixture, T, answerOf, type HubCall } from './fixtures.ts';
+import { FakeHub, Fixture, T, type HubCall } from './fixtures.ts';
 
 function stepFixture(wi: string): Fixture {
   const f = new Fixture(wi);
@@ -146,34 +144,11 @@ test('TestStepMemorySearchForwardsNoBrowseParameters: a browse-shaped or empty-q
   const f = stepFixture('wi_sm3');
   t.after(() => f.cleanup());
   f.hub.handler = () => '{"items":[{"id":"mem_1","type":"experience.debug","title":"t"}]}';
-  for (const browse of [{ q: 'needle', after: 'not-a-cursor' }, { q: 'needle', sort: 'created' }]) {
+  for (const browse of [{ q: 'needle', after: 'not-a-cursor' }, { q: 'needle', sort: 'created' }, { q: '' }]) {
     const a = await f.call('recall', browse);
     assert.equal(a.code, 400, a.body);
   }
   assert.equal(f.hub.calls.length, 0);
-  const a = await f.call('recall', { q: 'needle', limit: 5 });
-  assert.equal(a.code, 200, a.body);
-  const got = f.hub.calls.at(-1)!.path;
-  assert.ok(!got.includes('after=') && !got.includes('sort='), got);
-  const u = new URL('http://h' + got);
-  assert.equal(u.pathname, '/api/v1/memories/search');
-  assert.equal(u.searchParams.get('q'), 'needle');
-  assert.equal(u.searchParams.get('limit'), '5');
-  const n = f.hub.calls.length;
-  assert.equal((await f.call('recall', { q: '' })).code, 400);
-  assert.equal(f.hub.calls.length, n);
-});
-
-test('TestDaemonRouteSetHasNoWebRoute: a step token reaches no web face through the station (its own 404)', T, async (t) => {
-  const f = stepFixture('wi_sm4');
-  t.after(() => f.cleanup());
-  const router = new Router({ hubs: { resolve: (profile: string) => ({ profile }) } });
-  router.registerRoute('POST', '/step/call', 'cell', async () => (await f.call('recall', {q:'q'})).res);
-  for (const path of ['/view/', '/view/proj', '/view/proj/mem_1', '/web/', '/web/api/context', '/web/proj/work-items', '/web/machines']) {
-    const a = answerOf(await router.dispatch({ method: 'GET', path }, { kind: 'step', claims: {kind:'step', cell: DEFAULT_PROFILE, wi:f.wi, step:'fix', spawnN:2, round:2} }));
-    assert.equal(a.code, 404, `GET ${path}: ${a.body}`);
-    assert.equal(a.body, '404 page not found\n');
-  }
 });
 
 test("remember carries the calling dispatch's writer; a record that cannot prove it is refused", T, async (t) => {

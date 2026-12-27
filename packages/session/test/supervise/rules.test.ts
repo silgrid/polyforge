@@ -197,6 +197,8 @@ test('TestJudgeStepTimeoutBlamesOnlyTheDyingDispatch', { timeout: 5_000 }, () =>
     ['exactly half of T, exactly the 5-call minimum', 45 * MIN, 45 * MIN, repeat(5, 70 * SEC), CauseStepTimeoutSlowModel],
     ['one second under half of T, slow calls', 45 * MIN + SEC, 45 * MIN - SEC, repeat(5, 70 * SEC), CauseStepTimeoutLongTask],
     ['the whole T, only four completed calls', 0, 90 * MIN, repeat(4, 80 * SEC), CauseStepTimeoutLongTask],
+    // a dying dispatch from the field: 652 calls, median 6s, p90 15s, longest 120s
+    ['many fast calls, over half the clock waiting', 0, 90 * MIN, [...repeat(560, 6 * SEC), ...repeat(90, 15 * SEC), 120 * SEC, 90 * SEC], CauseStepTimeoutLongTask],
     ['the whole T, fifty fast calls of 40s', 0, 90 * MIN, repeat(50, 40 * SEC), CauseStepTimeoutLongTask],
     ['the whole T, the p90 tail past the bound', 0, 90 * MIN, repeat(4, 10 * SEC, 200 * SEC), CauseStepTimeoutSlowModel],
   ];
@@ -263,31 +265,6 @@ test('TestW72JudgeLowestRuleWins', { timeout: 5_000 }, () => {
 
 // --- the slow-model attribution reads single-call latency ---
 
-/** A dying dispatch from the field: 652 calls, median 6s, p90 15s, longest 120s. */
-function w51P25(): number[] {
-  return [...repeat(560, 6 * SEC), ...repeat(90, 15 * SEC), 120 * SEC, 90 * SEC];
-}
-
-test('TestW51SlowModelJudgesSingleCallLatency', { timeout: 5_000 }, () => {
-  const now = unix(10_000_000);
-  const cases: [string, number, number, number[], string][] = [
-    ['polyforge#25: many fast calls, over half the clock waiting', 0, T, w51P25(), CauseStepTimeoutLongTask],
-    ['five calls of 70s, waiting share 5m of 90m', 0, T, repeat(5, 70 * SEC), CauseStepTimeoutSlowModel],
-    ['median 10s but the p90 tail over 180s', 0, T, repeat(4, 10 * SEC, 200 * SEC), CauseStepTimeoutSlowModel],
-    ['four slow calls, mostly waiting', 0, T, repeat(4, 20 * MIN), CauseStepTimeoutLongTask],
-    ['one call still in progress, four completed fast calls', 0, T, repeat(4, 30 * SEC), CauseStepTimeoutLongTask],
-    ['fifty calls of 40s, waiting share 80m of 90m', 0, T, repeat(50, 40 * SEC), CauseStepTimeoutLongTask],
-    ['slow calls, but the dispatch ran 12m38s of the 90m bound', 77 * MIN + 22 * SEC, 12 * MIN + 38 * SEC, repeat(5, 12 * MIN), CauseStepTimeoutLongTask],
-    ['exactly half of T, six calls of 7m', 45 * MIN, 45 * MIN, repeat(6, 7 * MIN), CauseStepTimeoutSlowModel],
-  ];
-  for (const [name, prior, age, calls, want] of cases) {
-    const s = snap({ step: 'code', spawnN: 4, begun: true, startedAt: at(now, -age), thresholds: { stepTimeoutMs: T, priorRuntimeMs: prior }, modelCallLatenciesMs: calls });
-    const v = judge(s, now, 0);
-    assert.equal(v?.cause, want, name);
-    assert.ok(v.evidence.includes('of the bound') && v.evidence.includes('median'), name);
-  }
-});
-
 test('TestW51TrackerRecordsCompletedCallLatencies', { timeout: 5_000 }, () => {
   const c = new FixClock(unix(1000));
   const tr = newTrackerAt(c, { silenceMs: 10 * HOUR, toolMs: HOUR, stepTimeoutMs: HOUR });
@@ -314,13 +291,6 @@ test('TestW51MedianAndP90', { timeout: 5_000 }, () => {
   assert.equal(medianDuration([1 * SEC, 2 * SEC, 3 * SEC, 200 * SEC]), 2500);
   assert.equal(p90Duration(repeat(10, 6 * SEC)), 6 * SEC);
   assert.equal(p90Duration([...repeat(80, 6 * SEC), ...repeat(18, 15 * SEC), 120 * SEC]), 15 * SEC);
-});
-
-test('TestW51P25FixtureShape', { timeout: 5_000 }, () => {
-  const l = w51P25();
-  assert.equal(l.length, 652);
-  assert.equal(medianDuration(l), 6 * SEC);
-  assert.equal(p90Duration(l), 15 * SEC);
 });
 
 test('TestW51P90NearestRank', { timeout: 5_000 }, () => {

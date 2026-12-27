@@ -2,11 +2,10 @@
 // (the Tracker half lives with the tracker's own tests).
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { claudeCanonicalError, ClaudeTranslator, decodeClaude, decodePi, PiTranslator } from '../../src/parse/index.ts';
 import { CauseToolHung, judge, Tracker } from '../../src/supervise/index.ts';
-import { RecSink, readFixtureLines, superviseTestdata } from './helpers.ts';
+import { RecSink } from './helpers.ts';
 
 const opts = { timeout: 10_000 };
 
@@ -66,19 +65,6 @@ test('TestTranslatorsRouteInnerRecordsToTheirCall', opts, () => {
   assert.equal(rs.log.join(','), 'tool_active:toolu_9,tool_active:call_9,alive');
 });
 
-test('TestClaudeHeartbeatNeverExtendsATool (parse half: a heartbeat is life, never inner activity)', opts, () => {
-  for (const tool of ['Bash', 'Agent']) {
-    const rs = new RecSink();
-    const tl = new ClaudeTranslator(rs);
-    const id = 'toolu_01XvWXEyemL3Lgb5QXAEM1Qk';
-    tl.feed(`{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"${id}","name":"${tool}","input":{"command":"sleep 3600"}}]},"parent_tool_use_id":null}`);
-    for (let i = 0; i < 62; i++) {
-      tl.feed(`{"type":"tool_progress","tool_use_id":"${id}-heartbeat-${i}","tool_name":"${tool}","parent_tool_use_id":"${id}","elapsed_time_seconds":${30 * (i + 1)},"heartbeat":true,"session_id":"2398d2de-4464-4e31-a4fa-1d29c29403b1","uuid":"838a71e6-2bce-4a69-9a9d-81b9a62b3f9e"}`);
-    }
-    assert.deepEqual(rs.log, ['alive', `tool_start:${tool}:{"command":"sleep 3600"}`, ...Array(62).fill('alive')], tool);
-  }
-});
-
 test('Claude heartbeats do not extend a tool: 31 minutes of heartbeats are tool_hung', opts, () => {
   const Y = 30 * 60_000;
   for (const tool of ['Bash', 'Agent']) {
@@ -86,54 +72,18 @@ test('Claude heartbeats do not extend a tool: 31 minutes of heartbeats are tool_
     const tr = new Tracker(1, () => now);
     tr.begin({ kind: 'step_started', step: 's', spawnN: 1, harness: '', startedAt: now,
       thresholds: { silenceMs: 10 * 60_000, toolMs: Y, stepTimeoutMs: 24 * 3600_000 } });
-    const tl = new ClaudeTranslator(tr);
+    const rs = new RecSink();
+    const both = [new ClaudeTranslator(tr), new ClaudeTranslator(rs)];
+    const feed = (line: string) => both.forEach(tl => tl.feed(line));
     const id = 'toolu_01XvWXEyemL3Lgb5QXAEM1Qk';
-    tl.feed(`{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"${id}","name":"${tool}","input":{"command":"sleep 3600"}}]},"parent_tool_use_id":null}`);
+    feed(`{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"${id}","name":"${tool}","input":{"command":"sleep 3600"}}]},"parent_tool_use_id":null}`);
     for (let i = 0; i < 62; i++) {
       now = new Date(now.getTime() + 30_000);
-      tl.feed(`{"type":"tool_progress","tool_use_id":"${id}-heartbeat-${i}","tool_name":"${tool}","parent_tool_use_id":"${id}","elapsed_time_seconds":${30 * (i + 1)},"heartbeat":true}`);
+      feed(`{"type":"tool_progress","tool_use_id":"${id}-heartbeat-${i}","tool_name":"${tool}","parent_tool_use_id":"${id}","elapsed_time_seconds":${30 * (i + 1)},"heartbeat":true}`);
     }
     assert.equal(judge(tr.snapshot(now), now, 60_000)?.cause, CauseToolHung, tool);
+    assert.deepEqual(rs.log, ['alive', `tool_start:${tool}:{"command":"sleep 3600"}`, ...Array(62).fill('alive')], tool);
   }
-});
-
-test('TestClaudeTranslatorReplay', opts, () => {
-  const sink = new RecSink();
-  const tl = new ClaudeTranslator(sink);
-  // Go reads it with bufio.Scanner: every line, blank ones included (a blank line is no record).
-  for (const line of readFileSync(`${superviseTestdata}claude-stream-replay.jsonl`, 'utf8').replace(/\n$/, '').split('\n')) {
-    tl.feed(line.replace(/\r$/, ''));
-  }
-  tl.exit({ code: 0 });
-  const want = [
-    'alive', 'waiting', // init
-    'alive', 'alive', // message_start, content_block_start
-    'output:thinking',
-    'alive', // ping: life, never output
-    'output:text',
-    'output:toolcall',
-    'alive', // message_stop
-    'alive', 'tool_start:Bash:{"command":"go test ./..."}', // assistant tool_use
-    'tool_end:', 'waiting', // tool_result → next request
-    'alive', 'tool_start:Bash:{"command":"sleep 120 && gh pr checks 7","description":"wait for CI"}',
-    'tool_end:', 'waiting',
-    'alive', 'tool_start:Bash:{"command":"for i in 1 2 3 4 5; do gh pr checks 7 && break; sleep 30; done"}',
-    'tool_end:', 'waiting',
-    'alive', 'tool_start:Bash:{"command":"sleep 2 && git fetch origin"}',
-    'tool_end:', 'waiting',
-    'alive', 'tool_start:Bash:{"command":"sleep 1m"}',
-    'tool_end:', 'waiting',
-    'alive', 'tool_start:Agent:{"description":"review","prompt":"review the diff"}',
-    'tool_active:toolu_2', 'tool_active:toolu_2', 'tool_active:toolu_2',
-    'tool_end:', 'waiting',
-    'alive', 'waiting', 'error:claude-code rate limit (429) (HTTP 429)', // api_retry
-    'noise', 'noise', 'noise', // rate_limit_event, task_started, garbage
-    'turn_end:true:',
-    'exit:0',
-  ];
-  assert.equal(sink.log.join('\n'), want.join('\n'));
-  assert.equal(tl.name(), 'claude');
-  assert.equal(tl.granularity(), 'token');
 });
 
 test('TestClaudeErrorResult', opts, () => {
@@ -142,16 +92,6 @@ test('TestClaudeErrorResult', opts, () => {
   tl.feed('{"type":"assistant","error":"rate_limit","message":{"content":[{"type":"text","text":"API Error: 429"}]}}');
   tl.feed('{"type":"result","subtype":"error_during_execution","is_error":true,"result":"","api_error_status":429,"terminal_reason":"api_error"}');
   assert.equal(sink.log.at(-1), 'turn_end:false:claude-code rate limit (429) (HTTP 429, terminal_reason=api_error): API Error: 429');
-});
-
-test('TestClaudeCanonicalError', opts, () => {
-  assert.equal(claudeCanonicalError('overloaded', 0, '', ''), 'claude-code overloaded (529)');
-  assert.equal(claudeCanonicalError('', 503, '', 'x'), 'claude-code upstream connection dropped (HTTP 5xx) (HTTP 503): x');
-  assert.equal(claudeCanonicalError('', 0, 'malformed_tool_use_exhausted', ''),
-    'claude-code malformed tool call arguments (terminal_reason=malformed_tool_use_exhausted)');
-  assert.equal(claudeCanonicalError('invalid_request', 400, 'prompt_too_long', 'p'),
-    'claude-code invalid_request (HTTP 400, terminal_reason=prompt_too_long): p');
-  assert.equal(claudeCanonicalError('', 0, '', ''), 'claude-code error');
 });
 
 test('canonical errors match every phrase class and the 400-byte message bound byte for byte', opts, () => {
@@ -181,6 +121,11 @@ test('canonical errors match every phrase class and the 400-byte message bound b
     [['Odd_Category', 0, 'x', ''], 'claude-code odd_category (terminal_reason=x)'],
     [['', 0, 'prompt_too_long', '  spaced  '], 'claude-code prompt_too_long (terminal_reason=prompt_too_long): spaced'],
     [['', 600, '', ''], 'claude-code error (HTTP 600)'],
+    [['', 0, '', ''], 'claude-code error'],
+    [['overloaded', 0, '', ''], 'claude-code overloaded (529)'],
+    [['', 503, '', 'x'], 'claude-code upstream connection dropped (HTTP 5xx) (HTTP 503): x'],
+    [['', 0, 'malformed_tool_use_exhausted', ''], 'claude-code malformed tool call arguments (terminal_reason=malformed_tool_use_exhausted)'],
+    [['invalid_request', 400, 'prompt_too_long', 'p'], 'claude-code invalid_request (HTTP 400, terminal_reason=prompt_too_long): p'],
   ];
   for (const [args, want] of cases) assert.equal(claudeCanonicalError(...args), want, JSON.stringify(args));
   // The message is cut at 400 UTF-8 bytes; a split character leaves one U+FFFD per byte (Go's string, JSON-encoded).
@@ -197,26 +142,6 @@ test('TestClaudeResultReportsContextWindow (parse half: the windows come before 
   const two = new RecSink();
   new ClaudeTranslator(two).feed('{"type":"result","subtype":"success","is_error":false,"result":"ok","modelUsage":{"claude-model-x":{"inputTokens":10,"outputTokens":5,"contextWindow":200000},"claude-model-small":{"inputTokens":1,"contextWindow":0},"claude-model-odd":{"contextWindow":"big"}}}');
   assert.deepEqual(two.log, ['context_window:claude-model-x:200000', 'turn_end:true:']);
-});
-
-test('TestClaudeRealAgentCallReplay (parse half: one Agent call, its 3 inner records routed to it)', opts, () => {
-  const rs = new RecSink();
-  const tl = new ClaudeTranslator(rs);
-  for (const line of readFixtureLines('claude-real-agent-call.jsonl')) tl.feed(line);
-  let starts = 0;
-  let active = 0;
-  let agent = '';
-  for (const s of rs.log) {
-    if (s.startsWith('tool_start:Agent:')) starts++;
-    else if (s.startsWith('tool_start:')) assert.fail(`an inner tool became a tool of the step: ${s}`);
-    else if (s.startsWith('tool_active:')) {
-      active++;
-      agent = s.slice('tool_active:'.length);
-    }
-  }
-  assert.equal(starts, 1);
-  assert.equal(active, 3);
-  assert.match(agent, /^toolu_/);
 });
 
 test('translator: blank lines are no record; Go-rejected field types are noise; the args are the raw JSON text', opts, () => {

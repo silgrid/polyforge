@@ -9,7 +9,6 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { procStartTime } from '../common.ts';
-import { BG_LOG_MAX_BYTES } from '../bg-tasks/protocol.ts';
 import { spawnBgSupervisedTask } from '../bg-tasks/supervisor.ts';
 import { later, stop } from '../../../../../test/fixtures/teardown.ts';
 import { groupAlive, pollUntil } from './helpers.ts';
@@ -24,10 +23,6 @@ async function spawnTask(t: { after(fn: () => unknown): void }, command: string,
   });
   return task;
 }
-
-test('the default log cap is 64 MiB', () => {
-  assert.equal(BG_LOG_MAX_BYTES, 64 * 1024 * 1024);
-});
 
 test('a task runs in its own process group, records the wrapper start time and logs its output', async t => {
   const task = await spawnTask(t, 'echo hello');

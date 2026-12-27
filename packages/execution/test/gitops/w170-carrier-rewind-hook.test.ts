@@ -1,5 +1,4 @@
-// Against the REAL aihub pre-receive hook. The repro test pins the carrier
-// end state on a hub without hooks; this file pins that the production hook
+// Against the REAL aihub pre-receive hook: the production hook
 // accepts the daemon's lease-guarded replace of a same-line rewind, while
 // foreign content is still refused and the divergence alert is raised once
 // per job instead of on every publish.
@@ -85,7 +84,11 @@ test('TestW170CarrierForeignRewriteRefusedAndAlertedOnce', { timeout: 300_000 },
 
   o.carrierAlerts = new CarrierAlerts();
   const events: string[] = [];
-  o.eventSink = (kind) => events.push(kind);
+  let body: Record<string, unknown> = {};
+  o.eventSink = (kind, b) => {
+    events.push(kind);
+    body = b;
+  };
 
   {
     const { err } = await commitPush(null, o, 'observe: foreign');
@@ -100,6 +103,7 @@ test('TestW170CarrierForeignRewriteRefusedAndAlertedOnce', { timeout: 300_000 },
     events.length === 2 && events[0] === EventCarrierPushFailed && events[1] === EventTaskRefDiverged,
     `events = ${JSON.stringify(events)}, want [${EventCarrierPushFailed} ${EventTaskRefDiverged}]`,
   );
+  assert.deepEqual([body.repo, body.ref], ['demo', taskRefName('demo')]);
 
   {
     const { err } = await commitPush(null, o, 'observe: foreign again');

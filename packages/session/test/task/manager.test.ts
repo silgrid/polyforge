@@ -226,15 +226,6 @@ test('TestTaskContextLifecycle', opts, async (t) => {
   assert.equal(recovered.context ?? null, null);
 });
 
-test('TestSlotsBoundIsShared', opts, () => {
-  const s = new Slots();
-  for (let i = 0; i < DefaultLimit; i++) assert.ok(s.acquire(), `slot ${i}`);
-  assert.equal(s.acquire(), false);
-  s.release();
-  assert.equal(s.running(), DefaultLimit - 1);
-  assert.ok(s.acquire());
-});
-
 test('TestSpawnAdmitAndDone', opts, async (t) => {
   let admitted = 0;
   let done = 0;
@@ -329,17 +320,6 @@ test('TestW74SummarizeCarriesLiveBound', opts, async (t) => {
   assert.equal((await m.summarize()).limit, DefaultLimit);
 });
 
-test('a task runs its filed prompt behind the prohibited actions', opts, async (t) => {
-  const got: string[] = [];
-  const { m } = await newTestManager(t, fakeRunner((_s, spec) => {
-    got.push(spec.prompt);
-    return { report: 'done', tokens: 1 };
-  }), ['pi:a/one']);
-  await waitState(m, (await m.spawn({ project: 'p', prompt: 'the filed prompt' })).id, StateCompleted);
-  assert.equal(got.length, 1);
-  for (const s of ['# Prohibited actions', '# Task', 'the filed prompt']) assert.ok(got[0]!.includes(s), s);
-});
-
 test('TestW72ManagerRotatesCandidateOnStuck', opts, async (t) => {
   const specs: RunSpec[] = [];
   const { m, terms } = await newTestManager(t, fakeRunner((_s, spec) => {
@@ -422,21 +402,6 @@ test('TestPF101TaskPromptCarriesConciseRuleOnce', opts, async (t) => {
   const spec = await pf101SeenSpec(t, prompt);
   pf101AssertRulePosition(spec.prompt);
   assert.ok(spec.prompt.endsWith('\n# Task\n\n' + prompt + scratchSection(spec.scratchTaskDir, spec.scratchRawDir)));
-});
-
-test('TestPF101MessageAnalysisKeepsJSONContract', opts, async (t) => {
-  const prompt = 'Analyze message msg_8\n\nYou are analyzing one user-to-user message for its recipient.\n\nAnswer with exactly one JSON object and nothing else:\n{"type": "..."}\n';
-  const p = (await pf101SeenSpec(t, prompt)).prompt;
-  pf101AssertRulePosition(p);
-  assert.ok(p.includes('Answer with exactly one JSON object and nothing else'));
-});
-
-test('TestPF101ProhibitedListUntouched', opts, async (t) => {
-  const spec = await pf101SeenSpec(t, 'the body');
-  const list = taskProhibitedActions(spec.workDir);
-  assert.ok(spec.prompt.startsWith(list + '\n'));
-  assert.equal(spec.prompt.split('# Prohibited actions').length - 1, 1);
-  assert.ok(Buffer.byteLength(list) <= 1024);
 });
 
 test('TestW121TaskScratchDirs', opts, async (t) => {

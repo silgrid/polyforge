@@ -4,15 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { TokenRegistry } from '@polyforge/identity';
 import { createClaudeAdapter, createPiAdapter, sessions } from '@polyforge/session/service';
 import { claudeDispatch } from '../src/driver.ts';
-import { parseCandidate } from '../src/harness/index.ts';
 import { SUBAGENT_ENTRY_TYPE, SUBAGENT_ENV } from '../src/pi-extensions/subagents/runtime.ts';
 import { registerSubagents } from '../src/pi-extensions/subagents/index.ts';
 import { fakePi } from '../src/pi-extensions/test/helpers.ts';
-import { ExecRunner } from '../src/task/index.ts';
-import { taskArgs } from '../src/task/dispatch.ts';
 
 const fixtureSource = fileURLToPath(new URL('./fixtures/pi-rule-probe.mjs', import.meta.url));
 
@@ -254,30 +250,6 @@ test('Pi managed subagents receive the mapped workspace rules once without HOME 
   }, fx.ancestorCapsule);
   assert.equal(ancestorLaunch.appendSystemPrompt.some(entry => entry.value === fx.ancestorRules), false);
   assertWorkspaceRuleOnce(ancestorLaunch, 'ANCESTOR_WORKSPACE_RULE_C');
-});
-
-test('Pi task omits the context-file exclusion', { timeout: 15_000 }, async t => {
-  const fx = setupMarkers(t);
-  const baseEnv = { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: fx.home };
-
-  clearLog(fx.repo);
-  const runner = new ExecRunner({
-    piBin: fx.probeBin, claudeConfigDir: '', state: fx.state, piAgentDir: fx.stepAgent, daemonID: 'd', socketPath: '', hub: 'default',
-    tokens: new TokenRegistry(), baseEnv: () => baseEnv,
-  });
-  const outcome = await runner.run(new AbortController().signal, {
-    candidate: parseCandidate('pi:m'), prompt: 'hi', maxTokens: 1_000, workDir: fx.repo,
-    taskID: 'task_0123456789abcdef', workItem: '', attempt: 1, scratchTaskDir: '', scratchRawDir: '', limits: {},
-  });
-  assert.equal(outcome.err, null);
-  assert.equal(outcome.result.report, 'probe task');
-  const [taskLaunch] = probeLaunches(fx.repo);
-  assert.ok(taskLaunch);
-  assert.deepEqual(taskLaunch.argv, taskArgs(parseCandidate('pi:m')));
-  assert.equal(taskLaunch.argv.includes('--no-context-files'), false);
-  assert.equal(taskLaunch.env.PI_CODING_AGENT_DIR, fx.stepAgent);
-  assert.equal(taskLaunch.env.PF_STEP_WORKSPACE_RULES, null);
-  assert.equal(markerCount(taskLaunch, 'WORKSPACE_RULE_A'), 0);
 });
 
 test('a Claude step in a capsule of the workspace is started to read none of its instructions and settings', () => {

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A Node stand-in for Pi that records the launch facts this suite checks (argv, selected environment, cwd and
-// readable marker files) and speaks the small RPC, task and draft protocols the host expects. It never contacts a
-// provider or reads credentials.
+// readable marker files) and speaks the small RPC protocol the host expects. It never contacts a provider or
+// reads credentials.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -33,22 +33,6 @@ for (let i = 0; i < args.length; i++) {
 const envNames = ['HOME', 'PI_CODING_AGENT_DIR', 'PF_STEP', 'PF_STEP_WORKSPACE_RULES', 'POLYFORGE_SUBAGENT', 'PF_STATION_SESSION', 'CLAUDE_CONFIG_DIR'];
 const env = Object.fromEntries(envNames.map(name => [name, process.env[name] ?? null]));
 appendFileSync(join(cwd, '.pi-rule-probe.jsonl'), JSON.stringify({ argv: args, cwd, env, markers, appendSystemPrompt }) + '\n');
-
-const oneShot = args.includes('-p') && args.includes('--no-session');
-if (oneShot) {
-  let prompt = '';
-  process.stdin.setEncoding('utf8');
-  for await (const chunk of process.stdin) prompt += chunk;
-  const say = value => process.stdout.write(JSON.stringify(value) + '\n');
-  if (args.includes('--system-prompt')) {
-    say({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'probe draft' }], stopReason: 'stop' } });
-  } else {
-    say({ type: 'turn_start' });
-    say({ type: 'message_update', usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 } });
-    say({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'probe task' }] } });
-  }
-  process.exit(0);
-}
 
 const sessionDir = arg('--session-dir');
 const sessionId = arg('--session-id');

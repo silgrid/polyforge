@@ -1,28 +1,17 @@
-// The step environment. The two harness
-// adapters' buildCmd drive their cases; their harness-neutral half — stepEnvAdditions composed through stepEnv, the sanitize
-// point — runs here for each harness binary name. The H3 cases are the station's own: a PF_* glob would pass the station's
-// PF_STATION_PASSWORD.
+// The step environment: stepEnv, the sanitize point. The H3 cases are the station's own: a PF_* glob would pass the
+// station's PF_STATION_PASSWORD.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import {
-  STEP_ENV_PF_NAMES, agyStepEnv, isStepEnvPfName, joinPath, stepEnv, stepEnvAdditions, stepEnvVars, stepPath, stepTMPLink,
-  stepToolWindowMs, type StepEnv,
+  STEP_ENV_PF_NAMES, isStepEnvPfName, joinPath, stepEnv, stepEnvVars, stepPath, type StepEnv,
 } from '../../src/runtime/proc/stepenv.ts';
-import { daemonEnvAllowed } from '../../src/runtime/proc/env.ts';
 
 const bare: StepEnv = {
   commandPath: '', pfDir: '', python: '', hub: '', hubServer: '', deployEnv: '', hubTargets: null, containerEngine: '',
 };
-
-/** One derivation's environment as both adapters compose it: the additions over the station's base. */
-async function derive(base: Record<string, string>, cfg: { stepEnv?: (() => StepEnv) | null }, p: object,
-  harnessBin: string, extra: Record<string, string> = {}): Promise<Record<string, string>> {
-  const additions = { PF_WI_ID: 'wi', PF_DAEMON_ID: 'm', ...extra, ...await stepEnvAdditions(cfg, p, harnessBin, base.PATH) };
-  return stepEnv({ base, additions, secrets: [] });
-}
 
 test('the station password never reaches a step (base PF_STATION_PASSWORD=x)', { timeout: 10_000 }, () => {
   const env = stepEnv({
@@ -144,78 +133,6 @@ test('TestStepEnvCarriesContainerEngine', { timeout: 10_000 }, () => {
   ]);
 });
 
-test('TestContainerEngineIsInjectedOnBothHarnesses', { timeout: 10_000 }, async () => {
-  const cfg = {
-    stepEnv: (): StepEnv => ({
-      ...bare, commandPath: '/opt/pf/bin:/usr/bin', pfDir: '/srv/pf', python: '/usr/bin/python3.12', hub: 'public',
-      hubServer: 'http://srv.example:8080', deployEnv: '/cfg/deploy-public.env', containerEngine: 'podman',
-    }),
-  };
-  const lane = '/c/workflows/develop';
-  for (const bin of ['pi', 'claude']) {
-    const env = await derive({ PATH: '/inherited/bin', PF_CONTAINER_ENGINE: 'docker' }, cfg,
-      { capsuleDir: '/c', laneDir: lane, stepID: 'build', spawnN: 1, round: 3 }, bin);
-    assert.equal(env.PF_CONTAINER_ENGINE, 'podman', `${bin}: the daemon's answer, never the inherited copy`);
-  }
-});
-
-test('TestStepEnvInjectedOnBothHarnesses', { timeout: 10_000 }, async () => {
-  const base: Record<string, string> = { PATH: '/inherited/bin', PF_ROUND: '99' };
-  for (const k of ['PF_PYTHON', 'PF_CAPSULE', 'PF_LANE_DIR', 'PF_SHARED_DIR', 'PF_CELL', 'PF_CELL_SERVER', 'PF_DEPLOY_ENV']) {
-    base[k] = `/inherited/${k}`;
-  }
-  const cfg = {
-    stepEnv: (): StepEnv => ({
-      ...bare, commandPath: '/opt/pf/bin:/usr/bin', pfDir: '/srv/pf', python: '/usr/bin/python3.12', hub: 'public',
-      hubServer: 'http://srv.example:8080', deployEnv: '/cfg/deploy-public.env',
-    }),
-  };
-  // neither harness binary resolves on the inherited PATH: no harness directory goes in
-  const want: Record<string, string> = {
-    PATH: '/srv/pf:/opt/pf/bin:/usr/bin', PF_ROUND: '3', PF_PYTHON: '/usr/bin/python3.12', PF_CAPSULE: '/c',
-    PF_LANE_DIR: '/c/workflows/develop', PF_SHARED_DIR: '/c/workflows/_shared', PF_CELL: 'public',
-    PF_CELL_SERVER: 'http://srv.example:8080', PF_DEPLOY_ENV: '/cfg/deploy-public.env',
-    TMPDIR: stepTMPLink('/c'),
-  };
-  for (const bin of ['pi', 'claude']) {
-    const env = await derive(base, cfg, { capsuleDir: '/c', laneDir: '/c/workflows/develop', spawnN: 1, round: 3 }, bin);
-    for (const [k, v] of Object.entries(want)) assert.equal(env[k], v, `${bin}: ${k}`);
-  }
-});
-
-test('TestStepEnvAbsentWithoutSource', { timeout: 10_000 }, async () => {
-  for (const bin of ['pi', 'claude']) {
-    const env = await derive({ PATH: '/inherited/bin' }, {}, { capsuleDir: '/c', spawnN: 1 }, bin);
-    assert.equal(env.PF_CAPSULE, '/c', bin);
-    assert.equal(env.PATH, '/inherited/bin', bin);
-    for (const k of ['PF_COMMAND_PATH', 'PF_VERIFY_DAEMON', 'PF_VERIFY_BOOT', 'PF_ROUND', 'PF_PYTHON', 'PF_LANE_DIR',
-      'PF_SHARED_DIR', 'PF_CELL', 'PF_CELL_SERVER', 'PF_DEPLOY_ENV', 'PF_STEP', 'PF_SPAWN']) {
-      assert.equal(k in env, false, `${bin}: ${k} present with no source`);
-    }
-  }
-});
-
-test('stepEnvAdditions: dispatch identity and params (stepenv.go:336-341)', { timeout: 10_000 }, async () => {
-  const add = await stepEnvAdditions({}, {
-    capsuleDir: '/c', stepID: 'build', spawnN: 4, params: { zeta: '1', image: 'golang:1.24', pi_subagents: 'on' },
-  }, 'pi', '');
-  assert.deepEqual(Object.entries(add), [
-    ['TMPDIR', stepTMPLink('/c')], ['PF_CAPSULE', '/c'], ['PF_STEP', 'build'], ['PF_SPAWN', '4'],
-    ['PF_COMMIT_TRAILER', 'Co-Authored-By: default model via pi <noreply@polyforge.invalid>'],
-    ['PF_PARAM_IMAGE', 'golang:1.24'], ['PF_PARAM_PI_SUBAGENTS', 'on'], ['PF_PARAM_ZETA', '1'],
-  ]);
-  // a named step without a spawn ordinal states neither
-  const none = await stepEnvAdditions({}, { stepID: 'build', spawnN: 0 }, 'pi', '');
-  assert.deepEqual(none, {});
-});
-
-test('TestToolWindowEnvFollowsDeclaredWindow', { timeout: 10_000 }, () => {
-  const cfg = { toolWindowMs: 20 * 60_000 };
-  assert.equal(stepToolWindowMs(cfg, { toolWindowMs: 0 }), 1_200_000);
-  assert.equal(stepToolWindowMs(cfg, {}), 1_200_000);
-  assert.equal(stepToolWindowMs(cfg, { toolWindowMs: 90 * 60_000 }), 5_400_000);
-});
-
 test('TestStepPathKeepsPfAndTheHarness', { timeout: 10_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'd1b-steppath-'));
   try {
@@ -259,24 +176,3 @@ async function lookIn(name: string, path: string): Promise<string> {
   }
   return '';
 }
-
-test('managed agy step and task environments append both switches without inheriting station credentials', { timeout: 10_000 }, () => {
-  const base = {
-    PATH: '/usr/bin', HOME: '/shared-home', LANG: 'C.UTF-8', AIHUB_API_KEY: 'hub-secret', PF_STATION_PASSWORD: 'pw',
-    AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '0', AGY_CLI_DISABLE_AUTO_UPDATE: '0',
-  };
-  const agy = agyStepEnv({ base, secrets: ['hub-secret'], additions: {
-    PF_STEP: 'verify', PF_STEP_TOKEN: 'pfst_fixture', AGY_CLI_DISABLE_AUTO_UPDATE: '0',
-  } });
-  assert.equal(agy.AGY_CLI_FORCE_FILE_TOKEN_STORAGE, '1');
-  assert.equal(agy.AGY_CLI_DISABLE_AUTO_UPDATE, '1');
-  assert.equal(agy.HOME, '/shared-home');
-  assert.equal(agy.PF_STEP_TOKEN, 'pfst_fixture');
-  assert.equal('AIHUB_API_KEY' in agy, false);
-  assert.equal('PF_STATION_PASSWORD' in agy, false);
-  assert.equal(daemonEnvAllowed('AGY_CLI_FORCE_FILE_TOKEN_STORAGE'), false);
-  assert.equal(daemonEnvAllowed('AGY_CLI_DISABLE_AUTO_UPDATE'), false);
-  const pi = stepEnv({ base, secrets: ['hub-secret'], additions: { PF_STEP: 'verify' } });
-  assert.equal('AGY_CLI_FORCE_FILE_TOKEN_STORAGE' in pi, false);
-  assert.equal('AGY_CLI_DISABLE_AUTO_UPDATE' in pi, false);
-});

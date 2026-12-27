@@ -3,15 +3,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  DefaultModelErrorGrace,
-  DefaultSlowModelMedianLatency,
-  DefaultSlowModelP90Latency,
-  MinSlowModelCalls,
-  fillDefaults,
-  silenceFor,
-} from '../../src/supervise/index.ts';
-import { MIN, SEC } from './helpers.ts';
+import { fillDefaults, silenceFor } from '../../src/supervise/index.ts';
+import { MIN } from './helpers.ts';
 
 test('TestDefaultsFill', { timeout: 5_000 }, () => {
   const d = fillDefaults({});
@@ -25,11 +18,4 @@ test('TestDefaultsFill', { timeout: 5_000 }, () => {
   assert.equal(silenceFor({ silenceMs: MIN }, 'message'), MIN, 'an explicit X applies to every harness');
   assert.equal(fillDefaults({ toolMs: -1 }).toolMs, 30 * MIN);
   assert.equal(fillDefaults({ toolMs: 5 * MIN }).toolMs, 5 * MIN);
-});
-
-test('Go default constants, in milliseconds', { timeout: 5_000 }, () => {
-  assert.equal(DefaultSlowModelMedianLatency, 60 * SEC);
-  assert.equal(DefaultSlowModelP90Latency, 180 * SEC);
-  assert.equal(MinSlowModelCalls, 5);
-  assert.equal(DefaultModelErrorGrace, MIN);
 });

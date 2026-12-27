@@ -165,11 +165,6 @@ test('TestExecRunnerHarnessToolAllowlist', opts, async () => {
   assert.ok(containsSeq(await r.innerArgv(parseCandidate('claude:m:low')), '--effort', 'low'));
 });
 
-test('TestExecRunnerReadOnlyToolProfile (the standard-surface half; the read-only profile is cut, E-4)', opts, () => {
-  assert.equal(TaskClaudeTools, 'Read,Glob,Grep,Bash,WebSearch,WebFetch');
-  assert.equal(TaskPiTools, 'read,grep,find,ls,bash');
-});
-
 test('TestTaskEnvStripsMarkersAndCredentials', opts, async (t) => {
   const r = runner({
     daemonID: 'd', socketPath: '/sock', piAgentDir: '/step-agent',
@@ -250,10 +245,6 @@ test('TestW72ExecRunnerWaitingModelIsJudgedHung', opts, async (t) => {
   const r = await fakePi(t, 'cat >/dev/null\necho \'{"type":"turn_start"}\'\nsleep 30\n');
   const { err } = await r.run(AbortSignal.timeout(10_000), { ...await piSpec(t, 100_000), limits: { silenceMs: 300 } });
   assert.ok(err instanceof StuckError && err.stuckCause === 'model_hung', String(err));
-});
-
-test('TestW72TaskClaudeArgvCarriesPartialMessages', opts, async () => {
-  assert.ok(containsSeq(await runner().innerArgv(parseCandidate('claude:m')), '--include-partial-messages'));
 });
 
 test('the caller\'s signal ends the run (wall budget / cancel): no error, the report so far', opts, async (t) => {

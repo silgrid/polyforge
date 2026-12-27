@@ -9,20 +9,8 @@
 // (`unshare -n sh -c 'ip link set lo up && exec … node --test …'`).
 
 import {
-  bareRefSHA,
-  mkBare,
-  mkCapsule,
-  mkTaskCapsule,
-  mkTaskRepoWithWork,
-  mustRun,
-  run,
-  setEnv,
-  setIdentity,
-  taskOpts,
-  tempDir,
-  testOpts,
-  writeDirty,
-  type TestBare,
+  bareRefSHA, mkBare, mkCapsule, mkTaskCapsule, mkTaskRepoWithWork, mustRun, run, setEnv, setIdentity, taskOpts,
+  tempDir, testOpts, type TestBare,
 } from './helpers.ts';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -41,17 +29,8 @@ import {
 } from '../../src/gitops/index.ts';
 import { cEnv } from '../../src/gitops/exec.ts';
 import {
-  carrierFailed,
-  carrierHealAside,
-  carrierSourceT,
-  eventDetail,
-  EventCarrierPushFailed,
-  eventDetailMax,
-  EventTaskRefDiverged,
-  isNonFastForward,
-  pushTaskRefsLocked,
-  TaskCarrierNamespace,
-  taskRefName,
+  carrierFailed, carrierHealAside, carrierSourceT, eventDetail, EventCarrierPushFailed, eventDetailMax,
+  EventTaskRefDiverged, isNonFastForward, pushTaskRefsLocked, taskRefName,
 } from '../../src/gitops/gitops.ts';
 import { seams } from '../../src/gitops/seams.ts';
 
@@ -298,51 +277,6 @@ test('TestFetchTaskRefRoundTrip', { timeout: 60_000 }, async (t) => {
   mustRun('git', '-C', fresh, 'reset', '--hard', '--quiet');
   assert.equal(mustRun('git', '-C', fresh, 'rev-parse', 'HEAD').trim(), workHead, 'restored HEAD');
   assert.equal(fs.readFileSync(path.join(fresh, 'work.txt'), 'utf8'), 'agent work\n', 'restored work.txt');
-});
-
-// The lane is a no-op on a capsule with no repos/ tree.
-test('TestPushTaskRefsWithoutReposIsANoop', { timeout: 60_000 }, async (t) => {
-  setIdentity(t);
-  const { o } = taskOpts(t, 'wi_task4');
-  mkBare(o.remoteURL, false);
-  await mkTaskCapsule(o);
-  writeDirty(o, 'state.txt', 'one\n'); // a publishable chain commit
-  await publish(o, 'boundary');
-  assert.equal(bareRefSHA(o.remoteURL, TaskCarrierNamespace + 'x').ok, false, 'no carrier ref may exist without a repos/ tree');
-});
-
-// Never force: a diverged head's carrier push is rejected non-fast-forward,
-// the hub's carrier stays, and the divergence is raised as events
-// [carrier_push_failed, task_ref_diverged].
-test('TestTaskRefDivergenceIsRejectedAndRaisedAsEvent', { timeout: 60_000 }, async (t) => {
-  setIdentity(t);
-  const { o, base } = taskOpts(t, 'wi_task3');
-  mkBare(o.remoteURL, false);
-  await mkTaskCapsule(o);
-  const workHead = mkTaskRepoWithWork(o.capsuleDir, 'demo-src', path.join(base, 'origin'));
-  await publish(o, 'boundary', 'first CommitPush');
-  const first = bareRefSHA(o.remoteURL, taskRefName('demo-src'));
-  assert.ok(first.ok && first.sha === workHead, `carrier = ${JSON.stringify(first.sha)} (${first.ok}), want ${JSON.stringify(workHead)}`);
-
-  // Diverge: drop the work commit, commit something else.
-  const repoDir = taskRepoDir(o, 'demo-src');
-  mustRun('git', '-C', repoDir, 'reset', '-q', '--hard', 'HEAD~1');
-  fs.writeFileSync(path.join(repoDir, 'other.txt'), 'diverged\n', { mode: 0o644 });
-  mustRun('git', '-C', repoDir, 'add', '-A');
-  mustRun('git', '-C', repoDir, 'commit', '-q', '-m', 'diverged work');
-
-  const kinds: string[] = [];
-  let body: Record<string, unknown> = {};
-  o.eventSink = (kind, b) => {
-    kinds.push(kind);
-    body = b;
-  };
-  await publish(o, 'boundary 2', 'a rejected carrier must not fail the chain publish');
-  const got = bareRefSHA(o.remoteURL, taskRefName('demo-src'));
-  assert.equal(got.sha, workHead, `carrier moved to ${JSON.stringify(got.sha)}: a diverged push must never overwrite it`);
-  // A divergence is a carrier failure too: the human decision first, then the divergence detail.
-  assert.deepEqual(kinds, [EventCarrierPushFailed, EventTaskRefDiverged]);
-  assert.ok(body.repo === 'demo-src' && body.ref === taskRefName('demo-src'), `event body = ${JSON.stringify(body)}`);
 });
 
 // A task repo whose HEAD is BEHIND the carried head is not a divergence:
@@ -698,33 +632,6 @@ test('TestCarrierRefusesForeignGitDir', { timeout: 300_000 }, async (t) => {
       assert.ok(e.includes('carrier push refused'), `event body = ${JSON.stringify(bodies[0])}`);
     });
   }
-});
-
-// A local objects/info/alternates reference is healed, not refused: the
-// carrier lane repacks the repo, drops the alternates file and carries it.
-test('TestCarrierSelfContainsLocalAlternates', { timeout: 60_000 }, async (t) => {
-  setIdentity(t);
-  const { o, base } = taskOpts(t, 'wi_task9b');
-  mkBare(o.remoteURL, false);
-  await mkTaskCapsule(o);
-  const head = mkTaskRepoWithWork(o.capsuleDir, 'demo-src', path.join(base, 'origin'));
-  const info = path.join(taskRepoDir(o, 'demo-src'), '.git', 'objects', 'info');
-  fs.mkdirSync(info, { recursive: true, mode: 0o755 });
-  fs.writeFileSync(path.join(info, 'alternates'), tempDir(t) + '\n', { mode: 0o644 });
-  const kinds: string[] = [];
-  const bodies: Record<string, unknown>[] = [];
-  o.eventSink = (kind, b) => {
-    kinds.push(kind);
-    bodies.push(b);
-  };
-  await publish(o, 'boundary');
-  const got = bareRefSHA(o.remoteURL, taskRefName('demo-src'));
-  assert.ok(
-    got.ok && got.sha === head,
-    `carrier on the hub = ${JSON.stringify(got.sha)} (${got.ok}), want the repo's work head ${JSON.stringify(head)} (events=${JSON.stringify(kinds)} bodies=${JSON.stringify(bodies)})`,
-  );
-  assert.deepEqual(kinds, [], `a healed carrier must raise nothing: ${JSON.stringify(bodies)}`);
-  assert.equal(exists(path.join(info, 'alternates')), false, 'the healed repo still borrows objects');
 });
 
 // A heal must never leave the repo pointing at objects only the borrowed

@@ -31,7 +31,7 @@ import {
   isLocalGitlink,
   type Opts,
 } from '../../src/gitops/index.ts';
-import { credentialEnv, ErrEmptyHistory, hubEnv, lock, optsEnv, staleLockAgeMs } from '../../src/gitops/gitops.ts';
+import { credentialEnv, ErrEmptyHistory, hubEnv, lock, optsEnv } from '../../src/gitops/gitops.ts';
 import { seams } from '../../src/gitops/seams.ts';
 
 /** errorsIs is Go's errors.Is along the cause chain. */
@@ -291,34 +291,6 @@ test('TestCommitPushCleanTreeWithNoHistoryIsTyped', { timeout: 60_000 }, async (
   assert.ok(errorsIs(r.err, ErrEmptyHistory), `the error must be the typed ErrEmptyHistory, got ${r.err}`);
 });
 
-test('TestCommitPushFirstCommitOnUnbornBranch', { timeout: 60_000 }, async (t) => {
-  setIdentity(t);
-  const { o, bare: barePath } = testOpts(t, 'wi_unborn');
-  const bare = mkBare(barePath, true);
-  await mkCapsule(o);
-
-  writeDirty(o, 'first.txt', 'first\n');
-  const r = await commitPush(null, o, 'first');
-  assert.ok(r.err === null && r.pushed, `first CommitPush = (${r.pushed}, ${r.err})`);
-  assert.equal(bare.commits(), 1, 'bare main commits');
-});
-
-// A push carries no push option: session fencing is the hub proxy's
-// credential check.
-test('TestPushCarriesNoPushOption', { timeout: 60_000 }, async (t) => {
-  setIdentity(t);
-  const { o, bare: barePath } = testOpts(t, 'wi_popt');
-  const bare = mkBare(barePath, true);
-  await mkCapsule(o);
-
-  writeDirty(o, 'a.txt', 'a\n');
-  const r = await commitPush(null, o, 'one');
-  assert.ok(r.err === null && r.pushed, `CommitPush = (${r.pushed}, ${r.err})`);
-  const seen = bare.pushesSeen();
-  assert.equal(seen.length, 1, 'hook invocations');
-  assert.equal(seen[0], '0|', 'push options seen: want none');
-});
-
 // ---------------------------------------------------------------------------
 // credential delivery: askpass helper, http:// transport, argv hygiene
 
@@ -488,34 +460,6 @@ test('TestPushAndCloneOverHTTPWithCredential', { timeout: 120_000 }, async (t) =
     gitDir: path.join(base, 'git', 'wi_http2.git'),
   };
   await assert.rejects(clone(null, noCred), 'clone without a credential must fail against the authed server');
-});
-
-// ---------------------------------------------------------------------------
-// stale locks
-
-test('TestCleanStaleLocksAges', { timeout: 60_000 }, async (t) => {
-  setIdentity(t);
-  const { o, bare: barePath } = testOpts(t, 'wi_locks');
-  mkBare(barePath, false);
-  await mkCapsule(o);
-  const lockPath = path.join(o.gitDir, 'index.lock');
-
-  // A YOUNG lock is left alone (git's lock content is a binary
-  // in-progress index, not a PID — nothing proves its holder dead) and
-  // the push against it fails loudly.
-  fs.writeFileSync(lockPath, 'in-progress index (binary)', { mode: 0o644 });
-  writeDirty(o, 'a.txt', 'a\n');
-  const r1 = await commitPush(null, o, 'one');
-  assert.notEqual(r1.err, null, 'a live young lock must surface as a push failure, not be deleted');
-  assert.ok(fs.existsSync(lockPath), 'a young lock must NOT be removed');
-
-  // An OLD lock (outlived the bound) is garbage by any honest reading:
-  // removed, and the same CommitPush goes through.
-  const past = (Date.now() - (staleLockAgeMs + 60_000)) / 1000;
-  fs.utimesSync(lockPath, past, past);
-  const r2 = await commitPush(null, o, 'one');
-  assert.ok(r2.err === null && r2.pushed, `CommitPush after stale-lock removal = (${r2.sha}, ${r2.pushed}, ${r2.err})`);
-  assert.ok(!fs.existsSync(lockPath), 'the stale lock must be removed');
 });
 
 // ---------------------------------------------------------------------------

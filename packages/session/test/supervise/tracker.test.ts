@@ -63,14 +63,14 @@ function lifeOnly(tr: Tracker): Sink {
   });
 }
 
-for (const [label, fixture, tool] of [
-  ['claude Agent', 'claude-subagent-call.jsonl', 'Agent'],
-  ['pi subagent', 'pi-subagent-call.jsonl', 'Agent'],
+for (const [label, fixture, tool, cadence, records] of [
+  ['claude Agent', 'claude-subagent-call.jsonl', 'Agent', 8 * MIN, 5],
+  ['pi subagent', 'pi-subagent-call.jsonl', 'Agent', 8 * MIN, 5],
+  ['a recorded claude Agent', 'claude-real-agent-call.jsonl', 'Agent', 20 * MIN, 3],
 ] as const) {
   test(`TestSubagentCallIsJudgedOnItsSilence/${label}`, { timeout: 10_000 }, () => {
     const X = 10 * MIN;
     const Y = 30 * MIN;
-    const cadence = 8 * MIN;
     const th = { silenceMs: X, toolMs: Y, stepTimeoutMs: 24 * HOUR };
     const c = new FixClock(unix(1000));
     const tr = newTrackerAt(c, th);
@@ -79,9 +79,12 @@ for (const [label, fixture, tool] of [
     let started: Date | null = null;
     let twinHung = false;
     let inner = 0;
+    let last = c.now;
     for (const l of recordedStream(fixture).lines) {
-      if (tr.snapshot(c.now).tools.length > 0) {
+      if (l.signals.some(signal => signal.startsWith('tool_end'))) break; // the call is judged while it runs
+      if (l.signals.some(signal => signal.startsWith('tool_active'))) {
         c.advance(cadence);
+        last = c.now;
         inner++;
       } else {
         c.advance(SEC);
@@ -89,15 +92,14 @@ for (const [label, fixture, tool] of [
       feedSignals(tr, l.signals, l.raw);
       feedSignals(twinSink, l.signals, l.raw);
       if (started === null && tr.snapshot(c.now).tools.length > 0) started = c.now;
-      for (const t of [c.now, c.add(cadence - SEC)]) {
+      for (const t of started === null ? [c.now] : [c.now, c.add(cadence - SEC)]) {
         assert.equal(judgeAt(tr, t), null, 'the working sub-agent was judged dead');
         if (judgeAt(twin, t)?.cause === CauseToolHung) twinHung = true;
       }
     }
-    assert.ok(started !== null && inner >= 5, `the fixture never started the ${tool} call (${inner} inner records)`);
+    assert.ok(started !== null && inner >= records, `the fixture never started the ${tool} call (${inner} inner records)`);
     assert.ok(c.now.getTime() - started.getTime() >= 2 * Y, 'the replay ran the call past 2×Y');
     assert.ok(twinHung, 'negative control: without the tool clock the same replay must be tool_hung');
-    const last = c.now;
     assert.equal(judgeAt(tr, at(last, Y - SEC)), null);
     const v = judgeAt(tr, at(last, Y));
     assert.equal(v?.cause, CauseToolHung);
@@ -141,31 +143,6 @@ test('TestParallelSubagentsAreJudgedEachOnItsOwnSilence', { timeout: 5_000 }, ()
   const s = tr2.snapshot(c.now);
   assert.equal(s.workSignals, 1);
   assert.equal(s.tools.length, 0);
-});
-
-test('TestClaudeRealAgentCallReplay (Tracker half)', { timeout: 10_000 }, () => {
-  const Y = 30 * MIN;
-  const gap = 20 * MIN;
-  const c = new FixClock(unix(1000));
-  const th = { silenceMs: 10 * MIN, toolMs: Y, stepTimeoutMs: 24 * HOUR };
-  const tr = newTrackerAt(c, th);
-  const twin = newTrackerAt(c, th);
-  const twinSink = lifeOnly(twin);
-  let started: Date | null = null;
-  let twinHung = false;
-  for (const l of recordedStream('claude-real-agent-call.jsonl').lines) {
-    c.advance(l.raw.includes('"parent_tool_use_id":"toolu_') ? gap : SEC);
-    feedSignals(tr, l.signals, l.raw);
-    feedSignals(twinSink, l.signals, l.raw);
-    if (tr.snapshot(c.now).tools.length === 0) continue;
-    if (started === null) started = c.now;
-    for (const t of [c.now, c.add(gap - SEC)]) {
-      assert.equal(judgeAt(tr, t), null, 'the working Agent call was judged');
-      if (judgeAt(twin, t)?.cause === CauseToolHung) twinHung = true;
-    }
-  }
-  assert.ok(started !== null && c.now.getTime() - started.getTime() >= 2 * Y, 'the replay runs the call past 2×Y');
-  assert.ok(twinHung, 'the twin must be tool_hung');
 });
 
 test('TestToolActiveMovesOnlyASubagentCall', { timeout: 5_000 }, () => {
