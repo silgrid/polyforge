@@ -291,6 +291,7 @@ export function SessionPanes(props: Props) {
 
   return <div className="pane-workspace" data-single={single} data-split={panes.length > 1} data-tab-drag={tabDrag.drag ? true : undefined}>
     <div ref={viewport} className="pane-viewport" tabIndex={overflow ? 0 : undefined} role="region" aria-label="会话分屏区域">
+      <span className="session-sr-only" aria-live="polite">{moved}</span>
       <div className="pane-canvas" style={single ? undefined : { width: overflow ? width : '100%', height: height > size.height ? height : '100%' }}>
         {items.map(item => <div key={item.node.id} className="pane-placement" style={item.rect}
           hidden={narrow && item.node.id !== layout.selected}>
@@ -298,7 +299,6 @@ export function SessionPanes(props: Props) {
             : <ConversationPane {...props} pane={item.node} panes={panes} focusAfter={focusAfter} move={move} tabDrag={tabDrag} />}
         </div>)}
       </div>
-      <span className="session-sr-only" aria-live="polite">{moved}</span>
     </div>
   </div>;
 }

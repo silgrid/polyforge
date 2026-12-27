@@ -414,6 +414,8 @@ test('split panes are one line apart, and the turn rails beside it show the same
   expect(second.x - first.x - first.width).toBeCloseTo(1, 3);
   expect((await columns.boundingBox())!.width).toBe(1);
   expect(await dotHits(left)).toEqual([true, true]);
+  // Nothing of the panes reaches past the window: the app does not scroll.
+  expect(await page.locator('.app-shell').evaluate(node => { node.scrollTop = 100; return node.scrollTop; })).toBe(0);
   await columns.hover();
   await expect.poll(() => colour(columns)).toBe(await token('--blue'));
   expect(await columns.evaluate(node => getComputedStyle(node).cursor)).toBe('col-resize');
@@ -510,6 +512,27 @@ test('a tab dragged within its pane stays there after a reload', async ({ page }
   await page.reload();
   await expect(tabNames(pane)).toHaveText(order, { timeout: 20_000 });
   await expect(tab(pane, 'Pi 历史')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('a tab closed while it is dragged leaves no drop line and no drag cursor behind', async ({ page }) => {
+  const pane = panes(page).first();
+  for (const name of ['Pi 历史', 'Claude 历史', '未知会话']) await open(page, name);
+  const release = await dragTab(page, tab(pane, '未知会话'), await at(tab(pane, 'Pi 历史'), 5));
+  await expect(dropLine(page)).toHaveCount(1);
+  await expect(page.locator('.pane-workspace')).toHaveAttribute('data-tab-drag');
+  await page.keyboard.press('Delete');
+  await expect(tabNames(pane)).toHaveText(['Pi 历史', 'Claude 历史']);
+  // Over another tab the pointer, still down, takes nothing up.
+  const over = await at(tab(pane, 'Claude 历史'), 30);
+  await page.mouse.move(over.x, over.y, { steps: 4 });
+  await expect(pane.locator('.pane-tab[data-dragging]')).toHaveCount(0);
+  const box = (await pane.boundingBox())!;
+  await page.mouse.move(box.x + 200, box.y + 300);
+  await release();
+  await expect(dropLine(page)).toHaveCount(0);
+  await expect(page.locator('.pane-workspace')).not.toHaveAttribute('data-tab-drag');
+  expect(await message(pane).evaluate(node => getComputedStyle(node).cursor)).not.toBe('grabbing');
+  await expect(tabNames(pane)).toHaveText(['Pi 历史', 'Claude 历史']);
 });
 
 test('a running session dragged to another pane keeps its draft and its reply', async ({ page, request }) => {

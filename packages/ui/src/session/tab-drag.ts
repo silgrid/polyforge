@@ -1,5 +1,5 @@
 // A tab of the panes' tab bars (SessionPanes.tsx) carried by the pointer to another place, in its pane or in another.
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MouseEvent, PointerEvent } from 'react';
 import type { TabPlace } from './pane-layout.ts';
 
@@ -47,6 +47,11 @@ export function useTabDrag(onDrop: (id: string, to: TabPlace) => void) {
     press.current = undefined;
     setDrag(undefined);
   };
+  // On the document, which hears it for a tab that went while it was dragged too.
+  useEffect(() => {
+    document.addEventListener('lostpointercapture', end);
+    return () => document.removeEventListener('lostpointercapture', end);
+  }, []);
   /** For a tab bar's own non-passive `touchmove` listener (React's are passive): else the browser scrolls and cancels the pointer. */
   const keepBar = useCallback((event: TouchEvent) => { if (press.current?.dragging) event.preventDefault(); }, []);
   /** What the tab `id` is taken by. */
@@ -82,7 +87,6 @@ export function useTabDrag(onDrop: (id: string, to: TabPlace) => void) {
       end();
       if (over) onDrop(id, over);
     },
-    onLostPointerCapture: end,
     onContextMenu(event: MouseEvent) {
       // A phone's long press menu may come before the hold is up.
       if (press.current?.touch) event.preventDefault();
