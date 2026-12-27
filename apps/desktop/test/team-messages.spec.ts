@@ -1331,6 +1331,7 @@ test('ask AI: a session gets the message and the wish, the owner goes on in the 
   await openChat(page);
   await bubble(page, original).getByRole('button', { name: '@AI', exact: true }).click();
   await expect(picker(page).getByText('带上 1 条消息', { exact: true })).toBeVisible();
+  expect((await picker(page).boundingBox())!.width).toBeCloseTo(400, 0);
   await picker(page).getByRole('textbox', { name: '想怎么处理', exact: true }).fill('委婉一点');
   await picker(page).getByRole('button', { name: /^Pi 历史/ }).click();
   await expect(picker(page)).toHaveCount(0);

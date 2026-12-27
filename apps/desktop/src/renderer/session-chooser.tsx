@@ -49,7 +49,7 @@ export function SessionChooser({ state, title, rows, empty, create, before, afte
   state: Desktop; title: string; rows: Session[]; empty: string; create: ReactNode;
   before?: ReactNode; after?: ReactNode; onOpen: (row: Session) => void; onClose: () => void;
 }) {
-  return <Dialog title={title} className="ticket-chat" onClose={onClose} footer={create}>
+  return <Dialog title={title} size="large" className="ticket-chat" onClose={onClose} footer={create}>
     {before}
     <SessionPicker rows={rows} empty={empty} removedWorkspaceTitle={state.removedWorkspaceTitle} icon={Icon}
       describe={row => `${state.groupLabel(state.placed(row))} · ${harnessLabel(row.harness)}`}

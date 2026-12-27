@@ -473,7 +473,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
       entryDown={liveCheckRow.status !== 'online' || link.down}
       onManage={() => { const row = liveCheckRow; setHostCheck(undefined); void openNativeManage(row); }}
       onStarted={() => hosts?.refresh()} onClose={() => setHostCheck(undefined)} />}
-    {dialog === 'choose' && connection && <Dialog title="在当前窗格打开会话" onClose={() => setDialog(undefined)}
+    {dialog === 'choose' && connection && <Dialog title="在当前窗格打开会话" size="large" onClose={() => setDialog(undefined)}
       footer={<Button kind="primary" disabled={!canCreate} onClick={() => newSession(dialogPane.current)}>新建会话</Button>}>
       <SessionPicker rows={pickable} removedWorkspaceTitle={removedWorkspaceTitle} icon={Icon} describe={row => `${groupLabel(row)} · ${harnessLabel(row.harness)}`}
         status={row => {

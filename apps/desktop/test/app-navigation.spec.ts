@@ -1397,6 +1397,7 @@ test('a ticket\'s talk offers only its project\'s main sessions, and says why th
   const titles = chatDialog(page).locator('.pane-session-rows .shell-button strong');
   await expect(titles).toHaveCount(4);
   expect((await titles.allTextContents()).sort()).toEqual(['Claude 历史', 'Pi 历史', '未知会话', '站点会话']);
+  expect((await chatDialog(page).boundingBox())!.width).toBeCloseTo(640, 0);
   await shot(page, 'choice');
   await page.keyboard.press('Escape');
   await expect(chatDialog(page)).toHaveCount(0);
