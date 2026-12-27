@@ -54,6 +54,9 @@ async function fixture(t) {
   const feedback = join(artifact, 'skills', 'polyforge-feedback');
   await mkdir(feedback);
   await writeFile(join(feedback, 'SKILL.md'), '---\nname: polyforge-feedback\ndescription: fixture\n---\n');
+  const onboarding = join(artifact, 'skills', 'project-onboarding');
+  await mkdir(onboarding);
+  await writeFile(join(onboarding, 'SKILL.md'), '---\nname: project-onboarding\ndescription: fixture\n---\n');
   await mkdir(join(web, 'assets'), { recursive: true });
   await mkdir(join(runtime, 'bin'), { recursive: true });
 
@@ -135,7 +138,7 @@ test('the package carries pf, its Node, the station, the skills, the page and th
     'station/station.mjs', AIHUB_ENTRY, 'station/package.json',
     'station/skills/polyforge/SKILL.md', 'station/skills/polyforge/hooks/claude-session-start.sh', 'station/skills/output-format/SKILL.md',
     'station/skills/lane-authoring/SKILL.md', 'station/skills/ticket-talk/SKILL.md',
-    'station/skills/polyforge-feedback/SKILL.md',
+    'station/skills/polyforge-feedback/SKILL.md', 'station/skills/project-onboarding/SKILL.md',
     'station/pi-extensions/SOURCE.md', 'station/pi-extensions/PROTOCOL.md', 'station/pi-extensions/common.ts',
     'station/pi-extensions/bg-tasks/index.ts', 'station/pi-extensions/bg-tasks/supervisor.ts',
     'station/pi-extensions/subagents/index.ts', 'station/pi-extensions/subagents/guard.ts',
@@ -266,7 +269,7 @@ test('rejects incomplete web builds and workflow symlinks', async t => {
   assert.match(result.stderr, /built web index.html and JavaScript assets/);
 });
 
-for (const name of ['polyforge', 'output-format', 'lane-authoring', 'ticket-talk', 'polyforge-feedback']) {
+for (const name of ['polyforge', 'output-format', 'lane-authoring', 'ticket-talk', 'polyforge-feedback', 'project-onboarding']) {
   test(`rejects a pf artifact without the ${name} skill of its commit`, async t => {
     const { artifact, run } = await fixture(t);
     const dir = join(artifact, 'skills', name);

@@ -1,4 +1,4 @@
-// carries: packages/session/src/session-skills.ts, skills/lane-authoring/SKILL.md, skills/ticket-talk/SKILL.md, skills/polyforge-feedback/SKILL.md, skills/polyforge/SKILL.md
+// carries: packages/session/src/session-skills.ts, skills/lane-authoring/SKILL.md, skills/ticket-talk/SKILL.md, skills/polyforge-feedback/SKILL.md, skills/project-onboarding/SKILL.md, docs/reference/config.md, skills/polyforge/SKILL.md
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, readFile, readlink, readdir, rm, symlink, writeFile } from 'node:fs/promises';
@@ -223,7 +223,7 @@ test('Antigravity skills are linked under ~/.agents/skills beside Claude and Pi'
   assert.equal(await readlink(agy), skill);
 });
 
-for (const name of ['ticket-talk', 'polyforge-feedback']) test(`the ${name} skill is linked for Claude, Pi and Antigravity at their user-level skill directories`, async t => {
+for (const name of ['ticket-talk', 'polyforge-feedback', 'project-onboarding']) test(`the ${name} skill is linked for Claude, Pi and Antigravity at their user-level skill directories`, async t => {
   const { home, release } = await setup(t);
   const skill = await release('talk');
   const dir = join(skill, '..', name);
@@ -257,6 +257,27 @@ test('feedback has one skill, and it submits only after showing the report', asy
   assert.equal(submits.length, 1);
   const shown = skill.search(/^## .*给用户看/m);
   assert.ok(shown > 0 && shown < submits[0].index, 'the submit command comes after 给用户看');
+});
+
+test('the onboarding skill plans before it asks and submits after', async () => {
+  const read = (rel: string) => readFile(fileURLToPath(new URL(`../../../${rel}`, import.meta.url)), 'utf8');
+  const skill = await read('skills/project-onboarding/SKILL.md');
+  const description = /^description: (.+)$/m.exec(skill)![1];
+  assert.ok(description.length <= 1024);
+  for (const words of ['接入这个项目', '不触发']) assert.ok(description.includes(words), words);
+  assert.match(await read('skills/polyforge/SKILL.md'), /接入这个项目.*`skills\/project-onboarding\/SKILL\.md`/);
+
+  const shown = skill.search(/^## .*给用户看/m);
+  const planned = skill.indexOf('pf step plan --base');
+  const submits = [...skill.matchAll(/pf submit /g)].map(match => match.index);
+  assert.ok(planned > 0 && planned < shown, 'the plan is computed before 给用户看');
+  assert.ok(submits.length > 0 && submits.every(at => at > shown), 'pf submit comes after 给用户看');
+
+  const declared = new Set([...(await read('docs/reference/config.md')).matchAll(/^\| `([a-z_0-9]+)` \|/gm)].map(match => match[1]));
+  const keys = new Set([...skill.matchAll(/`([a-z_0-9]+)=/g)].map(match => match[1]));
+  for (const key of ['fast_gate', 'scoped_command', 'full_command', 'host_requires', 'stack']) assert.ok(keys.has(key), key);
+  assert.deepEqual([...keys].filter(key => !declared.has(key)), [], 'every key is in docs/reference/config.md');
+  assert.ok(skill.includes('`目录/*`'), 'how a directory is written');
 });
 
 test('every skill under skills/ is listed in the runtime, packaging, build, release and test-fixture lists', async () => {

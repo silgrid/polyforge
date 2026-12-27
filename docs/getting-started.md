@@ -159,6 +159,10 @@ A project binds to one workspace per AIHub; ticking an existing project
 binds it instead. The workspace now shows the pair, built-in AIHub · your
 project, and every work item of that project runs in this folder.
 
+Once it is bound, say "onboard this project" in a session there: the AI
+reads the repository's CI and scripts, writes which checks its work items
+run, tries them, and shows you the result before it commits anything.
+
 ## 5. Work items
 
 A **work item** is one ticket in an AIHub project: a title, a goal and,
