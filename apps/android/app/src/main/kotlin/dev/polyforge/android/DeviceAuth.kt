@@ -20,7 +20,8 @@ interface CookieJar {
 
 /**
  * Pairing and device logins (plan §3.1, AH §3, R401): every exchange with a credential goes through here, one at a
- * time (a device login ends the device's previous cookie, so two at once would log each other out, AH §3.7.3).
+ * time per host name (a device login ends the device's previous cookie, so two at once would log each other out, AH
+ * §3.7.3; two ports at one name share a cookie), so a host that does not answer holds up no host at another name.
  * A login puts the new cookie into the WebView's store before it returns, so a page that waits for `reauth` can send
  * its request again at once. `api(origin, ca)`: the client for a host, trusting `ca` alone when the host was paired
  * with its own certificate (PinnedCa); `readCa(origin)`: the client that reads that certificate before pairing (its
@@ -44,7 +45,10 @@ class DeviceAuth(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
-    private val lock = Mutex()
+    /** By host name (the first of `places`). */
+    private val locks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+    private fun lockAt(origin: String) = locks.computeIfAbsent(places(origin).first()) { Mutex() }
+    private fun lockOf(hostId: String) = lockAt(hosts.get(hostId)?.origin ?: "")
 
     /** A login this run left in the WebView: whose, and until when (the phone's clock, from its Max-Age). */
     private class Held(val hostId: String, val until: Long)
@@ -63,7 +67,7 @@ class DeviceAuth(
     }
 
     /** POST /api/devices/login for `hostId`, cookie stored on success (switching hosts, reauth, start). */
-    suspend fun login(hostId: String): Outcome = lock.withLock { loginLocked(hostId) }
+    suspend fun login(hostId: String): Outcome = lockOf(hostId).withLock { loginLocked(hostId) }
 
     private suspend fun loginLocked(hostId: String): Outcome {
         val host = hosts.get(hostId) ?: return Outcome.Failed(HostApi.Failure.Invalid("unknown host"))
@@ -86,7 +90,7 @@ class DeviceAuth(
      * HOLD_MARGIN_MS is left, else — or with `fresh`, after the host answered 401 — a new login, which the WebView gets
      * too, so the page and the shell never log each other out. null when no login is possible (revoked, offline).
      */
-    suspend fun cookie(hostId: String, fresh: Boolean = false): String? = lock.withLock {
+    suspend fun cookie(hostId: String, fresh: Boolean = false): String? = lockOf(hostId).withLock {
         val l = latest[hostId]
         if (!fresh && l != null && l.until - now() > HOLD_MARGIN_MS) return@withLock l.cookie
         if (loginLocked(hostId) is Outcome.Ok) latest[hostId]?.cookie else null
@@ -156,7 +160,7 @@ class DeviceAuth(
      * a pin: first the host's certificate, kept only when its hash is the pin, then every exchange trusts that
      * certificate alone, and the host entry keeps it; without a pin the host is trusted as the system's roots say.
      */
-    suspend fun pair(link: Origins.PairingLink): Paired = lock.withLock {
+    suspend fun pair(link: Origins.PairingLink): Paired = lockAt(link.origin).withLock {
         val ca = link.pin?.let { pin ->
             when (val r = withContext(io) { readCa(link.origin).hostCa(pin) }) {
                 is HostApi.Result.Err -> return@withLock Paired.Failed(r.failure)
@@ -190,26 +194,28 @@ class DeviceAuth(
      * from the QR code. No pin comes with a typed address: a host signing its HTTPS itself fails here as Failure.Tls,
      * whose sentence points to the QR code: there is no trust on first use.
      */
-    suspend fun pairWithKey(origin: String, key: String): Paired = lock.withLock {
+    suspend fun pairWithKey(origin: String, key: String): Paired {
         val client = api(origin, null)
         when (val p = withContext(io) { client.probe() }) {
-            is HostApi.Result.Err -> return@withLock Paired.Failed(p.failure)
+            is HostApi.Result.Err -> return Paired.Failed(p.failure)
             is HostApi.Result.Ok -> Unit
         }
         val session = when (val s = withContext(io) { client.signIn(key) }) {
-            is HostApi.Result.Err -> return@withLock Paired.Failed(s.failure)
+            is HostApi.Result.Err -> return Paired.Failed(s.failure)
             is HostApi.Result.Ok -> s.value
         }
-        try {
+        return try {
             val pairing = when (val t = withContext(io) { client.pairing(session) }) {
-                is HostApi.Result.Err -> return@withLock Paired.Failed(t.failure)
+                is HostApi.Result.Err -> return Paired.Failed(t.failure)
                 is HostApi.Result.Ok -> t.value
             }
-            val link = Origins.pairingLink(pairing.url) ?: return@withLock Paired.Failed(HostApi.Failure.Invalid("pairing url"))
+            val link = Origins.pairingLink(pairing.url) ?: return Paired.Failed(HostApi.Failure.Invalid("pairing url"))
             val target = if (link.origin == origin) client else api(link.origin, null)
-            when (val c = withContext(io) { target.claim(link.ticket, deviceName) }) {
-                is HostApi.Result.Err -> Paired.Failed(c.failure)
-                is HostApi.Result.Ok -> store(link.origin, c.value)
+            lockAt(link.origin).withLock {
+                when (val c = withContext(io) { target.claim(link.ticket, deviceName) }) {
+                    is HostApi.Result.Err -> Paired.Failed(c.failure)
+                    is HostApi.Result.Ok -> store(link.origin, c.value)
+                }
             }
         } finally {
             withContext(io) { client.signOut(session) }
@@ -220,7 +226,7 @@ class DeviceAuth(
      * 「移除此主机」 on the phone (plan §3.5): tell the host (a device login, then DELETE its own device) when it can,
      * then drop the credential, the cookie, the site data and the entry whatever the host said.
      */
-    suspend fun remove(hostId: String): Boolean = lock.withLock {
+    suspend fun remove(hostId: String): Boolean = lockOf(hostId).withLock {
         val host = hosts.get(hostId) ?: return@withLock false
         var told = false
         val cred = if (host.revoked) null else creds.load(hostId)

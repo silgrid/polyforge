@@ -3,6 +3,7 @@ package dev.polyforge.android
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,6 +13,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.util.concurrent.CountDownLatch
 
 class DeviceAuthTest {
     @get:Rule val tmp = TemporaryFolder()
@@ -120,6 +122,23 @@ class DeviceAuthTest {
             assertEquals("AH §3.7.3: one device login at a time", 1, h.maxInFlight)
             assertEquals(1, h.sessions.values.count { it == host.deviceId })
         }
+    }
+
+    @Test fun aSlowHostDoesNotHoldUpAnotherHostsLogin() = runBlocking {
+        FakeHost().use { ha -> FakeHost(name = "localhost").use { hb ->
+            val e = Env(tmp.newFolder())
+            val a = paired(e.auth.pair(Origins.pairingLink(ha.pairingUrl(ha.ticket()))!!))
+            val b = paired(e.auth.pair(Origins.pairingLink(hb.pairingUrl(hb.ticket()))!!))
+            val gate = CountDownLatch(1)
+            ha.loginGate = gate
+            val slow = async(Dispatchers.Default) { e.auth.login(a.id) }
+            try {
+                while (ha.inFlight.get() == 0) delay(10)
+                assertTrue(e.auth.login(b.id) is DeviceAuth.Outcome.Ok)
+                assertTrue("b is logged in while a's login still waits for its host", slow.isActive)
+            } finally { gate.countDown() }
+            assertTrue(slow.await() is DeviceAuth.Outcome.Ok)
+        } }
     }
 
     @Test fun revokedDeviceLosesCredentialAndCookie() = runBlocking {
