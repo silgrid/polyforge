@@ -21,7 +21,9 @@ else
 fi
 repo=${1:-$REPO}
 state_dir=${2:-$STATE_DIR}
-mapfile -t revs < <(shipped_revs "$repo" "$state_dir")
+list=$(shipped_revs "$repo" "$state_dir") || { echo '读不到已发布版本'; exit 1; }
+revs=()
+[[ -z $list ]] || mapfile -t revs <<< "$list"
 if ((${#revs[@]})); then
   sql_frozen "$repo" HEAD "${revs[@]}" || exit $?
 else

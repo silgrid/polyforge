@@ -49,7 +49,8 @@ export function agyCatalogCleanup({ sessionId, command, cwd, env, accountArgs, t
     env, cwd, timeout: timeoutMs, signal: new AbortController().signal,
   });
   void result.then(({ code }) => {
-    if (code !== 0) console.warn(`[antigravity] 清理模型列表会话失败：退出码 ${String(code)}`);
+    if (code === null) console.warn(`[antigravity] 清理模型列表会话失败：超过 ${timeoutMs / 1000} 秒没结束，已停掉`);
+    else if (code !== 0) console.warn(`[antigravity] 清理模型列表会话失败：退出码 ${String(code)}`);
   }, error => {
     console.warn(`[antigravity] 清理模型列表会话失败：${error instanceof Error ? error.message : String(error)}`);
   });

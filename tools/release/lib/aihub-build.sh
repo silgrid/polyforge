@@ -74,7 +74,7 @@ aihub_kit() {
 # a Bundle channel release has no tag). released_versions REPO STATE_DIR: their versions (v-prefixed), sorted, each once.
 shipped_revs() {
   local repo=$1 state_dir=${2:-}
-  git -C "$repo" tag -l 'v[0-9]*'
+  git -C "$repo" tag -l 'v[0-9]*' || return
   [[ -z $state_dir || ! -f $state_dir/releases.tsv ]] ||
     awk -F '\t' 'NF >= 6 && $6 ~ /^[0-9a-f]{40}$/ { print $6 }' "$state_dir/releases.tsv"
 }

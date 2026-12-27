@@ -4,8 +4,8 @@
 // first, in a round capped at 10 minutes (installing, compiling and building the page aside); that time counts towards
 // the 120 seconds of running tests, and the time left tops every test up to 10 runs and takes it on towards 50. A
 // first round that uses the 120 seconds leaves no repeat rounds. It then says how often each one ran. One red run
-// stops it, exit 1, that run's whole output printed. A test that finishes no run is red too, listed by name after the
-// counts table.
+// stops it, exit 1, that run's whole output printed. A test that finishes no run, in one of its Playwright projects even,
+// is red too, listed by name after the counts table.
 //
 // Playwright specs run by --repeat-each, Node test files by name with their workspace's own test:unit flags, ./test's
 // acceptance tests by test/e2e-parallel.sh (E2E_RUN), the root module's other Go tests by go test -count.
@@ -79,11 +79,13 @@ function browser(root, files, counts, scratch) {
     const done = await run(process.execPath, [join(root, 'node_modules/@playwright/test/cli.js'), 'test',
       ...files.flatMap(({ path, tests }) => tests.map(t => `${relative(dir, path)}:${t.line}`)),
       `--repeat-each=${times}`, '--max-failures=1', `--reporter=list,${reporter}`], {
-      cwd: join(root, dir), seconds, signal: 'SIGINT', started: () => read()[0]?.start,
+      cwd: join(root, dir), seconds, signal: 'SIGINT', started: () => read().find(event => event.start)?.start,
       // the config takes its workers from the load, which this run makes high
       env: { REPEAT_TESTS_EVENTS: events, CLIENT_BROWSER_WORKERS: process.env.CLIENT_BROWSER_WORKERS || String(Math.max(1, Math.min(8, cpus >> 2))) },
     });
-    const ended = read().filter(event => event.name && (!done.killed || event.at <= done.killed));
+    const all = read();
+    for (const name of all.flatMap(event => event.planned ?? [])) counts.set(join(dir, name), counts.get(join(dir, name)) ?? 0);
+    const ended = all.filter(event => event.name && (!done.killed || event.at <= done.killed));
     for (const { name } of ended) count(counts, join(dir, name));
     return { used: done.used, red: ended.some(event => !event.ok) || (done.code !== 0 && !done.killed) ? done.output : undefined };
   };
@@ -210,6 +212,10 @@ export async function repeat({ root, base, seconds = 120, once = 600, least = 10
   const scratch = mkdtempSync(join(tmpdir(), 'pf-repeat-'));
   // threads, not processes: they end with this one however it ends
   const load = Array.from({ length: spin ?? Math.max(0, cpus - Math.round(loadavg()[0])) }, () => new Worker('for (;;);', { eval: true }));
+  const missing = () => chosen.flatMap(({ path, tests }) => tests.flatMap(t => {
+    const own = [...counts].filter(([name]) => name.startsWith(`${path}:${t.line} `));
+    return own.length ? own.filter(([, runs]) => !runs).map(([name]) => name) : [key(path, t)];
+  }));
   let used = 0, red;
   try {
     const all = [...Map.groupBy(chosen, ({ kind }) => kind)].map(([kind, files]) => kinds[kind](root, files, counts, scratch));
@@ -219,12 +225,6 @@ export async function repeat({ root, base, seconds = 120, once = 600, least = 10
       { times: least - 1, cap: seconds, own: false },
       { times: most - least, cap: seconds, own: false },
     ];
-    const missing = () => chosen.flatMap(({ path, tests }) => tests
-      .filter(t => {
-        const prefix = `${path}:${t.line} `;
-        return ![...counts].some(([name, runs]) => name.startsWith(prefix) && runs > 0);
-      })
-      .map(t => key(path, t)));
     for (const { times, cap, own } of phases) {
       if (times <= 0 || red !== undefined) continue;
       if (!own && (used >= seconds || missing().length > 0)) continue;
@@ -245,15 +245,8 @@ export async function repeat({ root, base, seconds = 120, once = 600, least = 10
     await Promise.all(load.map(worker => worker.terminate()));
     rmSync(scratch, { recursive: true, force: true });
   }
-  const never = [];
-  for (const { path, tests } of chosen) {
-    for (const t of tests) {
-      const prefix = `${path}:${t.line} `;
-      if ([...counts].some(([name, runs]) => name.startsWith(prefix) && runs > 0)) continue;
-      never.push(key(path, t));
-      if (![...counts.keys()].some(name => name.startsWith(prefix))) counts.set(key(path, t), 0);
-    }
-  }
+  const never = missing();
+  for (const name of never) counts.set(name, 0);
   if (red !== undefined) log(`${red}\nrepeat-tests: a run above is red`);
   log(`repeat-tests: runs of each test in ${Math.round(used)} s`);
   for (const [name, runs] of [...counts].sort(([a], [b]) => a < b ? -1 : 1)) log(`${String(runs).padStart(4)}  ${name}`);

@@ -172,6 +172,29 @@ test('a test that never ends is stopped, red and named', async t => {
   assert.ok(used < 12, `${used} s`);
 });
 
+test('a page test one project never finishes is red, named with that project', async t => {
+  const { dir, base, change } = checkout(t, {
+    'playwright.config.ts': `export default { testDir: './test', workers: 1, projects: [{ name: 'quick' }, { name: 'slow' }] };\n`,
+  });
+  change({ 'test/both.spec.ts': `import { test } from '@playwright/test';
+test('both', async ({}, info) => { if (info.project.name === 'slow') await new Promise(r => setTimeout(r, 20_000)); });\n` });
+  const lines = [];
+  const { code, counts } = await repeat({ root: dir, base, seconds: 5, once: 5, spin: 0, log: line => lines.push(line) });
+  assert.equal(code, 1, lines.join('\n'));
+  assert.deepEqual([...counts].sort(), [['test/both.spec.ts:2 both [quick]', 1], ['test/both.spec.ts:2 both [slow]', 0]]);
+  assert.match(lines.join('\n'), /red, 1 of the tests never ran in 5 s:\n      test\/both\.spec\.ts:2 both \[slow\]$/);
+});
+
+test('a test longer than the whole time runs once in a first round that allows it, and passes', async t => {
+  const { dir, base, change, runs } = checkout(t, { 'package.json': '{}' });
+  change({ 'tools/x/long.test.mjs': `import { test } from 'node:test';\n${fs}
+test('long', async () => { await new Promise(r => setTimeout(r, 4000)); ${ran('long', '')} });\n` });
+  const { code, counts } = await repeat({ root: dir, base, seconds: 2, once: 30, ...quiet });
+  assert.equal(code, 0);
+  assert.deepEqual([...counts], [['tools/x/long.test.mjs:4 long', 1]]);
+  assert.equal(runs('long'), 1);
+});
+
 test('when time is short every test still runs once', async t => {
   const spec = (name, delay) => `import { test } from '@playwright/test';\n${fs}
 test('${name}', async () => { ${ran(name, '')}${delay ? ` await new Promise(r => setTimeout(r, ${delay}));` : ''} });\n`;
