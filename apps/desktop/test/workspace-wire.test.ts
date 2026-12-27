@@ -172,7 +172,7 @@ test('workspace writes use only the owner page routes and preserve refusal and u
   assert.ok(connected.ok);
   const { key } = connected.value as Connection;
   assert.deepEqual(await workstation.call('registerWorkspace', { key, path }), { ok: true, value: workspace });
-  assert.deepEqual(await workstation.call('deregisterWorkspace', { key, path: workspace.path }), { ok: false, error: '请先关闭终端。' });
+  assert.deepEqual(await workstation.call('deregisterWorkspace', { key, path: workspace.path }), { ok: false, error: '请先关闭终端。', denied: true });
   remove = () => Response.json({ error: 'Not found.' }, { status: 404 });
   assert.equal((await workstation.call('deregisterWorkspace', { key, path: workspace.path })).ok, false);
   remove = () => Response.json({ error: '无法读取工作空间登记表。' }, { status: 503 });
@@ -229,7 +229,7 @@ test('workspace browse and folder actions send their routes and headers and read
   assert.ok(requests.at(-1)?.key);
   replies.push([409, { error: '已有同名的文件或符号链接。' }]);
   assert.deepEqual(await workstation.call('createWorkspaceFolder', { key, parent: '/home/example', name: 'file' }),
-    { ok: false, error: '已有同名的文件或符号链接。' });
+    { ok: false, error: '已有同名的文件或符号链接。', denied: true });
   replies.push([200, { state: 'ok', path: '/home/example/renamed' }]);
   assert.deepEqual(await workstation.call('renameWorkspaceFolder', { key, path: '/home/example/new', name: 'renamed' }),
     { ok: true, value: { state: 'ok', path: '/home/example/renamed' } });
@@ -238,7 +238,7 @@ test('workspace browse and folder actions send their routes and headers and read
   assert.ok(requests.at(-1)?.key);
   replies.push([409, { error: '目录不为空。' }]);
   assert.deepEqual(await workstation.call('deleteWorkspaceFolder', { key, path: '/home/example/full' }),
-    { ok: false, error: '目录不为空。' });
+    { ok: false, error: '目录不为空。', denied: true });
   assert.deepEqual(requests.at(-1), { method: 'POST', url: '/api/workspaces/folder/delete', origin, key: requests.at(-1)!.key,
     body: { path: '/home/example/full' } });
   replies.push([200, { deleted: true, path: '/home/example/empty' }]);

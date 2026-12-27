@@ -151,7 +151,7 @@ export type History = { messages: Message[]; tools: HistoryTool[]; notices?: His
   turns?: HistoryTurn[];
   /** The notice, on an earlier page, that woke the round the first row is inside. */
   wake?: HistoryNotice };
-export type HistoryTurn = { entryId: string; text: string };
+export type HistoryTurn = { entryId: string; text: string; requestId?: string };
 /** `contextUsage` is the workstation's last report, also for an idle session; `background`: how much background work runs. */
 export type Lease = { running: boolean; awaiting: boolean; contextUsage?: ContextUsage; background?: number };
 /** `agent`: the sub-agent that asks, as the running list names it; none when the session's own agent asks. */
@@ -302,7 +302,8 @@ export type Event =
   // `recorded`: the history has a row that says it.
   | { type: 'notice'; text: string; recorded?: true }
   // `notRunning`: a Step session whose host is not live (its record view reads history until it runs).
-  | { type: 'lost'; text: string; notRunning?: true }
+  // `refused`: the host answered the watch with a 4xx (its session is gone, say).
+  | { type: 'lost'; text: string; notRunning?: true; refused?: true }
   // A terminal channel (`openTerminal`): output is base64 bytes; `exit` is the host ending it, with its reason.
   // `ready` names the terminal's host id (to attach it again) and the byte offset of the output that follows.
   | { type: 'terminal-ready'; terminal?: string; offset?: number }
@@ -421,10 +422,13 @@ export type Output<A extends Action> = Operations[A][1];
 /**
  * `outcome`: `refused` — the workstation refused the write and wrote nothing (`afterTurn`: until the running turn ends,
  * TurnRefused); `unknown` — it may have taken effect (`answerLost`: because its answer never came, AnswerLost);
- * `unavailable`: the request never got the host service's answer (HostUnavailable, or its own time ran out).
+ * `unavailable`: the request never got the host service's answer (HostUnavailable, or its own time ran out); `denied`:
+ * the host answered with a 4xx (HostRefused).
  */
-export type Reply<T> = { ok: true; value: T } | { ok: false; error: string; outcome?: 'unknown' | 'refused'; answerLost?: true; afterTurn?: true; waitAvailability?: true; unavailable?: true };
+export type Reply<T> = { ok: true; value: T } | { ok: false; error: string; outcome?: 'unknown' | 'refused'; answerLost?: true; afterTurn?: true; waitAvailability?: true; unavailable?: true; denied?: true };
 export class CommandOutcomeUnknown extends Error {}
+/** The host answered and would not (a 4xx: the session is gone, say); a 5xx is a host that is not well, and tried again. */
+export class HostRefused extends Error {}
 /**
  * A write whose answer never came (no connection, a proxy that could not reach the host, a timeout): it may have run. Sent
  * again with the same request ID, the host runs it at most once and answers as it did the first time.

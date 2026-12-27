@@ -90,3 +90,42 @@ test('a call that ran before a gap the host cannot fill is named again as what t
   await expect(working).toContainText('正在运行：npm test', { timeout: 15_000 });
   await expect(pane.locator('details.session-tool[data-state="running"]')).toHaveCount(1);
 });
+
+test("a reply that comes while the recovery's history read is on its way stays, once", async ({ page }) => {
+  test.setTimeout(90_000);
+  const { id } = await control(page, 'session', { name: '迟到的历史' }) as { id: string };
+  await page.goto(`${base}/app/`);
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密钥').fill('conn-fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await page.getByRole('button', { name: /^迟到的历史/ }).first().click();
+  const pane = page.locator('.conversation-pane[data-selected="true"]');
+  await pane.getByRole('textbox', { name: '消息', exact: true }).fill('hold 迟到的历史');
+  await pane.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(pane.getByText('hold 迟到的历史', { exact: true })).toBeVisible();
+  await control(page, 'emit', { id, text: '半截' });
+  await expect(pane.locator('[data-streaming]')).toContainText('半截');
+
+  await control(page, 'network', { offline: true });
+  await control(page, 'flood', { id, count: 2100 });
+  // The host answers each read at once; the page gets the answers only after the reply below.
+  const { promise: replied, resolve: reply } = Promise.withResolvers<void>();
+  let answered = 0;
+  await page.route(new RegExp(`/api/sessions/${id}\\?`), async route => {
+    const response = await route.fetch().catch(() => undefined);
+    if (!response) return route.abort();
+    answered++;
+    await replied;
+    return route.fulfill({ response });
+  });
+  await control(page, 'network', { offline: false });
+  // The new watch's own read and the recovery's.
+  await expect.poll(() => answered, { timeout: 30_000 }).toBeGreaterThan(1);
+  await control(page, 'event', { id, event: { type: 'message_end', message: { role: 'assistant', stopReason: 'toolUse', timestamp: Date.now(),
+    content: [{ type: 'text', text: '中间回复' }, { type: 'toolCall', id: 'call-late', name: 'bash', arguments: { command: 'sleep 60' } }] } } });
+  await control(page, 'event', { id, event: { type: 'tool_execution_start', toolCallId: 'call-late', toolName: 'bash', args: { command: 'sleep 60' } } });
+  await expect(pane.getByText('中间回复', { exact: true })).toBeVisible();
+  reply();
+  await page.waitForTimeout(1_500);
+  await expect(pane.getByText('中间回复', { exact: true })).toHaveCount(1);
+});

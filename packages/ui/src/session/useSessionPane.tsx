@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import type { BackgroundTask, ContextUsage, ModelRef } from '@polyforge/contract';
 import { hostBackground, onHostBackground } from '../kit/background-store.ts';
 import { connectionSnapshot, subscribeConnection } from '../kit/connection-status.ts';
-import { AnswerLost, CommandOutcomeUnknown, errorText, harnessFacts, harnessLabel, HostUnavailable, runtimeCapability, TurnRefused } from '@polyforge/contract';
+import { AnswerLost, CommandOutcomeUnknown, errorText, harnessFacts, harnessLabel, HostRefused, HostUnavailable, runtimeCapability, TurnRefused } from '@polyforge/contract';
 import type { Answer, Connection, DeliveryMode, EventPacket, History, ImageAttachment, Lease, Message, ReplyStamp, Session, Transport } from '@polyforge/contract';
 import { connectionLink } from '../kit/connection-status.ts';
 import type { ConnectionLink } from '../kit/connection-status.ts';
@@ -117,8 +117,6 @@ export const emptyComposer: ComposerState = { draft: '', attachments: [], refere
  * queue is: a send outlives its view (a tab switch).
  */
 const echoed = new Set<string>();
-/** What the composer held for a queued message (request ID → draft), for 编辑: its attachments, sessions and memory reference. */
-const drafts = new Map<string, PendingDraft>();
 /** The session's state changed between the read a send was based on and the send. */
 class StateChanged extends Error {}
 
@@ -364,6 +362,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     send: (text: string, images: ImageAttachment[], delivery?: DeliveryMode, editOf?: string, request?: { id: string; retry?: true }) => Promise<void>;
     /** Sends this session's queued message now if the view's connection allows; it stays queued while it cannot go. */
     flush: () => Promise<void>;
+    /** No message stands at the end of the conversation any more (its echo came, or 改后重发 took it back). */
+    freed: () => void;
     /** The host took the sent message `requestId`. */
     took: (requestId: string, delivery?: DeliveryMode) => void;
     /** The session runs no turn and waits for no answer, as the last status read said. */
@@ -525,6 +525,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     let leased = false;
     // A history read met the outage: it goes again once the connection is back (the connection bar says why meanwhile).
     let historyStale = false;
+    // The last status read's refusal, shown as the session's notice until one succeeds.
+    let refusal = '';
     // The first history read is on its way. The status read beside it shows the composer's model and permission at once,
     // but leaves the watch and the queue to the read's end: a queued message goes only once a history says whether it went.
     let opening = true;
@@ -557,7 +559,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
      * resend with that ID, or after a reload. A read after its turn ended without that echo fails it.
      */
     function heard(value?: History, echo?: Message) {
-      const users = echo ? [echo] : value?.messages.filter(message => message.role === 'user') ?? [];
+      // The turns name every user message of the session: one the reply since has pushed off the page read is heard too.
+      const users = echo ? [echo] : [...value?.messages ?? [], ...value?.turns ?? []];
       const named = new Set(users.flatMap(message => message.requestId ?? []));
       for (const entry of outbox.list(id)) {
         if (!named.has(entry.requestId)) continue;
@@ -568,8 +571,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       const sent = pendingNow.current;
       if (!sent) return;
       const requestId = sent.requestId;
-      const ours = (message: Message) => message.role === 'user' && message.requestId === requestId;
-      if (echo ? ours(echo) : value?.messages.some(ours)) {
+      if (named.has(requestId)) {
         settledFor = undefined;
         shown(requestId);
         return;
@@ -643,7 +645,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         // The live calls of earlier turns the read does not hold go, as a refreshed page would not show them.
         dispatchTools({ type: 'history', keys: new Set(historyView.tools.map(tool => tool.key)), before: seen });
         // After a gap the durable snapshot can contain messages that never appeared in SSE.
-        setLive(messages => recovering ? [] : remainingMessages(historyView, messages, arrivals.current, seen));
+        setLive(messages => remainingMessages(historyView, messages, arrivals.current, seen));
         heard(value);
         void flush();
         return true;
@@ -711,8 +713,20 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       scheduleRecovery();
     }
 
-    /** The status read is due: 2.5 s after the last one while the session runs or a queued message waits to go (a record view also checks an idle Step until a run ends), 30 s otherwise. */
+    /** The host answered and would not (the session was deleted elsewhere, say): this session's own notice, and no outage. */
+    function refused(text: string) {
+      streamFailed = false;
+      retryAttempt = 0;
+      setStreamError('');
+      setError(refusal = text);
+      // What waited to go did not: it says so, with 重试, rather than wait for a connection that is there.
+      const next = nextToSend(outbox.list(id));
+      if (next) outbox.update(id, next.requestId, next.went ? { state: 'unknown' } : { state: 'failed', error: text });
+    }
+
+    /** The status read is due: 2.5 s after the last one while the session runs or a queued message waits to go (a record view also checks an idle Step until a run ends), 30 s otherwise and while the host refuses it. */
     function syncDue() {
+      if (refusal) return Date.now() - lastSync >= 30_000;
       const retryDue = retryWaiting.current && Date.now() >= retryAt.current;
       return Date.now() - lastSync >= (current.running || (record && !recordEnded) ? 2_500
         : retryWaiting.current ? (retryDue ? 0 : 2_500) : nextToSend(outbox.list(id)) ? 2_500 : 30_000);
@@ -865,6 +879,12 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       try {
         const value = await call(transport, 'status', address);
         if (closed || serial !== revision) return;
+        if (refusal) {
+          const said = refusal;
+          refusal = '';
+          setError(now => now === said ? '' : now);
+          void readHistory();
+        }
         const finished = current.running && !value.running;
         report(value);
         if (value.contextUsage) setUsage(value.contextUsage);
@@ -885,7 +905,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         return value;
       } catch (failure) {
         if (closed || serial !== revision) return;
-        if (attach && !streamFailed) failed(errorText(failure));
+        if (failure instanceof HostRefused) refused(errorText(failure));
+        else if (attach && !streamFailed) failed(errorText(failure));
         else outageOrError(failure, recovering);
       }
     }
@@ -1071,6 +1092,12 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
             break;
           }
           activity.clear();
+          // No catching up with a watch the host refuses: the next try, a soon one, reads the status, which says whether the
+          // session is gone (refused()). A stream the host closed refuses its watches too.
+          if (event.refused && resumeToken) {
+            resumeToken = undefined;
+            retryAttempt = 0;
+          }
           failed(event.text);
           break;
       }
@@ -1094,22 +1121,23 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       if (retryWaiting.current && Date.now() < retryAt.current) return;
       retryWaiting.current = false;
       const entry = nextToSend(outbox.list(id));
-      const end = pendingNow.current;
-      if (!entry || (end && end.phase !== 'sent')) return;
+      if (!entry) return;
       const requestId = entry.requestId;
       if (echoed.has(requestId)) {
         outbox.remove(id, requestId);
         return void flush();
       }
       const mode = deliveryFor(entry, { running: current.running, awaiting: current.awaiting });
-      if (mode === 'wait') return;
+      // A prompt takes the end of the conversation: the message still there leaves it first.
+      const end = pendingNow.current;
+      if (mode === 'wait' || (end && (mode === 'prompt' || end.phase !== 'sent'))) return;
       const delivery = mode === 'prompt' ? undefined : mode;
       flushing = true;
-      outbox.update(id, requestId, { state: 'sending' });
-      if (!delivery) composerUpdate.current(now => now.pending ? now : { ...now, pending: fromQueued(entry, drafts.get(requestId)) });
+      outbox.update(id, requestId, { state: 'sending', went: mode });
+      if (!delivery) composerUpdate.current(now => now.pending ? now : { ...now, pending: fromQueued(entry, outbox.draft(requestId)) });
       // Back in the queue: the message at the end of the conversation leaves it.
       const requeue = (change: Partial<QueuedMessage>) => {
-        outbox.update(id, requestId, { state: 'held', ...change });
+        outbox.update(id, requestId, { state: 'held', went: entry.went, ...change });
         if (!delivery) mark(requestId, undefined);
       };
       let next = true;
@@ -1137,7 +1165,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         else {
           next = false;
           const unknown = failure instanceof CommandOutcomeUnknown;
-          if (delivery) outbox.update(id, requestId, unknown ? { state: 'unknown' } : { state: 'failed', error: errorText(failure) });
+          if (delivery) outbox.update(id, requestId, { went: entry.went, ...unknown ? { state: 'unknown' } : { state: 'failed', error: errorText(failure) } });
           else {
             outbox.remove(id, requestId);
             mark(requestId, unknown ? { phase: 'unknown' } : { phase: 'failed', error: errorText(failure) });
@@ -1228,6 +1256,11 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     api.current = {
       send,
       flush,
+      freed() {
+        if (watcher) void flush();
+        // The session's other view may have sent it: its turn runs, and this one reads that now, not at its next poll.
+        else if (!opening) void sync();
+      },
       took,
       async stop() {
         try { return await call(transport, 'stop', address); }
@@ -1319,6 +1352,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   // The session's send queue (send-queue.ts): what waits to reach the host or to be taken in, kept across a reload.
   const outbox = sendQueue();
   const queuedMessages = useSyncExternalStore(outbox.subscribe, () => outbox.list(id));
+  useEffect(() => { if (!pending) api.current?.freed(); }, [pending]);
   // The connection bar's count brings this list into view when its oldest message is this session's.
   const queuePanel = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -1427,9 +1461,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     setError('');
     setPaused(false);
     if (direct) return go({ requestId, text, images, phase: 'sending', restore, ...(sent.editing !== undefined && { editOf: sent.editing }) });
-    drafts.set(requestId, restore);
     outbox.add({ session: id, requestId, text, images, kind: delivery ?? 'prompt', state: 'held',
-      ...(sent.editing !== undefined && { editOf: sent.editing }) });
+      ...(sent.editing !== undefined && { editOf: sent.editing }) }, false, restore);
     void api.current.flush();
   }
 
@@ -1457,8 +1490,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       void go(message);
       return;
     }
-    drafts.set(requestId, restore);
-    outbox.add({ session: id, requestId, text, images: [], kind: delivery ?? 'prompt', state: 'held' });
+    outbox.add({ session: id, requestId, text, images: [], kind: delivery ?? 'prompt', state: 'held' }, false, restore);
     void api.current.flush();
   }
 
@@ -1469,8 +1501,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     const mark = (change: Partial<PendingSend>) =>
       updateComposer(current => current.pending?.requestId === requestId ? { ...current, pending: { ...current.pending, ...change } } : current);
     const requeue = (change: Partial<QueuedMessage>) => {
-      drafts.set(requestId, message.restore);
-      outbox.add({ session: id, requestId, text, images, kind: 'prompt', state: 'held', ...(editOf !== undefined && { editOf }), ...change }, true);
+      outbox.add({ session: id, requestId, text, images, kind: 'prompt', state: 'held', ...(editOf !== undefined && { editOf }), ...change }, true,
+        message.restore);
       updateComposer(current => current.pending?.requestId === requestId ? { ...current, pending: undefined } : current);
     };
     try {
@@ -1511,9 +1543,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     if (!pending || (pending.phase !== 'failed' && pending.phase !== 'unknown')) return;
     const requestId = randomUuid();
     if (status.running || offline || !canSubmit) {
-      drafts.set(requestId, pending.restore);
       outbox.add({ session: id, requestId, text: pending.text, images: pending.images, kind: status.running ? 'steer' : 'prompt', state: 'held',
-        ...(!status.running && pending.editOf !== undefined && { editOf: pending.editOf }) });
+        ...(!status.running && pending.editOf !== undefined && { editOf: pending.editOf }) }, false, pending.restore);
       updateComposer(current => current.pending?.requestId === pending.requestId ? { ...current, pending: undefined } : current);
       void api.current?.flush();
       return;
@@ -1541,22 +1572,19 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       setError('这条已开始发送，不能撤销。');
       return;
     }
+    const draft = outbox.draft(entry.requestId) ?? draftOf(entry);
     outbox.remove(id, entry.requestId);
     if (recall) {
-      updateComposer(current => restoreDraft(current, drafts.get(entry.requestId) ?? draftOf(entry), entry.state === 'unknown' || Boolean(entry.went)));
+      updateComposer(current => restoreDraft(current, draft, entry.state === 'unknown' || Boolean(entry.went)));
       input.current?.focus({ preventScroll: true });
     }
-    drafts.delete(entry.requestId);
     void api.current?.flush();
   }
 
   /** 「重试」 a refused queued message: a new request in its place. */
   function retryQueued(entry: QueuedMessage) {
     if (entry.state !== 'failed') return;
-    const requestId = randomUuid();
-    const draft = drafts.get(entry.requestId);
-    if (draft) drafts.set(requestId, draft);
-    outbox.update(id, entry.requestId, { requestId, state: 'held', error: undefined, went: undefined });
+    outbox.update(id, entry.requestId, { requestId: randomUuid(), state: 'held', error: undefined, went: undefined });
     void api.current?.flush();
   }
 

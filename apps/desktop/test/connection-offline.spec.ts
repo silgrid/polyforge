@@ -312,3 +312,38 @@ test('a 10 s stall that only short requests meet shows no connection bar, and th
   expect(await page.evaluate(() => (window as Window & { __pfBarSeen?: number }).__pfBarSeen ?? null), 'the bar never showed').toBeNull();
   await expect(networkNotices(page)).toHaveCount(0);
 });
+
+test('a message taken while another tab was shown, its row off the page read, is not called undelivered', async ({ page }) => {
+  test.setTimeout(90_000);
+  const { id } = await control(page, 'session', { name: '长回合' }) as { id: string };
+  await control(page, 'session', { name: '别的会话' });
+  await signIn(page);
+  await open(page, '别的会话');
+  const pane = await open(page, '长回合');
+  // The send reaches the host only once the pane is gone: its echo meets no view.
+  const { promise: away, resolve: leave } = Promise.withResolvers<void>();
+  const { promise: posted, resolve: post } = Promise.withResolvers<void>();
+  await page.route(new RegExp(`/api/agent/${id}$`), async route => {
+    if (route.request().postDataJSON()?.type === 'prompt') { post(); await away; }
+    return route.fallback();
+  });
+  await pane.getByRole('textbox', { name: '消息', exact: true }).fill('hold 切走时发的');
+  await pane.getByRole('button', { name: '发送', exact: true }).click();
+  await posted;
+  await page.getByRole('tab', { name: '别的会话' }).click();
+  leave();
+  await expect.poll(() => sent(page, id)).toEqual(['hold 切走时发的']);
+  // More rows than the page reads back.
+  for (let n = 0; n < 30; n++) {
+    const call = { toolCallId: `call-${n}`, toolName: 'bash' };
+    await control(page, 'event', { id, event: { type: 'tool_execution_start', ...call, args: { command: `echo ${n}` } } });
+    await control(page, 'event', { id, event: { type: 'tool_execution_end', ...call, isError: false, result: { content: [{ type: 'text', text: 'ok' }] } } });
+  }
+  await control(page, 'emit', { id, text: '做完了' });
+  await control(page, 'settle', { id });
+  await page.getByRole('tab', { name: '长回合' }).click();
+  await expect(pane.getByText('做完了', { exact: true })).toBeVisible();
+  await page.waitForTimeout(1_500);
+  await expect(pane.getByText(/发送结果未知/)).toHaveCount(0);
+  await expect(pane.getByRole('button', { name: '改后重发' })).toHaveCount(0);
+});

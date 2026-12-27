@@ -577,14 +577,14 @@ export class SessionStore {
     return kept.some(row => 'message' in row && row.message.role === 'user');
   }
 
-  /** Every user message of the history in order, each a turn: its row and the start of its text. */
-  turns(id: string): { entryId: string; text: string }[] {
-    const turns: { entryId: string; text: string }[] = [];
+  /** Every user message of the history in order, each a turn: its row, the start of its text and the send it echoes. */
+  turns(id: string): { entryId: string; text: string; requestId?: string }[] {
+    const turns: { entryId: string; text: string; requestId?: string }[] = [];
     withFile(this.historyFile(id), fd => fd !== undefined && linesWith(fd, 0, completeLength(fd).complete, userMark, line => {
       const row = parseRow(line);
       if (!('message' in row) || row.message.role !== 'user') return;
       const text = row.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
-      turns.push({ entryId: row.id, text: text.slice(0, turnTextLimit) });
+      turns.push({ entryId: row.id, text: text.slice(0, turnTextLimit), ...(row.requestId && { requestId: row.requestId }) });
     }));
     return turns;
   }

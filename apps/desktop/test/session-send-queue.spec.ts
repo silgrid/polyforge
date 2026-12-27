@@ -328,3 +328,68 @@ test('a lifecycle refusal keeps the message queued and retries after an idle sta
   await expect(state(page)).toHaveText('空闲');
   expect(sends.filter(item => item.text === '切换后再发').map(item => item.as)).toEqual(['prompt', 'prompt']);
 });
+
+test('a steer taken while another tab was shown, its row off the page read, leaves the list', async ({ page, request }) => {
+  await post(request, '/__fixture/reset', { lagEcho: true });
+  await open(page, /^Claude 历史/, 'Claude 历史回答');
+  let away = false;
+  // The read's page holds the newest row only; its turns name every user message. Before the tab changes neither shows the
+  // steer, or the page would hear of it there.
+  await page.route(/\/api\/sessions\/seed-claude\?/, async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const { messages, entryIds } = body.context as { messages: { role: string; requestId?: string; content: { text?: string }[] }[]; entryIds: string[] };
+    const text = (message: typeof messages[number]) => message.content[0]?.text ?? '';
+    if (!away) {
+      const rows = messages.filter(message => text(message) !== '顺便看日志');
+      return route.fulfill({ response, json: { ...body, context: { messages: rows, entryIds: entryIds.slice(0, rows.length), hasMore: false } } });
+    }
+    const turns = messages.flatMap((message, n) => message.role === 'user'
+      ? [{ entryId: entryIds[n], text: text(message), ...(message.requestId && { requestId: message.requestId }) }] : []);
+    return route.fulfill({ response, json: { ...body, turns,
+      context: { messages: messages.slice(-1), entryIds: entryIds.slice(-1), hasMore: true, oldestEntryId: entryIds.at(-1) } } });
+  });
+  await composer(page).fill('先跑一轮');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(state(page)).toHaveText('运行中');
+  await composer(page).fill('顺便看日志');
+  await page.getByRole('button', { name: '引导', exact: true }).click();
+  await expect(row(page, '顺便看日志')).toHaveAttribute('data-state', 'delivered');
+  const sidebar = page.getByRole('complementary', { name: '会话导航' });
+  await sidebar.getByRole('button', { name: /^Pi 历史/ }).click();
+  await expect(page.getByText('Pi 历史回答', { exact: true })).toBeVisible();
+  away = true;
+  await release(request);
+  await sidebar.getByRole('button', { name: /^Claude 历史/ }).click();
+  await expect(thread(page).getByText('流式回答完成', { exact: true })).toBeVisible();
+  await expect(list(page)).toHaveCount(0);
+  await expect(page.getByText(/发送结果未知/)).toHaveCount(0);
+});
+
+test('an 排队 cut off by a closed page while it went as the next message goes again so, with its request ID', async ({ page, request, context }) => {
+  await open(page, /^Claude 历史/, 'Claude 历史回答');
+  await composer(page).fill('先跑一轮');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(state(page)).toHaveText('运行中');
+  await composer(page).fill('完了再总结');
+  await page.getByRole('button', { name: '排队', exact: true }).click();
+  await expect(row(page, '完了再总结')).toHaveAttribute('data-state', 'held');
+  const first = watchSends(page, 'seed-claude');
+  await page.route(/\/api\/agent\/seed-claude$/, route => {
+    // Never answered.
+    if (route.request().postDataJSON()?.message !== '完了再总结') return route.fallback();
+  });
+  await release(request);
+  await expect.poll(() => first.length).toBe(1);
+  // A killed app leaves the queue as it was stored; a reload would first tell the page its request was cut off, and
+  // closing the page here would let the held request through.
+  const stored = await page.evaluate(() => localStorage.getItem('polyforge.sendQueue.v2'));
+  const again = await context.newPage();
+  await again.addInitScript(value => localStorage.setItem('polyforge.sendQueue.v2', value!), stored);
+  const second = watchSends(again, 'seed-claude');
+  await again.goto('/');
+  await expect.poll(() => second, { timeout: 15_000 }).toEqual(first);
+  expect(first[0]!.as).toBe('prompt');
+  await expect(copies(again, '完了再总结')).toHaveCount(1);
+  await expect(again.getByText(/未送达/)).toHaveCount(0);
+});

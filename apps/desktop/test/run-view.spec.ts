@@ -1477,3 +1477,51 @@ test('工单页: 审单元时两个步骤都在运行，各有一行', async ({ 
   await expect(popover.locator('header b')).toHaveText('审查');
   await expect(popover).toContainText('正在写 syncFactory 的测试。');
 });
+
+test('票管家的会话同时开在工单页和运行态: 两边都有实时输出、都能发，每条只发一次', async ({ page }) => {
+  await routeWorkItem(page);
+  await resetHost(page);
+  await connect(page);
+  const sent: string[] = [];
+  page.on('request', request => {
+    if (request.method() !== 'POST' || !/^\/api\/agent\/[^/]+$/.test(new URL(request.url()).pathname)) return;
+    const body = request.postDataJSON() as { type?: string; message?: string };
+    if (body.type === 'prompt') sent.push(body.message ?? '');
+  });
+  await openWorkItem(page);
+  const left = ticketButler(page);
+  // A turn Claude started on its own takes no steer, so this one is started from the page.
+  await left.getByLabel('消息', { exact: true }).fill('跑起来');
+  await left.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(left.locator('.session-state')).toHaveText('运行中');
+  const right = await openConversation(page);
+  await expect(right.locator('.session-state')).toHaveText('运行中');
+  await expect(right.locator('[data-streaming]')).toBeVisible();
+  const delta = { type: 'text_delta', contentIndex: 0, delta: '两边都看得到' };
+  expect((await page.request.post('/__fixture/emit', { data: { id: 'ticket-butler-473', event: { type: 'message_update', assistantMessageEvent: delta } } })).ok()).toBe(true);
+  for (const side of [left, right]) await expect(side.locator('[data-streaming]')).toContainText('两边都看得到');
+
+  for (const [side, text] of [[left, '左边发的'], [right, '右边发的']] as const) {
+    await side.getByLabel('消息', { exact: true }).fill(text);
+    await side.getByRole('button', { name: '引导', exact: true }).click();
+    for (const each of [left, right]) await expect(each.getByRole('article').filter({ hasText: text })).toHaveCount(1);
+  }
+  await shot(page, 'TWO_VIEWS_SHOTS', 'both-running');
+  await expect(page.getByText(/未送达/)).toHaveCount(0);
+  expect(sent).toEqual(['跑起来', '左边发的', '右边发的']);
+});
+
+test('票管家的会话同时开在工单页和运行态: 空闲时从一边发，另一边 3 秒内有实时输出', async ({ page }) => {
+  await routeWorkItem(page);
+  await resetHost(page);
+  await connect(page);
+  await openWorkItem(page);
+  const left = ticketButler(page);
+  const right = await openConversation(page);
+  await expect(right.locator('.session-state')).toHaveText('空闲');
+  await expect(right.getByText('票管家正在推进。')).toBeVisible();
+  await left.getByLabel('消息', { exact: true }).fill('空闲时发');
+  await left.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(left.locator('[data-streaming]')).toContainText('流式');
+  await expect(right.locator('[data-streaming]')).toContainText('流式', { timeout: 3_000 });
+});

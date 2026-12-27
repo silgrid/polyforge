@@ -406,3 +406,102 @@ test('a session is made public to teammates, and not any more, in its menu', asy
   }
   await expect(item(await menu(page, 'Pi 历史'))).toBeChecked({ checked: false });
 });
+
+const state = (page: Page) => selected(page).locator('.session-state');
+const composer = (page: Page) => page.getByRole('textbox', { name: '消息', exact: true });
+const bar = (page: Page) => page.locator('.connection-bar');
+const lease = /\/api\/agent\/seed-pi\/lease$/;
+/** Another device deletes the session: this page only learns of it from what the host answers next. */
+const deleteElsewhere = async (page: Page) => expect((await page.request.post('/api/sessions/seed-pi/delete', { data: {},
+  headers: { origin: new URL(page.url()).origin } })).status()).toBe(200);
+async function openPi(page: Page, request: APIRequestContext, running: boolean) {
+  await start(page, request);
+  await row(page, 'Pi 历史 Pi').click();
+  await expect(selected(page).getByText('Pi 历史回答', { exact: true })).toBeVisible();
+  if (!running) return;
+  await composer(page).fill('跑起来');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(state(page)).toHaveText('运行中');
+}
+/** The page's clock forward by `ms`, in steps its requests are answered between. */
+async function pass(page: Page, ms: number, step = 3_000) {
+  for (let left = ms; left > 0; left -= step) {
+    await page.clock.runFor(Math.min(step, left));
+    await page.waitForTimeout(80);
+  }
+}
+
+for (const running of [false, true]) {
+  test(`a host that refuses the status of a session deleted elsewhere, ${running ? 'running' : 'idle'}: the session says so, and no connection bar`, async ({ page, request }) => {
+    await page.clock.install();
+    await openPi(page, request, running);
+    await deleteElsewhere(page);
+    await pass(page, 48_000);
+    await expect(bar(page)).toHaveCount(0);
+    await expect(selected(page).getByText(/Session not found/).first()).toBeVisible();
+  });
+}
+
+test('a host that refuses the status once: the session says so until it answers, then shows what it missed', async ({ page, request }) => {
+  await page.clock.install();
+  await openPi(page, request, false);
+  await page.route(lease, route => route.fulfill({ status: 403, json: { error: '主机现在不让读。' } }));
+  await pass(page, 42_000);
+  const notice = selected(page).getByText(/主机现在不让读/);
+  await expect(notice).toBeVisible();
+  await expect(bar(page)).toHaveCount(0);
+  expect((await request.post('/__fixture/outage', { data: { offline: false, id: 'seed-pi', missedText: '期间写的' } })).ok()).toBe(true);
+  await page.unroute(lease);
+  await pass(page, 33_000);
+  await expect(notice).toHaveCount(0);
+  await expect(selected(page).getByText('期间写的')).toBeVisible();
+});
+
+for (const [when, running, wait] of [['idle', false, 0], ['running', true, 0], ['its link already lost', false, 1_500]] as const) {
+  test(`a host that refuses the status of a deleted session, ${when}: a message sent there says 未送达 with the reason`, async ({ page, request }) => {
+    if (running) await page.clock.install();
+    await openPi(page, request, running);
+    // The bar is watched in real time: a clock set forward would trip the event stream's own watchdog.
+    await page.evaluate(() => {
+      const seen: string[] = [];
+      Object.assign(window, { __bars: seen });
+      new MutationObserver(() => {
+        const text = document.querySelector('.connection-bar')?.textContent;
+        if (text) seen.push(text);
+      }).observe(document, { subtree: true, childList: true, characterData: true });
+    });
+    await deleteElsewhere(page);
+    await page.waitForTimeout(wait);
+    await composer(page).fill('删掉以后发的');
+    await page.getByRole('button', { name: running ? '引导' : '发送', exact: true }).click();
+    const undelivered = page.getByText(/未送达：.*Session not found/);
+    await expect(undelivered).toHaveCount(1, { timeout: 5_000 });
+    if (wait) {
+      // Sent again there, it is refused again.
+      await page.getByRole('button', { name: '重试', exact: true }).click();
+      await expect(undelivered).toHaveCount(0);
+      await expect(undelivered).toHaveCount(1, { timeout: 5_000 });
+    }
+    await page.waitForTimeout(8_000);
+    await expect(undelivered).toHaveCount(1);
+    expect(await page.evaluate(() => (window as Window & { __bars?: string[] }).__bars)).toEqual([]);
+    if (!running) return;
+    let reads = 0;
+    page.on('request', sent => { if (lease.test(sent.url())) reads++; });
+    await pass(page, 22_000, 2_500);
+    expect(reads).toBeLessThanOrEqual(1);
+  });
+}
+
+test('a host that answers the status with a 503, in its own words, is a lost connection still', async ({ page, request }) => {
+  await page.clock.install();
+  await openPi(page, request, false);
+  await page.route(lease, route => route.fulfill({ status: 503, json: { error: '主机正在升级。' } }));
+  await pass(page, 33_000);
+  await pass(page, 6_000, 1_500);
+  await expect(bar(page)).toContainText('网络断开');
+  await expect(selected(page).locator('.session-notice').filter({ hasText: '主机正在升级' })).toHaveCount(0);
+  await page.unroute(lease);
+  await pass(page, 24_000);
+  await expect(bar(page)).toHaveCount(0);
+});

@@ -1,4 +1,4 @@
-import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, TurnRefused, WriteRefused } from '@polyforge/contract';
+import { AnswerLost, CommandOutcomeUnknown, HostRefused, HostUnavailable, TurnRefused, WriteRefused } from '@polyforge/contract';
 import type { Action, Input, Transport } from '@polyforge/contract';
 /** `signal`: a read that stops when it aborts (Transport.call). */
 export async function call<A extends Action>(transport: Transport, action: A, input: Input<A>, signal?: AbortSignal) {
@@ -14,7 +14,7 @@ export async function call<A extends Action>(transport: Transport, action: A, in
   if (!result.ok) {
     throw result.outcome === 'unknown' ? new (result.answerLost ? AnswerLost : CommandOutcomeUnknown)(result.error)
       : result.outcome === 'refused' ? result.afterTurn ? new TurnRefused(result.error, result.waitAvailability === true) : new WriteRefused(result.error)
-      : result.unavailable ? new HostUnavailable(result.error) : new Error(result.error);
+      : result.unavailable ? new HostUnavailable(result.error) : result.denied ? new HostRefused(result.error) : new Error(result.error);
   }
   return result.value;
 }

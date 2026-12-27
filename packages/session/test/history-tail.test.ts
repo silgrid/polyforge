@@ -151,7 +151,7 @@ test('turns lists every user message and nothing else', async t => {
     say('u5', 'user', long)];
   await writeFile(file, rows.map(line).join(''));
   await appendFile(file, '{"id":"torn","message":{"role":"user","content":[');
-  assert.deepEqual(store.turns(id), [{ entryId: 'u1', text: '第一问' }, { entryId: 'u2', text: '插一句' }, { entryId: 'u3', text: '' },
+  assert.deepEqual(store.turns(id), [{ entryId: 'u1', text: '第一问', requestId: 'req-1' }, { entryId: 'u2', text: '插一句' }, { entryId: 'u3', text: '' },
     { entryId: 'u4', text: '看图\n再说' }, { entryId: 'u5', text: '长'.repeat(300) }]);
 });
 

@@ -57,7 +57,7 @@ test('a send cut off by a reload goes again with its request ID; a new request I
   const queue = createSendQueue(storage, () => undefined);
   queue.add(message('a', 'r-1', { kind: 'steer' }));
   queue.add(message('a', 'r-2'));
-  queue.update('a', 'r-1', { state: 'sending' });
+  queue.update('a', 'r-1', { state: 'sending', went: 'steer' });
   const [first] = createSendQueue(storage, () => undefined).list('a');
   assert.deepEqual([first.state, first.went], ['held', 'steer']);
   queue.update('a', 'r-1', { requestId: 'r-9', state: 'held', went: undefined });
@@ -96,4 +96,17 @@ test('listeners hear every change; a reveal names the session whose message wait
   assert.equal(queue.takeReveal('a'), false);
   assert.equal(queue.takeReveal('b'), true);
   assert.equal(queue.takeReveal('b'), false);
+});
+
+test('what the composer held goes with its message: removed with it, moved to its new request ID, never stored', { timeout: 5_000 }, () => {
+  const storage = memoryStorage();
+  const queue = createSendQueue(storage, () => undefined);
+  const draft = { draft: '草稿原文', attachments: [], references: [] };
+  queue.add(message('a', 'r-1'), false, draft);
+  assert.equal(queue.draft('r-1'), draft);
+  assert.equal(storage.items.get('polyforge.sendQueue.v2')!.includes('草稿原文'), false);
+  queue.update('a', 'r-1', { requestId: 'r-2' });
+  assert.deepEqual([queue.draft('r-1'), queue.draft('r-2')], [undefined, draft]);
+  queue.remove('a', 'r-2');
+  assert.equal(queue.draft('r-2'), undefined);
 });

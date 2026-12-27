@@ -244,8 +244,8 @@ test('unwatch closes only its channel; a lost stream reaches every watch, and th
   assert.deepEqual(commands, [{ id: pi.id, body: { type: 'abort' } }, { id: claude.id, body: { type: 'resume' } }]);
 });
 
-test('sixteen watches fit; a replacement closes the old channel before it opens; the host ends a channel with end', async t => {
-  const { ws, connect, streams, posts, packets, commands } = fixture();
+test('sixteen watches fit; the host ends a channel with end', async t => {
+  const { ws, connect, streams, packets } = fixture();
   t.after(() => ws.close());
   const key = await connect();
   const views = sessionIds.map(id => ({ key, id, watch: `${id}-view` }));
@@ -258,19 +258,6 @@ test('sixteen watches fit; a replacement closes the old channel before it opens;
   await settle();
   assert.equal(streams.length, 1);
 
-  streams[0].emit(first.watch, connected(first.id), nativeRequest);
-  const replacement = { ...first, watch: 'replacement' };
-  assert.deepEqual(await ws.call('watch', replacement), watched);
-  await settle();
-  assert.deepEqual(posts.slice(-2).map(post => [post.action, post.body.channel]), [['close', first.watch], ['watch', replacement.watch]]);
-  streams[0].emit(first.watch, { type: 'agent_start' });
-  streams[0].emit(replacement.watch, connected(first.id));
-  await settle();
-  assert.deepEqual(packets, [{ watch: replacement.watch, event: { type: 'connected', running: true } }]);
-  rejected(await ws.call('answer', { ...first, ...answer }), /事件流/);
-  rejected(await ws.call('answer', { ...replacement, ...answer }), /已关闭/);
-  assert.deepEqual(commands, []);
-  rejected(await ws.call('watch', extra), /上限/);
   // The host ended a watch (its session was deleted): the view hears lost and the place is free.
   streams[0].write({ channel: second.watch, end: true });
   await settle();
@@ -693,4 +680,28 @@ test('a workflow session ensured by this page allows interactive actions; fork, 
   assert.deepEqual(bodies[0], { type: 'prompt', message: '改工作流' });
   assert.deepEqual(bodies[4], { type: 'set_harness_options', change: { effort: 'high' } });
   assert.deepEqual(bodies.at(-1), { type: 'extension_ui_response', id: 'shared', confirmed: true });
+});
+
+test('one session shown in two places: each watch hears the session and sends; closing one leaves the other', async t => {
+  const { ws, connect, streams, watches, closes, packets, commands, leases } = fixture();
+  t.after(() => ws.close());
+  const key = await connect();
+  const page = { key, id: 'pi-a', watch: 'page-view' };
+  const panel = { key, id: 'pi-a', watch: 'panel-view' };
+  await ws.call('watch', page);
+  await ws.call('watch', panel);
+  await settle();
+  assert.deepEqual([watches(), closes()], [[[page.watch, page.id], [panel.watch, panel.id]], []]);
+  streams[0].emit(page.watch, connected(page.id, false));
+  streams[0].emit(panel.watch, connected(panel.id, false));
+  await settle();
+  assert.deepEqual(await ws.call('send', { ...page, text: 'from the page' }), watched);
+  assert.deepEqual(await ws.call('send', { ...panel, text: 'from the panel' }), watched);
+  await ws.call('unwatch', { key, watch: panel.watch });
+  streams[0].emit(page.watch, { type: 'agent_start' });
+  await settle();
+  assert.deepEqual(packets.at(-1), { watch: page.watch, event: { type: 'started' } });
+  leases.set(page.id, running);
+  assert.deepEqual(await ws.call('send', { ...page, text: 'more', delivery: 'steer' }), watched);
+  assert.equal(commands.length, 3);
 });

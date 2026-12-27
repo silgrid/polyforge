@@ -44,6 +44,7 @@ type Active = {
   sessions: Map<string, Session>;
   /** Workflow edit sessions this page opened through ensure; the session list leaves them out. */
   workflowSessions: Map<string, Session>;
+  /** By token: one session may be shown in two places, each with a watch of its own. */
   watches: Map<string, Watch>;
   /** The page's event stream, opened by the first watch or terminal (page-stream.ts). */
   stream?: PageStream;
@@ -72,6 +73,9 @@ function promptImages(value: ImageAttachment[] | undefined): ImageAttachment[] {
   if (value.length > 4) throw new Error('图片附件无效。');
   return value;
 }
+
+/** The host answered with a 4xx. */
+const denied = (error: unknown) => error instanceof HttpError && error.status >= 400 && error.status < 500;
 
 /** A Step session whose host is not live yet: the host answers 409 not-running (not the 404 of an unknown id). */
 function notRunning(error: unknown): boolean {
@@ -147,12 +151,12 @@ export class Workstation {
   }
 
   private isCurrent(state: Active, watch: Watch) {
-    return this.active === state && state.watches.get(watch.id) === watch;
+    return this.active === state && state.watches.get(watch.token) === watch;
   }
 
   private watched(state: Active, id: string, token: unknown, expected?: Watch) {
-    const watch = state.watches.get(id);
-    if (!watch?.ready || watch.token !== token || (expected && watch !== expected) || !this.isCurrent(state, watch)) {
+    const watch = state.watches.get(token as string);
+    if (!watch?.ready || watch.id !== id || (expected && watch !== expected) || !this.isCurrent(state, watch)) {
       throw new Error('当前会话的事件流已断开或切换，请先刷新历史与状态。');
     }
     return watch;
@@ -232,7 +236,8 @@ export class Workstation {
         ...(error instanceof WriteRefused ? { outcome: 'refused' as const } : {}),
         ...(error instanceof TurnRefused ? { afterTurn: true as const, ...(error.waitAvailability ? { waitAvailability: true as const } : {}) } : {}),
         // A read whose own time ran out got no answer either: the page tells both apart from the host's refusals.
-        ...(error instanceof HostUnavailable || error instanceof TimedOut ? { unavailable: true as const } : {}) };
+        ...(error instanceof HostUnavailable || error instanceof TimedOut ? { unavailable: true as const } : {}),
+        ...(denied(error) ? { denied: true as const } : {}) };
     }
   }
 
@@ -268,13 +273,11 @@ export class Workstation {
       return result;
     }
     if (action === 'unwatch') {
-      for (const watch of state.watches.values()) {
-        if (watch.token !== input.watch) continue;
-        state.watches.delete(watch.id);
-        watch.stream.close(watch.token);
-        this.keepCursor(state, watch);
-        break;
-      }
+      const watch = state.watches.get(input.watch as string);
+      if (!watch) return;
+      state.watches.delete(watch.token);
+      watch.stream.close(watch.token);
+      this.keepCursor(state, watch);
       return;
     }
     if (action === 'terminalInput' || action === 'closeTerminal') {
@@ -344,24 +347,22 @@ export class Workstation {
       try { return await state.api.status(id); }
       catch (error) {
         if (!notRunning(error)) throw error;
-        const watch = state.watches.get(id);
-        if (watch) { state.watches.delete(id); watch.stream.close(watch.token);
-          this.emit({ watch: watch.token, event: { type: 'lost', text: '步骤会话未运行。', notRunning: true } }); }
+        for (const watch of [...state.watches.values()].filter(item => item.id === id)) {
+          state.watches.delete(watch.token);
+          watch.stream.close(watch.token);
+          this.emit({ watch: watch.token, event: { type: 'lost', text: '步骤会话未运行。', notRunning: true } });
+        }
         return { running: false, awaiting: false };
       }
     }
     if (action === 'watch') {
       const token = input.watch as string;
-      const previous = state.watches.get(id);
-      if (previous?.token === token) return;
+      const known = state.watches.get(token);
+      if (known?.id === id) return;
       // Events and unwatch are routed by token alone.
-      for (const watch of state.watches.values()) {
-        if (watch.token === token) throw new Error('事件流标识已被另一会话使用。');
-      }
+      if (known) throw new Error('事件流标识已被另一会话使用。');
       if (state.terminals.has(token)) throw new Error('事件流标识已被终端使用。');
-      if (!previous && state.watches.size >= maxWatches) throw new Error(`同时订阅的会话已达上限（${maxWatches} 个）。`);
-      // The replaced watch is closed first: the new one waits for that close (kit/browser 的 page-stream.ts).
-      previous?.stream.close(previous.token);
+      if (state.watches.size >= maxWatches) throw new Error(`同时订阅的会话已达上限（${maxWatches} 个）。`);
       // The same token watching again after its watch was lost catches up from where it stood.
       const cursor = input.resume === true ? state.cursors.get(token) : undefined;
       state.cursors.delete(token);
@@ -369,17 +370,17 @@ export class Workstation {
       const stream = this.stream(state);
       const watch: Watch = { token, id, stream, ready: false, dialogs: from?.dialogs ?? new Map(),
         ...(from && { epoch: from.epoch, seq: from.seq }) };
-      state.watches.set(id, watch);
+      state.watches.set(token, watch);
       void stream.open('watch', token, { session: id, ...(from && { epoch: from.epoch, since: from.seq }) }, this.watchListener(state, watch))
         .catch(error => {
           if (notRunning(error)) {
             if (this.isCurrent(state, watch)) {
-              state.watches.delete(id);
+              state.watches.delete(token);
               this.emit({ watch: token, event: { type: 'lost', text: '步骤会话未运行。', notRunning: true } });
             }
             return;
           }
-          this.lose(state, watch, errorText(error));
+          this.lose(state, watch, errorText(error), denied(error));
         });
       return;
     }
@@ -645,12 +646,12 @@ export class Workstation {
   }
 
   /** The watch ended without the page asking: its view gets `lost` and may watch again. */
-  private lose(state: Active, watch: Watch, text: string) {
+  private lose(state: Active, watch: Watch, text: string, refused = false) {
     if (!this.isCurrent(state, watch)) return;
     watch.ready = false;
-    state.watches.delete(watch.id);
+    state.watches.delete(watch.token);
     this.keepCursor(state, watch);
-    this.emit({ watch: watch.token, event: { type: 'lost', text } });
+    this.emit({ watch: watch.token, event: { type: 'lost', text, ...(refused && { refused: true as const }) } });
   }
 
   /** An open input request to its view, marked when an answer to it was sent already (its outcome unknown). */
@@ -705,7 +706,7 @@ export class Workstation {
   private async openTerminal(state: Active, session: Session | undefined, input: Record<string, unknown>): Promise<void | 'gone'> {
     const { terminal, cols, rows, attach } = input as { terminal: string; cols: number; rows: number; path?: string;
       attach?: { terminal: string; since: number } };
-    if (state.terminals.has(terminal) || [...state.watches.values()].some(watch => watch.token === terminal)) {
+    if (state.terminals.has(terminal) || state.watches.has(terminal)) {
       throw new Error('终端标识无效或已被使用。');
     }
     const stream = this.stream(state);

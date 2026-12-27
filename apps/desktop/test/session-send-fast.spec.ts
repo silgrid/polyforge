@@ -298,3 +298,52 @@ test('a message whose turn ended while another tab was shown is not taken as sen
   await expect(sent.getByRole('alert')).toContainText('发送结果未知');
   await expect(sent.getByRole('button', { name: '改后重发', exact: true })).toBeVisible();
 });
+
+/** A Pi `/compact` runs, a steer sent meanwhile waits behind it. The history has no row of `/compact`, as Pi's, and is read slower than the status. */
+async function queueBehindCompaction(page: Page, request: APIRequestContext) {
+  await page.route(/\/api\/sessions\/seed-pi\?/, async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const { messages, entryIds } = body.context as { messages: { content: { text?: string }[] }[]; entryIds: string[] };
+    const kept = messages.flatMap((message, n) => message.content[0]?.text?.startsWith('/compact') ? [] : [n]);
+    await new Promise(done => setTimeout(done, 600));
+    return route.fulfill({ response, json: { ...body,
+      context: { ...body.context, messages: kept.map(n => messages[n]), entryIds: kept.map(n => entryIds[n]) } } });
+  });
+  expect((await request.post('/__fixture/reset', { data: { lagEcho: true } })).ok()).toBe(true);
+  await composer(page).fill('/compact ');
+  await sendButton(page).click();
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await composer(page).fill('压缩后再看');
+  await page.getByRole('button', { name: '引导', exact: true }).click();
+  await expect(page.getByRole('region', { name: '待发送', exact: true }).getByRole('listitem').filter({ hasText: '压缩后再看' })).toHaveAttribute('data-state', 'held');
+}
+
+test('a message queued behind a compaction and then refused stays, with the reason', async ({ page, request }) => {
+  await openPi(page);
+  await page.route(/\/api\/agent\/seed-pi$/, route => {
+    const body = isPrompt(route) ? route.request().postDataJSON() : undefined;
+    return body?.message === '压缩后再看' && !body.streamingBehavior
+      ? route.fulfill({ status: 409, json: { error: '工作空间已删除。', accepted: false } }) : route.fallback();
+  });
+  await queueBehindCompaction(page, request);
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
+  await expect(message(page, '压缩后再看').getByRole('alert')).toHaveText(/未送达：.*工作空间已删除。/);
+  await expect(message(page, '压缩后再看')).toHaveCount(1);
+});
+
+test('a message queued behind a compaction goes within 2 s of its end, once', async ({ page, request }) => {
+  await openPi(page);
+  let sends = 0;
+  page.on('request', sent => {
+    if (sent.method() !== 'POST' || !sent.url().endsWith('/api/agent/seed-pi')) return;
+    const body = sent.postDataJSON() as { message?: string; streamingBehavior?: string };
+    if (body.message === '压缩后再看' && !body.streamingBehavior) sends++;
+  });
+  await queueBehindCompaction(page, request);
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
+  await expect.poll(() => sends, { timeout: 2_000 }).toBe(1);
+  await expect(message(page, '压缩后再看')).toHaveCount(1);
+  await page.waitForTimeout(3_000);
+  expect(sends).toBe(1);
+});
