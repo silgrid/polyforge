@@ -4,7 +4,7 @@
 
 .desktop-icon { width: 18px; height: 18px; flex: none; }
 
-/* Buttons: regular 30px/13px, small 28px/12px, radius 5. */
+/* Buttons: regular 30px/13px, small 28px/12px, radius 8. */
 .desktop-button {
   display: inline-flex;
   flex: none;
@@ -166,7 +166,7 @@
    Not the dialog itself: Electron then frees the whole window, and the rows beside a dialog do not move it. */
 dialog:modal > header { -webkit-app-region: no-drag; }
 
-/* Fields: 12px label, 30px controls, radius 5 (desktop-surfaces.css:67-73, index.html:18). */
+/* Fields: 12px label, 30px controls, radius 8 (desktop-surfaces.css:67-73, index.html:18). */
 .desktop-field, .desktop-field > label { display: grid; gap: 4px; min-width: 0; }
 .desktop-field-label { font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .desktop-field :is(input:not([type='checkbox'], [type='radio']), textarea, select) {

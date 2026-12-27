@@ -72,7 +72,8 @@
 
 * { box-sizing: border-box; }
 @supports (corner-shape: superellipse(1.5)) { *, *::before, *::after { corner-shape: superellipse(1.5); } }
-:where(button, input, .button) { --line: var(--line-box); }
+:where(h1, h2, h3, h4, strong, b, th) { font-weight: var(--pf-ui-bold); }
+:where(button, input, select, textarea, .button) { --line: var(--line-box); }
 [hidden] { display: none !important; }
 html { height: 100%; }
 body {
@@ -151,7 +152,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 input:focus-visible { outline-offset: -1px; }
 
-/* Buttons: the client's 30px desktop button, radius 5 (renderer desktop-surfaces.css .desktop-button). */
+/* Buttons: the client's 30px desktop button, radius 8 (renderer desktop-surfaces.css .desktop-button). */
 .button,
 .host,
 .host-remove,
