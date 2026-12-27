@@ -10,5 +10,8 @@ if (env.TMPDIR && lstatSync(env.TMPDIR, { throwIfNoEntry: false })?.isSymbolicLi
   process.on('exit', () => rmSync(tmp, { recursive: true, force: true }));
 }
 
+// A step session's own Claude variables change what a test's Claude Code does.
+for (const name of Object.keys(env)) if (/^(ANTHROPIC|CLAUDE)/.test(name)) delete env[name];
+
 // A station a test starts would otherwise run the account's own Pi, Claude Code and Antigravity, signed in as it is.
 for (const name of ['PF_STATION_PI', 'PF_STATION_CLAUDE', 'PF_STATION_AGY']) env[name] ??= '/nonexistent/harness';
