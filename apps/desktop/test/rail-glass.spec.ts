@@ -60,18 +60,20 @@ async function sides(page: Page) {
 /** The sidebar is see-through, and nothing beside it: not the 5px gap, the toolbar or the page. */
 const expectGlass = (page: Page) => expect(async () => {
   const { rail, rest } = await alphas(page, await sides(page));
-  expect([rail < 200, rest]).toEqual([true, 255]);
+  expect([rail < 80, rest]).toEqual([true, 255]);
 }).toPass(slow);
 
-/**
- * The desktop behind the window for the eye to judge contrast on: a colourful wallpaper, blurred, under the colour the
- * system's sidebar material has in each scheme.
- */
-const desktop = (page: Page) => sheet(page, `
-  html { --material: rgb(246 246 248 / .66); background:
-    linear-gradient(var(--material), var(--material)), radial-gradient(90% 34% at 0% 4%, #6ea2ff, transparent),
+/** What is behind the window: a colourful wallpaper, blurred, or a large black or white window. */
+const desktops = {
+  colourful: `radial-gradient(90% 34% at 0% 4%, #6ea2ff, transparent),
     radial-gradient(50% 24% at 24% 30%, #8fd0ff, transparent), radial-gradient(60% 26% at 0% 52%, #ffb59c, transparent),
-    radial-gradient(70% 34% at 20% 74%, #d79bf0, transparent), radial-gradient(80% 34% at 0% 100%, #8f86f2, transparent), #c9cdf0 !important; }
+    radial-gradient(70% 34% at 20% 74%, #d79bf0, transparent), radial-gradient(80% 34% at 0% 100%, #8f86f2, transparent), #c9cdf0`,
+  black: '#000',
+  white: '#fff',
+};
+/** That desktop, for the eye to judge contrast on, under the colour the system's sidebar material has in each scheme. */
+const desktop = (page: Page, behind: keyof typeof desktops) => sheet(page, `
+  html { --material: rgb(246 246 248 / .66); background: linear-gradient(var(--material), var(--material)), ${desktops[behind]} !important; }
   html[data-theme='dark'] { --material: rgb(30 30 33 / .68); }`);
 
 test('a page whose app has glassRail asks once and is see-through behind its sidebar only, folded or not', async ({ page }) => {
@@ -152,7 +154,7 @@ test('until the saved state is there, and on a page without the shell, the windo
   expect(await alphas(page, { page: everything(page) })).toEqual({ page: 255 });
 });
 
-test('over a colourful desktop every text of the sidebar, and of the opaque update card in it, reads in the three themes', async ({ page }) => {
+test('over a colourful, a black and a white desktop every text of the sidebar, and of the opaque update card in it, reads in the three themes', async ({ page }) => {
   test.setTimeout(90_000);
   await macBridge(page);
   await fakeHostUpdate(page, { candidate });
@@ -160,16 +162,19 @@ test('over a colourful desktop every text of the sidebar, and of the opaque upda
   await expect(offer(page)).toBeVisible(slow);
   await page.locator('.shell-session-row').first().click();
   await expect(page.locator('.shell-session-item[data-current]')).toHaveCount(1);
-  await expectGlass(page);
-  await desktop(page);
   for (const [label, theme] of [['浅色', 'light'], ['深色', 'dark'], ['雾青', 'mist']] as const) {
     await chooseTheme(page, label);
     await expect(html(page)).toHaveAttribute('data-theme', theme);
     await expect(themeButton(page)).toHaveAccessibleName(`主题：${label}`);
     await page.mouse.move(900, 500);
-    const rail = await contrasts(page.locator('.shell-rail'));
-    expect(rail.length, 'the texts of the sidebar').toBeGreaterThan(10);
-    expect(rail.filter(({ ratio }) => ratio < 4.5), theme).toEqual([]);
+    await expectGlass(page);
+    for (const behind of ['colourful', 'black', 'white'] as const) {
+      const remove = await desktop(page, behind);
+      const rail = await contrasts(page.locator('.shell-rail'));
+      expect(rail.length, 'the texts of the sidebar').toBeGreaterThan(10);
+      expect(rail.filter(({ ratio }) => ratio < 4.5), `${theme} over ${behind}`).toEqual([]);
+      await remove();
+    }
     const card = await page.locator('.native-host-update-card').evaluate(element => {
       const { backgroundColor } = getComputedStyle(element);
       element.style.background = 'var(--surface)';
