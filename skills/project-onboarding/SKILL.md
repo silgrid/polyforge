@@ -77,7 +77,8 @@ fast_gate=pnpm run build
 - `diagnostics` 要能解释。`no analyzer`：写了 `stack=none` 时是正常的；没写，就是根目录有两种清单（要写 `stack=`），或一种都没有（每张票都跑全部）。
 - 每次都是全部检查、又写着 `carries:` 的：引擎把 `e2e/`（Rust 是 `tests/`）下的文件都当成了测试套件，又不知道各自管什么。
   加一行 `suite_glob=none`，再用 `scoped_command=` 写明改了哪些路径跑哪条。
-  同一条命令还要有一行 `full_command=`，没有就补上：不然集成时不跑，改到没列的路径时就哪里都不跑。
+  再看一眼全量计划：没有跑到这条命令的（npm 项目都是这样），同一条命令补一行 `full_command=`，不然集成时不跑。
+  Rust、Python 默认的 `cargo test`、`pytest` 已经包括它，不要补：补了，默认的全量测试反而没了。
 - 把 `commands` 里的每一条在它的 `cwd` 照 `argv` 原样跑一次，记下结果和用时。
 - 缺工具：把安装命令告诉用户，不自己装；装好再接着跑。
 - 项目现在就有失败的检查：不写进去，也不顺手修，告诉用户。
