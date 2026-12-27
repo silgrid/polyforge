@@ -133,6 +133,39 @@ test('an idle session with only a timer: listed, kept over a reload, never marke
   await expect(button).toHaveCount(0);
 });
 
+test('archiving names the timers and background work it stops, and they are gone after 恢复', async ({ page }) => {
+  const { id } = await control(page, 'session', { name: '发布检查' }) as { id: string };
+  await control(page, 'prompt', { id, text: '准备' });
+  for (const [taskId, kind] of [['agent-1', 'agent'], ['bash-1', 'bash'], ['cron-1', 'cron'], ['cron-2', 'cron']]) {
+    await control(page, 'background', { id, task: { taskId, kind, label: taskId, status: 'running' } });
+  }
+  await page.goto(`${base}/app/`);
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密钥').fill('conn-fixture-secret');
+  const told = page.waitForResponse(response => new URL(response.url()).pathname === '/api/stream');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await told;
+  // Never opened on this page: what it holds is known from the host's frames alone.
+  const more = page.locator('summary[aria-label="发布检查 会话菜单"]');
+  await sidebar(page).locator('.shell-session-item').filter({ has: more }).hover();
+  await more.click();
+  await sidebar(page).getByRole('menuitem', { name: '归档', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: '归档会话？' });
+  await expect(confirm).toContainText('归档「发布检查」会停掉：1 个子 Agent、1 个后台任务、2 个定时任务。');
+  await expect(confirm).toContainText('取消归档后再发一句话，循环的定时任务会接着跑。');
+  await confirm.getByRole('button', { name: '归档', exact: true }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(row(page, '发布检查')).toHaveCount(0);
+
+  await sidebar(page).getByRole('button', { name: '已归档 1', exact: true }).click();
+  await sidebar(page).getByRole('button', { name: '恢复会话 发布检查', exact: true }).click();
+  await row(page, '发布检查').click();
+  const pane = page.locator('.conversation-pane[data-selected="true"]');
+  await expect(pane.getByRole('textbox', { name: '消息' })).toBeVisible();
+  await expect(pane.getByText('回复：准备')).toBeVisible();
+  await expect(pane.locator('.session-background')).toHaveCount(0);
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   for (const harness of ['pi', 'claude']) test(harness === 'pi' ? '刷新页面 asks about words typed for a running sub-agent, and no more once it ended'
