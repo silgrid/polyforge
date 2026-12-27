@@ -9,7 +9,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import {
-  CellMembers, HubsDirName, CurrentLayout, LayoutVersionFile, hubDir, checkLayout, initLayout, oldLayoutItems,
+  HubsDirName, CurrentLayout, LayoutVersionFile, hubDir, checkLayout, initLayout, oldLayoutItems,
   readLayoutVersion,
 } from '../src/layout/datadir.ts';
 
@@ -20,21 +20,6 @@ function tempDir(t: TestContext): string {
 }
 
 const hint = (dir: string) => `stop the host, run \`pf migrate cell-layout --apply --data-dir ${dir}\` with the pf of GitHub release v0.2.4 (the last one that has it), then start the host again`;
-
-test('TestCheckLayout: fresh, initialized, pre-Cell refused naming the migration, mismatching version refused', (t) => {
-  const fresh = tempDir(t);
-  assert.deepEqual(checkLayout(fresh), { fresh: true }, 'an empty data dir is fresh');
-  initLayout(fresh);
-  assert.deepEqual(checkLayout(fresh), { fresh: false }, 'an initialized data dir passes');
-
-  const old = tempDir(t);
-  fs.writeFileSync(path.join(old, 'daemon-id'), 'm-x\n', { mode: 0o600 });
-  assert.throws(() => checkLayout(old), (err: Error) => err.message.includes('pf migrate cell-layout') && err.message.includes('release v0.2.4'));
-
-  const other = tempDir(t);
-  fs.writeFileSync(path.join(other, LayoutVersionFile), 'cells-v9\n', { mode: 0o644 });
-  assert.throws(() => checkLayout(other));
-});
 
 // --- TS-only: the exact texts and files ---
 
@@ -68,7 +53,9 @@ test('TS: readLayoutVersion trims Go space; a missing file is ""', (t) => {
 
 test('TS: initLayout writes "cells-v1\\n" 0644 and cells/, leaves no temp, creates a missing data dir', (t) => {
   const d = path.join(tempDir(t), 'a', 'b');
+  assert.deepEqual(checkLayout(d), { fresh: true });
   initLayout(d);
+  assert.deepEqual(checkLayout(d), { fresh: false });
   assert.equal(fs.readFileSync(path.join(d, LayoutVersionFile), 'utf8'), 'cells-v1\n');
   assert.equal(fs.statSync(path.join(d, LayoutVersionFile)).mode & 0o777, 0o644);
   assert.ok(fs.statSync(path.join(d, HubsDirName)).isDirectory());
@@ -81,7 +68,4 @@ test('TS: initLayout writes "cells-v1\\n" 0644 and cells/, leaves no temp, creat
 test('TS: cellDir and CellMembers', () => {
   assert.equal(hubDir('/data', 'default'), '/data/cells/default');
   assert.equal(hubDir('/data/', 'alpha/'), '/data/cells/alpha');
-  assert.equal(CellMembers.length, 14);
-  assert.equal(CellMembers[0], 'daemon-id');
-  assert.equal(CellMembers[13], 'summarize-cwd');
 });

@@ -136,13 +136,6 @@ test('a partial last append cannot swallow the next owner card', async t => {
   assert.deepEqual(messages.map(m => m.text), ['before', 'after']);
 });
 
-test('concurrent confirmation retries only wake a butler once', async t => {
-  const { owner, agent, events } = fixture(t);
-  const { id } = await agent.send(me, 'owner', { text: 'ready?' });
-  await Promise.all([owner.ack('owner', id, 'yes'), owner.ack('owner', id, 'yes')]);
-  assert.equal(events.filter(e => e.kind === 'msg.received' && (e.data as Message).id === `reply:${id}`).length, 1);
-});
-
 test('a failed reply remains pending; an empty body or invalid address creates no mail', async t => {
   const { owner, agent } = fixture(t);
   const { id } = await agent.send(me, 'owner', { text: 'ready?' });
@@ -200,12 +193,12 @@ test('pending owner cards support a cursor, one reply and durable acknowledgemen
   const ids = (rows: Message[]) => rows.map(m => m.id);
   assert.deepEqual(ids(await owner.inbox('owner', { since: first.id })), [second.id]);
   assert.deepEqual((await owner.inbox('owner'))[0]!.options, options);
-  await owner.ack('owner', first.id, 'yes');
+  await Promise.all([owner.ack('owner', first.id, 'yes'), owner.ack('owner', first.id, 'yes')]);
   await owner.ack('owner', first.id, 'yes');
   assert.deepEqual(ids(await start().for(user, scope).inbox('owner', { unread: true })), [second.id]);
   const replies = await agent.inbox(me);
   assert.deepEqual(replies.map(({ from, text, ref }) => ({ from, text, ref })), [{ from: 'owner', text: 'yes', ref }]);
-  assert.equal(events.filter(e => e.kind === 'msg.received' && (e.data as Message).text === 'yes').length, 1);
+  assert.deepEqual(events.filter(e => e.kind === 'msg.received' && (e.data as Message).text === 'yes').map(e => (e.data as Message).id), [`reply:${first.id}`]);
   await agent.ack(me, replies[0]!.id);
   assert.deepEqual(await agent.inbox(me, { unread: true }), []);
 });

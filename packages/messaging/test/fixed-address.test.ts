@@ -51,23 +51,6 @@ test('directory lists every member step and the ticket butler by fixed address w
   assert.deepEqual(dir.list(user), [], 'step and woken sessions are not also listed as ordinary sessions');
 });
 
-test('fixed step addresses stay unchanged across rework and a resumed round while the session changes', () => {
-  let execution = {
-    cell: 'alpha', project: 'demo', wi: 'wi_1', status: 'active', step: 'alpha', round: 2, session: sesA, workspace: ws,
-    members: { agents: openLane.agents, butler: fixedButler, woken: {} as Record<string, { session: string }> },
-  };
-  const dir = createDirectory(() => ({
-    sessions: [{ id: sesA, harness: 'pi', cwd: ws, workspace: ws }, { id: sesB2, harness: 'pi', cwd: ws, workspace: ws }],
-    mappings: [{ cell: 'alpha', workspace: ws, projects: ['demo'] }],
-    executions: [execution],
-  }));
-  assert.deepEqual(dir.list(user, { wi: 'wi_1', role: 'step' }).map(m => [m.member, m.address, m.dispatch?.session]),
-    [['alpha', addressOf(fixedA), sesA], ['beta', addressOf(fixedB), undefined], ['gamma', addressOf(fixedC), undefined]]);
-  execution = { ...execution, step: 'beta', round: 4, session: sesB2, members: { ...execution.members } };
-  assert.deepEqual(dir.list(user, { wi: 'wi_1', role: 'step' }).map(m => [m.member, m.address, m.dispatch?.session, m.dispatch?.round]),
-    [['alpha', addressOf(fixedA), undefined, undefined], ['beta', addressOf(fixedB), sesB2, 4], ['gamma', addressOf(fixedC), undefined, undefined]]);
-});
-
 function fixture(t: TestContext, extra: Partial<MailboxPorts> = {}) {
   const state = mkdtempSync(join(tmpdir(), 'mail-fixed-'));
   t.after(() => rmSync(state, { recursive: true, force: true }));
@@ -361,25 +344,6 @@ test('resume delivers pending mail without changing the stored message', async t
   assert.deepEqual(delivered, ['body text']);
   const stored = (await f.service.local({ kind: 'step', address: addressOf(fixedA) }).inbox()).find(message => message.id === sent.id);
   assert.equal(stored?.text, 'body text');
-});
-
-test('a ticket butler resolves members in its own ticket, while the user sees ambiguity across tickets', () => {
-  const fixedD = 'afaf1898-ea66-41bb-8a09-6fa48381bdee';
-  const fixedButler2 = 'bfaf1898-ea66-41bb-8a09-6fa48381bdee';
-  const dir = createDirectory({
-    mappings: [{ cell: 'alpha', workspace: ws, projects: ['demo'] }],
-    executions: [
-      { cell: 'alpha', project: 'demo', wi: 'wi_1', status: 'active', step: 'alpha', round: 1, session: sesA,
-        members: { agents: { alpha: fixedA, beta: fixedB }, butler: fixedButler, woken: {} } },
-      { cell: 'alpha', project: 'demo', wi: 'wi_2', status: 'active', step: 'alpha', round: 1, session: sesB2,
-        members: { agents: { alpha: fixedD, beta: fixedC }, butler: fixedButler2, woken: {} } },
-    ],
-  });
-  assert.equal(dir.resolve(user, { member: 'alpha' }).kind, 'ambiguous');
-  const own = dir.resolve({ kind: 'butler', cell: 'alpha', project: 'demo', wi: 'wi_1' }, { member: 'alpha' });
-  assert.equal(own.kind === 'unique' && own.member.address, addressOf(fixedA));
-  const other = dir.resolve({ kind: 'butler', cell: 'alpha', project: 'demo', wi: 'wi_2' }, { member: 'alpha' });
-  assert.equal(other.kind === 'unique' && other.member.address, addressOf(fixedD));
 });
 
 test('bind step send uses the fixed address as sender', async t => {

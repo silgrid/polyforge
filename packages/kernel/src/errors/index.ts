@@ -1,6 +1,6 @@
 // PfError carries api.Error's code, detail and extra; its message is Go's Error() ("CODE: detail", the bare detail
 // when the code is empty), httpStatus the code's numeric suffix (400–599, else 500), toAPIError() the envelope a
-// refusal travels in. ApiError (config) and AihubError (aihub) extend it under their own names. asPfError finds
+// refusal travels in. AihubError (aihub) extends it under its own name. asPfError finds
 // one down a chain of `cause` links — WrappedError's included.
 
 /**

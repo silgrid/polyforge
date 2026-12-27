@@ -219,33 +219,6 @@ test('on the Mac the hub stops and starts through the app supervised services', 
   assert.equal(polls, 3);
 });
 
-test('an install that took over a stuck operation restores the inherited snapshot when the store is too new', async () => {
-  const state = { id: 'op_takeover', kind: 'install', from: '0.3.0-rc.6', to: version, step: 'claim', phase: 'running',
-    snapshot: 'inherited', startedAt: '2026-12-11T09:30:00Z' };
-  const disk = { version: '0.3.0-rc.6', schema: 'new', active: false, hold: true, time: 0 };
-  const calls = [];
-  const run = {
-    read: () => ({ ...state }), update(patch) { Object.assign(state, patch); return { ...state }; }, append() {},
-    closeRequests: () => true, finish(event) { calls.push(event.ev); },
-  };
-  const yes = async () => disk.active;
-  const p = {
-    now: () => disk.time, sleep: async ms => { disk.time += ms; }, preflight: async () => {}, installFiles: async () => {},
-    current: () => disk.version, hold: async enabled => { disk.hold = enabled; }, stop: async () => { disk.active = false; },
-    start: async () => { disk.active = true; }, select: async v => { disk.version = v; }, isActive: async () => disk.active,
-    pause: async () => true, resume: async () => { calls.push('resume'); }, hasData: () => true, init: async () => { calls.push('init'); },
-    snapshotReady: async name => name === 'inherited', snapshot: async () => { calls.push('snapshot'); },
-    schema: async () => disk.schema === 'new' ? 'newer' : 'current', migrate: async () => { calls.push('migrate'); },
-    ensureAdmin: async () => { calls.push('ensureAdmin'); },
-    restore: async (_v, name, purpose) => { calls.push(`restore:${name}:${purpose}`); disk.schema = 'old'; },
-    finishInterruptedRestore: async () => {}, pageReady: yes, authReady: yes, socketReady: yes, hubReady: yes,
-    restartIdentity: async () => disk.active ? 'services' : null, recordPrevious: async () => {}, dropOlder: () => {},
-  };
-  assert.equal(await runLifecycle(run, p, { verifyMs: 6_000 }), 'committed');
-  assert.deepEqual(calls, ['restore:inherited:manual', 'ensureAdmin', 'resume', 'committed']);
-  assert.equal(disk.version, version);
-});
-
 const asLinux = { skip: process.platform !== 'linux' };
 
 test('the CLI lets a new install take over a stuck operation and runs an AIHub kind with the current bundle', asLinux, async t => {

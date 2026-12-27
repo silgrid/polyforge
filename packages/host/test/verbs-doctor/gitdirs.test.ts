@@ -31,22 +31,13 @@ test('TestDoctorGitDirsReportOnlyByDefault', T, async () => {
   exists(true, f.reclaim, f.retiredGit, f.retiredCap, f.fresh, f.active, f.job, f.ghost, f.activeCap, f.askpass);
 });
 
-test('TestDoctorGitDirsPruneRemovesOnlyTerminalPastRetention', T, async () => {
-  const f = await fixtureOf(t, true);
-  const { status, detail } = await retention(f, '--prune-capsules');
-  assert.equal(status, 'pass', detail);
-  assert.ok(detail.includes('pruned 2: ') && detail.includes('slimmed 1 to artifacts/ + capsule.json: ' + f.retiredCap), detail);
-  for (const p of [f.reclaim, f.retiredGit]) assert.ok(detail.includes(p), p);
-  exists(false, f.reclaim, f.retiredGit, join(f.retiredCap, 'runtime-state'));
-  assertSlimmed(f.retiredCap);
-  exists(true, f.fresh, f.active, f.job, f.ghost, f.activeCap, f.askpass);
-});
-
 test('TestDoctorGitDirsPruneNothingWhileDaemonDown', T, async () => {
   const f = await fixtureOf(t, false);
+  const live = liveCapsule(f, 'demo-3', 'wi_done', true);
   const { status, detail } = await retention(f, '--prune-capsules');
   assert.notEqual(status, 'fail');
   assert.ok(detail.includes('aihub unreachable') && detail.includes('reclaimable 0'), detail);
+  for (const p of ['.git', 'repos', 'runtime-state', 'logs', 'session', 'workflows', 'sync']) exists(true, join(live, p));
   exists(true, f.reclaim, f.retiredGit, f.retiredCap, f.fresh, f.active, f.job, f.ghost, f.activeCap, f.askpass);
 });
 
@@ -87,9 +78,10 @@ test('TestDoctorGitDirsWalksOnlyPruneCandidates', T, async () => {
   };
   const { status, detail } = await retention(f, '--prune-capsules');
   assert.equal(status, 'pass', detail);
-  assert.ok(detail.includes('pruned 2: ') && detail.includes('slimmed 1 '), detail);
+  assert.ok(detail.includes('pruned 2: ') && detail.includes('slimmed 1 to artifacts/ + capsule.json: ' + f.retiredCap), detail);
+  for (const p of [f.reclaim, f.retiredGit]) assert.ok(detail.includes(p), p);
   assert.deepEqual(walked.sort(), [f.reclaim, f.retiredGit, f.retiredCap, f.fresh].sort());
-  exists(false, f.reclaim, f.retiredGit);
+  exists(false, f.reclaim, f.retiredGit, join(f.retiredCap, 'runtime-state'));
   assertSlimmed(f.retiredCap);
   exists(true, f.fresh, f.active, f.job, f.ghost, f.activeCap, f.askpass);
 });
@@ -226,15 +218,6 @@ test('no repositories go while the daemon is down', T, async () => {
   const { detail } = await retention(f, '--prune-repos');
   assert.ok(detail.includes('no repositories to remove'), detail);
   exists(true, join(dir, 'repos', 'demo'));
-});
-
-test('TestDoctorCapsuleRetentionSlimsNothingWhileDaemonDown', T, async () => {
-  const f = await fixtureOf(t, false);
-  const dir = liveCapsule(f, 'demo-3', 'wi_done', true);
-  const { status, detail } = await retention(f, '--prune-capsules');
-  assert.notEqual(status, 'fail');
-  assert.ok(detail.includes('aihub unreachable') && detail.includes('reclaimable 0'), detail);
-  for (const p of ['.git', 'repos', 'runtime-state', 'logs', 'session', 'workflows', 'sync']) exists(true, join(dir, p));
 });
 
 test('a prune removes the index links whose capsule is gone and leaves the others and the capsules of the data directory', T, async () => {
