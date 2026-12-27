@@ -11,13 +11,24 @@ const lane = { project: 'toy', repos: [], header: { lane: 'tiny', steps: [{ id: 
   { id: 'merge', run: 'tool:merge' }] } };
 
 /** A running ticket with its butler driver on the real guard and the real decide tool. */
-async function setup(t: TestContext) {
+async function setup(t: TestContext, beforeStart?: (x: { guard: Guard; apply: (...changes: Change[]) => Promise<void> }) => Promise<void>) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const root = mkdtempSync(join(tmpdir(), 'stuck-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const turns: ButlerTurn[] = [], asked: string[] = [], errors: unknown[] = [];
-  const bus = { subscribe: () => () => {}, publish: () => ({}) } as never;
-  const guard = new Guard({ root, hub: scope.hub, bus, slots: new Slots({ job: 2, task: 1, heavy: 1 }), stepTimeoutMs: 3600_000,
+  const hostListeners = new Set<(message: unknown) => void>();
+  const bus = {
+    subscribe: (subscribed: readonly string[], _since: unknown, on: (message: unknown) => void) => {
+      if (!subscribed.includes('host')) return () => {};
+      hostListeners.add(on);
+      return () => { hostListeners.delete(on); };
+    },
+    publish: (topic: string, kind: string, data: unknown) => {
+      if (topic === 'host') for (const on of [...hostListeners]) on({ topic, kind, data, at: '', epoch: 'test', seq: 1 });
+      return {};
+    },
+  } as never;
+  const guard = new Guard({ root, hub: scope.hub, bus, slots: new Slots({ job: 2, task: 1, heavy: 1 }, bus), stepTimeoutMs: 3600_000,
     async stop() {}, pendingwrites: { async enqueue() {} }, sessionMessages: () => [1] });
   const tools = runTools({ root, hub: scope.hub, guard, mailbox: { async resume() {}, for: () => ({
     async send(_from, to, content) { asked.push(`${to}: ${content.text}`); return { id: 'q', to }; }, async inbox() { return []; }, async ack() {} }) } });
@@ -35,6 +46,7 @@ async function setup(t: TestContext) {
   const kinds = () => turns.flatMap(turn => turn.events.map(event => event.kind));
   const stuck = () => turns.flatMap(turn => turn.events).filter(event => event.kind === 'run.stuck');
   const apply = async (...changes: Change[]) => { for (const change of changes) await guard.apply(wi, change, change.kind === 'decision' ? guard.get(wi) : undefined); };
+  await beforeStart?.({ guard, apply });
   await start();
   return { guard, tools, options, turns, asked, errors, kinds, stuck, check, restart, flush, apply, butler: () => butler };
 }
@@ -115,6 +127,21 @@ test('a paused host wakes and parks nobody; the count starts over when it goes o
   assert.deepEqual([x.stuck().length, x.guard.get(wi).status], [2, 'active']);
   await x.check();
   assert.equal(x.guard.get(wi).status, 'needs_owner');
+});
+
+test('a butler that starts on a paused host is woken only when the host goes on', async t => {
+  const x = await setup(t, async ({ guard, apply }) => {
+    await apply({ kind: 'decision', action: 'next', target: 'build', why: 'go' });
+    guard.slots.pause();
+  });
+  assert.deepEqual(x.kinds(), []);
+  for (let i = 0; i < 3; i++) await x.check();
+  assert.deepEqual(x.kinds(), []);
+  x.guard.slots.resume();
+  await x.flush();
+  assert.deepEqual(x.kinds(), ['run.recovered']);
+  await x.flush();
+  assert.deepEqual(x.kinds(), ['run.recovered']);
 });
 
 test('nothing is stuck while a step runs, a woken step is live or a wake is queued', async t => {
