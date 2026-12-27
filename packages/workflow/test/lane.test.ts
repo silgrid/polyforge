@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -144,7 +144,7 @@ test("the checklist's long command outlives the call that starts it", async t =>
     `.replace(/^    /gm, ''));
     const env = { ...process.env, TMPDIR: tmp };
     const before = Date.now();
-    const started = spawnSync(shell, ['-c', start!], { env, encoding: 'utf8', timeout: 5_000 });
+    const started: SpawnSyncReturns<string> = spawnSync(shell, ['-c', start!], { env, encoding: 'utf8', timeout: 5_000 });
     const elapsed = Date.now() - before;
     assert.equal(started.error, undefined, `${shell}: the start call returned: ${started.error?.message ?? ''}`);
     assert.equal(started.status, 0, `${shell}: the start call succeeded\n${started.stderr}`);
@@ -152,7 +152,7 @@ test("the checklist's long command outlives the call that starts it", async t =>
     const early = await readFile(join(tmp, 'long.out'), 'utf8').catch(() => '');
     assert.ok(!early.includes('退出码'), `${shell}: the job is still waiting when the start call returns:\n${early}`);
     await writeFile(join(tmp, 'go'), 'go\n');
-    const waited = spawnSync(shell, ['-c', wait!], { env, encoding: 'utf8', timeout: 30_000 });
+    const waited: SpawnSyncReturns<string> = spawnSync(shell, ['-c', wait!], { env, encoding: 'utf8', timeout: 30_000 });
     assert.equal(waited.error, undefined, `${shell}: the wait call returned: ${waited.error?.message ?? ''}`);
     assert.equal(waited.status, 0, `${shell}: the wait call succeeded\n${waited.stderr}`);
     assert.ok(waited.stdout.includes(marker), `${shell}: the wait call reads what the job printed:\n${waited.stdout}`);
