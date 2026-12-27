@@ -19,31 +19,40 @@ function tempDir(t: TestContext): string {
   return d;
 }
 
-test('TestWriteReplacesAndSetsPerm: replaces the file, sets the mode, leaves no temp', (t) => {
+/** writeAsync is the same sequence on fs/promises: both run the same cases. */
+type Put = typeof writeHooked | typeof writeAsync;
+
+async function replaces(t: TestContext, put: Put): Promise<void> {
   const p = path.join(tempDir(t), 'sub', 'f.json');
   for (const body of ['one', 'two']) {
-    write(p, Buffer.from(body), 0o600);
+    await put(p, Buffer.from(body), 0o600);
     assert.equal(fs.readFileSync(p, 'utf8'), body);
   }
   assert.equal(fs.statSync(p).mode & 0o777, 0o600);
   assert.deepEqual(fs.readdirSync(path.dirname(p)), ['f.json'], 'leftover temp files');
-});
+}
+test('TestWriteReplacesAndSetsPerm: replaces the file, sets the mode, leaves no temp', (t) => replaces(t, write));
+test('TestWriteReplacesAndSetsPerm (writeAsync): replaces the file, sets the mode, leaves no temp', (t) => replaces(t, writeAsync));
 
-test('TestWriteReadonlyPerm: a read-only file is replaced', (t) => {
+async function replacesReadonly(t: TestContext, put: Put): Promise<void> {
   const p = path.join(tempDir(t), 'ro');
-  write(p, Buffer.from('x'), 0o444);
-  write(p, Buffer.from('y'), 0o444);
+  await put(p, Buffer.from('x'), 0o444);
+  await put(p, Buffer.from('y'), 0o444);
   assert.equal(fs.readFileSync(p, 'utf8'), 'y');
-});
+}
+test('TestWriteReadonlyPerm: a read-only file is replaced', (t) => replacesReadonly(t, write));
+test('TestWriteReadonlyPerm (writeAsync): a read-only file is replaced', (t) => replacesReadonly(t, writeAsync));
 
-test('TestWriteFailureLeavesNoTemp: a failed rename removes the temp', (t) => {
+async function failedRename(t: TestContext, put: Put): Promise<void> {
   const dir = tempDir(t);
   const p = path.join(dir, 'target');
   fs.mkdirSync(p, { mode: 0o755 });
   fs.writeFileSync(path.join(p, 'keep'), '');
-  assert.throws(() => write(p, Buffer.from('x'), 0o644));
+  await assert.rejects(async () => put(p, Buffer.from('x'), 0o644));
   assert.equal(fs.readdirSync(dir).length, 1, 'leftover temp files');
-});
+}
+test('TestWriteFailureLeavesNoTemp: a failed rename removes the temp', (t) => failedRename(t, write));
+test('TestWriteFailureLeavesNoTemp (writeAsync): a failed rename removes the temp', (t) => failedRename(t, writeAsync));
 
 test('TestWriteConcurrentNoCollision: 64 concurrent writers (8 worker threads × 8), no torn content, no leftover', async (t) => {
   const p = path.join(tempDir(t), 'state.json');
@@ -81,34 +90,6 @@ test('TestWriteConcurrentNoCollision: 64 concurrent writers (8 worker threads ×
   assert.deepEqual(fs.readdirSync(path.dirname(p)), ['state.json'], 'leftover temp files');
 });
 
-// --- writeAsync: Go's cases again, on the async sequence ---
-
-test('TestWriteReplacesAndSetsPerm (writeAsync): replaces the file, sets the mode, leaves no temp', async (t) => {
-  const p = path.join(tempDir(t), 'sub', 'f.json');
-  for (const body of ['one', 'two']) {
-    await writeAsync(p, Buffer.from(body), 0o600);
-    assert.equal(fs.readFileSync(p, 'utf8'), body);
-  }
-  assert.equal(fs.statSync(p).mode & 0o777, 0o600);
-  assert.deepEqual(fs.readdirSync(path.dirname(p)), ['f.json'], 'leftover temp files');
-});
-
-test('TestWriteReadonlyPerm (writeAsync): a read-only file is replaced', async (t) => {
-  const p = path.join(tempDir(t), 'ro');
-  await writeAsync(p, Buffer.from('x'), 0o444);
-  await writeAsync(p, Buffer.from('y'), 0o444);
-  assert.equal(fs.readFileSync(p, 'utf8'), 'y');
-});
-
-test('TestWriteFailureLeavesNoTemp (writeAsync): a failed rename removes the temp', async (t) => {
-  const dir = tempDir(t);
-  const p = path.join(dir, 'target');
-  fs.mkdirSync(p, { mode: 0o755 });
-  fs.writeFileSync(path.join(p, 'keep'), '');
-  await assert.rejects(writeAsync(p, Buffer.from('x'), 0o644));
-  assert.equal(fs.readdirSync(dir).length, 1, 'leftover temp files');
-});
-
 test('TestWriteConcurrentNoCollision (writeAsync): 64 concurrent writers, no torn content, no leftover', async (t) => {
   const p = path.join(tempDir(t), 'state.json');
   const errs: string[] = [];
@@ -120,47 +101,14 @@ test('TestWriteConcurrentNoCollision (writeAsync): 64 concurrent writers, no tor
   assert.deepEqual(fs.readdirSync(path.dirname(p)), ['state.json'], 'leftover temp files');
 });
 
-test('TS (writeAsync): the same .<base>.<decimal uint32>.tmp temp and hooks; Go\'s rename and mkdir error words', async (t) => {
-  const dir = tempDir(t);
-  const p = path.join(dir, 'state.json');
-  fs.writeFileSync(p, 'old');
-  const seen: string[] = [];
-  await writeAsync(p, Buffer.from('new'), 0o640, async () => {
-    const names = fs.readdirSync(dir).sort();
-    assert.equal(names.length, 2);
-    const tmp = names.find((n) => n !== 'state.json')!;
-    assert.match(tmp, /^\.state\.json\.(\d+)\.tmp$/);
-    assert.ok(Number(/\d+/.exec(tmp)![0]) <= 0xffffffff);
-    assert.equal(fs.readFileSync(path.join(dir, tmp), 'utf8'), 'new');
-    assert.equal(fs.statSync(path.join(dir, tmp)).mode & 0o777, 0o640);
-    assert.equal(fs.readFileSync(p, 'utf8'), 'old');
-    seen.push('before');
-  }, () => {
-    assert.equal(fs.readFileSync(p, 'utf8'), 'new');
-    seen.push('after');
-  });
-  assert.deepEqual(seen, ['before', 'after']);
-  assert.deepEqual(fs.readdirSync(dir), ['state.json']);
-  const target = path.join(dir, 'target');
-  fs.mkdirSync(path.join(target, 'sub'), { recursive: true });
-  await assert.rejects(writeAsync(target, Buffer.from('x'), 0o644), (err: Error) => {
-    assert.match(err.message, new RegExp(`^rename ${dir}/\\.target\\.\\d+\\.tmp ${target}: file exists$`));
-    return !(err instanceof ErrDirSync);
-  });
-  fs.writeFileSync(path.join(dir, 'file'), 'x');
-  await assert.rejects(writeAsync(path.join(dir, 'file', 'a', 'b'), Buffer.from('x'), 0o644), {
-    message: `mkdir ${dir}/file: not a directory`,
-  });
-});
-
 // --- TS-only: the parts Go's tests leave to the callers ---
 
-test('TS: the temp is .<base>.<decimal uint32>.tmp beside the target, hooks run around the rename', (t) => {
+async function hooked(t: TestContext, put: Put): Promise<void> {
   const dir = tempDir(t);
   const p = path.join(dir, 'state.json');
   fs.writeFileSync(p, 'old');
   const seen: string[] = [];
-  writeHooked(p, Buffer.from('new'), 0o640, () => {
+  await put(p, Buffer.from('new'), 0o640, () => {
     const names = fs.readdirSync(dir).sort();
     assert.equal(names.length, 2);
     const tmp = names.find((n) => n !== 'state.json')!;
@@ -176,20 +124,26 @@ test('TS: the temp is .<base>.<decimal uint32>.tmp beside the target, hooks run 
     seen.push('after');
   });
   assert.deepEqual(seen, ['before', 'after']);
-});
+}
+test('TS: the temp is .<base>.<decimal uint32>.tmp beside the target, hooks run around the rename', (t) => hooked(t, writeHooked));
 
-test('TS: a rename over a directory is Go\'s "rename <tmp> <path>: file exists"; MkdirAll\'s error names the file in the way', (t) => {
+async function errorWords(t: TestContext, put: Put): Promise<void> {
   const dir = tempDir(t);
   const p = path.join(dir, 'target');
   fs.mkdirSync(path.join(p, 'sub'), { recursive: true });
-  assert.throws(() => write(p, Buffer.from('x'), 0o644), (err: Error) => {
+  await assert.rejects(async () => put(p, Buffer.from('x'), 0o644), (err: Error) => {
     assert.match(err.message, new RegExp(`^rename ${dir}/\\.target\\.\\d+\\.tmp ${p}: file exists$`));
     return !(err instanceof ErrDirSync);
   });
   fs.writeFileSync(path.join(dir, 'file'), 'x');
-  assert.throws(() => write(path.join(dir, 'file', 'a', 'b'), Buffer.from('x'), 0o644), {
+  await assert.rejects(async () => put(path.join(dir, 'file', 'a', 'b'), Buffer.from('x'), 0o644), {
     message: `mkdir ${dir}/file: not a directory`,
   });
+}
+test('TS: a rename over a directory is Go\'s "rename <tmp> <path>: file exists"; MkdirAll\'s error names the file in the way', (t) => errorWords(t, write));
+test('TS (writeAsync): the same .<base>.<decimal uint32>.tmp temp and hooks; Go\'s rename and mkdir error words', async (t) => {
+  await hooked(t, writeAsync);
+  await errorWords(t, writeAsync);
 });
 
 test('TS: writeFileAtomic keeps its callers\' options — 0600 by default, `mode` exact, `tempName`, a throwing `beforeRename` removes the temp', (t) => {

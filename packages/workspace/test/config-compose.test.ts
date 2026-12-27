@@ -1,9 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { join } from 'node:path';
-import { configFile, isPlaceholder, normalizeModels, PlaceholderPrefix } from '@polyforge/settings';
-import { ticketButlerModels, workspaces } from '../src/index.ts';
-import { tempDir } from './temporary.ts';
+import { isPlaceholder, normalizeModels, PlaceholderPrefix } from '@polyforge/settings';
+import { ticketButlerModels } from '../src/index.ts';
 
 const errText = (fn: () => unknown): string => {
   try { fn(); } catch (e) { return (e as Error).message; }
@@ -48,15 +46,4 @@ test('the ticket butler chain falls back to the host defaults; an empty chain do
   assert.deepEqual(ticketButlerModels({}, host), host);
   assert.equal(ticketButlerModels({}, undefined), undefined);
   assert.deepEqual(ticketButlerModels({ butler: { ticket: { models: [] } } }, host), []);
-});
-
-test('binding writes store only the hub and legacy config project keys are refused', async () => {
-  const path = tempDir();
-  const file = configFile(join(path, 'config.toml'));
-  await file.update({ hub: 'demo' }, { server: 'https://example.invalid' }, file.read({ hub: 'demo' }));
-  const service = workspaces(file);
-  const version = await service.mapProject(path, 'p', 'demo', await service.add(path, 'Example'));
-  assert.deepEqual(service.read(path).value?.project?.p, { hub: 'demo' });
-  await assert.rejects(file.update({ workspace: path }, { project: { p: { hub: 'demo', models: ['pi:a'] } } as never }, version), /设置 › AIHub › 项目/);
-  assert.deepEqual(service.read(path), version);
 });

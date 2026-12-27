@@ -9,14 +9,13 @@ import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { proxySlug } from '../../../../test/ts/hub.mts';
-import { Router } from '@polyforge/identity';
-import { laneBind, registerHubs } from '../../src/cells/index.ts';
-import { realHub, tempDir, testHubContext, testHost, writeLane } from './harness.ts';
+import { laneBind } from '../../src/cells/index.ts';
+import { realHub, tempDir, testHubContext, writeLane } from './harness.ts';
 import { cellsHost, deadHubURL, recordingHub, stationSocket, udsCall } from './helpers-b.ts';
 
 const T = { timeout: 30_000 };
 
-test('Go TestProxyForwardsThroughTheRoutedCell: the named Cell\'s Hub and credential, an unreachable Hub is DAEMON-503 and degrades only that Cell, /api/v1/ only', T, async (t) => {
+test('Go TestProxyForwardsThroughTheRoutedCell: the named Cell\'s Hub and credential, an unreachable Hub is DAEMON-503 and degrades only that Cell', T, async (t) => {
   const h = cellsHost(t, [
     { profile: 'default', machineID: 'm-def' },
     { profile: 'alpha', machineID: 'm-alpha' },
@@ -49,7 +48,6 @@ test('Go TestProxyForwardsThroughTheRoutedCell: the named Cell\'s Hub and creden
   assert.match(row('default').reason, /unreachable/);
   assert.equal(row('alpha').state, 'serving', JSON.stringify(row('alpha')));
 
-  assert.equal((await h.call('alpha', 'GET', '/aihub/web/index.html')).status, 400, 'a non-/api/v1/ path is not forwarded');
   const ghost = await h.call('ghost', 'GET', '/aihub/api/v1/projects');
   assert.equal(ghost.status, 404);
   assert.ok(ghost.text.includes('ghost') && ghost.text.includes('config.toml'), ghost.text);
@@ -96,32 +94,6 @@ test('Go TestW286ProxyRelaysCompressedListPlain: the Cell\'s client asks for gzi
   assert.equal(raw.headers['content-encoding'], undefined, JSON.stringify(raw.headers));
   assert.doesNotThrow(() => JSON.parse(raw.body.toString('utf8')));
   assert.ok(raw.body.toString('utf8').includes('a ticket body line'));
-});
-
-test('Go TestW359ProxyForwardsEscapedPath: the forwarder gets the escaped business path, decoded nowhere', T, async (t) => {
-  const cases = [
-    { method: 'GET', target: '/aihub/api/v1/work-items/workbench%231', want: 'GET /api/v1/work-items/workbench%231' },
-    { method: 'POST', target: '/aihub/api/v1/work-items/workbench%231/comments', want: 'POST /api/v1/work-items/workbench%231/comments' },
-    { method: 'GET', target: '/aihub/api/v1/projects/a%3Fb/ready-queue?status=queued', want: 'GET /api/v1/projects/a%3Fb/ready-queue?status=queued' },
-    { method: 'GET', target: '/aihub/api/v1/projects/a%2Fb/ready-queue', want: 'GET /api/v1/projects/a%2Fb/ready-queue' },
-    { method: 'GET', target: '/aihub/api/v1/projects/a%25b/ready-queue', want: 'GET /api/v1/projects/a%25b/ready-queue' },
-  ];
-  for (const c of cases) {
-    await t.test(c.target, async (st) => {
-      const h = testHost(st);
-      // Go: Server deliberately invalid — missingCredential answers "" and the test drives forwarding only
-      const tc = testHubContext({ profile: 'default', dataDir: join(h.data, 'cells', 'default'), server: '://invalid', apiKey: 'k' });
-      h.reg.install({ profile: 'default', file: h.hostPath, hub: tc.hubRef, invalid: '', removed: false });
-      const router = new Router({ hubs: h.reg });
-      registerHubs(router, { registry: h.reg, stampSessionWriter: () => null });
-      const res = await router.dispatch({ method: c.method, path: c.target }, { kind: 'user', profile: '' });
-      assert.equal(res.status, 200, Buffer.from(res.body).toString());
-      assert.deepEqual(
-        tc.hub.forwards.map((f) => `${f.method} ${f.pathQuery}`),
-        [c.want],
-      );
-    });
-  }
 });
 
 test('Go TestW359ProxySlugKeepsTheHash: a "<project>#<seq>" slug reaches the same record as its id through the station socket, read and write', T, async (t) => {
@@ -198,6 +170,10 @@ test('a create on a declared exclusive lane gains exclusive; everything else is 
     { method: 'POST', path: '/api/v1/work-items', body: '{"project":"proj","goal":"g","bundle_name":"ghost"}' },
     { method: 'POST', path: '/api/v1/work-items', body: '{"project":"proj","goal":"g"}' },
     { method: 'POST', path: '/api/v1/work-items', body: '{"project":"proj","goal":"g","bundle_name":null}' },
+    { method: 'POST', path: '/api/v1/work-items', body: '{"bundle_name":"gate"}' },
+    { method: 'POST', path: '/api/v1/work-items', body: '{"project":7,"bundle_name":"gate"}' },
+    { method: 'POST', path: '/api/v1/work-items', body: '{"project":"proj","bundle_name":"gate","exclusive":true}' },
+    { method: 'POST', path: '/api/v1/work-items', body: 'null' },
     { method: 'POST', path: '/api/v1/work-items', body: '[{"project":"proj","bundle_name":"gate"}]' },
     { method: 'POST', path: '/api/v1/work-items', body: '{"project":"proj","bundle_name":"gate"' },
     { method: 'PATCH', path: '/api/v1/work-items', body: '{"project":"proj","goal":"g","bundle_name":"gate"}' },

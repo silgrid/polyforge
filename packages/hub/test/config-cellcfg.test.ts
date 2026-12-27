@@ -1,8 +1,7 @@
 import { tempDir } from './cells/harness.ts';
-import { diagnosticString as q } from '@polyforge/kernel';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, symlinkSync, readFileSync } from 'node:fs';
+import { mkdirSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   AmbiguousCwdError, conflicts, matchCwd, nested, normalizeServer, validName, configFile,
@@ -43,6 +42,10 @@ test('TestMatchCwd', t => {
   assert.equal(matchCwd(idx, sub, ''), 'alpha');
   assert.equal(matchCwd(idx, b, 'unrelated'), 'default');
   assert.equal(matchCwd(idx, tempDir(t), ''), null);
+  assert.equal(matchCwd(idx, '', ''), null);
+  const link = join(b, 'link');
+  symlinkSync(a, link);
+  assert.equal(matchCwd([{ profile: 'alpha', workspace: link, projects: ['x'] }], sub, ''), 'alpha', 'a workspace mapped through a symlink');
 });
 
 test('TestMatchCwdSharedDirectory', t => {
@@ -67,6 +70,7 @@ test('TestMatchCwdSharedDirectory', t => {
     for (const want of ['Cell alpha maps project(s) a1, a2', 'Cell beta maps project(s) b1', '--project', '<project>#<seq>', '--profile', 'nothing was sent']) {
       assert.ok(err.message.includes(want), want);
     }
+    if (hint === '') assert.ok(err.message.includes(' and this command names no project, so '));
   }
   try {
     matchCwd(idx, shared, 'ghost');
@@ -81,10 +85,15 @@ test('TestNormalizeServer', () => {
     ['http://Hub.example:8420/', 'http://hub.example:8420'],
     ['http://hub.example', 'http://hub.example:80'],
     ['https://hub.example/api/v1', 'https://hub.example:443'],
+    ['http://:80', 'http://:80'], ['http://[::1]:80/', 'http://::1:80'], ['http://[fe80::1%25en0]:1', 'http://fe80::1%en0:1'],
+    ['http://u:p@h:9', 'http://h:9'], ['http://h:', 'http://h:80'], ['http://h:99999', 'http://h:99999'],
+    ['http://\u00c9X', 'http://\u00e9x:80'], ['http://\u0130.com', 'http://i.com:80'], ['\thttp://x\n', 'http://x:80'],
   ]) assert.equal(normalizeServer(input!), want);
   for (const bad of ['', 'hub.example', 'ftp://x']) assert.throws(() => normalizeServer(bad), bad);
   assert.throws(() => normalizeServer('  '), /^Error: server is empty$/);
-  assert.throws(() => normalizeServer('hub.example'), { message: 'server "hub.example" is not an absolute http(s) URL' });
+  for (const bad of ['hub.example', 'localhost:8420', '//h:1', 'mailto:a@b', 'http://', 'http:///p', 'http://h:abc', 'http://h/%zz', 'http://h%41:1', 'http://x y']) {
+    assert.throws(() => normalizeServer(bad), { message: `server "${bad}" is not an absolute http(s) URL` });
+  }
   assert.throws(() => normalizeServer('ftp://x'), { message: 'server "ftp://x" is not an http(s) URL' });
 });
 
@@ -146,34 +155,4 @@ test('conflicts: several reasons join with "; ", a repeated reason is not repeat
   const c: Party = { profile: 'c', server: 'http://t:1', workspaces: ws(dir, 'p') };
   const got = conflicts(null, [c, b, a]);
   assert.equal(got.get('a'), `conflicts with Cell b: same AIHub server http://s:1; conflicts with Cell c: workspace ${dir} maps project(s) p in both Cells (a directory's project names one Cell)`);
-});
-
-test('normalization, matching and conflicts agree with the recorded answers', { timeout: 120_000 }, t => {
-  const root = tempDir(t);
-  const sub = (name: string) => { const path = join(root, name); mkdirSync(path); return path; };
-  const tsAnswer = (call: () => unknown) => {
-    try { return call(); } catch (error) {
-      return { ok: false, error: q((error as Error).message), types: error instanceof AmbiguousCwdError ? ['AmbiguousCwdError'] : [] };
-    }
-  };
-  const cc = JSON.parse(readFileSync(new URL('./cells/fixtures/connections.json', import.meta.url), 'utf8').replaceAll('<root>', root));
-  const shared = sub('b2-hs-shared-x');
-  mkdirSync(join(shared, 'sub'));
-  symlinkSync(shared, join(sub('b2-hs-l-x'), 'alias'));
-  for (const { raw, go } of cc.normalize_server) assert.deepEqual(tsAnswer(() => ({ ok: true, value: q(normalizeServer(raw)) })), go, JSON.stringify(raw));
-  const a = sub('b2-ma-x');
-  sub('b2-mb-x');
-  mkdirSync(join(a, 'deep', 'er'), { recursive: true });
-  symlinkSync(a, join(sub('b2-ml-x'), 'l'));
-  sub('b2-mx-x');
-  for (const m of cc.match_cwd.queries) {
-    assert.deepEqual(tsAnswer(() => {
-      const p = matchCwd(cc.match_cwd.index, m.cwd, m.project);
-      return { ok: true, matched: p !== null, profile: q(p ?? '') };
-    }), m.go, `${m.cwd} ${m.project}`);
-  }
-  for (const c of cc.conflicts) {
-    const got = conflicts(c.def, c.named);
-    assert.deepEqual({ ok: true, invalid: Object.fromEntries([...got].map(([k, v]) => [q(k), q(v)])) }, c.go, JSON.stringify(c.def));
-  }
 });

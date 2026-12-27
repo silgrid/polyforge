@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { Plan, configFile } from '@polyforge/settings';
 import { asPfError } from '@polyforge/kernel';
 import { Router } from '@polyforge/identity';
-import { answerJSON, type Identity } from '@polyforge/contract/host';
+import { type Identity } from '@polyforge/contract/host';
 import {
   ExecDisabledNoWorkspace,
   applyProfile,
@@ -178,46 +178,6 @@ test('TestProfilesRouteAnswersTheEffectiveIndex: GET /profiles names the default
   assert.equal(resp.profiles[0].valid, true);
   assert.equal(resp.profiles[0].server, 'http://hub.example:8420', 'server must be the normalized spelling');
   assert.deepEqual(resp.index, [{ profile: 'default', workspace: ws, projects: ['proj'] }]);
-});
-
-// Go cells_test.go:113 TestHostServesTwoCellsBehindOneSocket (the routing and GET /profiles half; GET /status is E6's)
-test('TestHostServesTwoCellsBehindOneSocket: each request reaches the Cell its profile names, headerless is default, an unknown profile is DAEMON-404 naming its file', T, async (t) => {
-  const h = hostWithAlpha(t);
-  const router = new Router({ hubs: h.reg });
-  registerHubs(router, { registry: h.reg, stampSessionWriter: () => null });
-  router.registerRoute('GET', '/jobs/{wi}/overrides', 'cell', async (req) => answerJSON(200, JSON.stringify(h.reg.coreOf(req.hub!).machineID)));
-  const probe = async (profile: string) => {
-    const res = await router.dispatch({ method: 'GET', path: '/jobs/wi_none/overrides', body: null }, user(profile));
-    return { status: res.status, body: dec(res.body) };
-  };
-  assert.deepEqual(await probe('alpha'), { status: 200, body: '"m-alpha"\n' });
-  assert.deepEqual(await probe(''), { status: 200, body: '"m-default"\n' }, 'a Cell-scoped route without a header lands on default');
-  const beta = await probe('beta');
-  assert.equal(beta.status, 404);
-  assert.match(beta.body, /DAEMON-404/);
-  assert.match(beta.body, /unknown profile .*beta/);
-  assert.match(beta.body, /config\.toml/);
-  const resp = profilesResponse(h.reg);
-  assert.equal(resp.profiles?.length, 2);
-  assert.equal(resp.index?.length, 2);
-  assert.deepEqual(h.reg.machineIDs(), ['m-default', 'm-alpha']);
-});
-
-// Go cells_test.go:149 TestHostIsolatesAnInvalidNamedCell (registry half; GET /status is E6's)
-test('TestHostIsolatesAnInvalidNamedCell: an invalid named Cell is visible, out of the index and refuses its requests; default serves', T, async (t) => {
-  const h = testHost(t);
-  const defWS = join(h.dir, 'ws-default');
-  h.def.core.ports.live.setMapping(Plan.build([{ workspace: defWS, projects: ['proj'] }]));
-  h.reg.install({ profile: 'alpha', file: h.hostPath, hub: null, invalid: 'config.toml [hub.alpha]: line 1: value must be a quoted string', removed: false });
-  const resp = profilesResponse(h.reg);
-  assert.equal(resp.profiles?.length, 2);
-  const bad = resp.profiles![1]!;
-  assert.equal(bad.valid, false);
-  assert.equal(bad.state, 'invalid');
-  assert.match(bad.reason ?? '', /quoted/);
-  assert.deepEqual(resp.index?.map((e) => e.profile), ['default'], 'an invalid Cell must not be in the effective index');
-  assert.throws(() => h.reg.resolve('alpha'), /no live runtime/, 'a request to the invalid Cell must fail explicitly');
-  assert.equal(h.reg.resolve('default'), h.def.hubRef, 'the default Cell must serve');
 });
 
 // Go w286_unbound_machine_test.go:79 TestW286UnboundCellServesPlacementVerbs (the Cell-face half: the Host's

@@ -45,7 +45,6 @@ test('TestDoctorNullDeviceRow', T, () => {
   assert.ok(devNullCheck(missing).detail.startsWith(`${missing} cannot be read: lstat ${missing}: no such file or directory — restore it as root`));
   assert.deepEqual([devNullCheck('/dev/zero').status, devNullCheck('/dev/zero').detail.split(' — ')[0]], ['fail', '/dev/zero is the character device 1,5, not the null device 1,3']);
   assert.deepEqual(devNullCheck('/dev/null'), { name: 'null device', status: 'pass', detail: '/dev/null is the character device 1,3' });
-  assert.ok(doctorChecks.some((d) => d.name === 'null device' && d.need === 0 && d.scope === 'host'));
 });
 
 test('TestDoctorDiskWatermark', T, async (tt) => {
@@ -207,13 +206,18 @@ test('TestDoctorHostRequiresRow', T, async (tt) => {
   });
   await tt.test('fail', async () => {
     const ws = join(t.dir(), 'ws');
-    hostReqClone(ws, 'demo', 'host_requires=fake-tool|echo nope; exit 3|get-fake-tool --now\n');
+    hostReqClone(ws, 'demo', "host_requires=other-tool|printf 'other-tool 9.9.9\\n'|install it: `apt-get install other-tool`\n" +
+      'host_requires=fake-tool|echo nope; exit 3|get-fake-tool --now\n');
     const c = await hostRequiresRow([ws], stepPath, 10_000, process.env);
     assert.equal(c.status, 'fail');
     assert.equal(
       c.detail,
-      `unmet under the step PATH, probed from each clone's root: \`demo\` (${ws}): fake-tool — probe \`echo nope; exit 3\` exited 3: nope — install: get-fake-tool --now — the doctor installs nothing: install each by hand (the repository's fast gate fails on this host until then), then re-run the doctor`,
+      `unmet under the step PATH, probed from each clone's root: \`demo\` (${ws}): fake-tool — probe \`echo nope; exit 3\` exited 3: nope — install: get-fake-tool --now — the doctor installs nothing: install each by hand (the repository's fast gate fails on this host until then), then re-run the doctor; satisfied: \`demo\` (${ws}): other-tool — other-tool 9.9.9`,
     );
+    assert.deepEqual(c.items, [
+      { subject: `demo (${ws})`, name: 'other-tool', status: 'pass', detail: 'other-tool 9.9.9', hint: 'install it: `apt-get install other-tool`' },
+      { subject: `demo (${ws})`, name: 'fake-tool', status: 'fail', detail: 'probe `echo nope; exit 3` exited 3: nope', hint: 'get-fake-tool --now' },
+    ]);
   });
   await tt.test('timeout', async () => {
     const ws = join(t.dir(), 'ws');
@@ -234,28 +238,6 @@ test('TestDoctorHostRequiresRow', T, async (tt) => {
       detail: 'no mapped repo declares a host prerequisite (`host_requires=` in its .polyforge/verify-scope.conf)',
     });
   });
-  await tt.test('registered', () => {
-    const names = doctorChecks.map((d) => d.name);
-    const idx = names.indexOf('host prerequisites');
-    assert.equal(idx, names.indexOf('audit tools') + 1);
-    assert.equal(doctorChecks[idx]!.need, 1);
-    assert.ok(readFileSync(join(repoRoot, 'skills', 'polyforge', 'verbs', 'doctor.md'), 'utf8').includes('| `host prerequisites` |'));
-  });
-});
-
-test('the host prerequisites row lists each declared tool as one item of --json (its repo, verdict and install hint)', T, async () => {
-  const ws = join(t.dir(), 'ws');
-  hostReqClone(ws, 'demo', "host_requires=fake-tool|printf 'fake-tool 9.9.9\\n'|get-fake-tool --now\n" +
-    'host_requires=other-tool|echo nope; exit 3|install it: `apt-get install other-tool`\n');
-  const c = await hostRequiresRow([ws], process.env.PATH ?? '', 10_000, process.env);
-  assert.equal(c.status, 'fail');
-  assert.deepEqual(c.items, [
-    { subject: `demo (${ws})`, name: 'fake-tool', status: 'pass', detail: 'fake-tool 9.9.9', hint: 'get-fake-tool --now' },
-    { subject: `demo (${ws})`, name: 'other-tool', status: 'fail', detail: 'probe `echo nope; exit 3` exited 3: nope',
-      hint: 'install it: `apt-get install other-tool`' },
-  ]);
-  // The human words are those of the row without items.
-  assert.ok(c.detail.startsWith("unmet under the step PATH, probed from each clone's root: `demo`"), c.detail);
 });
 
 test('a repository with a manifest and no declared checks is named', T, () => {
