@@ -76,6 +76,7 @@
   padding: 6px 12px; border: var(--hair) solid var(--line); border-radius: var(--r8); background: var(--green-bg); color: var(--green); cursor: pointer;
   font: inherit; text-align: start; }
 .run-view button.run-running-row:hover { filter: brightness(.97); background: var(--green-bg); }
+.run-view .run-running-row ~ .run-running-row { margin-top: 6px; }
 .run-running-row em { margin-left: auto; font-style: normal; font-size: calc(12.5px * var(--pf-ui-scale, 1)); }
 .run-running-row .run-running-meta { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .run-running-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; corner-shape: round; background: currentColor; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 22%, transparent); }
