@@ -207,6 +207,10 @@ test('third-party connections: Pi speaks three protocols, Claude Code one gatewa
     await harnessTab(page, '安装与登录');
     const card = auth.getByRole('region', { name: `连接 ${piName}` });
     const editor = card.getByRole('group', { name: `编辑连接 ${piName}` });
+    // Claude Code's gateway alone is said to be one, and marked while in use.
+    await expect(card).not.toContainText('API 网关');
+    await expect(card.locator('.pf-account-name')).toHaveCount(0);
+    await expect(card).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     // A row; its name opens its fields under it.
     await expect(editor).toHaveCount(0);
     await card.getByRole('button', { name: piName }).first().click();

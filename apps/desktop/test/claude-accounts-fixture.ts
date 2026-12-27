@@ -105,6 +105,24 @@ export async function expectApart(auth: Locator, rows: string[]) {
   expect(Math.abs(lower.y - upper.y - upper.height - gap)).toBeLessThanOrEqual(1);
 }
 
+/** Only `name`'s row is painted, all of it, as the one in use, its 使用中 solid; without a name none is. */
+export async function expectInUse(auth: Locator, name?: string) {
+  await expect.poll(() => auth.getByRole('region').evaluateAll(rows => rows.flatMap(row => {
+    const colour = (token: string) => {
+      const probe = Object.assign(document.createElement('i'), { style: `color: var(${token})` });
+      row.append(probe);
+      const { color } = getComputedStyle(probe);
+      probe.remove();
+      return color;
+    };
+    const badge = row.querySelector('.pf-settings-badge[data-tone="blue"]');
+    const solid = badge && getComputedStyle(badge).backgroundColor === colour('--blue') && getComputedStyle(badge).color === colour('--surface');
+    // A phone's gateway lies in a padded block, painted with it.
+    const { backgroundColor } = getComputedStyle(row.closest('.pf-set-block') ?? row);
+    return backgroundColor === colour('--blue-bg') || solid ? [{ row: row.ariaLabel, painted: backgroundColor === colour('--blue-bg'), solid }] : [];
+  }))).toEqual(name ? [{ row: name, painted: true, solid: true }] : []);
+}
+
 /** With a gateway a line saying so stands where 添加连接 does without; the gateway deleted, 添加连接 is back. */
 export async function expectOneGateway(auth: Locator) {
   const page = auth.page();

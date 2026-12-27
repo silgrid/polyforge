@@ -1,7 +1,7 @@
 // carries: packages/ui/src/session/HarnessAccount.tsx, packages/ui/src/session/HarnessQuota.tsx, packages/ui/src/session/harness-quota.css, packages/ui/src/session/account-client.ts, packages/contract/src/candidate.ts, packages/contract/src/harness-account.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { agyUsed, expectApart, link, main, openAccounts, serveAccounts, work } from './claude-accounts-fixture.ts';
+import { agyUsed, expectApart, expectInUse, link, main, openAccounts, serveAccounts, work } from './claude-accounts-fixture.ts';
 import { expectFits, meter } from './harness-quota-fixture.ts';
 
 // 设置 › Harness › Antigravity › 授权状态 with several accounts: Claude Code's rows (claude-accounts.spec.ts), no gateway.
@@ -16,6 +16,7 @@ test('one Antigravity account alone can be signed out, with 添加账号 under i
   const account = row('Antigravity 登录');
   await expect(meter(account, 'Gemini Models 每周')).toHaveText('Gemini Models 每周已用 0%12-28 08:00 重置');
   await expect(auth.getByText('使用中', { exact: true })).toHaveCount(0);
+  await expectInUse(auth);
   await expect(auth.locator('.pf-add-bar').getByRole('button')).toHaveText(['添加账号']);
   await account.getByRole('button', { name: '退出登录', exact: true }).click();
   await expect(account.getByRole('status').first()).toHaveText('未登录');
@@ -68,12 +69,14 @@ test('the first switch between Antigravity accounts says the conversations go al
   await dialog.getByRole('button', { name: '取消', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(row('默认账号').getByText('使用中', { exact: true })).toBeVisible();
+  await expectInUse(auth, '默认账号');
   expect(host.posts).toEqual([]);
   await enable('工作账号').click();
   await dialog.getByRole('button', { name: '启用', exact: true }).click();
   await expect(row('工作账号').getByText('使用中', { exact: true })).toBeVisible();
   await expect(row('工作账号').getByText(switched, { exact: true })).toBeVisible();
   await expect(auth.getByText('使用中', { exact: true })).toHaveCount(1);
+  await expectInUse(auth, '工作账号');
   await enable('默认账号').click();
   await expect(row('默认账号').getByText(switched, { exact: true })).toBeVisible();
   await expect(page.getByRole('dialog', { name: /^改用/ })).toHaveCount(0);

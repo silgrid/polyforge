@@ -1,7 +1,7 @@
 // carries: packages/ui/src/session/HarnessAccount.tsx, packages/ui/src/session/harness-quota.css, packages/ui/src/kit/RailMenu.tsx, packages/ui/src/settings/settings/ConnectionForm.tsx
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
-import { expectApart, expectOneGateway, main, openAccounts, serveAccounts, used, work } from './claude-accounts-fixture.ts';
+import type { Locator, Page } from '@playwright/test';
+import { expectApart, expectInUse, expectOneGateway, main, openAccounts, serveAccounts, used, work } from './claude-accounts-fixture.ts';
 import { button, expectFinger, iconButton, missed } from './finger-target.ts';
 import { expectFits } from './harness-quota-fixture.ts';
 import { settingsDialog } from './settings-nav.ts';
@@ -13,6 +13,16 @@ const sideways = (page: Page) => page.evaluate(() => {
   const content = document.querySelector('.pf-settings-content')!;
   return Math.max(document.documentElement.scrollWidth - innerWidth, content.scrollWidth - content.clientWidth);
 });
+/** The gateway's 「API 网关」: not cut short, and under none of its buttons. */
+const expectWhole = async (gateway: Locator) => {
+  const kind = gateway.getByText('· API 网关', { exact: true });
+  await expect(kind).toBeVisible();
+  expect(await kind.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+  const { x, width } = (await kind.boundingBox())!;
+  for (const name of [/^启用/, '测试连接']) for (const button of await gateway.getByRole('button', { name }).all()) {
+    expect((await button.boundingBox())!.x, String(name)).toBeGreaterThanOrEqual(x + width);
+  }
+};
 
 test('the rows, an open ⋯, a name being changed and a sign-in fit the width, each control under a finger\'s reach', async ({ page }) => {
   await serveAccounts(page, { rows: [main, work, { id: 'long', name: long, state: 'signed-out' }], gateway: { name: long },
@@ -39,6 +49,16 @@ test('the rows, an open ⋯, a name being changed and a sign-in fit the width, e
   await row(long).getByRole('button', { name: '取消', exact: true }).tap();
   await row(long).getByRole('button', { name: '开始登录', exact: true }).tap();
   await expect(row(long).getByLabel('一次性授权输入', { exact: true })).toBeVisible();
+  expect(await sideways(page)).toBeLessThanOrEqual(0);
+  expect(await missed(auth)).toEqual([]);
+  // In use, the gateway's whole block is painted; its name wraps, API 网关 beside it is read whole.
+  await expectInUse(auth, '默认账号');
+  await expectWhole(row(`连接 ${long}`));
+  await row(`连接 ${long}`).getByRole('button', { name: `启用 ${long}`, exact: true }).tap();
+  await page.getByRole('dialog', { name: `改用「${long}」？` }).getByRole('button', { name: '启用', exact: true }).tap();
+  await expectInUse(auth, `连接 ${long}`);
+  await expectWhole(row(`连接 ${long}`));
+  await expectFits(row(`连接 ${long}`));
   expect(await sideways(page)).toBeLessThanOrEqual(0);
   expect(await missed(auth)).toEqual([]);
 });

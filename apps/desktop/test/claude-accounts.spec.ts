@@ -1,10 +1,12 @@
 // carries: packages/ui/src/session/HarnessAccount.tsx, packages/ui/src/session/HarnessQuota.tsx, packages/ui/src/session/harness-quota.css, packages/ui/src/session/account-client.ts, packages/ui/src/settings/settings/SettingsModels.tsx, packages/ui/src/settings/settings/ConnectionForm.tsx, packages/ui/src/kit/RailMenu.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/session-turns.ts, packages/contract/src/harness-account.ts
 import { expect, test } from '@playwright/test';
-import { expectApart, expectOneGateway, link, main, openAccounts, serveAccounts, used, work } from './claude-accounts-fixture.ts';
+import { contrasts } from './contrast.ts';
+import { expectApart, expectInUse, expectOneGateway, link, main, openAccounts, serveAccounts, used, work } from './claude-accounts-fixture.ts';
 import { expectFits, meter } from './harness-quota-fixture.ts';
 import { fold, open, routeHistory, thread } from './session-quiet.ts';
 import type { Row } from './session-quiet.ts';
 import { settingsDialog } from './settings-nav.ts';
+import { chooseTheme } from './theme-mist-fixture.ts';
 
 // 设置 › Harness › Claude Code › 授权状态 with several accounts and a gateway, one of them in use.
 
@@ -20,6 +22,7 @@ test('one account alone reads as before, with 添加账号 beside 添加连接',
   await expect(account.getByRole('button', { name: '刷新 Claude Code 额度', exact: true })).toBeVisible();
   await expect(account.getByRole('group', { name: '自动刷新额度', exact: true })).toBeVisible();
   await expect(auth.getByText('使用中', { exact: true })).toHaveCount(0);
+  await expectInUse(auth);
   await expect(auth.locator('summary')).toHaveCount(0);
   await expect(auth.getByText('示例团队（研发）')).toHaveCount(0);
   await expect(auth.locator('.pf-add-bar').getByRole('button')).toHaveText(['添加账号', '添加连接']);
@@ -27,18 +30,20 @@ test('one account alone reads as before, with 添加账号 beside 添加连接',
 });
 
 test('the interval stands apart from the accounts', async ({ page }) => {
-  await serveAccounts(page, { rows: [main, work], inUse: 'gateway', gateway, quotas: { default: used(42, 63), work: used(12, 29) } });
+  await serveAccounts(page, { rows: [{ ...main, organization: '研发组' }, work], inUse: 'gateway', gateway, quotas: { default: used(42, 63), work: used(12, 29) } });
   const { auth, row } = await openAccounts(page);
   await expect(row('连接 团队网关').getByText('使用中', { exact: true })).toBeVisible();
   await expectApart(auth, ['默认账号', '工作账号', '连接 团队网关']);
-  // The gateway's name reads as an account's, 使用中 right after it.
+  // The gateway's name reads as an account's, API 网关 as its organization, 使用中 right after them.
+  await expect(row('连接 团队网关').locator('.pf-account-name')).toHaveText('团队网关· API 网关');
   const name = (region: string, text: string) => row(region).getByText(text, { exact: true });
   const type = (region: string, text: string) => name(region, text).evaluate(node => {
     const { fontWeight, fontSize, color } = getComputedStyle(node);
     return { fontWeight, fontSize, color };
   });
   expect(await type('连接 团队网关', '团队网关')).toEqual(await type('默认账号', '默认账号'));
-  const [title, using] = [(await name('连接 团队网关', '团队网关').boundingBox())!, (await name('连接 团队网关', '使用中').boundingBox())!];
+  expect(await type('连接 团队网关', '· API 网关')).toEqual(await type('默认账号', '· 研发组'));
+  const [title, using] = [(await name('连接 团队网关', '· API 网关').boundingBox())!, (await name('连接 团队网关', '使用中').boundingBox())!];
   expect(using.x - title.x - title.width).toBeGreaterThan(0);
   expect(using.x - title.x - title.width).toBeLessThanOrEqual(12);
 });
@@ -55,6 +60,9 @@ test('two accounts and a gateway: each its own quota, one in use, which can be n
   await expect(meter(row('工作账号'), '5 小时')).toHaveText('5 小时已用 12%12:45 重置');
   await expect(row('默认账号').getByText('使用中', { exact: true })).toBeVisible();
   await expect(auth.getByText('使用中', { exact: true })).toHaveCount(1);
+  await expectInUse(auth, '默认账号');
+  // The card's first row: its colour keeps inside the card's corners.
+  await expect(row('默认账号')).toHaveCSS('border-top-left-radius', '12px');
   await expect(row('默认账号').locator('.pf-account-name')).toHaveText('默认账号· 示例团队（研发）');
   await expect(row('工作账号').locator('.pf-account-name')).toHaveText('工作账号· 研发组');
   // The host asks for every account at once: one 刷新 and one interval for them all.
@@ -74,6 +82,7 @@ test('two accounts and a gateway: each its own quota, one in use, which can be n
   await expect(row('工作账号').getByText('使用中', { exact: true })).toBeVisible();
   await expect(row('工作账号').getByText(switched, { exact: true })).toBeVisible();
   await expect(auth.getByText('使用中', { exact: true })).toHaveCount(1);
+  await expectInUse(auth, '工作账号');
   await menu('默认账号', '退出登录');
   await expect(row('默认账号').getByRole('status').first()).toHaveText('未登录');
   await expect(row('默认账号').getByRole('button', { name: /^启用/ })).toHaveCount(0);
@@ -133,13 +142,40 @@ test('the first switch to the gateway says what may go there; the next one does 
   await expect(card.getByText('使用中', { exact: true })).toBeVisible();
   await expect(card.getByText(switched, { exact: true })).toBeVisible();
   await expect(dialog).toHaveCount(0);
+  await expectInUse(auth, '连接 团队网关');
   await row('默认账号').getByRole('button', { name: '启用 默认账号', exact: true }).click();
   await expect(row('默认账号').getByText('使用中', { exact: true })).toBeVisible();
+  await expectInUse(auth, '默认账号');
   await enable.click();
   await expect(card.getByText('使用中', { exact: true })).toBeVisible();
   await expect(auth.getByText('使用中', { exact: true })).toHaveCount(1);
   expect(host.posts.map(post => 'account' in post && post.account)).toEqual(['gateway', 'default', 'gateway']);
 });
+
+for (const [theme, label] of [['light', '浅色'], ['dark', '深色'], ['mist', '雾青']] as const) {
+  test(`in ${theme} the row in use stays readable, an account's and the gateway's`, async ({ page }) => {
+    await serveAccounts(page, { rows: [{ ...main, organization: '研发组' }, work], gateway, quotas: { default: used(100, 63), work: used(12, 29) } });
+    const { auth, row } = await openAccounts(page);
+    await page.keyboard.press('Escape');
+    await chooseTheme(page, label);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    await page.getByRole('button', { name: '设置', exact: true }).click();
+    await settingsDialog(page).getByRole('button', { name: 'Claude Code', exact: true }).click();
+    const readable = async (name: string, least: number) => {
+      await expectInUse(auth, name);
+      const found = await contrasts(row(name));
+      expect(found.length, name).toBeGreaterThanOrEqual(least);
+      expect(found.filter(({ ratio }) => ratio < 4.5), name).toEqual([]);
+    };
+    await expect(meter(row('默认账号'), '每周')).toBeVisible();
+    await readable('默认账号', 10);
+    await row('连接 团队网关').getByRole('button', { name: '启用 团队网关', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: '改用「团队网关」？' });
+    await dialog.getByRole('button', { name: '启用', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await readable('连接 团队网关', 7);
+  });
+}
 
 test('a gateway without its key cannot be taken into use and says why; a sign-in written by hand is a row of its own', async ({ page }) => {
   await serveAccounts(page, { gateway, ready: false });
@@ -150,6 +186,8 @@ test('a gateway without its key cannot be taken into use and says why; a sign-in
   await serveAccounts(page, { inUse: 'gateway', gateway: { name: '现有配置', manual: true } });
   await settingsDialog(page).locator('.pf-settings-page-head').getByRole('button', { name: '刷新', exact: true }).click();
   await expect(first.row('现有配置').getByText('使用中', { exact: true })).toBeVisible();
+  await expectInUse(first.auth, '现有配置');
+  await expect(first.row('现有配置')).not.toContainText('API 网关');
   await expect(first.row('默认账号').getByRole('button', { name: '启用 默认账号', exact: true })).toBeVisible();
 });
 
