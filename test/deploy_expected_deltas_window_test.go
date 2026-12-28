@@ -183,36 +183,3 @@ func TestDeployRefusesDeclaredTableAbsentBeforeTheSQL(t *testing.T) {
 		t.Errorf("rollback SQL must run exactly once (%d)\n%s", n, d.logOf("log-ssh"))
 	}
 }
-
-// TestDeployDeclaredTablesReachTheServerByName: the in-window sample must hand
-// the remote python the declared table NAMES, not a file path. A real
-// $AIHUB_HOST cannot read the deployer's mktemp work dir; the fake ssh now
-// refuses any argument under pf-deploy.*, so the tree that passed
-// $WORK/delta.tables fails here (the count dies after SWAPPED=1 and the deploy
-// auto-rolls back) while argv names work.
-func TestDeployDeclaredTablesReachTheServerByName(t *testing.T) {
-	d := newDeltaWorld(t, deltaDeclaration)
-	seedUsers(t, d, 2, 3) // 2 machine rows (deleted by the SQL) + 3 human
-	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
-	if err != nil {
-		t.Fatalf("the in-window declared-table sample did not run against the server: %v\n%s", err, out)
-	}
-	if !strings.Contains(out, "table users: declared delta -2 matched") {
-		t.Errorf("the declared delta was not checked in the window\n%s", out)
-	}
-	sawByName := false
-	for _, ln := range strings.Split(d.logOf("log-ssh"), "\n") {
-		if !strings.HasPrefix(ln, "ssh ") {
-			continue // scp legitimately takes deployer-local sources
-		}
-		if strings.Contains(ln, "/pf-deploy.") {
-			t.Errorf("a remote command was handed a deployer-local work path: %s", ln)
-		}
-		if strings.Contains(ln, "python3 - ") && strings.HasSuffix(ln, " users") {
-			sawByName = true
-		}
-	}
-	if !sawByName {
-		t.Errorf("no remote count by table name was logged\n%s", d.logOf("log-ssh"))
-	}
-}

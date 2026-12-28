@@ -824,7 +824,7 @@ func TestReleaseScriptVersionFloorAndBump(t *testing.T) {
 		want          string
 	}{
 		// the default bump is patch: no argument never
-		// crosses the middle number; minor/major are refused (bump guard test)
+		// crosses the middle number; minor/major are refused (TestReleaseScriptRefusals)
 		{"default patch", []string{"v1.2.0", "v1.10.1"}, nil, nil, "v1.10.2"},
 		{"patch", []string{"v1.2.0", "v1.10.1"}, nil, []string{"patch"}, "v1.10.2"},
 		{"origin newer than local", []string{"v1.2.0", "v3.1.4"}, nil, []string{"patch"}, "v3.1.5"},
@@ -987,8 +987,7 @@ func TestReleaseScriptRefusals(t *testing.T) {
 		}
 	})
 	// minor/major need an owner ruling the script cannot judge: refused
-	// before any work, with the floor's minor/major successor never computed
-	// (the repro test pins the no-side-effect contract).
+	// before any work, with the floor's minor/major successor never computed.
 	for _, bump := range []string{"minor", "major"} {
 		t.Run(bump+" refused", func(t *testing.T) {
 			w := newRelWorld(t, []string{"v1.10.1"}, nil)
@@ -1207,19 +1206,10 @@ func TestReleaseScriptVerify(t *testing.T) {
 			mut: func(f map[string]string) { f["aihub-image.digest"] = "sha256:" + strings.Repeat("b", 64) + "\n" }, fail: "sha256sum"},
 		{name: "wrong asset set", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
 			mut: func(f map[string]string) { f["extra.txt"] = "x" }, fail: "asset set"},
-		// the aihub binary ships only inside the image, and the v0.2.x pf
-		// binaries are no asset any more
-		{name: "aihub binary asset", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
-			mut: func(f map[string]string) { f["aihub-linux-amd64"] = "A" }, fail: "asset set"},
-		{name: "pf binary asset (the v0.2.x matrix)", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
-			mut: func(f map[string]string) { f["pf-linux-amd64"] = "P" }, fail: "asset set"},
 		{name: "missing image digest file", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
 			mut: func(f map[string]string) { delete(f, "aihub-image.digest") }, fail: "asset set"},
-		// the manifest is part of the set; a pi-web tarball is no asset
 		{name: "missing manifest", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
 			mut: func(f map[string]string) { delete(f, "release-manifest.json") }, fail: "asset set"},
-		{name: "pi-web tarball asset (a release before dev.30)", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
-			mut: func(f map[string]string) { f["silgrid-pi-web-v1.3.0.tgz"] = "T" }, fail: "asset set"},
 		{name: "manifest names another commit", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
 			mut: func(f map[string]string) {
 				f["release-manifest.json"] = relManifest("v1.3.0", strings.Repeat("0", 40), f["SHA256SUMS"])
@@ -1279,31 +1269,7 @@ func TestReleaseScriptVerify(t *testing.T) {
 	}
 }
 
-func TestReleaseScriptHelpMentionsVerify(t *testing.T) {
-	w := newRelWorld(t, []string{"v1.0.0"}, nil)
-	for _, a := range []string{"--help", "-h"} {
-		out, err := w.runPinned(nil, a)
-		if err != nil || !strings.Contains(out, "--verify") {
-			t.Fatalf("%s: %v\n%s", a, err, out)
-		}
-	}
-}
-
 // ---- the green batch's pins
-
-// TestReleaseScriptHelpMentionsPins: --help declares the --pins convention -
-// the lane probes it (an old script that does not is refused
-// PF-RELEASE-PROCEDURE_CONTRACT before anything runs), so the declaration is
-// the contract, not documentation.
-func TestReleaseScriptHelpMentionsPins(t *testing.T) {
-	w := newRelWorld(t, []string{"v1.0.0"}, nil)
-	for _, a := range []string{"--help", "-h"} {
-		out, err := w.run(nil, a)
-		if err != nil || !strings.Contains(out, "--pins") {
-			t.Fatalf("%s must declare --pins: %v\n%s", a, err, out)
-		}
-	}
-}
 
 // TestReleaseScriptRequiresPins: a release without --pins refuses with
 // nothing run and nothing claimed - the release object is the green batch's

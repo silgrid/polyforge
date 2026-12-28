@@ -331,6 +331,9 @@ func TestDeployPackageRefusesBadPackage(t *testing.T) {
 		{"two images", "index.json does not name one image", func(d *pkgWorld) {
 			pkgArchive(d.t, filepath.Join(d.pkg, "image.tar.zst"), pkgImageHex, "v0.3.0-rc.1", pkgManifestHex, pkgImageHex)
 		}},
+		{"the manifest has another config", "manifest sha256:" + pkgManifestHex + " has config sha256:" + pkgManifestHex + ", not sha256:" + pkgImageHex, func(d *pkgWorld) {
+			pkgArchiveChained(d.t, filepath.Join(d.pkg, "image.tar.zst"), pkgImageHex, pkgManifestHex, "v0.3.0-rc.1", pkgManifestHex)
+		}},
 		{"no archive", "image.tar.zst", func(d *pkgWorld) {
 			if err := os.Remove(filepath.Join(d.pkg, "image.tar.zst")); err != nil {
 				d.t.Fatal(err)
@@ -699,19 +702,6 @@ func TestDeployPackageBackupKeepFile(t *testing.T) {
 	if exitCode(err) != 2 || !strings.Contains(out, ".deploy.keep") {
 		t.Fatalf("a bad .deploy.keep: want exit 2 naming it, got %v\n%s", err, out)
 	}
-}
-
-// TestDeployPackageIdentitiesChained (review suggestion 1): the manifest
-// index.json names must have package.json's imageId as its config, so both
-// identities name the same image.
-func TestDeployPackageIdentitiesChained(t *testing.T) {
-	d := newPkgWorld(t, "v0.3.0-dev.31", "v0.3.0-rc.1")
-	pkgArchiveChained(t, filepath.Join(d.pkg, "image.tar.zst"), pkgImageHex, pkgManifestHex, "v0.3.0-rc.1", pkgManifestHex)
-	out, err := d.runPkg(d.upgradeArgs("v0.3.0-rc.1")...)
-	if exitCode(err) != 1 || !strings.Contains(out, "manifest sha256:"+pkgManifestHex+" has config sha256:"+pkgManifestHex+", not sha256:"+pkgImageHex) {
-		t.Fatalf("want exit 1: the manifest's config is not imageId; got %v\n%s", err, out)
-	}
-	d.assertNothingMutated("v0.3.0-dev.31")
 }
 
 // TestDeployLockFileIsTheContainersComposeDir (review suggestion 2): the

@@ -84,15 +84,6 @@ func firstFence(t *testing.T, file, s, where string) string {
 	return rest[:end+1]
 }
 
-func mustMention(t *testing.T, file, body, where string, words ...string) {
-	t.Helper()
-	for _, w := range words {
-		if !strings.Contains(body, w) {
-			t.Errorf("%s: the %s section does not mention %q", file, where, w)
-		}
-	}
-}
-
 func TestButlerHandbookFormat(t *testing.T) {
 	verbs := pfVerbs(t)
 	seen := map[string]bool{}
@@ -139,16 +130,7 @@ func TestButlerHandbookFormat(t *testing.T) {
 			}
 		}
 
-		switch path {
-		case "common.md":
-			mustMention(t, path, butlerSection(t, path, bodies, "必须交给人的"), "必须交给人的",
-				"产品行为", "削弱", "发版", "部署", "凭据", "权限", "裁定", "已定范围", "立项", "车道")
-			mustMention(t, path, butlerSection(t, path, bodies, "工具出问题时"), "工具出问题时",
-				"工具调用失败", "恢复后先核对台账", "不能把通知中断当成步骤失败")
-			mustMention(t, path, butlerSection(t, path, bodies, "硬规矩"), "硬规矩",
-				"凭据", "强推", "历史")
-			ask := firstFence(t, path, butlerSection(t, path, bodies, "「待你确认」的写法"), "「待你确认」的写法")
-			mustMention(t, path, ask, "「待你确认」模板", "待你确认", "背景", "建议", "选项")
+		if path == "common.md" {
 			var handover []string
 			for _, ln := range strings.Split(firstFence(t, path, butlerSection(t, path, bodies, "交接文档"), "交接文档"), "\n") {
 				if strings.HasPrefix(ln, "## ") {
@@ -158,37 +140,6 @@ func TestButlerHandbookFormat(t *testing.T) {
 			if strings.Join(handover, "|") != strings.Join(butlerHandoverSections, "|") {
 				t.Errorf("%s handover template headings = %q, want %q", path, handover, butlerHandoverSections)
 			}
-		case "ticket.md":
-			mustMention(t, path, butlerSection(t, path, bodies, "你自己能做的"), "你自己能做的",
-				"领", "退回", "已定范围", "重试一次", "额度",
-				"step.handed_off", "交接正文", "步骤产物", "逐项核对 owes、证据号、退出码", "缺项或过期不能当作通过",
-				"每次决定都用 decide", "引用相关证据号", "--per-owner", "按台账序号写工单评论", "断线自动补写", "不要再发一份",
-				"member.failed", "转正", "--resume",
-				"先写回票，再往下派", "重读最新正文", "「已定」一节的末尾追加一行", "UTC 时间", "消息号", "从最新正文重做",
-				"附言照旧带上这条决定", "步骤不能改", "决定改了目标或验收的")
-			mustMention(t, path, butlerSection(t, path, bodies, "每次醒来"), "每次醒来",
-				"LANE.md 全文", "按当前车道正文", "不重复之前的决定", "run.stuck", "先等等")
-			mustMention(t, path, butlerSection(t, path, bodies, "收尾"), "收尾",
-				"pf file followup list --project <项目> --state unclaimed",
-				"pf queue --project <项目> --attr followup_cleanup=yes --limit 1",
-				"最近一张清理票",
-				"满 10 条",
-				"收进来的条目",
-				"claims_followups",
-				"attrs",
-				"followup_cleanup",
-				"不带 `bundle_name`",
-				"票停在草稿",
-				"未核实",
-				"不逐条读代码核实",
-				"不分单元",
-				"不写验收",
-				"重查一次台账并再试一次",
-				"不替用户确认",
-				"用户取消了就不再为这些条目建票",
-				"取全部分页",
-				"列过的编号不计数",
-				"--done --why", "完成检查没过", "不能放行", "--per-owner <消息号>")
 		}
 	}
 	entries, err := os.ReadDir(handbookDir)

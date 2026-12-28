@@ -7,6 +7,7 @@ package test
 // step runs `pf step env deploy dev` in a project repository declaring
 // `.polyforge/envs/dev.json`.
 //
+//   - a deploy lacking the credential is refused naming it, and runs nothing;
 //   - the deploy's process gets the credential (the sha256 it writes
 //     outside the capsule matches) and the work item's attrs env_deploy
 //     records the run at the work item's commit;
@@ -37,7 +38,15 @@ func TestStepEnvDeployKeepsTheCredentialOutOfTheStep(t *testing.T) {
 	d.start()
 	outDir := t.TempDir()
 	pf450MustPf(t, inst, d, "", "set", "dev", "OUT_DIR="+outDir)
-	pf450MustPf(t, inst, d, pf450Token+"\n", "credential", "set", "dev", "DEPLOY_TOKEN")
+	// without its credential the deploy is refused by name and runs nothing
+	_, errOut, code := pf450Pf(t, inst, d, "", "deploy", "dev")
+	if _, err := os.Stat(filepath.Join(outDir, "token.sha")); code == 0 || err == nil ||
+		!strings.Contains(errOut, "env dev: missing credential DEPLOY_TOKEN") || strings.Contains(errOut, "OUT_DIR") {
+		t.Fatalf("a deploy without its credential: exit %d, its output %v\n%s", code, err, errOut)
+	}
+	if got := pf450MustPf(t, inst, d, pf450Token+"\n", "credential", "set", "dev", "DEPLOY_TOKEN"); strings.Contains(got, pf450Token) {
+		t.Fatalf("credential set echoes the value: %s", got)
+	}
 
 	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
 		Project: v1Project, Goal: "pf451: a step deploys its environment", Content: strPtr(v1AcceptanceContent), BundleName: strPtr(vehicleLane),
@@ -70,7 +79,7 @@ func TestStepEnvDeployKeepsTheCredentialOutOfTheStep(t *testing.T) {
 
 	capsule := d.capsuleDir(wi)
 	deployOut, _ := os.ReadFile(filepath.Join(capsule, "artifacts", "deploy.txt"))
-	if !strings.Contains(string(deployOut), "env dev (personal) at "+remote.head[:12]+": ok") || !strings.Contains(string(deployOut), "exit=0") {
+	if !strings.Contains(string(deployOut), "env dev (personal) at "+remote.head[:12]+": ok") || !strings.Contains(string(deployOut), "deploying with [masked credential]") || !strings.Contains(string(deployOut), "exit=0") {
 		t.Fatalf("pf step env deploy printed:\n%s\n%s", deployOut, d.logTail())
 	}
 	// the deploy's process had the credential
@@ -94,8 +103,10 @@ func TestStepEnvDeployKeepsTheCredentialOutOfTheStep(t *testing.T) {
 			t.Errorf("files carry the credential: %v", hits)
 		}
 	}
-	if strings.Contains(pf450TableDump(t, inst), pf450Token) || strings.Contains(v1ReadString(d.logPath), pf450Token) {
-		t.Error("the AIHub tables or the daemon log carry the credential")
+	for what, text := range map[string]string{"pf ops envs show": pf450MustPf(t, inst, d, "", "show", "dev"), "daemon log": v1ReadString(d.logPath), "AIHub table dump": pf450TableDump(t, inst)} {
+		if strings.Contains(text, pf450Token) {
+			t.Errorf("the %s carries the credential", what)
+		}
 	}
 	got, err := inst.client.GetWorkItem(wi)
 	if err != nil {
@@ -106,7 +117,7 @@ func TestStepEnvDeployKeepsTheCredentialOutOfTheStep(t *testing.T) {
 	if err := json.Unmarshal(rawEv, &ev); err != nil {
 		t.Fatalf("attrs env_deploy %s: %v", rawEv, err)
 	}
-	if len(ev) != 1 || ev[0]["env"] != "dev" || ev[0]["result"] != "ok" || ev[0]["commit"] != remote.head || ev[0]["machine"] != d.machineID {
+	if len(ev) != 1 || ev[0]["env"] != "dev" || ev[0]["result"] != "ok" || ev[0]["commit"] != remote.head || ev[0]["machine"] != d.machineID || ev[0]["kind"] != "personal" || len(ev[0]) != 6 {
 		t.Fatalf("attrs env_deploy = %v, want one ok run of dev at %s by %s", ev, remote.head, d.machineID)
 	}
 }

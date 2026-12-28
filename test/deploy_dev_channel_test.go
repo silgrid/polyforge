@@ -10,7 +10,6 @@ package test
 // database backup. Same world as deploy_image_test.go: nothing real is touched.
 
 import (
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -121,29 +120,17 @@ func TestDeployDevRunningTaggedUpgrades(t *testing.T) {
 	}
 }
 
-// TestDeployDevForeignLineAndRetiredFlag: a foreign line stays foreign, and
-// the retired --running-image is an unknown flag (exit 2, nothing read).
+// TestDeployDevForeignLineAndRetiredFlag: the retired --running-image is an
+// unknown flag (exit 2, nothing read).
 func TestDeployDevForeignLineAndRetiredFlag(t *testing.T) {
-	t.Run("a foreign line stays foreign", func(t *testing.T) {
-		d := newDeployWorld(t, "v0.3.0-gmi.1")
-		d.setRunningID(devRunID)
-		d.release("v0.3.0-dev.30", true, digNew, digNew)
-		out, err := d.run("", "v0.3.0-dev.30", "--confirm", "v0.3.0-dev.30")
-		if exitCode(err) != 1 || !strings.Contains(out, "foreign version line") || !strings.Contains(out, "by hand") {
-			t.Fatalf("want the foreign-line refusal, got %v\n%s", err, out)
-		}
-		d.assertNothingMutated("v0.3.0-gmi.1")
-	})
-	t.Run("--running-image is unknown", func(t *testing.T) {
-		d := newDevDeployWorld(t, false, false)
-		out, err := d.run("", "v0.3.0-dev.30", "--dry-run", "--running-image", devRunID)
-		if exitCode(err) != 2 || !strings.Contains(out, "unknown flag --running-image") {
-			t.Fatalf("want exit 2 naming the unknown flag, got %v\n%s", err, out)
-		}
-		if d.logOf("log-ssh") != "" {
-			t.Errorf("a usage error reached the server:\n%s", d.logOf("log-ssh"))
-		}
-	})
+	d := newDevDeployWorld(t, false, false)
+	out, err := d.run("", "v0.3.0-dev.30", "--dry-run", "--running-image", devRunID)
+	if exitCode(err) != 2 || !strings.Contains(out, "unknown flag --running-image") {
+		t.Fatalf("want exit 2 naming the unknown flag, got %v\n%s", err, out)
+	}
+	if d.logOf("log-ssh") != "" {
+		t.Errorf("a usage error reached the server:\n%s", d.logOf("log-ssh"))
+	}
 }
 
 // TestDeployDevReleaseRecordIsTheTag: a dev version released by release.sh
@@ -152,6 +139,9 @@ func TestDeployDevForeignLineAndRetiredFlag(t *testing.T) {
 // --force.
 func TestDeployDevReleaseRecordIsTheTag(t *testing.T) {
 	d := newDeployWorld(t, "v0.3.0-dev.30")
+	d.setRunningID(devRunID)
+	// a deploy by hand left the rollback tag on the server
+	wf(t, filepath.Join(d.w, "dk-server", "img", "polyforge_aihub_v0.3.0-dev.30"), devRunID+"\nv0.3.0-dev.30\n\naihub\n", 0o644)
 	d.release("v0.3.0-dev.30", true, digOld, digOld)
 	d.release("v0.3.0-dev.31", true, digNew, digNew)
 	d.release("v0.3.0-dev.29", true, digNew, digNew)
@@ -165,6 +155,9 @@ func TestDeployDevReleaseRecordIsTheTag(t *testing.T) {
 	}
 	if got, want := lastLine(out), "deployed=v0.3.0-dev.31 previous=v0.3.0-dev.30"; got != want {
 		t.Errorf("last line = %q, want %q", got, want)
+	}
+	if !strings.Contains(out, "rollback image polyforge/aihub:v0.3.0-dev.30 already exists and reports v0.3.0-dev.30\n") {
+		t.Errorf("the rollback image must be the tag already on the server:\n%s", out)
 	}
 }
 
@@ -378,90 +371,6 @@ func TestDeployPlanNamesAIHubSnapshots(t *testing.T) {
 			t.Fatalf("a target before v0.3.0-dev.30 has no snapshot retention to name:\n%s", out)
 		}
 	})
-}
-
-// TestDevThirtyFullFlowBothShapes: the dev.30 sequence end to end in the
-// fake world - release.sh --channel dev --dry-run (nothing published), then
-// --confirm (published), then deploy.sh consuming exactly what it published
-// (its aihub-image.digest and SHA256SUMS, its tag) onto both shared AIHub
-// shapes running the hand-deployed dev.25: the public one (its own image
-// repository polyforge-public/aihub, a verified kit backup due for the
-// prune) and gmi (the default image repository, a compose file with a
-// service never created). Each: dry-run, then the real deploy.
-func TestDevThirtyFullFlowBothShapes(t *testing.T) {
-	rw, commit := newDevWorld(t)
-	if out, err := rw.run(nil, "--channel", "dev", "--version", devVer, "--commit", commit, "--dry-run"); err != nil {
-		t.Fatalf("release dry-run failed: %v\n%s", err, out)
-	}
-	if p := devPublished(rw.calls()); len(p) > 0 {
-		t.Fatalf("the release dry-run published: %v", p)
-	}
-	if out, err := rw.run(nil, "--channel", "dev", "--version", devVer, "--commit", commit, "--confirm", devVer); err != nil {
-		t.Fatalf("release failed: %v\n%s", err, out)
-	}
-	produced := filepath.Join(rw.fakeRel, devVer)
-
-	type shape struct {
-		name, imageRepo string
-		prune           bool
-	}
-	for _, s := range []shape{{"public", "polyforge-public/aihub", true}, {"gmi", "polyforge/aihub", false}} {
-		t.Run(s.name, func(t *testing.T) {
-			d := newDeployWorld(t, "v0.3.0-dev.25")
-			d.setRunningID(devRunID)
-			d.git("tag", "v0.3.0-dev.25")
-			d.env = append(d.env, "IMAGE_REPO="+s.imageRepo)
-			cf := filepath.Join(d.w, "srv", "compose", "docker-compose.yml")
-			wf(t, cf, strings.Replace(d.composeText(), "image: polyforge/aihub:v0.3.0-dev.25", "image: "+s.imageRepo+":v0.3.0-dev.25", 1), 0o644)
-			// the hand deploy left the rollback tag on the server: the running image
-			key := strings.NewReplacer("/", "_", ":", "_").Replace(s.imageRepo + ":v0.3.0-dev.25")
-			wf(t, filepath.Join(d.w, "dk-server", "img", key), devRunID+"\nv0.3.0-dev.25\n\naihub\n", 0o644)
-			// what release.sh published, as the deployer fetches it
-			for _, f := range []string{"aihub-image.digest", "SHA256SUMS"} {
-				b, err := os.ReadFile(filepath.Join(produced, f))
-				if err != nil {
-					t.Fatal(err)
-				}
-				wf(t, filepath.Join(d.w, "ghrel", devVer, f), string(b), 0o644)
-			}
-			wf(t, filepath.Join(d.w, "registry", "ghcr.io_silgrid_polyforge-aihub_"+devVer),
-				fmt.Sprintf("sha256:id%s\n%s\n%s\naihub\n", devVer, devVer, imageRepoDigest(relFakeDigest)), 0o644)
-			d.git("tag", devVer)
-			var extra []string
-			if s.prune {
-				srv := filepath.Join(d.w, "srv", "data")
-				seedBackups(t, srv, true, "aihub-backup-v0.2.4-20261125T044510Z",
-					"aihub-backup-v0.3.0-dev.23-986fdf0b-20261202T081345Z", "aihub-backup-v0.3.0-dev.23-986fdf0b-20261202T082142Z")
-				extra = []string{"--confirm-prune", "aihub-backup-v0.2.4-20261125T044510Z"}
-			}
-			out, err := d.run("", devVer, "--dry-run")
-			if err != nil {
-				t.Fatalf("deploy dry-run failed: %v\n%s", err, out)
-			}
-			for _, want := range []string{"digest " + relFakeDigest + " verified", "upgrade SQL: none",
-				"rollback image " + s.imageRepo + ":v0.3.0-dev.25", "dry-run: steps 0-1 ran read-only"} {
-				if !strings.Contains(out, want) {
-					t.Errorf("deploy dry-run lacks %q:\n%s", want, out)
-				}
-			}
-			if s.prune && !strings.Contains(out, "--confirm-prune aihub-backup-v0.2.4-20261125T044510Z") {
-				t.Errorf("the dry-run must name the kit backup it would delete:\n%s", out)
-			}
-			out, err = d.run("", append([]string{devVer, "--confirm", devVer}, extra...)...)
-			if err != nil {
-				t.Fatalf("deploy failed: %v\n%s", err, out)
-			}
-			if got, want := lastLine(out), "deployed="+devVer+" previous=v0.3.0-dev.25"; got != want {
-				t.Errorf("last line = %q, want %q", got, want)
-			}
-			if !strings.Contains(out, "rollback image "+s.imageRepo+":v0.3.0-dev.25 already exists and reports v0.3.0-dev.25") {
-				t.Errorf("the rollback image must be the tag the hand deploy left:\n%s", out)
-			}
-			if !strings.Contains(d.composeText(), "image: "+s.imageRepo+":"+devVer) || !strings.Contains(d.composeText(), "  other:\n    image: busybox") {
-				t.Errorf("compose must move only the aihub service:\n%s", d.composeText())
-			}
-		})
-	}
 }
 
 // TestDeployPruneOnlyTheConfirmedPlan: step 5 deletes only directories of

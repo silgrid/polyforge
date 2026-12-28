@@ -515,24 +515,8 @@ func engineHarnesses(endpoint string) (map[string]pfstatus.HarnessStatus, error)
 // errAwaitsReleaseEntry: the TS station's dev entry injects no harness
 // list (the release entry, the workstation service,
 // injects it), so a harness read against `ENGINE_UNDER_TEST=ts` has
-// nothing to judge. Main-session ruling 12-04: such a case is not a
-// failure under the dev entry; it is listed apart ("等发布入口") and rerun
-// against the released station entry. skipAwaitsReleaseEntry is the one
-// place that turns it into a skip, under the awaitsReleaseEntrySkip prefix
-// a report greps for.
+// nothing to judge.
 var errAwaitsReleaseEntry = errors.New("GET /status?harnesses=1: the TS station's dev entry injects no harness list (awaits the release entry)")
-
-// awaitsReleaseEntrySkip prefixes the skip of a case that waits for the
-// released station entry.
-const awaitsReleaseEntrySkip = "AWAITS-RELEASE-ENTRY: "
-
-// skipAwaitsReleaseEntry skips t when err is errAwaitsReleaseEntry.
-func skipAwaitsReleaseEntry(t *testing.T, err error) {
-	t.Helper()
-	if errors.Is(err, errAwaitsReleaseEntry) {
-		t.Skip(awaitsReleaseEntrySkip + err.Error())
-	}
-}
 
 // engineReload asks the engine at endpoint to re-read its config — POST
 // /config/reload, with X-PF-Profile naming a Cell other than the default

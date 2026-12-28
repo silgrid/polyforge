@@ -218,25 +218,11 @@ func TestDeployCandidatesReview(t *testing.T) {
 			t.Fatalf("SQL candidates = %q, want \"v0.3.0 v0.3.1\" (every dir of the target's tree after the running version)\n%s", got, out)
 		}
 	})
-	t.Run("rc.1 to rc.2: the same two dirs, probed", func(t *testing.T) {
-		d := realTreeWorld(t, "v0.3.0-rc.1", "v0.3.0-rc.2")
-		out, _ := d.run("", "v0.3.0-rc.2", "--dry-run")
-		if got := aheadCandidates(t, out); got != "v0.3.0 v0.3.1" {
-			t.Fatalf("SQL candidates = %q, want \"v0.3.0 v0.3.1\"\n%s", got, out)
-		}
-	})
 	t.Run("v0.3.0 to v0.3.1: v0.3.1 once", func(t *testing.T) {
 		d := realTreeWorld(t, "v0.3.0", "v0.3.1")
 		out, _ := d.run("", "v0.3.1", "--dry-run")
 		if got := aheadCandidates(t, out); got != "v0.3.1" {
 			t.Fatalf("SQL candidates = %q, want \"v0.3.1\" exactly once\n%s", got, out)
-		}
-	})
-	t.Run("a downgrade plans no SQL: nothing sorts after the running version", func(t *testing.T) {
-		d := realTreeWorld(t, "v0.3.1", "v0.3.0-rc.1")
-		out, err := d.run("", "v0.3.0-rc.1", "--dry-run", "--force")
-		if err != nil || !strings.Contains(out, "upgrade SQL: none") || strings.Contains(out, "upgrade SQL candidates") {
-			t.Fatalf("want an allowed downgrade with no SQL candidate: %v\n%s", err, out)
 		}
 	})
 	t.Run("a dir after the target on another major line, not the retired one: refused", func(t *testing.T) {

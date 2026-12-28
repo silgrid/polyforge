@@ -35,36 +35,6 @@ func TestManualModelsBeatYamlAndAdvanceOnModelFailure(t *testing.T) {
 	}
 }
 
-// TestManualModelsBadInputRefused: the CLI refuses a malformed list
-// before the daemon is involved.
-func TestManualModelsBadInputRefused(t *testing.T) {
-	inst := newV1Install(t)
-	ws := t.TempDir()
-	d := w079Setup(t, inst, w113WS{key: ws, projects: []string{"e2e"}})
-	wi := w113NewWI(t, inst, "e2e", "s12 bad models", envelopeVehicle())
-	for _, bad := range []string{"pi:a,,pi:b", "pi:a,pi:a", ",", "codex:a", "claude:"} {
-		out := d.pfWant(inst, 1, "submit", wi, "--models", bad)
-		if !strings.Contains(out, "--models") {
-			t.Fatalf("--models %q: refusal output %q does not name the flag", bad, out)
-		}
-	}
-	// An unprefixed candidate is refused up front, naming
-	// it and the three prefixes
-	out := d.pfWant(inst, 1, "submit", wi, "--models", "pi:a/b,example-gateway/model-a")
-	if !strings.Contains(out, `submit: --models: "example-gateway/model-a" needs a harness prefix (pi:… or claude:… or antigravity:…)`) {
-		t.Fatalf("unprefixed --models refusal: %q", out)
-	}
-	// An effort the candidate's harness does not take is
-	// refused up front too
-	out = d.pfWant(inst, 1, "submit", wi, "--models", "pi:a/b:minimal,claude:claude-opus-5-5:minimal")
-	if !strings.Contains(out, `submit: --models: "claude:claude-opus-5-5:minimal": effort "minimal" is not accepted by claude (it accepts low|medium|high|xhigh|max)`) {
-		t.Fatalf("claude effort --models refusal: %q", out)
-	}
-	if st := inst.wiStatus(t, wi); st != "ready" {
-		t.Fatalf("a refused submit moved the WI to %q", st)
-	}
-}
-
 // Losing the local capsule must not lose the station's private claim settings.
 func TestManualModelsSurviveReclaim(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)

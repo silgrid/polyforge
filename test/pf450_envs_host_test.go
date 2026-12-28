@@ -6,20 +6,12 @@ package test
 // only — one real AIHub, one station, `pf ops envs` against its socket, a
 // project repository declaring `.polyforge/envs/dev.json`.
 //
-//   - a deploy lacking a credential is refused naming it, and runs nothing;
-//   - the credential, set from stdin, reaches the deploy's process (the
-//     sha256 it writes outside the checkout matches) and nothing else: not
-//     the CLI's output, the station's data dir or log, and no byte of the
-//     AIHub's data dir (its database with every table, WAL included); the
-//     work item's attrs env_deploy records the run;
-//   - a station killed mid-deploy restarts with the run `interrupted`, the
-//     deploy's process group killed, and the environment free to deploy
-//     again; nothing reruns by itself.
+// A station killed mid-deploy restarts with the run `interrupted`, the
+// deploy's process group killed, and the environment free to deploy again;
+// nothing reruns by itself. The helpers here also serve pf451.
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -30,7 +22,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
@@ -166,79 +157,6 @@ func pf450TableDump(t *testing.T, inst *v1Install) string {
 		t.Fatalf("the dump carries no env_deploy: the evidence was not written, or the dump read nothing")
 	}
 	return b.String()
-}
-
-func TestEnvDeployCredentialStaysInTheDeployProcess(t *testing.T) {
-	remote := pf450Remote(t)
-	inst := newV1InstallRepos(t, []api.ProjectRepo{{Name: "app", URL: remote.url}})
-	d := newV1Daemon(t, inst)
-	d.start()
-	outDir := t.TempDir()
-	pf450MustPf(t, inst, d, "", "set", "dev", "OUT_DIR="+outDir)
-
-	// ③ a missing credential: refused by name, nothing ran
-	out, errOut, code := pf450Pf(t, inst, d, "", "deploy", "dev")
-	if code == 0 || !strings.Contains(errOut, "env dev: missing credential DEPLOY_TOKEN") || strings.Contains(errOut, "OUT_DIR") {
-		t.Fatalf("a deploy without its credential: exit %d\n%s%s", code, out, errOut)
-	}
-	if _, err := os.Stat(filepath.Join(outDir, "token.sha")); err == nil {
-		t.Fatal("the refused deploy ran")
-	}
-
-	got := pf450MustPf(t, inst, d, pf450Token+"\n", "credential", "set", "dev", "DEPLOY_TOKEN")
-	if strings.Contains(got, pf450Token) {
-		t.Fatalf("credential set echoes the value: %s", got)
-	}
-	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{Project: v1Project, Goal: "pf450 deploy evidence"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var wi struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(raw, &wi); err != nil {
-		t.Fatal(err)
-	}
-	out = pf450MustPf(t, inst, d, "", "deploy", "dev", "--wi", wi.ID)
-	showOut := pf450MustPf(t, inst, d, "", "show", "dev")
-
-	// ① the deploy process had the credential
-	sha, err := os.ReadFile(filepath.Join(outDir, "token.sha"))
-	sum := sha256.Sum256([]byte(pf450Token))
-	if err != nil || strings.TrimSpace(string(sha)) != hex.EncodeToString(sum[:]) {
-		t.Fatalf("the deploy's credential hash %q (%v), want sha256 of the credential", sha, err)
-	}
-	if !strings.Contains(out, "at "+remote.head[:12]+": ok") || !strings.Contains(out, "deploying with [masked credential]") {
-		t.Fatalf("pf ops envs deploy printed:\n%s", out)
-	}
-	// ② nowhere else
-	for what, text := range map[string]string{"deploy output": out, "show output": showOut, "daemon log": v1ReadString(d.logPath), "AIHub table dump": pf450TableDump(t, inst)} {
-		if strings.Contains(text, pf450Token) {
-			t.Errorf("the %s carries the credential", what)
-		}
-	}
-	for _, root := range []string{inst.dataDir, d.dataDir, d.workspace} {
-		if hits := pf450Leaks(t, root, pf450Token); len(hits) > 0 {
-			t.Errorf("files carry the credential: %v", hits)
-		}
-	}
-	item, err := inst.client.GetWorkItem(wi.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rawEv, _ := json.Marshal(item.Attrs["env_deploy"])
-	var view struct {
-		Attrs struct {
-			EnvDeploy []map[string]string `json:"env_deploy"`
-		} `json:"attrs"`
-	}
-	if err := json.Unmarshal([]byte(`{"attrs":{"env_deploy":`+string(rawEv)+`}}`), &view); err != nil {
-		t.Fatalf("attrs env_deploy %s: %v", rawEv, err)
-	}
-	ev := view.Attrs.EnvDeploy
-	if len(ev) != 1 || ev[0]["env"] != "dev" || ev[0]["result"] != "ok" || ev[0]["commit"] != remote.head || ev[0]["machine"] != d.machineID || ev[0]["kind"] != "personal" || len(ev[0]) != 6 {
-		t.Fatalf("attrs env_deploy = %v, want one ok run of dev at %s by %s", ev, remote.head, d.machineID)
-	}
 }
 
 func pf450Alive(pid int) bool {

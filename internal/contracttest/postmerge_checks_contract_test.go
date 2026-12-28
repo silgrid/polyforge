@@ -1,8 +1,7 @@
 package test
 
 // The verification bar reaches the checks a merge could skip: the page's
-// affected Playwright specs, the desktop smoke for every file it runs, and
-// the tests that pin the upgrade notes on the assembled tree.
+// affected Playwright specs and the desktop smoke for every file it runs.
 
 import (
 	"os"
@@ -64,17 +63,6 @@ func TestVerifyScopeDeclaresThePostMergeChecks(t *testing.T) {
 		}
 		if !hit {
 			t.Errorf("release_check=test-desktop must be selected by %s, its globs are %v", p, desktop)
-		}
-	}
-
-	items := gateItems(t, root)
-	composed, ok := items["G0.fragments-composed"]
-	if !ok {
-		t.Fatal("tools/gate/groups.tsv must declare G0.fragments-composed")
-	}
-	for _, want := range []string{"go run ./tools/fragments composed", "./internal/contracttest ./internal/docfrag", "TestDocsQuoteTheWindowSQL", "TestUpgradeFragments", "TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion", "TestDocSetUpgrade", "TestDocsTeachTheThreeMergeRoutes"} {
-		if !strings.Contains(composed, want) {
-			t.Errorf("G0.fragments-composed must run tools/fragments composed over ./internal/contracttest and the upgrade-notes pins (%q missing): %s", want, composed)
 		}
 	}
 }

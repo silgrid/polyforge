@@ -262,11 +262,6 @@ type v1Install struct {
 	// does not install a work item's bundle). Reset strippedWF when
 	// setting it mid-scenario.
 	withoutLane string
-	// stripWallBudgets removes every step-level `budget: { wall_minutes }`
-	// override from the daemon's workflow copy, so the daemon-wide
-	// --step-timeout flag (T) governs the scenario (a step's own
-	// wall_minutes is minutes-granular and would otherwise win).
-	stripWallBudgets bool
 
 	// wis holds every work item this scenario created (through newWI or
 	// trackWI): the post-teardown orphan sweep (sweepOrphans) kills and
@@ -1544,24 +1539,6 @@ func (d *v1Daemon) settleClose(wi string) {
 	}
 }
 
-// waitForEvent polls the daemon's durable events until one event of
-// the given kind appears for wi, and returns it.
-func waitForEvent(t *testing.T, d *v1Daemon, wi, kind string, bound time.Duration) protocol.EventEntry {
-	t.Helper()
-	deadline := time.Now().Add(bound)
-	for {
-		for _, e := range d.eventsOf(t, wi) {
-			if e.Kind == kind {
-				return e
-			}
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("timeout: no %q event for %s (saw %v)", kind, wi, d.eventKinds(t, wi))
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-}
-
 // ---------------------------------------------------------------------------
 // Real-git assertions against the aihub's on-disk bare repos.
 
@@ -1896,17 +1873,6 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-// countOf counts occurrences of s in list.
-func countOf(list []string, s string) int {
-	n := 0
-	for _, e := range list {
-		if e == s {
-			n++
-		}
-	}
-	return n
-}
-
 // watchSoft is watch that tolerates the not-yet-known window: until the
 // auto wave claims the ticket the snapshot is not Known, and a poll must
 // retry rather than fail.
@@ -1981,22 +1947,6 @@ func listWorkItems(inst *v1Install, project, status string) ([]api.WorkItem, err
 	return out.Items, nil
 }
 
-// v1BusinessEnv rewrites a pf child's environment for the daemon-mediated
-// data plane: the CLI refuses PF_SERVER/PF_API_KEY (a Cell's connection is
-// configured, and every business call goes through the daemon's
-// ANY /aihub/{path...} proxy), so a harness that names the install's Hub
-// that way gets a unix-socket front standing in for that proxy — /aihub/…
-// forwarded to the Hub with the key as the Cell credential, every other
-// path relayed to the env's PF_DAEMON_SOCKET daemon (when it answers). The
-// last spelling of each variable wins, as for exec. Without PF_SERVER the
-// env is returned unchanged. The real daemon's proxy is pinned by the
-// w348 acceptance suite; this front keeps the per-verb suites on the
-// install's admin identity.
-func v1BusinessEnv(t *testing.T, env []string) []string {
-	t.Helper()
-	return v1BusinessEnvWith(t, env, "")
-}
-
 // v1BusinessCmd applies v1BusinessEnv to a prepared pf command; with no
 // PF_DAEMON_SOCKET in its env, the daemon the front relays to is the one
 // its --config file names (host.socket), when it names one.
@@ -2019,7 +1969,7 @@ func v1BusinessCmd(t *testing.T, cmd *exec.Cmd) {
 			}
 		}
 	}
-	cmd.Env = v1BusinessEnvWith(t, cmd.Env, fileSock)
+	cmd.Env = v1BusinessEnv(t, cmd.Env, fileSock)
 	cmd.Args = append(cmd.Args[:1:1], submitAllowNoAcceptance(cmd.Args[1:])...)
 }
 
@@ -2052,9 +2002,19 @@ func submitAllowNoAcceptance(args []string) []string {
 	return append(slices.Clip(args), "--allow-no-acceptance")
 }
 
-// v1BusinessEnvWith is v1BusinessEnv with the fallback daemon socket to
-// relay to when the env names none.
-func v1BusinessEnvWith(t *testing.T, env []string, fallbackSock string) []string {
+// v1BusinessEnv rewrites a pf child's environment for the daemon-mediated
+// data plane: the CLI refuses PF_SERVER/PF_API_KEY (a Cell's connection is
+// configured, and every business call goes through the daemon's
+// ANY /aihub/{path...} proxy), so a harness that names the install's Hub
+// that way gets a unix-socket front standing in for that proxy — /aihub/…
+// forwarded to the Hub with the key as the Cell credential, every other
+// path relayed to the env's PF_DAEMON_SOCKET daemon, else fallbackSock's (when
+// it answers). The
+// last spelling of each variable wins, as for exec. Without PF_SERVER the
+// env is returned unchanged. The real daemon's proxy is pinned by the
+// w348 acceptance suite; this front keeps the per-verb suites on the
+// install's admin identity.
+func v1BusinessEnv(t *testing.T, env []string, fallbackSock string) []string {
 	t.Helper()
 	var hub, key, inner string
 	out := make([]string, 0, len(env)+1)
@@ -2206,25 +2166,27 @@ func eventBody(t *testing.T, e protocol.EventEntry, v any) {
 	}
 }
 
-// newRegistrationWI files a registration ticket (no lane) on the e2e
-// project — the ticket an exported capsule chain is adopted into — and
-// scripts its agent with actions.
-func newRegistrationWI(t *testing.T, inst *v1Install, goal string, actions []map[string]any) string {
+// v1FilePf runs one pf CLI as a human session against sock and answers stdout, stderr and exit code apart.
+func v1FilePf(t *testing.T, inst *v1Install, sock string, args ...string) (out, errOut string, code int) {
 	t.Helper()
-	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
-		Project: v1Project, Goal: goal, Content: strPtr(v1AcceptanceContent),
-	})
-	if err != nil {
-		t.Fatalf("create the registration ticket: %v", err)
+	home := t.TempDir()
+	cmd := exec.Command(inst.pfPath, append([]string{"--config", hermeticConfigPath(t)}, args...)...)
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + home, "PF_SERVER=" + inst.url,
+		"PF_API_KEY=" + inst.adminKey, "PF_USER_ID=usr_root", "PF_DAEMON_SOCKET=" + sock}
+	v1BusinessCmd(t, cmd)
+	var o, e strings.Builder
+	cmd.Stdout, cmd.Stderr = &o, &e
+	if err := cmd.Run(); err != nil {
+		ee, ok := err.(*exec.ExitError)
+		if !ok {
+			t.Fatalf("pf %v: %v", args, err)
+		}
+		code = ee.ExitCode()
 	}
-	var created struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(raw, &created); err != nil || created.ID == "" {
-		t.Fatalf("create answer %s: %v", raw, err)
-	}
-	inst.trackWI(created.ID)
-	t.Cleanup(func() { killOrphans(created.ID) })
-	inst.setPlan(t, created.ID, actions)
-	return created.ID
+	return o.String(), e.String(), code
+}
+
+// plan ends first with a completed review.
+func plan(first []map[string]any) []map[string]any {
+	return append(first, map[string]any{"do": "envelope", "id": "review", "outcome": "completed"})
 }

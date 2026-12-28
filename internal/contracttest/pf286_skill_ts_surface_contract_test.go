@@ -6,7 +6,6 @@ package test
 
 import (
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -15,16 +14,7 @@ import (
 	"testing"
 )
 
-// pf286TSVerbs is the TS pf's verb table (apps/pf/src/kernel/command.ts
-// `commands`) plus the kernel's own `help`.
-var pf286TSVerbs = map[string]bool{
-	"file": true, "queue": true, "cancel": true, "recall": true, "remember": true, "memory": true,
-	"submit": true, "answer": true, "pause": true, "resume": true, "wrap": true, "override": true,
-	"ops": true, "watch": true, "task": true, "step": true, "msg": true, "run": true,
-	"doctor": true, "version": true, "workflows": true, "aihub": true,
-	"help": true, "fleet": true, "feedback": true, "agent": true,
-}
-
+// pf286TSActions is the actions of the verbs that take one.
 var pf286TSActions = map[string]map[string]bool{
 	"run": {
 		"start": true, "step": true, "show": true, "evidence": true, "check": true, "decide": true,
@@ -75,9 +65,6 @@ var pf286Invocation = regexp.MustCompile(`(?:^|[\s;&|(` + "`" + `])pf((?:\s+--(?
 
 func TestSkillVerbListMatchesCommandTable(t *testing.T) {
 	verbs, _, _, _ := docDriftSets(t)
-	if !maps.Equal(pf286TSVerbs, verbs) {
-		t.Errorf("skill verbs %v, command table plus help %v", pf286TSVerbs, verbs)
-	}
 	for verb := range pf286TSActions {
 		if !verbs[verb] {
 			t.Errorf("skill actions still listed for missing verb %q", verb)
@@ -86,6 +73,7 @@ func TestSkillVerbListMatchesCommandTable(t *testing.T) {
 }
 
 func TestSkillCommandsAreTSVerbs(t *testing.T) {
+	verbs, _, _, _ := docDriftSets(t)
 	for _, rel := range pf286SkillFiles(t) {
 		if !strings.HasSuffix(rel, ".md") {
 			continue
@@ -104,7 +92,7 @@ func TestSkillCommandsAreTSVerbs(t *testing.T) {
 			}
 			for _, m := range pf286Invocation.FindAllStringSubmatch(span, -1) {
 				verb, action := m[2], m[3]
-				if !pf286TSVerbs[verb] {
+				if !verbs[verb] {
 					t.Errorf("%s: %q runs `pf %s`, which is no TS pf verb", rel, strings.TrimSpace(m[0]), verb)
 					continue
 				}

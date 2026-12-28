@@ -21,10 +21,10 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
 
-func sessionClaimWI(t *testing.T, inst *v1Install, goal string) string {
+func sessionClaimWI(t *testing.T, inst *v1Install, goal string, bundle *string) string {
 	t.Helper()
 	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
-		Project: v1Project, Goal: goal, Content: strPtr(v1AcceptanceContent), BundleName: strPtr(vehicleLane),
+		Project: v1Project, Goal: goal, Content: strPtr(v1AcceptanceContent), BundleName: bundle,
 	})
 	if err != nil {
 		t.Fatalf("create work item: %v", err)
@@ -56,7 +56,7 @@ func TestSessionClaimToWrap(t *testing.T) {
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
 	d.start()
-	wi := sessionClaimWI(t, inst, "pf358: a session works it by hand")
+	wi := sessionClaimWI(t, inst, "pf358: a session works it by hand", strPtr(vehicleLane))
 	if out := d.pf(t, "submit", wi, "--session"); !strings.Contains(out, "claimed") || !strings.Contains(out, "no lane runs it") {
 		t.Fatalf("submit --session answer: %q", out)
 	}
@@ -74,6 +74,12 @@ func TestSessionClaimToWrap(t *testing.T) {
 
 	if out := d.pf(t, "step", "note", "--wi", wi, "--kind", "decision", "--title", "kept the old flag", "the new one breaks the CLI"); !strings.Contains(out, "noted ") {
 		t.Fatalf("step note --wi answer: %q", out)
+	}
+	// an answer that is no JSON, or carries the v1 question id, is refused in the standard shape
+	for _, body := range []string{"{not json", `{"question_id":"q_1","answer_text":"x","answered_by":"usr_root"}`} {
+		if code, got := w53Do(d.sock, "POST", "/jobs/"+wi+"/answer", body, ""); code != 400 || !strings.Contains(got, `"code":"DAEMON-400","detail":"`) {
+			t.Fatalf("answer %s: HTTP %d %s, want 400 with a code and a detail", body, code, got)
+		}
 	}
 	d.pf(t, "pause", wi)
 	if st := inst.wiStatus(t, wi); st != "paused" {
@@ -93,36 +99,24 @@ func TestSessionClaimToWrap(t *testing.T) {
 	if len(notes) != 1 || notes[0].Step != "session" || notes[0].MachineID != d.machineID || notes[0].State != "handled" {
 		t.Fatalf("the session's note = %+v, want one, step session, marked handled by the wrap", notes)
 	}
-}
 
-func TestSessionClaimWithoutWorkflow(t *testing.T) {
-	inst := newV1Install(t)
-	d := newV1Daemon(t, inst)
-	d.start()
-	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
-		Project: v1Project, Goal: "the main session works it", Content: strPtr(v1AcceptanceContent),
-	})
-	if err != nil {
-		t.Fatalf("create work item: %v", err)
-	}
+	// a draft with no workflow is claimed the same way, its workflow then reading "session"
+	wi = sessionClaimWI(t, inst, "the main session works it", nil)
 	var item struct {
-		ID     string  `json:"id"`
 		Status string  `json:"status"`
 		Bundle *string `json:"bundle_name"`
 	}
-	if err := json.Unmarshal(raw, &item); err != nil {
-		t.Fatalf("create work item answer: %v (%s)", err, raw)
+	read := func() {
+		t.Helper()
+		if err := inst.client.Do("GET", "/api/v1/work-items/"+wi, nil, &item); err != nil {
+			t.Fatalf("get %s: %v", wi, err)
+		}
 	}
-	wi := item.ID
-	inst.trackWI(wi)
-	if item.Status != "draft" || item.Bundle != nil {
-		t.Fatalf("filed as %s, want a draft with no workflow", raw)
+	if read(); item.Status != "draft" || item.Bundle != nil {
+		t.Fatalf("filed as %+v, want a draft with no workflow", item)
 	}
 	d.pf(t, "submit", wi, "--session")
-	if err := inst.client.Do("GET", "/api/v1/work-items/"+wi, nil, &item); err != nil {
-		t.Fatalf("get %s: %v", wi, err)
-	}
-	if item.Status != "running" || item.Bundle == nil || *item.Bundle != "session" {
+	if read(); item.Status != "running" || item.Bundle == nil || *item.Bundle != "session" {
 		t.Fatalf("after the session claim: %+v, want running on the workflow name session", item)
 	}
 	if _, err := os.Stat(d.capsuleDir(wi)); !os.IsNotExist(err) {
@@ -138,7 +132,7 @@ func TestSessionClaimKill9BetweenWrappingAndDone(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	d := armed(newV1Daemon(t, inst), "session.wrapping")
 	d.start()
-	wi := sessionClaimWI(t, inst, "pf358: kill -9 after wrapping")
+	wi := sessionClaimWI(t, inst, "pf358: kill -9 after wrapping", strPtr(vehicleLane))
 	d.pf(t, "submit", wi, "--session")
 	d.pfAnyExit("wrap", wi)
 	d.waitCrashed(60 * time.Second)

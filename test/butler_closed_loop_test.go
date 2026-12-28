@@ -18,9 +18,6 @@ package test
 //	                             run check against the step's owes → the
 //	                             sync/publish/merge tools → decide --done →
 //	                             wrap-up
-//	TestButlerClosedLoopParksAtReworkLimit review fails back to fix past the
-//	                             lane's rework budget: the run parks in
-//	                             needs_owner and stops advancing
 //	TestButlerClosedLoopAsksAndAutoCites the PASK shape: an ask hand-off
 //	                             parks with --question (one owner message in
 //	                             the same operation, the step's latest
@@ -30,8 +27,10 @@ package test
 //	                             dispatch
 //	TestButlerClosedLoopRefusedDoneRunsTheOwingStepAgain a --done the
 //	                             completion check refuses, made good
-//	TestButlerClosedLoopReworkLimitOwnerAnswerAndRestart the owner's answer
-//	                             resumes a run parked at its rework limit
+//	TestButlerClosedLoopReworkLimitOwnerAnswerAndRestart review fails back to
+//	                             fix past the lane's rework budget: the run
+//	                             parks in needs_owner and stops advancing,
+//	                             and the owner's answer resumes it
 
 import (
 	"encoding/json"
@@ -531,51 +530,6 @@ func TestButlerClosedLoopRunsStepsToLanding(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Scenario 2: rework to the limit parks the run.
-
-func TestButlerClosedLoopParksAtReworkLimit(t *testing.T) {
-	inst := newV1Install(t)
-	wi := inst.newWI(t, "pf572: review keeps failing back to fix", nil, nil)
-	butlerLoopPlan(t, inst, wi, map[string][]map[string]any{
-		"fix":    {butlerLoopDone("fix"), butlerLoopDone("fix"), butlerLoopDone("fix")},
-		"review": {butlerLoopFail("review", "red one"), butlerLoopFail("review", "red two"), butlerLoopFail("review", "red three")},
-	}, "fix", "review")
-	t.Cleanup(func() { killOrphans(wi) })
-	d, dir := butlerLoopStart(t, inst, wi)
-
-	// The lane's budget is two reworks; the third rework decision parks the
-	// run in needs_owner awaiting the owner.
-	inst.waitWIStatus(t, wi, "paused", 240*time.Second)
-	if run := butlerLoopRunState(t, dir); run.Status != "needs_owner" || run.Awaiting != "owner" || run.Rework != 2 || run.Step != "review" {
-		t.Fatalf("the parked run: %+v", run)
-	}
-	ledger := butlerLoopLedger(t, dir)
-	butlerLoopWantMoves(t, butlerLoopMoves(ledger), []string{
-		"opened",
-		"start:fix", "hand:fix", "next:review", "start:review", "hand:review", "rework:fix",
-		"start:fix", "hand:fix", "next:review", "start:review", "hand:review", "rework:fix",
-		"start:fix", "hand:fix", "next:review", "start:review", "hand:review", "rework:fix",
-	})
-	if got := len(butlerLoopHandoffs(t, dir)); got != 6 {
-		t.Fatalf("handoffs: %d, want the six scripted rounds", got)
-	}
-	// The three rework decisions are on the ticket's comment thread.
-	var reworks int
-	for _, body := range butlerLoopComments(t, inst, wi) {
-		if strings.Contains(body, "→ rework fix") {
-			reworks++
-		}
-	}
-	if reworks != 3 {
-		t.Fatalf("rework comments: %d, want 3 (%v)", reworks, butlerLoopComments(t, inst, wi))
-	}
-	butlerLoopWantStill(t, d, dir, butlerLoopCounts(t, d, dir))
-	if run := butlerLoopRunState(t, dir); run.Status != "needs_owner" || run.Awaiting != "owner" {
-		t.Fatalf("the parked run changed: %+v", run)
-	}
-}
-
-// ---------------------------------------------------------------------------
 // Scenario 3: park with a question (PASK), answer, resume.
 
 func TestButlerClosedLoopAsksAndAutoCites(t *testing.T) {
@@ -775,30 +729,36 @@ func TestButlerClosedLoopRefusedDoneRunsTheOwingStepAgain(t *testing.T) {
 // Scenario 7: rework past the limit waits for the owner, a host restart repeats nothing, and the answer resumes the ticket.
 func TestButlerClosedLoopReworkLimitOwnerAnswerAndRestart(t *testing.T) {
 	inst := newV1Install(t)
-	butlerLoopLane(t, inst, "max_rework: 2", "max_rework: 0")
+	butlerLoopLane(t, inst, "max_rework: 2", "max_rework: 1")
 	wi := inst.newWI(t, "pf604: the rework limit waits for the owner", nil, nil)
 	answer := "已确认，再审一次"
 	butlerLoopPlan(t, inst, wi, map[string][]map[string]any{
-		"fix":    {butlerLoopDone("fix")},
-		"review": {butlerLoopFail("review", "缺交付物：补齐验证记录"), butlerLoopDone("review")},
+		"fix":    {butlerLoopDone("fix"), butlerLoopDone("fix")},
+		"review": {butlerLoopFail("review", "red one"), butlerLoopFail("review", "缺交付物：补齐验证记录"), butlerLoopDone("review")},
 	}, "fix", "review")
 	t.Cleanup(func() { killOrphans(wi) })
 	d, dir := butlerLoopStart(t, inst, wi)
 
 	inst.waitWIStatus(t, wi, "paused", 240*time.Second)
-	if run := butlerLoopRunState(t, dir); run.Status != "needs_owner" || run.Awaiting != "owner" || run.Rework != 0 || run.Step != "review" {
+	if run := butlerLoopRunState(t, dir); run.Status != "needs_owner" || run.Awaiting != "owner" || run.Rework != 1 || run.Step != "review" {
 		t.Fatalf("run at the rework limit: %+v", run)
 	}
-	butlerLoopWantMoves(t, butlerLoopMoves(butlerLoopLedger(t, dir)), []string{
+	parked := []string{
 		"opened", "start:fix", "hand:fix", "next:review", "start:review", "hand:review", "rework:fix",
-	})
+		"start:fix", "hand:fix", "next:review", "start:review", "hand:review", "rework:fix",
+	}
+	butlerLoopWantMoves(t, butlerLoopMoves(butlerLoopLedger(t, dir)), parked)
+	if got := len(butlerLoopHandoffs(t, dir)); got != 4 {
+		t.Fatalf("handoffs: %d, want the four scripted ones", got)
+	}
+	// both rework decisions are on the ticket's comment thread
+	if comments := strings.Join(butlerLoopComments(t, inst, wi), "\n"); strings.Count(comments, "→ rework fix") != 2 {
+		t.Fatalf("want 2 rework comments:\n%s", comments)
+	}
 	d = butlerLoopRestartQuietly(t, d, dir)
 	d.pf(t, "answer", wi, "--text", answer)
 	inst.waitWIStatus(t, wi, "done", 240*time.Second)
-	butlerLoopWantMoves(t, butlerLoopMoves(butlerLoopLedger(t, dir)), []string{
-		"opened", "start:fix", "hand:fix", "next:review", "start:review", "hand:review", "rework:fix",
-		"resumed", "start:review", "hand:review", "done:",
-	})
+	butlerLoopWantMoves(t, butlerLoopMoves(butlerLoopLedger(t, dir)), append(parked, "resumed", "start:review", "hand:review", "done:"))
 	told := 0
 	for _, row := range butlerJournal(t, d) {
 		if text, _ := row["text"].(string); row["type"] == "butler_prompt" && strings.Contains(text, answer) {
@@ -809,7 +769,7 @@ func TestButlerClosedLoopReworkLimitOwnerAnswerAndRestart(t *testing.T) {
 		t.Fatalf("the owner's answer reached the ticket butler %d times", told)
 	}
 	butlerLoopWaitArchived(t, d, wi)
-	butlerLoopWakeBytes(t, inst, d, wi, dir, 5)
+	butlerLoopWakeBytes(t, inst, d, wi, dir, 7)
 }
 
 // butlerLoopRestartQuietly restarts the host of a parked run and wants nothing repeated.
