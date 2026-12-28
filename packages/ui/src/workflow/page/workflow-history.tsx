@@ -92,7 +92,7 @@ export function WorkflowHistory({ client, entry, current, copies, copiesLoading,
         : <ol className="wf-versions">{rows.map(version => <li key={version.label} className="wf-version-row" data-version={version.label}>
           <div className="wf-version-main">
             <strong title={version.hash}>{versionText(version.label)}</strong>
-            {version.current && <span className="wf-pill wf-local-pill">当前版本</span>}
+            {version.current && <span className="pf-tag" data-tone="blue">当前版本</span>}
             <span className="wf-item-meta">{version.savedAt.slice(0, 10)} · <code>{shortHash(version.hash)}</code></span>
           </div>
           <div className="wf-version-actions">
@@ -116,7 +116,7 @@ export function WorkflowHistory({ client, entry, current, copies, copiesLoading,
         <li key={step.id}><code>{step.id}</code> · {runText[step.run]}{step.budget ? ` · ${step.budget}` : ''}{step.back?.length ? ` · 返工到 ${step.back.join('、')}` : ''}</li>)}</ol>}
       <div className="wf-markdown"><SafeSessionMarkdown text={laneBody(versionContent.files)}/></div>
       {briefs.map(([path, text]) => <details key={path} className="wf-brief">
-        <summary><code>{path}</code></summary>
+        <summary className="pf-disclosure"><code>{path}</code></summary>
         <div className="wf-markdown"><SafeSessionMarkdown text={text}/></div>
       </details>)}
     </section>}

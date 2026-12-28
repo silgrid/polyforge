@@ -190,6 +190,7 @@ type UpdateSteering = (update: (current: Steering) => Steering) => void;
 export const unsentSteering = ({ draft, sent }: Steering) =>
   Boolean(draft.trim()) || sent.some(item => item.state === 'failed' || item.state === 'unknown');
 const steerStateLabel = { sending: '正在发送…', queued: '已排队', delivered: '已送达', failed: '未送达', unknown: '结果未知' } as const;
+const steerTone = { sending: undefined, queued: undefined, delivered: 'green', failed: 'red', unknown: 'red' } as const;
 const steerLimit = 8 * 1024;
 
 function SteerBox({ held: { draft, sent }, update, send, transcript, reason, hint = '当前这一步（含正在运行的命令）结束后送达，不会打断它' }: {
@@ -263,7 +264,7 @@ function SteerBox({ held: { draft, sent }, update, send, transcript, reason, hin
     {sent.length > 0 && <ol className="session-running-steer-sent" aria-label="已发送的插话">
       {sent.map(item => <li key={item.id} data-state={item.state}>
         <span className="session-running-steer-text" title={item.text}>{item.text}</span>
-        <span className="session-tool-pill" role="status">{steerStateLabel[item.state]}</span>
+        <span className="pf-tag" data-tone={steerTone[item.state]} role="status">{steerStateLabel[item.state]}</span>
         {(item.state === 'failed' || item.state === 'unknown') && <>
           <p className="session-running-detail-error" role="alert">
             {item.state === 'unknown' ? `插话结果未知：${item.error}` : `插话未送达：${item.error}`}</p>

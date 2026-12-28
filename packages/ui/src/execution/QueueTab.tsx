@@ -9,7 +9,7 @@ import './queue-tab.css';
 
 const priorities = { urgent: '紧急', high: '高', low: '低' };
 const verdicts = { pass: '审查通过', revise: '审查：改后通过', reject: '审查：退回', waived: '免审查' };
-const tones: Partial<Record<keyof typeof verdicts, string>> = { pass: 'ok', reject: 'high' };
+const tones: Partial<Record<keyof typeof verdicts, string>> = { pass: 'blue', reject: 'amber' };
 type Sent = { busy?: true; error?: string; status?: string };
 
 function lineNotes({ reason, waiting, waitingFor = [] }: CardRow, error = ''): string[] {
@@ -80,9 +80,9 @@ export function QueueTab({ open, rows, truncated, shows, filtered, labels, expan
           {draft && <span className="queue-card-no" aria-hidden="true">{index + 1}</span>}
           <b title={ref}>{ref}</b>
           {!draft && !confirm && !check && labels.workStatus({ value: status })}
-          {confirm && row.verdict && <span className="queue-tag" data-tone={tones[row.verdict]}>{verdicts[row.verdict]}</span>}
-          {priority && <span className="queue-tag" data-tone={row.priority === 'low' ? undefined : 'high'}>优先级 {priority}</span>}
-          {row.butlerMade && <span className="queue-tag">自动建</span>}
+          {confirm && row.verdict && <span className="pf-tag" data-tone={tones[row.verdict]}>{verdicts[row.verdict]}</span>}
+          {priority && <span className="pf-tag" data-tone={row.priority === 'low' ? undefined : 'amber'}>优先级 {priority}</span>}
+          {row.butlerMade && <span className="pf-tag">自动建</span>}
         </div>
         {(talk || run) && <div className="queue-card-acts">{talk}{run}</div>}
       </div>

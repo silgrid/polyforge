@@ -1,13 +1,6 @@
-.work-status {
-  display: inline-block;
-  flex: 0 0 auto;
+.pf-tag.work-status {
   max-width: 40%;
-  padding: 2px 7px;
-  border-radius: var(--r8);
-  color: var(--muted);
-  background: var(--hover);
-  font-size: calc(11px * var(--pf-ui-scale, 1));
-  font-weight: var(--pf-ui-medium);
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 .work-status:is([data-status='running'], [data-status='in_progress'],

@@ -24,7 +24,7 @@ export type DesktopOnly = (page: SettingsPage) => boolean;
 function RowDetail({ text }: { text: string }) {
   const [copied, setCopied] = useState<boolean>();
   return <details className="desktop-error-detail pf-settings-health-detail">
-    <summary>原文</summary><pre>{text}</pre>
+    <summary className="pf-disclosure">原文</summary><pre>{text}</pre>
     <span className="desktop-error-copy">
       <button type="button" onClick={() => void copyText(text).then(() => setCopied(true), () => setCopied(false))}>复制</button>
       <span aria-live="polite">{copied === undefined ? '' : copied ? '已复制' : '无法复制，请手动选择文字。'}</span>

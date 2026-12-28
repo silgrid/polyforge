@@ -66,8 +66,8 @@ export function Metric({ label, value, caption, to, tone }: {
   </section>;
 }
 
-export function Tag({ tone = 'neutral', children }: { tone?: 'neutral' | 'amber' | 'red' | 'blue' | 'green'; children: ReactNode }) {
-  return <span className="dash-tag" data-tone={tone}>{children}</span>;
+export function Tag({ tone, children }: { tone?: 'neutral' | 'amber' | 'red' | 'blue' | 'green'; children: ReactNode }) {
+  return <span className="pf-tag" data-tone={tone}>{children}</span>;
 }
 
 export function ItemName({ row }: { row: Pick<Row, 'slug' | 'project' | 'goal'> }) {

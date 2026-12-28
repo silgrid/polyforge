@@ -108,7 +108,7 @@ export function SubagentTypesSection({ types, harness, save }: {
     <ul className="pf-subagent-types-list">
       {builtins.map(item => <li key={`builtin-${item.name}`} className="pf-subagent-type" data-builtin="">
         <div className="pf-subagent-type-main">
-          <span className="pf-subagent-type-name">{item.name}</span><span className="pf-subagent-type-badge">内置</span>
+          <span className="pf-subagent-type-name">{item.name}</span><span className="pf-tag">内置</span>
           <p className="pf-subagent-type-description">{item.description}</p>
         </div>
       </li>)}
@@ -116,8 +116,8 @@ export function SubagentTypesSection({ types, harness, save }: {
         <div className="pf-subagent-type-main">
           <span className="pf-subagent-type-name">{item.name}</span>
           {item.valid ? Object.entries(item.harnesses ?? {}).map(([harness, entry]) =>
-            <span key={harness} className="pf-subagent-type-badge" title={entry.model}>{entry.label} · {entry.model}</span>)
-            : <span className="pf-subagent-type-badge" data-tone="error">无效</span>}
+            <span key={harness} className="pf-tag" title={entry.model}>{entry.label} · {entry.model}</span>)
+            : <span className="pf-tag" data-tone="red">无效</span>}
           {item.fields.description && <p className="pf-subagent-type-description">{item.fields.description}</p>}
           {!item.valid && <ul className="pf-subagent-type-errors" role="alert" aria-label={`${item.name} 的问题`}>
             {item.errors.map(error => <li key={error}>{error}</li>)}

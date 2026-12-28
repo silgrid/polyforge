@@ -137,8 +137,8 @@ function MemoryDetail({ item, pair, workspace, target, sessionWorkspace, referen
   return <>
     <h2 tabIndex={-1}>{row.title}</h2>
     <div className="memory-detail-meta">
-      <span className="memory-tag memory-tag-project">{row.project}</span>
-      <span className="memory-tag" title={row.type}>{memoryTypeLabel(row.type)}</span>
+      <span className="pf-tag" data-tone="blue">{row.project}</span>
+      <span className="pf-tag" title={row.type}>{memoryTypeLabel(row.type)}</span>
       <time dateTime={row.updatedAt} title={row.updatedAt}>{updatedLabel(row.updatedAt)}</time>
     </div>
     {!loading && current?.failure !== undefined ? <MemoryNote kind="error" retry={refresh}>{current.failure}</MemoryNote>
@@ -201,7 +201,7 @@ function MemoryResults({ pair, q, type, workspace, icon: Icon, ...actions }: Act
     <section className="memory-list" aria-label="记忆列表">
       {rows.length > 0 && <ul>
         {rows.map(row => <li key={memoryKey(row)}>
-          <button type="button" className="memory-row" aria-current={active && memoryKey(row) === memoryKey(active) ? 'true' : undefined}
+          <button type="button" className="pf-list-row memory-row" aria-current={active && memoryKey(row) === memoryKey(active) ? 'true' : undefined}
             onClick={() => select(row)}>
             <span className="memory-row-icon"><Icon name="folder" /></span>
             <span className="memory-row-content"><strong>{row.title}</strong>

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { json, signIn, tlsFixture } from './page-fixture.ts';
-import { expectNoArrows, expectScopeWorkspace, pickScope, scopeButton, scopeChoices } from './scope-picker.ts';
+import { expectArrows, expectScopeWorkspace, pickScope, scopeButton, scopeChoices } from './scope-picker.ts';
 import { viteHarness } from './vite-harness.ts';
 
 const today = new Date().toISOString();
@@ -101,7 +101,7 @@ test('authenticated memory columns, labels, search and pagination leave split dr
   await expect(page.getByRole('region', { name: '会话分屏区域' })).toHaveCount(0);
   await expectScopeWorkspace(page, 'polyforge');
   await expect(scopeButton(page)).toHaveText('Polyforge');
-  await expectNoArrows(page);
+  await expectArrows(page);
   await expect(page.locator('.shell-station-menu summary svg')).toHaveCount(1);
   expect(await scopeChoices(page)).toEqual({ polyforge: ['public.Polyforge', 'public.Sandbox'], web: ['lab.web'] });
   await expect(memoryList(page).getByRole('button', { name: /首期路线图/ })).toBeVisible();

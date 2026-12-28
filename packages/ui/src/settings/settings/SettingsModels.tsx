@@ -458,7 +458,7 @@ function HarnessInstallation({ harness, setup, connected, device, extensions }: 
   return <>
     <div className="pf-settings-harness-line">
       <div className="pf-settings-harness-install-copy">
-        <span className="pf-settings-badge" data-tone={tone} role="status">{updating ? '更新中…' : state ? installationLabels[state] : setup?.loading ? '正在检查安装状态…' : '暂无安装状态'}
+        <span className="pf-tag" data-tone={tone} role="status">{updating ? '更新中…' : state ? installationLabels[state] : setup?.loading ? '正在检查安装状态…' : '暂无安装状态'}
           {(state === 'ready' || updating) && version ? ` · ${version}` : ''}</span>
         {phone && state === 'ready' && !updating && <span className="pf-settings-muted">{harness === 'pi' ? '多服务商 API 与兼容网关' : anti ? 'Antigravity 登录与模型' : 'Anthropic 订阅登录与兼容网关'}</span>}
         {external && <span className="pf-settings-muted"> · 外部安装（不受主机管理）</span>}
@@ -653,7 +653,7 @@ function ModelRow({ model, harness, disabled, setEnabled, saveMetadata, links, f
           {model.outputPrice !== undefined && <div><dt>输出价格（USD／百万 tokens）</dt><dd>{model.outputPrice}</dd></div>}
           {showsEfforts && <div className="pf-settings-efforts"><dt>支持的思考档位</dt><dd>
             {reportedEfforts?.length ? <ul aria-label="目录报告的思考档位">{reportedEfforts.map(level =>
-              <li key={level} className="pf-settings-badge" data-tone="blue">{effortLabel(level)}</li>)}</ul> :
+              <li key={level} className="pf-tag" data-tone="blue">{effortLabel(level)}</li>)}</ul> :
               harness === 'claude' ? '不支持。' : model.reasoning === false ? '未开启思考。' : reportedEfforts ? '目录未报告可用档位。'
                 : model.reasoning === undefined ? `沿用 ${runtime} 默认。` : '档位未知。'}
           </dd></div>}

@@ -79,6 +79,7 @@ test.describe('in the page, a phone browser', () => {
 
     await go(page, '终端');
     await level(page, '终端', '设置 › 界面', '返回设置列表');
+    expect((await box(head(page))).height).toBe(44);
     await expect(settings(page).getByRole('heading', { name: '终端', level: 2 })).toHaveCount(1);
     await expect(settings(page).getByRole('heading', { name: '终端面板', level: 3 })).toBeVisible();
     expect(await box(settings(page))).toEqual({ x: 0, y: 0, width, height });

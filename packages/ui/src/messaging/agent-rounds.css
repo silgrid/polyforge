@@ -2,8 +2,7 @@
 .agent-group + .agent-group { margin-top: 10px; }
 .agent-group > h3 { position: sticky; top: 0; z-index: 1; border-block: var(--hair) solid var(--line); background: var(--sub); }
 .agent-group > h3 > button { justify-content: start; gap: 8px; width: 100%; min-height: 32px; padding: 0 10px; border-radius: 0; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); }
-.agent-group > h3 > button::after { content: '▾' / ''; margin-inline-start: auto; color: var(--muted); font-weight: 400; }
-.agent-group > h3 > button[aria-expanded='false']::after { content: '▸' / ''; }
+.agent-group > div:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 4px; }
 .agent-group > h3 > button:focus-visible { outline-offset: -2px; }
 .agent-group > h3 i { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-style: normal; font-weight: 500; font-variant-numeric: tabular-nums; }
 .agent-group svg { flex: none; }
@@ -44,5 +43,5 @@
   .agent-back.shell-button { display: inline-flex; }
   .agent-unfinished { padding-inline: 14px; }
   .agent-group > h3 > button { min-height: var(--phone-field); padding-inline: 14px; }
-  .agent-columns .team-messages-row.shell-button { min-height: 50px; padding-inline: 14px; }
+  .agent-columns .team-messages-row { min-height: 50px; }
 }

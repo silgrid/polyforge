@@ -95,8 +95,8 @@ export function ModelPicker({ label, state, selected, onToggle, onProbe, probeDi
           <span className="pf-model-picker-label">{model.name || model.id}</span>
           {model.detail ? <span className="pf-model-picker-detail">{model.detail}</span>
             : model.name && model.name !== model.id && <code className="pf-model-picker-detail">{model.id}</code>}
-          {model.contextTokens && <small className="pf-settings-badge">上下文 {contextText(model.contextTokens)}</small>}
-          {model.imageInput && <small className="pf-settings-badge">图片</small>}
+          {model.contextTokens && <span className="pf-tag">上下文 {contextText(model.contextTokens)}</span>}
+          {model.imageInput && <span className="pf-tag">图片</span>}
         </label>
       </li>)}
       {!shown.length && <li className="pf-settings-muted">没有匹配的模型。</li>}

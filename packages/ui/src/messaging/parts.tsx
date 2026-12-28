@@ -25,7 +25,7 @@ export function WorkItemLink({ id, label = id, open, inline = false }: { id: str
 export function ListRow({ name, title, at, sub, unread = 0, pressed, onSelect, ref }: {
   name: string; title?: string; at?: string; sub?: string; unread?: number; pressed: boolean; onSelect: () => void; ref?: Ref<HTMLButtonElement>;
 }) {
-  return <button ref={ref} type="button" className="shell-button team-messages-row" aria-label={name} title={title}
+  return <button ref={ref} type="button" className="pf-list-row team-messages-row" aria-label={name} title={title}
     aria-description={unreadText(unread)} aria-pressed={pressed} onClick={onSelect}>
     <strong title={title ? `${name} · ${title}` : name}>{name}</strong>
     {at && <time dateTime={at} title={at}>{timeLabel(at, true)}</time>}

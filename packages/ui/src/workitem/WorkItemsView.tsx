@@ -153,8 +153,8 @@ function Icon({ name }: { name: 'search' | 'terminal' | 'plus' }) {
 
 function TypeTag({ row }: { row: WorkRow }) {
   const type = workType(row);
-  return <>{type !== plainType && <span className="work-type">{type}</span>}
-    {row.blockerParked && <span className="work-type work-flag" title={`前置工单 ${row.blockerParked.join('、')} 在等人处理`}>前置被搁置</span>}</>;
+  return <>{type !== plainType && <span className="pf-tag work-type">{type}</span>}
+    {row.blockerParked && <span className="pf-tag work-type work-flag" data-tone="amber" title={`前置工单 ${row.blockerParked.join('、')} 在等人处理`}>前置被搁置</span>}</>;
 }
 
 const displayRef = (row: WorkRow) => row.slug?.match(/#\d+$/)?.[0] ?? row.slug ?? row.id;
@@ -556,7 +556,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
         </div>
         <section className="work-card work-list" ref={listPane} aria-label={`${label}列表`}>
           {visible.length > 0 ? <ul ref={listRef}>{visible.map(row => <li key={rowKey(row)}>
-            <button className="work-row" type="button" data-id={row.id} aria-pressed={selection?.id === row.id}
+            <button className="pf-list-row work-row" type="button" data-id={row.id} aria-pressed={selection?.id === row.id}
               onClick={() => { setLinked(row); setSelected(row.id); }}>
               {task ? <span className="work-row-icon"><Icon name="terminal" /></span>
                 : <span className="work-ref" title={row.slug}>{displayRef(row)}</span>}
@@ -568,7 +568,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
           </li>)}</ul> : read?.error ? <Note kind="error" retry={retry}>{read.error}</Note> : !listing ? <Note kind="loading">正在读取{label}…</Note>
             : <Note>{query || range.option || (!task && (!every || type)) ? `没有匹配的${label}`
               : <>暂无{label}<small className="work-note-hint">{task ? '这里显示一次性任务的状态与报告。' : '这里显示工单的进度与交付。'}</small></>}</Note>}
-          {listing && (rows.length > 0 || paged.end !== 'done') &&
+          {listing && (visible.length > 0 || paged.end !== 'done') &&
             <ListEnd state={paged.end} error={paged.error} onLoad={paged.more} noun={label} count={rows.length} read={read} />}
         </section>
       </div>
@@ -602,7 +602,7 @@ export function WorkItemsView({ onOpenRunning, blocked, connectionAction, onAddW
       <span className="shell-visually-hidden" id={label}>工作</span>
       <h1 className="shell-visually-hidden">{section === 'tasks' ? '任务' : '工单'}</h1>
       <div className="work-navigation">
-        <nav className="work-segments work-section-tabs" aria-label="工作分类">
+        <nav className="pf-inline-segments work-section-tabs" aria-label="工作分类">
           <button type="button" data-tap aria-pressed={section === 'work-items'} onClick={() => setSection('work-items')}>工单</button>
           <button type="button" data-tap aria-pressed={section === 'tasks'} onClick={() => setSection('tasks')}>任务</button>
         </nav>

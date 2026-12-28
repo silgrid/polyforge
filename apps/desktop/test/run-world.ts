@@ -17,7 +17,7 @@ export const queueCard = (page: Page, ref: string) => pane(page).getByRole('regi
 export const headOf = (card: Locator) => card.evaluate(node => {
   const box = (part: Element) => { const { left, right, top, bottom } = part.getBoundingClientRect(); return { left, right, top, bottom }; };
   const all = (selector: string) => [...node.querySelectorAll(selector)].map(box);
-  return { card: box(node), title: all('.queue-card-open')[0]!, number: all('b')[0]!, tags: all('.queue-tag'), acts: all('.desktop-button') };
+  return { card: box(node), title: all('.queue-card-open')[0]!, number: all('b')[0]!, tags: all('.pf-tag:not(.work-status)'), acts: all('.desktop-button') };
 });
 export const cardOf = (page: Page, ref: string) => pane(page).getByRole('button', { name: new RegExp(`^${ref}`) });
 export const at = (minutes: number) => new Date(Date.UTC(2026, 11, 23, 10, minutes)).toISOString();
