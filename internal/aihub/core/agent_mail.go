@@ -331,9 +331,9 @@ func continueRoundTx(tx *sql.Tx, senderID string, req api.AgentLetter, now strin
 	return convID, fromStart, err
 }
 
-// mailSQL selects letters for scanMail as the user ?1 may see them; to_agent is
-// the agent acting for the receiving side now. The first three conditions are
-// idx_messages_mail_pending's.
+// mailSQL selects letters as api.AgentMail rows, as the user ?1 may see them;
+// to_agent is the agent acting for the receiving side now. The first three
+// conditions are idx_messages_mail_pending's.
 var mailSQL = `SELECT l.id, l.seq, l.conversation_id, l.to_agent, l.from_agent, ` + agentNameSQL("l.from_agent") + `,
 		l.sender_id, su.display_name, COALESCE(` + agentMachineSQL("l.from_agent") + `,''),
 		COALESCE(l.reply_to,''), l.text, l.created_at, COALESCE(l.undelivered_at,'')
