@@ -25,8 +25,7 @@ const PIECE = { pi: 'Pi', claude: 'Claude Code' } as const;
 
 export interface TypesListing { dir: string; files: AgentFile[]; truncated: boolean }
 
-export function readTypes(dataRoot: string | undefined): TypesListing {
-  if (!dataRoot) return { dir: '', files: [], truncated: false };
+export function readTypes(dataRoot: string): TypesListing {
   return listAgentFiles(dataRoot);
 }
 

@@ -1267,6 +1267,18 @@ test('an expired host approval denies even before its timeout callback runs', te
   assert.match(response.response.message, /permission timeout/);
 });
 
+test('an approval nobody answers is denied and its dialog closes at the deadline', testOptions, async t => {
+  const h = await environment(t);
+  const s = await h.launch();
+  const timers = t.mock.method(globalThis, 'setTimeout');
+  await s.runtime.prompt('approve');
+  const dialog = await s.event('extension_ui_request');
+  timers.mock.calls.find(call => call.arguments[1] === 30 * 60_000)!.arguments[0]();
+  assert.equal((await s.event('extension_ui_closed')).id, dialog.id);
+  await s.event('agent_settled');
+  assert.match(turns(await h.records())[1].response.response.message, /permission timeout/);
+});
+
 test('reports native result and process errors, rejects a missing binary', testOptions, async t => {
   const h = await environment(t);
   process.env.PF_STATION_CLAUDE = join(h.root, 'missing');

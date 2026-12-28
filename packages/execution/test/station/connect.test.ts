@@ -3,9 +3,10 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
+import timersPromises, { setTimeout as sleep } from 'node:timers/promises';
 import { createBus } from '@polyforge/events';
 import { AihubError, AihubTransportError } from '@polyforge/hub';
 import { TokenRegistry } from '@polyforge/identity';
@@ -43,6 +44,25 @@ test('one long poll brings queries and letters: the queries are answered first, 
     'queries,messages 25000', 'letters 1', 'sync', 'queries,messages 25000']);
   assert.deepEqual(logs, ['disk full']);
   assert.ok(Date.now() - began >= 900, 'a letter that could not be kept is asked for again a second later');
+});
+
+test('连不上 AIHub 只写一次日志: one line when the connection is lost, one when it is back, retried every second', T, async t => {
+  const stop = new AbortController();
+  const logs: string[] = [], waits: unknown[] = [];
+  let round = 0;
+  const timers = t.mock.method(timersPromises, 'setTimeout', async (ms: number) => { waits.push(ms); });
+  syncBuiltinESMExports();
+  t.after(() => { timers.mock.restore(); syncBuiltinESMExports(); });
+  await inboxLoop({
+    async inbox() {
+      if (++round === 12) stop.abort();
+      if (round !== 11) throw new Error('fetch failed: ECONNREFUSED');
+      return { queries: [], messages: [] };
+    },
+    async answerQuery() {},
+  }, 'm-1', '/nonexistent', {} as never, stop.signal, line => logs.push(line));
+  assert.deepEqual(logs, ['fetch failed: ECONNREFUSED', 'AIHub 连上了', 'fetch failed: ECONNREFUSED']);
+  assert.deepEqual(waits, Array(11).fill(1000));
 });
 
 /** One Cell's engine connection over a fake hub client and a temporary data directory. */

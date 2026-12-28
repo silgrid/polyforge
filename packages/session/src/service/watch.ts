@@ -67,7 +67,7 @@ export function watchTurn(harness: Harness | 'acp', limits: TurnLimits, notify: 
   function check() {
     if (heldAt !== undefined) return;
     const now = new Date();
-    const s = tracker.snapshot(now);
+    const s = tracker.snapshot();
     // Waiting for a wake is not missing output: only the cumulative step budget applies.
     const verdict = judge(judged(s), now, modelErrorGraceMs);
     if (verdict) {
@@ -105,7 +105,7 @@ export function watchTurn(harness: Harness | 'acp', limits: TurnLimits, notify: 
     /** Replaces the bounds in force without dropping the tracker or a tool it sees running. */
     updateLimits(next: TurnLimits) {
       if (closed) return;
-      const startedAt = tracker.snapshot(new Date()).startedAt;
+      const startedAt = tracker.snapshot().startedAt;
       applyLimits(next);
       tracker.begin({ kind: 'step_started', step: '', spawnN: 1, harness, startedAt, thresholds: { silenceMs, toolMs, stepTimeoutMs } });
       clearTimeout(timer);
@@ -142,19 +142,19 @@ export function watchTurn(harness: Harness | 'acp', limits: TurnLimits, notify: 
     },
     progress() {
       const now = new Date();
-      const { startedAt, lastWork } = tracker.snapshot(now);
+      const { startedAt, lastWork } = tracker.snapshot();
       const seconds = (at: Date) => Math.floor((now.getTime() - at.getTime()) / 1000);
       return { ageSec: seconds(startedAt), ...(lastWork && { lastWorkAgoSec: seconds(lastWork) }) };
     },
     deadlineCause(budgetMs: number) {
       const now = new Date();
-      const s = judged(tracker.snapshot(now));
+      const s = judged(tracker.snapshot());
       // The guard starts before delivery. Only dispatch age includes that gap, not model or tool waits.
       s.startedAt = new Date(now.getTime() - budgetMs);
       s.thresholds.stepTimeoutMs = 0;
       return judge(s, now, modelErrorGraceMs)?.cause;
     },
-    failure: () => tracker.snapshot(new Date()).turnErrText,
+    failure: () => tracker.snapshot().turnErrText,
     close,
   };
 }

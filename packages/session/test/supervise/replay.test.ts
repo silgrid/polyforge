@@ -20,7 +20,7 @@ function replay(th: Thresholds, grace: number): { first: { cause: string; eviden
     assert.ok(tr !== null, `replay record before the first session record: ${line}`);
     clock.now = recordTime(line);
     replaySignal(tr, line);
-    const v = judge(tr.snapshot(clock.now), clock.now, grace);
+    const v = judge(tr.snapshot(), clock.now, grace);
     if (v !== null) return { first: { cause: v.cause, evidence: v.evidence, dispatch: spawnN }, dispatches: spawnN };
   }
   return { first: null, dispatches: spawnN };
@@ -52,7 +52,7 @@ test('TestD15ReplayRealSessionRecords', { timeout: 30_000 }, () => {
     replaySignal(tr, line);
     if (rec.type === 'message' && rec.message?.role === 'assistant' && rec.message.stopReason === 'stop') {
       clock.advance(HOUR);
-      control = judge(tr.snapshot(clock.now), clock.now, def.modelErrorGraceMs)?.cause ?? null;
+      control = judge(tr.snapshot(), clock.now, def.modelErrorGraceMs)?.cause ?? null;
       break;
     }
   }

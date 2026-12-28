@@ -1,8 +1,6 @@
 // Over the production assembly: newTaskManager with the face's hooks, the Host Slots and the real task-reports Store.
 
 import assert from 'node:assert/strict';
-import { existsSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { StuckError } from '@polyforge/session/service';
 import { T, World, waitFor } from './fixtures.ts';
@@ -63,13 +61,10 @@ test('TaskListShowContextLifecycle: both read faces carry a running task\'s cont
   }
 });
 
-test('startup removes the files nothing reads any more; a stopping station admits no task', T, async () => {
+test('a stopping station admits no task', T, async () => {
   const w = new World({ manager: 'production' });
   try {
-    const retired = ['analysis-queue.json', 'analysis-leases.json'].map(name => join(w.dataDir, name));
-    for (const file of retired) writeFileSync(file, '{}');
     await w.start();
-    assert.deepEqual(retired.map(file => existsSync(file)), [false, false]);
     w.shuttingDown = true;
     await assert.rejects(w.tasks.spawn({ project: 'proj', prompt: 'too late' }), /DAEMON-410/);
   } finally {

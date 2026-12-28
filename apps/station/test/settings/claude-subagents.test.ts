@@ -27,8 +27,8 @@ async function fixture(t: { after(fn: () => unknown): void }) {
   await Promise.all([mkdir(state), mkdir(cwd)]);
   const station = settingsStation(cwd, join(root, 'config'));
   const reads = { pi: 0, claude: 0 };
-  const create = (options: { dataRoot?: string | null; models?: Catalog | null } = {}) => createSubagentSettings({
-    state, file: configFile(station.pf.configPath), dataRoot: options.dataRoot === null ? undefined : options.dataRoot ?? dataRoot,
+  const create = (options: { models?: Catalog | null } = {}) => createSubagentSettings({
+    state, file: configFile(station.pf.configPath), dataRoot,
     catalog: async () => { reads.pi++; return null; },
     claudeCatalog: async () => { reads.claude++; return options.models === undefined ? claudeCatalog : options.models; },
   });
@@ -118,11 +118,8 @@ test('the host default chain resolves to its first Claude model the catalog list
   assert.deepEqual(await published(), { enabled: true, limit: null, model: null });
 });
 
-test('without a data root nothing is published and Claude changes are refused', async t => {
+test('a failed publish fails the Claude save', async t => {
   const { create, dataRoot } = await fixture(t);
-  const offHome = create({ dataRoot: null });
-  await assert.rejects(offHome.write({ harness: 'claude', field: 'enabled', value: 'false' }, noop), { httpStatus: 409 });
-  await assert.rejects(readdir(dataRoot), { code: 'ENOENT' });
   await mkdir(join(dataRoot, 'claude-subagents.json'), { recursive: true });
   await assert.rejects(create().write({ harness: 'claude', field: 'enabled', value: 'false' }, noop), { httpStatus: 503 });
 });

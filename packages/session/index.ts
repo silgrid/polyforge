@@ -38,7 +38,6 @@ export { createSubagentSettings, claudeSettings } from './src/subagent-settings.
 export { claudeTranscript } from './src/adapters/claude-fork.ts';
 export { accountProviders, createHarnessAccounts, maxSignInRequestBytes } from './src/harness/account/index.ts';
 export { createHarnessQuota } from './src/harness/quota/index.ts';
-export { agyCommandEnv, agyManagedEnv, withAgyEnv } from './src/runtime/proc/env.ts';
 export { agyInstructionsLocation, agyInstructionsPath } from './src/harness-instructions.ts';
 export { agySkillDirectory, agySkillTarget } from './src/session-skills.ts';
 export { claudeBackgroundTranscript } from './src/claude-background.ts';

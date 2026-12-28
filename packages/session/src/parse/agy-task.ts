@@ -4,7 +4,7 @@
 // ignored.
 
 import type { Frame } from './claude.ts';
-import { goTrimSpace } from './gojson.ts';
+import { trimSpace } from '@polyforge/contract/host';
 import type { ExitInfo, Sink, Translator } from './supervise.ts';
 import { GranularityToken, OutputText } from './supervise.ts';
 
@@ -87,14 +87,14 @@ export class AgyTaskParser {
   tokens(): number { return this.#tokens; }
 
   text(): string {
-    const result = goTrimSpace(this.#resultText);
-    return result !== '' ? result : goTrimSpace(this.#chunks);
+    const result = trimSpace(this.#resultText);
+    return result !== '' ? result : trimSpace(this.#chunks);
   }
 
   error(): string { return this.#error; }
 
   feed(line: string): void {
-    const text = goTrimSpace(line);
+    const text = trimSpace(line);
     if (text === '' || text[0] !== '{') return;
     let value: unknown;
     try { value = JSON.parse(text); } catch { return; }
@@ -119,8 +119,8 @@ export class AgyTaskParser {
       let failure = '';
       if (result.is_error === true || value.is_error === true || !ok) {
         const errors = Array.isArray(result.errors) ? result.errors.filter((e): e is string => typeof e === 'string') : [];
-        failure = goTrimSpace(str(result.error) || str(value.error)) || goTrimSpace(response)
-          || goTrimSpace(errors.join('\n')) || status || 'harness reported a failed result';
+        failure = trimSpace(str(result.error) || str(value.error)) || trimSpace(response)
+          || trimSpace(errors.join('\n')) || status || 'harness reported a failed result';
       }
       if (failure !== '' || denied !== '') this.#error = [failure, denied].filter(Boolean).join('; ');
       if (!this.#stepUsage) {
@@ -141,7 +141,7 @@ export class AgyTaskTranslator implements Translator {
   granularity() { return GranularityToken; }
 
   feed(line: string): void {
-    const text = goTrimSpace(line);
+    const text = trimSpace(line);
     if (text === '' || text[0] !== '{') return;
     let value: unknown;
     try { value = JSON.parse(text); } catch { return; }

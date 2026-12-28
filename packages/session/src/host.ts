@@ -65,7 +65,7 @@ export type HostReservation =
   | { outcome: 'deferred'; reason: string; detail: string }
   | { outcome: 'refused'; reason: string; detail: string };
 type KeptRead<T> = { result: Promise<T | null>; account: string | undefined; expiresAt: number };
-type Dialog = { nativeId: string; event: Data; expiresAt?: number };
+type Dialog = { nativeId: string; event: Data };
 /** `seq`: the event's place in the session's journal; a watch's replay of the session's state comes without one. */
 type Listener = (event: Data, seq?: number) => void;
 /**
@@ -194,7 +194,7 @@ export class SessionHost {
 
   status() {
     const running = this.turn !== undefined;
-    const awaitingInput = [...this.dialogs.values()].some(dialog => this.dialogActive(dialog));
+    const awaitingInput = this.dialogs.size > 0;
     // The lease carries the last usage, since an idle client does not open the event stream; and how much background work
     // runs, so a page opening the idle session watches it for that work (its watch replays it, subscribe).
     const { contextUsage, usageStats } = this.session;
@@ -247,9 +247,9 @@ export class SessionHost {
   private get working(): number { return [...this.background.values()].filter(task => task.kind !== 'cron').length; }
 
   /**
-   * The 调试 panel's row (debug-snapshot.ts), read in memory and changing nothing: not expireDialogs (it publishes), and
-   * the queue's two counts, never its previews. `watchers` counts the listeners: event-stream.ts's watches are the only
-   * subscribers, so another subscriber needs a count of its own here.
+   * The 调试 panel's row (debug-snapshot.ts), read in memory and changing nothing; the queue's two counts,
+   * never its previews. `watchers` counts the listeners: event-stream.ts's watches are the only subscribers, so another
+   * subscriber needs a count of its own here.
    */
   debug(): DebugSessionRow {
     const { slot, turn } = this;
@@ -263,7 +263,7 @@ export class SessionHost {
       abortRequested: turn?.abortRequested ?? false,
       queued: count(turn?.queue?.steeringCount) + count(turn?.queue?.followUpCount),
       tools: [...turn?.tools.values() ?? []].filter(call => !call.ended).length,
-      awaitingInput: [...this.dialogs.values()].filter(dialog => this.dialogActive(dialog)).length,
+      awaitingInput: this.dialogs.size,
       background: this.background.size, watchers: this.listeners.size,
       busy: { dispatching: this.dispatching, delivering: this.delivering, controlling: this.controlling, forking: this.forkLock !== undefined },
       runtimeBusy: holds.includes('runtimeBusy'), locked: holds.length > 0,
@@ -494,7 +494,7 @@ export class SessionHost {
     if (usage || stats) listener({ type: 'context_usage', ...usage, ...(stats ? { stats } : {}) });
     const queue = this.turn?.queue;
     if (queue) listener(queue);
-    for (const dialog of this.dialogs.values()) if (this.dialogActive(dialog)) listener(dialog.event);
+    for (const dialog of this.dialogs.values()) listener(dialog.event);
     // A watch that joins later still lists this turn's unfinished calls, each with its original start time, and the
     // latest snapshot of a sub-agent still running (of an unfinished or an ended call); then the background work.
     for (const [toolCallId, call] of this.turn?.tools ?? []) {
@@ -872,7 +872,6 @@ export class SessionHost {
   }
 
   async answer(id: string, input: Data): Promise<void> {
-    this.expireDialogs();
     const dialog = this.dialogs.get(id);
     const slot = this.slot;
     const runtime = slot?.runtime;
@@ -1397,26 +1396,17 @@ export class SessionHost {
     if (method === 'confirm' ? typeof event.message !== 'string'
       : method === 'select' ? !Array.isArray(event.options) || !event.options.every(option => typeof option === 'string')
       : method !== 'input' && method !== 'editor') return;
-    this.expireDialogs();
     for (const dialog of this.dialogs.values()) if (dialog.nativeId === id) return;
     // Public IDs belong to this request and cannot address a later runtime generation.
     const publicId = randomUUID();
     const publicEvent = { ...event, id: publicId };
-    this.dialogs.set(publicId, { nativeId: id, event: publicEvent, expiresAt: expiresAt as number | undefined });
+    this.dialogs.set(publicId, { nativeId: id, event: publicEvent });
     this.publish(publicEvent);
   }
 
   private closeDialog(id: string): void {
     this.dialogs.delete(id);
     this.publish({ type: 'extension_ui_closed', id });
-  }
-
-  private dialogActive(dialog: Dialog): boolean {
-    return dialog.expiresAt === undefined || dialog.expiresAt > Date.now();
-  }
-
-  private expireDialogs(): void {
-    for (const [id, dialog] of this.dialogs) if (!this.dialogActive(dialog)) this.closeDialog(id);
   }
 
   private validateAnswer(dialog: Dialog, input: Data): Data {

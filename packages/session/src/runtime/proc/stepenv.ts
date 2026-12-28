@@ -15,7 +15,8 @@ import {
   EnvPython, EnvRound, EnvSharedDir, EnvSpawn, EnvStep, EnvStepAccess, EnvToolWindow,
 } from '../../spawn/index.ts';
 import { EnvStepToken, EnvTaskToken } from '@polyforge/identity';
-import { agyManagedEnv, daemonEnvAllowed, envNameRe } from './env.ts';
+import { agyManagedEnv } from '@polyforge/contract';
+import { daemonEnvAllowed, envNameRe } from './env.ts';
 
 /**
  * Closed, never a glob, and documented in docs/reference/workflow-contract.md "The step interface". PF_STEP_ACCESS (a pi
