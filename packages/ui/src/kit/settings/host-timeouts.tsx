@@ -4,8 +4,7 @@ import { SettingBlock, SettingRow } from './layout.tsx';
 import { usePhone } from '../mobile-shell.ts';
 import type { SettingsViewProps } from './types.ts';
 
-/* One value each for every AIHub of the host. Durations are read as the workstation compares them
-   (apps/station/src/settings/settings-service.ts durationNs). */
+/* One value each for every AIHub of the host. */
 
 const goDuration = /^-?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:ns|us|µs|ms|s|m|h))+$/;
 const durationUnits: Record<string, number> = { ns: 1, us: 1e3, 'µs': 1e3, ms: 1e6, s: 1e9, m: 6e10, h: 3.6e12 };

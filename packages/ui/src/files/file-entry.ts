@@ -1,4 +1,4 @@
-// The host's side: packages/files/src/files.ts sessionFileEntry.
+// The host's side: apps/station/src/faces/files.ts, `/api/sessions/{id}/file-entry`.
 import { errorText } from '@polyforge/contract';
 import { fetchWithLogin } from '../kit/host-login.ts';
 
