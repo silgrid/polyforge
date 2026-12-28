@@ -127,8 +127,8 @@ export function ActivePage({ phone = false, profile, lens, project, overview, no
   return <div className="dash-active" data-detail={selected ? true : undefined}>
     <div className="dash-list">
       <div className="dash-toolbar">
-        <div className="dash-status-tabs" role="group" aria-label="状态">{activeStatuses.map(status =>
-          <button key={status.id} type="button" aria-pressed={view.status === status.id}
+        <div className="pf-inline-segments dash-status-tabs" role="group" aria-label="状态">{activeStatuses.map(status =>
+          <button key={status.id} type="button" data-tap aria-pressed={view.status === status.id}
             onClick={() => { onSelect(undefined); set({ status: status.id }); }}>{status.label} {count(status.id)}</button>)}</div>
         {!phone && <><select aria-label="工作流" value={view.bundle} onChange={event => set({ bundle: event.target.value })}>
           <option value="">全部工作流</option>{choices.map(name => <option key={name} value={name}>{workflowLabel(name)}</option>)}

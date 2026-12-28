@@ -7,10 +7,10 @@
   min-width: 0;
   max-width: 100%;
   min-height: calc(30px * var(--pf-ui-scale, 1));
-  padding: 3px 7px;
+  padding-block: 3px;
   border: var(--hair) solid var(--line);
   border-radius: var(--r8);
-  background-color: var(--sub);
+  background-color: var(--surface);
   color: var(--text);
   font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 1.5;
@@ -50,6 +50,10 @@
 .checkbox-select-option input { margin: 0; }
 .checkbox-select-rule { margin: 3px 4px; border: 0; border-top: var(--hair) solid var(--line); }
 .choice-select-popup { max-width: min(360px, calc(100vw - 24px)); max-height: min(60dvh, 420px); overflow: auto; }
+.choice-select .checkbox-select-option { position: relative; }
+.choice-select .checkbox-select-option:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: -2px; }
+.choice-select input { position: absolute; inset: 0; opacity: 0; }
+.choice-select-check { flex: none; width: 13px; height: 13px; margin-inline-start: auto; }
 .choice-select-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .choice-select-group + .choice-select-group { margin-top: 3px; padding-top: 3px; border-top: var(--hair) solid var(--line); }
 .choice-select-heading { padding: 4px 8px 2px; overflow: hidden; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium);
@@ -70,7 +74,7 @@
   padding-inline: 7px;
   border: var(--hair) solid var(--line-box);
   border-radius: var(--r8);
-  background: var(--sub);
+  background: var(--surface);
   color: var(--muted);
   font-size: calc(12px * var(--pf-ui-scale, 1));
 }

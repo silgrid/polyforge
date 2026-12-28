@@ -45,6 +45,7 @@ test('the page fills the column beside the menu', async ({ page }) => {
   const [menuBox, pageBox] = [await box(nav(page)), await box(settingsPage(page))];
   expect(pageBox.x).toBeGreaterThan(menuBox.x + menuBox.width);
   await expect(settings(page).locator('.pf-settings-content')).toHaveCSS('background-color', 'rgb(247, 247, 248)');
+  expect((await box(settings(page).locator('.pf-settings-head'))).height).toBe(36);
 });
 
 test('remembered pages without an object open on the first one; a narrow window collapses the menu above the content', async ({ page }) => {
@@ -101,12 +102,17 @@ test('the project list is read once for the menu and the pages', async ({ page }
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  test('a dialog keeps its title bar: 41px', async ({ page }) => {
+  test('a dialog keeps its title bar: 40px, its close button 44px to the touch', async ({ page }) => {
     test.setTimeout(60_000);
     expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
     await page.goto('/');
     await page.getByRole('button', { name: '设置主机', exact: true }).click();
-    expect(Math.round((await box(page.getByRole('dialog', { name: '主机设置' }).locator('.desktop-dialog-head'))).height)).toBe(41);
+    expect(Math.round((await box(page.getByRole('dialog', { name: '主机设置' }).locator('.desktop-dialog-head'))).height)).toBe(40);
+    const close = page.getByRole('dialog', { name: '主机设置' }).getByRole('button', { name: '关闭', exact: true });
+    expect(await close.evaluate(node => {
+      const { left, width, top } = node.getBoundingClientRect();
+      return [...Array(80).keys()].filter(step => node.contains(document.elementFromPoint(left + width / 2, top - 6 + step + .5))).length;
+    })).toBe(44);
   });
 });
 

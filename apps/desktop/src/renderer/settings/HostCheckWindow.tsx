@@ -294,7 +294,7 @@ export function HostCheckWindow({ bridge, ssh, initial, savedHostId, name, entry
       </CheckRow>
     </ul>}
     {status !== undefined && <details className="host-check-logs" open={logsOpen}>
-      <summary onClick={event => { event.preventDefault(); setLogs({ ...logs, open: !logsOpen }); }}>{copy.logsTitle}</summary>
+      <summary className="pf-disclosure" onClick={event => { event.preventDefault(); setLogs({ ...logs, open: !logsOpen }); }}>{copy.logsTitle}</summary>
       <PageTabs label={copy.logsTitle} value={logTab} onChange={tab => setLogs({ ...logs, tab })}
         tabs={(['supervisor', 'station', 'aihub'] as const).map(id => ({ id, label: copy.row[id] }))} />
       <pre className="native-wizard-logtext" role="tabpanel" aria-label={copy.row[logTab]}><code>{status.logs[logTab] || copy.logEmpty}</code></pre>

@@ -112,7 +112,6 @@
   font-size: calc(14px * var(--pf-ui-scale, 1));
   touch-action: manipulation;
 }
-.workspace-shell-key:disabled { opacity: .5; }
 .workspace-shell-key[aria-pressed='true'] { border-color: var(--blue); background: var(--blue); color: var(--surface); }
 .workspace-shell-key:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .workspace-shell-keyboard { display: grid; place-items: center; }

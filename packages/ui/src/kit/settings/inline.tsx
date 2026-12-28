@@ -440,7 +440,7 @@ export function InlineSwitch({ checked, onChange, id: ownId, ...row }: InstantRo
   const helpId = useRowHelpId();
   const errorId = `${id}-error`;
   return <InstantShell {...row} phase={instant.phase} error={instant.error} errorId={errorId}>
-    <input id={id} className="pf-settings-switch" type="checkbox" role="switch" checked={instant.value} disabled={row.disabled || !instant.enabled}
+    <input id={id} type="checkbox" role="switch" checked={instant.value} disabled={row.disabled || !instant.enabled}
       aria-label={row.layout === 'bare' ? row.label : undefined} aria-invalid={instant.error ? true : undefined}
       aria-describedby={describedBy(helpId, instant.error ? errorId : undefined)}
       onChange={event => instant.change(event.target.checked)} />

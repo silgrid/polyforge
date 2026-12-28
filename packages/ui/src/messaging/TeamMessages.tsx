@@ -217,7 +217,7 @@ export function TeamMessages({ scope, workspaces, onOpenSession, onTakeRound, ..
     { key: 'agent', label: 'Agent', count: blocked ? 0 : agents.unread }];
   return <aside ref={panel} className="shell-sidepanel team-messages" aria-label="团队消息" hidden={!open}>
     <header>
-      <div className="pf-inline-segments team-messages-tabs" data-raised role="tablist" aria-label="消息类型">
+      <div className="pf-inline-segments team-messages-tabs" role="tablist" aria-label="消息类型">
         {tabs.map(({ key, label, count }) => <button key={key} type="button" role="tab" aria-selected={tab === key}
           aria-description={unreadText(count)} onClick={() => setTab(key)}>{label}{count > 0 && <Unread count={count} />}</button>)}
       </div>
@@ -651,7 +651,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk,
       {projects.map(project => {
         const members = project.members.flatMap(member => direct.filter(row => row.peer === member));
         return <details key={project.name} className="team-messages-project">
-          <summary><span className="team-messages-project-name" title={project.name}>{project.name}</span>
+          <summary className="pf-disclosure"><span className="team-messages-project-name" title={project.name}>{project.name}</span>
             <span>{members.length} 人</span></summary>
           {members.length ? members.map(row => <ListRow key={row.key} name={row.name} pressed={row.key === key} onSelect={() => select(row)} />)
             : <p className="team-messages-note">暂无联系人</p>}

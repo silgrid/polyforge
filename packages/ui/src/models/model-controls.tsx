@@ -4,6 +4,7 @@ import { catalogModel, effortLabel, harnessFacts, sameModel } from '@polyforge/c
 import type { HarnessOptions, HarnessPicks, ModelRef } from '@polyforge/contract';
 import type { Harness } from '@polyforge/contract';
 import { placePopover, roveFocus, useMenu } from '../kit/menu.ts';
+import { CheckIcon } from '../kit/ui/icons.tsx';
 import { modelDisplay } from './model-label.ts';
 import './model-controls.css';
 
@@ -102,7 +103,7 @@ function Picker({ kind, name, caption, title, heading, rows, selected, disabled,
         {rows.map(row => <button type="button" role="option" aria-selected={row.key === selected} key={row.key}
           disabled={row.disabled} onClick={() => { close(); row.choose(); }}>
           <span>{row.label}{row.description && <small>{row.description}</small>}</span>
-          {row.key === selected && <span aria-hidden="true">✓</span>}
+          {row.key === selected && <CheckIcon />}
         </button>)}
       </div>
       {note(() => setOpen(false))}

@@ -316,11 +316,11 @@ function SessionRow({ row, hostTime, name, mine }: { row: DebugSessionRow; hostT
   return <article className="debug-session" data-session={row.id} aria-label={name}>
     <div className="debug-session-name">
       <strong>{name}</strong>
-      {mine && <span className="debug-tag">本页</span>}
-      <span className="debug-tag">{row.harness === 'claude' ? 'Claude' : harnessFacts[row.harness].displayName}</span>
-      {row.locked && <span className="debug-tag" data-tone="warning">锁定</span>}
-      {row.runtimeBusy && <span className="debug-tag" data-tone="warning">{sessionHoldLabels.runtimeBusy}</span>}
-      {busy.map(label => <span key={label} className="debug-tag" data-tone="warning">{label}</span>)}
+      {mine && <span className="pf-tag">本页</span>}
+      <span className="pf-tag">{row.harness === 'claude' ? 'Claude' : harnessFacts[row.harness].displayName}</span>
+      {row.locked && <span className="pf-tag" data-tone="amber">锁定</span>}
+      {row.runtimeBusy && <span className="pf-tag" data-tone="amber">{sessionHoldLabels.runtimeBusy}</span>}
+      {busy.map(label => <span key={label} className="pf-tag" data-tone="amber">{label}</span>)}
     </div>
     <div>{joinParts([`运行时 ${runtime}`, `本轮 ${turn}`, row.abortRequested && '已请求中止'])}</div>
     <div>{joinParts([`排队 ${row.queued}`, `工具 ${row.tools}`, `等待输入 ${row.awaitingInput}`, `后台 ${row.background}`,

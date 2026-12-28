@@ -1,15 +1,3 @@
-.work-status {
-  display: inline-block;
-  flex: 0 0 auto;
-  max-width: 40%;
-  padding: 2px 7px;
-  border-radius: var(--r8);
-  color: var(--muted);
-  background: var(--hover);
-  font-size: calc(11px * var(--pf-ui-scale, 1));
-  font-weight: var(--pf-ui-medium);
-  overflow-wrap: anywhere;
-}
 .work-status:is([data-status='running'], [data-status='in_progress'],
   [data-status='wrapping'], [data-status='queued']) { color: var(--blue); background: var(--blue-bg); }
 .work-status:is([data-status='done'], [data-status='completed']) { color: var(--green); background: var(--green-bg); }

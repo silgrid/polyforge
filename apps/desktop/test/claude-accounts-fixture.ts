@@ -110,7 +110,7 @@ export async function expectInUse(auth: Locator, name?: string) {
       probe.remove();
       return color;
     };
-    const badge = row.querySelector('.pf-settings-badge[data-tone="blue"]');
+    const badge = row.querySelector('.pf-tag[data-tone="blue"]');
     const solid = badge && getComputedStyle(badge).backgroundColor === colour('--blue') && getComputedStyle(badge).color === colour('--surface');
     const { backgroundColor } = getComputedStyle(row.closest('.pf-set-block') ?? row);
     return backgroundColor === colour('--blue-bg') || solid ? [{ row: row.ariaLabel, painted: backgroundColor === colour('--blue-bg'), solid }] : [];

@@ -154,17 +154,24 @@ test('surfaces measure as the design: dialog, fields, footer buttons, toast and 
   expect(await style(page, '.desktop-dialog', 'border-radius')).toBe('16px');
   expect(await style(page, '.desktop-dialog', 'box-shadow')).toBe('rgba(0, 0, 0, 0.05) 0px 2px 8px 0px, rgba(0, 0, 0, 0.13) 0px 18px 50px 0px');
   expect(await style(page, '.desktop-dialog', 'background-color', '::backdrop')).toBe('rgba(0, 0, 0, 0.22)');
-  expect(await style(page, '.desktop-dialog-head', 'background-color')).toBe('rgb(245, 245, 246)');
-  expect(await style(page, '.desktop-dialog-head', 'padding')).toBe('4px 12px');
-  expect(await style(page, '.desktop-dialog-footer', 'padding')).toBe('6px 12px');
+  for (const part of ['.desktop-dialog-head', '.desktop-dialog-footer']) {
+    expect(await style(page, part, 'background-color')).toBe('rgba(0, 0, 0, 0)');
+    expect(await style(page, part, 'border-width')).toBe('0px');
+  }
+  expect((await box(page, '.desktop-dialog-head')).height).toBe(36);
+  expect(await style(page, '.desktop-dialog-head', 'padding')).toBe('4px 8px 4px 20px');
+  expect(await style(page, '.desktop-dialog-footer', 'padding')).toBe('8px 20px 16px');
   expect(await style(page, '.desktop-dialog-head h2', 'font-size')).toBe('14px');
-  expect(await style(page, '.desktop-dialog-body', 'padding')).toBe('12px 14px');
+  expect(await style(page, '.desktop-dialog-head h2', 'font-weight')).toBe('500');
+  expect(await style(page, '.desktop-dialog-body', 'padding')).toBe('4px 20px 8px');
   expect((await box(page, '.desktop-dialog-footer .desktop-button')).height).toBe(28);
   expect(await style(page, '.desktop-dialog-footer .desktop-button', 'font-size')).toBe('12px');
   expect(await style(page, '.desktop-dialog-close', 'width')).toBe('28px');
   expect(await style(page, '.desktop-field-label', 'font-size')).toBe('12px');
   expect((await box(page, '.desktop-dialog input')).height).toBeGreaterThanOrEqual(30);
   expect(await style(page, '.desktop-dialog input', 'border-radius')).toBe('8px');
+  await expect(page.locator('.desktop-dialog input').first()).toBeFocused();
+  expect(await style(page, '.desktop-dialog input', 'border-color')).toBe('rgb(36, 91, 206)');
   expect(await page.locator('.desktop-dialog-body').evaluate(body => {
     const error = body.appendChild(Object.assign(document.createElement('p'), { className: 'desktop-form-error', textContent: '第一行' }));
     const single = error.getBoundingClientRect().height;
@@ -176,12 +183,12 @@ test('surfaces measure as the design: dialog, fields, footer buttons, toast and 
   })).toEqual(['pre-wrap', 'rgb(156, 51, 65)', 'rgb(255, 234, 236)', true]);
   await page.keyboard.press('Escape');
 
-  expect(await style(page, 'select', 'min-height')).toBe('28px');
+  expect(await style(page, 'select', 'min-height')).toBe('30px');
   expect(await style(page, 'select', 'border-radius')).toBe('8px');
   expect(await style(page, 'html', 'font-family')).toContain('"PingFang SC"');
   await page.getByRole('button', { name: '新增项目' }).focus();
   await page.keyboard.press('Tab');
-  expect(await page.evaluate(() => getComputedStyle(document.activeElement!).outlineOffset)).toBe('3px');
+  expect(await page.evaluate(() => getComputedStyle(document.activeElement!).outlineOffset)).toBe('1px');
 
   await page.getByRole('button', { name: '复制消息' }).click();
   const message = await box(page, '.desktop-toast');

@@ -63,7 +63,7 @@ export function WorkflowEditor({ copyId, title, harness, registerUnsaved, ensure
     <header className="wf-editor-head">
       {onBack && <button type="button" className="wf-back" onClick={onBack}>‹ 工作流</button>}
       <h1>{title || '编辑工作流'}</h1>
-      <span className="wf-pill">{copyId}</span>
+      <span className="pf-tag">{copyId}</span>
     </header>
     <div ref={body} className="wf-editor-body" data-stacked={stacked || undefined}
       style={stacked ? undefined : { gridTemplateColumns: `${sessionWidth}px ${dividerWidth}px minmax(0, 1fr)` }}>

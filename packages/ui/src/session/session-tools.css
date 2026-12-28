@@ -110,39 +110,7 @@
   font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 
-.session-tool-pill {
-  display: inline-block;
-  margin-inline-start: 6px;
-  padding: 0 6px;
-  border-radius: var(--r8);
-  background: var(--hover);
-  color: var(--dim);
-  font-size: calc(11px * var(--pf-ui-scale, 1));
-  font-weight: var(--pf-ui-medium);
-  line-height: 18px;
-  vertical-align: middle;
-  white-space: nowrap;
-}
-
-:is(.session-tool-plan [data-status='completed'], .session-tool-steps [data-state='success']) .session-tool-pill {
-  background: var(--green-bg);
-  color: var(--green);
-}
-
-:is(.session-tool-plan [data-status='in_progress'], .session-tool-steps [data-state='running']) .session-tool-pill {
-  background: var(--blue-bg);
-  color: var(--blue);
-}
-
-.session-tool-steps [data-state='error'] .session-tool-pill {
-  background: var(--red-bg);
-  color: var(--red);
-}
-
-.session-tool-steps [data-state='unknown'] .session-tool-pill {
-  background: var(--amber-bg);
-  color: var(--amber);
-}
+:is(.session-tool-plan, .session-tool-steps) .pf-tag { margin-inline-start: 6px; vertical-align: middle; }
 
 .session-tool-group {
   display: grid;

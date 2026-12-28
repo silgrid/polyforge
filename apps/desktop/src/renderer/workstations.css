@@ -1,6 +1,6 @@
 .shell-station-option > .shell-station-offline { flex: none; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .shell-station-option[aria-disabled='true'] { cursor: default; }
-.shell-station-option[aria-disabled='true']:not([aria-busy]) { opacity: .6; }
+.shell-station-option[aria-disabled='true']:not([aria-busy]) { opacity: .55; }
 .shell-station-option > .desktop-button-spinner { position: static; flex: none; margin: 0; }
 
 .workstation-dialog-endpoint { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px 8px; align-items: start; min-width: 0; }

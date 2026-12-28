@@ -31,7 +31,7 @@ export function FoldRow({ name, note, control, still, open = false, onToggle, ch
   const title = <>{name}{note && <small>{typeof note === 'string' ? <Dotted text={note} /> : note}</small>}</>;
   return <div ref={open && !still ? reveal : undefined} className="pf-fold" {...data}>
     <div className="pf-set-row">
-      {children ? <button type="button" className="pf-fold-name" aria-expanded={open} onClick={onToggle}>{title}</button> : <span className="pf-fold-name">{title}</span>}
+      {children ? <button type="button" className="pf-disclosure-end pf-fold-name" aria-expanded={open} onClick={onToggle}>{title}</button> : <span className="pf-fold-name">{title}</span>}
       {control && <div className="pf-set-row-control">{control}</div>}
     </div>
     {open && children && <div className="pf-set-under">{children}</div>}
@@ -61,8 +61,8 @@ export function RowForm<V extends Record<string, unknown>>({ label, submit, onCl
 function FormKeys({ submit, onCancel }: { submit: string; onCancel: () => void }) {
   const { save, saving } = useInlineGroup();
   return <span className="pf-set-form-keys">
-    <Button size="small" kind="primary" disabled={saving} aria-busy={saving || undefined} onClick={save}>{submit}</Button>
-    <Button size="small" onClick={onCancel}>取消</Button>
+    <Button kind="primary" disabled={saving} aria-busy={saving || undefined} onClick={save}>{submit}</Button>
+    <Button onClick={onCancel}>取消</Button>
   </span>;
 }
 
@@ -80,7 +80,7 @@ export function AddRow<V extends Record<string, unknown>>({ label, groupLabel = 
   }, [open]);
   const close = () => { refocus.current = true; setOpen(false); };
   return open ? <RowForm {...form} label={groupLabel} submit="添加" onClose={close} onSave={async draft => { await onSave(draft); close(); }} />
-    : <div className="pf-set-row"><button ref={button} type="button" className="pf-set-link" disabled={disabled} onClick={() => setOpen(true)}>{label}</button></div>;
+    : <div className="pf-set-row"><button ref={button} type="button" className="pf-set-link" disabled={disabled} onClick={() => setOpen(true)}><Icon name="plus" />{label}</button></div>;
 }
 
 export const RemoveButton = ({ label, ...button }: { label: string; disabled?: boolean; onClick: () => void }) =>

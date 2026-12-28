@@ -123,6 +123,8 @@ test('offline rows name their reason, offer the matching repair and the edit dia
   const untrusted = page.locator('#hosts li').filter({ hasText: 'untrusted' });
   await expect(untrusted.getByText('这台主机的 HTTPS 证书不受系统信任；请通过 SSH 重新钉证书。')).toBeVisible();
   await expect(untrusted.locator('.badge')).toHaveText('证书不受信');
+  await expect(untrusted.locator('.badge')).toHaveCSS('border-radius', '6px');
+  await expect(untrusted.locator('.badge')).toHaveCSS('padding', '1px 7px');
   await expect(untrusted.getByRole('button', { name: '重新钉证书' })).toBeVisible();
   await expect(untrusted.getByRole('button', { name: '重新连接' })).toBeVisible();
   const http = page.locator('#hosts li').filter({ hasText: 'plain-http' });
@@ -380,6 +382,7 @@ test('the main SSH entry presses down, goes busy at once, shows slow text, block
   expect(await launcherCalls(page)).toEqual([]);
   await expect(page.locator('#status')).toHaveText('服务器拒绝了登录。');
   await expect(rowButton).toBeDisabled();
+  await expect(rowButton).toHaveCSS('opacity', '0.55');
   await button.evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles: true })));
   await expect(page.locator('#action-feedback')).toHaveText('处理中…', { timeout: 1000 });
   expect(await page.evaluate(() => Reflect.get(window, '__wizardOpens'))).toBe(1);

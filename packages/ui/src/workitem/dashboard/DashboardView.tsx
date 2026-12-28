@@ -179,8 +179,8 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
               onChange={event => { setProject(event.target.value); setSelected(undefined); setProjectShown(undefined); }}>
               <option value="">全部项目</option>{projectNames.map(item => <option key={item} value={item}>{item}</option>)}
             </select>}
-            {tab !== 'agents' && <div className="dash-lens" role="group" aria-label="视角">{(['ops', 'mine'] as const).map(id =>
-              <button key={id} type="button" aria-pressed={lens === id} aria-description={lensHints[id]} title={lensHints[id]}
+            {tab !== 'agents' && <div className="pf-inline-segments dash-lens" role="group" aria-label="视角">{(['ops', 'mine'] as const).map(id =>
+              <button key={id} type="button" data-tap aria-pressed={lens === id} aria-description={lensHints[id]} title={lensHints[id]}
                 onClick={() => chooseLens(id)}>{lensLabels[id]}</button>)}</div>}
             {answer?.me && <span className="dash-me">以 {answer.me.displayName} 身份（{answer.me.admin ? '管理员' : '成员'}）
               {answer.me.projectScope && <> · 此密钥仅限项目 {answer.me.projectScope}</>}</span>}

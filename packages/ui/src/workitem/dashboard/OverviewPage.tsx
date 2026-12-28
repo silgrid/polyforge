@@ -31,7 +31,7 @@ function Attention({ overview, onItem, onMore, phone }: Pick<Props, 'overview' |
   return <section className="dash-card" aria-labelledby="dash-attention">
     <h3 className="dash-card-head" id="dash-attention">需要关注（{attentionTotal}）</h3>
     {attention.length ? <ul className="dash-rows">{attention.map((row: AttentionRow) => <li key={row.id}>
-      <button type="button" className="dash-row" onClick={() => onItem(row)}>
+      <button type="button" className="pf-list-row dash-row" onClick={() => onItem(row)}>
         <span className="dash-row-main"><span className="dash-row-name"><ItemName row={row} /></span>
           <small>{[row.project, machineLabel(row), row.live && stepText(row.live, stepLabel)].filter(Boolean).join(' · ')}</small></span>
         <span className="dash-row-tags">{row.reasons.map(reason => <Tag key={reason} tone={reasonTone[reason]}>{reasonLabels[reason]}</Tag>)}</span>
@@ -70,7 +70,7 @@ function Recent({ rows, now, onItem }: { rows: Row[]; now: number; onItem: (row:
   return <section className="dash-card" aria-labelledby="dash-recent">
     <h3 className="dash-card-head" id="dash-recent">我的执行（最近 {rows.length} 张）</h3>
     {rows.length ? <ul className="dash-rows">{rows.map(row => <li key={row.id}>
-      <button type="button" className="dash-row" onClick={() => onItem(row)}>
+      <button type="button" className="pf-list-row dash-row" onClick={() => onItem(row)}>
         <span className="dash-row-main"><span className="dash-row-name"><ItemName row={row} /></span>
           <small>{[row.project, machineLabel(row), sinceText(row.startedAt, now)].filter(Boolean).join(' · ')}</small></span>
         <span className="dash-row-tags"><Tag tone={row.status === 'running' ? 'blue' : 'neutral'}>{statusLabel(row.status)}</Tag></span>

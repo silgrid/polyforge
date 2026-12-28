@@ -150,7 +150,7 @@ export type ScopeActions = { configure?: { label: string; run: () => void }; add
 export function ScopeState({ scope, configure, addWorkspace }: { scope: Scope } & ScopeActions) {
   const { status } = scope;
   if (status.kind === 'ready') return null;
-  if (status.kind === 'loading') return <EmptyState>正在读取工作空间…</EmptyState>;
+  if (status.kind === 'loading') return <EmptyState busy>正在读取工作空间…</EmptyState>;
   if (status.kind === 'error') {
     return <div className="desktop-empty">
       <ErrorDetail className="desktop-empty-text" detail={status.detail}>{status.message}</ErrorDetail>

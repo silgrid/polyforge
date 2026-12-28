@@ -4,10 +4,10 @@ import { test } from 'node:test';
 import { fileIdeLayout, fileSplitMin, fileTreeMin, fileViewMin } from '@polyforge/ui/files/model';
 import { rightSidebarMax, shownRightSidebarWidth } from '../src/renderer/sidebar-width.ts';
 
-test('the right panel reaches 60% of the viewport while the center keeps 340px beside the rail and its handle', () => {
+test('the right panel reaches 60% of the viewport while the center keeps 340px beside the rail', () => {
   assert.equal(rightSidebarMax(1440, 224), 864);
   assert.equal(rightSidebarMax(2560, 224), 1536);
-  assert.equal(rightSidebarMax(1280, 205), 730);
+  assert.equal(rightSidebarMax(1280, 205), 735);
   assert.ok(rightSidebarMax(1920, 224) > 720);
   assert.equal(rightSidebarMax(800, 224), 280);
   assert.equal(rightSidebarMax(400, 176), 280);
@@ -18,7 +18,7 @@ test('the right panel opens wide enough for the files panel\'s two columns where
   assert.equal(shownRightSidebarWidth(1280, 205, undefined), 560);
   assert.equal(shownRightSidebarWidth(1920, 224, undefined), 691);
   assert.equal(shownRightSidebarWidth(2560, 224, undefined), 922);
-  assert.equal(shownRightSidebarWidth(1024, 184, undefined), 495);
+  assert.equal(shownRightSidebarWidth(1024, 184, undefined), 500);
   assert.equal(fileIdeLayout(shownRightSidebarWidth(1024, 184, undefined), 1024).split, false);
   for (let viewport = 1001; viewport <= 3840; viewport++) {
     const left = Math.round(Math.max(184, Math.min(viewport * .16, 224)));

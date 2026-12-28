@@ -56,12 +56,9 @@
 .run-step-open { flex: none; }
 .run-step-more { border-top: var(--hair) solid var(--line); }
 .run-step-detail > .run-step-more { margin-top: 8px; border: var(--hair) solid var(--line); border-radius: var(--r12); background: var(--surface); overflow: hidden; }
-.run-step-more > summary { display: flex; align-items: center; gap: 12px; min-height: 38px; padding: 0 16px; cursor: pointer; list-style: none; }
-.run-step-more > summary::-webkit-details-marker { display: none; }
+.run-step-more > summary { gap: 12px; min-height: 38px; padding: 0 16px; cursor: pointer; }
 .run-step-more > summary > span:first-child { flex: none; min-width: 76px; color: var(--muted); font-size: calc(12.5px * var(--pf-ui-scale, 1)); }
 .run-step-more > summary > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); text-overflow: ellipsis; white-space: nowrap; }
-.run-step-more > summary::after { content: '›'; color: var(--muted); font-size: calc(17px * var(--pf-ui-scale, 1)); }
-.run-step-more[open] > summary::after { transform: rotate(90deg); }
 .run-step-more > summary:hover { background: var(--hover); }
 .run-step-more-body { padding: 2px 16px 14px 104px; }
 .run-step-past-list { display: flex; flex-wrap: wrap; align-items: center; gap: max(8px, var(--phone-tap) - var(--phone-button)) 8px; }
@@ -84,18 +81,12 @@
 .run-ticket-butler .ticket-butler-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 42px; padding: 0 8px 0 16px;
   border-bottom: var(--hair) solid var(--line); }
 .run-ticket-butler .ticket-butler-head h3 { margin: 0; font-size: calc(13.5px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); }
-.run-pill { flex: none; padding: 1px 9px; border-radius: var(--r12); background: var(--hover); color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.run-ticket-butler .ticket-butler-state { flex: 0 1 auto; min-width: 0; padding: 1px 9px; border-radius: var(--r12); background: var(--hover);
-  color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .run-ticket-butler .ticket-butler-head .run-icon-button { margin-inline-start: auto; }
 .run-ticket-butler > .run-running-rows > .run-running-row { width: calc(100% - 24px); margin: 8px 12px 12px; }
 .run-ticket-butler > :is(.run-error, .run-muted:not(.run-butler-note)) { margin: 8px 16px; }
-.run-ticket-butler .ticket-butler-state[data-state='running'] { background: var(--green-bg); color: var(--green); }
-.run-ticket-butler .ticket-butler-state:is([data-state='stopped'], [data-state='no-model']) { background: var(--red-bg); color: var(--red); }
 .run-icon-button { display: grid; flex: none; place-items: center; width: 30px; height: 30px; margin-inline-start: auto; padding: 0;
   border: 0; border-radius: var(--r12); background: none; color: var(--muted); cursor: pointer; }
 .run-icon-button:hover:not(:disabled) { background: var(--hover); }
-.run-icon-button:disabled { opacity: .5; cursor: default; }
 .run-ticket-butler .ticket-butler-session { display: flex; flex-direction: column; min-height: 240px; }
 .run-ticket-butler .ticket-butler-session > .session-view { flex: 1; min-height: 0; }
 .run-taking-over { margin: 0; font-weight: var(--pf-ui-medium); }

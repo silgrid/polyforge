@@ -5,7 +5,7 @@ import { hide, outage } from './page-requests.ts';
 import { aihubRows, settingsPage as shownPage, settingsTabs } from './settings-nav.ts';
 import { cursorOf, dashState, routeDashboard, stepRows } from './aihub-dashboard-fixture.ts';
 import type { DashRequest, DashState } from './aihub-dashboard-fixture.ts';
-import { expectNoArrows } from './scope-picker.ts';
+import { expectArrows } from './scope-picker.ts';
 
 const forbiddenWords = ['工作站', '客户端', '宿主机', 'Cell'];
 const settingsCell = (id: string, server: string) => ({ id, name: id, state: 'serving', server, limit: 0, effectiveLimit: 8,
@@ -83,8 +83,8 @@ test('the rail opens AIHub after 工作流; 运行态势 counts what it can and 
   const attention = dash(page).getByRole('region', { name: /^需要关注/ });
   await expect(attention.getByRole('heading')).toHaveText('需要关注（12）');
   await expect(attention.locator('.dash-row .dash-ref')).toHaveText(['#302', '#700', '#420', '#313', '#701']);
-  await expect(attention.locator('li').nth(3).locator('.dash-tag')).toHaveText(['限流中']);
-  await expect(attention.locator('li').nth(1).locator('.dash-tag')).toHaveText(['持有机器已失联', '暂停']);
+  await expect(attention.locator('li').nth(3).locator('.pf-tag')).toHaveText(['限流中']);
+  await expect(attention.locator('li').nth(1).locator('.pf-tag')).toHaveText(['持有机器已失联', '暂停']);
   await expect(attention.getByRole('button', { name: '去答复 ›' })).toHaveCount(0);
   await expect(attention.getByRole('button', { name: '还有 7 张，在「执行」中查看 ›' })).toBeVisible();
   const byProject = dash(page).getByRole('region', { name: '项目分布' });
@@ -154,9 +154,10 @@ test('执行: running read whole and shown 25 a page; the others 25 a page with 
   for (const [name, all] of [['工作流', '全部工作流'], ['步骤', '全部步骤'], ['harness', '全部 harness'], ['模型', '全部模型'], ['机器', '全部机器'], ['分组', '不分组']]) {
     await expect(toolbar.getByRole('combobox', { name, exact: true }).locator('option').first()).toHaveText(all);
   }
-  await expectNoArrows(page);
+  await expectArrows(page);
   await expect(toolbar.getByRole('combobox', { name: '分组', exact: true }).locator('option')).toHaveText(
     ['不分组', '按项目分组', '按工作流分组', '按机器分组', '按步骤分组', '按 harness 分组', '按模型分组']);
+  expect((await toolbar.boundingBox())!.height, 'one line at 1440').toBeLessThan(40);
   const pager = dash(page).locator('.dash-pager');
   await expect(pager.locator('span')).toHaveText('第 1–25 条，共 112 条');
   await dash(page).getByRole('combobox', { name: '机器' }).selectOption('本机');
@@ -502,7 +503,7 @@ test('dev.31 执行·运行中 from the live view: step, harness · 模型 and �
   await metric(page, '限流中').locator('.dash-metric-value').click();
   await expect(dash(page).locator('.dash-chip')).toContainText('仅看：限流中');
   await expect(listRows(page)).toHaveCount(6);
-  await expect(listRows(page).locator('.dash-tag', { hasText: '限流中' })).toHaveCount(6);
+  await expect(listRows(page).locator('.pf-tag', { hasText: '限流中' })).toHaveCount(6);
 });
 
 test('dev.31 模型与 harness · 现在在跑: per model, its running and rate-limited jobs; a model opens 执行 filtered by it', async ({ page }) => {

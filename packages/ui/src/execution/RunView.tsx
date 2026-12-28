@@ -109,7 +109,7 @@ function DecisionFold({ label, listLabel, decisions, summaryRight, defaultOpen =
 }) {
   const [open, setOpen] = useState(defaultOpen);
   return <details className="run-step-more" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary><span>{label}</span><span>{summaryRight ?? ''}</span></summary>
+    <summary className="pf-disclosure-end"><span>{label}</span><span>{summaryRight ?? ''}</span></summary>
     <div className="run-step-more-body"><DecisionItems decisions={decisions} label={listLabel} /></div>
   </details>;
 }
@@ -132,7 +132,7 @@ function StepSessionPopover({ title, label, session, turn, renderStep, place, cl
     popoverClassName="session-popover run-step-popover" place={place} slot={slot}>
     {({ close, focusToggle }) => <>
       <header className="run-step-popover-head">
-        <b>{title}</b><span className="run-pill">只读</span>
+        <b>{title}</b><span className="pf-tag">只读</span>
         <button type="button" className="run-step-popover-close" data-tap="wide" aria-label="关闭步骤会话"
           onClick={() => { close(); focusToggle(); }}>✕</button>
       </header>
@@ -228,7 +228,7 @@ function StepCard({ step, sessionStep, labels, catalogs, place, renderStep, sett
       summaryRight={step.reworks > 0 ? `退回 ${step.reworks} 次` : `${step.decisions.length} 条`} />}
     {settings && <div className="run-step-set">{settings}</div>}
     {step.sessions.length > 1 && <details className="run-step-more run-step-past">
-      <summary><span>历次会话</span><span>{step.sessions.length} 次</span></summary>
+      <summary className="pf-disclosure-end"><span>历次会话</span><span>{step.sessions.length} 次</span></summary>
       <div className="run-step-more-body run-step-past-list">
         {step.sessions.map((item, index) => {
           const sessionLabel = `第 ${index + 1} 次 · ${dateMinute(item.at)}`;
@@ -286,7 +286,7 @@ function TicketButlerSection({ cell, project, wi, ticketButler, beforeComposer, 
   return <section className="run-ticket-butler" aria-label="票管家">
     <header className="ticket-butler-head">
       <h3>票管家</h3>
-      {state && <span className="run-pill ticket-butler-state" data-state={running?.state ?? 'archived'}>{state}</span>}
+      {state && <span className="pf-tag" data-tone={down ? 'red' : running?.state === 'running' ? 'green' : undefined}>{state}</span>}
       {running && <button type="button" className="run-icon-button" data-tap="wide" aria-label="重启票管家"
         title={restarting.busy ? '正在重启…' : '重启票管家'} disabled={restarting.busy} onClick={() => void restart()}>
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"

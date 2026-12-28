@@ -44,7 +44,7 @@ export function WorkRunNotes({ notes, error, retry }: { notes?: readonly WorkNot
     {error ? <Note kind="error" retry={retry}>{error}</Note> : <ol>{(notes ?? []).map(note => {
       return <li key={note.id} className="work-run-note" data-note={note.id} aria-label={`${kindLabels[note.kind]}：${note.title}`}>
         <div className="work-run-note-head">
-          <span className="work-run-note-kind" data-kind={note.kind}>{kindLabels[note.kind]}</span>
+          <span className="pf-tag" data-tone={note.kind === 'notice' || note.kind === 'out_of_scope' ? undefined : 'amber'}>{kindLabels[note.kind]}</span>
           <strong>{note.title}</strong>
           <span className="work-run-note-state" data-state={note.state}>{noteStates[note.state] ?? note.state}</span>
         </div>

@@ -8,16 +8,19 @@
 .pf-settings :is(.pf-fold-name, .pf-set-row-label) small { display: block; }
 .pf-settings button.pf-fold-name { min-height: 38px; cursor: pointer; }
 .pf-settings button.pf-fold-name:hover { background: none; color: var(--blue); }
+.pf-settings .pf-fold > .pf-set-row:has(> button.pf-fold-name) { position: relative; padding-inline-end: 40px; }
+.pf-settings button.pf-fold-name::after { position: absolute; inset-block-start: calc(50% - 16px); inset-inline-end: 6px; box-sizing: content-box; padding: 10px; }
 .pf-settings .pf-set-under { background: var(--sub); }
 .pf-settings .pf-set-under .pf-set-row { padding-inline: 32px 16px; }
 .pf-settings :is(.pf-fold, .pf-set-under, .pf-set-form) { scroll-margin-block: 16px; }
 .pf-settings .pf-set-card > :is(.pf-set-under, .pf-set-scroll):last-child, .pf-settings .pf-set-card > .pf-fold:last-child > .pf-set-under { border-end-start-radius: var(--r12); border-end-end-radius: var(--r12); }
-.pf-settings .pf-set-form > .pf-inline-group { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; padding: 0; }
-.pf-set-form .pf-inline-group > :is(.pf-inline-control, .pf-inline-stack) { flex: 1 1 130px; }
-.pf-set-form .pf-inline-group:has(> .pf-inline-stack) { align-items: end; }
-.pf-set-form .pf-inline-group > .pf-inline-control:has(> select) { flex: 0 1 auto; }
-.pf-set-form-keys { display: flex; flex: none; gap: 8px; }
-.pf-set-form :is(.pf-inline-error, .pf-inline-group-foot, .desktop-error-detail) { order: 1; flex: 1 0 100%; margin: 0; text-align: start; }
+.pf-settings .pf-set-form > .pf-inline-group { display: grid; flex: 1; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 8px 12px; min-width: 0; padding: 0; }
+.pf-settings[data-phone] .pf-set-form > .pf-inline-group { grid-template-columns: minmax(0, 1fr); }
+.pf-set-form .pf-inline-control > select { width: 100%; }
+.pf-set-form-keys { display: flex; justify-content: flex-end; gap: 8px; }
+.pf-set-form :is(.pf-set-form-keys, .pf-inline-error, .pf-inline-group-foot, .desktop-error-detail) { grid-column: 1 / -1; margin: 0; }
+.pf-settings:not([data-phone]) .pf-set-form :is(:first-child, :first-child + .pf-inline-error) + .pf-set-form-keys { grid-column: 2; align-self: end; }
+.pf-set-form :is(.pf-inline-error, .pf-inline-group-foot, .desktop-error-detail) { order: 1; text-align: start; }
 .pf-set-form .pf-inline-status, .pf-set-form .pf-inline-group-foot:not(:has(.pf-inline-error)) { display: none; }
 .pf-settings .pf-add-bar { display: flex; flex-wrap: wrap; align-items: center; }
 .pf-settings .pf-add-bar > .pf-set-row, .pf-settings .pf-add-bar > .pf-set-row + .pf-set-row { border-top: 0; }

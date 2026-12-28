@@ -498,6 +498,10 @@ test('步骤浮框：退回过的步骤能换看第几轮，还没重跑的一�
   await expect(facts(page)).toHaveText('用时 12 分钟 · 00:47 开始 · 最多 180 分钟');
   const rounds = flyout(page).getByRole('group', { name: '看哪一轮' });
   await expect(rounds.getByRole('button', { name: '第 2 轮' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(state(page)).toHaveCSS('border-radius', '6px');
+  await expect(state(page)).toHaveAttribute('data-tone', 'green');
+  await expect(rounds).toHaveCSS('border-width', '0px');
+  await expect(rounds.getByRole('button', { name: '第 1 轮' })).toHaveCSS('border-radius', '6px');
   await expect(flyout(page).getByText('会话 step-build-2')).toBeVisible();
   await rounds.getByRole('button', { name: '第 1 轮' }).click();
   await expect(flyout(page)).toHaveAccessibleName('构建 · 第 1 轮');

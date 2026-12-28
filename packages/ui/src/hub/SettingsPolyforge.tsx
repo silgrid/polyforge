@@ -431,7 +431,7 @@ function MoveServer({ cell, run, onMoved }: { cell: SettingsCell; run: SettingsV
         })} />
     </SettingRow>
     {moved && <SettingBlock><p className="pf-settings-muted" role="status">{moveText[moved]}</p></SettingBlock>}
-    {detail && <SettingBlock><details className="desktop-error-detail pf-settings-rotate-detail"><summary>详情</summary><pre>{detail}</pre></details></SettingBlock>}
+    {detail && <SettingBlock><details className="desktop-error-detail pf-settings-rotate-detail"><summary className="pf-disclosure">详情</summary><pre>{detail}</pre></details></SettingBlock>}
   </>;
 }
 
@@ -461,7 +461,7 @@ function ChangeKey({ cell, run, opened, onRotated }: { cell: SettingsCell; run: 
       <span>密钥</span>
       <GroupSecret name="apiKey" label="新密钥" layout="bare" configured={false} placeholder="新密钥，须属同一用户"
         validate={apiKey => apiKey && apiKey.length <= 512 && !/\s/.test(apiKey) ? undefined : '请输入新的 AIHub 密钥。'} />
-      {detail && <details className="desktop-error-detail"><summary>详情</summary><pre>{detail}</pre></details>}
+      {detail && <details className="desktop-error-detail"><summary className="pf-disclosure">详情</summary><pre>{detail}</pre></details>}
     </RowForm></div> : <SettingRow label="密钥">
       <span className="pf-set-value">••••••••</span>
       <Button autoFocus={open === false} size="small" disabled={!run} onClick={() => { setRotated(undefined); setOpen(true); }}>更换</Button>
@@ -494,7 +494,7 @@ function RotateKey({ cell, run }: { cell: SettingsCell; run: SettingsViewProps['
               throw failure;
             }
           })} />
-        {detail && <details className="desktop-error-detail pf-settings-rotate-detail"><summary onMouseDown={event => event.preventDefault()}>详情</summary><pre>{detail}</pre></details>}
+        {detail && <details className="desktop-error-detail pf-settings-rotate-detail"><summary className="pf-disclosure" onMouseDown={event => event.preventDefault()}>详情</summary><pre>{detail}</pre></details>}
       </div>
     </SettingRow>
     {rotated && <SettingBlock><p className="pf-settings-muted" role="status">{rotateText[rotated.status]}</p></SettingBlock>}

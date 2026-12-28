@@ -51,7 +51,7 @@ export function Icon({ name }: { name: IconName }) {
 
 export type BadgeTone = 'blue' | 'green' | 'amber' | 'red';
 export function StatusBadge({ label, tone }: { label: ReactNode; tone?: BadgeTone }) {
-  return <span className="pf-settings-badge" data-tone={tone}>{label}</span>;
+  return <span className="pf-tag" data-tone={tone}>{label}</span>;
 }
 
 const frameTitle = createContext<string | undefined>(undefined);

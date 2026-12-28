@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { json, signIn, tlsFixture } from './page-fixture.ts';
-import { expectNoArrows, expectScopeWorkspace, pickScope, scopeButton, scopeChoices } from './scope-picker.ts';
+import { expectArrows, expectScopeWorkspace, pickScope, scopeButton, scopeChoices } from './scope-picker.ts';
 import { viteHarness } from './vite-harness.ts';
 
 const today = new Date().toISOString();
@@ -101,7 +101,7 @@ test('authenticated memory columns, labels, search and pagination leave split dr
   await expect(page.getByRole('region', { name: '会话分屏区域' })).toHaveCount(0);
   await expectScopeWorkspace(page, 'polyforge');
   await expect(scopeButton(page)).toHaveText('Polyforge');
-  await expectNoArrows(page);
+  await expectArrows(page);
   await expect(page.locator('.shell-station-menu summary svg')).toHaveCount(1);
   expect(await scopeChoices(page)).toEqual({ polyforge: ['public.Polyforge', 'public.Sandbox'], web: ['lab.web'] });
   await expect(memoryList(page).getByRole('button', { name: /首期路线图/ })).toBeVisible();
@@ -125,6 +125,13 @@ test('authenticated memory columns, labels, search and pagination leave split dr
   await expect(memoryDetail(page).getByText(rows[1].text)).toBeVisible();
   await search.fill('不匹配的内容');
   await expect(memoryList(page).getByText('没有匹配的记忆', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /^记忆类型：/ }).click();
+  const types = page.getByRole('group', { name: '记忆类型', exact: true });
+  for (const dot of await types.getByRole('radio').all()) await expect(dot).toHaveCSS('opacity', '0');
+  await expect(types.locator('label:has(svg)')).toHaveText('全部类型');
+  const [picked, tick] = await Promise.all([types.locator('label:has(svg)').boundingBox(), types.locator('svg').boundingBox()]);
+  expect(picked!.x + picked!.width - tick!.x - tick!.width).toBeCloseTo(8, 0);
+  await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: '返回会话' })).toHaveCount(0);
   await back(page, 'Claude 历史');
   await expect(selected(page)).toHaveAttribute('data-session', 'seed-claude');

@@ -34,7 +34,7 @@ function NewServerFields() {
     <GroupSelect name="kind" label="类型" options={[{ value: 'url', label: '网址' }, { value: 'command', label: '命令' }]} />
     <GroupField key={draft.kind} name="target" label={web ? '网址' : '命令'} mono validate={web ? urlProblem : required('命令')}
       placeholder={web ? 'https://example.com/mcp' : 'npx -y @scope/server'} />
-    <div className="pf-mcp-secrets" onKeyDown={event => { if (event.key === 'Enter') event.stopPropagation(); }}>
+    <div onKeyDown={event => { if (event.key === 'Enter') event.stopPropagation(); }}>
       <GroupField name="secrets" label="密钥（可不填，每行一个）" multiline mono
         placeholder={web ? '请求头，例如 Authorization: Bearer …' : '环境变量，例如 API_KEY=…'} />
     </div>

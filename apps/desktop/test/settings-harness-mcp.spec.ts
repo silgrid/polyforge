@@ -93,6 +93,8 @@ test('a server is added by its URL or its command with secrets one per line, nev
   const form = section(page).getByRole('group', { name: '新 MCP', exact: true });
   const open = () => section(page).getByRole('button', { name: '添加 MCP', exact: true }).click();
   await open();
+  const edges = (label: string) => form.getByLabel(label, { exact: true }).evaluate(control => { const { top, bottom } = control.getBoundingClientRect(); return [top, bottom]; });
+  expect(await edges('类型')).toEqual(await edges('名称'));
   await form.getByLabel('名称', { exact: true }).fill('docs');
   await form.getByLabel('网址', { exact: true }).fill('https://new.example.test/mcp');
   await form.getByRole('button', { name: '添加', exact: true }).click();

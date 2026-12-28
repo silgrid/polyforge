@@ -59,6 +59,7 @@ test.describe('in the page, a phone browser', () => {
     const { width, height } = page.viewportSize()!;
     expect(await box(settings(page))).toEqual({ x: 0, y: 0, width, height });
     await level(page, '设置', undefined, '关闭设置');
+    expect((await box(head(page))).height).toBe(44);
     await expect(nav(page).locator('.pf-settings-nav-title')).toHaveText(['界面', '主机', 'AIHub']);
     const phoneList = await listed(page);
     expect(phoneList.map(([title, first]) => [title, first])).toEqual([['界面', '外观'], ['主机', '此主机'], ['', 'Harness'], ['AIHub', '连接']]);
@@ -79,6 +80,7 @@ test.describe('in the page, a phone browser', () => {
 
     await go(page, '终端');
     await level(page, '终端', '设置 › 界面', '返回设置列表');
+    expect((await box(head(page))).height).toBe(44);
     await expect(settings(page).getByRole('heading', { name: '终端', level: 2 })).toHaveCount(1);
     await expect(settings(page).getByRole('heading', { name: '终端面板', level: 3 })).toBeVisible();
     expect(await box(settings(page))).toEqual({ x: 0, y: 0, width, height });
@@ -111,7 +113,7 @@ test.describe('in the page, a phone browser', () => {
     await go(page, '连接');
     await settings(page).getByRole('navigation', { name: 'AIHub 列表', exact: true })
       .getByRole('button', { name: /^内置 AIHub/ }).click();
-    const badge = settings(page).locator('.pf-settings-page-head .pf-settings-badge');
+    const badge = settings(page).locator('.pf-settings-page-head .pf-tag');
     await expect(badge).toHaveText('运行中');
     await expect(badge).not.toContainText('状态未知');
     await expect(settings(page).getByRole('region', { name: '自动运行', exact: true })).toBeVisible();

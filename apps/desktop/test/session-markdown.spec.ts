@@ -32,7 +32,7 @@ test('a reply\'s fenced code is coloured by its language and keeps its text', as
 
 test('a reply\'s Markdown reads as pi-web\'s: a code card with its language and 复制, heading levels, tables across the column', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-  const reply = ['# 一级', '## 二级', '### 三级', '#### 四级', '', '> 引用的话', '', '[链接](https://example.test)', '',
+  const reply = ['# 一级', '## 二级', '### 三级', '#### 四级', '', '> 引用的话', '', '[链接](https://example.test) 和 `行内代码`，**加粗**', '', '- 圆点', '', '1. 序号', '',
     '```ts', 'const a = 1;', '```', '', '| 列 | 值 |', '| --- | --- |', '| a | 1 |'].join('\n');
   await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
     messages: [{ role: 'user', content: '排版' }, { role: 'assistant', content: reply }], entryIds: ['u', 'a'], hasMore: false,
@@ -50,7 +50,25 @@ test('a reply\'s Markdown reads as pi-web\'s: a code card with its language and 
   expect(await type('h3')).toEqual(['13.72px', '600']);
   expect(await type('h4')).toEqual(['13.72px', '600']);
   expect(await markdown.locator('blockquote').evaluate(node => getComputedStyle(node).borderInlineStartWidth)).toBe('3px');
-  expect(await markdown.locator('a').evaluate(node => getComputedStyle(node).textUnderlineOffset)).toBe('3px');
+  const link = markdown.locator('a');
+  expect(await link.evaluate(node => getComputedStyle(node).textUnderlineOffset)).toBe('3px');
+  await expect(link).toHaveCSS('text-decoration-line', 'none');
+  await link.hover();
+  await expect(link).toHaveCSS('text-decoration-line', 'underline');
+  const inline = markdown.locator('p > code');
+  await expect(inline).toHaveCSS('box-shadow', 'none');
+  await expect(inline).toHaveCSS('border-width', '0px');
+  await expect(inline).toHaveCSS('background-color', 'rgba(0, 0, 0, 0.03)');
+  const [text, muted] = await markdown.evaluate(node => ['--text', '--muted'].map(name => {
+    const probe = document.createElement('i');
+    probe.style.color = `var(${name})`;
+    node.append(probe);
+    const { color } = getComputedStyle(probe);
+    probe.remove();
+    return color;
+  }));
+  await expect(markdown.locator('strong')).toHaveCSS('color', text!);
+  expect(await markdown.locator('li').evaluateAll(items => items.map(item => getComputedStyle(item, '::marker').color))).toEqual([muted, muted]);
 
   const card = markdown.locator('.session-code');
   await expect(card.locator('.session-code-language')).toHaveText('ts');
@@ -58,6 +76,7 @@ test('a reply\'s Markdown reads as pi-web\'s: a code card with its language and 
   expect(await card.locator('pre').evaluate(node => getComputedStyle(node).fontFamily)).toMatch(/^"Noto Sans Mono", /);
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   const copy = card.getByRole('button', { name: '复制' });
+  await expect(copy).toHaveCSS('border-width', '0px');
   await copy.click();
   await expect(card.getByRole('button', { name: '已复制' })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('const a = 1;');

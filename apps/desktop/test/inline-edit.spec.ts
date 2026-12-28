@@ -30,10 +30,13 @@ test('a single value: a click edits it, Enter saves with a spinner then a check,
   const revert = dialog(page).getByRole('button', { name: '撤销「显示名称」的修改' });
   await expect(name).toHaveValue('团队网关');
   await expect(revert).toHaveCount(0);
+  const edges = () => name.evaluate(input => { const { left, right } = input.getBoundingClientRect(); return [left, right]; });
+  const resting = await edges();
 
   await name.click();
   await name.fill('研发网关');
   await expect(revert).toBeVisible();
+  expect(await edges()).toEqual(resting);
   await name.press('Escape');
   await expect(name).toHaveValue('团队网关');
   await expect(revert).toHaveCount(0);
@@ -64,7 +67,9 @@ test('a single value: a click edits it, Enter saves with a spinner then a check,
   await name.fill(' 研发网关 ');
   await name.press('Enter');
   await expect(dialog(page).getByRole('status', { name: '正在保存' })).toBeVisible();
+  expect(await edges()).toEqual(resting);
   await expect(dialog(page).getByRole('status', { name: '已保存' })).toBeVisible();
+  expect(await edges()).toEqual(resting);
   await expect(name).toHaveValue('研发网关');
   await expect(revert).toHaveCount(0);
   expect(await events(page)).toEqual(['name=研发网关']);
