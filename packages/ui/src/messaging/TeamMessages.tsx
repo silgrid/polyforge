@@ -705,8 +705,8 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk,
               onReload={reload} onClose={() => setMembersShown(false)} onGone={text => {
                 setMembersShown(false);
                 dropGroup(active.id!, active.name, text);
-              }} onChanged={members => setListing(current => current && ({ ...current,
-                conversations: current.conversations.map(row => row.id === active.id ? { ...row, ...members } : row) }))} />}
+              }} onChanged={change => setListing(current => current && ({ ...current,
+                conversations: current.conversations.map(row => row.id === active.id ? { ...row, ...change } : row) }))} />}
             {removing && <ConfirmDialog title={`删除群「${active.name}」？`} danger busy={removing.phase === 'sending'}
               message={<>
                 <p>群内全部消息将一并删除，所有成员都看不到。</p>

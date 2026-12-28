@@ -1,0 +1,14 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/GroupSlack.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "on": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "on"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.GroupSlack",
+  "type": "object"
+}

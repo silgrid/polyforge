@@ -200,6 +200,7 @@ export const httpOps = [
   op('http', 'POST /api/team-groups/{id}/members', login),
   op('http', 'DELETE /api/team-groups/{id}/members/{user}', login),
   op('http', 'POST /api/team-groups/{id}/leave', login),
+  op('http', 'POST /api/team-groups/{id}/slack', login),
   op('http', 'POST /api/feedback/preview', login),
   op('http', 'POST /api/feedback/issue', login),
   op('http', 'GET /api/polyforge/work-items', login),

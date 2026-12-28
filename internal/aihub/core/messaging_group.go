@@ -176,13 +176,8 @@ func (m *MessageManager) RemoveGroupMember(callerID, convID, userID string) erro
 	return tx.Commit()
 }
 
-func (m *MessageManager) LeaveGroup(callerID, convID string) error {
-	tx, err := m.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err := memberTx(tx, convID, callerID, "leaves"); err != nil {
+func groupMemberTx(tx *sql.Tx, convID, callerID, action, only string) error {
+	if err := memberTx(tx, convID, callerID, action); err != nil {
 		return err
 	}
 	var kind string
@@ -190,10 +185,41 @@ func (m *MessageManager) LeaveGroup(callerID, convID string) error {
 		return err
 	}
 	if kind != api.ConversationKindGroup {
-		return Fail(api.ErrCoreBadInput, "", "conversation %s is direct: only a group can be left", convID)
+		return Fail(api.ErrCoreBadInput, "", "conversation %s is direct: only a group %s", convID, only)
+	}
+	return nil
+}
+
+func (m *MessageManager) LeaveGroup(callerID, convID string) error {
+	tx, err := m.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := groupMemberTx(tx, convID, callerID, "leaves", "can be left"); err != nil {
+		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM conversation_members WHERE conversation_id=?1 AND user_id=?2`,
 		convID, callerID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// SetGroupSlack turns the caller's own Slack reminders of a group on or off; what was written while they were off is never
+// sent.
+func (m *MessageManager) SetGroupSlack(callerID, convID string, on bool) error {
+	tx, err := m.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := groupMemberTx(tx, convID, callerID, "sets the reminders of", "has reminders to set"); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE conversation_members SET slack_off=?3,
+		slack_seq=(SELECT COALESCE(MAX(seq),0) FROM messages WHERE conversation_id=?1)
+		WHERE conversation_id=?1 AND user_id=?2 AND slack_off<>?3`, convID, callerID, !on); err != nil {
 		return err
 	}
 	return tx.Commit()

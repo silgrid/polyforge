@@ -3,8 +3,8 @@
 
 import { go, type GoType } from '../gotype.ts';
 
-/** The 112 types of conformance/schema/api/, in Go field order. */
-export const TYPE_COUNT = 112;
+/** The 113 types of conformance/schema/api/, in Go field order. */
+export const TYPE_COUNT = 113;
 
 /** api.APIKeyCreateRequest (conformance/schema/api/APIKeyCreateRequest.schema.json) */
 export interface APIKeyCreateRequest {
@@ -690,6 +690,14 @@ export interface ForceEndSessionRequest {
 export const ForceEndSessionRequest: GoType<ForceEndSessionRequest> = go.struct("api.ForceEndSessionRequest", () => [
   go.field("reason", go.string),
   go.field("holder_offline", go.ptr(HolderOffline), 'omitempty'),
+]);
+
+/** api.GroupSlack (conformance/schema/api/GroupSlack.schema.json) */
+export interface GroupSlack {
+  on: boolean; // On bool
+}
+export const GroupSlack: GoType<GroupSlack> = go.struct("api.GroupSlack", () => [
+  go.field("on", go.bool),
 ]);
 
 /** api.HolderInfo (conformance/schema/api/HolderInfo.schema.json) */

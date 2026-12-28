@@ -164,6 +164,7 @@ const http = [
     'POST /api/team-groups/{id}/members',
     'DELETE /api/team-groups/{id}/members/{user}',
     'POST /api/team-groups/{id}/leave',
+    'POST /api/team-groups/{id}/slack',
     'POST /api/feedback/preview',
     'POST /api/feedback/issue',
     'GET|POST /api/polyforge/work-items',

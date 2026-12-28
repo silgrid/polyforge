@@ -7,7 +7,7 @@ export type Contact = { id: string; name: string };
 export type Preview = { text: string; createdAt: string; mine: boolean };
 export type Conversation = Contact & {
   kind: 'direct' | 'group'; peer?: string; unread: number; last?: Preview;
-  members?: string[]; memberNames?: Record<string, string>; createdBy?: string;
+  members?: string[]; memberNames?: Record<string, string>; createdBy?: string; slack?: string;
 };
 export type MessageImage = { id: string; mime: string; size: number; deleted?: true };
 export type Message = {
