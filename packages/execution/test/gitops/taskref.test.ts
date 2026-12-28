@@ -1,11 +1,4 @@
-// The task-repo carrier lane against REAL
-// git — every publish mirrors each repos/<name> HEAD into the WI's bare repo
-// as refs/pf-task/<name>, best-effort (a rejected carrier never fails the
-// chain publish), and fetchTaskRef reads the carrier back for the claim-time
-// restore.
-//
-// Some tests start loopback listeners (a git http-backend hub, an
-// "attacker" server, a hung hub): run this file inside a network namespace
+// Against real git. Some tests start loopback listeners: run this file inside a network namespace
 // (`unshare -n sh -c 'ip link set lo up && exec … node --test …'`).
 
 import {
@@ -34,16 +27,13 @@ import {
 } from '../../src/gitops/gitops.ts';
 import { seams } from '../../src/gitops/seams.ts';
 
-// --- local fixtures (the Go file's own helpers) ---
-
-/** publish runs commitPush and fails the test on an error (Go: `if _, _, _, err := CommitPush(...); err != nil { t.Fatalf }`). */
 async function publish(o: Opts, message: string, what = 'CommitPush'): Promise<string> {
   const r = await commitPush(null, o, message);
   assert.equal(r.err, null, `${what}: ${r.err?.message}`);
   return r.sha;
 }
 
-/** probeGit is Go's gitArgsProbe: observes every git argv the package builds (seams.git and seams.gitTimedCtx), restored after the test. */
+/** Observes every git argv the module builds. */
 function probeGit(t: TestContext, probe: (args: string[]) => void): void {
   const git = seams.git;
   const timed = seams.gitTimedCtx;
@@ -61,7 +51,7 @@ function probeGit(t: TestContext, probe: (args: string[]) => void): void {
   });
 }
 
-/** runAsync is exec.Command(...).Run() without blocking the event loop (the test's own servers keep answering). */
+/** Without blocking the event loop: the test's own servers must keep answering. */
 function runAsync(env: NodeJS.ProcessEnv, ...args: string[]): Promise<{ out: string; code: number | null }> {
   return new Promise((resolve) => {
     const cp = spawn(args[0]!, args.slice(1), { env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -73,7 +63,7 @@ function runAsync(env: NodeJS.ProcessEnv, ...args: string[]): Promise<{ out: str
   });
 }
 
-/** listen starts srv on 127.0.0.1 (an ephemeral port), closing it and its connections after the test; answers the port. */
+/** On an ephemeral port; closed with its connections after the test. */
 async function listen(t: TestContext, srv: net.Server, sockets?: Set<net.Socket>): Promise<number> {
   await new Promise<void>((resolve, reject) => {
     srv.once('error', reject);
@@ -86,18 +76,17 @@ async function listen(t: TestContext, srv: net.Server, sockets?: Set<net.Socket>
   return (srv.address() as net.AddressInfo).port;
 }
 
-/** taskRepoDir is <capsule>/repos/<name>. */
 function taskRepoDir(o: Opts, name: string): string {
   return path.join(o.capsuleDir, DirRepos, name);
 }
 
-/** refuseCarrier installs a pre-receive hook that refuses every refs/pf-task/* update. */
+/** By a pre-receive hook. */
 function refuseCarrier(b: TestBare): void {
   const refuse = '#!/bin/sh\nwhile read old new ref; do case "$ref" in refs/pf-task/*) echo "carrier refused for the test" >&2; exit 1 ;; esac; done\nexit 0\n';
   fs.writeFileSync(path.join(b.dir, 'hooks', 'pre-receive'), refuse, { mode: 0o755 });
 }
 
-/** nonEnglishLocale returns an installed non-C/POSIX/English locale name (as `locale -a` lists it), or "" when none is available. */
+/** "" when none is installed. */
 function nonEnglishLocale(): string {
   const r = spawnSync('locale', ['-a'], { encoding: 'utf8' });
   if (r.error || r.status !== 0) return '';
@@ -108,11 +97,7 @@ function nonEnglishLocale(): string {
   return '';
 }
 
-/**
- * hostileCarrierEnv is an http:// hub with basic auth (startGitHTTP) plus a
- * capsule whose task repo the test then poisons. Answers the opts, the task
- * repo dir, the hub bare and the task repo's work head.
- */
+/** An http hub with basic auth, and a capsule whose task repo the test then poisons; head is the task repo's work head. */
 async function hostileCarrierEnv(t: TestContext): Promise<{ o: Opts; repoDir: string; hub: string; head: string }> {
   setIdentity(t);
   const root = tempDir(t);
@@ -130,7 +115,7 @@ async function hostileCarrierEnv(t: TestContext): Promise<{ o: Opts; repoDir: st
   return { o, repoDir: taskRepoDir(o, 'demo-src'), hub: repo, head };
 }
 
-/** hungListener accepts connections and never answers (a hung hub); answers its address. */
+/** Accepts connections and never answers; answers its address. */
 async function hungListener(t: TestContext): Promise<string> {
   const conns = new Set<net.Socket>();
   const srv = net.createServer((c) => {
@@ -141,26 +126,20 @@ async function hungListener(t: TestContext): Promise<string> {
   return `127.0.0.1:${port}`;
 }
 
-/** publishCarrier runs one publish and answers the event kinds raised. */
+/** Answers the event kinds raised. */
 async function publishCarrier(o: Opts): Promise<string[]> {
   const kinds: string[] = [];
   await publish({ ...o, eventSink: (kind) => kinds.push(kind) }, 'boundary');
   return kinds;
 }
 
-/** assertCarrierLanded: the carrier landed on the real hub at head and no carrier event was raised. */
 function assertCarrierLanded(kinds: string[], hub: string, head: string): void {
   const got = bareRefSHA(hub, taskRefName('demo-src'));
   assert.ok(got.ok && got.sha === head, `carrier on the real hub = ${JSON.stringify(got.sha)} (${got.ok}), want ${JSON.stringify(head)}`);
   assert.deepEqual(kinds, [], `a landed carrier must raise nothing: ${JSON.stringify(kinds)}`);
 }
 
-/**
- * mkBorrowedTaskRepo (Go: gitops_carrier_alternates_test.go) lays a
- * workspace clone next to the capsule and a task clone under repos/<name>
- * made from it with --shared (it borrows every ancestor object through
- * .git/objects/info/alternates), plus the agent's unpushed commit on top.
- */
+/** The task clone is made with --shared: it borrows every ancestor object, and holds only the agent's unpushed commit. */
 function mkBorrowedTaskRepo(o: Opts, base: string, name: string): { repoDir: string; head: string; workspace: string } {
   const origin = path.join(base, 'origin', name);
   mustRun('git', 'init', '-q', '-b', 'main', origin);
@@ -189,18 +168,13 @@ function exists(p: string): boolean {
   }
 }
 
-// --- tests ---
-
-// A chain publish must carry the task-repo state with it: each repos/<name>
-// HEAD lands in the WI's bare repo under refs/pf-task/<name>, next to the
-// chain tip.
 test('TestCommitPushCarriesTaskRefs', { timeout: 60_000 }, async (t) => {
   setIdentity(t);
   const { o, base } = taskOpts(t, 'wi_task1');
   mkBare(o.remoteURL, false);
   await mkTaskCapsule(o);
   const workHead = mkTaskRepoWithWork(o.capsuleDir, 'demo-src', path.join(base, 'origin'));
-  // A task repo with no commits carries nothing (unborn HEAD: honest skip).
+  // no commit yet: nothing to carry
   mustRun('git', 'init', '-q', '-b', 'main', taskRepoDir(o, 'empty'));
 
   const sha = await publish(o, 'boundary');
@@ -211,8 +185,7 @@ test('TestCommitPushCarriesTaskRefs', { timeout: 60_000 }, async (t) => {
   assert.equal(bareRefSHA(o.remoteURL, taskRefName('empty')).ok, false, 'an unborn task repo must not produce a carrier ref');
 });
 
-// The task repo is agent-controlled: a pre-push hook planted in it must not
-// run during the carrier push.
+// The task repo is agent-controlled: its hooks must not run.
 test('TestTaskRefPushSkipsRepoHooks', { timeout: 60_000 }, async (t) => {
   setIdentity(t);
   const { o, base } = taskOpts(t, 'wi_taskhook');
@@ -222,7 +195,7 @@ test('TestTaskRefPushSkipsRepoHooks', { timeout: 60_000 }, async (t) => {
   const marker = path.join(base, 'pre-push-ran');
   const hook = path.join(taskRepoDir(o, 'demo-src'), '.git', 'hooks', 'pre-push');
   fs.writeFileSync(hook, '#!/bin/sh\ntouch ' + marker + '\n', { mode: 0o755 });
-  // Control: the planted hook is live for a plain push.
+  // control: the planted hook is live for a plain push
   const ctl = path.join(base, 'ctl.git');
   mkBare(ctl, false);
   mustRun('git', '-C', taskRepoDir(o, 'demo-src'), 'push', '-q', ctl, 'HEAD:refs/heads/x');
@@ -235,8 +208,6 @@ test('TestTaskRefPushSkipsRepoHooks', { timeout: 60_000 }, async (t) => {
   assert.equal(fs.existsSync(marker), false, "the task repo's pre-push hook ran during the carrier push");
 });
 
-// Best-effort-loud, mechanically: a carrier push REJECTED by the remote must
-// not fail the chain publish.
 test('TestCommitPushTaskRefRejectionNeverBlocksTheChain', { timeout: 60_000 }, async (t) => {
   setIdentity(t);
   const { o, base } = taskOpts(t, 'wi_task2');
@@ -250,9 +221,6 @@ test('TestCommitPushTaskRefRejectionNeverBlocksTheChain', { timeout: 60_000 }, a
   assert.equal(bareRefSHA(o.remoteURL, taskRefName('demo-src')).ok, false, 'the rejected carrier ref must not be present');
 });
 
-// The claim-side read: a fresh clone of the task origin plus fetchTaskRef
-// answers the carried head, and update-ref + reset lands the worktree on it.
-// With no carrier recorded, fetchTaskRef answers "" quietly.
 test('TestFetchTaskRefRoundTrip', { timeout: 60_000 }, async (t) => {
   setIdentity(t);
   const { o, base } = taskOpts(t, 'wi_task3');
@@ -262,26 +230,22 @@ test('TestFetchTaskRefRoundTrip', { timeout: 60_000 }, async (t) => {
   const workHead = mkTaskRepoWithWork(o.capsuleDir, 'demo-src', path.join(base, 'origin'));
   await publish(o, 'boundary');
 
-  // No carrier for a repo that was never published: quiet absence.
   const emptyDir = path.join(base, 'fresh-empty');
   mustRun('git', 'clone', '-q', origin, emptyDir);
   assert.equal(await fetchTaskRef(null, o, emptyDir, 'demo-src-nothing'), '', 'absent carrier: want ""');
 
-  // The re-claim shape: a FRESH clone of the bare origin, previous session gone.
   const fresh = path.join(base, 'fresh-clone');
   mustRun('git', 'clone', '-q', origin, fresh);
   const sha = await fetchTaskRef(null, o, fresh, 'demo-src');
   assert.equal(sha, workHead, 'carrier answered the work head');
-  // The restore recipe: point the checked-out branch at the carried head, sync index+worktree.
+  // as the claim restores it
   mustRun('git', '-C', fresh, 'update-ref', '-m', 'pf: restore task-repo state across re-claim', 'refs/heads/main', sha);
   mustRun('git', '-C', fresh, 'reset', '--hard', '--quiet');
   assert.equal(mustRun('git', '-C', fresh, 'rev-parse', 'HEAD').trim(), workHead, 'restored HEAD');
   assert.equal(fs.readFileSync(path.join(fresh, 'work.txt'), 'utf8'), 'agent work\n', 'restored work.txt');
 });
 
-// A task repo whose HEAD is BEHIND the carried head is not a divergence:
-// every publish in that window carries nothing, raises nothing and never
-// moves the carrier backwards.
+// A HEAD behind the carried head is no divergence: nothing is carried or raised, and the carrier never moves backwards.
 test('TestTaskRefBehindCarrierIsNothingToCarry', { timeout: 60_000 }, async (t) => {
   setIdentity(t);
   const { o, base } = taskOpts(t, 'wi_behind');
@@ -304,8 +268,6 @@ test('TestTaskRefBehindCarrierIsNothingToCarry', { timeout: 60_000 }, async (t) 
   assert.equal(got.sha, workHead, 'carrier must stay at the newer head');
 });
 
-// cEnv is deterministic: it drops every inherited LC_ALL/LANGUAGE and pins
-// LC_ALL=C last.
 test('TestCEnvPinsCLocale', { timeout: 10_000 }, () => {
   const got = cEnv(['PATH=/bin', 'LC_ALL=zh_CN.UTF-8', 'LANGUAGE=zh_CN', 'LANG=zh_CN.UTF-8']);
   const lcAll: string[] = [];
@@ -316,8 +278,7 @@ test('TestCEnvPinsCLocale', { timeout: 10_000 }, () => {
   assert.ok(lcAll.length === 1 && lcAll[0] === 'LC_ALL=C' && got[got.length - 1] === 'LC_ALL=C', `LC_ALL must be exactly one trailing LC_ALL=C: ${JSON.stringify(got)}`);
 });
 
-// isNonFastForward must match REAL git push output, and git must run under
-// the C locale however the daemon's environment is set.
+// git must run under the C locale however the daemon's environment is set.
 test('TestIsNonFastForwardOnRealGitOutput', { timeout: 60_000 }, async (t) => {
   setIdentity(t);
   const loc = nonEnglishLocale();
@@ -345,14 +306,11 @@ test('TestIsNonFastForwardOnRealGitOutput', { timeout: 60_000 }, async (t) => {
   assert.ok(isNonFastForward(r.err, r.out), `real git rejection not recognised: err=${r.err.message} out=${JSON.stringify(r.out)}`);
   assert.ok(r.err.message.includes('[rejected]'), `git did not run under the C locale: ${r.err.message}`);
   assert.equal(isNonFastForward(new Error('git push: Could not resolve host'), ''), false, 'an unreachable remote is not a non-fast-forward');
-  // The carrier-absent answer is the ls-remote exit code, locale-free.
+  // the carrier's absence is an exit code, whatever the locale
   const o: Opts = { workItemID: 'wi_loc', capsuleDir: '', gitDir: bare, remoteURL: bare, username: 'u', secret: 's' };
   assert.equal(await fetchTaskRef(null, o, b, 'nothing'), '', 'absent carrier under a foreign locale');
 });
 
-// A failed carrier push is raised as carrier_push_failed ONCE
-// per repo per job until a carrier push of that repo succeeds again; a later
-// failure then alerts again. The body keeps the git error as detail.
 test('TestCarrierPushFailureAlertsOnceUntilSuccess', { timeout: 60_000 }, async (t) => {
   setIdentity(t);
   const { o, base } = taskOpts(t, 'wi_task6');
@@ -360,7 +318,7 @@ test('TestCarrierPushFailureAlertsOnceUntilSuccess', { timeout: 60_000 }, async 
   refuseCarrier(bare);
   await mkTaskCapsule(o);
   const workHead = mkTaskRepoWithWork(o.capsuleDir, 'demo-src', path.join(base, 'origin'));
-  o.carrierAlerts = new CarrierAlerts(); // the runtime's per-job state
+  o.carrierAlerts = new CarrierAlerts(); // one job's state
 
   const kinds: string[] = [];
   const bodies: Record<string, unknown>[] = [];
@@ -369,32 +327,28 @@ test('TestCarrierPushFailureAlertsOnceUntilSuccess', { timeout: 60_000 }, async 
     bodies.push(b);
   };
 
-  // 1. Rejected carrier: one alert.
   await publish(o, 'boundary 1', 'CommitPush(boundary 1)');
   assert.deepEqual(kinds, [EventCarrierPushFailed]);
   assert.ok(bodies[0]!.repo === 'demo-src' && bodies[0]!.ref === taskRefName('demo-src'), `event body = ${JSON.stringify(bodies[0])}`);
   const e = typeof bodies[0]!.error === 'string' ? bodies[0]!.error : '';
   assert.ok(e.includes('carrier refused for the test'), `event body must keep the git error as detail: ${JSON.stringify(bodies[0])}`);
 
-  // 2. Still failing on the next publish: no second alert.
   await publish(o, 'boundary 2', 'CommitPush(boundary 2)');
   assert.equal(kinds.length, 1, `a persisting failure must not alert again: ${JSON.stringify(kinds)}`);
 
-  // 3. The carrier push succeeds: no event, and the alert state is cleared.
   fs.rmSync(path.join(bare.dir, 'hooks', 'pre-receive'));
   await publish(o, 'boundary 3', 'CommitPush(boundary 3)');
   assert.equal(kinds.length, 1, `a successful carrier push must raise nothing: ${JSON.stringify(kinds)}`);
   const got = bareRefSHA(o.remoteURL, taskRefName('demo-src'));
   assert.ok(got.ok && got.sha === workHead, `carrier = ${JSON.stringify(got.sha)} (${got.ok}), want ${JSON.stringify(workHead)}`);
 
-  // 4. A new failure after the success alerts again (a diverged head, rejected non-fast-forward).
+  // a new failure after the success alerts again
   const repoDir = taskRepoDir(o, 'demo-src');
   mustRun('git', '-C', repoDir, 'reset', '-q', '--hard', 'HEAD~1');
   fs.writeFileSync(path.join(repoDir, 'other.txt'), 'diverged\n', { mode: 0o644 });
   mustRun('git', '-C', repoDir, 'add', '-A');
   mustRun('git', '-C', repoDir, 'commit', '-q', '-m', 'diverged work');
   await publish(o, 'boundary 4', 'CommitPush(boundary 4)');
-  // (kinds[0] is step 1's alert, asserted above)
   assert.deepEqual(
     kinds,
     [EventCarrierPushFailed, EventCarrierPushFailed, EventTaskRefDiverged],
@@ -402,9 +356,6 @@ test('TestCarrierPushFailureAlertsOnceUntilSuccess', { timeout: 60_000 }, async 
   );
 });
 
-// The once-per-repo state is per repo (and per job): a failure of one repo
-// never silences another's, a success clears it, and a missing state (no
-// job wiring) raises every failure.
 test('TestCarrierAlertsOncePerRepoUntilSuccess', { timeout: 10_000 }, () => {
   const a = new CarrierAlerts();
   assert.ok(a.first('r1') && !a.first('r1'), 'r1: the first failure alerts, the second does not');
@@ -412,8 +363,6 @@ test('TestCarrierAlertsOncePerRepoUntilSuccess', { timeout: 10_000 }, () => {
   a.clear('r1');
   assert.ok(a.first('r1'), 'after a success the next failure alerts again');
   assert.ok(new CarrierAlerts().first('r1'), "a fresh job's state (a re-claim) must alert again");
-  // Go's nil *CarrierAlerts receiver: in TS a null/undefined Opts.carrierAlerts
-  // reaches the module's nil-receiver `first` through carrierFailed.
   const kinds: string[] = [];
   const none: Opts = {
     workItemID: 'wi_alerts', capsuleDir: '', gitDir: '', remoteURL: '', username: '', secret: '',
@@ -423,12 +372,10 @@ test('TestCarrierAlertsOncePerRepoUntilSuccess', { timeout: 10_000 }, () => {
   carrierFailed(none, 'r1', true, 'refused');
   carrierFailed(none, 'r1', true, 'refused');
   assert.deepEqual(kinds, [EventCarrierPushFailed, EventCarrierPushFailed], 'a nil state raises every failure');
-  // none.clear("r1") must not panic: TS call sites use carrierAlerts?.clear().
   none.carrierAlerts?.clear('r1');
 });
 
-// SHOULD-1: a carrier failure is a "cannot be saved" decision only when the
-// chain push landed.
+// Only then is a carrier failure a "cannot be saved" decision for a person.
 test('TestCarrierPushFailedOnlyAfterTheChainLanded', { timeout: 60_000 }, async (t) => {
   setIdentity(t);
   const { o, base } = taskOpts(t, 'wi_task7');
@@ -441,33 +388,29 @@ test('TestCarrierPushFailedOnlyAfterTheChainLanded', { timeout: 60_000 }, async 
   const hook = path.join(o.remoteURL, 'hooks', 'pre-receive');
   const setHook = (body: string): void => fs.writeFileSync(hook, '#!/bin/sh\n' + body, { mode: 0o755 });
 
-  // Every ref refused: the chain push fails, so does the carrier.
+  // every ref refused: the chain push fails, so does the carrier
   setHook("echo 'hub refuses everything' >&2; exit 1\n");
   const r = await commitPush(null, o, 'boundary 1');
   assert.ok(r.err, 'the chain push must fail against a hub refusing every ref');
   assert.deepEqual(kinds, [], 'a failed chain push must raise no carrier decision');
 
-  // The chain lands, the carrier is still refused: reported now.
+  // the chain lands, the carrier is still refused
   setHook('while read old new ref; do case "$ref" in refs/pf-task/*) echo "carrier refused" >&2; exit 1;; esac; done; exit 0\n');
   await publish(o, 'boundary 2');
   assert.deepEqual(kinds, [EventCarrierPushFailed], `want one ${EventCarrierPushFailed} after the chain landed`);
 });
 
-// NIT-1: event bodies carry a bounded git error.
 test('TestEventDetailIsBounded', { timeout: 10_000 }, () => {
   assert.equal(eventDetail('short'), 'short', 'short detail changed');
-  const long = 'é'.repeat(eventDetailMax); // 2 bytes per rune
+  const long = 'é'.repeat(eventDetailMax); // 2 bytes each
   const got = eventDetail(long);
   const n = Buffer.byteLength(got, 'utf8');
   assert.ok(n <= eventDetailMax + Buffer.byteLength('…(truncated)', 'utf8') && got.endsWith('…(truncated)'), `detail not truncated: ${n} bytes`);
-  // utf8.ValidString: a split rune decodes to U+FFFD
+  // a split character decodes to U+FFFD
   assert.ok(!got.includes('\uFFFD') && Buffer.from(got, 'utf8').toString('utf8') === got, 'truncation split a rune');
 });
 
-// SECURITY: the credentialed carrier push never runs inside the task repo:
-// it runs from a daemon-owned temporary bare repo (--git-dir, a pf-carrier-
-// temp dir outside the capsule) with the hardening flags, a protocol
-// allow-list of the remote's own scheme and no submodule recursion.
+// SECURITY: the credentialed push never runs inside the agent-controlled task repo.
 test('TestCarrierPushRunsFromATempRepo', { timeout: 60_000 }, async (t) => {
   setIdentity(t);
   const { o, base } = taskOpts(t, 'wi_task8');
@@ -495,14 +438,13 @@ test('TestCarrierPushRunsFromATempRepo', { timeout: 60_000 }, async (t) => {
   assert.ok(got.ok && got.sha === workHead, `carrier = ${JSON.stringify(got.sha)} (${got.ok}), want ${JSON.stringify(workHead)}`);
 });
 
-// Control: over http:// with the credential, a clean task repo's carrier lands.
+// Control: a clean task repo's carrier lands.
 test('TestCarrierPushOverHTTPLands', { timeout: 120_000 }, async (t) => {
   const { o, hub, head } = await hostileCarrierEnv(t);
   assertCarrierLanded(await publishCarrier(o), hub, head);
 });
 
-// SECURITY: a credential.helper planted in the task repo's config never runs
-// and the carrier lands.
+// SECURITY: a credential helper planted in the task repo never runs.
 test('TestCarrierIgnoresRepoCredentialHelper', { timeout: 120_000 }, async (t) => {
   const { o, repoDir, hub, head } = await hostileCarrierEnv(t);
   const marker = path.join(tempDir(t), 'helper-ran');
@@ -515,8 +457,7 @@ test('TestCarrierIgnoresRepoCredentialHelper', { timeout: 120_000 }, async (t) =
   assertCarrierLanded(kinds, hub, head);
 });
 
-// SECURITY: url.<attacker>.insteadOf / pushInsteadOf planted in the task repo
-// cannot redirect the credentialed push.
+// SECURITY: a url rewrite planted in the task repo cannot redirect the credentialed push.
 test('TestCarrierIgnoresRepoURLRewrite', { timeout: 180_000 }, async (t) => {
   for (const key of ['insteadOf', 'pushInsteadOf']) {
     await t.test(key, async (t) => {
@@ -530,8 +471,8 @@ test('TestCarrierIgnoresRepoURLRewrite', { timeout: 180_000 }, async (t) => {
   }
 });
 
-// SECURITY (BLOCK 1): a remote named like the carrier URL with a vcs helper
-// would turn the push into running the helper with GIT_ASKPASS. It never runs.
+// SECURITY: a remote named like the carrier URL with a vcs helper would turn the push into running that helper with
+// GIT_ASKPASS.
 test('TestCarrierIgnoresRemoteHelper', { timeout: 120_000 }, async (t) => {
   const { o, repoDir, hub, head } = await hostileCarrierEnv(t);
   const bin = tempDir(t);
@@ -541,7 +482,7 @@ test('TestCarrierIgnoresRemoteHelper', { timeout: 120_000 }, async (t) => {
   setEnv(t, 'PATH', bin + path.delimiter + (process.env.PATH ?? ''));
   mustRun('git', '-C', repoDir, 'config', 'remote.' + o.remoteURL + '.url', o.remoteURL);
   mustRun('git', '-C', repoDir, 'config', 'remote.' + o.remoteURL + '.vcs', 'evil');
-  // Control: a push from INSIDE the repo does run the planted helper.
+  // control: a push from inside the repo does run the planted helper
   await runAsync({ ...process.env, GIT_TERMINAL_PROMPT: '0' }, 'git', '-C', repoDir, 'push', o.remoteURL, 'HEAD:refs/heads/ctl');
   assert.ok(exists(marker), 'control: the planted remote helper should run for an in-repo push');
   fs.rmSync(marker);
@@ -554,9 +495,7 @@ test('TestCarrierIgnoresRemoteHelper', { timeout: 120_000 }, async (t) => {
   assertCarrierLanded(kinds, hub, head);
 });
 
-// SECURITY (BLOCK 2): push.recurseSubmodules=on-demand / submodule.recurse
-// plus a submodule whose origin is the attacker and a bumped gitlink: the
-// carrier push never recurses.
+// SECURITY: submodule recursion would push to the submodule's origin, which here is the attacker's.
 test('TestCarrierIgnoresSubmoduleRecursion', { timeout: 120_000 }, async (t) => {
   const { o, repoDir, hub } = await hostileCarrierEnv(t);
   const evil = await attackerServer(t);
@@ -579,10 +518,8 @@ test('TestCarrierIgnoresSubmoduleRecursion', { timeout: 120_000 }, async (t) => 
   assertCarrierLanded(kinds, hub, head);
 });
 
-// SECURITY (confused deputy): a task repo whose .git is not its own real
-// directory (a gitfile, a symlink, or none at all), whose storage is
-// redirected by a commondir, or which borrows objects over http-alternates,
-// is refused before any credential is prepared, as a carrier_push_failed.
+// SECURITY (confused deputy): a task repo whose git directory is not its own must be refused before any credential is
+// prepared.
 test('TestCarrierRefusesForeignGitDir', { timeout: 300_000 }, async (t) => {
   const cases: Record<string, (t: TestContext, repoDir: string) => void> = {
     gitfile: (t, repoDir) => {
@@ -599,7 +536,7 @@ test('TestCarrierRefusesForeignGitDir', { timeout: 300_000 }, async (t) => {
       fs.rmSync(path.join(repoDir, '.git'), { recursive: true, force: true });
     },
     commondir: (t, repoDir) => {
-      // Another (valid) repository's storage: git would read its refs and objects through this repo's .git.
+      // git would read another repository's refs and objects through this .git
       const other = path.join(tempDir(t), 'other');
       mustRun('git', 'init', '-q', '-b', 'main', other);
       mustRun('git', '-C', other, 'commit', '-q', '--allow-empty', '-m', 'another work item');
@@ -634,18 +571,14 @@ test('TestCarrierRefusesForeignGitDir', { timeout: 300_000 }, async (t) => {
   }
 });
 
-// A heal must never leave the repo pointing at objects only the borrowed
-// store has: a ref written after the repack (the carrierHealCut seam) fails
-// the connectivity check, the alternates file is restored and the repo is
-// refused.
+// The heal must never leave the repo pointing at objects only the borrowed store has: here a ref is written after the repack.
 test('TestCarrierRestoresAlternatesWhenHealFindsRepoIncomplete', { timeout: 60_000 }, async (t) => {
   setIdentity(t);
   const { o, base } = taskOpts(t, 'wi_task9c');
   mkBare(o.remoteURL, false);
   await mkTaskCapsule(o);
   const { repoDir, workspace } = mkBorrowedTaskRepo(o, base, 'demo-src');
-  // A commit the task repo has never seen: only the borrowed store holds its
-  // objects, and the repack runs before the ref to it is written.
+  // only the borrowed store holds this commit's objects
   mustRun('git', '-C', workspace, 'commit', '-q', '--allow-empty', '-m', 'concurrent agent work');
   const raced = mustRun('git', '-C', workspace, 'rev-parse', 'HEAD').trim();
   const prev = seams.carrierHealCut;
@@ -669,7 +602,7 @@ test('TestCarrierRestoresAlternatesWhenHealFindsRepoIncomplete', { timeout: 60_0
   assert.deepEqual(kinds, [EventCarrierPushFailed], `want one ${EventCarrierPushFailed}`);
   const e = typeof bodies[0]!.error === 'string' ? bodies[0]!.error : '';
   assert.ok(e.includes('borrows objects from another store'), `event body = ${JSON.stringify(bodies[0])}, want the original borrowed-store refusal`);
-  // The borrow was put back (content intact, no aside leftover).
+  // the borrow was put back
   const alt = path.join(repoDir, '.git', 'objects', 'info', 'alternates');
   let content = '';
   try {
@@ -683,8 +616,6 @@ test('TestCarrierRestoresAlternatesWhenHealFindsRepoIncomplete', { timeout: 60_0
   assert.ok(fsck.ok, `the restored repo is not consistent: ${fsck.out}`);
 });
 
-// An interrupted heal leaves the alternates file renamed aside: the next
-// publication puts the record back, heals and carries the repo.
 test('TestCarrierHealsAfterInterruptedHeal', { timeout: 60_000 }, async (t) => {
   setIdentity(t);
   const { o, base } = taskOpts(t, 'wi_task9d');
@@ -712,7 +643,7 @@ test('TestCarrierHealsAfterInterruptedHeal', { timeout: 60_000 }, async (t) => {
   }
 });
 
-// The in-task-repo reads carry -c safe.directory=<repo>: the repo may be owned by another uid.
+// The repo may be owned by another uid.
 test('TestCarrierChecksCarrySafeDirectory', { timeout: 60_000 }, async (t) => {
   setIdentity(t);
   const { o, base } = taskOpts(t, 'wi_task10');
@@ -737,11 +668,7 @@ test('TestCarrierChecksCarrySafeDirectory', { timeout: 60_000 }, async (t) => {
   assert.equal(seen, 2, `saw ${seen} carrier reads, want 2: ${JSON.stringify(revParse)}`);
 });
 
-// A hung hub cannot hold the per-WI lock forever: the carrier push is
-// bounded (carrierPushTimeoutMs) and its git process group is killed.
-// pushCarrier is module-private in TS: the push runs through its only
-// caller, pushTaskRefsLocked, and the timed-out error is read from the
-// carrier_push_failed body that wraps it.
+// A hung hub cannot hold the work item's lock forever.
 test('TestCarrierPushTimesOut', { timeout: 60_000 }, async (t) => {
   setIdentity(t);
   const { o, base } = taskOpts(t, 'wi_task11');
@@ -771,9 +698,7 @@ test('TestCarrierPushTimesOut', { timeout: 60_000 }, async (t) => {
   assert.ok(d <= 20_000, `the timed-out push took ${d}ms`);
 });
 
-// repo review 2026-10-16 B-8: the claim lane's carrier fetch dies with its
-// signal (a stop or a shutdown during the claim), not after the 10-minute
-// chain timeout.
+// A stop or a shutdown during the claim must end the fetch at once, not after the 10-minute chain timeout.
 test('TestFetchTaskRefHonoursContext', { timeout: 30_000 }, async (t) => {
   const addr = await hungListener(t);
   const dir = tempDir(t);

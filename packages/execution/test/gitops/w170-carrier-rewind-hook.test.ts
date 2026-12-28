@@ -1,7 +1,4 @@
-// Against the REAL aihub pre-receive hook: the production hook
-// accepts the daemon's lease-guarded replace of a same-line rewind, while
-// foreign content is still refused and the divergence alert is raised once
-// per job instead of on every publish.
+// Against the production pre-receive hook.
 
 import { bareRefSHA, mkHub, mkTaskCapsule, mkTaskRepoWithWork, mustRun, setIdentity, taskOpts } from './helpers.ts';
 import { test } from 'node:test';
@@ -13,17 +10,11 @@ import { CarrierAlerts, commitPush, type Opts } from '../../src/gitops/index.ts'
 import { EventCarrierPushFailed, EventTaskRefDiverged, taskRefName } from '../../src/gitops/gitops.ts';
 
 
-/**
- * w170RealHookHub provisions the WI's bare repo through aihub's own Manager,
- * so the fixture runs the shipped pre-receive hook.
- */
 function w170RealHookHub(o: Opts, base: string): void {
   o.remoteURL = mkHub(path.join(base, 'hubdata'), o.workItemID);
 }
 
-// The rewind shape, on the production hook: publish, amend the carried work
-// commit (same content, new SHA), publish again. The carrier must move to
-// the rewritten head and the successful reconcile must raise no event.
+// An amended work commit has the same content under a new SHA: the carrier moves to it and nothing is raised.
 test('TestW170CarrierRewindLandsThroughRealAihubHook', { timeout: 300_000 }, async (t) => {
   setIdentity(t);
   const { o, base } = taskOpts(t, 'wi_w170_hook');
@@ -61,10 +52,8 @@ test('TestW170CarrierRewindLandsThroughRealAihubHook', { timeout: 300_000 }, asy
   assert.equal(events.length, 0, `a successful rewind reconcile raised ${JSON.stringify(events)}, want no events`);
 });
 
-// Foreign content is not a rewind: reset the task repo to the origin commit
-// and commit unrelated work. The stale carrier's paths are gone, so the
-// containment gate must keep it, raise carrier_push_failed +
-// task_ref_diverged once, and stay quiet on the next publish.
+// Unrelated work on the origin commit is not a rewind: the stale carrier's paths are gone, so it is kept and the divergence
+// raised once, not on every publish.
 test('TestW170CarrierForeignRewriteRefusedAndAlertedOnce', { timeout: 300_000 }, async (t) => {
   setIdentity(t);
   const { o, base } = taskOpts(t, 'wi_w170_foreign');

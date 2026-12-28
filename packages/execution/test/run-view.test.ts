@@ -1,5 +1,4 @@
 // carries: packages/execution/src/run-view.ts
-// The run detail composed from a watch snapshot and the lane: runs, rounds, rewinds and counts.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LedgerEntry } from '../src/guard/model.ts';

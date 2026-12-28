@@ -1,6 +1,3 @@
-// hub: the hub writes' station side — the sink files a ticket once per key on its named
-// lane and treats its own repeated attrs write as no failure; an empty batch is a recorded no-op; an attrs write on
-// the owner's word carries that owner message verbatim, which the executor sends to AIHub with the write.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
@@ -194,7 +191,6 @@ test("an attrs write on the owner's word carries that message to AIHub", T, asyn
   assert.equal(ops[0]!.per_owner, '2099-11-11T09:30:00Z');
   assert.deepEqual(ops[1]!.owner_message, { words: 'wi_t 也清掉', by: 'owner', at: '2099-11-11T09:40:00Z' });
   assert.equal(ops[2]!.owner_message ?? null, null, 'a write naming no message carries none, whatever the caller sent');
-  // the executor sends the message with the write to AIHub's attrs route
   const hub = f.hub;
   const got: Array<Record<string, unknown>> = [];
   const paths: string[] = [];

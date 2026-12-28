@@ -95,7 +95,7 @@ async function connected(t: TestContext, client: object) {
     await connection.stop().catch(() => {});
     await rm(root, { recursive: true, force: true });
   });
-  /** A ticket this machine holds, its capsule's git ready to publish. */
+  /** Its capsule's git is ready to publish. */
   async function ticket(wi: string) {
     const capsule = join(dataDir, 'capsules', wi);
     await mkdir(join(capsule, 'artifacts'), { recursive: true });

@@ -1,12 +1,5 @@
-// A task repo that a step agent cloned under repos/ from a workspace clone
-// (`git clone --shared`) keeps its ancestor objects in a
-// borrowed store: its object store is listed in .git/objects/info/alternates
-// and it owns no pack of its own. That is a RECOVERABLE carrier state — every
-// object the carrier needs can be pulled into the task repo — so the carrier
-// lane must self-contain the repo (repack, drop the alternates reference) and
-// push, not refuse the whole repo as a terminal failure. Only a borrowed
-// store that cannot be pulled in stays refused, with the original "borrows
-// objects from another store" reason.
+// A task repo cloned with `git clone --shared` keeps its ancestor objects in another local store. Every object the carrier
+// needs can be pulled in, so the repo is made self-contained and pushed, not refused.
 
 import { bareRefSHA, mkBare, mkTaskCapsule, mustRun, run, setIdentity, taskOpts } from './helpers.ts';
 import { test } from 'node:test';
@@ -17,15 +10,7 @@ import { DirRepos } from '../../src/gitops/layout.ts';
 import { commitPush, type Opts } from '../../src/gitops/index.ts';
 import { EventCarrierPushFailed, taskRefName } from '../../src/gitops/gitops.ts';
 
-/**
- * mkBorrowedTaskRepo lays the borrowed-store shape: a workspace clone
- * next to the capsule (the object source a step agent borrows from) and a
- * task clone under repos/<name> made from it with --shared, so the task repo
- * owns no objects of its own and reads every ancestor object through
- * .git/objects/info/alternates. The agent's unpushed commit on top adds its
- * objects locally. Answers the task repo dir, its work head SHA and the
- * workspace clone it borrows from.
- */
+/** The task clone owns no objects but the agent's unpushed commit; it reads the rest from the workspace clone next to the capsule. */
 function mkBorrowedTaskRepo(o: Opts, base: string, name: string): { repoDir: string; head: string; workspace: string } {
   const origin = path.join(base, 'origin', name);
   const r = run('git', 'init', '-q', '-b', 'main', origin);
@@ -40,7 +25,7 @@ function mkBorrowedTaskRepo(o: Opts, base: string, name: string): { repoDir: str
   fs.writeFileSync(path.join(repoDir, 'work.txt'), 'agent work\n', { mode: 0o644 });
   mustRun('git', '-C', repoDir, 'add', '-A');
   mustRun('git', '-C', repoDir, 'commit', '-q', '-m', 'repo work');
-  // The borrow-only precondition: an alternates file and no local pack.
+  // the precondition: an alternates file and no local pack
   try {
     fs.statSync(path.join(repoDir, '.git', 'objects', 'info', 'alternates'));
   } catch (err) {
@@ -52,9 +37,6 @@ function mkBorrowedTaskRepo(o: Opts, base: string, name: string): { repoDir: str
   return { repoDir, head: mustRun('git', '-C', repoDir, 'rev-parse', 'HEAD').trim(), workspace };
 }
 
-// A borrowed task repo is healed and carried: the carrier lands on the hub
-// at the repo's work head, the alternates reference is gone afterwards, and
-// the repo stays readable once the borrowed-from workspace clone is deleted.
 test('TestCarrierSelfHealsBorrowedTaskRepo', { timeout: 120_000 }, async (t) => {
   setIdentity(t);
   const { o, base } = taskOpts(t, 'wi_alt1');
@@ -80,22 +62,17 @@ test('TestCarrierSelfHealsBorrowedTaskRepo', { timeout: 120_000 }, async (t) => 
     !fs.existsSync(path.join(repoDir, '.git', 'objects', 'info', 'alternates')),
     'the task repo still borrows objects after the carrier push (alternates present)',
   );
-  // Self-contained means the borrowed-from store is not needed any more.
   fs.rmSync(workspace, { recursive: true, force: true });
   const r = run('git', '-C', repoDir, 'fsck', '--connectivity-only');
   if (!r.ok) assert.fail(`the healed task repo still depends on the borrowed store: ${r.out}`);
 });
 
-// The refusal stays for a borrowed store that cannot be pulled in (its
-// alternate objects are gone): the carrier does not land and the original
-// "borrows objects from another store" reason is reported.
 test('TestCarrierRefusesBorrowedStoreItCannotSelfContain', { timeout: 120_000 }, async (t) => {
   setIdentity(t);
   const { o, base } = taskOpts(t, 'wi_alt2');
   mkBare(o.remoteURL, false);
   await mkTaskCapsule(o);
   const { workspace } = mkBorrowedTaskRepo(o, base, 'demo-src');
-  // The borrowed store disappears: the repo cannot become self-contained.
   fs.rmSync(workspace, { recursive: true, force: true });
 
   const kinds: string[] = [];

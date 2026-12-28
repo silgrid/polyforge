@@ -1,5 +1,3 @@
-// workflow-prep.test.ts — the preparation's mechanical reading: the predecessors and whether the change fits a lane.
-
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { confDeclared, laneFitProblems } from '../src/index.ts';

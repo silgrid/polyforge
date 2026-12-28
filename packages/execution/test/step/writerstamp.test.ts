@@ -1,7 +1,4 @@
-// writerstamp, the stamp's own half — the routing, the decoded-path match and the forwarding are the /aihub proxy's: a session
-// memory create is stamped writer_kind "session" with the routed Cell's machine and profile over any forged
-// writer, every other field relayed byte for byte (a number beyond float64 kept); nothing else is stamped; a body
-// that is no complete JSON object is refused DAEMON-400.
+// The routing, the decoded-path match and the forwarding are the /aihub proxy's.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PfError } from '@polyforge/kernel';
@@ -24,11 +21,9 @@ test('the stamp overrides a forged writer and relays every other field byte for 
     stamp('POST', '/api/v1/memories', 'default', '{"project":"proj","type":"fact.note","content":"c2"}'),
     '{"content":"c2","project":"proj","type":"fact.note","writer_details":{"cell":"default","machine":"m-def"},"writer_kind":"session"}',
   );
-  // nothing else is stamped: another path, another method, the redact subpath
   for (const [method, path] of [['POST', '/api/v1/work-items'], ['GET', '/api/v1/memories'], ['POST', '/api/v1/memories/mem_x/redact']]) {
     assert.equal(stamp(method!, path!, 'alpha', '{"writer_kind":"step"}'), null, `${method} ${path}`);
   }
-  // Q6: no complete JSON object, no forwarding
   for (const body of ['nope{', '[1,2]', 'null', '']) {
     assert.throws(() => stamp('POST', '/api/v1/memories', 'alpha', body), (e: unknown) => e instanceof PfError && e.code === 'DAEMON-400' && /complete JSON object/.test(e.detail), body);
   }

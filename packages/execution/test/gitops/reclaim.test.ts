@@ -1,5 +1,3 @@
-// Clone's refusal of a pre-existing target git-dir (a stale one from a previous session).
-
 import { mkBare, setIdentity, testOpts } from './helpers.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,8 +5,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { clone } from '../../src/gitops/index.ts';
 
-// Clone must refuse a pre-existing target git-dir (a stale one from a
-// previous session): no silent reuse, no merge, nothing touched.
+// A git-dir there is a previous session's: no silent reuse, no merge, nothing touched.
 test('TestCloneRefusesExistingGitDirTarget', { timeout: 60_000 }, async (t) => {
   setIdentity(t);
   const { o, bare } = testOpts(t, 'wi_stale_gd');
