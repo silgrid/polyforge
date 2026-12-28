@@ -34,7 +34,7 @@ const cursorOf = (item: Item) => Buffer.from(`${item.created_at}|${item.id}`).to
 const before = (a: Item, b: Item) => a.created_at !== b.created_at ? a.created_at > b.created_at : a.id > b.id;
 
 type World = {
-  me: Item; projects: Item[]; items: Item[]; machines?: Item[]; jobs?: Item[]; watch?: Record<string, Item>;
+  me: Item; projects: Item[]; items: Item[]; machines?: Item[]; users?: Item[]; jobs?: Item[]; watch?: Record<string, Item>;
   faults?: Record<string, FakeReply>;
   fleet?: Item[];
 };
@@ -98,6 +98,7 @@ async function fixture(t: TestContext, world: World,
   s.hub('GET', '/api/v1/machines', () => fault('machines') ?? (world.me.role === 'admin'
     ? ok({ count: world.machines?.length ?? 0, machines: world.machines ?? [], stale_after_seconds: 300 })
     : refuse('AUTH-403', 'admin role required')));
+  s.hub('GET', '/api/v1/users', () => fault('users') ?? ok({ items: world.users ?? [] }));
   s.route('GET', '/status', () => ok({ version: 'dev', daemon_id: 'fake', workflows_dir: builtinLanes, custom_workflows_dir: join(s.root, 'custom-workflows'), queue: {}, jobs: world.jobs ?? [] }), 'cell');
   s.route('GET', '/jobs/{wi}/watch', req => ok(world.watch?.[req.params.wi!] ??
     { work_item: req.params.wi, known: false, hub_status: 'running', events: [], last_seq: 0 }));
@@ -337,23 +338,28 @@ test('item, progress and project detail read one work item or project; the key d
   assert.equal((await f.get('/api/dashboard/project?profile=public&project=secret')).status, 404);
 });
 
-test('执行池: an admin reads every machine; anyone else the machines that hold what they may read', async t => {
+test('执行池: an admin reads every machine, its operator by name; anyone else the machines that hold what they may read', async t => {
   const held = wi('running', { session_machine: 'm-1' });
   const parked = wi('paused', { session_machine: 'm-1' });
   const items = [held, parked, wi('running', { session_machine: 'm-2' }), wi('ready')];
   const machines = [{ id: 'm-1', operator_id: 'usr_lin', role: 'interactive', launcher: 'station', runtime_version: '0.3.0-dev.30',
     live_wi_ids: [held.id, 'wi_unreadable'], last_heartbeat_at: ago(20), heartbeat_age_seconds: 20, stale: false }];
   const slots = { max: 6, busy: 4, pending: 2, tasks_max: 2, tasks_busy: 1 };
-  const f = await fixture(t, { me: admin, projects: projects(), items, machines: [...machines, { ...machines[0]!, id: 'm-old', runtime_version: '0.3.0-dev.30' }],
-    fleet: [{ machine_id: 'm-1', operator_id: 'usr_lin', slots, drain: 'upgrade', jobs: [] }] });
+  const f = await fixture(t, { me: admin, projects: projects(), items, machines: [...machines, { ...machines[0]!, id: 'm-old', operator_id: 'usr_gone' }],
+    users: [{ id: 'usr_lin', display_name: '林一' }], fleet: [{ machine_id: 'm-1', operator_id: 'usr_lin', slots, drain: 'upgrade', jobs: [] }] });
   const body = (await f.get('/api/dashboard/machines?profile=public')).body;
   assert.equal(body.admin, true);
   assert.equal(body.staleAfter, 300);
-  assert.deepEqual(body.machines, [{ id: 'm-1', operator: 'usr_lin', role: 'interactive', launcher: 'station', version: '0.3.0-dev.30',
+  assert.deepEqual(body.machines, [{ id: 'm-1', operator: '林一', role: 'interactive', launcher: 'station', version: '0.3.0-dev.30',
     heartbeatAt: ago(20), heartbeatAgeSeconds: 20, stale: false, items: [held.slug, 'wi_unreadable'],
     live: { slots: { busy: 4, max: 6, pending: 2, tasksBusy: 1, tasksMax: 2 }, drain: 'upgrade' } },
-  { id: 'm-old', operator: 'usr_lin', role: 'interactive', launcher: 'station', version: '0.3.0-dev.30',
+  { id: 'm-old', operator: 'usr_gone', role: 'interactive', launcher: 'station', version: '0.3.0-dev.30',
     heartbeatAt: ago(20), heartbeatAgeSeconds: 20, stale: false, items: [held.slug, 'wi_unreadable'] }]);
+
+  const refused = await fixture(t, { me: admin, projects: projects(), items, machines, faults: { users: refuse('AUTH-403', 'admin role required') } });
+  const unnamed = (await refused.get('/api/dashboard/machines?profile=public')).body;
+  assert.deepEqual(unnamed.machines.map((machine: Item) => machine.operator), ['usr_lin']);
+  assert.equal(unnamed.unavailable, undefined);
 
   const member = await fixture(t, { me, projects: projects(), items });
   const derived = (await member.get('/api/dashboard/machines?profile=public')).body;
