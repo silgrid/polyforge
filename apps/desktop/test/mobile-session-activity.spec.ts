@@ -1,6 +1,4 @@
 // carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/SessionRows.tsx, packages/ui/src/session/session-activity.ts, packages/ui/src/session/session-panes.css, apps/desktop/src/renderer/app-shell.css
-// The tab's mark is the sidebar row's (session-activity.spec.ts checks both against a real host): it stays inside the
-// bar and the tab keeps its 140 px.
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page, TestInfo } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
@@ -22,7 +20,6 @@ async function open(page: Page, title: string) {
   await expect(tab(page, title)).toHaveAttribute('aria-selected', 'true');
 }
 
-/** The sidebar reads the host's list every 5 s. */
 async function shows(page: Page, info: TestInfo, name: string, activity: 'running' | 'awaiting' | 'unread') {
   await expect(mark(page, name)).toHaveAttribute('data-activity', activity, { timeout: 12_000 });
   await expect(tab(page, name)).toHaveAccessibleDescription({ running: '运行中', awaiting: '等待答复', unread: '有新消息' }[activity]);
@@ -54,7 +51,6 @@ test('on a phone a session tab shows a spinner while it runs, amber while it wai
   await page.clock.runFor(5_000);
   await shows(page, info, 'Pi 历史', 'awaiting');
 
-  // The green dot marks a run that ended while another tab was shown.
   await open(page, 'Claude 历史');
   await fixture(request, 'release', { id: 'seed-pi' });
   await page.clock.runFor(5_000);

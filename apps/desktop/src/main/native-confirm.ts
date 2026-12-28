@@ -2,7 +2,6 @@ import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import type { MessageBoxOptions, MessageBoxReturnValue } from 'electron';
 import type { NativeDesktop } from './remote-install-native.ts';
 
-/** What the app asks before an operation changes a host over SSH. */
 export function nativeConfirm(show: (options: MessageBoxOptions) => Promise<MessageBoxReturnValue>): Pick<NativeDesktop, 'confirm' | 'confirmRequest'> {
   return {
     async confirm(target, input) {
@@ -31,7 +30,6 @@ export function nativeConfirm(show: (options: MessageBoxOptions) => Promise<Mess
       return response === 1;
     },
     async confirmRequest(target, request, operation, other) {
-      // Ending another client's operation (the busy card) says whose operation it is.
       if (request === 'cancel' && other) {
         const copy = WORKSTATION_COPY.busy;
         const kind = copy.kind[other.kind as keyof typeof copy.kind] ?? other.kind;

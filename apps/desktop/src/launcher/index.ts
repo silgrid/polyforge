@@ -25,12 +25,10 @@ const importStatus = $<HTMLElement>('#import-offer-status');
 const importRun = $<HTMLButtonElement>('#import-run');
 const importSkip = $<HTMLButtonElement>('#import-skip');
 const feedback = $<HTMLElement>('#action-feedback');
-// The quit's box (main/app-quit.ts): this page shows only it, until the app quits.
 const quitView = window.location.search === QUIT_LAUNCHER_SEARCH;
 let rows: LauncherWorkstation[] = [];
 let busy = false;
 let localOp: LocalOpView | null = null;
-// The end of the local host's log, shown under its row after an open found nothing answering there.
 let openLog: string | undefined;
 let opTicker: number | undefined;
 let openMenu: string | undefined;
@@ -45,12 +43,10 @@ importText.textContent = copy.importHosts.prompt;
 importRun.textContent = copy.importHosts.import;
 importSkip.textContent = copy.importHosts.skip;
 importRun.dataset.actionKey = 'import';
-// The window shows only after this page has loaded, so the first frame already has the theme.
 const showTheme = (dark: boolean) => { document.documentElement.dataset.theme = dark ? 'dark' : 'light'; };
 showTheme(window.polyforgeLauncher.dark);
 window.polyforgeLauncher.onTheme(showTheme);
 
-/** Whether a local operation owns the row's button; an interrupted record waits for resume/clean instead. */
 function localOpBusy() {
   return localOp !== null && localOp.done === undefined && !localOp.interrupted;
 }
@@ -102,7 +98,7 @@ function offlineText(row: LauncherWorkstation) {
   if (!reason) return '';
   if (reason === 'unreachable') {
     let port = 443;
-    try { port = Number(new URL(row.origin).port) || 443; } catch { /* a saved address is a full origin; keep 443 */ }
+    try { port = Number(new URL(row.origin).port) || 443; } catch {}
     return copy.offline.unreachable(port);
   }
   return copy.offline[reason];
@@ -110,7 +106,6 @@ function offlineText(row: LauncherWorkstation) {
 
 type Repair = { id: string; label: string; run(trigger: HTMLButtonElement): Promise<void> };
 
-/** 检查 leads. */
 function repairsFor(row: LauncherWorkstation): Repair[] {
   const reason = row.offlineReason;
   const check: Repair = { id: 'check', label: copy.offline.check, run: async trigger => { await checkHost(row, trigger); } };
@@ -181,7 +176,6 @@ function renderInterrupted(interrupted: NonNullable<LocalOpView['interrupted']>,
   box.className = 'local-interrupted';
   const target = interrupted.to ?? interrupted.from;
   const steps = WORKSTATION_COPY.install.step;
-  // A stuck record's step is where a retry would go on, not where it failed: the reason says that.
   const where = interrupted.resumable ? ` · ${steps[interrupted.step as keyof typeof steps] ?? interrupted.step}` : '';
   const meta = Object.assign(document.createElement('span'), { className: 'local-interrupted-meta',
     textContent: `${copy.busy.kind[interrupted.kind]}${target ? ` ${target}` : ''}${where} · ${dateMinute(interrupted.startedAt)}` });
@@ -224,7 +218,6 @@ function renderHosts() {
     });
     const described = [hint.id];
     if (row.localPhase === 'unfinished') {
-      // The one row whose button is not its name: 重新安装 has to read as something to press.
       button.classList.add('host-button');
       item.append(Object.assign(document.createElement('span'), { className: 'host-name', textContent: row.name }));
     }
@@ -372,7 +365,6 @@ window.polyforgeLauncher.onLocalOp(view => {
 });
 
 async function runAction(key: string, slow: string | undefined, work: () => Promise<void> | void) {
-  // Another action owns the page: leave its status and error alone.
   if (actions.getSnapshot().busy) return;
   showStatus('');
   if (openLog !== undefined) { openLog = undefined; renderHosts(); }
@@ -396,7 +388,6 @@ async function open(row: LauncherWorkstation) {
   });
 }
 
-/** The menu bar item's own operations, so both places behave the same. */
 async function localAction(row: LauncherWorkstation, action: 'install' | 'start' | 'resume' | 'clean' = installs(row) ? 'install' : 'start') {
   const slow = action === 'install' ? copy.launcher.installing : action === 'start' ? copy.launcher.starting
     : action === 'resume' ? copy.localHost.pendingResume : copy.localHost.pendingClean;
@@ -410,7 +401,6 @@ async function localAction(row: LauncherWorkstation, action: 'install' | 'start'
   });
 }
 
-/** 启动 就绪后重新探测所有行。 */
 async function checkHost(row: LauncherWorkstation, trigger: HTMLButtonElement) {
   await runAction(`check:${row.id}`, copy.hostCheck.checking, async () => {
     try {
@@ -422,7 +412,6 @@ async function checkHost(row: LauncherWorkstation, trigger: HTMLButtonElement) {
   });
 }
 
-/** The main process asks first. */
 async function removeRow(row: LauncherWorkstation) {
   await runAction(`remove:${row.id}`, copy.launcher.removing(row.name), async () => {
     try {
@@ -477,7 +466,6 @@ function commandBlock(label: string, text: string): HTMLElement {
   return wrap;
 }
 
-/** Both fields validate in the main process and a refusal stays beside them. */
 function openEditDialog(row: LauncherWorkstation) {
   const backdrop = Object.assign(document.createElement('div'), { className: 'row-edit-backdrop' });
   const dialog = Object.assign(document.createElement('form'), { className: 'row-edit-dialog' });
@@ -489,7 +477,6 @@ function openEditDialog(row: LauncherWorkstation) {
   const originLabel = Object.assign(document.createElement('label'), { textContent: copy.dialog.address, htmlFor: 'row-edit-origin' });
   const originField = Object.assign(document.createElement('input'), { id: 'row-edit-origin', value: row.origin });
   const error = Object.assign(document.createElement('p'), { className: 'row-edit-error', role: 'alert' });
-  // The same certificate check as WorkstationDialog, with the manual copy and the two openssl verify commands.
   const certBox = Object.assign(document.createElement('section'), { className: 'row-edit-cert' });
   certBox.hidden = true;
   const certTitle = document.createElement('h3');
@@ -589,7 +576,6 @@ function showQuit(view: QuitView) {
   step.textContent = failed ? '' : text.waited(view.seconds);
   step.hidden = failed;
   $<HTMLElement>('#quitting-progress').hidden = failed;
-  // A host whose stop failed may still run: 「只停止、不删除」 then does not describe it.
   $<HTMLElement>('#quitting-kept').hidden = failed;
   $<HTMLElement>('#quitting-remote').hidden = !view.remote;
   $<HTMLElement>('#quitting-after').hidden = !offered;
@@ -604,7 +590,6 @@ if (quitView) {
   $('#quitting-after').textContent = copy.quit.after;
   const force = $<HTMLButtonElement>('#force-quit');
   force.textContent = copy.quit.force;
-  // Right under the title's step line, above the rest.
   $('#quitting-step').after(status);
   force.addEventListener('click', () => {
     force.disabled = true;

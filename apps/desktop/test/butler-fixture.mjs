@@ -42,7 +42,6 @@ export function butlerDefaults() {
         { id: 'merge', status: 'pending', skippable: false, canOverrideModels: true, effective: ['pi:deepseek/deepseek-flash:off'], source: 'project' },
       ] },
     },
-    // Listed through the workspace that maps their project.
     analyses: [
       { id: 'wi_ana480', slug: 'polyforge#480', project: 'polyforge', profile: 'default', status: 'needs_owner', bundle_name: 'develop',
         goal: '删掉旧的任务页', source: 'human',
@@ -76,7 +75,6 @@ export function butlerDefaults() {
 const user = text => ({ role: 'user', content: [{ type: 'text', text }] });
 const assistant = text => ({ role: 'assistant', content: [{ type: 'text', text }] });
 
-/** `publish(topic, kind)` tells the pages that watch the topic, as the station's event bus does. */
 export function createButler(options, sessions, publish) {
   const state = { ...butlerDefaults(), ...structuredClone(options ?? {}) };
   const usage = state.usage ?? {};
@@ -98,14 +96,12 @@ export function createButler(options, sessions, publish) {
     }
   }
   const view = row => ({ cwd: '/fixture/work', ...row });
-  /** The ticket goes on: its card and its run leave the owner. */
   function goOn(ref) {
     const card = state.cards.find(item => item.slug === ref || item.wi === ref);
     if (card?.group === 'waiting') { card.status = 'running'; card.group = 'running'; delete card.reason; delete card.retry; }
     const run = state.runs?.[card?.wi ?? ref]?.run;
     if (run?.awaiting === 'owner') Object.assign(run, { status: 'active', awaiting: 'butler' });
   }
-  /** One refused after it turned ready is ready. */
   const analysisCard = row => ({ key: `wi:${row.profile}:${row.id}`, wi: row.id, profile: row.profile, workspace: '/fixture/work', project: row.project,
     slug: row.slug, goal: row.goal, status: row.status === 'ready' ? 'ready' : 'awaiting_analysis', group: 'queue',
     ...(row.status === 'ready' ? {} : { brief: row.brief, verdict: row.review?.verdict }) });
@@ -125,7 +121,6 @@ export function createButler(options, sessions, publish) {
     }
     if (pathname === '/api/inbox/ack' && method === 'POST') {
       const question = messages.find(m => m.id === input.id);
-      // Without a question, the id of a ticket that waits for its owner takes the words.
       const waiting = !question && input.reply !== undefined && state.runs?.[input.id]?.run;
       if (waiting && waiting.awaiting !== 'owner') return send(response, { error: '这张票没在等你，没有发出' }, 409);
       if (!question && !waiting) return send(response, {error:'unknown question'}, 404);

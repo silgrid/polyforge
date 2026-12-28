@@ -1,6 +1,4 @@
 // carries: apps/desktop/src/renderer/ConnectionBar.tsx, apps/desktop/src/renderer/connection-bar.css, apps/desktop/src/renderer/connection-bar-state.ts, packages/ui/src/kit/connection-status.ts, apps/desktop/src/shared/client-app-bridge.ts, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/useThreadScroll.ts, packages/ui/src/session/live/*, packages/ui/src/session/composer-state.ts, packages/ui/src/session/reading-position.ts, packages/ui/src/session/session-panel-props.ts, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx
-// The Android shell's own 「正在恢复连接」 (its Tailscale node, the host unreachable) reaches the page through the bridge
-// (window.polyforgeClient.onConnection) and shows in the page's one bar, not in a native banner.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { fakeAndroidApp } from './fake-bridges.ts';
@@ -9,7 +7,6 @@ import { signIn } from './page-fixture.ts';
 const shots = process.env.CONN_BAR_SHOTS;
 const barText = '网络断开，正在重连…';
 const bar = (page: Page) => page.locator('.connection-bar');
-/** What any other place would say of a lost connection. */
 const oldNotices = /连接已断开|正在恢复连接/;
 
 type Shell = Window & { __pfConn?: (down: boolean) => void; __pfRetries?: number; __pfBarSeen?: number };
@@ -24,7 +21,6 @@ test.beforeEach(async ({ page, request }) => {
   });
 });
 
-/** The bridge as its shim offers it (ShellPolicy.kt Bridge.shim): the last state is replayed to a new listener. */
 const androidShell = (page: Page) => fakeAndroidApp(page, () => {
   const w = window as Shell;
   let down: boolean | undefined;
@@ -88,7 +84,6 @@ test('in the Android app the shell reports its reconnecting to the page: a short
 });
 
 test('the HTTP/1.1 hint on a phone: on the same surface, inside the screen, its ✕ a touch target; closed, it stays closed', async ({ page, request }) => {
-  // The host counts this login's streams on every page stream's first frame; the fixture serves plain HTTP.
   expect((await request.post('/__fixture/reset', { data: { loginStreams: 5 } })).ok()).toBe(true);
   await openSession(page);
   await page.getByLabel('消息', { exact: true }).fill('打开事件流');

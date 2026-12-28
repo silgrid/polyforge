@@ -7,7 +7,6 @@ import type { QueuedMessage } from './send-queue.ts';
 type Props = {
   entries: readonly QueuedMessage[];
   context: QueueContext;
-  /** Steers and follow-ups the runtime holds that another page sent. */
   elsewhere: number;
   canRefresh: boolean;
   onCancel: (entry: QueuedMessage) => void;
@@ -16,7 +15,6 @@ type Props = {
   onCheck: () => void;
 };
 
-/** One on its way shows 编辑 and 撤销 unavailable; a steer the turn took shows neither: the turn reads it. */
 export const SendQueueList = forwardRef<HTMLElement, Props>(function SendQueueList(
   { entries, context, elsewhere, canRefresh, onCancel, onRecall, onRetry, onCheck }, ref) {
   if (!entries.length && !elsewhere) return null;

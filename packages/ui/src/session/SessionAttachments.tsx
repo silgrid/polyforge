@@ -5,7 +5,6 @@ import { checkImageLimits, imageLimits, imageMime, invalidImageText, readBase64 
 import { SessionIcon } from '../kit/SessionIcon.tsx';
 import './session-attachments.css';
 
-/** Images travel inline with the prompt, other files are uploaded first. */
 export type ComposerAttachment = { name: string; size: number } & (
   | { kind: 'image'; image: ImageAttachment }
   | { kind: 'file'; path: string }
@@ -18,7 +17,6 @@ const attachmentLimitText = '每条消息最多 8 个附件，合计不超过 20
 
 const isImage = (file: File) => messageImageTypes.includes(file.type);
 
-/** Throws the message to show; uploads are checked only here. */
 export function checkAttachmentLimits(current: readonly ComposerAttachment[], files: readonly File[]): void {
   const total = [...current, ...files].reduce((sum, item) => sum + item.size, 0);
   if (current.length + files.length > maxAttachments || total > maxAttachmentBytes) throw new Error(attachmentLimitText);
@@ -35,7 +33,6 @@ export function checkAttachmentLimits(current: readonly ComposerAttachment[], fi
   }
 }
 
-/** Read images and upload other files in order. Call checkAttachmentLimits() first. */
 export async function prepareAttachments(files: readonly File[], upload: (file: File) => Promise<string>): Promise<ComposerAttachment[]> {
   const added: ComposerAttachment[] = [];
   for (const file of files) {
@@ -55,12 +52,9 @@ type Props = {
   onRemove(index: number): void;
   disabled?: boolean;
   busy?: boolean;
-  /** Rendered above the pending list. */
   children?: ReactNode;
-  /** The box holds only the textarea and the send/stop actions. */
   field: ReactNode;
   actions: ReactNode;
-  /** The row under the box. */
   tools: ReactNode;
 };
 
@@ -82,7 +76,6 @@ export function SessionAttachments({ value, onAdd, onRemove, disabled = false, b
       {busy && <p className="session-attachment-reading" role="status">正在添加附件…</p>}
       {children}
       <AttachmentList value={value} label="待发送附件" disabled={disabled} onRemove={index => {
-        // Index keys keep focus on the next row's button; the last row hands focus to the picker.
         if (index === value.length - 1) picker.current?.focus();
         onRemove(index);
       }} />

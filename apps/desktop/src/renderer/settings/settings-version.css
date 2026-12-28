@@ -1,8 +1,6 @@
-/* A top-layer popover JS places under its button. */
 .pf-version {
   position: fixed;
   inset: auto;
-  /* The one source of the width: the left-aligned placement below clamps with it. Every text keeps its one line at 245px. */
   --pf-version-width: min(245px, calc(100vw - 16px));
   width: var(--pf-version-width);
   margin: 0;
@@ -20,7 +18,6 @@
   line-height: 1.5;
   overscroll-behavior: contain;
 }
-/* --pf-version-left is set as it opens; kept 8px inside the window. */
 .pf-version[data-align='start'] { left: clamp(8px, var(--pf-version-left, 8px), calc(100vw - 8px - var(--pf-version-width))); }
 .pf-version-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 4px 4px 12px; border-bottom: var(--hair) solid var(--line); }
 .pf-version-head h2 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }

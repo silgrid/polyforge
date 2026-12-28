@@ -1,6 +1,3 @@
-// The Mac DMG for the browser download and the in-app update; install-mac.sh keeps using the zip. It is not signed
-// itself: Gatekeeper blocks an ad-hoc app on first open from a DMG exactly as from the zip. On Linux the image is
-// mkfs.hfsplus's, filled and compressed by libdmg-hfsplus.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { accessSync, closeSync, constants, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readlinkSync, readSync, symlinkSync } from 'node:fs';
@@ -34,7 +31,6 @@ export function fileSha256(path) {
   return hash.digest('hex');
 }
 
-/** Every entry under DIR, DIR included and named PREFIX. Two trees are the same bundle when these lines are equal. */
 export function treeOf(dir, prefix) {
   const lines = [];
   const walk = (path, name) => {
@@ -61,7 +57,6 @@ export function sameTree(got, want, what) {
 
 function run(command, args) {
   try {
-    // hfsplus prints a line or three per file: show stdout only when the tool fails.
     execFileSync(command, args, { stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 1 << 28 });
   } catch (error) {
     const tail = String(error.stdout ?? '').trim().split('\n').slice(-5).join('\n');
@@ -69,7 +64,6 @@ function run(command, args) {
   }
 }
 
-/** One block per entry for the catalog, then 10 % and 32 MiB headroom. */
 function volumeSize(app) {
   let bytes = 0;
   const walk = path => {
@@ -82,7 +76,6 @@ function volumeSize(app) {
   return Math.ceil((bytes * 1.1 + 32 * MiB) / MiB) * MiB;
 }
 
-/** OUT and WORK must not exist. */
 export function buildDmg({ app, out, volume, tools, work }) {
   if (lstatSync(out, { throwIfNoEntry: false })) throw new Error(`${out} exists`);
   mkdirSync(work);
@@ -107,7 +100,6 @@ export function buildDmg({ app, out, volume, tools, work }) {
   run(tools.dmg, ['-c', 'zlib', 'build', image, out]);
 }
 
-/** treeOf lines of DMG's volume, without the hidden entries macOS may keep at its top (.fseventsd, .Trashes). */
 export function dmgContents({ dmg, tools, work }) {
   mkdirSync(work);
   const root = join(work, 'root');

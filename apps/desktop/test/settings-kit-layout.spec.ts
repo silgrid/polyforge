@@ -153,7 +153,6 @@ test('? opens on hover and toggles by state, without changing the control name; 
   expect(describedBy).toBeTruthy();
   expect(await tooltip.getAttribute('id')).toBeTruthy();
 
-  // Focus alone does not show it; keyboard activation does.
   await trigger.focus();
   await expect(tooltip).toBeHidden();
   await trigger.press('Enter');
@@ -232,7 +231,6 @@ test('a row names its control with one htmlFor: clicking the label toggles the s
   const tooltipId = await page.locator('[role="tooltip"]').getAttribute('id');
   expect(tooltipId).toBeTruthy();
   const toggle = page.getByRole('switch', { name: '就绪工单自动开跑', exact: true });
-  // The accessible name stays the label, not the explanation; the description is linked on first render.
   expect(((await toggle.getAttribute('aria-describedby')) ?? '').split(' ')).toContain(tooltipId!);
   await expect(toggle).not.toBeChecked();
   await page.getByText('就绪工单自动开跑', { exact: true }).click();

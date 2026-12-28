@@ -96,7 +96,6 @@ test('doctor rows: a title and class of their own, the default connection unname
   assert.deepEqual([future.title, future.group, future.summary], ['a future row', 'host', '正常']);
 });
 
-/** 主机: what the host itself has (scratch and the disk too); 工作空间: what each workspace or its repositories hold. */
 const blocks: [id: string, block: 'host' | 'workspace', checks?: string[]][] = [
   ['doctor:pf build:', 'host', ['pf build']], ['doctor:config:', 'host', ['config']], ['doctor:daemon command path:', 'host', ['daemon command path']],
   ['doctor:git identity:', 'host', ['git identity']], ['doctor:server reach:', 'host', ['server reach', 'auth']],
@@ -229,7 +228,6 @@ test('the host\'s rows come before the workspaces\', what needs care first in ea
   const listed = worstFirst(rows);
   assert.deepEqual(runs(listed, 'status'), ['fail', 'warn', 'pass', 'skip']);
   assert.deepEqual(new Set(listed), new Set(rows));
-  // As given within a state: the host's before the workspaces'.
   assert.deepEqual(runs(listed.filter(row => row.status === 'warn'), 'group'), ['host', 'workspace']);
   assert.deepEqual(healthCounts(rows), { fail: 2, warn: 4, pass: 5, skip: 1 });
 });
@@ -279,7 +277,6 @@ test('a disk: above 70% 提醒, from 95% 需要处理, whatever it holds; with s
   assert.equal(one(70 * GiB, 30 * GiB).status, 'pass');
   const two = healthRows({ disks: [disk(50, 50, ['state', 'install']), disk(95, 5, ['workspace'])] });
   assert.deepEqual(two.map(row => [row.title, row.status]), [['磁盘（工作空间）', 'fail'], ['磁盘（状态目录、安装目录）', 'pass']]);
-  // Two that hold the same are still two rows.
   const alike = healthRows({ disks: [disk(97, 3, ['workspace']), disk(75, 25, ['workspace'])] });
   assert.deepEqual(alike.map(row => [row.title, row.status]), [['磁盘（工作空间）', 'fail'], ['磁盘（工作空间）', 'warn']]);
   assert.equal(new Set(alike.map(row => row.id)).size, 2);

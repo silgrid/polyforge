@@ -23,25 +23,20 @@ const installSteps = new Set(['resolve', 'download', 'verify', 'extract', 'check
 const installText = (job: GitHubJob) => installStepText('gh', job, '校验和');
 
 type Failure = { message: string; detail?: string; localOnly: boolean };
-/** `localOnly`: GitHub could not revoke the token, so sign out on this host only. */
 type Confirming = { localOnly: boolean; failure?: Failure };
 
-/** A login runs on the host: closing the page leaves it running, and the page that opens next shows its code again. */
 export function SettingsGitHub({ connected, revision }: {
   connected: boolean;
-  /** Each new one (the page's 「刷新」) asks GitHub again. */
   revision: number;
 }) {
   const phone = usePhone();
   const [status, setStatus] = useState<GitHubStatus>();
-  // When the status arrived, so the elapsed time and the code's countdown run on without asking the host.
   const [at, setAt] = useState(0);
   const [readError, setReadError] = useState('');
   const [reading, setReading] = useState(false);
   const [pollError, setPollError] = useState(false);
   const [failure, setFailure] = useState<Failure>();
   const [pending, setPending] = useState<GitHubAction['action']>();
-  // 「配置 git 推送」 is the one action whose result shows in a row of its own.
   const [gitPhase, setGitPhase] = useState<InlinePhase>('idle');
   const [confirming, setConfirming] = useState<Confirming>();
   const asked = useRef<Confirming>(undefined);
@@ -60,7 +55,6 @@ export function SettingsGitHub({ connected, revision }: {
     return () => { alive.current = false; clearTimeout(savedTimer.current); };
   }, []);
 
-  // No answer is the connection bar's to say: the page keeps reading, and reads again once the connection is back.
   const lost = useReadAgain(() => void load(false));
   async function load(fresh: boolean, signal?: AbortSignal) {
     setReading(true);
@@ -132,7 +126,6 @@ export function SettingsGitHub({ connected, revision }: {
     }
   }
 
-  /** The dialog stays until it is done; a failure shows in it, or in a toast once it is closed. */
   async function logout(localOnly: boolean) {
     if (busy.current) return;
     busy.current = true;
@@ -217,7 +210,6 @@ export function SettingsGitHub({ connected, revision }: {
             <output className="pf-settings-github-code" aria-label="一次性验证码">{job.code}</output>
             <Button size="small" onClick={() => void copyText(job.code!).then(() => setCopied('已复制验证码。'),
               () => setCopied('无法复制，请手动选中验证码。'))}>复制验证码</Button>
-            {/* The Mac app opens this one address in the browser (main/index.ts). */}
             <a className="desktop-button" data-kind="primary" data-size="small" href={githubDeviceUrl} target="_blank" rel="noreferrer noopener">
               打开 github.com/login/device</a>
           </div>
@@ -234,7 +226,6 @@ export function SettingsGitHub({ connected, revision }: {
         {job?.kind === 'login' && job.state === 'cancelled' && <SettingBlock><p className="pf-settings-muted" role="status">{job.error ?? '已取消登录。'}</p></SettingBlock>}
         {job?.state === 'done' && job.kind === 'login' && account?.state === 'signed-in' && <SettingBlock><p className="pf-settings-muted" role="status">
           已登录 GitHub{account.git ? '，git 推送已配置' : ''}。</p></SettingBlock>}
-        {/* gh is a desktop's: a phone sees whether it works in 健康检查. */}
         {!phone && <div data-settings-section="gh">
           <div role="group" aria-label="gh 命令行"><SettingRow label="gh 命令行" error={gh?.state === 'broken' ? gh.error : undefined}>
             <span role="status" title={status.location}>{gh?.state === 'ready' ? <code>{gh.version}</code> : <StatusBadge label={ghBadge[0]} tone={ghBadge[1]} />}</span>

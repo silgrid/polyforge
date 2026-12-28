@@ -1,11 +1,8 @@
-// The host's built-in AIHub, pf's `default` Cell on a loopback address inside the host: its port is per host, so the row
-// names no address. Restoring, deleting and clearing its data are the host management dialog's.
 import { EmptyState } from '@polyforge/ui/kit/components';
 import { Button, Icon, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
 import { builtinName } from '../kit/aihub-label.ts';
 import './settings-aihub.css';
 
-/** The list row's id: no Cell id can take it (Cell ids are [a-z0-9-]). */
 export const builtinRowId = ':builtin';
 export const builtinAddress = '仅主机内部';
 
@@ -29,7 +26,6 @@ export function BuiltinDetails({ projects }: { projects?: number }) {
 
 export function AihubEmpty({ connected, addBlocked, onAdd }: {
   connected: boolean; addBlocked?: string;
-  /** None on a phone: adding an AIHub is a desktop's. */
   onAdd?: () => void;
 }) {
   return <section className="pf-aihub-empty" aria-label="此主机还没有 AIHub">

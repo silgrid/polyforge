@@ -1,30 +1,18 @@
-// While this Mac's host runs, the red button and ⌘W only close the window; else they quit. A quit waits for this Mac's host
-// to stop; a remote host's page only closes.
 import type { QuitView } from '../launcher/bridge.ts';
 
 export type HostMode = 'foreground' | 'background';
 
-/** Past this the box offers 「强制退出」; the quit still waits for the host. */
 export const QUIT_PATIENCE_MS = 30_000;
 const TICK_MS = 1_000;
 
 type Cancelable = { preventDefault(): void };
 
 export type QuitFlowDeps = {
-  /** 'background' while this Mac's host runs. */
   mode(): HostMode;
-  /**
-   * The app stops taking requests. `stop` is undefined when nothing is to stop; `remote`: a remote host's page was open (it
-   * only disconnects).
-   */
   begin(): { stop: Promise<void> | undefined; remote: boolean };
-  /** The window's 'close' is not prevented. */
   hide(): void;
-  /** The first call puts the box in the window in place of the host pages, which close. */
   show(view: QuitView): void;
-  /** Once the host has stopped, or a failed stop is closed again. */
   quit(): void;
-  /** 「强制退出」, without waiting for the stop. */
   exit(): void;
   clock?: { now(): number; every(ms: number, tick: () => void): () => void };
 };
@@ -37,7 +25,6 @@ const systemClock = {
   },
 };
 
-/** After `failed` nothing is left to wait for: closing or quitting again quits. */
 export function quitFlow(deps: QuitFlowDeps) {
   const clock = deps.clock ?? systemClock;
   let phase: 'idle' | 'stopping' | 'slow' | 'failed' | 'done' = 'idle';
@@ -74,14 +61,12 @@ export function quitFlow(deps: QuitFlowDeps) {
   }
 
   return {
-    /** Every way out ends here: ⌘Q, the menus' 退出, the Dock's, a system logout, and closeWindow's quit. */
     beforeQuit(event: Cancelable) {
       if (phase === 'idle') start(event);
       else if (waiting()) event.preventDefault();
       else if (phase === 'failed') phase = 'done';
     },
     closeWindow(event: Cancelable) {
-      // The quit itself closes the window.
       if (phase === 'done') return;
       if (phase === 'idle' && deps.mode() === 'background') {
         deps.hide();

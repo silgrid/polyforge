@@ -9,8 +9,6 @@ import type { SettingsPlace, SettingsViewProps } from '@polyforge/ui/settings';
 import { useUsersAccess } from '@polyforge/ui/hub';
 import '../src/renderer/style.css';
 
-// 设置 opened at the page's `place` query (JSON), as App opens it with openSettings(page, target). As App, the page installs
-// the phone apps' shell (a spec's fake bridge makes it a phone app with a back button); closing 设置 leaves 「设置已关闭」.
 const place = JSON.parse(new URLSearchParams(location.search).get('place') ?? '{}') as SettingsPlace;
 installMobileShell();
 

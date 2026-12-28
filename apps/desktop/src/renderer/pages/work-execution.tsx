@@ -1,4 +1,3 @@
-// The desktop's wiring of the shared run view: ui-execution cannot import ui-workitem, whose vocabulary it receives.
 import { useMemo, useCallback } from 'react';
 import { LiveRun, readRun, type ButlerPending, type RenderStep, type RunTicketButler, type StepModels, type WorkLabels } from '@polyforge/ui/execution';
 import { candidateLabel, stepLabel, WorkStatus } from '@polyforge/ui';
@@ -8,7 +7,6 @@ type DispatchSettings = Pick<ReturnType<typeof useWorkstationSettings>, 'harness
 
 export const workLabels: WorkLabels = { stepLabel, workStatus: WorkStatus, candidateLabel };
 
-/** Undefined without a scope (another machine's). */
 export function useDispatchModelsOf(settings: DispatchSettings, scope: string | undefined): StepModels | undefined {
   const catalogs = settings.harnessCatalogs;
   const reload = useCallback(() => settings.onRefreshSettings?.(), [settings.onRefreshSettings]);
@@ -22,7 +20,6 @@ export function useDispatchModels(scope: string | undefined): StepModels | undef
   return useDispatchModelsOf(settings, scope);
 }
 
-/** A work item this host holds no run of says so instead of the run. */
 export function WorkExecution({ item, models, phone, asks, onAnswered, renderStep, ticketButler }: {
   item: { id: string; profile: string; project: string; status: string; goal?: string; workspace?: string; currentStep?: string };
   models?: StepModels;

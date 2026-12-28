@@ -1,5 +1,3 @@
-// The look comes from the renderer's tokens.css, the launcher's too: no stylesheet writes a grey line's width, a radius, a
-// weight over 500 or a deep shadow itself, and the launcher's writes no token the page has but the two it changes.
 import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -32,7 +30,6 @@ const rules: Record<string, (found: Declaration) => boolean> = {
   'a grey line is var(--hair) wide': ({ property, value }) => /^border/.test(property)
     && (/-width$/.test(property) ? /\b1px\b/.test(value)
       : new RegExp(String.raw`\b1px solid (transparent$|${literal}|${grey}|color-mix\(in srgb, ${grey})`, 'i').test(value)),
-  // On a button --line is --line-box, the outline's grey.
   'the line between two buttons is lighter than their outline': ({ selector, property, value }) => /^border/.test(property)
     && /\bbutton \+ button$/.test(selector) && /var\(--line(-box)?\)/.test(value),
   'a radius is one of --r4 … --r20': ({ property, value }) => /radius$/.test(property)

@@ -17,11 +17,8 @@ type Child = {
 
 export type Options = {
   holdPath: string;
-  /** 8420 until an installation chose another. */
   aihubPort?: number;
-  /** Each service's output lands in `<logDir>/<service>.log`; nothing when unset. */
   logDir?: string;
-  /** Undefined (the node's while host.json turns it off, every one's once the release is gone): never started. */
   command(service: Service): Command | undefined;
   hostOpActive?(): boolean;
   onCrashLoop?(service: Service): void;
@@ -35,7 +32,6 @@ export const supervisorDefaults = (opts: Options): Dependencies => ({
   probeHub: probeHubAt(opts.aihubPort ?? 8420),
 });
 
-// Host operations change the hold file, not the supervisor.
 export function superviseDarwinHost(options: Options, deps: Dependencies = supervisorDefaults(options)) {
   const services: ServiceSpec[] = [
     { name: 'aihub', command: () => options.command('aihub'), ready: () => deps.probeHub() },

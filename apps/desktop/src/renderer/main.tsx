@@ -19,7 +19,6 @@ import '@polyforge/ui/kit/components';
 
 applyWindowChrome();
 installMobileShell();
-// Before the event can fire (pwa.ts).
 captureInstallPrompt();
 registerAppWorker();
 followThemeColor();
@@ -29,7 +28,6 @@ const pairing = web && pairingPath(location.pathname) ? takePairingFragment() : 
 
 function startApp() {
   const transport = browserTransport();
-  // Right after the pairing page signed this browser in, once.
   const guide = takeInstallGuide();
   function Guide() {
     const [open, setOpen] = useState(guide);
@@ -39,13 +37,9 @@ function startApp() {
     <ToastHost /><Guide /></BootStatus>);
 }
 
-// A host's page at any address, over HTTPS or plain HTTP; the Playwright fixture is served the same way.
 if (web && pairing !== undefined && (pairing || !standalone())) {
-  // The phone's pairing link opened in a browser: the host's page itself does not start.
   root.render(<BootStatus><PairLanding valid={pairing} /></BootStatus>);
 } else if (web && standalone() && !inAppShell()) {
-  // Signed out (an iPhone's Home Screen app does not share Safari's cookies), the installed web app offers a pairing link or
-  // the host key first.
   void signedIn().then(yes => {
     if (yes) startApp();
     else root.render(<BootStatus><PwaSignIn onHostKey={startApp} /></BootStatus>);

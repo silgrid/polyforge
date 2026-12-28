@@ -1,4 +1,3 @@
-// The HTTP mechanics under the typed calls (page-client.ts), which name every route.
 import { pageFetch } from './page-fetch.ts';
 import { hostUnavailableText, untouched, type Method } from '../http-outcome.ts';
 import { HostUnavailable, pageAuth, randomUuid, record, TimedOut } from '@polyforge/contract';
@@ -10,21 +9,12 @@ import { trackedFetch } from '../page-debug.ts';
 const string = (value: unknown) => typeof value === 'string' ? value : '';
 const errorDetail = (error: unknown) => error instanceof Error ? error.message : String(error);
 
-/**
- * Signs in again after a lost login (host-login.ts); a rejection's message is why it could not, and becomes the
- * request's lost-login error.
- */
 export type Relogin = () => Promise<void>;
 
-/** A timeout starts with each attempt. */
 const deadlineOf = (signal: AbortSignal | undefined, timeoutMs: number | undefined): () => AbortSignal =>
   () => signal ? (timeoutMs === undefined ? signal : AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]))
     : AbortSignal.timeout(timeoutMs ?? 25_000);
 
-/**
- * Every request is same-origin or carries the host's own login cookie, follows no redirect and uses no cache. The typed
- * calls send through `request` below.
- */
 export class PageTransport extends PageClient {
   private readonly lifetime = new AbortController();
   private cookie = '';
@@ -33,7 +23,6 @@ export class PageTransport extends PageClient {
   private readonly mode: boolean | 'browser';
   private readonly fetchImpl: typeof fetch;
   private readonly relogin?: Relogin;
-  // Down while requests get no answer (request-links.ts).
   private link?: RequestReporter;
 
   constructor(origin: string, mode: boolean | 'browser' = false, fetchImpl: typeof fetch = globalThis.fetch.bind(globalThis), relogin?: Relogin) {
@@ -41,7 +30,6 @@ export class PageTransport extends PageClient {
       this.request(path, method as Method, body, deadlineOf(signal, timeoutMs), stream, false, key));
     this.origin = origin;
     this.mode = mode;
-    // For the 调试 panel (page-debug.ts).
     this.fetchImpl = trackedFetch(fetchImpl);
     this.relogin = relogin;
   }
@@ -53,7 +41,6 @@ export class PageTransport extends PageClient {
     this.link = undefined;
   }
 
-  /** The link's probe asks the host something cheap, so an idle page notices the way back. */
   private unanswered(detail: string) {
     if (this.lifetime.signal.aborted) return;
     this.link ??= requestReporter(() => this.request(pageAuth.read.path, 'GET', undefined, () => AbortSignal.timeout(probeTimeoutMs))
@@ -61,12 +48,6 @@ export class PageTransport extends PageClient {
     this.link.down(detail);
   }
 
-  /**
-   * `deadline` gives each attempt its signal (a timeout starts with the attempt): a lost login renews once (`relogin`)
-   * and the request goes again when the 401 says the host did nothing (`untouched`); the time spent signing in again (a
-   * browser asks for the key) does not count. Never for /api/web-auth itself, whose 401 is a wrong key. A write carries
-   * its request ID (`key`, apps/station/service.md「Request IDs」), the same on its repeat after a new login.
-   */
   private async request(path: string, method: Method, body: unknown, deadline: () => AbortSignal, stream = false, renewed = false,
     key = method === 'GET' ? undefined : randomUuid()): Promise<Response> {
     const signal = deadline();
@@ -88,7 +69,6 @@ export class PageTransport extends PageClient {
       }, (url, init) => this.fetchImpl(this.origin + url, init));
     } catch (error) {
       if (this.lifetime.signal.aborted) throw new Error('主机已断开。');
-      // The caller's own abort is not the network; the request's own timeout may be.
       if (signal.aborted && (signal.reason as Error | undefined)?.name !== 'TimeoutError') throw new Error('主机请求超时或已取消。');
       this.unanswered(errorDetail(error));
       if (signal.aborted) throw new TimedOut('主机请求超时或已取消。', { cause: error });
@@ -107,14 +87,11 @@ export class PageTransport extends PageClient {
       await this.renew(lost);
       return this.request(path, method, body, deadline, stream, true, key);
     }
-    // Only a login attempt is rate-limited; another 429 (a stream's watch or terminal limit) reads as the host's text.
     if (response.status === 429 && path === '/api/web-auth') {
       const retry = response.headers.get('retry-after') ?? '';
       throw new Error(`主机限制了认证尝试。${/^\d+$/.test(retry) ? `请在 ${retry} 秒后重试。` : '请稍后重试。'}`);
     }
     if (response.ok) throw new Error('主机返回了无法识别的内容。');
-    // The host service answers every failure as JSON with its reason (station.ts); a 502/503/504 without one is a proxy
-    // in front of it (Caddy, tailscale serve) that could not reach it: the host restarting, or the network.
     if ((response.status === 502 || response.status === 503 || response.status === 504) && !string(result.error).trim()) {
       const text = hostUnavailableText(response.status);
       this.unanswered(text);
@@ -124,7 +101,6 @@ export class PageTransport extends PageClient {
     throw new HttpError(`主机请求失败（HTTP ${response.status}）${detail ? `：${detail}` : ''}`, response.status, result);
   }
 
-  /** A failed login is the request's lost login, with the reason. */
   private async renew(lost: HttpError) {
     const closed = Promise.withResolvers<never>();
     const onClose = () => closed.reject(new Error('主机已断开。'));
@@ -170,7 +146,6 @@ export class PageTransport extends PageClient {
       }
     }
     if (this.mode === 'browser') {
-      // Workstation's 'none' mode sends no credentials and reuses the browser session.
       const status = await this.browserAuth();
       if (!status.authenticated || (config.auth === 'cookie' && !status.enabled)) {
         throw new Error('主机认证失败或已过期，请重新连接。');

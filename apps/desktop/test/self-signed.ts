@@ -3,7 +3,6 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-/** As PEM, for a DNS name or an IPv4 address, valid two days. */
 export function selfSigned(name = '127.0.0.1') {
   const dir = mkdtempSync(join(tmpdir(), 'pf-self-signed-'));
   const key = join(dir, 'server.key'), cert = join(dir, 'server.crt');

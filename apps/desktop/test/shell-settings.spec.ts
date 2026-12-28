@@ -3,10 +3,7 @@ import { expect, test } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 import { goToSettings } from './settings-nav.ts';
 
-// The built page as a host serves it, under index.html's CSP; the terminal is the fixture's fake one.
-
 test('the built page draws the terminal\'s cursor under its CSP, and 设置 → 界面 → 终端 applies to it and saves on the host', async ({ page, request }, info) => {
-  // A font size saved earlier on this host.
   expect((await request.post('/__fixture/reset', { data: { clientState: { terminalFontSize: 15 } } })).ok()).toBe(true);
   const patches: Record<string, unknown>[] = [];
   const columns: number[] = [];
@@ -52,7 +49,6 @@ test('the built page draws the terminal\'s cursor under its CSP, and 设置 → 
   await shell.locator('.xterm-screen').click();
   await expect(cursor).toHaveClass(/xterm-cursor-underline/);
 
-  // Changed while Shell is closed, it applies when Shell shows again, and the terminal is fitted to its panel then.
   await shell.getByRole('button', { name: '关闭终端栏', exact: true }).click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '终端');
@@ -65,7 +61,6 @@ test('the built page draws the terminal\'s cursor under its CSP, and 设置 → 
   await expect.poll(() => columns.at(-1)).toBeGreaterThan(at17);
   await expect(cursor).toHaveClass(/xterm-cursor-underline/);
 
-  // At 1280x800, its custom font field included (settings.spec.ts checks every page like this).
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '终端');
   await settings.getByRole('combobox', { name: '字体', exact: true }).selectOption('custom');

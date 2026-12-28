@@ -29,16 +29,12 @@ type Entry = { name: string; path: string; kind: 'directory' | 'file' };
 type Listing = { path: string; entries: Entry[]; truncated: boolean };
 type Resource<T> = { value: T } | { error: string };
 type Icon = ComponentType<{ name: 'chevron' | 'close' | 'refresh' }>;
-/**
- * `workspace`: the name of another registered workspace, whose folder is shown because a file link of the session was
- * found there; `id` is then its place id.
- */
 type Session = { id: string; cwd: string; label: string; workspace?: string };
 
 const tree = '';
 const noTabs: FileTabs = { paths: [], active: tree };
 
-// Inline line icons: the CSP's img-src data: refuses an icon set served by URL.
+// Inline: the CSP's img-src refuses an icon set served by URL.
 const fileIconPaths: Record<FileIconName | 'folder', string> = {
   folder: 'M1.8 4h4.4l1.3 1.5h6.7v6.9H1.8z',
   file: 'M3.8 1.8h5.4l3 3v9.4H3.8zM9 1.8v3.2h3.2',
@@ -69,7 +65,6 @@ function isEntry(value: unknown): value is Entry {
     'path' in value && typeof value.path === 'string' && 'kind' in value && (value.kind === 'directory' || value.kind === 'file'));
 }
 
-/** A listing that is not the host's shape shows as the tree's own error, not a crash of the whole page. */
 function decodeListing(body: unknown): Listing | undefined {
   if (body && typeof body === 'object' && 'path' in body && typeof body.path === 'string' &&
       'entries' in body && Array.isArray(body.entries) && body.entries.every(isEntry) &&
@@ -78,10 +73,8 @@ function decodeListing(body: unknown): Listing | undefined {
   }
 }
 
-/** The last listing stays while a new `revision` is read. */
 function useListing(sessionId: string, path: string, revision: number) {
   const [resource, setResource] = useState<Resource<Listing>>();
-  // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
   const outage = useAfterOutage();
   useEffect(() => {
     const controller = new AbortController();
@@ -102,7 +95,6 @@ function useListing(sessionId: string, path: string, revision: number) {
   return resource;
 }
 
-/** 'root': the session directory itself (the tree's empty space). */
 type MenuTarget = Entry | { name: string; path: ''; kind: 'root' };
 type MenuAt = { target: MenuTarget; x: number; y: number; origin: HTMLElement | null; opener?: HTMLElement };
 type Editing = { mode: 'create'; parent: string; kind: EntryKind } | { mode: 'rename'; path: string };
@@ -117,7 +109,6 @@ type TreeProps = {
   onToggle: (path: string, open: boolean) => void;
   downloading: ReadonlySet<string>;
   onDownload: (path: string) => void;
-  /** A row the entry (open-in-files.ts) asked to show, cleared once scrolled to. */
   reveal: RefObject<string | undefined>;
   onMenu: (at?: MenuAt) => void;
   menuPath?: string;
@@ -135,7 +126,6 @@ function menuEvents(entry: MenuTarget, onMenu: TreeProps['onMenu']) {
       event.stopPropagation();
       const origin = entry.kind === 'root' ? document.activeElement as HTMLElement | null
         : event.currentTarget.querySelector<HTMLElement>('.file-explorer-row');
-      // The keyboard's menu key (Shift+F10) gives no point: the menu opens under the row.
       const box = event.currentTarget.getBoundingClientRect();
       const keyed = event.clientX === 0 && event.clientY === 0;
       onMenu({ target: entry, x: keyed ? box.left + 24 : event.clientX, y: keyed ? box.bottom : event.clientY, origin });
@@ -167,10 +157,6 @@ function NameField({ label, value, onSave, onDone }: { label: string; value: str
   </div>;
 }
 
-/**
- * Waits until the row asked for is laid out (its folder read, the tree tab shown); the focus a menu action left goes
- * the same way.
- */
 function useRevealRow(path: string, reveal: RefObject<string | undefined>, focus: RefObject<string | undefined>) {
   const row = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -207,7 +193,6 @@ function FileRow({ entry, depth, ...props }: TreeProps & { entry: Entry; depth: 
   </li>;
 }
 
-/** A margin, not padding: the row's tint moves with it. */
 const indent = (depth: number) => ({ marginInlineStart: depth * 14 });
 
 function Directory({ path, depth = 0, ...props }: TreeProps & { path: string; depth?: number }) {
@@ -261,30 +246,20 @@ function tabLabel(path: string, paths: readonly string[]) {
   return twin && parts.length > 1 ? `${name} · ${parts.at(-2)}` : name;
 }
 
-/** 'a/b/c.ts' → 'a', 'a/b'; a folder's own path is in it too. */
 function foldersTo(path: string, kind: FileReveal['kind']) {
   const parts = path ? path.split('/') : [];
   return parts.slice(0, kind === 'directory' ? parts.length : -1).map((_, index) => parts.slice(0, index + 1).join('/'));
 }
 
-// The App keys this panel by connection, selected pane, session and directory, and keeps it mounted while collapsed, so
-// the open tab survives a reopen. The layout goes by the panel's measured width (file-ide-layout.ts): the tree beside
-// the file, or the tree as the pinned first tab. A phone has no tabs: one level at a time, read only, that 返回 and the
-// back gesture step out of.
 export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, expanded: paths = [], onExpandedChange,
   tabs = noTabs, onTabsChange, viewport, width: expectedWidth, treeWidth, onTreeWidthChange, treeHidden = false, onTreeHiddenChange, reveal,
   onRevealDone, onLeaveWorkspace, onOpenTerminal }: {
   session?: Session; hidden: boolean; icon: Icon; onClose: () => void; onInsert: (reference: string) => void;
-  /** `folder` '' is the session's directory; absent for another workspace's folder. */
   onOpenTerminal?: (folder: string) => void;
   onLeaveWorkspace?: () => void;
   expanded?: readonly string[]; onExpandedChange: (paths: string[]) => void;
   tabs?: FileTabs; onTabsChange: (tabs: FileTabs) => void;
   viewport: number;
-  /**
-   * The panel's width before it is measured: the first render already has its layout, so the App's focus on 「关闭文件栏」
-   * does not land in a header the measured layout then replaces.
-   */
   width?: number;
   treeWidth?: number; onTreeWidthChange: (width: number) => void;
   treeHidden?: boolean; onTreeHiddenChange: (hidden: boolean) => void;
@@ -295,7 +270,6 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
   const [evicted, setEvicted] = useState<{ name: string; serial: number }>();
   const [downloading, setDownloading] = useState<ReadonlySet<string>>(new Set());
   const [downloadNote, setDownloadNote] = useState<{ text: string; failed: boolean; serial: number }>();
-  // For closing the least recently viewed tab past the limit.
   const viewed = useRef(new Map<string, number>());
   const viewSerial = useRef(0);
   const focusTab = useRef(false);
@@ -303,8 +277,6 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
   const open = session ? tabs : noTabs;
   const opened = open.paths.includes(open.active) ? open.active : tree;
 
-  // The panel's own width decides the layout: the App's width setting does not apply to the overlay below 1000px. A
-  // hidden panel keeps its last width, so it reopens in the layout it had.
   const [panelWidth, setPanelWidth] = useState(expectedWidth ?? 0);
   useLayoutEffect(() => {
     const node = aside.current;
@@ -321,10 +293,8 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
   const phone = usePhone();
   const layout = session && !phone ? fileIdeLayout(panelWidth, viewport, treeWidth) : { split: false } as const;
 
-  // The tree marks the file shown last, also while the tree itself is shown.
   const [lastFile, setLastFile] = useState<string>();
   const lastOpen = lastFile && open.paths.includes(lastFile) ? lastFile : undefined;
-  // The split layout has no place for the tree's tab: a file always shows when one is open.
   const active = !layout.split || opened !== tree ? opened : lastOpen ?? open.paths.at(-1) ?? tree;
   useEffect(() => {
     if (active === tree) return;
@@ -334,7 +304,6 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
   useLayoutEffect(() => {
     if (!focusTab.current) return;
     focusTab.current = false;
-    // A phone has no tabs: a file's 返回, or back on the tree the row of the file left.
     const target = !phone ? '[role="tab"][aria-selected="true"]' : active === tree ? '.file-explorer-row[aria-current="true"]'
       : '.file-phone-head button';
     aside.current?.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
@@ -343,8 +312,6 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
   const expanded = new Set(paths);
   const toggle = (path: string, isOpen: boolean) => onExpandedChange([...paths.filter(item => item !== path), ...isOpen ? [path] : []]);
 
-  // file-edit.ts keeps the unsaved edits in the page: never closed without asking, and still there when the panel comes
-  // back to the session.
   const dirty = useDirtyPaths(session?.id);
   const [closing, setClosing] = useState<{ path: string; saving: boolean }>();
   const asking = useRef<string>(undefined);
@@ -352,10 +319,8 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
   const current = useRef(session);
   current.current = session;
   useEffect(() => {
-    // A tab of an unsaved edit missing from client state (its tabs were dropped meanwhile) comes back.
     const missing = session ? fileEdits.dirtyPaths(session.id).filter(path => !open.paths.includes(path)) : [];
     if (missing.length && open.paths.length + missing.length <= maxFileTabs) onTabsChange({ paths: [...open.paths, ...missing], active: open.active });
-    // The App mounts another panel for another session (or pane, or host): an unsaved edit left behind stays in the page.
     return () => {
       const left = current.current;
       const count = left ? fileEdits.dirtyPaths(left.id).length : 0;
@@ -366,8 +331,6 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
   function openFile(path: string) {
     let next = open.paths.includes(path) ? [...open.paths] : [...open.paths, path];
     if (next.length > maxFileTabs) {
-      // Restored tabs not yet viewed here count as viewed in tab order, before any viewed one. A tab with unsaved edits
-      // is never closed for room.
       const age = (item: string) => viewed.current.get(item) ?? open.paths.indexOf(item) - maxFileTabs;
       const candidates = next.filter(item => item !== path && !dirty.includes(item));
       if (!candidates.length) {
@@ -383,13 +346,10 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
     onTabsChange({ paths: next, active: path });
   }
 
-  // Each request applies once, also when it mounted this panel.
   const [target, setTarget] = useState<{ path: string; line: number; serial: number }>();
   const revealRow = useRef<string>(undefined);
   const [, setRevealed] = useState(0);
   const applied = useRef<number>(undefined);
-  // A phone's file a link opened: back returns to where the link was (the panel closes), not to the tree, until the
-  // panel closes or the owner moves within it.
   const [linked, setLinked] = useState<string>();
   useEffect(() => { if (hidden) setLinked(undefined); }, [hidden]);
   useEffect(() => {
@@ -416,7 +376,6 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
     setDownloading(paths => new Set(paths).add(path));
     setDownloadNote(undefined);
     try {
-      // A phone app says where the file went itself (Android's 「已存到「下载」」).
       const saved = await downloadSessionFile(session.id, path);
       if (saved.ok && saved.via === 'browser') note(`已开始下载 ${name}。`, false);
     } catch (error) {
@@ -451,7 +410,6 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
     const stillAsking = asking.current === path;
     if (stillAsking) setClosing(undefined);
     if (saved && stillAsking) removeTab(path);
-    // Refused (changed elsewhere, or a failure): the tab shows why; a dialog closed meanwhile hears it in a toast.
     else if (!saved) {
       onTabsChange({ paths: open.paths, active: path });
       if (!stillAsking) toast(`${tabLabel(path, open.paths)} 未保存。`, { tone: 'error' });
@@ -482,7 +440,6 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
 
   async function renameEntry(entry: Entry, name: string) {
     if (!session || name === entry.name) return;
-    // An unsaved edit is kept by its path: renaming under it would leave the edit on a path that is gone.
     if (dirty.some(path => within(path, entry.path))) throw new Error('有未保存的改动：先保存或关闭这些文件再重命名。');
     const moved = await changeFileEntry(session.id, { op: 'rename', path: entry.path, name });
     const move = (path: string) => within(path, entry.path) ? moved.path + path.slice(entry.path.length) : path;
@@ -558,7 +515,6 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
         if (focus !== undefined) focusRow.current = focus;
         setEditing(undefined);
       }} /></nav>;
-  // Another workspace's file goes into the session's draft by its absolute path (the session rule for such files).
   const fileView = session && active !== tree && <FileView key={active} sessionId={session.id} path={active} revision={revision}
     onInsert={onInsert} referenceRoot={session.workspace !== undefined ? session.cwd : undefined}
     downloading={downloading.has(active)} onDownload={() => void download(active)}
@@ -578,7 +534,6 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
 
   return <aside ref={aside} className="shell-sidepanel shell-files-panel" aria-label="文件" hidden={hidden}
     data-layout={layout.split ? 'split' : undefined} data-phone={phone || undefined} onKeyDown={event => {
-      // Ctrl/⌘+S anywhere in the panel (its tabs, the tree) saves the shown file; the file view handles its own first.
       if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 's') return;
       event.preventDefault();
       if (session && active !== tree && dirty.includes(active)) void fileEdits.save(session.id, active);

@@ -1,11 +1,4 @@
-// Upgrades a TEST AIHub from the app's own AihubUpgrader over a real SSH login, with the real server scripts. Run by hand:
-// it needs Docker and a prepared server, never a shared or public one. Only the channel pointer is local, signed with a
-// one-time key. Exits 0 when every run ended ok; upgrade drills first, as the upgrader requires.
-//   node test/aihub-upgrade-kiri.mjs drill|upgrade
-//   KIRI_HOST, KIRI_PORT   the server's sshd (user root, key KIRI_KEY; its host key fingerprint KIRI_FP is trusted)
-//   KIRI_FILES             a directory with the release step's aihub archive, its .json description and the deploy package
-//   KIRI_ORIGIN            where the server downloads them: <origin>/channels/rc/aihub/amd64/<file>
-//   KIRI_VERSION           the version to offer (SemVer without the v)
+// Run by hand against a TEST AIHub, never a shared or public one: needs Docker and a prepared server.
 import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';

@@ -21,7 +21,6 @@ test('the place line: the project (or 对话) and the short host; its title the 
     { text: 'polyforge · polyforge-gcp-dev', title: 'polyforge · polyforge-gcp-dev.tail0000.ts.net\n/data/work' });
   assert.deepEqual(sessionPlace({ workstation: '100.101.102.103:8443' }, '', 'pi'),
     { text: '对话 · 100.101.102.103:8443', title: '对话 · 100.101.102.103:8443' });
-  // Without a location (an embedded panel's own session): the working directory, else the harness.
   assert.deepEqual(sessionPlace(undefined, '/data/work', 'pi'), { text: '/data/work', title: '/data/work' });
   assert.deepEqual(sessionPlace(undefined, '', 'Claude Code'), { text: 'Claude Code', title: 'Claude Code' });
 });

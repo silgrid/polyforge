@@ -22,7 +22,6 @@ const stateDir = '/var/lib/polyforge/station';
 export const NATIVE_MIN_HOST = '0.3.0-rc.5';
 const snapshotName = /^[a-zA-Z0-9][a-zA-Z0-9.+-]{0,199}$/;
 
-/** Newest first; one below the client's minimum host version carries the sentence its grayed card shows. */
 export function nativeVersionCandidates(minHost: string,
   channel: NativeChannelCandidate | null | undefined): NativeVersionCandidate[] {
   const candidates: NativeVersionCandidate[] = channel
@@ -71,9 +70,6 @@ function json(text: string): unknown {
   try { return JSON.parse(text); } catch { return undefined; }
 }
 
-/** The first free pair inside fixed ranges: busy defaults move instead of failing, and a full range fails the check instead of
- * drifting outside it. A port the user named is checked as given and never swapped. The preview listener is always the page
- * port plus one. */
 type NativePorts = { port: number; aihubPort: number };
 
 function portHolders(listeners: string): { busy: Set<number>; names: Map<number, string> } {
@@ -83,7 +79,6 @@ function portHolders(listeners: string): { busy: Set<number>; names: Map<number,
     const found = /:(\d+)$/.exec(line.trim().split(/\s+/)[3] ?? '')?.[1];
     if (!found) continue;
     busy.add(Number(found));
-    // ss names the listening process when it can; root sees every one, an ordinary account only its own.
     const held = [...line.matchAll(/users:\(\("([^"]+)"/g)].map(match => match[1]);
     if (held.length) names.set(Number(found), [...new Set(held)].join('、'));
   }
@@ -138,7 +133,6 @@ export function nativeStart(value: unknown): NativeStart | undefined {
   }
 }
 
-/** The newest of `candidates` (the earlier one on a tie) if newer than `current`, which is '' before the first install. */
 export function pickOffer<T extends { version: string }>(current: string, ...candidates: (T | null | undefined)[]): T | undefined {
   const best = candidates.filter((c): c is T => !!c).sort((a, b) => compareHostVersions(b.version, a.version))[0];
   return best && (!current || compareHostVersions(best.version, current) > 0) ? best : undefined;
@@ -180,7 +174,6 @@ export function accountCheck(reply: Probe, ordinary: OrdinaryNativeAccount | und
 const failed = (checks: NativeCheck[]) => checks.some(row => row.status === 'fail');
 export const deletedReason = '已卸载并删除数据；工作空间和主机列表条目保留。';
 
-/** Takes a transport already authenticated with the desktop's known_hosts. No lifecycle steps run here. */
 export class NativeRemote {
   private readonly deps: NativeDeps;
   private readonly account?: OrdinaryNativeAccount;
@@ -200,7 +193,6 @@ export class NativeRemote {
     return result.code === 0 ? result.stdout.trim() : undefined;
   }
 
-  /** The address the station answers on; unreadable or invalid fails the connect. */
   private async origin(hostDir = this.hostDir): Promise<string | undefined> {
     const text = await this.output('cat', '--', `${hostDir}/host.json`) ?? '';
     const record = json(text);
@@ -208,7 +200,6 @@ export class NativeRemote {
     return record.origin;
   }
 
-  /** In the pinned normalized form; missing or unreadable is none. */
   private async cert(): Promise<string | undefined> {
     return (await this.certParsed())?.pem;
   }
@@ -217,7 +208,6 @@ export class NativeRemote {
     return parseHostCert(await this.output('cat', '--', `${hostDir}/tls/server.crt`) ?? '');
   }
 
-  /** As a committed readdress left them, to update the saved record. */
   async readdressed(): Promise<{ origin: string; cert?: string }> {
     const origin = await this.origin();
     if (!origin) throw new NativeClientError('无法读取主机的对外地址。');
@@ -234,7 +224,6 @@ export class NativeRemote {
     return previous;
   }
 
-  /** An absent host.json (not installed) passes. */
   private async ownsHost(hostDir: string, uid: string): Promise<boolean> {
     const r = await this.deps.exec(['sh', '-c', ownerStat, 'native-owner', `${hostDir}/host.json`], null);
     return r.code === 44 || r.code === 0 && !r.stderr && r.stdout.trim() === uid;
@@ -279,7 +268,6 @@ export class NativeRemote {
           '端口需为 1024–65534 之间的整数。' : (picked as { error: string }).error);
       }
     };
-    // sshd's default MaxSessions allows 10 exec channels per connection, so gather runs in two batches.
     await Promise.all([
       on(this.output('uname', '-sm'), value => {
         platform = platformOf(value);
@@ -324,7 +312,6 @@ export class NativeRemote {
       previous: root || current ? await this.previous() : undefined, ports, reinstall };
   }
 
-  /** An ordinary account sees a root-owned installation only through a resolvable /opt/polyforge/current. */
   private async rootLayoutSeen(): Promise<boolean> {
     return this.account !== undefined && await this.versionAt(installDir) !== undefined;
   }
@@ -345,7 +332,7 @@ export class NativeRemote {
       this.output('uname', '-n')]);
     const cert = certPem && { fingerprint256: certPem.fingerprint256, ...certExpiry(certPem.pem) };
     let fallback = '';
-    try { fallback = new URL(origin ?? 'https://localhost').hostname; } catch { /* empty */ }
+    try { fallback = new URL(origin ?? 'https://localhost').hostname; } catch {}
     const hostname = hostnameRaw?.replace(/\r?\n$/, '').trim() || fallback;
     const minClient = await this.releaseMinClient(installDir, version);
     const devClient = isDevVersion(this.deps.clientVersion);
@@ -364,7 +351,6 @@ export class NativeRemote {
       ...(incompatible !== undefined && { incompatible }) } satisfies NativeConnectInfo;
   }
 
-  /** Only what the connection screen needs; never catalogue, ss, df, git or otherPfProbe. */
   private async connectPreflight(version: string, installDirUsed: string, hostDir: string,
     owner: NativeConnectInfo['owner'], rootInstall: boolean, progress: CheckProgressSink): Promise<NativePreflight> {
     const ordinary = this.account;
@@ -411,8 +397,6 @@ export class NativeRemote {
       ...(ordinary && rootInstall && { rootInstall: true as const }) };
   }
 
-  /** `userPort` replaces the automatic choice and is never swapped. An installed host without `full` answers only the connection
-   * screen's minimum. */
   async preflight(userPort?: number, options: { full?: boolean; run?: string; onProgress?: (event: NativeCheckProgress) => void } = {}): Promise<NativePreflight> {
     const ordinary = this.account;
     const own = await this.installed();
@@ -471,7 +455,6 @@ export class NativeRemote {
       ...(origin !== undefined && { origin }), ...(expiry !== undefined && { cert: expiry }) };
   }
 
-  /** An uninstall that deletes data removes <state> last; once its bundle is gone the client finishes that, and no <state> means done. */
   private async observe(intent: NativeIntent) {
     const progress = await this.deps.poll(this.hostDir, intent.op, intent.recovery);
     if (intent.op.kind !== 'uninstall' || !intent.op.deleteData) return progress;
@@ -481,8 +464,6 @@ export class NativeRemote {
     return { ...progress, status: 'committed' as const, reason: progress.reason ?? deletedReason };
   }
 
-  /** A waiting intent whose host-op.json and archive are both gone is expired even if its event log remains: waiting already means
-   * the events have no terminal outcome. The grace window protects fresh writes. */
   private async expiredIntent(intent: NativeIntent, progress: NativeProgress): Promise<boolean> {
     if (progress.status !== 'waiting' || !this.deps.hostArtifacts) return false;
     const saved = intent.savedAt;
@@ -500,7 +481,6 @@ export class NativeRemote {
       } else if (await this.expiredIntent(saved, progress)) {
         await this.deps.clearIntent?.();
       } else {
-        // A refused claim already ended this client's own operation; what holds the host now is the other one's.
         throw new NativeClientError(progress.status === 'blocked' && progress.busy
           ? WORKSTATION_COPY.busy.blocked : '上一次操作尚未结束；请先查看进度。');
       }
@@ -518,7 +498,6 @@ export class NativeRemote {
     return true;
   }
 
-  /** Runs the current release's script; a restore names one of the snapshots manage() lists. */
   async aihub(kind: NativeAihubKind, snapshot: string | undefined, confirm: (version: string) => Promise<boolean>): Promise<boolean> {
     await this.requireIdle();
     const release = await this.installed();
@@ -532,7 +511,6 @@ export class NativeRemote {
 
   async sendRequest(target: NativeRequestTarget, action: NativeRequestAction): Promise<boolean> {
     const intent = await this.deps.readIntent();
-    // The busy card ends an operation this client never started, so its target names another id (or none saved yet).
     if (intent?.op.id === target.id) return this.deps.request ? this.deps.request(intent.op, target, action) : false;
     return this.deps.requestActive ? this.deps.requestActive(this.hostDir, target, action) : false;
   }
@@ -558,7 +536,6 @@ export class NativeRemote {
     return value as unknown as HostStatus;
   }
 
-  /** Refuses with the hostop result when it cannot start. */
   async startHost(): Promise<HostStartResult> {
     const reply = await this.deps.exec([`${this.installDir}/current/runtime/bin/node`, `${this.installDir}/current/hostop/hostop.mjs`, 'start-host'], null);
     const value = reply.code === 0 ? json(reply.stdout.trim()) : undefined;
@@ -582,7 +559,6 @@ export class NativeRemote {
     return { kind: 'start-failed', message: reason === 'timeout' ? WORKSTATION_COPY.hostCheck.startTimeout : WORKSTATION_COPY.hostCheck.startReasons['launch-failed'] };
   }
 
-  /** Reports why the recorded origin does not answer, or starts the supervisor and waits until ready. */
   async recoverRemoteHost(origin: string, onStarting?: () => void): Promise<NativeRecoverOutcome> {
     const notInstalled: NativeRecoverOutcome = { kind: 'not-installed', message: WORKSTATION_COPY.check.notInstalled };
     let status: HostStatus;
@@ -605,15 +581,13 @@ export class NativeRemote {
       return this.startFailed('launch-failed');
     }
     if (!started.started) {
-      if (started.reason === 'already-running') {
-        // Another client started the supervisor meanwhile: poll for readiness like any other start.
-      } else if (started.reason === 'hold' || started.reason === 'operation') {
+      if (started.reason === 'already-running') {} else if (started.reason === 'hold' || started.reason === 'operation') {
         try {
           const again = await this.hostStatus();
           if (again.installed === false) return notInstalled;
           const nowBusy = this.recoverBusy(again);
           if (nowBusy) return nowBusy;
-        } catch { /* report the recorded start refusal */ }
+        } catch {}
         return { kind: 'busy', interrupted: false, message: WORKSTATION_COPY.hostCheck.startReasons[started.reason] };
       } else return started.reason === 'not-installed' ? notInstalled : this.startFailed('launch-failed');
     }
@@ -641,7 +615,6 @@ export class NativeRemote {
     return { kind: 'started' };
   }
 
-  /** Replays the recorded command with --resume and adopts the operation. */
   async resumeInterrupted(): Promise<boolean> {
     const op = await this.deps.resumeActive?.(this.hostDir);
     if (!op) return false;
@@ -683,7 +656,6 @@ export class NativeRemote {
         if (reinstall ? !isDevVersion(to) : compareHostVersions(to, from) <= 0) {
           throw new NativeClientError(reinstall ? '需要重新安装开发版主机。' : '升级需要一个比当前版本更新的版本。');
         }
-        // An upgrade reuses a release already unpacked on the host.
         const found = await this.release(to);
         if (found) {
           this.checkCompatibility(found.meta, to);
@@ -744,9 +716,7 @@ export class NativeRemote {
     } else {
       const { to, releaseDir, releaseSource, ports } = await this.prepareRelease(input, onProgress);
       const candidate = { ...identity, to, releaseDir, releaseSource };
-      // Unreachable in practice: preflight already fails without a choice; the type needs the pair on every install.
       if (input.kind === 'install' && !ports) throw new NativeClientError('主机预检未通过，请重新检查。');
-      // The install names the address and its port together, so the preview listener is the port hostop adds.
       op = input.kind === 'install'
         ? { ...candidate, kind: 'install', address: `${input.address}:${ports!.port}`, port: ports!.port, aihubPort: ports!.aihubPort }
         : { ...candidate, kind: 'upgrade' };
@@ -762,7 +732,6 @@ export class NativeRemote {
     }
   }
 
-  /** Rewrites the host's external address and restarts the station; `rotateCert` signs a fresh certificate pair. */
   async readdress(address: string, rotateCert: boolean): Promise<void> {
     await this.requireIdle();
     const release = await this.installed();
@@ -780,8 +749,7 @@ export class NativeRemote {
       await this.deps.writeIntent({ ...intent, recovery: resume.recovery });
       await resume.run();
     }
-    // A committed readdress keeps its intent until main has applied it to the saved record: a failed update then retries on
-    // the next poll instead of leaving the record behind.
+    // A committed readdress keeps its intent until the saved record is updated, so a failed update retries.
     const pendingReaddress = intent.op.kind === 'readdress' && status === 'committed';
     if (['committed', 'rolled-back', 'failed'].includes(status) && !pendingReaddress) {
       await this.deps.clearIntent?.();
@@ -789,7 +757,6 @@ export class NativeRemote {
       await this.deps.clearIntent?.();
       return { status: 'expired', events: [] };
     }
-    // A saved intent already at its end must not hide a fresh foreign operation.
     const afterEnd = ['committed', 'rolled-back', 'failed'].includes(status) ? await this.foreign(intent.op.id) : undefined;
     return afterEnd ?? { status, ...(reason && { reason }), ...(requestTarget && { requestTarget }),
       ...(busy && { busy }), ...(interrupted && { interrupted }), ...(intent.op.kind === 'readdress' && { readdress: true as const }),
@@ -798,23 +765,20 @@ export class NativeRemote {
       events: trimHostOpEvents(events) };
   }
 
-  /** 「放弃这条记录」: the wizard can then start checking fresh. */
   async abandon(): Promise<void> {
     await this.deps.clearIntent?.();
   }
 
-  /** Called after a committed readdress has been applied to the saved record; until then poll() keeps the intent. */
   async clearIntent(): Promise<void> {
     await this.deps.clearIntent?.();
   }
 
-  /** The active operation when this client has none to follow, or its own has ended. */
   private async foreign(ownId?: string): Promise<NativeProgress | null> {
     const active = await this.deps.activeOp?.(this.hostDir);
     if (!active || active.state.id === ownId) return null;
     const events = trimHostOpEvents(active.events);
     const terminal = active.events.at(-1) && ['committed', 'rolled-back', 'failed'].includes(active.events.at(-1)!.ev);
-    if (terminal) return null; // finished but not yet archived; nothing to show
+    if (terminal) return null;
     return { status: 'blocked', events, busy: nativeBusyOf(active.state, events),
       ...(active.status === 'interrupted' && { interrupted: true as const }) };
   }
@@ -883,7 +847,6 @@ export class NativeRemote {
   }
 }
 
-/** The last lines, details cut short. Each keeps its attempt: the step list finalizes by the last one. */
 export function trimHostOpEvents(events: readonly { step: string; ev: string; detail?: string; code?: string; t?: string;
   attempt?: number }[]): NativeProgress['events'] {
   return events.slice(-40).map(({ step, ev, detail, code, t, attempt }) => ({ step, ev, t,
@@ -892,7 +855,6 @@ export function trimHostOpEvents(events: readonly { step: string; ev: string; de
 }
 
 export function nativeBusyOf(state: HostOpState, events: NativeProgress['events']): NativeBusyOp {
-  // cmd[1] is <releases>/<version>/hostop/hostop.mjs: the third path element from the end names the release.
   const release = state.cmd[1]?.split('/').at(-3);
   return { kind: state.kind, client: state.client, startedAt: state.startedAt, step: state.step, phase: state.phase,
     pid: state.pid, id: state.id, attempt: state.attempt, events,

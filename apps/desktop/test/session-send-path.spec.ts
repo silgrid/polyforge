@@ -4,8 +4,6 @@ import type { APIRequestContext, Page, Route } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 import { cardOf, conversation, openPane, tool, world } from './run-world.ts';
 
-// Every message goes in the order sent, once, under one request ID, whether it goes at once or waits; one that goes at
-// once never shows in the 待发送 list. What did not go goes again by itself; an unknown outcome waits for the user.
 const expect = baseExpect.configure({ timeout: 20_000 });
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
 const composer = (page: Page) => page.getByRole('textbox', { name: '消息', exact: true });
@@ -37,7 +35,6 @@ function watchSends(page: Page) {
 }
 const order = (sends: ReturnType<typeof watchSends>) => sends.map(({ text, as }) => [text, as]);
 
-/** What the 待发送 lists on the page say from now on, frame by frame. */
 async function watchLists(page: Page) {
   await page.evaluate(() => {
     const seen: string[] = [];
@@ -54,7 +51,6 @@ async function open(page: Page) {
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Pi 历史/ }).click();
   await expect(thread(page).getByText('Pi 历史回答', { exact: true })).toBeVisible();
 }
-/** Another session's tab over Pi's. */
 async function leave(page: Page) {
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Claude 历史/ }).click();
   await expect(thread(page).getByText('Claude 历史回答', { exact: true })).toBeVisible();
@@ -63,13 +59,11 @@ async function send(page: Page, text: string, how: '发送' | '引导' | '排队
   await composer(page).fill(text);
   await press(page, how);
 }
-/** The host is gone, its event stream with it, until the outage ends. */
 async function disconnect(page: Page, request: APIRequestContext) {
   await post(request, 'outage', { offline: true });
   await post(request, 'drop', { id: 'seed-pi' });
   await expect(page.locator('.connection-bar')).toBeVisible();
 }
-/** The host refuses every message until the returned call. */
 async function refuseSends(page: Page) {
   let refuse = true;
   await page.route(command, route => prompt(route) !== undefined && refuse
@@ -86,7 +80,7 @@ test('a message to the idle session cut off by a closed page goes again by itsel
   await page.route(command, route => { if (prompt(route) !== '还在路上') return route.fallback(); });
   await send(page, '还在路上');
   await expect.poll(() => first.length).toBe(1);
-  // A killed app leaves the queue as it was stored; a reload would first tell the page its request was cut off.
+  // A killed app, not a reload: a reload would first tell the page its request was cut off.
   const stored = await page.evaluate(() => localStorage.getItem('polyforge.sendQueue.v2'));
   const again = await context.newPage();
   await again.addInitScript(value => { if (value) localStorage.setItem('polyforge.sendQueue.v2', value); }, stored);
@@ -205,7 +199,6 @@ test('one session open in two places: a message sent from either shows in neithe
   const prompts = await openPane(page, world({ wi: 'wi_a' }));
   await cardOf(page, 'polyforge#500').click();
   await conversation(page).getByRole('button', { name: '打开工单', exact: true }).click();
-  // The page takes the panel's place: opened again, both show.
   await tool(page).click();
   await cardOf(page, 'polyforge#500').click();
   const places = [page.getByRole('region', { name: '工单详情', exact: true }).getByRole('region', { name: '票管家', exact: true }), conversation(page)];
@@ -269,7 +262,6 @@ test('a turn that starts as a message goes: it waits for the turn\'s end, then g
   await open(page);
   const sends = watchSends(page);
   let started = false;
-  // The status read before the send finds the turn that started since the page's own.
   await page.route(lease, async route => {
     if (!started) {
       started = true;

@@ -7,13 +7,9 @@ import { whenShown } from '../kit/poll.ts';
 
 type Catalog = NonNullable<HarnessOptions['catalog']>;
 
-// Reading a catalog starts a harness process on the workstation. Sessions of one harness in one working directory share
-// one read for as long as the workstation caches it (30 seconds per session); a failed read is not kept.
 const catalogTtl = 30_000;
 const catalogReads = new Map<string, { result: Promise<Catalog | null>; expiresAt: number }>();
 
-// A saved change of the harness settings (connections, models, defaults, Effort levels, installs, logins) or a closed
-// settings dialog drops the shared catalogs, and each session view reads its options again.
 let optionsEpoch = 0;
 const optionsListeners = new Set<() => void>();
 const subscribeOptions = (listener: () => void) => {
@@ -42,11 +38,6 @@ function readCatalog(transport: Transport, key: string, id: string, scope: strin
   return entry.result;
 }
 
-/**
- * `scope` names the harness and working directory whose catalog the session shares. The catalog is read when a menu
- * opens, or at once when the session has no requested or running model: then only the catalog can tell whether any
- * model is available (`noModels`).
- */
 export function useSessionOptions(transport: Transport, key: string, id: string, scope: string, enabled: boolean, leaseKnown: boolean, running: boolean) {
   const [value, setValue] = useState<HarnessOptions>();
   const [catalogLoading, setCatalogLoading] = useState(false);
@@ -57,7 +48,6 @@ export function useSessionOptions(transport: Transport, key: string, id: string,
   const generation = useRef(0);
   const epoch = useSyncExternalStore(subscribeOptions, readOptionsEpoch);
   const seenEpoch = useRef(epoch);
-  // A catalog read once is read again after a settings change; until then the old one stays on screen.
   const catalogWanted = useRef(false);
 
   const refresh = useCallback(async () => {
@@ -77,7 +67,6 @@ export function useSessionOptions(transport: Transport, key: string, id: string,
   }, [refresh, leaseKnown, running]);
   useEffect(() => {
     if (!value?.locked || running || !leaseKnown) return;
-    // Locked while idle: read again shortly, deferred while the page is hidden (poll.ts).
     const controller = new AbortController();
     const timer = setTimeout(() => whenShown(() => void refresh(), controller.signal), 750);
     return () => { clearTimeout(timer); controller.abort(); };
@@ -98,7 +87,6 @@ export function useSessionOptions(transport: Transport, key: string, id: string,
       pendingCatalog.current = false;
       setCatalogLoading(false);
     }
-    // Settings changed while the catalog was read: that read may be stale.
     if (readAt !== optionsEpoch) void loadCatalog();
   }
 

@@ -11,8 +11,6 @@ import { githubPages } from '../../station/src/faces/host.ts';
 import { signedIn } from '../../station/test/faces/accounts-page.ts';
 import { ghRelease } from '../../../test/ts/github-fixture.mts';
 
-// The real route (packages/host/src/github.ts); the release is answered in memory and gh is fixtures/gh-fake.sh,
-// steered through files in the test HOME's .fake-gh.
 const fakeGh = resolve('../station/test/fixtures/gh-fake.sh');
 let root: string;
 let home: string;
@@ -27,7 +25,6 @@ const host = tlsFixture((request, response, { url, origin, verify }) => {
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const region = (page: Page) => settings(page).getByRole('region', { name: 'GitHub 授权', exact: true });
 const ghRow = (page: Page) => region(page).getByRole('group', { name: 'gh 命令行', exact: true });
-/** One 「刷新」, at the page's title, reads both tabs again. */
 const refresh = (page: Page) => settings(page).locator('.pf-settings-page:not([hidden]) .pf-settings-page-head').getByRole('button', { name: '刷新', exact: true });
 const accountRow = (page: Page) => region(page).getByRole('group', { name: 'GitHub 账号', exact: true });
 const control = (name: string, value = '') => writeFileSync(join(home, '.fake-gh', name), value);
@@ -149,7 +146,6 @@ test('says why an install, a login or a logout failed; a logout GitHub could not
   await expect(installFailure.locator('pre')).toContainText(`实际 sha256：${release.sha256}`);
   await expect(ghRow(page).getByRole('status')).toHaveText('未安装');
 
-  // The login installs gh first, then GitHub refuses it.
   release.mode.corrupt = false;
   await accountRow(page).getByRole('button', { name: '安装 gh 并登录' }).click();
   await expect(region(page).getByRole('group', { name: 'GitHub 设备码登录' })).toBeVisible();
@@ -163,7 +159,6 @@ test('says why an install, a login or a logout failed; a logout GitHub could not
   await region(page).getByRole('group', { name: 'GitHub 设备码登录' }).getByRole('button', { name: '取消登录' }).click();
   await expect(region(page).getByText('已取消登录。')).toBeVisible();
 
-  // GitHub cannot revoke the token, so the logout offers to sign out on this host only.
   mkdirSync(join(home, '.config', 'gh'), { recursive: true });
   writeFileSync(join(home, '.config', 'gh', 'fake-login'), 'octocat');
   control('revoke-fails');
@@ -200,7 +195,6 @@ test('「无法读取进度，正在重试。」 shows only while the page retri
   await accountRow(page).getByRole('button', { name: '登录 GitHub' }).click();
   const device = region(page).getByRole('group', { name: 'GitHub 设备码登录' });
   await expect(device.getByRole('status', { name: '一次性验证码' })).toHaveText('ABCD-1234');
-  // The progress reads stop reaching the host; the page's actions still do.
   await page.route('**/api/settings/github', route => route.request().method() === 'GET' ? route.abort('connectionrefused') : route.fallback());
   const retrying = region(page).getByText('无法读取进度，正在重试。', { exact: true });
   await expect(retrying).toBeVisible();

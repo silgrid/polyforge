@@ -5,7 +5,6 @@ import { InlineField } from '@polyforge/ui/kit/components';
 import { SettingRow, SettingsSection, SettingBlock } from '@polyforge/ui/kit/components';
 import { usePhone } from '@polyforge/ui/kit/browser';
 
-/** One threshold of the host for all its ticket butlers. */
 export function SettingsButler({ connected = true }: { connected?: boolean }) {
   const phone = usePhone();
   const [read, setRead] = useState<{ threshold?: number; error?: string }>();

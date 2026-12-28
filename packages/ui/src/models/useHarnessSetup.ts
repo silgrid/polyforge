@@ -11,7 +11,6 @@ export const installationLabels = {
   missing: '未安装', installing: '安装中…', ready: '已安装', failed: '安装失败',
 } satisfies Record<HarnessInstallation['state'], string>;
 
-/** `failed`: the host's reason and its detail to copy; `unknown`: the request's error. */
 type UpdateFeedback = { kind: 'updated' | 'up-to-date' } | { kind: 'failed' | 'unknown'; error?: string; detail?: string };
 
 export type HarnessSetup = {
@@ -26,13 +25,9 @@ export type HarnessSetup = {
   refresh?: () => void;
   install?: (id: Harness) => void;
   update?: (id: Harness) => void;
-  /** Absent on a host that does not report one. */
   registry?: HarnessRegistry;
-  /** `npmmirror`, `npmjs` or an https address; rejects with the host's reason. */
   setRegistry?: (registry: string) => Promise<void>;
-  /** As of the last read; absent when the host does not report it. */
   piExtensions?: PiExtensionsState;
-  /** PATH's node and npm. */
   node?: HarnessNodeState;
 };
 
@@ -56,11 +51,8 @@ export function useHarnessSetup(transport: Transport, key: string | undefined, o
     const pending = new Set<Harness>();
     const pendingUpdates = new Set<Harness>();
     let reading = false;
-    // Only the first read shows as loading; a later one (the Harness page refreshes on entering it and on focus) keeps
-    // what the page shows.
     let answered = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // Snapshots are applied in request order.
     let queue = Promise.resolve();
 
     function publish() {
@@ -85,7 +77,6 @@ export function useHarnessSetup(transport: Transport, key: string | undefined, o
       });
     }
 
-    /** Expired: the connection ends. */
     function apply(result: HarnessInstallations) {
       if (result.kind === 'expired') {
         controller.abort();
@@ -94,7 +85,6 @@ export function useHarnessSetup(transport: Transport, key: string | undefined, o
       }
       const before = installed(rows);
       ({ harnesses: rows, registry, piExtensions, node } = result);
-      // An install or update that finished changes what the sessions can run.
       if (before !== undefined && before !== installed(rows)) invalidateSessionOptions();
       for (const row of rows ?? []) {
         if (!canInstall(row)) delete installErrors[row.id];
@@ -103,7 +93,6 @@ export function useHarnessSetup(transport: Transport, key: string | undefined, o
       readError = undefined;
     }
 
-    /** In request order with the reads; the host's refusal rejects for the page to show. */
     function setRegistry(choice: string): Promise<void> {
       const done = queue.then(async () => {
         if (signal.aborted) throw new Error('主机连接已切换。');
@@ -168,7 +157,6 @@ export function useHarnessSetup(transport: Transport, key: string | undefined, o
           answered ||= !signal.aborted;
         }
         if (!signal.aborted) {
-          // While one installs: read again after pollInterval, deferred while the page is hidden (poll.ts).
           if (!reading && rows?.some(row => row.state === 'installing')) {
             timer = setTimeout(() => whenShown(refresh, signal), pollInterval);
           }

@@ -19,18 +19,15 @@ export const work: Row = { id: 'work', name: '工作账号', state: 'signed-in' 
 export const connection = { id: 'claude-gateway', name: '团队网关', protocol: 'anthropic-messages', harness: 'claude', authentication: 'third-party',
   address: 'https://gateway.example.invalid', version: 'v1', hasApiKey: true, status: { label: '密钥已配置', tone: 'green' }, models: [] };
 
-/** `gateway`: a saved one or, `manual`, a sign-in written by hand. `ready`: whether it has its key. */
 export async function serveAccounts(page: Page, { harness = 'claude', rows = [main], inUse = 'default', gateway, ready = true, quotas = {} }: {
   harness?: Several; rows?: Row[]; inUse?: string; gateway?: Pick<AccountGateway, 'name' | 'manual'>; ready?: boolean; quotas?: Record<string, AccountQuota>;
 } = {}) {
   const host = { rows: rows.map(row => ({ ...row })), inUse, posts: [] as (AccountAction | SignInAction)[], quotaPosts: [] as unknown[], signingIn: undefined as string | undefined,
     refuse: undefined as string | undefined, interval: 60 as QuotaInterval, quotaReads: 0,
-    /** The account just signed in to whose first query is still under way. */
     querying: undefined as string | undefined };
   const answer = (): HarnessAccounts => ({
     accounts: host.rows.map(({ id, name, state, organization }) => {
       const current = id === host.inUse, signedIn = state === 'signed-in';
-      // Antigravity's only account can be signed out though it is in use.
       const leave = signedIn && (!current || harness === 'antigravity' && host.rows.length === 1);
       return { id, name, state, ...(harness === 'claude' && { detail: signedIn ? 'claude.ai' : 'none' }), ...(signedIn && organization && { organization }), ...(current && { inUse: true as const }), can: [
         ...(!current && signedIn ? ['enable' as const] : []), 'rename' as const, ...(leave ? ['sign-out' as const] : []),
@@ -81,7 +78,6 @@ export async function serveAccounts(page: Page, { harness = 'claude', rows = [ma
   return host;
 }
 
-/** The interval's card is as far off as two settings cards are. */
 export async function expectApart(auth: Locator, rows: string[]) {
   const page = auth.page();
   const card = (has: Locator) => auth.locator('.pf-set-card', { has }).last();
@@ -105,7 +101,6 @@ export async function expectApart(auth: Locator, rows: string[]) {
   expect(Math.abs(lower.y - upper.y - upper.height - gap)).toBeLessThanOrEqual(1);
 }
 
-/** Without a name no row is painted as the one in use. */
 export async function expectInUse(auth: Locator, name?: string) {
   await expect.poll(() => auth.getByRole('region').evaluateAll(rows => rows.flatMap(row => {
     const colour = (token: string) => {
@@ -117,7 +112,6 @@ export async function expectInUse(auth: Locator, name?: string) {
     };
     const badge = row.querySelector('.pf-settings-badge[data-tone="blue"]');
     const solid = badge && getComputedStyle(badge).backgroundColor === colour('--blue') && getComputedStyle(badge).color === colour('--surface');
-    // A phone's gateway lies in a padded block, painted with it.
     const { backgroundColor } = getComputedStyle(row.closest('.pf-set-block') ?? row);
     return backgroundColor === colour('--blue-bg') || solid ? [{ row: row.ariaLabel, painted: backgroundColor === colour('--blue-bg'), solid }] : [];
   }))).toEqual(name ? [{ row: name, painted: true, solid: true }] : []);
@@ -135,7 +129,6 @@ export async function expectOneGateway(auth: Locator) {
   await expect(only).toHaveCount(0);
 }
 
-/** Answers with the 授权状态 card. */
 export async function openAccounts(page: Page, phone = false, harness: Several = 'claude') {
   await signIn(page);
   if (phone) await page.getByRole('button', { name: '会话导航', exact: true }).click();

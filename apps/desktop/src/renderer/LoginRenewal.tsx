@@ -4,12 +4,9 @@ import { renewalText } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, Field } from '@polyforge/ui/kit/components';
 import './login-renewal.css';
 
-/** One prompt for the host key while requests wait for it, and after 「稍后」 a notice until the user signs in. The Mac app signs
- * in by itself and never shows either. */
 export function LoginRenewal({ renewal }: { renewal: Renewal }) {
   const { prompt, declined } = useSyncExternalStore(renewal.subscribe, renewal.snapshot);
   const [key, setKey] = useState('');
-  // The key never outlives its prompt.
   useEffect(() => { if (!prompt) setKey(''); }, [prompt]);
   if (prompt) {
     return <Dialog size="small" title={renewalText.title} onClose={() => renewal.cancel()}

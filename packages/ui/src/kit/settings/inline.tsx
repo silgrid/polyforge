@@ -4,31 +4,19 @@ import { errorText } from '@polyforge/contract';
 import { Icon } from './ui.tsx';
 import { SettingRowContext } from './layout.tsx';
 
-/** `disabled` lists it without letting it be picked (a preset this host cannot start). */
 export type SettingsChoice = { value: string; label: string; disabled?: boolean };
 import './inline.css';
 
-/* A value is edited where it shows, with no edit, save or cancel buttons: Enter saves, × or Esc reverts, an invalid
-   value is not saved. Focus leaving the field, or its group, cancels; moving between a group's fields or switching
-   windows does not. A group saves and reverts as one. A switch, select, radio or multi-select applies on change; a
-   refusal restores the previous value and says why. */
-
 export type InlinePhase = 'idle' | 'saving' | 'saved';
-/** row: label on the left (the settings rows); stack: label above (forms); bare: the control alone. */
 export type InlineLayout = 'row' | 'stack' | 'bare';
 export type InlineCheck = (value: string) => string | undefined;
 type Work = void | Promise<void>;
-/** An instant change's write; false means nothing was saved yet (no check flashes), e.g. a choice that asks for more. */
 type InstantWork = void | false | Promise<void | false>;
 type Values = Record<string, unknown>;
 
 const savedFor = 1600;
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
-/**
- * A refused save whose reason is about one field (the host's `field`): an InlineGroup shows it under its field of that
- * name, and at the group's end when it has none.
- */
 export class InlineRefusal extends Error {
   readonly field?: string;
   constructor(message: string, field?: string) {
@@ -39,21 +27,18 @@ export class InlineRefusal extends Error {
 
 type Refusal = { message: string; field?: string };
 
-/** Its own, else its SettingRow's, else a generated one. */
 export function useRowControlId(id?: string) {
   const auto = useId();
   const row = useContext(SettingRowContext).controlId;
   return id ?? row ?? auto;
 }
 
-/** For a control to list in aria-describedby beside its own error id. */
 export function useRowHelpId() {
   return useContext(SettingRowContext).helpId;
 }
 
 const describedBy = (...ids: (string | undefined)[]) => ids.filter(Boolean).join(' ') || undefined;
 
-/** One save at a time. */
 function useCommit() {
   const [phase, setPhase] = useState<InlinePhase>('idle');
   const [refusal, setRefusal] = useState<Refusal>();
@@ -64,7 +49,6 @@ function useCommit() {
     mounted.current = true;
     return () => { mounted.current = false; clearTimeout(timer.current); };
   }, []);
-  /** `onRefused` hears a refusal before it shows, while the page still holds the draft. */
   async function commit(work: () => InstantWork, onRefused?: (refusal: Refusal) => void): Promise<boolean> {
     if (running.current) return false;
     running.current = true;
@@ -117,13 +101,11 @@ type GroupContextValue = {
   set: (name: string, value: unknown) => void;
   register: (name: string, entry: FieldEntry) => () => void;
   fieldError: (name: string) => string | undefined;
-  /** Saving: the fields stay focusable (no focus is lost to a disabled field) but read only. */
+  /** Read only, not disabled: a disabled field loses the focus. */
   saving: boolean;
   readOnly: boolean;
   adding: boolean;
-  /** Saves the group, as Enter does: for a control with no text to press Enter in (a list of checkboxes). */
   save: () => void;
-  /** One field standing alone (InlineField, InlineSecret). */
   single?: { status: ReactNode; error: string; layout: InlineLayout };
 };
 
@@ -135,7 +117,6 @@ function useGroup(component: string) {
   return group;
 }
 
-/** For a custom control inside an InlineGroup. */
 export function useInlineGroup<V extends Values = Values>() {
   const { draft, set, saving, readOnly, adding, save } = useGroup('useInlineGroup');
   return { draft: draft as V, set: set as <K extends keyof V & string>(name: K, value: V[K]) => void, saving, readOnly, adding, save };
@@ -143,22 +124,13 @@ export function useInlineGroup<V extends Values = Values>() {
 
 export type InlineGroupProps<V extends Values> = {
   label: string;
-  /** The draft starts from them and reverts to them. A secret's saved value is ''. */
   values: V;
-  /**
-   * Saves the whole draft (text trimmed); `changed` names the fields that differ. Absent: read only. A refusal shows at
-   * the group's end, or under the field an InlineRefusal names.
-   */
   onSave?: (draft: V, changed: (keyof V & string)[]) => Work;
-  /** Runs after each field's; its message shows at the group's end. */
   validate?: (draft: V) => string | undefined;
-  /** A new item (InlineAdd): it can always be saved, and Esc, × or leaving it calls onCancel. */
   adding?: boolean;
   onCancel?: (left: boolean) => void;
-  /** The focus leaving it keeps the draft: a form with a 取消 of its own. */
   keepOnLeave?: boolean;
   autoFocus?: boolean;
-  /** Shown beside × while there is a change; defaults to 「Enter 保存」. */
   hint?: string;
   layout?: InlineLayout;
   className?: string;
@@ -166,15 +138,9 @@ export type InlineGroupProps<V extends Values> = {
   single?: boolean;
 };
 
-/**
- * Its fields are GroupField, GroupSecret, GroupSelect, or any control reading useInlineGroup(). Enter in any field (not
- * a button) saves the group; Esc or × reverts it; focus leaving the group cancels.
- */
 export function InlineGroup<V extends Values>({ label, values, onSave, validate, adding = false, onCancel, keepOnLeave, autoFocus, hint,
   layout = 'stack', className, children, single }: InlineGroupProps<V>) {
-  // Only the fields typed in: the others follow the saved values, read again meanwhile or not.
   const [draft, setDraft] = useState<Partial<V>>();
-  // What a save sent shows until the saved values change, so a reply that lands a moment later does not flicker.
   const [settled, setSettled] = useState<{ base: V; shown: V }>();
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -183,7 +149,6 @@ export function InlineGroup<V extends Values>({ label, values, onSave, validate,
   const { phase, refusal, error, setError, commit, busy } = useCommit();
   const fields = useRef(new Map<string, FieldEntry>());
   const box = useRef<HTMLDivElement>(null);
-  // A refusal about one of the group's fields shows under that field; any other at the group's end.
   const refusedField = (name?: string) => !single && name !== undefined && fields.current.has(name) ? name : undefined;
   const hostField = refusedField(refusal?.field);
   const saved = settled && same(settled.base, values) ? settled.shown : values;
@@ -212,7 +177,6 @@ export function InlineGroup<V extends Values>({ label, values, onSave, validate,
     if (adding) onCancel?.(left);
   }
 
-  /** The draft as saved: each text field trimmed unless it opts out. */
   function final(): V {
     const out: Values = { ...current };
     for (const [name, entry] of fields.current) if (entry.trim !== false && typeof out[name] === 'string') out[name] = (out[name] as string).trim();
@@ -255,7 +219,7 @@ export function InlineGroup<V extends Values>({ label, values, onSave, validate,
     if (keepOnLeave) return;
     const target = event.currentTarget;
     if (event.relatedTarget instanceof Node && target.contains(event.relatedTarget)) return;
-    // Switching windows keeps the focused element (document.activeElement): only focus moving elsewhere in the page cancels.
+    // Switching windows keeps document.activeElement: only focus moving elsewhere in the page cancels.
     setTimeout(() => {
       if (!target.isConnected || target.contains(document.activeElement) || busy()) return;
       if (dirty || error || Object.keys(fieldErrors).length) revert(true);
@@ -263,12 +227,10 @@ export function InlineGroup<V extends Values>({ label, values, onSave, validate,
   }
 
   function keyDown(event: KeyboardEvent<HTMLDivElement>) {
-    // An IME's Enter confirms its candidate; it is not a save.
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     const target = event.target as HTMLElement;
     if (event.key === 'Escape') {
       if (!dirty && !error && !Object.keys(fieldErrors).length) return;
-      // Handled here, so the settings dialog does not close as well.
       event.preventDefault();
       event.stopPropagation();
       revert();
@@ -296,7 +258,6 @@ export function InlineGroup<V extends Values>({ label, values, onSave, validate,
   const classes = ['pf-inline', single ? 'pf-inline-single' : 'pf-inline-group', single && layout === 'row' ? 'pf-settings-row pf-inline-row' : '', className]
     .filter(Boolean).join(' ');
   return <GroupContext value={context}>
-    {/* tabIndex -1: a click on the group's own text keeps the focus in the group. */}
     <div ref={box} role={single ? undefined : 'group'} aria-label={single ? undefined : label} tabIndex={-1} className={classes}
       data-layout={layout} data-adding={adding || undefined} data-dirty={dirty || undefined} data-readonly={readOnly || undefined}
       aria-busy={phase === 'saving' || undefined}
@@ -316,13 +277,11 @@ type TextOptions = {
   description?: ReactNode;
   placeholder?: string;
   multiline?: boolean;
-  /** Code-like values (addresses, IDs) in the monospace face. */
   mono?: boolean;
   type?: 'text' | 'url' | 'email';
   inputMode?: HTMLAttributes<HTMLInputElement>['inputMode'];
   maxLength?: number;
   autoComplete?: string;
-  /** Text is trimmed before it is checked and saved unless this is false. */
   trim?: boolean;
   layout?: InlineLayout;
 };
@@ -334,13 +293,11 @@ function FieldShell({ id, label, description, layout, control, error, status }: 
   const box = <span className="pf-inline-control">{control}{status}</span>;
   if (layout === 'bare') return <>{box}<InlineError id={errorId} message={error} /></>;
   if (layout === 'row') {
-    // The row's help runs under the label and the control (settings-view.css .pf-settings-row).
     const parts = <>
       <span className="pf-inline-label"><label htmlFor={id}>{label}</label></span>
       <span className="pf-inline-cell">{box}<InlineError id={errorId} message={error} /></span>
       {description && <small className="pf-inline-description">{description}</small>}
     </>;
-    // A field standing alone is its group's row; a group's field is a row of its own.
     return status === undefined ? <div className="pf-settings-row pf-inline-row">{parts}</div> : parts;
   }
   return <div className="pf-inline-stack">
@@ -363,7 +320,6 @@ function useField(name: string, entry: FieldEntry, ownId?: string) {
   return { group, id, helpId, error, layout, status: group.single?.status };
 }
 
-/** `name` is its key in the group's values. */
 export function GroupField({ id: ownId, name, validate, label, description, placeholder, multiline, mono, type = 'text', inputMode, maxLength,
   autoComplete = 'off', trim, layout: own }: TextOptions & { name: string; validate?: InlineCheck }) {
   const check = validate && ((value: unknown) => validate(typeof value === 'string' ? value : ''));
@@ -381,10 +337,6 @@ export function GroupField({ id: ownId, name, validate, label, description, plac
   return <FieldShell id={id} label={label} description={description} layout={layout} control={control} error={error} status={status} />;
 }
 
-/**
- * Never shows the value; empty keeps the saved one. `trim` false keeps a secret whose spaces count (a host key) as
- * typed.
- */
 export function GroupSecret({ id: ownId, name, configured, validate, label, description, placeholder, layout: own, trim }: {
   id?: string;
   name: string; configured: boolean; validate?: InlineCheck; label: string; description?: ReactNode; placeholder?: string; layout?: InlineLayout;
@@ -400,7 +352,6 @@ export function GroupSecret({ id: ownId, name, configured, validate, label, desc
   return <FieldShell id={id} label={label} description={description} layout={layout} control={control} error={error} status={status} />;
 }
 
-/** Saved with the group, not on change. */
 export function GroupSelect({ name, label, options, description, placeholder = '请选择', layout: own, validate }: {
   name: string; label: string; options: readonly SettingsChoice[]; description?: ReactNode; placeholder?: string; layout?: InlineLayout;
   validate?: InlineCheck;
@@ -419,10 +370,6 @@ export function GroupSelect({ name, label, options, description, placeholder = '
   return <FieldShell id={id} label={label} description={description} layout={layout} control={control} error={error} status={status} />;
 }
 
-/**
- * No onSave shows it read only. `adding`: a value opened to be entered (as InlineGroup's): × shows from the start, and
- * Esc, × or leaving it calls onCancel.
- */
 export function InlineField({ value, onSave, validate, layout = 'row', className, adding, onCancel, autoFocus, ...options }: TextOptions & {
   value: string; onSave?: (value: string) => Work; validate?: InlineCheck; className?: string;
   adding?: boolean; onCancel?: (left: boolean) => void; autoFocus?: boolean;
@@ -433,7 +380,6 @@ export function InlineField({ value, onSave, validate, layout = 'row', className
   </InlineGroup>;
 }
 
-/** The field empties after the save. */
 export function InlineSecret({ id, configured, onSave, validate, label, description, placeholder, layout = 'row', className, trim }: {
   id?: string; configured: boolean; onSave?: (value: string) => Work; validate?: InlineCheck; label: string; description?: ReactNode;
   placeholder?: string; layout?: InlineLayout; className?: string; trim?: boolean;
@@ -445,13 +391,8 @@ export function InlineSecret({ id, configured, onSave, validate, label, descript
   </InlineGroup>;
 }
 
-/**
- * It shows the new value while the change saves, keeps it once saved, and on a refusal goes back to the saved value
- * with the reason.
- */
 export function useInstant<T>(value: T, onChange?: (next: T) => InstantWork) {
   const [shown, setShown] = useState<{ value: T; base: T }>();
-  // Changes made while one saves wait their turn: quick clicks on a multi-select are all kept, the latest shows.
   const [queued, setQueued] = useState(0);
   const chain = useRef<Promise<void>>(Promise.resolve());
   const latest = useRef(0);
@@ -483,7 +424,6 @@ function InstantShell({ label, description, layout, className, phase, error, err
 }) {
   const control = <span className="pf-inline-control pf-inline-instant">{children}<InlineStatus phase={phase} /></span>;
   if (layout === 'bare') return <>{control}<InlineError id={errorId} message={error} /></>;
-  // The row's help runs under the label and the control (settings-view.css .pf-settings-row).
   return <>
     <label className={className ? `pf-settings-row pf-inline-row ${className}` : 'pf-settings-row pf-inline-row'}>
       <span className="pf-inline-label">{label}</span>
@@ -494,7 +434,6 @@ function InstantShell({ label, description, layout, className, phase, error, err
   </>;
 }
 
-/** No onChange disables it. */
 export function InlineSwitch({ checked, onChange, id: ownId, ...row }: InstantRow & { checked: boolean; onChange?: (checked: boolean) => Work }) {
   const instant = useInstant(checked, onChange);
   const id = useRowControlId(ownId);
@@ -508,7 +447,6 @@ export function InlineSwitch({ checked, onChange, id: ownId, ...row }: InstantRo
   </InstantShell>;
 }
 
-/** No onChange or no options disables it. */
 export function InlineSelect({ value, options, onChange, placeholder = '未配置', id: ownId, ...row }: InstantRow & {
   value?: string; options: readonly SettingsChoice[]; onChange?: (value: string) => InstantWork; placeholder?: string;
 }) {
@@ -527,14 +465,8 @@ export function InlineSelect({ value, options, onChange, placeholder = '未配�
   </InstantShell>;
 }
 
-/** How long a slider rests after its last step before it writes: one write a drag, not one a step. */
 const rangeRest = 300;
 
-/**
- * Its value shows in px as it moves, and ↺ puts it back to `reset` (off while it is there). It writes once it comes to
- * rest (rangeRest after the last step), so only that write shows the check; ↺ writes at once, and a slider taken away
- * before it rests still writes its last value. No onChange or no value disables it.
- */
 export function InlineRange({ value, min, max, step, reset, onChange, id: ownId, ...row }: InstantRow & {
   value?: number; min: number; max: number; step: number; reset: number; onChange?: (value: number) => InstantWork;
 }) {
@@ -542,7 +474,6 @@ export function InlineRange({ value, min, max, step, reset, onChange, id: ownId,
   const id = useRowControlId(ownId);
   const helpId = useRowHelpId();
   const errorId = `${id}-error`;
-  // The value while the slider has not come to rest, and the write waiting for it.
   const [moving, setMoving] = useState<number>();
   const rest = useRef<{ timer: ReturnType<typeof setTimeout>; value: number }>(undefined);
   const latest = useRef({ change: instant.change, onChange });
@@ -581,7 +512,6 @@ export function InlineRange({ value, min, max, step, reset, onChange, id: ownId,
   </InstantShell>;
 }
 
-/** `layout='bare'` keeps its name as aria-label and its status beside the options. */
 export function InlineRadio({ label, value, options, onChange, disabled, description, className, layout = 'row' }: {
   label: string; value?: string; options: readonly SettingsChoice[]; onChange?: (value: string) => InstantWork; disabled?: boolean;
   description?: ReactNode; className?: string; layout?: 'row' | 'bare';
@@ -617,10 +547,6 @@ export function InlineRadio({ label, value, options, onChange, disabled, descrip
   </fieldset>;
 }
 
-/**
- * The next change waits for the one being saved; a refusal ticks back. onChange gets the whole selection: a tick adds
- * in the options' order, an untick keeps the rest's order. `empty` shows without options.
- */
 export function InlineChecks({ label, values, options, onChange, disabled, description, className, empty }: {
   label: string; values: readonly string[]; options: readonly { value: string; label: ReactNode; action?: ReactNode }[];
   onChange?: (values: readonly string[]) => Work; disabled?: boolean; description?: ReactNode; className?: string; empty?: ReactNode;
@@ -649,18 +575,11 @@ export function InlineChecks({ label, values, options, onChange, disabled, descr
   </fieldset>;
 }
 
-/**
- * Opens a blank InlineGroup in place (its children are the group's fields). Enter adds and closes it; Esc or × closes
- * it with the focus back on the button; focus leaving it drops it. `open`/`onOpenChange` let the page open it (say from
- * another button).
- */
 export function InlineAdd<V extends Values>({ label, groupLabel, disabled, values, onSave, validate, hint, children, open: wanted,
   onOpenChange, className }: {
-  /** The button's text after its ＋, e.g. 「添加 AIHub」. */
   label: string;
   groupLabel?: string;
   disabled?: boolean;
-  /** The blank group's starting draft. */
   values: V;
   onSave: (draft: V) => Work;
   validate?: (draft: V) => string | undefined;

@@ -6,7 +6,6 @@ import { descriptions, permissionView, postedId } from './permission-views.ts';
 
 const endpoint = (id = 'seed-pi') => `**/api/sessions/${id}/permissions`;
 const permissions = (page: Page) => page.getByRole('button', { name: /^(会话权限，|权限未报告$)/ });
-// Ongoing states sit above the composer; permission receipts are transient toasts (ui/toast) at the bottom right.
 const notices = (page: Page) => page.locator('.session-notices');
 const toast = (page: Page) => page.locator('.desktop-toast');
 const picker = (page: Page) => page.getByRole('menu', { name: /会话权限$/ });
@@ -149,7 +148,6 @@ test('running split pane locks permission writes and preserves its native approv
   await expect(followUp).toBeVisible();
   await pi.getByRole('textbox', { name: '消息' }).fill('下一轮处理');
   await followUp.click();
-  // The page holds it for the turn's end, in the send queue.
   await expect(pi.getByRole('region', { name: '待发送', exact: true }).getByRole('listitem').filter({ hasText: '下一轮处理' }))
     .toHaveAttribute('data-state', 'held');
   await page.screenshot({ path: info.outputPath('permission-running-split-1440x980.png'), animations: 'disabled' });
@@ -193,8 +191,6 @@ test('resuming a paused session rereads the active point', async ({ page }) => {
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await page.getByRole('button', { name: '停止', exact: true }).click();
   await expect(page.getByText('已暂停', { exact: true })).toBeVisible();
-  // A read reaches this route a while after the page sent it: wait for the stop's own (opening, turn start, stop), or
-  // it counts as one of the resume's.
   await expect.poll(() => reads.length).toBe(3);
   const before = reads.length;
   await resume.click();
@@ -240,7 +236,6 @@ test('resume waits to reread while a permission POST is in flight', async ({ pag
   expect(calls.slice(posted)).toEqual(['GET']);
 });
 
-// A requested point the host cannot start says why; 全部放行 is always listed to go back to.
 for (const { id, title, harness } of [
   { id: 'seed-pi', title: 'Pi 历史', harness: 'pi' },
   { id: 'seed-claude', title: 'Claude 历史', harness: 'claude' },
@@ -271,7 +266,6 @@ for (const { id, title, harness } of [
   });
 }
 
-// The line is the host's, word for word; the page writes none of its own.
 test('each preset in the menu says what the host says the session\'s harness may do', async ({ page }) => {
   await page.route(endpoint('seed-claude'), route => route.fulfill({ json: permissionView({ harness: 'claude', requested: 'ask', active: 'ask' }) }));
   await signIn(page);

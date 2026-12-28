@@ -1,5 +1,4 @@
 // carries: packages/ui/src/session/PanePicker.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/session-panes.css
-// With several workspaces 「新建会话」 lists them; with one it starts there at once; with none it leads to 设置 › 工作空间.
 import { expect, test } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
 import { signIn } from './page-fixture.ts';

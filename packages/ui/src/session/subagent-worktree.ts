@@ -1,8 +1,5 @@
 import type { SubagentWorktreeState, WorktreeChanges } from '@polyforge/contract';
 
-// Apart from SubagentWorktree.tsx so unit tests can read them without JSX.
-
-/** Against the commit it started from. */
 export function changesText(changes: WorktreeChanges): string {
   const parts: string[] = [];
   if (changes.files) parts.push(`${changes.files} 个文件 +${changes.insertions} −${changes.deletions}`);

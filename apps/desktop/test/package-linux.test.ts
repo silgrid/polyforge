@@ -26,7 +26,6 @@ test('Linux packaging builds a versioned user-local archive with the app, runtim
   const icon = readFileSync(new URL('assets/linux/256x256.png', client));
   writeFileSync(join(cwd, 'assets/linux/256x256.png'), icon);
   for (const file of ['polyforge-client.apparmor', 'launch.sh']) copyFileSync(new URL(`assets/linux/${file}`, client), join(cwd, 'assets/linux', file));
-  // A git archive can supply group-writable assets even when the checkout does not.
   chmodSync(join(cwd, 'assets/linux/polyforge-client.apparmor'), 0o664);
   writeFileSync(join(cwd, 'node_modules/electron/package.json'), JSON.stringify({ name: 'electron', version: electron }));
   writeFileSync(join(cwd, dist, 'version'), `${electron}\n`);
@@ -55,7 +54,6 @@ test('Linux packaging builds a versioned user-local archive with the app, runtim
   assert.deepEqual(readdirSync(join(cwd, 'release')), [artifact]);
   const local = join(cwd, 'local app');
   mkdirSync(local);
-  // The extracting user's umask must not hide incorrect archive permissions.
   execFileSync('tar', ['-xzpf', join(cwd, 'release', artifact), '-C', local]);
   assert.deepEqual(readdirSync(local), [version]);
   const app = join(local, version);
@@ -84,7 +82,6 @@ test('Linux packaging builds a versioned user-local archive with the app, runtim
   assert.match(entry, /^Icon=polyforge-client$/m);
   assert.match(entry, /^StartupWMClass=polyforge-client$/m);
 
-  // The local dev client: its own productName, which names Electron's app and userData.
   assert.equal(existsSync(join(app, 'resources/release.json')), false);
   rmSync(join(cwd, 'release'), { recursive: true, force: true });
   const devResult = spawnSync('npm', ['run', 'package:linux'], { cwd, encoding: 'utf8', env: {
@@ -114,7 +111,6 @@ test('the launcher stops with the AppArmor install command where user namespaces
   mkdirSync(app);
   mkdirSync(bin);
   const sysctl = join(dir, 'restrict'), profile = join(dir, 'profile');
-  // The launcher's two system paths, pointed at files this test controls.
   writeFileSync(join(app, 'launch.sh'), readFileSync(new URL('assets/linux/launch.sh', client), 'utf8')
     .replace(LINUX_SANDBOX_SYSCTL, sysctl).replaceAll(LINUX_SANDBOX_PROFILE, profile), { mode: 0o755 });
   writeFileSync(join(app, 'polyforge-client'), `#!/bin/sh\nprintf '%s\\n' "$@" > "${join(dir, 'started')}"\n`, { mode: 0o755 });
@@ -130,7 +126,6 @@ test('the launcher stops with the AppArmor install command where user namespaces
   const refused = launch();
   assert.equal(refused.status, 1);
   assert.equal(started(), undefined);
-  // The health check's row offers the same command.
   const command = linuxSandboxCommand(join(app, 'polyforge-client.apparmor')).replaceAll(LINUX_SANDBOX_PROFILE, profile);
   assert.ok(refused.stderr.includes(command), refused.stderr);
   assert.ok(readFileSync(join(dir, 'notified'), 'utf8').includes(command));

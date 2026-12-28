@@ -4,7 +4,6 @@ import { dateMinute, hostJson } from '@polyforge/ui/kit/browser';
 
 type Stopped = { slug: string; stopped?: { at: string; machine?: string; note?: string } };
 
-/** A parked ticket this host has no run of: when, where and why it stopped, and what to say to go on. */
 export function StoppedElsewhere({ profile, wi }: { profile: string; wi: string }) {
   const [item, setItem] = useState<Stopped>();
   const [error, setError] = useState('');

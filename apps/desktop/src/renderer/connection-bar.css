@@ -1,4 +1,3 @@
-/* Under the status bar where an installed web app leaves the safe area to the page. */
 .connection-bar {
   position: fixed;
   z-index: 41;
@@ -30,10 +29,8 @@
   text-decoration: underline;
   cursor: pointer;
 }
-/* The HTTP/1.1 hint wraps on a narrow screen. */
 .connection-bar[data-phase='pool'] { padding: 2px 2px 2px 12px; }
 .connection-bar[data-phase='pool'] .desktop-button { flex: none; }
-/* A finger's target. */
 @media (pointer: coarse) {
   .connection-bar .desktop-button { min-height: 36px; }
   .connection-bar .desktop-button[data-kind='icon'][data-size] { width: 36px; }

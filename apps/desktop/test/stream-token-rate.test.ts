@@ -15,7 +15,6 @@ test('a CJK character counts as one token, any other four characters as one', { 
   assert.equal(estimateTokens('ab'), 0.5);
   assert.equal(estimateTokens('こんにちは'), 5);
   assert.equal(estimateTokens('안녕'), 2);
-  // A character outside the BMP is one character, CJK (U+20000) or not (an emoji).
   assert.equal(estimateTokens('\u{20000}'), 1);
   assert.equal(estimateTokens('🙂'), 0.25);
   assert.equal(estimateTokens('写 code'), 1 + 5 / 4);
@@ -24,13 +23,11 @@ test('a CJK character counts as one token, any other four characters as one', { 
 test('a text that only grew is counted from its last count', { timeout }, () => {
   const first = { text: '你好 wor', tokens: estimateTokens('你好 wor') };
   assert.equal(estimateUpdatedTokens(first, '你好 world，再见'), estimateTokens('你好 world，再见'));
-  // Not a continuation (a block's final text replaced what streamed): counted whole.
   assert.equal(estimateUpdatedTokens(first, '另一段'), 3);
   assert.equal(estimateUpdatedTokens(undefined, 'abcdabcd'), 2);
 });
 
 test('a delta that completes a surrogate pair counts the pair once', { timeout }, () => {
-  // U+20000 is 𠀀: the first delta ends with its high half, counted then as one non-CJK character.
   const before = { text: 'a\ud840', tokens: estimateTokens('a\ud840') };
   assert.equal(before.tokens, 0.5);
   assert.equal(estimateUpdatedTokens(before, 'a\u{20000}'), estimateTokens('a\u{20000}'));
@@ -42,11 +39,8 @@ test('a reply\'s blocks are counted together, each from its own last count', { t
   assert.equal(estimate.count({}), 0);
   assert.equal(estimate.count({ 0: '你好' }), 2);
   assert.equal(estimate.count({ 0: '你好。世界', 2: 'abcd' }), 5 + 1);
-  // 。 (U+3002) is CJK; a full-width ， (U+FF0C) is not. The same text again adds nothing; a block past what the reply holds
-  // counts no more.
   assert.equal(estimate.count({ 0: '你好。世界', 2: 'abcd' }), 6);
   assert.equal(estimate.count({ 2: 'abcdabcd' }), 2);
-  // Each count equals counting the text from scratch.
   const grown = { 0: 'x'.repeat(37), 1: '流'.repeat(11) + '\ud840' };
   assert.equal(estimate.count(grown), estimateTokens(grown[0]) + estimateTokens(grown[1]));
   const completed = { 0: grown[0], 1: '流'.repeat(11) + '\u{20000}' };
@@ -57,7 +51,6 @@ test('a reply\'s rate keeps its first-token start when the chat remounts', { tim
   const key = streamRateKey(reply(1_000));
   const start = streamRateStart(key, 20, 10_000);
   assert.equal(streamTokensPerSecond(start, 520, 20_000), 50);
-  // Back from another session 20 s later: the view is new, the reply is not.
   const remounted = streamRateStart(key, 1_520, 30_000);
   assert.deepEqual(remounted, { at: 10_000, tokens: 20 });
   assert.equal(streamTokensPerSecond(remounted, 1_520, 30_000), 75);

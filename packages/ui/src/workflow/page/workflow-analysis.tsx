@@ -11,7 +11,6 @@ const windows = [30, 90, 180] as const;
 type Choices = { days: number; version: string; allProjects: boolean };
 const defaults: Choices = { days: 90, version: '', allProjects: false };
 
-/** The window as the nearest offered one. */
 function choicesOf(analysis: LaneAnalysis | undefined): Choices {
   if (!analysis) return defaults;
   const span = (Date.parse(analysis.until) - Date.parse(analysis.since)) / 86_400_000;
@@ -56,15 +55,12 @@ function Versions({ analysis, labelOf }: { analysis: LaneAnalysis; labelOf: (key
   </section>;
 }
 
-/** Undefined while suggestions are to be shown. */
 function verdictText(analysis: LaneAnalysis): string | undefined {
   if (analysis.verdict === 'insufficient') return `样本不足（${analysis.stats.overall.tickets} 张工单），没有改进意见。`;
   if (analysis.verdict === 'none') return '没有改进意见：这段时间里没有发现反复出现的问题。';
   if (analysis.state === 'done' && !analysis.suggestions.length) return '没有改进意见：模型没有给出有证据的意见。';
 }
 
-/** The counts are the station's, from the AIHub's run summaries (every host's tickets), and each suggestion stands on a finding.
- * 改进 hands the chosen suggestions on; none on a phone, which only reads. */
 export function LaneAnalysisDialog({ lane, places, readOnly, client, onClose, onImprove }: {
   lane: string; places: readonly AnalysisPlace[]; readOnly: boolean; client?: LaneClient; onClose: () => void;
   onImprove?: (place: AnalysisPlace, suggestions: Suggestion[]) => void;
@@ -79,7 +75,6 @@ export function LaneAnalysisDialog({ lane, places, readOnly, client, onClose, on
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [versions, setVersions] = useState<readonly VersionRecord[]>([]);
 
-  // Version keys are content hashes; the lane's version list turns them into version numbers, and an unknown hash keeps its short form.
   useEffect(() => {
     let active = true;
     if (!client) { setVersions([]); return; }
@@ -94,7 +89,6 @@ export function LaneAnalysisDialog({ lane, places, readOnly, client, onClose, on
     setAllProjects(choices.allProjects);
   }
 
-  // The lane's latest analysis on this AIHub and project; the choices start as it ran.
   useEffect(() => {
     const controller = new AbortController();
     setAnalysis(undefined);
@@ -134,7 +128,6 @@ export function LaneAnalysisDialog({ lane, places, readOnly, client, onClose, on
   const picked = analysis?.suggestions.filter((_, i) => chosen.has(String(i))) ?? [];
   const verdict = analysis && analysis.state !== 'running' && analysis.state !== 'failed' ? verdictText(analysis) : undefined;
   const listed = analysis?.stats.versions ?? [];
-  // The version chosen stays offered when the analysis read lists no runs of it.
   const versionKeys = version && !listed.includes(version) ? [...listed, version] : listed;
   return <Dialog title={`分析 ${lane}`} size="large" className="wf-analysis" onClose={onClose} footer={<>
     <Button onClick={onClose}>关闭</Button>

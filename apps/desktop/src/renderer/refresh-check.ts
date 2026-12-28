@@ -1,6 +1,5 @@
 import { phoneShell, unsentKinds } from '@polyforge/ui/kit/browser';
 
-/** A part of the page that must be saved or done before a refresh can safely reload it. */
 export type RefreshParticipant = {
   id: string;
   dirty(): boolean;
@@ -8,7 +7,6 @@ export type RefreshParticipant = {
 
 const participants = new Map<string, RefreshParticipant>();
 
-/** Repeated ids share one slot; unregistering twice is harmless. */
 export function registerRefreshParticipant(p: RefreshParticipant): () => void {
   participants.set(p.id, p);
   return () => {
@@ -23,18 +21,15 @@ const labelOf = (id: string) => id.startsWith('workflow-copy') ? '工作流副�
 
 const labelsOf = (rows: readonly RefreshParticipant[]) => [...new Set(rows.map(p => labelOf(p.id)))];
 
-/** `parts`: what a refresh now would lose or cut off, as the page names it. */
 export type RefreshReady = { ok: true } | { ok: false; reason: string; parts: string[] };
 
 let leaving = false;
-/** Without asking: the user was just told what it loses. */
 export function reloadAnyway() {
   leaving = true;
   location.reload();
 }
 
-// Reload, close or another address asks first while anything of the page would be lost. A phone app's page never asks:
-// the app switches hosts by loading the next one here, and a page that stayed would leave the app on the other host.
+// A phone app's page never asks: the app switches hosts by loading the next one here.
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeunload', event => {
     if (!leaving && !phoneShell() && [...participants.values()].some(dirtyOf)) event.preventDefault();

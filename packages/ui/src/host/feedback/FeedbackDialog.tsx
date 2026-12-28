@@ -7,7 +7,7 @@ import { issueLink, readDraft } from './feedback-client.ts';
 import type { FeedbackDraft, FeedbackIssue, FeedbackItem } from './feedback-client.ts';
 import './feedback.css';
 
-/** Where a report's state lives. Keep in step with @polyforge/host feedback MY_ISSUES_URL (the page bundle does not import it). */
+/** Must equal @polyforge/host feedback MY_ISSUES_URL. */
 const feedbackMyIssuesUrl = 'https://github.com/silgrid/polyforge/issues?q=is%3Aissue+author%3A%40me';
 
 const versionsId = 'versions';
@@ -29,11 +29,7 @@ function refusalText(error: unknown): string {
   return error instanceof Error ? error.message : '操作失败，请重试。';
 }
 
-/**
- * The conversation and the code changes go in only when ticked. The user submits the prefilled issue on GitHub, publicly. A
- * body too long for the link leaves a rest, put on the clipboard, else shown to copy by hand. The link stays in the done
- * view: a window opened after the host's answer may be blocked.
- */
+/** The link stays in the done view: a window opened after the host's answer may be blocked. */
 export function FeedbackDialog({ seed, clientVersion, onClose }: { seed: FeedbackSeed; clientVersion?: string; onClose: () => void }) {
   const [include, setInclude] = useState<('chat' | 'code')[]>([]);
   const [draft, setDraft] = useState<FeedbackDraft>();
@@ -133,7 +129,6 @@ export function FeedbackDialog({ seed, clientVersion, onClose }: { seed: Feedbac
       <Button size="small" onClick={onClose}>取消</Button>
       <Button kind="primary" size="small" type="submit" disabled={busy || !draft}>{busy ? '正在生成…' : '到 GitHub 提交'}</Button>
     </>}>
-    {/* An error inside the dialog does not offer another report. */}
     <FeedbackContext.Provider value={undefined}>
       <p className="feedback-intro feedback-public">将公开发布到 GitHub：在 GitHub 上用你自己的账号提交给 polyforge 维护者，所有人都能看到。</p>
       <p className="feedback-intro">下面每一项都会写进 issue，提交前可以展开查看、取消勾选或删掉。截图可以在 GitHub 页面上直接粘贴。以前提交的在「<a
@@ -181,7 +176,6 @@ function FeedbackItemRow({ item, kept, disabled, onKeep, onRemove }: {
   </li>;
 }
 
-/** Every 「反馈」 entry below calls the context's function; none without a host. */
 export function FeedbackProvider({ enabled, clientVersion, children }: { enabled: boolean; clientVersion?: string; children: ReactNode }) {
   const [seed, setSeed] = useState<FeedbackSeed>();
   const open = useCallback((next: FeedbackSeed) => setSeed(next), []);

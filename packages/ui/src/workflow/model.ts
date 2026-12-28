@@ -6,7 +6,6 @@ export function versionText(value: string | undefined) {
 export type VersionRecord = { label: string; hash: string };
 const hashHex = (value: string) => value.replace(/^sha256:/i, '').toLowerCase();
 export const shortHash = (value: string) => hashHex(value).slice(0, 12);
-/** Matches a full hash or its 12-hex prefix. */
 export function latestVersionForHash<T extends VersionRecord>(versions: readonly T[], hash: string): T | undefined {
   const target = hashHex(hash);
   for (let i = versions.length - 1; i >= 0; i--) {
@@ -18,13 +17,11 @@ export function latestVersionForHash<T extends VersionRecord>(versions: readonly
 export function versionLabelForHash(versions: readonly VersionRecord[], hash: string): string | undefined {
   return latestVersionForHash(versions, hash)?.label;
 }
-/** One row per content hash, in order of its latest record, so a repeated hash shows its latest version number. */
 export function latestVersionRows<T extends VersionRecord>(versions: readonly T[]): T[] {
   const last = new Map<string, number>();
   versions.forEach((version, index) => last.set(hashHex(version.hash), index));
   return versions.filter((version, index) => last.get(hashHex(version.hash)) === index);
 }
-/** An analysis version key as a version number when its hash is in the lane's versions, else its short hash. */
 export function versionKeyLabel(key: string, versions: readonly VersionRecord[]): string {
   const match = /^(?:[a-z][a-z0-9_-]*:)?([0-9a-f]{12,64})$/i.exec(key);
   if (!match) return key;

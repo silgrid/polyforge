@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, RefObject } from 'react';
 
-/** Arrow keys, Home and End; false for any other key. */
 export function roveFocus(event: KeyboardEvent, items: readonly HTMLElement[]) {
   const at = items.indexOf(document.activeElement as HTMLElement);
   const next = { ArrowDown: at + 1, ArrowUp: Math.max(at, 0) - 1, Home: 0, End: -1 }[event.key];
@@ -19,7 +18,7 @@ export function useDismiss(open: boolean, inside: readonly RefObject<HTMLElement
     const leave = ({ target, type }: Event) => {
       if (!inside.some(ref => target instanceof Node && ref.current?.contains(target))) latest.current(type === 'focusin' ? 'focus' : 'press');
     };
-    // In the capture phase: the panel, card or dialog around the menu must not close on the same Esc.
+    // In the capture phase: the panel or dialog around the menu must not close on the same Esc.
     const escape = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       event.preventDefault();
@@ -37,7 +36,6 @@ export function useDismiss(open: boolean, inside: readonly RefObject<HTMLElement
   }, [open]);
 }
 
-/** `selector` finds the popup's items; `focus` runs as it opens: `byKey` for ArrowDown, Enter or Space on the trigger. */
 export function useMenu(selector: string, focus: (items: HTMLElement[], byKey: boolean) => void) {
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -70,10 +68,6 @@ export function useMenu(selector: string, focus: (items: HTMLElement[], byKey: b
 
 const margin = 8;
 
-/**
- * Shows the popover above `anchor`, or below when it fits only there or has more room there, inside `within` (the
- * window without it), and keeps it placed until the returned function hides it.
- */
 export function placePopover(popup: HTMLElement, anchor: Element, { within, gap, shift = 0, maxWidth, maxHeight = Infinity }: {
   within?: Element | null; gap: number; shift?: number; maxWidth: number; maxHeight?: number;
 }) {

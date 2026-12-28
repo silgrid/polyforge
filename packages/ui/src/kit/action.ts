@@ -1,18 +1,13 @@
 import { errorText } from '@polyforge/contract';
 
-/** A running action shows its caller's "what is happening" sentence only past this delay. */
 export const ACTION_SLOW_MS = 300;
 
-/** Empty without. */
 export const failureDetail = (failure: unknown) =>
   failure instanceof Error && 'detail' in failure && typeof failure.detail === 'string' ? failure.detail : '';
 
 export type ActionRunOptions = {
-  /** For `active`/`isBusy` and `ActionFeedback at`; default ''. */
   key?: string;
-  /** Shown beside the button past ACTION_SLOW_MS. */
   slow?: string;
-  /** The caller reports its own failures: a rejection is caught but not recorded in `error`. */
   handled?: boolean;
   done?: string;
 };
@@ -30,7 +25,6 @@ export type ActionSnapshot = {
 export type ActionStore = {
   getSnapshot(): ActionSnapshot;
   subscribe(listener: () => void): () => void;
-  /** A second call while one runs is ignored and returns undefined. */
   run<T>(work: () => Promise<T> | T, options?: ActionRunOptions | string): Promise<T | undefined>;
   clearError(): void;
   dispose(): void;
@@ -38,7 +32,6 @@ export type ActionStore = {
 
 const idle: ActionSnapshot = { busy: false, active: '', slow: '', error: '', failed: '' };
 
-/** Shared by the React hook and non-React pages (the launcher). */
 export function createAction(): ActionStore {
   let snapshot: ActionSnapshot = idle;
   const listeners = new Set<() => void>();

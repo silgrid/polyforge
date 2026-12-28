@@ -65,7 +65,6 @@ test('存完一项还能接着改下一项：✓ 和焦点都在，别处改了�
   await field('Claude 命令').fill('/opt/claude');
   await field('Claude 命令').press('Enter');
   await expect(page.getByRole('status', { name: '已保存' })).toBeVisible();
-  // Past the read that follows the save.
   await page.waitForTimeout(400);
   await expect(page.getByRole('status', { name: '已保存' })).toBeVisible();
   await expect(field('Claude 命令')).toBeFocused();

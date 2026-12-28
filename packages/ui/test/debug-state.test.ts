@@ -123,7 +123,6 @@ test('pool: HTTP/1.1 streams of this login plus requests waiting 1 s or more; qu
   assert.equal(issue(quiet({ server: server({ inFlightSince: now - 1_000 }, streams(5)) }), 'pool')?.tone, 'error', 'the poll waiting 1 s counts');
   assert.deepEqual(ids(quiet({ server: server({}, streams(10)), env: { shell: 'browser', protocol: 'h2', scheme: 'https', loopback: false } }))
     .filter(id => id === 'pool'), []);
-  // No answer lately: this page's own connected stream counts as one.
   const failure = { kind: 'timeout' as const, status: null, at: now - 1_000 };
   assert.match(issue(quiet({ server: server({ failure }, streams(6)), page: waiting([2_000, 2_000, 2_000, 2_000]) }), 'pool')!.text, /中的 5 个（1 个页面/);
   assert.deepEqual(ids(quiet({ server: server({ failure }, streams(6)), page: waiting([2_000, 2_000, 2_000]) })).filter(id => id === 'pool'), []);
@@ -134,7 +133,6 @@ test('requests stuck, the link down, the stream retrying or silent: each by its 
   assert.match(issue(quiet({ page: stuck }), 'requests-stuck')!.text, /1 个请求超过 25 秒仍未应答（最久 25 秒，POST \/api\/agent）/);
   assert.equal(issue(quiet({ page: page(value => { value.requests.inFlight = [{ method: 'GET', route: 'other', startedAt: now - 24_999 }]; }) }), 'requests-stuck'), undefined);
 
-  // The same moment the connection bar shows (connection-bar-state.ts showAfterMs).
   assert.match(issue(quiet({ connection: { down: true, since: now - 2_000, sources: ['stream', 'request'], pending: 2 } }), 'link-down')!.text,
     /连接已断开 2 秒（事件流、短请求）/);
   assert.equal(issue(quiet({ connection: { down: true, since: now - 1_999, sources: ['stream'], pending: 0 } }), 'link-down'), undefined);
@@ -200,7 +198,6 @@ test("the host's numbers: backlog, the cap, refusals since the panel opened, and
   assert.match(issue(quiet({ server: server({ refusedBase: 5 }, refused) }), 'streams-refused')!.text, /拒绝了 2 次/);
   assert.equal(issue(quiet({ server: server({ refusedBase: 7 }, refused) }), 'streams-refused'), undefined);
 
-  // The host's clock: its `now` plus the time since the answer came; the browser's clock is never compared with it.
   const skewed = (rows: DebugSessionRow[]) => server({ receivedAt: now - 500 }, snapshot(value => { value.now = 5_000_000; value.sessions.rows = rows; }));
   const hostTime = 5_000_000 + 500;
   assert.equal(hostNow(skewed([]), now), hostTime);

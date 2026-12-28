@@ -16,8 +16,6 @@ import { connectionLost } from '../kit/host-login.ts';
 import { useReadAgain } from '../kit/after-outage.ts';
 import { cellName } from '../kit/aihub-label.ts';
 
-// AIHub decides every permission; a refusal shows in the host's words.
-
 const kindText: Record<UserKind, string> = { human: '人', machine: '机器' };
 const roleText: Record<UserRole, string> = { writer: '可写', admin: '管理员' };
 const kindOptions = (['human', 'machine'] as const).map(value => ({ value, label: kindText[value] }));
@@ -36,7 +34,6 @@ function UserList({ cell, revision }: { cell: UsersCell; revision: number }) {
   const [read, setRead] = useState<Read>({ loading: true });
   const [open, setOpen] = useState<string>();
   const abort = useRef<AbortController>(undefined);
-  // No answer is the connection bar's to say: the page keeps reading, and reads again once the connection is back.
   const lost = useReadAgain(() => void load());
   const load = useCallback(async () => {
     abort.current?.abort();
@@ -92,7 +89,6 @@ function NewUserFields() {
 
 function UserRow({ cell, user, me, shared, open, onToggle, onKeys }: {
   cell: UsersCell; user: AihubUser; me: boolean;
-  /** Another user has this name: the row says the id. */
   shared: boolean; open: boolean; onToggle: () => void;
   onKeys: () => void;
 }) {
@@ -139,7 +135,6 @@ function UserKeys({ cell, user, about, onRevoked }: { cell: UsersCell; user: Aih
   </>;
 }
 
-/** 「我已保存」 drops the key from the page for good. */
 function NewKey({ user, issued, onDone }: { user: AihubUser; issued: IssuedKey; onDone: () => void }) {
   const [copied, setCopied] = useState<boolean>();
   return <Under label={`${user.displayName} 的新密钥`}>

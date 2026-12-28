@@ -17,14 +17,8 @@ import type { BadgeTone } from '@polyforge/ui/kit/components';
 import './settings-health.css';
 import { useReadAgain } from '@polyforge/ui/kit/browser';
 
-/*
- * GET/POST /api/host/health (packages/host/src/host-health.ts); health-view.ts makes the rows. The page never checks on its
- * own: the last check (kept by the host until it restarts) shows until the next one.
- */
-
 const tones: Record<HealthStatus, BadgeTone | undefined> = { fail: 'red', warn: 'amber', pass: 'green', skip: undefined };
 type Act = (action: HealthAction) => Promise<boolean | void>;
-/** Which pages a phone does not show, from the desktop's navigation (nav.tsx): a fix that opens one stays on the desktop. */
 export type DesktopOnly = (page: SettingsPage) => boolean;
 
 function RowDetail({ text }: { text: string }) {
@@ -112,9 +106,7 @@ function HealthList({ care, well, onAct, desktopOnly }: { care: HealthRow[]; wel
 
 export function SettingsHealth({ connected, cells, navigate, desktopOnly, readLinuxSandbox }: {
   connected: boolean; cells?: readonly SettingsCell[]; navigate: (page: SettingsPage, target?: SettingsTarget) => void;
-  /** Which pages a phone does not show (the desktop's nav.tsx): a fix that opens one stays on the desktop. */
   desktopOnly: DesktopOnly;
-  /** The Linux app's own computer, read once on mount; undefined without the app's bridge, and a failed read shows no row. */
   readLinuxSandbox?: () => Promise<LinuxSandboxHealth | undefined>;
 }) {
   const phone = usePhone();
@@ -127,7 +119,6 @@ export function SettingsHealth({ connected, cells, navigate, desktopOnly, readLi
   useEffect(() => { void readLinuxSandbox?.().then(setLinuxSandbox, () => undefined); }, []);
   const running = run?.state === 'running';
 
-  // No answer is the connection bar's to say: the page keeps reading, and reads again once the connection is back.
   const lost = useReadAgain(() => void load());
   async function load(signal?: AbortSignal) {
     try {

@@ -11,7 +11,6 @@ const v3 = '3'.repeat(64);
 
 test('a file is editable whole, with its version, writable, and one kind of line break', quick, () => {
   assert.deepEqual(editBase({ text: 'a\nb\n', truncated: false, version: v1, writable: true }), { text: 'a\nb\n', version: v1, eol: 'lf' });
-  // A textarea has LF only: a CRLF file is edited with LF and saved with CRLF again.
   assert.deepEqual(editBase({ text: '\uFEFFa\r\nb\r\n', truncated: false, version: v1, writable: true }), { text: '\uFEFFa\nb\n', version: v1, eol: 'crlf' });
   assert.equal(fileText('a\nb\n', 'crlf'), 'a\r\nb\r\n');
   assert.equal(fileText('a\nb\n', 'lf'), 'a\nb\n');
@@ -21,12 +20,10 @@ test('a file is editable whole, with its version, writable, and one kind of line
   assert.deepEqual(editBase({ text: 'a', truncated: true }), { readOnly: '超过 256 KB 的文件只读。' });
   assert.deepEqual(editBase({ text: 'a', truncated: false, version: v1, writable: false }),
     { readOnly: '主机不能改写此文件（无写入权限、有其他硬链接或会话只读），只读。' });
-  // A host that offers no edit (no version): nothing to explain.
   assert.deepEqual(editBase({ text: 'a', truncated: false }), { readOnly: null });
   assert.deepEqual(editBase({ text: 'a\r\nb\n', truncated: false, version: v1, writable: true }), { readOnly: '文件混用了 CRLF 与 LF 换行，只读。' });
 });
 
-/** The test releases the answers one by one. */
 function host() {
   const sent: { id: string; path: string; text: string; version: string }[] = [];
   const pending: ((outcome: SaveOutcome) => void)[] = [];
@@ -57,7 +54,6 @@ test('an edit is dirty until saved; the save sends the file\'s line breaks again
   assert.equal(isDirty(edits.get('s1', 'a.txt')), true);
   assert.deepEqual(edits.dirtyPaths('s1'), ['a.txt']);
   assert.equal(edits.anyDirty(), true);
-  // The same snapshot until something changes (useSyncExternalStore).
   assert.equal(edits.dirtyPaths('s1'), edits.dirtyPaths('s1'));
   edits.edit('s1', 'a.txt', 'one\ntwo\n');
   assert.deepEqual(edits.dirtyPaths('s1'), []);
@@ -65,7 +61,6 @@ test('an edit is dirty until saved; the save sends the file\'s line breaks again
 
   const saving = edits.save('s1', 'a.txt');
   assert.equal(edits.get('s1', 'a.txt')?.saving, true);
-  // A second Ctrl+S while the first runs sends nothing.
   await edits.save('s1', 'a.txt');
   assert.deepEqual(sent, [{ id: 's1', path: 'a.txt', text: 'one\r\n2\r\n', version: v1 }]);
   await answer({ kind: 'saved', version: v2 });
@@ -112,7 +107,6 @@ test('a file changed elsewhere: the save answers changed; 仍然覆盖 sends * a
   assert.deepEqual(sent.map(item => item.version), [v1, '*']);
   assert.equal(isDirty(edits.get('s1', 'a.txt')), false);
 
-  // 重新载入: the edit goes; the file's new read starts a new one.
   edits.edit('s1', 'a.txt', 'mine again');
   const again = edits.save('s1', 'a.txt');
   await answer({ kind: 'changed' });
@@ -134,7 +128,6 @@ test('a failed save keeps the edit and says why; a save discarded meanwhile chan
   await failed;
   assert.deepEqual(edits.get('s1', 'a.txt')?.outcome, { kind: 'failed', message: '文件已不存在，未保存。' });
   assert.equal(edits.get('s1', 'a.txt')?.text, 'b');
-  // The tab closed and opened again while a save ran: the new edit is left alone.
   const late = edits.save('s1', 'a.txt');
   edits.discard('s1', 'a.txt');
   edits.load('s1', 'a.txt', base('fresh', v2));
@@ -150,7 +143,6 @@ test('a new read replaces a clean edit and keeps an unsaved one; edits are per s
   edits.load('s1', 'a.txt', base('a2', v2));
   assert.equal(edits.get('s1', 'a.txt')?.text, 'a2');
   edits.edit('s1', 'a.txt', 'mine');
-  // 刷新文件 after the agent wrote it: the unsaved edit stays against the version it started from.
   edits.load('s1', 'a.txt', base('agent', v3));
   assert.deepEqual([edits.get('s1', 'a.txt')?.text, edits.get('s1', 'a.txt')?.base.version], ['mine', v2]);
   edits.load('s2', 'a.txt', base('other'));
@@ -204,7 +196,6 @@ test('Tab indents by the file\'s own step: tabs, or spaces of the most common wi
   assert.equal(indentUnit('func main() {\n\tfmt.Println()\n}\n', 'main.go'), '\t');
   assert.equal(indentUnit('all:\n', 'Makefile'), '\t');
   assert.equal(indentUnit('if x:\n    y()\n    if z:\n        w()\n', 'a.py'), '    ');
-  // A doc comment's one-space step does not count.
   assert.equal(indentUnit('/**\n * doc\n */\nexport function f() {\n  return 1;\n}\n', 'a.ts'), '  ');
   assert.equal(indentUnit('no indentation', 'notes.txt'), '    ');
 });
@@ -215,14 +206,11 @@ test('Tab and Shift+Tab indent the caret, a selection within a line, and whole l
     return change && { text: value.slice(0, change.from) + change.text + value.slice(change.to), start: change.start, end: change.end };
   };
   assert.deepEqual(apply('ab', 1, 1, '  ', false), { text: 'a  b', start: 3, end: 3 });
-  // A selection within a line is replaced, as in VS Code.
   assert.deepEqual(apply('abc', 0, 2, '\t', false), { text: '\tc', start: 1, end: 1 });
-  // Across lines each non-empty line is indented; the line where a selection ends at its start is left.
   assert.deepEqual(apply('a\n\nb\nc', 0, 4, '  ', false), { text: '  a\n\n  b\nc', start: 0, end: 8 });
   assert.deepEqual(apply('a\nb\nc', 0, 4, '  ', false), { text: '  a\n  b\nc', start: 0, end: 7 });
   assert.deepEqual(apply('    a\n  b\n\tc', 0, 12, '    ', true), { text: 'a\nb\nc', start: 0, end: 5 });
   assert.deepEqual(apply('x\n      y', 6, 6, '\t', true), { text: 'x\n  y', start: 2, end: 2 });
   assert.deepEqual(apply('x\n    y', 7, 7, '  ', true), { text: 'x\n  y', start: 5, end: 5 });
-  // No change, so no empty undo step.
   assert.equal(apply('a\nb', 0, 3, '  ', true), undefined);
 });

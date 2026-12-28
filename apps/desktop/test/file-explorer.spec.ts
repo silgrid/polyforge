@@ -29,7 +29,6 @@ async function openFile(page: Page, name: string) {
 
 test.use({ viewport: { width: 1440, height: 980 } });
 test.beforeEach(async ({ page, request }) => {
-  // The single column: 389 px is below the 520 px split; two columns are file-ide.spec.ts's.
   expect((await request.post('/__fixture/reset', { data: { clientState: { rightSidebarWidth: 389 } } })).ok()).toBe(true);
   await signIn(page);
 });
@@ -139,7 +138,6 @@ test('renders endpoint errors, a binary file, literal source and truncation', as
   await openSession(page, 'Pi 历史');
   await filesTool(page).click();
   await entry(page, 'pi-web').click();
-  // The host's own words are English; the page says them in its language.
   await expect(explorer(page).getByRole('alert')).toHaveText('无权读取此目录。');
   await entry(page, 'pi-web').click();
   await openFile(page, 'workstation.md');
@@ -148,7 +146,6 @@ test('renders endpoint errors, a binary file, literal source and truncation', as
   await expect(composer(page, 'seed-pi')).toHaveValue('@docs/workstation.md ');
   await tab(page, 'work').click();
   await entry(page, 'README.md').click();
-  // A cut-off Markdown file is never rendered: the raw tag stays text.
   await expect(fileView(page).getByText('已显示前 256 KB，共 391 KB。')).toBeVisible();
   await expect(fileView(page).locator('.file-code-body')).toHaveText('<img src="/unexpected">\n真实预览内容');
   await expect(fileView(page).locator('img')).toHaveCount(0);

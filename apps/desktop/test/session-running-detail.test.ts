@@ -39,14 +39,12 @@ test('a log grows at its end from each tail and at its start from each read back
   const full = '甲乙丙丁\nline 2\n戊己庚辛\n';
   const bytes = new TextEncoder().encode(full);
   const slice = (start: number, end: number) => excerpt(new TextDecoder().decode(bytes.subarray(start, end)), start, bytes.length);
-  // Character boundaries: 甲乙丙丁 is 12 bytes, \n 1, line 2\n 7, 戊己庚辛\n 13.
   let log = mergeLog(undefined, slice(20, 33));
   assert.deepEqual(log, { text: '戊己庚辛\n', start: 20, end: 33, total: 33 });
   log = mergeLog(log, slice(13, 20));
   assert.equal(log.text, 'line 2\n戊己庚辛\n');
   log = mergeLog(log, slice(0, 13));
   assert.deepEqual(log, { text: full, start: 0, end: 33, total: 33 });
-  // A newer tail overlapping what was read keeps the bytes before it, then the tail.
   log = mergeLog(log, excerpt('庚辛\n壬癸\n', 26, 40));
   assert.deepEqual(log, { text: '甲乙丙丁\nline 2\n戊己庚辛\n壬癸\n', start: 0, end: 40, total: 40 });
   assert.deepEqual(mergeLog(log, excerpt('壬癸\n', 33, 40)), log);
@@ -85,7 +83,6 @@ test('a sub-agent\'s session reads its prompts, replies and tool rows for that a
   assert.equal(backgroundTranscript({ agentId: 'a-1', subagentType: '../x', context: { messages: [] } }, 'a-1')?.subagentType, undefined);
 });
 
-// The host's side of the same contract, over a scratch HOME: what the page stitches together is what the host serves.
 test('the host\'s log pages, read back from the tail, stitch into the whole log, multi-byte text included', async () => {
   const { mkdtemp, mkdir, writeFile, appendFile, rm } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
@@ -159,7 +156,6 @@ test('the host\'s sub-agent session reads as the drawer\'s profile, tool calls a
 });
 
 test('a log that keeps growing at its end keeps its last `limit` bytes, cut at a character boundary', () => {
-  // Each poll answers the last 12 bytes; the task writes 6 more bytes (two 3-byte characters) between polls.
   const written = '甲乙丙丁戊己庚辛壬癸'.repeat(4);
   const bytes = new TextEncoder().encode(written);
   const tail = (end: number) => excerpt(new TextDecoder().decode(bytes.subarray(end - 12, end)), end - 12, end);

@@ -1,11 +1,9 @@
-// The 主机资源 card's pure part: no DOM, no clock of its own. Times and rates are on the host's clock (its `now`).
 import { hostFineSamples, hostMinuteSamples, hostResourceWindowMs, hostResourceWindows } from '@polyforge/contract';
 import type { HostLimitSource, HostResourceHistory, HostResourcePoint, HostResources, HostResourceWindow } from '@polyforge/contract';
 import { formatBytes } from '@polyforge/ui/kit/browser';
 
 export const resourcesPollMs = 5_000;
 export const resourcesPollTimeoutMs = 4_000;
-/** What the host keeps (its 24-hour answer) and a margin for the reads after it. */
 export const seriesPointsMax = hostFineSamples + hostMinuteSamples + 60;
 export const defaultWindow: HostResourceWindow = '5m';
 
@@ -15,7 +13,6 @@ export type ResourcePoint = HostResourcePoint;
 
 export type ReadFailure = 'login' | 'http' | 'network' | 'invalid';
 
-/** `points` oldest first; `window`: the one whose history they start from, with the host's `since` (null before a history arrived). */
 export type ResourceSeries = { last: HostResources | null; points: ResourcePoint[]; failure: ReadFailure | null;
   window: HostResourceWindow | null; since: number | null };
 
@@ -26,7 +23,6 @@ function rate(now: number | null | undefined, before: number | null | undefined,
   return (now - before) / seconds;
 }
 
-/** Reads further apart than this (a hidden page, a lost connection): a break in the curves, not one averaged point. */
 export const resourcesGapSeconds = 2.5 * resourcesPollMs / 1000;
 
 function kept(points: ResourcePoint[], window: HostResourceWindow | null, now: number): ResourcePoint[] {
@@ -41,7 +37,6 @@ export function addHistory(series: ResourceSeries, read: HostResources & { histo
   return { last: plain, points: kept(points, window, read.now), failure: null, window, since };
 }
 
-/** No point for the first read, nor when the host's clock did not move on, nor across a gap longer than resourcesGapSeconds. */
 export function addReading(series: ResourceSeries, read: HostResources): ResourceSeries {
   const last = series.last;
   const seconds = last ? (read.now - last.now) / 1000 : 0;
@@ -58,15 +53,10 @@ export function addReading(series: ResourceSeries, read: HostResources): Resourc
   return { ...series, last: read, points: kept([...series.points, point], series.window, read.now), failure: null };
 }
 
-/** No more time between them than half again the longer one's span. */
 function joined(before: ResourcePoint, after: ResourcePoint): boolean {
   return after.at - after.seconds * 1000 - before.at <= 1.5 * Math.max(before.seconds, after.seconds) * 1000;
 }
 
-/**
- * Broken at each null and where time is missing between two points; a value with no neighbour gets a short stroke (round
- * caps make it a dot), so a lone point shows.
- */
 export function linePath(points: readonly ResourcePoint[], key: keyof Omit<ResourcePoint, 'at' | 'seconds'>, x: (at: number) => number,
   level: (value: number) => number): string {
   let path = '';
@@ -83,7 +73,6 @@ export function linePath(points: readonly ResourcePoint[], key: keyof Omit<Resou
   return path;
 }
 
-/** The curves stay. */
 export function readFailed(series: ResourceSeries, status: number | null, kind: 'network' | 'invalid' | 'http'): ResourceSeries {
   const failure: ReadFailure = kind !== 'http' ? kind : status === 401 ? 'login' : 'http';
   return { ...series, failure };
@@ -118,7 +107,6 @@ export function sinceNote(series: ResourceSeries, window: HostResourceWindow): s
   return `自主机启动起记录（${formatClock(series.since, now)}），更早的部分留空`;
 }
 
-/** `kernel`: no limit of its own, so the whole machine's. */
 export function limitNote(limitSource: HostLimitSource | null): string | undefined {
   return limitSource === 'kernel' ? '未设上限，按整台服务器' : undefined;
 }

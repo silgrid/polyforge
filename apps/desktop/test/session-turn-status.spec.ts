@@ -4,9 +4,6 @@ import type { ChildProcess } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-// A real host service (test/conn-host-server.mjs) whose runtime the test paces. From the press of 发送 to the reply's
-// first words the turn always says where it is: sampled each 100 ms, no sample may be blank.
-
 const port = Number(process.env.CLIENT_FIXTURE_PORT || 31866) + 9;
 const base = `http://127.0.0.1:${port}`;
 let server: ChildProcess | undefined;
@@ -40,11 +37,6 @@ async function signIn(page: Page, name: string) {
   return pane;
 }
 
-/**
- * Samples, each 100 ms from now on, what the conversation's end says of the turn: the at-work line when it is the last
- * thing there (under the newest message, not above a message still waiting for its echo), the pending message's state,
- * the streaming reply's words. Read back with `samples`.
- */
 async function sample(page: Page) {
   await page.evaluate(() => {
     const read = () => {
@@ -68,17 +60,14 @@ test('desktop: from 发送 to the reply\'s first words the turn always says wher
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 1100, height: 740 });
   const { id } = await control(page, 'session', { name: '状态甲' }) as { id: string };
-  // A cold runtime: the host takes the message at once and starts the Harness for 1.5 s.
   await control(page, 'pace', { start: 1_500 });
   const pane = await signIn(page, '状态甲');
   await sample(page);
   await pane.getByRole('textbox', { name: '消息', exact: true }).fill('hold 核对清单');
   await pane.getByRole('button', { name: '发送', exact: true }).click();
   const line = pane.locator('.session-working');
-  // The host took it; the model has not answered.
   await expect(line).toContainText('已送达，等待模型');
   await expect(line).toContainText(/\d+ 秒/);
-  // Running, the model still silent for a while.
   await expect(pane.locator('.session-state')).toHaveText('运行中');
   await page.waitForTimeout(1_200);
   await expect(line).toContainText('已送达，等待模型');
@@ -95,7 +84,6 @@ test('desktop: from 发送 to the reply\'s first words the turn always says wher
   await expect(pane.locator('article[data-streaming]')).toContainText('第三项缺签字。');
   await expect.poll(async () => (await samples(page)).some(item => item.reply)).toBe(true);
   const taken = await samples(page);
-  // From the message's first showing (the press puts it at the conversation's end) to the reply's first words.
   const from = taken.findIndex(item => item.sent);
   const to = taken.findIndex(item => item.reply);
   expect(to).toBeGreaterThan(from);

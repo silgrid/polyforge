@@ -1,5 +1,4 @@
 // carries: packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/workitem/labels.tsx, packages/ui/src/workitem/dashboard/*, packages/ui/src/execution/PrepReady.tsx, packages/ui/src/execution/QueueTab.tsx, packages/contract/src/session-lane.ts
-// A ticket the main session works by hand: no page starts it, and 「会话在做」 stands where a workflow's step would.
 import { expect, test } from '@playwright/test';
 import type { Browser, Page } from '@playwright/test';
 import { dashState, routeDashboard } from './aihub-dashboard-fixture.ts';
@@ -9,7 +8,6 @@ test.describe.configure({ timeout: 60_000 });
 
 const reason = '由主会话做，在会话里说一声就开始';
 const brief = { what: '把设置页上写错的开关名字改对。', why: '用户看到会以为是另一个开关。', after: '设置页显示正确的名字。' };
-// The rows and cards as the host answers them (packages/workitem/src/work-items.ts).
 const ticket = (n: number, goal: string, more: Record<string, unknown>) => ({ id: `wi_h${n}`, slug: `polyforge#${n}`, project: 'polyforge', profile: 'default',
   goal, bundle_name: 'session', updatedAt: new Date().toISOString(), ...more });
 const items = [
@@ -88,7 +86,6 @@ async function walk(page: Page, size: string, phone: boolean) {
   await expect(detail(page)).not.toContainText('确认并开跑');
   await expect(starts(page)).toHaveCount(0);
   await back();
-  // Filed as a draft, or put back to one by a refused claim: no review stands before it.
   await row(page, 715).click();
   await expect(detail(page).locator('.work-prep-decision')).toContainText(`${reason}。`);
   await expect(detail(page)).not.toContainText('审查');
@@ -113,7 +110,6 @@ test('主会话的票在 412 宽的手机上一样', ({ browser, baseURL }) => o
 test('AIHub 页上主会话的票：列表、按工作流筛选和分组、详情都写「主会话」，筛选发的仍是 session', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const state = dashState();
-  // The longest running one stands on the first page.
   state.rows.running[0] = { ...state.rows.running[0]!, id: 'wi_h712', slug: 'polyforge#712', goal: '安装说明补一句', bundle: 'session', live: undefined,
     startedAt: '2026-12-01T00:00:00Z' };
   const requests = await routeDashboard(page, state);

@@ -1,6 +1,4 @@
 // carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/SessionRows.tsx, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/session-activity.ts, packages/ui/src/session/session-panes.css, apps/desktop/src/renderer/app-shell.css, apps/station/src/faces/sessions.ts, packages/session/src/host.ts
-// A real host service (test/conn-host-server.mjs): the marks come from the host's own list (its running and waiting
-// ids, how far each session was seen). The sidebar row and the tab must show the same mark at every step.
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { expect, test } from '@playwright/test';
@@ -22,7 +20,6 @@ test.beforeAll(async () => {
   });
 });
 test.afterAll(async () => {
-  // The next file of this worker slot starts a server of its own, so this one must be gone.
   if (server?.exitCode === null) await new Promise(resolve => { server!.once('exit', resolve); server!.kill('SIGTERM'); });
 });
 
@@ -37,7 +34,6 @@ const row = (page: Page, name: string) => rail(page).getByRole('button', { name:
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
 const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
 
-/** The same mark in both, or none in both; the sidebar reads every 5 s. */
 async function marks(page: Page, name: string, activity: 'running' | 'awaiting' | 'unread' | undefined) {
   const inRow = rail(page).locator('.shell-session-item')
     .filter({ has: page.getByRole('button', { name: `${name} Pi`, exact: true }) }).locator('[data-activity]');
@@ -54,10 +50,6 @@ async function marks(page: Page, name: string, activity: 'running' | 'awaiting' 
   }
 }
 
-/**
- * The page saves its UI state 300 ms after a change and on leaving (keepalive): a reload right after a click can read
- * the host's state before either write lands, most of all on a loaded host.
- */
 async function layoutSaved(page: Page, id: string) {
   const shown = async () => {
     const response = await page.request.get(`${base}/api/client-state`);
@@ -87,12 +79,10 @@ test('a running, waiting and finished session shows the same mark in its sidebar
   await marks(page, '活动甲', 'running');
   await page.locator('.pane-tabbar').first().screenshot({ path: test.info().outputPath('desktop-1280-running.png') });
 
-  // Waiting comes before running.
   await control(page, 'ask', { id });
   await marks(page, '活动甲', 'awaiting');
   await page.locator('.pane-tabbar').first().screenshot({ path: test.info().outputPath('desktop-1280-awaiting.png') });
 
-  // Another tab is shown, so nobody has seen the reply.
   await row(page, '活动乙').click();
   await expect(tab(page, '活动乙')).toHaveAttribute('aria-selected', 'true');
   await control(page, 'emit', { id, text: '第一轮的回复' });
@@ -101,7 +91,6 @@ test('a running, waiting and finished session shows the same mark in its sidebar
   await marks(page, '活动乙', undefined);
   await page.screenshot({ path: test.info().outputPath('desktop-1280-unread.png') });
 
-  // The host keeps how far a session was seen, so the dot stays gone after a reload.
   await tab(page, '活动甲').click();
   await marks(page, '活动甲', undefined);
   await layoutSaved(page, id);
@@ -109,7 +98,6 @@ test('a running, waiting and finished session shows the same mark in its sidebar
   await expect(tab(page, '活动甲')).toBeVisible();
   await marks(page, '活动甲', undefined);
 
-  // Messages are seen as they arrive in the tab shown.
   await expect(tab(page, '活动甲')).toHaveAttribute('aria-selected', 'true');
   await send(page, 'hold 第二轮');
   await marks(page, '活动甲', 'running');
@@ -131,8 +119,6 @@ test('a run this page starts or ends shows in the sidebar at once, not at the ne
   const inRow = rail(page).locator('.shell-session-item')
     .filter({ has: page.getByRole('button', { name: '活动丙 Pi', exact: true }) }).locator('[data-activity]');
   await expect(inRow).toHaveCount(0);
-  // Right after a timed read of the list, so the next one is about 5 s away: the marks below must come sooner than
-  // that.
   const listRead = () => page.waitForResponse(response => new URL(response.url()).pathname === '/api/sessions'
     && response.request().method() === 'GET', { timeout: 12_000 });
   await listRead();

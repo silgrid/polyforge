@@ -7,10 +7,7 @@ import type { Replacement } from './file-edit.ts';
 import '../kit/code-highlight.css';
 import './file-edit.css';
 
-/**
- * Through the browser's own editing (execCommand), so it is one step of the native undo stack and fires the input event
- * React listens to; where the browser refuses, setRangeText (that step then has no undo).
- */
+/** execCommand keeps the edit on the native undo stack and fires React's input event; setRangeText does neither. */
 function replace(textarea: HTMLTextAreaElement, change: Replacement) {
   textarea.setSelectionRange(change.from, change.to);
   const done = change.text ? document.execCommand('insertText', false, change.text)
@@ -24,12 +21,7 @@ function replace(textarea: HTMLTextAreaElement, change: Replacement) {
 
 const numbers = (from: number, to: number) => Array.from({ length: Math.max(0, to - from + 1) }, (_, index) => from + index).join('\n');
 
-/**
- * A transparent textarea over the highlighted text in the same metrics, so caret and selection sit on the highlighted
- * glyphs. Lines do not wrap; the file view's body scrolls both ways and the textarea is as large as the text, so it
- * never scrolls by itself. Esc then Tab leaves the editor (Tab alone indents). A `target` line is marked as the
- * read-only view marks it and scrolled to once per request.
- */
+/** The textarea must share the highlighted text's metrics, or caret and selection miss the glyphs. */
 export function FileEditor({ path, value, onChange, target }: {
   path: string; value: string; onChange: (text: string) => void; target?: { line: number; serial: number };
 }) {
@@ -37,7 +29,6 @@ export function FileEditor({ path, value, onChange, target }: {
   const highlight = Boolean(language) && withinHighlightLimits(value);
   const nodes = useLiveHighlight(value, highlight ? language : undefined);
   const lines = useMemo(() => value.split('\n').length, [value]);
-  // The file's step as it opened: what Tab itself inserts never changes it.
   const [unit] = useState(() => indentUnit(value, path));
   const escaped = useRef(false);
   const hint = useId();
@@ -46,8 +37,7 @@ export function FileEditor({ path, value, onChange, target }: {
   useLayoutEffect(() => {
     if (target && mark.current) scrollIntoContainer(mark.current, '.file-view-body');
   }, [target?.serial]);
-  // The browser brings the focused field and the caret into view as though the body's left edge were free, and the
-  // sticky numbers cover it: the body's scroll padding is their width, kept as it changes (digits, text size).
+  // The browser scrolls the caret under the sticky numbers: the scroll padding is their width.
   const gutter = useRef<HTMLPreElement>(null);
   useLayoutEffect(() => {
     const numbers = gutter.current!;
@@ -66,13 +56,11 @@ export function FileEditor({ path, value, onChange, target }: {
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     const textarea = event.currentTarget;
-    // A modifier on its own (Shift for Shift+Tab) keeps an armed Esc.
     if (['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) return;
     const leaving = escaped.current;
     escaped.current = false;
     if (event.nativeEvent.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === 'Escape') {
-      // The first Esc arms 「Tab leaves」 and stays here; the next one is the panel's (App closes it).
       if (!leaving) {
         escaped.current = true;
         event.preventDefault();
@@ -101,7 +89,6 @@ export function FileEditor({ path, value, onChange, target }: {
         {line > 1 && `${numbers(1, line - 1)}\n`}<span data-current-line="">{line}</span>{line < lines && `\n${numbers(line + 1, lines)}`}
       </> : numbers(1, lines)}</pre>
       <div className="file-editor-surface">
-        {/* A last empty line shows as one: the textarea has a line after a final LF, a pre does not. */}
         <pre className="file-code-body code-highlight file-editor-layer" aria-hidden="true" data-language={language}
           data-highlighted={nodes ? 'true' : undefined}>
           {line && <span ref={mark} className="file-code-line-mark" aria-hidden="true" style={{ '--line': line - 1 } as CSSProperties} />}

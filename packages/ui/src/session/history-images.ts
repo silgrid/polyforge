@@ -1,4 +1,3 @@
-// As the host keeps them (packages/session/src/history-images.ts).
 import type { HistoryImage } from '@polyforge/contract';
 
 export type KeptImage = Extract<HistoryImage, { sha256: string }>;
@@ -9,7 +8,6 @@ export function historyImageUrl(sessionId: string, image: Pick<KeptImage, 'sha25
   return `/api/sessions/${encodeURIComponent(sessionId)}/images/${image.sha256}.${extensions[image.mimeType]}`;
 }
 
-/** The history keeps no file name. */
 export function historyImageName(image: Pick<KeptImage, 'sha256' | 'mimeType'>): string {
   return `图片-${image.sha256.slice(0, 8)}.${extensions[image.mimeType]}`;
 }

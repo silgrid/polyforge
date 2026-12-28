@@ -12,7 +12,6 @@ import { formatDuration } from '../src/kit/format.ts';
 import { shownLens } from '../src/workitem/dashboard/model.ts';
 import { dashboardPaths } from '../src/workitem/dashboard/reads.ts';
 
-/** tools/release/lib/common.sh PAGE_FORBIDDEN and more. */
 const forbiddenWords = ['工作站', '客户端', '宿主机', 'Cell'];
 const row = (id: string, extra: Partial<Row> = {}): Row => ({ id, slug: `polyforge#${id.slice(3)}`, project: 'polyforge', goal: id, status: 'running', ...extra });
 
@@ -147,7 +146,6 @@ test('the host paths carry only the parameters given, the cursor as it came', { 
 
 const sources = (dir: URL) => readdirSync(dir).filter(name => /\.tsx?$/.test(name));
 
-/** Every string the dashboard's sources write (literals, template parts, JSX text), comments left out. */
 function sourceTexts() {
   const dir = new URL('../src/workitem/dashboard/', import.meta.url);
   const texts: { file: string; text: string }[] = [];

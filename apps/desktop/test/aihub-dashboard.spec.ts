@@ -1,6 +1,4 @@
 // carries: packages/ui/src/workitem/dashboard/*, packages/contract/src/dashboard.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/client-state.ts, apps/desktop/src/renderer/app-shell.css
-// The left rail's AIHub page against the browser fixture; aihub-dashboard-fixture.ts answers its /api/dashboard*
-// routes.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { hide, outage } from './page-requests.ts';
@@ -38,7 +36,6 @@ async function openDashboard(page: Page, state: DashState = dashState(), reset: 
   return requests;
 }
 
-/** Nothing on the page writes. */
 async function expectReadOnly(page: Page) {
   await expect(dash(page).locator('.dash-op')).toHaveCount(0);
   await expect(dash(page).getByRole('button', { name: /保存|删除|添加|新建|编辑|修改|创建|提交/ })).toHaveCount(0);
@@ -46,7 +43,6 @@ async function expectReadOnly(page: Page) {
   for (const word of forbiddenWords) expect(text, word).not.toContain(word);
 }
 
-/** Numbers a later release brings have no cell of their own: one small line under their block names them all. */
 async function expectLater(block: Locator, line: string, names: readonly string[]) {
   await expect(block.locator(':scope > .dash-later-line')).toHaveText(line);
   for (const name of names) await expect(block.getByRole('region', { name, exact: true })).toHaveCount(0);
@@ -77,7 +73,6 @@ test('the rail opens AIHub after 工作流; 运行态势 counts what it can and 
   await expect(metric(page, '排队已等待').locator('.dash-metric-value')).toHaveText('p50 39 分钟');
   await expect(metric(page, '排队已等待')).toContainText('p95 2 小时 34 分 · 按进入排队的时间近似');
   await expect(metric(page, '机器失联').locator('.dash-metric-value')).toHaveText('1');
-  // The live view gives the slots (to an admin) and the rate-limited jobs. No question count: a step asks no one.
   await expect(metric(page, '运行中')).toContainText('已用 / 总槽位 98/126 · 失联机器另持有 28 张');
   await expect(metric(page, '等待答复')).toHaveCount(0);
   await expect(metric(page, '限流中').locator('.dash-metric-value')).toHaveText('6');
@@ -85,7 +80,6 @@ test('the rail opens AIHub after 工作流; 运行态势 counts what it can and 
   await expectLater(dash(page).locator('.dash-overview'), 'v0.4 M1 起提供：每小时吞吐、成功率、今日 token、今日成本',
     ['每小时吞吐', '成功率', '今日 token', '今日成本']);
   await expectLater(dash(page).locator('.dash-anomalies'), 'v0.4 M1 起提供：卡住超时、失败（24 小时）', ['卡住超时', '失败（24 小时）']);
-  // One row per work item, in the host's order, with all its reasons; 限流中 comes from the live view.
   const attention = dash(page).getByRole('region', { name: /^需要关注/ });
   await expect(attention.getByRole('heading')).toHaveText('需要关注（12）');
   await expect(attention.locator('.dash-row .dash-ref')).toHaveText(['#302', '#700', '#420', '#313', '#701']);
@@ -121,7 +115,6 @@ test('只看我的: mine only, my queue counted and listed too; the choice is sa
   await expect(dash(page).locator('.dash-banner')).toHaveCount(0);
   await expectLater(dash(page).locator('.dash-overview'), 'v0.4 M1 起提供：我的今日成本、我的失败（24 小时）', ['我的今日成本', '我的失败（24 小时）']);
   await expect(metric(page, '我的运行中').locator('.dash-metric-value')).toHaveText('40');
-  // The AIHub filters the queue by person too, so this is a real count.
   await expect(metric(page, '我的就绪').locator('.dash-metric-value')).toHaveText('8');
   await expect(metric(page, '我的就绪').locator('.dash-later-value')).toHaveCount(0);
   await expect(dash(page)).not.toContainText('摘要行不带提单人');
@@ -162,12 +155,10 @@ test('执行: running read whole and shown 25 a page; the others 25 a page with 
     await expect(toolbar.getByRole('combobox', { name, exact: true }).locator('option').first()).toHaveText(all);
   }
   await expectNoArrows(page);
-  // A chosen grouping still says what it does (「按机器分组」, not 「机器」).
   await expect(toolbar.getByRole('combobox', { name: '分组', exact: true }).locator('option')).toHaveText(
     ['不分组', '按项目分组', '按工作流分组', '按机器分组', '按步骤分组', '按 harness 分组', '按模型分组']);
   const pager = dash(page).locator('.dash-pager');
   await expect(pager.locator('span')).toHaveText('第 1–25 条，共 112 条');
-  // This host's own job (本机) takes its step's name from its live summary.
   await dash(page).getByRole('combobox', { name: '机器' }).selectOption('本机');
   await expect(listRows(page)).toHaveCount(1);
   await expect(list(page).getByRole('row', { name: /#286/ })).toContainText('审查');
@@ -175,7 +166,6 @@ test('执行: running read whole and shown 25 a page; the others 25 a page with 
   await dash(page).getByRole('combobox', { name: '机器' }).selectOption('');
   await expect(list(page)).not.toContainText('点开读取');
   await page.screenshot({ path: info.outputPath('aihub-active.png'), fullPage: true });
-  // Running is read whole: the pages are the page's own, no cursor goes to the host.
   const active = () => requests.filter(call => call.path === '/api/dashboard/active');
   const reads = active().length;
   await pager.getByRole('button', { name: '下一页' }).click();
@@ -214,7 +204,6 @@ test('执行: running read whole and shown 25 a page; the others 25 a page with 
 
 const middles = (locators: Locator[]) => Promise.all(locators.map(locator =>
   locator.evaluate(element => { const { top, height } = element.getBoundingClientRect(); return Math.round(top + height / 2); })));
-/** The height of a block's text over its line height. */
 const lines = (locator: Locator) => locator.evaluate(element => {
   const style = getComputedStyle(element);
   const height = element.getBoundingClientRect().height - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
@@ -230,7 +219,6 @@ test('one row where it fits: 执行\'s statuses and filters, 执行池\'s rows, 
   await expect(listRows(page)).toHaveCount(25);
   expect(new Set(await middles([status, combo('工作流'), combo('分组')])).size).toBe(1);
   await page.screenshot({ path: info.outputPath('aihub-active-one-row.png') });
-  // 运行中 adds four filters: they follow on the same row and wrap only where it runs out.
   await status.getByRole('button', { name: /^运行中/ }).click();
   await expect(combo('步骤')).toBeVisible();
   const [statusRow, workflowRow] = await middles([status, combo('工作流')]);
@@ -247,7 +235,6 @@ test('one row where it fits: 执行\'s statuses and filters, 执行池\'s rows, 
   const [card, foot] = await Promise.all([now, note].map(locator => locator.evaluate(element =>
     element.getBoundingClientRect().left + parseFloat(getComputedStyle(element).paddingLeft))));
   expect(foot - card).toBeGreaterThanOrEqual(12);
-  // At 1440 the detail fits beside its list, so there is no 「返回列表」.
   await tab(page, '项目').click();
   await dash(page).getByRole('navigation', { name: '项目列表' }).getByRole('button', { name: /^polyforge/ }).click();
   const project = dash(page).getByRole('region', { name: '项目详情' });
@@ -335,12 +322,10 @@ test('a work item\'s detail is read-only: this host\'s steps, another machine\'s
   await expect(detail).toContainText('「新 App 首期架构与最小闭环」的工单正文。');
   await expect(detail).not.toContainText('等待答复');
   await expect(detail.getByRole('button', { name: '读取一次进度' })).toHaveCount(0);
-  // The live summary has them for any machine.
   await expect(detail.locator('dl div').filter({ hasText: /^当前步骤/ })).toContainText('审查');
   await expect(detail.locator('dl div').filter({ hasText: /^harness · 模型/ })).toContainText('Claude Code · claude-opus-5-5');
   await expect(detail.locator('.dash-fields dd').filter({ hasText: /^—$/ })).toHaveCount(0);
   await expect(detail.locator('.dash-fields dt').filter({ hasText: /^(等待依赖|落地锁排位|子工单)$/ })).toHaveCount(0);
-  // The steps of another machine's work item are read only when asked, once.
   await dash(page).getByRole('combobox', { name: '机器' }).selectOption('ci-2');
   await list(page).getByRole('row', { name: /#301/ }).getByRole('button').click();
   await expect(detail.getByRole('heading', { level: 3 })).toContainText('#301');
@@ -351,7 +336,6 @@ test('a work item\'s detail is read-only: this host\'s steps, another machine\'s
   await expect(detail.locator('.dash-steps li[aria-current="step"]')).toContainText('验证运行中');
   await expect(detail).toContainText(/读取于 \d\d:\d\d:\d\d · 只读这一次，不会自动刷新/);
   expect(progress()).toHaveLength(1);
-  // 「工单」 cannot open an unbound project's work item: the way to bind it stands there instead.
   await expect(detail.getByRole('button', { name: '在「工单」中打开 ›' })).toHaveCount(0);
   await expect(detail).toContainText('本机未绑定此项目');
   await dash(page).getByRole('combobox', { name: '机器' }).selectOption('本机');
@@ -413,7 +397,6 @@ test('「去设置 ›」 opens 设置 where it says: the AIHub, a project, 工�
   await page.keyboard.press('Escape');
   await tab(page, '执行池').click();
   await dash(page).getByRole('button', { name: '去设置 › 用户' }).click();
-  // AIHub's 用户 tab shows only while the key is that AIHub's admin's; this fixture's key is not, so it opens on the first AIHub.
   await expect(settingsPage(page)).toHaveAttribute('data-settings-page', 'cells');
   await expect(settingsTabs(page)).toHaveText(['项目', '连接', '高级']);
   await expect(settingsPage(page)).toHaveText(/^default/);
@@ -464,7 +447,6 @@ test('reads pause while the page is hidden, read at once when it shows, then eve
   await page.clock.install();
   const requests = await openDashboard(page);
   await expect(metric(page, '运行中').locator('.dash-metric-value')).toHaveText('112');
-  // A read that answered schedules the next one: wait for it to settle (刷新 is disabled while a read runs).
   const settled = () => expect(dash(page).getByRole('button', { name: '刷新' })).toBeEnabled();
   await settled();
   const before = overviewReads(requests).length;
@@ -537,8 +519,6 @@ test('dev.31 模型与 harness · 现在在跑: per model, its running and rate-
   await expect(list(page).locator('td[data-label="harness · 模型"]').filter({ hasNotText: 'Claude Code · claude-opus-5-5' })).toHaveCount(0);
 });
 
-// Long titles, machine and step names must not squeeze the title to one character a line or push a column off the
-// right.
 test('执行: a work item\'s title stays readable beside the other columns and beside a detail', async ({ page }, info) => {
   const state = dashState();
   const long = '工作流改成每台主机一份，项目里选用哪一条；去掉工作空间选择框和内置工作流的安装按钮，升级主机就跟着更新';

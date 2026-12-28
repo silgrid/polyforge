@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import { appSavesFiles, clipboardReadable, readClipboardText, saveFile } from '@polyforge/ui/kit/browser';
 import type { AppFileResult, AppFileSource } from '@polyforge/ui/kit/browser';
 
-/** Just what saveFile's <a download> uses. */
 function fakeContainer() {
   const events: string[] = [];
   const links: { href: string; download: string; hidden: boolean }[] = [];
@@ -37,7 +36,6 @@ test('without the app\'s saveFile bytes go to the browser through a blob URL tha
   t.mock.method(URL, 'revokeObjectURL', (url: string) => { revoked.push(url); });
   const { container, events } = fakeContainer();
   const bytes = new Blob(['<svg/>'], { type: 'image/svg+xml' });
-  // An older phone app (no saveFile) is the same as a browser.
   const outcome = await saveFile({ bytes }, 'image.svg', 'image/svg+xml', { container, bridge: { readClipboard: async () => null } });
   assert.deepEqual(outcome, { ok: true, via: 'browser' });
   assert.deepEqual(created, [bytes]);
@@ -58,7 +56,6 @@ test('with the app\'s saveFile the app gets the source, name and type, and no li
   assert.deepEqual(await saveFile({ bytes }, 'p.png', 'image/png', { container, bridge }), { ok: true, via: 'app' });
   assert.deepEqual(calls, [[{ url: '/api/sessions/x/file-download?path=a.tar.gz' }, 'a.tar.gz', 'application/gzip'], [{ bytes }, 'p.png', 'image/png']]);
   assert.deepEqual(events, []);
-  // The app's failure comes back as it said it, its status included; a closed share sheet is 'cancelled'.
   answer = { ok: false, code: 'failed', message: '主机拒绝了下载（HTTP 404）。', status: 404 };
   assert.deepEqual(await saveFile({ url: '/api/x' }, 'x', '', { container, bridge }), answer);
   answer = { ok: false, code: 'cancelled', message: '已取消。' };
@@ -74,7 +71,6 @@ test('粘贴 reads through the app\'s readClipboard where it has one, else the b
   const browser = { clipboard: { readText: async () => 'from the browser' } } as unknown as Navigator;
   const none = {} as Navigator;
   assert.equal(await readClipboardText({ readClipboard: async () => ({ text: 'from the app', truncated: false }) }, browser), 'from the app');
-  // Nothing readable in the app is an empty paste, never the browser's refusal.
   assert.equal(await readClipboardText({ readClipboard: async () => null }, none), '');
   assert.equal(await readClipboardText({}, browser), 'from the browser');
   await assert.rejects(readClipboardText({}, { clipboard: { readText: async () => { throw new DOMException('denied', 'NotAllowedError'); } } } as unknown as Navigator));

@@ -61,7 +61,6 @@ test('a request that gets no answer takes the request link down; any answer brin
   const api = new PageTransport('https://station.example', false, fetchImpl);
   await assert.rejects(api.list());
   assert.deepEqual(connectionSnapshot().sources, ['request']);
-  // The caller's own abort is not the network.
   const caller = new PageTransport('https://station.example', false, async (_input, init) => {
     await new Promise((_resolve, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason)));
     return new Response();
@@ -78,7 +77,6 @@ test('a request that gets no answer takes the request link down; any answer brin
   for (let i = 0; i < 20 && connectionSnapshot().down; i++) await new Promise(resolve => setTimeout(resolve, 5));
   assert.equal(connectionSnapshot().down, false);
   assert.deepEqual(seen.slice(before).map(item => `${item.method} ${item.path}`), ['GET /api/web-auth']);
-  // A closed client takes its link with it.
   online = false;
   await assert.rejects(api.list());
   assert.equal(connectionSnapshot().down, true);

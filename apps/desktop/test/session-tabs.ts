@@ -1,6 +1,4 @@
 // carries: packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/tab-drag.ts, packages/ui/src/session/session-panes.css
-// A tab is at most 180 px on a desktop and 140 px on a phone at interface scale 1, and grows with the scale like its 12 px
-// type; a shorter title keeps its own width.
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
@@ -8,12 +6,9 @@ export const longTitles = ['把 dev.30 的会话标签栏改窄，并去掉每�
 
 export const tabSessions = (titles: string[]) => titles.map((name, index) => ({ id: `tab-${index}`, name, cwd: '/fixture/work' }));
 
-/** Set directly (shell-preferences.ts uiScale: 界面字号 / 12), as one more font size would. */
 export const setScale = (page: Page, scale: number) =>
   page.evaluate(value => document.documentElement.style.setProperty('--pf-ui-scale', String(value)), scale);
 
-/** Every title but the last is long: those tabs are `max` px wide and cut with an ellipsis, the last keeps its own narrower
- * width uncut. Returns the last tab's width. */
 export async function checkTabs(pane: Locator, titles: string[], max: number, step: string) {
   const rows = await pane.locator('.pane-tab').evaluateAll(tabs => tabs.map(tab => {
     const select = tab.querySelector('.pane-tab-select')!;
@@ -41,8 +36,6 @@ export async function checkTabs(pane: Locator, titles: string[], max: number, st
   return short.width;
 }
 
-/** Carries `tab` to `to`, still held: the caller looks, then calls the returned release. With `hold` a finger does it, resting
- * that many ms before it moves, as the browser delivers it (touch, no mouse). */
 export async function dragTab(page: Page, tab: Locator, to: { x: number; y: number }, hold?: number): Promise<() => Promise<void>> {
   const box = (await tab.boundingBox())!;
   const from = { x: box.x + 20, y: box.y + box.height / 2 };

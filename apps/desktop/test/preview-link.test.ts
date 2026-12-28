@@ -73,8 +73,6 @@ test('a preview address as a 网页 tab opens it: its port\'s base and the path 
   assert.deepEqual(previewTarget('/preview/5173/'), { base, path: '/' });
   assert.deepEqual(previewTarget('/preview/8080/about?x=1#top'), { base: '/preview/8080', path: '/about?x=1#top' });
   assert.deepEqual(previewTarget('http://localhost:5173/preview/5173/a'), { base, path: '/a' });
-  // Dot segments resolve first: a path that stays under the port keeps it, one that leaves it (to another port, the API)
-  // names none.
   assert.deepEqual(previewTarget('/preview/5173/a/../b?x=1'), { base, path: '/b?x=1' });
   assert.deepEqual(previewTarget('/preview/5173/a/%2e%2e/c'), { base, path: '/c' });
   for (const none of ['/preview/0/', '/preview/5173', '/files/a', 'https://example.com/preview/5173/', '/preview/70000/',
@@ -107,14 +105,11 @@ test('a static page as a 网页 tab opens it: one base for each first folder or 
     ['/files/acme/plan.html', '/files/acme/plan.html', ''],
     ['/files/acme/plan.html#a', '/files/acme/plan.html', '#a'],
     ['/files/acme/v1.2/', '/files/acme/v1.2', '/'],
-    // Without its slash a folder's version or date is no file's extension.
     ['/files/acme/v1.2', '/files/acme/v1.2', ''],
     ['/files/acme/report-2026.12.24', '/files/acme/report-2026.12.24', ''],
     ['/files/acme/', '/files/acme', '/'],
     ['/files/acme/index.html', '/files/acme', '/index.html'],
-    // The same folder name in another workspace is another base.
     ['/files/other/report/', '/files/other/report', '/'],
-    // A name as the address writes it, escaped; an unescaped one takes the browser's own escapes.
     ['/files/acme/%E6%8A%A5%E5%91%8A%201/', '/files/acme/%E6%8A%A5%E5%91%8A%201', '/'],
     ['/files/acme/报告/', '/files/acme/%E6%8A%A5%E5%91%8A', '/'],
   ];
@@ -148,9 +143,7 @@ test('a 网页 tab takes the pages, texts and pictures of the host\'s type table
 test('an address is shown with its escaped words readable, and what is typed or copied is written back as an address', T, () => {
   const cases: [string, string][] = [
     ['/files/acme/%E6%80%A7%E8%83%BD%20%E5%AF%B9%E6%AF%94/%E4%B8%80%EF%BC%88a%EF%BC%89.html?q=%E4%B8%AD#%E8%8A%82', '/files/acme/性能 对比/一（a）.html?q=中#节'],
-    // Lowercase escapes name another folder than uppercase ones to the tab: the base stays as it is.
     ['/files/acme/%e6%80%a7/', '/files/acme/性/'],
-    // What would read as another address, or not at all, stays escaped.
     ['/files/acme/100%25/a%23b%3Fc%2541/', '/files/acme/100%25/a%23b%3Fc%2541/'],
     ['/files/acme/a%E2%80%AEb%C2%A0c%0Ad/', '/files/acme/a%E2%80%AEb%C2%A0c%0Ad/'],
     ['/files/acme/%zz/%E6%80/', '/files/acme/%zz/%E6%80/'],

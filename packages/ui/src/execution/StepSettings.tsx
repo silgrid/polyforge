@@ -15,7 +15,6 @@ export type StepSettingsRead = {
   reload: () => void;
 };
 
-/** Read once per work item: StepSettings shows the view, the step statuses take the skip list. */
 export function useStepSettingsRead(client: DispatchClient, active = true): StepSettingsRead {
   const read = useCallback((signal: AbortSignal) => client.view(signal), [client]);
   const { current, refresh: reload } = useScopedRead(client.key, active, read, errorText);
@@ -34,7 +33,6 @@ export type StepModels = {
   reload: () => void;
 };
 
-/** The sources as pf names them (config compose). */
 function sourceLabel(source: string | undefined): string | undefined {
   if (source === 'step override') return '这张票单独设的';
   if (source === 'host.default_models') return '来自主机默认链';
@@ -49,7 +47,6 @@ function errorLine(error: unknown): string {
 
 const readOnlyReason = '手机上的工单页只能看，要改请到「运行态」里点开这一步';
 
-/** A change is saved at once with `pf override` and takes effect from the step's next dispatch. */
 function NextRound({ row, posture, models, save, readOnly, onSaved, stepLabel, sessionStep }: {
   row: JobDispatchStep; posture: string; models?: StepModels;
   save: DispatchClient['save']; readOnly: boolean; onSaved: () => void; stepLabel: (name: string) => string; sessionStep: boolean;
@@ -57,9 +54,7 @@ function NextRound({ row, posture, models, save, readOnly, onSaved, stepLabel, s
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null), panel = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<{ saving?: true; note?: string; error?: string }>({});
-  // The switch shows the owner's choice at once; a refused write puts the host's value back.
   const [skip, setSkip] = useState<boolean>();
-  // In a flyout, down to its bottom edge, whatever height its head wraps to.
   useLayoutEffect(() => {
     const dialog = open && box.current?.closest('dialog');
     if (!dialog) return;
@@ -76,7 +71,6 @@ function NextRound({ row, posture, models, save, readOnly, onSaved, stepLabel, s
     if (!open) return;
     panel.current?.focus({ preventScroll: true });
     panel.current?.scrollIntoView({ block: 'nearest' });
-    // Ahead of the dialog or page the panel stands in: Esc closes the panel alone, and what is open inside it first.
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return;
       const layer = event.target instanceof Element && event.target.closest('dialog, [popover], [data-adding]');
@@ -113,7 +107,6 @@ function NextRound({ row, posture, models, save, readOnly, onSaved, stepLabel, s
     }
     onSaved();
   }
-  // The whole chain, inherited or this ticket's own: a save replaces it, so a change keeps the fallbacks it does not touch.
   const chain = useMemo(() => {
     const own = (row.models ?? []).filter(value => parseCandidate(value));
     return own.length ? own : (row.effective ?? []).filter(value => parseCandidate(value));
@@ -180,10 +173,8 @@ export function StepSettings({ client, models, read, step, readOnly, stepLabel, 
   client: DispatchClient; models?: StepModels;
   read: StepSettingsRead;
   step?: string;
-  /** The 工单 page on a phone. */
   readOnly: boolean;
   stepLabel: (name: string) => string;
-  /** Tool steps have no model choices, only the skip switch. */
   sessionStep?: boolean;
 }) {
   const row = read.view?.steps.find(item => item.id === step);

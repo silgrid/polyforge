@@ -4,9 +4,6 @@ import type { Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 import { goToSettings, settingsPage, settingsTab } from './settings-nav.ts';
 
-// In the app against the browser fixture, and at a place through settings-place-fixture.tsx (openSettings(page, target)
-// as App passes it).
-
 const accounts = (signedIn: boolean) => ({ accounts: [{ id: 'default', state: signedIn ? 'signed-in' : 'signed-out' }] });
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const harnessPanel = (page: Page) => settings(page).getByRole('region', { name: 'Harness 设置', exact: true });
@@ -24,7 +21,6 @@ test('「打开 Harness 设置」 under a Harness that cannot run opens Harness 
   await chip.click();
   await expect(page.getByRole('option', { name: /^Claude Code/ })).toBeDisabled();
   await page.getByRole('button', { name: '打开 Harness 设置', exact: true }).click();
-  // Claude Code cannot run, so the page opens there with its install in view, not on Pi, its first.
   await expect(harnessButton(page, 'Claude Code')).toHaveAttribute('aria-current', 'page');
   const install = detail(page).getByRole('region', { name: '安装状态', exact: true });
   await expect(install.getByRole('button', { name: '初始化 Claude Code', exact: true })).toBeInViewport();
@@ -50,7 +46,6 @@ test('Claude Code 登录: one primary while signed out, 重新登录 secondary o
   const start = login.getByRole('button', { name: '开始登录', exact: true });
   await expect(start).toHaveAttribute('data-kind', 'primary');
   await expect(login.getByRole('status').first()).toHaveText('未登录');
-  // The login has no refresh of its own: the page's 「刷新」 reads it again with the rest.
   await expect(login.getByRole('button', { name: /刷新/ })).toHaveCount(0);
   await expect(harnessPanel(page).locator('button[data-kind="primary"]:visible')).toHaveCount(1);
   await expect.poll(() => accountReads).toBe(1);
@@ -60,7 +55,6 @@ test('Claude Code 登录: one primary while signed out, 重新登录 secondary o
   const again = login.getByRole('button', { name: '重新登录', exact: true });
   await expect(again).toHaveAttribute('data-kind', 'secondary');
   await expect(harnessPanel(page).locator('button[data-kind="primary"]:visible')).toHaveCount(0);
-  // In a login under way the code's 「提交」 leads; starting again is not offered meanwhile.
   await again.click();
   await expect(login.locator('pre[aria-label="Claude Code 登录步骤"]')).toBeVisible();
   const submit = login.getByRole('button', { name: '提交', exact: true });
@@ -137,7 +131,6 @@ test('Antigravity 登录: list with its own tabs, one primary login, refresh rer
   await expect(again).toHaveAttribute('data-kind', 'secondary');
   await again.click();
   await expect(login.locator('pre[aria-label="Antigravity 登录步骤"]')).toBeVisible();
-  // Switching Harness and back keeps the login under way.
   await harnessButton(page, 'Pi').click();
   await expect(login).toHaveCount(0);
   await harnessButton(page, 'Antigravity').click();
@@ -184,7 +177,6 @@ test('Antigravity 退出登录: owner logout refreshes account and catalog with 
   let accountReads = 0;
   let modelReads = 0;
   const posts: unknown[] = [];
-  // The page's own read of the host's settings carries each harness's models.
   await page.route('**/api/settings', route => {
     if (route.request().method() === 'GET') modelReads++;
     return route.fallback();
@@ -299,7 +291,6 @@ test('a model\'s values changed one right after the other are all saved; one ref
   await page.route('**/api/settings/connections', async route => {
     if (route.request().method() === 'GET') return route.fulfill({ json: { connections: [connection] } });
     const write = route.request().postDataJSON();
-    // The host takes a change only on the version it holds now.
     if (refuse || write.version !== connection.version) return route.fulfill({ status: 409, json: { error: '连接已变，请刷新。' } });
     await new Promise(resolve => setTimeout(resolve, 300));
     writes.push(write);
@@ -426,8 +417,6 @@ test('paired device: Antigravity mounts and switches with zero account/sign-in/i
   await harnessButton(page, 'Antigravity').click();
   await expect(detail(page).getByRole('region', { name: '授权状态（登录）', exact: true }))
     .toContainText('请在主机电脑上操作 Antigravity 登录');
-  // The page has to meet the outage: refresh fails, the connection bar reports it, the probe reconnects when the host
-  // is back, and a refresh reads again. No reload, and no account, sign-in, install or update request of Antigravity's.
   offline = true;
   expect((await page.request.post('/__fixture/outage', { data: { offline: true } })).ok()).toBe(true);
   await pageRefresh(page).click();

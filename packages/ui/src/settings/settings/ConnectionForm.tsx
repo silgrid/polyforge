@@ -31,18 +31,12 @@ function AddressHint() {
   </p>;
 }
 
-/** Claude Code's gateway speaks Anthropic Messages, nothing else. */
 function FixedRow({ label, children }: { label: string; children: ReactNode }) {
   return <SettingRow label={label}><span className="pf-set-value">{children}</span></SettingRow>;
 }
 
 type ConnectionTest = { pending: boolean; error?: string; detail?: string; run?: () => void };
 
-/**
- * A new address needs the key again. The host refuses a delete while a model of the connection is in use (onRemove rejects
- * with its reason). The delete's confirmation closes at any time and the delete goes on: a refusal stays in it while it is
- * open (with `links` to where the model is used), else comes as a toast.
- */
 export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove, test, badge, use, links, fold }: {
   connection: EditableConnection;
   harness: ConnectionHarness;
@@ -66,7 +60,6 @@ export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove
     if (!onRemove || removing) return;
     setRemoving(true);
     setRemoveError('');
-    // A success removes the card itself; only a refusal needs saying.
     onRemove().then(() => { if (!closed.current) setConfirming(false); }, failure => {
       if (closed.current || !shown.current) toast(`删除连接 ${name} 出错：${errorText(failure)}`, { tone: 'error' });
       else setRemoveError(errorText(failure));
@@ -116,7 +109,6 @@ export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove
           ? <><li>连接和它的模型都会删除。</li><li>仍被默认值、主机默认回退链或步骤使用时会被拒绝。</li></>
           : <><li>网关会从 Claude Code 的配置里删除。</li><li>正在用它的话，之后改用默认账号。</li></>}</ul>
         {removeError && <ErrorDetail className="pf-settings-error">{removeError}</ErrorDetail>}
-        {/* Following a link leaves this card's page: the confirmation closes with it. */}
         {removeError && <div onClick={() => setConfirming(false)}>{links?.(removeError)}</div>}
       </>}
       onConfirm={remove} onCancel={() => setConfirming(false)} />}
@@ -124,10 +116,8 @@ export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove
 }
 
 type AddDraft = { name: string; protocol: ConnectionProtocol; address: string; apiKey: string; models: readonly ConnectionModelPick[] };
-/** `keyRef`: the host's handle for the key, which the add sends instead of the key. */
 type Probed = { address: string; apiKey: string; keyRef?: string };
 
-/** Pi takes any of its protocols, Claude Code one gateway. A preset provider's key is AddProviderKey's. */
 export function AddConnection({ harness, disabled, onAdd, onProbe, onAdded }: {
   harness: ConnectionHarness;
   disabled: boolean;
@@ -151,7 +141,6 @@ export function AddConnection({ harness, disabled, onAdd, onProbe, onAdded }: {
       await onAdd({ harness, name: draft.name, protocol: draft.protocol, address: draft.address, ...(keyRef ? { keyRef } : { apiKey: draft.apiKey }),
         ...(pi ? { models: draft.models } : {}) });
     } catch (failure) {
-      // An expired handle: the next try sends the key itself.
       if (keyRef && probed.current) probed.current.keyRef = undefined;
       throw failure;
     }
@@ -198,7 +187,6 @@ function AddFields({ harness, onProbe, probed }: {
 
 type KeyDraft = { provider: string; providerKey: string };
 
-/** Pi presets a provider's address and protocol, so only its key is asked. A provider authorized by OAuth stays in Pi. */
 export function AddProviderKey({ disabled, authorizations, onSave }: {
   disabled: boolean; authorizations?: readonly SettingsPiAuthorization[];
   onSave?: (input: { provider: string; apiKey: string }) => Promise<void>;
@@ -263,14 +251,12 @@ function NewConnectionModels({ onProbe, probed }: {
       ? [...draft.models.filter(model => model.id !== id), pickOf(id, listed)] : draft.models.filter(model => model.id !== id))} />;
 }
 
-/** Each check or uncheck applies at once; changes made while one saves go out together after it. */
 export function ConnectionModelPicker({ connection, onProbe, onSetModels, onSaved, disabled, links }: {
   connection: EditableConnection;
   onProbe?: (input: ModelProbe) => Promise<ModelProbeResult>;
   onSetModels?: (input: SetModelsInput) => void | Promise<void>;
   onSaved: () => void;
   disabled: boolean;
-  /** The jumps under a refusal because a model is in use. */
   links?: (message?: string) => ReactNode;
 }) {
   const [state, setState] = useState<ProbeState>(onProbe ? { status: 'loading' } : { status: 'failed', reason: '主机不支持读取模型列表。' });
@@ -302,7 +288,6 @@ export function ConnectionModelPicker({ connection, onProbe, onSetModels, onSave
     const add = [...desired].filter(id => !current.has(id));
     const remove = saved.filter(id => !desired.has(id));
     if (!add.length && !remove.length) return setDesired(undefined);
-    // One write per saved version: the next waits for the host's reply to the last.
     if (sentAt.current === connection.version) return;
     sentAt.current = connection.version;
     setPhase('saving');

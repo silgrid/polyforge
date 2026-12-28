@@ -24,7 +24,6 @@
   color: var(--session-kind);
 }
 
-/* A timer waits, it does not run: no pulse. */
 .session-view .session-running > li[data-kind='cron'] .session-running-state {
   animation: none;
 }
@@ -42,7 +41,6 @@
   color: var(--session-kind);
 }
 
-/* In the top layer; --frame-*: its room (placeDetail in SessionRunningDetail.tsx). */
 .session-transcript-frame {
   position: relative;
 }
@@ -225,7 +223,6 @@ code.session-running-detail-kind {
   white-space: nowrap;
 }
 
-/* Over `.session-view :is(button)`'s frame. */
 .session-running-detail .session-running-detail-icon {
   display: inline-grid;
   flex: none;
@@ -252,8 +249,6 @@ code.session-running-detail-kind {
   height: 12px;
 }
 
-/* A button is painted --phone-button tall and hit over --phone-tap; the lines' gap and the head's padding hold what
-   it reaches over its box, so that no two reaches meet and the panel's edge cuts none. */
 .session-running-detail[data-phone] .session-running-detail-head {
   display: grid;
   grid-template-columns: fit-content(40%) minmax(0, 1fr) auto;

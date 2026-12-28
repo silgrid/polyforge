@@ -1,5 +1,3 @@
-/* The page's tokens; buttons and the form error band look like its own. index.ts sets <html data-theme> from the main process's
-   nativeTheme, which starts from the cached choice. */
 @import '../renderer/tokens.css';
 :root {
   --pf-safe-bottom: 0px;
@@ -14,7 +12,7 @@
 html { height: 100%; }
 body {
   display: grid;
-  /* The top row is TRAFFIC_LIGHT_ROW_HEIGHT (window-chrome.ts): the traffic lights sit centred in it on macOS. */
+  /* Must equal TRAFFIC_LIGHT_ROW_HEIGHT (window-chrome.ts). */
   grid-template-rows: 48px minmax(0, 1fr) auto;
   min-height: 100%;
   margin: 0;
@@ -25,7 +23,6 @@ body {
   user-select: none;
   cursor: default;
 }
-/* On macOS (inset title bar) the window moves by this strip; a drag region does nothing in a framed window. */
 .titlebar { -webkit-app-region: drag; }
 main {
   align-self: center;
@@ -37,7 +34,6 @@ h1, p { margin: 0; }
 
 .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 26px; font-size: 16px; font-weight: var(--pf-ui-bold); letter-spacing: -.02em; line-height: 1.2; }
 .brand small { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; font-weight: 400; letter-spacing: 0; }
-/* apps/brand/icon-master.svg, inline: this page's CSP loads no image. */
 .mark { flex: none; width: 34px; height: 34px; }
 .mark svg { display: block; width: 100%; height: 100%; }
 
@@ -62,7 +58,6 @@ h1 { font-size: 15px; font-weight: var(--pf-ui-bold); line-height: 1.35; }
 @media (prefers-reduced-motion: reduce) {
   .progress.indeterminate i:first-child::after { animation: none; width: 50%; }
 }
-/* The status line, which index.ts moves under the step line, says why 「强制退出」 shows. */
 #quitting .hint { margin-top: 10px; }
 #quitting .progress { margin-bottom: 4px; }
 #force-quit { margin-top: 14px; }
@@ -83,7 +78,6 @@ input::placeholder { color: var(--muted); opacity: 1; }
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 input:focus-visible { outline-offset: -1px; }
 
-/* The client's 30px desktop button, radius 8. */
 .button,
 .host,
 .host-remove,
@@ -114,7 +108,6 @@ input:focus-visible { outline-offset: -1px; }
 .button.primary:hover:not(:disabled) { border-color: var(--blue-hover); background: var(--blue-hover); }
 .button.plain { border-color: transparent; background: transparent; color: var(--dim); }
 .button:disabled { opacity: .55; }
-/* The same deepen and 1px sink as the kit's desktop buttons, never on disabled buttons. */
 .button:not(:disabled):active {
   transform: translateY(1px);
   background: color-mix(in srgb, var(--hover) 84%, var(--text) 16%);
@@ -137,7 +130,6 @@ input:focus-visible { outline-offset: -1px; }
   background: color-mix(in srgb, var(--hover) 84%, var(--text) 16%);
   color: var(--text);
 }
-/* Busy: the invisible label keeps the button's width under the spinner. */
 :is(.button, .host, .host-remove, .local-op-retry, .host-more, .host-menu-item):is([data-busy='true'], [aria-busy='true']) {
   position: relative;
   color: transparent;
@@ -181,7 +173,7 @@ input:focus-visible { outline-offset: -1px; }
   background: var(--surface);
 }
 #hosts li:has(.host:hover:not(:disabled)) { background: var(--hover); }
-/* The whole row sinks: a transform on .host itself would shrink its row-wide ::after to the button, and the release would miss it. */
+/* Not a transform on .host: its row-wide ::after would shrink and the release would miss it. */
 #hosts li:has(.host:not(:disabled):active) {
   transform: translateY(1px);
   background: color-mix(in srgb, var(--hover) 84%, var(--text) 16%);
@@ -199,11 +191,9 @@ input:focus-visible { outline-offset: -1px; }
   white-space: nowrap;
 }
 .host-name { grid-area: name; font-size: 13px; font-weight: var(--pf-ui-bold); }
-/* The whole row still presses it. */
 .host-button { grid-area: menu; padding: 2px 8px; border: var(--hair) solid var(--line); border-radius: var(--r6); font-size: 12px; }
 .host::after { content: ''; position: absolute; inset: 0; }
 .host:disabled { opacity: .55; }
-/* A host being opened keeps its name; the spinner turns at the name's end. */
 .host[data-busy='true'] { color: inherit; opacity: 1; }
 .host[data-busy='true']::before { margin: auto 1px auto auto; }
 .host-button[data-busy='true'] { color: transparent; }
@@ -216,10 +206,8 @@ input:focus-visible { outline-offset: -1px; }
 .host-remove { padding: 2px 8px; border: var(--hair) solid var(--line); border-radius: var(--r6); background: none; color: var(--dim); font-size: 11px; }
 .host-remove:hover:not(:disabled) { background: var(--hover); }
 .local-op { grid-area: op; display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 12px; }
-/* Above the row button's whole-row ::after overlay, so 重试 itself takes its clicks. */
 .local-op-retry { position: relative; z-index: 1; padding: 2px 8px; border: var(--hair) solid var(--line); border-radius: var(--r6); background: none; color: var(--dim); font-size: 11px; }
 .local-op-retry:hover:not(:disabled) { background: var(--hover); }
-/* Above the row button's whole-row overlay, which would take the wheel; its scroll bar always shows. */
 .local-op-log { position: relative; z-index: 1; grid-area: log; min-width: 0; }
 .local-op-log span { color: var(--dim); font-size: 11px; }
 .local-op-log pre {

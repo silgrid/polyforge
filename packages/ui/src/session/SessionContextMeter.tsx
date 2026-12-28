@@ -8,7 +8,6 @@ import { contextLevel } from './context-level.ts';
 const tokenCount = new Intl.NumberFormat('zh-CN');
 const usagePercent = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 2 });
 
-/** Unknown parts read —. */
 function contextMeter(usage?: ContextUsage) {
   const { usedTokens, contextWindow } = usage ?? {};
   if (usedTokens === undefined && contextWindow === undefined) {
@@ -20,7 +19,6 @@ function contextMeter(usage?: ContextUsage) {
   return { ratio: Math.min(ratio ?? 0, 1), percent, tokens, hint: `上下文用量，${percent}，${tokens} tokens`, level: contextLevel(ratio), unknown: false };
 }
 
-/** `showUnknown`: embedded sessions spell out an unreported usage. */
 export function ContextMeter({ usage, harness, showUnknown = false }: {
   usage?: ContextUsage; harness: Session['harness']; showUnknown?: boolean;
 }) {
@@ -28,8 +26,7 @@ export function ContextMeter({ usage, harness, showUnknown = false }: {
   const detailId = useId();
   const detail = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  // Esc closes the detail; it must not reach the composer, where Esc stops a running turn. The popover state is
-  // read from the element: its toggle event, and so `open`, can arrive after a quick Esc.
+  // Read from the element: the toggle event can arrive after a quick Esc, which must not reach the composer.
   const keepEscape = (event: KeyboardEvent) => {
     if (event.key === 'Escape' && detail.current?.matches(':popover-open')) event.stopPropagation();
   };

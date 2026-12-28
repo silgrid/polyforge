@@ -40,7 +40,6 @@ test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
 });
 
-// The design's values go through ./screens.ts: a 普通屏 shows them at 13/12.
 test.describe(`on a ${screens[0].name}`, () => {
   const [screen] = screens;
   test.use({ deviceScaleFactor: screen.deviceScaleFactor });
@@ -63,7 +62,6 @@ test.describe(`on a ${screens[0].name}`, () => {
     await expect(asked.getByRole('button', { name: '从此处编辑' })).toHaveAttribute('title', '从此处编辑，此会话内创建分支');
     await expect(asked.getByRole('button', { name: '新会话' })).toHaveAttribute('title', '新会话，从此处创建独立副本');
     expect(await asked.evaluate(group => [...group.children].map(child => child.tagName))).toEqual(['BUTTON', 'BUTTON', 'BUTTON', 'TIME']);
-    // The first turn's earlier reply folds into its process; only the last reply of a turn shows its time.
     await expect(prompt(page, '先查一下')).toHaveCount(0);
     await thread(page).getByRole('button', { name: /^过程详情：\s*1 条消息 · 耗时 2 分 0 秒$/ }).click();
     await expect(actions(page, '先查一下').getByRole('button')).toHaveText(['复制']);
@@ -123,7 +121,6 @@ test('a refused 新会话 shows the workstation\'s reason, and a lost reply an u
   lose = true;
   await fork.click();
   await expect(page.getByRole('alert').filter({ hasText: '新会话结果未知' })).toBeVisible();
-  // The outcome stays with its source tab and blocks another fork until it is checked.
   await expect(fork).toBeDisabled();
   await page.getByRole('button', { name: 'Claude 历史 Claude Code', exact: true }).click();
   await expect(page.getByText(/新会话结果未知/)).toHaveCount(0);
@@ -153,7 +150,6 @@ test('从此处编辑 stages the message in the composer and continues the same 
   await asked.getByRole('button', { name: '从此处编辑' }).click();
   await composer(page).fill('改过的提问');
   await page.getByRole('button', { name: '发送', exact: true }).click();
-  // The view continues from before the message at once; the workstation's history follows after the turn.
   await expect(thread(page).getByText('历史提问', { exact: true })).toHaveCount(0);
   await expect(thread(page).getByText('Pi 历史回答', { exact: true })).toHaveCount(0);
   await expect(thread(page).getByText('改过的提问', { exact: true })).toBeVisible();
@@ -200,7 +196,6 @@ test('only an idle writable session offers 从此处编辑 and 新会话', async
   await expect(actions(page, '历史提问').getByRole('button', { name: '从此处编辑' })).toBeDisabled();
   await expect(actions(page, '历史提问').getByRole('button', { name: '新会话' })).toBeDisabled();
   await expect(actions(page, '历史提问').getByRole('button', { name: '复制' })).toBeEnabled();
-  // The state is for a screen reader; 后台 shows only with background work, and there is no branch or refresh button.
   const meta = page.locator('.session-meta');
   await expect(meta.getByRole('button')).toHaveText(['总结', '反馈']);
   await expect(meta.locator('.session-state')).toHaveText('等待权限或输入');

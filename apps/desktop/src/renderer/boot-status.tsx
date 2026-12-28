@@ -1,12 +1,9 @@
-// The page's side of the boot marker (README「页面启动标记」). React unmounts the whole tree on an error no boundary below
-// caught, so a render error is fatal at any time.
 import { Component, useEffect } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
 
 type BootGuard = { ready(): void; fatal(code: string, message: unknown): void };
 const guard = () => (window as Window & { __pfBoot?: BootGuard }).__pfBoot;
 
-/** Committed with the first screen: its effect runs once everything rendered with it did. */
 function BootReady() {
   useEffect(() => guard()?.ready(), []);
   return null;
@@ -24,7 +21,6 @@ export class BootStatus extends Component<{ children: ReactNode }, { failed?: st
   }
 
   render() {
-    // The guard shows the 「页面无法启动」 screen; a page served without it (never from a build) keeps a line here.
     if (this.state.failed !== undefined) return guard() ? null : <main role="alert">Polyforge 页面无法启动：{this.state.failed}</main>;
     return <>{this.props.children}<BootReady /></>;
   }

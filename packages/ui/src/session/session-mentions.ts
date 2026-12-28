@@ -1,17 +1,13 @@
-// The message still goes to this session, whose AI writes to the chosen one with `pf msg`.
 import { mentionMark } from '@polyforge/contract';
 import type { AihubAgents, LocalAgent } from '@polyforge/contract/host';
 
-/** `profile`: the AIHub it was found on, where several are connected. */
 export type SessionMention = { address: string; profile?: string; name: string; place: string };
 export type MentionRow = SessionMention & { projects: string[]; at?: number; workItem?: string };
 
 const autoName = 40;
-/** A first message, which names a session nobody named, may hold line breaks. */
 const oneLine = (name: string) => name.replace(/\s+/g, ' ').trim();
 const butlerName = (workItem: string) => `#${workItem.slice(workItem.lastIndexOf('#') + 1)} 的票管家`;
 
-/** `self`: a session id, left out. The latest active first. */
 export function localMentions(agents: readonly LocalAgent[], self: string): MentionRow[] {
   return agents.filter(agent => agent.session !== self).map(agent => ({
     address: agent.address, place: '本机', projects: agent.projects, ...(agent.lastMessageAt !== undefined && { at: agent.lastMessageAt }),
@@ -30,10 +26,6 @@ export function aihubMentions({ agents, me, profile }: AihubAgents): MentionRow[
   }));
 }
 
-/**
- * The AIHub knows a butler by `<project>#<seq>`, not by the words the menu shows, so those leave the ticket's number,
- * or the # every ticket has; its answer is then matched here (mentionMatches).
- */
 export function aihubWord(query: string): string {
   const butler = /^(\S*#\d+)?\s*的?票管家$/.exec(query.trim());
   return butler ? butler[1] ?? '#' : query;
@@ -53,7 +45,6 @@ export const mentionText = (name: string) => `@${name.replace(/["\s]+/g, ' ').tr
 export const addMention = (mentions: readonly SessionMention[] = [], { address, profile, name, place }: SessionMention): SessionMention[] =>
   mentions.some(item => item.address === address) ? [...mentions] : [...mentions, { address, ...(profile && { profile }), name, place }];
 
-/** It tells this session's AI how to reach each chosen session. */
 export function mentionBlock(mentions: readonly SessionMention[]): string {
   if (!mentions.length) return '';
   return [mentionMark, ...mentions.map(({ name, place, address, profile }) =>

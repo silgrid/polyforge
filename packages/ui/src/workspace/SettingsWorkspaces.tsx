@@ -14,7 +14,7 @@ import type { MoveProject } from '../kit/project-place.ts';
 
 type Target = { workspace?: string; section?: string; focus?: 'key' | 'pair' | 'name' | 'enabled' };
 type Navigate = (page: 'cells' | 'workspaces', target?: Target) => void;
-/** Kept in step by hand with settings' types.ts SettingsViewProps. */
+/** Must match settings' types.ts SettingsViewProps. */
 type WorkspacesPageProps = {
   workspaces?: WorkspaceIndex;
   workspacesRead?: { loading: boolean; error?: string };
@@ -29,14 +29,12 @@ type WorkspacesPageProps = {
   onDeregisterWorkspace?: (path: string) => Promise<WorkspaceDeregistered>;
 };
 const writable = (cell: CellRef) => cell.state === 'serving' || cell.state === 'degraded';
-/** pf's unset placeholder never; the host's built-in AIHub first. */
 const bindable = (cells: readonly CellRef[]) => cells.filter(cell => writable(cell) && !cell.placeholder)
   .sort((a, b) => Number(Boolean(b.builtin)) - Number(Boolean(a.builtin)));
 /** Must agree with the host's rule (workspaces.ts validName). */
 const nameProblem = (value: string) => !value ? '请填写名称。' : value.length > 64 ? '名称最多 64 个字符。'
   : /\p{Cc}/u.test(value) ? '名称不能包含控制字符。' : undefined;
 
-/** `target.workspace` is a workspace's path or 'unregistered' (the settings shell names one while there is any). */
 export function WorkspacesTab({ props, target, navigate }: { props: WorkspacesPageProps; target: Target; navigate: Navigate }) {
   const { workspaces: index, workspacesRead: read } = props;
   const refresh = props.onRefreshWorkspaces &&
@@ -99,7 +97,6 @@ function WorkspaceDetail({ props, index, workspace, target, refresh, navigate }:
   </ObjectPage>;
 }
 
-/** Read again when the bindings change, and once the connection is back. */
 function useCandidates(cells: readonly CellRef[], onLoadProjects: WorkspacesPageProps['onLoadProjects'], index: WorkspaceIndex) {
   const [read, setRead] = useState<Record<string, ProjectCandidates | { error: string }>>({});
   const profiles = cells.map(cell => cell.profile).join(' ');
@@ -112,7 +109,7 @@ function useCandidates(cells: readonly CellRef[], onLoadProjects: WorkspacesPage
     for (const profile of profiles.split(' ').filter(Boolean)) onLoadProjects(profile).then(value => settle(profile, value),
       failure => connectionLost(failure) ? current && lost() : settle(profile, { error: errorText(failure) }));
     return () => { current = false; };
-  }, [profiles, index, again]); // the reader is a new function each render
+  }, [profiles, index, again]);
   return read;
 }
 
@@ -142,7 +139,6 @@ function WorkspaceProjects({ props, index, workspace, navigate }: {
     {[...new Set([...cells.flatMap(cell => placeProblem(index, cell.profile) || []),
       ...unread.map(({ profile }) => `读不到 ${aihubName(index.cells, profile)} 的项目。`)])]
       .map(text => <SettingBlock key={text}><p className="pf-settings-muted" role="note">{text}</p></SettingBlock>)}
-    {/* Its choice made, the project is a row above and the select starts over. */}
     {props.onBindWorkspace && open.length > 0 && <div className="pf-set-row pf-workspace-take">
       <InlineSelect key={mine.length} layout="bare" label="放一个项目进来" value="" placeholder={reading ? '正在读取项目…' : free.length ? '放一个项目进来' : '没有空着的项目'} options={free}
         onChange={async value => {
@@ -161,7 +157,6 @@ function BoundProject({ hub, profile, project, onMove }: { hub: string; profile:
   </SettingRow></li>;
 }
 
-/** Runs once per AIHub the workspace maps (none: once without one); the button stays off until every run answered. */
 function Maintenance({ props, workspace }: { props: WorkspacesPageProps; workspace: Workspace }) {
   const { onInitWorkspace } = props;
   const [results, setResults] = useState<InitResult[]>();
@@ -217,7 +212,6 @@ function DeregisterWorkspace({ workspace, deregister, onClose, onRemoved }: {
   </Dialog>;
 }
 
-/** pf maps these directories, but the workstation has not registered them. */
 function UnregisteredMappings({ props, refresh, navigate }: { props: WorkspacesPageProps; refresh: ReactNode; navigate: Navigate }) {
   const pending = new Map<string, Mapping[]>();
   for (const { path, ...binding } of props.workspaces?.unregistered ?? []) pending.set(path, [...pending.get(path) ?? [], binding]);

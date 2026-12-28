@@ -1,6 +1,3 @@
-/* Also where other pages show Markdown (memories, files). Token colours of highlighted code: code-highlight.css. */
-
-/* The quiet fill of inline code, quotes, even table rows and what is behind a failed turn. */
 :root {
   --session-subtle: rgb(0 0 0 / .03);
 }
@@ -199,8 +196,6 @@
   font: inherit;
 }
 
-/* A cell grows to 240px before it wraps; a wider table scrolls inside its frame (no cell squeezed to a character
-   per line). */
 .session-markdown-table {
   inline-size: 100%;
   overflow: auto;
@@ -255,8 +250,6 @@
   border-radius: var(--r8);
 }
 
-/* A reply's file path (FileLinks.tsx) and a work-item reference (WorkRefs) are buttons drawn as the reply's links.
-   Their text stays selectable with the reply's (buttons are not, style.css). */
 .session-markdown button.session-file-link, .session-markdown button.session-work-ref {
   display: inline;
   padding: 0;
@@ -283,7 +276,6 @@
   color: inherit;
 }
 
-/* After a web link to a repository's source file (FileLinks.tsx FileLinkIcon). */
 .session-markdown button.session-file-link-icon {
   display: inline-flex;
   align-items: center;

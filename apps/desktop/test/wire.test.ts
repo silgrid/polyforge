@@ -12,7 +12,6 @@ test('capability defaults', () => {
   assert.equal(runtimeCapability('claude', 'available'), null);
   assert.ok(runtimeCapability('claude', 'unknown'));
   assert.ok(runtimeCapability('unknown', 'available'));
-  // By the host's harness snapshot: installed, also while an update runs beside it.
   assert.equal(effectiveClaude('unknown', [{ id: 'claude', state: 'installing', updateStatus: 'updating' }]), 'available');
   assert.equal(effectiveClaude('unknown', [{ id: 'claude', state: 'installing' }]), 'unavailable');
   assert.equal(effectiveClaude('unknown', [{ id: 'pi', state: 'ready' }]), 'unknown');
@@ -35,13 +34,11 @@ test('SSE decodes fragmented UTF-8 and CRLF and projects documented event fields
 
 test('a reply\'s start carries its stamp, which tells its tokens-per-second measurement from another reply\'s', () => {
   const at = 1_764_900_000_000;
-  // Pi stamps the message when the request starts; Claude's adapter stamps its reply the same way (adapters/claude.ts).
   assert.deepEqual(agentEvent({ type: 'message_start', message: { role: 'assistant', content: [{ type: 'text', text: '流' }],
     timestamp: at, provider: 'zai', model: 'glm-5.3' } }, 's'),
   { type: 'snapshot', blocks: { 0: '流' }, reply: { timestamp: at, provider: 'zai', model: 'glm-5.3' } });
   assert.deepEqual(agentEvent({ type: 'message_start', message: { role: 'assistant', content: [], timestamp: at } }, 's'),
     { type: 'snapshot', blocks: {}, reply: { timestamp: at } });
-  // Without a time of its own the reply has no stamp; a model name that is no name is left out.
   assert.deepEqual(agentEvent({ type: 'message_start', message: { role: 'assistant', content: [], provider: 'p' } }, 's'),
     { type: 'snapshot', blocks: {} });
   assert.deepEqual(agentEvent({ type: 'message_start', message: { role: 'assistant', content: [], timestamp: at, model: 'x'.repeat(129),
@@ -53,7 +50,6 @@ test('messages keep a native time and tool rows keep bounded details', () => {
   for (const timestamp of [0, -1, 1.5, '2026-11-30T09:41:00Z', Number.MAX_VALUE]) {
     assert.deepEqual(message({ role: 'assistant', content: 'x', timestamp }), { role: 'assistant', text: 'x' });
   }
-  // A user requestId keeps any valid id, including the reply:<id> ids owner answers wear.
   assert.deepEqual(message({ role: 'user', content: '好', requestId: 'reply:abc' }), { role: 'user', text: '好', requestId: 'reply:abc' });
   assert.deepEqual(message({ role: 'user', content: '好', requestId: 'bad\u0001' }), { role: 'user', text: '好' });
   const key = '00000000-0000-4000-8000-000000000001';
@@ -62,7 +58,6 @@ test('messages keep a native time and tool rows keep bounded details', () => {
   assert.deepEqual(historyTool({ type: 'tool', toolKey: key, toolName: 'Edit', ended: true, isError: false, output: 'ok', args: { file_path: 'a.md' }, diff, agent }, 'row'), {
     entryId: 'row', key, name: 'Edit', ended: true, status: 'success', result: 'ok', args: { file_path: 'a.md' }, diff, agent,
   });
-  // Malformed details are dropped one by one; the call itself stays.
   assert.deepEqual(historyTool({
     type: 'tool', toolKey: key, toolName: 'Agent', args: 'text', diff: { patch: '@@', added: -1, removed: 0 },
     agent: { ...agent, tools: [{ name: 'Read', status: 'done' }] },
@@ -79,7 +74,6 @@ test('a reply\'s thinking reaches the page: its deltas, its start so far and its
   assert.deepEqual(message({ role: 'assistant', content: [{ type: 'thinking', thinking: '甲', durationMs: 1200 },
     { type: 'thinking', thinking: '乙', durationMs: 800 }, { type: 'text', text: '答' }] }),
   { role: 'assistant', text: '答', thinking: '甲\n\n乙', thinkingMs: 2000 });
-  // Thinking alone is a reply of its own; a user's message never has any; a block with no words is none.
   assert.deepEqual(message({ role: 'assistant', content: [{ type: 'thinking', thinking: '要读文件' }] }), { role: 'assistant', text: '', thinking: '要读文件' });
   assert.deepEqual(message({ role: 'user', content: [{ type: 'thinking', thinking: '不算' }, { type: 'text', text: '好' }] }), { role: 'user', text: '好' });
   assert.equal(message({ role: 'assistant', content: [{ type: 'thinking', thinking: '' }] }), null);
@@ -99,7 +93,6 @@ test('tool, sub-agent, queue and usage events project their documented fields', 
   assert.deepEqual(agentEvent({ type: 'context_usage', usedTokens: 1550 }, 's'), { type: 'usage', usage: { usedTokens: 1550 } });
   assert.deepEqual(agentEvent({ type: 'context_usage', contextWindow: 200_000 }, 's'), { type: 'usage', usage: { contextWindow: 200_000 } });
   assert.equal(agentEvent({ type: 'context_usage', usedTokens: -1, contextWindow: 0 }, 's'), undefined);
-  // A part outside the workstation's bounds is left out; statistics alone are a report too.
   const category = { id: 'system_prompt', name: 'System prompt', tokens: 7105, kind: 'used' };
   assert.deepEqual(agentEvent({ type: 'context_usage', usedTokens: 5150, stats: {
     model: 'claude-sonnet-4-5', autoCompact: 167_000, path: '/private',
@@ -191,7 +184,6 @@ test('a steer the runtime or the host refuses until its turn ends reads as such,
 test('a message keeps the history row it names, and a user message the send it echoes; a malformed id is dropped', { timeout: 5_000 }, () => {
   assert.deepEqual(message({ role: 'user', content: '看一下', entryId: 'row-1', requestId: 'send-1' }),
     { role: 'user', text: '看一下', entryId: 'row-1', requestId: 'send-1' });
-  // A reply echoes no send.
   assert.deepEqual(message({ role: 'assistant', content: '好', entryId: 'row-2', requestId: 'send-1' }), { role: 'assistant', text: '好', entryId: 'row-2' });
   assert.deepEqual(message({ role: 'user', content: '看一下', entryId: '../x', requestId: 'a'.repeat(513) }), { role: 'user', text: '看一下' });
 });

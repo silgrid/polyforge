@@ -2,7 +2,6 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 
-// The 运行态 panel on the fake host (butler-fixture.mjs).
 export const tool = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行态', exact: true });
 export const pane = (page: Page) => page.getByRole('complementary', { name: '运行态', exact: true });
 export const conversation = (page: Page) => pane(page).getByRole('region', { name: '票管家对话', exact: true });
@@ -15,7 +14,6 @@ export const ask = (root: Page | Locator, title: RegExp) => root.getByRole('arti
 export const toQueue = (page: Page) => pane(page).getByRole('tab', { name: /^队列/ }).click();
 export const toRunning = (page: Page) => pane(page).getByRole('tab', { name: /^运行态/ }).click();
 export const queueCard = (page: Page, ref: string) => pane(page).getByRole('region', { name: '队列卡片' }).getByRole('listitem').filter({ has: page.getByRole('button', { name: new RegExp(`^${ref} `) }) });
-/** Where the parts of a 队列 card's first line and its title are painted, its buttons in order. */
 export const headOf = (card: Locator) => card.evaluate(node => {
   const box = (part: Element) => { const { left, right, top, bottom } = part.getBoundingClientRect(); return { left, right, top, bottom }; };
   const all = (selector: string) => [...node.querySelectorAll(selector)].map(box);
@@ -29,11 +27,8 @@ export const header = { format: 1, lane: 'develop', summary: '开发', steps: [{
 type Change = Record<string, unknown>;
 export type Ticket = {
   wi: string; slug?: string; goal?: string; pending?: unknown[];
-  /** The run stopped and waits for its owner. */
   waiting?: boolean;
-  /** null: no butler. */
   ticket?: Change | null; card?: Change;
-  /** What its run did after it opened. */
   changes?: Change[];
 };
 const projectOf = (ticket: Ticket) => (ticket.slug ?? 'polyforge#500').split('#')[0]!;
@@ -43,7 +38,6 @@ export function cardFor({ wi, slug = 'polyforge#500', goal = '登录页修复', 
 }
 const waits = (wi: string, slug: string, status: string, goal: string, more: Change = {}) => ({ key: `wi:default:${wi}`, wi, slug, goal, status, group: 'queue',
   profile: 'default', workspace: '/fixture/work', project: slug.split('#')[0]!, priority: 'normal', createdAt: at(0), ...more });
-/** One in every state of the 队列 tab, in the host's order. */
 export const queueCards = () => [
   waits('wi_fail', 'polyforge#610', 'start_failed', '发版工具剩余四处：升级说明收编、续跑读状态', { reason: '主机已暂停', retry: 'submit' }),
   waits('wi_line', 'polyforge#611', 'queued', '编码成检查：集成时的标题要带票号', { reason: '前置票还没完成：polyforge#610', waitingFor: ['polyforge#610', 'polyforge#612'] }),
@@ -58,7 +52,6 @@ export const queueCards = () => [
   waits('wi_d2', 'polyforge#634', 'draft', '管家手册：查东西只取需要的部分', { butlerMade: true }),
   waits('wi_d3', 'sandbox#92', 'draft', '构建环境改为仓库声明可重建', { priority: 'low' }),
 ];
-/** Only tickets that have not started, in two projects. */
 export const queueWorld = () => ({ analyses: [], cards: queueCards(), runs: {}, rows: ['polyforge', 'sandbox'].map(project => ({ cell: 'default', project, pending: [] })) });
 export function world(...tickets: Ticket[]) {
   return { analyses: [], cards: tickets.map(cardFor),
@@ -74,7 +67,6 @@ export function world(...tickets: Ticket[]) {
         ...(item.waiting ? [{ kind: 'decision', action: 'park', why: '返工次数已用完' }] : [])].map((change, index) => ({ seq: index + 1, at: at(index), change })) }])) };
 }
 
-/** `woken`: the steps a letter woke. */
 export function wokenRun(wi: string, changes: Change[], woken: Record<string, { session: string; live: boolean; model?: string }>) {
   const lane = { project: 'polyforge', header: { ...header, steps: [{ id: 'build', run: 'session', budget: '180m' }, { id: 'review', run: 'session', budget: '60m', metric: 'review' },
     { id: 'sync', run: 'tool:sync' }, { id: 'verify', run: 'session' }, { id: 'publish', run: 'tool:publish' }, { id: 'merge', run: 'tool:merge' }] } };
@@ -85,12 +77,9 @@ export const catalogs = {
   pi: [{ id: 'glm-5.3', name: 'GLM 5.3', provider: 'zai', efforts: ['off', 'low', 'medium', 'high'] }],
   claude: [{ id: 'claude-opus-5-5', name: 'Opus 5.5', efforts: ['low', 'medium', 'high'] }],
 };
-/** `butler` is the host's state; answers what the page sends to a session from then on. */
 export async function openPane(page: Page, butler: Record<string, unknown>, cells: Record<string, unknown>[] = []) {
-  // One route stays for the whole test: Chromium can lose a request in flight when a one-shot route (`times: 1`) was the last
-  // one and interception goes off with it.
+  // One route for the whole test: Chromium can lose a request in flight when the last `times: 1` route goes.
   await page.route('**/__stays-routed', route => route.continue());
-  // A second call signs in again.
   await page.context().clearCookies();
   const projects = (butler.rows as { project: string }[]).map(row => row.project);
   expect((await page.request.post('/__fixture/reset', { data: { butler, settings: { cells, harnessCatalogs: catalogs },
@@ -108,9 +97,7 @@ export async function openPane(page: Page, butler: Record<string, unknown>, cell
   return prompts;
 }
 export const writes = async (page: Page) => (await page.request.get('/__fixture/butler')).json() as Promise<Record<string, unknown>[]>;
-/** The tickets, their runs, their butlers and their cards may have changed. */
 export async function broadcast(page: Page) {
-  // A page just opened may not listen yet: a notice sent then reaches nobody.
   let streams: Record<string, { topics?: string[] }>[] = [];
   await expect.poll(async () => {
     streams = await (await page.request.get('/__fixture/streams')).json() as typeof streams;
@@ -120,14 +107,11 @@ export async function broadcast(page: Page) {
     if (topics?.length) await page.request.post('/__fixture/broadcast', { data: { channel, event: { epoch: 'e', seq: Math.floor(Math.random() * 1e6) } } });
   }
 }
-/** Taller than the panel. */
 export const longHistory = (page: Page, session: string, count = 40) => page.route(new RegExp(`/api/sessions/${session}(\\?|$)`), route => route.fulfill({ json: {
   sessionId: session, context: { entryIds: Array.from({ length: count }, (_, index) => `m${index}`), hasMore: false,
     messages: Array.from({ length: count }, (_, index) => ({ role: index % 2 ? 'assistant' : 'user', ...(index % 2 ? {} : { requestId: `r${index}` }),
       content: [{ type: 'text', text: `第 ${index} 条记录` }] })) } } }));
-/** An input of a ticket butler's session, as the host writes one event into it. */
 export const wake = (kind: string, data: object) => JSON.stringify({ hub: 'default', project: 'polyforge', events: [{ kind, wi: 'wi_run473', data }] });
-/** What the host wrote into a session, as the page reads it back. */
 export async function routeHistory(page: Page, session: string, messages: { role: string; text: string; requestId?: string; timestamp?: number }[]) {
   await page.route(`**/api/sessions/${session}**`, route => {
     if (route.request().method() !== 'GET' || new URL(route.request().url()).pathname !== `/api/sessions/${session}`) return route.continue();
@@ -135,7 +119,6 @@ export async function routeHistory(page: Page, session: string, messages: { role
       messages: messages.map(({ text, ...message }) => ({ ...message, content: [{ type: 'text', text }] })) } } });
   });
 }
-/** In the three themes. */
 export async function shot(page: Page, name: string) {
   if (process.env.CLIENT_SHOTS !== '1') return;
   for (const [theme, scheme] of [['浅色', 'light'], ['深色', 'dark'], ['雾青', 'mist']] as const) {
@@ -144,7 +127,6 @@ export async function shot(page: Page, name: string) {
   }
 }
 
-/** The boxes of the button's two counts from its centre: what waits for the owner, and what runs. */
 const toolCounts = (page: Page) => tool(page).evaluate(button => {
   const { left, top, width, height } = button.getBoundingClientRect();
   const from = (name: string) => {
@@ -155,7 +137,6 @@ const toolCounts = (page: Page) => tool(page).evaluate(button => {
   return { attention: from('shell-tool-attention-count'), running: from('shell-tool-count') };
 });
 
-/** The red one at the button's top right, the running one at its bottom right, apart. */
 export async function expectCountCorners(page: Page) {
   const running: Ticket = { wi: 'wi_a', slug: 'polyforge#500', goal: '登录页修复' };
   const waiting: Ticket = { wi: 'wi_c', slug: 'docs#700', goal: '安装说明分页', waiting: true };
@@ -168,7 +149,6 @@ export async function expectCountCorners(page: Page) {
   expect(middle(both.attention!.top, both.attention!.bottom)).toBeLessThan(0);
   expect(middle(both.running!.top, both.running!.bottom)).toBeGreaterThan(0);
   expect(both.attention!.bottom).toBeLessThanOrEqual(both.running!.top);
-  // A phone's bar is little taller than its buttons: the red one stays whole under the window's top edge.
   expect((await tool(page).locator('.shell-tool-attention-count').boundingBox())!.y).toBeGreaterThanOrEqual(0);
 
   await openPane(page, world(waiting));

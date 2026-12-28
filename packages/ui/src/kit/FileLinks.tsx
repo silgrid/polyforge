@@ -12,10 +12,6 @@ import { OpenWebTabContext } from './web-tab-context.ts';
 import type { OpenWebTab } from './web-tab-context.ts';
 import './file-links.css';
 
-/**
- * None outside a session's messages (a file's own Markdown preview, say). `apart`: a www/ page goes to a page of its
- * own rather than a 网页 tab.
- */
 type OpenFileLink = (target: FileLinkTarget, apart?: boolean) => void;
 const FileLinkContext = createContext<OpenFileLink | undefined>(undefined);
 export const FileLinkProvider = FileLinkContext.Provider;
@@ -29,14 +25,12 @@ export function FileLinkButton({ target, open, children }: { target: FileLinkTar
     {children}</button>;
 }
 
-/** Beside a web link to a repository's file (file-link.ts fileLinkFromWebUrl): the link itself still opens the page. */
 export function FileLinkIcon({ target, open }: { target: FileLinkTarget; open: OpenFileLink }) {
   const name = fileLinkName(target);
   return <button type="button" className="session-file-link-icon" aria-label={name} title={name} onClick={event => open(target, apart(event))}>
     <SessionIcon name="file" /></button>;
 }
 
-/** packages/files/src/files.ts searchSessionFiles. */
 async function searchFiles(sessionId: string, path: string, signal: AbortSignal): Promise<FileSearchResult> {
   const { ok, status, body } = await readSessionRoute(sessionId, 'file-search', path, signal);
   if (status === 404) return { error: '主机上已没有这个会话。' };
@@ -44,10 +38,6 @@ async function searchFiles(sessionId: string, path: string, signal: AbortSignal)
   return { matches: body.matches as string[], truncated: body.truncated as boolean };
 }
 
-/**
- * files.ts searchWorkspaces: an absolute path's registered workspace, or a relative path in the host's other
- * workspaces.
- */
 async function searchWorkspaces(sessionId: string, path: string, signal: AbortSignal): Promise<WorkspaceSearchResult> {
   const { ok, status, body } = await readSessionRoute(sessionId, 'workspace-search', path, signal);
   if (status === 404) return { error: '主机上已没有这个会话。' };
@@ -62,16 +52,10 @@ type Notice =
   | { kind: 'message'; text: string }
   | { kind: 'choose'; target: FileLinkTarget; matches: FileMatch[]; truncated: boolean };
 
-/** For a superseded click's further opens: its outcome is not shown. */
 const superseded: OpenInFilesResult = { ok: false, reason: 'no-session', message: '' };
 
-/**
- * A newer click replaces an older one still being resolved. No `open` (paths stay text) outside the App, which has no
- * files panel.
- */
 export function useFileLinks(session: { id: string; cwd: string; workspace: string | null }) {
   const openInFiles = useOpenInFiles();
-  // Read at the click: the page's function changes with every render, and `open` stays the same for the replies.
   const webTab = useRef<OpenWebTab>(undefined);
   webTab.current = useContext(OpenWebTabContext);
   const [notice, setNotice] = useState<Notice>();
@@ -85,16 +69,11 @@ export function useFileLinks(session: { id: string; cwd: string; workspace: stri
     const current = () => mine === serial.current;
     search.current?.abort();
     const controller = search.current = new AbortController();
-    /**
-     * A page of its own goes through the page's own host, which sends the browser on to its preview origin
-     * (packages/files/src/www.ts).
-     */
     const openPage = (href: string) => {
       if (webTab.current && !apart && previewTarget(href)) webTab.current(href);
       else window.open(href, '_blank', 'noopener,noreferrer');
     };
     setNotice(undefined);
-    // Within the click itself where it can be, so no popup blocker takes it for a script's window.
     const own = ownWwwAddress({ sessionId: id, cwd, root }, target.path);
     if (own) return openPage(own);
     void resolveFileLink({ sessionId: id, cwd, root }, target, {

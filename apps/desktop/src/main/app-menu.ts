@@ -2,7 +2,6 @@ import type { MenuItemConstructorOptions } from 'electron';
 
 export const APP_NAME = 'Polyforge';
 
-/** A package with its own top-level productName ("Polyforge Dev") keeps it. */
 export function appDisplayName(current: string): string {
   return current === 'polyforge-client' ? APP_NAME : current;
 }
@@ -14,7 +13,7 @@ type Naming = {
   setPath(name: 'userData', path: string): void;
 };
 
-/** Renames the app but pins userData where Electron put it: it holds the theme cache, the remote hosts and their keys. */
+/** setName moves the default userData, which holds the hosts and keys: pin it. */
 export function nameApp(app: Naming): string {
   const userData = app.getPath('userData');
   app.setName(appDisplayName(app.getName?.() ?? 'polyforge-client'));
@@ -23,18 +22,14 @@ export function nameApp(app: Naming): string {
 }
 
 export type MenuActions = {
-  /** Absent in a package without a release: the menu has no such item then. */
   checkClientUpdate?(): void;
-  /** The shown page's 设置; without a page that can open it, the launcher's host list. */
   openSettings(): void;
-  /** 「切换主机」: the launcher's host list; the host pages stay. */
   connectionSettings(): void;
   reloadWorkstation(): void;
 };
 
 export function applicationMenu(platform: string, actions: MenuActions, name: string = APP_NAME): MenuItemConstructorOptions[] {
   const mac = platform === 'darwin';
-  // Only macOS has an app menu; elsewhere the item leads 主机.
   const settings: MenuItemConstructorOptions = { id: 'open-settings', label: '设置…', accelerator: 'CmdOrCtrl+,', click: actions.openSettings };
   return [
     ...(mac ? [{ label: name, submenu: [
@@ -63,7 +58,6 @@ export function applicationMenu(platform: string, actions: MenuActions, name: st
       { id: 'connection-settings', label: '切换主机', click: actions.connectionSettings },
       { id: 'reload-workstation', label: '刷新主机界面', accelerator: 'CmdOrCtrl+R', click: actions.reloadWorkstation },
       { type: 'separator' },
-      // Closing the window quits the app or, in the background mode, keeps it in the menu bar (app-quit.ts).
       { role: 'close', label: '关闭窗口' },
       { role: 'quit', label: `退出 ${name}` },
     ] },

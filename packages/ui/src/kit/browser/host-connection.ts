@@ -1,5 +1,3 @@
-// The page's one connection to a host, whatever it shows of it: signing in, the event stream with the topics and
-// terminals on it, the harnesses, and the actions the host gets as they are.
 import { hostBackgroundFrame, hostBackgroundLost } from '../background-store.ts';
 import { connectionLink, type ConnectionLink } from '../connection-status.ts';
 import type { WorkstationDebug } from '../page-debug.ts';
@@ -9,7 +7,6 @@ import type { Cursor, Message } from '@polyforge/events';
 import { effectiveClaude, jobDispatchChange, randomUuid, record } from '@polyforge/contract';
 import type { Action, Config, Connection, Event, EventPacket, Harness, HarnessInstallation, HarnessInstallations, Input, Output, SessionList } from '@polyforge/contract';
 
-// The last delay repeats until a stream opens.
 const reopenDelays = [1_000, 2_000, 4_000, 8_000, 10_000];
 type TopicWatch = {
   listeners: Set<() => void>;
@@ -17,46 +14,32 @@ type TopicWatch = {
   channel?: string;
   retry?: ReturnType<typeof setTimeout>;
 };
-/** The host connected to, from one connect to the next. */
 export type ConnectedHost = {
   readonly key: string;
   readonly api: PageConnection;
-  /** From connecting, then each harness request; Claude Code runs only by it. */
   harnesses?: readonly HarnessInstallation[];
-  /** Opened by the first watch, topic or terminal (page-stream.ts). */
   stream?: PageStream;
   readonly terminals: Map<string, PageStream>;
-  /** Down from a stream lost under its channels until a stream opens again. */
   readonly link: ConnectionLink;
   streamDown: boolean;
   reopenAttempt: number;
   reopenTimer?: ReturnType<typeof setTimeout>;
-  /** For the 调试 panel's countdown. */
   reopenDueAt?: number;
 };
 export type HostHooks = {
   opened(host: ConnectedHost, list: SessionList): void;
-  /** Disconnected, or another host is being connected to; its stream ends right after, telling no channel. */
   closed(): void;
-  /** A terminal's events. */
   emit(packet: EventPacket): void;
 };
 
-/** For a request that outlived its connection. */
 export const hostSwitched = () => new Error('主机连接已切换。');
 
 export type Forward<A extends Action> = {
   run(api: PageConnection, input: Input<A>, signal?: AbortSignal): Promise<Output<A>>;
-  /** Only for a session of this page (listed, or a workflow session it ensured) whose harness can run; archived is fine. */
   session: boolean;
-  /**
-   * Whether an answer that comes after the page moved to another host is an error. Not for a write to a session: told
-   * that it failed, the user sends it again.
-   */
   sameHost: boolean;
 };
 
-/** The actions that hand their input to the host as it is. */
 export const forwards: { [A in Action]?: Forward<A> } = {
   jobs: { session: false, sameHost: true, run: api => api.jobs() },
   jobDispatch: { session: false, sameHost: true, run: (api, { wi, profile }) => api.jobDispatch(wi, profile) },
@@ -74,7 +57,6 @@ export const forwards: { [A in Action]?: Forward<A> } = {
   createWorkspaceFolder: { session: false, sameHost: true, run: (api, { parent, name, hidden }) => api.createWorkspaceFolder(parent, name, hidden) },
   renameWorkspaceFolder: { session: false, sameHost: true, run: (api, { path, name, hidden }) => api.renameWorkspaceFolder(path, name, hidden) },
   deleteWorkspaceFolder: { session: false, sameHost: true, run: (api, { path }) => api.deleteWorkspaceFolder(path) },
-  // A Step session is in no list, and its history and background work are still read.
   history: { session: false, sameHost: false, run: (api, { id, before, tail, from }) => api.history(id, before, tail, from) },
   backgroundOutput: { session: false, sameHost: false, run: (api, { id, taskId, before }) => api.backgroundOutput(id, taskId, before) },
   backgroundTranscript: { session: false, sameHost: false, run: (api, { id, taskId }) => api.backgroundTranscript(id, taskId) },
@@ -119,7 +101,6 @@ export class HostConnection {
     clearTimeout(watch.retry);
     const channel = watch.channel = randomUuid();
     const lost = () => {
-      // A stream loss retries all channels through the connection bar, not one timer per view.
       if (this.active?.stream !== stream || watch.channel !== channel || this.topics.get(topic) !== watch) return;
       stream.close(channel);
       watch.retry = setTimeout(() => {
@@ -136,7 +117,6 @@ export class HostConnection {
     }).catch(lost);
   }
 
-  /** For the 调试 panel (page-debug.ts). */
   debug(): Omit<WorkstationDebug, 'watches'> | undefined {
     const host = this.active;
     return host && { streamDown: host.streamDown, reopenAttempt: host.reopenAttempt, reopenDueAt: host.reopenDueAt ?? null,
@@ -169,7 +149,6 @@ export class HostConnection {
     return this.harnessRead(key, signal, api => api.setHarnessRegistry(signal, registry));
   }
 
-  /** Its snapshot becomes the connection's. */
   private async harnessRead(key: string, signal: AbortSignal, send: (api: PageConnection) => Promise<HarnessInstallations>) {
     const host = this.active;
     if (!host || host.key !== key) throw hostSwitched();
@@ -189,7 +168,6 @@ export class HostConnection {
     try {
       await api.authenticate(config);
       const list = await api.list();
-      // Whether Claude Code can run comes from the harness snapshot; without one it stays unknown (read-only Claude sessions).
       const snapshot = await api.harnessInstallations(AbortSignal.timeout(15_000)).catch(() => undefined);
       const harnesses = snapshot?.kind === 'snapshot' ? snapshot.harnesses : undefined;
       if (this.pending !== api) throw hostSwitched();
@@ -206,7 +184,6 @@ export class HostConnection {
     }
   }
 
-  /** One lost under its channels is opened again even when no view is left to watch, so the connection bar clears. */
   stream(host: ConnectedHost): PageStream {
     if (!host.stream) {
       const stream: PageStream = new PageStream(host.api, {
@@ -249,10 +226,6 @@ export class HostConnection {
     return result;
   }
 
-  /**
-   * The call ends once the host started or attached it; `ready`, output and exit follow as packets. `'gone'`: the host
-   * has stopped the terminal.
-   */
   async openTerminal(host: ConnectedHost, input: Input<'openTerminal'>): Promise<void | 'gone'> {
     const { id, path, terminal, cols, rows, attach } = input;
     if (host.terminals.has(terminal)) throw new Error('终端标识无效或已被使用。');
@@ -291,7 +264,6 @@ export class HostConnection {
       host.terminals.delete(terminal);
       stream.close(terminal, hostId);
     } else if (hostId) {
-      // Its stream dropped: a stream of this page names it, so the host stops it at once instead of after the grace.
       this.stream(host).close(terminal, hostId);
     }
   }

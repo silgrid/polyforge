@@ -3,7 +3,6 @@ import { roveFocus, useMenu } from '@polyforge/ui/kit/browser';
 import { themeChoices } from '@polyforge/ui/kit/theme';
 import type { ThemeChoice } from '@polyforge/ui/kit/theme';
 
-/** 跟随系统 has its own half-filled mark, so the button tells it from a fixed palette. */
 const choiceIcons = { system: 'auto', light: 'sun', mist: 'mist', dark: 'moon' } as const;
 type ThemeIcon = ComponentType<{ name: (typeof choiceIcons)[ThemeChoice] | 'check' }>;
 

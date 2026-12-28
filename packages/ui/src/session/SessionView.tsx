@@ -9,7 +9,6 @@ import { Composer } from './Composer.tsx';
 import { emptyComposer, type ComposerState } from './composer-state.ts';
 import type { PanelProps, SessionPanelProps } from './session-panel-props.ts';
 import { useSessionPane } from './useSessionPane.tsx';
-/** It scrolls with the last message. */
 type WithEnd<T> = T & { transcriptEnd?: ReactNode };
 
 export function SessionView(props: Omit<SessionPanelProps, 'sessionId' | 'landmark' | 'composer' | 'updateComposer'> & {
@@ -27,14 +26,12 @@ export function SessionPanel({ sessionId, session: given, composer, updateCompos
       <p className="session-empty-note" role="status">会话不在主机会话列表中。</p>
     </Root>;
   }
-  // Another session (or host) is another panel: no state of the one before carries over.
   const key = `${props.connection.key}:${session.id}`;
   return composer && updateComposer
     ? <SessionBody key={key} {...props} session={session} composer={composer} updateComposer={updateComposer} />
     : <OwnComposer key={key} {...props} session={session} />;
 }
 
-/** A host that keeps no composer state: the panel keeps it, for this session only. */
 function OwnComposer(props: WithEnd<Omit<PanelProps, 'composer' | 'updateComposer'>>) {
   const [composer, setComposer] = useState(emptyComposer);
   return <SessionBody {...props} composer={composer} updateComposer={setComposer} />;

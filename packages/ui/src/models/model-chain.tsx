@@ -33,7 +33,6 @@ function candidateParts(candidate: string): CandidateParts | undefined {
   return { harness, model: own.slice(slash + 1), provider: own.slice(0, slash), ...(effort ? { effort } : {}) };
 }
 
-/** Each row's key: its model without the effort, then which row of that model it is. */
 function rowKeys(candidates: readonly string[]) {
   const seen = new Map<string, number>();
   return candidates.map(candidate => {
@@ -55,19 +54,16 @@ export function connectionModels(catalogs: SettingsHarnessCatalogs | undefined):
 
 export type ChainName = { name: string; detail: string; effort?: string };
 
-/** How a candidate reads here: a model no connection lists says so in its row. */
 export function chainName(candidate: string, catalogs: SettingsHarnessCatalogs | undefined): ChainName {
   const { name, connection, effort, listed } = candidateName(candidate, catalogs);
   return { name, detail: listed && connection ? connection : '未在已配置的模型中', ...(effort ? { effort: effortLabel(effort) } : {}) };
 }
 
-/** A candidate in one line, for its buttons' names and messages: 「gpt-6.2-sol · gmi-sub2 · 思考 高」. */
 export const chainText = (candidate: string, catalogs: SettingsHarnessCatalogs | undefined) => {
   const named = candidateName(candidate, catalogs);
   return candidateText(named.listed ? named : { ...named, connection: undefined });
 };
 
-/** The models to add, checked from the host's model connections; they join in the order checked. */
 export function ChainModels({ choices, effortEnding }: { choices: readonly PickerModel[]; effortEnding: readonly string[] }) {
   const { draft, set, saving } = useInlineGroup<Picks>();
   const picked = draft.models;
@@ -84,7 +80,6 @@ export function ChainModels({ choices, effortEnding }: { choices: readonly Picke
 
 type Drag = { pointer: number; from: number; to: number };
 
-/** One editable row's pickers and its grey detail. */
 function RowControls({ candidate, index, candidates, catalogs, accept, pending, draftHarness, note, onChange, onHarness }: {
   candidate: string; index: number; candidates: readonly string[]; catalogs: SettingsHarnessCatalogs | undefined;
   accept?: (candidate: string) => boolean; pending: boolean; draftHarness?: Harness; note?: string;
@@ -172,11 +167,9 @@ function RowControls({ candidate, index, candidates, catalogs, accept, pending, 
     harnessChoice={harnessChoice} allowDefaultEffort offerEffort={showEffort} /><span className="pf-settings-grow pf-settings-muted"><Dotted text={detail} /></span></>;
 }
 
-/** What a row says of its place in the chain: its rank, and a note after its connection. */
 export type RowWords = { rank: string; note?: string };
 const plainWords = (index: number): RowWords => ({ rank: index === 0 ? '首选' : `回退 ${index}` });
 
-/** A refusal shows under its row. */
 export function CandidateList({ candidates, catalogs, label, editable, pending, hintId, onMove, onRemove, refusal, renderRow,
   rowWords, atLeastOne, listRef }: {
   candidates: readonly string[]; catalogs: SettingsHarnessCatalogs | undefined; label: (candidate: string) => string; editable: boolean;
@@ -255,10 +248,6 @@ export function CandidateList({ candidates, catalogs, label, editable, pending, 
   </ol>;
 }
 
-/**
- * Reorders and deletes rows, adds candidates from the host's connections, and confirms removals. `accept` narrows the
- * candidates offered (task models leave out harnesses that cannot run tasks).
- */
 export function ChainField({ candidates, catalogs, editable, pending, onSave, empty, addLabel = '添加模型', accept,
   removeTitle = '删除模型？', removeNote, readOnlyHelp, onAnnounce, lastRemovedText, noConnectionsText, onOpenConnections, atLeastOne,
   rowWords }: {
@@ -271,22 +260,18 @@ export function ChainField({ candidates, catalogs, editable, pending, onSave, em
   addLabel?: string;
   accept?: (candidate: string) => boolean;
   removeTitle?: string;
-  /** The confirmation's consequence line: `last` when this is the chain's only candidate. */
   removeNote?: (last: boolean) => ReactNode;
   readOnlyHelp?: ReactNode;
   onAnnounce?: (message: string) => void;
   lastRemovedText?: string;
   noConnectionsText?: string;
   onOpenConnections?: () => void;
-  /** Keeps the chain from being emptied: the only remaining row cannot be removed. */
   atLeastOne?: boolean;
-  /** In place of 「首选」 and 「回退 N」. */
   rowWords?: (index: number) => RowWords;
 }) {
   const hintId = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ message: string; key: string }>();
-  // The row to remove, by its key: a chain read again meanwhile puts no other model in its place.
   const removing = useConfirmAction<string>();
   const [draft, setDraft] = useState<{ key: string; harness: Harness }>();
   const [focusRequest, setFocusRequest] = useState<{ index: number; picker: 'model' | 'effort' }>();
@@ -300,7 +285,6 @@ export function ChainField({ candidates, catalogs, editable, pending, onSave, em
 
   useEffect(() => {
     setDraft(undefined);
-    // A confirmation whose model left the chain closes for good.
     if (removing.subject !== undefined && !rowKeys(candidates).includes(removing.subject)) removing.cancel();
   }, [candidates]);
   useEffect(() => {

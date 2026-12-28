@@ -5,8 +5,6 @@ import { signIn as enter } from './page-fixture.ts';
 import { screens } from './screens.ts';
 import { expectSettingsPage, goToSettings, settingsDialog as settings, settingsLists, settingsPage } from './settings-nav.ts';
 
-// 设置's frame: no footer and no 「完成」 (× and Esc close), and the page shown last opens next.
-
 const go = goToSettings;
 const screen = screens[0];
 
@@ -20,10 +18,6 @@ async function open(page: Page) {
   await expect(settings(page)).toBeVisible();
 }
 
-/**
- * What a page's rows can use: beside 界面's and 主机's list, the page itself otherwise. At a 1280 px window the page beside
- * the list is about 573 px.
- */
 const pageWidth = (page: Page) => settings(page).locator('.pf-settings-page:not([hidden])').evaluate(section => section.clientWidth);
 
 test.use({ viewport: { width: 1280, height: 980 }, deviceScaleFactor: screen.deviceScaleFactor });
@@ -35,7 +29,6 @@ test('every page is reached from the menu and keeps at least 560px', async ({ pa
   await expectSettingsPage(page, '外观');
   await expect(settings(page).getByRole('heading', { name: '外观', level: 2 })).toBeVisible();
   expect(await pageWidth(page)).toBeGreaterThanOrEqual(560);
-  // Each page's title is its object's name: the host's, the first Harness's, the first workspace's.
   const titles: Record<string, RegExp> = { 此主机: /已连接$/, Harness: /^Pi/, 工作空间: /^work$/ };
   for (const name of [...settingsLists['界面'], ...settingsLists['主机'], 'Harness', '工作空间']) {
     await go(page, name);
@@ -68,7 +61,6 @@ test('设置 opens on the page shown last, after a reload too', async ({ page })
   await expectSettingsPage(page, '工作空间');
   await go(page, '对外访问');
   await page.keyboard.press('Escape');
-  // Kept in the host's client state: a new page load opens on it as well, in 主机's list.
   await expect.poll(async () => (await (await page.request.get('/api/client-state')).json()).state.settingsPage).toBe('remote');
   await page.reload();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();

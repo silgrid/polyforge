@@ -1,6 +1,4 @@
 // carries: packages/ui/src/kit/request-links.ts, apps/desktop/src/renderer/connection-bar-state.ts, packages/ui/src/kit/browser/page-stream.ts, packages/ui/src/kit/page-debug.ts
-// A mobile link drops and comes back often: the page's short requests share one way back (an answer to any of them clears
-// them all), and the bar waits longer while only short requests stall.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ConnectionStatus } from '@polyforge/ui/kit/browser';
@@ -10,7 +8,6 @@ import { PageStream, wakeStaleMs } from '@polyforge/ui/kit/browser';
 import { noteConnection, readPageDebug } from '@polyforge/ui/kit/browser';
 import type { PageClient } from '@polyforge/ui/kit/requests';
 
-/** `run()` fires the earliest one. */
 function manualTimers() {
   const due: { run: () => void; ms: number }[] = [];
   return {
@@ -43,7 +40,6 @@ test('while down the host is asked after 1, 2, then every 2 s from each probe\'s
   const clock = manualTimers();
   let answer = false;
   let probes = 0;
-  // Probes that never settle (sent into an outage): the next is asked anyway.
   const links = new RequestLinks(retry => store.link('request', retry), clock.timers);
   links.reporter(() => { probes++; return answer ? Promise.resolve(true) : new Promise<boolean>(() => undefined); }).down('x');
   const waits: (number | undefined)[] = [];
@@ -84,7 +80,7 @@ test('coming back, a stream quiet for longer than one missed heartbeat ends as t
     const body = new ReadableStream<Uint8Array>({ start(controller) { push = controller; } });
     const api = {
       openStream: async (signal: AbortSignal) => {
-        signal.addEventListener('abort', () => { try { push.error(signal.reason); } catch { /* closed */ } });
+        signal.addEventListener('abort', () => { try { push.error(signal.reason); } catch {} });
         return body;
       },
       streamCommand: async () => undefined,

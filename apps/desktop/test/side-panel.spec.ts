@@ -9,7 +9,6 @@ const panel = (page: Page, name: string) => page.getByRole('complementary', { na
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const height = (page: Page, selector: string) => page.locator(selector).first().evaluate(element => element.getBoundingClientRect().height);
 const headers = {
-  // The files panel opens in two columns at 1440: its tab header sits beside the tree's own header.
   jobs: '.jobs-pane > header', files: '.shell-files-panel header.side-tabs-head', messages: '.team-messages > header', shell: '.workspace-shell > header',
 } as const;
 const labels = { jobs: '运行态', files: '文件', messages: '团队消息', shell: '终端' } as const;
@@ -28,7 +27,6 @@ test.beforeEach(async ({ page, request }) => {
 
 test('the session tab bar and every side panel header share one 32px height', async ({ page }) => {
   await signIn(page);
-  // 42 px is app-shell.css --shell-toolbar-height.
   expect(await height(page, '.shell-topbar')).toBe(42);
   expect(await height(page, '.pane-tabbar')).toBe(32);
   for (const which of ['jobs', 'files', 'messages', 'shell'] as const) {
@@ -72,13 +70,11 @@ test('each category has its own row of tabs; Shell keeps its terminal across cat
 
   await tool(page, '文件').click();
   await expect(jobs).toBeHidden();
-  // Two columns at the default width: the tree beside a row of file tabs, none open yet.
   await expect(panel(page, '文件').getByRole('navigation', { name: '项目文件树' })).toBeVisible();
   await expect(panel(page, '文件').getByRole('tablist', { name: '文件标签' }).getByRole('tab')).toHaveCount(0);
 
   await tool(page, '终端').click();
   const shell = panel(page, '终端');
-  // Shown for the first time, Shell starts 「终端 1」 in HOME by itself (the open names no session).
   await expect(shell.getByRole('tablist', { name: '终端' }).getByRole('tab')).toHaveText([/^终端 1/]);
   await expect(shell.getByRole('status')).toHaveText('已连接');
   await expect(shell.locator('.xterm-rows')).toContainText('~ $');
@@ -89,7 +85,6 @@ test('each category has its own row of tabs; Shell keeps its terminal across cat
   await page.keyboard.type('echo kept');
   await expect(shell.locator('.xterm-rows')).toContainText('echo kept');
 
-  // Another category, a collapsed panel and another session leave the terminal running.
   await tool(page, '文件').click();
   await expect(shell).toBeHidden();
   await tool(page, '终端').click();
@@ -102,11 +97,9 @@ test('each category has its own row of tabs; Shell keeps its terminal across cat
   await expect(shell.getByRole('status')).toHaveText('已连接');
   expect(shellRequests.filter(body => body.type === 'open')).toHaveLength(1);
   expect(closed).not.toContain(opened[0].channel);
-  // Closing its tab ends the terminal; nothing starts by itself, 「新建终端」 waits.
   await shell.getByRole('button', { name: '关闭终端 1（结束其中的进程）', exact: true }).click();
   await expect.poll(() => closed).toContain(opened[0].channel);
   const start = shell.locator('.workspace-shell-empty').getByRole('button', { name: '新建终端', exact: true });
-  // Hovering keeps the button's own dark tint and light text (beating style.css's light hover).
   await start.hover();
   await expect(start).toHaveCSS('background-color', 'rgb(48, 62, 82)');
   await expect(start).toHaveCSS('color', 'rgb(226, 234, 247)');

@@ -1,6 +1,4 @@
 // carries: apps/station/src/faces/files.ts, packages/ui/src/kit/FileLinks.tsx, packages/ui/src/kit/preview-link.ts, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/FileView.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/files/file-explorer.css, packages/ui/src/kit/file-link.ts, packages/ui/src/kit/SafeSessionMarkdown.tsx, packages/ui/src/kit/session-markdown.css, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/useThreadScroll.ts, packages/ui/src/session/live/*, packages/ui/src/session/composer-state.ts, packages/ui/src/session/reading-position.ts, packages/ui/src/session/session-panel-props.ts, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-view.css, packages/ui/src/kit/file-links.css, packages/ui/src/kit/session-upload.ts, packages/ui/src/kit/open-in-files.ts, packages/files/src/files.ts, packages/ui/src/session/WebTab.tsx, packages/ui/src/kit/web-tab-context.ts
-// Real file routes over real files (packages/files/src/files.ts). A path is looked up in the session directory, then by
-// suffix, then in the host's other registered workspaces. PF_FILELINK_SHOTS names a directory for review pictures.
 import { once } from 'node:events';
 import { mkdirSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -15,7 +13,6 @@ import { fileHost } from './file-host-fixture.ts';
 import { signIn } from './page-fixture.ts';
 
 const shots = process.env.PF_FILELINK_SHOTS;
-/** The registered workspaces, the session's (work) first, as their folders lie on this disk. */
 const places = () => [['work', 'work'], ['gmi-ws', 'gmi-ws'], ['alpha', 'alpha']].map(([folder, name]) =>
   ({ id: workspacePlaceId(join(host.root, folder)), name, path: join(host.root, folder) }));
 const host = fileHost({ places });
@@ -42,7 +39,6 @@ async function shoot(page: Page, name: string) {
   await page.screenshot({ path: join(shots, `${name}.png`) });
 }
 
-/** Signs in and opens the Pi history session, whose one reply is `text`. */
 async function openReply(page: Page, { phone = false, text = reply, first = 'indexer/traits.rs' } = {}) {
   await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
     messages: [{ role: 'user', content: '源码从哪读起？' }, { role: 'assistant', content: text }], entryIds: ['u', 'a'], hasMore: false,
@@ -61,7 +57,6 @@ test.beforeEach(async ({ page }) => {
   host.put('a/routing_host.rs', lines('a/routing_host.rs', 5));
   host.put('b/routing_host.rs', lines('b/routing_host.rs', 5));
   host.put('docs/guide.md', '# 指南\n\n第三行说明。\n\n第五行。\n');
-  // gmi-ws holds the repository the session's reply names.
   host.put('../gmi-ws/.repo/ieops-datachain/kv-indexer/Cargo.toml', '[package]\nname = "kv-indexer"\nversion = "0.1.0"\n');
   host.put('../gmi-ws/tools/shared.toml', 'gmi\n');
   host.put('../alpha/tools/shared.toml', 'alpha\n');
@@ -98,7 +93,6 @@ test('a path with a line opens in the files panel at that line; a Markdown file 
 
 test('a path not where it says opens its one match, offers several, and says a miss or an outside path', async ({ page }) => {
   await openReply(page);
-  // Not in the session directory: the host's search finds lib/kv_router/indexer/traits.rs.
   await fileLink(page, 'indexer/traits.rs').click();
   await expect(tab(page, 'traits.rs')).toHaveAttribute('aria-selected', 'true');
   await expect(fileView(page).locator('.file-view-path')).toHaveText('lib/kv_router/indexer/traits.rs');
@@ -128,10 +122,6 @@ test('a path not where it says opens its one match, offers several, and says a m
   await expect(explorer(page).getByRole('tab')).toHaveCount(tabsBefore);
 });
 
-/**
- * A session of osp-wx names a file of the workspace gmi-ws (its .repo), relatively and by its absolute path; another
- * path lies in two other workspaces.
- */
 const ownerReply = () => [
   '依赖在 `ieops-datachain/kv-indexer/Cargo.toml`，绝对路径是 `' + join(host.root, 'gmi-ws/.repo/ieops-datachain/kv-indexer/Cargo.toml') + ':2`。',
   '',
@@ -149,7 +139,6 @@ test('the owner\'s case: a path of another registered workspace opens there, mar
   await expect(fileView(page)).toContainText('name = "kv-indexer"');
   await expect(page.locator('.session-notices')).toBeEmpty();
   await shoot(page, 'filelink2-1280-other-workspace');
-  // A file outside the session's workspace is written as its absolute path.
   await fileView(page).getByRole('button', { name: '插入草稿', exact: true }).click();
   await expect(page.locator('.session-composer textarea')).toHaveValue(`@${absolute} `);
   await originNote(page).getByRole('button', { name: '回到会话目录', exact: true }).click();
@@ -189,7 +178,6 @@ test('a web link to a repository file still opens the page; the icon after it op
   await expect(currentLine(page)).toHaveText('7');
 });
 
-/** One page of the workspace's www/, named relatively, by its absolute path and by its /files/ address. */
 const wwwReply = [
   '报告在 `www/report/index.html`，也就是 `/fixture/work/www/report/index.html`；网页地址 /files/work/report/ 。',
   '',
@@ -219,7 +207,6 @@ test.describe('on a host with a preview origin', () => {
   let previewServer: Server;
   let preview: string;
   test.beforeAll(async () => {
-    // Stands for the station's preview origin: the 网页 tab's frame page and the workspaces' www/.
     const www = createWww({ workspaces: () => places().filter(place => place.name !== 'alpha') });
     previewServer = createServer((req, res) => {
       const url = new URL(req.url ?? '/', preview);
@@ -278,14 +265,12 @@ test.describe('on a host with a preview origin', () => {
 test.describe('phone app 390', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-  // The files panel opens over the conversation; the app's back closes it.
   test('in the phone apps a reply\'s path opens the files panel at its line, and back returns to the reply', async ({ page }) => {
     await fakeAndroidApp(page);
     await openReply(page, { phone: true });
     await expect(page.locator('html')).toHaveAttribute('data-shell', 'android');
     await fileLink(page, 'scheduling/selector/reference.rs 第 3 行').tap();
     await expect(explorer(page)).toBeVisible();
-    // Opened by a path, the file's back leads to the reply, not to the tree.
     await expect(explorer(page).getByRole('heading', { name: 'reference.rs', level: 2, exact: true })).toBeVisible();
     await expect(currentLine(page)).toHaveText('3');
     expect((await explorer(page).boundingBox())!.width).toBe(390);

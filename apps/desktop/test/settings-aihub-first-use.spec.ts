@@ -4,11 +4,7 @@ import type { Page, TestInfo } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 import { aihubRows, goToSettings, settingsPage, settingsTab } from './settings-nav.ts';
 
-// The built-in AIHub makes no project by itself: a host whose hub runs with its identity makes the first one on its 项目
-// tab. A host whose default Cell is pf's placeholder has nothing to put in one.
-
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-/** The page's name in 设置 (settings-nav.ts). */
 const tab = (name: 'AIHub' | '项目' | '工作空间') => name === 'AIHub' ? '连接' : name;
 const workspaceDetail = (page: Page) => settingsPage(page);
 const showBindings = (page: Page) => workspaceDetail(page).getByRole('tab', { name: '项目', exact: true }).click();
@@ -18,7 +14,6 @@ const builtinSettingsCell = { id: 'default', name: 'default', state: 'serving', 
   limit: 0, effectiveLimit: 8, workspaces: [] };
 const owner = [{ id: 'usr_owner', name: '张三', type: 'human', admin: true }];
 
-/** A host whose built-in AIHub just started for the first time: no project, `list` its workspaces (none bound). */
 function firstUse({ list = [{ path: '/fixture/work', name: 'work', bindings: [] as unknown[] }], projects = [] as unknown[],
   extra = {} as Record<string, unknown> } = {}) {
   return {
@@ -33,7 +28,6 @@ function firstUse({ list = [{ path: '/fixture/work', name: 'work', bindings: [] 
 
 async function open(page: Page, options: Record<string, unknown>, which: 'AIHub' | '项目' | '工作空间' = 'AIHub', reset = true) {
   if (reset) expect((await page.request.post('/__fixture/reset', { data: options })).ok()).toBe(true);
-  // Each open signs in afresh (a second open in one test starts signed out).
   await page.context().clearCookies();
   await signIn(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();

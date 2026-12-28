@@ -17,16 +17,13 @@ const index = {
     { path: '/workspace/old', name: 'old', bindings: [], disabled: true as const }],
   unregistered: [{ path: '/workspace/legacy', profile: 'team', projects: ['docs'] }],
   cells: [{ profile: 'default', state: 'serving', configHash: 'a'.repeat(64) }, { profile: 'team', state: 'invalid', configHash: null },
-    // An unreadable connection cannot supply a version for a binding write.
     { profile: 'locked', state: 'serving', configHash: null, unreadable: true as const }],
 };
 
 test('the workspace index is taken as the host sent it, however long a project name', () => {
   assert.deepEqual(workspaceIndex(index), index);
   assert.deepEqual(workspaceIndex({ ...index, unavailable: 'pf 不可读' }).unavailable, 'pf 不可读');
-  // null: the workstation does not know it.
   assert.equal(workspaceIndex({ ...index, hostRoot: null }).hostRoot, null);
-  // The AIHub's project names have no length the page knows.
   const long = { ...index, workspaces: [{ ...index.workspaces[0], bindings: [{ profile: 'default', projects: ['p'.repeat(65)] }] }] };
   assert.deepEqual(workspaceIndex(long), long);
 });
@@ -45,11 +42,9 @@ test('candidates and bindings read their success and refusal shapes', () => {
   assert.deepEqual(projectCandidates({ candidates: null, reason: 'unavailable' }), { candidates: null, reason: 'unavailable' });
   assert.deepEqual(bindingResult(422, { error: '项目不存在', projects: [{ name: 'polyforge', ok: true }, { name: 'nope', ok: false }] }),
     { kind: 'invalid', error: '项目不存在', projects: [{ name: 'polyforge', ok: true }, { name: 'nope', ok: false }] });
-  // Only pf's refusal carries source: 'pf'; the workstation's own 409 has none.
   assert.deepEqual(bindingResult(409, { error: 'config changed', code: 'CORE-409', source: 'pf' }),
     { kind: 'conflict', error: 'config changed', code: 'CORE-409', source: 'pf' });
   assert.deepEqual(bindingResult(409, { error: '另一个工作空间操作正在进行。' }), { kind: 'conflict', error: '另一个工作空间操作正在进行。' });
-  // A project the Cell maps elsewhere names where, for the move to another workspace.
   const conflicts = [{ profile: 'default', project: 'polyforge', path: '/workspace/polyforge', name: 'polyforge' },
     { profile: 'default', project: 'docs', path: '/workspace/legacy', name: null }];
   assert.deepEqual(bindingResult(409, { error: '项目 polyforge 已绑定到工作空间 polyforge（AIHub default）。', conflicts }),
@@ -83,7 +78,6 @@ test('the transport maps workspace refusals to results', async () => {
   assert.deepEqual(refused, { ok: true, value: { kind: 'invalid', error: '项目不存在', projects: [{ name: 'nope', ok: false }] } });
   assert.deepEqual(requests.at(-1), { method: 'PUT', url: 'https://station.test/api/workspaces/binding',
     body: { path: '/workspace/polyforge', profile: 'default', projects: ['nope'], expectHash: 'h' } });
-  // A move to another workspace sends the directories to release.
   replies.push([200, { workspace: index.workspaces[0], init: null, configHash: 'c'.repeat(64) }]);
   assert.equal((await workstation.call('bindWorkspace', { key, path: '/workspace/polyforge', profile: 'default', projects: ['docs'], expectHash: 'h',
     release: ['/workspace/legacy'] })).ok, true);
@@ -94,7 +88,6 @@ test('the transport maps workspace refusals to results', async () => {
 });
 
 test('a failure between the page and the host service is told from the host\'s own answer, and marked so a read may go again', async () => {
-  // [status, body, content type], or a thrown fetch (the connection refused or reset).
   const replies: ([number, string, string] | 'drop')[] = [];
   const fetch = async () => {
     const reply = replies.shift() ?? [200, '{}', 'application/json'];
@@ -108,8 +101,6 @@ test('a failure between the page and the host service is told from the host\'s o
   assert.ok(connected.ok);
   const { key } = connected.value as Connection;
   const gateway = (status: number) => `主机服务暂时连不上（HTTP ${status}，网络波动或主机正在重启），请稍后重试。`;
-  // A proxy in front of the host (Caddy, tailscale serve) answers 502/503/504 without the host's JSON while the host restarts
-  // or the link drops: not the host's verdict, never the registry's 503 text.
   replies.push([502, '', 'text/plain'], [503, '', ''], [504, 'Gateway Timeout', 'text/html']);
   for (const status of [502, 503, 504]) {
     assert.deepEqual(await workstation.call('workspaces', { key }), { ok: false, error: gateway(status), unavailable: true });
@@ -117,12 +108,10 @@ test('a failure between the page and the host service is told from the host\'s o
   replies.push('drop');
   assert.deepEqual(await workstation.call('workspaces', { key }),
     { ok: false, error: '主机无响应，请检查地址、证书和代理；若已发送命令，先查看会话状态。', unavailable: true });
-  // The host's own 502/503 carries its reason as JSON: that is its answer, shown as it says.
   replies.push([503, JSON.stringify({ error: '工作空间登记表损坏，已暂停读写。' }), 'application/json'],
     [502, JSON.stringify({ error: '返回结果无法识别。' }), 'application/json']);
   assert.deepEqual(await workstation.call('workspaces', { key }), { ok: false, error: '工作空间登记表损坏，已暂停读写。' });
   assert.deepEqual(await workstation.call('workspaces', { key }), { ok: false, error: '返回结果无法识别。' });
-  // The page's transport throws HostUnavailable for such a reply.
   replies.push([502, '', 'text/plain']);
   assert.deepEqual(await workstation.call('list', { key }), { ok: false, error: gateway(502), unavailable: true });
   const transport = workstationTransport(origin => new PageTransport(origin, true, fetch as typeof globalThis.fetch));

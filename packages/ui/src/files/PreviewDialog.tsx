@@ -1,7 +1,3 @@
-// 「端口」: the ports a dev server listens on inside the host (packages/files/src/preview.ts), a popover on a desktop and a
-// dialog on a phone. A row opens the port in a 网页 tab (WebTab.tsx); on a phone, or when the host names no preview
-// origin, in a page of its own. The ports the system handed out are folded into 「其他 N 个」, and the count leaves them
-// out.
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { hostJson } from '@polyforge/ui/kit/browser';
@@ -13,11 +9,9 @@ import './preview-dialog.css';
 type Read = { ports?: PreviewPort[]; origin?: string | null; error?: string; loading: boolean };
 const openMs = 5_000;
 const idleMs = 30_000;
-/** From here on the system hands out ports by itself: what tests and tools listen on for a moment. */
 const systemPorts = 32_768;
 const chosenCount = (ports?: PreviewPort[]) => ports?.filter(row => row.port < systemPorts).length;
 
-/** Read at once, then every `everyMs` while the page is shown (none: once). */
 function usePorts(everyMs?: number, off = false) {
   const [read, setRead] = useState<Read>({ loading: true });
   const current = useRef<AbortController>(undefined);
@@ -46,7 +40,6 @@ function usePorts(everyMs?: number, off = false) {
   return { ...read, load };
 }
 
-/** Hears the host's preview origin when a read names it: a failed read, or this 端口 going away as a phone is turned, leaves open 网页 tabs their page. */
 type OnOrigin = (origin: string | null) => void;
 function useReportedOrigin(origin: string | null | undefined, onOrigin?: OnOrigin) {
   useEffect(() => {
@@ -64,10 +57,6 @@ export function ownerLabel(owner: PortOwner | null, sessionTitle: (id: string) =
 const hint = <>开发服务器要以 <code>/preview/端口/</code> 为 base 启动（例如 <code>vite --base /preview/5173/</code>），页面才能正常加载。只列 1024 以上、
   与主机服务同一用户的端口。</>;
 
-/**
- * `onOpen` opens a row in a 网页 tab; without it a row is a link. `origin`: the host's preview origin (none: this
- * page's).
- */
 function PortRows({ read, sessionTitle, onOpen, origin }: {
   read: Read; sessionTitle: (id: string) => string | undefined; onOpen?: (port: number) => void; origin?: string | null;
 }) {
@@ -130,9 +119,6 @@ export function PortsButton({ disabled, onClick, onOrigin, icon }: { disabled: b
     {icon}<Count count={count} /></button>;
 }
 
-/**
- * Without `onOpen` (a host that names no preview origin) a row opens a page of its own (the Mac app's preview window).
- */
 export function PortsPopover({ disabled, sessionTitle, onOpen, onOrigin, icon }: {
   disabled: boolean; sessionTitle: (id: string) => string | undefined; onOpen?: (port: number) => void;
   onOrigin?: OnOrigin; icon: ReactNode;
@@ -156,7 +142,6 @@ export function PortsPopover({ disabled, sessionTitle, onOpen, onOrigin, icon }:
   }
   useLayoutEffect(() => { if (open) place(); });
 
-  // The window losing focus counts as well: an iframe took it.
   useEffect(() => {
     if (!open) return;
     const element = popup.current;

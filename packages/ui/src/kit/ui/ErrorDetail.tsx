@@ -5,19 +5,12 @@ import { errorCodeIn, FeedbackContext } from '../feedback/context.ts';
 import '../desktop-surfaces.css';
 
 export type ErrorDetailProps = {
-  /** One sentence: what happened and what to do. */
   children: ReactNode;
-  /** The workstation's or pf's own wording; omitted or equal to the sentence shows no fold. */
   detail?: string;
-  /** `alert` for a failure (default), `status` for a polite note, `note` for a reason beside a sentence that already announced it. */
   role?: 'alert' | 'status' | 'note';
   className?: string;
 };
 
-/**
- * 「复制」 copies the sentence and the reason: what the owner sends when asking why. 「反馈这个问题」 shows where the page mounts
- * the feedback dialog.
- */
 export function ErrorDetail({ children, detail, role = 'alert', className }: ErrorDetailProps) {
   const extra = detail?.trim();
   const [copied, setCopied] = useState<{ text: string; done: boolean }>();

@@ -2,10 +2,8 @@ import type { ReactNode } from 'react';
 import '../desktop-surfaces.css';
 
 export type EmptyStateProps = {
-  /** A 16px glyph. */
   icon?: ReactNode;
   title?: ReactNode;
-  /** `alert` marks a failure (red), otherwise it is a polite status. */
   children: ReactNode;
   tone?: 'status' | 'alert';
   actions?: ReactNode;

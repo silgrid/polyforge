@@ -6,7 +6,6 @@ import { backgroundAfterSwitch, backgroundLanes, emit as emitTo, runningSubagent
 import { runningButton, runningList } from './running-popover.ts';
 import { turnOnCall } from './turn-on-call.ts';
 
-// Only a finished turn folds its process; the turn in progress stays flat. Turns sit 25 px apart.
 type Row = [string, Record<string, unknown>];
 const key = (n: number) => `00000000-0000-4000-8000-${String(200 + n).padStart(12, '0')}`;
 const at = (second: number) => Date.UTC(2026, 11, 1, 2, 0, second);
@@ -18,7 +17,6 @@ const thread = (page: Page) => page.getByRole('region', { name: '会话历史' }
 const message = (page: Page, text: string) => thread(page).getByRole('article').filter({ hasText: text });
 const fold = (page: Page) => thread(page).locator('.session-process-toggle');
 
-/** `rows()` is read on every request. */
 async function routeHistory(page: Page, rows: () => Row[]) {
   await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
     messages: rows().map(([, row]) => row), entryIds: rows().map(([id]) => id), oldestEntryId: rows()[0]?.[0], hasMore: false,
@@ -31,14 +29,11 @@ async function openPi(page: Page) {
 }
 
 const emit = (request: APIRequestContext, event: object) => request.post('/__fixture/emit', { data: { id: 'seed-pi', event } });
-/** The live message names the row the routed history holds it under, as the host's do. */
 const said = (request: APIRequestContext, text: string, entryId: string) =>
   emit(request, { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }], entryId } });
-/** The rows the next prompts' echoes take in the routed history. */
 const promptRows = async (request: APIRequestContext, rows: string[]) =>
   expect((await request.post('/__fixture/prompt-rows', { data: { id: 'seed-pi', rows } })).ok()).toBe(true);
 const box = async (locator: Locator) => (await locator.boundingBox())!;
-/** The state word above the composer and the 后台 buttons beside it, read together. */
 const meta = async (page: Page) => ({
   state: await page.locator('.session-meta .session-state').textContent(),
   background: await page.locator('.session-meta .session-background').allTextContents(),
@@ -100,7 +95,6 @@ test('a fold opened by hand stays open across a tab switch', async ({ page }) =>
 test('the turn in progress stays flat and folds once its answer is read back; a new prompt leaves the earlier fold alone', async ({ page, request }) => {
   let rows: Row[] = finished;
   await routeHistory(page, () => rows);
-  // The prompt is held until released, as a runtime that starts cold holds it.
   const { promise: held, resolve: release } = Promise.withResolvers<void>();
   await page.route(/\/api\/agent\/seed-pi$/, async route => {
     if (route.request().postDataJSON()?.type === 'prompt') await held;
@@ -158,7 +152,6 @@ test('a stopped turn keeps its process open', async ({ page, request }) => {
     ['a2', reply('已读到一半')]];
   await page.getByRole('button', { name: '停止', exact: true }).click();
   await expect(page.locator('.session-state [role=status]')).toHaveText('已暂停');
-  // Read back: the stored tool call is in place and the turn's messages are not repeated.
   await expect(thread(page).locator('details.session-tool')).toHaveCount(1);
   await expect(message(page, '已读到一半')).toHaveCount(1);
   await expect(fold(page)).toHaveAttribute('aria-expanded', 'true');
@@ -172,7 +165,6 @@ test('a timer waits in the 后台 list with its next time', async ({ page, reque
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Claude 历史/ }).click();
   await expect(page.locator('.session-meta .session-state')).toHaveText('运行中');
   await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain('seed-claude');
-  // Far enough ahead to be another day: the date shows.
   const next = new Date(Date.now() + 3 * 86_400_000);
   const at = await page.evaluate(ms => {
     const date = new Date(ms), two = (n: number) => String(n).padStart(2, '0');
@@ -215,7 +207,6 @@ test('the 后台 button lists the running sub-agents with their time and opens t
     expect((await emit(request, { type: 'tool_execution_start', ...identity(n), args: { description: `核对第 ${n} 部分`, run_in_background: true } })).ok()).toBe(true);
     expect((await emit(request, { type: 'subagent_update', ...identity(n), agent: running })).ok()).toBe(true);
   }
-  // The 后台 button's neutral pill keeps its own colours, also hovered, and the list takes no room above the composer.
   await expect.poll(() => meta(page)).toEqual({ state: '运行中', background: ['后台 2'] });
   await expect(toggle).toHaveAccessibleName('后台：2 个子 Agent 或任务在运行');
   const look = () => toggle.evaluate(node => [getComputedStyle(node).backgroundColor, getComputedStyle(node).color]);
@@ -288,7 +279,6 @@ test('a running turn says it is writing a reply, at work, or which call it waits
   await page.getByLabel('消息', { exact: true }).fill('想一想');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   const working = page.locator('.session-working');
-  // The fixture streams a reply at once: the line says it writes one.
   await expect(page.locator('[data-streaming]')).toContainText('流式');
   await expect(working).toHaveText('正在回复');
   expect((await emit(request, { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: '流式' }] } })).ok()).toBe(true);

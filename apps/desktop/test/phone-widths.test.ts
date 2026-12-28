@@ -6,15 +6,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-// The list is Playwright's actual project selection, not an approximation of testMatch or test titles.
 test('state-only mobile tests run at 390; viewport-dependent ones at both ends, 360 and 412', { timeout: 60_000 }, t => {
   const root = join(import.meta.dirname, '..');
-  // Into a file, not a pipe: Playwright ends with process.exit, which drops what a slow pipe reader has not taken yet, while
-  // Node writes a file synchronously.
+  // Into a file, not a pipe: Playwright ends with process.exit, which drops what a slow reader has not taken.
   const dir = mkdtempSync(join(tmpdir(), 'phone-widths-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  // Playwright's compiled-file cache is shared by every run of a checkout and written in place: a run that reads a file
-  // another has just emptied loads a spec without tests and says nothing. The list compiles into a cache of its own.
+  // A cache of its own: Playwright's shared one is written in place, and a run beside another may load an emptied spec.
   const out = openSync(join(dir, 'list.txt'), 'w');
   try {
     execFileSync(process.execPath, [join(root, '..', '..', 'node_modules', 'playwright', 'cli.js'), 'test', '--list'],
@@ -67,8 +64,6 @@ test('state-only mobile tests run at 390; viewport-dependent ones at both ends, 
     assert.deepEqual([...selected].sort(), oneWidth ? ['phone-390'] : ['phone-360', 'phone-412'], key);
   }
   for (const file of once) assert.ok([...projects.keys()].some(key => key.startsWith(`${file} › `)), `${file} must exist`);
-  // These geometry and touch assertions must survive a 390-only marker added by accident: each pair names a test by its
-  // source file and the start of its title, not by its width tag or the config's file list.
   const geometry: [string, string][] = [
     ['mobile-first-screen', '工单: the list'],
     ['mobile-first-screen', '工作流: the list'],
@@ -107,7 +102,6 @@ test('state-only mobile tests run at 390; viewport-dependent ones at both ends, 
     assert.equal(matches.length, 1, `${file}: ${title} must name one listed test`);
     assert.deepEqual([...matches[0][1]].sort(), ['phone-360', 'phone-412'], `${file}: ${title}`);
   }
-  // Width coverage alone is not enough: the quiet row must still assert zero height in the two-width case.
   const actions = readFileSync(join(root, 'test', 'mobile-actions-chips.spec.ts'), 'utf8');
   const touchCase = /test\('browser: the hidden action\\'s position[^]*?(?=\ntest\()/.exec(actions)?.[0];
   assert.ok(touchCase, 'the two-width hidden-action case must exist');

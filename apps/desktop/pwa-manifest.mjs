@@ -1,12 +1,8 @@
-// The installable web app's manifest and icons, as content-hashed files under assets/: the Bundle ships only
-// web/index.html and web/assets/ (station/bundle/package.mjs). The host generates the service worker itself
-// (station/src/app-worker.ts).
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-// Icons are read from <root>/pwa/, written by apps/brand/generate.mjs. No import.meta here: a spec may load this file as
-// CommonJS. [file, size, purpose]; the apple icons are opaque full-bleed squares, as iOS rounds them; size 0 is any size.
+// No import.meta here: a spec may load this file as CommonJS. iOS rounds the apple icons itself: opaque squares.
 const files = [
   ['icon-192.png', 192, 'any'], ['icon-512.png', 512, 'any'], ['icon-maskable-512.png', 512, 'maskable'],
   ['apple-touch-icon-152.png', 152, 'apple'], ['apple-touch-icon-167.png', 167, 'apple'], ['apple-touch-icon-180.png', 180, 'apple'],
@@ -15,7 +11,6 @@ const files = [
 /** Hashed because static.ts caches assets/ for good. */
 const hashed = (file, source) => file.replace(/(\.[a-z]+)$/, `-${createHash('sha256').update(source).digest('hex').slice(0, 10)}$1`);
 
-/** @returns {import('vite').Plugin} */
 export function pwaManifest() {
   let assets = [];
   let base = '/';
@@ -30,7 +25,6 @@ export function pwaManifest() {
         const source = readFileSync(join(config.root, 'pwa', file));
         return { name: hashed(file, source), source, size, purpose };
       });
-      // A relative base (the Playwright fixture's ./) resolves against <base>assets/manifest-<hash>.json: ../ is the page.
       const page = base.startsWith('/') ? base : '../';
       manifest = `${JSON.stringify({
         name: 'Polyforge', short_name: 'Polyforge', description: 'Polyforge 主机', lang: 'zh-CN', dir: 'ltr',

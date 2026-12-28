@@ -5,7 +5,6 @@ import type { HostOpTransport } from './hostop-transport.ts';
 import { NativeClientError } from './native-remote.ts';
 import type { NativeHostErrorCode } from '../shared/native-remote.ts';
 
-// The digest is from a channel envelope the main process verified.
 export type HostOpArtifact = {
   version: string; sha256: string;
   source: { type: 'channel'; url: string };
@@ -17,8 +16,7 @@ export type PrepareOptions = {
   onStage?: (step: PrepareStage, state: 'running' | 'done' | 'fail', code?: NativeHostErrorCode) => void;
 };
 
-// Each line first checks whether its result is already there, so a rerun after any interruption is safe. The status
-// file's writes are atomic so a poll never sees half a line. The archive in .dl/ is deleted once an update commits.
+// Each line first checks whether its result is there, so a rerun after any interruption is safe.
 const prepare = `set -eu
 umask 077
 root=$1 version=$2 digest=$3 location=$4 lock=$5
@@ -50,8 +48,6 @@ fs.writeFileSync(file, JSON.stringify(meta) + "\\n");' "$version.partial/.releas
 }
 write_status ok done 0`;
 
-// Starts the preparation detached and exits once its pid is recorded: an SSH drop during the download cannot end it.
-// A live preparation holds a file lock and a finished status is kept, so a reconnected client joins or reads it.
 const launch = `set -eu
 umask 077
 root=$1 version=$2 digest=$3 location=$4 script=$5
@@ -100,8 +96,6 @@ function failureForCode(code: string): NativeClientError {
 
 const stages: readonly PrepareStage[] = ['download', 'verify', 'unpack'];
 
-/** Unpacks into <releases>/<version> and returns that path. The work runs detached on the server and is polled, so a
- * dropped SSH connection does not cancel it. */
 export async function prepareHostOpRelease(transport: HostOpTransport, releasesDir: string, artifact: HostOpArtifact,
   options: PrepareOptions = {}): Promise<string> {
   const root = hostOpPath(releasesDir, 'releases directory');
@@ -160,7 +154,7 @@ export async function prepareHostOpRelease(transport: HostOpTransport, releasesD
   const metadata = await transport.exec(['cat', '--', posix.join(root, artifact.version, '.release.json')], null);
   if (metadata.code !== 0) throw new NativeClientError('could not read native host release metadata', undefined, 'layout');
   let meta;
-  try { meta = JSON.parse(metadata.stdout); } catch { /* rejected below */ }
+  try { meta = JSON.parse(metadata.stdout); } catch {}
   if (meta?.version !== artifact.version || !isHostOpSource(meta.source) || meta.source.type !== source.type || meta.source.sha256 !== artifact.sha256) {
     throw new NativeClientError('native release already exists with a different source', undefined, 'layout');
   }

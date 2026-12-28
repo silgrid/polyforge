@@ -31,7 +31,6 @@ function MachinesList({ profile }: { profile: string }) {
   </>}</>;
 }
 
-/** Read once opened. */
 export function HubManagement({ profile }: { profile: string }) {
   const [open, setOpen] = useState(false);
   return <Advanced title="主主机" open={open} onOpenChange={setOpen}>{open && <MachinesList key={profile} profile={profile} />}</Advanced>;

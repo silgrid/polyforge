@@ -1,6 +1,4 @@
 // carries: packages/ui/src/session/quoted-message.ts, packages/ui/src/session/QuotedCard.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/composer-state.ts, packages/ui/src/session/pending-send.ts, packages/ui/src/session/SendQueueList.tsx, packages/ui/src/session/TurnRail.tsx, packages/ui/src/session/session-view.css, packages/ui/src/messaging/agent-round.ts, packages/ui/src/messaging/taken-rounds.ts, packages/ui/src/messaging/AgentRounds.tsx, apps/desktop/src/renderer/session-chooser.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/App.tsx
-// A letter handed to a session, and a chat's messages a session drafts a reply to, show as a card: over the message box, then
-// in the conversation. What the session is sent is the text it always was.
 import { expect as quick, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import type { AgentParty, AgentRoundLetter } from '@polyforge/contract';
@@ -11,7 +9,6 @@ const zhang: AgentParty = { mine: false, person: '张三', agent: 'session', nam
 const butler: AgentParty = { mine: true, agent: 'butler', wi: 'wi_640', workItem: 'polyforge#640' };
 const at = new Date().toISOString();
 const letter = (id: string, from: AgentParty, text: string): AgentRoundLetter => ({ id, from, text, at });
-/** 张三's two letters in one matter, and one of the owner's own ticket butler. */
 const rounds = [
   { id: 'conv_key', profile: 'public', from: zhang, letters: [letter('conv_key-1', zhang, '联调脚本报 401'), letter('conv_key-2', zhang, '两处要改：\n\n- 换测试密钥\n- 重跑 `login.sh`')] },
   { id: 'msg-field', from: butler, letters: [letter('msg-field-1', butler, '要不要保留旧字段')] },
@@ -56,7 +53,6 @@ const state = (page: Page, title: string) => row(page, title).locator('.agent-ro
 const turns = (view: Locator) => view.getByRole('navigation', { name: '会话轮次' }).getByRole('button');
 const leaks = /^> |\bpf\b|信号|起草号/m;
 
-/** What went to the sessions as messages, in order. */
 function watchSends(page: Page) {
   const sent: string[] = [];
   page.on('request', request => {
@@ -79,7 +75,6 @@ async function openLetters(page: Page) {
   await letters(page);
   await expect(row(page, '联调脚本报 401')).toBeVisible();
 }
-/** `to`: the session of this host, else a new one. */
 async function hand(page: Page, title: string, to: string, wish = '') {
   await row(page, title).click();
   await panel(page).getByRole('button', { name: /^(选会话处理|换一个会话)$/ }).click();
@@ -216,7 +211,6 @@ test('a letter with a file and a memory is sent as before', async ({ page, reque
 
 test('a letter in the history is a card after a reload, and nowhere shows how it was sent', async ({ page, request, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  // Sent before there were cards, its trailing blank line dropped.
   await said(request, fieldText.trimEnd());
   await open(page);
   await openLetters(page);
@@ -238,7 +232,6 @@ test('a letter in the history is a card after a reload, and nowhere shows how it
   await view.getByRole('button', { name: '总结', exact: true }).click();
   await expect(view.getByRole('region', { name: '会话总结' })).toContainText('最新请求可以换');
 
-  // While a turn runs, one without a word waits in the queue under its card's name.
   await box(view).fill('先跑一轮');
   await send(view);
   await expect(view.locator('.session-state')).toHaveText('运行中');

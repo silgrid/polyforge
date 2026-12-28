@@ -4,12 +4,9 @@ import { WriteRefused } from '@polyforge/contract';
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import { loginFetch, loginRenewal, renewalText } from '@polyforge/ui/kit/browser';
 
-// A 401 that says the host did nothing (a GET, or a write's with `accepted: false`) renews the login once and the same
-// request goes again once; anything else is the 401 it was.
 const lost = (write: boolean) => Response.json(write ? { error: '主机登录已失效，请重新登录。', accepted: false, ok: false, outcome: 'refused' }
   : { error: '主机登录已失效，请重新登录。', accepted: false }, { status: 401 });
 
-/** The login is gone until `relogin` runs; `served` lists the requests a route handled (not the 401s). */
 function expiringHost(answer: (path: string, init: RequestInit) => Response = () => Response.json({ ok: true })) {
   let signedIn = false;
   const served: string[] = [];
@@ -53,10 +50,8 @@ test('a write\'s 401 without accepted:false, the login request itself, and a sec
     sent.push(`${init.method ?? 'GET'} ${String(input)}`);
     return response();
   };
-  // Whether the host acted on it is not known: never repeated, and no renewal for it.
   const bare = await loginFetch(answering(() => Response.json({ error: 'nope' }, { status: 401 })), () => relogin)('/api/host/update', { method: 'POST' });
   assert.deepEqual([bare.status, await bare.json(), renewals, sent], [401, { error: 'nope' }, 0, ['POST /api/host/update']]);
-  // A wrong key on /api/web-auth is the answer, not a lost login.
   sent.length = 0;
   const wrongKey = await loginFetch(answering(() => lost(true)), () => relogin)('/api/web-auth', { method: 'POST' });
   assert.deepEqual([wrongKey.status, renewals, sent], [401, 0, ['POST /api/web-auth']]);
@@ -84,7 +79,6 @@ test('the caller\'s abort ends the wait for the renewal; the time spent signing 
   controller.abort();
   await assert.rejects(read, { name: 'AbortError' });
   assert.deepEqual(host.sent, ['GET /api/workspaces']);
-  // Each attempt has its own timeout: a sign-in longer than it still lets the request go again.
   const slow = loginFetch(host.send, () => async () => { await new Promise(resolve => setTimeout(resolve, 60)); await host.relogin(); });
   const response = await slow('/api/host/update', { timeoutMs: 20 });
   assert.equal(response.status, 200);
@@ -107,7 +101,6 @@ test('a session dialog answer whose login cannot be renewed is refused with the 
 
 test('when the page shows its own sign-in, the prompt and the notice give way and lost logins fail at once until it signs in', async () => {
   const renewal = loginRenewal({ app: () => undefined, now: () => 0, signIn: async () => undefined });
-  // After 「稍后」 the connection expires too: the page's login page is the one way back.
   const first = renewal.renew();
   renewal.cancel();
   await assert.rejects(first, { message: renewalText.declined });
@@ -116,7 +109,6 @@ test('when the page shows its own sign-in, the prompt and the notice give way an
   assert.deepEqual(renewal.snapshot(), { declined: false });
   await assert.rejects(renewal.renew(), { message: renewalText.declined });
   assert.deepEqual(renewal.snapshot(), { declined: false });
-  // An open prompt gives way too, failing whatever waited for it.
   renewal.reset();
   const waiting = renewal.renew();
   assert.deepEqual(renewal.snapshot().prompt, { busy: false });

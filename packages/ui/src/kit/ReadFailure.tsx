@@ -5,11 +5,6 @@ import { copyText } from './clipboard.ts';
 import { Button, ErrorDetail } from './ui/index.ts';
 import './read-failure.css';
 
-/**
- * 「复制详情」 copies what the owner sends when asking why: the host's one line and the detail (each failed pf call, its exit
- * and the end of its output, credentials masked). `alert`: the reason is announced as it appears (a failed install, not
- * a list's read).
- */
 export function FailureReason({ failure, className, alert }: { failure?: ListFailure; className?: string; alert?: boolean }) {
   const [copied, setCopied] = useState<{ text: string; done: boolean }>();
   if (!failure) return null;
@@ -24,10 +19,6 @@ export function FailureReason({ failure, className, alert }: { failure?: ListFai
   </div>;
 }
 
-/**
- * In place of a list's rows; without `kind` there is nothing to list. `className` lays it out in its page and colours a
- * failure.
- */
 export type ListNoteProps = {
   className: string; kind?: 'loading' | 'error'; detail?: string; failure?: ListFailure; retry?: () => void; children: ReactNode;
 };

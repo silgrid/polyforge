@@ -2,19 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { answerTicket, type ButlerPending } from './butler-client.ts';
 import type { RunSnapshot } from './RunView.tsx';
 
-/** `seq`: the run's last record when it was answered, or as first read after. */
 type Answered = { item: ButlerPending; label: string; seq?: number };
 export type Answers = ReturnType<typeof useAnswers>;
 
-/** One answer at a time, from a question's buttons or the composer. */
 export function useAnswers({ wi, asks = [], snapshot, onAnswered }: {
   wi: string; asks?: readonly ButlerPending[]; snapshot?: RunSnapshot; onAnswered?: () => void;
 }) {
-  // What was answered here: it is not asked again, whether or not the host's next read still lists it.
   const [answered, setAnswered] = useState<readonly Answered[]>([]);
-  // The question 「我来说」 was pressed on: what is typed answers it for as long as it is open.
   const [chosen, choose] = useState<string>();
-  // The run as it stood when it was last answered: until it is read again it only looks stopped.
   const seq = snapshot?.ledger.at(-1)?.seq;
   const [answeredAt, setAnsweredAt] = useState<number>();
   useEffect(() => {
@@ -32,11 +27,9 @@ export function useAnswers({ wi, asks = [], snapshot, onAnswered }: {
       onAnswered?.();
     }
   }
-  // An answer stays in view until the butler decided what comes next; the run going on alone writes a record at once.
   const shown = answered.filter(row => row.seq === undefined
     || !snapshot?.ledger.some(entry => entry.seq > row.seq! && entry.change.kind === 'decision'));
   const open = asks.filter(item => !answered.some(row => row.item.id === item.id));
-  // While the ticket waits for its owner, the composer answers it: the chosen or newest question, else the stopped run itself.
   const question = open.find(item => item.id === chosen)
     ?? open.reduce<ButlerPending | undefined>((newest, item) => newest && newest.at >= item.at ? newest : item, undefined);
   const waiting = snapshot?.run.awaiting === 'owner';

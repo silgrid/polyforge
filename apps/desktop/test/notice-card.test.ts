@@ -3,8 +3,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseNotice } from '@polyforge/ui/session/model';
 
-// The words are the Claude adapter's wakeNotice, the Pi extensions' bgTaskNotificationText and notificationText.
-
 test('a Claude background command that completed: its id, command, state and time', () => {
   assert.deepEqual(parseNotice('Background task `bq4wuq12r` completed\ncommand: cd /work; npm test · duration 516.9s'),
     { kind: 'task', id: 'bq4wuq12r', status: 'completed', command: 'cd /work; npm test', durationMs: 516_900 });

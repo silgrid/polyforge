@@ -7,9 +7,6 @@ import { PageTransport } from '@polyforge/ui/kit/requests';
 import type { PageClient } from '@polyforge/ui/kit/requests';
 import { Workstation } from '@polyforge/ui/session/connection';
 
-// The bookkeeping records each attempt and the stream's frames without changing how either goes, and keeps no path beyond
-// its first /api/ segment.
-
 const streamId = '0f8c2a4e-1b3d-4c5e-8f6a-7b8c9d0e1f2a';
 const encoder = new TextEncoder();
 const counts = () => {
@@ -53,7 +50,6 @@ test("a page transport request is in flight until its answer's headers, then cou
   assert.deepEqual(delta(failedBefore), { done: 0, failed: 1, timedOut: 0, inFlight: failedBefore.inFlight });
   failing.close();
 
-  // fetchWithLogin's send: its own timeout counts as one; its caller's abort is not counted at all.
   const waiting = trackedFetch((async (_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
     init?.signal?.addEventListener('abort', () => reject(init.signal!.reason));
   })) as typeof fetch);
@@ -70,14 +66,13 @@ test("a page transport request is in flight until its answer's headers, then cou
   api.close();
 });
 
-/** `feed` sends a frame, `close` ends the body as the host would, `fail` fails the open. */
 function pageStream(open?: (signal: AbortSignal) => Promise<ReadableStream<Uint8Array>>) {
   let push!: ReadableStreamDefaultController<Uint8Array>;
   const body = new ReadableStream<Uint8Array>({ start(controller) { push = controller; } });
   const commands: unknown[] = [];
   const api = {
     openStream: open ?? (async (signal: AbortSignal) => {
-      signal.addEventListener('abort', () => { try { push.error(signal.reason); } catch { /* closed */ } });
+      signal.addEventListener('abort', () => { try { push.error(signal.reason); } catch {} });
       return body;
     }),
     streamCommand: async (_id: string, action: string, value: unknown) => { commands.push([action, value]); },
@@ -157,7 +152,6 @@ test('a stalled page keeps a stream whose heartbeat came while it stalled; a str
     stalled.feed({ type: 'stream', id: streamId });
     await tick();
     await tick();
-    // The heartbeat waits to be read while the page's due timers run first, as after a stall.
     stalled.feed({ type: 'heartbeat' });
     t.mock.timers.tick(idleTimeoutMs);
     await tick();
@@ -186,7 +180,6 @@ test("the login's streams: the newest stream's first frame counts them, until th
   first.feed({ type: 'stream', id: streamId, mine: 5 });
   await tick();
   assert.equal(loginStreams(), 5);
-  // A later stream of the page counts again; the old one ending changes nothing then.
   const second = pageStream();
   second.feed({ type: 'stream', id: streamId, mine: 2 });
   await tick();
@@ -197,7 +190,6 @@ test("the login's streams: the newest stream's first frame counts them, until th
   assert.equal(loginStreams(), 2);
   second.stream.end();
   assert.equal(loginStreams(), null);
-  // An older host sends no count.
   for (const mine of [undefined, 0, -1, 2.5, '5']) {
     const older = pageStream();
     older.feed({ type: 'stream', id: streamId, ...(mine !== undefined && { mine }) });

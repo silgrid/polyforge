@@ -16,7 +16,6 @@ test('a bare reference names the text\'s project, a qualified reference its own;
   assert.deepEqual(splitWorkRefs('(#100、#103)', 'p'), [
     { text: '(' }, { text: '#100', ref: 'p#100' }, { text: '、' }, { text: '#103', ref: 'p#103' }, { text: ')' },
   ]);
-  // A project ending in `.` or `-` is the sentence's: the bare reference after it.
   assert.deepEqual(splitWorkRefs('done.#7', 'p'), [{ text: 'done.' }, { text: '#7', ref: 'p#7' }]);
   assert.deepEqual(splitWorkRefs('sandbox_2.web-ui#12', 'p'), [{ text: 'sandbox_2.web-ui#12', ref: 'sandbox_2.web-ui#12' }]);
 });

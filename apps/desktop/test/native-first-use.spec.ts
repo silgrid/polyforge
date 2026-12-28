@@ -6,7 +6,6 @@ import { launcherHarness } from './vite-harness.ts';
 const launcher = launcherHarness();
 
 const version = '0.3.0-dev.20261211.1';
-/** A preflight with nothing in the way, and its one version. */
 const passed = { port: 8443, versions: [{ version, source: { type: 'channel', channel: 'dev' } }], checks: [
   { id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' },
   { id: 'tools', status: 'pass', message: '安装工具齐全。' },
@@ -14,22 +13,18 @@ const passed = { port: 8443, versions: [{ version, source: { type: 'channel', ch
   { id: 'ports', status: 'pass', message: '将使用 8443、8444（AIHub 8420）。' }] };
 const installStart = ['fixture-session', { action: 'start', start: { kind: 'install', version, address: 'fixture.example.invalid', port: 8443 } }];
 
-/** Calls what a test's fake put on the window. */
 const tell = (page: Page, name: string, ...args: unknown[]) => page.evaluate(([name, ...args]) =>
   (Reflect.get(window, name as string) as (...args: unknown[]) => void)(...args), [name, ...args]);
 const expectCall = (page: Page, call: unknown) => expect.poll(() => launcherCalls(page)).toContainEqual(call);
-/** The inputs of the SSH session's actions named `action`, in order. */
 const actions = async (page: Page, action: string) => (await launcherCalls(page) as [string, { action: string; [key: string]: unknown }][])
   .filter(call => Array.isArray(call) && call[1].action === action).map(call => call[1]);
 const closes = async (page: Page) => (await launcherCalls(page)).filter(call => call === 'fixture-session').length;
 
-/** The first 连接 answers with the unknown host key, which is verified and trusted. */
 async function trustConnection(dialog: Locator) {
   await dialog.getByRole('checkbox', { name: '我已核对，指纹一致' }).check();
   await dialog.getByRole('button', { name: '信任并连接' }).click();
 }
 
-/** The launcher's 添加远程主机, its login filled in and the host key trusted. */
 async function openWizard(page: Page, account?: string) {
   await page.goto(`${launcher.origin}/src/launcher/index.html`);
   await page.getByRole('button', { name: '添加远程主机' }).click({ timeout: 3000 });
@@ -43,7 +38,6 @@ async function openWizard(page: Page, account?: string) {
 
 test('the wizard walks 连接 → 指纹 → 检查 → 安装 → 完成, renames in place and opens the host', async ({ page }) => {
   await fakeLauncher(page, ({ emit }, { version, passed }) => {
-    // The host idles until the install starts; then two running polls and the commit.
     let started = false, polls = 0, startAttempts = 0;
     const cancel = Promise.withResolvers<void>(), allow = Promise.withResolvers<void>(), prepared = Promise.withResolvers<void>();
     Object.assign(window, { releaseCancelStart: cancel.resolve, releaseStart: allow.resolve, finishPrepare: prepared.resolve });
@@ -101,7 +95,6 @@ test('the wizard walks 连接 → 指纹 → 检查 → 安装 → 完成, renam
   await expect(dialog.getByText('0.3.0-dev.20261211.1')).toBeVisible();
   await expect(dialog.getByText('开发版')).toBeVisible();
   await dialog.getByRole('button', { name: '安装', exact: true }).click();
-  // The main process confirms first: before its first prepare event the check screen stays put.
   await expect(dialog.locator('.native-wizard-checks')).toBeVisible();
   await expect(dialog.locator('.native-wizard-prepare-steps')).toHaveCount(0);
   await tell(page, 'releaseCancelStart');
@@ -114,7 +107,6 @@ test('the wizard walks 连接 → 指纹 → 检查 → 安装 → 完成, renam
   await expect(dialog.locator('.native-wizard-prepare-steps')).toHaveCount(0);
   await expectCall(page, installStart);
   await tell(page, 'releaseStart');
-  // 安装 opens on the first prepare event, before preparation finishes: its four rows replace the check list.
   await expect(dialog.locator('.workstation-dialog-steps [aria-current="step"]')).toContainText('安装');
   await expect(dialog.locator('.native-wizard-prepare-steps')).toBeVisible();
   for (const label of ['复核预检', '下载主机包', '校验', '解包']) await expect(dialog.getByText(label, { exact: true })).toBeVisible();
@@ -124,7 +116,6 @@ test('the wizard walks 连接 → 指纹 → 检查 → 安装 → 完成, renam
   await expect(dialog.locator('.native-wizard-checks')).toHaveCount(0);
   await expect(dialog.getByText('安装工具齐全。')).toHaveCount(0);
   await tell(page, 'finishPrepare');
-  // Then hostop's own step list takes over, and the auto-poll commits into 完成.
   await expect(dialog.getByText('正在安装 0.3.0-dev.20261211.1')).toBeVisible();
   await expect(dialog.getByText('传输主机文件')).toBeVisible();
   await expect(dialog.getByRole('button', { name: '在后台继续' })).toBeEnabled();
@@ -134,7 +125,6 @@ test('the wizard walks 连接 → 指纹 → 检查 → 安装 → 完成, renam
   await expect(dialog.getByLabel('名称', { exact: true })).toHaveValue('fixture.example.invalid');
   await expect(dialog.getByRole('button', { name: '打开主机' })).toBeEnabled();
   await dialog.getByLabel('名称', { exact: true }).fill('Fixture Linux');
-  // 管理主机 hands the wizard's session over: the manage window owns it and closes it once.
   await dialog.getByRole('button', { name: '管理主机' }).click();
   const manage = page.getByRole('dialog', { name: '管理 Fixture Linux' });
   await expect(manage).toBeVisible();
@@ -151,7 +141,6 @@ test('the wizard walks 连接 → 指纹 → 检查 → 安装 → 完成, renam
 
 test('a failed check lists each fix, keeps 安装 gray with its reason, and grays incompatible versions', async ({ page }) => {
   await fakeLauncher(page, (_tools, passed) => {
-    // The first check fails; a recheck passes and brings the version cards.
     let checks = 0;
     return { nativeSetup: { action: (_id, input) => ({ ok: true, ...(input.action === 'check' && { check: checks++ === 0
       ? { checks: [
@@ -171,7 +160,6 @@ test('a failed check lists each fix, keeps 安装 gray with its reason, and gray
   await expect(dialog.locator('.workstation-dialog-steps li[data-error="true"] > span')).toHaveText('!');
   await expect(dialog.getByRole('button', { name: '安装', exact: true })).toBeDisabled();
   await expect(dialog.getByText('检查未通过，无法安装。')).toBeVisible();
-  // An incompatible candidate is grayed with its reason; the rest stay selectable.
   await dialog.getByRole('button', { name: '重新检查' }).click();
   await expect(dialog.getByRole('radio').nth(0)).toBeDisabled();
   await expect(dialog.getByText('低于本应用需要的最低主机版本 0.3.0-rc.5，暂不能安装')).toBeVisible();
@@ -189,7 +177,6 @@ test('a failed check lists each fix, keeps 安装 gray with its reason, and gray
 
 test('a failed install shows the engine line above the auto-opened log, and offers 重试', async ({ page }) => {
   await fakeLauncher(page, (_tools, { version, passed }) => {
-    // The host idles until the install starts; then one running poll, the failure, and the log for its card.
     let started = false, polls = 0;
     const op = { id: 'op_install', kind: 'install', to: version };
     return { nativeSetup: { action: (_id, input) => {
@@ -244,7 +231,6 @@ test('a busy host shows the other client\'s operation and ends it only on reques
   await expect(dialog.getByText('升级 0.3.0-rc.6')).toBeVisible();
   await expect(dialog.getByText('另一台电脑的桌面客户端')).toBeVisible();
   await expect(dialog.getByText('12-15 10:33 · 启动主机')).toBeVisible();
-  // A busy card stops the auto-poll, so the manual button is offered.
   await expect(dialog.getByRole('button', { name: '查询操作进度' })).toBeVisible();
   await dialog.getByRole('button', { name: '查看它的进度' }).click();
   await expect(dialog.locator('.workstation-dialog-install-steps')).toBeVisible();
@@ -255,13 +241,11 @@ test('a busy host shows the other client\'s operation and ends it only on reques
   await expect(dialog.getByText('主机已记录请求；处理结果以操作进度为准。')).toBeVisible();
 });
 
-/** What an install an older app left unfinished polls as. */
 const interrupted = { status: 'blocked', interrupted: true, events: [], busy: { kind: 'install', client: '旧版本的桌面客户端',
   startedAt: '12-15 10:33', step: 'select', phase: 'stuck', to: '0.3.0-dev.20261215.1', id: 'op_stale', attempt: 1, pid: 99, events: [] } };
 
 test('an interrupted operation checks the version neutrally before offering the old cleanup and the recheck', async ({ page }) => {
   await fakeLauncher(page, (_tools, { interrupted, passed }) => {
-    // The first check waits for the test.
     const check = Promise.withResolvers<void>();
     Object.assign(window, { releaseCheck: check.resolve });
     return { nativeSetup: { action: async (_id, input) => {
@@ -272,7 +256,6 @@ test('an interrupted operation checks the version neutrally before offering the 
     } } };
   }, { interrupted, passed });
   const dialog = await openWizard(page);
-  // While the preflight is pending the card gives no old-version verdict and no move-away command.
   await expect(dialog.getByText('上次操作中断，正在确认版本…')).toBeVisible();
   await expect(dialog.getByText('上次操作中断（旧版本，不能续跑）')).toHaveCount(0);
   await expect(dialog.getByText(/host-op\.stale-op_stale\.json/)).toHaveCount(0);
@@ -283,7 +266,6 @@ test('an interrupted operation checks the version neutrally before offering the 
   await expect(dialog.getByRole('button', { name: '续跑' })).toHaveCount(0);
   await expect(dialog.getByText(/host-op\.stale-op_stale\.json/)).toBeVisible();
   await expect(dialog.getByRole('button', { name: '放弃这条记录' })).toBeVisible();
-  // The client's own saved intent must be cleared before the recheck.
   await dialog.getByRole('button', { name: '我已清理，重新检查' }).click();
   await expectCall(page, ['fixture-session', { action: 'abandon' }]);
   await expect(dialog.getByText('安装工具齐全。')).toBeVisible();
@@ -302,7 +284,6 @@ test('an interrupted card can abandon its saved record and return to the checks 
     } } };
   }, { interrupted, passed });
   const dialog = await openWizard(page);
-  // A failed preflight gives no verdict either, but abandoning still works.
   await expect(dialog.getByText('上次操作中断，正在确认版本…')).toBeVisible();
   await expect(dialog.getByText('上次操作中断（旧版本，不能续跑）')).toHaveCount(0);
   await expect(dialog.getByText(/host-op\.stale-op_stale\.json/)).toHaveCount(0);
@@ -331,17 +312,14 @@ test('an ordinary account sees no sudo password field', async ({ page }) => {
 
 test('an earlier visit\'s finished uninstall does not pass for a finished install: the wizard stays in ②', async ({ page }) => {
   await fakeLauncher(page, (_tools, passed) => ({ nativeSetup: { action: (_id, input) => ({ ok: true,
-    // The record the manage window's uninstall left behind, still saved on the host.
     ...(input.action === 'poll' && { progress: { status: 'committed',
       op: { id: 'op_old', kind: 'uninstall' }, events: [{ step: 'uninstall-commit', ev: 'committed' }] } }),
     ...(input.action === 'check' && { check: passed }) }) } }), passed);
   const dialog = await openWizard(page);
-  // A finished uninstall is no install: it opens neither 完成 nor a failure card.
   await expect(dialog.getByText('安装工具齐全。')).toBeVisible();
   await expect(dialog.getByText('主机已装好')).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: '重试' })).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: '安装', exact: true })).toBeEnabled();
-  // The stale record is dropped, not adopted again.
   await dialog.getByRole('button', { name: '重新检查' }).click();
   await expect(dialog.getByText('安装工具齐全。')).toBeVisible();
   await expect(dialog.getByText('主机已装好')).toHaveCount(0);
@@ -349,7 +327,6 @@ test('an earlier visit\'s finished uninstall does not pass for a finished instal
 
 test('an install adopted on reconnecting retries with the record\'s version, not an empty one', async ({ page }) => {
   await fakeLauncher(page, (_tools, { version, passed }) => {
-    // This visit adopts an install a closed window left running; its first poll is still under way, the next failed.
     let polls = 0;
     const op = { id: 'op_adopt', kind: 'install', to: version };
     return { nativeSetup: { action: (_id, input) => ({ ok: true,
@@ -361,9 +338,7 @@ test('an install adopted on reconnecting retries with the record\'s version, not
       ...(input.action === 'check' && { check: passed }) }) } };
   }, { version, passed });
   const dialog = await openWizard(page);
-  // The version is the record's own: no preflight ran to choose one.
   await expect(dialog.getByText('正在安装 0.3.0-dev.20261211.1')).toBeVisible();
-  // The retry names the same version, not an empty string.
   await expect(dialog.getByText('主机引擎没有启动，安装已回退')).toBeVisible({ timeout: 10000 });
   await dialog.getByRole('button', { name: '重试' }).click();
   await expectCall(page, installStart);
@@ -371,7 +346,6 @@ test('an install adopted on reconnecting retries with the record\'s version, not
 
 test('a stuck install offers 强制继续 and a manual 查询操作进度 once the auto-poll stops', async ({ page }) => {
   await fakeLauncher(page, (_tools, { version, passed }) => {
-    // The install stops on the host's busy wait: stuck, but still accepting its own requests.
     let started = false;
     return { nativeSetup: { action: (_id, input) => {
       if (input.action === 'poll') return { ok: true, progress: started ? { status: 'stuck',
@@ -395,7 +369,6 @@ test('a stuck install offers 强制继续 and a manual 查询操作进度 once t
   await expect.poll(polls).toBeGreaterThan(before);
 });
 
-/** The test pushes the launcher's rows and, with `pushOp`, the local host's operation. */
 async function openLocalRow(page: Page) {
   await fakeLauncher(page, () => ({
     onWorkstations: (listener: unknown) => { Object.assign(window, { pushRows: listener }); },
@@ -432,7 +405,6 @@ test('the local row shows the download and the install progress, offers 重试 a
   const pushOp = (view: object) => tell(page, 'pushOp', view);
   const calls = () => launcherCalls(page);
   const progress = page.locator('#local-op-line');
-  // The package is downloaded before the operation's own steps; 安装 cannot be clicked again meanwhile.
   await push('absent');
   await pushOp({ kind: 'install', startedAt: new Date().toISOString(), download: { received: 2_097_152, total: 10_485_760 } });
   await expect(page.getByRole('button', { name: '安装', exact: true })).toBeDisabled();
@@ -442,7 +414,6 @@ test('the local row shows the download and the install progress, offers 重试 a
   await pushOp({ kind: 'install', startedAt: new Date().toISOString(), step: 'host-files' });
   await expect(page.getByRole('button', { name: '安装', exact: true })).toBeDisabled();
   await expect(progress).toHaveText(/传输主机文件，已用 \d+ ?[分秒]/);
-  // Opening the host is the main process's own step: the page never does it.
   await pushOp({ kind: 'install', startedAt: new Date().toISOString(), step: 'commit', done: 'committed' });
   await expect(progress).toHaveText('已完成。');
   await pushOp({ kind: 'install', startedAt: new Date().toISOString(), step: 'commit', done: 'committed' });
@@ -454,7 +425,6 @@ test('the local row shows the download and the install progress, offers 重试 a
   expect(await calls()).toEqual([['local', 'install']]);
 });
 
-/** Holds the finished dialog's own closing (a zero timeout) until `closeNow`. */
 const holdClosing = (page: Page) => page.evaluate(() => {
   const real = window.setTimeout, held: (() => void)[] = [];
   Object.assign(window, { closeNow: () => held.splice(0).forEach(close => close()) });
@@ -495,7 +465,6 @@ test('an installed host opens the connect screen with only its four details and 
   await expect(dialog.getByText('无法读取主机的配置、证书或主机密钥。')).toBeVisible();
   await expect(dialog.getByRole('button', { name: '连接这台主机' })).toBeDisabled();
   await expect(dialog.getByText('检查未通过，无法连接。')).toBeVisible();
-  // The client is too old for this host: it says to update the app and never offers 「升级主机」.
   await dialog.getByRole('button', { name: '返回' }).click();
   await tell(page, 'setFailing', false);
   await tell(page, 'setClientOld', true);
@@ -556,7 +525,6 @@ test('a repin that starts a fresh install does not send the saved row id on open
   await dialog.getByRole('button', { name: '打开主机' }).click();
   await expectCall(page, ['fixture-session', { action: 'open', name: 'box.example.invalid' }]);
   expect(await actions(page, 'open')).toEqual([{ action: 'open', name: 'box.example.invalid' }]);
-  // Connecting to an installed host must keep carrying the saved row's id too.
   await tell(page, 'setInstalled');
   await page.getByRole('button', { name: 'box 的更多操作' }).click();
   await page.getByRole('menuitem', { name: '重新钉证书并更新主机密钥（SSH）' }).click();
@@ -569,7 +537,6 @@ test('a repin that starts a fresh install does not send the saved row id on open
 
 test('the wizard moves its bar on click, clears an expired record, and offers abandon after a minute of waiting', async ({ page }) => {
   await fakeLauncher(page, ({ emit }, { version, passed }) => {
-    // The first check and the first start wait for the test.
     const check = Promise.withResolvers<void>(), start = Promise.withResolvers<void>();
     let progress: object | null = null;
     Object.assign(window, { releaseCheck: check.resolve, releaseStart: start.resolve,
@@ -595,7 +562,6 @@ test('the wizard moves its bar on click, clears an expired record, and offers ab
   await dialog.getByLabel('服务器地址').fill('fixture.example.invalid');
   await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
   await trustConnection(dialog);
-  // The click enters 检查 at once, while the preflight's reply is still pending.
   await expect(dialog.locator('.workstation-dialog-steps [aria-current="step"]')).toContainText('检查');
   await expect(dialog.getByText('检查中')).toBeVisible();
   await expect(dialog.getByRole('button', { name: '登录服务器', exact: true })).toHaveCount(0);
@@ -612,7 +578,6 @@ test('the wizard moves its bar on click, clears an expired record, and offers ab
   await tell(page, 'setExpired');
   await expect(dialog.getByText('上次操作记录已失效，已清除。')).toBeVisible({ timeout: 5000 });
   await expect(dialog.locator('.workstation-dialog-steps [aria-current="step"]')).toContainText('检查');
-  // A waiting record offers 「放弃这条记录」 after a minute.
   await tell(page, 'setWaiting');
   await dialog.getByRole('button', { name: '安装', exact: true }).click();
   await expect(dialog.getByText('正在等待主机写入操作记录')).toBeVisible({ timeout: 5000 });
@@ -713,7 +678,6 @@ test('login enters the checks screen at once and streams each item as it arrives
   await expect(dialog.getByRole('button', { name: '安装', exact: true })).toBeEnabled();
   await expect(dialog.getByText('对外访问')).toBeVisible(); await expect(rows).toHaveCount(9);
   await expect(dialog.locator('li[data-check="tools"]')).toHaveAttribute('data-status', 'pass');
-  // A line from the finished run arrives after its reply.
   await emitCheck(page, 'tools', 'fail', '迟到的失败');
   await expect(dialog.locator('li[data-check="tools"]')).toHaveAttribute('data-status', 'pass');
 });
@@ -786,7 +750,6 @@ test('a failed upgrade recheck restores the connect screen rows with the restore
   await tell(page, 'releaseCheck', 0);
   await expect(dialog.locator('.native-wizard-checks > li')).toHaveCount(1);
   await dialog.getByRole('button', { name: '升级主机', exact: true }).click();
-  // The upgrade rechecks before starting; without a prepare event the screen stays put.
   await expect(dialog.locator('.native-wizard-prepare-steps')).toHaveCount(0);
   await expect(dialog.locator('.native-wizard-checks > li')).toHaveCount(1);
   await tell(page, 'releaseCheck', 1);

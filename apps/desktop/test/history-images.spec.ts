@@ -1,5 +1,4 @@
 // carries: packages/ui/src/session/HistoryImages.tsx, packages/ui/src/session/history-images.ts, packages/ui/src/session/history-images.css, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/SessionTools.tsx, packages/contract/src/wire/client/wire.ts, packages/contract/src/wire/client/contract.ts
-// PF_HISTIMG_SHOTS names a directory for review pictures.
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -34,7 +33,6 @@ async function zoom(page: Page, trigger: Locator, label: string, natural: { widt
   const dialog = page.getByRole('dialog', { name: `图片预览：${label}` });
   await expect(dialog).toBeVisible();
   const box = await imageBox(dialog);
-  // image-zoom.css: 16 px at the sides and below, 64 px above for the toolbar.
   const { width, height } = page.viewportSize()!;
   const scale = Math.min(1, (width - 32) / natural.width, (height - 80) / natural.height);
   expect(box.width).toBeCloseTo(natural.width * scale, 0);
@@ -48,7 +46,6 @@ test('an image sent with a message shows in the history after a reload, and zoom
   await page.locator('.session-attachments input[type=file]').setInputFiles({ name: 'diagram.png', mimeType: 'image/png', buffer: sentPhoto });
   await page.getByRole('textbox', { name: '消息' }).fill('看这张图');
   await page.getByRole('button', { name: '发送', exact: true }).click();
-  // The host's message names the kept picture, so it shows while the turn still runs.
   const sent = thread(page).getByRole('list', { name: '消息图片' }).last();
   await expect(sent.getByRole('button', { name: '放大查看：消息图片 1', exact: true })).toBeVisible();
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
@@ -81,11 +78,9 @@ test('a tool result\'s picture shows in its card and zooms; an older row keeps i
   await resetWithImages(request);
   await routeImageHistory(page);
   await openPi(page);
-  // An older host wrote this row: a marker and no picture.
   const old = thread(page).locator('article.session-message[data-role="user"]').filter({ hasText: '旧主机记下的图' });
   await expect(old.locator('.session-message-text')).toHaveText('旧主机记下的图\n[图片]');
   await expect(old.getByRole('list', { name: '消息图片' })).toHaveCount(0);
-  // One was left out over the 5 MiB limit.
   const prompt = thread(page).locator('article.session-message[data-role="user"]').filter({ hasText: '看这张图' });
   const list = prompt.getByRole('list', { name: '消息图片' });
   await expect(list.getByRole('listitem')).toHaveCount(2);
@@ -105,7 +100,6 @@ test('a tool result\'s picture shows in its card and zooms; an older row keeps i
   await dialog.getByRole('button', { name: '关闭', exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(trigger).toBeFocused();
-  // The host may not have an image (its session moved, say).
   await page.route(/\/images\//, route => route.fulfill({ status: 404, json: { error: 'Image not found.' } }));
   await page.reload();
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();

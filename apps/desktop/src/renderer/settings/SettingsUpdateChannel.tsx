@@ -1,5 +1,3 @@
-// The Mac app's own setting, whichever host shows: the channel of its update, host images and shared AIHubs. The host's
-// channel is the host's setting. 开发版 is listed only in a 开发版 app.
 import { useEffect, useState } from 'react';
 import { UPDATE_CHANNEL_LABELS } from '../../shared/client-app-bridge.ts';
 import type { ChannelName } from '../../shared/client-app-bridge.ts';

@@ -1,7 +1,4 @@
 // carries: packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/FileView.tsx, packages/ui/src/files/file-explorer.css, packages/ui/src/files/file-view.css, packages/ui/src/kit/mobile-shell.ts, packages/ui/src/kit/file-download.ts, packages/ui/src/kit/save-file.ts
-// A phone only reads a file, one the host may replace too: editing is a computer's or a tablet's. 「下载」 goes through
-// save-file.ts: the app's saveFile where the app offers one, else the browser's downloads. PF_MFILES_SHOTS names a
-// directory for review pictures.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -23,13 +20,11 @@ const explorer = (page: Page) => page.getByRole('complementary', { name: '文件
 const tree = (page: Page) => explorer(page).getByRole('navigation', { name: '项目文件树' });
 const row = (page: Page, name: string) => tree(page).getByRole('button', { name, exact: true });
 const button = (page: Page, name: string) => explorer(page).getByRole('button', { name, exact: true });
-/** A <summary> has no button role. */
 const more = (page: Page) => explorer(page).locator('summary[aria-label="更多操作"]');
 
 const plan = '# 计划\n\n- 第一步\n';
 const hostFiles = (): Record<string, HostFile> => ({ 'plan.md': { text: plan }, 'main.ts': { text: 'export const answer = 42;\n' } });
 
-/** `saves`: the app has a saveFile, which records each call and answers window.__fileSaveAnswer. */
 const phoneApp = (page: Page, saves: boolean) => fakeAndroidApp(page, (_app, saves) => {
   window.__fileSaves = [];
   window.__fileSaveAnswer = { ok: true };
@@ -39,7 +34,6 @@ const phoneApp = (page: Page, saves: boolean) => fakeAndroidApp(page, (_app, sav
   } };
 }, saves);
 
-/** The host's download route for the seeded Pi session: its 1-byte probe, then the whole file as an attachment. */
 async function routeDownloads(page: Page, files: Record<string, HostFile>) {
   await page.route(/\/api\/sessions\/seed-pi\/file-download\?/, route => {
     const path = new URL(route.request().url()).searchParams.get('path') ?? '';
@@ -56,7 +50,6 @@ async function routeDownloads(page: Page, files: Record<string, HostFile>) {
 
 async function openFiles(page: Page) {
   await signIn(page);
-  // The session list is a drawer at a phone's width, a sidebar in a phone app turned sideways.
   const session = page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Pi 历史/ });
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   if (!(await session.isVisible())) await page.getByRole('button', { name: '会话导航', exact: true }).click();
@@ -99,7 +92,6 @@ test('in the phone app the files page goes tree → file, reads the file only, a
   await expectFinger(row(page, 'plan.md'), { box: 40 });
   await shot(page, 'mfiles-01-tree');
 
-  // Read only, though the host may replace it.
   await row(page, 'plan.md').tap();
   await expect(explorer(page).getByRole('heading', { name: 'plan.md', level: 2 })).toBeVisible();
   await expect(tree(page)).toBeHidden();
@@ -147,7 +139,6 @@ test('in the phone app a second tap or back closes a file\'s menu, back then the
   await expect(explorer(page)).toBeHidden();
 });
 
-// Sideways it is wider than the phone layout (700 px) and still a phone.
 test('in the phone app turned sideways a file is still read only @phone-390-only', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   await phoneApp(page, false);
@@ -194,7 +185,6 @@ test('in the phone app 「⋯ → 下载」 hands the app the host route, which 
   await expect.poll(() => page.evaluate(() => window.__fileSaves)).toEqual([
     { url: `/api/sessions/seed-pi/file-download?${new URLSearchParams({ path: 'plan.md' })}`, name: 'plan.md', mime: '' },
   ]);
-  // The app says where the file went, so the page adds nothing.
   await expect(explorer(page).getByRole('alert')).toHaveCount(0);
   await expect(explorer(page).getByText('已开始下载')).toHaveCount(0);
 
@@ -226,8 +216,6 @@ test('in a phone\'s browser 「⋯ → 下载」 hands the file to the browser\'
   await expect(explorer(page).getByRole('alert')).toHaveCount(0);
 });
 
-// A tablet in a browser edits. An edit left unsaved as the screen turns into a phone's width is not left where nobody
-// sees it: the file says so and is saved or dropped from there.
 test('in a touch browser a file edited wider than a phone and left unsaved says so at a phone\'s width, saved from there @phone-390-only', async ({ page }) => {
   const files = hostFiles();
   const saves = await editableHost(page, files);

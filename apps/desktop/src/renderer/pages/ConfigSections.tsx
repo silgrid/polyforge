@@ -18,7 +18,6 @@ export function ConfigProvider({ settings, children }: {
   const save = editSection && (async (input: Parameters<typeof editSection>[0]) => {
     try { await editSection(input); }
     catch (error) {
-      // Refreshing a conflict remounts the editor, including its inline error.
       toast(error instanceof Error ? error.message : '配置未保存', { tone: 'error' });
       throw error;
     }
@@ -35,7 +34,6 @@ export function ConfigProvider({ settings, children }: {
   return <ConfigSections.Provider value={value}>{children}</ConfigSections.Provider>;
 }
 
-/** `folded`: a phone's, open from the start with `defaultOpen`. */
 export function HostAdvanced({ folded, defaultOpen }: { folded: boolean; defaultOpen?: boolean }) {
   const { host, loading } = useContext(ConfigSections);
   if (!host) return folded || loading ? null : <Empty>主机没有报告高级设置。</Empty>;

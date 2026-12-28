@@ -16,7 +16,6 @@ function gatewayModel(value: unknown): value is GatewayModel {
     (row.imageInput === undefined || typeof row.imageInput === 'boolean');
 }
 
-// The host reads the gateway's list; nothing is saved, so the page's connection rows stay as they are.
 async function probeModels(signal: AbortSignal, input: ModelProbe): Promise<ModelProbeResult> {
   const result = await hostJson('/api/settings/connections/models', { method: 'POST', signal, body: input });
   if (!Array.isArray(result.models) || !result.models.every(gatewayModel) ||
@@ -34,7 +33,6 @@ export function useWorkstationConnections(scope: string | undefined, active: boo
   const connectionScope = useRef<AbortController>(undefined);
   const written = useRef<EditableConnection[]>([]);
   const turn = useRef<Promise<void>>(Promise.resolve());
-  /** The versions this page's own changes replaced, each with the one after it. */
   const replaced = useRef(new Map<string, string>());
   useEffect(() => {
     const controller = new AbortController();
@@ -50,8 +48,6 @@ export function useWorkstationConnections(scope: string | undefined, active: boo
     try {
       rows = await readConnections(signal, input);
     } catch (failure) {
-      // Changed meanwhile: read again, so the next write names the current version. Only then: a read that fails too (offline)
-      // would leave the page nothing to edit.
       if (failure instanceof HostError && failure.status === 409) refresh();
       throw failure;
     }
@@ -59,7 +55,6 @@ export function useWorkstationConnections(scope: string | undefined, active: boo
     written.current = rows;
     wrote(before === writes.current ? () => rows : undefined);
   }
-  /** Goes out after the page's change before it, on the version that one left: only someone else's change refuses it. */
   function inTurn(input: ConnectionRef, action: string) {
     const signal = connectionScope.current?.signal;
     const write = turn.current.then(async () => {
@@ -81,7 +76,6 @@ export function useWorkstationConnections(scope: string | undefined, active: boo
   const onTestConnection: SettingsModelProps['onTestConnection'] = canEdit ? (ref: ConnectionRef) => update({ ...ref, action: 'test' }) : undefined;
   const onRemoveConnection: SettingsModelProps['onRemoveConnection'] = canEdit ? (ref: ConnectionRef) => update({ ...ref, action: 'remove' }) : undefined;
   const onSetModels: SettingsModelProps['onSetModels'] = canEdit ? (input: SetModelsInput) => update({ ...input, action: 'set-models' }) : undefined;
-  // A failed read throws the host's reason; a host switch aborts it.
   const onProbeModels: SettingsModelProps['onProbeModels'] = canEdit ? (input: ModelProbe) => {
     const signal = connectionScope.current?.signal;
     if (!signal || signal.aborted) return Promise.reject(new Error('当前主机已切换。'));
@@ -91,7 +85,6 @@ export function useWorkstationConnections(scope: string | undefined, active: boo
     inTurn(input, 'set-model-metadata') : undefined;
   const onSetModelEnabled: SettingsModelProps['onSetModelEnabled'] = canEdit ? input =>
     inTurn(input, 'set-model-enabled') : undefined;
-  // The key travels once in the request body. Errors never include it.
   const onSetProviderKey: SettingsModelProps['onSetProviderKey'] = canEdit ? input => update({ ...input, action: 'set-provider-key' }) : undefined;
   return { rows, error: current?.failure, onAddConnection, onEditConnection, onRemoveConnection, onTestConnection, onSetModels, onProbeModels,
     onSetModelMetadata, onSetModelEnabled, onSetProviderKey, refresh };

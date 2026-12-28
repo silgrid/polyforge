@@ -1,5 +1,3 @@
-// This host's own job is read every 30 s; another machine's steps once when the owner asks (the AIHub relays that read,
-// with a quota). Read-only: the only ways out are jumps.
 import { useEffect, useRef, useState } from 'react';
 import type { JobDetail } from '@polyforge/contract';
 import type { DashboardItem, DashboardProject, Row } from '@polyforge/contract';
@@ -62,7 +60,6 @@ export function ItemDetail({ phone = false, profile, row, now, project, onBack, 
   const local = Boolean(shown.local);
   const relayed = !local && Boolean(shown.machine) && ['running', 'paused', 'parked'].includes(shown.status);
   const progress = usePolledRead(local ? dashboardPaths.progress(profile, row.id) : undefined, readProgress, refreshMs.progress);
-  // One read per press, never again by itself: the relay's quota is shared with `pf watch`.
   const [once, setOnce] = useState<{ at: number; value?: Progress; error?: HostError; reading?: true }>();
   const abort = useRef<AbortController>(undefined);
   useEffect(() => () => abort.current?.abort(), []);

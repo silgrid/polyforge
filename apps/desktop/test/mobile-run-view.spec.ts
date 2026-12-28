@@ -1,5 +1,4 @@
 // carries: packages/ui/src/execution/**, packages/ui/src/session/SessionPopover.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/test/butler-fixture.mjs
-// At 390 the run view's step settings are read only, and nothing overflows sideways.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { expectFinger, iconButton } from './finger-target.ts';
@@ -83,7 +82,6 @@ test('390 宽的运行视图没有横向溢出，运行行 44 像素、步骤设
   await expect(running).toBeFocused();
 });
 
-/** Where a part's text starts and ends, and whether it takes one line. */
 const textOf = (part: Locator) => part.evaluate(node => {
   const range = document.createRange();
   range.selectNodeContents(node);
@@ -104,7 +102,6 @@ test('on a phone this round and the next one line up', async ({ page }) => {
     await stepCell(page, '构建').tap();
     await expect(used).toBeVisible();
   };
-  /** Two columns, each with one left edge, and nothing past the screen or on a second line. */
   const linedUp = async () => {
     await expect(next).toBeVisible();
     const usedLabel = await used.evaluate(node => {

@@ -1,6 +1,4 @@
 // carries: packages/ui/src/hub/SettingsUsers.tsx, packages/ui/src/hub/users-client.ts, packages/ui/src/kit/settings/unsaved.ts, apps/desktop/src/renderer/settings/nav.tsx
-// Listed only while the host's key is an AIHub admin's; a key issued to a user is shown this once. The fixture answers
-// /api/settings/users as the host does (test/fixture.mjs usersRoute), from the same users and Cells as 项目.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { signIn as enter } from './page-fixture.ts';
@@ -14,7 +12,6 @@ type Trace = { method: string; pathname: string; action?: string }[];
 const admin = { profile: 'team', state: 'serving', server: 'https://hub.example.test', me: 'usr_root', projects: [] };
 const writer = { profile: 'default', state: 'serving', server: 'https://other.example.test', me: 'usr_me', projects: [] };
 
-/** GET /api/settings names the same profiles as the users read. */
 const settingsCells = (cells: { profile: string; server: string }[]) => ({ cells: cells.map(({ profile, server }) => ({ id: profile,
   name: profile, state: 'serving', server, limit: 0, effectiveLimit: 8, workspaces: [] })) });
 
@@ -91,7 +88,6 @@ test('an admin lists the AIHub\'s users, adds one in place and issues a key show
   await signIn(page, [writer, admin]);
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '连接');
-  // The first AIHub (default) is not the key's to administer; team is.
   await expect(settingsTabs(page)).toHaveText(['项目', '连接', '高级']);
   await aihubRow(page, 'team').click();
   await expect(settingsTabs(page)).toHaveText(['项目', '连接', '用户', '高级']);
@@ -103,7 +99,6 @@ test('an admin lists the AIHub\'s users, adds one in place and issues a key show
   await expect(userRow(page, '李四')).toContainText(['usr_li · 可写', 'usr_li2 · 可写']);
   await settings(page).screenshot({ path: testInfo.outputPath('users-list.png') });
 
-  // A human needs an e-mail: checked before anything is sent.
   await section.getByRole('button', { name: '添加用户', exact: true }).click();
   const form = section.getByRole('group', { name: '在 AIHub team 添加用户' });
   await form.getByLabel('名字', { exact: true }).fill('钱七');
@@ -146,11 +141,9 @@ test('用户 stays the tab shown from one administered AIHub to another; a refus
 });
 
 test('switching 连接 and 用户 keeps the AIHub picked', async ({ page }) => {
-  // Two to administer: neither tab goes back to the first.
   await signIn(page, [{ ...admin, profile: 'alpha' }, admin]);
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '连接');
-  // The AIHub is asked for its users only once they show.
   const lists: string[] = [];
   page.on('request', request => { if (new URL(request.url()).pathname === '/api/settings/users/list') lists.push(request.url()); });
   await aihubRow(page, 'team').click();
@@ -198,7 +191,6 @@ test('who the host\'s key is is read once, and again on 刷新 and once the key 
   await goToSettings(page, '连接');
   await aihubRow(page, 'team').click();
   await expect(settingsTabs(page)).toHaveText(['项目', '连接', '用户', '高级']);
-  // Nothing shows a read that repeats: a second of quiet does.
   await page.waitForTimeout(1000);
   expect(reads).toBe(1);
   await settingsPage(page).getByRole('button', { name: '刷新', exact: true }).click();
@@ -235,7 +227,6 @@ test('a new key stays on its user\'s row until 「我已保存」, one that came
 
   await newKey('王五').getByRole('button', { name: '我已保存', exact: true }).click();
   const ask = page.getByRole('dialog', { name: '新密钥还没保存', exact: true });
-  // Esc again and again: a browser closes a dialog at last without asking the page.
   for (let round = 0; round < 3; round++) {
     await page.keyboard.press('Escape');
     await expect(ask).toContainText('赵六（AIHub team）的新密钥关掉就看不到了。');
@@ -297,7 +288,6 @@ test('a key that could not be issued while another page shows is told of with th
   await pickSettings(page, '界面', '终端');
   answer();
   await expect(page.getByRole('alert').filter({ hasText: '给赵六（AIHub team）发密钥出错：只有管理员能发密钥。' })).toBeVisible();
-  // Nothing is left to save: 设置 closes unasked.
   await page.keyboard.press('Escape');
   await expect(settings(page)).toHaveCount(0);
 });

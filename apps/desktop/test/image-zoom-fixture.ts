@@ -2,7 +2,6 @@ import { crc32, deflateSync } from 'node:zlib';
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
-/** Tiled, 200 px in four shades with a dark line on each edge, so that a zoom or a pan shows. */
 export function tiledPng(width: number, height: number): Buffer {
   const shades = [[214, 222, 236], [190, 205, 228], [232, 220, 200], [205, 228, 214]];
   const rows = Buffer.alloc((width * 3 + 1) * height);
@@ -30,7 +29,6 @@ export function tiledPng(width: number, height: number): Buffer {
     chunk('IEND', Buffer.alloc(0))]);
 }
 
-/** `reply` answers one prompt; `files` maps the session directory's paths to their bytes. */
 export async function routeReply(page: Page, reply: string, files: Record<string, Buffer> = {}) {
   await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
     messages: [{ role: 'user', content: '画一张图' }, { role: 'assistant', content: reply }], entryIds: ['u', 'a'], hasMore: false,
@@ -39,14 +37,12 @@ export async function routeReply(page: Page, reply: string, files: Record<string
     const path = new URL(route.request().url()).searchParams.get('path') ?? '';
     const bytes = files[path];
     if (!bytes) return route.fulfill({ status: 404, json: { error: 'Not found.' } });
-    // As packages/files/src/files.ts answers: bytes, not an image type.
     return route.fulfill({ status: 200, body: bytes, headers: {
       'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="${path.split('/').at(-1)}"`,
     } });
   });
 }
 
-/** Once the image has loaded. */
 export async function imageBox(dialog: Locator) {
   const image = dialog.locator('.image-zoom-image');
   await expect(image).not.toHaveAttribute('data-loading');
@@ -58,11 +54,6 @@ export async function imageBox(dialog: Locator) {
 export const fraction = (box: { x: number; y: number; width: number; height: number }, point: { x: number; y: number }) =>
   ({ x: (point.x - box.x) / box.width, y: (point.y - box.y) / box.height });
 
-/**
- * The edge across the screen row at `at` (24 px either side): the contrast between its two sides (0–255) and how many
- * screen pixels the change takes. A vector picture drawn again at the zoom changes within one or two; a bitmap blown up
- * takes about as many as it is enlarged.
- */
 export async function edgeRamp(page: Page, at: { x: number; y: number }) {
   const shot = await page.screenshot({ clip: { x: Math.round(at.x) - 24, y: Math.round(at.y), width: 48, height: 1 } });
   return page.evaluate(async source => {

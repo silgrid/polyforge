@@ -13,14 +13,6 @@ import { ScrollList, SettingBlock, SettingRow, SettingsSection } from '@polyforg
 import './settings-harness-env.css';
 import { useHarnessRead } from '../harness-read.ts';
 
-/*
- * The host's /api/settings/harness-env (packages/settings/src/harness-env.ts). GET → { claude: side, pi: side }, side { version, rows,
- * error? }; POST { action: 'set' | 'delete', harness, name, value?, version } → the read after it, { action: 'reveal',
- * harness, name } → { value }. A row without a value looks like a secret (secretLikeName): 「显示」 reads it once and leaving
- * the tab masks it again. A row the gateway owns, or a Claude sign-in the owner wrote by hand, has no button; a name
- * polyforge sets that a hand edit put there may only be deleted.
- */
-
 type Managed = 'gateway' | 'signin' | 'reserved';
 type EnvRow = { name: string; managed?: Managed; value?: string };
 type EnvSide = { version: string; rows: EnvRow[]; error?: string };
@@ -58,7 +50,6 @@ function NewValue() {
 
 const managedLabel: Record<Managed, string> = { gateway: '由「授权状态」的网关管理',
   signin: '认证变量，在「授权状态」管理', reserved: 'polyforge 自用，不能修改' };
-/** A refused write reads the list again, so the next one carries the file's current version. */
 export function HarnessEnv({ harness, active, disabled }: { harness: Harness; active: boolean; disabled: boolean }) {
   const phone = usePhone();
   const { load, setLoad, retry } = useHarnessRead(path, readHarnessEnv, active, { skip: harness === 'antigravity', basis: harness });
@@ -67,7 +58,6 @@ export function HarnessEnv({ harness, active, disabled }: { harness: Harness; ac
   const [removing, setRemoving] = useState<string>();
   const [removeError, setRemoveError] = useState('');
   const [busy, setBusy] = useState(false);
-  // Another Harness's list shows, or the tab is left: what was revealed hides again and leaves the page.
   useEffect(() => { setShown({}); setRevealError(''); }, [harness, active]);
   const label = harnessLabel(harness);
   if (harness === 'antigravity') return <SettingsSection id="env" title="环境变量" className="pf-set-untitled">

@@ -3,7 +3,6 @@ import { SafeSessionMarkdown } from '../kit/SafeSessionMarkdown.tsx';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
 import type { QuotedMessage } from './quoted-message.ts';
 
-/** `count`: how many letters, shown from two on. */
 export function QuotedCard({ quoted: { title, body }, count = 1, onRemove }: {
   quoted: Pick<QuotedMessage, 'title' | 'body'>; count?: number; onRemove?: () => void;
 }) {

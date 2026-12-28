@@ -120,7 +120,6 @@ test('a status poll checks liveness before reading the status file', async () =>
   await prepareHostOpRelease(transport, '/opt/polyforge/releases', {
     version, sha256: 'b'.repeat(64), source: { type: 'channel', url: 'https://dl.example.invalid/host.tar' },
   }, { pollMs: 1 });
-  // A status read after the process exited must observe a final state, so liveness cannot lag behind the read.
   assert.ok(script.indexOf('kill -0') >= 0);
   assert.ok(script.indexOf('kill -0') < script.indexOf('cat -- "$status"'));
 });

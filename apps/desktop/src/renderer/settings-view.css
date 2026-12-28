@@ -1,7 +1,4 @@
-/* Scoped to SettingsView so the workspace and its other dialogs keep their own styles. */
 .pf-settings {
-  /* In a short window never lower than at the app's minimum window (460px high, 12px margins). Its columns scroll each on its
-     own. */
   width: min(1161.6px, calc((100% - 80px) * .88));
   height: clamp(min(436px, calc(100dvh - 24px)), calc((100dvh - 80px) * .968), 851.84px);
   max-width: none;
@@ -19,9 +16,9 @@
 }
 .pf-settings[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
 .pf-settings::backdrop { background: var(--desktop-scrim); }
-/* No scrollbar-gutter on the root: a reserved gutter sits outside the backdrop and leaves a bright strip at the right edge. */
+/* No scrollbar-gutter on the root: it sits outside the backdrop and leaves a bright strip. */
 html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
-/* :where keeps these resets below the shared dialog, button and field rules (desktop-surfaces.css). */
+/* :where keeps these resets below the shared dialog, button and field rules. */
 .pf-settings *, .pf-settings *::before, .pf-settings *::after { box-sizing: border-box; }
 .pf-settings :where(h2, h3, h4, p, dl) { margin: 0; }
 .pf-settings :where(h2, h3, h4, legend) { font-size: inherit; font-weight: var(--pf-ui-medium); }
@@ -41,24 +38,20 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
 .pf-settings [hidden] { display: none; }
 .pf-settings code, .pf-settings pre { font-family: var(--pf-font-mono); }
 .pf-settings-icon { width: 15px; height: 15px; flex: none; }
-/* Chrome, out of a selection; the pages' values stay copyable. */
 .pf-settings-head, .pf-settings-categories { user-select: none; }
 .pf-settings-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  /* As every dialog's title bar (desktop-surfaces.css .desktop-dialog-head). */
   min-height: 38px;
   padding: 4px 14px;
   border-bottom: var(--hair) solid var(--line);
   background: var(--sub);
 }
 .pf-settings-head h2 { display: flex; align-items: center; gap: 10px; font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: 500; }
-/* AIHub 配置: values line up in one column however long a row's description. */
 .pf-settings-cell-config .pf-inline-cell { flex-shrink: 0; }
 .pf-settings-rotate-detail { margin-bottom: 6px; }
-/* Hover greys only unselected rows; a selected row keeps its blue. */
 .pf-settings .pf-settings-list-row:not(:disabled, [aria-pressed='true']):hover { background: var(--hover); }
 .pf-settings-actions { display: flex; align-items: center; flex-wrap: wrap; gap: max(8px, var(--phone-tap) - var(--phone-button)) 8px; min-width: 0; }
 .pf-settings-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 0; }
@@ -91,14 +84,11 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
 .pf-settings .pf-settings-empty { padding: 6px 0; }
 .pf-settings-error { color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings-error, .pf-settings-account > p:not(:empty) { margin-block: 4px; }
-/* Headings over 13px keep their weight on a 普通屏 too (tokens.css --pf-ui-medium). */
 .pf-settings-page-head { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 6px 12px; margin-bottom: 12px; }
 .pf-settings-page-head h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;
   font-size: calc(19px * var(--pf-ui-scale, 1)); font-weight: 500; line-height: 1.45; }
-/* The title's state badge is small text: not the title's 500 on a 普通屏. */
 .pf-settings-page-head h2 > .pf-settings-badge { font-weight: var(--pf-ui-medium); }
 .pf-settings-page-head p { margin-top: 2px; }
-/* Where the page writes (ui.tsx PageHead): beside its title; its line under both. */
 .pf-settings-page-head > div:has(> .pf-settings-page-scope) { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; }
 .pf-settings-page-head > div > .pf-settings-page-scope ~ p { flex-basis: 100%; }
 .pf-settings-notices { display: grid; gap: 4px; margin-bottom: 10px; }
@@ -112,7 +102,6 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
 .pf-settings-list-row + .pf-settings-list-row { margin-top: 4px; }
 .pf-settings-grow { flex: 1; min-width: 0; }
 .pf-settings-grow > small { display: block; margin-top: 1px; }
-/* inline.tsx layout="row": an error goes across the row. */
 .pf-settings-row { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto); align-items: center;
   gap: 1px 16px; min-height: 38px; padding: 7px 0; }
 .pf-settings-row > * { min-width: 0; }
@@ -124,15 +113,11 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
 .pf-settings-row:has(input, select, textarea, button) + .pf-settings-row:has(input, select, textarea, button) { border-top: var(--hair) solid var(--line); }
 .pf-settings-row select { max-width: 100%; }
 .pf-settings-subhead { margin: 16px 0 4px; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
-/* A card holds one object of a list; a panel a flow in progress (progress, a QR code, a log). */
 .pf-settings-panel { padding: 10px 12px; border-radius: var(--r8); background: var(--sub); }
 .pf-settings-theme-options { display: flex; flex-wrap: wrap; gap: 14px; margin: 0 0 14px; padding: 0 0 8px; min-width: 0; border: 0; }
 .pf-settings-theme-options legend { display: flex; align-items: center; gap: 8px; margin: 12px 0 13px; padding: 0;
   font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .pf-settings-theme-options > .pf-inline-error { flex: 1 0 100%; }
-/* Four swatches share a row, a phone's too: a quarter of the row less its share of the three gaps. The column may be
-   narrower than the swatch's content-sized minimum (its aspect ratio over its content's height): on a phone the swatch
-   keeps its width and grows taller instead of spilling past the row. */
 .pf-settings-theme-options label {
   display: grid; grid-template-columns: minmax(0, 1fr); width: min(136px, calc(25% - 10.5px)); gap: 6px; color: var(--muted);
   font-size: calc(12px * var(--pf-ui-scale, 1));
@@ -143,15 +128,12 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
 .pf-settings-theme-swatch { --swatch-bg: #edeff3; --swatch-window: #fff; --swatch-detail: #c8d0db; --swatch-accent: #9cbcf2; }
 .pf-settings-theme-swatch[data-swatch='mist'] { --swatch-bg: #d7e4df; --swatch-window: #f4f8f7; --swatch-detail: #afc4ba; --swatch-accent: #9abab4; }
 .pf-settings-theme-swatch[data-swatch='dark'] { --swatch-bg: #25282e; --swatch-window: #353941; --swatch-detail: #747d8b; --swatch-accent: #7b9ed8; }
-/* 跟随系统: the light swatch with its lower right half dark. */
 .pf-settings-theme-swatch[data-swatch='system'] { background: linear-gradient(135deg, #edeff3 50%, #25282e 50%); }
-/* Their fill lies under the frame, so its line is a solid grey rather than the see-through --line. */
 .pf-settings-theme-swatch, .pf-terminal-theme-preview { --line: color-mix(in srgb, var(--text) 13%, var(--surface)); }
 .pf-settings-theme-swatch { display: grid; padding: 8px; aspect-ratio: 1.65; border: 2px solid var(--line); border-radius: var(--r12); background: var(--swatch-bg); }
 .pf-settings-theme-swatch > span { display: grid; align-content: center; gap: 4px; border-radius: var(--r8); padding: 6px 7px 6px 26%; background: linear-gradient(90deg, var(--swatch-detail) 17%, var(--swatch-window) 17%); }
 .pf-settings-theme-swatch i { width: 58%; height: 5px; border-radius: var(--r4); background: var(--swatch-detail); }
 .pf-settings-theme-swatch i:nth-child(2) { width: 75%; margin-inline-start: auto; background: var(--swatch-accent); }
-/* Each palette a small screen in its own colours (--pf-tt-*), as many to a row as fit. */
 .pf-terminal-theme-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px 12px; padding: 2px 0; }
 .pf-terminal-theme-options label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); cursor: pointer; }
 .pf-terminal-theme-options input:checked ~ span:last-child { color: var(--blue); }
@@ -166,7 +148,6 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
 .pf-terminal-theme-preview b, .pf-terminal-theme-preview em { font-style: normal; font-weight: inherit; }
 .pf-terminal-theme-preview b { color: var(--pf-tt-green); }
 .pf-terminal-theme-preview em { color: var(--pf-tt-blue); }
-/* The cursor after the prompt. */
 .pf-terminal-theme-preview > span:first-child > i { display: inline-block; width: .6em; height: 1.1em; margin-inline-start: .3em; vertical-align: -.2em; background: var(--pf-tt-cursor); }
 .pf-terminal-theme-ansi { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 2px; margin-top: 4px; }
 .pf-terminal-theme-ansi i { height: 6px; border-radius: 1px; }
@@ -201,8 +182,6 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
 .pf-settings-badge[data-tone='green'] { color: var(--green); background: var(--green-bg); }
 .pf-settings-badge[data-tone='amber'] { color: var(--amber); background: var(--amber-bg); }
 .pf-settings-badge[data-tone='red'] { color: var(--red); background: var(--red-bg); }
-/* A configured connection is a card (its models in rows, no box inside); the native catalog only reads and folds until asked
-   for. */
 .pf-settings-model-group { margin-top: 10px; padding-block: 6px; }
 .pf-settings-model-group-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 32px; }
 .pf-settings-model-group-head small { white-space: nowrap; }
@@ -276,7 +255,6 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
 @media (max-width: 440px) {
   .pf-settings-harness-detail [data-settings-section="models"] :is(button, select) { min-height: 36px; }
 }
-/* A phone: the whole screen. The safe areas and a phone app's keyboard (--pf-keyboard-inset, app-shell.css) pad it. */
 .pf-settings[data-phone] {
   inset: 0;
   width: 100%;
@@ -326,8 +304,6 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
   text-overflow: ellipsis;
 }
 .pf-settings-nav-summary + .pf-settings-nav-go { margin-inline-start: 0; }
-/* On a phone a list's rows go a level deeper: a chevron at their right, no row marked as the one shown. Harness's choice of Pi
-   or Claude Code is such a list too. */
 .pf-settings[data-phone] .pf-settings-list-row[aria-pressed='true'],
 .pf-settings[data-phone] .pf-settings-harness-list button[aria-pressed='true'] { background: transparent; color: var(--text); }
 .pf-settings[data-phone] .pf-settings-list-row > .pf-settings-icon { display: none; }
@@ -348,12 +324,11 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
 .pf-settings[data-phone] .pf-settings-content { padding: 12px 16px 24px; scrollbar-gutter: auto; }
 .pf-settings[data-phone] .pf-inline-cell { width: 100%; }
 .pf-settings[data-phone] .pf-inline-instant .pf-inline-range { flex: 1 1 auto; width: auto; }
-/* The words wrap in their own segment. Not clipped, for the finger's reach, so its ends are round. */
 .pf-settings[data-phone] .pf-inline-segments { display: flex; flex-wrap: nowrap; overflow: visible; }
 .pf-settings[data-phone] .pf-inline-segments label { flex: 1 1 auto; justify-content: center; min-height: var(--phone-button); padding-inline: 10px; font-size: inherit; }
 .pf-settings[data-phone] .pf-inline-segments label:first-child { border-start-start-radius: var(--r8); border-end-start-radius: var(--r8); }
 .pf-settings[data-phone] .pf-inline-segments label:last-child { border-start-end-radius: var(--r8); border-end-end-radius: var(--r8); }
-/* A button on a field's line is as tall as it. A field's text has a floor of 16px, the size an iPhone does not zoom into. */
+/* An iPhone zooms into a field under 16px. */
 .pf-settings[data-phone] .desktop-button { min-height: var(--phone-button); }
 .pf-settings[data-phone] :is(.pf-settings-harness-download, .pf-set-form-keys, .pf-settings-account-form) .desktop-button { min-height: var(--phone-field); }
 .pf-settings[data-phone] :is(input:not([type='checkbox'], [type='radio'], [type='range']), select, textarea) {
@@ -363,13 +338,9 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
 }
 .pf-settings[data-phone] :is(.pf-inline-range-reset, .pf-inline-revert) { width: var(--phone-button); height: var(--phone-button); }
 .pf-settings[data-phone] .pf-inline-add-button { min-height: var(--phone-button); }
-/* The other finger targets of the pages: a fold's summary (详情, a catalog), a list's rows. */
 .pf-settings[data-phone] :is(.pf-settings-list-row, .pf-settings-harness-list button, summary:not(.desktop-button)) { min-height: 44px; }
 .pf-settings[data-phone] summary:not(.desktop-button) { padding-block: 12px; }
-/* What a desktop shows on hover only: a subagent type's model in full. */
 .pf-settings[data-phone] .pf-subagent-type-badge { white-space: normal; overflow-wrap: anywhere; }
-/* A page's dialogs on a phone: a confirm is a sheet across the screen's foot, its two keys sharing the row; the others fill the
-   screen. Both stay above an iPhone's keyboard. */
 .pf-settings[data-phone] .desktop-dialog[data-size='small'] {
   inset: auto 0 var(--pf-keyboard-inset, 0px);
   width: 100%;
@@ -405,11 +376,9 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
   .pf-settings-download-bar::after { transition: none; }
   .pf-settings-download-bar[data-indeterminate]::after { animation: none; }
 }
-/* A hand-written confirm message: a failure stays in it. */
 .pf-settings-confirm { display: grid; gap: 8px; }
 .pf-settings-confirm p { margin: 0; }
 
-/* The card layout of the settings pages (kit/settings/layout.tsx). */
 .pf-settings .pf-set-page {
   width: 100%;
   max-width: 660px;
@@ -465,7 +434,6 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
   max-width: 60%;
   text-align: end;
 }
-/* Text takes all its title leaves; fields and buttons keep their width and the title wraps. */
 .pf-settings .pf-set-row-label + .pf-set-row-control:has(> :where(.pf-set-value, code, strong, span:not([class]))) { flex: 0 1 auto; max-width: none; margin-inline-start: auto; }
 .pf-settings .pf-set-row-label:has(+ .pf-set-row-control > :where(.pf-set-value, code, strong, span:not([class]))) { flex-shrink: 0; max-width: 60%; }
 .pf-settings .pf-set-row-control > :is(input, select, textarea) { max-width: 100%; }
@@ -522,7 +490,6 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
 }
 .pf-settings .pf-set-link:hover:not(:disabled) { background: none; color: var(--blue-hover); }
 
-/* 「?」: the button carries the click and hover state; its mark is the small circle. */
 .pf-settings .pf-set-tip { position: relative; display: inline-flex; align-items: center; flex: none; }
 .pf-settings .pf-set-tip-button {
   display: inline-grid;
@@ -611,7 +578,6 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
 .pf-settings[data-phone] .pf-set-link { min-height: 44px; }
 .pf-settings[data-phone] .pf-set-block .pf-set-row { padding-inline: 0; }
 
-/* A desktop's page: a long list scrolls in its card. */
 .pf-settings:not([data-phone]) :is(.pf-settings-page, .pf-settings-notices) { width: 100%; max-width: 660px; margin-inline: auto; }
 .pf-settings:not([data-phone]) .pf-settings-content { padding: 20px 28px 28px; }
 .pf-settings:not([data-phone]) .pf-settings-page-head { flex-wrap: nowrap; align-items: center; min-height: 30px; margin-bottom: 10px; }
@@ -621,11 +587,9 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
 .pf-settings:not([data-phone]) .pf-set-scroll { max-height: min(276px, 35dvh); overflow: auto; overscroll-behavior: contain; }
 .pf-settings:not([data-phone]) .pf-set-scroll[data-tall] { max-height: min(440px, 55dvh); }
 .pf-settings .pf-set-scroll:not(:last-child) { border-bottom: var(--hair) solid var(--line); }
-/* A desktop's switches: without a border (its choices: ui kit/settings/inline.css). */
 .pf-settings:not([data-phone]) .pf-settings-switch { width: 36px; height: 21px; border-color: transparent; background: color-mix(in srgb, var(--muted) 60%, var(--surface)); color: #fff; }
 .pf-settings:not([data-phone]) .pf-settings-switch:checked { border-color: transparent; background: var(--blue); color: var(--surface); }
 
-/* The desktop's menu (settings/DesktopMenu.tsx): only the shown page is blue. */
 .pf-menu { display: grid; align-content: start; gap: 4px; }
 .pf-menu [role='group'] { position: relative; display: grid; gap: 1px; }
 .pf-menu [role='group']:has(> [data-level])::before { content: ''; position: absolute; inset: 35px auto 3px 17px; width: 1px; background: var(--line-solid); }
@@ -645,7 +609,6 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
 .pf-settings-categories .pf-menu-toggle { display: none; }
 .pf-settings[data-phone] .pf-recent-days .pf-set-row-control { flex-wrap: nowrap; max-width: none; }
 
-/* In a narrow window the menu folds under the shown page's name. */
 @media (max-width: 700px) {
   .pf-settings-categories .pf-menu-toggle { display: flex; justify-content: space-between; width: 100%; min-height: 36px; border: var(--hair) solid var(--line); background: var(--surface); }
   .pf-menu:not([data-unfolded]) { display: none; }

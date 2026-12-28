@@ -20,7 +20,6 @@ function fixture(t: TestContext, initiallyHeld = false, invalidCommand = false) 
   const probes: { resolve: (ready: boolean) => void; reject: (error: Error) => void }[] = [];
   const alerts: string[] = [];
   let activeOp = false;
-  // The host's own Tailscale node: off unless a test turns it on.
   let nodeOn = false;
   const host = superviseDarwinHost({
     holdPath,
@@ -64,7 +63,6 @@ test('the readiness probe asks the built-in AIHub on the port it was given', asy
   });
   assert.equal(await probeHubAt(8437)(), true);
   assert.deepEqual(asked, ['http://127.0.0.1:8437/api/v1/me']);
-  // Anything but the AIHub's own 401 is not readiness.
   t.mock.method(globalThis, 'fetch', async () => ({ status: 200, json: async () => ({ code: 'AUTH-401' }) }));
   assert.equal(await probeHubAt(8437)(), false);
 });
@@ -301,10 +299,8 @@ test('the poll caps an oversize log by copying it aside and truncating the live 
   const host = superviseDarwinHost({ holdPath: join(dir, 'hold'), logDir, command: () => ({ file: 'aihub', args: [] }) },
     { spawn: () => Object.assign(new EventEmitter(), { pid: 1, kill: () => true }), probeHub: () => Promise.resolve(false) });
   writeFileSync(file, 'y'.repeat(LOG_LIMIT + 1));
-  // The running child's own descriptor: an append fd on the file by name, held open across the rotation.
   const live = openSync(file, 'a');
   t.mock.timers.tick(200);
-  // The live file starts over and keeps taking the child's lines.
   assert.equal(statSync(`${file}.1`).size, LOG_LIMIT + 1);
   assert.equal(statSync(file).size, 0);
   writeSync(live, 'keeps writing\n');
@@ -328,7 +324,7 @@ test('the default supervisor writes each service to its own log file', async t =
     try {
       if (readFileSync(join(logDir, 'aihub.log'), 'utf8').includes('service error') &&
         readFileSync(join(logDir, 'station.log'), 'utf8').includes('service error')) break;
-    } catch { /* logs are still being created */ }
+    } catch {}
     await new Promise(resolve => setTimeout(resolve, 20));
   }
   await host.quit();

@@ -6,7 +6,6 @@ import { useTopic } from '../kit/index.ts';
 import { readTicketButler, restartButler, type ButlerTicketRead } from './butler-client.ts';
 import type { RunTicketButler } from './RunView.tsx';
 
-/** Read again when the ticket's run or butler changes. */
 export function useTicketButler(cell: string, project: string, wi: string, ticketButler?: RunTicketButler) {
   const [read, setRead] = useState<{ value?: ButlerTicketRead; error?: string }>();
   const [session, setSession] = useState<Session>();
@@ -14,7 +13,6 @@ export function useTicketButler(cell: string, project: string, wi: string, ticke
   const [restarting, setRestarting] = useState<{ busy?: true; error?: string }>({});
   const { transport, connectionKey } = ticketButler ?? {};
   const controller = useRef<AbortController>(undefined);
-  /** Settles once the read is shown, so what asked for it stays busy until then. */
   const reload = useCallback(async () => {
     controller.current?.abort();
     const { signal } = controller.current = new AbortController();

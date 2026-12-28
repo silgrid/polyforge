@@ -1,4 +1,3 @@
-// It reaches the shell's connection and panes only through the callbacks it is given.
 import { useEffect, useRef, useState } from 'react';
 import type { Dispatch } from 'react';
 import type { Connection, Harness, HarnessPicks, Session, SessionList, SubagentWorktreeState, Transport } from '@polyforge/contract';
@@ -12,33 +11,23 @@ import { unread } from '../model/index.ts';
 import { isSessionTab } from '../pane-layout.ts';
 import type { Pane, PaneAction } from '../pane-layout.ts';
 
-/** While the page is visible. */
 const listPollMs = 5_000;
 
 export type SessionListInput = {
   transport: Transport;
   connection: Connection | undefined;
-  /** A deleted session's tabs close in them. */
   panes: readonly Pane[];
   inView: ReadonlySet<string>;
-  /** A session created there is titled 新对话. */
   root: string;
   dispatchPanes: Dispatch<PaneAction>;
   patchConnection: (key: string, update: (current: Connection) => Connection) => void;
-  /** It reads the jobs count and the workspaces too. */
   refresh: (key: string, workspacesChanged?: boolean) => Promise<void>;
-  /** As the shell holds it: a request that outlived its connection changes nothing. */
   currentConnectionKey: { current: string | undefined };
   onForked: (row: Session, pane: number) => void;
   onCreated: () => void;
-  /** The session was deleted for good: what the page holds of it goes too. */
   onErased: (id: string) => void;
 };
 
-/**
- * The list itself stays in the shell's connection (`connection.list`); every change writes back through
- * `patchConnection`.
- */
 export function useSessionList({ transport, connection, panes, inView, root, dispatchPanes, patchConnection,
   refresh, currentConnectionKey, onForked, onCreated, onErased }: SessionListInput) {
   const [created, setCreated] = useState<Session[]>([]);
@@ -47,14 +36,11 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
   const [listError, setListError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [forkAttempts, setForkAttempts] = useState(() => new Map<string, ForkAttempt>());
-  // A refusal stays in its dialog (ui/ConfirmAction.tsx).
   const erasure = useConfirmAction<Session>();
   const erasingSession = erasure.subject;
   const erasing = erasure.busy;
-  // The worktrees its Pi sub-agents kept, and whether they go with it.
   const [erasingWorktrees, setErasingWorktrees] = useState<{ id: string; rows: readonly SubagentWorktreeState[] }>();
   const [removeWorktrees, setRemoveWorktrees] = useState(false);
-  // `stops` is empty when the page does not know what the session holds.
   const archiving = useConfirmAction<{ row: Session; stops: string[]; timers: boolean }>();
   const request = useRef(0);
 
@@ -65,9 +51,6 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     dispatchPanes({ type: 'refresh', rows: byId });
   }
 
-  // So a run another window started, its end and new messages show without a refresh. A session shown on this page
-  // reads the list at once when it starts or stops running or waiting for an answer (SessionView onActivity), so a
-  // short reply's spinner shows too. A refresh started meanwhile wins.
   const latestList = useRef<SessionList>(undefined);
   latestList.current = connection?.list;
   const takeListRef = useRef(takeList);
@@ -79,13 +62,12 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
       if (signal?.aborted || request.current !== revision || currentConnectionKey.current !== key) return;
       setListError('');
       if (JSON.stringify(result) !== JSON.stringify(latestList.current)) takeListRef.current(key, result);
-    } catch { /* the next read or a refresh tries again */ }
+    } catch {}
   }
   usePoll(async signal => {
     if (connection?.key) await readList(connection.key, signal);
   }, connection?.key ? listPollMs : undefined, [connection?.key, transport], false);
 
-  /** A refresh started meanwhile wins. */
   async function refreshList(key: string) {
     const revision = ++request.current;
     setRefreshing(true);
@@ -106,7 +88,6 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     if (isSessionTab(tab) && !('seenAt' in change)) dispatchPanes({ type: 'refresh', rows: new Map([[id, update(tab)]]) });
   }
 
-  // The host records how far they were seen (`seenAt`), so the green dot stays off on every page of this login.
   const seenSent = useRef(new Map<string, number>());
   const inViewKey = [...inView].join(' ');
   useEffect(() => {
@@ -118,14 +99,12 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
       if ((seenSent.current.get(row.id) ?? 0) >= at) continue;
       seenSent.current.set(row.id, at);
       patchSession(key, row.id, { seenAt: at });
-      // A refused or lost write is tried again when a later list read still shows the row unread.
       void call(transport, 'markSessionSeen', { key, id: row.id, at }).catch(() => {
         if (seenSent.current.get(row.id) === at) seenSent.current.delete(row.id);
       });
     }
   }, [connection?.key, connection?.list, inViewKey]);
 
-  /** A refusal stays under the field (inline.tsx). */
   async function renameSession(row: Session, name: string) {
     if (!connection) return;
     const key = connection.key;
@@ -133,21 +112,18 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     if (currentConnectionKey.current === key) patchSession(key, row.id, { title });
   }
 
-  /** An open tab stays open, read only while archived. Throws what the host refuses. */
   async function setArchived(row: Session, archived: boolean) {
     if (!connection) return;
     const key = connection.key;
     try {
       await call(transport, 'archiveSession', { key, id: row.id, archived });
     } catch (error) {
-      // Another host is shown by now: its page says nothing of this one's refusal.
       if (currentConnectionKey.current !== key) return;
       throw error;
     }
     if (currentConnectionKey.current === key) patchSession(key, row.id, { archived });
   }
 
-  /** There is no dialog to hold a refusal. */
   async function archiveSession(row: Session, archived: boolean) {
     try {
       await setArchived(row, archived);
@@ -156,7 +132,6 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     }
   }
 
-  /** The host stops what the session runs, so it asks first unless the session is known to run nothing. */
   function askArchive(row: Session) {
     if (!connection) return;
     const { live, sessions } = hostBackground();
@@ -198,7 +173,6 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     return () => { live = false; };
   }, [erasingSession, erasingKey, transport]);
   const keptWorktrees = erasingSession && erasingWorktrees?.id === erasingSession.id ? erasingWorktrees.rows : [];
-  // Deleting a running session stops it first (the workstation does): its confirmation says so.
   const erasingRunning = Boolean(erasingSession && (connection?.list.running.includes(erasingSession.id) ||
     connection?.list.awaiting.includes(erasingSession.id)));
 
@@ -208,7 +182,6 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     try {
       await call(transport, 'deleteSessionWithHistory', { key, id: row.id, ...(removeWorktrees && keptWorktrees.length ? { removeWorktrees: true } : {}) });
     } catch (error) {
-      // Another host is shown by now: its page says nothing of this one's refusal.
       if (currentConnectionKey.current !== key) return;
       throw error;
     }
@@ -229,7 +202,6 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     });
   }
 
-  /** The new session holds the history before the message, in a new tab of the same pane. */
   async function forkFrom(session: Session, pane: number, entryId: string) {
     if (!connection) return;
     const key = connection.key;
@@ -254,11 +226,6 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     void refresh(key);
   }
 
-  /**
-   * The session is created before its first message, which can then only go to that session's harness. The next session
-   * can start once this one is placed; the list is read again when `run`'s follow-up (which never throws) is done. A
-   * refused pick leaves the session on the harness's defaults.
-   */
   async function startSession(cwd: string, harness: Harness, run: (row: Session, key: string) => void | Promise<void>, picks: HarnessPicks = {}) {
     if (!connection || createInFlight.current) return;
     const key = connection.key;
@@ -285,19 +252,16 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     await followUp;
     if (picks.model) {
       try {
-        // The host changes one of them at a time.
         await call(transport, 'configureHarness', { key, id: row.id, change: { model: picks.model } });
         if (picks.effort) await call(transport, 'configureHarness', { key, id: row.id, change: { effort: picks.effort } });
       } catch (error) {
         if (currentConnectionKey.current === key) toast(`没能设置新会话的模型，可以在输入框下面自己选：${errorText(error)}`, { tone: 'error' });
       }
-      // Its open pane reads the picks again.
       invalidateSessionOptions();
     }
     if (currentConnectionKey.current === key) void refresh(key);
   }
 
-  /** It leaves the lists at once; the next list read shows it again if it stayed. */
   async function deleteUnused(key: string, session: Session) {
     setCreated(current => current.filter(item => item.id !== session.id));
     patchConnection(key, current =>
@@ -309,7 +273,6 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     }
   }
 
-  /** The reads' serial goes on, so a read under way changes nothing. */
   function reset() {
     ++request.current;
     setCreated([]);

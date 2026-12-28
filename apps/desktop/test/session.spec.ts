@@ -5,7 +5,6 @@ import { expectSettingsPage, goToSettings } from './settings-nav.ts';
 
 type TraceEntry = { type?: string; answer?: unknown };
 
-// Topic subscriptions share the page stream, but an idle session must not acquire its own watch.
 const sessionWatch = (row: { pathname: string; topics?: string[] }) => row.pathname.endsWith('/watch') && !row.topics;
 function idleStream(trace: { pathname: string; topics?: string[] }[]) {
   expect(trace.filter(row => row.pathname === '/api/stream')).toHaveLength(1);
@@ -16,7 +15,6 @@ async function commandTrace(request: APIRequestContext): Promise<TraceEntry[]> {
   return (await request.get('/__fixture/trace')).json();
 }
 
-/** A host's page is its own address, so only the host password is asked. */
 async function connect(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
@@ -27,12 +25,10 @@ async function connect(page: Page) {
 
 test.beforeEach(async ({ request }) => { expect((await request.post('/__fixture/reset')).ok()).toBe(true); });
 
-/** A wheel pulled past the top of the thread, as the session list refreshes. */
 async function pullHistory(page: Page) {
   const thread = page.getByRole('region', { name: '会话历史' });
   await thread.evaluate(el => { el.scrollTop = 0; });
   await thread.hover();
-  // A wheel gesture ends after 300 ms without events; each pull starts its own.
   await page.waitForTimeout(350);
   await page.mouse.wheel(0, -120);
 }
@@ -70,7 +66,6 @@ test.describe('composer facts', () => {
     await connect(page);
     await page.getByRole('button', { name: 'Pi 历史' }).click();
     const meter = page.locator('.session-context-meter');
-    // An idle session has no event stream: the lease reports the last usage.
     await expect(meter).toHaveText('25.22%68,600 / 272,000');
     await expect(meter).toHaveAttribute('title', '上下文用量，25.22%，68,600 / 272,000 tokens · 查看详情');
     const detail = page.getByRole('dialog', { name: '上下文用量' });
@@ -92,7 +87,6 @@ test.describe('composer facts', () => {
     await emit({ type: 'context_usage', usedTokens: 1_000 });
     await expect(meter).toHaveText('—1,000 / —');
     await meter.click();
-    // A window the host did not report leaves its part out.
     await expect(detail.locator('strong')).toHaveText('1,000 tokens');
     await expect(detail.getByRole('meter')).toHaveCount(0);
     await expect(detail).not.toContainText('未知');
@@ -103,21 +97,18 @@ test.describe('composer facts', () => {
     await emit({ type: 'context_usage', usedTokens: 1_000, contextWindow: 200_000 });
     await expect(meter).toHaveText('0.5%1,000 / 200,000');
     await emit({ type: 'queue_update', steeringCount: 1, followUpCount: 2, steering: ['先停一下\n第二行'], followUp: ['补充测试', '更新文档'] });
-    // Queued from another page: the host lists them without request IDs, so they show as a count.
     const queue = page.getByRole('region', { name: '待发送', exact: true });
     await expect(queue).toContainText('另有 3 条来自其他页面');
     await expect(queue.getByText('待发送 3 条')).toBeVisible();
     await page.locator('.session-dock').screenshot({ path: testInfo.outputPath('client-context-meter-queue.png') });
     expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
     await expect(page.getByRole('region', { name: '待发送', exact: true })).toHaveCount(0);
-    // Switching tabs remounts the session; the lease restores the last usage.
     await page.getByRole('button', { name: 'Claude 历史' }).click();
     await expect(meter).toHaveText('—用量未报告');
     await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
     await expect(meter).toHaveText('0.5%1,000 / 200,000');
   });
 
-  // The statistics come from the lease's usageStats.
   const piStats = { model: 'stub/stub-model', autoCompact: 272_000 - 16_384,
     totals: { input: 200, output: 100, cacheRead: 6_000, cacheWrite: 4_000, cost: 0.0189 } };
   const claudeReport = { type: 'context_usage', usedTokens: 5_150, contextWindow: 200_000, stats: {
@@ -162,8 +153,6 @@ test.describe('composer facts', () => {
       await meter.click();
       await expect(detail.locator('.session-context-subtitle')).toHaveText('Claude Code · claude-sonnet-4-5');
       await expect(detail.getByText('距自动压缩还剩 161,850 tokens')).toBeVisible();
-      // Claude's order, with Chinese names; an unknown id keeps Claude's name. Free space and the compaction buffer are
-      // the bar's; deferred tool definitions take no room.
       const breakdown = detail.getByRole('region', { name: '上下文构成（估算）' });
       await expect(breakdown.getByRole('listitem')).toHaveText(['系统提示7,1053.6%', '系统工具11,3175.7%', '记忆文件1,7930.9%', '技能1,9621%', 'Later kind4000.2%']);
       await expect(breakdown).toContainText('另有延迟加载的工具定义 11,946 tokens，不占窗口');
@@ -188,7 +177,6 @@ test.describe('composer facts', () => {
     await expect(detail.locator('.session-context-section')).toHaveCount(0);
     await page.keyboard.press('Escape');
 
-    // No window, model, cost, cache or breakdown; auto-compaction off.
     const report = { type: 'context_usage', usedTokens: 1_000, stats: { autoCompact: false, totals: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0 } } };
     expect((await request.post('/__fixture/emit', { data: { id: 'seed-claude', event: report } })).ok()).toBe(true);
     await page.getByRole('button', { name: 'Claude 历史' }).click();
@@ -223,7 +211,6 @@ test('connected empty workstation keeps the desktop shell and starts a general c
 });
 
 test('without an AIHub · 项目 linked, the 运行态 panel shows a neutral empty state that leads to Settings → AIHub', async ({ page }) => {
-  // The host's answer when no workspace links an AIHub · 项目 (work-items.ts).
   await page.route(/\/api\/polyforge\/cards$/, route => route.fulfill({ json: { cards: null, unconfigured: true, failures: [] } }));
   await connect(page);
   const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
@@ -231,7 +218,6 @@ test('without an AIHub · 项目 linked, the 运行态 panel shows a neutral emp
   const note = jobs.locator('.jobs-note');
   await expect(note).toContainText('尚未关联 AIHub · 项目');
   await expect(note).toContainText('在 设置 → AIHub 添加 AIHub，并给工作空间关联项目后，这里会列出进行中的工单。');
-  // Neutral, not a failure: no alert, the muted colour, none of the failure's words.
   await expect(jobs.getByRole('alert')).toHaveCount(0);
   await expect(jobs).not.toContainText('无法读取');
   await expect(note).not.toHaveAttribute('data-kind');
@@ -274,7 +260,6 @@ test('a Claude turn recovers history and SSE without replaying the prompt', asyn
   await connect(page);
   await page.getByRole('main').getByRole('button', { name: '新建会话', exact: true }).click();
   await expect(page.locator('.conversation-pane[data-session="fixture-1"]')).toBeVisible();
-  // Before the first message the composer's Harness chip moves the tab to a Claude Code session (fixture-2).
   await page.getByRole('button', { name: '选择 Harness', exact: true }).click();
   await page.getByRole('option', { name: /^Claude Code/ }).click();
   await expect(page.locator('.conversation-pane[data-session="fixture-2"]')).toBeVisible();
@@ -288,8 +273,6 @@ test('a Claude turn recovers history and SSE without replaying the prompt', asyn
   await expect(page.getByText(/实时事件已连接/)).toBeVisible();
   await expect(page.locator('[data-streaming]')).toContainText('流式');
   await expect(page.getByText('断线期间完成的消息', { exact: true })).toHaveCount(1);
-  // The prompt shows once in the history: never replayed. The sidebar and the tab name the session after it: the list
-  // is read at once when the turn starts.
   await expect(page.getByRole('region', { name: '会话历史' }).getByText('需要权限', { exact: true })).toHaveCount(1);
   await expect(page.getByLabel('消息', { exact: true })).toHaveValue('保留下一条草稿');
   await expect(page.getByRole('button', { name: '需要权限 Claude Code' })).toHaveAttribute('aria-current', 'true');
@@ -302,14 +285,12 @@ test('a Claude turn recovers history and SSE without replaying the prompt', asyn
     expect.objectContaining({ pathname: '/api/agent/new', type: 'ensure_session', harness: 'claude' }),
     expect.objectContaining({ pathname: '/api/agent/fixture-2', type: 'abort' }),
   ]));
-  // Once signed out, the workstation dialog opens from the empty state.
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await goToSettings(page, '此主机');
   await settings.getByRole('button', { name: '退出此浏览器', exact: true }).click();
   await page.getByRole('dialog', { name: '退出此浏览器？' }).getByRole('button', { name: '退出', exact: true }).click();
   await expect(page.getByRole('heading', { name: '连接主机' })).toBeVisible();
-  // The browser login ends on the host, and the cookie with it.
   expect(await commandTrace(request)).toContainEqual(expect.objectContaining({ method: 'DELETE', pathname: '/api/web-auth' }));
   expect((await page.context().cookies()).filter(cookie => cookie.name === 'pi_web_session')).toEqual([]);
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
@@ -331,17 +312,12 @@ test('idle history without SSE recovers after an API outage and retains its unse
   await request.post('/__fixture/outage', { data: { offline: true } });
   await page.clock.fastForward(32_500);
   await expect(page.locator('.connection-bar')).toContainText('网络断开，正在重连…');
-  // Offline, a message would wait in the send queue (connection-offline.spec.ts); this draft is not sent.
   await expect(send).toBeEnabled();
-  // Initial lease, failed idle poll, and three failed recovery probes.
   await expect.poll(leases, { timeout: 7_000 }).toBeGreaterThanOrEqual(5);
   await expect(page.locator('.connection-bar')).toContainText('网络断开，正在重连…');
-  // The recovery's failed reads are the outage's: the bar says so, the session's own notices stay empty.
   await expect(page.locator('.session-notices [role="alert"]')).toHaveCount(0);
   await request.post('/__fixture/outage', { data: { offline: false, id: 'seed-pi', missedText: '恢复后读到的历史' } });
   await expect(page.getByText('恢复后读到的历史', { exact: true })).toHaveCount(1, { timeout: 8_000 });
-  // The reply read back is now the turn's last, so it is the final answer; the earlier one folds into the process,
-  // where it appears once.
   await page.getByRole('region', { name: '会话历史' }).getByRole('button', { name: /^过程详情：\s*1 条消息$/ }).click();
   await expect(page.getByText('Pi 历史回答')).toHaveCount(1);
   await expect(composer).toHaveValue('主机重启期间保留的草稿');
@@ -396,7 +372,6 @@ test('Pi answers a native confirmation, pauses on stop, and resumes the same his
   ]);
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.getByRole('region', { name: '会话历史' }).getByText('恢复后手动发送', { exact: true })).toBeVisible();
-  // The message shows before the host has it: the host's count is polled.
   await expect.poll(async () => (await trace()).filter(entry => entry.type === 'prompt').length).toBe(2);
 });
 
@@ -429,7 +404,6 @@ test('Claude replays a pending input and the desktop never repeats an answer wit
 });
 
 test('a prompt whose answer was lost after the host echoed it shows once, is not sent again and leaves the composer free', async ({ page, request }) => {
-  // The fixture host runs the prompt and echoes it, then its answer breaks off: the page saw that it went.
   await request.post('/__fixture/reset', { data: { losePrompt: true } });
   await connect(page);
   await page.getByRole('button', { name: 'Pi 历史' }).click();
@@ -454,11 +428,9 @@ test('Pi pages older transcript entries as the top comes near, without starting 
   await request.post('/__fixture/reset', { data: { pagination: true } });
   await connect(page);
   await page.getByRole('button', { name: 'Pi 历史' }).click();
-  // The page above loads by itself once its sentinel is in reach.
   const thread = page.getByRole('region', { name: '会话历史' });
   await expect(thread.getByText('更早的 Pi 记录')).toHaveCount(1);
   await expect(thread.getByRole('article').first()).toContainText('更早的 Pi 记录');
-  // Short of 64 px the pull only opens the thin indicator; pulled on in the same gesture, it refreshes.
   const indicator = page.locator('.session-thread > .shell-pull');
   await thread.hover();
   await page.mouse.wheel(0, -30);
@@ -473,13 +445,11 @@ test('Pi pages older transcript entries as the top comes near, without starting 
   await expect(page.getByRole('button', { name: '加载更早记录' })).toHaveCount(0);
   const trace: { pathname: string; type?: string }[] = await (await request.get('/__fixture/trace')).json();
   expect(trace.filter(entry => entry.pathname.endsWith('/context'))).toHaveLength(1);
-  // One read on open, one on the pull.
   expect(trace.filter(entry => /\/api\/sessions\/seed-pi$/.test(entry.pathname))).toHaveLength(2);
   idleStream(trace);
   expect(trace.filter(entry => entry.type === 'prompt')).toHaveLength(0);
 });
 
-// A scroll event and the rAF that saves the reading position both land within two frames.
 const nextFrames = (page: Page) => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 const piText = (role: 'user' | 'assistant', text: string) => ({ role, content: [{ type: 'text', text }] });
 async function longPiHistory(page: Page, turns = 30) {
@@ -602,7 +572,6 @@ test('turn rail moves between markers with arrow keys and Esc returns from the t
 });
 
 test('at narrow and moderate widths the notices, the meta row and the composer share the message column, with no rule above them', async ({ page, request }) => {
-  // The widths below were chosen beside a jobs panel of 351 px, narrower than its default 560.
   expect((await request.post('/__fixture/reset', { data: { clientState: { rightSidebarWidth: 351 } } })).ok()).toBe(true);
   await connect(page);
   await page.getByRole('button', { name: 'Pi 历史' }).click();
@@ -617,7 +586,6 @@ test('at narrow and moderate widths the notices, the meta row and the composer s
         const rect = document.querySelector(selector)!.getBoundingClientRect();
         return { left: rect.left, right: rect.right };
       };
-      // The message column: the transcript's content box, where prompts end and replies begin.
       const transcript = document.querySelector('.session-transcript')!;
       const style = getComputedStyle(transcript);
       const box = transcript.getBoundingClientRect();
@@ -675,7 +643,6 @@ test('a history the desktop shows only in part says so, without sending the owne
   await expect(page.getByText(/Pi Web/)).toHaveCount(0);
 });
 
-// The host reports an update in progress as installing; the installed version still runs new sessions.
 test('a Harness being updated still starts new sessions: an update is no install', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: {
     harnesses: { pi: { state: 'installing', updateStatus: 'updating', version: '0.1.0-fixture' }, claude: 'missing' },
@@ -697,7 +664,6 @@ test('a session-list read lost to a proxy\'s 502 leaves the sidebar quiet (the c
     && item.request().postDataJSON()?.type === 'prompt');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   expect((await prompt).ok()).toBe(true);
-  // While a proxy in front of the host answers 502 with no body, the turn's end reads the list again (App.tsx refresh).
   let failing = true;
   await page.route('**/api/sessions', route => route.request().method() === 'GET' && failing
     ? route.fulfill({ status: 502, body: '' }) : route.fallback());
@@ -707,7 +673,6 @@ test('a session-list read lost to a proxy\'s 502 leaves the sidebar quiet (the c
   const sidebar = page.getByRole('complementary', { name: '会话导航' });
   await expect(sidebar.getByRole('alert')).toHaveCount(0);
   await expect(sidebar).not.toContainText('主机服务暂时连不上');
-  // The list's own 5 s read takes the host's next answer.
   failing = false;
   const answered = page.waitForResponse(item => item.url().endsWith('/api/sessions') && item.status() === 200);
   await page.clock.fastForward(5_500);

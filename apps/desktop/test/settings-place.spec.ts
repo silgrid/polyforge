@@ -10,10 +10,6 @@ import { aihubRows, pickSettings, settingsNav, settingsPage, settingsTab, settin
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';
 
-// openSettings(page, { cell, project, host, harness, focus, section }) lands where it says, against a settings read
-// with two AIHubs and two projects on each. On a desktop 连接, 项目 and 用户 are tabs of the AIHub page, and a section in a
-// tab opens that tab.
-
 const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><div id="root"></div>' +
   '<script type="module" src="/test/settings-place-fixture.tsx"></script></html>';
 const cell = (id: string, server: string) => ({ id, name: id, state: 'serving', server, limit: 0, effectiveLimit: 8,
@@ -33,7 +29,6 @@ let closeVite: () => Promise<void>;
 test.beforeAll(async ({}, info) => {
   const fixture = createFixture({});
   const handle = fixture.listeners('request')[0] as (request: IncomingMessage, response: ServerResponse) => void;
-  // The page is served as is, so JSX goes through esbuild rather than the React plugin's preamble.
   const vite = await createVite({ configFile: false, cacheDir: join(info.project.outputDir, 'settings-place-vite'),
     optimizeDeps: { entries: ['test/settings-place-fixture.tsx'] }, esbuild: { jsx: 'automatic' },
     server: { middlewareMode: true, ws: false, watch: null }, logLevel: 'warn' });
@@ -62,7 +57,6 @@ async function openAt(page: Page, place: Record<string, unknown>, hub = projects
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: { ...extra, settings: settingsRead, projects: hub } })).ok()).toBe(true);
   expect((await page.request.post(`${origin}/api/web-auth`, { data: { password: 'fixture-secret' } })).ok()).toBe(true);
   await page.goto(`${origin}/?place=${encodeURIComponent(JSON.stringify(place))}`);
-  // The first page load transforms the settings modules on demand.
   await expect(settings(page)).toBeVisible({ timeout: 30_000 });
 }
 
@@ -94,7 +88,6 @@ test('{ page: projects, cell, project } opens that project\'s own page and tabs;
   await expect(tabs.getByRole('tab')).toHaveText(['概况', '工作流', '记忆', '成员']);
   await expect(tabs.getByRole('tab', { name: '概况', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(aihubRows(page).filter({ hasText: 'team' })).not.toHaveAttribute('aria-current', 'page');
-  // Its AIHub's projects show under it: delta, used by no workspace, because it is the one shown.
   await expect(settingsNav(page).locator('[data-settings-page="projects"]')).toHaveText(['delta']);
   await expect(settingsPage(page).getByRole('heading', { name: 'delta', exact: true })).toBeVisible();
 });
@@ -151,7 +144,6 @@ test('{ page: users, cell } for an AIHub admin opens 用户 on that AIHub, once 
 
 test('{ page: models, section } opens the Harness tab holding that section', async ({ page }) => {
   test.setTimeout(90_000);
-  // A short window: the 默认值 section starts out of view.
   await page.setViewportSize({ width: 1280, height: 520 });
   await openAt(page, { page: 'models', harness: 'claude', section: 'defaults' });
   await expect(current(page)).toHaveText('Claude Code');
@@ -162,7 +154,6 @@ test('{ page: models, section } opens the Harness tab holding that section', asy
   await expect(settings(page).getByRole('heading', { name: '安装状态', level: 3, exact: true })).toBeHidden();
 });
 
-// A page id the navigation does not have opens the first page: there are no aliases.
 test('{ page: models, harness, section: subagents | types } opens that Harness\'s 子代理 tab', async ({ page }) => {
   test.setTimeout(90_000);
   for (const [harness, section, name] of [['claude', 'subagents', 'Claude Code'], ['pi', 'types', 'Pi']] as const) {
@@ -203,7 +194,6 @@ test('{ page: github, section: identity } opens Git 与 GitHub at 提交身份',
 });
 
 test.describe('in the Mac app with another host saved', () => {
-  // workstation-switch.spec.ts's fake bridge: this Mac's own host shown, a remote one saved.
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
       const rows = [{ id: 'local', local: true, name: '本机', origin: location.origin, current: true, status: 'online' },
@@ -223,7 +213,6 @@ test.describe('in the Mac app with another host saved', () => {
     const detail = settingsPage(page);
     await expect(detail.getByRole('heading', { name: /^办公室 Linux/ })).toHaveText('办公室 Linux离线');
     await expect(detail.getByLabel('主机密钥', { exact: true })).toBeFocused();
-    // An offline host is mended or removed here.
     await expect(detail.getByRole('button', { name: '从这台 Mac 移除', exact: true })).toBeVisible();
     await pickSettings(page, '主机', '此主机');
     await expect(current(page)).toHaveText('此主机');
@@ -233,7 +222,6 @@ test.describe('in the Mac app with another host saved', () => {
 });
 
 test.describe('in the Mac app', () => {
-  // The Mac app's host bridge (workstation-switch.spec.ts's fake), this Mac's own host shown.
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
       const rows = [{ id: 'local', local: true, name: '本机', origin: location.origin, current: true, status: 'online' }];

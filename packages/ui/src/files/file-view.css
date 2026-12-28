@@ -22,8 +22,6 @@
 .file-view-note[role='alert'] { color: var(--red); }
 .file-view-note + .file-view-note { padding-top: 0; }
 
-/* The gutter is a layer above the source, whose positioned body would draw over the numbers, within the block's own
-   stacking context. */
 .file-code {
   display: grid;
   isolation: isolate;
@@ -46,9 +44,7 @@
   text-align: end;
   user-select: none;
 }
-/* As wide as its longest line, so a marked line's band spans what scrolls into view sideways. */
 .file-code-body { position: relative; isolation: isolate; width: max-content; min-width: 100%; padding-inline: 10px; white-space: pre; tab-size: 4; }
-/* Lines are 18px below 6px of padding. */
 .file-code-line-mark { position: absolute; z-index: -1; inset-inline: 0; top: calc(6px + var(--line) * 18px); height: 18px;
   background: var(--blue-bg); box-shadow: inset 2px 0 0 var(--blue); pointer-events: none; }
 .file-code-gutter [data-current-line] { color: var(--text); font-weight: var(--pf-ui-medium); }

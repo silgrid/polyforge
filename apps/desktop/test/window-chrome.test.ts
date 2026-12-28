@@ -9,7 +9,6 @@ import {
   windowOptions,
 } from '../src/shared/window-chrome.ts';
 
-// Records what the preload sends and lets the test play the main process.
 function fakeIpc(fullScreen: unknown = false) {
   const sent: unknown[][] = [];
   const ipc = Object.assign(new EventEmitter(), {
@@ -20,14 +19,11 @@ function fakeIpc(fullScreen: unknown = false) {
 }
 
 test('the macOS client windows inset their title bar and centre the traffic lights in the brand row', () => {
-  // The launcher and the workstation window share them: their traffic lights sit at the same place.
   assert.deepEqual(windowOptions('darwin', false), {
     title: 'Polyforge', backgroundColor: '#f7f7f8', titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 12, y: 16 },
     vibrancy: 'under-window', visualEffectState: 'active',
   });
   assert.equal(windowOptions('darwin', false, 'Polyforge Dev').title, 'Polyforge Dev');
-  // AppKit's buttons are 16 high: the same gap above and below them in the 48-px top of the brand block (app-shell.css
-  // --shell-lights-height) and in the launcher's top strip of the same height; the toolbar beside the brand block stays 42.
   assert.equal(TRAFFIC_LIGHT_ROW_HEIGHT, 48);
   const shell = readFileSync(new URL('../src/renderer/app-shell.css', import.meta.url), 'utf8');
   assert.match(shell, /^\s*--shell-lights-height: 48px;$/m);
@@ -37,7 +33,6 @@ test('the macOS client windows inset their title bar and centre the traffic ligh
 });
 
 test('the preload reports the traffic lights width Electron reserves for them, on macOS only', () => {
-  // x inset + three 14-px buttons 6 apart + x inset (WindowButtonsProxy getButtonsContainerBounds).
   assert.deepEqual(windowChrome('darwin'), { titleBar: 'inset', trafficLights: { width: 12 + 54 + 12 } });
   for (const platform of ['linux', 'win32', 'freebsd']) assert.equal(windowChrome(platform), undefined);
 });

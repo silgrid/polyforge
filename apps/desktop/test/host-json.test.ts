@@ -3,9 +3,6 @@ import test from 'node:test';
 import { HttpError } from '@polyforge/ui/kit/requests';
 import { answered, connectionLost, failedText, HostError, hostJsonFrom, hostText, loginFetch, sceneRequest } from '@polyforge/ui/kit/browser';
 
-// Every failure is a HostError in the page's words. A write without an answer may have taken effect: its outcome is
-// unknown, never a failure.
-
 type Init = RequestInit & { timeoutMs?: number };
 const answering = (answer: (path: string, init: Init) => Response | Promise<Response>) => {
   const sent: { path: string; init: Init }[] = [];
@@ -15,7 +12,6 @@ const answering = (answer: (path: string, init: Init) => Response | Promise<Resp
   };
   return { send, sent };
 };
-/** Rejects once the request's own signal (its timeout) aborts, as fetch does. */
 const silent = (_path: string, init: Init) => new Promise<Response>((_resolve, reject) => {
   const signal = init.timeoutMs === undefined ? init.signal : AbortSignal.any([...init.signal ? [init.signal] : [], AbortSignal.timeout(init.timeoutMs)]);
   signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
@@ -33,7 +29,6 @@ test('a 502/503/504 without the host\'s JSON reads as the host service out of re
     assert.equal(error.message, `主机服务暂时连不上（HTTP ${status}，网络波动或主机正在重启），请稍后重试。`);
     assert.deepEqual([error.status, error.outcome], [status, undefined]);
   }
-  // The host's own 503 with its reason is the host's answer.
   const { send } = answering(() => Response.json({ error: 'Polyforge 服务未运行。' }, { status: 503 }));
   const own = await failure(hostJsonFrom(send)('/api/settings'));
   assert.ok(own instanceof HostError);
@@ -51,12 +46,10 @@ test('a write that times out or loses its connection has an unknown outcome, not
   const reset = await failure(hostJsonFrom(send)('/api/devices/pairing', { method: 'DELETE' }));
   assert.ok(reset instanceof HostError);
   assert.deepEqual([reset.outcome, reset.message], ['unknown', hostText.unknown]);
-  // A proxy's 502 for a write: the host may have run it.
   const proxied = answering(() => new Response('', { status: 502 }));
   const lost = await failure(hostJsonFrom(proxied.send)('/api/host/aihub', { method: 'POST', body: { action: 'stop' } }));
   assert.ok(lost instanceof HostError);
   assert.deepEqual([lost.status, lost.outcome, lost.message], [502, 'unknown', hostText.unknown]);
-  // The host said it does not know: a 5xx without its reason, or its write outcome 'unknown'.
   for (const answer of [Response.json({}, { status: 500 }), Response.json({ error: '投递超时。', ok: false, outcome: 'unknown' }, { status: 409 })]) {
     const unsure = await failure(hostJsonFrom(answering(() => answer).send)('/api/team-messages', { method: 'POST', body: {} }));
     assert.ok(unsure instanceof HostError);
@@ -87,7 +80,6 @@ test('a lost login the renewal could not restore shows the renewal\'s reason, no
   const error = await failure(hostJsonFrom(loginFetch(send, () => relogin))('/api/polyforge/work-items?workspace=w'));
   assert.ok(error instanceof HostError);
   assert.deepEqual([error.status, error.message], [401, reason]);
-  // Without a renewal, the host's own words.
   const bare = await failure(hostJsonFrom(loginFetch(send, () => undefined))('/api/memory'));
   assert.ok(bare instanceof HostError);
   assert.equal(bare.message, '主机登录已失效，请重新登录。');
@@ -120,7 +112,6 @@ test('the request: same-origin login, no redirect, no cache; a body goes as JSON
 
 test('a scene read without an answer is the connection\'s failure, a write\'s outcome is unknown; the host\'s refusal and an abort stay their own', { timeout: 10_000 }, async t => {
   const real = globalThis.fetch;
-  // The page probes a host out of reach until it answers.
   t.after(() => { globalThis.fetch = real; answered(); });
   let answer: () => Response = () => { throw new TypeError('Failed to fetch'); };
   globalThis.fetch = (async () => answer()) as typeof fetch;

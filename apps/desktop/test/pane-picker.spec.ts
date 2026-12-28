@@ -1,6 +1,4 @@
 // carries: packages/ui/src/session/PanePicker.tsx, packages/ui/src/session/pane-picker.ts, packages/ui/src/session/session-panes.css
-// Real long titles: an owner's long name, and unnamed sessions listed by their first message, Markdown and paths
-// included.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
@@ -19,7 +17,6 @@ async function openPicker(page: Page) {
   return page.getByRole('dialog', { name: '在当前窗格打开会话' });
 }
 
-/** No row overlaps the next; the title takes at most two lines, the line under it one. */
 async function checkRows(dialog: Locator, step: string) {
   const rows = await dialog.locator('.pane-session-rows .shell-button').evaluateAll(buttons => buttons.map(button => {
     const box = button.getBoundingClientRect();

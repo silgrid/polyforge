@@ -6,7 +6,6 @@ import { SessionChooser, unreadWorkspaces, useChosenSession, type Desktop } from
 
 const openingWords = (slug: string) => `用聊票技能和我聊 ${slug}：先用三句话说清这张票要做什么，再一起把没定的地方定下来。`;
 
-/** `dialog` is what the shell shows meanwhile. */
 export function useTicketChat(state: Desktop): { open: OpenTicketChat | undefined; dialog: ReactNode } {
   const [asked, setAsked] = useState<{ key: string; ticket: TicketChatTarget }>();
   const key = state.connection?.key;

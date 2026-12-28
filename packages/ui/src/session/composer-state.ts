@@ -8,36 +8,27 @@ import type { Steering } from './SessionRunningDetail.tsx';
 import { mentionBlock } from './session-mentions.ts';
 import type { SessionMention } from './session-mentions.ts';
 
-/** Its text is appended only when the message is sent. `truncated`: cut to fit the prompt limit. */
 export type MemoryReference = { id: string; title: string; text: string; truncated?: true };
 
 export type ComposerState = {
   draft: string;
-  /** The letter handed over: it goes ahead of the draft, as it is (quoted-message.ts). */
   letter?: string;
-  /** Known only while it has just been handed over. */
   letterCount?: number;
   attachments: ComposerAttachment[];
   references: MemoryReference[];
-  /** The sessions chosen with 「@」. */
   mentions?: SessionMention[];
   attaching?: boolean;
-  /** It stands at the end of the conversation until the host shows it (pending-send.ts). */
   pending?: PendingSend;
-  /** The user stopped the last turn; the runtime stays released until 恢复 or the next turn. */
   paused?: boolean;
-  /** The history row id of the user message the next send replaces, with everything after it. */
   editing?: string;
-  /** By task: closing a sub-agent's detail loses none of its 插话 box. */
   steering?: Readonly<Record<string, Steering>>;
 };
 export const emptyComposer: ComposerState = { draft: '', attachments: [], references: [] };
 
-export const messageLimit = 100_000; // In UTF-16 units: the workstation's prompt limit.
+export const messageLimit = 100_000;
 const truncationNote = '\n[记忆正文已截断]';
 const referenceBlock = ({ title, text }: Pick<MemoryReference, 'title' | 'text'>) => `${referenceMark}${title}\n${text}`;
 
-/** Parts are separated by blank lines; a file is a line `@path`, a memory a block `［引用记忆］<title>\n<text>`. */
 export function composeMessage(draft: string, attachments: readonly ComposerAttachment[], references: readonly MemoryReference[],
   mentions: readonly SessionMention[] = []) {
   const files = attachments.flatMap(item => item.kind === 'file' ? [`@${item.path}`] : []);
@@ -46,11 +37,6 @@ export function composeMessage(draft: string, attachments: readonly ComposerAtta
   return [draft.trimEnd(), ...extra].filter(part => part.trim()).join('\n\n');
 }
 
-/**
- * A session holds at most one reference: attaching another replaces it, attaching the same detaches it. A text that
- * does not fit the prompt limit is truncated and marked; with no room left at all the composer is returned unchanged,
- * and MemoryView reports the memory as not attached.
- */
 export function toggleReference(composer: ComposerState, memory: Pick<MemoryReference, 'id' | 'title' | 'text'>): ComposerState {
   if (composer.references.some(item => item.id === memory.id)) return { ...composer, references: [] };
   const normalize = (value: string) => value.replace(/\r\n?/g, '\n').replaceAll('\0', '�');

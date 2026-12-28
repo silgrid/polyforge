@@ -1,5 +1,3 @@
-// A committed readdress moves the saved host record before the saved intent is cleared: a failed record update keeps the
-// intent so that the wizard's poll and the host page's update-card poll both retry it.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

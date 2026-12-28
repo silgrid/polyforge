@@ -9,7 +9,6 @@ const share = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFraction
 const usagePercent = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 2 });
 const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 4 });
 
-/** An id not listed keeps the name Claude gave it. */
 const categoryNames: Record<string, string> = {
   system_prompt: '系统提示', system_tools: '系统工具', mcp_tools: 'MCP 工具', mcp_instructions: 'MCP 说明',
   custom_agents: '自定义 Agent', memory_files: '记忆文件', skills: '技能', messages: '消息',
@@ -19,7 +18,6 @@ const percentText = (ratio: number) => ratio > 0 && ratio < .0001 ? '<0.01%' : u
 
 function Categories({ rows, contextWindow, titleId }: { rows: UsageCategory[]; contextWindow?: number; titleId: string }) {
   const used = rows.filter(row => row.kind === 'used');
-  // Deferred tool definitions are loaded on demand and take no room until then.
   const deferred = rows.filter(row => row.kind === 'deferred').reduce((sum, row) => sum + row.tokens, 0);
   if (!used.length && !deferred) return null;
   return <section className="session-context-section" aria-labelledby={titleId}>
@@ -35,7 +33,6 @@ function Categories({ rows, contextWindow, titleId }: { rows: UsageCategory[]; c
   </section>;
 }
 
-/** A part the workstation did not report is left out, never shown as unknown. */
 export function ContextUsageDetail({ usage, harness, titleId }: { usage?: ContextUsage; harness: Session['harness']; titleId: string }) {
   const label = harnessLabel(harness);
   const { usedTokens, contextWindow, stats } = usage ?? {};

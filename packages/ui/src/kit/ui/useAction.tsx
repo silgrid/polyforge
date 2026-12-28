@@ -4,11 +4,9 @@ import { createAction, type ActionSnapshot, type ActionStore } from '../action.t
 export type ActionState = ActionSnapshot & {
   run: ActionStore['run'];
   clearError: () => void;
-  /** Without a key, whether any action runs. */
   isBusy(key?: string): boolean;
 };
 
-/** The slow text shows after ~300ms; a failure is kept until the next run. */
 export function useAction(): ActionState {
   const [store] = useState(createAction);
   useEffect(() => () => store.dispose(), [store]);
@@ -23,7 +21,6 @@ export function useAction(): ActionState {
 
 export type ActionFeedbackProps = {
   action: Pick<ActionSnapshot, 'active' | 'slow' | 'error' | 'failed'>;
-  /** Omitted shows whichever key it belongs to. */
   at?: string;
   className?: string;
 };

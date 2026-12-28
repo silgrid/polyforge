@@ -7,7 +7,6 @@ import { emptyComposer, SessionView, toggleReference } from '@polyforge/ui/sessi
 import type { ComposerState } from '@polyforge/ui/session/pane';
 import '../src/renderer/style.css';
 
-// Mounts one SessionView with the props App.tsx passes.
 const query = new URLSearchParams(location.search);
 const transport = browserTransport();
 const memory = { id: 'memory-1', title: '首期平台评审', text: '首期只支持 Linux 与 macOS。\n远端连接走 HTTPS。' };

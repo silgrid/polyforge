@@ -9,11 +9,9 @@ import './session-running-detail.css';
 
 const kindLabel = { agent: '子 Agent', bash: '后台命令', monitor: '监视', cron: '定时任务' } as const;
 
-/** A row opens its card in the transcript, or the detail drawer for Pi background work with a detail of its own. */
 function RunningItems({ items, reveal, asked, onOpen, onDetail, close, focusToggle }: Omit<BackgroundProps, 'onGone'>
   & { close: () => void; focusToggle: () => void }) {
-  useEffect(() => { if (reveal) close(); }, [reveal, close]); // The list would cover the card.
-  // So it would the card of a question that comes while it is open; a detail over it stays, with the focus it has.
+  useEffect(() => { if (reveal) close(); }, [reveal, close]);
   const known = useRef(asked);
   useEffect(() => {
     if (!asked || asked === known.current) return;
@@ -25,13 +23,12 @@ function RunningItems({ items, reveal, asked, onOpen, onDetail, close, focusTogg
     {items.map(item => {
       const detail = item.task && onDetail ? item.task : undefined;
       const action = detail ? '查看详情' : item.target ? '查看卡片' : undefined;
-      // `waiting`: a sub-agent that waits on its own background commands, and since when.
       const state = item.kind === 'cron' ? '等待中' : item.waiting ? `等待后台任务（${item.waiting.running}）` : '运行中';
       return <li key={item.key} data-kind={item.kind} data-waiting={item.waiting ? '' : undefined}>
         <button type="button" title={`${kindLabel[item.kind]} · ${item.name} · ${state}${action ? `，${action}` : ''}`}
           aria-haspopup={detail ? 'dialog' : undefined} disabled={!action}
           onClick={event => {
-            event.currentTarget.focus(); // WebKit's click does not; the detail's close puts the focus back here.
+            event.currentTarget.focus(); // WebKit's click does not focus a button.
             if (detail) onDetail?.(detail); else if (item.target) onOpen(item.target);
           }}>
           <SessionIcon name={item.kind === 'agent' ? 'spark' : 'terminal'} />
@@ -45,20 +42,17 @@ function RunningItems({ items, reveal, asked, onOpen, onDetail, close, focusTogg
   </ul>;
 }
 
-/** For screen readers alone. */
 export function SessionState({ word }: { word: string }) {
   return <span className="session-state session-sr-only"><span role="status">{word}</span></span>;
 }
 
 type BackgroundProps = {
   items: RunningItem[]; onOpen: (key: string) => void; onDetail?: (taskId: string) => void;
-  reveal?: { key: string }; // The card the transcript is asked to show.
-  asked?: string; // The latest question above the composer.
-  /** When the last item ends and the button goes: it takes the focus the button or its popover held. */
+  reveal?: { key: string };
+  asked?: string;
   onGone: () => void;
 };
 
-/** A row's detail opens over the list and leaves it open. */
 export function SessionBackground(props: BackgroundProps) {
   return props.items.length > 0 ? <BackgroundButton {...props} /> : null;
 }

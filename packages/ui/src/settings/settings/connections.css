@@ -7,13 +7,11 @@
 .pf-settings .pf-settings-harness-list button[aria-pressed='true'] { background: var(--blue-bg); color: var(--blue); }
 .pf-settings .pf-settings-harness-list button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .pf-settings-harness-list small { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-/* On a desktop the list stands left of the Harness shown; a phone keeps its card of rows (settings-view.css). */
 .pf-settings:not([data-phone]) .pf-settings-harness-split > .pf-settings-harness-list { display: block; width: auto; max-width: none; margin: 0;
   border: 0; border-radius: 0; }
 .pf-settings:not([data-phone]) .pf-settings-harness-list button.pf-settings-list-row { width: 100%; min-height: 42px; padding: 6px 8px;
   border-radius: var(--r8); font-size: inherit; }
 .pf-settings:not([data-phone]) .pf-settings-harness-list button.pf-settings-list-row + button { margin-top: 4px; border-inline-start: 0; }
-/* The registry select and the button after it stay on one line, equally tall; a narrow page wraps them under the state. */
 .pf-settings-harness-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding-block: 5px; }
 .pf-settings-harness-line > .pf-settings-grow { flex: 1 1 220px; }
 .pf-settings-harness-install-copy, .pf-settings-harness-connection-name { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
@@ -23,14 +21,12 @@
 .pf-settings-harness-download > * { flex: none; }
 .pf-settings-harness-download > .pf-settings-npm-registry { flex: 0 1 auto; }
 .pf-settings .pf-settings-npm-registry select { min-width: 7em; max-width: min(100%, 240px); min-height: calc(30px * var(--pf-ui-scale, 1)); text-overflow: ellipsis; }
-/* Degraded, the whole reason shows: a touch screen has no tooltip. */
 .pf-settings-pi-extensions { margin-block: 0 4px; }
 .pf-settings-failure { margin-block: 0; }
 
 .pf-settings-pi-authorizations { display: grid; }
 .pf-settings-account { padding-bottom: 8px; }
 .pf-settings-connection { display: grid; gap: 2px; }
-/* The connection sits in a SettingBlock: its rows keep the card's own inset instead of adding a second one. */
 .pf-settings .pf-settings-connection .pf-set-row, .pf-settings .pf-settings-connection .pf-set-block { padding-inline: 0; }
 .pf-settings .pf-settings-connection .pf-inline-group { gap: 0; padding: 0; }
 .pf-settings[data-phone] .pf-settings-connection .pf-set-row-control { row-gap: calc(var(--phone-tap) - var(--phone-button)); }

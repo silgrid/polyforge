@@ -11,8 +11,6 @@ import { createGitIdentity } from '@polyforge/host/host';
 import { identityPages } from '../../station/src/faces/host.ts';
 import { signedIn } from '../../station/test/faces/accounts-page.ts';
 
-// The real route (packages/host/src/git-identity.ts) and a real git, its HOME a temporary directory: nothing touches
-// the machine's own ~/.gitconfig.
 const company = 'owner@gmicloud.example';
 const noreply = '1234+owner@users.noreply.github.com';
 const ownerSample = `[user]\n\tname = Owner Name\n\temail = ${noreply}\n`
@@ -29,7 +27,6 @@ const host = tlsFixture((request, response, { url, origin, verify }) => {
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const region = (page: Page) => settings(page).getByRole('region', { name: 'Git 与 GitHub 设置', exact: true });
-/** This fixture serves no GitHub route, so the page's other section says it cannot read. */
 const identitySection = (page: Page) => region(page).getByRole('region', { name: '提交身份', exact: true });
 
 function resolvedEmail(url: string): string {

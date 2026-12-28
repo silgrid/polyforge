@@ -1,6 +1,4 @@
 // carries: packages/ui/src/session/session-activity.ts packages/ui/src/kit/background-store.ts
-// One reading for the sidebar's row and the session's tab: by session id from the host's list, so that a tab's own older
-// copy of the row never decides.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Session } from '@polyforge/contract';
@@ -19,7 +17,6 @@ test('waiting comes before running, running before unread; a seen session or one
   const activity = sessionActivity(rows, { running: ['both', 'runs'], awaiting: ['both'] }, new Set());
   assert.deepEqual(['both', 'runs', 'new', 'seen', 'bare', 'unlisted'].map(activity), ['awaiting', 'running', 'unread', undefined, undefined, undefined]);
   assert.deepEqual([unread(session('a', 20, 10)), unread(session('b', 20, 20)), unread(session('c', 20)), unread(session('d'))], [true, false, false, false]);
-  // No list read yet: nothing runs or waits.
   assert.equal(sessionActivity([session('runs')], undefined, new Set())('runs'), undefined);
 });
 
@@ -30,7 +27,6 @@ test('a session in view shows no green dot, yet still shows that it runs or wait
 });
 
 test('the sidebar row and the tab read one answer by id: the list\'s row decides, not the tab\'s older copy', { timeout: 5_000 }, () => {
-  // The page marked it seen in the list (App.tsx patchSession leaves the tabs' copies until the next list read).
   const listed = [session('s1', 30, 30), session('s2', 40, 10)];
   const tabCopies = [session('s1', 30, 10), session('s2', 40, 40)];
   const activity = sessionActivity(listed, { running: [], awaiting: [] }, new Set());
@@ -43,7 +39,6 @@ test('in view: on the conversation page the active tab of every pane shown — a
   assert.deepEqual([...sessionsInView(panes, { page: true, narrow: false, selected: 2 })], ['a', 'd']);
   assert.deepEqual([...sessionsInView(panes, { page: true, narrow: true, selected: 2 })], ['d']);
   assert.deepEqual([...sessionsInView(panes, { page: true, narrow: true, selected: 3 })], []);
-  // Another page (工单, 记忆…) covers the panes: nothing is in view.
   assert.deepEqual([...sessionsInView(panes, { page: false, narrow: false, selected: 0 })], []);
 });
 
@@ -66,7 +61,6 @@ test('a session with only a timer has no mark', { timeout: 5_000 }, () => {
 
 test('the host\'s frames: a snapshot makes the store live, each report changes one session, a lost stream is no longer live', { timeout: 5_000 }, () => {
   const task = { taskId: 'bg-1', kind: 'bash', label: 'npm run dev', status: 'running', startedAt: 1_764_900_000_000 };
-  // Reports before a snapshot are not trusted: the store may have missed what came before.
   hostBackgroundFrame({ type: 'background', session: 's1', task });
   assert.equal(hostBackground().live, false);
   hostBackgroundFrame({ type: 'stream', id: 'page-1', backgrounds: [{ session: 's1', task }, { session: 'bad id!', task }, { session: 's2', task: { taskId: 'x' } }] });

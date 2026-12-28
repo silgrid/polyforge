@@ -1,6 +1,4 @@
 // carries: apps/desktop/src/launcher/index.ts, apps/desktop/src/launcher/index.html, apps/desktop/src/launcher/manual-host.ts, apps/desktop/src/renderer/settings/AddHostDialog.tsx, apps/desktop/src/renderer/settings/WorkstationDialog.tsx
-// A self-signed certificate is refused with the certificate attached: the retry carries it as `cert`, once its
-// fingerprint is ticked, and pins it. http on a TLS port is https-required.
 import { execFileSync } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -26,7 +24,6 @@ const validTo = `${notAfter.getFullYear()}-${String(notAfter.getMonth() + 1).pad
 const selfOrigin = 'https://self-signed.example:8443';
 const hostLabel = 'self-signed.example:8443';
 
-// The dev server inlines the styles, which the page's own policy refuses; the layout below needs them.
 test.use({ bypassCSP: true });
 
 async function fakeLauncher(page: Page) {
@@ -73,7 +70,6 @@ async function fakeLauncher(page: Page) {
       const got = typeof input.cert === 'string' ? await pinOf(input.cert) : undefined;
       return got === pin ? { ok: true } : tlsFailure();
     };
-    // A test sets __hold to keep the next login or check waiting.
     const held = () => (window as unknown as { __hold?: Promise<void> }).__hold;
     const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
     Object.assign(window, { __manualCalls: calls, polyforgeLauncher: {
@@ -147,7 +143,6 @@ test('a running host is added in its tab: it shows the certificate, ticks it and
   await expect(add).toBeDisabled();
   await expect(dialog.getByText('请先勾选已核对指纹一致。')).toBeVisible();
 
-  // Changing the key drops the captured certificate; asking again fetches it anew.
   await dialog.getByLabel('主机密钥').fill('secret-key-2');
   await expect(dialog.getByRole('heading', { name: `无法验证 ${hostLabel} 的 HTTPS 证书` })).toHaveCount(0);
   await add.click();
@@ -184,7 +179,6 @@ test('the two ways are tabs of one dialog: typed text stays, a running login or 
   await expect(server).toBeFocused();
   await expect(name).toBeHidden();
   await server.fill('fixture.example.invalid');
-  // Enter here submits nothing of the hidden form; the tab bar is one stop, and the arrows keep the focus on it.
   await server.press('Enter');
   await expect(dialog.getByRole('alert')).toHaveCount(0);
   await page.keyboard.press('Shift+Tab');
@@ -196,7 +190,6 @@ test('the two ways are tabs of one dialog: typed text stays, a running login or 
   await name.fill('办公室');
   await dialog.getByLabel('主机地址').fill(hostLabel);
   await dialog.getByLabel('主机密钥').fill('secret-key');
-  // Both tabs fit the window, down to the app's smallest.
   for (const [width, height] of [[600, 460], [1280, 840]] as const) {
     await page.setViewportSize({ width, height });
     for (const [tab, shot] of [[ssh, 'ssh'], [existing, 'existing']] as const) {

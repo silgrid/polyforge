@@ -1,10 +1,7 @@
-// On a see-through, blurred surface the styles alone do not say the colour behind a text: the text turns transparent, the
-// page is captured, and the worst pixel behind it counts.
 import type { Locator } from '@playwright/test';
 
 export interface Contrast { text: string; ratio: number }
 
-/** WCAG's ratio of every visible text inside `root`, the lowest first. */
 export async function contrasts(root: Locator): Promise<Contrast[]> {
   const page = root.page();
   const hidden = await root.evaluateHandle(element => {
@@ -15,14 +12,12 @@ export async function contrasts(root: Locator): Promise<Contrast[]> {
       const range = document.createRange();
       range.selectNodeContents(nodes[0]!);
       const { x, y, width, height } = range.getClientRects()[0] ?? new DOMRect();
-      // Neither scrolled out of the surface nor under something else.
       const top = document.elementFromPoint(x + width / 2, y + height / 2);
       if (width < 2 || height < 2 || !top || !part.contains(top)) return [];
       canvas.fillStyle = getComputedStyle(part).color;
       canvas.fillRect(0, 0, 1, 1);
       return [{ text: nodes[0]!.textContent!.trim().slice(0, 24), colour: [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3), x, y, width, height }];
     });
-    // Through the style object: the page's CSP takes no style element.
     const parts = [element, ...element.querySelectorAll('*')].filter(part => part instanceof HTMLElement);
     const styles = parts.map(part => part.style.cssText);
     for (const part of parts) {

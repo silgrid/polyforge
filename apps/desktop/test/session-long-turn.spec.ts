@@ -5,9 +5,6 @@ import { emit, fold, open, routeHistory, thread } from './session-quiet.ts';
 import type { Row } from './session-quiet.ts';
 import { earlierRepliesStayPut } from './long-turns.ts';
 
-// Once the turn ended, only the user message, one fold line and the answer's text show. The history read after it is a
-// tail that leaves the turn's first rows out: live rows it does not hold must not end up under the answer.
-
 test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
 });
@@ -16,7 +13,6 @@ const say = (role: 'user' | 'assistant', text: string) => ({ role, content: [{ t
 const thinking = (text: string, durationMs?: number) => ({ type: 'thinking', thinking: text, ...(durationMs ? { durationMs } : {}) });
 const toolKey = (n: number) => `00000000-0000-4000-8000-${String(4180 + n).padStart(12, '0')}`;
 
-/** Outside the folds, in order: `user`, `fold`, `call` (a call's thinking and its calls), `tool`, `say:<text>`. */
 async function layout(page: Page) {
   return thread(page).locator('.session-tools').evaluate(root =>
     [...root.querySelectorAll('.session-call, article.session-message, details.session-tool, .session-process-toggle')]
@@ -38,7 +34,6 @@ test('a turn of 30 calls ends as one fold over its answer, in place and once, wi
   const at = Date.now();
   const ask = say('user', '把清单逐项核对一遍');
   const rows = { now: [['u1', { ...ask, timestamp: at }]] as Row[] };
-  // The history's last 50 rows, as the host's default tail.
   await routeHistory(page, id, () => rows.now.slice(-50), () => rows.now.length > 50);
   await emit(request, id, { type: 'agent_start' });
   await open(page, /^Claude 历史/);
@@ -47,7 +42,6 @@ test('a turn of 30 calls ends as one fold over its answer, in place and once, wi
 
   const history: Row[] = [['u1', { ...ask, timestamp: at }]];
   for (let n = 1; n <= calls; n++) {
-    // The first call thought 0.3 s (no time shows), the rest 1.6 s (2 秒, rounded).
     const quiet = { role: 'assistant', content: [thinking(`**第 ${n} 步**：读 item-${n}.md。\n再往下看。`, n === 1 ? 300 : 1600)], timestamp: at + n * 10 };
     await emit(request, id, { type: 'message_end', message: { ...quiet, entryId: `s${n}` } });
     const call = { toolCallId: `call-${n}`, toolName: 'read', toolKey: toolKey(n) };
@@ -61,7 +55,6 @@ test('a turn of 30 calls ends as one fold over its answer, in place and once, wi
   await expect(blocks.first().locator('.session-thinking')).toHaveCount(1);
   await expect(blocks.first().locator('details.session-tool')).toHaveCount(1);
   await expect(thread(page).locator('.session-thinking:not(.session-call .session-thinking)')).toHaveCount(0);
-  // The thinking's first line without Markdown marks; its time rounded, none under half a second.
   await expect(blocks.nth(0).locator('.session-thinking-preview')).toHaveText('思考过程：第 1 步：读 item-1.md。');
   await expect(blocks.nth(0).locator('.session-thinking-time')).toHaveCount(0);
   await expect(blocks.nth(1).locator('.session-thinking-time')).toHaveText('，已思考 2 秒');
@@ -80,14 +73,11 @@ test('a turn of 30 calls ends as one fold over its answer, in place and once, wi
     }
     const final = thread(page).getByRole('article').filter({ hasText: '30 项都已核对，无缺漏。' });
     await expect(final, pass).toBeVisible();
-    // The tail starts inside the turn: its user message and first six calls lie before it, so the turn has no anchor.
-    // No thinking may stand outside the fold.
     await expect.poll(() => layout(page), pass).toEqual(['fold', 'say:30 项都已核对，无缺漏。']);
     await expect(final.locator('.session-thinking'), pass).toHaveCount(0);
     await expect(thread(page).locator('.session-thinking'), pass).toHaveCount(0);
     await fold(page).click();
     const body = thread(page).locator('.session-process-body');
-    // The calls the tail holds (from the 7th), each once, and the answer's thinking last.
     await expect(body.locator('.session-call'), pass).toHaveCount(calls - 6);
     await expect(body.locator('.session-thinking-preview').filter({ hasText: '第 7 步' }), pass).toHaveCount(1);
     await expect(body.locator('.session-thinking-preview').filter({ hasText: '第 6 步' }), pass).toHaveCount(0);
@@ -108,7 +98,6 @@ test("thinking after a turn's answer folds with its process: nothing but the ans
   await expect(fold(page)).toHaveAttribute('aria-expanded', 'false');
 });
 
-/** Every text the thread shows from now on that holds a piece of a thinking tag. */
 async function watchTags(page: Page) {
   await thread(page).evaluate(root => {
     const seen: string[] = [];
@@ -141,7 +130,6 @@ for (const shown of [true, false]) {
     };
     const folds = thread(page).locator('.session-thinking');
     const working = thread(page).locator('.session-working');
-    /** The reply being written is one line of thinking, or with thinking off the at-work line alone. */
     const thinks = async (line: string) => {
       if (shown) {
         await expect(folds.last().locator('.session-thinking-toggle')).toHaveText(`思考过程：${line}`, wait);
@@ -157,7 +145,6 @@ for (const shown of [true, false]) {
     const first = { ...say('assistant', '\n<thinking>\n先看清单。</thinking>\n\n先读清单。'), entryId: 'a1' };
     await emit(request, id, { type: 'message_end', message: first });
 
-    // Left open before a call: thinking while it is written, text once it ended.
     await start();
     await write('<thinking>\n要读 ', 'checklist.md。');
     await thinks('要读 checklist.md。');

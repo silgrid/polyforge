@@ -1,7 +1,4 @@
 // carries: packages/ui/src/kit/save-file.ts, packages/ui/src/kit/ImageZoom.tsx, packages/ui/src/kit/MarkdownDiagram.tsx, packages/ui/src/kit/page-bridge.ts, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt
-// In a browser a file goes to the browser's downloads, with a phone app that offers saveFile to the app. The Android
-// app's own shim is read from its source, as the app injects it, over a fake native side: a header, ArrayBuffer chunks
-// and an end; a host route is read by the page itself, and only the host's /api/.
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
@@ -17,7 +14,6 @@ const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect class="box" width="40" height="20" fill="#4a7"/></svg>';
 const reply = ['```svg', svg, '```', '', '![图表](data:image/png;base64,' + photo.toString('base64') + ')'].join('\n');
 
-/** `reply` has an SVG fence and an image; big.bin is among the session's files. */
 async function openReply(page: Page) {
   await routeReply(page, reply, { 'big.bin': big });
   await signIn(page);
@@ -59,14 +55,12 @@ declare global {
     __native: unknown[];
   }
 }
-/** The phone apps' file members as the shims install them. */
 type AppWindow = { polyforgeClient: Required<PhoneAppBridge> };
 
 test('with an app that saves files the SVG and the image go to the app, its failure in the page\'s words', async ({ page }) => {
   await page.addInitScript(() => {
     window.__saves = [];
     window.__saveAnswer = { ok: true };
-    // saveFile and nothing else of a phone app's bridge: the page keeps its desktop layout.
     Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
       async saveFile(source: { url?: string; bytes?: Blob }, name: string, mime: string) {
         const bytes = source.bytes;
@@ -102,11 +96,6 @@ test('with an app that saves files the SVG and the image go to the app, its fail
   expect(downloads).toBe(0);
 });
 
-/**
- * The Android app's side of `polyforgeAndroid` (WebShell's listener): records each message (an ArrayBuffer as its
- * bytes' length and base64) and answers as Saves and readClipboard do: a transfer's result after its end, the
- * clipboard's text.
- */
 async function androidApp(page: Page) {
   await page.addInitScript(() => {
     window.__native = [];
@@ -135,9 +124,7 @@ async function androidApp(page: Page) {
 
 type Native = { t?: string; id?: number; name?: string; mime?: string; size?: number; bytes?: number; base64?: string; [key: string]: unknown };
 const native = (page: Page) => page.evaluate(() => window.__native as Native[]);
-/** Without the bridge's own hello, onBack, theme, edge and keyboard. */
 const transfers = async (page: Page) => (await native(page)).filter(m => !['hello', 'onBack', 'theme', 'edge', 'keyboard'].includes(m.t ?? ''));
-/** One transfer's bytes, put back together from its ArrayBuffer messages. */
 const joined = (messages: Native[]) => Buffer.concat(messages.filter(m => m.bytes !== undefined).map(m => Buffer.from(m.base64!, 'base64')));
 
 test('the Android app\'s shim streams a file as a header, ArrayBuffer chunks and an end, reads only the host\'s /api/ itself, lists and switches hosts',
@@ -146,9 +133,7 @@ test('the Android app\'s shim streams a file as a header, ArrayBuffer chunks and
     const history = await openReply(page);
     await expect(page.locator('html')).toHaveAttribute('data-shell', 'android');
 
-    // The page read the app's hosts when it opened, for this one's name: only the file's messages from here.
     await page.evaluate(() => { window.__native.length = 0; });
-    // One header, the file's bytes, an end with their count.
     await svgButton(history).click();
     await expect.poll(async () => (await transfers(page)).length).toBe(3);
     const [header, chunk, end] = await transfers(page);
@@ -157,8 +142,6 @@ test('the Android app\'s shim streams a file as a header, ArrayBuffer chunks and
     expect(end).toEqual({ t: 'end', id: header.id, size: chunk.bytes });
     expect(joined([chunk]).toString('utf8')).toContain('<rect class="box"');
 
-    // The page reads the host route with its own login and streams it in chunks of at most 256 KiB; the name and type
-    // are the reply's when the page gives none.
     await page.evaluate(() => { window.__native.length = 0; });
     const routed = await page.evaluate(() => (window as unknown as AppWindow).polyforgeClient.saveFile({ url: '/api/sessions/seed-pi/file-download?path=big.bin' }, '', ''));
     expect(routed).toEqual({ ok: true });
@@ -169,7 +152,6 @@ test('the Android app\'s shim streams a file as a header, ArrayBuffer chunks and
     expect(sha(joined(sent))).toBe(sha(big));
     expect(sent.at(-1)).toEqual({ t: 'end', id: sent[0].id, size: big.length });
 
-    // Nothing but the host's own /api/ is read; a refusal by the host comes back with its status, nothing sent.
     await page.evaluate(() => { window.__native.length = 0; });
     const refused = await page.evaluate(async () => [
       await (window as unknown as AppWindow).polyforgeClient.saveFile({ url: '/app/' }, 'x', ''),

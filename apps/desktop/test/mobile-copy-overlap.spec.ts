@@ -2,8 +2,6 @@
 import { expect, test } from '@playwright/test';
 import { copyClearOfText } from './session-quiet.ts';
 
-// A tapped reply's 复制 stands under its text, clear of its first line.
-
 test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
 });

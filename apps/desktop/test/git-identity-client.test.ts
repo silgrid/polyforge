@@ -7,7 +7,6 @@ import { test } from 'node:test';
 import { createGitIdentity } from '@polyforge/host/host';
 
 test('the page reads what the real route answers for the owner sample, field by field', { timeout: 60_000 }, async t => {
-  // A temporary HOME: nothing reads the machine's own ~/.gitconfig.
   const home = await mkdtemp(join(tmpdir(), 'pf-git-identity-client-'));
   t.after(() => rm(home, { recursive: true, force: true }));
   await writeFile(join(home, '.gitconfig'), '[user]\n\tname = Owner\n\temail = o@example.com\n'
@@ -17,7 +16,6 @@ test('the page reads what the real route answers for the owner sample, field by 
   const answer = await identity.change({ kind: 'user' }, { verify() {}, body: {
     action: 'add', remote: 'gitlab.example.com/team', email: 't@example.com',
   } }, new AbortController().signal);
-  // The page reads the route's answer as it came (the client does not re-decode it).
   const status = JSON.parse(JSON.stringify(answer));
   assert.deepEqual(status.default, { name: 'Owner', email: 'o@example.com' });
   assert.equal(status.rules.length, 1);

@@ -1,4 +1,3 @@
-// The launcher's row repairs, over a real host-unknown/host-changed SSH handshake.
 import { expect, test, type Page } from '@playwright/test';
 import { fakeLauncher, launcherCalls } from './fake-bridges.ts';
 import { launcherHarness } from './vite-harness.ts';
@@ -175,7 +174,6 @@ test('an https-required row edit verifies a self-signed certificate before retry
   await edit.getByRole('button', { name: '保存' }).click();
   await expect(edit.getByRole('alert')).toHaveText('无法验证 tls-plain.example:8443 的 HTTPS 证书。');
   await expect(edit.locator('.row-edit-cert')).toBeHidden();
-  // Saving waits until the fingerprint is ticked as checked.
   await address.fill('https://203.0.113.12:8443');
   await edit.getByRole('button', { name: '保存' }).click();
   await expect(edit.getByText('无法验证 203.0.113.12:8443 的 HTTPS 证书')).toBeVisible();
@@ -252,7 +250,6 @@ test('the local interrupted record resumes or cleans with immediate busy feedbac
   await log.hover();
   await page.mouse.wheel(0, 200);
   await expect.poll(() => log.evaluate(pre => pre.scrollTop)).toBeGreaterThan(0);
-  // The host was running and has just stopped.
   await emitLocalOp(page, null);
   await page.evaluate(() => (Reflect.get(window, 'setLocalPhase') as (phase: string) => void)('running'));
   await page.getByRole('button', { name: '打开' }).click();
@@ -260,7 +257,6 @@ test('the local interrupted record resumes or cleans with immediate busy feedbac
   await expect(page.locator('#status')).toHaveClass(/error/);
 });
 
-/** The launcher with this Mac's host in `phase` and one saved host; what it asks for is in `launcherCalls`. */
 async function openRows(page: Page, phase: 'running' | 'unfinished', openResult: object = { ok: true }) {
   await fakeLauncher(page, (_tools, { phase, openResult }) => ({
     onLocalOp: listener => { Object.assign(window, { emitLocalOp: listener }); },
@@ -274,7 +270,6 @@ async function openRows(page: Page, phase: 'running' | 'unfinished', openResult:
 }
 
 test('an install that did not finish says why on 本机\'s row and offers only 重新安装', async ({ page }, info) => {
-  // A screenshot may otherwise catch a colour transition half way.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openRows(page, 'unfinished');
   await emitLocalOp(page, { kind: 'install', startedAt: '2026-12-24T08:00:00.000Z',
@@ -379,14 +374,12 @@ test('the main SSH entry presses down, goes busy at once, shows slow text, block
   const actionButtons = page.locator('button[data-action-key]');
   expect(await actionButtons.count()).toBeGreaterThanOrEqual(2);
   for (const item of await actionButtons.all()) await expect(item).toBeDisabled();
-  // A blocked click neither clears a message that arrived meanwhile nor runs its action.
   await page.evaluate(() => (Reflect.get(window, 'emitStatus') as (message: string, busy: boolean) => void)('服务器拒绝了登录。', false));
   await expect(page.locator('#status')).toHaveText('服务器拒绝了登录。');
   await rowButton.evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles: true })));
   expect(await launcherCalls(page)).toEqual([]);
   await expect(page.locator('#status')).toHaveText('服务器拒绝了登录。');
   await expect(rowButton).toBeDisabled();
-  // Dispatched by hand: a disabled button takes no real click.
   await button.evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles: true })));
   await expect(page.locator('#action-feedback')).toHaveText('处理中…', { timeout: 1000 });
   expect(await page.evaluate(() => Reflect.get(window, '__wizardOpens'))).toBe(1);
@@ -416,7 +409,6 @@ test('the row of a host being opened turns a spinner from the click until the op
   const box = page.locator('.host[data-id="r-box"]'), lab = page.locator('.host[data-id="r-lab"]');
   await expect(box).toBeEnabled();
   const turning = (node: HTMLElement) => { const { animationName, borderTopStyle } = getComputedStyle(node, '::before'); return [animationName, borderTopStyle]; };
-  // In the click's own frame, before the 300 ms sentence.
   expect(await box.evaluate((node: HTMLElement) => { node.click(); return getComputedStyle(node, '::before').animationName; })).toBe('launcher-button-spin');
   expect(await box.evaluate(turning)).toEqual(['launcher-button-spin', 'solid']);
   const turn = () => box.evaluate(node => getComputedStyle(node, '::before').animationDuration);
@@ -511,7 +503,6 @@ test('a saved row\'s 检查 starts the host and opens it once the services are r
   expect(metrics.maxConcurrent).toBe(1);
   expect(metrics.times.length).toBeGreaterThanOrEqual(3);
   expect(metrics.times.at(-1)! - metrics.times.at(-2)!).toBeGreaterThanOrEqual(2_400);
-  // Never 启动: the interrupted operation comes first.
   await page.evaluate(() => (Reflect.get(window, 'setPaused') as () => void)());
   await page.getByRole('button', { name: '检查', exact: true }).click();
   const paused = page.getByRole('dialog', { name: '检查 box' });
@@ -519,7 +510,6 @@ test('a saved row\'s 检查 starts the host and opens it once the services are r
   await expect(paused).toContainText('停在「启动主机」这一步。');
   await expect(paused.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
   await expect(paused.getByRole('button', { name: '管理主机', exact: true })).toBeVisible();
-  // The copied text also holds what the rows leave out: process ids, start times, the pause and the operation.
   await paused.getByRole('button', { name: '复制诊断信息' }).click();
   await expect.poll(() => page.evaluate(() => (window as Window & { __copied?: string }).__copied ?? '')).toBe(['检查 box',
     '看管进程: 运行中 · pid 100 · 启动于 2026-12-16T10:00:00.000Z · 版本 0.3.0-rc.5', 'Station: 运行中 · pid 101 · 启动于 2026-12-16T10:00:01.000Z',
@@ -556,7 +546,6 @@ test('检查 says no host is installed and keeps out of the SSH login panel when
   await expect(dialog).toContainText('这台服务器上没有安装主机');
   await dialog.getByLabel('关闭').click();
   await expect(dialog).toHaveCount(0);
-  // An ordinary account over a root install gets its own sentence, not 尚未安装.
   await page.evaluate(() => (window as unknown as { setCheckReason(value: string): void }).setCheckReason('root-install'));
   await page.getByRole('button', { name: 'box 的更多操作' }).click();
   await page.getByRole('menuitem', { name: '检查', exact: true }).click();
@@ -650,7 +639,6 @@ test('the check window gives each state its verdict, mark and action, and the ke
   await expect(verdict).toHaveText('–需要登录服务器才能检查服务器拒绝了登录。');
   await expect(near.getByLabel('服务器地址')).toHaveValue('203.0.113.33');
   await page.keyboard.press('Escape');
-  // Everything runs, yet the row that opened the window is offline.
   await answer({ ok: true, status: up });
   const far = await open('far');
   await expect(far.locator('.host-check-verdict')).toHaveText('!主机正常，但从这里连不上请检查网络，并在服务器的防火墙放行 8443 和 8444 端口。');

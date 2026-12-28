@@ -64,6 +64,5 @@ function Fixture() {
   </div>;
 }
 
-// As main.tsx does: a phone app (its user agent token) is known before the page renders.
 installMobileShell();
 createRoot(document.getElementById('root')!).render(<FixturePageState><Fixture /></FixturePageState>);

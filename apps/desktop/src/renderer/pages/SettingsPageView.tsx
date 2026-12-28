@@ -54,7 +54,6 @@ export function SettingsPageView({ state, debugPanel }: { state: ReturnType<type
       onSetModelEnabled={managedConnections.onSetModelEnabled}
       onSetProviderKey={managedConnections.onSetProviderKey}
       onboarding={{ workstation: Boolean(connection), session: all.length > 0,
-        // A model connection with a model to use (Pi's catalog lists every Pi provider's), or Claude Code signed in.
         connection: Boolean(connections?.some(row => row.models?.length) || workstationSettings.harnessCatalogs?.pi?.length)
           || connection?.claude === 'available' }}
       onNewSession={canCreate ? () => { setSettings(undefined); newSession(); } : undefined}
@@ -69,10 +68,7 @@ export function SettingsPageView({ state, debugPanel }: { state: ReturnType<type
       debugPanel={debugPanel}
       workstation={{ id: connection?.key ?? origin, name: station, address: origin, connected: Boolean(connection), local: localStation }}
       device={Boolean(connection?.device)}
-      // Only a browser signs out: the Mac app signs each of its hosts in by itself.
       onSignOut={connection && !clientApp() ? signOut : undefined}
-      // A preference's ✓ waits for the host to store it. Only the keys a change names are saved, so two changes in one tick
-      // (two sliders coming to rest as 设置 closes) both stay.
       preferences={{ theme, ...preferences }} onChangePreferences={patch => {
         if (patch.theme) setTheme(patch.theme);
         const next = mergePreferences(preferences, patch);
@@ -80,7 +76,6 @@ export function SettingsPageView({ state, debugPanel }: { state: ReturnType<type
           .map(key => [key, next[key as keyof typeof next]])) as Partial<typeof next>);
       }}
       sessionFilter={{ hideRules: clientState.sessionHideRules, showFiltered: clientState.showFilteredSessions, recentDays: clientState.sessionRecentDays }}
-      // The hide rules listed are the ones the host holds: one added or taken away shows once stored.
       onChangeSessionFilter={patch => patch.hideRules ? clientStore.saveFirst({ sessionHideRules: patch.hideRules }) : clientStore.save({
         ...(patch.showFiltered !== undefined && { showFilteredSessions: patch.showFiltered }),
         ...(patch.recentDays !== undefined && { sessionRecentDays: patch.recentDays }),

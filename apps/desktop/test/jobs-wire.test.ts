@@ -76,7 +76,6 @@ test('cards project explicit Cells and distinguish empty, partial failure and un
   assert.deepEqual(await ws.call('jobs', { key }), { ok: true, value: { cards: [], failures: [] } });
   mock.cards = () => Response.json({ cards: null, unconfigured: true, failures: [] });
   assert.deepEqual(await ws.call('jobs', { key }), { ok: true, value: { cards: null, unconfigured: true, failures: [] } });
-  // One Cell unreadable: the others' cards stay, the failure is named.
   mock.cards = () => Response.json({ cards: [card('default', { project: 'polyforge' })],
     failures: [{ profile: 'lab', project: 'sandbox', reason: 'pf 读不到 lab' }] });
   const partial = await ws.call('jobs', { key });
@@ -120,7 +119,6 @@ test('detail pins the Cell and projects the real watch shape', async t => {
 });
 
 test('watch gives the lane\'s declared steps and its last 40 events', () => {
-  // In the session's shape (@polyforge/contract ContextUsage).
   const context = { usedTokens: 68_600, contextWindow: 272_000, stats: { model: 'gpt-6.1-sol' } };
   const events = Array.from({ length: 41 }, (_, index) => ({ at, kind: 'step_started', step: `s${index}` }));
   const detail = jobDetail({ status: { ...snapshot, context, updatedAt: '2026-11-10T10:00:02Z', events,
@@ -185,7 +183,6 @@ test('dispatch settings travel through the connected workstation with the select
     ['GET', `/api/polyforge/override?wi=${wi}&profile=lab`, undefined],
     ['POST', '/api/polyforge/override', JSON.stringify({ wi, profile: 'lab', step: 'merge', action: 'skip' })],
   ]);
-  // The contract's own refusal, before anything is sent.
   assert.equal((await ws.call('jobOverride', { key, wi, profile: 'lab', step: 'merge',
     change: { action: 'skip', by: 'x' } as unknown as JobDispatchChange })).ok, false);
   mock.override = () => Response.json({ ok: false, outcome: 'refused', error: 'DAEMON-409: skip: step merge already started' }, { status: 409 });
@@ -232,7 +229,6 @@ test('a page of the 工单 list: its rows, the next cursor and what could not be
   assert.deepEqual(workListing({ tasks: [] }, true), { rows: [] });
   assert.throws(() => workListing({ items: [], nextCursor: 'c1' }, false, 'c1'), /主机返回了无效的列表。/);
   assert.throws(() => workListing({ items: [row('wi_1'), row('wi_1')] }, false), /主机返回了重复的记录标识。/);
-  // A later page nothing could read fails with the host's reason.
   assert.throws(() => workListing({ items: [], unavailable: 'lab', reason: 'pf 读不到 lab' }, false, 'c1'), /pf 读不到 lab/);
   assert.throws(() => workListing({ items: [], unavailable: '' }, false, 'c1'), /无法读取更多工单。/);
 });

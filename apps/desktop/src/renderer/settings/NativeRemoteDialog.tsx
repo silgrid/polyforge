@@ -1,4 +1,3 @@
-// AddHostDialog 的「通过 SSH」：安装向导只管装与连接已有主机；升级、回滚、改地址、AIHub、卸载在单独的「管理主机」窗口。
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { NativeCheckMode, NativePreflight, NativeProgress, NativeStart } from '../../shared/native-remote.ts';
 import type { NativeRemoteAction, NativeRemoteBridge, NativeSetupSsh } from '../../shared/native-remote-bridge.ts';
@@ -19,20 +18,17 @@ import './native-wizard.css';
 const wizardCopy = WORKSTATION_COPY.wizard;
 const { dialog: dialogCopy, ssh: sshCopy, check: checkCopy, install: installCopy, manage: manageCopy } = WORKSTATION_COPY;
 
-/** The copyable fix of a failed check, for the Debian family. */
 const checkFixes: Partial<Record<string, string>> = {
   tools: 'apt-get install -y curl tar coreutils util-linux openssl',
   git: 'apt-get install -y git',
 };
 
-// A DNS name or an IPv4 literal; the install's port rides separately.
 const hostOnly = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 
 type OpenedHost = { origin: string; version: string; cert?: { fingerprint256: string; validTo?: string } };
 const endedBadly = (progress: NativeProgress | null) => ['rolled-back', 'failed'].includes(outcomeOf(progress) ?? '');
 const stale = (error: unknown) => error instanceof Error && (error as Error & { stale?: boolean }).stale === true;
 
-/** The check's reply, and its rows as they arrive. */
 type CheckState = { check?: NativePreflight; checkRows: CheckRow[]; streamMode?: NativeCheckMode;
   checkStreaming: boolean; checkFailed: boolean };
 const noCheck: CheckState = { checkRows: [], checkStreaming: false, checkFailed: false };
@@ -44,13 +40,9 @@ export type WizardStage = 'login' | 'connecting' | 'connected';
 export type NativeRemoteDialogProps = {
   bridge: Pick<NativeRemoteBridge, 'action' | 'onCheckProgress'>;
   ssh?: NativeSetupSsh; onClose(): void;
-  /** The saved SSH target to start from; absent, the fields start empty. */
   initial?: { host: string; port: number; user: string };
-  /** A saved row's repin flow: SSH success binds its target and open updates that row. */
   initialSavedId?: string;
-  /** Opened from the launcher: close once open succeeded (main already presented the host page). */
   autoCloseOnOpen?: boolean;
-  /** Hands this dialog's SSH session to the manage window. Absent, 「管理主机」 does not show. */
   onManage?(name: string, session: string): void;
   onStage?(stage: WizardStage): void;
 };
@@ -80,7 +72,6 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   const action = useAction();
   const pending = action.busy;
   const checkRef = useRef<NativePreflight | undefined>(undefined);
-  // The install/upgrade this visit owns, by op id: one it started, or an in-flight record it adopted on connecting.
   const ownOp = useRef<{ started: boolean; id?: string }>({ started: false });
   const mounted = useRef(true);
   const prepareActive = useRef(false);
@@ -111,7 +102,6 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     setPrepareState(noPrepare);
   }
 
-  /** Pending bar state and busy are set synchronously in the click handler. */
   function act(key: string, label: string, kind: WizardPending | undefined, work: () => Promise<void>) {
     if (running.current) return;
     running.current = true;
@@ -124,7 +114,6 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     }, { key, slow: label });
   }
 
-  /** A background call's failure goes to `error`; it never moves the step bar. */
   function background(key: string, work: () => Promise<void>) {
     if (running.current) return;
     running.current = true;
@@ -166,7 +155,6 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     return stop;
   }, [bridge]);
 
-  /** Takes an install or upgrade in flight for this visit's own only when it started it, or knows the version it names. */
   function adopt(next: NativeProgress): boolean {
     const known = checkRef.current, op = next.op;
     if (next.busy === undefined && op && (op.kind === 'install' || op.kind === 'upgrade') && ['waiting', 'running', 'stuck'].includes(next.status)) {
@@ -281,7 +269,6 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     action.clearError();
   }
 
-  // Once per outcome.
   const logPulled = useRef(false);
   useEffect(() => {
     if (!session || pending) return;
@@ -295,7 +282,6 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     background('log', async () => { setStationLog((await request(session, { action: 'station-log' })).stationLog ?? ''); });
   }, [session, pending, progress]);
 
-  // Waiting over a minute offers 「放弃这条记录」, counted from when this waiting state is first seen.
   const waiting = progress?.status === 'waiting' && progress.busy === undefined;
   useEffect(() => {
     if (!waiting) { waitingSince.current = undefined; return; }
@@ -409,7 +395,6 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     });
   }
 
-  /** Drops the host's stale record and this client's saved intent, then checks again. */
   function cleanRecheck() {
     if (!session) return;
     clear();
@@ -422,13 +407,11 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     });
   }
 
-  /** One manual poll once the auto one stopped. */
   function refreshProgress() {
     if (!session) return;
     act('refresh', wizardCopy.requesting, undefined, async () => { await request(session, { action: 'poll' }); });
   }
 
-  // A port typed or changed re-runs the preflight with it: a taken pair fails the check instead of being swapped.
   const namedPort = pagePort.trim() === '' ? undefined : Number(pagePort);
   const portOk = namedPort === undefined || (Number.isInteger(namedPort) && namedPort >= 1024 && namedPort <= 65534);
   useEffect(() => {

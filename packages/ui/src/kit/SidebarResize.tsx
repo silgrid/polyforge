@@ -2,7 +2,6 @@ import { useRef } from 'react';
 
 export type SidebarSide = 'left' | 'right';
 
-/** `side`: the left rail or the right panel; `label` and `className` name a column inside a panel. */
 export function SidebarResize({ side, width, min, max, onResize, label, className }: {
   side: SidebarSide; width: number; min: number; max: number; onResize: (width: number) => void;
   label?: string; className?: string;

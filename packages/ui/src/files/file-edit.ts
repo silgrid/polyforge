@@ -1,21 +1,13 @@
-// The open files' edits are kept in the page while a tab, the session or the panel changes, so leaving one loses
-// nothing. A save is PUT file-text (packages/files/src/files.ts) with a version check.
 import { useSyncExternalStore } from 'react';
 import { errorText } from '@polyforge/contract';
 import { fetchWithLogin } from '../kit/host-login.ts';
 
 export type LineEnding = 'lf' | 'crlf';
 
-/** `text` has LF line breaks (a textarea's own); `eol` is what the file had. */
 export type EditBase = { text: string; version: string; eol: LineEnding };
 
-/** The preview fields the editor reads. */
 export type PreviewText = { text: string; truncated: boolean; version?: string; writable?: boolean };
 
-/**
- * Undefined for mixed endings: a textarea turns every line break into LF, so only a file with one kind is saved back as
- * it was.
- */
 export function lineEnding(text: string): LineEnding | undefined {
   if (!text.includes('\r')) return 'lf';
   return /\r(?!\n)|(?<!\r)\n/.test(text) ? undefined : 'crlf';
@@ -25,7 +17,6 @@ export function fileText(text: string, eol: LineEnding): string {
   return eol === 'crlf' ? text.replaceAll('\n', '\r\n') : text;
 }
 
-/** `readOnly`: the reason the panel shows; null when the host offers no edit at all (a reply without a version). */
 export function editBase(preview: PreviewText): EditBase | { readOnly: string | null } {
   if (preview.truncated) return { readOnly: '超过 256 KB 的文件只读。' };
   if (!preview.version) return { readOnly: null };
@@ -35,12 +26,9 @@ export function editBase(preview: PreviewText): EditBase | { readOnly: string | 
   return { text: eol === 'crlf' ? preview.text.replaceAll('\r\n', '\n') : preview.text, version: preview.version, eol };
 }
 
-/** 'changed': the host's version is not the one the edit started from (412). */
 export type SaveOutcome = { kind: 'saved'; version: string } | { kind: 'changed' } | { kind: 'failed'; message: string };
-/** `version`: the one this save replaces, or `*` for whatever is there (「仍然覆盖」). */
 export type SaveSender = (sessionId: string, path: string, text: string, version: string) => Promise<SaveOutcome>;
 
-/** The host's own words are English, except its Chinese refusals. */
 export function saveFailure(status: number, error?: string): string {
   if (status === 401) return '主机登录已失效，请重新登录后再保存。';
   if (status === 403) return '主机不能改写此文件（无写入权限、有其他硬链接，或会话目录已不可用），未保存。';
@@ -69,13 +57,11 @@ export const saveFileText: SaveSender = async (sessionId, path, text, version) =
   return { kind: 'saved', version: body.version };
 };
 
-/** `base` is the host's text as last read or saved. `outcome` stands until the next edit or save. */
 export type FileEdit = {
   base: EditBase;
   text: string;
   saving: boolean;
   outcome?: { kind: 'saved' } | { kind: 'changed' } | { kind: 'failed'; message: string };
-  /** Which load this edit grew from: a save that ends after a discard and a new load leaves the new edit alone. */
   serial: number;
 };
 
@@ -114,10 +100,6 @@ export function createFileEdits(send: SaveSender) {
     get: (id: string, path: string): FileEdit | undefined => edits.get(key(id, path)),
     dirtyPaths: (id: string): readonly string[] => dirty.get(id) ?? noPaths,
     anyDirty: () => dirty.size > 0,
-    /**
-     * An edit with unsaved changes stays: its save still names the version it started from, so a change made elsewhere
-     * meanwhile comes back as 'changed'.
-     */
     load(id: string, path: string, base: EditBase) {
       const edit = edits.get(key(id, path));
       if (isDirty(edit) || edit?.base.version === base.version) return;
@@ -130,7 +112,6 @@ export function createFileEdits(send: SaveSender) {
     discard(id: string, path: string) {
       if (edits.has(key(id, path))) changed(id, path, undefined);
     },
-    /** Typing meanwhile stays: the saved text becomes the base and the rest stays unsaved. */
     async save(id: string, path: string, { overwrite = false } = {}) {
       const edit = edits.get(key(id, path));
       if (!edit || edit.saving || !isDirty(edit)) return;
@@ -138,7 +119,6 @@ export function createFileEdits(send: SaveSender) {
       changed(id, path, { ...edit, saving: true, outcome: undefined });
       const outcome = await send(id, path, fileText(text, edit.base.eol), overwrite ? '*' : edit.base.version);
       const now = edits.get(key(id, path));
-      // Discarded meanwhile (重新载入, a closed tab): the save's end changes nothing here.
       if (now?.serial !== edit.serial) return;
       if (outcome.kind === 'saved') {
         changed(id, path, { ...now, base: { ...now.base, text, version: outcome.version }, saving: false, outcome: { kind: 'saved' } });
@@ -161,7 +141,6 @@ export function useDirtyPaths(id: string | undefined, edits: FileEdits = fileEdi
   return useSyncExternalStore(edits.subscribe, () => id ? edits.dirtyPaths(id) : noPaths, () => noPaths);
 }
 
-/** A tab where the file indents with tabs (or must: Makefiles, Go), else spaces by the file's step (4 by default). */
 export function indentUnit(text: string, path: string): string {
   const name = path.split('/').pop()?.toLowerCase() ?? '';
   let tabs = 0;
@@ -184,7 +163,6 @@ export function indentUnit(text: string, path: string): string {
 
 export type Replacement = { from: number; to: number; text: string; start: number; end: number };
 
-/** As VS Code. Undefined when nothing changes. A selection that ends at a line's start leaves that line alone. */
 export function indentSelection(value: string, start: number, end: number, unit: string, outdent: boolean): Replacement | undefined {
   const multiline = value.slice(start, end).includes('\n');
   if (!outdent && !multiline) return { from: start, to: end, text: unit, start: start + unit.length, end: start + unit.length };

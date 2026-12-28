@@ -1,5 +1,3 @@
 .scope-picker { display: flex; align-items: center; min-width: 0; }
-/* A crowded row shrinks it with an ellipsis, but not below 8.5em, so a project stays recognisable (at least six
-   characters). */
 .scope-picker > .scope-picker-select { flex: 0 1 auto; min-width: min(8.5em, 100%); max-width: 220px; }
 .scope-picker-select .checkbox-select-button:disabled { color: var(--muted); }

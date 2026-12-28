@@ -6,24 +6,19 @@ import type { MessageActions } from './SessionMessage.tsx';
 import { membersIn, readTicketInput } from './ticket-input.ts';
 import type { TicketInput, TicketMembers, TicketWords } from './ticket-input.ts';
 
-/** The ticket's page around the session provides it. */
 export const TicketWordsContext = createContext<TicketWords>({ stepLabel: id => id });
 
-/** From the address books in the history read so far. */
 export function useTicketMembers(messages: readonly Message[], active: boolean): TicketMembers {
   const books = active ? messages.flatMap(({ role, text }) => role === 'user' && text.includes('## 地址簿') ? [text] : []) : [];
-  // The texts themselves, whose number changes.
   return useMemo(() => membersIn(books), [books.length, books.at(-1)]);
 }
 
-/** Each input a message holds gets a bubble of its own; what the owner wrote is the session's own message row. */
 export const TicketInputRow = memo(function TicketInputRow({ value, members, messageKey, targetId, selected, onError, sessionId, actions, edit, fork }: {
   value: Message; members: TicketMembers; messageKey: string; targetId: string; selected?: boolean; onError: (message: string) => void;
   sessionId: string; actions: MessageActions; edit?: 'ready' | 'editing'; fork?: 'ready' | 'busy';
 }) {
   const words = useContext(TicketWordsContext);
   const inputs = useMemo(() => readTicketInput(value, words, members), [value, words, members]);
-  // A message's own copy, edit and pictures go with the words the owner typed, not with the handbook ahead of them.
   const typed = useMemo(() => ({ ...value, text: inputs.at(-1)!.line }), [value, inputs]);
   return inputs.map((input, index) => {
     const row = index ? {} : { messageKey, targetId, selected };

@@ -6,8 +6,6 @@ import { aihubRows, goToSettings, openSettingsGroup, pickSettings, settingsDialo
   settingsNav as nav, settingsPage, settingsTab, settingsTabs } from './settings-nav.ts';
 import type { SettingsGroup } from './settings-nav.ts';
 
-// The menu's groups open one at a time.
-
 const cell = (id: string, state = 'serving') => ({ id, name: id, state, server: `https://${id}.example.test/`, limit: 0, effectiveLimit: 8, workspaces: [] });
 const project = (name: string) => ({ name, members: [['usr_me', 'maintainer']], repos: [] });
 const data = {
@@ -34,7 +32,6 @@ async function open(page: Page, fixture: object = data) {
   await expect(page.locator('html')).toHaveCSS('overflow', 'hidden');
 }
 const current = (page: Page) => nav(page).locator('[aria-current="page"]');
-/** Top to bottom. */
 const rows = (page: Page) => nav(page).getByRole('button');
 const heads = ['界面', '主机', 'Harness', 'AIHub', '工作空间'] as const;
 
@@ -152,16 +149,12 @@ test('an object\'s tabs: ← and → go through them, and the next object of its
   await goToSettings(page, '外观');
   await pickSettings(page, 'AIHub', 'default');
   await expect(settingsTab(page, '连接')).toHaveAttribute('aria-selected', 'true');
-  // 用户 is an admin's: an AIHub without it shows its first tab.
   await pickSettings(page, 'AIHub', 'team');
   await settingsTab(page, '用户').click();
   await pickSettings(page, 'AIHub', 'default');
   await expect(settingsTab(page, '项目')).toHaveAttribute('aria-selected', 'true');
 });
 
-/**
- * A host long in use: eight Pi connections, forty models in one and in each Harness's own list, thirty sub-agent types.
- */
 const many = <T>(count: number, row: (index: number) => T) => Array.from({ length: count }, (_, index) => row(index));
 const manyModels = many(40, index => ({ id: `model-${index}`, name: `Model ${index}`, contextTokens: 200_000, imageInput: true, reasoning: true, efforts: ['low', 'high'] }));
 const manyConnections = many(8, index => ({ id: `connection-${index}`, version: 'v1', name: `gateway-${index}`, harness: 'pi', authentication: 'third-party',
@@ -214,7 +207,6 @@ test('every object\'s page has no way back, one title and no scrolling as a whol
   expect(long).toEqual([]);
 });
 
-/** A host that takes the AIHub `team-dev` once `answer` is called, with one project on it. */
 async function addable(page: Page) {
   const added = cell('team-dev'), listed = [...data.settings.cells];
   let answer = () => {};

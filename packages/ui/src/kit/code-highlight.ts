@@ -1,5 +1,3 @@
-// refractor (Prism grammars, MIT) is loaded on first use: the core and each grammar are separate chunks, so a page that
-// never shows code never downloads them. Output is hast turned into React elements; nothing goes through innerHTML.
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Fragment, jsx, jsxs } from 'react/jsx-runtime';
@@ -11,7 +9,6 @@ export type CodeLanguage =
   | 'bash' | 'css' | 'diff' | 'go' | 'javascript' | 'json' | 'jsx' | 'markdown'
   | 'markup' | 'python' | 'rust' | 'sql' | 'toml' | 'tsx' | 'typescript' | 'yaml';
 
-// Beyond these callers show plain text.
 export const highlightLimits = { maxChars: 100_000, maxLines: 1_000 } as const;
 
 const grammars: Record<CodeLanguage, () => Promise<{ default: Syntax }>> = {
@@ -52,16 +49,13 @@ const aliases: Record<string, CodeLanguage> = {
   yaml: 'yaml', yml: 'yaml',
 };
 
-// A dot file such as .bashrc counts its name as the extension.
 const extensions: Record<string, CodeLanguage> = { bashrc: 'bash', zshrc: 'bash', profile: 'bash' };
 
-/** `name`: a fence info string or alias (`ts`, `sh`, `yml`, `html`, `language-tsx` …). */
 export function codeLanguage(name: string | null | undefined): CodeLanguage | undefined {
   const key = name?.trim().toLowerCase().replace(/^language-/, '').split(/[\s{,]/)[0];
   return key ? aliases[key] : undefined;
 }
 
-/** Undefined for plain text. */
 export function codeLanguageForPath(path: string): CodeLanguage | undefined {
   const name = path.split('/').pop()?.toLowerCase() ?? '';
   const dot = name.lastIndexOf('.');
@@ -70,7 +64,6 @@ export function codeLanguageForPath(path: string): CodeLanguage | undefined {
   return extensions[extension] ?? aliases[extension];
 }
 
-/** As a file view numbers them: a last newline ends the last line and starts none. */
 export function lineCount(code: string): number {
   let lines = 1;
   for (let index = code.indexOf('\n'); index >= 0 && index < code.length - 1; index = code.indexOf('\n', index + 1)) lines++;
@@ -83,7 +76,6 @@ export function withinHighlightLimits(code: string): boolean {
 
 let core: Promise<Refractor> | undefined;
 const loading = new Map<CodeLanguage, Promise<void>>();
-// These highlight synchronously (useLiveHighlight).
 const loaded = new Map<CodeLanguage, Refractor>();
 
 function loadGrammar(language: CodeLanguage): Promise<Refractor> {
@@ -95,7 +87,6 @@ function loadGrammar(language: CodeLanguage): Promise<Refractor> {
         refractor.register(module.default);
         loaded.set(language, refractor);
       });
-      // A failed chunk load (offline, a stale deploy) may succeed on the next attempt.
       pending.catch(() => loading.delete(language));
       loading.set(language, pending);
     }
@@ -103,7 +94,6 @@ function loadGrammar(language: CodeLanguage): Promise<Refractor> {
   });
 }
 
-/** Undefined when the language is unknown or the code exceeds highlightLimits. */
 export async function highlightCode(code: string, language: string | null | undefined): Promise<Root | undefined> {
   const grammar = codeLanguage(language);
   if (!grammar || !withinHighlightLimits(code)) return undefined;
@@ -120,10 +110,6 @@ export async function highlightToReact(code: string, language: string | null | u
   return tree ? highlightedNodes(tree) : undefined;
 }
 
-/**
- * Undefined while loading, when unsupported, too large or on a load failure: the plain text shows then. Render it
- * inside an element with class `code-highlight` (code-highlight.css).
- */
 export function useHighlightedCode(code: string, language: string | null | undefined): ReactNode | undefined {
   const grammar = codeLanguage(language);
   const [result, setResult] = useState<{ code: string; grammar: CodeLanguage; nodes: ReactNode } | undefined>();
@@ -139,11 +125,6 @@ export function useHighlightedCode(code: string, language: string | null | undef
   return result && result.code === code && result.grammar === grammar ? result.nodes : undefined;
 }
 
-/**
- * For the file editor (FileEditor.tsx): once the grammar has loaded, code is highlighted while rendering, so the
- * highlighted layer never lags the typed text under it. Undefined until then, for an unknown language and beyond
- * highlightLimits.
- */
 export function useLiveHighlight(code: string, language: string | null | undefined): ReactNode | undefined {
   const grammar = codeLanguage(language);
   const [, setReady] = useState(0);

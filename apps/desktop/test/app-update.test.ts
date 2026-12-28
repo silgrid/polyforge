@@ -9,7 +9,6 @@ const settle = () => new Promise<void>(resolve => setImmediate(resolve));
 
 type Envelope = ReturnType<typeof testChannel>['envelope'];
 
-/** An app that answers the dialog with `later`. */
 const appHost = (over: Partial<AppUpdateHost>): AppUpdateHost => ({
   fetch: async () => ({ status: 404, body: Buffer.alloc(0) }), ask: async () => false, notice() {}, show() {}, async prepare() {},
   pause: async () => true, async discard() {}, quit() {}, hostOffer: async () => undefined, changed() {}, ...over,
@@ -42,7 +41,6 @@ function fixture(options: { release?: string; live?: (envelope: Envelope) => Buf
   }), () => [channel]);
   return { update, calls, hold: () => { hold = true; }, release: () => release() };
 }
-/** What follows the dialog. */
 const after = (calls: unknown[]) => calls.filter(call => Array.isArray(call) && !['fetch', 'ask'].includes(call[0] as string));
 
 test('a newer mac app on the channel is offered with its version, and 稍后 downloads nothing', async () => {
@@ -68,12 +66,10 @@ test('the host stops taking work only after the new app is ready', async () => {
   assert.deepEqual(after(f.calls), [['prepare', url], ['show', 'preparing'], ['show', undefined], ['pause'], ['quit']]);
   assert.deepEqual([f.update.busy, f.update.updating], [false, false]);
 
-  // The user would not have the host's steps cut off.
   const kept = fixture({ ask: async () => true, async pause() { return false; } });
   await kept.update.check();
   assert.deepEqual(after(kept.calls).map(call => (call as unknown[])[0]), ['prepare', 'show', 'discard']);
 
-  // The user quits while the host's steps are waited for.
   const quitting: ReturnType<typeof fixture> = fixture({ ask: async () => true, async pause() { quitting.update.cancel(); return true; } });
   await quitting.update.check();
   assert.deepEqual(after(quitting.calls).map(call => (call as unknown[])[0]), ['prepare', 'show', 'discard']);
@@ -152,7 +148,6 @@ test('a non-development app reads the chosen channel and every steadier one, nev
     }), () => ['dev', 'rc', 'release'].map(at));
     return { result: await update.check(), calls, asked };
   };
-  // The steadier release is newer than rc: it is the offer.
   let { result, calls, asked } = await run({ dev: '0.3.0-dev.20261217.2', rc: '0.3.0-rc.4', release: '0.3.0' });
   assert.deepEqual(result, { status: 'offered', current: '0.3.0-rc.4', version: '0.3.0' });
   assert.match(String(calls[0]), /\/channels\/release\/mac\//);
@@ -160,10 +155,8 @@ test('a non-development app reads the chosen channel and every steadier one, nev
   ({ result, asked } = await run({ dev: 503, rc: '0.3.0-rc.5' }));
   assert.equal(result.status, 'offered');
   assert.ok(!asked.some(url => url.includes('/channels/dev/')));
-  // A channel with no mac app is passed over; one that cannot be read fails the check (no half answer).
   assert.equal((await run({ release: '0.3.0-rc.4' }, '0.3.0-rc.3')).result.status, 'offered');
   assert.equal((await run({ rc: 503, release: '0.3.0-rc.4' }, '0.3.0-rc.3')).result.status, 'failed');
-  // A tie goes to the chosen channel, the first one read.
   ({ calls } = await run({ rc: '0.3.0-rc.4', release: '0.3.0-rc.4' }, '0.3.0-rc.3'));
   assert.match(String(calls[0]), /\/channels\/rc\/mac\//);
   ({ result, calls } = await run({ rc: '0.3.0-rc.5 x64', release: '0.3.0-rc.4' }, '0.3.0-rc.3'));
@@ -263,7 +256,6 @@ test('peek finds a newer app without a dialog or notice, says null when none, an
   assert.deepEqual(none.calls, []);
 });
 
-/** The pending timers, run by hand. */
 function clock() {
   let now = 0;
   const timers = new Map<number, { at: number; run: () => void }>();
@@ -296,12 +288,10 @@ test('the watch checks once a minute after start, then every 6 hours, a failure 
   assert.deepEqual(time.pending(), [APP_UPDATE_PERIOD_MS]);
   await time.advance(APP_UPDATE_PERIOD_MS);
   assert.deepEqual(published, ['0.3.0-dev.27']);
-  // Offline: no mark, and again sooner.
   await time.advance(APP_UPDATE_PERIOD_MS);
   assert.equal(watch.version, null);
   assert.deepEqual(published, ['0.3.0-dev.27', null]);
   assert.deepEqual(time.pending(), [APP_UPDATE_RETRY_MS]);
-  // The menu's own check answers too, and the watch keeps its one timer.
   watch.set('0.3.0-dev.28');
   assert.deepEqual(published, ['0.3.0-dev.27', null, '0.3.0-dev.28']);
   await time.advance(APP_UPDATE_RETRY_MS);

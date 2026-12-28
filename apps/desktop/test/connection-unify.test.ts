@@ -1,6 +1,4 @@
 // carries: packages/ui/src/kit/connection-status.ts, packages/ui/src/kit/host-login.ts, packages/ui/src/kit/requests/page-transport.ts, packages/ui/src/kit/requests/page-client.ts, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/browser/host-connection.ts
-// A read that got no answer reports to the page's connection bar and tells the place that read to say nothing
-// (connectionLost); a refusal the host answered, a lost login and a write whose outcome is unknown stay in place.
 import assert from 'node:assert/strict';
 import test, { afterEach } from 'node:test';
 import { ConnectionStatus } from '@polyforge/ui/kit/browser';
@@ -52,7 +50,6 @@ test('a read without an answer reports the link down and is the connection bar\'
   assert.equal(placeError(read), '');
   assert.deepEqual(heard, ['down fetch failed']);
 
-  // Its own time running out is no answer either.
   const silent = hostJsonFrom((_path: string, init: Init) => new Promise<Response>((_resolve, reject) => {
     const signal = AbortSignal.timeout(init.timeoutMs ?? 0);
     signal.addEventListener('abort', () => reject(signal.reason), { once: true });
@@ -101,7 +98,6 @@ test('connectionLost: the transport\'s no answer and timeout; never a refusal, a
   }
 });
 
-/** Answers the connect, then never until the request's signal aborts. */
 async function connectedThenSilent() {
   let silent = false;
   const replies: unknown[] = [{ enabled: false, authenticated: true }, { sessions: [], defaultCwd: '/workspace' },

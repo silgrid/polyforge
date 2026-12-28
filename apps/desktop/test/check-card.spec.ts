@@ -7,7 +7,6 @@ import { fold, open, routeHistory, thread } from './session-quiet.ts';
 import type { Row } from './session-quiet.ts';
 import { chooseTheme } from './theme-mist-fixture.ts';
 
-// `pf run decide --done` refused. CHECK_SHOTS=<dir> also takes the review pictures.
 const load = (name: string): Row[] => JSON.parse(readFileSync(resolve(`test/fixtures/check-card-${name}.json`), 'utf8')).rows;
 const claude = load('claude');
 const pi = load('pi');
@@ -27,7 +26,6 @@ test('Claude 会话：完成检查没过显示成一张卡，过程收起时也�
   await expect(card(page).locator('li')).toHaveText(['full-gate 的证据最后一次跑在 3f2a91c，现在是 8c07d5e',
     '文件 artifacts/integrate/gate-decision.json没有这个文件', '交接里的 verdict', '收尾报告已登记']);
   await expect(card(page).locator('li[data-missing]')).toHaveCount(2);
-  // The turn is over: its process is folded, the card inside it.
   await expect(fold(page)).toHaveAttribute('aria-expanded', 'false');
   await fold(page).click();
   await expect(card(page)).toHaveCount(1);
@@ -67,7 +65,6 @@ test('认不出就按普通命令输出显示；同一条命令还有别的输�
   await plain.locator('summary').click();
   await expect(plain.getByLabel('工具结果')).toContainText('完成检查没过，缺 3 项');
   rows = withOutput(claude, text => text.replace('pf: DAEMON-409', '收尾已登记\npf: DAEMON-409'));
-  // The open tab is saved a moment after it opens; the reload brings back what is saved.
   await expect.poll(async () => (await page.request.get('/api/client-state')).text()).toContain('"active":"seed-claude"');
   await page.reload();
   await expect(card(page).locator('p')).toHaveText('完成检查没过，缺 2 项');

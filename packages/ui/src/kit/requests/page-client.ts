@@ -1,5 +1,3 @@
-// Every /api route the page reads or writes, as typed methods. The transport that signs in, renews a lost login and
-// times each attempt is page-transport.ts.
 import {
   client, pageAgent, pageButler, pageHarnesses, pageJobs, pageSessions, pageStream, pageWorkspaces, laneOps,
   contextUsage, harnessChange, parseHarnessOptions, sessionCommands, isCandidateHarness, AnswerLost,
@@ -17,20 +15,13 @@ import type {
 
 const string = (value: unknown) => typeof value === 'string' ? value : '';
 const validId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
-// The side panel's lists: the host waits up to 65 s for a pf queue or task list on a slow link (listTimeout in
-// packages/workitem/src/work-items.ts), and the cards read pf ops status and each job's watch first (10 s each).
+// Longer than the host's own 65 s (listTimeout in packages/workitem/src/work-items.ts).
 const listReadTimeout = 100_000;
 
-/** A steer the runtime refuses before writing anything, by the host's `reason` (adapters/types.ts DeliveryRefused). */
 const deliveryRefusals: Record<string, string> = {
-  // Each holds only until the running turn ends: the page sends the message then (TurnRefused).
-  // Claude takes no message into a turn it started by itself.
   'claude-self-started': '这一轮由 Claude 自行发起，暂不能插话；这一轮结束后自动发送。',
-  // Claude's process cannot take a steer yet (it is still starting the turn).
   'claude-steer-not-ready': 'Claude 还没准备好接收插话；这一轮结束后自动发送。',
-  // Pi runs no turn while it compacts (/compact): a steer or follow-up would not be taken in.
   'pi-compacting': '正在压缩上下文；压缩结束后自动发送。',
-  // The host's own refusals: the turn is at a point where nothing can be delivered into it.
   'turn-ended': '这一轮刚结束；接着作为下一条消息自动发送。',
   'turn-starting': '这一轮还在启动，暂不能插话；这一轮结束后自动发送。',
   'turn-stopping': '这一轮正在停止；停止后自动发送。',
@@ -60,36 +51,24 @@ const workspaceStatus: Record<number, string> = {
   503: '无法读取工作空间登记表。',
 };
 
-/** The connection, the request's own time, or a proxy that could not reach the host. */
 const noAnswer = (error: unknown) => error instanceof HostUnavailable || error instanceof TimedOut;
 
-/** A lost login: thrown as is, so the page shows its reconnect hint, never a read's or an answer's own failure. */
 const expired = (error: unknown): error is HttpError => error instanceof HttpError && error.status === 401;
 
-/** A lost login the host answered from its login check (`accepted: false`): it ran nothing of the request. */
 export const refusedAtLogin = (error: unknown): error is Error => expired(error) && error.payload.accepted === false;
 
-/**
- * A write's failure as the page reads it: the workstation's `outcome: 'refused'` wrote nothing (WriteRefused with its
- * reason). Given `unknown`, any other failure but a lost login may have taken effect (CommandOutcomeUnknown, that text).
- */
 function writeFailure(error: unknown, unknown?: string): unknown {
   const refusal = error instanceof HttpError ? jobRefusal(error.payload) : undefined;
   if (refusal) return new WriteRefused(refusal);
   return unknown === undefined || expired(error) ? error : new CommandOutcomeUnknown(unknown, { cause: error });
 }
 
-/** A workspace refusal reads as the workstation's own text; a lost login keeps its reconnect hint. */
 function workspaceRefusal(error: unknown) {
   if (!(error instanceof HttpError) || error.status === 401) return error;
   const detail = string(error.payload.error).slice(0, 2000);
   return new HttpError(detail || workspaceStatus[error.status] || error.message, error.status, error.payload);
 }
 
-/**
- * `timeoutMs`: each attempt's own time; `key`: a write's request ID (apps/station/service.md「Request IDs」); `stream`: a
- * text/event-stream answer.
- */
 export type PageSend = (request: { method: string; path: string; body?: unknown; signal?: AbortSignal; timeoutMs?: number;
   stream?: boolean; key?: string }) => Promise<Response>;
 
@@ -106,7 +85,6 @@ type PageCall = {
 type Command = { type: 'prompt'; message: string; images?: ImageAttachment[]; streamingBehavior?: 'steer' | 'followUp'; editOf?: string } | { type: 'abort' | 'resume' } | ({ type: 'extension_ui_response'; id: string } & Answer);
 
 function harnessSnapshot(data: Record<string, unknown>): HarnessInstallations & { kind: 'snapshot' } {
-  // The page is served by this very host, so its answer is the snapshot as the host wrote it.
   const { harnesses, registry, piExtensions, node } = data as Omit<HarnessInstallations & { kind: 'snapshot' }, 'kind'>;
   return { kind: 'snapshot', harnesses, ...(registry && { registry }), ...(piExtensions && { piExtensions }), ...(node && { node }) };
 }
@@ -122,7 +100,6 @@ export class PageClient {
     return expand(operation, input);
   }
 
-  /** A write carries its request ID (`key`), the same on its repeat after a new login. */
   protected async json(operation: Operation, input: PageCall = {}) {
     const response = await this.raw(operation, { ...input, timeoutMs: input.timeoutMs ?? 25_000,
       ...(input.key === undefined && operation.method !== 'GET' && { key: randomUuid() }) });
@@ -162,7 +139,6 @@ export class PageClient {
       defaultCwd?: string };
     const sessions = rows.map(({ id, name, cwd, harness, archived, public: shared, workspace, general, deletedWorkspace, modified,
       lastMessageAt, messageCount, seenAt }): Session => ({ id, title: name || '未命名会话', cwd,
-      // The host names its own harnesses; anything else it may name is an unknown one, read only.
       harness: isCandidateHarness(harness) ? harness : 'unknown', archived: archived === true, ...(shared && { public: true }),
       workspace: workspace ?? null, general: general === true,
       ...(deletedWorkspace && { deletedWorkspace }), ...(modified !== undefined && { modified }),
@@ -172,13 +148,11 @@ export class PageClient {
       background: [...backgroundSessionIds ?? []], ...(defaultCwd && { defaultCwd }) };
   }
 
-  // Workspaces (/api/workspaces…). A refusal shows the workstation's own text; for a pf failure that is pf's text.
   private async workspaceJson(operation: Operation, input: PageCall = {}) {
     try { return await this.json(operation, input); }
     catch (error) { throw workspaceRefusal(error); }
   }
 
-  /** The reply of a request whose 409/422 answers carry a result, not just an error. */
   private async workspaceReply(operation: Operation, input: PageCall, statuses: readonly number[]) {
     try { return { status: 200, payload: await this.json(operation, input) }; }
     catch (error) {
@@ -211,7 +185,6 @@ export class PageClient {
     return workspaceIndex(await this.workspaceJson(pageWorkspaces.patch, { body: { path, name } }));
   }
 
-  /** 停用 or 启用: the registry only (pf's mappings and the folder stay). */
   async setWorkspaceDisabled(path: string, disabled: boolean): Promise<WorkspaceIndex> {
     return workspaceIndex(await this.workspaceJson(pageWorkspaces.patch, { body: { path, disabled } }));
   }
@@ -265,7 +238,6 @@ export class PageClient {
     try {
       return jobList(await this.json(pageJobs.cards, { timeoutMs: listReadTimeout }));
     } catch (error) {
-      // No answer is the connection bar's to say; the pane reads again once the connection is back.
       if (expired(error) || noAnswer(error)) throw error;
       return { cards: null, error: '无法读取工单列表，请检查连接。', failures: [] };
     }
@@ -284,10 +256,9 @@ export class PageClient {
   async jobOverride(wi: string, profile: string, step: string, change: JobDispatchChange): Promise<JobDispatchResult> {
     let data: Record<string, unknown>;
     try {
-      // The host gives pf override 60 s. Time out the client slightly later.
+      // Longer than the 60 s the host gives pf override.
       data = await this.json(pageJobs.writeDispatch, { body: { wi, profile, step, ...change }, timeoutMs: 65_000 });
     } catch (error) {
-      // Only the workstation's `outcome: 'refused'` says nothing was written.
       throw writeFailure(error);
     }
     const result = jobDispatchResult(data);
@@ -296,10 +267,6 @@ export class PageClient {
   }
 
 
-  /**
-   * `tail`: the rows a page holds, 1–200 as the host takes them. `from`: the page reaches back to that row whatever
-   * `tail` says; a long session's is megabytes, so it has more time to download.
-   */
   async history(id: string, before?: string, tail = 50, from?: string): Promise<History> {
     const response = before
       ? await this.json(pageSessions.context, { params: { id }, query: `tail=${tail}&before=${encodeURIComponent(before)}${from ? `&from=${encodeURIComponent(from)}` : ''}`,
@@ -338,7 +305,6 @@ export class PageClient {
     if (response.success !== true || !validId(response.sessionId) || response.harness !== harness) {
       throw new Error('主机未确认新会话，请刷新列表核对。');
     }
-    // The list places a session by its cwd; until the next list the shell places it the same way.
     return { id: response.sessionId, harness, cwd, title: '新会话', archived: false, workspace: null, general: false };
   }
 
@@ -362,10 +328,6 @@ export class PageClient {
       workspace: null, general: false, kind: 'workflow' };
   }
 
-  /**
-   * Deletes a session nobody used; a terminal running in its directory keeps running. The workstation refuses one with
-   * messages or a run (409) and a missing one (404), with `outcome: 'refused'`: nothing was deleted.
-   */
   async deleteSession(id: string): Promise<void> {
     try {
       await this.json(pageSessions.remove, { params: { id }, timeoutMs: 15_000 });
@@ -374,10 +336,6 @@ export class PageClient {
     }
   }
 
-  /**
-   * Changes one thing and answers the row's new name. A refusal (`outcome: 'refused'`) changed nothing and reads as the
-   * host's reason. An archive stops a running session first, which the host waits up to 10 s for.
-   */
   async updateSession(id: string, change: { name: string } | { archived: boolean } | { public: boolean } | { seenAt: number }): Promise<string> {
     let response: Record<string, unknown>;
     try {
@@ -389,10 +347,8 @@ export class PageClient {
     return response.name;
   }
 
-  /** The host stops a running session first and waits up to 10 s for it. */
   async deleteSessionWithHistory(id: string, removeWorktrees = false): Promise<void> {
     try {
-      // Removing worktrees runs git for each: a large checkout takes a while.
       await (removeWorktrees ? this.json(pageSessions.erase, { params: { id }, query: 'worktrees=remove', timeoutMs: 180_000 })
         : this.json(pageSessions.erase, { params: { id }, timeoutMs: 30_000 }));
     } catch (error) {
@@ -400,7 +356,6 @@ export class PageClient {
     }
   }
 
-  /** A new session holding the history before the user message of history row `entryId`. */
   async fork(id: string, entryId: string, harness: Harness): Promise<Session> {
     try {
       const response = await this.json(pageAgent.command, { params: { id }, body: { type: 'fork', entryId } });
@@ -418,7 +373,6 @@ export class PageClient {
   async status(id: string): Promise<Lease> {
     const response = await this.json(pageAgent.lease, { params: { id } });
     if (response.success !== true || typeof response.running !== 'boolean') throw new Error('主机未返回会话运行状态。');
-    // The lease keeps the statistics next to the usage (`usageStats`); the client reads them as one report.
     const usage = contextUsage({ ...record(response.contextUsage), stats: response.usageStats });
     const background = typeof response.background === 'number' && Number.isSafeInteger(response.background) && response.background > 0
       ? response.background : undefined;
@@ -426,7 +380,6 @@ export class PageClient {
       ...(background ? { background } : {}) };
   }
 
-  /** At most 8 KiB of a task's log: its tail, or the bytes just before `before` (scrolling back). */
   async backgroundOutput(id: string, taskId: string, before?: number): Promise<BackgroundOutput> {
     const query = `maxBytes=8192${before === undefined ? '' : `&before=${before}`}`;
     const output = backgroundOutput(await this.json(pageSessions.backgroundOutput,
@@ -435,7 +388,6 @@ export class PageClient {
     return output;
   }
 
-  /** The host checks the task's process before it signals it; a task already ended is refused, nothing stopped. */
   async stopBackground(id: string, taskId: string): Promise<void> {
     try {
       await this.json(pageSessions.stopBackground, { params: { id, task: taskId }, timeoutMs: 15_000 });
@@ -444,18 +396,16 @@ export class PageClient {
     }
   }
 
-  /** Claude answers whether it moved the sub-agent. */
   async detachAgent(id: string, taskId: string): Promise<void> {
     try {
       await this.json(pageSessions.detachAgent, { params: { id, task: taskId }, timeoutMs: 15_000 });
     } catch (error) {
-      // A host without this route answers 404: nothing moved, the text stays to send again.
+      // A host without this route answers 404: nothing moved.
       if (error instanceof HttpError && error.status === 404) throw new WriteRefused('此主机版本不能转话前台运行的子 Agent，请先升级主机。');
       throw writeFailure(error, '转到后台的结果未知，没有转话。');
     }
   }
 
-  /** The host hands the steer to the sub-agent's Pi and answers once it is queued (at most ~5 s). */
   async steerBackground(id: string, taskId: string, message: string): Promise<void> {
     let response: Record<string, unknown>;
     try {
@@ -486,7 +436,6 @@ export class PageClient {
     return state;
   }
 
-  /** git may take a while on a large checkout. */
   async removeSubagentWorktree(id: string, taskId: string): Promise<SubagentWorktreeState> {
     let response: Record<string, unknown>;
     try {
@@ -523,7 +472,6 @@ export class PageClient {
     }
   }
 
-  /** `requestId`: the command's request ID, the same when it goes again after its answer was lost (AnswerLost). */
   async command(id: string, command: Command, requestId?: string) {
     try {
       const response = await this.json(pageAgent.command, { params: { id }, body: command, key: requestId,
@@ -531,16 +479,12 @@ export class PageClient {
       if (response.success !== true) throw new HttpError(string(response.error).slice(0, 2000) || '主机未确认命令。', 200, response);
     } catch (error) {
       if (command.type === 'prompt' && error instanceof HttpError && error.payload.accepted === false) {
-        // The runtime refused the message before writing it, for a reason the page can name.
         const code = string(error.payload.reason);
         const reason = deliveryRefusals[code];
         if (reason) throw new TurnRefused(reason, availabilityRefusals.has(code));
-        // Another refusal the host names (a busy session, an edit that cannot run now) changed nothing: it reads as the
-        // host's own words, not as a status.
         const words = string(error.payload.error).slice(0, 2000);
         throw code && words ? new WriteRefused(words) : error;
       }
-      // A lost login that could not be renewed, refused at the host's login check: nothing ran, the command may go again.
       if (refusedAtLogin(error)) throw new WriteRefused(error.message);
       if (error instanceof HostUnavailable || error instanceof TimedOut) throw new AnswerLost('网络中断，命令结果未知。', { cause: error });
       throw new CommandOutcomeUnknown('命令结果未知，请查看会话状态。', { cause: error });
@@ -559,10 +503,6 @@ export class PageClient {
   }
 }
 
-/**
- * As a workstation connection holds it: its transport signs in, renews a lost login, tracks the page's requests and
- * closes itself.
- */
 export type PageConnection = PageClient & {
   readonly origin: string;
   readonly device?: boolean;

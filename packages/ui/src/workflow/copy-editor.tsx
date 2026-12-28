@@ -105,7 +105,6 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
           const next = await client.writeCopy(copyId, { path, content, ...(ifHash ? { ifHash } : {}) });
           if (pendingRef.current.get(path) === content) pendingRef.current.delete(path);
           copyRef.current = next;
-          // Closed meanwhile: nothing to show, but the other files still go.
           if (!alive.current) continue;
           setCopy(next);
           setFiles(previous => {
@@ -172,7 +171,6 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
       try { header = parseHeader(local['LANE.md'] ?? ''); } catch (caught) { throw new Error(`无法保存：${errorText(caught)}`); }
       let before: ContentDiff | undefined;
       const formal = copyRef.current?.lastSavedName;
-      // A formal version that does not load has nothing to compare with; saving replaces it.
       const read = formal ? await client.read(formal).catch(caught => { if (laneBroken(caught)) return undefined; throw caught; }) : undefined;
       if (read) { before = { name: read.header.lane, summary: read.header.summary, header: read.header, body: laneBodyText(read.files['LANE.md'] ?? ''), files: briefFiles(read.files) }; }
       const after: ContentDiff = { name: header.lane, summary: header.summary, header, body: laneBodyText(local['LANE.md'] ?? ''), files: briefFiles(local) };

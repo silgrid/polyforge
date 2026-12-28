@@ -17,7 +17,6 @@ type FormField = WorkstationIssue['field'];
 type Touched = ReadonlySet<FormField>;
 type Certificate = NonNullable<WorkstationFailure['certificate']>;
 
-/** Undefined: the failure shows under the form. */
 function formField(field: WorkstationFailure['field']): FormField | undefined {
   return field === 'origin' ? 'address' : field === 'install' ? undefined : field;
 }
@@ -30,17 +29,12 @@ function initialEndpoint(origin: string | undefined): { scheme: WorkstationSchem
 export type WorkstationDialogProps = {
   hosts: ClientHosts;
   onClose(): void;
-  /** 「测试」 or the add runs: the dialog's tabs wait for it. */
   onBusy?(busy: boolean): void;
-  /** 本地重复检查用；默认为空。 */
   taken?: { names: readonly string[]; origins: readonly string[] };
-  /** The host is saved, right before the dialog closes. */
   onAdded?(): void;
   initial?: { name?: string; origin?: string };
 };
 
-/** Nothing is saved until the host accepts the key; the page keeps no key, the Mac app stores it. A self-signed certificate is
- * shown for checking before its PEM is sent with the retry. */
 export function WorkstationDialog({ hosts, onClose, onBusy, taken, onAdded, initial }: WorkstationDialogProps) {
   const ids = useId();
   const start = initialEndpoint(initial?.origin);
@@ -48,7 +42,6 @@ export function WorkstationDialog({ hosts, onClose, onBusy, taken, onAdded, init
   const [scheme, setScheme] = useState<WorkstationScheme>(start.scheme);
   const [address, setAddress] = useState(start.address);
   const [key, setKey] = useState('');
-  // A field's problem shows once the field lost focus, or after 「测试」 or the submit was tried.
   const [touched, setTouched] = useState<Touched>(new Set());
   const [attempted, setAttempted] = useState(false);
   const [failure, setFailure] = useState<WorkstationFailure>();
@@ -56,7 +49,6 @@ export function WorkstationDialog({ hosts, onClose, onBusy, taken, onAdded, init
   const [certificate, setCertificate] = useState<Certificate>();
   const [verified, setVerified] = useState(false);
   const action = useAction();
-  // × and Esc close the dialog at any time: what still runs is abandoned, and a late answer changes nothing.
   const closed = useRef(false);
   const abandon = useRef(new Set<() => void>());
   useEffect(() => () => abandonAll(), []);
@@ -73,7 +65,6 @@ export function WorkstationDialog({ hosts, onClose, onBusy, taken, onAdded, init
 
   const shows = (field: FormField) => attempted || touched.has(field);
   const failureField = failure && formField(failure.field);
-  // What the app said about a field stays until the field changes; then the form's own rules speak.
   const problem = (field: FormField) => (failureField === field ? failure?.message : undefined)
     || (shows(field) && hostIssues.get(field)) || undefined;
   const formError = failure && !failureField ? failure.message : undefined;
@@ -82,7 +73,6 @@ export function WorkstationDialog({ hosts, onClose, onBusy, taken, onAdded, init
     setTouched(current => fields.every(field => current.has(field)) ? current : new Set([...current, ...fields]));
   }
 
-  /** An endpoint or key change also drops a captured certificate. */
   function changed(clearCertificate = false) {
     setFailure(undefined);
     setTested(false);
@@ -107,7 +97,6 @@ export function WorkstationDialog({ hosts, onClose, onBusy, taken, onAdded, init
     try { return await call(attempt); } finally { abandon.current.delete(abandonIt); }
   }
 
-  /** 「测试」 needs the address and key; the submit needs every field. */
   function runHost(which: 'test' | 'save', fields: readonly FormField[],
     call: (origin: string, attempt: string, cert: string | undefined) => Promise<WorkstationResult>) {
     if (action.busy) return;
@@ -216,7 +205,6 @@ function issue(field: WorkstationIssue['field'], message: string): WorkstationIs
   return { ok: false, code: 'duplicate', field, message };
 }
 
-/** Each field's first problem. */
 function collect(found: readonly (FieldIssue<FormField> | undefined)[]): Map<FormField, string> {
   const issues = new Map<FormField, string>();
   for (const item of found) if (item && !issues.has(item.field)) issues.set(item.field, item.message);

@@ -10,15 +10,8 @@ import { HelpTip, SettingBlock, SettingsSection } from '@polyforge/ui/kit/compon
 import './settings-harness-env.css';
 import { useHarnessRead } from '../harness-read.ts';
 
-/*
- * The host's /api/settings/harness-instructions (packages/session/src/harness-instructions.ts). GET → { claude: side,
- * pi: side }, side { file, exists, content, version, error?, claudeMdRules? }; POST { harness, content, version } → the read
- * after it. A file changed since the read is refused (409) and the draft stays, so nothing is overwritten unseen.
- */
-
 type Side = { file: string; exists: boolean; content: string; version: string; error?: string; claudeMdRules?: boolean };
 type Snapshot = Record<Harness, Side>;
-/** `version`: of the file the edit started from; a save carries it. */
 type Draft = { text: string; version: string };
 
 const path = '/api/settings/harness-instructions';

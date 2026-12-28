@@ -1,5 +1,4 @@
 // carries: apps/desktop/src/main/aihub-upgrade.ts
-// The connection is a fake whose run() executes the real remote scripts in sh (fixtures/aihub-server.ts).
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
@@ -34,7 +33,6 @@ const planned = (version: string, exit = 0, tail = '') => '#!/bin/sh\necho "args
   `printf "@plan\\tfrom\\tv0.3.0-dev.31\\n@plan\\tto\\tv${version}\\n@plan\\tprune\\t${prune}\\n"\n` +
   `echo "== step 7: verify =="\n${tail}${exit === 0 ? `echo "deployed=v${version} previous=v0.3.0-dev.31"\n` : ''}exit ${exit}\n`;
 
-/** `drop(n)`: the n-th run is lost with its connection; `refuse()`: logins fail while it says so. */
 function upgrader(s: Server, source: AihubSource | null, options: { drop?: (n: number, script: string) => boolean; refuse?: () => boolean } = {}) {
   const events: (AihubUpgradeJob | null)[] = [];
   const logins: SshTarget[] = [];
@@ -75,12 +73,11 @@ function upgrader(s: Server, source: AihubSource | null, options: { drop?: (n: n
   return { core, events, logins, archs, outcome, deps, counts: () => ({ runs, ended }) };
 }
 
-/** Kills a detached run left going (its process group). */
 function killRun(s: Server) {
   try {
     const pid = Number(readFileSync(`${s.work}/current`, 'utf8').trim().split('\t')[3]);
     if (pid > 1) process.kill(-pid, 'SIGKILL');
-  } catch { /* gone already */ }
+  } catch {}
 }
 
 const rootOnly = (t: { skip(why: string): void }) => {
@@ -108,7 +105,6 @@ test('「检查」 reads the server and the channel for its arch, and starts not
   assert.deepEqual(await core.check(hub), { ok: false, code: 'remote-failed', message: '服务器上没有 Docker。' });
 });
 
-/** Takes docker off the server's PATH: a directory of this host's that holds a real one (a CI runner's /usr/bin) gives way to a copy without it. */
 function rmDocker(s: Server) {
   execFileSync('rm', ['-f', `${s.bin}/docker`]);
   s.env.PATH = s.env.PATH.split(':').map(dir => existsSync(join(dir, 'docker')) ? withoutDocker(s, dir) : dir).join(':');
@@ -146,7 +142,6 @@ test('a drill first, then only the upgrade of that drill: its version and the ol
   assert.ok(drilled.lines.some(line => line.endsWith('--dry-run')), drilled.lines.join('\n'));
   assert.ok(drilled.lines.every(line => !line.startsWith('@')), 'markers stay out of the shown lines');
   const phases = events.filter(Boolean).map(job => job!.phase);
-  // One read of the log may carry every step: the page gets the last phase of each read.
   assert.deepEqual([...new Set(phases)].slice(0, 2), ['connect', 'download'], phases.join());
   assert.equal(phases.at(-1), 'verify');
 
@@ -197,7 +192,6 @@ test('refusals before the run: several containers without a pick, another channe
   for (let n = 0; n < 300 && !core.job(hub)?.lines.length; n++) await new Promise(resolve => setTimeout(resolve, 30));
   assert.ok(core.job(hub)?.lines.includes('container: aihub-c1'), JSON.stringify(core.job(hub)));
 
-  // Another app, or this one after a restart, finds the run going: a new run is refused, following it is not.
   const other = upgrader(s, source);
   await other.core.start(hub, { kind: 'drill', version: '0.3.0-rc.1', container: 'aihub' });
   assert.deepEqual((await other.outcome()).result, { ok: false, code: 'busy', message: '服务器上已有一次演习或升级在进行，请等它结束。' });

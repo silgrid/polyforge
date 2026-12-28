@@ -1,7 +1,4 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/useThreadScroll.ts, packages/ui/src/session/live/*, packages/ui/src/session/composer-state.ts, packages/ui/src/session/reading-position.ts, packages/ui/src/session/session-panel-props.ts, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/session-turns.ts, packages/ui/src/session/tool-runs.ts
-// Turn after turn longer than the history read's tail (50 rows), each with a text reply near its start. Each turn's end
-// reads the history again: a reply the tail left out must never show again at the end of the conversation, nor twice, nor
-// be taken for the answer (a read is the truth for what came before it; a turn's answer is among its own replies).
 import { expect } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { emit, open, routeHistory, thread } from './session-quiet.ts';
@@ -11,7 +8,6 @@ const say = (role: 'user' | 'assistant', text: string) => ({ role, content: [{ t
 const thinking = (text: string) => ({ type: 'thinking', thinking: text });
 const key = (turn: number, n: number) => `00000000-0000-4000-8000-${String(turn * 1000 + n).padStart(12, '0')}`;
 
-/** The text of each message outside the folds, in order. */
 const shown = (page: Page) => thread(page).locator('.session-tools').evaluate(root =>
   [...root.querySelectorAll('article.session-message')].filter(node => !node.closest('.session-process-body'))
     .map(node => node.querySelector('.session-message-body')?.textContent?.trim() ?? ''));
@@ -24,7 +20,6 @@ export async function earlierRepliesStayPut(page: Page, request: APIRequestConte
   for (let turn = 1; turn <= turns; turn++) {
     const at = Date.now();
     await emit(request, id, { type: 'agent_start' });
-    // The first turn runs as the page opens: it watches the session from then on.
     if (turn === 1) await open(page, name);
     await expect(page.locator('.session-meta').getByRole('status')).toHaveText('运行中');
     await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain(id);
@@ -62,8 +57,6 @@ export async function earlierRepliesStayPut(page: Page, request: APIRequestConte
     expect((await request.post('/__fixture/release', { data: { id, reply: { ...answer, entryId: `a${turn}` } } })).ok()).toBe(true);
     await expect(page.locator('.session-meta').getByRole('status')).toHaveText('空闲');
     await expect(thread(page).getByText(`第 ${turn} 轮答案`, { exact: true })).toBeVisible();
-    // The answer ends the conversation, over the one fold of its turn: the calls the tail holds of it and no reply, as its own
-    // lies before the tail.
     await expect.poll(async () => (await shown(page)).at(-1), `turn ${turn}`).toBe(`第 ${turn} 轮答案`);
     await expect(thread(page).locator('.session-process-toggle').last(), `turn ${turn}`).toHaveAccessibleName(/^过程详情：\s*\d+ 次工具调用$/);
     const texts = await shown(page);

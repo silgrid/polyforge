@@ -4,13 +4,11 @@ import type { Page } from '@playwright/test';
 import { emit, fold, open, routeHistory, thread } from './session-quiet.ts';
 import { expect, send, working } from './session-turn-error.ts';
 
-// Nothing in a session's thread may make it slide sideways. Each test sizes the page itself, at every phone width.
 const widths = [360, 390, 412];
 
 const text = (value: string) => [{ type: 'text', text: value }];
 const key = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
-/** A turn background agents woke 28 times, its context compacted once: a fold line with all five of its parts. */
 function wokenTurn(): [string, Record<string, unknown>][] {
   let minute = 0, call = 0;
   const say = (role: string, value: string) => ({ role, content: text(value), timestamp: Date.UTC(2026, 11, 2, 3, ++minute) });
@@ -23,7 +21,6 @@ function wokenTurn(): [string, Record<string, unknown>][] {
   return rows.map((row, index) => [`row-${index}`, row]);
 }
 
-/** How far the thread slides sideways at `width`, and how far `line` reaches past the message column. */
 async function fit(page: Page, width: number, line: string) {
   await page.setViewportSize({ width, height: 800 });
   return thread(page).evaluate((element, line) => ({ sideways: element.scrollWidth - element.clientWidth,
@@ -66,7 +63,6 @@ test('the at-work line cuts a long tool name and the thread does not slide sidew
   await expectCut(page, name => info.outputPath(`running-${name}.png`));
 });
 
-/** What the at-work line names is cut with an ellipsis, its detail whole. */
 async function expectCut(page: Page, shot: (name: string) => string) {
   const line = working(page);
   for (const width of widths) {

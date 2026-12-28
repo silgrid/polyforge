@@ -17,32 +17,21 @@ type MenuIcon = ComponentType<{ name: 'station' | 'check' | 'plus' | 'more' }>;
 const { menu, offline: offlineCopy, localHost } = WORKSTATION_COPY;
 
 export type WorkstationMenuProps = {
-  /** The menu's <details>, so the page can close it when a dialog or the settings open. */
   ref?: RefObject<HTMLDetailsElement | null>;
-  /** Without them (a browser) the menu lists the page's own host only. */
   hosts?: ClientHosts;
-  /** A phone app's hosts in place of the Mac app's; 「添加主机…」 then goes back to the app's own list, where hosts are added. */
   phone?: PhoneHosts;
-  /** Those hosts as the page last read them; opening the menu asks for them again. */
   phoneList?: AppHost[];
   onPhoneRead?(): void;
-  /** The page's own host, shown until the host list arrives and without one. */
   own: { name: string; origin: string; local: boolean };
-  /** While the page restores its login. */
   disabled?: boolean;
   icon: MenuIcon;
-  /** The add dialog returns focus to this menu's summary. */
   onAdd(): void;
-  /** `row` refused its saved key: ask for its address and key again. */
   onKeyRejected(row: ClientWorkstation): void;
-  /** 「管理…」 at the end of a Mac app's row: that host's page in 设置, where a host that does not open is mended or removed. */
   onManage?(row: ClientWorkstation): void;
-  /** 「检查」 on a saved remote host. */
   onCheck?(row: ClientWorkstation): void;
 };
 
 type Row = { id: string; name: string; hint: string; current: boolean; badge?: string; checkable: boolean; reinstall?: boolean };
-/** Without its tailnet suffix, and with a port only when it is not the default. */
 function shortOrigin(origin: string) {
   try {
     const url = new URL(origin);
@@ -51,7 +40,6 @@ function shortOrigin(origin: string) {
     return origin;
   }
 }
-/** This Mac's own host that does not run: not installed, its install not finished, or not started. */
 const idleLocal = (row: ClientWorkstation) => row.localPhase === 'running' ? undefined : row.localPhase;
 function macBadge(row: ClientWorkstation) {
   const idle = idleLocal(row);
@@ -60,7 +48,6 @@ function macBadge(row: ClientWorkstation) {
   if (row.status !== 'offline') return undefined;
   return (row.offlineReason && offlineCopy.badge[row.offlineReason as keyof typeof offlineCopy.badge]) || menu.offline;
 }
-/** An offline row says why instead of its address. */
 function macHint(row: ClientWorkstation) {
   const reason = row.offlineReason;
   if (row.local) return menu.localHint;
@@ -68,7 +55,7 @@ function macHint(row: ClientWorkstation) {
   if (!reason) return shortOrigin(row.origin);
   if (reason === 'unreachable') {
     let port = 443;
-    try { port = Number(new URL(row.origin).port) || 443; } catch { /* a saved row's origin is a full origin; keep 443 */ }
+    try { port = Number(new URL(row.origin).port) || 443; } catch {}
     return offlineCopy.unreachable(port);
   }
   return offlineCopy[reason];
@@ -78,7 +65,6 @@ const macRow = (row: ClientWorkstation): Row => ({
   badge: macBadge(row), checkable: !row.local, reinstall: row.localPhase === 'unfinished',
 });
 const phoneBadges: Partial<Record<AppHost['status'], string>> = { offline: menu.offline, refused: menu.refused, revoked: menu.revoked };
-/** The app's reason under the name, else its address; a host that removed this phone: pair again. */
 const phoneRow = (row: AppHost): Row => ({
   id: row.id, name: shortHostName(row.name), hint: row.status === 'revoked' ? menu.revokedHint : row.detail ?? shortOrigin(row.origin), current: row.current,
   badge: phoneBadges[row.status], checkable: false,
@@ -94,14 +80,11 @@ export function WorkstationMenu({ ref, hosts, phone, phoneList, onPhoneRead, own
   const rows = listed?.length ? listed : undefined;
   const opening = phone ? phoneOpening : hosts?.opening;
   const waiting = Boolean(disabled || opening || hosts?.signingIn);
-  // A dot on a phone's button, which is the icon alone: the page's connection down (ConnectionBar's same source), or the
-  // host as the menu last listed it, offline or refused.
   const link = useSyncExternalStore(subscribeConnection, connectionSnapshot);
   const badge = rows?.find(row => row.current)?.badge;
   const dot: 'on' | 'down' | 'off' = link.down ? 'down' : badge ? 'off' : 'on';
   const dotText = { down: '正在重连', off: badge ?? '' };
 
-  /** Leaves focus on the summary, where a dialog opened next returns it. */
   function close() {
     if (details.current) closeMenu(details.current);
   }
@@ -110,7 +93,6 @@ export function WorkstationMenu({ ref, hosts, phone, phoneList, onPhoneRead, own
     const row = phone ? phoneList?.find(item => item.id === id) : hosts?.rows?.find(item => item.id === id);
     if (!row || row.current || !(phone || hosts)) return close();
     if (waiting) return;
-    // Nothing to open yet: its page has 安装, 重新安装 or 启动.
     if (!phone && idleLocal(row as ClientWorkstation)) return manage(id);
     let result;
     if (phone) {
@@ -126,7 +108,6 @@ export function WorkstationMenu({ ref, hosts, phone, phoneList, onPhoneRead, own
       result = await hosts!.open(row as ClientWorkstation);
       if (!result) return;
     }
-    // This page is replaced or hidden now, so it shows a closed menu if it comes back.
     if (result.ok) {
       if (details.current) details.current.open = false;
       return;
@@ -148,7 +129,6 @@ export function WorkstationMenu({ ref, hosts, phone, phoneList, onPhoneRead, own
     if (row) onCheck?.(row);
   }
 
-  /** The window switches to the launcher, whose row shows the rest. */
   async function reinstall() {
     close();
     const result = await settle(() => hosts!.bridge.localAction('install'));

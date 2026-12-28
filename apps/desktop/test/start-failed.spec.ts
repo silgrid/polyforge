@@ -7,7 +7,6 @@ import { broadcast, openPane, queueCard, queueWorld, writes } from './run-world.
 const reason = '主机已暂停。到「设置 › 主机」恢复后再试。';
 const row: Record<string, unknown> = { id: 'wi_fail', slug: 'polyforge#610', project: 'polyforge', profile: 'default', status: 'ready', displayStatus: 'start_failed',
   displayReason: reason, goal: '发版工具剩余四处', bundle_name: 'develop', updatedAt: '2026-12-23T10:00:00Z' };
-/** `first` is what the host says of the ticket; `set` changes that from then on. */
 async function openFailed(page: Page, first: typeof row = {}) {
   let item = { ...row, ...first };
   await page.route('**/api/polyforge/work-items**', route => route.fulfill({ json: new URL(route.request().url()).pathname.endsWith('/work-items')
@@ -52,12 +51,10 @@ test('就绪的票：被挡着或项目自动开跑时，工单页只写原因�
   set({ displayStatus: 'ready', displayReason: '正在读就绪队列' });
   await broadcast(page);
   await expect(held).toHaveText('已经就绪，现在还不能开跑正在读就绪队列');
-  // The queue is read: the host tells the page, which reads the ticket again.
   set({ displayStatus: 'ready', displayReason: undefined });
   await broadcast(page);
   const free = detail.getByRole('group', { name: '还没开跑' });
   await expect(free).toContainText('已经就绪，还没开跑');
-  // Refused because it is held after all: the page says why, and offers what cannot work no more.
   await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 409, json: { ok: false, outcome: 'refused', stage: 'after_ready', error: '只能在 mac 上跑' } }), { times: 1 });
   set({ displayStatus: 'ready', displayReason: '这张票只能在执行人的主力主机上跑' });
   await free.getByRole('button', { name: '开跑', exact: true }).click();
@@ -85,7 +82,6 @@ test('重试后又没跑起来：主机一通知就换成新的原因，「重�
   await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 502, json: { error: '主机没有回应。' } }), { times: 1 });
   await retry.click();
   await expect(detail.locator('.work-status').first()).toHaveText('排队中');
-  // The same reason once more: what was not known then is known now.
   set({});
   await broadcast(page);
   await expect(box.getByText(reason, { exact: true })).toBeVisible();
@@ -107,7 +103,6 @@ test('票已经在跑：点「重试」被拒，不说「没有开跑」', async
   await box.getByRole('button', { name: '重试' }).click();
   await expect(detail.locator('.work-status').first()).toHaveText('票管家启动中');
   await expect(box).toHaveCount(0);
-  // A toast goes by itself: seen at all is wrong.
   expect(await page.getByText('没有开跑').waitFor({ timeout: 1500 }).then(() => true, () => false)).toBe(false);
 });
 

@@ -1,7 +1,3 @@
-// 「升级…」 of a shared AIHub: a job per AIHub address, running deploy.sh on the server over SSH. The upgrade is taken only
-// for the version and container this app drilled last (deploy.sh --dry-run) and deletes exactly the old backups that
-// drill named. The run is detached on the server: a dropped connection logs in again, and quitting the app leaves it
-// going for 「检查」 to find. Only the Mac app's own pages reach this, never a step agent.
 import {
   aihubAddress, aihubArch, aihubCheckScript, aihubFollowScript, aihubInputIssue, aihubStartScript, deployLine, deployPrevious,
   deployReason, parseAihubCheck, parseAihubFollow, planPrune,
@@ -16,9 +12,7 @@ import type { SshConnection } from './ssh-session.ts';
 
 const copy = AIHUB_UPGRADE_COPY.fail;
 const maxLines = 200;
-/** A hung dockerd ends as a timeout. */
 const queryWait = 60_000;
-/** The start script downloads the image archive (about 60 MB) before it starts deploy.sh. */
 const startWait = 20 * 60_000;
 const pollEvery = 2000;
 const reconnectFor = 5 * 60_000;
@@ -27,20 +21,14 @@ export type AihubLogin = (target: SshTarget) => Promise<{ ok: true; connection: 
 
 export type AihubUpgraderDeps = {
   target(aihub: string): Promise<SshTarget | undefined>;
-  /** The app key only; the server's key must be the remembered one. */
   login: AihubLogin;
-  /** null for none on the channel; throws when unreadable. */
   source(arch: AihubArch): Promise<AihubSource | null>;
-  /** null: dismissed. */
   notify(aihub: string, job: AihubUpgradeJob | null): void;
   now?: () => number;
-  /** YYYYMMDDTHHMMSSZ, UTC. */
   stamp?: () => string;
   pollEvery?: number;
   reconnectFor?: number;
-  /** Every query's wait, the start script's included (tests). */
   queryWait?: number;
-  /** The server's work directory (tests). */
   work?: string;
 };
 
@@ -50,14 +38,11 @@ const delay = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, m
 const snapshot = (job: AihubUpgradeJob): AihubUpgradeJob => ({ ...job, lines: [...job.lines], plan: job.plan.map(entry => ({ ...entry })) });
 const utcStamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
 
-/** The run a job follows: the one it started, or the one 「检查」 found on the server. */
 type Following = { kind: AihubRunKind; version: string; log: string };
-/** `follow`: attach to the run the server has, after the app restarted. */
 type StartInput = AihubUpgradeInput & { follow?: boolean };
 
 export class AihubUpgrader {
   private readonly jobs = new Map<string, AihubUpgradeJob>();
-  /** The last successful drill per AIHub; `prune` names the old backups its plan deletes. */
   private readonly drilled = new Map<string, { version: string; container?: string; prune: string[] }>();
   private readonly deps: AihubUpgraderDeps;
 
@@ -132,7 +117,6 @@ export class AihubUpgrader {
     }
   }
 
-  /** An upgrade needs this app's own drill of that version, container and backups to delete. `follow` starts nothing new. */
   async start(aihub: unknown, input: unknown): Promise<SshResult<{ job: AihubUpgradeJob; attached: boolean }>> {
     const key = aihubAddress(aihub);
     if (!key) return failure('invalid');
@@ -147,7 +131,6 @@ export class AihubUpgrader {
       if (!drill || drill.version !== wanted.version || drill.container !== wanted.container) return failure('invalid', copy.drillFirst);
       if ([...(wanted.confirmPrune ?? [])].sort().join() !== drill.prune.join()) return failure('invalid', copy.pruneMismatch);
     }
-    // Checked again after the await: a second start meanwhile attaches to the first one's job.
     const other = this.jobs.get(key);
     if (other && !other.result) return { ok: true, job: snapshot(other), attached: true };
     const job: AihubUpgradeJob = { aihub: key, kind: wanted.kind, version: wanted.version, phase: 'connect', lines: [], plan: [], started: this.now() };
@@ -210,7 +193,7 @@ export class AihubUpgrader {
     return this.follow(key, job, started.following, changed);
   }
 
-  /** A process gone without its `@exit` line (killed, the server rebooted) is lost only once a second read finds nothing more. */
+  /** Lost only once a second read finds nothing more: the `@exit` line may land after the process is gone. */
   private async follow(key: string, job: AihubUpgradeJob, run: Following, changed: () => void): Promise<SshResult<AihubOutcome>> {
     const all: string[] = [];
     let exit: number | undefined;

@@ -37,13 +37,11 @@ test('a queued message goes as the session takes it now: a prompt when idle, a s
   assert.equal(deliveryFor({ kind: 'steer' }, idle), 'prompt');
   assert.equal(deliveryFor({ kind: 'prompt' }, running), 'wait');
   assert.equal(deliveryFor({ kind: 'steer' }, running), 'steer');
-  // 排队, Pi's as Claude's: the page holds it until the turn ends, then it goes as the next prompt.
   assert.equal(deliveryFor({ kind: 'followUp' }, running), 'wait');
   assert.equal(deliveryFor({ kind: 'followUp' }, idle), 'prompt');
   assert.equal(deliveryFor({ kind: 'steer', afterTurn: true }, running), 'wait');
   assert.equal(deliveryFor({ kind: 'prompt', editOf: 'u1' }, running), 'wait');
   assert.equal(deliveryFor({ kind: 'steer' }, { ...running, awaiting: true }), 'wait');
-  // A lost answer goes again as it went, whatever the session does now.
   assert.equal(deliveryFor({ kind: 'steer', went: 'steer' }, idle), 'steer');
 });
 
@@ -61,7 +59,6 @@ test('the next message to send is the first not sent, once every one before it r
 test('each row says where its message stands', { timeout: 5_000 }, () => {
   const now: QueueContext = { ...running, offline: false };
   const line = (entries: QueuedMessage[], index: number, context: QueueContext = now) => queueLine(entries, index, context).text;
-  // Neither a steer the turn took nor a message waiting for the turn's end as it should needs words.
   assert.equal(line([queued('a', 'delivered')], 0), '');
   assert.equal(line([queued('a', 'held', { afterTurn: true })], 0), '');
   assert.equal(line([queued('a', 'held', { kind: 'followUp' })], 0), '');
@@ -80,7 +77,6 @@ test('撤销 and 编辑 take back the message as the queue holds it at the press
   assert.equal(takeBack([held], 'a'), held);
   assert.equal(takeBack([queued('a', 'failed')], 'a')?.state, 'failed');
   assert.equal(takeBack([queued('a', 'unknown')], 'a')?.state, 'unknown');
-  // The send started since the row was drawn: nothing to take back.
   assert.equal(takeBack([queued('a', 'sending')], 'a'), undefined);
   assert.equal(takeBack([queued('a', 'delivered')], 'a'), undefined);
   assert.equal(takeBack([], 'a'), undefined);
@@ -94,7 +90,6 @@ test('改后重发 puts the message back before what was written since, its stag
     { draft: '看一下', attachments: [file], references: [reference], editing: 'u1' });
   const written = restoreDraft({ draft: '第二条', attachments: [], references: [{ id: 'm2', title: '另一条', text: '' }] }, sent.restore);
   assert.equal(written.draft, '看一下\n\n第二条');
-  // One reference per session: the one attached since stays.
   assert.deepEqual(written.references.map(item => item.id), ['m2']);
 });
 

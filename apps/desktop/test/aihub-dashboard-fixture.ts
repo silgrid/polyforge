@@ -1,6 +1,3 @@
-// The host's /api/dashboard* routes for the AIHub 大盘 specs, answered from fixed data in the page's own routes; everything
-// else is the browser fixture (fixture.mjs). Every running row on a reporting machine carries its live summary; mac-test
-// reports none.
 import type { Page } from '@playwright/test';
 import type {
   AttentionRow, DashboardActive, DashboardGap, DashboardIssue, DashboardLive, DashboardMachines, DashboardOverview, DashboardProject, DashboardStatus, Row,
@@ -54,7 +51,6 @@ const queued = (): Row[] => Array.from({ length: 37 }, (_, index) => ({
   ...(index === 1 ? { landingLock: { state: 'waiting', positions: [{ repo: 'web', branch: 'main', position: 2 }] } } : {}),
 }));
 
-/** Rows whose current step has run over 60 minutes, exactly 60 and past 60 with a live heartbeat, and one whose step start is unknown. */
 export function stepRows(at: number): Row[] {
   const iso = (minutes: number, seconds = 0) => new Date(at - minutes * 60_000 - seconds * 1000).toISOString();
   const base = (n: number, goal: string): Row => ({ id: `wi_s${n}`, slug: `polyforge#${n}`, project: 'polyforge', goal, status: 'running', bundle: 'develop',
@@ -73,7 +69,6 @@ export type DashState = {
   projectScope?: string;
   issue?: DashboardIssue;
   gap?: DashboardGap;
-  /** The key is a member of no project. */
   noProjects?: boolean;
   rows: Record<DashboardStatus, Row[]>;
 };
@@ -91,7 +86,6 @@ const projectRows = (state: DashState): DashboardProject[] => [
   { id: 'prj_legacy', name: 'legacy', status: 'deactivated', myRole: null, memberCount: 1, repoCount: 0, canManage: state.admin, bound: [] },
 ].filter(project => !state.noProjects && (!state.projectScope || project.name === state.projectScope)) as DashboardProject[];
 
-/** The AIHub's mine=any: a claim assigns the machine's operator, so my machines' rows are mine too. */
 const mine = (row: Row) => row.reporter === me.id || row.assignee === me.id;
 const staleMachines = ['mac-test'];
 
@@ -133,7 +127,6 @@ function overview(state: DashState, url: URL): DashboardOverview {
   };
 }
 
-/** Full of characters a URL must escape, so that a cursor not passed back unchanged is visible. */
 export const cursorOf = (from: number) => `c/${from}+=&x`;
 const fromCursor = (cursor: string | null) => cursor ? Number(cursor.slice(2).split('+')[0]) : 0;
 
@@ -146,7 +139,6 @@ function active(state: DashState, url: URL): DashboardActive {
   const bundle = url.searchParams.get('bundle');
   const rows = state.rows[status].filter(row => (!project || row.project === project) && (!bundle || row.bundle === bundle)
     && (!state.projectScope || row.project === state.projectScope) && (lens === 'ops' || mine(row)));
-  // Running is every running work item at once, with its live summary.
   if (status === 'running') return { profile, status, lens, readAt, items: rows };
   const from = fromCursor(url.searchParams.get('cursor'));
   const items = rows.slice(from, from + 25);
@@ -168,7 +160,6 @@ function machinesOf(state: DashState, url: URL): DashboardMachines {
   ] };
 }
 
-/** The reporting machines are for an admin only. */
 function liveOfState(state: DashState, url: URL): DashboardLive {
   const profile = url.searchParams.get('profile')!;
   const lens = url.searchParams.get('lens') === 'mine' ? 'mine' : 'ops';
@@ -185,7 +176,6 @@ const steps = (wi: string, slug: string, local: boolean) => ({ status: { wi, slu
 
 export type DashRequest = { method: string; path: string; params: Record<string, string> };
 
-/** Change `state` to change the next answer; `requests` lists every call in order. */
 export async function routeDashboard(page: Page, state: DashState) {
   const requests: DashRequest[] = [];
   await page.route(/\/api\/dashboard(\/[a-z]+)?(\?.*)?$/, async route => {

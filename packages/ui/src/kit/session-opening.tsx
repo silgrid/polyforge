@@ -5,22 +5,13 @@ import { hostJson } from './host-login.ts';
 import { Button, useClosed } from './ui/index.ts';
 import './session-opening.css';
 
-/**
- * `start` opens the session, `notes` says why none opened or offers the workspaces. `draft`: the session's first words
- * as they stand when it opens, a workspace picked later included.
- */
 export function useSessionOpening(open: ((workspace: string, draft: string) => void) | undefined, label: string, draft: string) {
   const closed = useClosed();
   const words = useRef(draft);
   words.current = draft;
-  /** The start being answered; a reset leaves an earlier one unanswered. */
   const asked = useRef(0);
   const [state, setState] = useState<{ reading?: true; choices?: Workspace[]; project?: string; note?: string }>({});
   const openAt = (path: string) => { setState({}); open?.(path, words.current); };
-  /**
-   * Read now, as a binding may have changed since the page read them: no workspace mapping the project says so and
-   * opens nothing, one opens at once, several are offered.
-   */
   async function start(profile: string, project: string) {
     const ask = ++asked.current;
     const gone = () => closed.current || ask !== asked.current;

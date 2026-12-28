@@ -12,7 +12,6 @@ test('the key bar\'s keys send what xterm sends for the key, arrows by the curso
     ['\x1b', '\t', '\r', '\x7f', '|', '~', '/', '-']);
   assert.deepEqual(['ArrowUp', 'ArrowDown', 'ArrowRight', 'ArrowLeft'].map(key => keyBytes(key, none, false)),
     ['\x1b[A', '\x1b[B', '\x1b[C', '\x1b[D']);
-  // An application in cursor key mode (less, vim) takes SS3 arrows.
   assert.deepEqual(['ArrowUp', 'ArrowDown', 'ArrowRight', 'ArrowLeft'].map(key => keyBytes(key, none, true)),
     ['\x1bOA', '\x1bOB', '\x1bOC', '\x1bOD']);
 });
@@ -25,7 +24,6 @@ test('a sticky Ctrl makes the next character a control character, as a held Ctrl
   assert.deepEqual(['1', '.', '中'].map(key => keyBytes(key, ctrl, false)), ['1', '.', '中']);
   assert.equal(keyBytes('Backspace', ctrl, false), '\b');
   assert.equal(keyBytes('Tab', ctrl, false), '\t');
-  // Modified arrows carry the xterm modifier parameter, also in cursor key mode.
   assert.deepEqual(['ArrowUp', 'ArrowLeft'].map(key => keyBytes(key, ctrl, true)), ['\x1b[1;5A', '\x1b[1;5D']);
 });
 

@@ -32,11 +32,9 @@ function Icon({ name }: { name: keyof typeof paths }) {
     strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.3"><path d={paths[name]} /></svg>;
 }
 
-// `scope=<path>|none` is the session's workspace the data views start from (none: a general conversation).
 const scoped = new URLSearchParams(location.search).get('scope') ?? '/workspace/polyforge';
 const scope = { workspace: scoped === 'none' ? undefined : scoped };
 
-// The decisions App injects into the work page: ui/execution's parts.
 const decide: ComponentProps<typeof WorkItemsView>['decide'] = (item, workspace, onDecided, chat) => !item.version
   ? <PrepDecision item={item} workspace={workspace} chat={chat} onDecided={onDecided} />
   : item.status === 'needs_owner'
@@ -84,11 +82,8 @@ function Fixture() {
   const query = new URLSearchParams(location.search);
   const [view, setView] = useState(query.get('view') === 'memory' ? 'memory' : 'work');
   const [opened, setOpened] = useState('');
-  // 「主机有变化」 moves them as a change on the host would: the page reads its list again.
   const workspaces = useFixtureWorkspaces();
-  // The session 「在会话里建」 or 「在会话里聊」 asked for, the way App's newSession gets it.
   const [session, setSession] = useState('');
-  // What a 「反馈」 of the page asked the dialog for, the way App's FeedbackProvider is asked.
   const [feedback, setFeedback] = useState('');
   return <FeedbackContext.Provider value={seed => setFeedback(JSON.stringify(seed))}>
   <div className="app-shell" data-theme="light" style={{ '--shell-rail-width': '224px' } as React.CSSProperties}>
@@ -99,7 +94,6 @@ function Fixture() {
           onClick={() => setView('work')}><Icon name="jobs" />工单</button>
         <button className="shell-button shell-memory-nav" type="button" aria-current={view === 'memory' ? 'page' : undefined}
           onClick={() => setView('memory')}><Icon name="folder" />记忆</button>
-        {/* A session row of the shell's list is how the sidebar leaves these pages. */}
         <button className="shell-button" type="button" aria-current={view === 'session' ? 'page' : undefined}
           onClick={() => setView('session')}>当前会话</button>
         <button className="shell-visually-hidden" type="button" onClick={workspaces.changed}>主机有变化</button>

@@ -21,7 +21,6 @@ export function useNativeSession({ bridge, ssh, initial, pending, act, backgroun
   onBusy: 'follow' | 'wait';
   adopt?: {
     resumed(): void;
-    /** False: the record is not one to follow. */
     seen(progress: NativeProgress): boolean;
   };
 }) {

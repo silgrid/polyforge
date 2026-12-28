@@ -4,9 +4,6 @@ import { errorRow, expect, expectErrorRow, failTurn, raw, reason, retry, send, w
 import { emit, fold, open, order, routeHistory, wakeLine } from './session-quiet.ts';
 import { runningButton } from './running-popover.ts';
 
-// The row that says why a turn's model failed stays, outside the turn's fold and no wake, the same after a reload.
-// While a failed call is made again the at-work line counts the retries, until the model writes.
-
 test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
 });
@@ -15,13 +12,11 @@ test('the retries count on the at-work line; the turn ends in its error row, whi
   await open(page, /^Pi 历史/);
   await failTurn(page, request, async () => { await page.screenshot({ path: info.outputPath('retrying.png') }); });
   await expectErrorRow(page, info, 'live');
-  // A turn that failed while it was watched keeps its process open.
   await expect(fold(page).last()).toHaveAttribute('aria-expanded', 'true');
   await expect.poll(async () => (await order(page)).slice(-2)).toEqual(['say:', 'notice']);
   await page.reload();
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Pi 历史/ }).click();
   await expectErrorRow(page, info, 'reload');
-  // Read back, the turn folds as any other: no round is named.
   await expect(fold(page).last()).toHaveAccessibleName(/1 次工具调用/);
   await expect(fold(page).last()).toHaveAttribute('aria-expanded', 'false');
 });
@@ -34,7 +29,6 @@ for (const [name, id] of [['Pi', 'seed-pi'], ['Claude', 'seed-claude']] as const
     await send(page, '再试一次');
     await emit(request, id, wrote);
     if (name === 'Pi') await retry(request, id, 1);
-    // Claude starts no turn again and names no end.
     else await emit(request, id, { type: 'auto_retry_start', attempt: 1, maxAttempts: 3 });
     await expect(working(page)).toHaveText('服务出错，正在重试（第 1 次，共 3 次）');
     await emit(request, id, { type: 'message_update', assistantMessageEvent: { type: 'thinking_start', contentIndex: 0 } });
@@ -53,7 +47,6 @@ test('progress of a background sub-agent leaves the retry on the at-work line', 
   await expect(working(page)).toHaveText('服务出错，正在重试（第 1 次，共 3 次）');
   await emit(request, 'seed-pi', { type: 'subagent_update', toolCallId: 'agent-1', toolName: 'Agent',
     agent: { status: 'running', toolCount: 1, tools: [], background: true } });
-  // Once the next event on the same stream shows, the progress before it has been read.
   await emit(request, 'seed-pi', { type: 'background_task', taskId: 'agent-1', kind: 'agent', label: '检查代码', status: 'running' });
   await expect(runningButton(page)).toBeVisible();
   await expect(working(page)).toHaveText('服务出错，正在重试（第 1 次，共 3 次）');

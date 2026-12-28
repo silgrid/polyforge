@@ -1,6 +1,4 @@
 // carries: packages/ui/src/session/ticket-input.ts, packages/session/src/supervise/contract.ts, packages/session/src/exit-cause.ts, packages/session/src/service/turns.ts, packages/execution/src/tools/start.ts, packages/execution/src/guard/index.ts, packages/execution/src/station/ticket-mail.ts, apps/station/src/services.ts
-// The texts are the ones the host writes (packages/execution start.ts and butler/index.ts, packages/messaging model.ts),
-// shortened.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -23,7 +21,6 @@ test('a dispatch says its step, its round and the ticket; its whole text stays r
   for (const text of [body, `Language: Simplified Chinese (zh-CN).\n\n${body}`]) {
     assert.deepEqual(read(text), [{ from: 'system', who: '系统 · 派发任务', line: '构建 · 第 2 轮：把完整门禁改成跑本地全套门禁', raw: text, more: '看全文' }]);
   }
-  // A turn the ledger does not know has no round to name.
   assert.equal(read('wi_7x · build@9\n\n说明')[0]!.line, '构建：把完整门禁改成跑本地全套门禁');
   assert.equal(read('还没正式轮到你，是 butler 的消息叫醒了你。\n\nLanguage: English.\n\nwi_7x · review@0\n\n说明')[0]!.line,
     '审查 · 还没轮到，票管家的消息先叫醒了它：把完整门禁改成跑本地全套门禁');
@@ -41,7 +38,6 @@ test('the input that opens a round names the run\'s turn by the start of its tex
   assert.equal(start('wi_7x · build@5\n\n说明'), 5);
   assert.equal(start(`Language: Simplified Chinese (zh-CN).\n\nwi_7x · build@17\n\n${'说明。'.repeat(200)}`), 17);
   assert.equal(start('正式轮次 5，当前步骤 build。\n\nwi_7x · build@0\n\n说明'), 5);
-  // Cut within what the butler adds.
   assert.equal(start(`正式轮次 17，当前步骤 build；管家附言：${'先看审查意见。'.repeat(60)}。\n\n说明`), 17);
   assert.equal(start('还没正式轮到你，是 butler 的消息叫醒了你。\n\nLanguage: English.\n\nwi_7x · review@0\n\n说明'), 0);
   for (const other of ['审查还要多久？', '跑一遍 wi_7x · build@5', letterText({ id: 'm-1', from: `session:${review}`, source: 'step' }, 'wi_7x · build@5'),
@@ -55,7 +51,6 @@ test('an event reads as a sentence, several as several, one the page does not kn
   assert.deepEqual(shown(read(events({ kind: 'step.stalled', wi: 'wi_7x', data: { step: 'review' } }, { kind: 'run.recovered', wi: 'wi_7x', data: { step: 'build', round: 8 } }))),
     [['system', '系统 · 2 件事', '审查太久没有动静。\n主机重启后接着跑，停在构建。']]);
   assert.deepEqual(shown(read(events({ kind: 'step.ended', data: { step: 'review', cause: 'station_restart' } }))), [['system', '系统 · 步骤结束', '审查没有交接就停了：主机重启。']]);
-  // An older host's event names no step.
   assert.deepEqual(shown(read(events({ kind: 'step.handed_off', data: { seq: 6, status: 'active' } }))), [['system', '系统 · 步骤交接', '步骤交接完成。']]);
   assert.deepEqual(shown(read(events({ kind: 'run.moved', data: {} }))), [['system', '系统 · 事件', 'run.moved']]);
 });
@@ -72,7 +67,6 @@ test('a letter is from the member that wrote it', () => {
   assert.deepEqual(shown(read(letter('butler:red/demo'), 'm-1')), [['other', '票管家', '补一条测试。']]);
   assert.deepEqual(shown(read(letter('user:owner@localhost', 'user'), 'm-1')), [['you', '你', '补一条测试。']]);
   assert.deepEqual(shown(read(letter('owner', 'agent'), 'm-1')), [['you', '你', '补一条测试。']]);
-  // A member the address book read so far does not list.
   assert.deepEqual(shown(read(letter('session:2faf1898-ea66-41bb-8a09-6fa48381bdee', 'step'), 'm-1')), [['other', '别的步骤', '补一条测试。']]);
   assert.deepEqual(shown(read(letter('session:2faf1898-ea66-41bb-8a09-6fa48381bdee', 'agent'), 'm-1')), [['other', '别的会话', '补一条测试。']]);
   assert.deepEqual(shown(read(letter('user:bob@aihub'), 'm-1')), [['other', 'bob', '补一条测试。']]);
@@ -123,7 +117,6 @@ test('every reason the host ends a step with reads in Chinese', () => {
     ...written('packages/execution/src/guard/index.ts', /cause: '([^']+)'/g),
     ...written('packages/execution/src/station/ticket-mail.ts', /\.ended\([^']*'([^']+)'\)/g),
     ...written('apps/station/src/services.ts', /cause \?\? '([^']+)'/g),
-    // A step ends with the kind of the event that ended it, and an older host's ledger has exit codes.
     'step.overtime', 'step.stalled', 'exit_0',
   ]);
   assert.ok(causes.size >= 18);

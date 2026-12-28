@@ -43,8 +43,6 @@ openssl('x509', '-req', '-in', csr, '-CA', ca, '-CAkey', caKey, '-CAcreateserial
 const untrusted = join(scratch, 'untrusted.pem');
 openssl('req', '-x509', '-key', key, '-days', '1', '-subj', '/CN=127.0.0.1',
   '-addext', 'subjectAltName=IP:127.0.0.1', '-out', untrusted);
-// An HTTPS host's own internal CA as Caddy makes it: a root and an intermediate the system does not trust, the server's
-// certificate for 127.0.0.1 under the intermediate.
 const own = name => join(scratch, `own-${name}`);
 await writeFile(own('ca.cnf'), 'basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n');
 await writeFile(own('leaf.cnf'), 'basicConstraints=critical,CA:FALSE\nsubjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n');
@@ -55,8 +53,7 @@ for (const [name, subject, signer, ext] of [['root', 'Smoke Local Authority - Ro
   openssl('x509', '-req', '-in', own(`${name}.csr`), '-days', '1', '-extfile', own(`${ext}.cnf`), '-out', own(`${name}.pem`),
     ...(signer ? ['-CA', own(`${signer}.pem`), '-CAkey', own(`${signer}.key`), '-CAcreateserial'] : ['-signkey', own(`${name}.key`)]));
 }
-// Chromium's Linux trust lookup uses XDG_DATA_HOME while ~/.pki/nssdb does not exist: only the temporary profile trusts
-// the certificate, with no exception in the application or its launch flags.
+// Chromium's Linux trust lookup uses XDG_DATA_HOME while ~/.pki/nssdb does not exist.
 const certutil = process.env.CLIENT_SMOKE_CERTUTIL ?? 'certutil';
 execFileSync(certutil, ['-N', '-d', trust, '--empty-password']);
 execFileSync(certutil, ['-A', '-d', trust, '-n', 'Desktop Smoke Test CA', '-t', 'C,,', '-i', ca]);
@@ -88,7 +85,6 @@ function json(res, status, value, headers = {}) {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers });
   res.end(JSON.stringify(value));
 }
-// packages/identity/src/auth.ts sameOrigin, as is.
 function sameOrigin(req, origin) {
   const origins = req.headersDistinct.origin;
   if (origins && (origins.length !== 1 || origins[0] !== origin)) return false;
@@ -98,11 +94,6 @@ function sameOrigin(req, origin) {
   return read ? site === 'same-origin' || site === 'none' : site === 'same-origin' && !!origins;
 }
 
-/**
- * A Polyforge host by the station's rules (station.ts, auth.ts): Host check before anything, /app/ before the origin
- * check, then /api/web-auth (an old token revoked, 429 after 8 failures a minute) and /api/whoami for a login check.
- * `body` renders /app/ pages.
- */
 async function fakeHost(label, hostKey, { tls = false, hostName = '127.0.0.1', body, port, certificate, key } = {}) {
   const host = { label, key: hostKey, tokens: new Set(), posts: [], pages: [], failures: 0, resetAt: 0, version: 1 };
   const listener = async (req, res) => {
@@ -111,7 +102,6 @@ async function fakeHost(label, hostKey, { tls = false, hostName = '127.0.0.1', b
     const token = /(?:^|;\s*)pi_web_session=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
     const authenticated = !!token && host.tokens.has(token);
     if (url.pathname === '/app' || url.pathname.startsWith('/app/')) {
-      // A test may hold the host's pages until it lets them go (host.hold, a promise).
       await host.hold;
       host.pages.push({ url: req.url, authenticated });
       if (body) return body(req, res, { authenticated, host });
@@ -119,7 +109,6 @@ async function fakeHost(label, hostKey, { tls = false, hostName = '127.0.0.1', b
     }
     if (!url.pathname.startsWith('/api/')) return json(res, 404, { error: 'Not found.' });
     if (!sameOrigin(req, host.origin)) return json(res, 403, { error: '请求来源不被允许。' });
-    // openRemote reads the host's version before a saved host's page loads.
     if (url.pathname === '/api/version') return json(res, 200, { version: '0.3.0-rc.5', minClient: '0.3.0-rc.5' });
     if (url.pathname === '/api/whoami') return authenticated ? json(res, 200, { ok: true }) : json(res, 401, { error: '需要登录。' });
     if (url.pathname !== '/api/web-auth') return json(res, 404, { error: 'Not found.' });
@@ -187,7 +176,6 @@ async function windowChrome(app) {
     windows: BaseWindow.getAllWindows().map(window => [window.getTitle(), window.getBackgroundColor().toLowerCase()]),
   }));
 }
-/** Every page of the app, a detached view's too; the visible one is the top visible view of a visible window. */
 async function windowState(app) {
   return app.evaluate(({ BaseWindow, webContents }) => {
     const shown = new Set();
@@ -203,13 +191,10 @@ async function windowState(app) {
 }
 const visible = async app => (await windowState(app)).filter(window => window.visible).map(window => window.url);
 const page = (app, url) => app.windows().find(window => window.url() === url);
-/** Bottom to top; the app's window is a BaseWindow, not a BrowserWindow. */
 const stagePages = app => app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().filter(window => !window.webContents)
   .flatMap(window => window.contentView.children.map(view => ({ url: view.webContents.getURL(), visible: view.getVisible(), bounds: view.getBounds() }))));
-/** [how many BaseWindow-only windows, the URLs of the BrowserWindows]. */
 const windowKinds = app => app.evaluate(({ BaseWindow, BrowserWindow }) => [BaseWindow.getAllWindows().filter(window => !window.webContents).length,
   BrowserWindow.getAllWindows().map(window => window.webContents.getURL())]);
-/** Calls the bridge in the page at `url`, shown or detached, from the main process. */
 async function inWindow(app, url, script) {
   return app.evaluate(async ({ webContents }, [target, code]) => {
     const contents = webContents.getAllWebContents().find(item => item.getURL() === target);
@@ -219,7 +204,6 @@ async function inWindow(app, url, script) {
 }
 const cookies = (app, origin) => app.evaluate(async ({ session }, [name, url]) =>
   (await session.fromPartition(name).cookies.get({ url })).map(cookie => [cookie.name, cookie.secure, cookie.sameSite]), [partition(origin), origin]);
-/** Takes `publicKey` only and fails every command. Its Ed25519 host key is checked to be well formed: ssh2's keygen now and then drops a leading zero byte. */
 async function sshServer(publicKey) {
   let hostKey;
   do {
@@ -286,23 +270,19 @@ try {
   assert.equal(await launcher.evaluate(() => typeof window.polyforgeLauncher), 'object', 'launcher preload did not expose its bridge');
   await expect(launcher.getByRole('heading', { name: '连接主机' })).toBeVisible();
   assert.match(launcher.url(), appDir ? /^file:.*\/out\/renderer\/index\.html$/ : /^file:.*\/app\.asar\/out\/renderer\/index\.html$/);
-  // One BaseWindow: the launcher is a page in it, as every host page will be.
   assert.deepEqual(await windowKinds(app), [1, []]);
   assert.deepEqual((await stagePages(app)).map(({ url, visible: shown }) => [url, shown]), [[launcher.url(), true]]);
-  // Off macOS the app keeps package.json's name and there is no app menu.
   assert.deepEqual(await app.evaluate(({ app: main, Menu }) => [main.name, main.getPath('userData'),
     Menu.getApplicationMenu().items.map(item => item.label)]), ['polyforge-client', userData, ['编辑', '主机']]);
   assert.deepEqual(await launcher.evaluate(() => ({ node: typeof window.require, api: Object.keys(window.polyforgeLauncher).sort(),
     client: typeof window.polyforgeClient, footer: document.querySelector('footer').textContent })),
   { node: 'undefined', api: launcherApi, client: 'undefined',
     footer: `Polyforge v${version}` });
-  // Linux has no local host.
   await expect(launcher.getByText('还没有保存的远程主机。')).toBeVisible();
   await expect(launcher.getByRole('button', { name: '本机', exact: true })).toHaveCount(0);
   await expect(launcher.getByRole('button', { name: '添加远程主机', exact: true })).toBeVisible();
   await openManualForm(launcher);
   assert.deepEqual(await launcher.evaluate(() => window.polyforgeLauncher.workstations()), []);
-  // The launcher page follows the app's theme on the client's --canvas token.
   const launcherCanvas = () => launcher.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const canvas = { dark: 'rgb(30, 30, 32)', light: 'rgb(247, 247, 248)' };
   for (const themeSource of ['dark', 'light']) {
@@ -323,7 +303,6 @@ try {
   }, { launcherUrl: launcher.url(), origin: office.origin, preload: preloadPath });
   assert.match(rejectedSender, /此页面无权管理主机/);
 
-  // Every address and key is checked again in the main process, whatever the page sent.
   const add = input => launcher.evaluate(value => window.polyforgeLauncher.addWorkstation(value), input);
   for (const [input, code, message] of [
     [{ name: '办公室', origin: `${office.origin}/app/`, key: 'k' }, 'invalid', '主机地址须为根地址，不含路径、参数或凭据。'],
@@ -340,7 +319,6 @@ try {
     const result = await add(input);
     assert.deepEqual([result.ok, result.code, result.message], [false, code, message], JSON.stringify(input));
   }
-  // None of these saves anything or opens a window.
   for (const [origin, code, message] of [
     [invalidTls, 'tls', '无法验证 坏证书 的 HTTPS 证书。'],
     [closed, 'unreachable', '坏证书 当前离线。'],
@@ -362,7 +340,6 @@ try {
   await expect(wrong.getByRole('alert')).toHaveText('办公室 的主机密钥已更换或不正确，请更新主机密钥。');
   await expect(wrong.getByLabel('主机密钥', { exact: true })).toHaveValue('wrong key');
   await assert.rejects(stat(join(userData, 'remote-workstations.json')), { code: 'ENOENT' });
-  // The main process's net.request carries the host's Origin and counts as same-origin, so auth.ts sameOrigin passes over plain HTTP too.
   assert.deepEqual(office.posts, [{ origin: office.origin, site: 'same-origin', cookie: false }]);
 
   const opening = app.waitForEvent('window');
@@ -375,7 +352,6 @@ try {
   assert.deepEqual(office.pages.map(request => request.authenticated), [true]);
   assert.deepEqual(office.posts.at(-1), { origin: office.origin, site: 'same-origin', cookie: false });
   await expect(wrong).toHaveCount(0);
-  // The list never holds the key; the key has a file of its own (format byte 0).
   const saved = JSON.parse(await readFile(join(userData, 'remote-workstations.json'), 'utf8'));
   const officeId = saved.workstations[0]?.id;
   assert.match(officeId, /^r-[0-9a-f]{16}$/);
@@ -398,10 +374,7 @@ try {
   assert.deepEqual({ sandbox, contextIsolation, nodeIntegration, nodeIntegrationInSubFrames, nodeIntegrationInWorker, preload, webviewTag, webSecurity },
     { sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, nodeIntegrationInWorker: false,
       preload: undefined, webviewTag: false, webSecurity: true });
-  // Off macOS the window keeps the system title bar, and its title shows neither the page title nor the address.
   assert.deepEqual(await remote.evaluate(() => [typeof window.polyforgeClient, 'windowChrome' in window.polyforgeClient]), ['object', false]);
-  // The 网页 tab (main/index.ts isWebTabFrame): a frame of the host's preview origin — its name on another port — reaches
-  // none of the app's bridges nor the login cookie; the page's own origin and any other address never load in a frame.
   const previewReads = [], elsewhereReads = [];
   const { origin: elsewhere } = await serve((req, res) => { elsewhereReads.push(req.url); html(res, '<h1>站外</h1>'); }, { tls: false });
   const { origin: previewOrigin } = await serve((req, res) => {
@@ -446,7 +419,6 @@ try {
     await expect.poll(async () => (await windowChrome(app)).windows.map(([, shown]) => shown)).toEqual([color]);
   }
   await app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'system'; });
-  // Bad values and other windows change nothing; without windowChrome the bridge has no full-screen members.
   const themeSource = () => app.evaluate(({ nativeTheme }) => nativeTheme.themeSource);
   const backgrounds = async () => (await windowChrome(app)).windows.map(([, shown]) => shown);
   assert.deepEqual(await remote.evaluate(() => [typeof window.polyforgeClient.setThemeSource, window.polyforgeClient.windowChrome?.fullScreen,
@@ -456,7 +428,6 @@ try {
     await expect.poll(themeSource).toBe(value);
     await expect.poll(async () => (await windowChrome(app)).windows.map(([, shown]) => shown)).toEqual([color]);
   }
-  // 雾青 goes as light with its canvas; a canvas that is no #rrggbb goes as none, the scheme's colour again.
   for (const [canvas, color] of [['#ecf3f0', '#ecf3f0'], ['ecf3f0', '#f7f7f8'], ['#ECF3F0', '#ecf3f0'], [undefined, '#f7f7f8']]) {
     await remote.evaluate(([theme, value]) => window.polyforgeClient.setThemeSource(theme, value), ['light', canvas]);
     await expect.poll(backgrounds).toEqual([color]);
@@ -472,7 +443,6 @@ try {
     const otherWindow = new BrowserWindow({ show: false, webPreferences: { preload, sandbox: true, contextIsolation: true } });
     try {
       await otherWindow.loadURL(url);
-      // Added after the client's own listener, this one runs right after it in the same emit.
       const seen = new Promise(resolve => ipcMain.once('window-chrome:theme-source', (_event, theme) => resolve(theme)));
       await otherWindow.webContents.executeJavaScript(`window.polyforgeClient.setThemeSource('dark')`);
       const list = await otherWindow.webContents.executeJavaScript('window.polyforgeClient.workstations.list().then(() => "accepted", error => error.message)');
@@ -485,15 +455,12 @@ try {
   assert.match(otherWindowCalls[1], /此页面无权管理主机/);
   assert.equal(await themeSource(), 'light');
   assert.deepEqual(await remote.evaluate(`(${bridgeCalls})(window.polyforgeClient)`), pageCalls('linux'));
-  // None saved, so no job, and a check or start is refused before any login.
   assert.deepEqual(await remote.evaluate(() => window.polyforgeClient.remoteInstall.aihubTargets()), {});
   assert.equal(await remote.evaluate(() => window.polyforgeClient.remoteInstall.aihubUpgradeJob('https://hub.example.test')), null);
   assert.equal((await remote.evaluate(() => window.polyforgeClient.remoteInstall.checkAihubUpgrade('https://hub.example.test'))).code, 'not-found');
   assert.equal((await remote.evaluate(() => window.polyforgeClient.remoteInstall.startAihubUpgrade('https://hub.example.test',
     { kind: 'drill', version: '0.3.0-rc.1' }))).code, 'not-found');
   assert.equal((await remote.evaluate(() => window.polyforgeClient.remoteInstall.saveAihubTarget('0123456789abcdef', 'https://hub.example.test'))).code, 'not-found');
-  // A 测试 or 添加 the page abandons stops at once instead of after its 5 s probe wait; an id another page or no call has
-  // changes nothing.
   const abandoned = await remote.evaluate(async origin => {
     const bridge = window.polyforgeClient.workstations;
     const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -516,8 +483,6 @@ try {
   const officeRow = { id: officeId, local: false, name: '办公室', origin: office.origin, status: 'online', proxy: 'system' };
   assert.deepEqual(await client(remote, 'list()'), [{ ...officeRow, current: true }]);
   assert.match(await client(remote, 'generateKey()'), /^[A-Za-z0-9_-]{43}$/);
-  // ssh2 runs as pure JavaScript in the bundled main process: no .node file in the build, both optional native requires still
-  // in their try blocks, and ssh2 in a chunk loaded on first use.
   if (appDir) {
     const main = resolve(appDir, 'out/main');
     const built = await readdir(main, { recursive: true });
@@ -528,7 +493,6 @@ try {
     assert.match(sshChunk[1], /try \{\s*binding = require\("\.\/crypto\/build\/Release\/sshcrypto\.node"\);/);
     assert.match(sshChunk[1], /try \{\s*cpuInfo = require\("cpu-features"\)\(\);/);
   }
-  // The app key is made on first use (userData/ssh); the server's unknown key is confirmed before the login.
   const remoteInstall = call => remote.evaluate(`window.polyforgeClient.remoteInstall.${call}`);
   const identity = await remoteInstall('identity()');
   assert.match(identity.publicKey, /^ssh-ed25519 AAAAC3NzaC1lZDI1NTE5[A-Za-z0-9+/]+=* polyforge-mac-\d{8}$/);
@@ -549,7 +513,6 @@ try {
     assert.equal((await remote.evaluate(`window.polyforgeClient.nativeRemote.action(${JSON.stringify(connected.session)}, { action: 'check' })`)).code,
       'not-found');
   } finally { sshd.close(); }
-  // With an id and no key, test() uses the saved key. Over trusted HTTPS the Secure cookie lands too.
   const test = input => client(remote, `test(${JSON.stringify(input)})`);
   assert.deepEqual(await test({ origin: lab.origin, key: 'wrong' }), { ok: false, code: 'key-rejected', message: '127.0.0.1:' + lab.port + ' 的主机密钥已更换或不正确，请更新主机密钥。', field: 'key' });
   assert.deepEqual(await test({ origin: lab.origin, key: lab.key }), { ok: true });
@@ -579,27 +542,21 @@ try {
   await expect(labPage.getByText('已登录')).toBeVisible();
   await expect.poll(() => visible(app)).toEqual([labApp]);
   assert.equal((await windowState(app)).length, 3);
-  // Still the one window: one host page attached at a time, the launcher's detached and kept.
   assert.deepEqual(await windowKinds(app), [1, []]);
   assert.deepEqual((await stagePages(app)).map(({ url, visible: shown }) => [url, shown]), [[labApp, true]]);
-  // The first change with both rows comes while the first host is still the one shown.
   assert.deepEqual((await changes).map(row => [row.name, row.current]), [['办公室', true], ['实验室', false]]);
   assert.deepEqual((await client(labPage, 'list()')).map(row => [row.name, row.current, row.status]), [['办公室', false, 'online'], ['实验室', true, 'online']]);
-  // Each origin has a partition of its own: cookies ignore the port, the partitions do not.
   const tokens = origin => app.evaluate(async ({ session }, name) => (await session.fromPartition(name).cookies.get({})).map(cookie => cookie.value),
     partition(origin));
   const [officeTokens, labTokens] = [await tokens(office.origin), await tokens(lab.origin)];
   assert.equal(officeTokens.length, 1);
   assert.equal(labTokens.length, 1);
   assert.ok(office.tokens.has(officeTokens[0]) && lab.tokens.has(labTokens[0]) && !lab.tokens.has(officeTokens[0]));
-  // A hidden window may read but not switch, add, change or remove.
   assert.match((await inWindow(app, officeApp, `window.polyforgeClient.workstations.open(${JSON.stringify(labId)})`)).error, /此页面无权管理主机/);
   assert.equal((await inWindow(app, officeApp, 'window.polyforgeClient.workstations.list().then(rows => rows.length)')).value, 2);
-  // Nor log in.
   assert.match((await inWindow(app, officeApp, `window.polyforgeClient.remoteInstall.connect(${JSON.stringify({
     host: '127.0.0.1', port: 22, user: 'root', auth: { method: 'key' } })})`)).error, /此页面无权管理主机/);
   assert.equal((await inWindow(app, officeApp, 'window.polyforgeClient.remoteInstall.identity().then(key => key.publicKey)')).value, identity.publicKey);
-  // A hidden page's theme is kept for its window and leaves the app's theme alone until it shows.
   await labPage.evaluate(() => window.polyforgeClient.setThemeSource('dark'));
   await expect.poll(themeSource).toBe('dark');
   await inWindow(app, officeApp, `window.polyforgeClient.setThemeSource('light', '#ecf3f0')`);
@@ -607,12 +564,10 @@ try {
   assert.equal(await themeSource(), 'dark');
   assert.deepEqual(await backgrounds(), ['#1e1e20']);
 
-  // The attached page follows at once, a detached one when it shows again.
   await app.evaluate(({ BaseWindow }) => BaseWindow.getAllWindows().find(window => !window.webContents).setContentSize(1000, 700));
   const resized = { x: 0, y: 0, width: 1000, height: 700 };
   await expect.poll(async () => (await stagePages(app)).map(view => view.bounds)).toEqual([resized]);
 
-  // The kept page (same webContents), no reload, its own theme, the window's new size.
   const officePages = office.pages.length;
   assert.deepEqual(await client(labPage, `open(${JSON.stringify(officeId)})`), { ok: true });
   await expect.poll(() => visible(app)).toEqual([officeApp]);
@@ -626,7 +581,6 @@ try {
   assert.deepEqual(await client(remote, `open('local')`), { ok: false, code: 'not-found', message: '本机主机未在运行' });
   assert.deepEqual(JSON.parse(await readFile(join(userData, 'remote-workstations.json'), 'utf8')).workstations.map(row => row.name), ['办公室', '实验室']);
   await expect.poll(() => visible(app)).toEqual([officeApp]);
-  // The third host's first load is slow: meanwhile its page waits hidden at the bottom and the shown page stays usable.
   let releaseSpare;
   spare.hold = new Promise(resolve => { releaseSpare = resolve; });
   const spareAdding = client(remote, `add(${JSON.stringify({ name: '临时', origin: spare.origin, key: spare.key })})`);
@@ -643,7 +597,6 @@ try {
   const sparePage = page(app, spareApp);
   assert.deepEqual(await client(sparePage, `remove(${JSON.stringify(spareAdded.id)})`), { ok: false, code: 'busy', message: '请先切换到其他主机，再移除它。' });
   assert.deepEqual(await client(sparePage, `remove(${JSON.stringify(labId)})`), { ok: true });
-  // The removed host's page is closed, not only detached.
   await expect.poll(async () => (await windowState(app)).map(window => window.url).sort()).toEqual([launcher.url(), officeApp, spareApp].sort());
   assert.deepEqual(JSON.parse(await readFile(join(userData, 'remote-workstations.json'), 'utf8')).workstations.map(row => row.name), ['办公室', '临时']);
   assert.deepEqual((await readdir(join(userData, 'remote-workstation-keys'))).sort(), [officeId, spareAdded.id].sort());
@@ -651,7 +604,6 @@ try {
   assert.deepEqual(await client(sparePage, `open(${JSON.stringify(officeId)})`), { ok: true });
   await expect.poll(() => visible(app)).toEqual([officeApp]);
 
-  // An expired login is renewed with the saved key, no prompt.
   assert.equal(await remote.evaluate(async () => (await fetch('/api/whoami')).status), 200);
   office.tokens.clear();
   assert.equal(await remote.evaluate(async () => (await fetch('/api/whoami')).status), 401);
@@ -693,8 +645,6 @@ try {
     await expect.poll(() => app.evaluate(() => globalThis.desktopSmokeNavigations)).toContainEqual([event, target, true]);
     assert.deepEqual(await visible(app), [officeApp]);
   }
-  // Web pages off the host go to the system browser (shell.openExternal, recorded here instead), at most one a second; an
-  // address with credentials or of another scheme opens nowhere.
   assert.equal(await app.evaluate(({ shell }) => {
     globalThis.desktopSmokeExternal = [];
     const record = async url => { globalThis.desktopSmokeExternal.push(url); };
@@ -727,7 +677,6 @@ try {
     `${office.origin}/api/sessions`]), Array(5).fill(true));
   await delay(300);
   assert.deepEqual(await handedOut(), [`${other}/app/`]);
-  // The first of a burst alone (the link's or window.open's), then the next once the second is over.
   assert.deepEqual(await openLinks(['https://github.com/login/device', 'https://github.com/login/device', 'https://github.com/login/device']), Array(3).fill(true));
   await expect.poll(handedOut).toEqual([`${other}/app/`, 'https://github.com/login/device']);
   await delay(1_100);
@@ -744,7 +693,6 @@ try {
   assert.equal((await windowState(app)).length, windowsBefore);
   assert.deepEqual(await visible(app), [officeApp]);
 
-  // Only the host page's own origin may use the clipboard; every other permission stays refused.
   await app.evaluate(({ BaseWindow, webContents }, url) => {
     const contents = webContents.getAllWebContents().find(item => item.getURL() === url);
     BaseWindow.getAllWindows().find(window => window.contentView.children.some(view => view.webContents === contents)).focus();
@@ -759,14 +707,12 @@ try {
   ['clipboard-read=granted', 'clipboard-write=granted', 'geolocation=denied', 'notifications=denied', 'camera=denied']);
   assert.equal(await remote.evaluate(() => Notification.requestPermission()), 'denied');
 
-  // openPreview: one window for each address, loaded anew when it is opened again; its title is the page's, or its folder's
-  // name. A window just told to close can still be listed with its page gone.
   const previewWindows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()
     .filter(window => !window.isDestroyed() && window.webContents && !window.webContents.isDestroyed()).map(window => [window.webContents.getURL(), window.getTitle()]).sort());
   const untitledAt = `${previewOrigin}/files/acme/untitled/`;
   const readsOf = path => previewReads.filter(read => read === path).length;
   const before = readsOf('/files/acme/report/');
-  await openLinks([reportAt]); // the link's and window.open's: the same window
+  await openLinks([reportAt]);
   await openLinks([untitledAt]);
   await expect.poll(previewWindows, { timeout: 20_000 }).toEqual([[reportAt, '远端页面'], [untitledAt, 'untitled']]);
   const loaded = readsOf('/files/acme/untitled/');
@@ -778,7 +724,6 @@ try {
   await expect.poll(() => readsOf('/files/acme/report/')).toBeGreaterThan(again);
   await delay(500);
   assert.deepEqual(await previewWindows(), [[reportAt, '远端页面'], [untitledAt, 'untitled']]);
-  // A preview page has no bridge of the app, and neither it nor a frame of the host page leaves the host by itself or by a redirect.
   assert.deepEqual(await inWindow(app, reportAt, '[typeof window.polyforgeClient, typeof window.workstation]'), { value: ['undefined', 'undefined'] });
   const { sandbox: previewSandbox, webviewTag: previewWebview } = (await windowState(app)).find(window => window.url === reportAt).prefs;
   assert.deepEqual([previewSandbox, previewWebview], [true, false]);
@@ -794,7 +739,6 @@ try {
   await remote.evaluate(() => { for (const frame of document.querySelectorAll('.smoke-frame')) frame.remove(); });
   assert.deepEqual(elsewhereReads, [], 'a preview page or a frame of the host page went off the host');
   assert.deepEqual(await previewWindows(), [[reportAt, '远端页面'], [untitledAt, 'untitled']]);
-  // An address with a fragment is loaded anew too, and shows that place.
   const tallAt = `${previewOrigin}/files/acme/tall/#b`;
   const inTall = script => app.evaluate(({ BrowserWindow }, text) => BrowserWindow.getAllWindows()
     .find(window => window.webContents.getURL().includes('/files/acme/tall/'))?.webContents.executeJavaScript(text), script);
@@ -819,7 +763,6 @@ try {
   await menu(app, 'connection-settings');
   await expect.poll(() => visible(app)).toEqual([launcher.url()]);
   await expect.poll(launcherCanvas).toBe(canvas.dark);
-  // The launcher has no canvas of its own: the window takes the scheme's colour, not the hidden 雾青 page's.
   await expect.poll(backgrounds).toEqual(['#1e1e20']);
   await app.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'system'; });
   assert.equal((await windowState(app)).length, 3);
@@ -836,7 +779,6 @@ try {
   const themeCache = join(userData, 'theme-source');
   assert.equal(await readFile(themeCache, 'utf8'), 'dark');
 
-  // The next start goes straight back to the last host, no launcher on screen.
   spare.server.close();
   spare.server.closeAllConnections();
   const officePosts = office.posts.length;
@@ -859,7 +801,6 @@ try {
   await expect(launcher.getByRole('status')).toHaveText('临时 当前离线。');
   await launcher.getByRole('button', { name: '办公室', exact: true }).click();
   await expect.poll(() => visible(app)).toEqual([officeApp]);
-  // Closing the window while a host shows quits the app; the remote host is only disconnected and hears nothing more.
   const officeSeen = [office.posts.length, office.pages.length];
   const closedExit = once(app.process(), 'exit');
   await app.evaluate(({ BaseWindow }, url) => {
@@ -869,8 +810,6 @@ try {
   assert.deepEqual(await Promise.race([closedExit, delay(5000, [-1, 'timeout'], { ref: false })]), [0, null]);
   assert.deepEqual([office.posts.length, office.pages.length], officeSeen);
 
-  // The last host is offline at the next start. The last chosen theme colours the first window before any page has loaded;
-  // a damaged cache starts with the system theme.
   office.server.close();
   office.server.closeAllConnections();
   const firstWindow = () => app.evaluate(({ BaseWindow, nativeTheme }) => ({ themeSource: nativeTheme.themeSource,
@@ -888,7 +827,6 @@ try {
   assert.deepEqual(fallback, { themeSource: 'system', dark: fallback.dark, backgrounds: [fallback.dark ? '#1e1e20' : '#f7f7f8'] });
   await expect(launcher.locator(`#host-hint-${officeId}`)).toHaveText(`连不上主机；请检查网络，并在防火墙放行 ${officePort} 与 ${officePort + 1}（预览端口）。`, { timeout: 15_000 });
   await quit(app);
-  // An app of its own whose system proxy (http(s)_proxy, loopback included) records what it carries.
   const proxied = [];
   const tunnels = new Set();
   const proxy = createHttpServer((req, res) => {
@@ -937,14 +875,12 @@ try {
   const plainPage = await plainOpening;
   await expect(plainPage.getByText('已登录')).toBeVisible();
   await expect.poll(() => visible(app)).toEqual([plainApp]);
-  // Only this host's requests are counted: Chromium's own background ones go through the same proxy (on Linux the spell
-  // checker downloads its dictionary from gvt1.com).
+  // Only this host's requests count: Chromium downloads its spell checker's dictionary through the same proxy.
   const plainProxied = () => proxied.filter(target => target === `127.0.0.1:${plain.port}`).length;
   assert.ok(plainProxied() > 0, proxied.join(' '));
   const [plainRow] = await client(plainPage, 'list()');
   assert.deepEqual([plainRow.name, plainRow.proxy], ['直连测试', 'system']);
   const pageFetch = target => target.evaluate(() => fetch('/api/web-auth', { cache: 'no-store' }).then(response => response.status, error => String(error)));
-  // Applied at once, both ways.
   assert.deepEqual(await client(plainPage, `update(${JSON.stringify(plainRow.id)}, { proxy: 'direct' })`), { ok: true });
   assert.equal((await client(plainPage, 'list()'))[0].proxy, 'direct');
   assert.deepEqual(JSON.parse(await readFile(join(netData, 'remote-workstations.json'), 'utf8')).workstations.map(row => row.proxy), ['direct']);
@@ -957,7 +893,6 @@ try {
   assert.equal(await pageFetch(plainPage), 200);
   assert.ok(plainProxied() > direct, proxied.join(' '));
   assert.equal((await client(plainPage, `update(${JSON.stringify(plainRow.id)}, { proxy: 'pac' })`)).code, 'invalid');
-  // Not trusted by this Mac.
   assert.equal((await client(plainPage, `test(${JSON.stringify({ origin: vault.origin, key: vault.key })})`)).code, 'tls');
   await quit(app);
   for (const end of tunnels) end.destroy();

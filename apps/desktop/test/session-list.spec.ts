@@ -1,5 +1,4 @@
 // carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/SessionRows.tsx, packages/ui/src/kit/session-time.ts, apps/desktop/src/renderer/app-shell.css, packages/ui/src/kit/settings/inline.tsx, packages/ui/src/kit/requests/page-transport.ts, packages/ui/src/kit/requests/page-client.ts, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/browser/host-connection.ts, packages/ui/src/session/list/index.ts, packages/ui/src/workspace/workspace-read.ts, packages/ui/src/session/model/session-groups.ts
-// The host keeps how far each session was seen; viewing a session clears its green dot.
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page, Request } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
@@ -20,9 +19,6 @@ const sessionPatches = (page: Page) => {
   return seen;
 };
 
-/**
- * `backgrounds`: what the page's stream says each session holds, nothing by default; null: the page is not told.
- */
 async function start(page: Page, request: APIRequestContext, options: Record<string, unknown> = {}) {
   expect((await request.post('/__fixture/reset', { data: { backgrounds: [], ...options } })).ok()).toBe(true);
   const told = page.waitForResponse(response => new URL(response.url()).pathname === '/api/stream');
@@ -30,7 +26,6 @@ async function start(page: Page, request: APIRequestContext, options: Record<str
   await told;
 }
 
-/** The 「⋯」 shows on hover. */
 async function menu(page: Page, title: string, choice?: string) {
   const summary = page.locator(`summary[aria-label="${title} 会话菜单"]`);
   await rail(page).locator('.shell-session-item').filter({ has: summary }).hover();
@@ -145,7 +140,6 @@ test('delete asks first, naming the session and the harness file it removes; its
   await start(page, request);
   await row(page, 'Pi 历史 Pi').click();
   await expect(selected(page).getByText('Pi 历史回答')).toBeVisible();
-  // Typed by hand: a reload asks about a draft only on a page the user acted on.
   await selected(page).getByRole('textbox', { name: '消息', exact: true }).click();
   await page.keyboard.type('写了一半');
   const deletes: string[] = [];
@@ -166,7 +160,6 @@ test('delete asks first, naming the session and the harness file it removes; its
   expect(deletes).toEqual(['/api/sessions/seed-pi/delete']);
   await expect(row(page, 'Pi 历史 Pi')).toHaveCount(0);
   await expect(selected(page).getByRole('tab', { name: /Pi 历史/ })).toHaveCount(0);
-  // The deleted session's draft went with it: nothing is left for a reload to ask about.
   const asked: string[] = [];
   page.on('dialog', dialog => { asked.push(dialog.type()); void dialog.accept(); });
   await page.reload();
@@ -174,7 +167,6 @@ test('delete asks first, naming the session and the harness file it removes; its
   await expect(row(page, 'Claude 历史 Claude Code')).toBeVisible();
   await expect(row(page, 'Pi 历史 Pi')).toHaveCount(0);
 
-  // A Claude session names Claude Code's own transcript.
   await menu(page, 'Claude 历史', '删除');
   await expect(confirm).toContainText('包括 Claude Code 自己保存的那份');
 });
@@ -226,12 +218,10 @@ test('a delete that finishes after its confirmation closed (Esc, owner 12-03) re
   await expect(confirm.getByRole('button', { name: '正在删除…', exact: true })).toBeDisabled();
   await page.keyboard.press('Escape');
   await expect(confirm).toHaveCount(0);
-  // Opened while the first delete still runs, this confirmation is not closed by it.
   await menu(page, 'Claude 历史', '删除');
   await expect(confirm).toContainText('Claude 历史');
   gate.resolve();
   await expect(row(page, 'Pi 历史 Pi')).toHaveCount(0);
-  // The first delete's dialog was gone when it ended, so a toast tells.
   await expect(page.locator('.desktop-toast')).toHaveText('已删除。');
   await expect(confirm).toContainText('Claude 历史');
   await expect(confirm.getByRole('button', { name: '删除', exact: true })).toBeEnabled();
@@ -247,7 +237,6 @@ test('a running session shows a spinner before its title and can be renamed, arc
   const claude = item(page, 'Claude 历史 Claude Code');
   await expect(claude.locator('[data-activity]')).toHaveCount(0);
   await expect(claude.locator('.shell-session-meta')).toHaveText('2小时前 · 2 条 · Claude Code');
-  // Another window starts a run: the sidebar's list read picks it up.
   expect((await request.post('/__fixture/emit', { data: { id: 'seed-claude', event: { type: 'agent_start' } } })).ok()).toBe(true);
   await page.clock.runFor(5_000);
   await expect(claude.locator('[data-activity="running"]')).toBeVisible({ timeout: 12_000 });
@@ -265,7 +254,6 @@ test('a running session shows a spinner before its title and can be renamed, arc
   await expect(claude.locator('.shell-session-meta')).toHaveText('刚刚 · 3 条 · Claude Code');
   expect(patches).toEqual([]);
 
-  // The host keeps how far it was seen, so a reload shows no dot either.
   await row(page, 'Claude 历史 Claude Code').click();
   await expect(claude.locator('[data-activity]')).toHaveCount(0);
   await expect.poll(() => patches.length).toBe(1);
@@ -299,11 +287,9 @@ test('every group lists the latest message first, the 已归档 list too; a new 
   const titles = (scope: string) => rail(page).locator(`${scope} .shell-session-title`);
   await expect(titles('.shell-workspace .shell-directory-rows')).toHaveText(['未知会话', 'Claude 历史', 'Pi 历史']);
   await expect(titles('.shell-general-rows')).toHaveText(['闲聊乙', '闲聊甲']);
-  // Once the sidebar reads the list again.
   expect((await request.post('/__fixture/emit', { data: { id: 'seed-pi', event: { type: 'agent_start' } } })).ok()).toBe(true);
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
   await expect(titles('.shell-workspace .shell-directory-rows')).toHaveText(['Pi 历史', '未知会话', 'Claude 历史'], { timeout: 12_000 });
-  // Without a message its creation time counts: it is the newest.
   await rail(page).getByRole('button', { name: '新建对话', exact: true }).click();
   await expect(titles('.shell-general-rows')).toHaveText(['新对话', '闲聊乙', '闲聊甲']);
   await rail(page).getByRole('button', { name: '已归档 2', exact: true }).click();
@@ -359,7 +345,6 @@ test('archiving a running session says what it stops first; confirming archives 
   await confirm.getByRole('button', { name: '取消', exact: true }).click();
   await expect(confirm).toHaveCount(0);
 
-  // Waiting for an answer is a turn under way too.
   expect((await request.post('/__fixture/dialog', { data: { id: 'seed-pi', dialog: { id: 'ask-1', method: 'confirm', title: '继续？', message: '继续吗' } } })).ok()).toBe(true);
   await expect(item(page, 'Pi 历史 Pi').locator('[data-activity="awaiting"]')).toBeVisible({ timeout: 20_000 });
   await menu(page, 'Pi 历史', '归档');
@@ -412,7 +397,6 @@ const state = (page: Page) => selected(page).locator('.session-state');
 const composer = (page: Page) => page.getByRole('textbox', { name: '消息', exact: true });
 const bar = (page: Page) => page.locator('.connection-bar');
 const lease = /\/api\/agent\/seed-pi\/lease$/;
-/** This page only learns of it from what the host answers next. */
 const deleteElsewhere = async (page: Page) => expect((await page.request.post('/api/sessions/seed-pi/delete', { data: {},
   headers: { origin: new URL(page.url()).origin } })).status()).toBe(200);
 async function openPi(page: Page, request: APIRequestContext, running: boolean) {
@@ -424,7 +408,6 @@ async function openPi(page: Page, request: APIRequestContext, running: boolean) 
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(state(page)).toHaveText('运行中');
 }
-/** In steps, so that the page's requests are answered in between. */
 async function pass(page: Page, ms: number, step = 3_000) {
   for (let left = ms; left > 0; left -= step) {
     await page.clock.runFor(Math.min(step, left));
@@ -462,7 +445,6 @@ for (const [when, running, wait] of [['idle', false, 0], ['running', true, 0], [
   test(`a host that refuses the status of a deleted session, ${when}: a message sent there says 未送达 with the reason`, async ({ page, request }) => {
     if (running) await page.clock.install();
     await openPi(page, request, running);
-    // The bar is watched in real time: a clock set forward would trip the event stream's own watchdog.
     await page.evaluate(() => {
       const seen: string[] = [];
       Object.assign(window, { __bars: seen });

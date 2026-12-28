@@ -19,7 +19,6 @@ import './run-pane.css';
 
 export type ButlerRead = { view?: ButlerView; error?: string; reload: () => void };
 
-/** The 运行态 button and the panel share one read. */
 export function useButlers(connected: boolean): ButlerRead {
   const [read, setRead] = useState<{ view?: ButlerView; error?: string }>({});
   const [again, setAgain] = useState(0);
@@ -42,13 +41,10 @@ export type RunPaneFocus = { wi: string };
 type Props = {
   connectionKey?: string;
   open: boolean;
-  /** Counts the times the person opened the panel with its button: each chooses the tab anew. */
   opened?: number;
   onClose: () => void;
   butlers: ButlerRead;
-  /** The top bar's and the panel's one shared read. */
   cards: CardsRead;
-  /** Open this work item once the cards are read. */
   focusRequest?: RunPaneFocus;
   onFocusDone?: () => void;
   onOpenWorkItem?: (wi: string) => void;
@@ -71,13 +67,10 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, 
   const groups = useMemo(() => groupRunCards(cards.rows, butlers.view?.rows), [cards.rows, butlers.view]);
   const [project, setProject] = useState('');
   const [tab, setTab] = useState<'run' | 'queue'>('run');
-  // The panel has its tab, or its reader is at work: a later read, or coming back from another page, moves nobody.
   const placed = useRef(false);
-  // The ticket under the cards; `own`: the owner went to it, so opening the panel again leaves it.
   const [chosen, setChosen] = useState<{ key: string; own: boolean }>();
   const [inside, setInside] = useState(false);
   const [step, setStep] = useState<string>();
-  // A queued ticket or a task, open beside the panel.
   const [detail, setDetail] = useState<string>();
   const [ended, setEnded] = useState<string>();
   const consumed = useRef<Props['focusRequest']>(undefined);
@@ -118,7 +111,6 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, 
     setDetail(undefined);
     setInside(false);
   }
-  /** The owner's own turn of the tab: what the cards said of an ended ticket was read. */
   const turnTo = (next: 'run' | 'queue') => { setEnded(undefined); goTo(next); };
   const counted = !cards.loading && Boolean(butlers.view || butlers.error);
   useLayoutEffect(() => { placed.current = false; }, [opened]);
@@ -136,9 +128,7 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, 
   const shown = (list: readonly WaitingLine[]) => list.filter(line => matchesProject(...at(line)));
   const projects = useMemo(() => [...butlers.view?.rows ?? []].sort((a, b) => a.project.localeCompare(b.project) || a.cell.localeCompare(b.cell)), [butlers.view]);
   const detailRow = cards.rows?.find(item => item.key === detail && (item.status === 'queued' || !item.wi));
-  // Its ticket moved on: the detail does not come back by itself.
   useEffect(() => { if (detail && cards.rows && !detailRow) setDetail(undefined); }, [detail, detailRow, cards.rows]);
-  // An open panel reads again while visible, for a change no event told of.
   useEffect(() => {
     if (!open || !connectionKey) return;
     const timer = setInterval(() => {
@@ -167,7 +157,6 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, 
     setChosen({ key: item.key, own: true });
     setInside(phone);
   }
-  /** `ref`: its wi_ ID or slug; `of`: whose, where two AIHubs may share it. */
   const cardOf = (ref: string, of?: ButlerRow) => cards.rows?.find(item => item.wi !== undefined && (item.wi === ref || item.slug === ref)
     && (!of || (item.profile === of.cell && item.project === of.project)));
   function show(found: CardRow) {
@@ -198,7 +187,6 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, 
     aria-pressed={value === project} onClick={() => setProject(value)}>{name} <small>{count}</small></button>;
   const nameOf = (item: ButlerRow) => projects.filter(other => other.project === item.project).length > 1 ? `${item.project} · ${item.cell}` : item.project;
   const broken = projects.flatMap(item => item.unread ? [{ ...item, unread: item.unread }] : []);
-  /** `keys`: the project of each of the tab's cards. */
   const chips = (keys: readonly string[]) => <>
     {(keys.length > 0 || broken.length > 0) && <div className="run-project-tabs" role="group" aria-label="按项目筛选卡片">
       {chip('', '全部', keys.length)}
@@ -209,7 +197,6 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, 
       const wrong = [...unknown.length ? [`有不认识的项 ${unknown.join('、')}`] : [], ...invalid === undefined ? [] : [`${invalid} 没有写或值不合法`]];
       return <p key={rowKey(item)} className="run-unread" role="status">
         {nameOf(item)}：{wrong.length ? `项目设置里${wrong.join('，')}` : reason}。修好之前它的工单不会开跑。
-        {/* A phone has no project settings page. */}
         {phone && unknown.length > 0 && invalid === undefined && '请在电脑上打开项目设置清掉。'}
         {file && `文件：${file}`}
         {!phone && wrong.length > 0 && onOpenProjectSettings && <button type="button" className="run-link" onClick={() => onOpenProjectSettings(item.cell, item.project)}>打开项目设置</button>}
@@ -234,7 +221,6 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, 
       if (chosen && !chosen.own) setChosen({ ...chosen, own: true });
     }}
     onKeyDown={event => {
-      // Its own Esc closes the flyout from inside it; here the focus is elsewhere in the panel.
       if (event.key !== 'Escape' || !step || !row || event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
       if ((event.target as Element).closest('dialog')) return;
       event.preventDefault();
@@ -253,7 +239,6 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, 
           strokeLinejoin="round"><path d="M13.5 6a5.7 5.7 0 1 0 .1 3.8M13.5 2.5V6H10" /></svg></button>} />
     <div id={panelId} className="run-panel" role="tabpanel" aria-labelledby={sidePanelTabId(panelId, tab === 'run' ? 0 : 1)}>
       {!connectionKey ? <p className="jobs-note">未连接主机</p> : <>
-        {/* Hidden, not gone: what is typed, the cursor and the place read stay as they were. */}
         <div className="run-tab" hidden={tab !== 'run'}>
           <section className="run-cards" aria-label="运行卡片" hidden={Boolean(phone && conversation)}>
             {ended && <p className="run-ended" role="status">{ended}</p>}

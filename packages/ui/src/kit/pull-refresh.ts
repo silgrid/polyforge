@@ -1,21 +1,13 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { TouchEvent, WheelEvent } from 'react';
 
-/** In px. */
 export const PULL_THRESHOLD = 64;
-/** A wheel gesture ends when its events stop for this long (a trackpad's momentum keeps sending them). */
 const WHEEL_IDLE_MS = 300;
 const wheelPixels = (event: WheelEvent<HTMLElement>) =>
   event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? event.currentTarget.clientHeight : 1);
 
 type Gesture = { amount: number; fired: boolean; atTop: boolean; touchY?: number; idle?: number };
 
-/**
- * Pull-to-refresh for a scrolling list: a touch dragged down, or a wheel / trackpad scrolled further up, while the list
- * is already at its top. A wheel gesture counts only when it starts at the top, so scrolling up from below and
- * overshooting does not refresh. One refresh per gesture. `pull` (0–1) drives the indicator.
- * Spread `handlers` on the scroll container.
- */
 export function usePullRefresh(enabled: boolean, onRefresh: () => void) {
   const [pull, setPull] = useState(0);
   const gesture = useRef<Gesture>({ amount: 0, fired: false, atTop: false });
@@ -72,12 +64,6 @@ export function usePullRefresh(enabled: boolean, onRefresh: () => void) {
 
 const atBottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight <= 1;
 
-/**
- * Pull-up-to-refresh for a list whose newest end is its bottom (a session's history on a phone; its top loads older
- * rows): a finger dragging up while the list is already at its bottom. It refreshes when the finger lifts past
- * PULL_THRESHOLD, so a pull taken back does nothing. `pull` (0–1) drives the indicator, 1 once a release would refresh.
- * Spread `handlers` on the scroll container.
- */
 export function usePullUpRefresh(enabled: boolean, onRefresh: () => void) {
   const [pull, setPull] = useState(0);
   const gesture = useRef<{ touchY?: number; amount: number }>({ amount: 0 });

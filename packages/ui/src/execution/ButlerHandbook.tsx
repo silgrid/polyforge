@@ -11,10 +11,6 @@ const labels: Record<Part, string> = {
 const parts: readonly Part[] = ['ticketMemory', 'common', 'ticket'];
 const isProjectBook = (part: Part): part is 'ticketMemory' => part === 'ticketMemory';
 
-/**
- * The project's own book is kept in AIHub and shared by its members; the two shipped parts are this host's copy, shared by
- * every project on it. A ticket butler reads them when its process starts.
- */
 export function ButlerHandbook({ cell, project }: { cell: string; project: string }) {
   const [part, setPart] = useState<Part>('ticketMemory');
   const read = useCallback((signal: AbortSignal) => readHandbook(cell, project, signal), [cell, project]);

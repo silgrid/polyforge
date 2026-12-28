@@ -1,5 +1,4 @@
 // carries: packages/ui/src/execution/SettingsButler.tsx, apps/desktop/src/renderer/settings/SettingsWorkstations.tsx, packages/ui/src/execution/butler-client.ts, apps/desktop/test/butler-fixture.mjs
-// The host's handover threshold of the ticket butlers.
 import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
 import { signIn } from './page-fixture.ts';

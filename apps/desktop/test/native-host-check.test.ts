@@ -1,4 +1,3 @@
-// status and start-host run through hostop over the saved SSH target with the app key.
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -119,7 +118,6 @@ test('a dropped reused connection logs in once more on the next request', async 
 });
 
 type HeldClient = { _sock: { writable: boolean }; emit(name: string, ...args: unknown[]): boolean };
-/** Drops the server's side and holds back the client's notice of it: commands fail, `alive` stays true. */
 async function dropUnnoticed(server: Awaited<ReturnType<typeof fixture>>['server'], connection: unknown) {
   const held = connection as { alive: boolean; client: HeldClient };
   const emit = held.client.emit.bind(held.client);
@@ -259,7 +257,6 @@ test('hostReady requires station, AIHub and the listening page port', () => {
 });
 test('hostVerdict takes the first that holds: install, operation, pause, supervisor, services, reachability', () => {
   const op = (ownerAlive: boolean) => ({ id: 'op-1', kind: 'upgrade', phase: 'running', step: 'start', attempt: 1, client: 'desktop', ownerAlive }) as HostStatus['hostOp'];
-  // Each step mends the first thing wrong with the one before, everything after it still broken.
   const broken: HostStatus = { ...notRunningStatus, installed: false, hostOp: op(true), hold: true };
   assert.equal(hostVerdict(broken, true), 'not-installed');
   assert.equal(hostVerdict({ ...broken, installed: true, current: null }, true), 'not-installed');

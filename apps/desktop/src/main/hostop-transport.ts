@@ -7,20 +7,17 @@ import {
 import { checkHostOpId, hostOpPath, isHostVersion } from './hostop-paths.ts';
 import { NativeClientError } from './native-remote.ts';
 
-// Only main-process administrators with an already trusted SSH login can reach this transport.
 export type ExecResult = { code: number; stdout: string; stderr: string };
 export interface HostOpTransport {
   exec(argv: readonly string[], stdin: string | null, deadline?: number): Promise<ExecResult>;
 }
 
-// `from` names the current release, whose script runs the operation; `to` the target's.
 export type HostOpRequest = Readonly<{
   id: string; releaseDir: string; releaseSource: HostOpSource; client: string;
 } & ({ to: string } & ({ kind: 'install'; address?: string; port?: number; aihubPort?: number } | { kind: 'upgrade' } |
   { kind: 'rollback'; snapshot: string; targetSource: HostOpSource }) | { from: string } & ({ kind: 'uninstall'; deleteData?: true } |
   { kind: 'aihub-restore'; snapshot: string } | { kind: 'aihub-delete' | 'aihub-clear' } | { kind: 'readdress'; address: string; rotateCert?: true }))>;
 
-// The same address shape the hostop CLI accepts: a DNS name or an IPv4 literal with an optional port, never IPv6.
 const hostAddress = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::\d{1,5})?$/i;
 
 const snapshotName = /^[A-Za-z0-9][A-Za-z0-9.+-]{0,199}$/;
@@ -41,7 +38,6 @@ export function buildHostOpArgv(op: HostOpRequest): string[] {
   const argv = [posix.join(dir, 'runtime/bin/node'), posix.join(dir, 'hostop/hostop.mjs'),
     op.kind, '--op', op.id, ...(op.kind === 'uninstall' ? ['--from', op.from] : 'to' in op ? ['--to', op.to] : []), '--client', op.client];
   if (op.kind === 'install' || op.kind === 'readdress') {
-    // The Mac app's own install names no address, a readdress always names one; a remote install's may carry a port.
     if (op.address !== undefined) {
       if (!hostAddress.test(op.address)) throw new Error('invalid host address');
       argv.push('--address', op.address);
@@ -54,7 +50,6 @@ export function buildHostOpArgv(op: HostOpRequest): string[] {
       if (!Number.isInteger(op.port) || op.port < 1024 || op.port > 65534) throw new Error('invalid host port');
       argv.push('--port', String(op.port));
     }
-    // The page, preview and AIHub listeners must differ; 8419/8420 are not reserved on their own.
     if (op.aihubPort !== undefined) {
       if (!Number.isInteger(op.aihubPort) || op.aihubPort < 1024 || op.aihubPort > 65534 ||
           op.port !== undefined && (op.aihubPort === op.port || op.aihubPort === op.port + 1)) throw new Error('invalid AIHub port');
@@ -96,7 +91,6 @@ export async function startHostOp(transport: HostOpTransport, mode: RemoteMode, 
 const checkRelease = `[ -x "$1/runtime/bin/node" ] && [ -f "$1/hostop/hostop.mjs" ] && exec cat -- "$1/.release.json"
 exit 1`;
 
-/** The release must be unpacked and record the source the operation was started for. */
 export async function verifyRelease(transport: HostOpTransport, dir: string, version: string, source: HostOpSource): Promise<void> {
   const r = await transport.exec(['/bin/sh', '-c', checkRelease, 'hostop-release', dir], null);
   if (r.code !== 0) throw new NativeClientError('could not verify host-op release', undefined, 'layout');
@@ -118,7 +112,6 @@ export type HostOpInspection =
   | { status: 'stuck' | 'running' | 'pid-unknown' | 'retry-limit'; state: HostOpState; events: HostOpEvent[] }
   | { status: 'busy' | 'interrupted'; state: HostOpState; events: HostOpEvent[] }
   | HostOpResume;
-/** Another client's operation, its owner not probed yet. */
 type HostOpForeign = { status: 'foreign'; state: HostOpState; events: HostOpEvent[] };
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -128,7 +121,7 @@ function record(text: string, label: string): Record<string, unknown> {
   try {
     const x: unknown = JSON.parse(text);
     if (x && typeof x === 'object' && !Array.isArray(x)) return x as Record<string, unknown>;
-  } catch { /* rejected below */ }
+  } catch {}
   throw new Error(`invalid host-op ${label}`);
 }
 
@@ -174,7 +167,6 @@ function inspectSnapshot(op: Pick<HostOpRequest, 'id'>, files: HostOpFiles):
   try {
     state = files.stateJson === null ? null : parseHostOpState(files.stateJson);
   } catch (error) {
-    // Commit and rollback can be visible before the active record is archived.
     if (completed) return { status: 'terminal', event: outcome, events };
     throw error;
   }
@@ -188,17 +180,14 @@ function inspectSnapshot(op: Pick<HostOpRequest, 'id'>, files: HostOpFiles):
   return { status: 'active', state, events };
 }
 
-/** Advisory only: claimHostOp on the host decides whether a replay runs. */
 export async function inspectHostOp(transport: HostOpTransport, hostDir: string, op: Pick<HostOpRequest, 'id'>, files: HostOpFiles,
   recovery?: HostOpRecovery): Promise<HostOpInspection> {
   const view = inspectSnapshot(op, files);
   if (view.status === 'stuck') {
-    // A stuck record whose owner is gone is an interruption, not a live operation.
     const owner = await probeHostOpOwner(transport, view.state);
     return owner === 'dead' ? { status: 'interrupted', state: view.state, events: view.events } : view;
   }
   if (view.status !== 'active') {
-    // Another client's operation: a dead owner makes it an interruption to show, not busy.
     if (view.status !== 'foreign') return view;
     const own = await readHostOpFiles(transport, hostDir, view.state.id);
     const events = parseHostOpEvents(own.eventJsonl);
@@ -236,8 +225,6 @@ if [ -e "$hd/ops/$id.jsonl" ]; then e=1; fi
 if [ -e "$hd/host-op.last.json" ] && grep -qF -- "$id" "$hd/host-op.last.json"; then a=1; fi
 printf '{"state":%s,"events":%s,"archive":%s}\\n' "$s" "$e" "$a"`;
 
-/** The event log alone does not prove an operation is active: a waiting record with no terminal event expires when
- * state and archive are gone. */
 export async function readHostRecords(transport: HostOpTransport, hostDir: string, id: string):
   Promise<{ state: boolean; events: boolean; archive: boolean }> {
   const dir = hostOpPath(hostDir, 'host state directory');
@@ -251,14 +238,13 @@ export async function readHostRecords(transport: HostOpTransport, hostDir: strin
   return { state: p.state === 1, events: p.events === 1, archive: p.archive === 1 };
 }
 
-// An uninstall whose bundle is already gone cannot replay itself; only the directory removal and the terminal event remain.
+// An uninstall whose bundle is gone cannot replay itself: only the directory removal and the last event remain.
 const finishUninstall = `set -eu
 if [ -x "$1" ] && [ -f "$2" ]; then exit 10; fi
 rm -rf -- "$3" "$4"
 printf '%s\n' "$5" >> "$6/ops/$7.jsonl"
 mv -f -- "$6/host-op.json" "$6/host-op.last.json"`;
 
-/** Detached, as it was first started. */
 export async function resumeHostOp(transport: HostOpTransport, mode: RemoteMode, decision: Pick<HostOpResume, 'state'>, hostDir: string): Promise<void> {
   const { state } = decision;
   const argv = [...state.cmd, '--resume'];

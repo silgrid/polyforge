@@ -6,7 +6,6 @@ import { runSteps, StepFlyout, StepSettings } from '@polyforge/ui/execution';
 import type { StepFlyoutProps } from '@polyforge/ui/execution';
 import '../src/renderer/settings-view.css';
 
-// A run sent back once, now in its second review.
 const today = new Date();
 const at = (hours: number, minutes: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate(), hours, minutes).toISOString();
 const header = { steps: [{ id: 'build', run: 'session', budget: '180m' }, { id: 'review', run: 'session', budget: '60m' }, { id: 'sync', run: 'tool:sync', budget: '20m' },
@@ -34,7 +33,6 @@ export function StepFlyoutFixture({ renderStep }: { renderStep: (session: string
   const ledger = useMemo(() => (query.get('back') === '1' ? [...changes, ...sentBack] : changes).map(([time, change], index) => ({ seq: index + 1, at: time, change })), []);
   const view = useMemo(() => runSteps({ header, ledger, now: Date.parse(at(0, 59)), skip: ['publish'] }), [ledger]);
   const step = view.steps.find(item => item.id === shown);
-  // More fallbacks than the panel has room for.
   const backups = Array.from({ length: Number(query.get('backups') ?? 1) - 1 }, (_, index) => `pi:fixture/spare-model-${index}`);
   const [own, setOwn] = useState<Record<string, Partial<JobDispatchStep>>>({});
   const row = (id: string): JobDispatchStep => ({ id, status: 'pending', skippable: true, canOverrideModels: true,

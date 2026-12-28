@@ -3,8 +3,6 @@
 .pf-settings-remote a.desktop-button { display: inline-flex; align-items: center; text-decoration: none; }
 .pf-settings-remote a.desktop-button[data-kind='primary'] { color: var(--surface); }
 
-/* The native host install's progress. NativeRemoteDialog imports this file itself; selectors stay unscoped like
-   workstations.css's. */
 .workstation-dialog-steps { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 8px; padding: 0; list-style: none;
   font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .workstation-dialog-steps li { display: flex; gap: 4px; color: var(--muted); }

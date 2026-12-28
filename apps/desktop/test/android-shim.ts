@@ -1,8 +1,6 @@
-// The bridge shim the Android app injects at document start.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-/** Bridge.shim of ShellPolicy.kt: its Kotlin raw string with the templates filled. */
 export function androidShim(version: string) {
   const kotlin = readFileSync(resolve('../android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt'), 'utf8');
   const body = /fun shim\(version: String, binary: Boolean = true\): String = """\n([\s\S]*?)\n""".trimIndent\(\)/.exec(kotlin)?.[1];

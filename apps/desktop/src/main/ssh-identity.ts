@@ -1,7 +1,3 @@
-// The app's SSH files in userData/ssh/: one ed25519 key for every server, the server keys the user confirmed (known_hosts
-// in OpenSSH's own format, never ~/.ssh/known_hosts), and the SSH targets of the hosts (targets.json) and of the shared
-// AIHubs (aihub-targets.json). Private files as the remote host keys: no keychain, no safeStorage. Writes go through one
-// promise queue.
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import * as fsPromises from 'node:fs/promises';
 import { join } from 'node:path';
@@ -22,16 +18,12 @@ const maxKeyBytes = 4096;
 const maxListBytes = 1024 * 1024;
 
 export type AppKey = {
-  /** 'ssh-ed25519 AAAA… polyforge-mac-YYYYMMDD' */
   publicKey: string;
   fingerprint: string;
-  /** OpenSSH private key text, for ssh2. */
   privateKey: string;
-  /** The key file was unreadable and has been made again (once per app run). */
   regenerated?: boolean;
 };
 
-/** The host alone on port 22, as OpenSSH; not hashed. */
 export function knownHostName(target: Pick<SshTarget, 'host' | 'port'>): string {
   return target.port === 22 ? target.host : `[${target.host}]:${target.port}`;
 }
@@ -50,8 +42,7 @@ const sshString = (data: Buffer | string) => {
   return Buffer.concat([length, bytes]);
 };
 
-/** openssh-key-v1, no passphrase. Made with Node's crypto: ssh2's keygen drops a leading zero byte of the key, so about one
- * key in 128 comes out malformed. */
+/** ssh2's keygen drops a leading zero byte of the key (about one key in 128 is malformed): use Node's crypto. */
 export function newEd25519Key(comment: string): string {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const pub = Buffer.from(publicKey.export({ format: 'jwk' }).x!, 'base64url');
@@ -60,7 +51,6 @@ export function newEd25519Key(comment: string): string {
   const blob = Buffer.concat([sshString('ssh-ed25519'), sshString(pub)]);
   const check = randomBytes(4);
   let secret = Buffer.concat([check, check, blob, sshString(Buffer.concat([seed, pub])), sshString(comment)]);
-  // Pad to the cipher block size (8 for 'none') with 1, 2, 3, …
   const padding = Buffer.from(Array.from({ length: (8 - (secret.length % 8)) % 8 }, (_, index) => index + 1));
   secret = Buffer.concat([secret, padding]);
   const count = Buffer.alloc(4);
@@ -95,7 +85,6 @@ export class SshStore {
     return privateDirectory(this.fs, this.dir, true, 'Invalid SSH directory.');
   }
 
-  /** Made on first use. An unusable key file is set aside as id_ed25519.invalid-<time> (with its .pub) and a new key made. */
   appKey(): Promise<AppKey> {
     const pending = this.key ??= this.serial(() => this.loadKey());
     pending.catch(() => { if (this.key === pending) this.key = undefined; });
@@ -130,12 +119,10 @@ export class SshStore {
     const publicKey = `ssh-ed25519 ${blob.toString('base64')} ${name}`;
     const pub = join(this.dir, `${KEY_FILE}.pub`);
     const shown = await readPrivateFile(this.fs, pub, maxKeyBytes).catch(() => undefined);
-    // A convenience copy for the user; the private key is the truth.
     if (shown?.toString('utf8') !== `${publicKey}\n`) await writePrivateAtomic(this.fs, pub, Buffer.from(`${publicKey}\n`, 'utf8'));
     return { publicKey, fingerprint: fingerprint(blob), privateKey: text!, ...(regenerated && { regenerated }) };
   }
 
-  /** A file that is not private is set aside (known_hosts.invalid-<time>) and read as empty. */
   private async knownLines(): Promise<string[]> {
     await this.directory();
     const path = join(this.dir, KNOWN_HOSTS_FILE);
@@ -161,7 +148,6 @@ export class SshStore {
     });
   }
 
-  /** Replaces what was remembered for that name; other lines stay as they are. */
   rememberHost(target: SshTarget, blob: Buffer): Promise<void> {
     return this.serial(async () => {
       const name = knownHostName(target);
@@ -180,7 +166,6 @@ export class SshStore {
     return writePrivateAtomic(this.fs, join(this.dir, file), Buffer.from(text, 'utf8'));
   }
 
-  /** Damaged, it reads as none and is replaced at the next save. */
   targets(): Promise<Record<WorkstationId, SshTarget>> {
     return this.serial(() => this.readTargets());
   }
@@ -192,7 +177,6 @@ export class SshStore {
     });
   }
 
-  /** Only the entries whose key passes `key` and whose value is a valid target. */
   private async readTargetFile(file: string, key: (id: string) => boolean): Promise<Record<string, SshTarget>> {
     await this.directory();
     const bytes = await readPrivateFile(this.fs, join(this.dir, file), maxListBytes).catch(() => undefined);
@@ -208,12 +192,10 @@ export class SshStore {
     return targets;
   }
 
-  /** A damaged file reads as none. */
   aihubTargets(): Promise<Record<string, SshTarget>> {
     return this.serial(() => this.readTargetFile(AIHUB_TARGETS_FILE, id => aihubAddress(id) === id));
   }
 
-  /** Any spelling of one origin is one entry; throws for a bad address. */
   saveAihubTarget(address: string, target: SshTarget): Promise<void> {
     const key = aihubAddress(address);
     if (!key) return Promise.reject(new Error('Invalid AIHub address.'));

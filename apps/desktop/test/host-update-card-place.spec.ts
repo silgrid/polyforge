@@ -2,8 +2,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { at, candidate, expectAtRailFoot, expectMark, fakeHostUpdate, interrupted, navButton, offer, openHostPage, progress, summary, unfold } from './host-update-fixture.ts';
 
-// The card floats at the left sidebar's foot over the list, never outside it; while the sidebar is folded or closed,
-// the button that opens it has a dot.
 const shots = process.env.HOST_UPDATE_CARD_SHOTS;
 const slow = { timeout: 20_000 };
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
@@ -76,7 +74,6 @@ for (const [label, size] of [['the folded sidebar', { width: 1440, height: 900 }
     await expectMark(button, '主机更新中断', true);
     await button.click();
     await expect(summary(page)).toHaveText('更新中断，请在电脑上续跑。');
-    // Done, but a draft holds the refresh, so the closed sidebar still asks for it.
     host.progress = at('verify');
     await page.reload();
     if (!folds) await button.click();

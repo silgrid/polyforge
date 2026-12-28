@@ -1,10 +1,5 @@
 import type { History, HistoryTool, Message } from '@polyforge/contract';
 
-/**
- * A tail read again while the page also shows earlier pages: the shown rows before the tail's first row stay, with
- * their cursor. A tail that holds the whole session, or one that neither starts inside the shown rows nor shares their
- * cursor, replaces them.
- */
 export function keepLoadedHistory(previous: History, tail: History): History {
   if (!tail.hasMore) return tail;
   const firstId = tail.entryIds[0];
@@ -21,7 +16,6 @@ export function keepLoadedHistory(previous: History, tail: History): History {
   };
 }
 
-/** After a longer read of the latest rows the page may overlap the shown ones. Undefined when the two do not meet. */
 export function joinEarlier(page: History, shown: History, before: string): History | undefined {
   const overlap = page.entryIds.indexOf(shown.entryIds[0] ?? '');
   if (overlap < 0 && shown.before !== before) return;
@@ -36,15 +30,8 @@ export function joinEarlier(page: History, shown: History, before: string): Hist
   };
 }
 
-/** In order: the history will hold it as a message or a call. */
 export type HeardRow = { message: Message & { entryId: string } } | { tool: Omit<HistoryTool, 'entryId'> };
 
-/**
- * For a turn that background work woke: a wake longer than the tail would push its own notice and the answer before it
- * off the page. The shown rows from that answer's round on stay (all of them with `all`: the page has read earlier
- * ones), then the rows heard live before the tail's first, then the tail. A tail that holds all of it, or meets neither
- * a shown nor a heard row (a session rewritten meanwhile), is returned as it is.
- */
 export function keepWake(previous: History, heard: readonly HeardRow[], tail: History, all: boolean): History {
   const start = wakeStart(previous);
   if (start === undefined || !tail.hasMore) return tail;
@@ -56,7 +43,6 @@ export function keepWake(previous: History, heard: readonly HeardRow[], tail: Hi
   if (between < 0) return tail;
   const kept = keepRows(previous, overlap < 0 ? previous.entryIds.length : overlap, from);
   const gap = heard.slice(0, between);
-  // A call's own row is not known to the page: its key stands for it.
   const tools = gap.flatMap(row => 'tool' in row ? [{ ...row.tool, entryId: `heard-${row.tool.key}` }] : []);
   return {
     entryIds: [...kept.entryIds, ...gap.map(row => 'tool' in row ? `heard-${row.tool.key}` : row.message.entryId), ...tail.entryIds],
@@ -71,11 +57,9 @@ export function keepWake(previous: History, heard: readonly HeardRow[], tail: Hi
 
 type Heard = string | (Message & { entryId: string });
 
-/** For keepWake to join to it. */
 export class HeardRows {
   private rows: Heard[] = [];
   private losses = 0;
-  /** The losses up to the last read that succeeded: a later one leaves a gap before the rows. */
   private covered = 0;
 
   add(row: Heard) {
@@ -87,12 +71,10 @@ export class HeardRows {
     this.losses++;
   }
 
-  /** None missing between the last read and these. */
   get following(): readonly Heard[] {
     return this.losses === this.covered ? this.rows : [];
   }
 
-  /** A read starts; the returned function takes the history it made, once it succeeded. */
   read(): (loaded: History) => void {
     const before = new Set(this.rows), { losses } = this;
     return loaded => {
@@ -103,7 +85,6 @@ export class HeardRows {
   }
 }
 
-/** Where the round opens whose answer the last wakes came after; undefined when no wake followed the last user message. */
 function wakeStart({ entryIds, messages, tools, notices = [] }: History): number | undefined {
   const rows = new Map<string, 'user' | 'reply' | 'call' | 'wake'>();
   for (const message of messages) {
@@ -125,7 +106,6 @@ function wakeStart({ entryIds, messages, tools, notices = [] }: History): number
   return start;
 }
 
-/** A message the host has not listed yet cuts no turn. */
 export function historyBefore(history: History, entryId: string): History {
   const at = history.entryIds.indexOf(entryId);
   if (at < 0) return history;
@@ -133,10 +113,6 @@ export function historyBefore(history: History, entryId: string): History {
   return { ...history, ...keepRows(history, at), ...(turn >= 0 && { turns: history.turns!.slice(0, turn) }) };
 }
 
-/**
- * The last 100 rows, or more when the reader is further up. `reading` is the first message under the thread's top; the
- * calls that end the turn before may stand over it, so the rows start at the turn of the row before.
- */
 export function recentHistory(history: History, reading?: string): History {
   const at = reading === undefined ? -1 : history.entryIds.indexOf(reading);
   const turns = new Set(history.messages.flatMap(message => message.role === 'user' ? message.entryId ?? [] : []));
@@ -146,7 +122,6 @@ export function recentHistory(history: History, reading?: string): History {
   return { ...history, ...keepRows(history, history.entryIds.length, from), hasMore: true, before: history.entryIds[from], wake: undefined };
 }
 
-/** A message without a row goes. */
 function keepRows(history: History, end: number, from = 0): Pick<History, 'entryIds' | 'messages' | 'tools' | 'notices'> {
   const entryIds = history.entryIds.slice(from, end);
   const kept = new Set(entryIds);

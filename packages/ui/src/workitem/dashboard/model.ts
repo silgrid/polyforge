@@ -1,21 +1,17 @@
-// The AIHub 大盘's pure parts: no React, no request.
 import type { AttentionReason, DashboardLens, DashboardLiveJob, DashboardStatus, Row, RowLive } from '@polyforge/contract';
 import { harnessFacts, isCandidateHarness, workflowLabel } from '@polyforge/contract';
 import { formatDuration } from '../../kit/format.ts';
 
-/** Only the sub-pages with data; 用量 and 操作记录 are to come. */
 export const dashboardTabs = [
   { id: 'overview', label: '运行态势' }, { id: 'active', label: '执行' }, { id: 'pools', label: '执行池' }, { id: 'projects', label: '项目' },
   { id: 'models', label: '模型与 harness' },
 ] as const;
-/** A phone's 执行 is 我的工单: the page reads 只看我的 there. */
 export const phoneTabs: readonly { id: (typeof dashboardTabs)[number]['id']; label: string }[] =
   [{ id: 'overview', label: '运行态势' }, { id: 'active', label: '我的工单' }];
 
 export const lensLabels: Readonly<Record<DashboardLens, string>> = { ops: '运维视角', mine: '只看我的' };
 export const lensHints: Readonly<Partial<Record<DashboardLens, string>>> = { mine: '我提的、指派给我的、在我的机器上跑的。' };
 
-/** undefined while it is not known yet whether the key is an admin's. */
 export function shownLens(saved: DashboardLens | undefined, admin: boolean | undefined): DashboardLens | undefined {
   return saved ?? (admin === undefined ? undefined : admin ? 'ops' : 'mine');
 }
@@ -25,7 +21,6 @@ export const activeStatuses: readonly { id: DashboardStatus; label: string }[] =
 ];
 export const isDashboardStatus = (value: unknown): value is DashboardStatus => activeStatuses.some(status => status.id === value);
 
-/** A number the dashboard will have from a later release: which one, and why it has none now. */
 export type Later = { since: string; why: string };
 export const later = {
   throughput: { since: 'v0.4 M1', why: '现有工单列表按创建时间排序，算不准近 1 小时完成数' },
@@ -36,7 +31,6 @@ export const later = {
   failed: { since: 'v0.4 M1', why: '要派发记录' },
 } as const satisfies Record<string, Later>;
 export const laterText = ({ since, why }: Later) => `${since} 起提供 · ${why}`;
-/** One small line: 「v0.4 M1 起提供：A、B」, a release after another in the order first named; `reasons` is its title. */
 export function laterLine(entries: readonly (readonly [string, Later])[]) {
   const releases = new Map<string, string[]>();
   for (const [name, { since }] of entries) releases.set(since, [...releases.get(since) ?? [], name]);
@@ -46,7 +40,6 @@ export function laterLine(entries: readonly (readonly [string, Later])[]) {
   };
 }
 
-/** — when it could not be read (or is not known), 200+ when its read stopped at 200. */
 export function countText(value: number | null | undefined, capped = false) {
   if (value === null || value === undefined) return '—';
   return capped ? `${value}+` : String(value);
@@ -60,10 +53,8 @@ export function sinceText(at: string | undefined, now: number) {
   return Number.isFinite(time) ? formatDuration(now - time, true) : undefined;
 }
 
-/** Fixed until v0.4 M1 has a per-step baseline. */
 export const stepOverdueMinutes = 60;
 
-/** '' in the live summary = unknown. */
 export const stepStartOf = (row: Pick<Row, 'live'>) => row.live?.stepStartedAt || undefined;
 
 export function stepOverdue(row: Pick<Row, 'live'>, now: number): boolean {
@@ -71,13 +62,11 @@ export function stepOverdue(row: Pick<Row, 'live'>, now: number): boolean {
   return Number.isFinite(start) && now - start > stepOverdueMinutes * 60_000;
 }
 
-/** The host already ordered a row's reasons. */
 export const reasonLabels: Readonly<Record<AttentionReason, string>> = {
   stale: '持有机器已失联', parked: '搁置', throttled: '限流中', paused: '暂停',
 };
 
 const harnessName = (name: string) => isCandidateHarness(name) ? harnessFacts[name].displayName : name;
-/** The harness alone runs its default model. */
 export function modelText(live: Pick<RowLive, 'harness' | 'model'> | undefined): string | undefined {
   if (!live?.harness && !live?.model) return;
   const harness = live.harness ? harnessName(live.harness) : '';
@@ -103,13 +92,8 @@ export const itemNumber = (row: Pick<Row, 'slug' | 'project'>) =>
   row.slug.startsWith(`${row.project}#`) ? row.slug.slice(row.project.length) : row.slug;
 export const itemTitle = (row: Pick<Row, 'goal' | 'slug'>) => row.goal || row.slug;
 
-/** 本机 is this host's own engine. */
 export const machineLabel = (row: Pick<Row, 'local' | 'machine'>) => row.local ? '本机' : row.machine;
 
-/**
- * What has run, or waited, the longest first (a queued one's wait by updated_at, approximate). Within the page only: the
- * pages themselves keep the AIHub's order.
- */
 export function sortPage(rows: readonly Row[], status: DashboardStatus): Row[] {
   const at = (row: Row) => {
     const time = Date.parse((status === 'ready' ? row.updatedAt : row.startedAt) ?? '');
@@ -122,7 +106,6 @@ export const groupings = [
   { id: 'none', label: '不分组' }, { id: 'project', label: '项目' }, { id: 'bundle', label: '工作流' }, { id: 'machine', label: '机器' },
   { id: 'step', label: '步骤' }, { id: 'harness', label: 'harness' }, { id: 'model', label: '模型' },
 ] as const;
-/** The groupings only running rows have, by their live summary. */
 export const liveGroupings: readonly Grouping[] = ['step', 'harness', 'model'];
 export type Grouping = (typeof groupings)[number]['id'];
 
@@ -137,7 +120,6 @@ export function groupValue(row: Row, by: Exclude<Grouping, 'none'>, label: (step
   }
 }
 
-/** In the order each group first appears; one unnamed group when not grouping. */
 export function groupPage(rows: readonly Row[], by: Grouping, stepName?: (step: string) => string): { key: string; label: string; rows: Row[] }[] {
   if (by === 'none') return [{ key: '', label: '', rows: [...rows] }];
   const groups = new Map<string, { key: string; label: string; rows: Row[] }>();

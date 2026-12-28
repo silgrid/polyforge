@@ -1,5 +1,4 @@
 // carries: apps/desktop/src/renderer/host-update-http.ts, apps/desktop/src/renderer/NativeHostUpdateCard.tsx, apps/desktop/src/renderer/App.tsx
-// The host's own update routes: in a browser, and in the Mac app at a remote host and at the Mac's own.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { fakeMacApp } from './fake-bridges.ts';
@@ -61,7 +60,7 @@ test('a refused click and a failed download each say why, and the version can be
 
 test('a progress read without an answer runs out, and the page goes on to the update\'s end and refreshes once', async ({ page }) => {
   await page.clock.install();
-  // The page's clock does not drive the browser's own AbortSignal.timeout; a timer does the same on it.
+  // The page's clock does not drive the browser's own AbortSignal.timeout.
   await page.addInitScript(() => {
     AbortSignal.timeout = ms => {
       const controller = new AbortController();
@@ -102,7 +101,6 @@ test('an update that goes back while the page follows it says so and does not re
   expect(loads).toBe(0);
 });
 
-/** The Mac app's bridge: its host list and the update calls an older host's page makes to the app. */
 const macApp = (page: Page, local: boolean) => fakeMacApp(page, undefined, ({ rows }, local) => {
   const calls: string[] = [];
   Object.assign(window, { __updateCalls: calls });

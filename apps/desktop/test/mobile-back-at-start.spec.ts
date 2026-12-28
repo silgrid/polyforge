@@ -1,6 +1,4 @@
 // carries: apps/desktop/src/renderer/main.tsx, packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/shared/client-app-bridge.ts
-// The page hands a phone app its back button as its script starts (main.tsx installMobileShell, before the first
-// render): waiting for data on a slow line would make the app show a false 「主机页面版本较旧」.
 import { expect, test } from '@playwright/test';
 import { waitForBoot } from './boot-marker.mjs';
 
@@ -20,7 +18,6 @@ test('the page registers onBack when its script starts, before its first screen 
       },
     }) });
   });
-  // A route that never answers keeps every API request pending for the whole test.
   let pending = 0;
   await page.route('**/api/**', () => { pending++; });
   await page.goto('/');

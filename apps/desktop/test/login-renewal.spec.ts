@@ -4,9 +4,6 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import { fakeAndroidApp, fakeMacApp } from './fake-bridges.ts';
 import { signIn } from './page-fixture.ts';
 
-// After a lost login the page signs in again: by itself in the Mac app, which holds the key; in a browser by asking for
-// the key once. The request that met the 401 goes on, a write only when the host refused it at its login check.
-
 const prompt = (page: Page) => page.getByRole('dialog', { name: '登录已过期，请重新输入主机密钥' });
 const jobsPane = (page: Page) => page.getByRole('complementary', { name: '运行态', exact: true });
 const refreshJobs = (page: Page) => jobsPane(page).getByRole('button', { name: /刷新运行态/ });
@@ -16,7 +13,6 @@ async function trace(request: APIRequestContext) {
   return await (await request.get('/__fixture/trace')).json() as { method: string; pathname: string; answer?: unknown }[];
 }
 
-/** Through the page's own form, as a person in a browser does. */
 async function signInByForm(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
@@ -30,10 +26,6 @@ async function openJobs(page: Page) {
   await expect(row(page)).toBeVisible();
 }
 
-/**
- * The Mac app's host bridge, faked: signInAgain signs the page's host in with the saved key and reloads unless asked
- * not to.
- */
 async function macApp(page: Page, refusal?: Record<string, unknown>) {
   await fakeMacApp(page, undefined, (_app, refused) => {
     const calls: unknown[] = [];
@@ -47,7 +39,6 @@ async function macApp(page: Page, refusal?: Record<string, unknown>) {
     } } };
   }, refusal ?? null);
   await signIn(page);
-  // A reload would drop this mark.
   await page.evaluate(() => { (window as unknown as { __loaded: boolean }).__loaded = true; });
 }
 const signIns = (page: Page) => page.evaluate(() => (window as unknown as { __signIns: unknown[] }).__signIns);
@@ -61,11 +52,9 @@ test('a browser asks once for the key when the work items read meets an expired 
   await signInByForm(page);
   await openJobs(page);
   await page.context().clearCookies();
-  // The panel's timer may meet the lost login first; the prompt it opens then lies over the button.
   await refreshJobs(page).dispatchEvent('click');
   await expect(prompt(page)).toBeVisible();
   await expect(prompt(page)).toContainText('登录已过期（会话到期，或主机密钥已更换）');
-  // A phone paired by code has no key, so the prompt names the other way back.
   await expect(prompt(page)).toContainText('或在主机「对外访问 → 手机」里点「添加手机」重新生成配对码');
   await expect(prompt(page).getByLabel('主机密钥')).toBeFocused();
   await page.screenshot({ path: info.outputPath('login-renewal-prompt.png') });
@@ -77,9 +66,7 @@ test('a browser asks once for the key when the work items read meets an expired 
   await expect(prompt(page)).toHaveCount(0);
   await expect(row(page)).toBeVisible();
   await expect(jobsPane(page).getByRole('alert')).toHaveCount(0);
-  // The tasks and the butlers read behind the same prompt: whatever the panel shows, it is not the lost login.
   await expect(jobsPane(page).getByRole('tabpanel')).not.toContainText(/登录|认证/);
-  // One prompt: every read that met the 401 meanwhile waited for it.
   const logins = (await trace(page.request)).filter(entry => entry.pathname === '/api/web-auth' && entry.method === 'POST');
   expect(logins).toHaveLength(3);
 });
@@ -99,7 +86,6 @@ test('the prompt closes on ×, Esc or 稍后 while it signs in: the sign-in is a
     if (index === 0) await refreshJobs(page).dispatchEvent('click');
     else await notice.getByRole('button', { name: '重新登录' }).click();
     await expect(prompt(page), way).toBeVisible();
-    // The sign-in is held at the browser until the page drops it.
     const gate = Promise.withResolvers<void>();
     const seen = Promise.withResolvers<void>();
     let used = false;
@@ -137,7 +123,6 @@ test('the prompt closes on ×, Esc or 稍后 while it signs in: the sign-in is a
 test('the event stream that drops with the login opens again after the key, without a second prompt', async ({ page, request }) => {
   await signInByForm(page);
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Pi 历史' }).click();
-  // Only a running turn keeps the session watched on the page's event stream.
   const session = page.getByRole('main');
   await session.getByRole('textbox', { name: '消息', exact: true }).fill('继续');
   await session.getByRole('button', { name: '发送', exact: true }).click();
@@ -150,7 +135,6 @@ test('the event stream that drops with the login opens again after the key, with
   await prompt(page).getByRole('button', { name: '登录', exact: true }).click();
   await expect(page.getByText(/实时事件已连接/)).toHaveCount(1);
   await expect(prompt(page)).toHaveCount(0);
-  // The turn's end arrives on the new stream.
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
   await expect(page.getByText('流式回答完成', { exact: true })).toHaveCount(1);
   expect((await trace(request)).filter(entry => entry.pathname === '/api/web-auth' && entry.method === 'POST')).toHaveLength(2);
@@ -168,9 +152,6 @@ test('the Mac app signs in again with its saved key by itself: no prompt, no rel
   expect(await page.evaluate(() => (window as unknown as { __loaded?: boolean }).__loaded)).toBe(true);
 });
 
-/**
- * The Android app's shell bridge, faked: reauth logs the device in again (here with the host key) without reloading.
- */
 async function androidApp(page: Page, refuse = false) {
   await fakeAndroidApp(page, (_app, refused) => {
     const calls: unknown[] = [];
@@ -235,7 +216,6 @@ test('a running session refused for the lost login has its live output back soon
   await prompt(page).getByRole('button', { name: '稍后', exact: true }).click();
   const refusal = page.locator('.session-notice').filter({ hasText: '登录已过期' });
   await expect(refusal).toBeVisible();
-  // The stream is down too: both notices show, neither over the other.
   await expect(page.locator('.connection-bar')).toBeVisible();
   await page.getByRole('button', { name: '重新登录' }).click({ timeout: 5_000 });
   await prompt(page).getByLabel('主机密钥').fill('fixture-secret');

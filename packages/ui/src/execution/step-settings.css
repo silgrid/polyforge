@@ -15,14 +15,11 @@
 .step-next-panel p:empty { display: none; }
 .step-next-panel p:is([role], .step-next-why) { padding-block: 4px 6px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .step-next-panel .step-next-program { padding-block: 8px; }
-/* The chain scrolls; the skip switch and what a save says stay in sight. */
 .step-next-panel > * { flex: none; }
-/* It scrolls and so clips: room for a finger's reach under its last button. */
 .step-next-panel > .step-next-models { display: grid; flex: 0 1 auto; min-height: 72px; padding-bottom: max(0px, (var(--phone-tap) - var(--phone-button)) / 2); overflow: auto; }
 .step-next-models > small { padding: 2px 10px 6px; }
 .step-next-models > .run-link { justify-self: start; margin: 0 10px 6px; }
 
-/* A candidate: its rank, the pickers over its connection and source, then its grip and 删除. */
 .step-next-models .pf-settings-candidates { padding: 0; list-style: none; }
 .step-next-models .pf-settings-candidates > li + li { border-top: 0; }
 .step-next-models .pf-settings-candidate { display: grid; grid-template: 'rank body grip drop' auto 'rank note grip drop' auto / 34px minmax(0, 1fr) auto auto;

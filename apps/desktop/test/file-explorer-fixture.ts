@@ -7,7 +7,6 @@ export type Reply = { status?: number; json: unknown };
 export const directory = (path: string) => ({ path, name: path.split('/').at(-1), kind: 'directory' });
 export const file = (path: string) => ({ path, name: path.split('/').at(-1), kind: 'file' });
 export const listing = (path: string, entries: ReturnType<typeof file>[], truncated = false) => ({ json: { path, entries, truncated } });
-/** As the host sends it: the first 256 KiB as text and the file's whole size. */
 export const preview = (path: string, text: string, truncated = false, size = Buffer.byteLength(text)) =>
   ({ json: { path, text, truncated, size } });
 export const image = (path: string, mime: string, bytes: Buffer) =>

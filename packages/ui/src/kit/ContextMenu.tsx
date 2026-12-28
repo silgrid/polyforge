@@ -2,17 +2,14 @@ import { useLayoutEffect, useRef } from 'react';
 import type { RefObject, SyntheticEvent } from 'react';
 import { roveFocus, useDismiss } from './menu.ts';
 
-/** `focusBack`: the item opens nothing that takes the focus, so it goes back to where the menu was opened. */
 export type ContextMenuItem = { label: string; run: () => void; keys?: string; disabled?: boolean; danger?: boolean; title?: string; focusBack?: boolean };
 
 const keep = (event: SyntheticEvent) => event.preventDefault();
 
-/** `at` counts from `bounds`, which the menu stays within; the window without it. */
 export function ContextMenu({ at, items, label, className, bounds, opener, keepFocus = false, onClose }: {
   at: { x: number; y: number }; items: readonly ContextMenuItem[]; label: string; className: string;
   bounds?: RefObject<HTMLElement | null>;
   opener?: HTMLElement;
-  /** The focus stays where it is, and a phone's soft keyboard with it. */
   keepFocus?: boolean; onClose: (focusBack: boolean) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);

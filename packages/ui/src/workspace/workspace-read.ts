@@ -1,16 +1,10 @@
-// The shell and the data views (kit/ScopePicker.tsx useScope) share this read; the views read their own data again on `revision`.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Transport, WorkspaceIndex } from '@polyforge/contract';
 import { errorText } from '@polyforge/contract';
 import { call, connectionLost, useAfterOutage } from '@polyforge/ui/kit/browser';
 
-/** `index` stays while a reread runs or fails. `lost`: the last read got no answer; it goes again once the connection is back. */
 export type WorkspaceRead = { key: string; index?: WorkspaceIndex; error?: string; lost?: true; loading: boolean };
 
-/**
- * `changed` after an operation that changed the workspaces or a Cell; a later read that supersedes this one still carries
- * the change.
- */
 export function useWorkspaceRead(transport: Transport, connectionKey: string | undefined) {
   const [read, setRead] = useState<WorkspaceRead>();
   const [revision, setRevision] = useState(0);
@@ -19,10 +13,6 @@ export function useWorkspaceRead(transport: Transport, connectionKey: string | u
   const pendingChange = useRef(false);
   const outage = useAfterOutage();
 
-  /**
-   * Takes a workspace index of connection `key`. The data views read again when it differs from the last one of the same
-   * connection (they start with the first one) or when `changed` says an operation changed what they read.
-   */
   const take = useCallback((key: string, index: WorkspaceIndex | undefined, changed: boolean) => {
     const signature = index && JSON.stringify(index);
     const known = seen.current;
@@ -60,7 +50,6 @@ export function useWorkspaceRead(transport: Transport, connectionKey: string | u
     if (lostKey && lostKey === connectionKey) void load(lostKey);
   }, [outage.again]);
 
-  /** Adopts an index an operation just answered with (a rename or 停用): the next read cannot supersede it. */
   const adopt = useCallback((key: string, index: WorkspaceIndex) => {
     ++request.current;
     setRead({ key, index, loading: false });

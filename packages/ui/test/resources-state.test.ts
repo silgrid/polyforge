@@ -27,7 +27,6 @@ test('two reads make a point per second on the host clock; a counter that went b
   series = addReading(series, read({ now: now + 10_000, cpu: { ...read().cpu, usageUsec: 5 }, network: null }));
   assert.deepEqual(series.points.at(-1), { at: now + 10_000, seconds: 5, cpuCores: null, rxPerSec: null, txPerSec: null, readPerSec: null, writePerSec: null });
   assert.equal(addReading(series, series.last!).points.length, 2);
-  // Without a history yet the default window: 5 minutes of points.
   for (let index = 3; index < 80; index++) series = addReading(series, read({ now: now + index * 5_000 }));
   assert.equal(series.points.length, 60);
   assert.equal(series.points[0].at, now + 20 * 5_000);
@@ -49,7 +48,6 @@ test('limits', { timeout: 5_000 }, () => {
 test('a long gap (a hidden page, a lost connection) is a break in the curves, not one point averaged over it', { timeout: 5_000 }, () => {
   let series = addReading(addReading(emptySeries, read()), read({ now: now + 5_000, cpu: { ...read().cpu, usageUsec: 15_000_000 } }));
   assert.equal(series.points.length, 1);
-  // 12 s apart is still a point; 20 s is a gap: no point, and the curve breaks there.
   series = addReading(series, read({ now: now + 17_000, cpu: { ...read().cpu, usageUsec: 27_000_000 } }));
   assert.deepEqual(series.points.at(-1)?.cpuCores, 1);
   series = addReading(series, read({ now: now + 37_000, cpu: { ...read().cpu, usageUsec: 47_000_000 } }));
@@ -84,7 +82,6 @@ test("a window's history replaces the curves; later reads append and the window'
   series = addReading(series, read({ now: now + 5_000, cpu: { ...read().cpu, usageUsec: 20_000_000 } }));
   assert.equal(series.points.length, 60);
   assert.deepEqual([series.points.at(-1)?.at, series.points.at(-1)?.cpuCores, series.points[0].at], [now + 5_000, 2, now - 290_000]);
-  // Each point within the window is kept: 24 hours of minutes and an hour at 5 s.
   const day = [...Array.from({ length: 1380 }, (_, index) => point(now - 86_340_000 + index * 60_000, 60, 1)),
     ...Array.from({ length: 720 }, (_, index) => point(now - 3_595_000 + index * 5_000, 5, 1))];
   const long = addHistory(emptySeries, history('24h', now - 90_000_000, day));

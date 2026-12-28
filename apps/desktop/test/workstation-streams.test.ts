@@ -7,7 +7,6 @@ import { PageTransport } from '@polyforge/ui/kit/requests';
 import { Workstation } from '@polyforge/ui/session/connection';
 import { replying, type StationReply } from './station-reply.ts';
 
-// One more than a page may watch.
 const sessionIds = ['pi-a', 'claude-b', 'pi-c', ...Array.from({ length: 14 }, (_, index) => `pi-${index + 4}`)];
 const address = 'https://station.example';
 const idle = { running: false, awaitingInput: false };
@@ -16,7 +15,6 @@ const awaiting = { running: true, awaitingInput: true };
 const watched = { ok: true, value: undefined };
 const nativeRequest = { type: 'extension_ui_request', id: 'shared', method: 'confirm', title: 'Confirm', message: 'Proceed?' };
 
-/** The page's event stream, written by the test. */
 function fixtureStream(id: string, signal: AbortSignal) {
   let controller!: ReadableStreamDefaultController<Uint8Array>;
   const body = new ReadableStream<Uint8Array>({ start: value => { controller = value; } });
@@ -47,20 +45,14 @@ function fixture() {
   const leases = new Map<string, typeof idle>();
   const mock = {
     status: (id: string): typeof idle | Promise<typeof idle> => leases.get(id) ?? idle,
-    /** A lease request's own answer, before `status`: e.g. the 409 not-running of a Step session. */
     statusResponse: (_id: string): Response | Promise<Response> | undefined => undefined,
-    /** What a forwarded action's route answers, before the routes below. */
     forwarded: (_path: string): Response | Promise<Response> | undefined => undefined,
     harnesses: [{ id: 'pi', state: 'ready' }, { id: 'claude', state: 'ready' }],
-    /** A status other than 200 refuses the page stream. */
     open: 200,
-    /** A short request's answer; undefined is `{ok: true}`. */
     reply: (_post: Post): Response | Promise<Response> | undefined => undefined,
-    /** A session command's answer; undefined is `{success: true}`. */
     command: (): Response | Promise<Response> | undefined => undefined,
   };
   let requests = 0;
-  // Each session command's Idempotency-Key, in order.
   const keys: (string | null)[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     requests++;
@@ -125,7 +117,6 @@ function fixture() {
   return { ws, connect, streams, posts, watches, closes, packets, commands, ensures, keys, leases, mock, requests: () => requests };
 }
 
-/** Lets the stream's reads and the short requests run. */
 async function settle() {
   for (let i = 0; i < 20; i++) await setImmediate();
 }
@@ -266,7 +257,6 @@ test('sixteen watches fit; the host ends a channel with end', async t => {
   await settle();
   assert.equal(streams.length, 1);
 
-  // The host ended a watch (its session was deleted): the view hears lost and the place is free.
   streams[0].write({ channel: second.watch, end: true });
   await settle();
   assert.deepEqual(packets.at(-1), { watch: second.watch, event: { type: 'lost', text: '事件流已关闭。可刷新历史并重新连接会话。' } });
@@ -339,7 +329,6 @@ test('a terminal is a channel of the same stream: open, output, input, exit and 
   ]);
   rejected(await ws.call('terminalInput', { key, terminal: 'term-1', type: 'input', data: 'x' }), /终端已关闭/);
 
-  // Without a session the terminal starts in HOME. A terminal the page stops is closed on the host.
   rejected(await ws.call('openTerminal', { key, id: 'missing', terminal: 'term-2', cols: 80, rows: 24 }), /会话不在/);
   assert.deepEqual(await ws.call('openTerminal', { key, terminal: 'term-2', cols: 80, rows: 24 }), watched);
   assert.deepEqual(posts.filter(post => post.action === 'shell').at(-1)?.body, { channel: 'term-2', type: 'open', cols: 80, rows: 24 });
@@ -361,7 +350,6 @@ test('a terminal whose stream dropped is attached on a new stream; a close names
   streams[0].fail();
   await settle();
   assert.equal(packets.at(-1)?.event.type, 'lost');
-  // The page asks for what follows the bytes it has, on the page's next stream and the same channel.
   assert.deepEqual(await ws.call('openTerminal', { key, terminal: 'term-1', cols: 80, rows: 24, attach: { terminal: host, since: 42 } }), watched);
   assert.equal(streams.length, 2);
   assert.deepEqual(posts.at(-1), { stream: 'stream-2', action: 'shell', body: { channel: 'term-1', type: 'attach', terminal: host, since: 42 } });
@@ -372,18 +360,15 @@ test('a terminal whose stream dropped is attached on a new stream; a close names
   assert.deepEqual(await ws.call('closeTerminal', { key, terminal: 'term-1', host }), watched);
   await settle();
   assert.deepEqual(posts.at(-1), { stream: 'stream-2', action: 'close', body: { channel: 'term-1', terminal: host } });
-  // A terminal no stream holds any more (its tab closed while reconnecting) is stopped on the host all the same.
   assert.deepEqual(await ws.call('closeTerminal', { key, terminal: 'term-9', host }), watched);
   await settle();
   assert.deepEqual(posts.at(-1), { stream: 'stream-2', action: 'close', body: { channel: 'term-9', terminal: host } });
 
-  // Gone (reaped, stopped, a restarted host) is an answer; any other refusal, a lost stream's 404 too, is an error to retry.
   mock.reply = post => post.action === 'shell' ? Response.json({ error: 'Terminal not found.', code: 'terminal-gone' }, { status: 404 }) : undefined;
   assert.deepEqual(await ws.call('openTerminal', { key, terminal: 'term-3', cols: 80, rows: 24, attach: { terminal: host, since: 0 } }),
     { ok: true, value: 'gone' });
   mock.reply = post => post.action === 'shell' ? Response.json({ error: 'Event stream not found.' }, { status: 404 }) : undefined;
   rejected(await ws.call('openTerminal', { key, terminal: 'term-3', cols: 80, rows: 24, attach: { terminal: host, since: 0 } }), /HTTP 404/);
-  // An older host names no terminal: its ready carries nothing to attach.
   mock.reply = () => undefined;
   assert.deepEqual(await ws.call('openTerminal', { key, terminal: 'term-5', cols: 80, rows: 24 }), watched);
   streams[1].emit('term-5', { type: 'ready' });
@@ -538,7 +523,6 @@ test('a stream that ends under its channels takes the stream link down; its retr
   await settle();
   assert.equal(streams.length, 2, 'opened at once, not after a backoff');
   assert.equal(streamDown(), false);
-  // The page closing its stream is not a drop.
   await ws.call('watch', { key, id: 'pi-a', watch: 'pi-view-2' });
   await settle();
   ws.close();
@@ -584,7 +568,6 @@ test('a dropped watch resumes from the last seq it saw: the host sends only what
     { channel: view.watch, seq: 7, event: { type: 'queue_update', steeringCount: 1, followUpCount: 0 } });
   await settle();
   const events = packets.filter(packet => packet.watch === view.watch).map(({ event }) => event);
-  // The open input request comes again after the catch-up's `connected`: the view cleared it while the watch was lost.
   assert.deepEqual(events.map(event => event.type), ['connected', 'started', 'dialog', 'lost', 'connected', 'dialog', 'queue']);
   assert.deepEqual(events[0], { type: 'connected', running: true, resumable: true });
   assert.deepEqual(events[4], { type: 'connected', running: true, resumed: true, resumable: true });
@@ -592,7 +575,6 @@ test('a dropped watch resumes from the last seq it saw: the host sends only what
   leases.set(view.id, awaiting);
   assert.deepEqual(await ws.call('answer', { ...view, ...answer }), watched);
 
-  // The next drop resumes from the newest seq; a resume the host cannot serve is a new watch without the old requests.
   streams[1].fail();
   await settle();
   await ws.call('watch', { ...view, resume: true });
@@ -601,7 +583,6 @@ test('a dropped watch resumes from the last seq it saw: the host sends only what
   streams[2].write({ channel: view.watch, event: { ...journaled(view.id, 40), epoch: '00000000-0000-4000-8000-000000000000' } });
   await settle();
   assert.deepEqual(packets.at(-1), { watch: view.watch, event: { type: 'connected', running: true, resumable: true } });
-  // A watch that does not ask to resume, or a token never seen, starts fresh.
   await ws.call('unwatch', { key, watch: view.watch });
   await ws.call('watch', { ...view, watch: 'fresh', resume: true });
   await settle();
@@ -618,7 +599,6 @@ test('a send carries its request ID; a resend of an unknown outcome skips the st
   streams[0].emit(view.watch, connected(view.id, false));
   await settle();
   assert.deepEqual(await ws.call('send', { ...view, text: 'first', requestId: 'req-1' }), watched);
-  // The first send ran: the session runs now, and a plain send of it would be refused.
   leases.set(view.id, running);
   rejected(await ws.call('send', { ...view, text: 'first', requestId: 'req-1' }), /状态已变化/);
   assert.deepEqual(await ws.call('send', { ...view, text: 'first', requestId: 'req-1', retry: true }), watched);
@@ -673,7 +653,6 @@ test('a Step session outside the list allows history, status, watch and reading 
   const id = 'step-1';
   assert.deepEqual(await ws.call('history', { key, id }),
     { ok: true, value: { messages: [], tools: [], entryIds: [], hasMore: false, before: undefined } });
-  // A host that has not opened the Step yet answers 409 not-running: only that status and code read as idle.
   mock.statusResponse = target => target === id ? Response.json({ error: 'Session is not running.' }, { status: 409 }) : undefined;
   rejected(await ws.call('status', { key, id }), /Session is not running/);
   mock.statusResponse = target => target === id ? Response.json({ error: 'Session is not running.', code: 'not-running' }, { status: 409 }) : undefined;
@@ -682,14 +661,12 @@ test('a Step session outside the list allows history, status, watch and reading 
   assert.deepEqual(await ws.call('watch', { key, id, watch: 'step-view' }), watched);
   await settle();
   assert.deepEqual(posts.filter(post => post.action === 'watch').map(post => [post.body.channel, post.body.session]), [['step-view', id]]);
-  // A lease that turns not-running closes the open watch channel and tells the view to fall back to history.
   mock.statusResponse = target => target === id ? Response.json({ error: 'Session is not running.', code: 'not-running' }, { status: 409 }) : undefined;
   assert.deepEqual(await ws.call('status', { key, id }), { ok: true, value: { running: false, awaiting: false } });
   await settle();
   assert.ok(closes().includes('step-view'));
   assert.deepEqual(packets.at(-1), { watch: 'step-view', event: { type: 'lost', text: '步骤会话未运行。', notRunning: true } });
   mock.statusResponse = () => undefined;
-  // The watch refused for a not-running Step is not a stream failure; watching again later is allowed.
   mock.reply = post => post.body.channel === 'not-live'
     ? Response.json({ error: 'Session is not running.', code: 'not-running' }, { status: 409 }) : undefined;
   assert.deepEqual(await ws.call('watch', { key, id, watch: 'not-live' }), watched);
@@ -705,7 +682,6 @@ test('a Step session outside the list allows history, status, watch and reading 
   const transcript = await ws.call('backgroundTranscript', { key, id, taskId: 'agent' });
   assert.ok(transcript.ok, JSON.stringify(transcript));
   assert.match(JSON.stringify(transcript.value), /第一处已核对。/);
-  // Every other session action still needs the session in the list and sends nothing.
   const before = commands.length;
   const actions = ['deleteSession', 'deleteSessionWithHistory', 'renameSession', 'archiveSession', 'publishSession', 'markSessionSeen',
     'sessionWorktrees', 'fork', 'harnessOptions', 'configureHarness', 'sessionCommands', 'send', 'stop', 'resume', 'answer',
@@ -729,12 +705,10 @@ test('a workflow session ensured by this page allows interactive actions; fork, 
     cwd: `/fixture/data/custom-workflows/_drafts/${copy}`, title: '', archived: false,
     workspace: null, general: false, kind: 'workflow' } });
   assert.deepEqual(ensures[0], { query: {}, body: { id: copy, harness: 'pi' } });
-  // Ensuring again continues the same bound session.
   const again = await ws.call('ensureWorkflowSession', { key, id: copy, harness: 'pi' });
   assert.ok(again.ok);
   assert.equal((again.value as Session).id, 'wf-session-1');
   const id = 'wf-session-1';
-  // The list leaves it out, and listing does not drop it from the connection's ensured sessions.
   const listed = await ws.call('list', { key });
   assert.ok(listed.ok);
   assert.ok(!(listed.value as SessionList).sessions.some(row => row.id === id));

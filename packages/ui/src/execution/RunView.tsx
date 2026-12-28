@@ -19,18 +19,15 @@ import { useTicketButler } from './useTicketButler.ts';
 import './run-view.css';
 
 export type RunSnapshot = { run: Run; ledger: readonly LedgerEntry[]; header: LaneHeader; members?: RunMembers };
-/** Its next round never comes: nothing of a step can be set any more. */
 export const runEnded = ({ status }: Pick<Run, 'status'>) => status === 'done' || status === 'fail';
 export type ButlerSessionSlots = {
   beforeComposer?: ReactNode; transcriptEnd?: ReactNode; placeholder?: string;
-  /** What the composer sends is the owner's formal answer, given to this instead of the session. */
   onAnswer?: (text: string) => Promise<void>;
 };
 export type RunTicketButler = {
   transport: Transport;
   connectionKey: string;
   renderSession: (session: Session, slots: ButlerSessionSlots) => ReactNode;
-  /** The ticket's running butler was opened: what its last opened session's composer holds goes to this one's. */
   onOpened?: (ticket: string, session: string) => void;
 };
 export type RenderStep = (session: string, goTo?: GoTo) => ReactNode;
@@ -45,12 +42,10 @@ export type RunViewProps = {
   models?: StepModels;
   phone?: boolean;
   renderStep: RenderStep;
-  /** The owner's unanswered questions of this ticket, asked here whatever state it is in. */
   asks?: readonly ButlerPending[];
   onAnswered?: () => void;
   ticketButler?: RunTicketButler;
   takingOver?: 'taking' | 'waiting';
-  /** The ticket is parked: without a run here, where and why it stopped is said instead. */
   parked?: boolean;
 };
 
@@ -58,10 +53,8 @@ const actionText: Record<RunDecisionView['action'], string> = {
   next: '推进', rework: '返工', accept: '送验', park: '暂停', done: '完成', fail: '失败',
 };
 
-/** The step settings are read again when the run moves to another step. */
 export function useRunSteps({ header, ledger, members }: RunSnapshot, settings: StepSettingsRead): RunSteps {
   const now = useNow(1000, true);
-  // Every read brings members of its own, so their identity tells when they were read.
   const readAt = useMemo(() => Date.now(), [members]);
   const view = useMemo(() => runSteps({ header, ledger, now, readAt, woken: members?.woken, quota: members?.quota, skip: settings.skipped }),
     [header, ledger, now, readAt, members, settings.skipped]);
@@ -125,7 +118,6 @@ function modelName(step: RunStepView, labels: WorkLabels, catalogs?: SettingsHar
   return step.model ? labels.candidateLabel(step.model, catalogs) : '模型未知';
 }
 
-/** Where a session opened, for as long as it is open: a round that starts meanwhile does not move its reader. */
 function OpenedAt({ turn, render }: { turn?: number | null; render: (goTo?: GoTo) => ReactNode }) {
   const [goTo] = useState(() => turn === undefined ? undefined : turn === null ? {} : { turn });
   return render(goTo);
@@ -133,7 +125,6 @@ function OpenedAt({ turn, render }: { turn?: number | null; render: (goTo?: GoTo
 
 function StepSessionPopover({ title, label, session, turn, renderStep, place, className, tap, content, slot }: {
   title: string; label: string; session: string; renderStep: RenderStep;
-  /** Opens at the start of this turn's round; null: at the latest. Without it, where the session was last read. */
   turn?: number | null;
   place: (box: HTMLElement) => void; className: string; tap?: boolean; content: ReactNode; slot?: HTMLElement | null;
 }) {
@@ -199,7 +190,6 @@ function StepCard({ step, sessionStep, labels, catalogs, place, renderStep, sett
 }) {
   const label = labels.stepLabel(step.id);
   const budgetMs = step.budgetMs;
-  // The host stops a step at its limit, so one that is done kept to it.
   const over = step.state !== 'done' && budgetMs !== undefined && step.durationMs !== undefined && step.durationMs > budgetMs;
   const pct = budgetMs && budgetMs > 0 ? Math.min(100, Math.max(0, (step.durationMs ?? 0) / budgetMs * 100)) : 0;
   const duration = step.durationMs === undefined ? undefined : formatDuration(step.durationMs);
@@ -251,7 +241,6 @@ function StepCard({ step, sessionStep, labels, catalogs, place, renderStep, sett
   </div>;
 }
 
-/** Shown in `slot`, which moves into the ticket butler's conversation once that is read. */
 function RunningStepRow({ step, labels, catalogs, renderStep, place, slot }: {
   step: RunStepView; labels: WorkLabels; catalogs?: SettingsHarnessCatalogs;
   renderStep: RenderStep; place: (box: HTMLElement) => void; slot: HTMLElement | null;
@@ -276,7 +265,6 @@ function RunningStepRow({ step, labels, catalogs, renderStep, place, slot }: {
 function TicketButlerSection({ cell, project, wi, ticketButler, beforeComposer, onAnswer, onComposer }: {
   cell: string; project: string; wi: string; ticketButler?: RunTicketButler; beforeComposer: ReactNode;
   onAnswer?: (text: string) => Promise<void>;
-  /** Whether the conversation has a composer; undefined while it opens. */
   onComposer: (shown?: boolean) => void;
 }) {
   const { read, running, ended, target, session, sessionError, reload, restart, restarting } = useTicketButler(cell, project, wi, ticketButler);
@@ -319,7 +307,6 @@ export function useTicketWords(snapshot: RunSnapshot | undefined, title: string 
   return useMemo(() => {
     if (!snapshot) return { stepLabel, title };
     const { ledger, members } = snapshot;
-    // A step session is not in the page's session list: its Harness is the one its round or its letter started it with.
     const begun = [...ledger.flatMap(({ change }) => change.kind === 'step.started' ? [change] : []), ...Object.values(members?.woken ?? {})];
     const harnesses = new Map(begun.flatMap(({ session, model }) => {
       const harness = model ? parseCandidate(model)?.harness : undefined;

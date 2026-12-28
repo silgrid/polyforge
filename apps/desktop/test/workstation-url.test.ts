@@ -76,18 +76,14 @@ test('a host session grants its own origin the clipboard (write and read) and no
   const remote = 'https://office.example.com:8443';
   const local = 'http://127.0.0.1:30143';
   assert.deepEqual(HOST_PAGE_PERMISSIONS, ['clipboard-sanitized-write', 'clipboard-read']);
-  // A request carries the frame's URL, a check its origin (Chromium writes it with a trailing slash).
   for (const [origin, requesting] of [[remote, `${remote}/app/`], [remote, `${remote}/`], [remote, remote], [local, `${local}/app/settings`]]) {
     for (const permission of HOST_PAGE_PERMISSIONS) assert.equal(allowsPermission(origin, permission, requesting), true, `${permission} ${requesting}`);
-    // Embedded by the host itself: still the host's page.
     assert.equal(allowsPermission(origin, 'clipboard-read', requesting, `${origin}/`), true);
   }
-  // Even for the host's own page.
   for (const permission of ['deprecated-sync-clipboard-read', 'notifications', 'media', 'geolocation', 'openExternal', 'fullscreen',
     'pointerLock', 'fileSystem', 'unknown', 'clipboard-write', '']) {
     assert.equal(allowsPermission(remote, permission, `${remote}/app/`), false, permission);
   }
-  // Another origin (scheme, host or port), a frame another origin embeds, an opaque or a missing requester.
   for (const [requesting, embedding] of [
     ['https://office.example.com/app/', undefined], ['http://office.example.com:8443/app/', undefined],
     ['https://evil.example.com:8443/app/', undefined], ['https://office.example.com.evil.example.com:8443/', undefined],
@@ -126,9 +122,7 @@ test('a page blob is a blob: URL its host\'s own page made: same scheme, host an
 test('a preview the Mac app opens in a window of its own: the host name\'s /preview/<port>/ pages only, its preview origin\'s too', { timeout: 10_000 }, () => {
   const origin = 'https://office.example.com:8443';
   for (const address of [`${origin}/preview/5173/`, `${origin}/preview/5173/src/main.ts?t=1#x`, 'http://127.0.0.1:30141/preview/65535/',
-    // The preview origin: the same scheme and name on another port.
     'https://office.example.com:8444/preview/5173/', 'https://office.example.com/preview/5173/', 'http://127.0.0.1:30144/preview/5173/',
-    // A workspace's static page, on the host origin (which redirects) or its preview origin.
     `${origin}/files/acme/report/`, 'https://office.example.com:8444/files/acme/report/index.html']) {
     assert.equal(isPreviewPage(address.startsWith('http://') ? 'http://127.0.0.1:30141' : origin, address), true, address);
   }
@@ -148,7 +142,6 @@ test('a host page\'s subframe goes only to its preview origin\'s frame page, pre
     'http://127.0.0.1:30144/files/acme/report/', 'http://127.0.0.1:30144/files/acme/plan.html?a#b']) {
     assert.equal(isWebTabFrame(origin, address), true, address);
   }
-  // The page's own origin never: a dev page in a frame of it would reach the app's bridges through `parent`.
   for (const address of [`${origin}/preview/5173/`, `${origin}/frame/?to=%2Fpreview%2F5173%2F`, `${origin}/app/`,
     `${origin}/files/acme/report/`, 'http://127.0.0.1:30144/files/', 'http://127.0.0.1:30144/files/acme%2f..%2fapp/', 'http://localhost:30144/files/acme/x',
     'http://127.0.0.1:30144/app/', 'http://127.0.0.1:30144/api/sessions', 'http://127.0.0.1:30144/frame/x', 'http://127.0.0.1:30144/frame',
@@ -177,9 +170,7 @@ test('where a preview window\'s page may go: another preview, the host\'s window
     [`${origin}/preview/5174/`, 'window', 'preview'],
     [`${origin}/app/`, 'navigate', 'host'],
     [`${origin}/app/`, 'window', 'host'],
-    // A page's own script can navigate it with no click (an OAuth redirect, a tracker): that never leaves the app.
     ['https://vitejs.dev/guide/', 'navigate', 'refuse'],
-    // A link with target=_blank (a new window) goes to the system browser.
     ['https://vitejs.dev/guide/', 'window', 'browser'],
     ['javascript:alert(1)', 'window', 'refuse'],
     [`${origin}/api/sessions`, 'window', 'refuse'],

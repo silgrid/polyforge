@@ -1,6 +1,4 @@
 // carries: packages/ui/src/session/TurnRail.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/useThreadScroll.ts, packages/ui/src/session/live/*, packages/ui/src/session/composer-state.ts, packages/ui/src/session/reading-position.ts, packages/ui/src/session/session-panel-props.ts, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-history.ts, packages/ui/src/session/session-view.css, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/browser/host-connection.ts, packages/ui/src/kit/requests/page-client.ts
-// A session of 40 turns of 12 rows, of which the page reads the latest 20 rows first. The host lists every turn, so the rail
-// (「会话轮次」) has them all from the start, and a marker of a turn not loaded reads back to it.
 import { expect as quick } from '@playwright/test';
 import type { APIRequestContext, Page, Route } from '@playwright/test';
 import { emit, open } from './session-quiet.ts';
@@ -24,13 +22,11 @@ export const labels = Array.from({ length: count }, (_, index) => {
 
 const call = (n: number, k: number) => ({ type: 'tool', toolKey: `00000000-0000-4000-8000-${String(n * 100 + k).padStart(12, '0')}`,
   toolName: 'Read', args: { file_path: `part-${n}-${k}.md` }, ended: true, isError: false, output: 'ok' });
-/** Its message, ten calls and an answer taller than the screen (`short`: of one line), `thinking` before it. */
 const turn = (n: number, short: boolean, thinking: boolean): Row[] => [{ role: 'user', content: asked(n) }, ...Array.from({ length: perTurn - 2 }, (_, k) => call(n, k)),
   { role: 'assistant', content: [...thinking ? [{ type: 'thinking', thinking: '想一想' }] : [],
     ...words(short ? `第 ${n} 答` : Array.from({ length: 40 }, (_, k) => `第 ${n} 答第 ${k + 1} 段`).join('\n\n'))] }]
   .map((row, index) => [`row-${(n - 1) * perTurn + index}`, row]);
 
-/** `rows` is the host's history now, `mode` how it answers an earlier page, `requests` the earlier pages asked for. */
 export async function host(page: Page, { shortEnd = 0, thinking = false } = {}) {
   const state = { rows: Array.from({ length: count }, (_, n) => turn(n + 1, n >= count - shortEnd, thinking)).flat(),
     mode: 'answer' as 'answer' | 'hold' | 'fail', requests: [] as string[], held: [] as Route[], reads: 0 };
@@ -65,7 +61,6 @@ export const markers = (page: Page) => rail(page).getByRole('button');
 export const marker = (page: Page, n: number) => markers(page).nth(n - 1);
 export const message = (page: Page, n: number) => thread(page).locator(`[data-message-key="entry-${rowOf(n)}"]`);
 
-/** On a host of its own (`running`: with a turn at work), its latest turn's answer shown. */
 export async function openList(page: Page, request: APIRequestContext, { running = false, shortEnd = 0, thinking = false } = {}) {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
   const history = await host(page, { shortEnd, thinking });
@@ -75,7 +70,6 @@ export async function openList(page: Page, request: APIRequestContext, { running
   return history;
 }
 
-/** `all` in order, turn `n`'s marker the only big one. */
 export async function expectRail(page: Page, n: number, all: readonly string[] = labels) {
   await expect.poll(() => markers(page).evaluateAll(items => items.map(item => item.getAttribute('aria-label')))).toEqual(all);
   await expectBig(page, n);
@@ -85,19 +79,15 @@ async function expectBig(page: Page, n: number) {
   await expect.poll(() => markers(page).evaluateAll(items => items.flatMap((item, index) => item.hasAttribute('aria-current') ? [index + 1] : [])),
     { message: `turn ${n} is the big one` }).toEqual([n]);
 }
-/** Turn `n`'s marker is the only big one, and in view. */
 export async function expectCurrent(page: Page, n: number) {
   await expectBig(page, n);
   const [box, frame] = [(await marker(page, n).boundingBox())!, (await rail(page).boundingBox())!];
   expect(box.y).toBeGreaterThanOrEqual(frame.y - 0.5);
   expect(box.y + box.height).toBeLessThanOrEqual(frame.y + frame.height + 0.5);
 }
-/** How far turn `n`'s message starts under the thread's top. */
 export const under = (page: Page, n: number) => message(page, n).evaluate(el =>
   Math.round(el.getBoundingClientRect().top - el.closest('.session-thread')!.getBoundingClientRect().top) + 0);
-/** The 2 px frame around the message stays whole. */
 export const atTop = (page: Page, n: number) => expect.poll(async () => Math.abs(await under(page, n) - 4), { message: `turn ${n} at the top` }).toBeLessThanOrEqual(1);
-/** As a click on turn `n`'s marker leaves the thread: at the top, focused, marked, its marker the big one. */
 export async function expectJumped(page: Page, n: number) {
   await expect(message(page, n)).toBeFocused();
   await atTop(page, n);
@@ -111,7 +101,6 @@ export const settle = (page: Page) => page.evaluate(() => new Promise<void>(done
   next();
 }));
 
-/** The marker says its turn is read, one request goes, and the thread ends at the turn. */
 export async function jumpToUnloaded(page: Page, { state, release }: Awaited<ReturnType<typeof openList>>) {
   state.mode = 'hold';
   await marker(page, 3).click();
@@ -125,7 +114,6 @@ export async function jumpToUnloaded(page: Page, { state, release }: Awaited<Ret
   expect(state.requests.filter(search => search.includes('from='))).toHaveLength(1);
 }
 
-/** Shows another session, then this one again. */
 export async function leaveAndReturn(page: Page) {
   if (page.viewportSize()!.width < 700) await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Claude 历史/ }).click();
@@ -136,7 +124,6 @@ export async function leaveAndReturn(page: Page) {
 }
 const drawn = (page: Page) => thread(page).locator('[data-message-key]').count();
 
-/** After the whole session was read back to turn 3: the end is drawn anew alone, a turn read further up from that turn on. */
 export async function returnDrawsWhatIsRead(page: Page, history: Awaited<ReturnType<typeof openList>>) {
   await jumpToUnloaded(page, history);
   expect(await drawn(page)).toBeGreaterThan(70);
@@ -147,7 +134,6 @@ export async function returnDrawsWhatIsRead(page: Page, history: Awaited<ReturnT
   expect(await gap()).toBeLessThan(2);
   expect(await drawn(page)).toBeLessThan(25);
   await expectRail(page, count);
-  // The turns not drawn are read again when asked for.
   await marker(page, 3).click();
   await expectJumped(page, 3);
   await marker(page, 20).click();
@@ -158,7 +144,6 @@ export async function returnDrawsWhatIsRead(page: Page, history: Awaited<ReturnT
   await expectRail(page, 20);
 }
 
-/** Turn 20 ends on calls after its answer: a reader among them is given their place back, not the turn after them. */
 export async function returnKeepsATurnsEnd(page: Page, history: Awaited<ReturnType<typeof openList>>) {
   const { rows } = history.state;
   rows.splice(rows.findIndex(([entry]) => entry === rowOf(21)), 0, ...Array.from({ length: 25 }, (_, k): Row => [`end-${k}`, call(20, 50 + k)]));
@@ -167,7 +152,6 @@ export async function returnKeepsATurnsEnd(page: Page, history: Awaited<ReturnTy
   await expectJumped(page, 21);
   await thread(page).evaluate(el => { el.scrollTop -= 200; });
   await settle(page);
-  // What stands at the thread's top, and where.
   const place = () => thread(page).evaluate(el => {
     const { top } = el.getBoundingClientRect();
     const card = [...el.querySelectorAll<HTMLElement>('details[data-tool-key]')].find(item => item.getBoundingClientRect().bottom > top)!;
@@ -183,7 +167,6 @@ export async function returnKeepsATurnsEnd(page: Page, history: Awaited<ReturnTy
   await expect(message(page, 3)).toHaveCount(0);
 }
 
-/** Turn 25 is read again while newer rows came: the latest rows and the page before them, drawn at once, leave it in place. */
 export async function returnKeepsThePlaceAsRowsCome(page: Page, history: Awaited<ReturnType<typeof openList>>) {
   await marker(page, 3).click();
   await expectJumped(page, 3);
@@ -208,7 +191,6 @@ export async function returnKeepsThePlaceAsRowsCome(page: Page, history: Awaited
   expect(Math.abs(await under(page, 25) - before)).toBeLessThanOrEqual(1);
 }
 
-/** Among an opened process's calls: the thinking that ends it is a row of no entry, and no place to come back to. */
 export async function returnKeepsAnOpenedProcess(page: Page) {
   await marker(page, 3).click();
   await expectJumped(page, 3);

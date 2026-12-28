@@ -15,7 +15,6 @@ test('a path becomes one relative to the session directory', () => {
   assert.deepEqual(sessionRelativePath(cwd, '.'), { path: '' });
   assert.deepEqual(sessionRelativePath(cwd, 'src/'), { path: 'src' });
   assert.deepEqual(sessionRelativePath('/', '/etc/hosts'), { path: 'etc/hosts' });
-  // Names with spaces, # and non-ASCII letters stay as they are.
   assert.deepEqual(sessionRelativePath(cwd, 'docs/design brief #1.md'), { path: 'docs/design brief #1.md' });
   assert.deepEqual(sessionRelativePath(cwd, '迁移/说明.md'), { path: '迁移/说明.md' });
 });
@@ -23,7 +22,6 @@ test('a path becomes one relative to the session directory', () => {
 test('a path outside the session directory or one the host would refuse is not opened', () => {
   const cwd = '/work/repo';
   assert.deepEqual(sessionRelativePath(cwd, '/work/other/a.ts'), { reason: 'outside' });
-  // A sibling sharing the directory's name as a prefix is outside too.
   assert.deepEqual(sessionRelativePath(cwd, '/work/repo-old/a.ts'), { reason: 'outside' });
   assert.deepEqual(sessionRelativePath(cwd, '../a.ts'), { reason: 'outside' });
   assert.deepEqual(sessionRelativePath(cwd, 'src/../../a.ts'), { reason: 'outside' });
@@ -36,7 +34,6 @@ test('a path outside the session directory or one the host would refuse is not o
   assert.deepEqual(sessionRelativePath(cwd, Array.from({ length: 65 }, () => 'd').join('/')), { reason: 'invalid' });
 });
 
-/** Anything but `files` and `directories` answers `missing` (404). */
 function host(files: string[], directories: string[] = [], status?: number): { probe: PathProbe; asked: string[] } {
   const asked: string[] = [];
   return {
@@ -70,7 +67,6 @@ test('a failure leaves the panel alone and carries the words the caller may show
     { ok: false, reason: 'outside', message: '/etc/passwd 不在会话目录内。' });
   assert.deepEqual(await resolveOpenInFiles(request('a\\b'), session, none.probe),
     { ok: false, reason: 'invalid', message: '无法识别的文件路径：a\\b' });
-  // Neither an outside nor an invalid path reaches the host.
   assert.deepEqual(none.asked, ['s1:src/gone.ts']);
   assert.deepEqual(await resolveOpenInFiles(request('a.ts'), undefined, none.probe),
     { ok: false, reason: 'no-session', message: '该会话没有在窗格中打开，无法在文件栏中显示 a.ts。' });
@@ -97,7 +93,6 @@ test('a path in another registered workspace is read through that workspace\'s p
   assert.deepEqual(await resolveOpenInFiles({ sessionId: 's1', path: '/work/repo/a.ts', workspace }, session, files.probe),
     { ok: false, reason: 'outside', message: '/work/repo/a.ts 不在工作空间 gmi-ws 内。' });
   assert.deepEqual(files.asked, ['workspace-gmi:.repo/x/Cargo.toml', 'workspace-gmi:gone.toml']);
-  // The click's session must still be shown: the files panel switches for it.
   assert.deepEqual(await resolveOpenInFiles({ sessionId: 's1', path: 'a.ts', workspace }, undefined, files.probe),
     { ok: false, reason: 'no-session', message: '该会话没有在窗格中打开，无法在文件栏中显示 a.ts。' });
 });

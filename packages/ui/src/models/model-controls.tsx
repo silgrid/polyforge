@@ -12,10 +12,6 @@ const modelKey = ({ id, provider }: ModelRef) => JSON.stringify([provider, id]);
 
 type Row = { key: string; label: string; description?: string; disabled?: boolean; choose: () => void };
 
-/**
- * For a session that has no message yet. Choosing another Harness starts the conversation over in a new session of that
- * Harness; `blocked` says why one cannot run.
- */
 export type HarnessChoice = {
   current: Harness;
   options: readonly { id: Harness; label: string; blocked?: string }[];
@@ -24,10 +20,6 @@ export type HarnessChoice = {
   onManage?: () => void;
 };
 
-/**
- * A session's options (useSessionOptions), or a step's next-dispatch candidate in the run detail's step settings: one
- * control for both.
- */
 export type ModelPickerSource = {
   value?: Pick<HarnessOptions, 'requested' | 'runtime' | 'catalog'> & Partial<Pick<HarnessOptions, 'locked'>>;
   saving: boolean; catalogLoading: boolean; noModels?: boolean;
@@ -39,9 +31,7 @@ export function ModelControls({ options, disabled, harness, harnessId, harnessCh
   allowDefaultEffort = false, offerEffort }: {
   options: ModelPickerSource; disabled: boolean; harness: string; harnessId: Harness | 'unknown'; harnessChoice?: HarnessChoice;
   onManageConnections?: () => void;
-  /** A chain row offers clearing the level: the first choice reads 「默认」 and clears it. */
   allowDefaultEffort?: boolean;
-  /** Overrides whether the Effort picker shows; a chain row hides it for a model that reports no levels. */
   offerEffort?: boolean;
 }) {
   const { value, saving, catalogLoading, loadCatalog, change } = options;
@@ -71,7 +61,6 @@ export function ModelControls({ options, disabled, harness, harnessId, harnessCh
   const offered = offerEffort ?? (harnessId === 'unknown' || harnessFacts[harnessId].effortFlag !== null);
   const effortText = effort ? effortName(effort) : allowDefaultEffort ? '默认' : '—';
 
-  // An empty catalog is read again (once the shared read expires), so models added via 管理连接 appear.
   const readCatalog = () => { if (!catalog?.models.length) void loadCatalog(); };
   const reading = catalogLoading ? '正在读取模型…' : catalog === null ? '无法读取模型目录，请关闭后重试。' : undefined;
   return <div className="session-picker-group">
@@ -101,7 +90,6 @@ function Picker({ kind, name, caption, title, heading, rows, selected, disabled,
   useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
   useEffect(() => { if (open) onOpen?.(); }, [open]);
   useLayoutEffect(() => {
-    // A session bounds the menu to its pane.
     if (open) return placePopover(popup.current!, root.current!, { within: root.current!.closest('.session-view'), gap: 7, maxWidth: 320, maxHeight: 310 });
   }, [open]);
   return <div className="session-option-anchor" ref={root}>

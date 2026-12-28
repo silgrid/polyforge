@@ -15,7 +15,6 @@ async function showGroup(page: Page, profile: string) {
 async function pickProject(page: Page, name: string, profile?: string) {
   await (await projectEntry(page, name, profile)).click();
 }
-/** On an AIHub's 项目 tab or the project's 概况. */
 const place = (page: Page, name: string) => detail(page).getByRole('combobox', { name: `${name} 的工作空间`, exact: true });
 const memberList = (page: Page) => detail(page).getByRole('list', { name: '成员列表', exact: true });
 const member = (page: Page, name: string) => memberList(page).getByRole('listitem', { name, exact: true });
@@ -30,11 +29,9 @@ const openRepo = async (page: Page, name: string) => {
 const repoUrl = (page: Page, name: string) => repo(page, name).getByRole('textbox', { name: `${name} 的地址`, exact: true });
 const repoNote = (page: Page, name: string) => repo(page, name).getByRole('textbox', { name: `${name} 的说明`, exact: true });
 const refresh = (page: Page) => settings(page).getByRole('button', { name: '刷新', exact: true }).click();
-/** The check one in-place field shows once its value is saved (another field's may still be fading beside it). */
 const savedAt = (field: Locator) => field.locator('xpath=..').getByRole('status', { name: '已保存' });
 type Trace = { method: string; pathname: string; action?: string }[];
 
-/** GET /api/settings names the same profiles as the projects read: the fixture's own by default. */
 const settingsCells = (cells: { profile: string; server?: string }[] = [{ profile: 'default', server: 'https://hub.example.test' }],
   harnessCatalogs?: Record<string, unknown>) => ({
   cells: cells.map(({ profile, server }) => ({ id: profile, name: profile, state: 'serving', server: server ?? `https://${profile}.example.test/`,
@@ -58,7 +55,6 @@ async function reset(page: Page, projects?: { cells?: ProjectsHub[] } & Record<s
 async function openProjects(page: Page, projects?: { cells?: ProjectsHub[] } & Record<string, unknown>, extra?: Record<string, unknown>) {
   await reset(page, projects, extra);
   await signIn(page);
-  // A narrow page keeps 设置 in the session drawer.
   const drawer = page.getByRole('button', { name: '会话导航', exact: true });
   if (await drawer.isVisible()) await drawer.click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
@@ -85,7 +81,6 @@ test.use({ viewport: { width: 1280, height: 900 } });
 
 test('lists each AIHub\'s projects under its AIHub in the menu and shows a project\'s members with their type and role', async ({ page }) => {
   await openProjects(page);
-  // No workspace uses them, so the menu folds them.
   await expect(place(page, 'polyforge')).toHaveValue('');
   await expect(place(page, 'workbench')).toHaveValue('');
   await expect(projectRow(page, 'polyforge')).toHaveCount(0);
@@ -162,7 +157,6 @@ test('adds a member with the user picker: people only, a shared name shows its i
   await search.fill('李');
   const results = form.getByRole('group', { name: '搜索结果' });
   await expect(results.getByRole('radio')).toHaveCount(2);
-  // Two people share 李四, so each shows its id. The first is a member already.
   await expect(results.locator('label').nth(0)).toContainText('李四 usr_li（已是成员）');
   await expect(results.locator('label').nth(1)).toContainText('李四 usr_li2');
   await expect(results.getByRole('radio').nth(0)).toBeDisabled();
@@ -209,7 +203,6 @@ test('the last maintainer can be neither removed nor demoted, and AIHub\'s own r
   await expect(me.getByRole('button', { name: /^移除/ })).toHaveCount(0);
   await expect(me.getByRole('button', { name: '说明：项目至少要留一名维护者。', exact: true })).toBeVisible();
 
-  // With a second maintainer both may change; AIHub meanwhile demotes the other behind the page's back.
   await roleSelect(page, '李四').selectOption({ label: '维护者' });
   await expect(roleSelect(page, '张三')).toBeEnabled();
   await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge',
@@ -235,7 +228,6 @@ test('lists a project\'s repos; a maintainer adds one in place, re-points it and
   const name = form.getByLabel('名称', { exact: true });
   const url = form.getByLabel('地址', { exact: true });
   await expect(name).toBeFocused();
-  // The page checks a name and an address as the host does, before anything is sent.
   await name.fill('a/b');
   await url.fill('https://token@git.example.test/team/pi-web.git');
   await url.press('Enter');
@@ -306,7 +298,6 @@ for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: width > 400 ? 900 : 844 });
     await openProject(page);
     await openRepo(page, 'polyforge');
-    // A description written elsewhere is one more value to edit, not a reason to make the list read-only.
     await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge',
       repos: [{ name: 'polyforge', url: 'https://github.com/silgrid/polyforge.git', description: '主干代码' }] } });
     await refresh(page);
@@ -369,7 +360,6 @@ test('a plain member reads the repos and their descriptions only; a name or addr
   await expect(repoList(page).getByRole('button')).toHaveCount(0);
   await expect(reposSection(page).getByRole('button', { name: '添加仓库' })).toHaveCount(0);
 
-  // The maintainer's project gets an address with a blank at its end behind the page's back.
   await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge',
     repos: [{ name: 'polyforge', url: 'https://github.com/silgrid/polyforge.git ', description: '主干代码' }] } });
   await pickProject(page, 'polyforge');
@@ -438,7 +428,6 @@ test('fits at 390 wide with the repos and the add-repo group open', async ({ pag
   await page.screenshot({ path: info.outputPath('repos-390-add.png') });
 });
 
-// Lanes are the host's, on the 工作流 page: a project only overrides steps.
 test('a project has a 工作流 tab for overrides only: lanes are kept on the 工作流 page', async ({ page }) => {
   await openProject(page);
   await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
@@ -448,7 +437,6 @@ test('a project has a 工作流 tab for overrides only: lanes are kept on the �
   expect(trace.filter(call => call.pathname.startsWith('/api/workflow'))).toEqual([]);
 });
 
-// 「更换密钥 ›」 goes straight to that AIHub's key field on 连接.
 test('a refused key offers 「更换密钥 ›」, which opens that AIHub\'s 详情 with the caret in its key', async ({ page }) => {
   const hub = (id: string) => ({ id, name: id, state: 'serving', server: `https://${id}.example.test/`, limit: 0, effectiveLimit: 8,
     workspaces: [] });
@@ -483,7 +471,6 @@ const settingsPuts = (page: Page, project = 'polyforge') => {
 };
 const seedProject = (page: Page, settings: Record<string, unknown>, settingsRev = 2, maxRunning = 4, project = 'polyforge') =>
   page.request.post('/__fixture/projects', { data: { profile: 'default', project, settings, settings_rev: settingsRev, max_running: maxRunning } });
-/** Inside the settings content and at a usable width at this viewport. */
 async function expectDefaultWorkflowControlFits(page: Page) {
   const control = detail(page).getByRole('combobox', { name: '默认工作流', exact: true });
   await expect(control).toBeVisible();
@@ -501,7 +488,6 @@ test('overview maximum concurrency saves through the project write route', async
   await openProjects(page, undefined, { workspaces: boundWork });
   expect((await seedProject(page, {}, 2)).ok()).toBe(true);
   await pickProject(page, 'polyforge');
-  // 概况: max_running is a PATCH through the project write route.
   const patches: unknown[] = [];
   page.on('request', request => {
     if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/settings/projects') patches.push(request.postDataJSON());
@@ -524,7 +510,6 @@ test('the ticket butler chain saves under its own key and follows the host defau
   const ticket = section(page, '票管家');
   await expect(detail(page).getByRole('button', { name: '单独设置', exact: true })).toHaveCount(1);
   await expect(ticket.locator('[data-follow]')).toHaveText('跟随主机 · Gateway Model · gateway-fixture');
-  // 单独设置 writes a copy of the layer above; removing the last model goes back to following and deletes the key.
   await ticket.getByRole('button', { name: '单独设置', exact: true }).click();
   await expect.poll(() => puts.length).toBe(1);
   expect(puts[0]).toEqual({ settings: { butler: { auto_run: true,
@@ -632,7 +617,6 @@ test('an AIHub\'s 项目 puts each project in a workspace: another one, none, tw
   await expect(place(page, 'polyforge')).toHaveValue('/fixture/work');
   await expect(place(page, 'workbench')).toHaveCount(0);
   await group(page).getByRole('button', { name: '其余 1 个', exact: true }).click();
-  // The second change waits for the first: neither drops the other's.
   await place(page, 'workbench').selectOption({ label: 'lab' });
   await place(page, 'polyforge').selectOption({ label: 'lab' });
   await expect.poll(() => sent).toEqual([
@@ -722,7 +706,6 @@ test('project workflows, butler rules and memory edit structured settings; 409 r
   await expect(build.getByRole('switch', { name: '跳过', exact: true })).toBeChecked();
   await expect(build.getByRole('switch', { name: '人工合并', exact: true })).toHaveCount(0);
   await expect(build.getByLabel('mode', { exact: true })).toHaveValue('fast');
-  // Structured rules, never a raw JSON field; the write carries expected_rev.
   await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
   await expect(detail(page).getByRole('switch', { name: /就绪就开跑/ })).toBeChecked();
   await section(page, '定时建票').getByRole('button', { name: /^修 bug/ }).click();
@@ -747,7 +730,6 @@ test('project workflows, butler rules and memory edit structured settings; 409 r
   await expect.poll(() => puts.length).toBe(2);
   expect((puts[1]!.settings as Record<string, any>).memory_policy).toEqual({ record: ['doc.decision', 'bug'], skip: ['noise'] });
   expect(puts[1]!.expected_rev).toBe('3');
-  // Another writer moved the revision: the next save is refused with 409, rereads and raises the conflict prompt.
   await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge', settings: {}, settings_rev: 5 } });
   await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
   const step = detail(page).getByRole('region', { name: '步骤 work', exact: true });
@@ -758,11 +740,9 @@ test('project workflows, butler rules and memory edit structured settings; 409 r
   await expect.poll(() => puts.length).toBe(3);
   expect(puts[2]!.expected_rev).toBe('4');
   await expect(detail(page).getByRole('alert').filter({ hasText: '项目设置已被他人修改，已重新读取，请重试。' })).toBeVisible();
-  // The reread shows the server's settings: nothing of the refused write was merged.
   const reread = detail(page).getByRole('region', { name: '步骤 work', exact: true });
   await expect(reread.locator('.pf-settings-candidates').getByRole('listitem')).toHaveCount(0);
   await expect(reread.locator('[data-follow]')).toHaveText('跟随主机');
-  // The conflict left editing enabled: another add succeeds against the reread revision.
   await reread.getByRole('button', { name: '单独设置', exact: true }).click();
   await reread.getByRole('button', { name: '添加模型', exact: true }).click();
   const afterConflict = reread.getByRole('group', { name: '添加模型', exact: true });
@@ -1724,7 +1704,6 @@ test('the unknown keys and their button fit at 390 wide', async ({ page }) => {
 
 test('刷新 reads the workspaces and the project\'s settings again', async ({ page }) => {
   await openProjects(page, undefined, { workspaces: spaces });
-  // Another client takes the project out of its workspace: a change here is refused until the page reads that.
   expect(await page.evaluate(() => fetch('/api/workspaces/binding', { method: 'PUT', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ path: '/fixture/work', profile: 'default', projects: [], expectHash: 'sha-1' }) }).then(answer => answer.status))).toBe(200);
   await place(page, 'polyforge').selectOption({ label: 'lab' });
@@ -1788,7 +1767,6 @@ test('unsaved text of 记忆 and 手册 stays while put away; ×, Esc and anothe
   await settingsTab(page, '记忆').click();
   const record = detail(page).getByRole('textbox', { name: '记下来', exact: true });
   const ask = page.getByRole('dialog', { name: '修改还没保存', exact: true });
-  // Typed back to what is saved, nothing would be lost.
   await record.fill('x');
   await record.fill('');
   await pickProject(page, 'workbench');
@@ -1809,7 +1787,6 @@ test('unsaved text of 记忆 and 手册 stays while put away; ×, Esc and anothe
   await ask.getByRole('button', { name: '回去保存', exact: true }).click();
   await butler.getByRole('button', { name: '修改', exact: true }).click();
   await expect(book).toHaveValue('新写的一大段');
-  // Esc again and again: a browser closes a dialog at last without asking the page.
   for (let round = 0; round < 3; round++) {
     await book.press('Escape');
     await expect(ask).toBeVisible();
@@ -1826,7 +1803,6 @@ test('unsaved text of 记忆 and 手册 stays while put away; ×, Esc and anothe
   await expect(record).toHaveValue('experience.a\nfact.b');
   await detail(page).getByRole('button', { name: '保存', exact: true }).click();
   await expect(detail(page).getByRole('status').filter({ hasText: '已保存' })).toBeVisible();
-  // Saved, only the handbook is asked about; let go, it is gone.
   await pickProject(page, 'workbench');
   await expect(ask).toContainText(/(?<!、)项目手册里没保存的字会丢。/);
   await ask.getByRole('button', { name: '离开', exact: true }).click();

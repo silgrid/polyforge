@@ -7,17 +7,14 @@ import {
 } from '@polyforge/ui/kit/browser';
 import type { Frame, Size, View } from '@polyforge/ui/kit/browser';
 
-/** The stage's frame under the toolbar. */
 const frame: Frame = { left: 16, top: 56, width: 1200, height: 700 };
 const photo: Size = { width: 2400, height: 1600 };
 const icon: Size = { width: 120, height: 80 };
 const near = (actual: number, expected: number, label = '') => assert.ok(Math.abs(actual - expected) < 1e-6, `${label} ${actual} ≠ ${expected}`);
-/** The image point (in its own pixels) under the stage point `at`. */
 const under = (view: View, at: { x: number; y: number }) => ({ x: (at.x - view.x) / view.scale, y: (at.y - view.y) / view.scale });
 
 test('the open image fits the frame whole, keeps its proportions, sits centred, and a small one is not blown up', () => {
   const fit = fitView(photo, frame);
-  // The height decides.
   near(fit.scale, 700 / 1600, 'scale');
   near(fit.y, frame.top, 'top');
   near(fit.x, frame.left + (frame.width - photo.width * fit.scale) / 2, 'left');
@@ -26,7 +23,6 @@ test('the open image fits the frame whole, keeps its proportions, sits centred, 
   assert.equal(small.scale, 1);
   near(small.x, frame.left + (1200 - 120) / 2);
   near(small.y, frame.top + (700 - 80) / 2);
-  // A frame of nothing (a hidden stage) leaves the image at its own size rather than dividing by zero.
   assert.equal(fitView(photo, { left: 0, top: 0, width: 0, height: 0 }).scale, 1);
   assert.equal(fitView({ width: 0, height: 0 }, frame).scale, 1);
 });
@@ -34,12 +30,10 @@ test('the open image fits the frame whole, keeps its proportions, sits centred, 
 test('a vector picture (a diagram, an SVG file) fits the frame whole however small it is: it stays sharp when larger', () => {
   const diagram = { ...icon, vector: true };
   const fit = fitView(diagram, frame);
-  // Blown up until the height meets the frame's.
   near(fit.scale, 700 / 80, 'scale');
   near(fit.y, frame.top, 'top');
   near(fit.x, frame.left + (frame.width - 120 * fit.scale) / 2, 'left');
   assert.equal(isZoomed(fit, diagram, frame), false);
-  // The zoom goes from the fit to eight times it, a double click to twice it.
   near(fitView({ ...photo, vector: true }, frame).scale, 700 / 1600);
   near(zoomLimits(diagram, frame).max, fit.scale * 8);
   near(toggleView(fit, { x: 600, y: 400 }, diagram, frame).scale, fit.scale * 2);
@@ -58,7 +52,6 @@ test('zooming keeps the image point under the pointer in place, within the fit a
   const after = under(zoomed, at);
   near(after.x, before.x, 'x');
   near(after.y, before.y, 'y');
-  // Never past the limit, never smaller than the fit.
   near(zoomView(fit, 100, at, photo, frame).scale, max);
   assert.deepEqual(zoomView(zoomed, 0.01, at, photo, frame), fit);
 });
@@ -71,7 +64,6 @@ test('panning stops where the image would leave the frame: a larger image always
   const back = clampView({ ...view, x: -9_000, y: -9_000 }, photo, frame);
   assert.equal(back.x + photo.width, frame.left + frame.width);
   assert.equal(back.y + photo.height, frame.top + frame.height);
-  // At the fit the width is smaller than the frame's: that axis stays centred whatever the drag.
   const fit = fitView(photo, frame);
   assert.deepEqual(clampView({ ...fit, x: 900, y: -300 }, photo, frame), fit);
   const moved = clampView({ ...view, x: view.x + 10, y: view.y - 10 }, photo, frame);
@@ -84,16 +76,13 @@ test('a double click zooms in at the pointer, the next one goes back to the fit'
   assert.equal(isZoomed(fit, photo, frame), false);
   const at = { x: 300, y: 200 };
   const zoomed = toggleView(fit, at, photo, frame);
-  // Twice the fit is smaller than its own pixels here: those; the point clicked stays under the pointer.
   assert.equal(zoomed.scale, 1);
   assert.equal(isZoomed(zoomed, photo, frame), true);
   const point = under(zoomed, at);
   const before = under(fit, at);
   assert.ok(Math.abs(point.x - before.x) < 1 && Math.abs(point.y - before.y) < 1, JSON.stringify({ point, before }));
   assert.deepEqual(toggleView(zoomed, at, photo, frame), fit);
-  // An image that fits at its own size doubles.
   assert.equal(toggleView(fitView(icon, frame), at, icon, frame).scale, 2);
-  // Zoomed by the wheel or a pinch counts as zoomed too: the next double click fits.
   const wheeled = zoomView(fit, fit.scale * 1.2, at, photo, frame);
   assert.deepEqual(toggleView(wheeled, at, photo, frame), fit);
 });
@@ -108,7 +97,6 @@ test('the wheel zooms in for a turn away, out for a turn back; a trackpad pinch 
   const pinched = wheelView(fit, { deltaY: -10, deltaMode: 0, ctrlKey: true }, at, photo, frame);
   const wheeled = wheelView(fit, { deltaY: -10, deltaMode: 0, ctrlKey: false }, at, photo, frame);
   assert.ok(pinched.scale > wheeled.scale);
-  // Lines count as 16 pixels each; one event never more than doubles.
   near(wheelView(fit, { deltaY: -3, deltaMode: 1, ctrlKey: false }, at, photo, frame).scale,
     wheelView(fit, { deltaY: -48, deltaMode: 0, ctrlKey: false }, at, photo, frame).scale);
   near(wheelView(fit, { deltaY: -100_000, deltaMode: 0, ctrlKey: false }, at, photo, frame).scale, fit.scale * 2);
@@ -122,10 +110,8 @@ test('two fingers zoom by their spread around their midpoint and pan as it moves
   const mid = { x: 600, y: 400 };
   near(under(spread, mid).x, under(fit, mid).x);
   near(under(spread, mid).y, under(fit, mid).y);
-  // The same spread with the midpoint moved 30 px left: the image follows.
   const moved = pinchView(fit, start, [{ x: 370, y: 400 }, { x: 770, y: 400 }], photo, frame);
   near(moved.x, spread.x - 30);
-  // Fingers on one spot: nothing to divide by.
   assert.deepEqual(pinchView(fit, [mid, mid], [mid, mid], photo, frame), fit);
 });
 
@@ -163,7 +149,6 @@ test('a reply\'s Markdown image shows when it is a data image or a picture in th
   assert.deepEqual(markdownImage(png), { kind: 'data', src: png, mime: 'image/png' });
   assert.deepEqual(markdownImage('out/chart.png'), { kind: 'file', path: 'out/chart.png', mime: 'image/png' });
   assert.deepEqual(markdownImage('./shots/a%20b.JPG'), { kind: 'file', path: 'shots/a b.JPG', mime: 'image/jpeg' });
-  // micromark percent-encodes a name outside ASCII.
   assert.deepEqual(markdownImage(encodeURI('结果/图表.webp')), { kind: 'file', path: '结果/图表.webp', mime: 'image/webp' });
   for (const url of [
     'https://example.test/a.png', 'http://127.0.0.1/a.png', '//cdn.test/a.png', 'file:///etc/a.png', 'javascript:alert(1)',

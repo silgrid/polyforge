@@ -1,10 +1,7 @@
-// A view is the image's scale (1 = its own pixels) and its top-left corner in the stage; the frame is the part of the
-// stage the image fits into (under the toolbar).
 import type { ImageAttachment } from '@polyforge/contract';
 
 export type ImageMime = ImageAttachment['mimeType'];
 export type Size = { width: number; height: number };
-/** `vector`: a picture drawn at any size (an SVG), so its fit may be larger than its own size. */
 export type ImageSize = Size & { vector?: boolean };
 export type Point = { x: number; y: number };
 export type Frame = { left: number; top: number; width: number; height: number };
@@ -15,23 +12,17 @@ const extensions: Record<ImageMime, readonly string[]> = {
 };
 const isMime = (value: unknown): value is ImageMime => typeof value === 'string' && Object.hasOwn(extensions, value);
 
-/** Never above the image's own size, but a vector picture fills the frame. */
 function fitScale(image: ImageSize, frame: Size): number {
   if (!(image.width > 0 && image.height > 0 && frame.width > 0 && frame.height > 0)) return 1;
   const fit = Math.min(frame.width / image.width, frame.height / image.height);
   return image.vector ? fit : Math.min(1, fit);
 }
 
-/** Up to 4× the image's own pixels, or 8× the fit for a small image. */
 export function zoomLimits(image: ImageSize, frame: Size) {
   const min = fitScale(image, frame);
   return { min, max: Math.max(4, min * 8) };
 }
 
-/**
- * Smaller than the frame along an axis, the image sits centred; larger, it covers the frame, so a drag cannot move it
- * out of sight.
- */
 export function clampView(view: View, image: Size, frame: Frame): View {
   const axis = (start: number, length: number, frameStart: number, frameLength: number) => length <= frameLength
     ? frameStart + (frameLength - length) / 2
@@ -47,7 +38,6 @@ export function fitView(image: ImageSize, frame: Frame): View {
   return clampView({ scale: fitScale(image, frame), x: 0, y: 0 }, image, frame);
 }
 
-/** The image point under `at` stays in place. */
 export function zoomView(view: View, scale: number, at: Point, image: ImageSize, frame: Frame): View {
   const { min, max } = zoomLimits(image, frame);
   const next = Math.min(max, Math.max(min, scale));
@@ -56,25 +46,17 @@ export function zoomView(view: View, scale: number, at: Point, image: ImageSize,
   return clampView({ scale: next, x: at.x - (at.x - view.x) * ratio, y: at.y - (at.y - view.y) * ratio }, image, frame);
 }
 
-/** A drag pans it then, and a double click goes back. */
 export function isZoomed(view: View, image: ImageSize, frame: Frame): boolean {
   return view.scale > zoomLimits(image, frame).min * 1.001;
 }
 
-/**
- * From the fit to twice the fit, or to the image's own pixels when those are larger, around `at`; from any zoom back to
- * the fit.
- */
 export function toggleView(view: View, at: Point, image: ImageSize, frame: Frame): View {
   if (isZoomed(view, image, frame)) return fitView(image, frame);
   const { min } = zoomLimits(image, frame);
   return zoomView(view, Math.max(1, min * 2), at, image, frame);
 }
 
-/**
- * A trackpad pinch reaches the page as a wheel with ctrlKey and small deltas, so it zooms faster per pixel. deltaMode 1
- * counts lines (16 px), 2 pages (the frame's height); one event at most halves or doubles.
- */
+/** A trackpad pinch arrives as a wheel with ctrlKey and small deltas; deltaMode 1 counts lines, 2 pages. */
 export function wheelView(view: View, wheel: { deltaY: number; deltaMode: number; ctrlKey: boolean }, at: Point, image: ImageSize,
   frame: Frame): View {
   const pixels = wheel.deltaY * (wheel.deltaMode === 1 ? 16 : wheel.deltaMode === 2 ? frame.height : 1);
@@ -85,10 +67,6 @@ export function wheelView(view: View, wheel: { deltaY: number; deltaMode: number
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const midpoint = (a: Point, b: Point) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
-/**
- * `start`: the view at the gesture's start. The image scales around the fingers' first midpoint and follows the
- * midpoint's move.
- */
 export function pinchView(start: View, from: readonly [Point, Point], to: readonly [Point, Point], image: ImageSize,
   frame: Frame): View {
   const before = distance(...from);
@@ -104,7 +82,6 @@ export function isDoubleTap(previous: { time: number; point: Point } | undefined
   return Boolean(previous && time - previous.time <= 300 && distance(previous.point, point) <= 30);
 }
 
-/** The attachment's own name with the extension its type needs, else 图片.<extension>. */
 export function imageFileName(name: string | undefined, mime: string | undefined): string {
   const known = isMime(mime) ? extensions[mime] : undefined;
   const base = (name ?? '').replace(/[\u0000-\u001f\u007f]/g, '').split(/[\\/]/).at(-1)!.trim();
@@ -115,7 +92,6 @@ export function imageFileName(name: string | undefined, mime: string | undefined
   return extension && known.includes(extension) ? base : `${base}.${known[0]}`;
 }
 
-/** One of the four image types the host takes (packages/files/src/images.ts). */
 export function dataImage(src: string): { mime: ImageMime; base64: string } | undefined {
   const match = /^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/]*={0,2})$/.exec(src);
   return match && isMime(match[1]) ? { mime: match[1], base64: match[2] } : undefined;
@@ -126,10 +102,6 @@ export function imageMimeFor(path: string): ImageMime | undefined {
   return (Object.keys(extensions) as ImageMime[]).find(mime => extension && extensions[mime].includes(extension));
 }
 
-/**
- * Web addresses, absolute paths, `..` and other files are undefined: the page loads no image from anywhere else
- * (index.html's img-src).
- */
 export type MarkdownImage = { kind: 'data'; src: string; mime: ImageMime } | { kind: 'file'; path: string; mime: ImageMime };
 
 export function markdownImage(url: string): MarkdownImage | undefined {

@@ -15,13 +15,6 @@ import { object } from '@polyforge/contract';
 import { useReadAgain } from '../../kit/after-outage.ts';
 import type { SettingsProps } from '../../models/settings-types.ts';
 
-/*
- * The host's /api/settings/subagents (packages/session/src/subagent-settings.ts). GET → { harnesses: { pi, claude }, types };
- * POST { harness, field, value: string } → the same snapshot plus `saved`. Claude Code's limit is Claude's own 20 when
- * empty; its model 'parent' and 'default' are strict: Claude ignores the call's and the definition's model. A Claude
- * subagent never starts subagents (the host always passes CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1).
- */
-
 type Effective =
   | { kind: 'native' } | { kind: 'parent' }
   | { kind: 'chain'; model: string; label: string; thinking?: string; effort?: string }
@@ -48,7 +41,6 @@ async function call(method: 'GET' | 'POST', body?: unknown, signal?: AbortSignal
     return await hostJson(to, { method, body, signal });
   } catch (error) {
     if (!(error instanceof HostError)) throw error;
-    // A custom type that does not validate: the message for each field (SettingsSubagentTypes.tsx).
     const fields = object(error.body.fields);
     throw fields ? new TypeRefusal(error.message, fields as Record<string, string>) : error;
   }
@@ -61,12 +53,10 @@ export async function saveSubagentSetting(harness: Harness, field: Field, value:
   return readSubagentSnapshot(data);
 }
 
-/** Saves (`{action:'save', type, previous?}`) or deletes (`{action:'delete', name}`) a custom type. */
 export async function saveSubagentType(input: Record<string, unknown>): Promise<SubagentSnapshot> {
   return readSubagentSnapshot(await call('POST', input, undefined, typesPath));
 }
 
-/** Reads the settings again each time the tab shows. */
 export function HarnessSubagents({ props, harness, active, onOpenDefaultChain }: {
   props: SettingsProps; harness: Harness; active: boolean; onOpenDefaultChain?: () => void;
 }) {
@@ -74,7 +64,6 @@ export function HarnessSubagents({ props, harness, active, onOpenDefaultChain }:
   const disabled = !props.workstation?.connected;
   const [load, setLoad] = useState<{ snapshot?: SubagentSnapshot; error?: string }>();
   const [revision, setRevision] = useState(0);
-  // No answer is the connection bar's to say: the page keeps reading, and reads again once the connection is back.
   const lost = useReadAgain(() => setRevision(value => value + 1));
   useEffect(() => {
     if (!active) return;

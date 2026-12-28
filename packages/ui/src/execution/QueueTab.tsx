@@ -10,17 +10,14 @@ import './queue-tab.css';
 const priorities = { urgent: '紧急', high: '高', low: '低' };
 const verdicts = { pass: '审查通过', revise: '审查：改后通过', reject: '审查：退回', waived: '免审查' };
 const tones: Partial<Record<keyof typeof verdicts, string>> = { pass: 'ok', reject: 'high' };
-/** `status`: the ticket's by the read that followed the refusal. */
 type Sent = { busy?: true; error?: string; status?: string };
 
-/** Why a submitted ticket has not started and the tickets it waits for, as far as `error` does not say so already. */
 function lineNotes({ reason, waiting, waitingFor = [] }: CardRow, error = ''): string[] {
   const why = reason ? !error.includes(reason) && reason : waiting === 'taking' ? '正在开跑' : waiting === 'waiting' && '等空位';
   const blockers = waitingFor.filter(slug => !`${reason} ${error}`.includes(slug));
   return [...(why ? [why] : []), ...(blockers.length ? [`等 ${blockers.join('、')} 完成`] : [])];
 }
 
-/** Where the focus goes once `key`'s card has moved or gone: to it, else the card after it, its section's heading, the panel's tab. */
 function placesFrom(key: string) {
   const cards = [...document.querySelectorAll<HTMLElement>('.queue-card-open')], at = cards.findIndex(card => card.dataset.card === key);
   const open = (card = '') => `.queue-card-open[data-card="${CSS.escape(card)}"]`;
@@ -30,24 +27,19 @@ function placesFrom(key: string) {
 
 export function QueueTab({ open, rows, truncated, shows, filtered, labels, expanded, reload, onOpen, onChat }: {
   open: boolean; rows: readonly CardRow[]; truncated: readonly CardsTruncated[];
-  /** Whether the project filter shows a project's tickets; `filtered`: it shows one project alone. */
   shows: (profile: string, project: string) => boolean; filtered: boolean;
   labels: WorkLabels;
-  /** The card whose detail is open beside the panel. */
   expanded?: string;
   reload: CardsRead['reload']; onOpen: (row: CardRow) => void; onChat?: OpenTicketChat;
 }) {
-  // By card, so a refusal stays readable when it moved the ticket to another section.
   const [sent, setSent] = useState<Record<string, Sent | undefined>>({});
   const busy = useRef(new Set<string>());
   const settled = useRef<ReturnType<typeof placesFrom>>(undefined);
-  // The button pressed went with the write: the focus stays on its card, or moves on when the card went too.
   useEffect(() => {
     const places = settled.current;
     settled.current = undefined;
     if (document.activeElement === document.body) places?.map(place => document.querySelector<HTMLElement>(place)).find(Boolean)?.focus({ preventScroll: true });
   }, [sent]);
-  // A refusal is about the ticket as it was: it goes with the ticket's next move, and when the panel closes.
   useEffect(() => setSent(current => Object.fromEntries(Object.entries(current).filter(([key, value]) => !value?.error
     || (open && (!value.status || value.status === rows.find(row => row.key === key)?.status))))), [open, rows]);
   async function decide(row: CardRow, write: typeof submitCard) {
@@ -56,15 +48,11 @@ export function QueueTab({ open, rows, truncated, shows, filtered, labels, expan
     busy.current.add(key);
     tell({ busy: true });
     const places = placesFrom(key), failure = await write(row), error = failure?.error;
-    // An accepted one stays busy until the read that shows what became of it.
     if (!error) { await reload(); settled.current = places; }
     busy.current.delete(key);
     tell(error ? { error } : undefined);
     if (!error) return;
     const read = await reload(), now = read?.rows.find(item => item.key === key);
-    // It left the queue, and its card with it, or waits in the line, whose cards show no refusal. One with a card runs
-    // after all, which answers a submit but not a close; a close whose answer was lost is done when the
-    // project was read and has no card of it.
     if (read && (now?.group !== 'queue' || (failure.close && now.status === 'queued'))) {
       settled.current = places;
       tell();
@@ -82,7 +70,6 @@ export function QueueTab({ open, rows, truncated, shows, filtered, labels, expan
     const talk = onChat && wi && slug && (draft || confirm) && <Button size="small" aria-label={`${draft ? '开聊' : '再聊聊'} ${ref}`}
       onClick={() => onChat({ wi, slug, profile: row.profile, project: row.project, workspace: row.workspace })}>{draft ? '开聊' : '再聊聊'}</Button>;
     const [label, doing] = check ? ['核对通过，关票', '正在关票…'] : confirm ? ['确认并开跑', '正在提交…'] : status === 'ready' ? ['开跑', '正在提交…'] : ['重试', '正在重试…'];
-    // Focus stays on the button while it runs: it is not disabled.
     const run = (confirm ? !noWorkflow && !row.reason : check || status === 'start_failed' || startable(status, row.reason)) && <Button kind={confirm || check ? 'primary' : 'secondary'} size="small" aria-label={`${label} ${ref}`}
       aria-disabled={state?.busy} onClick={() => void decide(row, check ? closeCard : submitCard)}>{state?.busy ? doing : label}</Button>;
     const priority = priorities[row.priority as keyof typeof priorities];
@@ -106,7 +93,6 @@ export function QueueTab({ open, rows, truncated, shows, filtered, labels, expan
         <div key={name}><dt>{name}</dt><dd>{words}</dd></div>)}</dl>}
       {!draft && !confirm && lineNotes(row, error).map(note => <p key={note}>{note}</p>)}
       {noWorkflow && confirm && <p>没有工作流，不能开跑：要先在会话里审查一次。</p>}
-      {/* The main session works it: the host's reason stands in the button's place. */}
       {confirm && row.reason && <p>{row.reason}</p>}
       {confirm && row.approval && !noWorkflow && !row.reason && <p>这张票是 AI 建的，点「确认并开跑」也表示你同意做这件事。</p>}
       {error && <p className="run-error" role="alert">{error}</p>}

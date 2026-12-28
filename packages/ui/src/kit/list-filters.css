@@ -1,9 +1,7 @@
 :root {
-  /* One value for every list page, so the 工单 and 记忆 lists are equally wide. */
   --list-columns: minmax(0, .68fr) minmax(0, 1.42fr);
 }
 
-/* Only as wide as its selection; a crowded row shrinks it with an ellipsis. */
 .list-filter-select {
   flex: 0 1 auto;
   min-width: 0;
@@ -64,7 +62,6 @@
 .list-search {
   position: relative;
   display: flex;
-  /* Open, the search keeps room for its placeholder; the project dropdown gives way first. */
   flex: 1 0 150px;
   align-items: center;
   gap: 5px;
@@ -82,11 +79,6 @@
 .list-search input { width: 100%; min-width: 0; border: 0; outline: 0; padding: 0; background: transparent; color: var(--text); }
 .list-search input::placeholder { color: var(--muted); }
 
-/* The breakpoint is the toolbar's own width (container query), where the search would get less than its
-   placeholder's ~150px beside a project dropdown of ~160px and the other dropdowns (~52px each) with their 6px
-   gaps: 3 dropdowns 160+52+52+150+18 ≈ 432 → 430px; 2 dropdowns 160+52+150+12 ≈ 374 → 370px; 1 dropdown 160+150+6 ≈
-   316 → 310px.
-   Opened or holding text, the search takes its room again and the project dropdown gives way down to 3.5em. */
 @container list-toolbar (max-width: 430px) {
   .list-toolbar[data-filters='3'] > .list-search:not([data-open], [data-filled]) { flex: none; width: 30px; margin-inline-start: auto;
     padding: 0; justify-content: center; cursor: pointer; }

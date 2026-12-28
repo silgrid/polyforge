@@ -11,6 +11,5 @@ test('only the host\'s refusal over changed content is a pending save', () => {
   const running = conflict('lane develop has a running session; stop it before writing');
   assert.deepEqual([pendingSave(changed), runningConflict(changed)], [true, false]);
   assert.deepEqual([pendingSave(running), runningConflict(running)], [false, true]);
-  // No answer of the host's, whatever its words.
   assert.equal(pendingSave(new Error('连接状态已变化，请重试')), false);
 });

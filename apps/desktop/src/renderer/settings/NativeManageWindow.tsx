@@ -1,5 +1,4 @@
-// The manage window of a native remote Linux host. It imports RemoteInstallSteps.tsx's styles too: the launcher shows it
-// without the wizard dialog that would otherwise bring them.
+// Imports RemoteInstallSteps.tsx's styles too: the launcher shows this window without the wizard that brings them.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { HostStatus } from '@polyforge/host';
 import type { NativeManage, NativePreflight, NativeProgress } from '../../shared/native-remote.ts';
@@ -17,7 +16,6 @@ import './native-manage.css';
 const manageCopy = WORKSTATION_COPY.manage;
 const busyCopy = WORKSTATION_COPY.busy;
 const statusText = WORKSTATION_COPY.install.status;
-/** As a readdress accepts it: a DNS name or an IPv4 literal, with an optional port. */
 const hostWithPort = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?::\d{1,5})?$/i;
 const addressOfOrigin = (origin: string): string => {
   try {
@@ -25,7 +23,6 @@ const addressOfOrigin = (origin: string): string => {
     return url.port ? `${url.hostname}:${url.port}` : url.hostname;
   } catch { return ''; }
 };
-/** Counted to the last day of the expiry month; the health check's sixty-day threshold colors the expiry line. */
 const certDaysLeft = (validTo: string): number | undefined => {
   const match = /^(\d{4})-(\d{2})$/.exec(validTo);
   if (!match) return undefined;
@@ -38,11 +35,8 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
   bridge: Pick<NativeRemoteBridge, 'action'>;
   ssh?: NativeSetupSsh;
   entry?: NativeManageEntry;
-  /** The saved SSH target to start from; without one the fields start empty. */
   initial?: { host: string; port: number; user: string };
-  /** The launcher offers the install wizard when the machine has no current native install; a page only says so. */
   onInstall?(): void;
-  /** The wizard's own connected SSH session: the window starts inside it and owns it, closing the session when it closes. */
   attached?: { session: string };
   onClose(): void;
 }) {
@@ -69,8 +63,7 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
       setSnapshot(reply.manage.snapshots[0] ?? '');
       setTypedAihub('');
       setTypedUninstall('');
-      // Starts at the host's current host:port, not the bare SSH name: a port-less default would move the origin to port 443
-      // while the station still serves its own port.
+      // Not the bare SSH name: a port-less default would move the origin to port 443.
       const current = reply.manage.origin !== undefined ? addressOfOrigin(reply.manage.origin) : '';
       setManageAddress(typed => typed.trim() ? typed : current);
     },
@@ -95,7 +88,6 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
     }
   }
 
-  // Read-only; a failed read does not stop the rest, the sections show what they got.
   async function initialReads(id: string) {
     await request(id, { action: 'poll' });
     await readStatus(id);
@@ -105,14 +97,12 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
     }
   }
 
-  // Before the first paint, so the login half never shows.
   useLayoutEffect(() => {
     if (!attached) return;
     connect(attached.session);
     void run(() => initialReads(attached.session));
   }, []);
 
-  // An operation's end leaves the sections' data stale (the version, the snapshots, the address).
   const reread = useRef<NativeProgress | null>(null);
   useEffect(() => {
     if (!session || pending || !progress) return;
@@ -120,17 +110,15 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
     if (reread.current === progress) return;
     reread.current = progress;
     void run(async () => { for (const input of [{ action: 'check' }, { action: 'check-uninstall' }] as const) {
-      try { await request(session, input); } catch { /* the sections keep what they have */ } } });
-  }, [session, pending, progress]); // One re-read per terminal state.
-  // 「续跑」 keys on the release this session knows, so the card needs a preflight; a failed one is not retried until another
-  // record appears.
+      try { await request(session, input); } catch {} } });
+  }, [session, pending, progress]);
   const checkedFor = useRef<string>(undefined);
   useEffect(() => {
     const busy = progress?.busy;
     if (!session || pending || check || !progress?.interrupted || !busy || checkedFor.current === busy.id) return;
     checkedFor.current = busy.id;
     void run(async () => { await request(session, { action: 'check' }); });
-  }, [session, pending, check, progress?.interrupted, progress?.busy]); // One check per interruption card.
+  }, [session, pending, check, progress?.interrupted, progress?.busy]);
 
   const action = (input: NativeRemoteAction) => {
     if (session) void run(async () => { await request(session, input); }, manageCopy.checking, 'poll');
@@ -146,13 +134,11 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
   const installed = manage?.version ?? undefined;
   const running = hostStatus !== undefined && hostStatus.installed && hostStatus.supervisor.running &&
     hostStatus.services.station.running && hostStatus.services.aihub.running;
-  // Every operation needs an installed host and an idle one.
   const idle = !pending && !auto && installed !== undefined;
   const busy = progress?.busy;
   const barHidden = progress !== null && (busy !== undefined || progress.events.some(event => event.step.startsWith('aihub-') ||
     event.step.startsWith('uninstall-') || event.step.startsWith('readdress-')));
   const barDone = outcomeOf(progress);
-  // The highest candidate above the installed release.
   const upgradeTo = check && installed !== undefined
     ? check.versions.find(candidate => compareHostVersions(candidate.version, installed) > 0) : undefined;
   const originAddress = addressOfOrigin(manage?.origin ?? '');

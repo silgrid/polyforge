@@ -4,9 +4,6 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import { emit, open } from './session-quiet.ts';
 import { raw, send } from './session-turn-error.ts';
 
-// The line names what the turn waits for: of several calls the last started, counting the rest; never a background
-// sub-agent, and nothing once an answer is awaited or the turn ends.
-
 const line = (page: Page) => page.locator('.session-working');
 const call = (n: number, toolName: string, args: Record<string, unknown>, more: Record<string, unknown> = {}) =>
   ({ toolCallId: `work-${n}`, toolName, toolKey: `00000000-0000-4000-8000-${String(700 + n).padStart(12, '0')}`, args, ...more });
@@ -30,7 +27,6 @@ test('a running command is named by its description and its time goes on', async
   await expect(line(page)).toContainText('正在运行：从干净目录重打安卓包');
   await expect(line(page)).not.toContainText('build-android.sh');
   await expect(line(page)).toContainText(' · 1 分 20 秒');
-  // The time is counted from the start event's startedAt.
   await expect.poll(async () => (await line(page).textContent()) ?? '', { timeout: 5_000 }).toMatch(/1 分 2[12] 秒/);
   await endCall(request, 1, 'Bash');
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
@@ -100,7 +96,6 @@ test('a background sub-agent is not what the turn waits for', async ({ page, req
     result: { content: [{ type: 'text', text: 'Async agent launched successfully.\nagentId: agent-9' }] } });
   expect((await request.post('/__fixture/background', { data: { id: 'seed-pi', task: { taskId: 'agent-9', kind: 'agent', label: '后台复核',
     status: 'running', toolKey: agent.toolKey, startedAt: Date.now() - 5_000 } } })).ok()).toBe(true);
-  // The page never saw this sub-agent's call, so nothing waits for it.
   await emit(request, 'seed-pi', { type: 'subagent_update', toolCallId: 'ghost', toolName: 'Agent', toolKey: '00000000-0000-4000-8000-000000000710',
     agent: { status: 'running', toolCount: 1, tools: [], background: true, agentId: 'ghost-1', startedAt: Date.now() - 5_000 } });
   await expect(page.getByRole('button', { name: /后台：2 个子 Agent 或任务在运行/ })).toBeVisible();
@@ -112,8 +107,6 @@ test('a background sub-agent is not what the turn waits for', async ({ page, req
 test('a replayed background sub-agent is not waited for, while a foreground one is', async ({ page, request }) => {
   await open(page, /^Pi 历史/);
   await send(page, '后台核对');
-  // What a watch that joins later receives for a background sub-agent whose call already ended: its call's start and
-  // the sub-agent's snapshot, and no end event.
   const agentKey = '00000000-0000-4000-8000-000000000719';
   const agent = { toolCallId: 'f1-agent', toolName: 'Agent', toolKey: agentKey };
   const startedAt = Date.now() - 300_000;
@@ -123,14 +116,12 @@ test('a replayed background sub-agent is not waited for, while a foreground one 
     agent: { status: 'running', toolCount: 0, tools: [], background: true, agentId: 'agent-9', startedAt } });
   expect((await request.post('/__fixture/background', { data: { id: 'seed-pi', task: { taskId: 'agent-9', kind: 'agent', label: '后台复核',
     status: 'running', toolKey: agentKey, startedAt } } })).ok()).toBe(true);
-  // Not counted in 等 N 项 either, even while another call runs.
   await emit(request, 'seed-pi', { type: 'tool_execution_start', ...call(1, 'Read', { file_path: 'src/app.ts' }, { startedAt: Date.now() - 1_000 }) });
   await expect(line(page)).toContainText('正在读取：src/app.ts');
   await expect(line(page)).not.toContainText('正在等子 Agent');
   await expect(line(page)).not.toContainText('等 2 项');
   await endCall(request, 1, 'Read');
   await expect(line(page)).not.toContainText('正在等子 Agent');
-  // Replayed the same way, but its call is still running: the turn does wait for it.
   const frontKey = '00000000-0000-4000-8000-000000000720';
   const front = { toolCallId: 'f1-front', toolName: 'Agent', toolKey: frontKey };
   const frontAt = Date.now() - 80_000;
@@ -145,7 +136,6 @@ test('a retry is named instead of the command still running', async ({ page, req
   await send(page, '边跑边重试');
   await emit(request, 'seed-pi', { type: 'tool_execution_start', ...call(1, 'Bash', { command: 'npm test' }, { startedAt: Date.now() - 80_000 }) });
   await expect(line(page)).toContainText('正在运行：npm test');
-  // Only the announcement: the turn's new start, which retry() sends too, ends the calls.
   await emit(request, 'seed-pi', { type: 'auto_retry_start', attempt: 1, maxAttempts: 3, delayMs: 2_000, errorMessage: raw });
   await expect(line(page)).toHaveText('服务出错，正在重试（第 1 次，共 3 次）');
   await expect(line(page).locator('.session-working-detail')).toHaveCount(0);

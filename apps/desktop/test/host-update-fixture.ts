@@ -1,4 +1,3 @@
-// The host's three update routes, answered from `host` as it is when each request comes.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import type { HostUpdateCandidate, HostUpdateProgress } from '@polyforge/contract';
@@ -7,11 +6,8 @@ import { signIn } from './page-fixture.ts';
 export type FakeHostUpdate = {
   candidate: HostUpdateCandidate | null;
   progress: HostUpdateProgress | null;
-  /** The host is stopped: its requests fail. */
   down?: boolean;
-  /** While set, a progress read gets no answer at all, as over a connection lost without a word. */
   silent?: boolean;
-  /** What a click on 「更新」 is refused with; none starts the update. */
   refusal?: string;
   calls: string[];
 };
@@ -49,10 +45,8 @@ export const offer = (page: Page) => page.getByRole('region', { name: '主机有
 export const updating = (page: Page) => page.getByRole('region', { name: '主机更新' });
 export const summary = (page: Page) => page.locator('.native-host-update-summary');
 
-/** A phone's or narrow window's button, and the folded desktop sidebar's. */
 export const navButton = (page: Page) => page.getByRole('button', { name: /^会话导航/ });
 export const unfold = (page: Page) => page.getByRole('button', { name: /^展开侧栏/ });
-/** The closed sidebar's button says `mark` (nothing without one) and has a dot, red for `trouble`. */
 export async function expectMark(button: Locator, mark?: string, trouble = false) {
   await expect(button).toHaveAccessibleName(mark ? new RegExp(`，${mark}$`) : /^(会话导航|展开侧栏)$/, { timeout: 20_000 });
   const dot = button.locator('.host-update-dot');
@@ -66,7 +60,6 @@ export async function expectMark(button: Locator, mark?: string, trouble = false
   expect(painted.dot).toBe(trouble ? painted.red : painted.blue);
 }
 
-/** The list's last row scrolls clear of the floating card. */
 export async function expectAtRailFoot(page: Page) {
   const at = (selector: string) => page.locator(selector).evaluate(element => {
     const { left, right, top, bottom } = element.getBoundingClientRect();
@@ -83,7 +76,6 @@ export async function expectAtRailFoot(page: Page) {
     return [...document.querySelectorAll('#session-navigation button')].filter(button => {
       const { left, top, width, height } = button.getBoundingClientRect();
       const hit = document.elementFromPoint(left + width / 2, top + height / 2);
-      // A closed menu's items still measure.
       return button.checkVisibility() && width > 0 && !card.contains(button) && hit && card.contains(hit);
     }).map(button => button.getAttribute('aria-label') ?? button.textContent);
   });
@@ -98,7 +90,6 @@ export async function expectAtRailFoot(page: Page) {
 const outage = async (page: Page, offline: boolean) =>
   expect((await page.request.post('/__fixture/outage', { data: { offline } })).ok()).toBe(true);
 
-/** The sidebar is closed (`close`) while the host is gone: that stops neither the reads nor the page's one refresh. */
 export async function followUpdate(page: Page, host: FakeHostUpdate, button: Locator, close: () => Promise<void>) {
   test.setTimeout(90_000);
   const slow = { timeout: 20_000 };

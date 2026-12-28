@@ -60,7 +60,6 @@ test('checks the selected and steadier channels, skips 404, and chooses a newer 
     assert.equal(found.selection.version, '0.3.0');
     assert.equal(found.url, `${channel.origin}/channels/release/bundle/linux-amd64/0.3.0/polyforge-host-0.3.0-linux-amd64.tar`);
   }
-  // A tie goes to the selected channel, the first one read.
   const tie = await fixture({ [manifest('rc')]: signed({ version: '0.3.0' }), [manifest('release')]: release }).read();
   assert.equal(tie?.channel.name, 'rc');
   const f = fixture({ [manifest('release')]: missing }, { ...options, channel: 'release' });
@@ -128,7 +127,6 @@ test('a development client reads only the dev channel and compares minClient by 
   assert.ok(r);
   assert.deepEqual(r.channel, pin('dev'));
   assert.equal(r.selection.version, '0.3.0-dev.20261217.2');
-  // A minimum above the development client's base.
   const tooNew = await fixture({ [manifest('dev')]: () => response(envelope(devPayload({ minClient: '0.3.1-rc.1' }))) }, devOptions).read();
   assert.equal(tooNew, null);
   const publicRequests: string[] = [];

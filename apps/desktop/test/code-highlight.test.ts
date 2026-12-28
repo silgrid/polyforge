@@ -45,7 +45,6 @@ test('highlightCode returns Prism tokens and leaves the text intact', async () =
   assert.ok(classes.includes('token keyword'), classes.join(','));
   assert.ok(classes.includes('token number'), classes.join(','));
   assert.ok(classes.includes('token comment'), classes.join(','));
-  // A grammar that depends on another (tsx → jsx, typescript) loads its dependencies.
   assert.ok(tokens((await highlightCode('<A b="c" />', 'tsx'))!).includes('token tag'));
   const text = (node: Root | RootContent): string => node.type === 'text' ? node.value
     : 'children' in node ? node.children.map(text).join('') : '';
@@ -57,7 +56,6 @@ test('unknown languages and oversized code are not highlighted', async () => {
   assert.equal(await highlightCode('x', undefined), undefined);
   const lines = 'a\n'.repeat(highlightLimits.maxLines);
   assert.equal(withinHighlightLimits(lines.slice(0, -1)), true);
-  // A file's last newline starts no line, as in the file view's line numbers.
   assert.equal(withinHighlightLimits(lines), true);
   assert.equal(withinHighlightLimits(`${lines}a`), false);
   assert.equal(withinHighlightLimits('x'.repeat(highlightLimits.maxChars + 1)), false);

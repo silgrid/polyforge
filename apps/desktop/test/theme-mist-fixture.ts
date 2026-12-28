@@ -9,7 +9,6 @@ export const mistTokens = {
   '--line-solid': '#afc4ba', '--text': '#202e2b', '--dim': '#455f56', '--muted': '#52685f', '--blue': '#1e6559',
   '--blue-hover': '#174f46', '--blue-bg': '#e0efeb', '--session-subtle': 'rgb(24 65 50 / .04)',
 };
-/** The divider on a 高清屏 (a phone) and, lighter, on a 普通屏 (this desktop). */
 export const mistLine = { phone: 'rgb(24 70 54 / .2)', desktop: 'rgb(24 70 54 / .14)' };
 export type Token = keyof typeof mistTokens;
 export const rgb = (hex: string) => `rgb(${[1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16)).join(', ')})`;
@@ -26,11 +25,6 @@ export const savedTheme = async (page: Page) => (await (await page.request.get('
 export const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 export const settingsDialog = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 
-/**
- * As the preload exposes it: setThemeSource takes only system, light or dark and throws on anything else
- * (shared/window-chrome.ts themeSourceSetter; the Android shell alike). `window.themeSources` records each call: its theme,
- * and the canvas after a space when the page gave one.
- */
 export async function appBridge(page: Page) {
   await page.addInitScript(() => {
     const themeSources: string[] = [];
@@ -49,24 +43,20 @@ export async function appBridge(page: Page) {
 }
 export const themeSources = (page: Page) => page.evaluate(() => (window as unknown as { themeSources: string[] }).themeSources);
 
-/** In 设置, on a phone through the session navigation, then 外观 from its list of pages. */
 export async function pickTheme(page: Page, label: string) {
   const phone = !(await rail(page).getByRole('button', { name: '设置', exact: true }).isVisible());
   if (phone) await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
   if (phone) await settingsDialog(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '外观', exact: true }).click();
   const theme = settingsDialog(page).getByRole('group', { name: /^主题/ });
-  // A phone's swatches cover their radios; a desktop's segments are the radios.
   await (phone ? theme.getByText(label, { exact: true }).click() : theme.getByRole('radio', { name: label, exact: true }).check());
   await expect(theme.getByRole('radio', { name: label })).toBeChecked();
   return theme;
 }
 
-/** The top bar's; its name says the choice, 「主题：雾青」. */
 export const themeButton = (page: Page) => page.getByRole('button', { name: /^主题：/ });
 export const themeMenu = (page: Page) => page.getByRole('menu', { name: '主题', exact: true });
 
-/** In the top bar's theme menu. */
 export async function chooseTheme(page: Page, label: '跟随系统' | '浅色' | '雾青' | '深色') {
   await themeButton(page).click();
   await themeMenu(page).getByRole('menuitemradio', { name: label, exact: true }).click();
@@ -74,7 +64,6 @@ export async function chooseTheme(page: Page, label: '跟随系统' | '浅色' |
   await expect(themeButton(page)).toHaveAccessibleName(`主题：${label}`);
 }
 
-/** One check, on `label`: an icon of its own after the choice's, and none of the shared popover's. */
 export async function expectOneCheck(page: Page, label: string) {
   const checks = await themeMenu(page).getByRole('menuitemradio').evaluateAll(items => items.map(item =>
     [item.textContent, item.querySelectorAll('.shell-icon').length, getComputedStyle(item, '::after').content]));

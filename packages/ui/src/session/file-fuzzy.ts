@@ -1,23 +1,14 @@
-// The 「@」 file menu mirrors Pi's TUI: how a token starts, how entries rank and what a chosen one writes
-// (`@relative/path `).
-
 export interface AtQuery {
   start: number;
-  /** Quotes stripped; may be empty. */
   query: string;
   quoted: boolean;
 }
 
 export interface FileEntry {
-  /** Relative to the session's working directory, `/`-separated, no trailing slash. */
   path: string;
   isDir: boolean;
 }
 
-/**
- * The @ is at the start of the text or after whitespace, so an address like foo@bar is none; `@"my dir/fi` keeps a path
- * with spaces one token while it is being typed.
- */
 export function extractAtQuery(beforeCaret: string): AtQuery | null {
   const quoted = /(?:^|\s)@"([^"\n]*)$/.exec(beforeCaret);
   if (quoted) return { start: beforeCaret.length - (quoted[1].length + 2), query: quoted[1], quoted: true };
@@ -27,7 +18,6 @@ export function extractAtQuery(beforeCaret: string): AtQuery | null {
 
 const depth = (path: string) => path.split('/').length - 1;
 
-/** Shallow first, then by name: the order of an empty @'s list. */
 export function buildEntriesFromFiles(files: readonly string[]): FileEntry[] {
   const folders = new Set<string>();
   for (const file of files) {
@@ -43,9 +33,6 @@ function subsequence(needle: string, haystack: string): boolean {
   return found === needle.length;
 }
 
-// As the TUI ranks, plus a low score for letters in order, so "chinp" finds components/ChatInput.tsx. A query with a
-// slash ranks the whole path, which is what drills down: after `@src/` the query prefix-matches every entry in src/ and
-// not the folder itself.
 function score(entry: FileEntry, query: string): number {
   const path = entry.path.toLowerCase();
   const name = query.includes('/') ? path : path.slice(path.lastIndexOf('/') + 1);
@@ -54,7 +41,6 @@ function score(entry: FileEntry, query: string): number {
   return value && entry.isDir ? value + 10 : value;
 }
 
-/** The best (`limit`) first; the index's own order for an empty query. */
 export function filterFileEntries(entries: readonly FileEntry[], query: string, limit?: number): FileEntry[] {
   const lower = query.toLowerCase();
   if (!lower) return entries.slice(0, limit);
@@ -63,10 +49,6 @@ export function filterFileEntries(entries: readonly FileEntry[], query: string, 
     .slice(0, limit).map(item => item.entry);
 }
 
-/**
- * `cursorOffset` is into `text`. A file closes the token: `@path `. A folder stays open to drill down: `@dir/`; a
- * quoted one is written closed, `@"my dir/"`, with the caret before the closing quote.
- */
 export function buildAtInsertText(path: string, isDir: boolean, forceQuotes = false): { text: string; cursorOffset: number } {
   const target = isDir ? `${path}/` : path;
   const quotes = forceQuotes || target.includes(' ');

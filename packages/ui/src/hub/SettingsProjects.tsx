@@ -21,9 +21,6 @@ import { useReadAgain } from '../kit/after-outage.ts';
 import { cellName } from '../kit/aihub-label.ts';
 import type { SettingsProps } from '../models/settings-types.ts';
 
-// AIHub decides every permission; the page offers what the host derived (canManage, canCreate, reposBlock) and shows a
-// refusal in the host's words.
-
 const roleText: Record<ProjectRole, string> = { maintainer: '维护者', writer: '可写', viewer: '只读' };
 const roleOptions = (['maintainer', 'writer', 'viewer'] as const).map(value => ({ value, label: roleText[value] }));
 const kindText = { machine: '机器', unknown: '类型未知' } as const;
@@ -35,7 +32,6 @@ const failureOf = (failure: unknown) => ({ message: errorText(failure), detail: 
 const aborted = (failure: unknown) => failure instanceof DOMException && failure.name === 'AbortError';
 type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
 
-/** AUTH-401: the AIHub refused the host's key. */
 function Issue({ issue, profile, navigate }: { issue: { error: string; code?: string; detail?: string }; profile: string; navigate: Navigate }) {
   return <div className="pf-projects-issue">
     <ErrorDetail role="status" detail={issue.detail}>{issue.error}</ErrorDetail>
@@ -48,7 +44,6 @@ export type ProjectList = { list: Read<ProjectsList>; loadList: (quiet?: boolean
 export function useProjectList(connected: boolean): ProjectList {
   const [list, setList] = useState<Read<ProjectsList>>({ loading: connected });
   const listAbort = useRef<AbortController>(undefined);
-  // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
   const listLost = useReadAgain(() => void loadList());
   const loadList = useCallback(async (quiet = false) => {
     listAbort.current?.abort();
@@ -71,11 +66,9 @@ export function useProjectList(connected: boolean): ProjectList {
   return { list, loadList };
 }
 
-/** Shown once the list has the project, or while the list is on its way. */
 export function ProjectPage({ props, projects, profile, target, navigate, revision, onRefresh }: {
   props: SettingsProps; projects: ProjectList; profile: string;
   target: SettingsTarget; navigate: Navigate;
-  /** Counts the page's 「刷新」: the project is read again on each. */
   revision: number; onRefresh: () => void;
 }) {
   const { list, loadList } = projects;
@@ -105,7 +98,6 @@ export function ProjectPage({ props, projects, profile, target, navigate, revisi
     return () => abort.current?.abort();
   }, [known, load, revision]);
 
-  /** The answer's detail when it came, else a fresh read; the list follows quietly (roles, counts). */
   async function onWrite(input: ProjectWrite) {
     const { detail: next } = await writeProject(input);
     if (next) setDetail({ loading: false, data: next });
@@ -123,7 +115,6 @@ export function ProjectPage({ props, projects, profile, target, navigate, revisi
     onWrite={onWrite} navigate={navigate} target={target} props={props} revision={revision} />;
 }
 
-/** A workspace that is off, or not registered, is listed only while the project is in it. */
 function PlaceSelect({ props, profile, project, onMove }: { props: SettingsProps; profile: string; project: string; onMove: MoveProject }) {
   const index = props.workspaces;
   const at = placeOf(index, profile, project) ?? '';
@@ -134,7 +125,6 @@ function PlaceSelect({ props, profile, project, onMove }: { props: SettingsProps
     onChange={index && props.onBindWorkspace && !placeProblem(index, profile) ? to => onMove(profile, project, to) : undefined} />;
 }
 
-/** The projects in no workspace fold behind 「其余 N 个」. */
 export function HubProjects({ props, projects, profile, connected, navigate, onSelect }: {
   props: SettingsProps; projects: ProjectList; profile: string; connected: boolean; navigate: Navigate; onSelect: (name: string) => void;
 }) {
@@ -161,7 +151,6 @@ export function HubProjects({ props, projects, profile, connected, navigate, onS
   }
   const used = cell.projects?.filter(row => placeOf(props.workspaces, profile, row.name)) ?? [];
   const rest = cell.projects?.filter(row => !used.includes(row)) ?? [];
-  // With none in a workspace there is nothing else to show.
   const all = picked ?? !used.length;
   const line = (row: ProjectRow) => <SettingRow key={row.name} label={<>{row.name} {row.status === 'deactivated' && <StatusBadge label="已停用" tone="amber" />}</>}>
     <PlaceSelect props={props} profile={profile} project={row.name} onMove={(...input) => { setAll(all || undefined); return move(...input); }} />
@@ -272,12 +261,10 @@ function ProjectPanel({ data, read, refresh, onWrite, navigate, target, props, r
       </SettingsCard>
     </ScopeGroup></TabPanel>
     <TabPanel id="workflows">{tab === 'workflows' && <ScopeGroup scope="host">{settingsOf('workflows')}</ScopeGroup>}</TabPanel>
-    {/* Mounted while another tab shows: it may hold unsaved text. */}
     <TabPanel id="memory"><ScopeGroup scope="host">{settingsOf('memory')}</ScopeGroup></TabPanel>
   </ObjectPage>;
 }
 
-/** AIHub's projects.repos. A list pf would not write back as it is (reposBlock) and a non-manager read it only. */
 function RepoSection({ data, onWrite }: {
   data: ProjectDetail; onWrite: (input: ProjectWrite) => Promise<void>;
 }) {
@@ -293,7 +280,6 @@ function RepoSection({ data, onWrite }: {
   }
   return <SettingsSection title="仓库">
     {repos.length > 0 && <ScrollList><ul className="pf-set-list" aria-label="仓库列表">
-      {/* AIHub allows two repos of one name: the host tells them apart by the address shown, the key by the index. */}
       {repos.map((repo, index) => <RepoRow key={repos.findIndex(row => row.name === repo.name) === index ? repo.name : `${repo.name}#${index}`}
         repo={repo} editable={editable} open={open === index} onToggle={() => setOpen(open === index ? undefined : index)}
         onEdit={url => write({ action: 'repo-edit', ...target, name: repo.name, was: repo.url, url })}
@@ -334,7 +320,6 @@ function RepoRow({ repo, editable, open, onToggle, onEdit, onDescribe, onRemove 
 
 function MemberRow({ member, canManage, shared, last, onRole, onRemove }: {
   member: ProjectMemberRow; canManage: boolean; last: boolean;
-  /** Another member has this name: the row says the id. */
   shared: boolean;
   onRole: (role: ProjectRole) => Promise<void>; onRemove: () => Promise<void>;
 }) {
@@ -359,7 +344,6 @@ function MemberRow({ member, canManage, shared, last, onRole, onRemove }: {
   </li>;
 }
 
-/** The id stands beside a name two people share. */
 function UserPicker({ profile, members }: { profile: string; members: readonly ProjectMemberRow[] }) {
   const { draft, set, saving } = useInlineGroup<{ query: string; user: string; role: string }>();
   const [found, setFound] = useState<{ query: string; users: ProjectUser[]; total: number }>();

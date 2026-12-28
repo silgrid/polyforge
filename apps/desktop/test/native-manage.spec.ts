@@ -1,4 +1,3 @@
-// The stubs answer in the shapes of native-first-use.spec.ts's.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { settingsPage } from './settings-nav.ts';
@@ -6,10 +5,6 @@ import { launcherHarness } from './vite-harness.ts';
 
 const launcher = launcherHarness();
 
-/**
- * Two host rows (the native one with a saved SSH target), the action log on window.nativeActions, and window.setMode /
- * setAfter / setManage, which drive what poll, the operation starts and the manage reads answer.
- */
 export function pageStub({ manage, checkNotFound = false }: { manage: Record<string, unknown>; checkNotFound?: boolean }) {
   const noop = () => {};
   const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:fixture-host' };
@@ -86,7 +81,6 @@ export function pageStub({ manage, checkNotFound = false }: { manage: Record<str
   } });
 }
 
-/** The row's 「管理」 logs in to the saved target by itself. */
 async function openManagedWindow(page: Page, manage: Record<string, unknown>) {
   await page.addInitScript(pageStub, { manage });
   expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
@@ -117,7 +111,6 @@ test('the host list\'s 管理 opens the manage window for a saved SSH target and
   await version.getByRole('button', { name: '回到上一版 0.3.0-rc.4' }).click();
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual(
     { action: 'start', start: { kind: 'rollback', previous: { version: '0.3.0-rc.4', current: '0.3.0-rc.5', snapshot: 'snap-previous' } } });
-  // 保留数据 needs no retyped host name, 删除数据 does.
   await dialog.getByRole('button', { name: '卸载', exact: true }).click();
   const uninstall = dialog.getByRole('region', { name: '卸载' });
   await uninstall.getByRole('button', { name: '卸载，保留数据' }).click();
@@ -131,7 +124,6 @@ test('the host list\'s 管理 opens the manage window for a saved SSH target and
   await remove.click();
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual(
     { action: 'uninstall', version: '0.3.0-rc.5', deleteData: true });
-  // A row without a saved SSH target goes to that host's page in 设置 instead.
   await dialog.getByRole('button', { name: '关闭' }).click();
   await page.locator('.shell-station-menu > summary').click();
   await page.getByRole('button', { name: '管理 docker-host…' }).click();
@@ -185,7 +177,6 @@ test('a saved host whose app key is refused shows the login with the reason: pas
   await page.evaluate(() => (window as unknown as { setConnectMode(value: string): void }).setConnectMode('unknown'));
   await dialog.getByRole('radio', { name: '密码' }).click();
   await dialog.getByLabel(/密码/).fill('fixture-ssh-secret');
-  // The app's key has its one place, the fold above; the login button ends the form.
   await expect(dialog.getByRole('button', { name: /公钥/ })).toHaveCount(0);
   await dialog.getByRole('button', { name: '通过 SSH 连接' }).click();
   await expect(dialog.getByText('首次连接 203.0.113.10:22')).toBeVisible();
@@ -230,7 +221,6 @@ test('the access and AIHub sections save the address with its rotation and run t
   await remove.click();
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual(
     { action: 'aihub', kind: 'aihub-delete' });
-  // The delete's committed end read the manage data again, which re-arms the danger gate.
   await aihub.getByLabel('输入主机名 box 以启用删除操作').fill('box');
   await clear.click();
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual(
@@ -242,16 +232,13 @@ test('the progress strip follows a running operation and shows the busy and inte
   await page.evaluate(() => (window as unknown as { setMode(value: string): void }).setMode('running'));
   await dialog.getByRole('button', { name: '版本', exact: true }).click();
   await dialog.getByRole('region', { name: '版本' }).getByRole('button', { name: '升级' }).click();
-  // The operation's own poll keeps following it.
   await expect(dialog.getByText('主机操作进行中')).toBeVisible();
   await expect(dialog.getByText('领取操作')).toBeVisible();
-  // The next poll finds another client's live operation.
   await page.evaluate(() => (window as unknown as { setMode(value: string): void }).setMode('busy'));
   await expect(dialog.getByText('主机上有一项操作正在进行')).toBeVisible();
   await dialog.getByRole('button', { name: '结束这个操作' }).click();
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual(
     { action: 'request', request: 'cancel', target: { id: 'op-1', attempt: 1 }, other: { kind: 'upgrade', client: '另一台电脑' } });
-  // The operation's owner died; this session knows the release it was for, so it can go on.
   await page.evaluate(() => (window as unknown as { setMode(value: string): void }).setMode('interrupted'));
   await expect(dialog.getByText(/中断，没有完成/)).toBeVisible();
   await dialog.getByRole('button', { name: '续跑' }).click();
@@ -300,7 +287,6 @@ test('the host menu\'s 检查 opens the check window with status, logs, the fire
   await expect(dialog.getByRole('tabpanel')).toHaveText('station tail line');
   await expect(dialog.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual({ action: 'status' });
-  // A paused host whose operation lost its owner offers 管理主机, never 启动.
   await dialog.getByLabel('关闭').click();
   await page.evaluate(() => (window as unknown as { setHostStatus(value: Record<string, unknown>): void }).setHostStatus({
     hold: true, hostOp: { id: 'op-1', kind: 'upgrade', phase: 'running', step: 'start', attempt: 1, client: 'box', ownerAlive: false },
@@ -333,7 +319,6 @@ test('a host without a current native install says so and keeps every operation 
   await expect(dialog.getByRole('region', { name: '对外访问' }).getByRole('button', { name: '保存地址' })).toBeDisabled();
   await dialog.getByRole('button', { name: '卸载', exact: true }).click();
   await expect(dialog.getByRole('region', { name: '卸载' }).getByRole('button', { name: '卸载，保留数据' })).toBeDisabled();
-  // The page has no install wizard of its own, so it offers no entry to one.
   await expect(dialog.getByRole('button', { name: '打开安装向导' })).toHaveCount(0);
 });
 
@@ -394,8 +379,6 @@ test('the launcher\'s 管理（SSH） opens the manage window prefilled and hand
         close: async (id: string) => { calls.push(id); },
         onCheckProgress: () => noop,
         action: async (_id: string, input: { action: string }) => {
-          // Must match the main process's launcher whitelist (remote-install.ts): anything outside it answers
-          // not-found.
           const allowed = ['check', 'start', 'poll', 'open', 'check-uninstall', 'uninstall', 'aihub', 'request',
             'status', 'start-host', 'readdress', 'station-log', 'resume-interrupted'];
           if (!allowed.includes(input.action)) return { ok: false, code: 'not-found' };
@@ -417,7 +400,6 @@ test('the launcher\'s 管理（SSH） opens the manage window prefilled and hand
     .filter(input => typeof input?.attempt === 'string'));
   expect(connects.length).toBeGreaterThan(0);
   expect(connects.every(input => !('savedHostId' in input))).toBe(true);
-  // Without a native install the window's main action hands over to the install wizard.
   await expect(dialog.getByRole('region', { name: '概览' })).toContainText('未发现当前原生安装。');
   await dialog.getByRole('button', { name: '打开安装向导' }).click();
   await expect(page.locator('#native-setup-dialog .desktop-dialog')).toBeVisible();
@@ -429,14 +411,12 @@ test('the launcher\'s 管理（SSH） opens the manage window prefilled and hand
 
 test('an operation\'s end re-reads the section data, and 刷新 re-reads it on demand', async ({ page }) => {
   const dialog = await openManagedWindow(page, installedManage);
-  // The next manage read answers a newer version; only reading again can show it.
   await page.evaluate(() => (window as unknown as { setManage(value: Record<string, unknown>): void }).setManage(
     { version: '0.3.0-rc.6', hostname: 'box', snapshots: ['20261211T093210Z-a'], origin: 'https://203.0.113.7:8443' }));
   await page.evaluate(() => (window as unknown as { setMode(value: string): void }).setMode('committed'));
   await dialog.getByRole('button', { name: '版本', exact: true }).click();
   await dialog.getByRole('region', { name: '版本' }).getByRole('button', { name: '升级' }).click();
   await expect(dialog.getByText('操作已完成')).toBeVisible();
-  // The committed end read the manage data again, without a reconnect.
   await dialog.getByRole('button', { name: '概览' }).click();
   await expect(dialog.getByRole('region', { name: '概览' })).toContainText('0.3.0-rc.6');
   const reads = () => page.evaluate(() => {
@@ -461,7 +441,6 @@ test('the access section shows the certificate\'s expiry, amber within the healt
   await expect(far).toBeVisible();
   await expect(far).not.toHaveAttribute('data-warn');
   await dialog.getByRole('button', { name: '关闭' }).click();
-  // Under sixty days the expiry line is coloured like the health check's warning.
   const expiring = await openManagedWindow(page, { ...installedManage, cert: { validTo: '2027-01' } });
   await expiring.getByRole('button', { name: '对外访问' }).click();
   const warn = expiring.getByRole('region', { name: '对外访问' }).getByText('证书 2027-01 到期');
@@ -474,7 +453,6 @@ test('the manage window the launcher opens can upgrade and uninstall through the
     const noop = () => {};
     const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
     const calls: unknown[] = [];
-    // Must match the main process's launcher whitelist (remote-install.ts): anything outside it answers not-found.
     const allowed = ['check', 'start', 'poll', 'open', 'check-uninstall', 'uninstall', 'aihub', 'request',
       'status', 'start-host', 'readdress', 'station-log', 'resume-interrupted'];
     let started = false;

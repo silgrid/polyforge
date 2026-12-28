@@ -1,12 +1,10 @@
 // carries: packages/ui/src/kit/mobile-shell.ts, apps/desktop/test/mobile-first-screen.spec.ts, apps/desktop/test/mobile-scope.spec.ts
-// The host page as the Android app shows it: the app's shim over a fake native side.
 import { expect } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { dashState, routeDashboard } from './aihub-dashboard-fixture.ts';
 import { androidShim } from './android-shim.ts';
 import { longThread } from './turn-rail.ts';
 
-/** A real phone's screen height at each width the phone projects run (playwright.config.ts uses 800 for all). */
 export const phoneHeights: Readonly<Record<number, number>> = { 360: 780, 390: 844, 412: 915 };
 
 export async function realHeight(page: Page, info: TestInfo) {
@@ -25,7 +23,6 @@ export const phoneReset = {
     cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }, { profile: 'team', state: 'serving', configHash: 'sha-2' }] },
 };
 
-/** The native side: its saved hosts, a clipboard and its navigation bar; then the app's own shim. */
 async function androidApp(page: Page) {
   await page.addInitScript(() => {
     const hosts = () => [{ id: 'h1', name: '开发机', origin: location.origin, current: true, status: 'online' },
@@ -39,7 +36,6 @@ async function androidApp(page: Page) {
         if (m.t === 'call' && m.method === 'clipboard') answer({ text: '', truncated: false });
         if (m.t === 'call' && m.method === 'hosts') answer(hosts());
         if (m.t === 'switch') answer({ ok: true });
-        // The page pads its own bottom: the app answers with its navigation bar's height (a spec sets __pfNavInset).
         if (m.t === 'edge') {
           const bottom = (window as unknown as { __pfNavInset?: number }).__pfNavInset ?? 0;
           setTimeout(() => port.onmessage?.({ data: JSON.stringify({ t: 'inset', bottom }) }));
@@ -70,7 +66,6 @@ export async function routeWorkflows(page: Page) {
   return writes;
 }
 
-/** Signed in at the fixture host, reset to `reset`; `ready` shows (the session list). */
 export async function openPhoneApp(page: Page, reset: Record<string, unknown> = phoneReset,
   ready: (page: Page) => Locator = page => page.getByRole('heading', { name: '选择会话' })) {
   expect((await page.request.post('/__fixture/reset', { data: reset })).ok()).toBe(true);
@@ -88,10 +83,8 @@ export async function openPhoneApp(page: Page, reset: Record<string, unknown> = 
 export const drawer = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 export const tool = (page: Page, name: string) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name, exact: true });
 
-/** `title`: by its title, for a session row. */
 export async function fromDrawer(page: Page, name: string, title = false) {
   if (!await page.locator('#session-navigation').evaluate(element => element.classList.contains('is-open'))) {
-    // The button also names a waiting host update.
     await page.getByRole('button', { name: /^会话导航/ }).click();
   }
   const entry = title ? drawer(page).getByTitle(name, { exact: true }).first() : drawer(page).getByRole('button', { name, exact: true }).first();
@@ -99,11 +92,6 @@ export async function fromDrawer(page: Page, name: string, title = false) {
   await expect(page.locator('#session-navigation')).not.toHaveClass(/is-open/);
 }
 
-/**
- * Where the first shown element matching `anchor` starts, as a share of the screen's height, and how many rows of controls
- * and page titles stand between the top bar and it. A side panel's own tab header is its top bar and does not count, nor
- * does the inert page the panel covers; a list's section headings are content.
- */
 export async function firstScreen(page: Page, anchor: string) {
   return page.evaluate(anchor => {
     const height = innerHeight;
@@ -111,7 +99,7 @@ export async function firstScreen(page: Page, anchor: string) {
     const shown = (element: Element) => {
       const box = element.getBoundingClientRect();
       const style = getComputedStyle(element);
-      // A closed menu's items still measure (Chromium lays out a closed <details>'s content on demand).
+      // Chromium lays out a closed <details>'s content on demand, so a closed menu's items still measure.
       return box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && box.top < height && box.bottom > barBottom
         && !element.closest('details:not([open]) > :not(summary)');
     };
@@ -122,7 +110,6 @@ export async function firstScreen(page: Page, anchor: string) {
       .map(element => ({ at: element.getBoundingClientRect().top, end: element.getBoundingClientRect().bottom,
         what: element.getAttribute('aria-label') || element.textContent?.trim().slice(0, 12) || element.tagName }))
       .filter(({ at }) => at >= barBottom && at < top - 2).sort((a, b) => a.at - b.at);
-    // A row: the controls that overlap it from top to bottom (a select beside a shorter search field is one row).
     const rows: string[] = [];
     let bottom = -Infinity;
     for (const { at, end, what } of tops) {
@@ -133,7 +120,6 @@ export async function firstScreen(page: Page, anchor: string) {
   }, anchor);
 }
 
-/** The page's first content starts in its first 35% and at most two rows of controls stand above it. */
 export async function expectFirstScreen(page: Page, anchor: string, what: string) {
   await expect(page.locator(anchor).first(), what).toBeVisible({ timeout: 10_000 });
   await expect.poll(async () => (await firstScreen(page, anchor)).share, { message: `${what}: the first content's top / the screen's height`, timeout: 5_000 })

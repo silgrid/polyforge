@@ -1,6 +1,4 @@
 // carries: apps/desktop/src/renderer/settings/NativeManageWindow.tsx, apps/desktop/src/main/remote-install.ts, apps/desktop/src/main/remote-install-native.ts, apps/desktop/src/main/hostop-transport.ts, apps/desktop/src/main/native-remote.ts, apps/hostop/**, packages/host/src/hostop/layout.ts
-// For real: the page's action reaches the app's SSH code, and a fake SSH server runs the host's own hostop in a
-// temporary home.
 import { X509Certificate } from 'node:crypto';
 import { constants, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -24,10 +22,7 @@ async function freePort() {
   return port;
 }
 
-/**
- * The app's SSH code with its fake SSH server, in one file: src/main is CommonJS to Node, whose require of a workspace
- * package fails in a process where another spec imported that package.
- */
+/** Bundled: src/main is CommonJS to Node, whose require fails where another spec imported the same package. */
 async function appSide(root: string): Promise<AppSide> {
   const ssh2 = createRequire(join(process.cwd(), 'package.json')).resolve('ssh2'), outfile = join(root, 'app-side.mjs');
   await build({ bundle: true, platform: 'node', format: 'esm', conditions: ['source'], alias: { ssh2 }, external: [ssh2], outfile,
@@ -35,7 +30,6 @@ async function appSide(root: string): Promise<AppSide> {
   return import(outfile);
 }
 
-/** The real hostop, with a station and an AIHub that only answer. */
 async function makeHost() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'pf-readdress-'))), home = join(root, 'home');
   const install = join(home, '.local/lib/polyforge'), state = join(home, '.local/state/polyforge/station');
@@ -71,9 +65,9 @@ createServer((req, res) => res.writeHead(401, { 'content-type': 'application/jso
   const read = (name: string) => JSON.parse(readFileSync(join(hostDir, name), 'utf8'));
   return { root, hostDir, state, port, bin, read,
     close() {
-      try { process.kill(read('host-op.json').pid, 'SIGKILL'); } catch { /* it ended */ }
+      try { process.kill(read('host-op.json').pid, 'SIGKILL'); } catch {}
       const { pid, services = {} } = (() => { try { return read('supervisor.json'); } catch { return {}; } })() as { pid?: number; services?: Record<string, { pid: number }> };
-      for (const one of [pid, ...Object.values(services).map(entry => entry.pid)]) if (one) try { process.kill(one, 'SIGKILL'); } catch { /* it ended */ }
+      for (const one of [pid, ...Object.values(services).map(entry => entry.pid)]) if (one) try { process.kill(one, 'SIGKILL'); } catch {}
       rmSync(root, { recursive: true, force: true, maxRetries: 5 });
     } };
 }
@@ -116,7 +110,6 @@ test('保存地址 runs on the host, goes on after being cut off midway, and the
     await expect(access.getByLabel('对外地址（可含端口）')).toHaveValue(`old.example:${host.port}`);
     await access.getByLabel('对外地址（可含端口）').fill(`new.example:${host.port}`);
     await access.getByRole('checkbox', { name: /同时更换证书/ }).check();
-    // The station does not answer yet: the operation is still waiting for it when its process and the connection die.
     writeFileSync(join(host.state, 'not-ready'), '');
     await access.getByRole('button', { name: '保存地址' }).click();
     await expect.poll(() => { try { return host.read('host-op.json').step; } catch { return ''; } }, { timeout: 30_000 }).toBe('readdress-ready');

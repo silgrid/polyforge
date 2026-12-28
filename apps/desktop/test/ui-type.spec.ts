@@ -1,8 +1,4 @@
 // carries: apps/desktop/src/renderer/tokens.css, apps/desktop/src/renderer/style.css, packages/ui/src/kit/screen-density.ts, packages/ui/src/kit/shell-preferences.ts, apps/desktop/src/renderer/**/*.css, apps/desktop/src/renderer/fonts/**
-// Small medium-weight text blurs on a 普通屏 (a 2K screen at 1x). So there a text of 13 px or less drawn at 500–650 takes
-// 400, a title (--pf-ui-bold) keeps 500, larger text keeps its weight, and no text is under 11 px. Every text outside
-// the conversation is read twice on one page, at device scale 2 and 1, with 界面字号 at the design's 12. No text is over
-// 500 on either, so the 高清屏's reading is taken with the titles set to 700 to tell the two weights apart.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
@@ -11,7 +7,6 @@ import { openLookSession, scrollThread } from './session-look-fixture.ts';
 
 type Text = { key: string; size: number; weight: number; text: string };
 
-/** Each visible element with text of its own, outside the conversation text, terminals and drawings. */
 const texts = (page: Page) => page.evaluate(() => {
   const path = (element: Element) => {
     const parts: string[] = [];
@@ -39,8 +34,7 @@ test.use({ viewport: { width: 1440, height: 980 } });
 test('on a 普通屏 small interface text takes the regular weight, its titles 500, none is over 500 or under 11px', async ({ page, request }) => {
   test.setTimeout(120_000);
   expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack', clientState: { uiFontSizeStandard: '12' } } })).ok()).toBe(true);
-  // Chromium's emulated device scale alone does not re-evaluate media queries (a real move between screens does), so
-  // each switch nudges the window's height by a pixel and back.
+  // Chromium's emulated device scale alone does not re-evaluate media queries: nudge the height and back.
   const cdp = await page.context().newCDPSession(page);
   const screen = async (deviceScaleFactor: number) => {
     for (const height of [979, 980]) await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height, deviceScaleFactor, mobile: false });
@@ -80,7 +74,6 @@ test('on a 普通屏 small interface text takes the regular weight, its titles 5
   const tools = page.getByRole('group', { name: '工作区工具' });
   for (const name of ['运行态', '团队消息', '文件', '终端']) {
     const panel = page.getByRole('complementary', { name, exact: true });
-    // 工单 is open at first; its button would close it.
     if (!(await panel.isVisible())) await tools.getByRole('button', { name, exact: true }).click();
     await expect(panel).toBeVisible();
     await check(`panel ${name}`);
@@ -102,8 +95,6 @@ test('on a 普通屏 small interface text takes the regular weight, its titles 5
   expect(problems).toEqual([]);
 });
 
-// Code is in the bundled Noto Sans Mono, which the page loads from its own assets: it has to work offline, in the app
-// and in a browser.
 test('the interface and the conversation use the system font first, code the bundled Noto Sans Mono from the page', async ({ page, request }) => {
   const fonts: string[] = [];
   page.on('requestfinished', done => { if (/\.woff2(\?|$)/.test(done.url())) fonts.push(new URL(done.url()).pathname); });
@@ -121,7 +112,6 @@ test('the interface and the conversation use the system font first, code the bun
   for (const path of fonts) expect(path).toMatch(/^\/assets\/noto-sans-mono-latin[\w-]*\.woff2$/);
 });
 
-// Form controls' fixed heights follow 界面字号 too (style.css): the design's 30 px × 13/12.
 test('on a 普通屏 at 13 px the npm registry select and 「初始化」 are one height, 30px scaled', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { harnesses: {} } })).ok()).toBe(true);
   await signIn(page);

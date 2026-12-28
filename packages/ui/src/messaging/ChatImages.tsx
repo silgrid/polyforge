@@ -8,10 +8,8 @@ import { at, request, type Message, type MessageImage, type Params } from './tea
 
 const none: readonly PreparedImage[] = [];
 
-/** A reload forgets the pending images. */
 export function useChatImages() {
   const [pending, setPending] = useState<ReadonlyMap<string, readonly PreparedImage[]>>(() => new Map());
-  // What is read of a file later joins what the box holds by then.
   const latest = useRef(pending);
   const [reading, setReading] = useState<ReadonlyMap<string, number>>(() => new Map());
   const [errors, setErrors] = useState<ReadonlyMap<string, string | undefined>>(() => new Map());
@@ -30,7 +28,6 @@ export function useChatImages() {
     async add(key: string, files: File[]) {
       count(key, 1);
       try {
-        // Too many are refused before any is read.
         checkImageLimits(latest.current.get(key) ?? none, files.map(() => ({ size: 0 })));
         const added: PreparedImage[] = [];
         for (const file of files) added.push(await shrinkImage(file));
@@ -67,7 +64,6 @@ const extensions: Record<string, string> = { 'image/png': 'png', 'image/jpeg': '
 
 function Picture({ src, image, label }: { src: string; image: MessageImage; label: string }) {
   const [failed, setFailed] = useState(false);
-  // Each read of the chat names its images anew: one that failed is tried again, out of sight until it is there.
   useEffect(() => {
     if (!failed) return;
     const again = new Image();
@@ -80,10 +76,8 @@ function Picture({ src, image, label }: { src: string; image: MessageImage; labe
   </ImageZoom>;
 }
 
-/** Each frame has one height whether its image is there yet or not. `onDeleted`: only for the owner's own. */
 export function MessageImages({ message, params, onDeleted }: { message: Message; params: Params; onDeleted?: (image: string) => void }) {
   const [removal, setRemoval] = useState<{ id: string; busy?: true; error?: string }>();
-  // Whether the confirmation is still on screen: closing it never waits for the delete.
   const shown = useRef(removal);
   shown.current = removal;
   const closed = useClosed();

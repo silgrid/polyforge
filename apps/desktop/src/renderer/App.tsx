@@ -52,8 +52,6 @@ import { useDesktop, deskTools, phoneTools, panelLabels, panelIcons, workspaceTa
 import { useChatAsking, useRoundTaking } from './session-chooser.tsx';
 import { useTicketChat } from './ticket-chat.tsx';
 import { Icon } from './pages/ShellIcon.tsx';
-// Views fetched when first shown (lazy-view.tsx). The conversations, the composer and the session list stay in the main
-// script, as do the panels mounted with it (工单, 团队消息, the 终端's frame).
 const pageState = (what: string) => (_props: unknown, failed: boolean) => <LoadState className="lazy-load-state" what={what} failed={failed} />;
 const workflowSessionTitle = '工作流编辑会话';
 function WorkflowSessionSlot({ onBusy, onRefresh, onList, statusTick, ...props }: Omit<ComponentProps<typeof SessionPanel>, 'sessionId' | 'onSettled' | 'onActivity'> & { session: Session; statusTick?: number; onBusy: (busy: boolean) => void; onRefresh: () => void; onList: () => void }) {
@@ -69,7 +67,6 @@ function WorkflowSessionSlot({ onBusy, onRefresh, onList, statusTick, ...props }
   return <SessionPanel {...props} sessionId={props.session.id} session={{ ...props.session, title: workflowSessionTitle }} label={workflowSessionTitle} showLocation={false}
     onSettled={() => { read(); onRefresh(); }} onActivity={() => { read(); onList(); }} />;
 }
-/** ui/execution's parts, injected into the work page (ui/workitem), which cannot import them. */
 const workDecision: ComponentProps<typeof WorkItemsView>['decide'] = (item, workspace, onDecided, chat) => !item.version
   ? <PrepDecision item={item} workspace={workspace} chat={chat} onDecided={onDecided} />
   : item.status === 'needs_owner'
@@ -84,9 +81,7 @@ const FileExplorer = lazyView(() => import('@polyforge/ui/files').then(module =>
     <div className="lazy-panel-head"><Button kind="icon" size="small" aria-label="关闭文件栏" icon={<Icon name="close" />} onClick={onClose} /></div>
     <LoadState className="lazy-load-state" what="文件" failed={failed} />
   </aside>);
-/** The panel (packages/ui/src/files) keeps its xterm in a chunk of its own. */
 const shellLazy = { view: lazyView, copy: loadCopy };
-// One mounted at a time. Its stand-in takes the panel's place, so loading it moves nothing.
 const DebugPanel = lazyView(() => import('@polyforge/ui/host/debug').then(module => module.DebugPanel),
   ({ variant, onClose }, failed) => variant === 'side'
     ? <aside className="shell-sidepanel lazy-panel" aria-label={loadCopy.name('调试', failed)}>
@@ -99,19 +94,16 @@ const DebugPanel = lazyView(() => import('@polyforge/ui/host/debug').then(module
 const AddHostDialog = lazyView(() => import('./settings/AddHostDialog.tsx').then(module => module.AddHostDialog),
   ({ onClose }, failed) => <LoadDialog view={WORKSTATION_COPY.dialog.addTitle} failed={failed} onClose={onClose} />);
 const NativeManageWindow = lazyView(() => import('./settings/NativeManageWindow.tsx').then(module => module.NativeManageWindow),
-  // The loading stand-in's static title; the name arrives with the window.
   ({ onClose }, failed) => <LoadDialog view="管理主机" failed={failed} onClose={onClose} />);
 const HostCheckWindow = lazyView(() => import('./settings/HostCheckWindow.tsx').then(module => module.HostCheckWindow),
   ({ onClose }, failed) => <LoadDialog view="检查主机" failed={failed} onClose={onClose} />);
 
-/** One object for the page's life. */
 const debugWiring = { http1Connections, linkDownAfterMs: showAfterMs, hostHeartbeatMs, idleTimeoutMs, protocolOf };
 
 export function App({ transport }: { transport: BrowserTransport }) {
   const state = useDesktop({ transport });
   const composerRef = useRef(state.composers);
   composerRef.current = state.composers;
-  // Each ticket's butler session as last opened: a butler may change while nobody looks at its ticket.
   const ticketSessions = useRef(new Map<string, string>());
   const unsentDrafts = useRef(new Map<string, UnsentKind>());
   const onUnsentDraft = useCallback((box: string, kind?: UnsentKind) => {
@@ -125,12 +117,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
       if (!current) return false;
       for (const composer of current.sessions.values()) {
         if (composer.draft.trim() || composer.attachments.length || composer.references.length || composer.mentions?.length || composer.letter) return true;
-        // A message that did not go, or may not have, is on this page alone.
         if (composer.pending?.phase === 'failed' || composer.pending?.phase === 'unknown') return true;
       }
       return false;
     } });
-    // An ended Pi sub-agent's words can be neither sent nor cleared: asking about them would hold every refresh.
     const offSteering = registerRefreshParticipant({ id: '插话', dirty: () => {
       const { live, sessions } = hostBackground();
       const running = (session: string, taskId: string) => !live || Boolean(sessions.get(session)?.some(task => task.taskId === taskId));
@@ -141,9 +131,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
       registerRefreshParticipant({ id: kind, dirty: () => [...unsentDrafts.current.values()].includes(kind) }));
     return () => { offFiles(); offComposer(); offSteering(); for (const off of offDrafts) off(); };
   }, []);
-  // The models connected on the workstation the page itself reads.
   const workModels = useDispatchModels(state.dataBlocked ? undefined : 'page');
-  // The 运行态 panel's: the shell's own workstation (its settings scope).
   const panelModels = useDispatchModelsOf(state.workstationSettings, state.settingsScope);
   const { origin, hosts, appHosts, appHostList, readAppHosts, restoring, password, setPassword, layout, dispatchPanes, composers, teamUnread,
     creating, dialog, setDialog, nativeRemote, nativeSsh, nativeAvailable, scopeWorkspaces, erasure, archiving, setArchived,
@@ -165,19 +153,15 @@ export function App({ transport }: { transport: BrowserTransport }) {
     recordFork, forkFrom, continueSession, newSession, switchHarness, all } = state;
   const [updateMark, setUpdateMark] = useState<string>();
   const outbox = sendQueue();
-  // The sessions behind another tab of their pane whose next queued message has yet to go, as one string: a stable snapshot.
   const queuedBehind = useSyncExternalStore(outbox.subscribe, () => panes.flatMap(pane => pane.tabs.flatMap(tab => {
     if (tab.id === pane.active) return [];
     const next = outbox.list(tab.id).find(item => item.state !== 'delivered')?.state;
     return next === 'held' || next === 'sending' ? [tab.id] : [];
   })).join(' ')).split(' ');
-  // One whose last message needs the user sends nothing until they come back to it.
   const senders = connection ? all.filter(row => queuedBehind.includes(row.id) &&
     !['failed', 'unknown'].includes(composers?.sessions.get(row.id)?.pending?.phase ?? '')) : [];
-  /** For a conversation tab's view and its sender (SessionSender) alike. */
   const paneProps = (connection: Connection, row: Session) => ({
     transport, connection,
-    // A deleted workspace's session is read-only history, shown as an archived one.
     session: placed(row).deletedWorkspace ? { ...row, archived: true } : row,
     sendKey: preferences.chatSendKey, showThinking: preferences.chatShowThinking,
     onSettled: () => void refresh(connection.key), onActivity: () => void readList(connection.key),
@@ -188,14 +172,11 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const ticketChat = useTicketChat(state);
   const roundTaking = useRoundTaking(state);
   const chatAsking = useChatAsking(state);
-  // Step sessions are not in the session list: the run views open them by id in the panel's record mode.
   const renderStep: RenderStep = (session, goTo) => connection
     ? <SessionPanel transport={transport} connection={connection} sessionId={session} record label="步骤记录" showLocation={false} ticketInputs goTo={goTo} />
     : null;
-  // 「管理主机」窗口只给保存了 SSH target 的原生远程行，或向导移交的会话；本机行和没有 target 的行去设置里各自的主机页。
   const [nativeManage, setNativeManage] = useState<{ row: ClientWorkstation; target: { host: string; port: number; user: string } } |
     { name: string; session: string }>();
-  // 当前宿主行按 origin 匹配。
   const [hostCheck, setHostCheck] = useState<{ row: ClientWorkstation; target?: { host: string; port: number; user: string } }>();
   const link = useSyncExternalStore(subscribeConnection, connectionSnapshot);
   const checkableRow = (() => {
@@ -218,7 +199,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
     if (target) setNativeManage({ row, target });
     else openSettings('workstation', { host: row.id });
   };
-  // Shared by the 工单 page and the 运行态 flyout, inside RunView.
   const ticketButler: RunTicketButler | undefined = connection ? {
     transport, connectionKey: connection.key,
     onOpened: (ticket, to) => {
@@ -245,7 +225,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
       } : {})} />,
   } : undefined;
   return <PageStateContext.Provider value={{ state: clientState, store: clientStore, settled: stateSettled }}><UnsentDraftContext.Provider value={onUnsentDraft}><FeedbackProvider enabled={Boolean(connection)}
-    // The Mac app's own version, else the host's page, which is the Bundle's.
     clientVersion={debugVersions.client ?? (workstationSettings.bundleVersion && `${workstationSettings.bundleVersion} (page${phone ? ', phone' : ''})`)}>
   <div className="app-shell" data-compact={(compact && !phone) || undefined} data-phone={phone || undefined}
     data-foot={onConversationPage || panelOpen ? 'surface' : undefined}
@@ -258,13 +237,11 @@ export function App({ transport }: { transport: BrowserTransport }) {
       <button ref={mobileNavButton} className="shell-button shell-icon-button shell-mobile-nav" aria-label={updateMark ? `会话导航，${updateMark}` : '会话导航'} aria-expanded={mobileNav}
         aria-controls="session-navigation" onClick={() => { navFromBack.current = false; setMobileNav(!mobileNav); }}><Icon name="menu" />
         {updateMark && !mobileNav && <HostUpdateDot mark={updateMark} />}</button>
-      {/* The hosts only; signing out is on 设置 › 主机 › 此主机. */}
       <WorkstationMenu ref={stationMenu} hosts={hosts} phone={appHosts} phoneList={appHostList} onPhoneRead={readAppHosts}
         own={{ name: station, origin, local: localStation }} disabled={restoring} icon={Icon} onAdd={openHostDialog}
         onKeyRejected={row => openSettings('workstation', { host: row.id, focus: 'key' })}
         onManage={row => void openNativeManage(row)}
         onCheck={nativeAvailable && nativeRemote ? row => openHostCheck(row) : undefined} />
-      {/* No breadcrumb: every page is top-level, and its own title and the rail's current entry name it. */}
       <div className="shell-top-tools" role="group" aria-label="工作区工具">
         {(phone ? phoneTools : deskTools).map(which =>
           <button key={which} ref={node => { toolButtons.current[which] = node ?? undefined; }} data-tool={which}
@@ -285,7 +262,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
     <OpenInFilesContext.Provider value={openInFiles}><div className="shell-main">
       <div className="shell-center" inert={mobileNav || (viewport <= 1000 && panelOpen)}>
         <div ref={conversations} className="shell-conversations" data-page-open={!onConversationPage} inert={!onConversationPage}>
-          {/* A reply's /preview/<port>/ or /files/ link opens a 网页 tab when the host names a preview origin. */}
           <PreviewOriginContext.Provider value={previewOrigin}>
           <OpenWebTabContext.Provider value={webTabs ? openWebTab : undefined}><WorkRefs.Provider value={sessionRefs}>
           <SessionPanes layout={layout} dispatch={dispatchPanes} connected={Boolean(connection)} view={phone ? 'phone' : narrow ? 'single' : 'split'}
@@ -299,7 +275,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
               location={{ project: placed(row).general ? undefined : groupLabel(placed(row)), workstation: station }}
               harnessChoice={row.harness !== 'unknown' && (placed(row).workspace || placed(row).general) ? {
                 current: row.harness, options: harnessOptions, busy: creating,
-                // Under a Harness that cannot run: that one's install.
                 choose: harness => switchHarness(row, pane.id, harness),
                 onManage: () => openSettings('models', { harness: harnessOptions.find(option => option.blocked)?.id, section: 'install' }),
               } : undefined}
@@ -315,7 +290,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
                     onClick={() => !connection ? signIn() : panes.length > 1 ? open('choose', pane.id) : newSession(pane.id)}>
                     {connection ? (panes.length > 1 ? '选择会话' : '新建会话') : hosts ? WORKSTATION_COPY.expiredAction : '设置主机'}
                   </Button>
-                  {/* A split pane's own: in a workspace of this host, with its default Harness, in this pane. */}
                   {connection && panes.length > 1 && <NewSessionMenu icon={Icon} disabled={!canCreate}
                     workspaces={workspaceIndex && registered.filter(item => !item.disabled).map(item => ({
                       path: item.path, name: item.name, projects: workspaceTags(item, workspaceIndex) }))}
@@ -386,21 +360,18 @@ export function App({ transport }: { transport: BrowserTransport }) {
             ? { id: filesWorkspace.id, cwd: filesWorkspace.path, label: filesWorkspace.name, workspace: filesWorkspace.name }
             : { id: session.id, cwd: session.cwd, label: currentDirectory || '会话目录' }}
           onLeaveWorkspace={() => setFileWorkspace(undefined)}
-          // A terminal starts in a stored session's directory only: another workspace's folder has none.
           onOpenTerminal={connection && session && !filesWorkspace ? folder => {
             const at = { id: session.id, cwd: folder ? `${session.cwd.replace(/\/+$/, '')}/${folder}` : session.cwd, ...(folder && { path: folder }) };
             setTerminalRequest(current => ({ at, serial: (current?.serial ?? 0) + 1 }));
             focusPanel.current = 'shell';
             setPanel('shell');
           } : undefined}
-          // A workspace's open folders and tabs are kept by its place id, as a session's by its id.
           expanded={filesPlace ? clientState.fileTrees[filesPlace] : undefined} onExpandedChange={paths => {
             if (filesPlace) clientStore.update({ fileTrees: withFileTree(clientStore.snapshot().fileTrees, filesPlace, paths) });
           }}
           tabs={filesPlace ? clientState.fileTabs[filesPlace] : undefined} onTabsChange={tabs => {
             if (filesPlace) clientStore.update({ fileTabs: withFileTabs(clientStore.snapshot().fileTabs, filesPlace, tabs) });
           }}
-          // Above 1000px the panel is the width set here; below it is an overlay of its own width (app-shell.css).
           viewport={viewport} width={viewport > 1000 ? rightWidth : undefined} treeWidth={clientState.fileTreeWidth} onTreeWidthChange={width => clientStore.update({ fileTreeWidth: width })}
           treeHidden={clientState.fileTreeHidden} onTreeHiddenChange={value => clientStore.update({ fileTreeHidden: value })}
           reveal={filesPlace !== undefined && fileReveal?.place === filesPlace ? fileReveal : undefined}
@@ -423,10 +394,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
             if (viewport <= 1000) setPanel('closed', 'conversation');
             void openSession(row);
           }} />
-        {/* 调试 reads only while it shows: another panel or a closed one unmounts it, its reads dropped. */}
         {panelOpen && panel === 'debug' && <DebugPanel variant="side" active titleOf={sessionTitle} versions={debugVersions} wiring={debugWiring}
           onClose={closePanel} resources />}
-        {/* Keyed by the connection only: another panel, a collapsed panel or another session leaves its terminal running. */}
         <WorkspaceShell key={connection ? `shell:${connection.key}` : 'shell:disconnected'} hidden={!(panelOpen && panel === 'shell')}
           session={connection && session ? { id: session.id, cwd: session.cwd } : undefined}
           transport={transport} connection={connection?.key} origin={origin} station={station} onClose={closePanel} preferences={terminalPreferences(clientState)}

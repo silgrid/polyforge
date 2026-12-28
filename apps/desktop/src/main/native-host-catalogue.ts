@@ -17,8 +17,6 @@ export type NativeHostCandidate<P extends Platform = NativeHostSelection['platfo
   url: string;
 }>;
 
-/** The newest one from the selected channel and the steadier ones; a development client reads only the dev channel, any
- * other client never reads it. A 404 skips a channel. */
 export async function readNativeHostCatalogue<P extends Platform>(fetch: Parameters<typeof webFetch>[0],
   { channel, platform, clientVersion }: CatalogueSelection<P>, pinnedChannel = channelOf): Promise<NativeHostCandidate<P> | null> {
   const slug = platform.replace('/', '-');
@@ -27,7 +25,6 @@ export async function readNativeHostCatalogue<P extends Platform>(fetch: Paramet
   const names = devClient ? ['dev' as const] : channel === 'dev' ? [] : channelsFrom(channel);
   const clientMin = clientMinVersion(clientVersion);
   const found = await newestOnChannels(webFetch(fetch), names.map(pinnedChannel), `${series}/manifest.json`, 'native-host',
-    // The signature vouches for the payload; the minimum decides whether this client can manage it.
     ({ minClient }) => compareReleaseVersions(clientMin, clientMinVersion(minClient as string)) >= 0);
   if (!found) return null;
   const { payload: { version, minClient, sha256 }, channel: pinned } = found;

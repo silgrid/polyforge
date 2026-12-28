@@ -10,29 +10,23 @@ import { lazyStyles } from '../scripts/vite-lazy-styles.mjs';
 import { createFixture } from './fixture.mjs';
 import { pwaManifest } from '../pwa-manifest.mjs';
 
-// Playwright starts this directly (`exec`): once it is gone, killed too and during the build too, the server goes with it
-// and frees its port.
+// Started with `exec`, so a killed Playwright takes the server and its port with it.
 const runner = process.ppid;
 setInterval(() => { if (process.ppid !== runner) process.exit(); }, 2000).unref();
 const assets = resolve(process.env.CLIENT_FIXTURE_ASSETS ?? '.cache/browser-fixture');
-// One server per parallel slot (playwright.config.ts): slot 0's builds the renderer, the others start after it is up
-// (Playwright starts its web servers one after another) and serve the same files.
 if (process.env.CLIENT_FIXTURE_BUILD !== '0') {
   await build({
     configFile: false, root: 'src/renderer', base: './', mode: 'fixture', plugins: [react(), bootGuard(), pwaManifest(), lazyStyles()],
-    // As vite.web.config.ts: elkjs is not shipped, mermaid's ELK layout gets the stub.
     resolve: { alias: [{ find: /^elkjs(?:\/.*)?$/, replacement: resolve('src/renderer/elk-unsupported.ts') }] },
     build: { outDir: assets, emptyOutDir: true },
   });
 }
-// The production web build (fixture.mjs webBuild), on the first ask and in a process of its own: this server goes on answering its slot meanwhile.
 const web = `${assets}-web`;
 const vite = fileURLToPath(new URL('bin/vite.js', import.meta.resolve('vite/package.json')));
 let built;
 const buildWeb = () => built ??= promisify(execFile)(process.execPath,
   [vite, 'build', '--config', 'vite.web.config.ts', '--outDir', web, '--emptyOutDir', '--logLevel', 'warn']).then(() => web);
 const server = createFixture({ assets, buildWeb }).listen(Number(process.env.CLIENT_FIXTURE_PORT), '127.0.0.1');
-// One line per request, fresh each start; a failed test gets its slice (test/failure-evidence-reporter.mjs).
 if (process.env.CLIENT_FIXTURE_LOG) {
   const log = createWriteStream(process.env.CLIENT_FIXTURE_LOG, { flags: 'w' });
   server.on('request', (req, res) => {

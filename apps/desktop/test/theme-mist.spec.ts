@@ -1,6 +1,4 @@
 // carries: apps/desktop/src/renderer/tokens.css, apps/desktop/src/renderer/style.css, packages/ui/src/kit/ui/theme.ts, apps/desktop/src/renderer/apply-window-chrome.ts, apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings-view.css, apps/desktop/src/renderer/pwa.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/session-markdown.css, packages/ui/src/kit/MarkdownDiagram.tsx, packages/ui/src/kit/client-state.ts, apps/desktop/src/renderer/ThemeMenu.tsx
-// 雾青 is a light palette, so whatever branches on light or dark (color-scheme, diagrams, code colours, the client apps)
-// takes it as light.
 import { expect, test } from '@playwright/test';
 import { appBridge, checkThemeMenu, chooseTheme, colour, line, mist, mistLine, mistTokens, pickTheme, rail, savedTheme, settingsDialog, signIn, themeButton, themeColours, themeSources, tokens } from './theme-mist-fixture.ts';
 
@@ -15,7 +13,6 @@ test('设置 → 主题 offers 雾青 after 浅色; it repaints the page in pi-w
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   await appBridge(page);
-  // The system is dark: 雾青 does not follow it.
   await page.emulateMedia({ colorScheme: 'dark' });
   await signIn(page);
   await expect.poll(() => themeSources(page)).toEqual(['system']);
@@ -41,10 +38,8 @@ test('设置 → 主题 offers 雾青 after 浅色; it repaints the page in pi-w
   expect(await colour(page.locator('.shell-main'))).toBe(mist('--surface'));
   expect(await colour(page.locator('.app-shell'), 'color')).toBe(mist('--text'));
   expect(await colour(page.locator('.shell-topbar'), 'border-bottom-color')).toBe('rgba(24, 70, 54, 0.14)');
-  // The theme button names the choice; the browser's bars take mist's surface.
   await expect(themeButton(page)).toHaveAccessibleName('主题：雾青');
   expect(await themeColours(page)).toEqual(['#f4f8f7', '#f4f8f7']);
-  // The app hears light, the one it knows of 雾青's scheme, with 雾青's canvas for its window.
   await expect.poll(() => savedTheme(page)).toBe('mist');
   expect(await themeSources(page)).toEqual(['system', 'light #ecf3f0']);
   expect(errors).toEqual([]);
@@ -92,11 +87,9 @@ test('under 雾青 on a dark system, code, SVG and mermaid in a reply draw as li
   await expect(code.locator('.token.keyword').first()).toHaveText('const');
   expect(await colour(code.locator('.token.keyword'), 'color')).toBe(mist('--blue'));
   expect(await colour(code.locator('.token.string'), 'color')).toBe('rgb(22, 100, 75)');
-  // An SVG without colours of its own draws in mist's text colour.
   const picture = markdown.getByRole('img', { name: 'SVG 图' });
   await expect(picture.locator('text')).toHaveText('雾青');
   expect(await picture.evaluate(host => getComputedStyle(host.shadowRoot!.querySelector('text')!).fill)).toBe(mist('--text'));
-  // mermaid draws with its light theme ('default', node fill #ececff), not its dark one.
   const diagram = markdown.locator('.session-diagram').last().getByRole('img');
   await expect(diagram.locator('svg')).toBeVisible({ timeout: 15_000 });
   const node = () => diagram.locator('.node rect, .node path, .node polygon').first().evaluate(element => getComputedStyle(element).fill);

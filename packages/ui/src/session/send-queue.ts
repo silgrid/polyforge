@@ -2,14 +2,7 @@ import { setPendingMessages } from '../kit/connection-status.ts';
 import type { ImageAttachment } from '@polyforge/contract';
 import type { PendingDraft } from './pending-send.ts';
 
-/**
- * Each message keeps the request ID minted when it was sent, so the host runs it once however often it goes again (a
- * lost answer, a reload).
- * `delivered`: the host took a steer or follow-up; the runtime has not echoed it. `unknown`: its answer could not be
- * read.
- * `afterTurn`: it goes only once the session is idle.
- * `went`: it went once with its answer lost, and goes again the same way with the same request ID.
- */
+/** A message keeps its request ID however often it goes, so the host runs it once. */
 export type SendKind = 'prompt' | 'steer' | 'followUp';
 export type SendState = 'held' | 'sending' | 'delivered' | 'failed' | 'unknown';
 export type QueuedMessage = {
@@ -41,7 +34,6 @@ function parse(value: unknown): QueuedMessage | undefined {
       !states.has(state) || (editOf !== undefined && !validId(editOf)) || typeof queuedAt !== 'number' ||
       typeof seq !== 'number' || (afterTurn !== undefined && afterTurn !== true) || (went !== undefined && !kinds.has(went)) ||
       (error !== undefined && typeof error !== 'string')) return;
-  // A send cut off by the reload goes again with its request ID: the host runs it once.
   const now = state === 'sending' ? 'held' : state as SendState;
   return { session, requestId, text, images: images as ImageAttachment[], kind: kind as SendKind, state: now, queuedAt, seq,
     ...(editOf !== undefined && { editOf }), ...(afterTurn && { afterTurn }),
@@ -51,27 +43,19 @@ function parse(value: unknown): QueuedMessage | undefined {
 
 const waiting = (message: QueuedMessage) => message.state !== 'delivered';
 
-/**
- * Kept in `storage` so a reload keeps it; a storage that cannot hold it (full, absent) leaves it in memory. `count`
- * hears how many wait to reach the host.
- */
 export function createSendQueue(storage: Store | undefined, count: (pending: number) => void) {
   let messages: QueuedMessage[] = [];
   const listeners = new Set<() => void>();
   const reveals = new Set<(session: string) => void>();
-  // By request ID, in memory only: an attachment's pictures are large, so they go with their message.
   const drafts = new Map<string, PendingDraft>();
-  // By request ID, in memory only: one read back after a reload may have gone before, so it waits for the history.
   const directs = new Set<string>();
-  // Request IDs this page held: what else the storage holds is another window's.
   const held = new Set<string>();
   let revealed: string | undefined;
-  /** What the storage holds that this page never did. */
   function others(): QueuedMessage[] {
     try {
       const saved: unknown = JSON.parse(storage?.getItem(storageKey) ?? '[]');
       return (Array.isArray(saved) ? saved : []).flatMap(value => parse(value) ?? []).filter(item => !held.has(item.requestId));
-    } catch { return []; /* an unreadable queue is an empty one */ }
+    } catch { return []; }
   }
   for (const message of others()) {
     if (held.has(message.requestId)) continue;
@@ -80,21 +64,19 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
   }
   messages.sort((a, b) => a.seq - b.seq);
 
-  // An empty queue leaves nothing in the browser.
   function save() {
     for (const { requestId } of messages) held.add(requestId);
     const kept = [...others(), ...messages];
     try {
       if (kept.length) storage?.setItem(storageKey, JSON.stringify(kept));
       else storage?.removeItem(storageKey);
-    } catch { /* kept in memory only */ }
+    } catch {}
   }
   function changed() {
     save();
     count(messages.filter(waiting).length);
     for (const listener of [...listeners]) listener();
   }
-  // Each change makes a new list, so a view reading it through useSyncExternalStore sees the change.
   const views = new Map<string, QueuedMessage[]>();
   function list(session: string) {
     const now = messages.filter(item => item.session === session);
@@ -107,11 +89,8 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
   return {
     list,
     all: () => [...messages],
-    /** None after a reload. */
     draft: (requestId: string) => drafts.get(requestId),
-    /** It goes at once, to the end of the conversation; false once it had to wait. */
     direct: (requestId: string) => directs.has(requestId),
-    /** `first`: before the rest, for one sent before them that could not go. */
     add(message: Omit<QueuedMessage, 'seq' | 'queuedAt'>, first = false, draft?: PendingDraft, direct = false) {
       if (draft) drafts.set(message.requestId, draft);
       if (direct) directs.add(message.requestId);
@@ -151,7 +130,6 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
       return () => { listeners.delete(listener); };
     },
     count: () => messages.filter(waiting).length,
-    /** The session's view may mount only after its tab opens: it takes the request then (takeReveal). */
     reveal() {
       const first = messages.find(waiting) ?? messages[0];
       if (!first) return;
@@ -176,7 +154,7 @@ let pageQueue: SendQueue | undefined;
 export function sendQueue(): SendQueue {
   if (!pageQueue) {
     let storage: Store | undefined;
-    try { storage = globalThis.localStorage; } catch { /* storage denied: memory only */ }
+    try { storage = globalThis.localStorage; } catch {}
     pageQueue = createSendQueue(storage, setPendingMessages);
     setPendingMessages(pageQueue.count());
   }

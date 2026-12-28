@@ -2,11 +2,6 @@ import type { BackgroundTask } from '@polyforge/contract';
 import { backgroundTask } from '@polyforge/contract';
 import { validId } from './http-outcome.ts';
 
-/**
- * As the host's frames outside any channel report it (apps/station/src/event-stream.ts): the `backgrounds` of a page
- * stream's first frame, then `background` per report. `live` from that snapshot until the stream ends; until the next
- * one the sessions stay as they were last reported.
- */
 export type HostBackground = { live: boolean; sessions: ReadonlyMap<string, readonly BackgroundTask[]> };
 
 const none: readonly BackgroundTask[] = [];
@@ -26,7 +21,6 @@ function withTask(sessions: ReadonlyMap<string, readonly BackgroundTask[]>, sess
   return next;
 }
 
-/** Frames of other types are not this store's. */
 export function hostBackgroundFrame(frame: Record<string, unknown>) {
   if (frame.type === 'stream' && Array.isArray(frame.backgrounds)) {
     let sessions: ReadonlyMap<string, readonly BackgroundTask[]> = new Map();
@@ -43,7 +37,6 @@ export function hostBackgroundFrame(frame: Record<string, unknown>) {
   }
 }
 
-/** What the stream reported may be out of date until the next stream's snapshot. */
 export function hostBackgroundLost() {
   if (state.live) publish({ live: false, sessions: state.sessions });
 }
@@ -52,7 +45,6 @@ export function hostBackground(): HostBackground {
   return state;
 }
 
-/** For useSyncExternalStore; returns the unsubscribe. */
 export function onHostBackground(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };

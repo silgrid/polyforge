@@ -16,9 +16,6 @@ import { AddRow, GroupField, InlineField, InlineRadio, InlineRange, InlineSelect
 import { Button, choices, HelpTip, Icon, ObjectPage, ScrollList, SettingBlock, SettingRow, SettingsSection, useSettingsAction } from '@polyforge/ui/kit/components';
 import './settings-interface.css';
 
-// Every value here is the shown host's client state (client-state.ts): every device opening this host shares it, another
-// host keeps its own.
-
 type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
 
 const SegmentedRow = ({ label, help, ...radio }: { label: string; help?: string } & Omit<ComponentProps<typeof InlineRadio>, 'label' | 'layout'>) =>
@@ -75,13 +72,11 @@ function ThemeOptions({ value, onChange }: { value?: ThemeChoice; onChange?: (th
   </fieldset>;
 }
 
-/** `when(key, write)` is the write while that value is known, else undefined (its control shows disabled). */
 function usePreferences(props: SettingsViewProps) {
   const { preferences: prefs, onChangePreferences } = props;
   const save = onChangePreferences && ((patch: Partial<SettingsPreferences>) => onChangePreferences(patch));
   const when = <V,>(key: keyof SettingsPreferences, write: (value: V) => void | Promise<void>) =>
     save && prefs?.[key] !== undefined ? write : undefined;
-  // A preference is kept as its digits.
   const range = (key: RangePreference) => ({
     ...rangePreferences[key], reset: Number(defaultPreferences[key]), value: prefs?.[key] === undefined ? undefined : Number(prefs[key]),
     onChange: when(key, (value: number) => save!({ [key]: `${value}` })),
@@ -100,7 +95,6 @@ export function AppearancePage({ props }: { props: SettingsViewProps }) {
     <SettingsSection title={phone ? '字号' : '主题与字号'} className="pf-set-untitled">
       {!phone && <SegmentedRow label="主题" value={prefs?.theme} options={choices(themeChoices)}
         onChange={save && (theme => save({ theme: theme as ThemeChoice }))} />}
-      {/* One value for each kind of screen: the one this window is on shows, and the slider follows it to another. */}
       <SettingRow label="界面字号" help={phone && `侧栏、设置等界面文字；当前为${highDpi ? '高清屏' : '普通屏'}，两类屏幕分别记住。`}>
         <InlineRange layout="bare" key={uiFontSizeKey(highDpi)} label="界面字号" {...range(uiFontSizeKey(highDpi))} />
       </SettingRow>
@@ -121,14 +115,12 @@ export function AppearancePage({ props }: { props: SettingsViewProps }) {
   </ObjectPage>;
 }
 
-/** 入门's steps, in order: what each is and its button. */
 const onboardingSteps = [
   { id: 'workstation', title: '连接主机', action: '添加或切换主机' },
   { id: 'connection', title: '连接账号或 API', action: '管理连接' },
   { id: 'session', title: '打开第一个会话', action: '新建会话' },
 ] as const satisfies readonly { id: SettingsOnboardingStep; title: string; action: string }[];
 
-/** The steps not done yet; none left, no section. The last one needs a connected host. */
 function Onboarding({ props, navigate }: { props: SettingsViewProps; navigate: Navigate }) {
   const { onboarding: done, onNewSession } = props;
   const go: Record<SettingsOnboardingStep, (() => void) | undefined> = {
@@ -166,7 +158,6 @@ export function PreferencesPage({ props, navigate, updateChannel }: {
 
 const cursorStyles = choices([['block', '方块'], ['bar', '竖线'], ['underline', '下划线']]);
 
-/** 跟随界面 shows the palette it takes on the page's theme now (`page`). */
 function TerminalThemeOptions({ value, page, onChange, id }: {
   value?: TerminalThemeChoice; page: Theme; onChange?: (choice: TerminalThemeChoice) => void | Promise<void>; id?: string;
 }) {
@@ -206,7 +197,6 @@ function TerminalPreview({ prefs, page }: { prefs: SettingsPreferences; page: Th
 }
 const fonts = [...Object.entries(terminalFonts).map(([value, [label]]) => ({ value, label })), { value: 'custom', label: '自定义' }];
 
-/** Each value applies to the running terminals at once. Every value waits for the saved ones to be known. */
 export function TerminalPage({ props }: { props: SettingsViewProps }) {
   const { prefs, save } = usePreferences(props);
   const write = save && prefs?.terminalScrollback !== undefined ? save : undefined;

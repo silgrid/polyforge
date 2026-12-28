@@ -8,7 +8,6 @@ import { deflateRawSync } from 'node:zlib';
 import FailureEvidence, { readZip, traceConsole } from './failure-evidence-reporter.mjs';
 import { smokeEvidence } from './smoke-evidence.mjs';
 
-/** As Playwright's writer lays one out: local headers with data descriptors, sizes in the central directory. */
 function zip(entries: [string, string, 'stored' | 'deflate'][]) {
   const locals: Buffer[] = [];
   const centrals: Buffer[] = [];
@@ -19,7 +18,7 @@ function zip(entries: [string, string, 'stored' | 'deflate'][]) {
     const nameBytes = Buffer.from(name);
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
-    local.writeUInt16LE(8, 6); // sizes follow in a data descriptor
+    local.writeUInt16LE(8, 6);
     local.writeUInt16LE(how === 'stored' ? 0 : 8, 8);
     local.writeUInt16LE(nameBytes.length, 26);
     const descriptor = Buffer.alloc(16);
@@ -96,7 +95,6 @@ test('the reporter writes console.log, the fixture slice and failure-index.json 
     reporter.onTestBegin(failing);
     await writeFile(log, 'GET /before 200\nGET /during 500\n');
     reporter.onTestEnd(failing, { status: 'failed', retry: 0, attachments: [{ name: 'trace', path: join(dir, 'trace.zip') }] });
-    // A failure without attachments (before any page) still gets a directory of its own.
     const early = make('e', 'fails early');
     reporter.onTestBegin(early);
     reporter.onTestEnd(early, { status: 'timedOut', retry: 1, attachments: [] });
@@ -125,7 +123,6 @@ test('with parallel workers a failed test gets the slice of its own slot\'s fixt
     const logs = [join(root, 'fixture-31866.log'), join(root, 'fixture-31886.log')];
     await writeFile(logs[0], 'GET /slot0-before 200\n');
     await writeFile(logs[1], 'GET /slot1-before 200\n');
-    // As playwright.config.ts hands them over: slot i at entry i.
     process.env.CLIENT_FIXTURE_LOGS = logs.join(delimiter);
     const reporter = new FailureEvidence();
     reporter.onBegin({ projects: [{ outputDir: out }], rootDir: root });

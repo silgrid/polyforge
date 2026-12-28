@@ -1,4 +1,3 @@
-// The page never says 工作站, 客户端, 宿主机 or Cell: the release's bundle check refuses a page that does.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AIHUB_UPGRADE_COPY } from '../src/shared/aihub-upgrade-copy.ts';

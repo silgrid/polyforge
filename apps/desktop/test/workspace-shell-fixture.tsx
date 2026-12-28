@@ -15,9 +15,8 @@ import '../src/renderer/style.css';
 import '../src/renderer/app-shell.css';
 import '@polyforge/ui/kit/components';
 
-// As App has it: every terminal is a channel of the page's one event stream.
 const transport = workstationTransport(() => new PageTransport(location.origin, 'browser'));
-/** Once for the page's life, as App passes it: a new lazy view each render would remount the panel's runs. */
+/** Once for the page's life: a new lazy view each render would remount the panel's runs. */
 const shellLazy = { view: lazyView, copy: loadCopy };
 
 function Fixture() {
@@ -26,9 +25,7 @@ function Fixture() {
   const [open, setOpen] = useState(true);
   const [key, setKey] = useState<string>();
   const [settings, setSettings] = useState(false);
-  // The page's preferences live in the host's client state, read once signed in.
   const [state, store] = useClientState();
-  // 设置 › 外观's theme on the page, which 跟随界面 follows.
   const theme = useDocumentTheme(state.theme);
   return <div className="workstation-app" style={{ height: '100vh' }}>
     <nav>
@@ -40,19 +37,16 @@ function Fixture() {
       <button onClick={() => setSettings(true)}>设置</button>
     </nav>
     <div style={{ width: 'min(100%, 480px)', height: '85vh' }}>
-      {/* As App mounts it: once per connection, hidden while collapsed, so its terminals keep running. */}
       <WorkspaceShell key={key ?? 'disconnected'} hidden={!open} session={{ id: ids[session], cwd: `/fixture/${session}` }}
         transport={transport} connection={key} origin={location.origin} station="Fixture" onClose={() => setOpen(false)} preferences={terminalPreferences(state)}
         theme={theme} lazy={shellLazy} />
     </div>
     <SettingsView open={settings} onClose={() => setSettings(false)} place={{ page: 'terminal' }} preferences={state}
       onChangePreferences={patch => store.update({ ...mergePreferences(state, patch), ...(patch.theme && { theme: patch.theme }) })} />
-    {/* As main.tsx mounts it: the page's one connection bar, which the terminals report to. */}
     <ConnectionBar />
   </div>;
 }
 
-// A phone app's back button or gesture, as installMobileShell hands it to handleBack (the specs call it).
 Object.assign(window, { shellFixtureBack: () => handleBack() });
 installMobileShell();
 createRoot(document.getElementById('root')!).render(<Fixture />);

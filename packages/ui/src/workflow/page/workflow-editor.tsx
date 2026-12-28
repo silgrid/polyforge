@@ -7,21 +7,16 @@ import { SidebarResize } from '@polyforge/ui/kit/components';
 export type WorkflowEditorPlace = { copyId: string; title?: string; harness: Harness };
 export type WorkflowSessionRequest = { id: string; harness: Harness };
 export type EnsureWorkflowSession = (request: WorkflowSessionRequest) => Promise<Session>;
-/** Keeps a reload from losing what `dirty` still holds, until the returned function runs. */
 export type RegisterUnsaved = (part: { id: string; dirty: () => boolean }) => () => void;
 export type RenderWorkflowSession = (session: Session, copyId: string, onBusy: (busy: boolean) => void, statusTick?: number) => ReactNode;
 
 const columnMin = 360;
-/** The divider's grid column (workflow-view.css .wf-editor-divider). */
 const dividerWidth = 17;
 
-/** The app's slots open the copy's session and render it, so the workflow packages never import the session package. Without
- * room for two columns the session stands above the editor. */
 export function WorkflowEditor({ copyId, title, harness, registerUnsaved, ensureSession, renderSession,
   sessionShare = .4, onSessionShare, client, onSaved, onDiscarded, onBack }: {
   copyId: string; title?: string; harness: Harness; registerUnsaved: RegisterUnsaved;
   ensureSession?: EnsureWorkflowSession; renderSession?: RenderWorkflowSession; client?: LaneClient;
-  /** The session column's share of the two columns: 4 to 6 until the divider is dragged. */
   sessionShare?: number; onSessionShare?: (share: number) => void;
   onSaved?: (read: LaneRead) => void; onDiscarded?: () => void; onBack?: () => void;
 }) {

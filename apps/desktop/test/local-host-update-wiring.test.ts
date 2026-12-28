@@ -1,5 +1,4 @@
 // carries: apps/desktop/src/main/index.ts
-// 「检查更新…」 asks this Mac's own host, as main/index.ts has it at that moment.
 import assert from 'node:assert/strict';
 import { stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';
@@ -7,7 +6,6 @@ import ts from 'typescript';
 import { mainSource } from './main-source.ts';
 
 
-/** The member `name` of the object main/index.ts hands to `callee`, run over the names it uses. */
 function wired(callee: string, name: string, scope: Record<string, unknown>) {
   let found: string | undefined;
   const visit = (node: ts.Node): void => {

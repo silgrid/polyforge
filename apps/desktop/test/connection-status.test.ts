@@ -4,8 +4,6 @@ import { ConnectionStatus } from '@polyforge/ui/kit/browser';
 import { barCopy, hiddenBar, nextBar, poolHint, protocolOf, restoredMs, showAfterMs } from '../src/renderer/connection-bar-state.ts';
 import type { BarState } from '../src/renderer/connection-bar-state.ts';
 
-// Every link that talks to the host reports down and up; the top bar shows the union.
-
 test('the page is down while any link is down, since the first of them went', () => {
   let now = 1_000;
   const status = new ConnectionStatus(() => now);
@@ -75,7 +73,6 @@ test('a subscriber that unsubscribes hears nothing more', () => {
   assert.equal(calls, 1);
 });
 
-/** `steps` are [now, down, since]. */
 function walk(steps: [number, boolean, number][]) {
   let bar: BarState = hiddenBar;
   return steps.map(([now, down, since]) => {
@@ -121,7 +118,6 @@ test("the HTTP/1.1 hint: five of this login's streams or more, on HTTP/1.1 only;
   assert.equal(poolHint('http/1.1', 4), null);
   assert.equal(poolHint('h2', 9), null);
   assert.equal(poolHint('h3', 9), null);
-  // The protocol unknown (an https page without a navigation entry), or no count (an older host, no stream now).
   assert.equal(poolHint(null, 9), null);
   assert.equal(poolHint('http/1.1', null), null);
 });

@@ -9,7 +9,6 @@ const message = (entryId: string | undefined, text = entryId ?? 'live'): Message
 const tool = (entryId: string): HistoryTool => ({ entryId, key: `call-${entryId}`, name: 'bash', status: 'success' });
 const notice = (entryId: string): HistoryNotice => ({ entryId, source: 'background_task', text: `notice ${entryId}` });
 
-/** A message on each of `ids`, a call on the ones in `tools`, a notice on the ones in `notices`. */
 function history(ids: string[], rest: Partial<History> & { toolIds?: string[]; noticeIds?: string[] } = {}): History {
   const { toolIds = [], noticeIds, ...fields } = rest;
   return {
@@ -27,10 +26,8 @@ test('a tail that holds the whole session, or meets no shown row under another c
   const shown = history(['a', 'b', 'c', 'd'], { hasMore: true, before: 'a', toolIds: ['b'], noticeIds: ['c'] });
   const whole = history(['a', 'b', 'c', 'd', 'e']);
   assert.equal(keepLoadedHistory(shown, whole), whole);
-  // A session rewritten under the page (a compaction, an edit): its tail starts at no shown row.
   const moved = history(['x', 'y'], { hasMore: true, before: 'x' });
   assert.equal(keepLoadedHistory(shown, moved), moved);
-  // An empty tail with a cursor of its own starts nowhere.
   const blank = history([], { hasMore: true, before: 'z' });
   assert.equal(keepLoadedHistory(shown, blank), blank);
 });
@@ -42,13 +39,11 @@ test('an overlapping tail keeps the shown rows before its first row, its own row
   const tail = history(['c', 'd', 'e'], { hasMore: true, before: 'c', toolIds: ['e'], noticeIds: ['d'] });
   const kept = keepLoadedHistory(shown, tail);
   assert.deepEqual(kept.entryIds, ['a', 'b', 'c', 'd', 'e']);
-  // A shown row without a history id (a live message) is not kept: the tail is the truth from its first row on.
   assert.deepEqual(ids(kept.messages), ['a', 'b', 'c', 'd', 'e']);
   assert.deepEqual(ids(kept.tools), ['a', 'e']);
   assert.deepEqual(ids(kept.notices), ['b', 'd']);
   assert.equal(kept.before, 'a');
   assert.equal(kept.hasMore, true);
-  // The rows keep their objects, so they do not render again (history-reuse.ts).
   assert.equal(kept.messages[0], shown.messages[0]);
   assert.equal(kept.tools[0], shown.tools[0]);
   assert.equal(kept.notices?.[0], shown.notices?.[0]);
@@ -103,22 +98,17 @@ test('a wake longer than the tail keeps its notice and the answer before it, the
   const heard = [live('x1'), { message: { ...reply('m1'), entryId: 'm1' } }, live('x2'), live('x3')];
   const tail = history([], { hasMore: true, before: 'x2' });
   Object.assign(tail, { entryIds: ['x2', 'x3'], tools: [tool('x2'), tool('x3')] });
-  // From the round whose answer the last wake came after; earlier rows are one page back, under a cursor of their own.
   const kept = keepWake(shown, heard, tail, false);
   assert.deepEqual(kept.entryIds, ['n1', 't1', 'b', 'n2', 'heard-call-x1', 'm1', 'x2', 'x3']);
   assert.deepEqual([kept.before, kept.hasMore], ['n1', true]);
   assert.deepEqual(kept.tools.map(item => item.key), ['call-t1', 'call-x1', 'call-x2', 'call-x3']);
   assert.deepEqual([ids(kept.messages), ids(kept.notices)], [['b', 'm1'], ['n1', 'n2']]);
-  // With earlier pages read, all of them; the first wake keeps the turn from its user message.
   assert.deepEqual(keepWake(shown, heard, tail, true).entryIds.slice(0, 3), ['u', 'a', 'n1']);
-  // The wake the shown rows begin inside is theirs only while they are kept from their first row.
   const inside = { ...shown, wake: notice('n0') };
   assert.deepEqual([keepWake(inside, heard, tail, true).wake, keepWake(inside, heard, tail, false).wake], [notice('n0'), undefined]);
   const first = { ...shown, entryIds: ['u', 'a', 'n1'], messages: [message('u'), reply('a')], tools: [], notices: [notice('n1')] };
   assert.equal(keepWake(first, heard, tail, false).entryIds[0], 'u');
-  // Read again, what was kept meets the next tail.
   assert.deepEqual(keepWake(kept, [], history(['x3'], { hasMore: true, before: 'x3' }), false).entryIds, [...kept.entryIds]);
-  // Nothing in common (a session rewritten, rows missed), the whole session, or no wake: the tail as it is.
   const moved = history(['y', 'z'], { hasMore: true, before: 'y' }), whole = history(['u', 'a']);
   assert.equal(keepWake(shown, heard, moved, false), moved);
   assert.equal(keepWake(shown, heard, whole, false), whole);
@@ -137,7 +127,6 @@ test('after a gap no live row joins what the page shows until a read that starte
     const rows = Array.from({ length: to - from + 1 }, (_, n) => `t${from + n}`);
     return { entryIds: rows, messages: [], tools: rows.map(tool), hasMore: true, before: `t${from}` };
   };
-  // Steps 1–100 went by unheard; 101 comes before the history is read.
   const late = heard.read();
   heard.lose();
   heard.add('call-t101');
@@ -145,7 +134,6 @@ test('after a gap no live row joins what the page shows until a read that starte
   const loaded = tail(52, 101), read = heard.read();
   assert.equal(merge(loaded), loaded);
   read(loaded);
-  // From that read on the rows follow it again.
   heard.add('call-t102');
   assert.deepEqual(heard.following, ['call-t102']);
 });
@@ -161,7 +149,6 @@ test('「从此处编辑」 shows the rows before the edited one, under the same
   assert.equal(cut.before, 'a');
   assert.equal(cut.hasMore, true);
   assert.equal(cut.messages[0], shown.messages[0]);
-  // Notices the read did not carry stay absent.
   const first = historyBefore(history(['a', 'b'], { toolIds: ['a'] }), 'a');
   assert.deepEqual(first.entryIds, []);
   assert.deepEqual(first.messages, []);
@@ -178,41 +165,32 @@ test('「从此处编辑」 on a row the history does not hold leaves it the sam
 test('the turns follow the newest read, and an edit cuts them', { timeout: 10_000 }, () => {
   const turns = (...rows: string[]) => rows.map(entryId => ({ entryId, text: `turn ${entryId}` }));
   const shown = history(['c', 'd'], { hasMore: true, before: 'c', turns: turns('a', 'b', 'c', 'd') });
-  // The latest rows read again: their turns are the session's.
   const tail = history(['d', 'e'], { hasMore: true, before: 'd', turns: turns('a', 'b', 'c', 'd', 'e') });
   const kept = keepLoadedHistory(shown, tail);
   assert.deepEqual([kept.entryIds, kept.turns], [['c', 'd', 'e'], tail.turns]);
-  // An earlier page has none: the shown ones stay. Without any, the key is not there.
   assert.deepEqual(joinEarlier(history(['a', 'b'], { before: 'a' }), shown, 'c')!.turns, shown.turns);
   assert.equal('turns' in joinEarlier(history(['a', 'b']), history(['c'], { before: 'c' }), 'c')!, false);
-  // A wake kept across a read.
   const woken = history(['c', 'n'], { hasMore: true, before: 'c', messages: [message('c'), { role: 'assistant', text: 'reply', entryId: 'c2' }],
     noticeIds: ['n'], turns: turns('a', 'c') });
   const wake = keepWake(woken, [], history(['n', 'e'], { hasMore: true, before: 'n', turns: turns('a', 'c', 'e') }), false);
   assert.deepEqual([wake.entryIds, wake.turns], [['c', 'n', 'e'], turns('a', 'c', 'e')]);
-  // An edit shows the session up to the edited message; one the host has not listed yet cuts no turn.
   assert.deepEqual(historyBefore(shown, 'd').turns, turns('a', 'b', 'c'));
   assert.deepEqual(historyBefore({ ...shown, turns: turns('a', 'b', 'c') }, 'd').turns, turns('a', 'b', 'c'));
   assert.equal('turns' in historyBefore(history(['a', 'b']), 'b'), false);
 });
 
 test('a return to a session keeps its last turns, or those from the turn being read on', () => {
-  // 40 turns of 4 rows: a question, two calls and an answer.
   const rows = Array.from({ length: 160 }, (_, n) => `r${n}`);
   const whole: History = { ...history(rows, { toolIds: rows.filter((_, n) => n % 4 === 1 || n % 4 === 2) }),
     messages: rows.flatMap((id, n) => n % 4 === 0 ? [message(id)] : n % 4 === 3 ? [{ ...message(id), role: 'assistant' as const }] : []) };
   const latest = recentHistory(whole);
-  // The last 100 rows, from a question on; the rows before them are the next page.
   assert.deepEqual([latest.entryIds[0], latest.entryIds.at(-1), latest.before, latest.hasMore], ['r60', 'r159', 'r60', true]);
   assert.equal(latest.messages[0]!.entryId, 'r60');
   assert.equal(latest.tools[0]!.entryId, 'r61');
   assert.equal(recentHistory({ ...whole, wake: notice('n') }).wake, undefined);
-  // Read further up, an answer included: from its question on. Near the end, as at the end.
   assert.equal(recentHistory(whole, 'r43').entryIds[0], 'r40');
-  // A question: what ends the turn before may stand over it.
   assert.equal(recentHistory(whole, 'r40').entryIds[0], 'r36');
   assert.equal(recentHistory(whole, 'r150').entryIds[0], 'r60');
-  // Nothing to leave out: the same object, its own cursor kept.
   assert.equal(recentHistory(whole, 'r0'), whole);
   const short = history(['a', 'b', 'c'], { hasMore: true, before: 'a' });
   assert.equal(recentHistory(short), short);

@@ -21,14 +21,11 @@ import './session-running-detail.css';
 import { connectionLost } from '../kit/host-login.ts';
 import { useAfterOutage } from '../kit/after-outage.ts';
 
-// An open task's log every 2 s while it runs, and once more after it ends; a sub-agent's session every 3 s.
 const outputPollMs = 2_000;
 const transcriptPollMs = 3_000;
 
-/** It reads now, and once more when the work stops running. */
 function useTaskRead<T>(read: () => Promise<T>, running: boolean, everyMs: number, apply: (value: T) => void) {
   const [error, setError] = useState('');
-  // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
   const outage = useAfterOutage();
   usePoll(async signal => {
     try {
@@ -45,7 +42,6 @@ function useTaskRead<T>(read: () => Promise<T>, running: boolean, everyMs: numbe
   return error;
 }
 
-/** It keeps its place when text is added above. */
 function useFollow<T>(content: T) {
   const box = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -63,7 +59,6 @@ function useFollow<T>(content: T) {
       const element = box.current;
       if (element) follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24;
     },
-    /** To be called before text is added above. */
     hold() {
       const element = box.current;
       if (element) fromEnd.current = element.scrollHeight - element.scrollTop;
@@ -71,7 +66,6 @@ function useFollow<T>(content: T) {
   };
 }
 
-/** `before`: the bytes before that offset, once the reader scrolls to the top. */
 function TaskLog({ read, running }: { read: (before?: number) => Promise<BackgroundOutput>; running: boolean }) {
   const [log, setLog] = useState<LogRange>();
   const [back, setBack] = useState<'idle' | 'loading' | 'unsupported'>('idle');
@@ -88,7 +82,6 @@ function TaskLog({ read, running }: { read: (before?: number) => Promise<Backgro
     setBack('loading');
     try {
       const chunk = await read(before);
-      // A host that serves only the tail answers with it: no scrolling back there.
       if (chunk.endByte !== before) return setBack('unsupported');
       view.hold();
       setLog(range => range?.start === before ? mergeLog(range, chunk) : range);
@@ -119,12 +112,9 @@ function TaskLog({ read, running }: { read: (before?: number) => Promise<Backgro
 
 const stepPage = 25;
 
-/** The agent's session is read now and re-read while it runs. */
 function AgentBody({ read, running, prompt, result, waiting, onProfile, onTranscript }: {
   read: () => Promise<BackgroundTranscript>; running: boolean;
-  /** It ended its turn to wait on background commands of its own. */
   waiting?: BackgroundTask['waiting'];
-  /** For a session whose first prompt the read left out. */
   prompt?: string;
   result?: string;
   onProfile: (profile: string) => void;
@@ -139,7 +129,6 @@ function AgentBody({ read, running, prompt, result, waiting, onProfile, onTransc
   });
   const view = useFollow(transcript);
   const rows = transcript?.rows ?? [];
-  // The first prompt is the task; a later one is a steer (from the page or the parent model).
   const first = transcript && !transcript.hasMore ? rows.findIndex(row => row.kind === 'message' && row.message.role === 'user') : -1;
   const firstRow = rows[first];
   const task = firstRow?.kind === 'message' ? firstRow.message.text : prompt;
@@ -157,7 +146,6 @@ function AgentBody({ read, running, prompt, result, waiting, onProfile, onTransc
         {transcript.hasMore && <p className="session-running-detail-muted">只显示最近的记录。</p>}
         {shown.length ? <div className="session-running-detail-steps">
           {shown.map((row, index) => row.kind === 'tool'
-            // A call still running when its agent ended has no reported outcome.
             ? <ToolCard key={index} run={{ key: `detail:${index}`, name: row.name, args: row.args,
               status: row.status === 'running' && !running ? 'unknown' : row.status }} inline={false} settled={!running} open={false} />
             : <article key={index} className="session-running-detail-message" data-role={row.message.role}>
@@ -176,7 +164,6 @@ function AgentBody({ read, running, prompt, result, waiting, onProfile, onTransc
   </div>;
 }
 
-/** Never the commands' output. */
 function WaitingTasks({ waiting }: { waiting: NonNullable<BackgroundTask['waiting']> }) {
   const now = useNow(1_000, true);
   const left = waiting.tasks.filter(task => task.status === 'running').length;
@@ -192,36 +179,22 @@ function WaitingTasks({ waiting }: { waiting: NonNullable<BackgroundTask['waitin
   </section>;
 }
 
-/** Times a steer's text appears in the sub-agent's prompts (a replayed steer may share a prompt with others). */
 const promptsWith = (transcript: BackgroundTranscript | undefined, text: string) =>
   transcript?.rows.filter(row => row.kind === 'message' && row.message.role === 'user' && row.message.text.includes(text)).length ?? 0;
 
-/**
- * `delivered` once it shows among the agent's prompts; `failed` (refused, `error` says why) or `unknown` (the answer
- * was lost) keep their text in the list.
- */
 type SentSteer = { id: number; text: string; state: 'sending' | 'queued' | 'delivered' | 'failed' | 'unknown'; seen: number; error?: string };
-/** Kept in the session's `ComposerState`. */
 export type Steering = { draft: string; sent: readonly SentSteer[];
-  /** It goes through the main session, which passes it on to an ended sub-agent too. */
   relayed?: true };
 export const noSteering: Steering = { draft: '', sent: [] };
 type UpdateSteering = (update: (current: Steering) => Steering) => void;
-/** Its words are in the list alone. */
 export const unsentSteering = ({ draft, sent }: Steering) =>
   Boolean(draft.trim()) || sent.some(item => item.state === 'failed' || item.state === 'unknown');
 const steerStateLabel = { sending: '正在发送…', queued: '已排队', delivered: '已送达', failed: '未送达', unknown: '结果未知' } as const;
 const steerLimit = 8 * 1024;
 
-/**
- * The text goes to the agent's queue and reaches it after its current step — including a command it is running — before
- * its next model call; nothing is interrupted. A steer whose outcome is unknown offers 「改后重发」 only, and reads as 「已送达」
- * if it shows up in the session after all. An agent that takes no steer has the box disabled, with why.
- */
 function SteerBox({ held: { draft, sent }, update, send, transcript, reason, hint = '当前这一步（含正在运行的命令）结束后送达，不会打断它' }: {
   held: Steering; update: UpdateSteering;
   send: (message: string) => Promise<void>; transcript?: BackgroundTranscript;
-  /** Why nothing can be sent now. */
   reason?: string;
   hint?: string;
 }) {
@@ -234,7 +207,7 @@ function SteerBox({ held: { draft, sent }, update, send, transcript, reason, hin
   useEffect(() => {
     const arrived = (item: SentSteer) => (item.state === 'queued' || item.state === 'unknown') && promptsWith(transcript, item.text) > item.seen;
     if (sent.some(arrived)) setSent(items => items.map(item => arrived(item) ? { ...item, state: 'delivered', error: undefined } : item));
-  }, [transcript]); // Each read of the transcript is judged once.
+  }, [transcript]);
 
   const text = draft.trim();
   const tooLong = new TextEncoder().encode(text).length > steerLimit;
@@ -253,7 +226,6 @@ function SteerBox({ held: { draft, sent }, update, send, transcript, reason, hin
   function submit() {
     if (reason || !text || tooLong || sending) return;
     const id = (sent.at(-1)?.id ?? 0) + 1;
-    // Kept: the three latest, and every one that still needs the reader.
     setSent(items => [...items, { id, text, state: 'sending' as const, seen: promptsWith(latest.current, text) }]
       .filter((item, index, all) => index >= all.length - 3 || item.state === 'failed' || item.state === 'unknown'));
     setDraft(current => current.trim() === text ? '' : current);
@@ -277,7 +249,6 @@ function SteerBox({ held: { draft, sent }, update, send, transcript, reason, hin
       <div className="session-input-row">
         <textarea ref={continueMarkdownLists} aria-label="插话内容" rows={1} value={draft} disabled={Boolean(reason)}
           placeholder="给子 Agent 补充说明…" onChange={event => { const { value } = event.target; setDraft(() => value); }} onKeyDown={event => {
-            // On a phone Enter only breaks the line; 发送 sends.
             if (phone || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
             event.preventDefault();
             submit();
@@ -306,7 +277,6 @@ function SteerBox({ held: { draft, sent }, update, send, transcript, reason, hin
   </form>;
 }
 
-// Kept on this device.
 const heightKey = 'polyforge.session-detail-height';
 const minHeight = 160;
 const heightStep = 32;
@@ -319,10 +289,9 @@ function storedHeight(): number | undefined {
 }
 
 function storeHeight(height: number): void {
-  try { globalThis.localStorage?.setItem(heightKey, String(Math.round(height))); } catch { /* storage denied: this panel only */ }
+  try { globalThis.localStorage?.setItem(heightKey, String(Math.round(height))); } catch {}
 }
 
-/** Unset (its CSS default) until the reader changes it; it stays between minHeight and the room above the composer. */
 function usePanelHeight(root: { current: HTMLElement | null }) {
   const [height, setHeight] = useState(storedHeight);
   const drag = useRef<{ pointer: number; y: number; from: number }>(undefined);
@@ -366,8 +335,6 @@ function usePanelHeight(root: { current: HTMLElement | null }) {
   };
 }
 
-// The panel's room ends at the open running list, whose other rows stay in reach; a list that would leave less than 60%
-// of the frame, or 240 px, is covered.
 function placeDetail(box: HTMLElement, list?: Element | null) {
   const frame = box.parentElement!.getBoundingClientRect();
   const over = list?.matches(':popover-open') ? list.getBoundingClientRect().top : frame.bottom;
@@ -377,27 +344,15 @@ function placeDetail(box: HTMLElement, list?: Element | null) {
   clipToPanes(box);
 }
 
-/**
- * It floats over the foot of the transcript, one at a time, and follows the task's reports, so work that ends while it
- * is open stays shown with how it ended. Non-modal: a press outside it and the list or a Tab out of it closes it, and
- * focus returns to where it was.
- */
 export function SessionRunningDetail({ transport, connectionKey, sessionId, harness, readOnly, task, args, result, relay, steering = noSteering, onSteering, onClose, onOpenCard }: {
   transport: Transport;
   connectionKey: string;
   sessionId: string;
   harness: string;
-  /** A Step's record: no 停止, no 插话 or 转话, no worktree removal. */
   readOnly: boolean;
   task: BackgroundTask;
-  /** The call's, when its card is known. */
   args?: ToolArgs;
   result?: string;
-  /**
-   * For a Claude sub-agent, which takes no steer of the host's: `send` hands `message` to the main session to pass on,
-   * `ready` says whether it could now; each answers why not, else nothing. `foreground`: the host moves the agent to
-   * the background before the text goes.
-   */
   relay?: { send: (message: string) => string | undefined; ready: () => string | undefined; foreground?: true };
   steering?: Steering;
   onSteering: UpdateSteering;
@@ -441,18 +396,14 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
       window.removeEventListener('scroll', place, true);
     };
   }, []);
-  // Focus goes back to the opener when the drawer closes, or to the composer once the opener is gone (the 后台 button
-  // goes with the last running work), unless the reader put it elsewhere.
   const keepFocus = useRef(false);
   useLayoutEffect(() => {
     const opener = document.activeElement;
     const view = root.current?.closest('.session-view');
     root.current?.focus({ preventScroll: true });
     return () => {
-      if (keepFocus.current || document.activeElement?.closest('.session-running')) return; // On the row that switches it.
+      if (keepFocus.current || document.activeElement?.closest('.session-running')) return;
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
-      // A row goes with its work: the open list's button (it comes first), for the next Esc to close the list.
-      // A step's record has no composer: its flyout, for the next Esc to close that.
       else (view?.querySelector<HTMLElement>('.session-background[aria-expanded="true"], .session-composer textarea')
         ?? view?.closest('dialog'))?.focus({ preventScroll: true });
     };
@@ -464,7 +415,6 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
     keepFocus.current = true;
     latest.current.onClose();
   };
-  // The running list switches it instead, and a stop waiting for its confirmation keeps it.
   useEffect(() => {
     const press = (event: globalThis.PointerEvent) => {
       const target = event.target;
@@ -472,7 +422,6 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
       if (inList(target)) return;
       dismiss();
     };
-    // It lies over the list: Esc closes it first, also with the focus in the list or nowhere.
     const escape = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape' || event.target !== document.body && !inList(event.target)) return;
       event.preventDefault();
@@ -501,8 +450,6 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
 
   const kindProfile = profile ?? (typeof args?.subagent_type === 'string' && args.subagent_type ? args.subagent_type : args ? 'general-purpose' : undefined);
   const prompt = typeof args?.prompt === 'string' ? args.prompt : undefined;
-  // A Claude agent takes text through the main session (SendMessage), also once it ended (it runs again): it needs the
-  // agent id, which is its task's.
   const relayed = harness === 'claude' && relay !== undefined;
   const steerReason = relayed ? (backgroundId(task.taskId) ? undefined : '还没拿到这个子 Agent 的 id，暂不能转话。')
     : !running ? '本次运行已结束，不能再发送消息。'
@@ -512,14 +459,12 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
   const jump = task.toolKey && onOpenCard ? task.toolKey : undefined;
   return <section ref={root} popover="manual" className="session-running-detail" role="dialog" aria-label={agent ? '子 Agent 详情' : '后台任务详情'}
     data-kind={task.kind} data-status={task.status} data-phone={phone || undefined} tabIndex={-1} style={panel.style} onBlur={event => {
-      // The focus left for a control outside it and the list (Tab). A press without a focus target is the pointer's to
-      // judge.
       const next = event.relatedTarget;
       if (next instanceof Element && !event.currentTarget.contains(next) && !inList(next) && !confirming) dismiss();
     }} onKeyDown={(event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;
       event.preventDefault();
-      event.stopPropagation(); // A step's flyout around it stays.
+      event.stopPropagation();
       if (confirming) setConfirming(false);
       else onClose();
     }}>
@@ -564,8 +509,7 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
       hint={relay.foreground ? '先把它转到后台（转到后台后主会话不再等它的结果），再交给主会话用 SendMessage 转给它'
         : '交给主会话，由它用 SendMessage 转给这个子 Agent'}
       send={async message => {
-        // A foreground agent's call holds the turn, and Claude takes a SendMessage to it only from the background. The
-        // move cannot be undone, so it goes only once the main session could send.
+        // Claude takes a SendMessage to an agent only from the background, and the move cannot be undone.
         if (relay.foreground) {
           const notReady = relay.ready();
           if (notReady) throw new Error(notReady);

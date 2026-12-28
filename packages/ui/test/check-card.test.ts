@@ -38,10 +38,8 @@ test('output beside the check is told, so the command keeps its card', () => {
 
 test('anything but the fixed lines is no check', () => {
   for (const output of [undefined, '', 'ok', '完成检查没过', '完成检查没过，缺 0 项\n- 有 wrap_report',
-    // A count that does not hold: cut short by the host, or other words.
     '完成检查没过，缺 2 项\n- 缺 wrap_report：还没登记收尾', '完成检查没过，缺 1 项\n- 缺 wrap_report', '完成检查没过，缺 1 项\n缺 wrap_report：还没登记收尾',
     '完成检查没过，缺 2 项\n- 缺 a：b\n- 有 c\n- 缺 d：e',
-    // Quoted in a sentence, a listing with line numbers, `--json`.
     `他说：${fixed}`, fixed.replace(/^/gm, '12\t'), JSON.stringify({ code: 'DAEMON-409', detail: fixed })]) {
     assert.equal(parseCheck(output), undefined, output);
   }

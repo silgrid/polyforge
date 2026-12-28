@@ -163,7 +163,6 @@ test('a step started again without a rework is in its next round', () => {
   const build = viewOf(rows, '10:06:00').steps[0]!, roundOf = turnRounds(trace(rows));
   assert.deepEqual([build.round, build.reworks], [3, 0]);
   assert.deepEqual(build.sessions.map(({ round, turn }) => [round, turn, roundOf('build', turn)]), [[1, 1, 1], [2, 3, 2], [3, 4, 3]]);
-  // Sent back, it is in the round it has not started.
   const back = viewOf([...rows, ['10:06:00', end('s1')], ['10:07:00', { kind: 'decision', action: 'rework', target: 'build', why: '退回' }]], '10:08:00').steps[0]!;
   assert.deepEqual([back.round, stepWord(back), back.sessions.length], [4, '等第 4 轮', 3]);
 });
@@ -214,11 +213,9 @@ test('a step waiting for its allowance counts only its work', () => {
     return [build.state, stepWord(build), build.quotaUntil, build.durationMs! / 60_000];
   };
   const until = t('20:01:00');
-  // Refused at 10:20 and read at 10:30: however long the page stands open, 20 minutes were worked.
   for (const now of ['10:30:00', '19:59:00']) {
     assert.deepEqual(look(now, { build: { until, heldMs: 10 * 60_000 } }, '10:30:00'), ['running', '等额度', until, 20]);
   }
-  // Going on, its clock runs again and leaves the whole wait out.
   assert.deepEqual(look('20:06:00', { build: { heldMs: 581 * 60_000 } }, '20:02:00'), ['running', undefined, undefined, 25]);
   assert.deepEqual(look('10:30:00', { butler: { until, heldMs: 0 } }, '10:30:00'), ['running', undefined, undefined, 30]);
 
@@ -259,7 +256,6 @@ test('a ticket that left the landing queue has its sync and what follows ahead o
   const queued = [start('s1', 'build'), end('s1'), next('sync'), syncing, synced('waiting')];
   assert.deepEqual(words(...queued, next('sync'))[1], ['pending', '等合并锁']);
   assert.deepEqual(words(...queued, next('build'), start('s1', 'build')), [['running', undefined], ['pending', '等第 2 轮'], ['pending', undefined]]);
-  // Verified once before: the sync that waits is not one the ticket skipped.
   assert.deepEqual(words(start('s1', 'build'), end('s1'), syncing, synced('ff'), start('s2', 'verify'), end('s2'), next('sync'), syncing, synced('waiting'), next('build')),
     [['done', undefined], ['pending', '等第 3 轮'], ['pending', '等第 2 轮']]);
   assert.deepEqual(words(...queued, { kind: 'decision', action: 'park', why: '停票' }, { kind: 'run.resumed' })[1], ['pending', '等第 2 轮']);

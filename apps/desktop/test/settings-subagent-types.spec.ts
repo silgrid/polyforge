@@ -4,9 +4,6 @@ import type { Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 import { pickSettings, settingsPage } from './settings-nav.ts';
 
-// A scripted /api/settings/subagents(/types) in the shapes of the host's subagent-types.ts, whose own test
-// (apps/station/test/settings/subagent-types.test.ts) runs them against real files.
-
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const detail = settingsPage;
 const section = (page: Page) => detail(page).getByRole('region', { name: '子代理', exact: true });
@@ -82,9 +79,7 @@ test('custom types: list with where the files live, invalid files with their err
   });
   await openHarness(page);
   await expect(types(page)).toBeVisible();
-  // A custom type is one file both Harnesses share.
   await expect(detail(page).getByRole('heading', { level: 3 })).toHaveText(['子代理', '可用类型']);
-  // That both Harnesses share them, and where they are, sits behind 「?」.
   await typesSection(page).getByRole('button', { name: /^说明：两个 Harness 共用/ }).click();
   await expect(typesSection(page).getByRole('tooltip')).toHaveText(`两个 Harness 共用，文件在 ${dir}`);
   await page.keyboard.press('Escape');
@@ -126,7 +121,6 @@ test('custom types: list with where the files live, invalid files with their err
   const reviewer = typeRow(page, 'reviewer');
   await expect(reviewer).toContainText('Reviews changes');
 
-  // Edited under its row; turning Claude off and renaming sends `previous`.
   await reviewer.getByRole('button', { name: /^reviewer/ }).click();
   await expect(reviewer.getByRole('form', { name: '编辑类型 reviewer', exact: true })).toBeVisible();
   await expect(editor(page).getByLabel('名称')).toHaveValue('reviewer');
@@ -167,7 +161,6 @@ test('the type editor and the delete confirmation close on 取消 or Esc while t
   await openHarness(page);
   const toast = page.locator('.desktop-toast');
 
-  // A new type being saved goes on after Esc (the settings stay open): listed, and a toast says it was saved.
   await types(page).getByRole('button', { name: '新建类型', exact: true }).click();
   await editor(page).getByLabel('名称').fill('reviewer');
   await editor(page).getByLabel('说明').fill('Reviews changes');
@@ -184,7 +177,6 @@ test('the type editor and the delete confirmation close on 取消 or Esc while t
   await expect(typeRow(page, 'reviewer')).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('type-editor-closed.png') });
 
-  // An edit the host refuses, closed with 取消 meanwhile: the reason comes as a toast.
   await typeRow(page, 'critic').getByRole('button', { name: /^critic/ }).click();
   await editor(page).getByLabel('名称').fill('critic2');
   await editor(page).getByRole('button', { name: '保存', exact: true }).click();
@@ -195,7 +187,6 @@ test('the type editor and the delete confirmation close on 取消 or Esc while t
   await expect(page.getByRole('alert').filter({ hasText: '保存类型 critic2 出错' })).toHaveText('保存类型 critic2 出错：系统提示词不能为空。');
   await expect(editor(page)).toHaveCount(0);
 
-  // A delete the host refuses, closed with Esc meanwhile: a toast, and the confirmation does not come back.
   await typeRow(page, 'critic').getByRole('button', { name: '删除类型 critic', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: '删除类型 critic？' });
   await confirm.getByRole('button', { name: '删除', exact: true }).click();

@@ -3,10 +3,8 @@ import type { AgentIndex, AgentRound } from '@polyforge/contract';
 
 export const roundKey = ({ id, profile = '' }: Pick<AgentRound, 'id' | 'profile'>) => `${profile}/${id}`;
 
-/** `lastId`: the round's last letter by then. */
 type Taken = Readonly<Record<string, { lastId: string; session: string }>>;
 
-// On this device only: the host learns who takes a round over from that session's answer.
 const takenKey = 'polyforge.agent-taken';
 function storedTaken(): Taken {
   try { return JSON.parse(globalThis.localStorage?.getItem(takenKey) ?? '{}') as Taken; } catch { return {}; }
@@ -15,7 +13,7 @@ function storeTaken(taken: Taken) {
   try {
     if (Object.keys(taken).length) globalThis.localStorage?.setItem(takenKey, JSON.stringify(taken));
     else globalThis.localStorage?.removeItem(takenKey);
-  } catch { /* storage denied: this page only */ }
+  } catch {}
 }
 
 let marks = storedTaken();
@@ -29,19 +27,13 @@ function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => void listeners.delete(listener);
 }
-/** What was given to session `left` is given to `next`. */
 export function sessionReplaced(left: string, next: string) {
   keep(Object.fromEntries(Object.entries(marks).map(([key, mark]) => [key, mark.session === left ? { ...mark, session: next } : mark])));
 }
-/** `session` is not to answer the letter `signal` after all. */
 export function letterLeft(session: string, signal: string) {
   keep(Object.fromEntries(Object.entries(marks).filter(([, mark]) => mark.session !== session || mark.lastId !== signal)));
 }
 
-/**
- * `sessionName`: how a session is called that can still answer. One is over with a new letter, once the round waits no
- * more, or without its session.
- */
 export function useTakenRounds(sessionName: (id: string) => string | undefined) {
   const taken = useSyncExternalStore(subscribe, () => marks);
   return {
@@ -52,7 +44,6 @@ export function useTakenRounds(sessionName: (id: string) => string | undefined) 
       const name = mark?.lastId === round.lastId ? sessionName(mark.session) : undefined;
       return mark && name !== undefined ? { session: mark.session, name } : undefined;
     },
-    /** Drops what is over, going by what the host just answered; a round it did not list may still wait. */
     useSettled(data: AgentIndex | undefined) {
       const gone = Object.values(taken).map(({ session }) => session).filter(session => sessionName(session) === undefined).join(' ');
       useEffect(() => {

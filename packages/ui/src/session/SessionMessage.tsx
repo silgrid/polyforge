@@ -17,36 +17,24 @@ import { TokenEstimate, rateTier, streamRateKey, streamRateStart, streamTokensPe
 import type { RateTier, StreamRateStart } from './stream-token-rate.ts';
 import type { FilePreview, SentAttachment } from '../kit/session-upload.ts';
 
-/** A tap on one of these presses it, rather than showing or hiding the message's actions. */
 const pressable = 'a, button, input, textarea, select, summary, label, [role="button"]';
 
-/** By content index. */
 export type Blocks = Record<number, string>;
 
-/**
- * The reply still streaming, kept out of SessionView's state: a chunk renders only the streaming row
- * (StreamingMessage), not the view and its history. The view keeps only whether there is streamed text.
- */
+/** Kept out of SessionView's state: a chunk must render only the streaming row. */
 export class StreamedReply {
   private current: Blocks = {};
   private thoughts: Blocks = {};
   text = '';
   thinking = '';
-  /** 显示思考过程: whether thinking alone makes the reply show. */
   showThinking = true;
-  /** From the reply's start (wire.ts); it keys the rate. None for a reply this view joined without one. */
   stamp?: ReplyStamp;
-  /** Each whole new set of blocks — a reply's start, or the end of one — is another. */
   generation = 0;
   private readonly listeners = new Set<(text: string) => void>();
 
   get blocks(): Readonly<Blocks> { return this.current; }
   get thoughtBlocks(): Readonly<Blocks> { return this.thoughts; }
 
-  /**
-   * Returns whether the reply shows now. Whole blocks (not a change of the current ones) start another reply, with the
-   * thinking it had so far (`thoughts`).
-   */
   update(next: Blocks | ((blocks: Blocks) => Blocks), stamp?: ReplyStamp, thoughts: Blocks = {}): boolean {
     if (typeof next === 'function') this.current = next(this.current);
     else {
@@ -58,13 +46,11 @@ export class StreamedReply {
     return this.changed();
   }
 
-  /** `index`: its content index. Returns whether the reply shows now. */
   think(index: number, text: string): boolean {
     this.thoughts = { ...this.thoughts, [index]: (this.thoughts[index] ?? '') + text };
     return this.changed();
   }
 
-  /** The model wrote something of it, shown or not. */
   get writes(): boolean {
     return this.text !== '' || this.thinking !== '';
   }
@@ -117,10 +103,6 @@ function AttachmentRecord({ attachment, sessionId }: { attachment: SentAttachmen
   </details>;
 }
 
-/**
- * The chunks that arrive within one frame render once: a frame's worth of Markdown parsed once, not once per chunk.
- * Returns the unsubscribe.
- */
 function onReplyFrame(reply: StreamedReply, listener: () => void) {
   let frame = 0;
   const unsubscribe = reply.subscribe(() => {
@@ -136,7 +118,6 @@ function onReplyFrame(reply: StreamedReply, listener: () => void) {
   };
 }
 
-/** It renders once a frame on its own. */
 export function StreamingMessage({ reply, sessionId, onError, onGrow }: {
   reply: StreamedReply; sessionId: string; onError: (message: string) => void; onGrow: () => void;
 }) {
@@ -160,12 +141,6 @@ const tierTitle: Record<RateTier, string> = {
   fair: '估算速率：一般（15–30 Token/秒）', slow: '估算速率：慢（<15 Token/秒）',
 };
 
-/**
- * The estimate counts the reply's text, its thinking (shown or not) and the arguments of the calls it writes: the page
- * has only a call's size, at four bytes a token, and keeps it counted once the call is written, as the reply's block it
- * is. The rate's start is kept per reply (stream-token-rate.ts), so a view that shows the reply again goes on with the
- * same measurement.
- */
 export function StreamRate({ reply, activity }: { reply: StreamedReply; activity?: TurnActivity }) {
   const [tokens, setTokens] = useState(0);
   const [rate, setRate] = useState<number | null>(null);
@@ -216,14 +191,8 @@ export function StreamRate({ reply, activity }: { reply: StreamedReply; activity
   </span>;
 }
 
-/** The same functions for every row and render. */
 export type MessageActions = { edit: (message: Message) => void; cancelEdit: () => void; fork: (entryId: string) => void };
 
-/**
- * One value for every row, read by the buttons themselves, so a turn's start or end renders the buttons, not each
- * message row (MessageRow). `editWhy`: why 「从此处编辑」 cannot start, when the reason outlasts the turn (background work the
- * edit would end).
- */
 export const MessageLocks = createContext<{ edit: boolean; fork: boolean; editWhy?: string }>({ edit: false, fork: false });
 
 function EditButton({ value, actions }: { value: Message; actions: MessageActions }) {
@@ -240,10 +209,8 @@ function ForkButton({ entryId, actions, busy }: { entryId: string; actions: Mess
     <SessionIcon name="flow" />{busy ? '创建中…' : '新会话'}</button>;
 }
 
-/** Off, a reply shows no thinking and one of thinking alone shows nothing. */
 export const ShowThinking = createContext(true);
 
-// In pieces at its paragraphs: a streamed piece lays out only the last one again.
 const thinkingPiece = 2_000;
 function thinkingPieces(text: string): string[] {
   const pieces: string[] = [];
@@ -263,7 +230,6 @@ export function thinkingPreview(text: string): string {
   return line.replace(/^(?:#{1,6}\s+|>\s*)/, '').replace(/(\*\*|__|`)/g, '').trim();
 }
 
-/** A press opens or closes it, which it keeps while the row lasts. */
 function ThinkingFold({ text, durationMs, live }: { text: string; durationMs?: number; live: boolean }) {
   const [open, setOpen] = useState(false);
   const bodyId = useId();
@@ -288,15 +254,10 @@ export function InputSender({ who, at }: { who: string; at?: number }) {
     {at !== undefined && <time dateTime={new Date(at).toISOString()} title={dateMinute(at)}>{clockMinute(at)}</time>}</div>;
 }
 
-/**
- * A phone has no hover: a tap on a message shows its actions, as hovering it does on a desktop (session-view.css), and a
- * second tap or a tap elsewhere hides them; a tap on its own buttons or links does neither.
- */
 export function useTapped() {
   const [shown, setShown] = useState(false);
   const row = useRef<HTMLElement>(null);
-  // Hidden on the tap's click, before its target's own handler (capture), not on its pointerdown: a row that folds away
-  // (a phone's quiet time) would move what the finger is on before the click lands.
+  // On the tap's click, not its pointerdown: a row that folds away would move what the finger is on.
   useEffect(() => {
     if (!shown) return;
     const away = (event: Event) => {
@@ -312,32 +273,19 @@ export function useTapped() {
   return { row, shown, tap };
 }
 
-/** Memoized: a finished row renders again only when its own props change, not for each streamed chunk or call update. */
 export const MessageRow = memo(function MessageRow({ value, switchedName, switchedTitle, targetId, selected, onError, streaming = false,
   messageKey, named = false, sessionId, final = false, quietTime = false, actions, edit, fork, pending }: {
   value: Message; targetId?: string; selected?: boolean; onError: (message: string) => void; streaming?: boolean;
-  /** Only for a reply written by another model than the one before it. */
   switchedName?: string;
   switchedTitle?: string;
-  /** A tab restores its reading position by it. */
   messageKey?: string;
-  /** In a step's or a ticket butler's session others write too: 「你」 and its time stand over the owner's message. */
   named?: boolean;
-  /** The message's attachments lie in this session's working directory. */
   sessionId: string;
-  /** The last reply of an ended turn keeps its whole actions row and its time; any other keeps 复制 alone. */
   final?: boolean;
-  /** A phone's message close to the one before it (session-time.ts quietTimes): its time shows only while tapped. */
   quietTime?: boolean;
   actions?: MessageActions;
-  /** For a user message in the history; `editing` while the composer holds its edit. */
   edit?: 'ready' | 'editing';
-  /** For a user message in the history; `busy` while it creates the session. */
   fork?: 'ready' | 'busy';
-  /**
-   * A message the page sent that the host has not shown yet (pending-send.ts), with its pictures as the composer held
-   * them.
-   */
   pending?: { phase: PendingPhase; images: readonly ImageAttachment[]; status?: ReactNode };
 }) {
   const assistant = value.role === 'assistant';
@@ -374,7 +322,6 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
       {assistant ? value.text && <SafeSessionMarkdown text={value.text} streaming={streaming} sessionId={sessionId} />
         : sent?.text && <p className="session-message-text">{sent.text}</p>}
     </div>}
-    {/* The pictures stand for the text's 「[图片]」 (history-images.ts). */}
     {value.images && <HistoryImages images={value.images} kind="消息图片" sessionId={sessionId} />}
     {pending && pending.images.length > 0 && <ul className="session-pending-images" aria-label="待发送的图片">
       {pending.images.map((image, index) => <li key={index}>

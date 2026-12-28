@@ -1,5 +1,3 @@
-// Picking a session of this host for something, or a new one. The words wait in the session's message box; 「@AI」 alone
-// hands its messages over at once.
 import { useRef, useState, type ReactNode } from 'react';
 import { errorText, harnessLabel, type Session, type Workspace } from '@polyforge/contract';
 import { askForDraft, letterLeft, takingWords, type ChatAsk, type TakenRound } from '@polyforge/ui/messaging';
@@ -13,7 +11,6 @@ import { Icon } from './pages/ShellIcon.tsx';
 
 export type Desktop = ReturnType<typeof useDesktop>;
 
-/** Undefined once they are read. */
 export function unreadWorkspaces({ workspaceIndex, workspaceState }: Desktop): string | undefined {
   const unread = workspaceIndex?.unavailable ?? (workspaceIndex ? undefined : workspaceState?.error);
   return unread ? `读不到这台主机的工作空间，列不出会话：${unread}` : workspaceIndex ? undefined : '正在读取工作空间…';
@@ -25,10 +22,8 @@ function defaultModel({ workstationSettings: settings, harnessOptions }: Desktop
 }
 const canStart = ({ canCreate, workstationSettings: settings }: Desktop) => canCreate && !(settings.settingsLoading && !settings.tiers);
 
-/** `words` wait in the session's message box for the owner to send. */
 export function useChosenSession(state: Desktop, onClose: () => void) {
   const { layout } = state;
-  /** A phone's panel covers the conversation. */
   const leave = () => {
     onClose();
     if (state.viewport <= 1000) state.setPanel('closed', 'conversation');
@@ -43,7 +38,6 @@ export function useChosenSession(state: Desktop, onClose: () => void) {
   };
 }
 
-/** `rows`: listed latest first; `create`: how a new one starts; `before` and `after` the list. */
 export function SessionChooser({ state, title, rows, empty, create, before, after, onOpen, onClose }: {
   state: Desktop; title: string; rows: Session[]; empty: string; create: ReactNode;
   before?: ReactNode; after?: ReactNode; onOpen: (row: Session) => void; onClose: () => void;
@@ -61,19 +55,16 @@ export function SessionChooser({ state, title, rows, empty, create, before, afte
   </Dialog>;
 }
 
-/** Another connection's ask is over. The button pressed again closes it. */
 function useAsked<T>(state: Desktop) {
   const [asked, setAsked] = useState<{ key?: string; anchor: HTMLElement; value: T }>();
   const key = state.connection?.key;
   return {
     asked: asked && asked.key === key ? asked : undefined,
     open: (value: T, anchor: HTMLElement) => setAsked(current => current?.anchor === anchor ? undefined : { key, anchor, value }),
-    // The press that closes one may already have opened another.
     close: (anchor: HTMLElement) => setAsked(current => current?.anchor === anchor ? undefined : current),
   };
 }
 
-/** `popover` is what the shell shows meanwhile. */
 export function useRoundTaking(state: Desktop): { take: (taken: TakenRound, anchor: HTMLElement) => void; popover: ReactNode } {
   const { asked, open, close } = useAsked<TakenRound>(state);
   return { take: open, popover: asked && <RoundTaking key={asked.value.round.lastId} state={state} anchor={asked.anchor} taken={asked.value} onClose={() => close(asked.anchor)} /> };
@@ -95,12 +86,10 @@ function useChoices(state: Desktop, onClose: () => void, usable: (workspace: Wor
   } };
 }
 
-/** The session gets the messages at once, as if its owner had typed them there; the owner stays in the chat. */
 function ChatAsking({ state, ask: { anchor, asked, onMore, onStarted }, onClose }: { state: Desktop; ask: ChatAsk; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const closed = useClosed();
-  // One made for messages that then were refused takes them with the next try.
   const made = useRef(new Map<string, Session>());
   async function create(path: string) {
     const row = made.current.get(path) ?? await state.sessionFor(path, `回复${asked.name}`, defaultModel(state));
@@ -132,7 +121,6 @@ function RoundTaking({ state, anchor, taken, onClose }: { state: Desktop; anchor
   const { profile } = taken.round;
   const letter = { letter: takingWords(taken), letterCount: taken.letters.length };
   const chosen = useChosenSession(state, onClose);
-  // Only a session of a workspace bound to that AIHub can answer over it; one of this host answers a letter from here.
   const { workspaces, props } = useChoices(state, onClose, row => profile === undefined || row.bindings.some(binding => binding.profile === profile));
   const paths = new Set(workspaces.map(row => row.path));
   const rows = state.pickable.map(state.placed).filter(row => !row.deletedWorkspace && (profile === undefined || paths.has(row.workspace ?? '')));

@@ -18,13 +18,11 @@ test('every palette gives xterm its screen, cursor, selection and all 16 ANSI co
     for (const key of ['foreground', 'background', 'cursor', 'cursorAccent', 'selectionBackground', ...ansiKeys] as const) {
       assert.match(colors[key], hex, `${name}.${key}`);
     }
-    // An opaque screen: the panel around it mixes its colours from these two.
     assert.match(colors.background, /^#[0-9a-f]{6}$/, name);
     assert.match(colors.foreground, /^#[0-9a-f]{6}$/, name);
   }
 });
 
-/** WCAG's contrast ratio of two opaque colours (#rrggbb), 1 to 21. */
 function contrast(a: string, b: string): number {
   const luminance = (hex: string) => {
     const [r, g, b] = [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16) / 255)
@@ -35,9 +33,6 @@ function contrast(a: string, b: string): number {
   return (light + 0.05) / (dark + 0.05);
 }
 
-// The colour on the screen's own side — black on a dark screen, white on a light one — is one programs paint behind text
-// (Gruvbox's black is its background, as upstream). Upstream Solarized has a text colour at the background's own colour in
-// each palette.
 test('every ANSI colour but the screen\'s own side reads on its background at 1.5:1 or more', { timeout: 10_000 }, () => {
   const low = Object.entries(terminalThemes).flatMap(([name, { colors }]) => {
     const own = contrast(colors.background, '#000000') < contrast(colors.background, '#ffffff') ? 'black' : 'white';

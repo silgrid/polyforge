@@ -3,7 +3,6 @@ import { mountDialog } from './dialog-mount.ts';
 
 export type NativeManageInitial = { host: string; port: number; user: string };
 
-/** Without a saved target the fields start empty. */
 export async function openNativeManage(trigger: HTMLButtonElement, name: string, initial?: NativeManageInitial) {
   const { NativeManageWindow } = await import('../renderer/settings/NativeManageWindow.tsx');
   const dialog = mountDialog(trigger, 'native-manage-dialog');
@@ -15,7 +14,6 @@ export async function openNativeManage(trigger: HTMLButtonElement, name: string,
     onClose={close} />);
 }
 
-/** The install wizard's own session: the manage window starts inside it and leaves it open, as the wizard still owns it. */
 export async function openNativeManageSession(trigger: HTMLButtonElement, name: string, session: string) {
   const { NativeManageWindow } = await import('../renderer/settings/NativeManageWindow.tsx');
   const dialog = mountDialog(trigger, 'native-manage-dialog');

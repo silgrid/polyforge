@@ -1,9 +1,7 @@
-// The AIHub 大盘's reads of its host's /api/dashboard routes (apps/station/service.md「AIHub 大盘」).
 import { useCallback, useState } from 'react';
 import type { DashboardLens, DashboardStatus } from '@polyforge/contract';
 import { connectionLost, HostError, hostJson, usePoll, useReadAgain } from '@polyforge/ui/kit/browser';
 
-/** What comes from the live view refreshes every 10 s, as long as the host keeps one live read. */
 export const refreshMs = { overview: 10_000, running: 10_000, live: 10_000, active: 30_000, machines: 30_000, project: 120_000, progress: 30_000 } as const;
 
 const query = (values: Record<string, string | undefined>) =>
@@ -26,10 +24,6 @@ export async function readDashboard(path: string, signal: AbortSignal): Promise<
 
 type ReadState<T> = { key: string; value?: T; error?: HostError; reading: boolean };
 
-/**
- * Reads again every `everyMs` only while the page is visible (usePoll). The last value stays while a new read runs or
- * fails (its error beside it); without `everyMs`, one that got no answer reads again once the connection is back. `refresh`, or a new `token`, reads again now. `read` must be stable (a module function).
- */
 export function usePolledRead<T>(key: string | undefined, read: (key: string, signal: AbortSignal) => Promise<T>, everyMs?: number,
   token = 0) {
   const [revision, setRevision] = useState(0);

@@ -8,7 +8,6 @@ import { InlineField } from '../kit/settings/inline.tsx';
 import { absoluteTime } from '../kit/format.ts';
 import { relativeTime, useNow } from '../kit/session-time.ts';
 
-/** Hidden from a screen reader: the row or tab it sits in describes it (activityText). */
 export function ActivityMark({ activity }: { activity: SessionActivity }) {
   if (activity === 'running' || activity === 'background') {
     return <svg className="shell-session-status shell-session-spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -42,12 +41,10 @@ export function SessionRow({ row, icon, current, activity, onOpen, actions }: {
   const now = useNow();
   const harness = row.harness === 'pi' ? 'pi' : harnessLabel(row.harness);
   const at = row.lastMessageAt;
-  // The line under the title is cut in a narrow sidebar: its tooltip and the row's description have it whole.
   const ago = at === undefined ? undefined : relativeTime(at, now);
   const facts = [ago, row.messageCount !== undefined && `${row.messageCount} 条消息`, harness].filter(Boolean).join(' · ');
 
   useEffect(() => {
-    // The field took the focus as it opened.
     if (renaming) field.current?.querySelector('input')?.select();
     else if (refocus.current) {
       refocus.current = false;
@@ -65,7 +62,6 @@ export function SessionRow({ row, icon, current, activity, onOpen, actions }: {
   return <div className="shell-session-item" data-current={current || undefined} data-renaming={renaming || undefined}>
     {renaming && listed ? <div ref={field} className="shell-session-rename pf-inline-scope">
       {status}
-      {/* An empty name goes back to the first message. */}
       <InlineField adding autoFocus layout="bare" label="会话名称" value={row.title} maxLength={200}
         placeholder="留空则用首条消息命名" onCancel={left => stopRenaming(!left)}
         onSave={async name => {

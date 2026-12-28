@@ -1,5 +1,3 @@
-// The host's /api/settings/users routes (packages/hub/src/users.ts). An issued key's plaintext comes back in that one answer
-// and nowhere else.
 import { hostJson } from '../kit/host-login.ts';
 import { useScopedRead } from '../kit/after-outage.ts';
 import { displayNameIssue, errorText, userEmailRequired, validUserEmail } from '@polyforge/contract';
@@ -55,7 +53,6 @@ export const displayNameProblem = (value: string) => {
 export const emailProblem = (value: string, kind: string) => userEmailRequired(kind, value) ? '人类用户须填写邮箱。'
   : value && !validUserEmail(value) ? '邮箱格式无效。' : undefined;
 
-/** The navigation lists 用户 once one of the AIHubs says admin. */
 export function useUsersAccess(scope: string | undefined, active: boolean): UsersAccessRead {
   const { current, loading, refresh } = useScopedRead(scope, active, readAccess, errorText);
   return { data: current?.data, loading, error: current?.failure, refresh };

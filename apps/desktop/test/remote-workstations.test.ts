@@ -60,7 +60,6 @@ test('concurrent adds run one after the other: each saves its own host and a rep
     store.add({ name: '同名', origin: 'https://b.example.com', key: 'b' }),
     store.add({ name: '第三台', origin: 'https://a.example.com', key: 'c' }),
   ]);
-  // Names stay the page's rule (index.ts addHost); the store serializes writes and refuses another row at one address.
   assert.deepEqual(results.map(result => result.ok), [true, true, false]);
   assert.deepEqual(results[2], { ok: false, code: 'duplicate', field: 'address', message: `已添加这个连接地址。` });
   assert.equal((await listed(dir)).workstations.length, 2);
@@ -97,7 +96,6 @@ test('updating a host to another host\'s origin is refused and changes neither r
   assert.deepEqual(await listed(dir), before.list);
   assert.deepEqual((await readdir(join(dir, REMOTE_KEYS_DIR))).sort(), before.keys);
   assert.equal(await store.readKey(office.id), 'old');
-  // Its own address is not a duplicate of itself.
   assert.ok((await store.update(office.id, { origin: office.origin, name: '总部' })).ok);
 });
 
@@ -105,12 +103,10 @@ test('each host\'s proxy mode is saved with it, read back at start, and checked'
   const dir = await profile();
   const store = new RemoteWorkstations(dir);
   await store.load();
-  // The system proxy is no field.
   const office = await added(store, { name: '办公室', origin: 'https://office.example.com:8443', key: 'k' });
   assert.deepEqual(office, { id: office.id, name: '办公室', origin: 'https://office.example.com:8443' });
   const lab = await added(store, { name: '实验室', origin: 'http://10.0.0.5:30141', key: 'k', proxy: 'direct' });
   assert.deepEqual(lab, { id: lab.id, name: '实验室', origin: 'http://10.0.0.5:30141', proxy: 'direct' });
-  // 直连 on and off.
   assert.deepEqual(await store.update(office.id, { proxy: 'direct' }), { ok: true, record: { ...office, proxy: 'direct' } });
   assert.deepEqual((await listed(dir)).workstations[0], { ...office, proxy: 'direct' });
   assert.deepEqual(await store.update(office.id, { proxy: 'system' }), { ok: true, record: office });
@@ -134,7 +130,6 @@ test('a pinned certificate round-trips with its host, survives a move, and a rea
   const again = new RemoteWorkstations(dir);
   await again.load();
   assert.deepEqual(again.list(), [office]);
-  // The same certificate under a new address.
   const moved = await again.update(office.id, { origin: 'https://office.example.com:9443' });
   assert.deepEqual(moved, { ok: true, record: { ...office, origin: 'https://office.example.com:9443' } });
   const rotated = await again.update(office.id, { cert: 'rotated-pem' });
@@ -173,7 +168,6 @@ test('a failed rename leaves the previous list and no temporary file; a failed l
   await assert.rejects(store.remove(office.id), /no space left on device/);
   assert.deepEqual(store.list(), [office]);
   assert.equal(await store.readKey(office.id), 'k');
-  // The queue keeps working after a failure.
   failRenames = false;
   assert.ok((await store.add({ name: '第二台', origin: 'https://second.example.com', key: 'k2' })).ok);
 });

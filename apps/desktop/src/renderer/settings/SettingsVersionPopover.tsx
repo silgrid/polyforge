@@ -7,18 +7,13 @@ import { WORKSTATION_COPY } from '../../shared/workstation-copy.ts';
 import './settings-version.css';
 
 type Props = {
-  /** `title`: the folded rail shows no name. */
   trigger: { className: string; label: string; title?: string; children: ReactNode };
-  /** Absent in a browser: the popover then shows only the host's version. */
   clientVersion?: string;
-  /** The connected host's Bundle version. */
   hostVersion?: string;
 };
 
-/** What a click outside may have focused instead: then focus stays there. */
 const controls = 'a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
 
-/** Closing returns focus to the button unless another control took it. */
 export function SettingsVersionPopover({ trigger: custom, clientVersion, hostVersion }: Props) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -30,12 +25,10 @@ export function SettingsVersionPopover({ trigger: custom, clientVersion, hostVer
     const element = popup.current;
     if (!button || !element) return;
     element.style.top = `${button.bottom + 6}px`;
-    // settings-version.css keeps it 8px inside the window by its own width: it is not laid out yet here, before it shows.
     element.style.setProperty('--pf-version-left', `${button.left}px`);
     element.style.maxHeight = `${Math.max(160, window.innerHeight - button.bottom - 14)}px`;
   }
 
-  // It follows the button: on scroll and resize, and after a render that moved it (a status line shown above it).
   useLayoutEffect(() => { if (open) place(); });
   useEffect(() => {
     if (!open) return;
@@ -47,9 +40,7 @@ export function SettingsVersionPopover({ trigger: custom, clientVersion, hostVer
     };
   }, [open]);
 
-  // popover="auto" closes only on Esc and on a click this page sees outside it. It also closes when focus goes anywhere
-  // else (Tab, the terminal), when the window loses focus (another app, an iframe), and on any pointer press outside,
-  // seen in the capture phase so no handler can stop it. The button toggles it itself.
+  // popover="auto" misses focus going elsewhere (Tab, the terminal), a window that loses focus and a stopped press.
   useEffect(() => {
     if (!open) return;
     const element = popup.current;
@@ -57,7 +48,7 @@ export function SettingsVersionPopover({ trigger: custom, clientVersion, hostVer
       !(target instanceof Node && (element?.contains(target) || trigger.current?.contains(target)));
     const close = () => { if (element?.matches(':popover-open')) element.hidePopover(); };
     const pointer = (event: PointerEvent) => { if (elsewhere(event.target)) close(); };
-    // The clipboard fallback focuses a hidden textarea outside the popover; 复制 keeps it open.
+    // The clipboard fallback focuses a hidden textarea outside the popover.
     const focus = (event: FocusEvent) => {
       const hidden = event.target instanceof Element && event.target.closest('[aria-hidden="true"]');
       if (!hidden && elsewhere(event.target)) close();
@@ -76,13 +67,11 @@ export function SettingsVersionPopover({ trigger: custom, clientVersion, hostVer
     <button ref={trigger} type="button" className={custom.className} aria-label={custom.label}
       title={custom.title} popoverTarget={id}
       aria-haspopup="dialog" aria-expanded={open} aria-controls={id}>{custom.children}</button>
-    {/* Focusable itself, so a click on its text keeps focus inside it rather than on a focusable ancestor outside. */}
     <div ref={popup} id={id} className="pf-version" data-align="start" popover="auto" role="dialog"
       aria-labelledby={`${id}-title`} tabIndex={-1}
       onBeforeToggle={event => {
         if (event.newState !== 'open') return;
         place();
-        // The panel mounts before the popover shows.
         flushSync(() => setOpen(true));
       }}
       onToggle={event => {

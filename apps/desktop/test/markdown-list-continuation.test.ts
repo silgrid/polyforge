@@ -5,7 +5,6 @@ import { getMarkdownListContinuation } from '@polyforge/ui/kit/browser';
 
 const timeout = 10_000;
 
-// "|" marks the caret. Null when the textarea should insert a plain newline.
 function breakLine(input: string) {
   const caret = input.indexOf('|');
   const value = input.slice(0, caret) + input.slice(caret + 1);

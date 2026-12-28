@@ -5,13 +5,10 @@ import './side-panel-tabs.css';
 export type SidePanelTab = {
   id: string;
   label: string;
-  /** The tooltip. */
   title?: string;
   icon?: ReactNode;
   badge?: ReactNode;
-  /** Kept at the strip's start while the other tabs scroll. */
   pinned?: boolean;
-  /** Closing also takes a middle click or Delete. */
   closeLabel?: string;
 };
 
@@ -19,13 +16,11 @@ type Props = {
   label: string;
   tabs: readonly SidePanelTab[];
   active: string;
-  /** Each tab's own id is sidePanelTabId(panelId, index). */
   panelId: string;
   onSelect: (id: string) => void;
   onClose?: (id: string) => void;
-  /** They never scroll away. */
   actions?: ReactNode;
-  /** It must start with 「关闭」, which the App's panel focus looks for. */
+  /** Must start with 「关闭」, which the App's panel focus looks for. */
   collapseLabel: string;
   onCollapse: () => void;
   closeIcon: ReactNode;
@@ -39,7 +34,6 @@ export function SidePanelTabs({ label, tabs, active, panelId, onSelect, onClose,
 
   useLayoutEffect(() => {
     const bar = strip.current;
-    // After a close the owner has picked the next active tab; focus moves there (or to the collapse button).
     if (refocus.current) {
       refocus.current = false;
       const target = bar?.querySelector<HTMLElement>('[data-active="true"] [role="tab"]')
@@ -48,7 +42,7 @@ export function SidePanelTabs({ label, tabs, active, panelId, onSelect, onClose,
     }
     const tab = bar?.querySelector<HTMLElement>('[data-active="true"]');
     if (!bar || !tab || !bar.clientWidth) return;
-    // The strip alone: scrollIntoView would move the page around it. A pinned tab covers the strip's start.
+    // The strip alone: scrollIntoView would move the page around it.
     const pinned = tab.dataset.pinned ? 0 : bar.querySelector<HTMLElement>('[data-pinned="true"]')?.offsetWidth ?? 0;
     const rect = tab.getBoundingClientRect();
     const viewport = bar.getBoundingClientRect();

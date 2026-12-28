@@ -1,5 +1,4 @@
 // carries: packages/ui/src/kit/ImageZoom.tsx, packages/ui/src/kit/image-zoom.ts, packages/ui/src/kit/image-zoom.css, packages/ui/src/session/SessionAttachments.tsx, packages/ui/src/kit/AttachmentList.tsx, packages/ui/src/kit/image-attachments.ts, packages/ui/src/kit/attachment-list.css, packages/ui/src/kit/SafeSessionMarkdown.tsx, packages/ui/src/kit/session-markdown.css, packages/ui/src/session/SessionMessage.tsx
-// PF_IMGZOOM_SHOTS names a directory for review pictures.
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -10,7 +9,6 @@ import { signIn } from './page-fixture.ts';
 const shots = process.env.PF_IMGZOOM_SHOTS;
 const photo = tiledPng(1600, 1000);
 const small = tiledPng(400, 300);
-/** The stage's padding in image-zoom.css. */
 const inset = { top: 64, side: 16, bottom: 16 };
 
 async function shoot(page: Page, name: string) {
@@ -24,7 +22,6 @@ async function openSession(page: Page) {
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
 }
 
-/** Whole in the frame, proportions kept, one side on the frame's, centred. */
 async function expectFit(page: Page, dialog: Locator, natural: { width: number; height: number }) {
   const { width, height } = page.viewportSize()!;
   const frame = { width: width - 2 * inset.side, height: height - inset.top - inset.bottom };
@@ -154,7 +151,6 @@ test.describe(`${width} wide`, () => {
       const sketch = history.getByRole('button', { name: '放大查看：架构图', exact: true });
       const chart = history.getByRole('button', { name: '放大查看：图表', exact: true });
       await expect(chart.locator('img')).toHaveJSProperty('naturalWidth', 1600);
-      // An image inside a link is the link's: no zoom button within it.
       await expect(history.getByRole('link').getByRole('img', { name: '徽标' })).toBeVisible();
       await expect(history.getByRole('link').getByRole('button')).toHaveCount(0);
       await shoot(page, 'desktop-reply');

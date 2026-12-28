@@ -18,12 +18,9 @@ export function ContactChoice({ contacts, chosen, onChange, disabled, legend, em
 
 type Parting = { user?: string; name: string };
 
-/** Its creator adds people and takes them out, anyone else may leave. */
 export function GroupMembers({ params, group, owner, contacts, onChanged, onReload, onGone, onClose }: {
   params: Params; group: Conversation; owner?: string; contacts: Contact[];
-  /** `onReload`: the host is to be asked who the members are. */
   onChanged: (members: Pick<Conversation, 'members' | 'memberNames'>) => void; onReload: () => void;
-  /** The owner is in it no more: it left, or the group is gone (`text` undefined). */
   onGone: (text?: string) => void; onClose: () => void;
 }) {
   const closed = useClosed();

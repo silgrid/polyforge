@@ -125,14 +125,12 @@ test('authorizedKeyCommand adds the key to /root/.ssh/authorized_keys once, 0700
   const keys = (file: string) => readFileSync(file, 'utf8').split('\n').filter(Boolean);
   for (const shell of ['sh', 'bash', 'zsh'].filter(name => systemTool(name))) {
     const run = (ssh: string) => execFileSync(shell, ['-c', line.replaceAll('/root/.ssh', ssh)]);
-    // The same line twice leaves one key.
     const fresh = join(scratch(`keys-${shell}`), '.ssh');
     run(fresh);
     run(fresh);
     assert.deepEqual(keys(join(fresh, 'authorized_keys')), [publicKey], shell);
     assert.equal(mode(fresh), 0o700, shell);
     assert.equal(mode(join(fresh, 'authorized_keys')), 0o600, shell);
-    // An existing file whose last line has no newline keeps that line; loose modes are tightened.
     const loose = join(scratch(`keys-${shell}`), '.ssh');
     mkdirSync(loose, { mode: 0o755 });
     writeFileSync(join(loose, 'authorized_keys'), 'ssh-ed25519 AAAAother admin@laptop', { mode: 0o644 });
@@ -140,7 +138,6 @@ test('authorizedKeyCommand adds the key to /root/.ssh/authorized_keys once, 0700
     assert.deepEqual(keys(join(loose, 'authorized_keys')), ['ssh-ed25519 AAAAother admin@laptop', publicKey], shell);
     assert.equal(mode(loose), 0o700, shell);
     assert.equal(mode(join(loose, 'authorized_keys')), 0o600, shell);
-    // The same key under another comment is not added again.
     const same = join(scratch(`keys-${shell}`), '.ssh');
     mkdirSync(same);
     writeFileSync(join(same, 'authorized_keys'), `ssh-ed25519 ${blob} old-comment\n`);

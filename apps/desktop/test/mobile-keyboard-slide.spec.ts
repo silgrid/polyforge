@@ -1,8 +1,4 @@
 // carries: packages/ui/src/kit/mobile-shell.ts, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/useThreadScroll.ts, packages/ui/src/session/live/*, packages/ui/src/session/composer-state.ts, packages/ui/src/session/reading-position.ts, packages/ui/src/session/session-panel-props.ts, packages/ui/src/session/SessionPermissions.tsx, packages/ui/src/execution/TicketConversation.tsx, packages/ui/src/execution/run-pane.css, packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/messaging/team-messages.css, apps/desktop/src/renderer/app-shell.css, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt, apps/desktop/test/render-counts.ts
-// The app says the keyboard's final height once (the shim's onKeyboard, ShellPolicy.kt); the page slides its composer
-// and messages there itself, laid out once on opening and once on closing. The slide's CSS transitions are paused here
-// and set to chosen moments, so what is painted midway is read, not guessed. A page that hears no height (a browser)
-// follows the viewport and scrolls the field in once.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { openPhoneApp, fromDrawer, phoneReset, tool } from './phone-fixture.ts';
@@ -18,22 +14,13 @@ const bar = 24;
 const moments = [30, 80, 140, 220, 284];
 type App = Window & { __pfNavInset: number; polyforgeAndroid: { onmessage(event: { data: string }): void } };
 
-/** The app's word on its keyboard. */
 const say = (page: Page, height: number) => page.evaluate(value =>
   (window as unknown as App).polyforgeAndroid.onmessage({ data: JSON.stringify({ t: 'keyboard', height: value }) }), height);
 
-/**
- * What is painted: how far the composer's end stands above the screen's, the marked message's top, the list's height
- * and what is left under it.
- */
 type Painted = { foot: number; mark: number; list: number; under: number };
 type Parts = { foot: string; list: string; mark: string };
 type Slide = { before: Painted; start: Painted; middle: Painted[]; after: Painted; rest: Painted; moves: number };
 
-/**
- * Says `height` and reads the slide at its start, at `moments` and once it is over; with `back`, that height is said
- * midway, and `after` is where the way back ends.
- */
 const slide = (page: Page, height: number, parts: Parts, back?: number) => page.evaluate(async ({ height, parts, moments, back }) => {
   const element = (selector: string) => [...document.querySelectorAll(selector)].filter(node => node.checkVisibility()).at(-1)!;
   const foot = element(parts.foot), list = element(parts.list), mark = element(parts.mark);
@@ -63,13 +50,11 @@ const slide = (page: Page, height: number, parts: Parts, back?: number) => page.
   }
   for (const motion of moving()) motion.finish();
   const after = await painted();
-  // Only now, with nothing moving, does the root say the height, for the dialogs.
   const root = () => document.documentElement.style.getPropertyValue('--pf-keyboard-inset');
   while (root() !== `${back ?? height}px`) await painted();
   return { before, start, middle, after, rest: await painted(), moves };
 }, { height, parts, moments, back }) as Promise<Slide>;
 
-/** The composer never turned back, nothing was laid out on the way, and no frame jumped at either end. */
 function smooth({ before, start, middle, after, rest, moves }: Slide, opening: boolean) {
   expect(moves, 'the page slides').toBeGreaterThan(0);
   expect(rest, 'nothing moves after the slide').toEqual(after);
@@ -80,12 +65,10 @@ function smooth({ before, start, middle, after, rest, moves }: Slide, opening: b
   const way = middle.map(({ foot }) => opening ? foot : -foot);
   for (const [n, foot] of way.entries()) expect(foot, `moment ${n}`).toBeGreaterThan(n ? way[n - 1]! : opening ? before.foot : -before.foot);
   expect(way.at(-1)! - way[0]!).toBeGreaterThan(100);
-  // Opening is laid out as it ends, closing before it starts.
   expect(new Set([start, ...middle].map(({ list }) => list)), 'one layout').toEqual(new Set([opening ? before.list : after.list]));
   expect(Math.abs(after.list - before.list)).toBeGreaterThan(100);
 }
 
-/** The marked message kept to the composer the whole way. */
 const together = ({ before, middle, after }: Slide) => {
   for (const at of [...middle, after]) expect(Math.abs((before.mark - at.mark) - (at.foot - before.foot))).toBeLessThanOrEqual(1);
 };
@@ -105,12 +88,10 @@ async function openSession(page: Page, rows: Row[]) {
   await fromDrawer(page, 'Pi 历史', true);
   await expect(page.locator(message).last()).toBeVisible();
   await field(page).focus();
-  // The field's own scroll into view 300 ms after its focus, the lease and the first reads are over.
   await page.waitForTimeout(700);
 }
 const turns = (count: number) => longHistory().slice(-count);
 const settle = (page: Page) => page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-/** Scrolls the list to `under` px above its end and marks the first message wholly in view. */
 async function readFrom(page: Page, under: number) {
   await page.locator(thread).evaluate((list, under) => { list.scrollTop = list.scrollHeight - list.clientHeight - under; }, under);
   await settle(page);
@@ -229,7 +210,6 @@ test('read closer to the end than that, closing starts where it stood and slides
   const close = await slide(page, 0, read);
   smooth(close, false);
   expect(close.after.under).toBeLessThanOrEqual(1);
-  // The list went down by what its taller box took away: the keyboard over the bar, less what was still under it.
   expect(Math.abs(close.after.mark - close.before.mark - (keyboard - bar - 150))).toBeLessThanOrEqual(1);
 });
 
@@ -268,7 +248,6 @@ test('the permission menu opened over the keyboard stands on its button once the
   await expect.poll(gap).toBe(open);
 });
 
-/** Above the keyboard and on the screen. */
 async function clear(page: Page, element: Locator) {
   const height = page.viewportSize()!.height;
   await expect.poll(async () => { const box = (await element.boundingBox())!; return box.y >= 0 && box.y + box.height <= height - keyboard + 1; }).toBe(true);
@@ -293,7 +272,6 @@ test('a field low in 设置 comes above the keyboard, again when the keyboard co
     await covered(page, text);
     await say(page, keyboard);
     await clear(page, text);
-    // The keyboard goes by the back gesture: the field keeps the focus.
     await say(page, 0);
     await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--pf-keyboard-inset'))).toBe('0px');
   }
@@ -337,8 +315,6 @@ test('a ticket\'s conversation with its butler slides the same @phone-390-only',
   await ticketComposer(page).fill('先停一下');
   await page.locator('.run-conv').getByRole('button', { name: '发送', exact: true }).click();
   await clear(page, page.locator('.desktop-toast').first());
-  // The butler starts again under what is being typed: the box is gone, the keyboard goes, and the page has its bottom
-  // back.
   const { rows } = world({ wi: 'wi_a', waiting: true, ticket: { state: 'starting' } });
   await page.route('**/api/butler?wi=*', route => route.fulfill({ json: { rows, handoverThreshold: 1 } }));
   await broadcast(page);
@@ -347,7 +323,6 @@ test('a ticket\'s conversation with its butler slides the same @phone-390-only',
   await atRest(page);
 });
 
-/** Laid out without a keyboard, down to the navigation bar's strip. */
 async function atRest(page: Page) {
   const root = (name: string) => page.evaluate(name => document.documentElement.style.getPropertyValue(name), name);
   await expect.poll(() => root('--pf-keyboard-inset')).toBe('0px');
@@ -391,8 +366,6 @@ test('团队消息 slides the same, without the navigation bar\'s strip over the
   smooth(close, false);
   together(close);
   expect(close.after).toEqual(open.before);
-  // Once a finger has moved in it, the list stops keeping itself at its end: the slide has to, without the browser's
-  // own scroll anchoring to put it right.
   await page.locator('.team-messages-stream').evaluate(list => { (list as HTMLElement).style.overflowAnchor = 'none'; });
   await page.locator('.team-messages-stream').dispatchEvent('pointerdown');
   const touched = await slide(page, keyboard, parts);
@@ -405,7 +378,6 @@ test('团队消息 slides the same, without the navigation bar\'s strip over the
   await panel.getByRole('button', { name: /^周遥/ }).click();
   await panel.getByRole('textbox', { name: '给 周遥 的消息' }).focus();
   await page.waitForTimeout(700);
-  // The slide goes with the closed panel, and the page still has its bottom back.
   await slide(page, keyboard, parts);
   await page.evaluate(() => {
     document.querySelector<HTMLElement>('[aria-label="关闭团队消息栏"]')!.click();
@@ -444,7 +416,6 @@ test('a field low in a dialog taller than the room over the keyboard stays in si
   await page.locator('.session-popover:popover-open').getByRole('button', { name: '自己写', exact: true }).click();
   const dialog = page.locator('.desktop-dialog[open]');
   const field = dialog.getByRole('textbox').nth(1);
-  // In sight: also of what the dialog itself scrolls.
   const shown = () => field.evaluate(element => new Promise<number>(resolve => {
     new IntersectionObserver(([entry], observer) => { observer.disconnect(); resolve(entry!.intersectionRatio); }).observe(element);
   }));
@@ -452,11 +423,9 @@ test('a field low in a dialog taller than the room over the keyboard stays in si
   for (let again = 0; again < 2; again++) {
     await say(page, keyboard);
     await clear(page, field);
-    // Its height has changed for good.
     await page.waitForTimeout(500);
     await clear(page, field);
     expect(await shown()).toBeGreaterThan(0.95);
-    // The keyboard goes by the back gesture, and the reader scrolls back up.
     await say(page, 0);
     await page.waitForTimeout(500);
     await dialog.evaluate(element => { for (const part of [element, ...element.querySelectorAll('*')]) part.scrollTop = 0; });
@@ -470,7 +439,6 @@ test('a dialog opened from over the keyboard glides down after it, without a jum
   await page.locator('.session-popover:popover-open').getByRole('button', { name: '自己写', exact: true }).click();
   const dialog = page.locator('.desktop-dialog[open]');
   await expect(dialog).toBeVisible();
-  // A dialog with only buttons takes the focus from the field in the page; nothing may take that for the keyboard.
   await page.evaluate(() => (document.activeElement as HTMLElement).blur());
   const tops = await dialog.evaluate(async element => {
     const tops: number[] = [];
@@ -483,7 +451,6 @@ test('a dialog opened from over the keyboard glides down after it, without a jum
   });
   expect(tops.at(-1)! - tops[0]!).toBeGreaterThan(20);
   expect(new Set(tops.map(Math.round)).size, 'places on the way').toBeGreaterThan(5);
-  // The dialog grows into the room the keyboard leaves, never up over the screen's edge first.
   for (const [n, top] of tops.entries()) if (n) expect(top).toBeGreaterThanOrEqual(tops[n - 1]! - 1);
 });
 
@@ -521,11 +488,9 @@ test('in a browser 18 heights of the keyboard render no message of a 480-message
 
 test('the keyboard opens and closes while the history\'s foot says 连接中… @phone-390-only', async ({ page }) => {
   await openSession(page, turns(60));
-  // A running session holds a watch, for the drop to end.
   await field(page).fill('继续');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('.session-thread article[data-streaming]')).toContainText('流式');
-  // The send button took the focus, and the keyboard slides the focused field's block.
   await field(page).focus();
   await page.waitForTimeout(700);
   const note = page.locator('.shell-pull[data-edge="bottom"]');

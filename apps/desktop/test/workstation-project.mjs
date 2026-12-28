@@ -1,5 +1,3 @@
-// The model's decisions only. The station starts this Pi in the ticket butler's or step's ordinary dispatch environment;
-// every action, handing off and asking the owner included, goes through the source checkout's pf.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 

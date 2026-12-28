@@ -12,10 +12,7 @@ export interface BrowserTransport extends Transport {
   signOut(): Promise<void>;
 }
 
-/** Every request stays same-origin and the browser's login cookie authenticates it. A request that meets a lost login waits for
- * `renewal`, then goes again. */
 export function browserTransport(): BrowserTransport & {
-  /** The page's one way back from a lost login; LoginRenewal.tsx shows its prompt. */
   readonly renewal: LoginRenewal;
   readonly subscribeTopic: ReturnType<typeof workstationTransport>['subscribeTopic'];
 } {
@@ -34,7 +31,6 @@ export function browserTransport(): BrowserTransport & {
     },
     now: () => Date.now(),
   });
-  // The pages' own requests (fetchWithLogin) wait for the same renewal.
   setPageRelogin(() => renewal.renew());
   const makeApi = () => new PageTransport(origin, 'browser', undefined, () => renewal.renew());
   const transport = workstationTransport(address => {
@@ -44,13 +40,11 @@ export function browserTransport(): BrowserTransport & {
 
   return {
     ...transport,
-    // The page's own sign-in is a new login too: whatever waited for one goes on.
     async call(action, input, signal) {
       const value = await transport.call(action, input, signal);
       if (action === 'connect') renewal.reset();
       return value;
     },
-    // Expires the connection: the page shows its own sign-in, and the renewal's prompt and notice give way to it.
     async harnessInstallations(...args) {
       const result = await transport.harnessInstallations(...args);
       if (result.kind === 'expired') renewal.standDown();

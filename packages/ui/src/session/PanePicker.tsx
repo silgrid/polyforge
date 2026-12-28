@@ -11,7 +11,6 @@ export function SessionPicker({ rows, empty = '暂无会话', removedWorkspaceTi
   empty?: string;
   removedWorkspaceTitle: string;
   describe: (row: Session) => string;
-  /** Where else it is open, if anywhere. */
   status: (row: Session) => string | undefined;
   onOpen: (row: Session) => void;
   icon: PickerIcon;
@@ -39,13 +38,8 @@ export function SessionPicker({ rows, empty = '暂无会话', removedWorkspaceTi
   </div>;
 }
 
-/** `projects`: the project names already read as one line (「未配置项目」 when none). */
 export type MenuWorkspace = { path: string; name: string; projects: string };
 
-/**
- * One workspace starts the session at once, more open a menu, none a menu that sends the owner to 设置. `workspaces`
- * undefined: not read yet, so the button waits rather than guess.
- */
 export function NewSessionMenu({ workspaces, disabled, onCreate, onAddWorkspace, icon: Icon }: {
   workspaces: MenuWorkspace[] | undefined;
   disabled: boolean;
@@ -62,7 +56,6 @@ export function NewSessionMenu({ workspaces, disabled, onCreate, onAddWorkspace,
   const items = () => [...menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []];
   const off = disabled || !workspaces;
 
-  // The top layer: a pane's scrolling or clipping never cuts the menu.
   useLayoutEffect(() => {
     const popup = menu.current;
     if (!open || !popup || !button.current) return;
@@ -106,7 +99,6 @@ export function NewSessionMenu({ workspaces, disabled, onCreate, onAddWorkspace,
     if (event.pointerType !== 'mouse' || off) return;
     clearTimeout(leave.current);
     if (entering) setOpen(current => current ?? 'hover');
-    // The pointer crosses the gap to the menu: a moment's grace.
     else leave.current = setTimeout(() => setOpen(current => current === 'hover' ? undefined : current), 250);
   };
   const onKeyDown = (event: KeyboardEvent) => {
@@ -132,7 +124,6 @@ export function NewSessionMenu({ workspaces, disabled, onCreate, onAddWorkspace,
     onKeyDown={onKeyDown}>
     <Button ref={button} kind="secondary" size="small" className="pane-empty-new" icon={<Icon name="plus" />} disabled={off}
       aria-haspopup="menu" aria-expanded={Boolean(open)} aria-controls={menuId}
-      // A click pins a menu the pointer opened, and closes one it pinned.
       onClick={event => setOpen(current => current === 'hover' ? 'click' : current ? undefined : event.detail === 0 ? 'keys' : 'click')}>
       新建会话</Button>
     <div ref={menu} id={menuId} popover="manual" className="pane-new-session-menu" role="menu"

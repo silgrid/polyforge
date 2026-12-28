@@ -6,8 +6,6 @@ import { useDocumentTheme } from '@polyforge/ui/kit/components';
 import '../src/renderer/style.css';
 import '../src/renderer/settings-view.css';
 
-// As Settings shows the primitives. Every save, refusal and dialog cancel is appended to window.inlineEvents;
-// window.inlineControl.fail makes the next change or save fail, naming inlineControl.field when set.
 const events: string[] = [];
 const control: { fail: boolean; field?: string } = { fail: false };
 Object.assign(window, { inlineEvents: events, inlineControl: control });
@@ -70,7 +68,6 @@ function Fixture() {
         onSave={async draft => { await write(`add=${draft.item}`); setItems(list => [...list, draft.item]); }}>
         <GroupField name="item" label="条目名称" validate={value => !value ? '请输入条目名称。' : undefined} />
       </InlineAdd>
-      {/* As 设置 → 主机 mixes single-field rows and a group of row fields. */}
       <section className="pf-fixture-host" aria-label="主机">
         <InlineField label="主机名称" value={host.name} onSave={async name => { await write(`host name=${name}`); setHost(saved => ({ ...saved, name })); }} />
         <InlineGroup label="主机连接" values={{ origin: host.origin, key: '' }} onSave={async (draft, changed) => {

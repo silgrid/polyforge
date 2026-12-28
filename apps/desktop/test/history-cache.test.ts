@@ -8,7 +8,6 @@ const history = (id: string): History => ({ messages: [{ role: 'user', text: id,
 
 test('the page remembers the last eight sessions it showed, the one shown longest ago going first', () => {
   for (let n = 0; n < 8; n++) keepHistory(`k:s${n}`, history(`s${n}`));
-  // Showing s0 again makes it the newest.
   assert.equal(cachedHistory('k:s0')?.entryIds[0], 's0');
   keepHistory('k:s8', history('s8'));
   assert.equal(cachedHistory('k:s1'), undefined);

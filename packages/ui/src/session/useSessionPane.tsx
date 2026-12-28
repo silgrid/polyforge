@@ -62,29 +62,23 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const workflow = session.kind === 'workflow';
   const { harnessOf } = useContext(TicketWordsContext);
   const unavailable = record ? undefined : runtimeCapability(session.harness, connection.claude, connection.harnesses);
-  // Shown at once while the first read brings it up to date.
   const [cached] = useState(() => {
     const kept = cachedHistory(`${key}:${id}`);
     return kept && recentHistory(kept, readingPositions.get(`${key}:${id}`)?.anchor?.key.slice('entry-'.length));
   });
   const [history, setHistory] = useState<History>(cached ?? emptyHistory);
-  // '' when the connection is down.
   const [readFailure, setReadFailure] = useState<string>();
   const [live, setLive] = useState<Message[]>([]);
   const arrivals = useRef<Arrivals>({ last: 0, of: new WeakMap() });
   const [reply] = useState(() => new StreamedReply());
   const [activity] = useState(() => new TurnActivity());
   const [streaming, setStreaming] = useState(false);
-  // It has text, not thinking alone.
   const [speaking, setSpeaking] = useState(false);
-  // When the host took a prompt this page sent, the model silent since.
   const [waitingSince, setWaitingSince] = useState<number>();
-  // Thinking alone shows the streamed row only while 显示思考过程 is on.
   useLayoutEffect(() => {
     reply.showThinking = showThinking;
     setStreaming(reply.shows);
   }, [reply, showThinking]);
-  // Whatever of it shows (hidden thinking, a call's arguments): its head has its rate.
   const [replying, setReplying] = useState(false);
   useLayoutEffect(() => {
     const read = () => setReplying(reply.writes || activity.calls.length > 0);
@@ -105,11 +99,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const [paging, setPaging] = useState(false);
   const [ready, setReady] = useState(false);
   const { draft, letter, letterCount, attachments, references, mentions, attaching, editing, pending } = composer;
-  // The conversation's history and the session's controls hold still until the host answers.
   const sending = pending?.phase === 'sending';
-  // Read by the stream's handlers, whose effect does not restart for the composer.
   const pendingNow = useRef(pending);
-  // In the composer state App.tsx keeps per session, so it survives the remount of a tab switch.
   const paused = Boolean(composer.paused);
   const composerUpdate = useRef(updateComposer);
   const setPaused = (value: boolean) => composerUpdate.current(current => Boolean(current.paused) === value ? current : { ...current, paused: value });
@@ -120,18 +111,13 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const [stopPending, setStopPending] = useState(false);
   const [stopOverdue, setStopOverdue] = useState(false);
   const [dialogs, setDialogs] = useState<OpenDialog[]>([]);
-  // While the page's stream is lost they stay as it last reported them.
   const tasks = useSyncExternalStore(onHostBackground, () => hostBackground().sessions.get(id)) ?? noTasks;
-  // It follows the task's reports, its end included.
   const [detail, setDetail] = useState<BackgroundTask>();
-  // A report the host broadcast while this view's watch is away: the open detail follows it too.
   useEffect(() => {
     setDetail(open => open && (tasks.find(task => task.taskId === open.taskId) ?? open));
   }, [tasks]);
-  // They report on after their turn (SessionTools `background`).
   const backgroundAgents = useMemo(() => new Set(tasks.flatMap(task =>
     task.kind === 'agent' && task.status === 'running' && task.toolKey ? [task.toolKey] : [])), [tasks]);
-  // Its background task while it runs as one, else its session by the runtime's id.
   const openAgent = useCallback((run: ToolRun) => {
     const agentId = run.agent?.agentId;
     if (!agentId) return;
@@ -141,29 +127,23 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       status: run.agent!.status, toolKey: run.key, detail: 'transcript', ...(run.agent!.startedAt ? { startedAt: run.agent!.startedAt } : {}),
     });
   }, [tasks]);
-  // The fold that holds the card opens first, then the card.
   const [reveal, setReveal] = useState<{ key: string }>();
-  // Stable, so the memoised cards keep theirs.
   const worktreeActions = useMemo<WorktreeActions>(() => ({
     read: taskId => call(transport, 'subagentWorktree', { key, id, taskId }),
     remove: taskId => call(transport, 'removeSubagentWorktree', { key, id, taskId }),
   }), [transport, key, id]);
   const [error, setError] = useState('');
-  // A click's notice stays above the composer.
   const fileLinks = useFileLinks(session);
   const [streamError, setStreamError] = useState('');
-  // When the turn ends, its process stays open, as a stopped turn's does.
   const [turnFailed, setTurnFailed] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [queue, setQueue] = useState(emptyQueue);
   const [usage, setUsage] = useState<ContextUsage>();
   const [refreshing, setRefreshing] = useState(false);
   const api = useRef<SessionLink>(null);
-  // Read when the stream reports: its effect does not restart for a new callback.
   const notify = useRef({ onSettled, onActivity, onToolEnd });
   const input = useRef<HTMLTextAreaElement>(null);
   const phone = usePhone();
-  // The message box comes and goes with the composer; its line breaks continue Markdown lists while it is there.
   const inputRef = useCallback((element: HTMLTextAreaElement | null) => {
     input.current = element;
     const detach = continueMarkdownLists(element);
@@ -208,14 +188,10 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
 
   const sessionOptions = useSessionOptions(transport, key, id, `${session.harness}\n${session.cwd}`,
     !record && !unavailable && !session.archived, leaseKnown, status.running);
-  // With no model to start the runtime with, a send could only fail; the hint under the composer says why.
   const { noModels } = sessionOptions;
-  // Model names come from the catalog only once a menu has read it; until then a reply shows its model ID.
   const catalogModels = sessionOptions.value?.catalog?.models ?? noCatalog;
-  // A reply still streaming has no model of its own yet: the runtime's is the one writing it.
   const runtimeModel = sessionOptions.value?.runtime.model;
   const permissions = useSessionPermissions(id, !record && !unavailable && !session.archived && !workflow, status.running);
-  // Kept across a reload (send-queue.ts).
   const outbox = sendQueue();
   const queued = useSyncExternalStore(outbox.subscribe, () => outbox.list(id));
   const queuedMessages = pending?.direct ? queued.filter(entry => entry.requestId !== pending.requestId) : queued;
@@ -231,12 +207,10 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     return outbox.onReveal(() => requestAnimationFrame(show));
   }, [outbox, id]);
   const offline = useSyncExternalStore(subscribeConnection, () => connectionSnapshot().down) || retrying || Boolean(streamError);
-  // Its ticket may go on before the receipt comes: every other send waits.
   const [answering, setAnswering] = useState(false);
   const canCompose = !answering && !record && !unavailable && !session.archived && !loading && !status.awaiting && !attaching && !stopping &&
     !stopPending && !resuming && !sessionOptions.saving;
   const canSubmit = canCompose && !retrying && !streamError;
-  // What cannot go at once waits in the queue, in order.
   const free = !pending && !queuedMessages.length;
   const canSend = canCompose && !status.running;
   const canOperate = canSubmit && !status.running && leaseKnown && !dialogs.length && free;
@@ -244,8 +218,6 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const canFork = canOperate && forkAllowed && !workflow;
   const canDeliver = canCompose && status.running;
   const hasDraft = Boolean(letter || draft.trim() || attachments.length || references.length || mentions?.length);
-  // /compact goes as the message it is: the host compacts a Pi session on it (adapters/pi.ts) and Claude Code reads it
-  // itself.
   const ownCommands = paletteCommands([], { canCreate: Boolean(onNewSession) });
   const clearDraft = () => updateComposer(current => ({ ...current, draft: '' }));
   function runCommand(name: BuiltinCommand['name']) {
@@ -274,7 +246,6 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       void (failure as { until?: Promise<unknown> }).until?.then(settled, settled);
     } finally { setAnswering(false); }
   }
-  /** `command`: sent in place of the draft. */
   async function submit(delivery?: DeliveryMode, command?: string) {
     if (onAnswer && command === undefined) return submitAnswer(onAnswer);
     const body = command ?? draft;
@@ -286,12 +257,10 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         setError('当前回复结束后才能压缩上下文。');
         return;
       }
-      // An attachment would become the compaction's instructions, or turn it into a prompt (a picture): it stays here.
       if (attached) {
         setError(`压缩上下文不能带${letter ? '来信、' : ''}${mentions?.length ? '附件、记忆引用或要联系的会话' : '附件或记忆引用'}：请先移除它们，或改成普通消息发送。`);
         return;
       }
-      // A session whose runtime refuses /compact (a butler session) would stop on it.
       const refused = await menus.compactRefusal();
       if (refused) {
         setError(`此会话不能压缩上下文：${refused}`);
@@ -324,26 +293,22 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     enqueue({ requestId, text, images, kind: delivery ?? 'prompt', ...(sent.editing !== undefined && { editOf: sent.editing }) }, restore);
   }
 
-  /** `again`: 「重试」, before the ones that waited for it. */
   function enqueue(message: Pick<QueuedMessage, 'requestId' | 'text' | 'images' | 'kind' | 'editOf'>, restore: PendingDraft, again = false) {
     const direct = message.kind === 'prompt' && !offline && canSubmit && (free || again);
     outbox.add({ ...message, session: id, state: 'held' }, again, restore, direct);
     void api.current?.flush();
   }
 
-  /** `next`: the letter in its place. */
   function letterOut(left?: string, next?: string) {
     const signalOf = (text?: string) => text && readQuoted(text)!.signal;
     const signal = signalOf(left);
     if (signal && signal !== signalOf(next)) onLetterLeft?.(signal);
   }
 
-  /** Undefined when it can. */
   function relayRefusal(): string | undefined {
     return !api.current || !(status.running ? canDeliver : canSend && !noModels && !switching) ? '主会话现在不能发送消息。' : undefined;
   }
 
-  /** Sends text outside the composer's draft. */
   function sendOutsideDraft(requestId: string, text: string, delivery?: DeliveryMode) {
     const restore: PendingDraft = { draft: text, attachments: [], references: [] };
     scroll.followEnd();
@@ -351,7 +316,6 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     enqueue({ requestId, text, images: [], kind: delivery ?? 'prompt' }, restore);
   }
 
-  /** `text` goes as the main session's own message, the composer's draft left as it is. Answers why it did not go. */
   function relay(text: string): string | undefined {
     const delivery: DeliveryMode | undefined = status.running ? 'steer' : undefined;
     const notReady = relayRefusal();
@@ -359,13 +323,11 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     sendOutsideDraft(randomUuid(), text, delivery);
   }
 
-  /** `sent` leaves the end of the conversation, which the queue finds free at once, not at the next render. */
   function clearPending(sent: PendingSend, change = (current: ComposerState) => current) {
     pendingNow.current = undefined;
     updateComposer(current => current.pending?.requestId === sent.requestId ? { ...change(current), pending: undefined } : current);
   }
 
-  /** As a new request: the host may have answered the first one. */
   function retry() {
     if (!pending || (pending.phase !== 'failed' && pending.phase !== 'unknown')) return;
     const { text, images, editOf } = pending;
@@ -400,14 +362,12 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     void api.current?.flush();
   }
 
-  /** A new request takes its place. */
   function retryQueued(entry: QueuedMessage) {
     if (entry.state !== 'failed') return;
     outbox.update(id, entry.requestId, { requestId: randomUuid(), state: 'held', error: undefined, went: undefined });
     void api.current?.flush();
   }
 
-  /** Sending it continues the session from before the message. */
   function editFrom(message: Message) {
     if (!message.entryId) return;
     const entryId = message.entryId;
@@ -482,8 +442,6 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
 
   async function refresh() {
     if (await api.current?.refresh()) {
-      // No echo in the read and no turn that could still take the message in: it did not go. While a turn runs it stays
-      // unknown.
       if (api.current?.idle()) {
         updateComposer(current => current.pending?.phase === 'unknown'
           ? { ...current, pending: { ...current.pending, phase: 'failed', checked: true, error: '历史里没有这条消息，确认后可重试。' } } : current);
@@ -495,8 +453,6 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     }
   }
 
-  // On a phone past its bottom, the newest end, as its top loads older rows. Not while a message is being sent: an
-  // edit's view continues from before the message until the turn settles.
   const historyReady = !loading && !paging && !sending;
   const canRefresh = historyReady && !retrying && !refreshing;
   function refreshHistory() {
@@ -504,7 +460,6 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     void refresh().finally(() => setRefreshing(false));
   }
   const historyPull = usePullRefresh(canRefresh && !phone, refreshHistory);
-  // A read may finish before a finger that is already pulling lifts; only the release can start another read.
   const historyPullUp = usePullUpRefresh(historyReady && phone, () => { if (canRefresh) refreshHistory(); });
   function retryHistory() {
     setReadFailure(undefined);
@@ -512,8 +467,6 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     void refresh();
   }
   useEffect(() => { if (history !== emptyHistory) keepHistory(`${key}:${id}`, history); }, [history, key, id]);
-  // A lost live connection is the page's connection bar's to say (ConnectionBar.tsx), not this pane's: the pane reports
-  // it as its `session` link, and the bar's 「立即重试」 runs the pane's refresh, also between its own tries.
   const retryStream = useRef<() => void>(undefined);
   retryStream.current = () => { if (!loading && !refreshing && !paging && !sending) refreshHistory(); };
   const streamLink = useRef<ConnectionLink>(undefined);
@@ -533,7 +486,6 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   }
 
   const messages = useMemo(() => [...history.messages, ...live], [history.messages, live]);
-  // A step's record knows its Harness from the run only.
   const known = session.harness === 'unknown' ? harnessOf?.(id) ?? 'unknown' : session.harness;
   const harness = known === 'pi' ? 'pi' : harnessLabel(known);
   const state = status.awaiting ? '等待权限或输入' : status.running ? '运行中' : paused ? '已暂停' : '空闲';
@@ -543,7 +495,6 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const showStop = status.running || stopping;
   const stopDisabled = stopping || stopPending;
   const members = useTicketMembers(messages, ticketInputs);
-  // Every turn of the session as the host lists them, a loaded one by its message; those it has not listed yet follow.
   const turns = useMemo<Turn[]>(() => [...new Map<string, Turn>([
     ...(history.turns ?? []).map(({ entryId, text }): [string, Turn] => [`entry-${entryId}`, { key: `entry-${entryId}`, entryId, text }]),
     ...messages.flatMap((message, index): [string, Turn][] => {
@@ -555,30 +506,22 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     goTo, input, older: from => api.current?.older(from) });
   const { thread, follow } = scroll;
   const historyConnecting = phone && retrying && !scroll.distant;
-  // The status is the card's for a sub-agent no background task reports on (a foreground one, one that already ended).
-  // Its latest run counts: a sub-agent woken after its end runs again in a later turn.
   const detailCard = detail?.toolKey ? (tools.current.get(detail.toolKey) ?? tools.previous.findLast(run => run.key === detail.toolKey)
     ?? history.tools.findLast(tool => tool.key === detail.toolKey)) : undefined;
   const cardStatus = detailCard?.agent?.status;
   const shownDetail = detail?.kind === 'agent' && detail.status === 'running' && !tasks.some(task => task.taskId === detail.taskId) && cardStatus
     ? { ...detail, status: cardStatus } : detail;
-  // The host lists the runtime's steers and follow-ups without their request IDs: more than this page sent came from
-  // another page.
   const fromHere = (kind: 'steer' | 'followUp') => queuedMessages.filter(entry => entry.state === 'delivered' && entry.kind === kind).length;
   const elsewhere = status.running
     ? Math.max(0, queue.steeringCount - fromHere('steer')) + Math.max(0, queue.followUpCount - fromHere('followUp')) : 0;
   const place = sessionPlace(location, session.cwd, harness);
-  // Before the first message the Harness can still change: the conversation then starts in a session of the other one.
   const unstarted = !loading && readFailure === undefined && !history.hasMore && !messages.length && !streaming && !status.running && !status.awaiting && !pending;
-  // While the chip moves this tab to another Harness, a send would start the session being left (and deleted).
   const switching = unstarted && Boolean(harnessChoice?.busy);
-  // In the order the confirm popover names them.
   const summaryRefusal = status.running || status.awaiting ? '会话正在运行'
     : unavailable || session.archived || readOnly ? '此会话不能发消息'
     : offline ? '连接已断开'
     : !(canSend && !noModels && !switching && free && !onAnswer) ? '现在不能发消息'
     : undefined;
-  /** '' or undefined when no summary came. */
   function summarize(): Promise<string | undefined> {
     if (summaryRefusal || !api.current) return Promise.resolve(undefined);
     const requestId = randomUuid();
@@ -587,7 +530,6 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     return summary;
   }
   const actionsLocked = !canOperate || forkPhase === 'submitting';
-  // The host refuses an edit while background work runs (its stop would end that work): the button says so beforehand.
   const backgroundWork = tasks.some(task => task.kind !== 'cron');
   const answers = Boolean(onAnswer);
   const messageLocks = useMemo(() => ({ edit: actionsLocked || Boolean(pending) || backgroundWork || answers,
@@ -599,10 +541,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const composerForm = useRef<HTMLFormElement>(null);
   const menus = useComposerMenus({ transport, connectionKey: key, sessionId: id, draft, input, enabled: composerOpen && !session.archived,
     canCreate: Boolean(onNewSession), phone, run: runCommand,
-    // A workflow's session has no mailbox, and an answer takes words only.
     ...(!workflow && !onAnswer && { mention: (session: SessionMention) =>
       updateComposer(current => ({ ...current, mentions: addMention(current.mentions, session) })) }) });
-  // The rows' actions stay the same functions across renders, so a finished row renders again only when it changes.
   const latestActions = useRef({ editFrom, cancelEdit, onFork });
   useLayoutEffect(() => { latestActions.current = { editFrom, cancelEdit, onFork }; });
   const [messageActions] = useState<MessageActions>(() => ({
@@ -620,7 +560,6 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const forkable = editable && !workflow && Boolean(onFork);
   const locateCard = useCallback((key: string) => setReveal({ key }), []);
 
-  // The card's fold opens on this render, then the card.
   useEffect(() => {
     if (!reveal) return;
     const frame = requestAnimationFrame(() => {

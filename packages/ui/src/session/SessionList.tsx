@@ -20,7 +20,6 @@ import { WorktreeActionsContext } from './SubagentWorktree.tsx';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
 import type { useSessionPane } from './useSessionPane.tsx';
 
-/** `end`: what the host page adds after the last message; it scrolls with the transcript. */
 export function SessionList({ state, end }: { state: ReturnType<typeof useSessionPane>; end?: ReactNode }) {
   const { transport, session, id, key, cached, history, readFailure, live, arrivals, reply, activity,
     waitingSince, replying, tools, status, loading, paging, pending, paused, setDetail, backgroundAgents, openAgent,
@@ -30,11 +29,9 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
     messages, catalogModels, editable, forkable, fork, editing, messageActions, canRefresh, refreshHistory, canRetry, retry, restore, harness, working,
     turns, detailCard, shownDetail, messageLocks } = state;
   const { thread, rail, distant, unseen, turnPrefix, turnTarget, followReply, stayAtEnd } = scroll;
-  // A phone writes a message's time only ten minutes or more after the one before.
   const quiet = useMemo(() => phone ? quietTimes(messages) : undefined, [phone, messages]);
   const pendingText = pending?.text;
   const pendingMessage = useMemo<Message>(() => ({ role: 'user', text: pendingText ?? '' }), [pendingText]);
-  // Kept while nothing the rows show changes: a key typed in the composer then renders none of the transcript.
   const renderMessage = useCallback((message: Message, index: number, { switched, final }: MessageLook) => {
     const key = messageKey(message, index);
     const entryId = message.entryId;
@@ -55,7 +52,6 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
     const settled = sent.phase === 'failed' || sent.phase === 'unknown';
     return <div className="session-message-status" role={line.alert ? 'alert' : 'status'} data-phase={sent.phase}>
       <span>{line.text}</span>
-      {/* An unknown outcome is read back first: a retry could run it twice. */}
       {sent.phase === 'unknown' && <button type="button" className="session-link" disabled={!canRefresh} onClick={refreshHistory}>刷新核对</button>}
       {sent.phase === 'failed' && <button type="button" className="session-link" disabled={!canRetry} onClick={retry}>重试</button>}
       {settled && <button type="button" className="session-link" onClick={restore}>改后重发</button>}
@@ -73,12 +69,9 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
     : undefined, [followReply, id, reply, setError, streaming]);
   const ended = Boolean(end) && (!loading || Boolean(cached));
   const note = refreshing || historyConnecting ? 1 : historyPullUp.pull;
-  // It appeared under a reader at the bottom, who stays there; one reading higher up is left where they are.
   useLayoutEffect(() => {
     if (ended) stayAtEnd();
   }, [ended]);
-  // The phone's note takes its room from the thread: a reader at the bottom stays there at once. Waiting for the size
-  // observer would let the next touch find the thread off its bottom and drop the pull.
   useLayoutEffect(() => {
     if (phone) stayAtEnd();
   }, [phone, note]);
@@ -116,7 +109,6 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
           <SessionTools runs={tools} history={history} live={live} arrivals={arrivals.current.of} renderMessage={renderMessage} renderHead={renderHead}
             replying={replying} speaking={speaking}
             streamed={streamedRow}
-            // A prompt the harness has not echoed yet stands after the transcript: the at-work line goes under it.
             runtimeModel={runtimeModel} working={working && !pending} activity={pending ? undefined : activity} waitingSince={waitingSince}
             running={status.running || streaming || replying} interrupted={paused || turnFailed} foldKey={positionKey} reveal={reveal?.key}
             background={backgroundAgents} onLocate={locateCard} />
@@ -146,7 +138,6 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
         harness={session.harness} readOnly={state.record} task={shownDetail} args={detailCard?.args} result={detailCard?.agent?.result}
         steering={state.composer.steering?.[shownDetail.taskId]} onSteering={update => state.updateComposer(current => ({ ...current,
           steering: { ...current.steering, [shownDetail.taskId]: update(current.steering?.[shownDetail.taskId] ?? noSteering) } }))}
-        // A foreground agent's call holds the turn until it ends: the host moves it to the background before a 转话.
         relay={session.harness === 'claude' ? { send: relay, ready: relayRefusal, ...(shownDetail.status === 'running' && detailCard?.agent
           && detailCard.agent.background !== true ? { foreground: true as const } : {}) } : undefined} onClose={() => setDetail(undefined)} onOpenCard={card => { setDetail(undefined); setReveal({ key: card }); }} />}
     </div>;

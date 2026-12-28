@@ -1,5 +1,4 @@
 // carries: packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunCards.tsx, packages/ui/src/execution/QueueTab.tsx, packages/ui/src/execution/TicketConversation.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/useThreadScroll.ts, packages/ui/src/session/live/*, packages/ui/src/session/composer-state.ts, packages/ui/src/session/reading-position.ts, packages/ui/src/session/session-panel-props.ts, apps/desktop/test/run-world.ts, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/execution/run-client.ts, packages/ui/src/execution/**, packages/ui/src/execution/butler-client.ts, packages/ui/src/execution/run-pane.css, packages/ui/src/models/model-controls.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/test/butler-fixture.mjs, packages/ui/src/workitem/WorkItemParts.tsx
-// The fake host answers the butler and run routes (test/butler-fixture.mjs); run-world.ts builds tickets in any state.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
@@ -79,7 +78,6 @@ test('the running cards and a filter per project; the conversation under them st
   await expect(running.getByRole('button', { name: /sandbox#88/ })).toBeVisible();
   await expect(waiting.getByRole('heading')).toHaveText('卡住了，等你（2）');
   await expect(running.getByRole('heading')).toHaveText('运行中（2）');
-  // The title badge is both groups' rows, not only the ticket/task cards.
   await expect(pane(page).getByRole('tab', { name: /^运行态/ }).locator('.side-tab-count')).toHaveText('4');
   await shot(page, info, 'desktop-cards');
   const title = running.getByRole('button', { name: /^polyforge#473/ }).locator('.run-card-title');
@@ -159,7 +157,6 @@ test('a step model menu opened while the catalog loads moves to the roomier side
   expect(loading.y + loading.height).toBeLessThanOrEqual(chip.y);
   release();
   await expect(menu.getByRole('option')).toHaveCount(8);
-  // The row is named from the catalog too, so its picker may have moved a little.
   await expect.poll(async () => { const now = (await picker.boundingBox())!; return (await menu.boundingBox())!.y - now.y - now.height; }).toBeGreaterThan(0);
   const settled = (await menu.boundingBox())!;
   expect(settled.height).toBeGreaterThan(loading.height);
@@ -179,7 +176,6 @@ test('队列页签：六种状态分四段，照主机的顺序，各有自己�
   await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { cards: queueCards(), failures: [], truncated: [
     { profile: 'default', project: 'polyforge', status: 'draft' }, { profile: 'default', project: 'sandbox', status: 'ready' }] } }));
   await openWorld(page, queueWorld());
-  // Nothing is stuck and the queue waits for the owner: the panel opens here.
   await expect(tabOf(page, /^队列/)).toHaveAttribute('aria-selected', 'true');
   await expect(tabOf(page, /^队列/).locator('.side-tab-count')).toHaveText('10');
   await expect(tabOf(page, /^队列/).locator('.side-tab-asks')).toHaveText('4');
@@ -191,7 +187,6 @@ test('队列页签：六种状态分四段，照主机的顺序，各有自己�
   const buttons = (ref: string) => queueCard(page, ref).locator('.desktop-button');
   await expect(queueCard(page, 'polyforge#610')).toHaveText(/没跑起来.*主机已暂停/);
   await expect(buttons('polyforge#610')).toHaveText(['重试']);
-  // This ticket waits for two others; the reason names one.
   await expect(queueCard(page, 'polyforge#611').locator('p')).toHaveText(['前置票还没完成：polyforge#610', '等 polyforge#612 完成']);
   await expect(queueCard(page, 'sandbox#90').locator('p')).toHaveText(['正在开跑']);
   await expect(buttons('polyforge#611')).toHaveCount(0);
@@ -273,7 +268,6 @@ test('被占的、等前置的票只写在等什么，没有「开跑」，开�
   await expect(flyout.getByText(/没有此工单的运行记录|正在开跑/)).toHaveCount(0);
 });
 
-/** A card's colours as painted, and the contrast of each text on it with what is behind the text. */
 const painted = (card: Locator) => card.evaluate(node => {
   const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
   const rgb = (color: string) => { canvas.clearRect(0, 0, 1, 1); canvas.fillStyle = color; canvas.fillRect(0, 0, 1, 1); return [...canvas.getImageData(0, 0, 1, 1).data]; };
@@ -360,7 +354,6 @@ test('「确认并开跑」连按只提交一次，成功后在排队中；被�
 
 test('做完的票在「等你核对」：写明已经做完，没有「开跑」；红数算上它', async ({ page }) => {
   await openWorld(page, { ...queueWorld(), cards: queueCards().filter(card => card.wi === 'wi_check') });
-  // A ticket waiting for the owner's check is alone reason enough for the panel to open at the queue.
   await expect(tabOf(page, /^队列/)).toHaveAttribute('aria-selected', 'true');
   await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText('1');
   await expect(tabOf(page, /^队列/).getByLabel('1 张等你核对、等你确认或没跑起来')).toHaveText('1');
@@ -389,7 +382,6 @@ test('「核对通过，关票」：连点只发一次，关掉后卡片消失',
 
 test('「核对通过，关票」：在工单页关掉，队列里的卡片和红数跟着走；在卡片上关掉，打开着的工单页跟着变', async ({ page }) => {
   const second = { ...queueCards().find(card => card.wi === 'wi_check')!, key: 'wi:default:wi_check2', wi: 'wi_check2', slug: 'polyforge#660' };
-  // The ticket's page reads what the host has: open while its card is there.
   await page.route('**/api/polyforge/work-items**', async route => {
     const id = new URL(route.request().url()).pathname.split('/work-items/')[1];
     const { cards } = await (await page.request.get('/api/polyforge/cards')).json() as { cards: { wi: string }[] };
@@ -403,12 +395,10 @@ test('「核对通过，关票」：在工单页关掉，队列里的卡片和�
   await expect(red).toHaveText('5');
   await queueCard(page, 'polyforge#654').getByRole('button', { name: /^polyforge#654/ }).click();
   await expect(box).toBeVisible();
-  // Leaving the conversation put the panel away: opened again it stays beside the ticket's page.
   await tool(page).click();
   await expect(queueCard(page, 'polyforge#654')).toBeVisible();
   await box.getByRole('button', { name: '核对通过，关票' }).click();
   await expect(detail.locator('.work-status')).toHaveText('已完成');
-  // Well before the 15 s the open panel reads by itself.
   await expect(queueCard(page, 'polyforge#654')).toHaveCount(0, { timeout: 5_000 });
   await expect(red).toHaveText('4');
   await queueCard(page, 'polyforge#660').getByRole('button', { name: /^polyforge#660/ }).click();
@@ -499,7 +489,6 @@ test('提交被拒：卡片上写明原因，票换到另一段后还在，再�
   await refuse(403, { error: 'CORE-403: maintainer only' });
   await button.click();
   await expect(card.getByRole('alert')).toHaveText('只有工单的报告人、项目维护者或管理员能做这一步，什么都没有改。（CORE-403: maintainer only）');
-  // Refused after it turned ready: the card is in the first section by the next read, its reason with it.
   await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { failures: [], cards: queueCards().map(item =>
     item.wi === 'wi_ask' ? { ...item, status: 'ready', brief: undefined, verdict: undefined, approval: undefined } : item) } }));
   await refuse(409, { stage: 'after_ready', error: '前置票 polyforge#479 还没完成' });
@@ -527,12 +516,10 @@ test('被拒的原因随票走：票后来变了，或者关掉面板，就不�
     await read;
   };
   await refuse();
-  // Nothing changed, so looking at another project does not move it.
   const filter = region(page).getByRole('group', { name: '按项目筛选卡片' });
   await filter.getByRole('button', { name: /^sandbox/ }).click();
   await filter.getByRole('button', { name: /^全部/ }).click();
   await expect(alert).toHaveCount(1);
-  // Reworked and reviewed again: the same status is another state of the ticket.
   await now('draft');
   await expect(alert).toHaveCount(0);
   await now('awaiting_analysis');
@@ -560,7 +547,6 @@ test('点开卡片：排队中的弹浮框，别的到工单详情；指向等�
   const asked = { id: 'q1', at: '2026-12-23T10:01:00Z', slug: 'polyforge#633', title: '台账要不要留？', options: [] };
   const state = queueWorld();
   await openWorld(page, { ...state, rows: state.rows.map(item => item.project === 'polyforge' ? { ...item, pending: [asked] } : item) });
-  // Something is stuck: the panel opens on 运行态.
   await expect(tabOf(page, /^运行态/)).toHaveAttribute('aria-selected', 'true');
   const detail = page.getByRole('region', { name: '工单详情', exact: true });
   await pane(page).getByRole('region', { name: '卡住了，等你' }).getByRole('button', { name: /台账要不要留/ }).click();
@@ -581,7 +567,6 @@ test('点开卡片：排队中的弹浮框，别的到工单详情；指向等�
 });
 
 test('打开停在哪个页签：有卡住的在运行态，否则有等你的在队列；之后的读取不换页签；按票号打开先切到它的页签', async ({ page }) => {
-  // The work item's own list may be behind its card.
   const rows = [['wi_line', 'polyforge#611'], ['wi_a', 'polyforge#500']].map(([id, slug]) => ({ id, slug, project: 'polyforge', profile: 'default',
     status: 'running', goal: slug, bundle_name: 'develop', updatedAt: '2026-12-23T10:00:00Z' }));
   await page.route('**/api/polyforge/work-items**', route => { const id = new URL(route.request().url()).pathname.split('/').at(-1);
@@ -610,21 +595,18 @@ test('打开停在哪个页签：有卡住的在运行态，否则有等你的�
     await page.getByRole('region', { name: '工单列表', exact: true }).getByRole('button', { name }).click();
     await page.getByRole('button', { name: '打开运行工单' }).click();
   };
-  // Back on the conversation page the tab is the one left there.
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /Pi 历史/ }).click();
   await on(/^队列/);
   await page.getByRole('button', { name: '工单入口', exact: true }).click();
   await open(/#500/);
   await on(/^运行态/);
   await expect(cardOf(page, 'polyforge#500')).toHaveAttribute('aria-pressed', 'true');
-  // The ticket's project was filtered out.
   await page.getByRole('button', { name: '工单入口', exact: true }).click();
   await open(/#611/);
   await on(/^队列/);
   await expect(region(page).getByRole('button', { name: /^polyforge#611/ })).toBeInViewport();
   const flyout = page.getByRole('dialog', { name: '运行详情 polyforge#611' });
   await expect(flyout).toBeVisible();
-  // The ticket started meanwhile: its number opens its own conversation, and its detail does not come back by itself.
   cards = [...running, { ...queueCards()[1], status: 'running', group: 'running', reason: undefined }];
   await broadcast(page);
   await expect(flyout).toHaveCount(0);
@@ -728,13 +710,11 @@ test('面板关着时也订阅三类事件，其余变化每 60 秒定时重读�
   });
   expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
   await signIn(page);
-  // At this width the panel opens on its own; closed, the top bar keeps counting.
   if (await tool(page).getAttribute('aria-expanded') === 'true') await tool(page).click();
   await expect(page.getByRole('complementary', { name: '运行态', exact: true })).toBeHidden();
   await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText('1');
   await expect(tool(page).locator('.shell-tool-count')).toHaveCount(0);
   const initial = reads;
-  // Other changes are read on the 60 s timer while the panel is closed.
   phase = 'running';
   await page.clock.fastForward(59_000);
   expect(reads).toBe(initial);
@@ -742,7 +722,6 @@ test('面板关着时也订阅三类事件，其余变化每 60 秒定时重读�
   await expect.poll(() => reads).toBe(initial + 1);
   await expect(tool(page).locator('.shell-tool-attention-count')).toHaveCount(0);
   await expect(tool(page).locator('.shell-tool-count')).toHaveText('1');
-  // Events refresh the closed panel's read too.
   const before = reads;
   phase = 'waiting';
   const channels = async () => {
@@ -836,7 +815,6 @@ test('打了一半的字、光标、输入法和读到的位置：「卡住了�
   await kept('打了一半', 2);
   await show(2);
   await kept('打了一半', 2);
-  // An input method at work: the group comes and goes under its unfinished word.
   const input = await page.context().newCDPSession(page);
   await input.send('Input.imeSetComposition', { text: 'ni', selectionStart: 2, selectionEnd: 2 });
   await composer(page).evaluate(box => box.addEventListener('compositionend', () => { (box as HTMLElement).dataset.ended = 'yes'; }));
@@ -846,7 +824,6 @@ test('打了一半的字、光标、输入法和读到的位置：「卡住了�
   expect(await composer(page).evaluate(box => (box as HTMLElement).dataset.ended)).toBeUndefined();
   await input.send('Input.insertText', { text: '你' });
   await expect(composer(page)).toHaveValue('打了你一半');
-  // At the very end the last message stays the last one in sight.
   await thread(page).evaluate(box => { box.scrollTop = box.scrollHeight; });
   const left = () => thread(page).evaluate(box => Math.round(box.scrollHeight - box.scrollTop - box.clientHeight));
   for (const count of [3, 2]) { await show(count); await expect.poll(left).toBeLessThanOrEqual(1); }
@@ -871,7 +848,6 @@ test('换到别的票再回来、关掉面板再打开：没发出的字还在�
   await expect(stepFlyout(page)).toHaveCount(0);
 });
 
-/** Tells the page that wi_a's butler is now `ticket`. */
 async function butlerIs(page: Page, state: ReturnType<typeof world>, ticket: Record<string, unknown>) {
   const rows = [{ ...state.rows[0], ticket: { ...state.rows[0]!.ticket, ...ticket } }];
   await page.route('**/api/butler?wi=wi_a', route => route.fulfill({ json: { rows, handoverThreshold: 1 } }));
@@ -890,7 +866,6 @@ test('票管家换代：没发出的字和附件搬到新会话；新会话已�
   await butlerIs(page, state, { generation: 2, sessionId: 'butler-wi_b' });
   await expect(composer(page)).toHaveValue('打了一半');
   await expect(files.getByRole('listitem')).toHaveCount(1);
-  // Handed over once more, to a session where something is typed already.
   await cardOf(page, 'docs#700').click();
   await composer(page).fill('原来的草稿');
   await cardOf(page, 'polyforge#500').click();
@@ -988,7 +963,6 @@ test('选过之后来了新卡片不跳；这张票没读到时还留着；它�
   await page.keyboard.press('ArrowRight');
   await expect(cardOf(page, 'sandbox#600')).toBeFocused();
   await expect(heading('备份提醒')).toBeVisible();
-  // The host could not read its project: that is no end.
   await composer(page).fill('打了一半');
   reply = { cards: [state.cards[0], state.cards[2]], failures: [{ profile: 'default', project: 'sandbox', reason: '读不到' }] };
   await broadcast(page);
@@ -998,7 +972,6 @@ test('选过之后来了新卡片不跳；这张票没读到时还留着；它�
   reply = { cards: [state.cards[0], state.cards[2]], failures: [] };
   await broadcast(page);
   await expect(heading('安装说明分页')).toBeVisible();
-  // A project without a card says so; the conversation is another project's and stays.
   await pane(page).getByRole('button', { name: /^sandbox/ }).click();
   await expect(pane(page).getByText('sandbox 没有在跑的票')).toBeVisible();
   await expect(heading('安装说明分页')).toBeVisible();
@@ -1021,7 +994,6 @@ test('从工单页按票号打开面板：直接选中那张票', async ({ page 
 test('窄窗口：步骤浮框盖住一部分面板但不出界', async ({ page }) => {
   await openWorld(page, world(alpha));
   await page.setViewportSize({ width: 720, height: 900 });
-  // The narrower page puts the panel away a moment after the resize.
   await expect(pane(page)).toBeHidden();
   await tool(page).click();
   await stepCell(page, '构建').click();
@@ -1069,7 +1041,6 @@ test('开跑被拒而票已经在跑：不说「没有开跑」', async ({ page 
   await queueCard(page, 'polyforge#612').getByRole('button', { name: '开跑 polyforge#612' }).click();
   await expect(queueCard(page, 'polyforge#612')).toHaveCount(0);
   await expect(tabOf(page, /^运行态/).locator('.side-tab-count')).toHaveText('1');
-  // A toast goes by itself: seen at all is wrong.
   expect(await page.getByText('没有开跑').waitFor({ timeout: 1500 }).then(() => true, () => false)).toBe(false);
 });
 
@@ -1086,7 +1057,6 @@ test('票管家在没看着时换代：再点开那张票，没发出的字搬�
   await expect(composer(page)).toHaveValue('打了一半');
   await tool(page).click();
   await expect(pane(page)).toBeHidden();
-  // A session of its own: docs#700's is 'butler-wi_c'.
   await butlerIs(page, state, { generation: 3, sessionId: 'butler-wi_a-3' });
   await tool(page).click();
   await cardOf(page, 'polyforge#500').click();
@@ -1128,7 +1098,6 @@ test('面板的步骤条: 审单元时审查和构建同时亮，点开是它的
   await review.click();
   await expect(session).toContainText('正在写 syncFactory 的测试。');
 
-  // A step the program runs has a session while a letter has it at work, and its result once the program ran it.
   run = wokenRun('wi_a', building, woken('sync', 'step-review-1', true));
   await broadcast(page);
   await expect(sync.locator('small')).toHaveText('处理来信');

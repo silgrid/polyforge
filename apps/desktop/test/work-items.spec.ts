@@ -9,18 +9,13 @@ import { join } from 'node:path';
 import { pickScope, scopeButton, scopeChoices, scopeGroup, scopeMenu } from './scope-picker.ts';
 import { viteHarness } from './vite-harness.ts';
 
-// The host's list rows (packages/workitem/src/work-items.ts): the AIHub's status.
 type ListRow = { id: string; slug: string; project: string; goal: string; status: string; profile: string; bundle_name?: string;
   currentStep?: string; readonly updatedAt?: string; displayStatus?: string; displayReason?: string; version?: string;
-  /** The AIHub summary row's child_count: a work item with children is an epic. */
   childCount?: number;
-  /** The three plain-language lines a needs_owner row carries. */
   brief?: { what: string; why: string; after: string }; review?: { verdict: string; text: string } };
 const items: ListRow[] = [
   { id: 'wi_286', slug: 'polyforge#286', project: 'polyforge', goal: '新 App 首期架构与最小闭环', status: 'running', profile: 'public', bundle_name: 'develop',
-    // Two minutes before each read, not before the file loaded: a slow run must still show 「2分钟前」.
     currentStep: 'review', get updatedAt() { return new Date(Date.now() - 120_000).toISOString(); } },
-  // The types (WorkItemsView workType): an epic with children, a release, a registration ticket (no lane).
   { id: 'wi_280', slug: 'polyforge#280', project: 'polyforge', goal: '自动应用步骤能力档', status: 'running', profile: 'public', bundle_name: 'epic', childCount: 4 },
   { id: 'wi_285', slug: 'sandbox#285', project: 'sandbox', goal: '干净环境部署验证', status: 'done', profile: 'lab', bundle_name: 'release' },
   { id: 'wi_284', slug: 'sandbox#284', project: 'sandbox', goal: '核对附件交付', status: 'draft', profile: 'lab' },
@@ -33,16 +28,13 @@ const tasks = [
 ];
 const report = '已核对 Client App 与 AIHub 的边界，实施范围已整理回 #286 的分析。';
 const at = '2026-11-29T09:39:00Z';
-/** What the host says of a ticket that is done and waits for its owner's check. */
 const checkReason = '已经做完，等你核对；核对通过后关票';
-/** The plan review of a ticket that passed it, as `pf file review` writes it. */
 const passed = { verdict: 'pass', text: '结论：通过\n\n审查方式：子代理\n\n- 改动范围和验收对得上。' };
 const longBody = `# 实施范围\n${'逐项核对服务边界和验收范围。\n'.repeat(60)}\n工单正文末尾。`;
 const workflow = ['build', 'review', 'sync', 'verification', 'publish', 'merge'].map(id => ({ id }));
 const runHeader = { format: 1, lane: 'develop', summary: '开发', steps: workflow.map(({ id }) => ({ id,
   run: id === 'publish' ? 'tool:publish' : id === 'merge' ? 'tool:merge' : id === 'sync' ? 'tool:sync' : 'session',
   ...(['build', 'review', 'verification'].includes(id) ? { budget: '60m' } : {}) })) };
-// The workstation's connected models, as its Settings read them; `sonnet[1m]` is no pf candidate and never offered.
 const catalogs = {
   pi: [{ id: 'gpt-6.1-sol', name: 'GPT 6.1 Sol', provider: 'gateway', reasoning: true, efforts: ['off', 'low', 'medium', 'high'] },
     { id: 'plain-chat', name: 'Plain Chat', provider: 'gateway', reasoning: false, efforts: ['off'] }],
@@ -56,7 +48,6 @@ const memories = [
     text: '连接的显示名称可以修改。原有模型引用仍用稳定标识。会话设置与工作机任务认证分别标明作用范围。' },
   { id: 'checklist', title: '干净环境验收清单', project: 'sandbox', type: '验收笔记', updatedAt: new Date(Date.now() - 86_400_000).toISOString(), text: '检查首次启动的状态。' },
 ];
-// The session's workspace maps two Cells' projects; another workspace maps a third.
 const home = '/workspace/polyforge';
 const index = {
   root: '/workspace', hostRoot: null, unregistered: [], cells: [],
@@ -66,7 +57,6 @@ const index = {
   ],
 };
 const scoped = (values: Record<string, string> = {}) => `?${new URLSearchParams({ workspace: home, ...values })}`;
-// The review step's agent conversation, as `pf watch --transcript` answers it.
 const reviewTranscript = [
   { seq: 1, spawn: 2, at: '2026-11-29T09:30:00Z', role: 'user', kind: 'text', text: '# 审查 polyforge#286', truncated: true, full_chars: 9120 },
   { seq: 2, spawn: 2, at: '2026-11-29T09:30:05Z', role: 'assistant', kind: 'thinking', text: '先核对构建交接。' },
@@ -85,10 +75,6 @@ test.beforeAll(async ({}, testInfo) => {
 });
 test.afterAll(async () => { await vite?.close(); });
 
-/**
- * The host's status views (work-items.ts viewStatuses): `active` the unfinished statuses, `all`, or a comma-separated
- * list of AIHub statuses read as one list.
- */
 const terminalDisplay = ['done', 'canceled', 'failed'];
 const displayOf = (row: ListRow) => row.displayStatus ?? (row.status === 'needs_owner'
   ? row.version ? 'awaiting_release' : 'awaiting_analysis' : row.status);
@@ -96,9 +82,6 @@ const inView = (view: string, row: ListRow) => {
   const status = displayOf(row);
   return view === 'all' || (view === 'active' ? !terminalDisplay.includes(status) : view.split(',').includes(status));
 };
-/**
- * A project with a long name and a work item with a long title (option `long`): the toolbar and the row's two lines.
- */
 const longProject = 'polyforge-client-desktop-and-workstation-shell';
 const longGoal = '把工作站客户端的工单页、记忆页与右侧运行工单栏统一到同一套筛选条与列表布局，并核对窄屏、深色主题和读屏的表现，' +
   '确认长标题在列表行里最多显示两行，其余以省略号收尾，完整标题仍可在悬停提示中读到';
@@ -106,7 +89,6 @@ const longRow: ListRow = { id: 'wi_77', slug: `${longProject}#77`, project: long
   bundle_name: 'develop' };
 const longIndex = { ...index, workspaces: [{ ...index.workspaces[0], bindings: [...index.workspaces[0].bindings,
   { profile: 'public', projects: [longProject] }] }, index.workspaces[1]] };
-/** `count` more ready work items of public·polyforge, newest first, after the four above. */
 const extraRows = (count: number): ListRow[] => Array.from({ length: count }, (_, index) => ({
   id: `wi_${1000 - index}`, slug: `polyforge#${1000 - index}`, project: 'polyforge', goal: `批量工单 ${1000 - index}`, status: 'ready', profile: 'public',
   bundle_name: 'develop',
@@ -114,66 +96,34 @@ const extraRows = (count: number): ListRow[] => Array.from({ length: count }, (_
 
 async function mock(page: Page, options: {
   failList?: boolean; tasksUnavailable?: boolean; partialList?: boolean;
-  /**
-   * More ready rows to page through, `pageSize` (default 50) a page; `failPage`: the page at this offset fails once.
-   */
   more?: number; pageSize?: number; failPage?: number;
-  /** wi_286 runs a job on this host: the 运行态 pane lists it. */
   job?: boolean; unbound?: boolean; longDetail?: boolean;
-  /** The session's workspace also maps `longProject`, which holds one work item with a long title (`longRow`). */
   long?: boolean;
   overrideRefusal?: string; create?: 'ok' | 'refused' | 'unknown' | 'garbled'; refuseRegister?: boolean; pane?: boolean; currentStep?: string;
-  /** Each create waits for the next gate (in order) before the host answers. */
   createGates?: Promise<void>[];
-  /** Project settings per `profile.project`; `settingsError` fails named pairs; `settingsGates` holds responses. */
   projectSettings?: Record<string, Record<string, unknown>>;
   settingsError?: Record<string, string>;
   settingsGates?: Record<string, Promise<void>>;
-  /** GET /api/lanes (the create form's 工作流 choices) fails. */
   workflowsFail?: boolean;
-  /** A host with no installed lane and a workspace with no local one: the form says where a lane comes from. */
   noLanes?: boolean;
   team?: { aboutWi: string; text: string }; transcript?: 'ready' | 'running' | 'not-found' | 'unrounded' | 'starting';
-  /**
-   * A reviewed work item wi_291 waiting for its confirmation (needs_owner), started by a person or an AI.
-   * `butler-claim`: a butler's fix ticket filed for an operator (attrs.claim_for), which the AIHub releases without
-   * approval.
-   */
   prep?: 'human' | 'ai' | 'butler-claim';
-  /** wi_291's status, plan review and lane, when not needs_owner, a passed one and develop; null: none. */
   prepStatus?: 'draft' | 'ready'; review?: { verdict: string; text: string } | null; noLane?: boolean;
-  /** wi_291 has no three-line brief (the confirmation shows its title). */
   noBrief?: boolean; longBrief?: boolean;
-  /** The host's refusals of the next prep writes, in order; `after_ready` leaves the ticket ready. */
   prepRefusals?: { status?: number; error: string; stage?: 'before_ready' | 'after_ready';
-    /** The ticket's status after it, when not the stage's own. */ left?: string }[];
-  /** The next prep writes wait for this before the host answers. */
+    left?: string }[];
   prepGate?: Promise<void>;
-  /** An accepted submit waits with this reason; default: taken at once. */
   queuedReason?: string;
-  /** A ready work item wi_292 whose dependency blocker is parked for a person (前置被搁置). */
   parkedBlocker?: boolean;
-  /**
-   * A version ticket wi_293 of milestone v2 the release gate handed over (needs_owner); 'refused': the host refuses its
-   * confirmation.
-   */
   version?: 'ok' | 'refused';
-  /** The body the host returns for a work item, by its wi_ ID. */
   bodies?: Record<string, string>;
-  /** The comments the host returns with a work item's detail, by its wi_ ID. */
   comments?: Record<string, unknown[]>;
-  /** The run notes the host returns with a work item's detail, or why it could not read them, by its wi_ ID. */
   notes?: Record<string, unknown[] | string>;
-  /** wi_286's run awaits the owner, with one unanswered butler question naming it. */
   ownerAsk?: boolean;
-  /** wi_286's ticket butler runs (status and restart). */
   ticketButler?: boolean;
-  /** The other workspace's project web holds wi_9. */
   elsewhere?: boolean;
-  /** Rows covering every display status the host can send (`displayStatus`). */
   displayStatuses?: boolean;
 } = {}) {
-  /** The host's watch answer of a work item other than wi_286 (default `{ status: null }`); setWatch changes it. */
   const watches = new Map<string, unknown>();
   const requests: string[] = [];
   const overrides: unknown[] = [];
@@ -183,8 +133,6 @@ async function mock(page: Page, options: {
       updatedAt: at, ...(options.prepStatus ? { status: options.prepStatus } : {}),
       ...(options.noBrief ? {} : { brief: { what: options.longBrief ? `${'先把涉及的每个仓库拉到最新再读代码，'.repeat(4)}https://example.com/${'a'.repeat(80)}` : '关闭遥测上报', why: '现在默认打开', after: '不再上报使用数据' } }),
       ...(options.review === null ? {} : { review: options.review ?? passed }),
-      // The host's row says whether a confirm needs a maintainer's approval (pf-core's rule on source and
-      // attrs.claim_for).
       ...(options.noLane ? {} : { bundle_name: 'develop' }), source: options.prep === 'butler-claim' ? 'butler' : options.prep,
       ...(options.prep === 'ai' ? { approval: true } : {}) }] : []),
     ...(options.version ? [{ id: 'wi_293', slug: 'polyforge#293', project: 'polyforge', profile: 'public', status: 'needs_owner', goal: '发版 v2',
@@ -222,7 +170,6 @@ async function mock(page: Page, options: {
   const timeline = [...reviewTranscript];
   const transcriptMode = options.transcript ?? 'ready';
   let transcriptRunning = transcriptMode === 'running';
-  // `starting`: the sync step has no dispatch until `startSync`, then one whose process runs.
   let syncStarted = false;
   const dispatch = new Map(workflow.map(({ id }) => [id, {
     id, skippable: id === 'merge', canOverrideModels: id !== 'build', ...(id === 'build' ? { status: 'done', modelOverrideReason: 'build 已完成且不会再次派发' } : {}),
@@ -230,7 +177,6 @@ async function mock(page: Page, options: {
   } as Record<string, unknown>]));
   let failList = options.failList;
   let overrideGate: Promise<void> | undefined;
-  // The Pairs of the requested workspace (all registered ones without it), narrowed by profile and project.
   const inScope = (params: URLSearchParams, row: { profile?: string; project: string }) => {
     const workspace = params.get('workspace');
     const bindings = workspaces.workspaces.filter(item => !workspace || item.path === workspace).flatMap(item => item.bindings);
@@ -241,7 +187,6 @@ async function mock(page: Page, options: {
     const request = route.request();
     const { pathname, search, searchParams } = new URL(request.url());
     const send = (json: unknown, status = 200) => route.fulfill({ json, status });
-    // The workspace index and the page's UI state are read by every data view; the trace keeps the data requests.
     if (pathname === '/api/workspaces') return send(options.unbound
       ? { ...index, workspaces: [{ path: home, name: 'polyforge', bindings: [] }] } : workspaces);
     if (pathname === '/api/client-state') return send({ state: {} });
@@ -260,8 +205,6 @@ async function mock(page: Page, options: {
       dispatch.set(input.step, row);
       return send({ ok: true, result: { changed: true, posture: 'running', published: true, step: row } });
     }
-    // packages/workitem/src/work-items.ts POST /api/polyforge/prep: submit makes the ticket ready and has it taken, or
-    // queued.
     if (pathname === '/api/polyforge/prep' && request.method() === 'POST') {
       const input = request.postDataJSON();
       preps.push(input);
@@ -292,7 +235,6 @@ async function mock(page: Page, options: {
         return send({ ok: false, outcome: 'refused', error: input.bundle === 'nope'
           ? 'CORE-400: bundle "nope" is not a lane of project polyforge' : '项目暂不接受登记票。' }, 409);
       }
-      // pf files a new work item as a draft, a lane or none: preparation makes it ready.
       const item = { id: 'wi_287', slug: `${input.project}#287`, project: input.project, profile: input.profile, status: 'draft',
         displayStatus: 'draft', goal: input.goal, bundle_name: input.bundle };
       queue.unshift(item);
@@ -339,14 +281,11 @@ async function mock(page: Page, options: {
     }
     if (pathname === '/api/polyforge/transcript') {
       if (searchParams.get('profile') !== 'public' || (searchParams.has('workspace') && searchParams.get('workspace') !== home)) return send({}, 403);
-      // The workstation's wording: no capsule of the work item here.
       if (transcriptMode === 'not-found') return send({ transcript: null, unavailable: '本机无此工单的步骤记录' });
       const spawn = searchParams.get('spawn');
-      // The workstation takes a spawn alone, or a step with an optional round of at least 1.
       if ((spawn && (searchParams.has('step') || searchParams.has('round'))) || searchParams.get('round') === '0') return send({ error: 'bad selection' }, 400);
       const step = searchParams.get('step') ?? 'review';
       const after = Number(searchParams.get('after') ?? 0);
-      // `unrounded`: review also has an older dispatch (spawn 2) whose journal has no round; round 1 is spawn 4.
       const unrounded = transcriptMode === 'unrounded';
       const entries = spawn === '2' ? [{ seq: 1, spawn: 2, role: 'assistant', kind: 'text', text: '旧派发的记录。' }]
         : step === 'review' ? timeline : step === 'build' ? [{ seq: 1, spawn: 1, role: 'assistant', kind: 'text', text: '构建完成。' }]
@@ -409,7 +348,6 @@ async function mock(page: Page, options: {
     }
     if (pathname === '/api/polyforge/work-items') {
       if (failList) { failList = false; return send({}, 503); }
-      // The host's pages: the view's rows of the scope, `pageSize` at a time, `nextCursor` naming the next one.
       const view = searchParams.get('status') ?? 'active';
       const listed = queue.filter(row => inScope(searchParams, row) && inView(view, row) && (!options.partialList || row.profile === 'public'));
       const from = Number(searchParams.get('cursor')?.slice(1) ?? 0);
@@ -420,7 +358,6 @@ async function mock(page: Page, options: {
       }
       const next = from + pageSize < listed.length ? { nextCursor: `p${from + pageSize}` } : {};
       const pageRows = listed.slice(from, from + pageSize).map(row => ({ ...row, displayStatus: displayOf(row) }));
-      // One pair unreadable: the others' rows come with the failure named.
       if (options.partialList) return send({ items: pageRows, pairs: [], ...next, unavailable: '无法读取 lab · sandbox 的工单。' });
       return send({ items: pageRows, pairs: [], ...next });
     }
@@ -452,7 +389,6 @@ async function mock(page: Page, options: {
       return memory ? send({ memory }) : send({}, 404);
     }
     if (pathname.startsWith('/api/polyforge/work-items/')) {
-      // The host reads a work item by its wi_ ID or its slug.
       const row = queue.find(item => item.id === id || item.slug === id);
       return row && row.profile === searchParams.get('profile') && inScope(searchParams, row)
         ? send({ item: { ...row, displayStatus: displayOf(row), content: options.bodies?.[row.id] ?? (options.longDetail ? longBody : '工单正文由主机返回。'),
@@ -517,17 +453,13 @@ test('任务报告、项目搜索和紧凑布局按设计切换列表详情', as
   await expect(detail(page, '任务').getByText('用时', { exact: true })).toHaveCount(0);
   const [toolbarRect, listRect, detailRect] = await Promise.all([box(page, '.work-toolbar'), box(page, '.work-list'), box(page, '.work-detail')]);
   expect(listRect.x).toBe(249);
-  // 440.75 × .85: the design's list column, 15% narrower.
   expect(listRect.width).toBeCloseTo(374.64, 1);
   expect(detailRect.x).toBeCloseTo(637.64, 1);
-  // The filter row heads the list column right under the page's title row. The title row keeps 建工单's 34 px on 任务 too,
-  // so nothing moves when 建工单 comes or goes; the detail column starts level with the filter row, the list under it.
   expect(toolbarRect.y).toBeCloseTo(106, 0);
   expect(toolbarRect.x).toBe(listRect.x);
   expect(detailRect.y).toBe(toolbarRect.y);
   expect(listRect.y - toolbarRect.y).toBe(46);
   await page.screenshot({ path: testInfo.outputPath('client-task-detail-1440x980.png') });
-  // Two columns while the page is at least 500 px wide, whatever the window; below it one.
   await page.setViewportSize({ width: 900, height: 844 });
   await expect(list(page, '任务')).toBeVisible();
   await page.setViewportSize({ width: 520, height: 844 });
@@ -691,7 +623,6 @@ test('记忆在 1440 与 2200 维持列宽（与工单页同一比例），并�
   await expect(detail(page, '记忆').getByRole('heading', { name: memories[1].title })).toBeFocused();
   await expect(detail(page, '记忆')).toContainText(memories[1].text);
   await expect(detail(page, '记忆').getByRole('button', { name: '引用到当前会话' })).toBeEnabled();
-  // The list pages' one ratio: list-filters.css --list-columns, .68fr/1.42fr.
   for (const [width, x, leftWidth, rightWidth] of [[1440, 249, 374.64, 782.36], [2200, 514.5, 448.8, 937.2]]) {
     await page.setViewportSize({ width, height: 980 });
     const [left, right] = await Promise.all([box(page, '.memory-list'), box(page, '.memory-detail')]);
@@ -723,7 +654,6 @@ test('记忆在 1440 与 2200 维持列宽（与工单页同一比例），并�
   expect(requests).toContain(`GET /api/memory?${new URLSearchParams({ ...memoryPair, q: '稳定标识' })}`);
 });
 
-/** The shell's tokens apply under any [data-theme='dark'] node. */
 const theme = (page: Page, value: 'light' | 'dark') => page.locator('.app-shell').evaluate((node, next) => node.setAttribute('data-theme', next), value);
 
 
@@ -750,7 +680,6 @@ test('工单行标题前显示类型（普通不标），类型下拉在状态�
   await page.screenshot({ path: testInfo.outputPath('client-work-types-dark-1440x980.png') });
   await theme(page, 'light');
 
-  // The first page (50 rows) holds one epic: the end stays in view and reads on, page by page, to the list's end.
   const pages = () => requests.filter(line => line.startsWith('GET /api/polyforge/work-items?') && line.includes('cursor=')).length;
   await pickChoice(select, '工单类型', 'Epic');
   await expect(rows).toHaveCount(1);
@@ -758,13 +687,11 @@ test('工单行标题前显示类型（普通不标），类型下拉在状态�
   expect(pages()).toBe(2);
   await page.mouse.move(1, 1);
   await page.screenshot({ path: testInfo.outputPath('client-work-type-filter-epic-1440x980.png') });
-  // 普通 fills the column from the rows read: no page is read for it.
   await pickChoice(select, '工单类型', '普通');
   await expect(rows).toHaveCount(121);
   await pickChoice(select, '工单类型', '登记');
   await expect(rows).toHaveCount(1);
   await expect(list(page)).toContainText('核对附件交付');
-  // 已完成 is its own list; its one release row is 发布, no 登记 among them.
   await pickStatuses(page, ['已完成']);
   await expect(list(page)).toContainText('没有匹配的工单');
   await pickChoice(select, '工单类型', '发布');
@@ -808,7 +735,6 @@ test('工单与记忆页没有「返回会话」：进页时焦点落在页面�
   await theme(page, 'dark');
   await page.screenshot({ path: testInfo.outputPath('client-memory-no-back-dark-1440x980.png') });
   await theme(page, 'light');
-  // The sidebar leaves either page; focus stays on the control the owner used.
   const session = nav.getByRole('button', { name: '当前会话' });
   await session.click();
   await expect(page.getByRole('heading', { name: '会话', exact: true })).toBeVisible();
@@ -858,7 +784,6 @@ test('任务行与详情显示模型和用时', async ({ page }) => {
   await expect(row).toContainText('sandbox · lab · 1 分 9 秒');
   await row.click();
   const fields = detail(page, '任务').locator('.work-fields');
-  // A model connection's internal key never shows: the model by its own ID (the catalog not read).
   await expect(fields).toContainText('模型glm-5.3 · 思考 高');
   await expect(fields).not.toContainText('polyforge-');
   await expect(fields).toContainText('用时1 分 9 秒');
@@ -889,13 +814,11 @@ test('建工单：标题与目标必填，默认选中 develop，没选工作流
   const dialog = await openCreate(page);
   await expect(dialog.getByRole('combobox', { name: 'AIHub · 项目' })).toHaveValue(pairKey('public', 'polyforge'));
   await expect(dialog.getByRole('combobox', { name: 'AIHub · 项目' }).locator('option')).toHaveText(['public.polyforge', 'lab.sandbox']);
-  // One list: this host's built-in lanes, then its custom ones.
   const lane = dialog.getByRole('combobox', { name: '工作流' });
   await expect(lane).toHaveValue('develop');
   await expect(lane.locator('option')).toHaveText(['先不选，存为草稿', 'develop · 内置', 'epic · 内置', 'integrate · 内置',
     'release · 内置', 'docs-review · 本地', 'nope · 本地']);
   expect(await lane.locator('optgroup').evaluateAll(groups => groups.map(group => group.getAttribute('label')))).toEqual(['工作流']);
-  // An installed lane runs on this host: no hint; a custom one says it runs only on this host.
   await lane.selectOption('epic');
   await expect(dialog.getByText('仅本主机可执行', { exact: false })).toHaveCount(0);
   await lane.selectOption('docs-review');
@@ -1056,7 +979,6 @@ test('等你确认的工单显示三句说明和审查结论，没有回答框�
   await waiting(page).getByRole('button', { name: '确认并开跑' }).click();
   await expect(page.getByText('polyforge#291 已开跑')).toBeVisible();
   expect(preps).toEqual([submitted]);
-  // The ticket is read again: nothing is asked any more, and its row says the same.
   await expect(waiting(page)).toHaveCount(0);
   await expect(detail(page).locator('.work-status').first()).toHaveText('运行中');
   await expect(row.locator('.work-status')).toHaveText('运行中');
@@ -1272,7 +1194,6 @@ test('App 把确认区接进工单页：三句说明、提交和「在会话里�
   await expect.poll(() => preps).toEqual([submitted]);
 });
 
-/** Holds the ticket's next detail reads until the gate opens. */
 async function holdDetail(page: Page, id: string) {
   const gate = Promise.withResolvers<void>();
   await page.route(`**/api/polyforge/work-items/${id}?*`, async route => { await gate.promise; await route.fallback(); });
@@ -1440,7 +1361,6 @@ test('建工单被拒绝时保留表单，显示拒绝说明，pf 的原因收�
   await dialog.getByRole('textbox', { name: '标题' }).fill('登记一个设计问题');
   await dialog.getByRole('textbox', { name: '目标' }).fill('记录待定的设计问题。');
   await dialog.getByRole('combobox', { name: '工作流' }).selectOption('nope');
-  // A local lane runs on this host only: another host that claims the work item cannot load it.
   await expect(dialog.getByText('本地工作流仅本主机可执行', { exact: false })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('client-work-create-custom-lane-1440x980.png') });
   await dialog.getByRole('button', { name: '建工单', exact: true }).click();
@@ -1572,7 +1492,6 @@ test('工单链接只执行一次：再进工单页不会重选，也不清掉�
   await jobs.getByRole('button', { name: /polyforge#286/ }).click();
   await conversation(page).getByRole('button', { name: '打开工单' }).click();
   await expect(detail(page).getByRole('heading', { name: '#286 新 App 首期架构与最小闭环' })).toBeVisible();
-  // Leave through the sidebar (this fixture lists no session) and come back.
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: '记忆', exact: true }).click();
   await page.getByRole('button', { name: '工单入口' }).click();
   await expect(list(page).getByRole('button')).toHaveCount(4);
@@ -1658,7 +1577,6 @@ test('运行态把运行中的任务也列成票卡，详情可跳到任务页',
   const { requests } = await mock(page, { pane: true });
   await page.goto(url + '?pane=1');
   const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
-  // The cards read includes the running tasks; 刷新 reads them again.
   await expect.poll(() => requests.filter(path => path === 'GET /api/polyforge/cards')).toHaveLength(1);
   const card = jobs.getByRole('button', { name: /^任务 task_0000000000002d81/ });
   await expect(card).toContainText('分析会话工作台的导航');
@@ -1709,7 +1627,6 @@ test('运行态任务详情读取失败写一行原因，仍可「在任务页�
   await expect(flyout.getByRole('button', { name: '在任务页查看', exact: true })).toBeVisible();
 });
 
-// A card that changes after the pane's first read shows up without the owner pressing 刷新.
 test('运行态打开时读一次；面板打开时每 15 秒重读，面板关着时每 60 秒重读，页面在后台时不读', async ({ page }) => {
   await mock(page, { pane: true });
   let running = true;
@@ -1731,13 +1648,11 @@ test('运行态打开时读一次；面板打开时每 15 秒重读，面板关�
   await expect(jobs.getByRole('button', { name: /polyforge#286/ })).toBeVisible();
   await expect.poll(seen).toEqual({ cards: 1 });
 
-  // The shown pane reads every 15 s.
   running = false;
   await page.clock.fastForward(15_000);
   await expect.poll(seen).toEqual({ cards: 2 });
   await expect(jobs.getByText('现在没有在跑的票', { exact: true })).toBeVisible();
 
-  // Collapsed: no reads before 60 s; at 60 s it reads again.
   await jobs.getByRole('button', { name: '关闭运行态' }).click();
   await expect(jobs).toBeHidden();
   await page.clock.fastForward(45_000);
@@ -1746,7 +1661,6 @@ test('运行态打开时读一次；面板打开时每 15 秒重读，面板关�
   await page.clock.fastForward(15_000);
   await expect.poll(seen).toEqual({ cards: 3 });
 
-  // In the background: no reads; shown again, it reads.
   await visibility('hidden');
   running = false;
   await page.clock.fastForward(60_000);
@@ -1798,10 +1712,6 @@ type Rect = { x: number; y: number; width: number; height: number };
 const centerY = (rect: Rect) => rect.y + rect.height / 2;
 const right = (rect: Rect) => rect.x + rect.width;
 
-/**
- * The filter row's parts on screen, in order: the scope selects, the type and status dropdowns (工单 only), the search
- * box.
- */
 async function filterRow(page: Page, task: boolean) {
   const [toolbar, search, scope, detailPane] = await Promise.all([box(page, '.work-toolbar'), box(page, '.work-search'),
     scopeGroup(page).boundingBox(), page.locator('.work-detail').boundingBox()]);
@@ -1812,7 +1722,6 @@ async function filterRow(page: Page, task: boolean) {
 const statusButton = (page: Page) => page.getByRole('button', { name: /^工单状态：/ });
 const statusGroup = (page: Page) => page.getByRole('group', { name: '工单状态' });
 const typeSelect = (page: Page) => page.getByRole('button', { name: /^工单类型：/ });
-/** Checks exactly `labels`, and closes the dropdown with Esc. */
 async function pickStatuses(page: Page, labels: string[]) {
   if (await statusButton(page).getAttribute('aria-expanded') !== 'true') await statusButton(page).click();
   for (const label of labels) await statusGroup(page).getByRole('checkbox', { name: label, exact: true }).check();
@@ -1823,7 +1732,6 @@ async function pickStatuses(page: Page, labels: string[]) {
 }
 const statusNames = ['等你回答', '停票等你', '票管家没起来', '等你核对', '等你确认', '出错搁置', '运行中', '票管家启动中', '收尾中', '已暂停', '没跑起来',
   '排队中', '就绪', '等确认发布', '草稿', '已完成', '已取消', '失败'];
-/** The presets are 全部 and 进行中; closes the dropdown with Esc. */
 async function pickPreset(page: Page, name: '全部' | '进行中') {
   if (await statusButton(page).getAttribute('aria-expanded') !== 'true') await statusButton(page).click();
   const box = statusGroup(page).getByRole('checkbox', { name, exact: true });
@@ -1835,7 +1743,6 @@ test('状态下拉多选：默认全部状态，可组合，主机按所选状�
   const { requests } = await mock(page);
   await page.goto(url);
   const button = statusButton(page);
-  // Closed, all selected reads 状态; the accessible name says all of them.
   await expect(button).toHaveText('状态');
   await expect(button).toHaveAccessibleName('工单状态：全部状态');
   await expect(button).toHaveAttribute('aria-expanded', 'false');
@@ -1845,16 +1752,13 @@ test('状态下拉多选：默认全部状态，可组合，主机按所选状�
   const group = statusGroup(page);
   await expect(group.locator('label')).toHaveText(['全部', '进行中', ...statusNames]);
   for (const name of statusNames) await expect(group.getByRole('checkbox', { name, exact: true })).toBeChecked();
-  // The selection in effect is no choice: 全部 is checked and disabled.
   await expect(group.getByRole('checkbox', { name: '全部', exact: true })).toBeChecked();
   await expect(group.getByRole('checkbox', { name: '全部', exact: true })).toBeDisabled();
   await page.mouse.move(1, 1);
   await page.screenshot({ path: testInfo.outputPath('client-work-status-dropdown-1440x980.png') });
-  // 进行中: the unfinished statuses, read as the host's active view.
   await group.getByRole('checkbox', { name: '进行中', exact: true }).check();
   await expect(button).toHaveText('进行中');
   await expect(list(page).getByRole('button')).toHaveText([/#286/, /#280/, /#284/]);
-  // Without 草稿: the other unfinished statuses in one list.
   await group.getByRole('checkbox', { name: '草稿', exact: true }).uncheck();
   await expect(button).toHaveText('14 项');
   await expect(list(page).getByRole('button')).toHaveText([/#286/, /#280/]);
@@ -1867,7 +1771,6 @@ test('状态下拉多选：默认全部状态，可组合，主机按所选状�
   await pickStatuses(page, ['已完成']);
   await expect(button).toHaveText('已完成');
   await expect(list(page).getByRole('button')).toHaveText([/#285/]);
-  // The last status checked cannot be unchecked: there is always something to list.
   await button.click();
   await expect(group.getByRole('checkbox', { name: '已完成', exact: true })).toBeDisabled();
   await group.getByRole('checkbox', { name: '全部', exact: true }).check();
@@ -1891,10 +1794,8 @@ test('状态下拉多选：默认全部状态，可组合，主机按所选状�
   await page.locator('.work-content').click({ position: { x: 4, y: 4 } });
   await expect(group).toHaveCount(0);
   const statuses = pageReads(requests).map(line => new URL(line.slice(4), 'http://x').searchParams.get('status'));
-  // One read per distinct list.
   const rest = ['awaiting_answer', 'stuck', 'butler_down', 'awaiting_check', 'awaiting_analysis', 'parked', 'running', 'butler_starting', 'wrapping', 'paused', 'start_failed', 'queued',
     'ready', 'awaiting_release'];
-  // The unticked ones leave from the front, 运行中 last.
   expect(statuses).toEqual(['all', 'active', ...[0, 1, 2, 3, 4, 5, 6].map(from => rest.slice(from).join(',')),
     ...[8, 9, 10, 11, 12, 13].map(from => ['running', ...rest.slice(from)].join(',')), 'running', 'running,done', 'done', 'all',
     [...rest.slice(1), 'draft', 'done', 'canceled', 'failed'].join(',')]);
@@ -2028,7 +1929,6 @@ test('工单行标题最多两行，超出以省略号收尾，完整标题在�
   await page.screenshot({ path: testInfo.outputPath('client-work-title-clamp-1280x800.png') });
 });
 
-/** The memory page's filters stand on one row, nothing past the row or the page. */
 async function memoryFiltersFit(page: Page) {
   expect((await box(page, '.memory-filters')).height).toBeLessThan((await box(page, '.memory-search')).height + 2);
   await noOverflow(page, '.memory-filters');
@@ -2089,18 +1989,15 @@ test('记忆筛选条：项目、记忆类型下拉在前，搜索框在后；�
   await pickProject(page, `public.${longProject}`, 'polyforge');
   await noOverflow(page, '.memory-filters');
   await noOverflow(page, '.memory-workspace');
-  // At 1280 the search is a magnifier.
   expect((await box(page, '.memory-search')).width).toBeLessThan(collapsedWidth);
   await page.mouse.move(1, 1);
   await page.screenshot({ path: testInfo.outputPath('client-memory-toolbar-long-project-1280x800.png') });
   await pickProject(page, 'public.polyforge', 'polyforge');
   await expect(rows).toHaveCount(20);
-  // 规则 is on the last page: the end stays in view and reads on until it is found and the list ends.
   await pickChoice(select, '记忆类型', '规则');
   await expect(rows).toHaveText([/界面文字用中文/]);
   await expect(list(page, '记忆').locator('.list-end')).toHaveText('已全部加载');
   await expect(detail(page, '记忆').getByRole('heading')).toHaveText('界面文字用中文');
-  // 经验 is the kind, without the work-item summaries that have their own label (工单总结).
   await pickChoice(select, '记忆类型', '经验');
   await expect(rows).toHaveText([/排查 pf 超时/]);
   await pickChoice(select, '记忆类型', '工单总结');
@@ -2112,7 +2009,6 @@ test('记忆筛选条：项目、记忆类型下拉在前，搜索框在后；�
   await expect(list(page, '记忆')).toContainText('没有匹配的记忆');
   await pickChoice(select, '记忆类型', '全部类型');
   await expect(rows).toHaveCount(37);
-  // The type filters on this page: the host reads the same list.
   expect(requests.filter(line => line.startsWith('GET /api/memory?')).every(line => !line.includes('type='))).toBe(true);
 });
 
@@ -2120,7 +2016,6 @@ test('筛选条只在列表栏上方：一行，下拉在前、搜索框占满�
   await mock(page);
   await page.goto(url);
   await expect(list(page).getByRole('button')).toHaveCount(4);
-  // The choices in the short dotted form under their workspace, each workspace's 全部项目 first.
   expect(await projectChoices(page)).toEqual({ polyforge: ['全部项目', 'public.polyforge', 'lab.sandbox'], web: ['全部项目', 'public.web'] });
   await expect(projectButton(page)).toHaveText('polyforge · 全部项目');
   const inRow = (row: Awaited<ReturnType<typeof filterRow>>) => {
@@ -2139,7 +2034,6 @@ test('筛选条只在列表栏上方：一行，下拉在前、搜索框占满�
       await subpage(page, '任务').click();
       await expect(list(page, '任务').getByRole('button')).toHaveCount(3);
     }
-    // The filter row heads the list column only; the detail column's top is level with it.
     const row = await filterRow(page, task);
     const listBox = await box(page, '.work-list');
     inRow(row);
@@ -2161,21 +2055,18 @@ test('筛选条只在列表栏上方：一行，下拉在前、搜索框占满�
   }
 });
 
-// The search collapses to a magnifier where the list column is narrow.
 const projectButton = (page: Page) => scopeButton(page);
 const projectMenu = (page: Page) => scopeMenu(page);
 const pickProject = (page: Page, label: string, workspace?: string) => pickScope(page, label, { workspace });
 const projectChoices = (page: Page) => scopeChoices(page);
 const workTypeButton = (page: Page) => page.getByRole('button', { name: /^工单类型：/ });
 const memoryTypeButton = (page: Page) => page.getByRole('button', { name: /^记忆类型：/ });
-/** Opens a single-choice dropdown and picks `label`. */
 async function pickChoice(button: Locator, name: string, label: string) {
   const page = button.page();
   if (await button.getAttribute('aria-expanded') !== 'true') await button.click();
   await page.getByRole('group', { name, exact: true }).getByRole('radio', { name: label, exact: true }).click();
   await expect(page.getByRole('group', { name, exact: true })).toHaveCount(0);
 }
-/** How many characters of an element's own text fit in its content box (the rest ends in an ellipsis). */
 async function visibleChars(locator: Locator) {
   return locator.evaluate(element => {
     const style = getComputedStyle(element);
@@ -2198,7 +2089,6 @@ test('项目下拉：工作空间与 AIHub·项目合为一个，按工作空间
     await page.goto(url);
     await expect(list(page).getByRole('button', { name: /#\d+/ }).first()).toBeVisible();
     await expect(scopeGroup(page).getByRole('combobox')).toHaveCount(0);
-    // Unfiltered, two workspaces: the workspace says which projects are listed.
     await expect(projectButton(page)).toHaveText('polyforge · 全部项目');
     await expect(projectButton(page)).toHaveAccessibleName('项目：polyforge · 全部项目');
     if (width === 1280) {
@@ -2208,7 +2098,6 @@ test('项目下拉：工作空间与 AIHub·项目合为一个，按工作空间
     await pickProject(page, `public.${longProject}`, 'polyforge');
     await expect(list(page).getByRole('button', { name: /#77/ })).toBeVisible();
     const button = projectButton(page);
-    // The button has only the project's name; the workspace and AIHub are in the tooltip and the accessible name.
     await expect(button).toHaveText(longProject);
     await expect(button).toHaveAttribute('title', `polyforge · public.${longProject}`);
     await expect(button).toHaveAccessibleName(`项目：polyforge · public.${longProject}`);
@@ -2227,8 +2116,6 @@ test('项目下拉：工作空间与 AIHub·项目合为一个，按工作空间
     await page.mouse.move(1, 1);
     await page.screenshot({ path: testInfo.outputPath(`e2-work-long-project-${width}x800.png`) });
   }
-  // Enter opens it on the selected choice, ↓ moves on into the next workspace's group, Enter picks and returns focus to
-  // the button, Esc closes without a change.
   await projectButton(page).focus();
   await page.keyboard.press('Enter');
   await expect(projectMenu(page).getByRole('radio', { name: `public.${longProject}` })).toBeFocused();
@@ -2304,7 +2191,6 @@ test('窄列表栏的搜索收成放大镜：点击、Tab 聚焦或按 / 展开�
   await oneRow();
   await expect(projectButton(page)).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('e2-work-search-open-1280x800.png') });
-  // Esc on an empty box collapses it; focus stays, and typing opens it again.
   await page.keyboard.press('Escape');
   await expect(search).toBeFocused();
   expect(await width()).toBeLessThan(collapsedWidth);
@@ -2321,7 +2207,6 @@ test('窄列表栏的搜索收成放大镜：点击、Tab 聚焦或按 / 展开�
   expect(await width()).toBeGreaterThanOrEqual(149);
   await page.locator('.work-content').click({ position: { x: 4, y: 4 } });
   expect(await width()).toBeLessThan(collapsedWidth);
-  // Tab from the status dropdown reaches it and opens it.
   await statusButton(page).focus();
   await page.keyboard.press('Tab');
   await expect(search).toBeFocused();
@@ -2334,7 +2219,6 @@ test('窄列表栏的搜索收成放大镜：点击、Tab 聚焦或按 / 展开�
   await expect(search).toBeFocused();
   await expect(search).toHaveValue('');
   expect(await width()).toBeGreaterThanOrEqual(149);
-  // 1440 is narrow too; 1920 keeps it open.
   for (const [viewport, open] of [[1440, false], [1920, true]] as const) {
     await page.setViewportSize({ width: viewport, height: 800 });
     await page.goto(url);
@@ -2343,7 +2227,6 @@ test('窄列表栏的搜索收成放大镜：点击、Tab 聚焦或按 / 展开�
     else expect(await width(), `${viewport}`).toBeLessThan(collapsedWidth);
     await oneRow();
   }
-  // The task page (one dropdown) has the room at 1280; the memory page (two) collapses it as the work items' does.
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(url);
   await subpage(page, '任务').click();
@@ -2367,14 +2250,12 @@ test('工作空间与 AIHub·项目筛选决定工单与任务的读取范围', 
   await expect(list(page).getByRole('button')).toHaveCount(4);
   await expect(projectButton(page)).toHaveText('polyforge · 全部项目');
   await pickProject(page, '全部项目', 'web');
-  // The page's description lives in an empty list's note.
   await expect(list(page).locator('.work-note')).toHaveText('暂无工单这里显示工单的进度与交付。');
   await expect(projectButton(page)).toHaveText('web · 全部项目');
   await subpage(page, '任务').click();
   await expect(list(page, '任务').locator('.work-note')).toHaveText('暂无任务这里显示一次性任务的状态与报告。');
   const web = `?${new URLSearchParams({ workspace: '/workspace/web' })}`;
   expect(requests).toEqual([`GET /api/polyforge/work-items${scoped({ status: 'all' })}`, `GET /api/polyforge/work-items${web}&status=all`, `GET /api/polyforge/tasks${web}`]);
-  // A general conversation has no workspace: the page starts from the first registered one.
   await page.goto(`${url}?scope=none`);
   await expect(projectButton(page)).toHaveText('polyforge · 全部项目');
   await expect(list(page).getByRole('button')).toHaveCount(4);
@@ -2419,13 +2300,11 @@ test('工单链接不在当前 AIHub·项目筛选内时，先恢复全部；已
   await expect(detail(page).getByRole('heading', { name: '#285 干净环境部署验证' })).toBeVisible();
   await expect(detail(page)).toContainText('工单正文由主机返回。');
   await expect(projectButton(page)).toHaveText('polyforge · 全部项目');
-  // wi_285 is done: 进行中 does not list it, so it is read by its slug through the Cell that maps sandbox.
   await expect(list(page).getByRole('button', { name: /#285/ })).toHaveCount(0);
   expect(requests).toContain(`GET /api/polyforge/work-items/${encodeURIComponent('sandbox#285')}?${new URLSearchParams({ profile: 'lab', workspace: home })}`);
   await expect(page.locator('.work-notice')).toHaveCount(0);
 });
 
-/** navigator.clipboard.writeText is recorded on the page. */
 async function recordCopies(page: Page) {
   await page.evaluate(() => {
     const copies: string[] = [];
@@ -2435,14 +2314,12 @@ async function recordCopies(page: Page) {
   return () => page.evaluate(() => (window as unknown as { copies: string[] }).copies);
 }
 
-// The host's reason, as packages/workitem/src/work-items.ts words a refusal of pf's.
 const failure = { reason: 'public·polyforge：pf 返回 CORE-404：project polyforge not found。', detail: ['public·polyforge', '步骤：读取工单队列',
   '命令：pf --profile public --json queue --project polyforge --status queued', '时限：65 秒', '错误码：CORE-404',
   '信息：project polyforge not found', '退出码：1', '--- pf 输出末尾 ---', 'pf: queue: token=***'].join('\n') };
 
 test('读取失败时原句下显示主机的原因，「复制详情」复制原因与详情：工单页、任务页与右栏', async ({ page }) => {
   await mock(page, { pane: true });
-  // Every list read fails the same way: the work page's queue and tasks, the side panel's cards and tasks.
   await page.route(url => ['/api/polyforge/work-items', '/api/polyforge/tasks', '/api/polyforge/cards'].includes(url.pathname), route => {
     const { pathname } = new URL(route.request().url());
     if (pathname === '/api/polyforge/cards') return route.fulfill({ json: { cards: null, error: '无法读取运行工单。',
@@ -2488,7 +2365,6 @@ test('部分失败时列表上方带原因，「复制详情」复制原因与�
 const workRows = (page: Page) => list(page).locator('.work-row');
 const listEnd = (page: Page, name = '工单') => list(page, name).locator('.list-end');
 const pageReads = (requests: string[]) => requests.filter(request => request.startsWith('GET /api/polyforge/work-items?'));
-/** The list or the detail, the way a wheel would. */
 const scrollToEnd = (locator: Locator) => locator.evaluate(element => { element.scrollTop = element.scrollHeight; });
 
 test('工单列表滚到底自动加载下一页：加载中转圈，读完显示「已全部加载」', async ({ page }, testInfo) => {
@@ -2529,7 +2405,6 @@ test('读取下一页失败时箭头处显示原因，不自动重读，点击�
   await expect(failed).toContainText('点击重试');
   await expect(workRows(page)).toHaveCount(50);
   await page.screenshot({ path: testInfo.outputPath('client-work-list-failed-1440x980.png') });
-  // The failure stays in view without reading again by itself.
   await page.waitForTimeout(300);
   expect(pageReads(requests)).toHaveLength(2);
   await failed.click();
@@ -2555,7 +2430,6 @@ test('a later page without an answer is read again once the connection is back; 
   await expect(workRows(page)).toHaveCount(50);
   await scrollToEnd(list(page));
   await expect(workRows(page)).toHaveCount(100);
-  // The fewest rows the list ever shows from here on.
   await list(page).evaluate(element => {
     const seen = window as unknown as { leastRows: number };
     seen.leastRows = 100;
@@ -2596,7 +2470,6 @@ test('工单分页与状态筛选组合：每种选择各自翻页，换选择�
   await scrollToEnd(list(page));
   await expect(workRows(page)).toHaveCount(70);
   await expect(listEnd(page)).toHaveText('已全部加载');
-  // Every row of this list is ready: the host filtered each page.
   await expect(workRows(page).locator('.work-status')).toHaveText(Array(70).fill('就绪'));
   await pickStatuses(page, ['运行中', '就绪']);
   await expect(workRows(page)).toHaveCount(30);
@@ -2609,7 +2482,6 @@ test('工单分页与状态筛选组合：每种选择各自翻页，换选择�
   await expect(workRows(page)).toHaveCount(30);
   expect(await list(page).evaluate(element => element.scrollTop)).toBe(0);
   const search = page.getByRole('searchbox', { name: '搜索工单、项目或编号' });
-  // A search covers the rows read so far; while its few matches leave the end in view, the next pages are read too.
   await search.fill('#940');
   await expect(workRows(page)).toHaveText([/#940/]);
   await expect(listEnd(page)).toHaveText('已全部加载');
@@ -2630,7 +2502,6 @@ test('工单页左右两栏各自滚动：页头与筛选不动，切换选中�
   const detailPane = page.locator('.work-detail');
   const fixed = async () => Promise.all(['.work-toolbar', '.work-search', '.work-navigation'].map(selector => box(page, selector)));
   const before = await fixed();
-  // The page itself does not scroll; the list fits the window and scrolls inside.
   expect(await workspace.evaluate(element => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(1);
   const listRect = await box(page, '.work-list');
   expect(listRect.y + listRect.height).toBeLessThanOrEqual(980);
@@ -2640,7 +2511,6 @@ test('工单页左右两栏各自滚动：页头与筛选不动，切换选中�
   expect(await detailPane.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(300);
   const detailRect = await box(page, '.work-detail');
   expect(detailRect.y + detailRect.height).toBeLessThanOrEqual(980);
-  // Each column scrolls alone: the other column, the page head and the filters stay where they are.
   await detailPane.evaluate(element => { element.scrollTop = 300; });
   expect(await listPane.evaluate(element => element.scrollTop)).toBe(0);
   await listPane.evaluate(element => { element.scrollTop = 600; });
@@ -2648,12 +2518,10 @@ test('工单页左右两栏各自滚动：页头与筛选不动，切换选中�
   expect(await workspace.evaluate(element => element.scrollTop)).toBe(0);
   expect(await fixed()).toEqual(before);
   await page.screenshot({ path: testInfo.outputPath('client-work-columns-scrolled-1440x980.png') });
-  // Another selection starts the detail at its top; the list keeps its place.
   await list(page).getByRole('button', { name: /#990/ }).click();
   await expect(detail(page).getByRole('heading', { name: /#990/ })).toBeFocused();
   expect(await detailPane.evaluate(element => element.scrollTop)).toBe(0);
   expect(await listPane.evaluate(element => element.scrollTop)).toBe(600);
-  // One column: the page scrolls as a whole, the list grows with its rows.
   await page.setViewportSize({ width: 390, height: 844 });
   await detail(page).getByRole('button', { name: '返回列表' }).click();
   await expect(listPane).toBeVisible();
@@ -2665,7 +2533,6 @@ test('工单页左右两栏各自滚动：页头与筛选不动，切换选中�
 test('桌面工单详情在右边详情栏：列表留在左边，切换只换右边，可关闭详情栏；筛选、分页与滚动位置不变，链接打开时定位到那一行', async ({ page }, testInfo) => {
   test.setTimeout(60_000);
   await mock(page, { pane: true, more: 60 });
-  // The Mac app's default window with the right panel open: the work page is about 510 px wide.
   await page.setViewportSize({ width: 1280, height: 840 });
   await page.goto(url + '?app=1');
   await page.getByRole('button', { name: '工单入口' }).click();
@@ -2705,7 +2572,6 @@ test('桌面工单详情在右边详情栏：列表留在左边，切换只换�
   await expect(second).toHaveAttribute('aria-pressed', 'false');
   expect(await list(page).evaluate(element => element.scrollTop)).toBe(scrolled);
   await expect(workRows(page)).toHaveCount(60);
-  // A link (the run detail's 「打开工单」) selects its row in the list, scrolled into view.
   await pickPreset(page, '全部');
   await expect(workRows(page)).toHaveCount(50);
   await scrollToEnd(list(page));
@@ -2764,7 +2630,6 @@ test('记忆页左右两栏各自滚动，列表滚到底自动加载下一页�
   await expect(memoryRows).toHaveCount(70);
   await expect(listEnd(page, '记忆')).toHaveText('已全部加载');
   await page.screenshot({ path: testInfo.outputPath('client-memory-columns-scrolled-1440x980.png') });
-  // The last page added rows under the end seen before: show the end again, then pick a row in view.
   await scrollToEnd(listPane);
   const listTop = await listPane.evaluate(element => element.scrollTop);
   await memoryRows.last().click();
@@ -2786,7 +2651,6 @@ test('记忆下一页读取失败时保留已读的记忆，箭头处显示原�
   await page.route(url => url.pathname === '/api/memory', route => {
     const cursor = new URL(route.request().url()).searchParams.get('cursor');
     cursors.push(cursor);
-    // The host answers a page pf could not read with no rows and its reason (memory.ts).
     if (cursor && failOnce) {
       failOnce = false;
       return route.fulfill({ json: { items: [], unavailable: 'pf 读取超时' } });
@@ -2823,7 +2687,6 @@ test('记忆正文按 Markdown 显示：标题、列表、表格、代码、链�
   await expect(body.getByRole('listitem')).toHaveText(['先核对升级章节', '再发布']);
   await expect(body.locator('strong')).toHaveText('升级章节');
   await expect(body.getByRole('table')).toContainText('dev.23');
-  // The bash fence's card; the ```svg fence's picture is in a card of the same look (MarkdownDiagram.tsx).
   await expect(body.locator('.session-code').first()).toContainText('pf version');
   await expect(body.getByRole('link', { name: '说明' })).toHaveAttribute('href', 'https://example.com/doc');
   await expect(body.getByRole('link', { name: '本地' })).toHaveCount(0);
@@ -2834,11 +2697,9 @@ test('记忆正文按 Markdown 显示：标题、列表、表格、代码、链�
   await expect(diagram.getByRole('button', { name: '源代码', exact: true })).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { pwned?: number }).pwned)).toBeUndefined();
   await page.screenshot({ path: testInfo.outputPath('client-memory-markdown-1440x980.png') });
-  // The reference still carries the memory's original text.
   await expect(detail(page, '记忆').getByRole('button', { name: '引用到当前会话' })).toBeEnabled();
 });
 
-/** Two real work items' bodies: headings, lists, tables, a ```svg diagram and work-item references. */
 const realBody = (seq: number) => readFileSync(join('test', 'fixtures', 'work-bodies', `${seq}.md`), 'utf8');
 
 test('工单正文按 Markdown 显示：真实工单的标题、表格、SVG 图与代码块，长正文先显示前一屏可展开', async ({ page }, testInfo) => {
@@ -2850,9 +2711,7 @@ test('工单正文按 Markdown 显示：真实工单的标题、表格、SVG 图
   await expect(body.getByRole('heading', { name: '背景', level: 2 })).toBeVisible();
   await expect(body.getByRole('table').first()).toContainText('首轮打回率');
   await expect(body.locator('strong').first()).toBeVisible();
-  // Sanitised as a session's picture is.
   await expect(body.locator('.session-diagram .svg-picture-host svg text').first()).toContainText('review 打回 build');
-  // About a screen's worth shows; the rest after 展开全文.
   const clamped = await box(page, '.work-body .folded-markdown-text');
   expect(clamped.height).toBeLessThanOrEqual(520);
   await expect(body.getByText('正文最后一段。')).not.toBeInViewport();
@@ -2948,7 +2807,6 @@ test('工单详情列出运行记录：类型、状态、步骤与时间、正�
   await expect(rows.nth(2).locator('.work-run-note-state')).toHaveText('不处理');
   await expect(notes.getByRole('button')).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('client-work-run-notes-1440x980.png') });
-  // A work item whose notes could not be read says why; the rest of its detail is there.
   await list(page).getByRole('button', { name: /#286/ }).click();
   await expect(detail(page).getByRole('region', { name: '运行记录' })).toContainText('无法读取此工单的运行记录：连不上 AIHub。');
   await expect(detail(page).getByText('工单正文由主机返回。')).toBeVisible();
@@ -3035,7 +2893,6 @@ test('停在「已完成」或「全部状态」时点已结束工单的链接�
 test('运行态的工单链接只用一次：目标不在卡片里时什么都不开；选中后重连不再打开那张工单', async ({ page }) => {
   await mock(page, { job: true });
   let cards = false;
-  // Another ticket stands first, so the panel shows it unless a link says otherwise.
   const card = (wi: string, slug: string) => ({ key: `wi:public:${wi}`, wi, profile: 'public', workspace: home, project: 'polyforge', slug, status: 'running', group: 'running', goal: slug });
   await page.route(url => url.pathname === '/api/polyforge/cards', route => route.fulfill({ json: { failures: [],
     cards: cards ? [card('wi_999', 'polyforge#999'), card('wi_286', 'polyforge#286')] : [] } }));
@@ -3050,7 +2907,6 @@ test('运行态的工单链接只用一次：目标不在卡片里时什么都�
     await detail(page).getByRole('button', { name: '打开运行工单' }).click();
   };
 
-  // Not among the cards: the request is done, no detail opens.
   await expect(jobs.getByText('现在没有在跑的票')).toBeVisible();
   await openRunning();
   await expect(jobs).toBeVisible();
@@ -3074,8 +2930,6 @@ test('运行态的工单链接只用一次：目标不在卡片里时什么都�
   await expect(shown).toHaveText('polyforge#999');
 });
 
-// As on the work and memory pages: a read under way is a polite status, a failed read an alert, and nothing to list a
-// plain note.
 test('运行态卡片的提示：读取中是状态，失败是警示，刷新后重读，空列表是普通提示', async ({ page }) => {
   await mock(page, { pane: true });
   let answer: 'held' | 'empty' = 'held';
@@ -3142,7 +2996,6 @@ test('滚到底时列表正在按新范围重读：新第一页行数不变也�
     gate = new Promise(resolve => { open = resolve; });
     const firstReads = () => requests.filter(path => path === `GET /api/polyforge/work-items${scoped({ status: 'all' })}`).length;
     const before = firstReads();
-    // A workspace added elsewhere: the shell reads the index again, and the list reads its first page again in place.
     index.workspaces.push({ path: '/workspace/extra', name: 'extra', bindings: [{ profile: 'public', projects: ['extra'] }] });
     const sessions = page.getByLabel('会话列表', { exact: true });
     await sessions.evaluate(el => { el.scrollTop = 0; });
@@ -3150,7 +3003,6 @@ test('滚到底时列表正在按新范围重读：新第一页行数不变也�
     await page.waitForTimeout(350);
     await page.mouse.wheel(0, -120);
     await expect.poll(async () => Object.keys(await projectChoices(page))).toEqual(['polyforge', 'web', 'extra']);
-    // The end comes into view while the new first page is on its way.
     await list(page).evaluate(el => { el.scrollTop = el.scrollHeight; });
     await page.waitForTimeout(300);
     expect(requests.some(path => path.includes('cursor='))).toBe(false);
@@ -3255,7 +3107,6 @@ test('a ticket\'s 反馈 still offers its conversation', async ({ page }) => {
   await expect(chat).not.toBeChecked();
   await expect.poll(() => previews.at(-1)).toMatchObject({ wi: 'wi_286', profile: 'public', include: [] });
   await chat.check();
-  // Ticking it asks the host again with the work item and the chat choice.
   await expect.poll(() => previews.at(-1)).toMatchObject({ wi: 'wi_286', profile: 'public', include: ['chat'] });
   await expect(dialog.locator('.feedback-item').filter({ hasText: '聊天内容' })).toContainText('step review: running');
 });

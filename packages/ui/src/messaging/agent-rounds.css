@@ -16,7 +16,6 @@
 .agent-group[data-group='done'] .team-messages-row { opacity: .65; }
 .agent-group-more.shell-button { justify-content: center; width: 100%; min-height: 32px; }
 .agent-round-state { color: var(--muted); font-size: max(var(--pf-ui-min-font, 0px), calc(11px * var(--pf-ui-scale, 1))); white-space: nowrap; }
-/* The second line is one of its own: a long state takes nothing from the title above it. */
 .agent-round-line { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .agent-round-line > small { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); text-overflow: ellipsis; white-space: nowrap; }
 .agent-round-hub { min-width: 0; max-width: 8em; overflow: hidden; padding-inline: 5px; border: var(--hair) solid var(--line); border-radius: var(--r8); color: var(--muted);
@@ -31,7 +30,6 @@
 .agent-round-parties > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .agent-mark { padding-inline: 5px; border: var(--hair) solid var(--line); border-radius: var(--r8); font-size: max(var(--pf-ui-min-font, 0px), calc(11px * var(--pf-ui-scale, 1))); }
 .team-messages-bubble p.agent-undelivered { color: var(--amber); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-/* No buttons under a letter: its text ends as far from the edge as it starts. */
 .agent-columns .team-messages-bubble { padding-bottom: 9px; }
 .agent-taking { flex: none; padding: 8px 12px max(12px, var(--pf-safe-bottom)); border-top: var(--hair) solid var(--line); }
 .agent-taking > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 10px; border-radius: var(--r8); background: var(--blue-bg); }

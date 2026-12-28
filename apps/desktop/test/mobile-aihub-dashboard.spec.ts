@@ -1,7 +1,4 @@
 // carries: packages/ui/src/workitem/dashboard/*, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/nav.tsx, packages/ui/src/kit/mobile-shell.ts
-// A phone shows only 运行态势 and 我的工单 of the AIHub page, and only mine: a visit's own choice, which the host's client
-// state never saves. No ops view, no filters, no 「去设置 ›」 but the AIHub's own key; an AIHub without 只看我的 says to look on
-// a computer or a tablet.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { dashState, routeDashboard, stepRows } from './aihub-dashboard-fixture.ts';
@@ -20,7 +17,6 @@ const reset = { settings: { cells: [settingsCell('default')], canAddCells: true,
   workspaces: { cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }] } };
 const box = async (locator: Locator) => (await locator.boundingBox())!;
 
-/** Not the document, not the page's own scroller. */
 async function noOverflow(page: Page) {
   const widths = await page.evaluate(() => {
     const scroller = document.querySelector('.dash')!;
@@ -51,7 +47,6 @@ async function openInApp(page: Page, state?: DashState) {
   await openFromDrawer(page, state);
 }
 
-/** 设置 shows one page on the whole screen: its title, and the path it sits under. */
 async function settingsAt(page: Page, title: string, path: string) {
   const head = settings(page).locator('.pf-settings-head');
   await expect(head.getByRole('heading', { level: 2 })).toHaveText(title);
@@ -60,7 +55,6 @@ async function settingsAt(page: Page, title: string, path: string) {
   expect(await settings(page).boundingBox()).toEqual({ x: 0, y: 0, width, height });
 }
 
-/** One head row, only mine, cards of two lines, a detail in its list's place. */
 async function phoneLayout(page: Page, info: TestInfo) {
   const width = page.viewportSize()!.width;
   await expect(tabs(page).getByRole('button')).toHaveText(['运行态势', '我的工单']);
@@ -172,7 +166,6 @@ test('a refused key in the app: 「去设置 › AIHub（更换密钥）」 open
   await expect(settings(page).locator('[data-settings-target="key"] input')).toBeVisible();
 });
 
-// A touch screen up to 700 px wide with no app around the page.
 test('in a phone\'s browser the drawer\'s AIHub opens 只看我的, and 「⋯ → 管理 AIHub 连接」 opens 设置 at that AIHub @phone-390-only', async ({ page }) => {
   test.setTimeout(60_000);
   expect((await page.request.post('/__fixture/reset', { data: reset })).ok()).toBe(true);
@@ -191,7 +184,6 @@ test('in a phone\'s browser the drawer\'s AIHub opens 只看我的, and 「⋯ �
   await expect(dash(page).getByRole('region', { name: '我的运行中', exact: true })).toBeVisible();
 });
 
-// The host's client state is shared with the computers, so neither may write to or follow the other's choice.
 test('a phone saves neither its sub-page nor its lens, and a computer\'s saved ones do not move it @phone-390-only', async ({ page }) => {
   test.setTimeout(60_000);
   await fakeAndroidApp(page);
@@ -206,7 +198,6 @@ test('a phone saves neither its sub-page nor its lens, and a computer\'s saved o
   await expect(tabs(page).getByRole('button', { name: '运行态势', exact: true })).toHaveAttribute('aria-current', 'page');
   await tabs(page).getByRole('button', { name: '我的工单', exact: true }).click();
   await expect(cards(page).first()).toBeVisible();
-  // Past the client state's save delay (client-state.ts saveDelayMs, 300 ms).
   await page.waitForTimeout(1_000);
   const state = (await (await page.request.get('/api/client-state')).json()).state;
   expect([state.dashboardTab, state.dashboardLens]).toEqual(['pools', 'ops']);

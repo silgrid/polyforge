@@ -47,7 +47,6 @@
 .run-conv-composer > textarea::placeholder { color: var(--muted); opacity: 1; }
 .run-conv-composer > button { flex: none; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--r8); opacity: .5; }
 
-/* In a low window the cards scroll, and the conversation keeps room for a question. */
 .run-pane:not([data-phone]) .run-conv { flex: 1 0 min(460px, 85%); }
 .run-pane[data-phone] .run-conv { border-top: 0; }
 .run-pane[data-phone] .run-conv-head { grid-template-columns: 36px minmax(0, 1fr) auto; padding: 6px 12px 6px 4px; }

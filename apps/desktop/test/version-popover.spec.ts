@@ -24,7 +24,6 @@ async function closed(page: Page, trigger: Locator) {
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
 }
 
-/** Focus moves on to the next control, and the popover closes. */
 async function tabOut(page: Page, trigger: Locator) {
   await page.keyboard.press('Tab');
   expect(await focusInside(page)).toBe(true);
@@ -48,7 +47,6 @@ test('the brand\'s version popover closes on a click outside, its button, Tab, E
   await open(page, trigger);
   await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '终端', exact: true }).click();
   await closed(page, trigger);
-  // The terminal takes focus into its own textarea.
   const shell = page.getByRole('complementary', { name: '终端', exact: true });
   await expect(shell.getByRole('status')).toHaveText('已连接');
   await open(page, trigger);
@@ -64,7 +62,6 @@ test('the brand\'s version popover closes on a click outside, its button, Tab, E
   await page.keyboard.press('Escape');
   await closed(page, trigger);
   await expect(trigger).toBeFocused();
-  // The window loses focus (another app, an iframe).
   await open(page, trigger);
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
   await closed(page, trigger);
@@ -94,11 +91,9 @@ test('under the brand it starts at the brand\'s left edge and keeps 8 px inside 
   const trigger = rail(page).locator('.shell-brand-button');
   for (const viewport of [{ width: 1100, height: 740 }, { width: 390, height: 800 }]) {
     await page.setViewportSize(viewport);
-    // At 390 px the rail is a drawer behind 「会话导航」.
     const drawer = page.getByRole('button', { name: '会话导航', exact: true });
     if (await drawer.isVisible()) await drawer.click();
     for (const left of [40, viewport.width - 60]) {
-      // The brand moved near the left edge, then near the right one, where the window clamps the popover.
       await trigger.evaluate((node, at) => { Object.assign((node as HTMLElement).style, { position: 'fixed', left: `${at}px`, top: '60px', zIndex: '1000' }); }, left);
       await open(page, trigger);
       const button = (await trigger.boundingBox())!;

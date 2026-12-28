@@ -3,9 +3,6 @@ import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page, Request } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 
-// What the user sent and the session has not taken in yet waits above the composer, in the order sent, and leaves the
-// list when the conversation shows it. The page holds a message for after the turn; a steer waits until the runtime
-// echoes it. Only a row not sent yet can be taken back (撤销) or edited (编辑). A reload keeps the list.
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
 const composer = (page: Page) => page.getByRole('textbox', { name: '消息', exact: true });
 const state = (page: Page) => page.locator('.session-state');
@@ -17,7 +14,6 @@ const post = async (request: APIRequestContext, path: string, data: object) =>
   expect((await request.post(path, { data })).ok()).toBe(true);
 const release = (request: APIRequestContext, id = 'seed-claude') => post(request, '/__fixture/release', { id });
 
-/** Each message's text, how it went and its request ID, in order. */
 function watchSends(page: Page, id: string) {
   const seen: { text: string; as: string; requestId: string }[] = [];
   page.on('request', (sent: Request) => {
@@ -36,7 +32,6 @@ async function open(page: Page, name: RegExp, answer: string) {
   await expect(thread(page).getByText(answer, { exact: true })).toBeVisible();
 }
 
-/** A turn of the user's ends; then Claude starts one of its own (background work woke it). */
 async function ownTurn(page: Page, request: APIRequestContext) {
   await composer(page).fill('先跑一轮');
   await page.getByRole('button', { name: '发送', exact: true }).click();
@@ -59,7 +54,6 @@ test('a steer waits in the list, saying nothing, until Claude echoes it, then sh
   await composer(page).fill('跑一轮');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(state(page)).toHaveText('运行中');
-  // Claude takes the steer into its queue at once and echoes it only when it starts on it (adapters/claude.ts).
   await page.route(/\/api\/agent\/seed-claude$/, route => route.request().postDataJSON()?.streamingBehavior
     ? route.fulfill({ json: { success: true, data: null } }) : route.fallback());
   await composer(page).fill('顺便看一下日志');
@@ -82,7 +76,6 @@ test('a steer waits in the list, saying nothing, until Claude echoes it, then sh
   expect(sends.map(item => [item.text, item.as])).toEqual([['跑一轮', 'prompt'], ['顺便看一下日志', 'steer']]);
 });
 
-/** A turn of the user's runs; `text` waits in the list as an 排队, the page holding it. */
 const queueOne = async (page: Page, text: string) => {
   await composer(page).fill('Pi 跑一轮');
   await page.getByRole('button', { name: '发送', exact: true }).click();
@@ -134,7 +127,6 @@ test('Pi: 撤销 takes an 排队 out — it does not go when the turn ends; 编�
 test('Pi: once an 排队 is on its way 撤销 and 编辑 can no longer take it; pressed as the turn ends, it goes or is taken back — never both', async ({ page, request }) => {
   await open(page, /^Pi 历史/, 'Pi 历史回答');
   const sends = watchSends(page, 'seed-pi');
-  // On its way: the host has not answered yet.
   await queueOne(page, '已经在路上');
   const { promise: held, resolve: letGo } = Promise.withResolvers<void>();
   await page.route(/\/api\/agent\/seed-pi$/, async route => {
@@ -155,8 +147,6 @@ test('Pi: once an 排队 is on its way 撤销 and 编辑 can no longer take it; 
   await release(request, 'seed-pi');
   await expect(state(page)).toHaveText('空闲');
 
-  // 撤销 races the turn's end, hence five times: each message either goes once and stays in the conversation, or not at
-  // all.
   for (let n = 1; n <= 5; n++) {
     const text = `第 ${n} 次赛跑`;
     await composer(page).fill('Pi 跑一轮');
@@ -185,14 +175,12 @@ test('in Claude\'s own turn a steer and a follow-up both wait for its end, then 
   await page.getByRole('button', { name: '引导', exact: true }).click();
   await expect(row(page, '第一条引导')).toHaveAttribute('data-state', 'held');
   await expect(row(page, '第一条引导').getByRole('status')).toHaveCount(0);
-  // Claude has no follow-up queue of its own: the page keeps it for the turn's end.
   await composer(page).fill('第二条后续');
   await page.getByRole('button', { name: '排队', exact: true }).click();
   await expect(row(page, '第二条后续').getByRole('status')).toHaveText('等前一条发出');
   await expect(page.getByRole('alert')).toHaveCount(0);
 
   await release(request);
-  // The first goes as the next prompt; the follow-up waits for that turn's end.
   await expect(state(page)).toHaveText('运行中');
   await expect(copies(page, '第一条引导')).toHaveCount(1);
   await expect(row(page, '第二条后续')).toHaveAttribute('data-state', 'held');
@@ -213,7 +201,6 @@ test('a steer the host refuses as its turn ends (409 turn-ended) waits for the e
   await composer(page).fill('跑一轮');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(state(page)).toHaveText('运行中');
-  // The turn ended on the host just before the steer reached it.
   const { promise: held, resolve: answer } = Promise.withResolvers<void>();
   await page.route(/\/api\/agent\/seed-claude$/, async route => {
     if (!route.request().postDataJSON()?.streamingBehavior) return route.fallback();
@@ -308,8 +295,6 @@ test('a steer taken while another tab was shown, its row off the page read, leav
   await post(request, '/__fixture/reset', { lagEcho: true });
   await open(page, /^Claude 历史/, 'Claude 历史回答');
   let away = false;
-  // The read's page holds the newest row only; its turns name every user message. Before the tab changes neither shows
-  // the steer, or the page would hear of it there.
   await page.route(/\/api\/sessions\/seed-claude\?/, async route => {
     const response = await route.fetch();
     const body = await response.json();
@@ -355,8 +340,7 @@ test('an 排队 cut off by a closed page while it went as the next message goes 
   });
   await release(request);
   await expect.poll(() => first.length).toBe(1);
-  // A killed app leaves the queue as it was stored; a reload would first tell the page its request was cut off, and
-  // closing the page here would let the held request through.
+  // A killed app, not a reload: a reload would first tell the page its request was cut off.
   const stored = await page.evaluate(() => localStorage.getItem('polyforge.sendQueue.v2'));
   const again = await context.newPage();
   await again.addInitScript(value => localStorage.setItem('polyforge.sendQueue.v2', value!), stored);
@@ -368,7 +352,6 @@ test('an 排队 cut off by a closed page while it went as the next message goes 
   await expect(again.getByText(/未送达/)).toHaveCount(0);
 });
 
-// The network goes while the event stream still stands, as before its watchdog notices: only new requests fail.
 for (const [button, text, how] of [['发送', '断网时发的消息', 'prompt'], ['引导', '断网时发的引导', 'steer']] as const) {
   test(`offline before the event stream is known lost, a message sent by ${button} waits without spinning, then goes by itself, once`, async ({ page, request, context }) => {
     await open(page, /^Claude 历史/, 'Claude 历史回答');
@@ -389,7 +372,6 @@ for (const [button, text, how] of [['发送', '断网时发的消息', 'prompt']
     await page.waitForTimeout(3_000);
     expect(reads).toBeLessThan(10);
     await expect(row(page, text)).toHaveAttribute('data-state', 'held');
-    // The network's return is told a second time while the send still reads the status: the watch is replaced under it.
     await page.route(/\/api\/agent\/seed-claude\/lease$/, async route => { await page.waitForTimeout(500); await route.fallback(); });
     await context.setOffline(false);
     await page.waitForTimeout(150);

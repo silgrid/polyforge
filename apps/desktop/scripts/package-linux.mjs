@@ -15,7 +15,6 @@ const dev = isDevClient(process.env);
 const appRelease = validateAppRelease(process.env.PF_APP_RELEASE, dev);
 const { productName } = identityFor(dev, build);
 const identity = identityArgs(dev);
-// A dev install sits beside the rc one under the same app root.
 const appDir = dev ? `${version}-dev` : version;
 const desktopFile = dev ? desktopName.replace(/\.desktop$/, '-dev.desktop') : desktopName;
 const wmClass = dev ? productName : desktopName.replace(/\.desktop$/, '');
@@ -44,7 +43,6 @@ try {
   copyFileSync('assets/linux/launch.sh', join(app, 'launch.sh'));
   chmodSync(join(app, 'launch.sh'), 0o755);
   if (appRelease) writeFileSync(join(app, 'resources/release.json'), JSON.stringify({ version: appRelease }) + '\n', { flag: 'wx' });
-  // The desktop file and Exec parser both unescape backslashes before passing the command to sh.
   writeFileSync(join(app, desktopFile), `[Desktop Entry]
 Type=Application
 Name=${productName}

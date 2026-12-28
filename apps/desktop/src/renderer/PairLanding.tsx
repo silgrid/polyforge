@@ -8,15 +8,11 @@ import { cleartextOrigin } from '@polyforge/ui/host/devices';
 import { Button, useDocumentTheme } from '@polyforge/ui/kit/components';
 import './pair-landing.css';
 
-// Where a phone's camera lands after scanning the pairing QR code; the Android app scans the same code itself. 「登录此
-// 浏览器」 claims the ticket as a "web" device (browser-pairing.ts). An iPhone's Home Screen web app keeps cookies apart from
-// Safari (WWDC23 "What's new in web apps"), so a login made here may not carry over: the page also offers to copy the link
-// unused, add the page to the Home Screen first and paste the link there (PwaSignIn.tsx).
+// An iPhone's Home Screen web app keeps cookies apart from Safari, so a login made here may not carry over.
 
 let ticket: string | undefined;
 
-/** Before anything renders: the ticket must not linger in history or a shared screenshot. The fragment may carry the host
- * certificate's pin after the ticket (`#v1.<ticket>.<pin>`), which a browser ignores. */
+/** Before anything renders: the ticket must not linger in history or a shared screenshot. */
 export function takePairingFragment(): boolean {
   const match = /^#v1\.([A-Za-z0-9_-]{43})(?:\.[A-Za-z0-9_-]{43})?$/.exec(location.hash);
   ticket = match?.[1];
@@ -24,7 +20,6 @@ export function takePairingFragment(): boolean {
   return Boolean(match);
 }
 
-/** The station's /app/pair, with any trailing slash. */
 export const pairingPath = (pathname: string) => /\/pair\/?$/.test(pathname);
 
 type State = { kind: 'ready' } | { kind: 'claiming' } | { kind: 'copied' } | { kind: 'failed'; message: string; code?: string };
@@ -56,8 +51,6 @@ export function PairLanding({ valid }: { valid: boolean }) {
     if (!ticket) return;
     try {
       await copyText(`${origin}/app/pair#v1.${ticket}`);
-      // Added from here, the Home Screen app starts at the manifest's /app/ (or, on an iOS that takes it, at this address):
-      // never at a pairing link without its ticket.
       history.replaceState(null, '', new URL('./', location.href).pathname);
       setState({ kind: 'copied' });
     } catch {

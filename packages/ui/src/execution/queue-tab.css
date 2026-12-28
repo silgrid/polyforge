@@ -15,8 +15,6 @@
 .queue-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .queue-card-head b { overflow: hidden; font: var(--pf-ui-medium) calc(12.5px * var(--pf-ui-scale, 1)) / 1.5 var(--pf-font-mono); text-overflow: ellipsis; white-space: nowrap; }
 .queue-card-ref { display: contents; }
-/* Beside two buttons the tags wrap first, so that the buttons stay on the number's line; without the room for that they
-   go under it together. */
 .queue-card-head:has(.desktop-button + .desktop-button) { align-items: baseline; }
 .queue-card-head:has(.desktop-button + .desktop-button) > .queue-card-ref { display: flex; flex: 1 1 calc(220px * var(--pf-ui-scale, 1)); flex-wrap: wrap;
   align-items: center; gap: 4px 8px; min-width: 0; }
@@ -40,5 +38,4 @@
 .queue-card dt { color: var(--muted); }
 .queue-card dd { margin: 0; overflow-wrap: anywhere; }
 .run-pane[data-phone] :is(.queue-card, .run-empty) .desktop-button { min-height: var(--phone-button); }
-/* The two short buttons stay on the number's line; its tags wrap under it. */
 .run-pane[data-phone] .queue-card-head:has(.desktop-button + .desktop-button) > .queue-card-ref { flex-basis: calc(110px * var(--pf-ui-scale, 1)); gap: 2px 8px; }

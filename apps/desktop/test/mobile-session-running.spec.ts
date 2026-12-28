@@ -1,5 +1,4 @@
 // carries: packages/ui/src/kit/mobile-shell.ts, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/SessionRunningDetail.tsx, packages/ui/src/session/session-running-detail.css, packages/ui/src/session/session-view.css, packages/ui/src/kit/SessionIcon.tsx
-// The 「后台 N」 popover is as wide as the message box and a finger can use it.
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { fakeAndroidApp, pressBack } from './fake-bridges.ts';
@@ -22,14 +21,12 @@ async function twoInBackground(page: Page, request: APIRequestContext) {
   }
 }
 
-/** The pill keeps its look, but its press area is 44 px high: 15 px above and 7 px below it. */
 const pressArea = (page: Page) => runningButton(page).evaluate(node => {
   const box = node.getBoundingClientRect();
   const x = box.left + box.width / 2;
   return [box.top - 15, box.bottom + 7].map(y => node.contains(document.elementFromPoint(x, y)));
 });
 
-/** The popover inside the screen, each of its rows a finger high. */
 async function popoverFits(page: Page) {
   const list = await runningList(page);
   const width = page.viewportSize()!.width;

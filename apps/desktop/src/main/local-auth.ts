@@ -30,7 +30,6 @@ export async function signInLocalHost(hooks: {
   }
 }
 
-// A redirect is never followed: the request carries the host key.
 export function localSessionToken(password: string): Promise<string> {
   const body = JSON.stringify({ password });
   return new Promise((resolve, reject) => {

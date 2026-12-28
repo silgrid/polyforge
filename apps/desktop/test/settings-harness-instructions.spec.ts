@@ -4,15 +4,11 @@ import type { Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 import { pickSettings, settingsPage } from './settings-nav.ts';
 
-// A scripted /api/settings/harness-instructions in the shapes of the host's harness-instructions.ts, whose own test
-// runs them against a temporary HOME. The tab reads it once each time it shows.
-
 const detail = settingsPage;
 const section = (page: Page) => detail(page).getByRole('region', { name: 'AGENTS.md', exact: true });
 
 type Side = { file: string; exists: boolean; content: string; version: string; error?: string; claudeMdRules?: true };
 
-/** Each Harness's file, and every request the page sent. */
 function host() {
   const files: Record<string, Side> = {
     claude: { file: '~/.claude/AGENTS.md', exists: true, content: '# 我的规则\n', version: 'c1' },
@@ -70,7 +66,6 @@ test('Claude Code\'s AGENTS.md: its own file, who reads it, and a save carrying 
   await expect(tab.getByRole('status')).toHaveText('已保存。');
   expect(fixture.posts).toEqual([{ harness: 'claude', content: '# 我的规则\n- 用中文回答\n', version: 'c1' }]);
   await expect(save).toBeDisabled();
-  // The next save carries the version the last answer gave.
   await editor.fill('v2');
   await save.click();
   await expect(tab.getByRole('status')).toHaveText('已保存。');
@@ -90,7 +85,6 @@ test('Claude Code\'s AGENTS.md says the rules left in CLAUDE.md still apply, onl
   await expect(note).toHaveCount(0);
   await pickSettings(page, 'Harness', 'Claude Code');
   await expect(note).toHaveCount(1, { timeout: 20_000 });
-  // Opening the tab again reads the file again.
   delete fixture.files.claude!.claudeMdRules;
   await detail(page).getByRole('tab', { name: '环境变量', exact: true }).click();
   await detail(page).getByRole('tab', { name: 'AGENTS.md', exact: true }).click();
@@ -142,7 +136,6 @@ test('a file changed elsewhere refuses the save, keeps the draft, and 重新读�
   const tab = section(page);
   const editor = tab.getByRole('textbox', { name: 'Claude Code 的 AGENTS.md', exact: true });
   await expect(editor).toHaveValue('# 我的规则\n');
-  // Edited in a terminal after the page read it.
   fixture.files.claude = { ...fixture.files.claude!, content: '终端里改的', version: 'c2' };
   await editor.fill('页面里改的');
   await tab.getByRole('button', { name: '保存', exact: true }).click();

@@ -1,4 +1,4 @@
-// The 「复制」 buttons. A file of its own because the CSP forbids inline scripts; without it the text is still selectable.
+// A file of its own because the CSP forbids inline scripts.
 document.addEventListener('click', async event => {
   const button = event.target.closest('button[data-copy]');
   if (!button) return;

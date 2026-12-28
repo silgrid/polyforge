@@ -4,9 +4,6 @@ import { test } from 'node:test';
 import { emptyToolRuns, reduceToolRuns } from '@polyforge/ui/session/model';
 import type { ToolRuns } from '@polyforge/ui/session/model';
 
-// A history read keeps the live calls it holds and the ones still running; a call past what it holds lies before its tail
-// (the page reads the last 50 rows), and a refreshed page would not show it.
-
 const call = (state: ToolRuns, key: string, phase: 'start' | 'end') => {
   const identity = { type: 'tool' as const, toolCallId: `call-${key}`, toolName: 'Bash', toolKey: key };
   return reduceToolRuns(state, phase === 'start' ? { ...identity, phase } : { ...identity, phase, output: 'ok', isError: false });
@@ -21,7 +18,6 @@ test('a read drops the calls of earlier turns it does not hold, unless running',
   state = call(call(state, 'c', 'start'), 'c', 'end');
   state = reduceToolRuns(state, { type: 'turn-start' });
   assert.deepEqual(keys(read(state, ['c'])), { previous: ['c'], current: [] });
-  // b was running when the turn ended: unknown now, it goes too.
   assert.deepEqual(keys(state), { previous: ['a', 'b', 'c'], current: [] });
 });
 
@@ -30,12 +26,9 @@ test('after its turn ends, a read drops that turn\'s calls it does not hold too;
   state = call(call(state, 'early', 'start'), 'early', 'end');
   state = call(call(state, 'late', 'start'), 'late', 'end');
   state = call(state, 'bg', 'start');
-  // Running: the read at the turn's start does not hold its calls yet.
   assert.deepEqual(keys(read(state, [])), { previous: [], current: ['early', 'late', 'bg'] });
   state = reduceToolRuns(state, { type: 'turn-end' });
-  // Ended: the read's tail starts after `early`; `bg` is unknown now, and not in the read either.
   assert.deepEqual(keys(read(state, ['late'])), { previous: [], current: ['late'] });
-  // A read that changes nothing keeps the state itself.
   const held = read(state, ['early', 'late', 'bg']);
   assert.equal(held, state);
 });
@@ -48,7 +41,6 @@ test('while the turn runs, a read drops the ended calls it does not hold that ca
   state = at(at(state, 'early', 1), 'held', 2);
   state = reduceToolRuns(state, { type: 'tool', toolCallId: 'call-bg', toolName: 'Bash', toolKey: 'bg', phase: 'start', seq: 3 });
   state = at(state, 'late', 5);
-  // The read started after the 4th arrival: `early` lies before its tail, `held` is in it, `bg` runs, `late` came since.
   assert.deepEqual(keys(reduceToolRuns(state, { type: 'history', keys: new Set(['held']), before: 4 })),
     { previous: [], current: ['held', 'bg', 'late'] });
 });
@@ -73,7 +65,6 @@ test('a background sub-agent reporting after its turn stays that turn\'s call; o
   state = reduceToolRuns(state, agent('lane', 'completed'));
   assert.deepEqual(keys(state), { previous: ['lane'], current: [] });
   assert.equal(state.previous[0].agent?.status, 'completed');
-  // Its call before anything this page saw: known by its report alone.
   state = reduceToolRuns(state, agent('older', 'completed'));
   assert.deepEqual(keys(state), { previous: ['lane'], current: ['older'] });
   assert.equal(state.current.get('older')?.unanchored, true);

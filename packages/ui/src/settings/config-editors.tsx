@@ -8,7 +8,6 @@ export type Edit<T> = (patch: Patch<T>, version: Version) => Promise<unknown>;
 const lines = (value: string) => value.split('\n').map(s => s.trim()).filter(Boolean);
 const text = (value: object) => JSON.stringify(Object.entries(value).filter(([, item]) => item !== null).sort());
 
-/** The fields' key: a save of theirs keeps them, so the focus and the ✓ stay; a change from elsewhere starts them afresh, dropping a draft typed over the old values. */
 function useFieldsKey({ value, cas }: Snapshot<object | undefined>) {
   const shown = useRef({ key: cas, cas, saved: '' });
   if (shown.current.cas !== cas) shown.current = { key: value && text(value) === shown.current.saved ? shown.current.key : cas, cas, saved: '' };

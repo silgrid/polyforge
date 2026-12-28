@@ -1,4 +1,3 @@
-// The dialogs own the state and the bridge calls; these components only show it.
 import { useEffect, useId, useState } from 'react';
 import { useNow } from '@polyforge/ui/kit/browser';
 import type { SshFailure, SshHostKey, SshTarget } from '../../shared/client-app-bridge.ts';
@@ -46,7 +45,6 @@ export function InstallStepBar({ at, error, variant = 'install' }: {
 
 const stepLabel = (step: string) => installCopy.step[step as keyof typeof installCopy.step] ?? step;
 
-/** The preparation, ahead of hostop's own steps. */
 export function PrepareStepList({ rows }: { rows: readonly PrepareRow[] }) {
   return <ol className="workstation-dialog-install-steps native-wizard-prepare-steps" aria-label={installCopy.stepsTitle}>
     {rows.map(row => <li key={row.step} data-prepare={row.step} data-state={row.state}>
@@ -58,7 +56,6 @@ export function PrepareStepList({ rows }: { rows: readonly PrepareRow[] }) {
   </ol>;
 }
 
-/** `stalled` freezes the list where an interruption left the operation: no timer, no 「进行中」. */
 export function InstallStepList({ events, done, stalled }: {
   events: readonly { step: string; ev: string; code?: string; t?: string; detail?: string }[];
   done?: 'committed' | 'rolled-back' | 'failed';
@@ -81,7 +78,6 @@ export function InstallStepList({ events, done, stalled }: {
   </ol>;
 }
 
-/** Another client's live operation; its commands are for the server when 「结束这个操作」 fails. */
 export function BusyCard({ busy, hostJson, onCancel, disabled = false }: { busy: NativeBusyOp; hostJson: string; onCancel(): void; disabled?: boolean }) {
   const ids = useId();
   const [shown, setShown] = useState(false);
@@ -107,8 +103,6 @@ export function BusyCard({ busy, hostJson, onCancel, disabled = false }: { busy:
   </section>;
 }
 
-/** A dead owner's unfinished operation. `resumable`: its release is one this session knows; otherwise the commands move the
- * stale record aside so a fresh install can start. Until the preflight confirms the version it shows no cleanup command. */
 export function InterruptedCard({ busy, hostJson, resumable, checking = false, disabled = false, onResume, onRecheck, onAbandon, abandonBusy }: {
   busy: NativeBusyOp; hostJson: string; resumable: boolean; checking?: boolean; disabled?: boolean;
   onResume(): void; onRecheck?(): void; onAbandon?(): void; abandonBusy?: boolean;
@@ -140,7 +134,6 @@ function keyText(key: SshHostKey) {
   return `${key.algorithm} ${key.fingerprint}`;
 }
 
-/** A changed key needs 「我已在服务器上核对」 ticked before the dialog's 「我已核对，信任新指纹」 works. */
 export function HostKeyCard({ failure, target, verified, onVerified }: {
   failure: SshFailure & { hostKey: SshHostKey }; target: SshTarget; verified: boolean; onVerified(value: boolean): void;
 }) {

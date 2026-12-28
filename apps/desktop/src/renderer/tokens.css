@@ -1,12 +1,8 @@
-/* The client's one token set, the page's and the launcher's. useDocumentTheme writes the page's <html data-theme>, and the dark
-   tokens also apply under any [data-theme='dark'] node; the launcher's index.ts writes its own. */
 :root {
   color-scheme: light;
-  /* The system's UI font, Chinese after it. Every stylesheet takes its fonts from these two. */
   --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   --pf-font-mono: 'Noto Sans Mono', 'JetBrains Mono', 'Fira Code', 'Consolas', ui-monospace, 'PingFang SC', 'Microsoft YaHei', monospace;
-  /* The browser's safe area (an installed PWA) or, in the Android app, the navigation bar the page lies over (mobile-shell.ts).
-     Every bottom padding for it reads this. */
+  /* The Android app gives the height of the navigation bar the page lies over (mobile-shell.ts). */
   --pf-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--pf-app-inset-bottom, 0px));
   --canvas: #f7f7f8;
   --surface: #fff;
@@ -15,9 +11,6 @@
   --text: #242428;
   --dim: #49494f;
   --muted: #616169;
-  /* A grey line is var(--hair) wide: half a pixel on a high-density screen, one on a 普通屏 (below). --line is a
-     divider, see-through; on a button or field it is --line-box, the outline of a control or card, a step darker.
-     --line-solid is for a line's colour used as a fill or stroke. */
   --hair: .5px;
   --line-soft: rgb(20 22 30 / .13);
   --line-box: rgb(20 22 30 / .2);
@@ -33,22 +26,15 @@
   --amber-bg: #fff0d6;
   --red: #9c3341;
   --red-bg: #ffeaec;
-  /* A phone's painted heights of a button and of a field or drop-down. --phone-tap is how tall a finger's reach over a
-     smaller button is (kit/desktop-surfaces.css): 0 but in the phone layout, so a rule that shrinks a box holds only
-     where this is 44px. */
   --phone-button: 32px;
   --phone-field: 36px;
   --phone-tap: 0px;
-  /* The corners: a small label / a control 20-odd px high / a button, field or list row / a menu or card / a dialog /
-     a message bubble or the composer. No stylesheet writes another radius of 3px or more (test/look-tokens.test.ts). */
   --r4: 4px;
   --r6: 6px;
   --r8: 8px;
   --r12: 12px;
   --r16: 16px;
   --r20: 20px;
-  /* A sidebar row under the pointer or keyboard focus, well short of the current row's --nav-active; a 「⋯」 or 「+」 in
-     that row adds --nav-hover-layer over it, see-through so it also sits on the current row. */
   --nav-hover: #eeeef1;
   --nav-hover-layer: rgb(0 0 0 / .07);
   --desktop-dialog-radius: var(--r16);
@@ -56,9 +42,7 @@
   --desktop-dialog-shadow: 0 2px 8px rgb(0 0 0 / .05), 0 18px 50px rgb(0 0 0 / .13);
   --desktop-menu-shadow: 0 2px 6px rgb(0 0 0 / .05), 0 10px 28px rgb(0 0 0 / .09);
   --desktop-scrim: rgb(0 0 0 / .22);
-  /* The composer's soft lift. */
   --lift: rgb(15 23 42 / .045);
-  /* An open menu is a blurred, see-through sheet; in it --hover and --muted are these. */
   --glass: rgb(253 253 254 / .86);
   --glass-blur: blur(28px) saturate(160%);
   --glass-hover: rgb(20 22 30 / .07);
@@ -102,7 +86,6 @@ html[data-handheld] { --phone-tap: 44px; }
   --glass-muted: #c4c4cc;
   --knob: #e2e2e6;
 }
-/* 雾青, a light palette. It has no green, amber, red or shadows of its own: those stay the light ones. */
 [data-theme='mist'] {
   color-scheme: light;
   --canvas: #ecf3f0;
@@ -128,7 +111,7 @@ html[data-handheld] { --phone-tap: 44px; }
   --glass-hover: rgb(24 70 54 / .09);
   --glass-muted: #475d54;
 }
-/* A 普通屏, after the themes: a line is a whole pixel wide there, so its colour is lighter. */
+/* After the themes, whose --line it overrides. */
 @media (max-resolution: 1.49dppx) {
   :root { --hair: 1px; --line-soft: rgb(20 22 30 / .09); --line-box: rgb(20 22 30 / .13); --pf-ui-medium: 400; --pf-ui-min-font: 11px; }
   [data-theme='dark'] { --line-soft: rgb(255 255 255 / .09); --line-box: rgb(255 255 255 / .14); }

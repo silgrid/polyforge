@@ -1,10 +1,7 @@
-/* It fills the file view's body, so a click below the last line still lands in it, and is as wide as its longest
-   line, so the sticky gutter stays in sight however far the body scrolls sideways. */
 .file-code.file-editor { width: max-content; min-width: 100%; min-height: 100%; }
 .file-editor-surface { position: relative; width: max-content; min-width: 100%; }
-/* One font for the layer, the textarea and the gutter: a pre's default (monospace) would differ from .file-code's. */
+/* One font for the layer, the textarea and the gutter, or the caret misses the glyphs. */
 .file-editor pre { font-family: inherit; }
-/* The text sets the size: the textarea covers exactly it, so it never scrolls by itself (the file view's body does). */
 .file-editor-input {
   position: absolute;
   inset: 0;
@@ -27,7 +24,7 @@
 .file-editor .file-editor-input, .file-editor .file-editor-input:focus-visible { outline: none; }
 .file-editor-input::selection { background: color-mix(in srgb, var(--blue) 28%, transparent); color: transparent; }
 .file-editor:focus-within .file-code-gutter { border-inline-end-color: var(--blue); color: var(--dim); }
-/* 16px text at the phone layout's width: a touch browser zooms on focus below it. */
+/* A touch browser zooms on focus below 16px. */
 @media (max-width: 700px) {
   .file-code.file-editor { font-size: calc(16px * var(--pf-ui-scale, 1)); line-height: 22px; }
   .file-editor .file-code-line-mark { top: calc(6px + var(--line) * 22px); height: 22px; }

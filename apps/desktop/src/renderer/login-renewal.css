@@ -18,5 +18,4 @@
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
-/* Under the connection bar while both show. */
 body:has(.connection-bar) .login-renewal-notice { margin-block-start: 48px; }

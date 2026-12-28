@@ -7,17 +7,12 @@ import '../desktop-surfaces.css';
 export type DialogSize = 'small' | 'medium' | 'large';
 export type DialogProps = {
   title: ReactNode;
-  /** Esc, the close button, and a dialog the browser closes all call this; the caller unmounts the dialog to close it. */
   onClose: () => void;
-  /** Buttons in it render at the small size. */
   footer?: ReactNode;
-  /** small 380px (a sentence and two buttons), medium 460px (forms, default), large 640px. */
   size?: DialogSize;
   children?: ReactNode;
-  /** Generated when omitted. */
   labelledBy?: string;
   describedBy?: string;
-  /** Wraps body and footer in a form: Enter in a field and a type="submit" Button submit it. The submit default is already prevented. */
   onSubmit?: (event: FormEvent<HTMLFormElement>) => void;
   className?: string;
   closeLabel?: string;
@@ -25,11 +20,6 @@ export type DialogProps = {
 
 const fields = 'input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled)';
 
-/**
- * It is open while it is mounted (showModal, so the page behind is inert). Initial focus: an element with autoFocus or
- * data-autofocus, else the body's first field, else the close button. Unmounting returns focus to the element that had
- * it when the dialog opened.
- */
 export function Dialog({ title, onClose, footer, size = 'medium', children, labelledBy, describedBy, onSubmit, className,
   closeLabel = '关闭' }: DialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -42,7 +32,7 @@ export function Dialog({ title, onClose, footer, size = 'medium', children, labe
   const generatedId = useId();
   const titleId = labelledBy ?? `${generatedId}-title`;
 
-  // The head mounts before the body, so the dialog is already open when React runs the body's autoFocus.
+  // The head mounts before the body, so the dialog is open when React runs the body's autoFocus.
   const openWithHead = useCallback((head: HTMLElement | null) => {
     const dialog = head?.parentElement;
     if (!(dialog instanceof HTMLDialogElement) || dialog.open || !dialog.isConnected) return;
@@ -77,7 +67,7 @@ export function Dialog({ title, onClose, footer, size = 'medium', children, labe
   </>;
   return <dialog ref={dialogRef} className={className ? `desktop-dialog ${className}` : 'desktop-dialog'} data-size={size}
     aria-labelledby={titleId} aria-describedby={describedBy}
-    // A cancel the browser lets us keep is ours to decide; one it will not (no user activation) ends in close below.
+    // A cancel the browser will not let us keep (no user activation) ends in close below.
     onCancel={event => { if (event.cancelable) { event.preventDefault(); onCloseRef.current(); } }}
     onClose={() => { if (!unmountingRef.current) onCloseRef.current(); }}>
     <header ref={openWithHead} className="desktop-dialog-head">
@@ -91,11 +81,6 @@ export function Dialog({ title, onClose, footer, size = 'medium', children, labe
   </dialog>;
 }
 
-/**
- * A dialog's ×, Esc and 取消 close it at any time, also while it works. A read it was doing is aborted; a write goes on,
- * and once the dialog is gone it tells how the write ended in a toast, never a pretend 「已取消」. `current` turns true when
- * the calling component unmounts (its dialog closed): the write's code reads it to choose.
- */
 export function useClosed(): { readonly current: boolean } {
   const closed = useRef(false);
   useEffect(() => {
@@ -112,16 +97,10 @@ export type ConfirmDialogProps = {
   cancelLabel?: string;
   danger?: boolean;
   onConfirm: () => void;
-  /**
-   * Cancel, Esc and the close button, also while busy: the confirmed action goes on, and the caller tells
-   * how it ended in a toast once the dialog is gone.
-   */
   onCancel: () => void;
-  /** The confirm button is disabled; cancel, Esc and close still close the dialog. */
   busy?: boolean;
 };
 
-/** Focus starts on cancel. */
 export function ConfirmDialog({ title, message, confirmLabel, cancelLabel = '取消', danger, onConfirm, onCancel, busy }: ConfirmDialogProps) {
   const messageId = useId();
   return <Dialog size="small" title={title} describedBy={messageId} onClose={onCancel}

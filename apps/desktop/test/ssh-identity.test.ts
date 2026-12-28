@@ -1,4 +1,3 @@
-// Where OpenSSH's ssh-keygen is installed, the key and known_hosts are checked against it too.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmod, chown, link, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
@@ -66,7 +65,6 @@ test('a key file that is not a private ed25519 key of this user is set aside and
     assert.notEqual(again.publicKey, first.publicKey, label);
     assert.ok((await readdir(ssh)).includes(`${KEY_FILE}.invalid-2026-12-01T08-00-00-123Z`), label);
     assert.equal(await mode(path), 0o600, label);
-    // Kept for this run of the app: the page can still say so when the dialog opens again.
     assert.equal((await store.appKey()).regenerated, true);
   }
   await chmod(ssh, 0o755);
@@ -98,7 +96,6 @@ test('known_hosts: OpenSSH lines by host and [host]:port, a replacement touches 
     assert.match(execFileSync(keygen, ['-F', '[10.0.0.5]:2222', '-f', file], { encoding: 'utf8' }), /\[10\.0\.0\.5\]:2222 ssh-ed25519/);
     assert.match(execFileSync(keygen, ['-lf', file], { encoding: 'utf8' }), new RegExp(fingerprint(blobA).replace(/[+/]/g, '\\$&')));
   }
-  // A known_hosts that is not private is set aside: every server is unknown again and asks for confirmation.
   await chmod(file, 0o644);
   assert.equal(await new SshStore(dir, undefined, now).knownHost(office), undefined);
   assert.ok((await readdir(join(dir, SSH_DIR))).includes(`${KNOWN_HOSTS_FILE}.invalid-2026-12-01T08-00-00-123Z`));
@@ -139,7 +136,6 @@ test('aihub-targets.json keeps a shared AIHub\'s SSH target by its address, apar
     'http://10.0.0.5:8080': { host: '10.0.0.5', port: 2222, user: 'admin' },
   });
   assert.deepEqual(Object.keys(await store.targets()), ['r-0123456789abcdef'], 'the hosts\' file is untouched');
-  // The same address, written any way that normalizes to it, is replaced.
   await store.saveAihubTarget('https://HUB.example.com/', { host: 'hub-ssh.example.com', port: 22, user: 'root' });
   assert.deepEqual((await store.aihubTargets())['https://hub.example.com'], { host: 'hub-ssh.example.com', port: 22, user: 'root' });
   await store.forgetAihubTarget('http://10.0.0.5:8080');

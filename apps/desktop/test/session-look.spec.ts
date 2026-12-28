@@ -1,6 +1,4 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/useThreadScroll.ts, packages/ui/src/session/live/*, packages/ui/src/session/composer-state.ts, packages/ui/src/session/reading-position.ts, packages/ui/src/session/session-panel-props.ts, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/session-view.css, packages/ui/src/kit/session-markdown.css, packages/ui/src/session/session-tools.css
-// The measures below are the design's: messages across the whole session width, the process a plain summary line, each
-// tool call one grey line.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { contrasts } from './contrast.ts';
@@ -13,7 +11,6 @@ const thread = (page: Page) => page.getByRole('region', { name: '会话历史' }
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-// The design's values go through ./screens.ts: a 普通屏 shows them at 13/12.
 for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
   test.use({ deviceScaleFactor: screen.deviceScaleFactor });
   test('the prompt is a round light teal bubble on the right, the reply runs the whole column under a small harness/model line', async ({ page, request }) => {
@@ -41,7 +38,6 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     expect(Math.round((await toggle.boundingBox())!.x - area.left)).toBe(16);
     expect(await style(toggle, 'background-color')).toBe('rgba(0, 0, 0, 0)');
     expect(await style(toggle, 'font-size')).toBe(fontSize(screen, 13));
-    // Order and spacing: the prompt, 16 px, the process line, 16 px, the head, 4 px, the answer it heads.
     const user = (await thread(page).locator('article.session-message[data-role="user"]').first().boundingBox())!;
     const fold = (await toggle.boundingBox())!;
     const headBox = (await thread(page).locator('.session-turn-head').first().boundingBox())!;
@@ -55,7 +51,6 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
   });
 });
 
-// The design's values go through ./screens.ts: a 普通屏 shows them at 13/12.
 for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
   test.use({ deviceScaleFactor: screen.deviceScaleFactor });
   test('a tool call is one grey line without a box, and tables take pi-web\'s rows', async ({ page, request }) => {

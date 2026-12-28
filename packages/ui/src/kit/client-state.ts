@@ -10,15 +10,12 @@ import type { DashboardLens } from '@polyforge/contract';
 
 export type { ThemeChoice };
 
-// The page's UI state lives on the workstation that serves it, not in browser storage: the desktop app opens
-// workstations in memory-only profiles, so anything kept in the browser is gone after a restart. The service merges the
-// saved keys with what other windows wrote.
+// Not browser storage: the desktop app opens workstations in memory-only profiles.
 export const clientStatePath = '/api/client-state';
 const saveDelayMs = 300;
 const maxFileTrees = 16;
 const maxExpandedPaths = 128;
 const maxFileTreeBytes = 32 * 1024;
-/** Per session. */
 export const maxFileTabs = 10;
 const maxFileTabSessions = 16;
 const maxFileTabBytes = 32 * 1024;
@@ -33,44 +30,30 @@ export type SidePanelChoice = 'jobs' | 'messages' | 'files' | 'shell' | 'debug' 
 export type FileTabs = { paths: readonly string[]; active: string };
 
 export type ClientState = ShellPreferences & {
-  /** `system` (the default) follows the operating system. */
   theme: ThemeChoice;
   leftSidebarWidth?: number;
   rightSidebarWidth?: number;
   contactsWidth?: number;
-  /** When the tree shows beside the file (FileExplorer.tsx). */
   fileTreeWidth?: number;
   fileTreeHidden?: boolean;
-  /** The conversation column's share (0–1); unset is half. */
   workflowSessionShare?: number;
-  /** Unset follows the page's default. */
   conversationPanel?: SidePanelChoice;
   memoryPanel?: SidePanelChoice;
   workItemsPanel?: SidePanelChoice;
   workflowsPanel?: SidePanelChoice;
   dashboardPanel?: SidePanelChoice;
-  /** `dashboardAihub`: a Cell's profile. An unset lens is 运维视角 for an AIHub admin, 只看我的 for anyone else. */
   dashboardAihub?: string;
   dashboardTab?: DashboardTab;
   dashboardLens?: DashboardLens;
-  /** See `savePaneLayout`; `restorePaneLayout` checks it against the session list. */
   paneLayout?: unknown;
-  /** Used when the current session has none. */
   dataWorkspace?: string;
-  /** Where 设置 opens next; App checks it against the pages it has. */
   settingsPage?: string;
-  /** Keywords hiding a session by name or first message (./session-filter.ts), case-insensitive. */
   sessionHideRules: readonly string[];
   showFilteredSessions: boolean;
-  /** In days; 0 lists all. */
   sessionRecentDays: number;
-  /** Unset is unfolded. */
   deletedWorkspacesFolded?: boolean;
-  /** Unset is unfolded. */
   polyforgeFolded?: boolean;
-  /** Per session, relative to its working directory (always open itself). */
   fileTrees: Readonly<Record<string, readonly string[]>>;
-  /** Per session, in tab order; `active` '' is the tree. */
   fileTabs: Readonly<Record<string, FileTabs>>;
 };
 
@@ -83,7 +66,6 @@ const panelChoices = new Set<unknown>(['jobs', 'messages', 'files', 'shell', 'de
 const strings = (value: unknown): string[] | undefined =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : undefined;
 
-/** Anything this page does not understand stays at its default. */
 export function decodeClientState(raw: unknown): Partial<ClientState> {
   const saved = record(raw);
   const result: Partial<ClientState> = {};
@@ -134,7 +116,6 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
   return result;
 }
 
-/** As the most recent, dropping the oldest sessions past the limits. */
 export function withFileTree(trees: ClientState['fileTrees'], session: string, expanded: readonly string[]): Record<string, readonly string[]> {
   const entries = [...Object.entries(trees).filter(([key]) => key !== session), [session, expanded.slice(-maxExpandedPaths)] as const]
     .slice(-maxFileTrees);
@@ -142,7 +123,6 @@ export function withFileTree(trees: ClientState['fileTrees'], session: string, e
   return Object.fromEntries(entries);
 }
 
-/** As the most recent, dropping the oldest sessions past the limits; a session without open files is removed. */
 export function withFileTabs(all: ClientState['fileTabs'], session: string, tabs: FileTabs): Record<string, FileTabs> {
   const paths = tabs.paths.slice(-maxFileTabs);
   const entries: [string, FileTabs][] = Object.entries(all).filter(([key]) => key !== session);
@@ -161,7 +141,6 @@ type Request = (input: string, init: RequestInit) => Promise<Response>;
 
 export class ClientStateStore {
   #values = defaultClientState;
-  /** Changed here and not yet saved: a load keeps their local value and saves it. */
   #dirty = new Set<keyof ClientState>();
   #synced = false;
   #generation = 0;
@@ -198,7 +177,6 @@ export class ClientStateStore {
     }
   }
 
-  /** After sign-in. Resolves false when the workstation cannot provide the state; nothing is saved then. */
   async load(): Promise<boolean> {
     const generation = ++this.#generation;
     this.#synced = false;
@@ -209,7 +187,7 @@ export class ClientStateStore {
         credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10_000),
       });
       if (response.ok) saved = decodeClientState(record(await response.json()).state);
-    } catch { /* unavailable: keep the current values */ }
+    } catch {}
     if (generation !== this.#generation || !saved) return false;
     const next: ClientState = { ...defaultClientState, ...saved };
     for (const key of this.#dirty) Object.assign(next, { [key]: this.#values[key] });
@@ -220,29 +198,21 @@ export class ClientStateStore {
     return true;
   }
 
-  /** For a sign-out or a lost login: nothing is saved until the next successful load. */
   detach() {
     void this.flush();
     ++this.#generation;
     this.#synced = false;
   }
 
-  /** `leaving` sends at once with `keepalive`, for a page that is being hidden or closed. */
   flush(leaving = false): Promise<void> {
     return this.#send(leaving).then(() => undefined);
   }
 
-  /**
-   * For a change made in 设置: applied at once as `update` does. Resolves once the host has stored it; rejects with why
-   * it has not (the page still shows the change): not sent before the saved state is known, refused (400/413, never
-   * sent again), or not reached (sent again with the next save or load).
-   */
   async save(patch: Partial<ClientState>): Promise<void> {
     this.update(patch);
     if (!this.#synced) throw new Error('未保存到主机：还没读到主机上的界面设置，改动只在此页面生效。');
     const status = await this.#send(false);
     if (status === undefined) {
-      // Nothing was pending: these values are stored, or on their way in an earlier write.
       await this.#writes;
       if (Object.keys(patch).some(key => this.#dirty.has(key as keyof ClientState))) throw new Error('未能保存到主机，下次改动时会再试。');
       return;
@@ -252,10 +222,6 @@ export class ClientStateStore {
     throw new Error(status ? `未能保存到主机（HTTP ${status}），下次改动时会再试。` : '未能连到主机保存，下次改动时会再试。');
   }
 
-  /**
-   * For a change of 设置 that shows only once the host has stored it. After a rejection the page keeps what the host
-   * holds, and the change is not sent again.
-   */
   async saveFirst(patch: Partial<ClientState>): Promise<void> {
     if (!this.#synced) throw new Error('没有保存：还没读到主机上的界面设置。');
     const generation = this.#generation;
@@ -263,13 +229,11 @@ export class ClientStateStore {
     this.#writes = sent.then(() => undefined);
     const status = await sent;
     if (status < 200 || status >= 300) throw new Error(status ? `没有保存：主机答复 HTTP ${status}，请再试一次。` : '没有保存：连不上主机，请再试一次。');
-    // A load since then has read the host's own values, perhaps another host's.
     if (generation !== this.#generation) return;
     this.#values = { ...this.#values, ...patch };
     for (const listener of this.#listeners) listener();
   }
 
-  /** 0 when the host was not reached. */
   async #patch(body: string, leaving: boolean): Promise<number> {
     try {
       return (await this.#request(clientStatePath, {
@@ -279,7 +243,6 @@ export class ClientStateStore {
     } catch { return 0; }
   }
 
-  /** Resolves with the host's status (0: not reached), undefined when nothing was sent. */
   #send(leaving: boolean): Promise<number | undefined> {
     clearTimeout(this.#timer);
     this.#timer = undefined;
@@ -289,12 +252,10 @@ export class ClientStateStore {
     const body = JSON.stringify(Object.fromEntries(keys.map(key => [key, this.#values[key] ?? null])));
     const send = async () => {
       const status = await this.#patch(body, leaving);
-      // A refused value (400/413) would fail again; any other failure is retried with the next save or load.
       if (!((status >= 200 && status < 300) || status === 400 || status === 413)) for (const key of keys) this.#dirty.add(key);
       return status;
     };
-    // Writes go out in order, so a later value of a key cannot be overtaken by an earlier one.
-    // A page being hidden cannot wait for an earlier write to finish.
+    // In order, so an earlier value cannot overtake a later one; a page being hidden cannot wait.
     const sent = leaving ? send() : this.#writes.then(send);
     this.#writes = this.#writes.then(() => sent).then(() => undefined);
     return sent;

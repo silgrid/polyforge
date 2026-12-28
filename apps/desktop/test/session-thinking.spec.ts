@@ -3,8 +3,6 @@ import { expect, test } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 import { thinkingTurn } from './session-quiet.ts';
 
-// 设置 › 使用偏好 › 显示思考过程 turns the summary off, leaving 「思考中」 while the model thinks.
-
 test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
 });
