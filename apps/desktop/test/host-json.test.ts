@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { HttpError } from '@polyforge/contract';
+import { HttpError } from '@polyforge/ui/kit/requests';
 import { answered, connectionLost, HostError, hostJsonFrom, hostText, loginFetch, sceneRequest } from '@polyforge/ui/kit/browser';
 
 // Every failure is a HostError in the page's words. A write without an answer may have taken effect: its outcome is

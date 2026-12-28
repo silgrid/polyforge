@@ -1,7 +1,7 @@
-// carries: packages/ui/src/kit/session-upload.ts packages/contract/src/wire/client/page-client.ts
+// carries: packages/ui/src/kit/session-upload.ts packages/ui/src/kit/requests/page-client.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PageClient } from '@polyforge/contract';
+import { PageClient } from '@polyforge/ui/kit/requests';
 import { readSessionRoute, uploadSessionFile } from '../src/kit/session-upload.ts';
 
 test('a slow network has five minutes to carry a file, or a message with images', async t => {

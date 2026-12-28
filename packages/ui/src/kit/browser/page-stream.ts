@@ -6,7 +6,7 @@ import { notePageStream, noteStreamEnd, type PageStreamDebug, type StreamEnd } f
 import { validId } from '../http-outcome.ts';
 import { errorText, record, sse } from '@polyforge/contract';
 import type { Event } from '@polyforge/contract';
-import type { PageClient } from '@polyforge/contract';
+import type { PageClient } from '../requests/page-client.ts';
 
 export type StreamApi = Pick<PageClient, 'openStream' | 'streamCommand'>;
 

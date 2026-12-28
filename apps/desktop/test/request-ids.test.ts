@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts packages/ui/src/kit/connection-status.ts
+// carries: packages/ui/src/kit/requests/page-transport.ts, packages/ui/src/kit/requests/page-client.ts packages/ui/src/kit/connection-status.ts
 import assert from 'node:assert/strict';
 import test, { afterEach } from 'node:test';
 import { AnswerLost, CommandOutcomeUnknown } from '@polyforge/contract';

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { PageClient } from '@polyforge/contract';
-import { pageFetch } from '@polyforge/ui/kit/requests';
+import { PageClient, pageFetch } from '@polyforge/ui/kit/requests';
 
 test('page requests carry the declared method, escaped segments, repeated filters and cancellation', async () => {
   const signal = new AbortController().signal;

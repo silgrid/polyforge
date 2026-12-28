@@ -1,7 +1,7 @@
 // carries: packages/ui/src/workflow/model.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HttpError } from '@polyforge/contract';
+import { HttpError } from '@polyforge/ui/kit/requests';
 import { pendingSave, runningConflict } from '../src/workflow/model.ts';
 
 const conflict = (error: string) => new HttpError(error, 409, { error, code: 'lane-conflict' });

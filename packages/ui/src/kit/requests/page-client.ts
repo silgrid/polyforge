@@ -1,19 +1,19 @@
 // Every /api route the page reads or writes, as typed methods. The transport that signs in, renews a lost login and
-// times each attempt is the page's own (packages/ui/src/kit/requests/page-transport.ts).
-import type { Operation } from '../../op.ts';
-import { client } from '../../client.ts';
-import { pageAgent, pageButler, pageHarnesses, pageJobs, pageSessions, pageStream, pageWorkspaces } from '../../ops/http.ts';
-import { laneOps } from '../../ops/management.ts';
-import { contextUsage, harnessChange, parseHarnessOptions, sessionCommands } from '../../index.ts';
-import { isCandidateHarness } from '../../candidate.ts';
-import type { InitResult, SessionCommands, WorkspaceBrowse, WorkspaceFolder, WorkspaceFolderDeleted, WorkspaceIndex } from '../../index.ts';
-import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, TimedOut, TurnRefused, WriteRefused } from '../../index.ts';
-import type { Answer, Config, Harness, HarnessInstallations, History, HistoryNotice, HistoryTool, HistoryTurn, ImageAttachment, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList } from '../../index.ts';
-import { jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefusal } from '../../index.ts';
-import { backgroundOutput, backgroundTranscript, historyNotice, historyTool, message, randomUuid, record, subagentWorktreeState } from '../../index.ts';
-import type { BackgroundOutput, BackgroundTranscript, SubagentWorktreeState } from '../../index.ts';
-import type { BindingResult, ProjectCandidates, WorkspaceBinding } from '../../index.ts';
-import { bindingResult, initResult, projectCandidates, workspaceBrowse, workspaceDeregistered, workspaceFolder, workspaceFolderDeleted, workspaceIndex, workspaceRegistered } from '../../index.ts';
+// times each attempt is page-transport.ts.
+import {
+  client, pageAgent, pageButler, pageHarnesses, pageJobs, pageSessions, pageStream, pageWorkspaces, laneOps,
+  contextUsage, harnessChange, parseHarnessOptions, sessionCommands, isCandidateHarness, AnswerLost,
+  CommandOutcomeUnknown, HostUnavailable, TimedOut, TurnRefused, WriteRefused, jobDetail, jobDispatchResult,
+  jobDispatchView, jobList, jobRefusal, backgroundOutput, backgroundTranscript, historyNotice, historyTool, message,
+  randomUuid, record, subagentWorktreeState, bindingResult, initResult, projectCandidates, workspaceBrowse,
+  workspaceDeregistered, workspaceFolder, workspaceFolderDeleted, workspaceIndex, workspaceRegistered,
+} from '@polyforge/contract';
+import type {
+  Operation, InitResult, SessionCommands, WorkspaceBrowse, WorkspaceFolder, WorkspaceFolderDeleted, WorkspaceIndex,
+  Answer, Config, Harness, HarnessInstallations, History, HistoryNotice, HistoryTool, HistoryTurn, ImageAttachment,
+  JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList,
+  BackgroundOutput, BackgroundTranscript, SubagentWorktreeState, BindingResult, ProjectCandidates, WorkspaceBinding,
+} from '@polyforge/contract';
 
 const string = (value: unknown) => typeof value === 'string' ? value : '';
 const validId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);

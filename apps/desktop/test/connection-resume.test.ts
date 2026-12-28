@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/connection/index.ts packages/ui/src/kit/browser/host-connection.ts packages/ui/src/kit/browser/page-stream.ts packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts apps/station/src/event-stream.ts packages/session/src/host.ts apps/station/src/request-ids.ts
+// carries: packages/ui/src/session/connection/index.ts packages/ui/src/kit/browser/host-connection.ts packages/ui/src/kit/browser/page-stream.ts packages/ui/src/kit/requests/page-transport.ts, packages/ui/src/kit/requests/page-client.ts apps/station/src/event-stream.ts packages/session/src/host.ts apps/station/src/request-ids.ts
 // The page against a real host service through a proxy that can cut it.
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';

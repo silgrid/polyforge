@@ -1,4 +1,5 @@
-import { errorText, HttpError, type LaneEntry, type LaneFiles, type LaneHeader, type LaneStep } from '@polyforge/contract';
+import { errorText, type LaneEntry, type LaneFiles, type LaneHeader, type LaneStep } from '@polyforge/contract';
+import { HttpError } from '../kit/requests/index.ts';
 export function versionText(value: string | undefined) {
   if (!value) return '版本未知'; return /^\d+$/.test(value) ? `v${value}` : value;
 }
