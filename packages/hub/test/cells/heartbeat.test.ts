@@ -191,11 +191,10 @@ test('a missing-machine refusal brings one heartbeat forward without waiting out
 test('stopping while a live summary read is pending ends the loop at once', T, async (t) => {
   const tc = testHubContext({ dataDir: tempDir(t), machineID: 'm-test' });
   setHeartbeatEvery(tc.core, 2_000);
-  tc.core.hb.telemetry = 1;
   let beats = 0;
   tc.hub.heartbeatAnswer = async () => {
     beats++;
-    return { registered: true, machine_id: 'm-test', operator_id: 'usr_1', telemetry_version: 1 };
+    return { registered: true, machine_id: 'm-test', operator_id: 'usr_1' };
   };
   const gate = Promise.withResolvers<void>();
   let reads = 0;

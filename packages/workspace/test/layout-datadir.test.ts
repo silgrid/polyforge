@@ -14,16 +14,14 @@ function tempDir(t: TestContext): string {
   return d;
 }
 
-const hint = (dir: string) => `stop the host, run \`pf migrate cell-layout --apply --data-dir ${dir}\` with the pf of GitHub release v0.2.4 (the last one that has it), then start the host again`;
-
-test('TS: the refusal texts name a way out that this release leaves open', (t) => {
+test('TS: a data dir with old state and no layout-version is refused, and so is another layout version', (t) => {
   const old = tempDir(t);
   fs.writeFileSync(path.join(old, 'daemon-id'), 'm-x\n');
   fs.mkdirSync(path.join(old, 'events'));
   fs.symlinkSync('/nonexistent', path.join(old, 'git'));
   assert.deepEqual(oldLayoutItems(old), ['daemon-id', 'events', 'git']);
   assert.throws(() => checkLayout(old), {
-    message: `data dir ${old} carries the pre-Cell layout (daemon-id, events, git) and no layout-version: ${hint(old)}`,
+    message: `data dir ${old} carries the pre-Cell layout (daemon-id, events, git) and no layout-version: this layout is too old for this version to use`,
   });
   const other = tempDir(t);
   fs.writeFileSync(path.join(other, LayoutVersionFile), 'cells-v9\n');

@@ -832,8 +832,7 @@ M] [--json]` (polyforge#286 dev.31) reads AIHub's live view of the fleet,
 the invocation routes to. `pf watch --host` shows this host; `pf fleet` shows
 every host that reports to that AIHub, read only.
 
-Each host's station sends a live summary with its machine heartbeat once
-the heartbeat's receipt carries `telemetry_version` ≥ 1: per Cell its
+Each host's station sends a live summary with its machine heartbeat: per Cell its
 jobs — state (`claiming`, `running`, `recovering`, `sealing`,
 `paused`), step and round, harness, model and effort, when the
 step's dispatch started, `throttled` (the dispatch waits out a rate-limit
@@ -845,9 +844,7 @@ while an API key rotation drains it, or empty).
 The summary is the station's `GET /status` jobs projected, no separate
 state. It goes every 60 s, and a change of a job's state or step
 sends the next beat early: 5 s after the change and never sooner than 5 s
-after the previous beat, so a Cell beats at most 130 times per 600 s. An
-AIHub whose receipt carries no `telemetry_version` (one that predates it)
-never gets the summary. AIHub keeps the summaries in memory only (no
+after the previous beat, so a Cell beats at most 130 times per 600 s. AIHub keeps the summaries in memory only (no
 `deploy/sql`): a summary older than 120 s is marked `stale`, one older
 than 5 minutes is dropped, and after an AIHub restart the next beats
 refill the view within a minute.

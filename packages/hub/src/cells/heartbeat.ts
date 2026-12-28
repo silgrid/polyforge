@@ -1,8 +1,7 @@
-// The first beat goes at once; failures are only logged, with a bounded backoff. Once a receipt carries
-// telemetry_version ≥ 1 every beat carries the live summary, and a change of its key brings the next beat forward,
-// never sooner than debounceMs after the previous one: at most 600/5 + 10 = 130 beats per 600 s, where AIHub's machine
-// replay lane allows 512. No early beat cuts a failure backoff short, except when AIHub does not know the machine
-// (requestReRegister).
+// The first beat goes at once; failures are only logged, with a bounded backoff. Every beat carries the live summary, and
+// a change of its key brings the next beat forward, never sooner than debounceMs after the previous one: at most
+// 600/5 + 10 = 130 beats per 600 s, where AIHub's machine replay lane allows 512. No early beat cuts a failure backoff
+// short, except when AIHub does not know the machine (requestReRegister).
 
 import { setTimeout as sleep } from 'node:timers/promises';
 declare const __PF_VERSION__: string | undefined;
@@ -76,7 +75,7 @@ async function waitBeat(core: HubCore, delayMs: number, lastBeat: number | null,
   for (;;) {
     if (rebeat()) return;
     let wake = due;
-    if (lastBeat !== null && core.hb.telemetry >= 1) {
+    if (lastBeat !== null) {
       const t = core.liveTiming;
       if (seen === null && (await liveChanged(core))) seen = Date.now();
       if (rebeat()) return;
@@ -134,14 +133,12 @@ export async function liveSummary(core: HubCore): Promise<api.MachineLive> {
 export async function sendHeartbeat(core: HubCore): Promise<void> {
   const req = heartbeatRequest(core, true);
   let sent: string | null = null;
-  if (core.hb.telemetry >= 1) {
-    try {
-      req.live = await liveSummary(core);
-      sent = liveKey(req.live.jobs ?? []);
-    } catch (err) {
-      // the liveness beat never waits on its summary: it goes without one, and the next beat tries again
-      core.ports.log(`daemon: heartbeat live summary unreadable (the beat goes without it): ${errorText(err)}`);
-    }
+  try {
+    req.live = await liveSummary(core);
+    sent = liveKey(req.live.jobs ?? []);
+  } catch (err) {
+    // the liveness beat never waits on its summary: it goes without one, and the next beat tries again
+    core.ports.log(`daemon: heartbeat live summary unreadable (the beat goes without it): ${errorText(err)}`);
   }
   const res = await core.ports.hub.heartbeat(req);
   if (res.registered) core.ports.log(`daemon: heartbeat registered machine ${res.machine_id} (operator ${res.operator_id})`);
@@ -152,19 +149,10 @@ export async function sendHeartbeat(core: HubCore): Promise<void> {
   }
   noteHeartbeat(core, res.operator_id, null);
   applyHeartbeat(core, res);
-  noteTelemetry(core, res, sent);
+  core.hb.liveKey = sent;
 }
 
-/**
- * No telemetry_version: this AIHub cannot read the live summary, so the next beats send none. sent is the key of the
- * summary this beat carried (null = none).
- */
-export function noteTelemetry(core: HubCore, res: api.MachineHeartbeatResult, sent: string | null): void {
-  core.hb.telemetry = res.telemetry_version ?? 0;
-  core.hb.liveKey = core.hb.telemetry >= 1 ? sent : null;
-}
-
-/** withFace consumes the one-shot force; false = verifyKeyUser's request, without role, force or capability. */
+/** withFace false = verifyKeyUser's request, without role or capability. */
 export function heartbeatRequest(core: HubCore, withFace: boolean): api.MachineHeartbeat {
   const req: api.MachineHeartbeat = {
     machine_id: core.machineID,
@@ -175,9 +163,8 @@ export function heartbeatRequest(core: HubCore, withFace: boolean): api.MachineH
     launcher: core.launcher,
   };
   if (withFace) {
-    const { role, capability, force } = faceHeartbeat(core);
+    const { role, capability } = faceHeartbeat(core);
     req.role = role;
-    req.force = force;
     req.capability = capability;
   }
   return req;

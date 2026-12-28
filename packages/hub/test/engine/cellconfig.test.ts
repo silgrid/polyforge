@@ -12,7 +12,7 @@ function baseOf(agentDir: string): HubBase {
   return {
     displayName: 'beta', socketPath: '/tmp/none.sock', flagPinned: new Set(), workflowsDir: '', piBin: '',
     operatorAgentDir: agentDir, operatorAgentDirExplicit: true, python: '', containerEngine: '', maxConcurrent: 2, recallTopK: 0,
-    heartbeatEveryMs: 60_000, launcher: '', envWarnings: [],
+    heartbeatEveryMs: 60_000, launcher: '',
     supervision: { silenceWindowMs: 0, toolWindowMs: 0, stepTimeoutMs: 0, stallWindowMs: 0, modelErrorGraceMs: 0, revalidateEveryMs: 0 },
   };
 }

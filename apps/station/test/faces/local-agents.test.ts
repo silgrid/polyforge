@@ -175,11 +175,11 @@ test('a workspace bound to two AIHubs lists the agents of one after the other', 
   });
 });
 
-test('why the other hosts\' agents cannot be read is said: no project bound, not connected, an AIHub too old, a refusal', { timeout }, async t => {
+test('why the other hosts\' agents cannot be read is said: no project bound, not connected, a refusal', { timeout }, async t => {
   const refusal = (code: string) => async () => new PfRefusal('agents list', { code, detail: 'no answer', declined: true });
   const cases: [string, Partial<LocalPagePorts>, number, RegExp][] = [
     [id(9), {}, 404, /找不到这个会话/], [id(3), {}, 409, /没有绑定 AIHub 项目/], [id(2), {}, 503, /还没连上 AIHub「second」/],
-    [id(1), { searchAgents: refusal('HTTP-404') }, 409, /AIHub 版本太旧/], [id(1), { searchAgents: refusal('CORE-500') }, 502, /读不到 AIHub「default」：.*no answer/],
+    [id(1), { searchAgents: refusal('CORE-500') }, 502, /读不到 AIHub「default」：.*no answer/],
   ];
   for (const [session, change, status, words] of cases) {
     const answer = await (await serve(t, change)).raw(`/api/aihub-agents?session=${session}`);

@@ -119,7 +119,7 @@ func (r *rotdrainRig) waitSwitched(t *testing.T, key string, bound time.Duration
 		raw, _ := os.ReadFile(path)
 		last = string(raw)
 		var rec map[string]any
-		if json.Unmarshal(raw, &rec) == nil && rec["api_key"] == key && rec["pending_api_key"] == nil && rec["reverify_held"] == nil {
+		if json.Unmarshal(raw, &rec) == nil && rec["api_key"] == key {
 			return
 		}
 		time.Sleep(100 * time.Millisecond)

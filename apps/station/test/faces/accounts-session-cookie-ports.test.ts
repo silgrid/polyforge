@@ -64,22 +64,7 @@ test('the port\'s cookie is read first: another host\'s pi_web_session at the sa
   assert.equal((await send('GET', '/api/web-auth', { cookie: `pi_web_session=${token}` })).body.authenticated, true);
 });
 
-test('a browser\'s login under pi_web_session alone is set again under both names as its page opens, for the time it has left', { timeout: 30_000 }, async t => {
-  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 5) });
-  const send = await station(t, 'http://127.0.0.1:30284');
-  const login = await send('POST', '/api/web-auth', {}, { password });
-  const old = pair(login.cookies[0]);
-  t.mock.timers.tick(2 * 3600_000);
-  assert.deepEqual((await send('GET', '/api/web-auth', { cookie: old })).cookies, []);
-  const opened = await send('GET', '/api/web-auth', { ...browser, cookie: old });
-  assert.equal(opened.body.authenticated, true);
-  assert.deepEqual(opened.cookies, [`${old}; HttpOnly; SameSite=Strict; Path=/; Max-Age=36000`,
-    `pi_web_session_30284=${value(old)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=36000`]);
-  assert.deepEqual((await send('GET', '/api/web-auth', { ...browser, cookie: `${old}; pi_web_session_30284=${value(old)}` })).cookies, []);
-  assert.deepEqual((await send('GET', '/api/web-auth', { ...browser, cookie: `pi_web_session=${'B'.repeat(43)}` })).cookies, []);
-});
-
-test('a phone browser\'s 30-day web device session renews under both names; one paired before dev.31 keeps its device and expiry', { timeout: 30_000 }, async t => {
+test('a phone browser\'s 30-day web device session renews under both names; one claimed under pi_web_session alone keeps its device', { timeout: 30_000 }, async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 5) });
   const send = await station(t, 'http://127.0.0.1:30285');
   const host = pair((await send('POST', '/api/web-auth', {}, { password })).cookies[0]);
@@ -92,10 +77,9 @@ test('a phone browser\'s 30-day web device session renews under both names; one 
   t.mock.timers.tick(day / 2);
   const kept = await send('GET', '/api/web-auth', { ...browser, cookie: old });
   assert.deepEqual(kept.body.device, { id: claimed.body.deviceId, name: 'iPhone · Safari' });
-  assert.deepEqual(kept.cookies.map(cookie => cookie.split('; ').at(-1)), ['Max-Age=2548800', 'Max-Age=2548800']);
-  assert.equal(pair(kept.cookies[1]), `pi_web_session_30285=${value(old)}`);
+  assert.deepEqual(kept.cookies, []);
   t.mock.timers.tick(day);
-  const renewed = await send('GET', '/api/web-auth', { ...browser, cookie: `pi_web_session_30285=${value(old)}` });
+  const renewed = await send('GET', '/api/web-auth', { ...browser, cookie: old });
   assert.deepEqual(renewed.cookies, [`${old}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000`,
     `pi_web_session_30285=${value(old)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000`]);
 });

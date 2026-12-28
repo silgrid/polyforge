@@ -4,7 +4,6 @@ import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'n
 import { join } from 'node:path';
 import type { api } from '../../../contract/index.ts';
 import {
-  ChosenRoleFile,
   DaemonIDFile,
   MachineKeyFile,
   MachineRoleInteractive,
@@ -18,7 +17,6 @@ import {
   initialFace,
   loadOrCreateMachineKey,
   noteHeartbeat,
-  readChosenRole,
   resolveDaemonID,
   setMachineKey,
 } from '../../src/cells/index.ts';
@@ -30,7 +28,7 @@ const T = { timeout: 20_000 };
 
 function faceHub(t: Parameters<typeof tempDir>[0]) {
   const tc = testHubContext({ dataDir: tempDir(t), machineID: 'm-face' });
-  tc.core.face = { ...initialFace('', ''), desiredRole: MachineRoleInteractive };
+  tc.core.face = { ...initialFace(''), desiredRole: MachineRoleInteractive };
   return tc;
 }
 
@@ -189,21 +187,10 @@ test('Go TestHostCellsHoldSeparateMachineKeys: each Cell holds its own machine k
   assert.equal(rows.find((p) => p.profile === 'default')!.heartbeat, undefined, 'the default Cell has not beaten (heartbeat,omitempty)');
 });
 
-test('the chosen machine role is read back; anything but interactive or runner is none', T, async (t) => {
-  const dir = tempDir(t);
-  assert.equal(await readChosenRole(dir), '', 'no file');
-  for (const [content, want] of [
-    ['{"role":"interactive"}', 'interactive'], ['{"Role":"runner"}', 'runner'], ['{"role":"boss"}', ''], ['{"role":1}', ''], ['[1]', ''], ['not json', ''],
-  ] as const) {
-    writeFileSync(join(dir, ChosenRoleFile), content);
-    assert.equal(await readChosenRole(dir), want, content);
-  }
-});
-
 const machineBase: HubBase = {
   displayName: 'host', socketPath: '/tmp/none.sock', flagPinned: new Set(), workflowsDir: '', piBin: '',
   operatorAgentDir: '', operatorAgentDirExplicit: false, python: '', containerEngine: '', maxConcurrent: 2, recallTopK: 0,
-  heartbeatEveryMs: 60_000, launcher: '', envWarnings: [],
+  heartbeatEveryMs: 60_000, launcher: '',
   supervision: { silenceWindowMs: 0, toolWindowMs: 0, stepTimeoutMs: 0, stallWindowMs: 0, modelErrorGraceMs: 0, revalidateEveryMs: 0 },
 };
 

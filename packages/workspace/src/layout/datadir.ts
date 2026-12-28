@@ -1,5 +1,4 @@
-// The Host data-dir layout (docs/reference/config.md, "Data layout"); layout-version gates the runtime. No verb of this
-// release migrates a data dir from before Cells: the refusal names the last release whose pf does.
+// The Host data-dir layout (docs/reference/config.md, "Data layout"); layout-version gates the runtime.
 
 import * as fs from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -9,15 +8,8 @@ import { byteText, diagnosticString, write } from '@polyforge/kernel';
 export const LayoutVersionFile = 'layout-version';
 export const CurrentLayout = 'cells-v1';
 export const HubsDirName = 'cells';
-/**
- * Stamped in cells/default when the Host first serves a migrated data dir, before any Cell writes on the new layout: it
- * closes the rollback window.
- */
-export const AcceptedWorkMarker = 'migration-accepted-work';
-/** The migration's manifests and its copies of the files it rewrites in place. */
-export const MigrationDirName = 'migration';
 
-/** What a Cell writes under its directory; the migration moves the old root's copies of them into cells/default. */
+/** What a Cell writes under its directory; before Cells they were in the data dir's root. */
 export const CellMembers: readonly string[] = Object.freeze([
   'daemon-id', 'machine-key', 'runtime-state.json', 'claiming.json',
   'submit-queue.json', 'manual-models.json', 'events', 'git', 'bar-runs',
@@ -41,7 +33,7 @@ export function readLayoutVersion(dataDir: string): string {
   return byteText(raw).replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
 }
 
-/** The state from before Cells in the data dir's root; empty = nothing to migrate. */
+/** The state from before Cells in the data dir's root. */
 export function oldLayoutItems(dataDir: string): string[] {
   const out: string[] = [];
   for (const m of CellMembers) {
@@ -55,8 +47,8 @@ export function oldLayoutItems(dataDir: string): string[] {
 }
 
 /**
- * No version over old state is refused, naming the release that migrates it: it is never migrated by itself. No version
- * over no state is a fresh data dir, which the caller initializes with initLayout.
+ * No version over old state is refused. No version over no state is a fresh data dir, which the caller initializes with
+ * initLayout.
  */
 export function checkLayout(dataDir: string): { fresh: boolean } {
   const v = readLayoutVersion(dataDir);
@@ -66,7 +58,7 @@ export function checkLayout(dataDir: string): { fresh: boolean } {
     case '': {
       const old = oldLayoutItems(dataDir);
       if (old.length > 0) {
-        throw new Error(`data dir ${dataDir} carries the pre-Cell layout (${old.join(', ')}) and no ${LayoutVersionFile}: stop the host, run \`pf migrate cell-layout --apply --data-dir ${dataDir}\` with the pf of GitHub release v0.2.4 (the last one that has it), then start the host again`);
+        throw new Error(`data dir ${dataDir} carries the pre-Cell layout (${old.join(', ')}) and no ${LayoutVersionFile}: this layout is too old for this version to use`);
       }
       return { fresh: true };
     }

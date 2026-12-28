@@ -529,14 +529,14 @@ export async function checkMentionMark(page: Page, request: APIRequestContext) {
 
 export async function checkMentionWithoutAihub(page: Page, request: APIRequestContext, info: TestInfo) {
   await openComposerSession(page, request);
-  const reason = 'AIHub 版本太旧，升级后才能选其他主机的会话。';
-  await routeSessions(page, () => ({ status: 409, json: { error: reason } }));
+  const reason = '读不到 AIHub「default」：连不上。';
+  await routeSessions(page, () => ({ status: 502, json: { error: reason } }));
   const message = box(page);
   await message.pressSequentially('@');
   await expect(fileMenu(page).getByText(reason)).toBeVisible(slow);
   await expect(group(page, '本机会话').locator('.composer-menu-name')).toHaveCount(8, slow);
   await expect(group(page, '文件').locator('.composer-menu-name')).toHaveCount(8, slow);
-  await page.screenshot({ path: info.outputPath(`mention-aihub-old-${page.viewportSize()!.width}.png`), animations: 'disabled' });
+  await page.screenshot({ path: info.outputPath(`mention-without-aihub-${page.viewportSize()!.width}.png`), animations: 'disabled' });
   await group(page, '文件').getByRole('option', { name: /README\.md/ }).click();
   await expect(message).toHaveValue('@README.md ');
   await message.pressSequentially('@640');

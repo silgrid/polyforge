@@ -8,18 +8,14 @@ import { setHeartbeatEvery, waitFor } from './helpers-b.ts';
 const T = { timeout: 30_000 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** tv undefined = an AIHub that takes no live summary. */
 function liveHub(t: Parameters<typeof tempDir>[0], every: number, debounceMs: number, watchEveryMs: number) {
   const tc = testHubContext({ dataDir: tempDir(t), machineID: 'm-live' });
   setHeartbeatEvery(tc.core, every);
   tc.core.liveTiming = { debounceMs, watchEveryMs };
   const at: number[] = [];
-  const box: { tv: number | undefined } = { tv: 1 };
   tc.hub.heartbeatAnswer = async () => {
     at.push(Date.now());
-    const r: api.MachineHeartbeatResult = { registered: false, machine_id: 'm-live', operator_id: 'usr_1' };
-    if (box.tv !== undefined) r.telemetry_version = box.tv;
-    return r;
+    return { registered: false, machine_id: 'm-live', operator_id: 'usr_1' };
   };
   const ac = new AbortController();
   let loop: Promise<void> | null = null;
@@ -30,7 +26,7 @@ function liveHub(t: Parameters<typeof tempDir>[0], every: number, debounceMs: nu
     ac.abort();
     await loop;
   });
-  return { ...tc, at, box, start };
+  return { ...tc, at, start };
 }
 
 const job = (wi: string, state: string, step = ''): api.MachineLiveJob => {
@@ -39,31 +35,31 @@ const job = (wi: string, state: string, step = ''): api.MachineLiveJob => {
   return j;
 };
 
-test('negotiated: the first beat carries no live, the receipt\'s telemetry_version brings the next beat forward with the summary', T, async (t) => {
+test('the first beat carries the summary, and an unchanged one brings no beat forward', T, async (t) => {
   const c = liveHub(t, 60_000, 40, 5);
   c.rt.liveJobs = [job('wi_a', 'running', 'build')];
   c.rt.hostPauseRefusal = null;
   c.start();
-  await waitFor('the early second beat', 3_000, () => c.hub.beats.length >= 2);
-  assert.equal(c.hub.beats[0]!.live, undefined, 'no receipt seen yet: the first beat carries no live');
-  const live = c.hub.beats[1]!.live!;
-  assert.ok(live, 'the beat after a telemetry_version 1 receipt carries live');
+  await waitFor('the first beat', 3_000, () => c.hub.beats.length >= 1);
+  const live = c.hub.beats[0]!.live!;
   assert.deepEqual(live.jobs, [job('wi_a', 'running', 'build')]);
   assert.deepEqual(live.slots, { max: 4, busy: 0, pending: 0, tasks_max: 2, tasks_busy: 0 });
   assert.equal(live.drain, '');
   assert.ok(!Number.isNaN(Date.parse(live.as_of)) && live.as_of.endsWith('Z'), `as_of is RFC 3339: ${live.as_of}`);
+  await sleep(300);
+  assert.equal(c.hub.beats.length, 1, 'an unchanged summary sends no early beat');
+  c.rt.liveJobs = [job('wi_a', 'running', 'review')];
+  await waitFor('the early beat', 3_000, () => c.hub.beats.length >= 2);
   const gap = c.at[1]! - c.at[0]!;
   assert.ok(gap >= 35, `the early beat waited the debounce after the previous beat (${gap} ms)`);
-  assert.ok(gap < 2_000, `the early beat did not wait the 60 s cadence (${gap} ms)`);
-  await sleep(300);
-  assert.equal(c.hub.beats.length, 2, 'an unchanged summary sends no early beat');
+  assert.ok(gap < 5_000, `the early beat did not wait the 60 s cadence (${gap} ms)`);
 });
 
 test('a job\'s state or step change sends one early beat carrying it; a field outside the key does not', T, async (t) => {
   const c = liveHub(t, 60_000, 30, 5);
   c.rt.liveJobs = [job('wi_a', 'claiming')];
   c.start();
-  await waitFor('negotiated summary sent', 3_000, () => c.hub.beats.length >= 2);
+  await waitFor('the first beat', 3_000, () => c.hub.beats.length >= 1);
   const steps: [string, () => void, (l: api.MachineLive) => boolean][] = [
     ['running', () => (c.rt.liveJobs = [job('wi_a', 'running')]), (l) => l.jobs![0]!.state === 'running'],
     ['step', () => (c.rt.liveJobs = [job('wi_a', 'running', 'build')]), (l) => l.jobs![0]!.step === 'build'],
@@ -95,12 +91,12 @@ test('a harness reported after the running step brings the next heartbeat forwar
   const running = job('wi_a', 'running', 'fix');
   c.rt.liveJobs = [running];
   c.start();
-  await waitFor('running step sent before dispatch', 3_000, () => c.hub.beats.length >= 2);
+  await waitFor('running step sent before dispatch', 3_000, () => c.hub.beats.length >= 1);
   assert.deepEqual(c.hub.beats.at(-1)!.live!.jobs, [running]);
 
   const dispatched = { ...running, harness: 'pi' };
   c.rt.liveJobs = [dispatched];
-  await waitFor('early beat with the harness', 3_000, () => c.hub.beats.length >= 3);
+  await waitFor('early beat with the harness', 3_000, () => c.hub.beats.length >= 2);
   assert.deepEqual(c.hub.beats.at(-1)!.live!.jobs, [dispatched]);
 });
 
@@ -116,7 +112,7 @@ test('10 jobs switching all the time: beats stay at least the debounce apart —
   }, 1);
   t.after(() => clearInterval(churn));
   c.start();
-  await waitFor('negotiated', 3_000, () => c.hub.beats.length >= 2);
+  await waitFor('the first beat', 3_000, () => c.hub.beats.length >= 1);
   const from = c.at.length;
   const t0 = Date.now();
   await sleep(1_500);
@@ -131,21 +127,10 @@ test('10 jobs switching all the time: beats stay at least the debounce apart —
   }
 });
 
-test('a receipt without telemetry_version (the AIHub rolled back) stops live at the next beat', T, async (t) => {
-  const c = liveHub(t, 25, 5, 2);
-  c.rt.liveJobs = [job('wi_a', 'running')];
-  c.start();
-  await waitFor('a beat with live', 3_000, () => c.hub.beats.some((b) => b.live !== undefined));
-  c.box.tv = undefined;
-  const n = c.at.length; // receipts after this one carry none
-  await waitFor('beats after the rollback', 3_000, () => c.hub.beats.length >= n + 3);
-  for (const b of c.hub.beats.slice(n + 1)) assert.equal(b.live, undefined, 'no live after a receipt without telemetry_version');
-});
-
 test('an unreadable summary never holds the liveness beat back: the beat goes without live and the log says why', T, async (t) => {
   const c = liveHub(t, 25, 5, 2);
   c.start();
-  await waitFor('negotiated', 3_000, () => c.hub.beats.some((b) => b.live !== undefined));
+  await waitFor('the first beat', 3_000, () => c.hub.beats.length >= 1);
   c.rt.liveFail = new Error('execution.json torn');
   const n = c.hub.beats.length;
   await waitFor('beats go on', 3_000, () => c.hub.beats.length >= n + 2);
@@ -156,7 +141,7 @@ test('an unreadable summary never holds the liveness beat back: the beat goes wi
 test('no early beat cuts a failure backoff short', T, async (t) => {
   const c = liveHub(t, 40, 5, 2);
   c.start();
-  await waitFor('negotiated', 3_000, () => c.hub.beats.some((b) => b.live !== undefined));
+  await waitFor('the first beat', 3_000, () => c.hub.beats.length >= 1);
   c.hub.heartbeatAnswer = async () => {
     c.at.push(Date.now());
     throw new Error('aihub down');

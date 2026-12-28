@@ -758,10 +758,8 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     if (method === 'GET') {
       const token = auth.authenticated(req);
       const device = devices.sessionDevice(token);
-      // A phone browser's 30-day session slides each time its page opens; a browser's login still under pi_web_session
-      // alone gets its port's name too.
+      // A phone browser's 30-day session slides each time its page opens.
       devices.refresh(req, token, res, origin);
-      auth.adopt(req, res, origin);
       return json(res, 200, { enabled: true, authenticated: !!token, ...(device && { device }) });
     }
     if (method === 'DELETE') {

@@ -5,7 +5,6 @@
 // apps/station/test/faces/accounts-session-cookie-ports.test.ts pins the cookies themselves.
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -16,7 +15,6 @@ import { createStation } from '../../station/src/station.ts';
 
 const fixturePort = Number(process.env.CLIENT_FIXTURE_PORT || 31866);
 const adapter: Adapter = { available: async () => true, async start() { throw new Error('No agent in these tests.'); } };
-const day = 24 * 3600_000;
 type Host = Awaited<ReturnType<typeof host>>;
 const hosts: Host[] = [];
 
@@ -30,25 +28,9 @@ async function host(port: number, password: string) {
   const served = createStation(config, { pi: adapter, claude: adapter });
   served.server.listen(port, '127.0.0.1');
   await once(served.server, 'listening');
-  /** Without Fetch Metadata, as a phone app's own login sends it. */
-  const native = (method: string, path: string, body?: unknown, cookie?: string) =>
-    new Promise<{ status: number; setCookie: string[]; body: Record<string, unknown> }>((resolve, reject) => {
-      const data = body === undefined ? undefined : JSON.stringify(body);
-      const req = request({ host: '127.0.0.1', port, method, path, headers: { host: `localhost:${port}`,
-        ...(data !== undefined && { 'content-type': 'application/json' }), ...(cookie && { cookie }) } }, res => {
-        const chunks: Buffer[] = [];
-        res.on('data', chunk => chunks.push(chunk));
-        res.on('end', () => resolve({ status: res.statusCode!, setCookie: res.headers['set-cookie'] ?? [],
-          body: JSON.parse(Buffer.concat(chunks).toString() || '{}') }));
-      });
-      req.on('error', reject);
-      req.end(data);
-    });
   const close = async () => { await served.close(); await rm(root, { recursive: true, force: true }); };
-  return { origin, port, password, native, close };
+  return { origin, port, password, close };
 }
-
-test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(async () => {
   hosts.push(await host(fixturePort + 17, 'office-key-0123456789'), await host(fixturePort + 18, 'lab-key-0123456789'));
@@ -81,30 +63,5 @@ test('two hosts at one address on two ports: signing in to one keeps the other s
   expect((await status(page, lab)).authenticated).toBe(true);
   await signIn(page, office);
   expect((await status(page, lab)).authenticated, 'and the other way round').toBe(true);
-  await context.close();
-});
-
-test('a phone browser paired before dev.31 (the old cookie only) stays paired, and the other host at the address no longer ends it', async ({ browser }) => {
-  const [office, lab] = hosts;
-  // A 30-day web device cookie under the plain name only.
-  const login = await office.native('POST', '/api/web-auth', { password: office.password });
-  const pairing = await office.native('POST', '/api/devices/pairing', {}, login.setCookie[0].split(';', 1)[0]);
-  const ticket = /#v1\.([A-Za-z0-9_-]{43})$/.exec(String(pairing.body.url))![1];
-  const claimed = await office.native('POST', '/api/devices/claim', { ticket, name: 'iPhone · Safari', platform: 'web' });
-  expect(claimed.status).toBe(200);
-  expect(claimed.setCookie).toHaveLength(1);
-  const [name, value] = claimed.setCookie[0].split(';', 1)[0].split('=');
-  expect(name).toBe('pi_web_session');
-  const context = await browser.newContext();
-  await context.addCookies([{ name, value, domain: 'localhost', path: '/', httpOnly: true, sameSite: 'Strict',
-    expires: Math.floor((Date.now() + 30 * day) / 1000) }]);
-  const page = await context.newPage();
-  const before = await status(page, office);
-  expect(before.authenticated, 'the old cookie is still accepted').toBe(true);
-  expect(before.device).toEqual({ id: claimed.body.deviceId, name: 'iPhone · Safari' });
-  await signIn(page, lab);
-  const after = await status(page, office);
-  expect(after.authenticated, 'the pairing survives a login to the other host at the same address').toBe(true);
-  expect(after.device).toEqual(before.device);
   await context.close();
 });

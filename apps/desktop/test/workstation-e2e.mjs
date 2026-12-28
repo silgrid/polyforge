@@ -135,12 +135,11 @@ function hubAnswer(hubs, cell, method, path, query, body) {
   const project = name => projects.find(row => row.name === decodeURIComponent(name));
   const missing = what => [404, { code: 'CORE-404', detail: `${what} not found` }];
   let match;
-  // No machine_face_version: no cross-machine face. telemetry_version 1: this AIHub keeps live summaries, so the station's
-  // next beats carry its jobs.
+  // No machine_face_version: no cross-machine face.
   if (method === 'POST' && path === '/api/v1/machines/heartbeat') {
     const beat = hubs.beats[cell] = JSON.parse(body);
     if (beat.live) hubs.live[cell] = { machine: beat.machine_id, receivedAt: Date.now(), summary: beat.live };
-    return [200, { registered: true, machine_id: beat.machine_id, operator_id: owner, telemetry_version: 1 }];
+    return [200, { registered: true, machine_id: beat.machine_id, operator_id: owner }];
   }
   // The fleet's live view: only the beats of this Cell's station, as the other machines never beat here (hosts of a version
   // that sends no summary). The default Cell's key is an admin's unscoped one: every kept machine, with its operator, slots

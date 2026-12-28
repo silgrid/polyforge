@@ -315,7 +315,6 @@ export interface StatusResponse {
   custom_workflows_dir?: string;
   harnesses?: Record<string, HarnessStatus> | null;
   shutting_down: boolean;
-  env_warnings?: string[] | null;
   env_names?: string[] | null;
   pi_models_env_refs?: string[] | null;
   command_path?: string;
@@ -343,7 +342,6 @@ export const StatusResponse: GoType<StatusResponse> = go.struct("cli.StatusRespo
   go.field("custom_workflows_dir", go.string, 'omitempty'),
   go.field("harnesses", go.map(HarnessStatus), 'omitempty'),
   go.field("shutting_down", go.bool),
-  go.field("env_warnings", go.slice(go.string), 'omitempty'),
   go.field("env_names", go.slice(go.string), 'omitempty'),
   go.field("pi_models_env_refs", go.slice(go.string), 'omitempty'),
   go.field("command_path", go.string, 'omitempty'),
@@ -567,7 +565,6 @@ export interface TaskSpec {
   reporter?: string;
   read_only_tools?: boolean;
   synchronous?: boolean;
-  analysis_of?: string;
   title?: string;
 }
 export const TaskSpec: GoType<TaskSpec> = go.struct("task.Spec", () => [
@@ -580,7 +577,6 @@ export const TaskSpec: GoType<TaskSpec> = go.struct("task.Spec", () => [
   go.field("reporter", go.string, 'omitempty'),
   go.field("read_only_tools", go.bool, 'omitempty'),
   go.field("synchronous", go.bool, 'omitempty'),
-  go.field("analysis_of", go.string, 'omitempty'),
   go.field("title", go.string, 'omitempty'),
 ]);
 

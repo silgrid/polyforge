@@ -80,11 +80,7 @@ export function localPages(svc: LocalServices & LocalPagePorts): PageBindings {
     const at = { profile, cwd, signal };
     const [{ owner }, found] = await Promise.all([svc.who(at),
       svc.searchAgents(at, { ...search, limit: agentsLimit, notMachine: machine })]);
-    if (found instanceof PfRefusal) {
-      // An AIHub without the directory has no such route.
-      throw found.code === 'HTTP-404' ? new HttpError(409, 'AIHub 版本太旧，升级后才能选其他主机的会话。')
-        : new HttpError(502, `读不到 AIHub「${profile}」：${found.reason()}`);
-    }
+    if (found instanceof PfRefusal) throw new HttpError(502, `读不到 AIHub「${profile}」：${found.reason()}`);
     return { agents: found.agents ?? [], ...(found.next_cursor && { next_cursor: found.next_cursor }),
       ...(owner && { me: owner }), ...(hubs.size > 1 && { profile }) };
   }

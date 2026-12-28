@@ -177,7 +177,7 @@ test("another host's letter to a ticket that is still being set up here waits fo
   await t.waitFor(() => assert.ok(host.inputs().some(text => text.includes('id=msg_early') && text.includes('停着的时候写的')), host.inputs().join('\n---\n')), { timeout: 20_000 });
 });
 
-test("the page's search for other hosts' agents reaches this host's AIHub, page by page; one without the directory is too old", { timeout: 60_000 }, async t => {
+test("the page's search for other hosts' agents reaches this host's AIHub, page by page", { timeout: 60_000 }, async t => {
   const host = await rig(t);
   const station = await host.start();
   const get = await host.pages(station);
@@ -191,6 +191,4 @@ test("the page's search for other hosts' agents reaches this host's AIHub, page 
   assert.deepEqual(host.asked().filter(uri => uri.startsWith('/api/v1/agents')).map(uri => Object.fromEntries(new URL(uri, 'http://hub').searchParams)), [
     { limit: '8', not_machine: 'fixture' }, { q: '#640 部署', after: 'c2', limit: '8', not_machine: 'fixture' },
   ]);
-  host.aihub.agents = { status: 404, body: '404 page not found\n' };
-  assert.deepEqual(await search().then(({ status, body }) => [status, body.error]), [409, 'AIHub 版本太旧，升级后才能选其他主机的会话。']);
 });
