@@ -26,7 +26,7 @@ if dry; then
   run pub_ssh promote "$run_name" --confirm "$VERSION"
   note "公网 HTTPS 后检查：$DL_ORIGIN 上每个新指针与 stage 逐字节相同并验签、mac/android/linux-client 的 …/latest 302 到该指针的文件、每个新文件 sha256 相符；失败即 revert --snapshot，exit 10"
   run pfc_at "$MIRROR_ROOT" promote "$run_name" --confirm "$VERSION"
-  [[ ${MODE:-} != dev-publish ]] || note "dev-publish 含 AIHub 系列时，promote 成功后在 $REPO 本地创建 annotated tag v$VERSION（不推送）"
+  [[ ${MODE:-} != dev-publish ]] || note "dev-publish 含 AIHub 系列时，promote 成功后在 $REPO 本地创建 annotated tag v$VERSION（推送见 .polyforge/release-dev.md）"
   exit 0
 fi
 
@@ -177,7 +177,7 @@ pub_ssh drop-incoming "$run_name" > /dev/null
 pfc_at "$MIRROR_ROOT" drop-incoming "$run_name" > /dev/null
 if [[ -n $tag_commit ]]; then
   dev_release_tag "$REPO" "$tag_commit" "v$VERSION" || die "打 tag v$VERSION 失败"
-  say "已打 annotated tag v$VERSION（$tag_commit；本地创建，未推送）"
+  say "已打 annotated tag v$VERSION（$tag_commit；本地创建，推送见 .polyforge/release-dev.md）"
 fi
 say "已发布 $ch $VERSION（run $run_name）；VM 与镜像目录一致；快照 $MIRROR/snapshots/$run_name.json"
 printf '%s\n' "$published" > "$CW/published"

@@ -1,0 +1,15 @@
+#!/usr/bin/perl
+# macOS lsof for listening TCP ports: -nP [-t] -iTCP[:port] -sTCP:LISTEN [-F pcun]; exit 1 and no output when none listens.
+use strict;
+my ($t, $port, $F);
+for (@ARGV) { $t = 1 if $_ eq "-t"; $port = $1 if /^-iTCP:(\d+)$/; $F = 1 if $_ eq "-F" }
+my %inode; for my $file ("tcp", "tcp6") { open(my $f, "<", "/proc/net/$file") or next;
+  while (<$f>) { my @c = split; next unless ($c[3] // "") eq "0A"; my ($a, $p) = split /:/, $c[1]; $inode{$c[9]} = [hex $p, $a, $c[7]] } }
+my %seen; my $out = "";
+for my $d (glob "/proc/[0-9]*") { my ($pid) = $d =~ /(\d+)/; opendir(my $h, "$d/fd") or next; my $head = 0;
+  for my $fd (readdir $h) { my $l = readlink("$d/fd/$fd") // next; my ($i) = $l =~ /^socket:\[(\d+)\]$/ or next; my $s = $inode{$i} or next;
+    next if defined $port && $s->[0] != $port;
+    if ($F) { if (!$head++) { open(my $c, "<", "$d/comm"); my $n = <$c>; $out .= "p$pid\nc${n}u$s->[2]\n" }
+      my $a = $s->[1] eq "0100007F" ? "127.0.0.1" : $s->[1] =~ /^0+$/ ? "*" : "[::1]"; $out .= "f$fd\nn$a:$s->[0]\n" }
+    elsif (!$seen{$pid}++) { $out .= "$pid\n" } } }
+print $out; exit(length $out ? 0 : 1);

@@ -7,6 +7,8 @@ set -uo pipefail
 export RELEASE_HEAVY_LOCK=${RELEASE_HEAVY_LOCK:-$GATE_OUT/heavy.lock}
 # verify runs beside the other gate lanes: 1.5x the CPUs of load before it falls back to serial
 export VERIFY_PARALLEL_MAX_LOAD=${VERIFY_PARALLEL_MAX_LOAD:-$(( $(nproc) * 3 / 2 ))}
+# in that fallback Playwright would count the CPUs the other lanes leave idle, and take one worker
+export VERIFY_BROWSER_WORKERS=${VERIFY_BROWSER_WORKERS:-8}
 # shellcheck source=../../release/lib/env-settings.sh
 . tools/release/lib/env-settings.sh
 # shellcheck source=../../release/lib/common.sh

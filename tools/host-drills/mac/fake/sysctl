@@ -1,0 +1,4 @@
+#!/bin/sh
+# kern.bootsessionuuid only: macOS answers it in capitals. A new /run/rig/boot is a reboot.
+[ "$*" = "-n kern.bootsessionuuid" ] || { echo "sysctl: unknown oid $*" >&2; exit 1; }
+cat /run/rig/boot

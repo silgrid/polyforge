@@ -227,6 +227,8 @@ verify 有子项失败时，步骤最后一行给出命令：`dev-release.sh <�
 $R/dev-release.sh dev-publish --from <RUN>/out [--dry-run] [--until STEP]
 ```
 
+发一次开发版从头到尾怎么做（打包、试发、演练、问人、发布、核对）见 [`.polyforge/release-dev.md`](../../.polyforge/release-dev.md)；下面讲 `dev-publish` 自己做什么。
+
 - 计划只有 `stage rehearse publish-vm prune-vm`：不构建、不签包、不跑 preflight/gates/handoff；频道固定 `dev`，不接受 `--channel`、`--version`、`--min-client`；版本从 `--from` 目录的六件（及出现的 AIHub）产物读出（`X.Y.Z-dev.YYYYMMDD.N`），只校验它是开发版本、所有出现的产物一致且新于镜像目录 `dl/channels/dev` 已有的开发版本，不在发布时分配新号。
 - 输入六件仍必需（各带 `<sha>  <文件名>` 的 `.sha256` 与 `<64 位小写 hex>  <文件名>` 的 `.content-digest`）：三个平台的 `polyforge-host-<版本>-<平台>.tar`、`Polyforge-<版本>-arm64.dmg`、`Polyforge-<版本>-linux-amd64.tar.gz`、`polyforge-android-<版本>-arm64.apk`，另带安卓源码快照 `polyforge-android-<版本>-src.tar.gz`（不发布，用来校验 APK 摘要与重建同源）。可选的共享 AIHub 输入是 `dev-build.sh aihub` 的 5 个文件及其 `.sha256`、`.content-digest`：`polyforge-aihub-deploy-<版本>.tar.gz`、`polyforge-aihub-<版本>-arm64.tar.zst`、`polyforge-aihub-<版本>-amd64.tar.zst`、`polyforge-aihub-<版本>-arm64.json`、`polyforge-aihub-<版本>-amd64.json`；出现任一文件时 `dev_input_check` 要求 5 个齐全，逐个核对 `.sha256`，并只从一个产物用 `lib/content-digest.mjs aihub` 重算内容摘要与 5 个 `.content-digest` 侧车比对（缺失、格式不对或过期都拒绝）；没有任何 AIHub 文件时当作 `aihub` 未变化。六件与安卓快照的校验不变：`dev_input_check` 在签名前用 `lib/content-digest.mjs` 从文件重算摘要并与侧车比对（APK 取源码快照逐文件清单与签名证书），侧车缺失、格式不对或过期都拒绝。版本在出产物时定下：`tools/dev-build.sh` 缺省读公网开发频道 `https://dl.polyforge.silgrid.ai/channels/dev/` 的 `index.json` 与各系列 manifest（含 `aihub/<arch>/manifest.json`）当天已有最大 N 再加 1（读不到从 1 起）；同一批产物先算一次版本，再用 `--version`（主机与 AIHub）、`--app-release`（客户端）与 `--version`（安卓）固定为同一个号。主机信封由 `sign_native` 签（`minClient` 取自 tar 的 `.release.json`，并带 `--content-digest`），Mac/Linux/APK/AIHub 信封由 `stage.mjs` 签；Mac 只发 DMG（payload 的 `file` 就是 DMG），Linux 条目的 payload 是 `linux/amd64`；AIHub 由 `aihub_items` 生成两个架构的条目（存档、部署包、imageId、manifestDigest、aihub.sha256 与 `contentDigest`），只对选中的系列进 stage。非 dry-run 在签名和上传前用 `lib/client-package-check.mjs` 检查选中系列的 Mac/Linux 包（外层含 `app.asar.unpacked` 及 `app.asar` 内实际条目不得有 `.node`，`app.asar` 须存在可读），失败即停、频道不动。
 - 选中的安卓系列：`stage.sh` 调 `lib/android-pin.sh` 存档 APK 与源码快照（同一 APK 与源码快照可重入，`--resume stage` 不覆盖），校验包名必须是 `dev.polyforge.android.dev`、`versionName` 等于发布版本，再从快照离线重建 arm64 APK 用 `same-source-arm64` 核对，并跑 `check_apk_hooks.py --owner` APK 安全门；本机无 binder/KVM，`dev-publish` 固定不跑 Redroid 冒烟并在步骤日志写一行原因。
@@ -234,7 +236,7 @@ $R/dev-release.sh dev-publish --from <RUN>/out [--dry-run] [--until STEP]
 - 各系列的 dev 版本各自前进，不要求连续；同一批产物仍共用一个版本号（`dev_input_version`）。各系列签名信封 payload 带可选 `contentDigest`（64 位小写 hex）：`dev-publish` 给 host 信封传 `--content-digest`、给 Mac/Linux/Android/AIHub item 带 `contentDigest`（AIHub 的值加到 `aihub_items` 的两个条目上），`stage.mjs build` 校验其格式并写入信封（`native-host` item 的值必须与预签信封一致，`aihub/<arch>` 两架构同值）；`host|client|full --channel dev` 仍可不带该字段。`index.json` 不加该字段，`packages/contract/src/envelope.ts` 与 `pf-channel` 允许额外 payload 字段，无需改 VM。
 - 额外生成并上传唯一的 site 文件 `site/install-mac-dev.sh`（模板 `apps/site/install-mac-dev.sh`，钉住本次 dev mac 信封字段与 dev 公钥），**只在 `mac` 系列选中时**渲染与上传；否则不动线上脚本。不重建也不上传主页；开发频道的 `latest` 路由由 `dl-block.caddy` 提供。
 - 公网后检查（`publish-vm.sh` 的 `post_check`）覆盖 stage 的每个新指针（含 `aihub/arm64/manifest.json` 与 `aihub/amd64/manifest.json`）：取回比对 stage 字节并用 `DIST_PUBKEY` 验签；每个新文件（含两架构的镜像存档与部署包）取回核对 sha256；失败即 `revert --snapshot`，exit 10。
-- 发布包含 `aihub` 系列时，`publish-vm` 在 VM 与镜像目录 promote 成功、一致且 incoming 清理之后，在 kit 所在 clone（`REPO`，同一 clone 的 worktree 共享 tags）本地创建 annotated tag `v<版本>`（如 `v0.3.0-dev.20261221.2`）；发布前先核对同名 tag：已存在且指向本次提交算成功（重试可重入），指向别的提交则拒绝，不含 `aihub` 的 dev 发布不打 tag，发布失败/回退不打 tag。tag 只在本地创建、不推送：推送到 GitHub 由主会话在 owner 授权后执行。`released_versions`、`sql_frozen`/`shipped_revs` 与 `deploy.sh` 的命令行升级都复用现有 tag 机制（`deploy.sh` 识别日期式开发版），不另建记录。
+- 发布包含 `aihub` 系列时，`publish-vm` 在 VM 与镜像目录 promote 成功、一致且 incoming 清理之后，在 kit 所在 clone（`REPO`，同一 clone 的 worktree 共享 tags）本地创建 annotated tag `v<版本>`（如 `v0.3.0-dev.20261221.2`）；发布前先核对同名 tag：已存在且指向本次提交算成功（重试可重入），指向别的提交则拒绝，不含 `aihub` 的 dev 发布不打 tag，发布失败/回退不打 tag。tag 只在本地创建、不推送：照 `.polyforge/release-dev.md` 推。`released_versions`、`sql_frozen`/`shipped_revs` 与 `deploy.sh` 的命令行升级都复用现有 tag 机制（`deploy.sh` 识别日期式开发版），不另建记录。
 - 运行目录与日志命名 `<UTC>-286-dev-<日期>-<N>-<hex>`；不写 `last-release.env`、`releases.tsv`，失败也不生成 handoff。
 
 ## 只发主页（site）
@@ -295,6 +297,7 @@ $R/dev-release.sh site --channel rc --until rehearse   # 演练完停下；之�
 ## 目录
 
 - `dev-release.sh`：入口，负责参数、运行目录、步骤循环、steps.tsv、续跑和锁。
+- `dev-packages.sh <提交>`：在本 checkout（HEAD 就是这个提交、干净）打出 `dev-publish --from` 要的全部产物：三个主机包、两个桌面客户端、安卓应用和共享 AIHub，同一个版本号；写到 `raw/` 下的新目录，末行 `OUT-READY <版本> <目录>`。
 - `lib/config.sh`：读仓库外的发布配置（见「发布配置」）；`config/release.env.example`：只有占位符的模板。
 - `lib/common.sh`：把配置映射成 kit 的变量、常量（名字、频道）、纯函数、dry-run 感知的执行器、签名与扫描函数、看门狗（`run_watched`、`step_limits`）、`keep_going_step`。
 - `lib/aihub-build.sh`：不读发布配置的共享 AIHub 库（`ARCHES`、`aihub_kit`、`sql_frozen`、`released_versions`、`shipped_revs`、`aihub_image_ok`、`aihub_items`、`aihub_deploy_package`、`aihub_build_images`）与 dry-run 执行器；`common.sh`、`lib/steps/aihub.sh` 与 `tools/dev-build.sh aihub` 共用。

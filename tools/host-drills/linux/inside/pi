@@ -1,0 +1,75 @@
+#!/usr/local/bin/node
+// A stand-in for Pi without a model, speaking the RPC the host expects; the environment says whether it is a chat, a ticket's butler
+// or a step. A chat turn whose text has HOLD stays open until /tmp/drill/chat-go exists; a step hands off once /tmp/drill/step-go does.
+const { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } = require('node:fs');
+const { spawnSync } = require('node:child_process');
+const { join } = require('node:path');
+const { randomUUID } = require('node:crypto');
+const args = process.argv.slice(2), env = process.env;
+if (args.includes('--version')) { console.log('1.4.0'); process.exit(0); }
+if (args.includes('--no-session') === false && !args.includes('--session-id')) process.exit(1);
+const flag = n => args[args.indexOf(n) + 1], catalog = args.includes('--no-session');
+const role = env.PF_ACTOR === 'butler' ? 'butler' : env.PF_STEP ? 'step' : 'chat';
+mkdirSync('/tmp/drill', { recursive: true });
+const note = row => { try { appendFileSync('/tmp/drill/pi.jsonl', JSON.stringify({ t: new Date().toISOString(), pid: process.pid, role, ...row }) + '\n'); } catch {} };
+process.on('uncaughtException', e => { note({ crash: String(e.stack) }); process.exit(70); });
+const model = { provider: 'fixture', id: 'drill', name: 'drill', reasoning: true, contextWindow: 1e6 };
+const sessionId = catalog ? undefined : flag('--session-id'), sessionFile = catalog ? '' : join(flag('--session-dir'), sessionId + '.jsonl');
+let parent = null;
+const save = message => { const id = randomUUID().slice(0, 8); appendFileSync(sessionFile, JSON.stringify({ type: 'message', id, parentId: parent, timestamp: new Date().toISOString(), message }) + '\n'); parent = id; };
+if (!catalog) {
+  if (!existsSync(sessionFile)) writeFileSync(sessionFile, JSON.stringify({ type: 'session', version: 3, id: sessionId, timestamp: new Date().toISOString(), cwd: process.cwd() }) + '\n');
+  else for (const l of readFileSync(sessionFile, 'utf8').split('\n')) { try { const r = JSON.parse(l); if (r.type === 'message') parent = r.id; } catch {} }
+  note({ start: sessionId });
+}
+const send = e => process.stdout.write(JSON.stringify(e) + '\n');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const pf = (...a) => { const r = spawnSync('pf', a, { encoding: 'utf8' }); note({ pf: a.slice(0, 6), code: r.status, out: (r.stdout + r.stderr).slice(0, 600) }); return r; };
+async function think(text) {
+  if (role === 'chat') { if (!text.includes('HOLD')) return '收到。'; while (!existsSync('/tmp/drill/chat-go')) await sleep(200); return '这一轮做完了。'; }
+  if (role === 'step') {
+    while (!existsSync('/tmp/drill/step-go')) await sleep(200);
+    writeFileSync('report.md', '演练步骤做完了。\n'); pf('step', 'handoff', '--status', 'done', '--body', '@report.md'); return '已交接。';
+  }
+  const wi = env.PF_WI_ID || /wi_[A-Za-z0-9]+/.exec(text)?.[0], run = JSON.parse(pf('--json', 'run', 'show', wi).stdout || '{}');
+  note({ butler: text.slice(-200), wi, cwd: process.cwd() });
+  if (run.status !== 'active' || run.awaiting !== 'butler') return '看过了。';
+  if (run.handoff?.status === 'done') {
+    const cap = readdirSync('/workspace/w1/capsules').map(d => '/workspace/w1/capsules/' + d).find(d => existsSync(d + '/LANE.md') || existsSync(d + '/work-item.md'));
+    pf('run', 'check', wi, 'work'); mkdirSync(cap + '/artifacts/wrap', { recursive: true });
+    writeFileSync(cap + '/artifacts/wrap.md', '演练完成。\n'); writeFileSync(cap + '/artifacts/wrap/wrap.json', '{"followups":[]}\n');
+    pf('run', 'wrap', wi); pf('run', 'decide', wi, '--done', '--why', '演练步骤已交接', '--expect', 'work@' + run.round); return '收尾了。';
+  }
+  pf('agent', 'start', '--role', 'step', wi, 'work', ...(run.step ? ['--resume'] : [])); return '派了步骤。';
+}
+let turn = Promise.resolve();
+const queue = job => turn = turn.then(job, job);
+async function prompt(text) {
+  send({ type: 'agent_start' });
+  const user = { role: 'user', content: [{ type: 'text', text }], timestamp: Date.now() }; send({ type: 'message_start', message: user }); send({ type: 'message_end', message: user }); save(user);
+  const said = await think(text);
+  const m = { role: 'assistant', content: [{ type: 'text', text: said }], api: 'openai-completions', provider: 'fixture', model: 'drill', usage: { input: 10, output: 10, cacheRead: 0, cacheWrite: 0, totalTokens: 20 }, stopReason: 'stop', timestamp: Date.now() };
+  send({ type: 'message_start', message: m }); send({ type: 'message_end', message: m }); save(m); send({ type: 'agent_end' }); send({ type: 'agent_settled', aborted: false });
+}
+let level = 'medium', buffer = '';
+process.stdin.setEncoding('utf8'); process.stdin.on('end', () => process.exit(0));
+process.stdin.on('data', chunk => {
+  const lines = (buffer + chunk).split('\n'); buffer = lines.pop();
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    const c = JSON.parse(line), ok = data => send({ id: c.id, type: 'response', command: c.type, success: true, data });
+    switch (c.type) {
+      case 'get_state': ok({ sessionId, sessionFile, model, thinkingLevel: level, isStreaming: false, isCompacting: false }); break;
+      case 'get_available_models': ok({ models: [model] }); break;
+      case 'set_model': ok(model); break;
+      case 'get_available_thinking_levels': ok({ levels: ['off', 'low', 'medium', 'high'] }); break;
+      case 'set_thinking_level': level = c.level; ok(); break;
+      case 'get_commands': ok({ commands: [] }); break;
+      case 'get_session_stats': ok({ sessionId, sessionFile, totalMessages: 0, contextUsage: { tokens: 10, contextWindow: 1e6, percent: 1 } }); break;
+      case 'prompt': ok({ disposition: 'started' }); void queue(() => prompt(c.message)); break;
+      case 'follow_up': case 'steer': ok({ disposition: 'queued' }); void queue(() => prompt(c.message)); break;
+      case 'clear_queue': ok({ steering: [], followUp: [] }); break;
+      default: ok();
+    }
+  }
+});

@@ -1,0 +1,4 @@
+#!/bin/sh
+cp -a "$1" "$2" || exit
+# the drill cancels in here, the whole app copied
+[ ! -e /run/rig/ditto-slow ] || exec sleep 60
