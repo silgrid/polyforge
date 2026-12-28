@@ -117,8 +117,9 @@ export function ChoiceSelect({ label, groups, value, onChange, summary, spoken, 
 const editable = (target: EventTarget | null) => target instanceof HTMLElement &&
   (target.isContentEditable || target.closest('input, textarea, select, [contenteditable]') !== null);
 
-export function ListSearch({ label, value, onChange, icon, className }: {
+export function ListSearch({ label, placeholder = label, value, onChange, icon, className }: {
   label: string;
+  placeholder?: string;
   value: string;
   onChange: (value: string) => void;
   icon: ReactNode;
@@ -142,7 +143,7 @@ export function ListSearch({ label, value, onChange, icon, className }: {
   return <label className={`list-search${className ? ` ${className}` : ''}`} data-open={open ? '' : undefined}
     data-filled={value ? '' : undefined} onClick={() => setOpen(true)}>
     {icon}
-    <input ref={input} type="search" aria-label={label} placeholder={label} value={value} aria-keyshortcuts="/"
+    <input ref={input} type="search" aria-label={label} placeholder={placeholder} value={value} aria-keyshortcuts="/"
       onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
       onChange={event => { setOpen(true); onChange(event.target.value); }}
       onKeyDown={event => {

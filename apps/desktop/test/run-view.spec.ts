@@ -2,6 +2,7 @@
 import { letterText } from '@polyforge/contract';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { bare, ink } from './finger-target.ts';
 import { signIn } from './page-fixture.ts';
 import { cardOf, conversation, longHistory, pane, queueCard, routeHistory, shot, stepCell, stepFlyout, steps as panelSteps, tool, toQueue, toRunning, wake, wokenRun } from './run-world.ts';
 
@@ -392,6 +393,29 @@ test('保留的信息: 工单页显示整票决定、时间预算与历次会话
   await connect(page);
   const detail = await openWorkItem(page);
   await preserved(detail, page);
+});
+
+test('停下等人的步骤：圆点和小字同色，超时的进度条也是；提问只有一层框；执行步骤的标题没有底色横线，和正文左边对齐', async ({ page }) => {
+  await routeWorkItem(page);
+  await resetHost(page, { rows: rowsWith(pendingAsk), runs: { wi_run473: { ...rejectedRun(),
+    ledger: [opened(1, ago(6100), 0), started(2, ago(6000), 'build', 'step-review', 'claude:claude-opus-5-5:high')] } } });
+  await connect(page);
+  const detail = await openWorkItem(page);
+  const tab = detail.getByRole('tab', { name: /^构建/ });
+  await expect(tab).toContainText('停下等你');
+  const colour = (target: Locator, name: 'color' | 'backgroundColor' = 'color') => target.evaluate((node, key) => getComputedStyle(node)[key], name);
+  const amber = await colour(tab.locator('.run-step-dot'));
+  expect(await colour(tab.locator('small'))).toBe(amber);
+  expect(await colour(detail.locator('.run-step-progress i'), 'backgroundColor')).toBe(amber);
+  const ask = detail.locator('.butler-ask');
+  await expect(ask.getByRole('button', { name: /跑一遍/ })).toBeVisible();
+  expect(await bare(ask)).toBe(false);
+  for (const parent of ['..', '../..']) expect(await bare(ask.locator(`xpath=${parent}`)), parent).toBe(true);
+  expect(await ask.getByRole('button', { name: /跑一遍/ }).evaluate(node => getComputedStyle(node).borderTopStyle)).toBe('solid');
+  const section = detail.getByRole('region', { name: '执行步骤', exact: true });
+  expect(await bare(section.locator(':scope > header'))).toBe(true);
+  expect((await ink(section.getByRole('heading', { name: '执行步骤' }))).left).toBeCloseTo((await section.locator('.work-execution-body').evaluate(node =>
+    node.getBoundingClientRect().left + parseFloat(getComputedStyle(node).paddingLeft))), 0);
 });
 
 test('接手中的卡片: 依次显示正在开跑和排队中，开跑后换成一张正常卡片并可打开工单', async ({ page }) => {

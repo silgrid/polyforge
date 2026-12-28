@@ -199,6 +199,7 @@ function ItemDetail({ section, row, workspace, onList, onRead, onOpenRunning, ca
   const watchable = !task && validWorkItem(item.id);
   const status = rowStatus(item, task);
   const canOpen = onOpenRunning && watchable && activeStatus(item.status);
+  const steps = watchable && runView;
   const report = task ? item.content || item.summary || row.summary : undefined;
   const updatedAt = item.updatedAt ?? row.updatedAt;
   const elapsed = task ? taskElapsed(item) : undefined;
@@ -213,7 +214,6 @@ function ItemDetail({ section, row, workspace, onList, onRead, onOpenRunning, ca
         <WorkStatus value={status} />
         {!phone && <button type="button" className="shell-button shell-icon-button work-detail-close" aria-label="关闭详情" title="关闭详情"
           onClick={onList}><CloseIcon /></button>}</div>
-      {!task && item.content?.trim() && <WorkBody content={item.content} />}
       <dl className="work-fields">
         <dt>项目</dt><dd>{item.project || '未指定'}</dd>
         {profile && <><dt>AIHub</dt><dd>{profile}</dd></>}
@@ -225,16 +225,17 @@ function ItemDetail({ section, row, workspace, onList, onRead, onOpenRunning, ca
           <time dateTime={updatedAt} title={dateMinute(updatedAt)}>{relativeTime(updatedAt)}</time>
         </dd></>}
       </dl>
-      {report && <p className="work-callout work-prose">{report}</p>}
       {watchable && read?.value && decide?.(item, workspace, retry, chat)}
       {!task && item.blockerParked && <p className="work-callout work-blocker-parked">
         <strong>前置被搁置</strong>前置工单 {item.blockerParked.join('、')} 停下来在等人处理；它恢复并完成之前，这张工单不会开始执行。</p>}
+      {!task && item.content?.trim() && <WorkBody content={item.content} />}
+      {report && <p className="work-callout work-prose">{report}</p>}
       {!read ? <Note kind="loading">正在读取{task ? '任务' : '工单'}详情…</Note> : read.error
         ? <Note kind="error" retry={retry}>{read.error}</Note> : task && !report ? <p className="work-callout">
           {runningTask(status) ? '任务仍在运行，完成后可查看报告。' : '暂无任务报告。'}
         </p> : null}
     </div>
-    {!task && <section className="work-card work-execution" aria-label="执行步骤">
+    {!task && (steps || read) && <section className="work-card work-execution" aria-label="执行步骤">
       <header><h2>执行步骤</h2>
         <div className="work-execution-actions">
           {feedbackOn && <button type="button" className="shell-button work-link" onClick={() => feedbackOn()}>反馈</button>}
@@ -245,7 +246,7 @@ function ItemDetail({ section, row, workspace, onList, onRead, onOpenRunning, ca
       </header>
       {!watchable ? <Note>暂无执行步骤</Note>
         : read?.error && !read.value ? <Note>读取工单详情后才能查看执行步骤。</Note>
-          : runView ? <div className="work-execution-body">{runView(item, workspace)}</div> : <Note>暂无执行步骤</Note>}
+          : steps ? <div className="work-execution-body">{steps(item, workspace)}</div> : <Note>暂无执行步骤</Note>}
     </section>}
     {!task && (item.notes || item.notesError) && <WorkRunNotes notes={item.notes} error={item.notesError} retry={retry} />}
     {!task && item.comments && <WorkComments comments={item.comments} />}
@@ -551,7 +552,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
           {!task && <CheckboxSelect className="work-status-filter" label="工单状态" options={statusLabels} selected={filter}
             summary={statusSummary(filter)} spoken={every ? '全部状态' : statusSummary(filter)} presets={statusPresets}
             onChange={value => { onFilter(value); setSelected(undefined); }} />}
-          <ListSearch className="work-search" label={prompt} value={query} icon={<Icon name="search" />}
+          <ListSearch className="work-search" label={prompt} placeholder={`搜索${label}`} value={query} icon={<Icon name="search" />}
             onChange={value => { setQuery(value); setSelected(undefined); }} />
         </div>
         <section className="work-card work-list" ref={listPane} aria-label={`${label}列表`}>
@@ -577,7 +578,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
           onOpenRunning={onOpenRunning} catalogs={catalogs} runView={runView} decide={decide} onFileInSession={onFileInSession}
           onRead={item => setSeen(last => ({ listing, items: new Map([...(last && last.listing === listing ? last.items : []), [rowKey(item), item]]) }))}
           onList={() => { returnFocus.current = selection.id; setSelected(undefined); }} /></WorkRefs.Provider>
-          : <div className="work-card work-detail-empty"><Note>{task ? '从左侧选择一项任务。' : '从左侧选择一张工单。'}</Note></div>}
+          : <div className="work-detail-empty"><Note>{task ? '从左侧选择一项任务。' : '从左侧选择一张工单。'}</Note></div>}
       </section>
     </div>}
   </>;
