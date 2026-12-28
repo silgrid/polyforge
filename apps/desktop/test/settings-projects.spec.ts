@@ -539,6 +539,42 @@ test('the ticket butler chain saves under its own key and follows the host defau
   await expect(ticket.locator('[data-follow]')).toHaveText('跟随主机 · Gateway Model · gateway-fixture');
 });
 
+test('a followed model stays on one line with 「单独设置」 where both fit, and wraps at its 「·」 only', async ({ page }) => {
+  await page.setViewportSize({ width: 1166, height: 853 });
+  await openProjects(page, undefined, { workspaces: boundWork, tiers: [{ id: 'default', name: 'default', candidates: ['claude:default:high'] }],
+    harnessCatalogs: { claude: [{ id: 'default', name: 'Default (recommended)', provider: 'claude', providerName: 'Claude Code', efforts: ['low', 'high'] }] } });
+  await pickProject(page, 'polyforge');
+  const ticket = section(page, '票管家'), value = ticket.locator('[data-follow]');
+  const text = '跟随主机 · Default (recommended) · Claude Code · 思考 高';
+  await expect(value).toHaveText(text);
+  const lines = () => value.evaluate(element => {
+    const found: { top: number; text: string }[] = [], range = document.createRange();
+    for (const walk = document.createTreeWalker(element, NodeFilter.SHOW_TEXT); walk.nextNode();) {
+      const node = walk.currentNode as Text;
+      for (let at = 0; at < node.length; at++) {
+        range.setStart(node, at);
+        range.setEnd(node, at + 1);
+        const { top, width } = range.getBoundingClientRect();
+        if (!width) continue;
+        if (!found.length || top > found.at(-1)!.top + 6) found.push({ top, text: '' });
+        found.at(-1)!.text += node.data[at];
+      }
+    }
+    return found.map(line => line.text.trim());
+  });
+  expect(await lines()).toEqual([text]);
+  const [shown, button] = await Promise.all([value, ticket.getByRole('button', { name: '单独设置', exact: true })].map(part => part.boundingBox()));
+  expect(button!.x).toBeGreaterThan(shown!.x + shown!.width);
+  expect(button!.y).toBeLessThan(shown!.y + shown!.height);
+  for (const width of [900, 390]) {
+    await page.setViewportSize({ width, height: 853 });
+    const wrapped = await lines();
+    expect(wrapped.length, `${width}`).toBeGreaterThan(1);
+    for (const line of wrapped.slice(0, -1)) expect(line, `${width}`).toMatch(/·$/);
+    expect(wrapped.join(' '), `${width}`).toBe(text);
+  }
+});
+
 test('手册 opens under its row, whole in view and nothing above it moved away; each copy goes back to the shipped one', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openProjects(page, undefined, { workspaces: boundWork, butler: true });

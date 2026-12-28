@@ -1,8 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { InlineGroup, useInlineGroup } from './inline.tsx';
 import { Button, Icon } from './ui.tsx';
 import './rows.css';
+
+/** 「a · b · c」 wraps at its 「·」 only. */
+export const Dotted = ({ text }: { text: string }) => text.split(' · ').map((part, index, all) => <Fragment key={index}>
+  {index > 0 && ' '}<span className="pf-set-part">{part}{index < all.length - 1 && ' ·'}</span></Fragment>);
+
+export const Pathlike = ({ text }: { text: string }) => text.split(/(?<=[/_])(?![/_])/).map((part, index) => <Fragment key={index}>{part}<wbr /></Fragment>);
 
 /** It scrolls into view, and again as its contents arrive. */
 export function reveal(node: HTMLElement | null) {
@@ -25,7 +31,7 @@ export function FoldRow({ name, note, control, still, open = false, onToggle, ch
   name: ReactNode; note?: ReactNode; control?: ReactNode; still?: boolean; open?: boolean; onToggle?: () => void; children?: ReactNode;
   role?: string; 'aria-label'?: string; 'data-status'?: string;
 }) {
-  const title = <>{name}{note && <small>{note}</small>}</>;
+  const title = <>{name}{note && <small>{typeof note === 'string' ? <Dotted text={note} /> : note}</small>}</>;
   return <div ref={open && !still ? reveal : undefined} className="pf-fold" {...data}>
     <div className="pf-set-row">
       {children ? <button type="button" className="pf-fold-name" aria-expanded={open} onClick={onToggle}>{title}</button> : <span className="pf-fold-name">{title}</span>}

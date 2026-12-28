@@ -8,7 +8,7 @@ import { Dialog, ErrorDetail, toast, useClosed } from '@polyforge/ui/kit/compone
 import { InlineField, InlineSelect, InlineSwitch } from '@polyforge/ui/kit/components';
 import { Button, Empty, Icon, ObjectPage, ReadState, TabPanel, usePageTab, useSettingsAction } from '@polyforge/ui/kit/components';
 import { ScrollList, SettingBlock, SettingRow, SettingsCard, SettingsSection } from '@polyforge/ui/kit/components';
-import { RemoveButton } from '../kit/settings/rows.tsx';
+import { Pathlike, RemoveButton } from '../kit/settings/rows.tsx';
 import { placeOf, placeProblem, useMoveProject } from '../kit/project-place.ts';
 import type { MoveProject } from '../kit/project-place.ts';
 
@@ -77,7 +77,7 @@ function WorkspaceDetail({ props, index, workspace, target, refresh, navigate }:
               onSave={onRenameWorkspace && (name => onRenameWorkspace(workspace.path, name))} />
           </span>
         </SettingRow>
-        <SettingRow label="目录"><code className="pf-set-mono">{workspace.path}</code></SettingRow>
+        <SettingRow label="目录"><code className="pf-set-mono"><Pathlike text={workspace.path} /></code></SettingRow>
         <SettingRow label="启用" htmlFor="workspace-enabled">
           <span data-settings-target="enabled">
             <InlineSwitch layout="bare" label="启用" checked={!workspace.disabled}

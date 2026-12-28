@@ -458,7 +458,7 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
 .pf-settings .pf-set-row-label > span { min-width: 0; }
 .pf-settings .pf-set-row-control {
   display: flex;
-  flex: 0 1 auto;
+  flex: none;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
@@ -467,6 +467,9 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
   max-width: 60%;
   text-align: end;
 }
+/* Text takes all its title leaves; fields and buttons keep their width and the title wraps. */
+.pf-settings .pf-set-row-label + .pf-set-row-control:has(> :where(.pf-set-value, code, strong, span:not([class]))) { flex: 0 1 auto; max-width: none; margin-inline-start: auto; }
+.pf-settings .pf-set-row-label:has(+ .pf-set-row-control > :where(.pf-set-value, code, strong, span:not([class]))) { flex-shrink: 0; max-width: 60%; }
 .pf-settings .pf-set-row-control > :is(input, select, textarea) { max-width: 100%; }
 .pf-settings .pf-set-row-error {
   flex-basis: 100%;
@@ -476,7 +479,8 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
   text-align: end;
 }
 .pf-settings .pf-set-block { padding: 12px 16px; }
-.pf-settings .pf-set-value { color: var(--muted); overflow-wrap: anywhere; }
+.pf-settings .pf-set-value { color: var(--muted); overflow-wrap: anywhere; word-break: keep-all; }
+.pf-settings .pf-set-pair { display: flex; align-items: center; gap: 8px; color: var(--muted); }
 .pf-settings .pf-set-mono { font-family: var(--pf-font-mono); font-size: calc(12.5px * var(--pf-ui-scale, 1)); }
 .pf-settings .pf-set-input {
   width: 260px;

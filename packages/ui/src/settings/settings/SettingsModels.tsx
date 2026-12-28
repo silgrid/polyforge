@@ -18,7 +18,7 @@ import type { SettingsCatalogModel, SettingsModel } from '../../kit/model-label.
 import type { SettingsHarnessChange, SettingsHarnessDefaults, SettingsModelConnection,
   SettingsModelMetadata, SettingsTarget, SettingsViewProps } from '../../kit/settings/types.ts';
 import { Button, Empty, Icon, ObjectPage, StatusBadge, TabPanel, useDetailLevel, usePageTab, useSettingsAction } from '../../kit/settings/ui.tsx';
-import { FoldRow, HelpTip, InlineChecks, InlineRadio, reveal, ScrollList, SettingBlock, SettingRow, SettingsSection, useFold } from '@polyforge/ui/kit/components';
+import { Dotted, FoldRow, HelpTip, InlineChecks, InlineRadio, reveal, ScrollList, SettingBlock, SettingRow, SettingsSection, useFold } from '@polyforge/ui/kit/components';
 import { contextText } from '../../kit/model-picker.tsx';
 import type { PageTab } from '../../kit/settings/ui.tsx';
 import { invalidateSessionOptions } from '../../kit/useSessionOptions.ts';
@@ -583,7 +583,7 @@ function HarnessDefaults({ values, disabled, onChange }: {
       const value = values[field];
       if (!options?.length) return <Fragment key={field}>
         <SettingRow className="pf-settings-default-readonly" label={label}>
-          {value && <span className="pf-set-value">{field === 'effort' ? effortLabel(value) : field === 'model' ? modelValueLabel(value) : value}</span>}
+          {value && <span className="pf-set-value"><Dotted text={field === 'effort' ? effortLabel(value) : field === 'model' ? modelValueLabel(value) : value} /></span>}
         </SettingRow>
         <SettingBlock><p className="pf-settings-muted" role="note">{description ?? unavailable}</p></SettingBlock>
       </Fragment>;
@@ -620,7 +620,7 @@ function DefaultPermission({ harness, permission, disabled, onChange }: {
   const label = phone ? '新会话默认权限' : '权限';
   if (!permission?.presets.length) return <>
     <SettingRow className="pf-settings-default-readonly" label={label} help={permission?.description}>
-      {permission && <span className="pf-set-value">{permissionCaption(permission.requested)}</span>}
+      {permission && <span className="pf-set-value"><Dotted text={permissionCaption(permission.requested)} /></span>}
     </SettingRow>
     {!permission?.description && <SettingBlock>
       <p className="pf-settings-muted" role="note">当前运行时未报告可选的权限。</p>
@@ -801,8 +801,8 @@ function ModelValues({ model, configured, disabled, onSave }: {
     <SettingRow label="思考档位" help="先确认网关支持思考参数。"><InlineChecks className="pf-levels" label="思考档位" values={levels} disabled={disabled}
       options={[{ value: 'default', label: '默认' }, ...piEffortOrder.map(value => ({ value, label: effortLabel(value) }))]}
       onChange={next => onSave({ efforts: next.includes('default') && levels[0] !== 'default' ? null : next.filter(level => level !== 'default') })} /></SettingRow>
-    <SettingRow label="价格（美元／百万 tokens）"><span className="pf-set-value">输入</span>{number('inputPrice', '输入价格')}
-      <span className="pf-set-value">输出</span>{number('outputPrice', '输出价格')}</SettingRow>
+    <SettingRow label="价格（美元／百万 tokens）"><span className="pf-set-pair">输入{number('inputPrice', '输入价格')}</span>
+      <span className="pf-set-pair">输出{number('outputPrice', '输出价格')}</span></SettingRow>
   </>;
 }
 

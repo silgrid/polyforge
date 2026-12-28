@@ -14,7 +14,7 @@ import { HubProjects, ProjectPage } from './SettingsProjects.tsx';
 import type { ProjectList } from './SettingsProjects.tsx';
 import { adminCells, SettingsUsers } from './SettingsUsers.tsx';
 import { HubManagement, PrimaryMachine } from './HubManagement.tsx';
-import { RowForm } from '../kit/settings/rows.tsx';
+import { Pathlike, RowForm } from '../kit/settings/rows.tsx';
 import { usePhone } from '@polyforge/ui/kit/browser';
 import { AihubEmpty, builtinAddress, BuiltinDetails, BuiltinRow, builtinRowId } from './SettingsAihub.tsx';
 import { builtinName } from '../kit/aihub-label.ts';
@@ -159,7 +159,7 @@ function HubPage({ props, target, navigate, projects, select, revision, onRefres
       <SettingsCard>
         {connected && !builtin && tab === 'advanced' && <PrimaryMachine key={revision} profile={profile} />}
         <SettingRow label="机器 ID"><code className="pf-set-mono">{cell.machineId ?? '未知'}</code></SettingRow>
-        {cell.configPath && <SettingRow label="配置文件"><code className="pf-settings-path pf-set-mono">{cell.configPath}</code></SettingRow>}
+        {cell.configPath && <SettingRow label="配置文件"><code className="pf-settings-path pf-set-mono"><Pathlike text={cell.configPath} /></code></SettingRow>}
         {hubSection?.({ profile, writable })}
         {!builtin && connected && cell.id !== 'default' && cell.state !== 'removed' &&
           <RemoveCell cell={cell} run={props.onRemoveCell} onRemoved={() => select('cells')} />}
@@ -357,13 +357,13 @@ function CellConnection({ cell, projects, rotate }: {
   rotate?: { run: SettingsViewProps['onRotateCellKey'] };
 }) {
   return <SettingsSection title="连接">
-    <SettingRow label="AIHub 地址"><code className="pf-set-mono">{cell.server ?? '未提供'}</code></SettingRow>
+    <SettingRow label="AIHub 地址"><code className="pf-set-mono"><Pathlike text={cell.server ?? '未提供'} /></code></SettingRow>
     <SettingRow label="机器 ID"><code className="pf-set-mono">{cell.machineId ?? '未知'}</code></SettingRow>
     <SettingRow label="最近心跳"><span className="pf-set-value">{cell.heartbeat === 'ok' ? '正常' : cell.heartbeat === 'error' ? '异常' : '未知'}</span></SettingRow>
     <SettingRow label="已映射项目"><span className="pf-set-value">{projects === undefined ? '未知' : `${projects} 个`}</span></SettingRow>
     <SettingRow label="工单执行"><span className="pf-set-value">{executionText(cell)}</span></SettingRow>
     <SettingRow label="有效并发上限"><span className="pf-set-value">{cell.effectiveLimit === 0 ? '沿用主机上限' : cell.effectiveLimit ?? '未知'}</span></SettingRow>
-    {cell.configPath && <SettingRow label="配置文件"><code className="pf-settings-path pf-set-mono">{cell.configPath}</code></SettingRow>}
+    {cell.configPath && <SettingRow label="配置文件"><code className="pf-settings-path pf-set-mono"><Pathlike text={cell.configPath} /></code></SettingRow>}
     {rotate && <RotateKey cell={cell} run={rotate.run} />}
   </SettingsSection>;
 }
