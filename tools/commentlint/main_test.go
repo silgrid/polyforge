@@ -25,6 +25,8 @@ func TestCommentsPerLanguage(t *testing.T) {
 			map[int]string{2: "// one", 3: "// two", 4: "/* three", 5: "four */"}},
 		{"a.ts", "const u = 'http://x'; // one\nconst t = `a ${'//'} b // in template`;\n/* two */ const r = \"/* no */\";\nconst n = `${`//`}`; // three\n",
 			map[int]string{1: "// one", 3: "/* two */", 4: "// three"}},
+		{"r.ts", "s.replace(/\\/*$/, ''); // one\nconst m = /^([^/*'`]+)\\/$/; // two\nconst n = a / b; // three\n",
+			map[int]string{1: "// one", 2: "// two", 3: "// three"}},
 		{"a.mjs", "const x = 1; /* a\n * b\n */ const y = 2;\n",
 			map[int]string{1: "/* a", 2: " * b", 3: " */"}},
 		{"a.sh", "#!/bin/sh\necho \"# not\" '# not' # one\nn=${#x} # two\n",

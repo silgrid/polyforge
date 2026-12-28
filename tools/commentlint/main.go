@@ -672,6 +672,8 @@ func scanC(src []byte, l string, addSpan func(int, string)) {
 			addSpan(line, text)
 			line += strings.Count(text, "\n")
 			i = end - 1
+		case ch == '/' && l == "js" && regexAt(src, i):
+			i = regexEnd(src, i)
 		case ch == '\'' || ch == '"':
 			j := i + 1
 			for j < n && src[j] != ch && src[j] != '\n' {
@@ -699,6 +701,29 @@ func scanC(src []byte, l string, addSpan func(int, string)) {
 			}
 		}
 	}
+}
+
+// regexAt answers whether the slash at i starts a regular expression rather than a division.
+func regexAt(src []byte, i int) bool {
+	before := bytes.TrimRight(src[:i], " \t")
+	return len(before) == 0 || bytes.IndexByte([]byte("(,=:[!&|?{;>\n"), before[len(before)-1]) >= 0 || bytes.HasSuffix(before, []byte("return"))
+}
+
+func regexEnd(src []byte, i int) int {
+	class := false
+	for j := i + 1; j < len(src) && src[j] != '\n'; j++ {
+		switch {
+		case src[j] == '\\':
+			j++
+		case src[j] == '[':
+			class = true
+		case src[j] == ']':
+			class = false
+		case src[j] == '/' && !class:
+			return j
+		}
+	}
+	return i
 }
 
 var heredocRe = regexp.MustCompile(`^<<-?[ \t]*(['"]?)([A-Za-z_][A-Za-z0-9_]*)(['"]?)`)
