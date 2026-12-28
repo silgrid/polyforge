@@ -1,19 +1,16 @@
 #!/usr/bin/env bash
-# Unit tests of the kit's pure logic (lib/common.sh): version compare, channel assertions, publish decisions, steps.tsv
-# and --resume, run-dir lookup, env files, the step plans, the cleanup guard, the signing plumbing, the snapshot
-# fingerprint. Everything runs in a temp directory with a throwaway Ed25519 key and a simulated channel: no real
-# channel, key, Docker or network. Exit code: 0 when every case passes.
-# The bash -c snippets read their own $1.. at run time: single quotes are meant. Helpers like vrf take their arguments
-# from the ok/no wrappers, which shellcheck does not follow.
+# Unit tests of the kit. Everything runs in a temp directory with a throwaway Ed25519 key and a simulated channel: no real channel,
+# key, Docker or network.
+# The bash -c snippets read their own $1.. at run time, and helpers like vrf take their arguments from the ok/no wrappers, which
+# shellcheck does not follow.
 # shellcheck disable=SC2016,SC2119,SC2120
 set -uo pipefail
-# The kit's run-time knobs never come from the caller's environment: a VERIFY_* left in a shell would change what the
-# verify cases see. Cases that need one set it. (The gates' GATE_REUSE is not the kit's: it reads VERIFY_REUSE.)
+# A VERIFY_* left in the caller's shell would change what the verify cases see.
 unset VERIFY_REUSE VERIFY_ONLY VERIFY_PARALLEL VERIFY_PARALLEL_MAX_LOAD VERIFY_BROWSER_WORKERS
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 T=$(mktemp -d) || exit 1
 trap 'rm -rf "$T"' EXIT
-# Use the checked-in public pin without loading an operator's config or signing key.
+# The checked-in public pin, without an operator's config or signing key.
 cp "$HERE/../../gate/release-public.pem" "$T/baseline-public.pem" || exit 1
 cat > "$T/release.env" <<CFG
 PF_RELEASE_PUBLIC_KEY=$T/baseline-public.pem
@@ -30,11 +27,10 @@ PF_RELEASE_VM_PUB_KEY=$T/no-pub-key
 CFG
 chmod 600 "$T/release.env"
 export PF_RELEASE_CONFIG=$T/release.env
-# No case writes a gate record into the real release data or takes the real heavy lock.
 export RELEASE_GATE_RECORDS=$T/gate-records RELEASE_HEAVY_LOCK=$T/heavy.lock RELEASE_RUN_LOCK=$T/run.lock
 # shellcheck source=../lib/common.sh
 . "$HERE/../lib/common.sh"
-# No case may reach the real Docker, even with a broken guard: a fake docker comes first on PATH, logs, and fails.
+# No case may reach the real Docker, even with a broken guard.
 mkdir -p "$T/fakebin"
 printf '#!/bin/sh\necho "docker $*" >> "%s/docker-calls"\nexit 1\n' "$T" > "$T/fakebin/docker"
 chmod +x "$T/fakebin/docker"
@@ -61,7 +57,7 @@ eq() {   # eq NAME WANT CMD...: CMD's stdout is WANT
   if [[ $got == "$want" ]]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL %s：要 %q 得 %q\n' "$name" "$want" "$got"; fi
 }
 
-# ---------------------------------------------------------------- versions
+# versions
 ok '0.3.0-dev.23 合法' version_valid 0.3.0-dev.23
 ok '正式版号合法' version_valid 0.3.0
 ok 'RC 的开发号合法' version_valid 0.3.0-rc.4.dev.2
@@ -110,7 +106,6 @@ eq 'patch 优先' -1 version_cmp 0.3.0-dev.50 0.3.1-dev.1
 no '前导零不是发布版本' version_cmp 0.3.0-dev.10 0.3.0-dev.09
 no '格式错' version_cmp 0.3.0-dev.x 0.3.0-dev.1
 no 'beta 不比' version_cmp 0.3.0-beta.1 0.3.0-dev.1
-# The release order (packages/contract/src/release-order.mjs): every pair compares by position.
 VERSION_ORDER=(0.2.9 0.3.0-dev.9 0.3.0-dev.10 0.3.0-dev.31 0.3.0-rc.1 0.3.0-rc.2 0.3.0-rc.3 0.3.0-rc.3.1 0.3.0-rc.4.dev.1
   0.3.0-rc.4.dev.2 0.3.0-rc.4 0.3.0-rc.10 0.3.0-dev.20261217.1 0.3.0-dev.20261217.10 0.3.0-dev.20261218.1
   0.3.0.dev.1 0.3.0 0.3.1-dev.1 0.3.1-rc.1 0.3.1 0.10.0)
@@ -195,7 +190,6 @@ dev_build_host_case() {   # dev_build_host_case T LIB: fake host build with pinn
   local T0=$1 LIBDIR=$2 DB2=$1/devbuild-host HGH=$1/dbh-home HOST=$1/dbh-home/.polyforge/dev-builds/host
   local RT=$1/dbh-runtime TS=$1/dbh-ts v f out
   set -e
-  # fake commands: curl serves the pinned Tailscale fixtures, go builds aihub, git archives nothing, npm writes web.
   mkdir -p "$T0/dbh-bin"
   printf '#!/bin/bash\nout=; url=; while (( $# )); do case $1 in -o) out=$2; shift 2 ;; --*) shift ;; -*) shift ;; *) url=$1; shift ;; esac; done\ncase $url in *tailscale_1.0.0_amd64.tgz) cp "$FAKE_TS_TGZ" "$out" ;; *LICENSE) cp "$FAKE_TS_LICENSE" "$out" ;; *) exit 1 ;; esac\n' > "$T0/dbh-bin/curl"
   printf '#!/bin/bash\ncase "$*" in *"rev-parse HEAD"*) printf "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\n" ;; *archive*) tar -cf - -T /dev/null ;; *) exit 1 ;; esac\n' > "$T0/dbh-bin/git"
@@ -338,12 +332,11 @@ SH
 ok 'dev-build.sh aihub：缺省取号、两架构镜像与部署包、各侧车与输出命名、不同 N 摘要相同、SQL 未提交改动被拒、SQL 冻结失败不出部署包' dev_build_aihub_case "$T" "$LIB" "$REPO"
 ok '开发频道版本选择：读 index/manifest 当天最大 N 加 1，读不到从 1 起' node --test "$HERE/dev-channel-version.test.mjs"
 
-# ---------------------------------------------------------------- a throwaway signing key
 openssl genpkey -algorithm ed25519 -out "$T/test-private.pem" 2> /dev/null
 openssl pkey -in "$T/test-private.pem" -pubout -out "$T/test-public.pem" 2> /dev/null
 no '缺 manifest：失败' manifest_version "$T/nowhere"
 
-# ---------------------------------------------------------------- steps.tsv and --resume
+# steps.tsv and --resume
 S=$T/steps.tsv
 printf '# step\trc\tstarted\tended\tlog\n' > "$S"
 read -r -a BP <<< "$(plan_for host)"
@@ -363,7 +356,7 @@ no '跳过未运行的 deps：拒绝' resume_check "$S" verify "${BP[@]}"
 no 'host 计划里没有 mac' resume_check "$S" mac "${BP[@]}"
 no '未知步骤' resume_check "$S" nope "${BP[@]}"
 
-# ---------------------------------------------------------------- plans
+# plans
 read -r -a FP <<< "$(plan_for full)"
 read -r -a HP <<< "$(plan_for host)"
 read -r -a CP <<< "$(plan_for client)"
@@ -396,7 +389,6 @@ no 'stage_kinds：未知模式' stage_kinds site
 eq 'keep_going_step：只有两个冒烟' 'host-smoke android-smoke' bash -c '. "$1"; for s in $(plan_for full); do keep_going_step "$s" && printf "%s " "$s"; done | sed "s/ $//"' _ "$LIB/common.sh"
 eq 'PLATFORMS：三个平台的主机 Bundle' 'linux-amd64 linux-arm64 darwin-arm64' echo "${PLATFORMS[*]}"
 eq 'PUBLIC_CHANNELS：release、rc、dev' 'release rc dev' echo "${PUBLIC_CHANNELS[*]}"
-# live_native: the channel's live native Bundle (host-smoke and android-smoke read the tar).
 LO=$T/live-native
 mkdir -p "$LO/mroot"
 ok 'live_native：上线指针验不过签 → 失败' bash -c '. "$1"; mkdir -p "$2/mroot/dl/channels/rc/bundle/linux-amd64"
@@ -408,7 +400,7 @@ ok 'dev-release.sh client（dry-run）：列出计划，不收 --min-client' bas
   ! RELEASE_STATE_DIR=$2/state-empty RELEASE_SESSIONS=$2/s RELEASE_RAW=$2/r bash "$1/dev-release.sh" client --version 0.3.0-rc.40 --channel rc --min-client 0.3.0-rc.5 --dry-run > /dev/null 2>&1' _ "$KIT" "$T"
 no 'dev-release.sh host：没有 --min-client → 拒绝' env RELEASE_STATE_DIR="$T/state-empty" RELEASE_SESSIONS="$T/s" RELEASE_RAW="$T/r" bash "$KIT/dev-release.sh" host --version 0.3.0-rc.5 --channel rc --dry-run
 no 'dev-release.sh：--version 0.3.0-beta.1 → 拒绝' env RELEASE_STATE_DIR="$T/state-empty" RELEASE_SESSIONS="$T/s" RELEASE_RAW="$T/r" bash "$KIT/dev-release.sh" full --version 0.3.0-beta.1 --channel rc --min-client 0.3.0-rc.5 --dry-run
-# One pipeline for the two public channels: only the target directory differs; the key name is always dev.
+# One pipeline for the public channels: only the target directory differs.
 for ch in release rc; do
   ok "dev-release.sh full --channel $ch（dry-run）：信封钥匙名 dev、原生信封与 minClient、发到 /channels/$ch" bash -c '
     out=$(RELEASE_STATE_DIR=$2/state-empty RELEASE_SESSIONS=$2/s RELEASE_RAW=$2/r bash "$1/dev-release.sh" full --version 0.3.0-rc.5 --channel "$3" --min-client 0.3.0-rc.4 --dry-run 2>&1)
@@ -434,7 +426,6 @@ eq 'latest_alias：test 频道没有别名路由' '' latest_alias dl/channels/te
 eq 'latest_alias：dev 频道 mac' "$DL_ORIGIN/channels/dev/mac/latest $DL_ORIGIN/channels/dev/mac/Polyforge-0.3.0-dev.20261217.1-arm64.dmg" latest_alias dl/channels/dev/mac/manifest.json Polyforge-0.3.0-dev.20261217.1-arm64.dmg
 eq 'latest_alias：release 的 android' "$DL_ORIGIN/channels/release/android/latest $DL_ORIGIN/channels/release/android/f.apk" latest_alias dl/channels/release/android/manifest.json f.apk
 no 'latest_alias：文件名不合规' latest_alias dl/channels/rc/mac/manifest.json '../x'
-# dev-publish content digests: sidecar reading, live contentDigest and the per-series selection (host is one group).
 DS=$T/devsel; mkdir -p "$DS/in"
 live_dev() {   # live_dev ROOT SERIES [DIGEST]: a dev manifest pointer carrying contentDigest when DIGEST is given
   local root=$1 s=$2 d=${3:-} p
@@ -467,7 +458,7 @@ eq 'dev_selected_series：Linux 变化 → linux-client' 'linux-client' dev_sele
 live_dev "$DS/live" linux-client/linux-amd64 "$(printf 'a%.0s' {1..64})"
 live_dev "$DS/live" bundle/linux-arm64 "$(printf 'b%.0s' {1..64})"
 eq 'dev_selected_series：主机任一平台不同 → 主机整组 native-host' 'native-host' dev_selected_series "$DS/in" 0.3.0-dev.20261217.7 "$DS/live"
-# AIHub inputs are optional; when all five are present both arch manifests take part in the group.
+# The AIHub inputs are optional; when all five are present both arch manifests take part.
 ADV=0.3.0-dev.20261217.7
 mkdir -p "$DS/ai" "$DS/ver"
 for s in mac linux-client/linux-amd64 android aihub/arm64 aihub/amd64 bundle/linux-amd64 bundle/linux-arm64 bundle/darwin-arm64; do live_dev "$DS/live-ai" "$s" "$(printf 'a%.0s' {1..64})"; done
@@ -587,9 +578,7 @@ printf '#!/bin/sh\necho "docker $*" >> "%s/okdocker-calls"\nexit 0\n' "$T" > "$T
 chmod +x "$T/okdocker/docker"
 ok 'baseline：本机没有 pf286-dev-bundle-http（Docker 里什么都没有）也照常记录基线' env PATH="$T/okdocker:$PATH" DRY=0 MODE=bundle \
   VERSION=0.3.0-dev.29 TAG=dev29 PFX=pf286-dev29- W="$T/bl-w" L="$T/bl-l" bash "$LIB/steps/baseline.sh"
-# The aihub step builds and runs the shared AIHub's arm64 image under QEMU; binfmt's qemu-aarch64 registration is lost
-# when the Docker host reboots, so preflight runs `uname -m` in an arm64 container first. A fake docker (a function)
-# answers like a working, a lost and a broken emulation.
+# binfmt's qemu-aarch64 registration is lost when the Docker host reboots, so preflight runs `uname -m` in an arm64 container.
 probe() {   # probe ANSWER RC: arm64_runs IMAGE with a docker that logs its arguments, prints ANSWER and exits RC
   bash -c '. "$1"; a=$2 r=$3 f=$4; docker() { printf "%s\n" "$*" > "$f"; printf "%s\n" "$a"; return "$r"; }; PFX=pf286-dev31-; arm64_runs img:arm64' \
     _ "$LIB/common.sh" "$1" "$2" "$T/probe-args"
@@ -612,8 +601,8 @@ ok 'preflight（dry-run，client）：不构建，不查 arm64 运行探针与 b
   [[ $1 != *"arm64 运行探针"* && $1 != *"docker buildx"* ]]' _ "$(preflight_dry "$T/pf-data" client)"
 ok 'preflight：有 aihub 步的计划核对快照 deploy.sh 的服务器模式（aihub_deploy_ready）' bash -c '
   grep -q "^! in_plan \"\$MODE\" aihub || verdict .*aihub_deploy_ready \"\$REPO/.polyforge/deploy.sh\"" "$1"' _ "$LIB/steps/preflight.sh"
-# A session Pi Web 0.1.14 started carries NODE_ENV=production (npm ci then skips devDependencies): the two entry points
-# drop it before their first command — a readlink that records its environment comes first on PATH.
+# A session can carry NODE_ENV=production, with which npm ci skips devDependencies: the entry points drop it before their first
+# command. A readlink that records its environment comes first on PATH.
 mkdir -p "$T/envbin"
 printf '#!/bin/sh\nenv > "%s/entry-env"\numask > "%s/entry-umask"\nexec /usr/bin/readlink "$@"\n' "$T" "$T" > "$T/envbin/readlink"
 chmod +x "$T/envbin/readlink"
@@ -624,10 +613,8 @@ entry_env_clean() {   # entry_env_clean SCRIPT ARGS...: the script's first comma
 }
 ok 'dev-release.sh：NODE_ENV=production 进不了它的第一个命令' entry_env_clean "$KIT/dev-release.sh"
 ok 'precheck.sh：NODE_ENV=production 进不了它的第一个命令' entry_env_clean "$KIT/precheck.sh" --help
-# A kit that inherited the host shell's umask 077 made verify's fixtures (test-unit, service-test, site-test), the Mac
-# ZIP and the AIHub image 0700/0600 where the gates (umask 022) had 0755/0644. The umask is the repository's
-# declaration (env_umask, lib/env-settings.sh), applied before common.sh is read (the readlink that finds common.sh is
-# the last one the stub records).
+# Under a host shell's umask 077 the fixtures, the Mac ZIP and the AIHub image would be 0700/0600 where the gates have 0755/0644.
+# The umask applies before common.sh is read; the readlink that finds common.sh is the last one the stub records.
 for e in dev-release.sh precheck.sh; do
   ok "$e：调用者 umask 077，读入 common.sh 起就是仓库声明的 umask 022" bash -c '
     rm -f "$2/entry-umask"; umask 077; PATH=$2/envbin:$PATH bash "$1" --help > /dev/null 2>&1; [[ $(cat "$2/entry-umask") == 0022 ]]' _ "$KIT/$e" "$T"
@@ -660,10 +647,9 @@ for s in "${FP[@]}"; do
   ok "步骤有标题：$s" test "$(step_title "$s")" != '?'
 done
 
-# ---------------------------------------------------------------- verify and mac (dry-run)
+# verify and mac (dry-run)
 VF=$(VERIFY_PARALLEL=0 DRY=1 MODE=full VERSION=0.3.0-dev.25 TAG=dev25 PFX=pf286-dev25- W=/w L=/l bash "$LIB/steps/verify.sh" 2>&1)
-# the lanes of VERIFY_LANES (test-browser, segfetch-test, the other station checks, the rest) side by
-# side, one hold of the heavy lock; serial above the load limit
+# the lanes of VERIFY_LANES side by side under one hold of the heavy lock; serial above the load limit
 VFP=$(VERIFY_PARALLEL_MAX_LOAD=100000 DRY=1 MODE=full VERSION=0.3.0-dev.25 TAG=dev25 PFX=pf286-dev25- W=/w L=/l bash "$LIB/steps/verify.sh" 2>&1)
 ok 'verify（dry-run，分路）：test-browser（Playwright workers 8）、segfetch-test、其余 station 两项、其余 6 项各一路，一次拿重任务锁，各项不再各自 flock' bash -c '
   [[ $1 == *"4 路并行"*"一次拿重任务锁 $2：test-browser（Playwright workers 8） | segfetch-test | bundle-test site-test | typecheck test-unit test-e2e-workstation test-desktop service-typecheck service-test"* &&
@@ -694,8 +680,6 @@ ok 'host-smoke：脚本、驱动与容器文件就位，语法正确（开发版
 
 ok 'verify-mac.py：ZIP 每一项其他用户可读（目录可进），链接除外' bash -c '
   grep -qF "zipfile.ZipFile(zip_path)" "$1" && grep -qF "0o005 if item.is_dir() else 0o004" "$1" && grep -qF "stat.S_ISLNK(mode)" "$1"' _ "$LIB/smoke/verify-mac.py"
-# The shared AIHub's channel files per arch, from pf's aihub and the snapshot's deploy/Dockerfile, built by
-# BuildKit like the host images (loaded + its archive in one build, never docker save); the deploy package from the snapshot.
 AH=$(DRY=1 MODE=host VERSION=0.3.0-dev.26 TAG=dev26 PFX=pf286-dev26- W=/w L=/l bash "$LIB/steps/aihub.sh" 2>&1)
 ok 'aihub（dry-run）：每架构 pf 的 aihub + 快照的 deploy/Dockerfile，自己的 builder，载入与存档同一次构建（层不压缩），不用 docker save' bash -c '
   for a in amd64 arm64; do
@@ -725,22 +709,19 @@ ok 'aihub_kit：部署包 = deploy.sh（可执行）+ sql/<版本>/ + docker-com
   [[ $(tar -tvzf "$2/a.tar.gz" ./deploy.sh) == -rwxr-xr-x\ 0/0* ]]' _ "$LIB/common.sh" "$AK"
 ok 'aihub_kit：同一快照两次打包字节相同（排序、属主 0、mtime 固定、gzip 不带时间）' bash -c '
   . "$1"; sleep 1; aihub_kit "$2/src" "$2/b.tar.gz" 1765000000 "$2/versions" && cmp -s "$2/a.tar.gz" "$2/b.tar.gz"' _ "$LIB/common.sh" "$AK"
-# Two runs on one file system read directories in the same order, so the byte comparison above cannot see a lost
-# --sort=name: the archive's own order (not re-sorted here) must be the sorted one. The 0/0 above holds because the
-# names are numeric (--numeric-owner); run as root without it, tar would list root/root.
+# Two runs on one file system read directories in the same order, so the byte comparison above cannot see a lost --sort=name: the
+# archive's own order must be the sorted one. The 0/0 above needs --numeric-owner: run as root without it, tar lists root/root.
 eq 'aihub_kit：包里条目按名排序（原始顺序，不靠目录读出的顺序）' './ ./deploy.sh ./docker-compose.yml ./released-versions ./sql/ ./sql/SHA256SUMS ./sql/v0.3.0/ ./sql/v0.3.0/001.sql ./sql/v0.3.1/ ./sql/v0.3.1/001.sql ./sql/v0.3.1/002.sql ./sql/v0.3.1/010.sql ./sql/v0.3.1/a.sql ./sql/v0.3.1/b.sql ./sql/v0.3.1/z.sql' \
   bash -c '. "$1"; for f in z b 010 a 002; do printf "select 3;\n" > "$2/src/deploy/sql/v0.3.1/$f.sql"; done
     aihub_kit "$2/src" "$2/o.tar.gz" 1765000000 "$2/versions" && tar -tzf "$2/o.tar.gz" | tr "\n" " " | sed "s/ $//"
     rm -f "$2"/src/deploy/sql/v0.3.1/{z,b,010,a,002}.sql' _ "$LIB/common.sh" "$AK"
-# The package seals its sql/ (sql/SHA256SUMS, deploy.sh --on-server checks it) and
-# lists the versions a server may run (released-versions: a running pre-release must be one).
 ok 'aihub_kit：sql/SHA256SUMS 逐个文件封住 sql/（服务器模式核对），released-versions 是给的版本清单' bash -c '
   rm -rf "$2/x" && mkdir -p "$2/x" && tar -xzf "$2/a.tar.gz" -C "$2/x" || exit 1
   [[ $(cut -d " " -f3 "$2/x/sql/SHA256SUMS" | tr "\n" " ") == "v0.3.0/001.sql v0.3.1/001.sql " ]] || exit 1
   (cd "$2/x/sql" && sha256sum -c --strict --quiet SHA256SUMS) && cmp -s "$2/x/released-versions" "$2/versions"' _ "$LIB/common.sh" "$AK"
 no 'aihub_kit：没有版本清单文件 → 失败' bash -c '. "$1"; aihub_kit "$2/src" "$2/e.tar.gz" 1765000000 "$2/no-such-file"' _ "$LIB/common.sh" "$AK"
-# The frozen rule at release time (deploy review 1): a deploy/sql/<v> a shipped revision (a v* tag, or the commit of a
-# release the kit recorded) carries must be byte for byte the one this commit ships; the retired v2.x line excepted.
+# A deploy/sql/<v> that a shipped revision (a v* tag, or the commit of a recorded release) carries must be byte for byte the one this
+# commit ships; the retired v2.x line excepted.
 FZ=$T/frozen-repo
 git init -q -b main "$FZ"
 fz() { git -C "$FZ" -c user.email=t@t -c user.name=t "$@"; }
@@ -773,7 +754,6 @@ ok 'aihub-build.sh：不读发布配置，ARCHES/aihub_kit/released_versions/sql
   [[ $(released_versions "$2" "$3" | tr "\n" " ") == "v0.3.0-dev.28 v0.3.0-rc.2 v1.0.0 " ]] || exit 1
   sql_frozen "$2" "$4" v1.0.0 > /dev/null || exit 1
   mkdir -p "$5/out" && aihub_kit "$5/src" "$5/out/k.tar.gz" 1765000000 "$5/versions"' _ "$LIB/aihub-build.sh" "$FZ" "$T/fz-state" "$FZ_REL" "$AK"
-# A fragmented file (.polyforge/fragments.conf) ships whole: the freeze refuses a commit whose fragments still wait.
 ok 'fragments_assembled：没有 fragments.conf → 通过' bash -c '. "$1"; fragments_assembled "$2" HEAD' _ "$LIB/common.sh" "$FZ"
 mkdir -p "$FZ/.polyforge" "$FZ/docs/notes.d"; printf 'doc=docs/notes.md docs/notes.d\nsection=^## v\n' > "$FZ/.polyforge/fragments.conf"
 printf 'h\n' > "$FZ/docs/notes.md"; fz add -A && fz commit -q -m frag-conf
@@ -806,8 +786,8 @@ eq 'aihub_items：两个 aihub 条目（存档、部署包、imageId、manifestD
     "$a" "$AK" "$a" "$AK" "$(printf 'a%.0s' {1..64})" "$(printf 'b%.0s' {1..64})" "$(printf 'c%.0s' {1..64})"; done)" \
   bash -c '. "$1"; aihub_items "$2/w" 0.3.0-dev.26' _ "$LIB/common.sh" "$AK"
 no 'aihub_items：描述的平台不是该架构 → 失败' bash -c '. "$1"; sed -i "s#linux/arm64#linux/amd64#" "$2/w/aihub/polyforge-aihub-0.3.0-dev.26-arm64.json"; aihub_items "$2/w" 0.3.0-dev.26' _ "$LIB/common.sh" "$AK"
-# aihub.sh's checks of a built image, without Docker. aihub_image_ok ARCH VERSION TAR
-# INSPECT WANT_SHA GOT_SHA GOT_VERSION HTTP_CODE prints the archive's manifest digest; each case below breaks one check.
+# aihub_image_ok ARCH VERSION TAR INSPECT WANT_SHA GOT_SHA GOT_VERSION HTTP_CODE prints the archive's manifest digest; each case
+# below breaks one check.
 AI=$T/aihub-image
 AID=$(printf 'd%.0s' {1..64}) AMD=$(printf 'e%.0s' {1..64}) ASHA=$(printf 'f%.0s' {1..64})
 mkdir -p "$AI"
@@ -877,7 +857,7 @@ ok 'aihub.sh：五项核对与入口、平台都交给 aihub_image_ok（inspect 
   grep -q "digest=\$(aihub_image_ok \"\$arch\" \"\$version\" \"\$out/image-\$arch.tar\" \"\$out/inspect-\$arch.json\" \"\$want\" \"\$got\" \"\$version_out\" \"\${answered:-000}\") ||" "$1" &&
   ! grep -q "manifests | length" "$2"' _ "$LIB/aihub-build.sh" "$LIB/steps/aihub.sh"
 
-# ---------------------------------------------------------------- the Mac package's UPGRADE.md
+# the Mac package's UPGRADE.md
 UT=$T/templates
 mkdir -p "$UT"
 printf '# {{PREV}} → {{NEXT}}\n经 {{VIA}}；解压 {{ZIP}}\n' > "$UT/UPGRADE.md"
@@ -890,11 +870,11 @@ eq '占位符全部替换' $'# 0.3.0-dev.22 → 0.3.0-dev.24\n经 0.3.0-dev.23�
 printf '{{PREV}} {{UNKNOWN}}\n' > "$UT/bad.md"
 no '剩下未知占位符：失败' render_upgrade "$UT/bad.md" a b c d
 ok '通用模板只用已知占位符' render_upgrade "$LIB/templates/UPGRADE.md" 0.3.0-dev.22 0.3.0-dev.23 0.3.0-dev.24 x.zip
-# The manual step quits the installed {{PREV}} app: only the ⌘Q every version has, not a newer app's close or its box.
+# The manual step quits an older installed app: only the ⌘Q every version has, not a newer app's close or its box.
 ok '通用模板的手动升级只写旧版也有的 ⌘Q：不写关闭窗口、不写新版退出框的标题' bash -c '
   grep -q "⌘Q" "$1" && ! grep -qE "关闭窗口|正在保存本机现场" "$1"' _ "$LIB/templates/UPGRADE.md"
 
-# ---------------------------------------------------------------- run directories and env files
+# run directories and env files
 SD=$T/sessions
 mkdir -p "$SD/20261201T100000Z-286-dev23-aaaa" "$SD/20261202T100000Z-286-dev23-bbbb" "$SD/20261203T100000Z-286-dev23-cccc" \
   "$SD/20261204T100000Z-286-dev24-dddd" "$SD/20261205T100000Z-286-dev23-zzzz"
@@ -914,7 +894,7 @@ ok 'env 文件往返（空格、引号、$）' roundtrip
 printf 'X=1\nnot a line\n$(touch %s/pwned)\n' "$T" > "$T/odd.env"
 ok 'env_load 只读 NAME=value 行' bash -c '. "$1"; env_load "$2"; [[ $X == 1 && ! -e $3 ]]' _ "$LIB/common.sh" "$T/odd.env" "$T/pwned"
 
-# ---------------------------------------------------------------- guards
+# guards
 no '清理前缀不是 pf286-devN-：拒绝（pf286-dev-）' cleanup_prefix pf286-dev-
 no '清理前缀为空：拒绝' cleanup_prefix ''
 no '清理前缀 pf286-dev-bundle-http：拒绝' cleanup_prefix pf286-dev-bundle-http
@@ -934,7 +914,7 @@ ok '被拒的清理前缀一次 docker 也没调' bash -c '! grep -v "^docker ve
 eq '运行上下文缺失：need_context 失败' '' bash -c '. "$1"; need_context' _ "$LIB/common.sh"
 no '运行上下文缺失：need_context 退出码非 0' bash -c 'unset MODE; . "$1"; need_context' _ "$LIB/common.sh"
 
-# Signing plumbing: the key reaches the command on stdin only; a dry run prints the key's path, never its content.
+# The key reaches the command on stdin only; a dry run prints the key's path, never its content.
 mkdir -p "$T/bin"
 cat > "$T/bin/node" <<'SH'
 #!/usr/bin/env bash
@@ -965,7 +945,6 @@ sign_dry() {
 ok '签名 dry-run：只打印密钥路径，不读不写' sign_dry
 no '签名：xtrace 打开时拒绝' bash -c '. "$1"; KEY=$2; set -x; DRY=1 sign_native /dev/null x' _ "$LIB/common.sh" "$T/fake-key.pem"
 
-# Dry-run runners print, never run.
 dry_runners() {
   local out
   out=$(DRY=1; run touch "$T/never-1"; run_to "$T/never-2" touch "$T/never-3"; run_in "$T" "$T/never-4" touch never-5
@@ -976,9 +955,8 @@ dry_runners() {
 ok 'dry-run 的 run/run_to/run_in/run_from/check 只打印' dry_runners
 ok '实跑 run_to 返回命令的退出码' bash -c '. "$1"; DRY=0; run_to /dev/null false; [[ $? == 1 ]]' _ "$LIB/common.sh"
 
-# Snapshot fingerprint: node_modules/out/.cache/test-results and the client's release/ are outside it; any other change
-# is drift. The snapshot is a whole checkout (W/source): a tracked directory called release (tools/release,
-# workflows/release) is part of it.
+# The snapshot is a whole checkout: a tracked directory called release (tools/release, workflows/release) is part of it, the
+# client's release/ and the build outputs are not.
 SN=$T/snap
 mkdir -p "$SN/source/apps/desktop/src" "$SN/source/apps/desktop/node_modules/x" "$SN/source/apps/station" \
   "$SN/source/workflows/release" "$SN/source/node_modules/y"
@@ -1005,16 +983,14 @@ echo changed > "$SN/source/apps/desktop/src/a.ts"
 no '源文件被改：快照变了' assert_snapshot "$SN"
 ok '漂移清单已写出' test -s "$SN/snapshot-drift.txt"
 
-# ---------------------------------------------------------------- run-desktop-smoke.sh's source copy (fake npm/xvfb-run)
-# The snapshot is a workspaces checkout: electron in the root node_modules, the client's node_modules/electron a link
-# to it (snapshot_deps), the client's tsconfig extending the root tsconfig.base.json.
+# run-desktop-smoke.sh's source copy: a workspaces checkout, electron in the root node_modules and linked from the client's.
 RD=$T/rds
 mkdir -p "$RD/bin" "$RD/src/node_modules/electron/dist" "$RD/src/apps/desktop/node_modules"
 printf '#!/bin/sh\nexit 0\n' > "$RD/src/node_modules/electron/dist/electron"
 ln -s ../../../node_modules/electron "$RD/src/apps/desktop/node_modules/electron"
 echo '{}' > "$RD/src/apps/desktop/package.json"
 echo '{}' > "$RD/src/tsconfig.base.json"
-# Relative imports from the main process and the two native helpers must resolve in the build tree.
+# Relative imports from the main process and the native helpers must resolve in the build tree.
 desktop_sources=(packages/contract/src/index.ts packages/kernel/index.ts apps/hostop/state/platform.ts apps/station/bundle/native-layout.mjs)
 for file in "${desktop_sources[@]}"; do
   mkdir -p "$RD/src/${file%/*}"
@@ -1049,7 +1025,7 @@ ok 'run-desktop-smoke：缺 Electron 二进制时说出缺的是哪个文件' ba
   out=$(env PATH="$1/bin:$PATH" bash "$2" packaged "$1/apps/desktop" "$1/out" 2>&1); rc=$?
   [[ $rc != 0 && $out == *"node_modules/electron/dist/electron"* ]]' _ "$RM" "$LIB/run-desktop-smoke.sh"
 
-# ---------------------------------------------------------------- distribution channel (vm/, steps stage rehearse publish-vm prune-vm)
+# distribution channel (vm/, steps stage rehearse publish-vm prune-vm)
 for s in stage rehearse publish-vm prune-vm; do
   ok "三种发布计划里都有 $s" bash -c 'for m in host client full; do [[ " $(. "$1"; plan_for $m) " == *" $2 "* ]] || exit 1; done' _ "$LIB/common.sh" "$s"
 done
@@ -1083,7 +1059,7 @@ dl_other() { rm -f "$DLW/ssh-calls"; printf 'x\n' > "$DLW/channel/published"; ! 
 ok 'publish-vm 已发布过本次：直接结束，不连 VM' dl_done
 ok 'publish-vm：published 标记不是本次（run 或 plan 不同）→ 照常发布（这里在 VM 处失败）' dl_other
 rm -f "$T/fakebin/ssh"
-# Site-only runs (SITEONLY): the plan, the stage script, the guard that keeps everything but site/ files off the VM.
+# Site-only runs: the guard keeps everything but site/ files off the VM.
 eq 'site 计划' 'stage rehearse publish-vm' plan_for site
 eq 'site 的 stage 脚本带 --site-only' 'stage.sh --site-only' step_script stage site
 eq 'bundle/full 的 stage 脚本不带参数' 'stage.sh' step_script stage full
@@ -1116,7 +1092,7 @@ site_stage "$SG"; ln -s /etc/passwd "$SG/upload/files/site/link"
 no 'site_only_guard：upload 里有符号链接 → 拒绝' site_only_guard "$SG"
 site_stage "$SG"; rm "$SG/upload/PROMOTE.json"
 no 'site_only_guard：没有 PROMOTE.json → 拒绝' site_only_guard "$SG"
-# b8: a site-only stage may remove site files (PROMOTE.json remove = plan.json site.remove), even with nothing to upload.
+# A site-only stage may remove site files, even with nothing to upload.
 site_stage "$SG"; sg_edit upload/PROMOTE.json '.remove = ["site/old.html"]'; sg_edit plan.json '.site = {remove: ["old.html"]}'
 ok 'site_only_guard：带删除（remove 与 plan 的 site.remove 一致）→ 通过' site_only_guard "$SG"
 rm -rf "$SG/upload/files"; sg_edit upload/PROMOTE.json '.items = []'; sg_edit plan.json '.pointers = {}'
@@ -1181,7 +1157,7 @@ ok 'vm/ 的脚本语法（provision、vm-check、remote-provision、pf-channel-s
   sh -n "$1/files/pf-channel-ssh" && python3 -I -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" "$1/files/pf-channel" || exit 1
   node --check "$1/lib/stage.mjs"' _ "$VM_KIT"
 
-# ---------------------------------------------------------------- the release's Android APK (ARTIFACTS/android/<version>/)
+# the release's Android APK (ARTIFACTS/android/<version>/)
 AA=$T/android-artifacts
 apk_record() {   # apk_record VERSION [JQ-EDIT]: an APK of random bytes and its android.json
   local d=$AA/android/$1 f=polyforge-android-$1+3-arm64.apk
@@ -1212,9 +1188,7 @@ ok 'stage（dry-run）：说明 android item 的来源' bash -c '
   DRY=1 MODE=full DIST_CHANNEL=rc DIST_KEY_NAME=dev DIST_PUBKEY=$2 DIST_KEY=$3 W=/w L=/l VERSION=0.3.0-dev.26 TAG=dev26 PFX=x \
     bash "$1/steps/stage.sh" 2>&1 | grep -F "android/0.3.0-dev.26/android.json"' _ "$LIB" "$PUBKEY" "$T/test-private.pem"
 
-# ---------------------------------------------------------------- TESTA: Android cold-start smoke, test-knob audit
-# TESTA: android-smoke runs the x86_64 build of the released APK's source on a fresh
-# Redroid; knob-audit proves every test knob registered (lib/knobs.tsv) and inert in the release artefacts.
+# android-smoke runs the x86_64 build of the released APK's source; knob-audit proves every test knob registered and inert.
 for s in android-smoke knob-audit; do
   ok "full 有 $s" test "$(idx "$s" "${FP[@]}")" -ge 0
   for before in images installer mac; do
@@ -1222,7 +1196,7 @@ for s in android-smoke knob-audit; do
   done
   ok "full：$s 在 stage 之前（失败就不签名、不上传）" test "$(idx "$s" "${FP[@]}")" -lt "$(idx stage "${FP[@]}")"
 done
-# The app plan (SEEDLESS: bundle/app/image release types) ships the Mac app and the APK: both gates must be in it too.
+# The client ships the APK too: both gates must be in its plan.
 if AP=$(plan_for app 2> /dev/null); then
   read -r -a AP <<< "$AP"
   for s in android-smoke knob-audit; do
@@ -1231,7 +1205,6 @@ if AP=$(plan_for app 2> /dev/null); then
 fi
 ok 'knob-audit.py 自检（扫描、env/启动参数、NSC/manifest 解析、发布包）' python3 -I "$LIB/knob-audit.py" --self-test
 ok 'android-smoke.py 自检（badging、证书、APK 条目比较、logcat 崩溃、界面查找、station 启动命令）' python3 -I "$LIB/smoke/android-smoke.py" --self-test
-# dev.29 Bundles run station/station.mjs (station/src.ts is a placeholder): the smoke's host starts it the self-tested way.
 ok 'android-smoke：主机用 station_argv 启动（station.mjs）' bash -c '
   grep -q "subprocess.Popen(station_argv(self.a.station, state)," "$1"' _ "$LIB/smoke/android-smoke.py"
 ok 'android-cdp.mjs 语法' node --check "$LIB/smoke/android-cdp.mjs"
@@ -1259,7 +1232,6 @@ mk_image_tar "$KT/bad.tar.zst" '["PATH=/bin","SEGFETCH_BACKOFF=0"]'
 mk_image_tar "$KT/ok.tar.zst" '["PATH=/bin","PF_STATION_STATE=/var/lib/polyforge/station"]'
 no 'image-tar：发布的镜像 tar 的 config 设了 SEGFETCH_BACKOFF → 失败' python3 -I "$LIB/knob-audit.py" image-tar --registry "$LIB/knobs.tsv" "$KT/bad.tar.zst"
 ok 'image-tar：干净的镜像 tar 通过' python3 -I "$LIB/knob-audit.py" image-tar --registry "$LIB/knobs.tsv" "$KT/ok.tar.zst"
-# android_snapshot: what android-pin.sh archives and android-smoke builds from.
 AS=$T/android-tree
 mkdir -p "$AS/app/build/outputs" "$AS/.gradle" "$AS/build/tsbridge" "$AS/build/reports" "$AS/e2e/__pycache__"
 printf 'android {}\n' > "$AS/app/build.gradle.kts"
@@ -1271,9 +1243,7 @@ ok 'android_snapshot：带 tsbridge.aar，不带 app/build、.gradle、build/rep
      ! -e $1/app/build && ! -e $1/.gradle && ! -e $1/build/reports && ! -e $1/e2e/__pycache__ ]]' _ "$T/android-snap"
 no 'android_snapshot：没有 tsbridge.aar 的目录 → 拒绝' android_snapshot "$T/android-snap/app" "$T/android-snap2"
 no 'android-pin.sh：多余参数 → 用法错误' bash "$LIB/android-pin.sh" a b c d e
-# minHost (lane SITE6): the oldest host Bundle the APK pairs with, the single `val minHost = "<version>"` line of the
-# source tree's app/build.gradle.kts; android-pin.sh records it, android_item signs it into the envelope, the home page
-# shows 「主机需 <minHost> 或更新」 only when it is there.
+# minHost: android-pin.sh reads it from the source tree, android_item signs it, and the home page shows it only when it is there.
 MH=$T/minhost
 mh_tree() {   # mh_tree NAME BUILD.GRADLE.KTS-BODY: a V/android-like tree
   mkdir -p "$MH/$1/app" "$MH/$1/build/tsbridge"
@@ -1297,7 +1267,7 @@ apk_record 0.3.0-dev.37 '.minHost = "dev.26"'
 no 'android：minHost 不是版本号时拒绝' env RELEASE_ARTIFACTS="$AA" bash -c '. "$1"; android_item 0.3.0-dev.37' _ "$LIB/common.sh"
 apk_record 0.3.0-dev.38 '.minHost = 26'
 no 'android：minHost 不是字符串时拒绝' env RELEASE_ARTIFACTS="$AA" bash -c '. "$1"; android_item 0.3.0-dev.38' _ "$LIB/common.sh"
-# android-pin.sh end to end with fake aapt2/apksigner (ANDROID_BUILD_TOOLS): the APK's own fields plus the tree's minHost.
+# android-pin.sh end to end with fake aapt2 and apksigner.
 FBT=$T/fake-build-tools
 mkdir -p "$FBT"
 printf '#!/bin/sh\necho "package: name='"'"'dev.polyforge.android'"'"' versionCode='"'"'4'"'"' versionName='"'"'0.3.0-dev.27'"'"'"\necho "minSdkVersion:'"'"'26'"'"'"\necho "native-code: '"'"'arm64-v8a'"'"'"\n' > "$FBT/aapt2"
@@ -1333,7 +1303,7 @@ ok 'android-smoke（dry-run）：说明发布的是 arm64、Redroid 不能原生
 ok 'android-smoke（dry-run）：从源码同时构建 arm64 debug 与 x86_64 redroid，先核对同一源码' bash -c '
   [[ $1 == *"./gradlew --offline --no-daemon --console=plain -q :app:assembleDebug :app:assembleRedroid"* &&
      $1 == *"android-smoke.py same-source --release $2/android/0.3.0-dev.26/polyforge-android-0.3.0-dev.26+3-arm64.apk --rebuilt /w/android-src/app/build/outputs/apk/debug/app-debug.apk --smoke /w/android-src/app/build/outputs/apk/redroid/app-redroid.apk"* ]]' _ "$ASM" "$AA"
-# The budget left is 600 s minus the dry run's own seconds so far: on a loaded machine that is 599 or less.
+# The budget left is 600 s minus the dry run's own seconds: on a loaded machine 599 or less.
 ok 'android-smoke（dry-run）：本次 linux-amd64 原生 tar 的 station/web、自己的 Redroid 前缀、10 分钟预算' bash -c '
   [[ $1 =~ "timeout -k 30 "(600|59[0-9])" python3 -I " ]] && [[ $1 == *"tar -xf /w/bundle/linux-amd64/polyforge-host-0.3.0-dev.26-linux-amd64.tar -C /w/android-smoke station web"* &&
      $1 == *"timeout -k 30 "*" python3 -I "*"android-smoke.py run --apk /w/android-src/app/build/outputs/apk/redroid/app-redroid.apk --release-apk $2/android/0.3.0-dev.26/polyforge-android-0.3.0-dev.26+3-arm64.apk --station /w/android-smoke/station --web /w/android-smoke/web --work /w/android-smoke --prefix pf286-smoke-redroid-dev26 --deadline "* ]]' _ "$ASM" "$AA"
@@ -1344,8 +1314,7 @@ ok 'knob-audit（dry-run）：清单扫冻结快照，两个 AIHub 镜像、三�
     "/w/bundle-check/darwin-arm64/bin /w/bundle-check/darwin-arm64/web /w/bundle-check/darwin-arm64/station /w/bundle-check/darwin-arm64/hostop" \
     "/w/mac-verify-asar/out" "apk --registry $2/knobs.tsv $3/android/0.3.0-dev.26/"; do [[ $1 == *"$want"* ]] || { echo "缺：$want"; exit 1; }; done
   [[ $1 != *installer* && $1 != *image-inspect* && $1 != *polyforge-base* && $1 != *start.mjs* ]] || { echo "还在查镜像、安装包或启动文件"; exit 1; }' _ "$KAD" "$LIB" "$AA"
-# A real knob-audit run (bundle) on a frozen snapshot of its own: the TS pf's packages/ are product sources too, and the
-# Bundle's pf component (bin/pf, one node script without an extension) is shipped JS like web and station.
+# The TS pf's packages/ are product sources too, and the Bundle's bin/pf (a node script without an extension) is shipped JS.
 KW=$T/knob-run
 X=$KW/w/bundle-check/linux-amd64
 mkdir -p "$KW/w/source/apps/pf" "$KW/w/source/apps/station" "$KW/w/source/apps/hostop" "$KW/w/source/packages/pf-x/src" "$KW/w/source/packages/pf-x/test" "$X/bin" "$X/web" "$X/station" "$X/hostop"
@@ -1374,10 +1343,8 @@ printf 'const k = process.env.PF_PF_NEW_TEST_KNOB;\n' > "$X/bin/pf.mjs"
 KR=$(knob_run)
 ok 'knob-audit（实跑）：Bundle 的 bin/pf.mjs 含未登记的测试开关名 → 失败并指名' bash -c '
   [[ $1 != *"rc=0" && $1 == *"FAIL 主机 Bundle linux-amd64 pf+web+station+hostop: pf.mjs 含未登记的测试开关名 PF_PF_NEW_TEST_KNOB"* ]]' _ "$KR"
-# knob-audit apk (REL2's report wording): a registered component the manifest declares but does not export (S0Activity,
-# exported="false") is in the package; only other apps cannot start it, nor reach the bare extras it reads. A fake
-# aapt2/apksigner (ANDROID_BUILD_TOOLS) answers for a debuggable arm64 APK whose manifest has MainActivity exported and
-# S0Activity not; a registry of three rows (the component, its bare extra, a component the manifest lacks).
+# A registered component the manifest declares but does not export is in the package; only other apps cannot start it, nor reach
+# the bare extras it reads.
 KA=$T/knob-apk
 mkdir -p "$KA/bt" "$KA/apk/lib/arm64-v8a"
 cat > "$KA/bt/aapt2" <<'AAPT'
@@ -1413,16 +1380,13 @@ ok 'knob-audit apk：未导出组件读的裸 extra 报「在包里，只经未�
   [[ $1 == *"PASS apk: url（debug）在包里，只经未导出的组件 S0Activity 读取：其他 App 不能经 intent 触发"* ]]' _ "$KAO"
 ok 'knob-audit apk：清单里没有的组件仍报「不在包里」' bash -c '[[ $1 == *"PASS apk: GoneActivity（debug）不在包里"* ]]' _ "$KAO"
 
-# ---------------------------------------------------------------- RELFLOW, RELFLOW2: environment outside the kit
 # The cases that only read the repository's files are repo-checks.sh's: a work item runs them before its merge.
 # shellcheck source=repo-checks.sh
 . "$HERE/repo-checks.sh"
 ok '只读仓库文件的几项（repo-checks.sh）' bash "$HERE/repo-checks.sh"
 
-# ---------------------------------------------------------------- B7: the VM's daily self-check
-# pf-vm-selfcheck against a temp channel root, in a network namespace of its own where a TLS server on 127.0.0.1:443
-# serves site.test with a certificate from a test CA (SSL_CERT_FILE: OpenSSL's own variable, honoured under -I); stub
-# systemctl (caddy active) and lsattr (the ledger append-only), as the VM would answer.
+# pf-vm-selfcheck in a network namespace of its own, beside a TLS server on 127.0.0.1:443 with a certificate of a test CA
+# (SSL_CERT_FILE is OpenSSL's own variable, honoured under -I).
 SC=$T/selfcheck
 SCR=$SC/chan   # the temp channel root
 mkdir -p "$SCR/dl/channels" "$SC/bin"
@@ -1472,7 +1436,6 @@ ok 'pf-vm-selfcheck：证书不是这个名字 → FAIL 行带 <3>（journal err
   [[ $1 == *"<3>FAIL  site other.test: TLS or request failed"* && $1 == *"rc=1" ]] && jq -e ".ok == false" "$2/last.json"' _ "$SCO" "$SC"
 eq 'pf-channel status --json 带上最后一次自检（失败的项名）' '{"failed":["site other.test"],"ok":false,"time":"x"}' bash -c '
   PF_VM_CHECK_STATE=$1/last.json PF_CHANNEL_ROOT=$1/chan python3 -I "$2" status --json | jq -cS ".selfcheck | .time = \"x\""' _ "$SC" "$PF_CHANNEL"
-# vm-check.sh's line on it (selfcheck_verdict, from the script itself)
 scv() { bash -c 'eval "$(sed -n "/^selfcheck_verdict() {/,/^}/p" "$1")"; selfcheck_verdict "$2" "$3"' _ "$VM_KIT/vm-check.sh" "$@"; }
 NOW=$(date -d 2026-12-05T12:00:00Z +%s)
 ok 'vm-check：自检 ok 且 26 小时内 → PASS' scv '{"time":"2026-12-05T02:31:00Z","ok":true,"failed":[]}' "$NOW"
@@ -1492,8 +1455,7 @@ ok 'remote-provision.sh：装 pf-vm-selfcheck、按发布账号渲染 unit、写
   grep -q "install -m 0755 \"\$STAGE_DIR/pf-vm-selfcheck\" /usr/local/bin/pf-vm-selfcheck" "$1" && grep -q "s/__PUB_USER__/\$PUB_USER/" "$1" &&
   grep -q "/etc/pf-vm-check.env" "$1" && grep -q "systemctl enable --now pf-vm-check.timer" "$1" && grep -q "systemctl start pf-vm-check.service ||" "$1"' _ "$VM_KIT/files/remote-provision.sh"
 ok 'provision.sh：三个 helper（含 pf-vm-selfcheck）装好后与 kit 逐字节比对' grep -q '^for f in pf-channel pf-channel-ssh pf-vm-selfcheck; do' "$VM_KIT/provision.sh"
-# can_hardlink (rehearse's choice between cp -al and a full copy): a probe link, not st_dev; two
-# mounts of one filesystem (a bind mount) share st_dev and still refuse link() with EXDEV.
+# A probe link, not st_dev: two mounts of one filesystem (a bind mount) share st_dev and still refuse link() with EXDEV.
 HL=$T/hardlink
 mkdir -p "$HL/src/d" "$HL/dst" "$HL/empty" "$HL/bind"
 printf x > "$HL/src/d/f"
@@ -1503,10 +1465,8 @@ no 'can_hardlink：源目录没有文件 → 不链（无从探测）' can_hardl
 ok 'can_hardlink：bind mount 造的另一挂载点（同 st_dev）→ 不链，目标目录不留探针' unshare -m bash -c '
   . "$1"; mount --bind "$2/bind" "$2/bind" || exit 1
   [[ $(stat -c %d "$2/src") == "$(stat -c %d "$2/bind")" ]] && ! can_hardlink "$2/src" "$2/bind" && [[ -z $(ls -A "$2/bind") ]]' _ "$LIB/common.sh" "$HL"
-# provision's dl decision: only "dig answered and the answer is not VM_IP" turns dl off; no dig, a
-# failed query or no answer stops before anything reaches the VM (a new host had no dig: dl was silently dropped from
-# the Caddyfile). PATH is a copy of the system's without dig plus fakes: ssh-keyscan/ssh-keygen pass the host key pin,
-# ssh logs and fails (no case reaches a VM); dig, when a case puts one in, answers as told.
+# Only "dig answered, and not VM_IP" turns dl off. No dig, a failed query or no answer must stop before anything reaches the VM, or
+# dl would silently drop out of the Caddyfile. The fake ssh fails: no case reaches a VM.
 PV=$T/provision
 mkdir -p "$PV/sys" "$PV/fake"
 for f in /usr/local/bin/* /usr/bin/* /bin/*; do [[ ${f##*/} == dig || -e $PV/sys/${f##*/} ]] || ln -s "$f" "$PV/sys/${f##*/}"; done
@@ -1539,7 +1499,7 @@ ok 'provision.sh：dig 查询失败（非 0 退出）→ 停下，不判 dl 不�
 ok 'provision.sh：dig 没有回答 → 停下，不判 dl 不可用' pv_stops 'exit 0' dl.example.test
 ok 'provision.sh：dig 答的不是 VM_IP → dl enabled: 0' pv_dl 'echo 203.0.113.9' 0
 ok 'provision.sh：dig 答 VM_IP（CNAME 之后的最后一行）→ dl enabled: 1' pv_dl 'echo edge.example.test.; echo 192.0.2.10' 1
-# ---------------------------------------------------------------- B6: rebuild a VM from the mirror
+# rebuild a VM from the mirror
 ok 'root-ssh.sh：root 的 ssh 只信钉住的主机公钥（自己的 known_hosts、不读用户 ssh 配置与 agent）' bash -c '
   grep -q -- "-F /dev/null" "$1" && grep -q "UserKnownHostsFile=\$VM_KNOWN_HOSTS" "$1" && grep -q "StrictHostKeyChecking=yes" "$1" &&
   grep -q "IdentityAgent=none" "$1" && grep -q "\[ \"\$got\" = \"\$VM_HOSTKEY\" \]" "$1"' _ "$VM_KIT/lib/root-ssh.sh"
@@ -1564,8 +1524,7 @@ no 'remote-restore.sh：坏的发布账号名 → 拒绝' env PF_CHANNEL_ROOT="$
 mkdir -p "$T/p2-probe/lib"
 printf 'stage=%s/pf-provision\n' "/roo""t" > "$T/p2-probe/lib/a.sh"; printf 'host 192.0.2.77\n' > "$T/p2-probe/lib/b.md"
 eq 'P2 的检查能查出本机路径与配置里的地址（探针）' 2 bash -c 'wc -l <<< "$1"' _ "$(p2_hits "$T/p2-probe" 192.0.2.77/32)"
-# The code (docs and the two VM-side programs aside: their bytes must equal the VM's installed copies, vm-check and
-# preflight compare them) names no publishing account, key file or channel host either.
+# The two VM-side programs are left out: their bytes must equal the VM's installed copies.
 ok 'kit 代码里没有发布账号、发布私钥文件名、频道域名（取自发布配置）' bash -c '
   printf "%s\n" "${@:3}" | grep . > "$2/code-values"
   hits=$(cd "$1" && grep -rnIF -f "$2/code-values" --exclude-dir=state --exclude-dir=__pycache__ --exclude="*.md" \
@@ -1616,12 +1575,11 @@ eq '配置：common.sh 的 VM、账号、私钥、镜像目录都来自配置' "
 eq '配置：pub_ssh 用配置的账号与主机' "pubtest@192.0.2.10 ping" bash -c '. "$1"; ssh() { for a; do :; done; printf "%s %s\n" "${@: -2:1}" "${@: -1}"; }; pub_ssh ping' _ "$LIB/common.sh"
 no '配置有错时 common.sh 停下（不带默认值继续）' bash -c 'PF_RELEASE_CONFIG=$1/none.env; export PF_RELEASE_CONFIG; . "$2"; echo reached' _ "$T" "$LIB/common.sh"
 
-# ---------------------------------------------------------------- RELFLOW A+B: the six security gates as one step
+# the security gates as one step
 ok '门 1 扫描器病态输入：8 MiB 的换行、空白、CRLF、长串、随机、无 END 的 PEM 头、Bearer/sk 洪水，每类规则 < 0.5 s CPU' \
   python3 -I "$LIB/gates/secret-scan.py" --fuzz 0.5
 ok '门 1 白名单格式正确（类别、sha:16 位、理由）' bash -c '. "$1"; printf x > "$2/allow-probe"; openssl genpkey -algorithm ed25519 -out "$2/allow-k.pem" 2> /dev/null
   python3 -I "$3" --allow "$4" "$2/allow-probe" < "$2/allow-k.pem" > /dev/null' _ "$LIB/common.sh" "$T" "$LIB/gates/secret-scan.py" "$LIB/gates/secret-allow.tsv"
-# scan_with_key: the key on stdin only (as sign_bundle)
 cat > "$T/bin/python3" <<'SH'
 #!/usr/bin/env bash
 # fake python3: records argv, the environment and the sha256 of stdin
@@ -1652,7 +1610,6 @@ ok 'gates（dry-run，full）：自测 → 扫描（缓存、白名单、key id�
   [[ $1 != *PRIVATE* && $1 != *--linux-image* && $1 != *--stage0* && $1 != *"门 6"* ]]' _ "$GD" "$LIB" "$STATE_DIR" "$(key_id "$PUBKEY" dev)" "$KEY"
 GDB=$(DRY=1 MODE=host VERSION=0.3.0-dev.28 TAG=dev28 PFX=pf286-dev28- W=/w L=/l DIST_CHANNEL=rc DIST_KEY_NAME=dev bash "$LIB/steps/gates.sh" 2>&1)
 ok 'gates（dry-run，host）：没有 Mac 包和 APK 要查，门 2 照查共享 AIHub 与同次 Bundle 同源' bash -c '[[ $1 != *"--mac-zip"* && $1 != *check_apk_hooks* && $1 == *"secret-scan.py --cache"* && $1 == *"trust-chain.py"*"--upload /w/channel/upload/files"* ]]' _ "$GDB"
-# A real gates run on a fake upload: the test channel, a throwaway key pair as the signing key, a stub vm-check.
 GT=$T/gates
 GTM=$GT/mirror/root   # the fake mirror's pf-channel root (common.sh MIRROR_ROOT of GT/release.env)
 mkdir -p "$GT/keys" "$GTM/dl/keys" "$GT/w/channel/upload/files/dl/channels/test/bundle/amd64" "$GT/w/channel/upload/files/dl/channels/test/blobs/sha256" "$GT/w/knob-audit" "$GT/w/source/tools/release/lib" "$GT/l"
@@ -1677,8 +1634,7 @@ gates_run() {   # gates_run: the gates step on GT/w (env as dev-release.sh expor
 }
 gates_run > "$GT/run1.out" 2>&1
 GT_RC=$?
-# The two real runs keep their output in T (gone after the run): a failure prints its last 40 lines (GATESPEED: they
-# went red once at load 31 with nothing to tell why).
+# A failure prints its last 40 lines: T is gone after the run.
 ok 'gates：干净的上传 → 0；报告每门一行（4 本次没有 → SKIP；没有门 6）' bash -c '[[ $1 == 0 ]] && grep -q "^PASS  门 1" "$2" && grep -q "^PASS  门 2" "$2" &&
   grep -q "^PASS  门 3" "$2" && grep -q "^SKIP  门 4" "$2" && grep -q "^PASS  门 5" "$2" && ! grep -q "门 6" "$2" ||
   { echo "gates 退出码 $1；run1.out 末尾："; tail -n 40 "$3"; exit 1; }' _ "$GT_RC" "$GT/w/gates/report.txt" "$GT/run1.out"
@@ -1715,7 +1671,7 @@ gates_run > "$GT/run7.out" 2>&1
 GT_RC=$?
 ok 'gates：镜像目录的线上公钥不是本次的 → 门 2 失败' bash -c '[[ $1 != 0 ]] && grep -q "^FAIL  门 2" "$2"' _ "$GT_RC" "$GT/w/gates/report.txt"
 cp "$GT/keys/public.pem" "$GTM/dl/keys/test.pem"
-# A rehearsal: no live key in the mirror (pf-channel serves none for test), the run's own key as the anchor, no VM.
+# A rehearsal: no live key in the mirror, the run's own key as the anchor, no VM.
 mv "$GTM/dl/keys/test.pem" "$GT/test.pem.kept"
 install -d -m 0700 "$GT/w/rehearsal-key" && cp "$GT/keys/private.pem" "$GT/keys/public.pem" "$GT/w/rehearsal-key/"
 STUB_VM_RC=1 REHEARSAL=1 gates_run > "$GT/run8.out" 2>&1
@@ -1745,13 +1701,11 @@ ok 'trust-chain.py：Mac 应用的 app.asar 只嵌本次公钥与它的 key id �
 no 'trust-chain.py：app.asar 还嵌着别的 key id → 失败' \
   python3 -I "$LIB/gates/trust-chain.py" --pubkey "$GT/keys/public.pem" --key-id "$TCK" --channel test --version 0.0.1-dev.1 --mac-zip "$GT/mac-other.zip"
 
-# ---------------------------------------------------------------- RELFLOW C: keep-going and the pre-freeze checks
+# keep-going and the pre-freeze checks
 for s in host-smoke android-smoke; do ok "keep-going：$s 是可以接着跑的检查步骤" keep_going_step "$s"; done
 for s in preflight verify package bundle-check mac linux-client knob-audit stage gates rehearse publish-vm handoff; do no "keep-going：$s 失败就停" keep_going_step "$s"; done
-# dev-release.sh itself on a fake kit: the real dev-release.sh, common.sh, config.sh and verify-items.sh at tools/release of a git
-# checkout of its own (FKR: a release ships its kit's checkout's HEAD), every step a stub whose exit code (FK/rc/<step>)
-# or sleep (FK/sleep/<step>) the case sets (freeze also records HEAD as the frozen commit, verify prints VERIFY_ONLY);
-# its own sessions, logs, state and lock.
+# The real dev-release.sh in a git checkout of its own, every step a stub whose exit code (FK/rc/<step>) or sleep
+# (FK/sleep/<step>) the case sets.
 FK=$T/fk
 FKR=$FK/repo
 FKK=$FKR/tools/release
@@ -1800,7 +1754,6 @@ FK_RC=$(umask 077; fk_run um)
 ok 'dev-release.sh（假 kit）：调用者 umask 077 → 每个步骤 umask 0022，W 与 L 仍是 0700' bash -c '
   [[ $1 == 0 ]] && ! grep -L "umask=0022" "$2"/r-um/*/steps/*.log | grep -q . && [[ $(grep -l "umask=0022" "$2"/r-um/*/steps/*.log | wc -l) -gt 5 ]] &&
   [[ $(stat -c %a "$2"/s-um/*/) == 700 && $(stat -c %a "$2"/r-um/*/) == 700 ]]' _ "$FK_RC" "$FK"
-# RELFLOW2: --commit, --resume verify --only, a resume after HEAD moved.
 FK_C1=$(git -C "$FKR" rev-parse HEAD)
 eq 'dev-release.sh（假 kit）：冻结的提交 = kit 所在 checkout 的 HEAD' "$FK_C1" bash -c 'cat "$1"/s-ok/*/source-commit.txt' _ "$FK"
 FK_RC=$(fk_run cm --commit "${FK_C1:0:12}")
@@ -1874,7 +1827,7 @@ FK_RC=$(env PF_DMG_TOOLS="$FK/dmgtools" ANDROID_BUILD_TOOLS="$DBA/bt" RELEASE_SE
 ok 'dev-release.sh（假 kit）：dev-publish 失败后的续跑命令用 --from 与 --resume，不带 --version' bash -c '
   [[ $1 == 1 ]] && grep -q -- "--from $2/from --resume stage" "$2/dp.out" && ! grep -q -- "--version" "$2/dp.out"' _ "$FK_RC" "$FK"
 rm -f "$FK/rc/stage"
-# ---------------------------------------------------------------- the rehearsal: dev-release.sh full --rehearsal, .polyforge/rehearse.sh
+# the rehearsal: dev-release.sh full --rehearsal
 ok 'rehearsal_plan full：full 的计划到 rehearse 为止（不发 VM、不修剪、不 handoff），再 docker-restore、secret-scan' bash -c '
   . "$1"; r=$(rehearsal_plan full) f=$(plan_for full); [[ $r == "${f%% publish-vm *} docker-restore secret-scan" ]] &&
   [[ " $r " != *" publish-vm "* && " $r " != *" prune-vm "* && " $r " != *" handoff "* ]]' _ "$LIB/common.sh"
@@ -1910,8 +1863,7 @@ for bad in 'host --rehearsal --version 0.3.0-rc.2 --min-client 0.3.0-rc.2' 'full
   # shellcheck disable=SC2086  # the arguments are words
   no "dev-release.sh $bad → 拒绝" env RELEASE_STATE_DIR="$T/state-empty" RELEASE_SESSIONS="$T/s" RELEASE_RAW="$T/r" bash "$KIT/dev-release.sh" $bad --dry-run
 done
-# The real dev-release.sh and common.sh on a fake kit whose every step of the full plan is a stub (as FK above): what a
-# rehearsal run makes, hands its steps and leaves behind.
+# The real dev-release.sh on a fake kit (as FK above): what a rehearsal makes, hands its steps and leaves behind.
 RK=$T/rk
 RKR=$RK/repo
 RKK=$RKR/tools/release
@@ -1974,7 +1926,6 @@ ok 'dev-release.sh：RELEASE_RUN_LOCK_WAIT 秒内等不到发布锁 → 拒绝�
 exec 8>&-
 RK_RC=$(RELEASE_RUN_LOCK_WAIT=x rk_run lockx)
 ok 'dev-release.sh：RELEASE_RUN_LOCK_WAIT 不是秒数 → 拒绝' bash -c '[[ $1 != 0 ]] && grep -q "要是秒数" "$2/lockx.out"' _ "$RK_RC" "$RK"
-# verify-mac.py --static: the client build's checks alone (INTEG, before the freeze), every failure at once
 VMS=$T/vms
 mkdir -p "$VMS/out/main" "$VMS/out/preload" "$VMS/out/renderer"
 python3 -I - "$LIB/smoke/verify-mac.py" "$VMS" <<'PY'
@@ -1996,7 +1947,6 @@ open(f"{d}/out/main/ssh-session-X.js", "w").write('require("cpu-features") sshcr
 open(f"{d}/package.json", "w").write('{"name": "polyforge-client", "version": "0.3.0"}')
 PY
 ok 'verify-mac.py --static：客户端构建带齐全部标记 → 0' python3 -I "$LIB/smoke/verify-mac.py" --static "$VMS/out" "$VMS/package.json"
-# The local dev client: Polyforge Dev.app and dev.polyforge.client.dev, and its packaged package.json names it.
 eq 'verify-mac.py --identity：开发版 app 名与 bundle id' 'Polyforge Dev dev.polyforge.client.dev' \
   python3 -I "$LIB/smoke/verify-mac.py" --identity 0.3.0-dev.20261217.1
 eq 'verify-mac.py --identity：频道包 app 名与 bundle id' 'Polyforge dev.polyforge.client' \
@@ -2012,16 +1962,12 @@ sed -i 's/检查更新…//; $ a autoUpdater' "$VMS/out/main/index.js"
 VMS_OUT=$(python3 -I "$LIB/smoke/verify-mac.py" --static "$VMS/out" "$VMS/package.json" 2>&1)
 VMS_RC=$?
 ok 'verify-mac.py --static：缺一个标记、多一个已删的标记 → 失败，两处一次列出' bash -c '[[ $1 != 0 && $2 == *"检查更新…"* && $2 == *autoUpdater* ]]' _ "$VMS_RC" "$VMS_OUT"
-# PREVIEW: a host's /preview/<port>/ in a BrowserWindow of its own (main/index.ts openPreview, the build's text
-# here): the host page's session, no preload, every navigation, redirect and new window kept to that origin's /preview/
-# and /files/, one window for each address the host page opens (previewWindows);
-# PORTS: where else it may go is previewExit's — the host's own page to its window (showHost), a new
-# window for another site, the host page's own too, to the system browser at most once a second (openInBrowser). verify-mac lets that one window be a
-# BrowserWindow, locked so, and no other; and a subframe of a host page goes only to the 网页 tab's pages on the host's
-# preview origin (another origin than the page, whose window holds the app's bridges).
+# A host's /preview/<port>/ gets the one BrowserWindow verify-mac allows: the host page's session, no preload, every navigation kept
+# to that origin's /preview/ and /files/ but for previewExit's ways out. A subframe of a host page goes only to the host's preview
+# origin, another origin than the page, whose window holds the app's bridges.
 VMP=$T/vmp
 cp -a "$VMS" "$VMP"
-# VMS's build with the marker the case above took out back in and the one it added gone: it passes as it is.
+# VMS's build with the case above undone: it passes as it is.
 sed -i '/^autoUpdater$/d' "$VMP/out/main/index.js"
 printf '检查更新…\n' >> "$VMP/out/main/index.js"
 cat >> "$VMP/out/main/index.js" <<'JS'
@@ -2115,7 +2061,7 @@ no 'verify-mac.py --static：主机页不经 isPreviewPage 就开预览 → 失�
 no 'verify-mac.py --static：主机页把任何地址都交给系统浏览器 → 失败' vmp_variant host-out 's|    else if (isExternalWebPage(origin, url)) openInBrowser(url);|    else openInBrowser(url);|'
 no 'verify-mac.py --static：openPreview 之外还有 BrowserWindow → 失败' vmp_variant other '$ a const extra = new electron.BrowserWindow({});'
 no 'verify-mac.py --static：隔离选项不再 sandbox → 失败' vmp_variant sandbox 's|  sandbox: true,|  sandbox: false,|'
-# precheck.sh: R's release checks against V before the freeze (INTEG); here on a fake V
+# precheck.sh on a fake product tree
 PV=$T/pv
 mkdir -p "$PV/desktop/src" "$PV/desktop/out"
 cp -a "$VMD/out/." "$PV/desktop/out/" && cp "$VMS/package.json" "$PV/desktop/package.json"   # VMD: copied before the breaks above
@@ -2126,10 +2072,7 @@ ok 'precheck.sh：冻结前对 V 跑两项检查，一项失败另一项照跑�
 ok 'precheck.sh：报告写进 --work 目录' test -s "$T/pc/report.txt"
 ok 'precheck.sh --help：用法' bash -c 'PF_RELEASE_CONFIG=$1 bash "$2" --help 2>&1 | grep -q -- "--product-root"' _ "$T/release.env" "$KIT/precheck.sh"
 
-# ---------------------------------------------------------------- RELFLOW D: per-step timeout and stall detection
-# run_watched (lib/common.sh) runs each step in a session of its own: a step that works too long (124) or shows no
-# progress (125: no log growth, no progress-file change, no read/write by its processes) is stopped as a whole and says
-# why; waiting for a lock is neither. Tiny limits and a 0.1 s tick here.
+# per-step timeout and stall detection, with tiny limits and a 0.1 s tick; waiting for a lock is neither
 WD=$T/wd
 mkdir -p "$WD"
 wd() {   # wd NAME TIMEOUT STALL CMD...: run_watched into WD/NAME.log; prints "rc <seconds>"
@@ -2180,10 +2123,8 @@ ok '看门狗：每个计划的每一步都有超时与停滞阈值（超时 > �
 ok 'dev-release.sh 经看门狗跑每一步，失败时打印看门狗的原因' bash -c '
   grep -q "run_watched \"\$log\" \"\$limit_t\" \"\$limit_s\"" "$1" && grep -q "看门狗：" "$1"' _ "$KIT/dev-release.sh"
 
-# ---------------------------------------------------------------- RELFLOW2: release a commit, reuse the gate, rerun failed checks
-# A fake checkout FR with this kit at tools/release (as in the monorepo): the real freeze, verify, precheck and
-# handoff on it (provenance-ok: handoff is the kit's own step name), no network, no Docker; npm, node, unshare and xvfb-run are stubs (VS) that log, build a page, install
-# a node_modules and fail the checks VS/fail names.
+# release a commit, reuse the gate, rerun failed checks: the real freeze, verify and precheck on a fake checkout with this kit at
+# tools/release; npm, node, unshare and xvfb-run are stubs that log, build a page, install a node_modules and fail what VS/fail names.
 FR=$T/frepo
 mkdir -p "$FR/tools" "$FR/apps/desktop/src" "$FR/apps/station" "$FR/apps/site/test" "$FR/workflows/release"
 mkdir -p "$FR/tools/release" && tar -C "$KIT" --exclude=./state --exclude=__pycache__ -cf - . | tar -x -C "$FR/tools/release"
@@ -2242,11 +2183,8 @@ ok 'deps（dry-run）：仓库根 npm ci（不跑安装脚本），client 的 no
   [[ $1 == *"(cd /w/source && flock "*" npm ci --include=dev --ignore-scripts --no-audit --no-fund) > /l/deps-npm-ci.log"* &&
      $1 == *"ln -s ../../../node_modules/electron /w/source/apps/desktop/node_modules/electron"* &&
      $1 == *"(cd /w/source/apps/desktop && node node_modules/electron/install.js)"* && $1 != *"npm --prefix"* ]]' _ "$DPD"
-# A release shell's umask 077 would leave node_modules 0700/0600, and images' in-image tests (node, 1000:1000, the
-# snapshot's node_modules mounted) could not resolve @polyforge/session; a deps re-run kept the 0700 directory (npm ci
-# empties node_modules, it does not recreate it). The kit runs under umask 022 now (dev-release.sh, precheck.sh: the
-# entry cases below); snapshot_deps still starts from a clean tree. The stub npm ci writes as npm does (umask, an existing directory
-# kept); the stub node is electron's install.js (the binary under the root's node_modules/electron, through the link).
+# The in-image tests read the mounted node_modules as node (1000:1000), and npm ci keeps an existing directory's mode, so
+# snapshot_deps starts from a clean tree. The stub npm ci writes as npm does; the stub node is electron's install.js.
 SD=$T/sdeps
 mkdir -p "$SD/bin" "$SD/src/apps/desktop" "$SD/src/packages/session"
 echo '{"packages": {"": {}, "apps/desktop": {}, "packages/session": {}, "node_modules/electron": {}}}' > "$SD/src/package-lock.json"
@@ -2270,7 +2208,6 @@ eq 'VERIFY_ITEMS：verify 的 10 项' 10 bash -c '. "$1"; echo "${#VERIFY_ITEMS[
 ok 'verify-items.sh：每个 VERIFY_ITEMS 都有命令，未知子项报错' bash -c '. "$1"; . "$2"; DRY=1 VERIFY_OUT=/o
   for n in "${VERIFY_ITEMS[@]}"; do [[ $(verify_item "$n" /s /w) == *"> /o/$n.log"* ]] || exit 1; done; ! verify_item nope /s /w 2> /dev/null' _ "$LIB/common.sh" "$LIB/verify-items.sh"
 
-# verify on FW/w (frozen above), with stubs: npm and node log every call (VS/calls) and fail the tokens of VS/fail
 VS=$T/vs
 mkdir -p "$VS/bin"
 cat > "$VS/bin/npm" <<'SH'
@@ -2335,8 +2272,7 @@ vrf_um() { umask "$1"; shift; vrf "$@"; }   # vrf_um MASK [VAR=value...]: vrf un
 VO_OTHER=0022; [[ $(umask) != 0022 ]] || VO_OTHER=0077
 no 'verify --only：umask 与本次运行那时不同（环境变了）→ 拒绝（去掉 --only 全量跑）' vrf_um "$VO_OTHER" VERIFY_ONLY=test-browser
 ok 'verify --only：拒绝时说出哪一行环境不同' bash -c '[[ $1 == *"工具链或环境与那次不同（env.umask"* ]]' _ "$(vrf_um "$VO_OTHER" VERIFY_ONLY=test-browser 2>&1)"
-# the gate record: as the local gate writes it (tools/gate/lib/record.sh), here from a passing run's codes, the 11 under
-# GATE_VERIFY_GROUP
+# the gate record as the local gate writes it, here from a passing run's codes
 vrf > /dev/null 2>&1
 REC=$RELEASE_GATE_RECORDS/$FR_C2.txt
 grep -v '^build-web	' "$FW/l/verify/exit-codes.tsv" | awk -F '\t' -v g="$GATE_VERIFY_GROUP" '{ printf "%s.%s\t%s\t%s\trun\n", g, $1, $2, $5 }' > "$T/codes14"
@@ -2346,7 +2282,6 @@ rec_write "$REC"
 ok 'gate_record_write（tools/gate）：每项一行 G8.<项>，带来源（run）' bash -c '[[ $(grep -c "^item	G8\.[a-z0-9-]*	0	.*	run$" "$1") == 10 ]]' _ "$REC"
 eq 'toolchain-fingerprint.sh：锁文件、Node、npm、Go、Playwright，再接环境（gate_fingerprint 在提交之后接它）' "lock node npm go playwright env.umask env.user env.home env.engine env.tool.bash" \
   bash -c 'bash "$1" "$2" | cut -f1 | tr "\n" " " | sed "s/ $//"' _ "$LIB/toolchain-fingerprint.sh" "$FW/w/source"
-# Per-check reuse: what a changed path is an input of (lib/verify-items.sh)
 vh() { bash -c '. "$1"; . "$2"; verify_hits "$3"' _ "$LIB/common.sh" "$LIB/verify-items.sh" "$1"; }
 eq 'verify_hits：test-desktop 自己的测试文件只是 test-desktop 的输入' test-desktop vh apps/desktop/test/desktop-smoke.mjs
 eq 'verify_hits：别的客户端测试只属于各自的项（.test.ts 另算进 typecheck）' 'typecheck test-unit' vh apps/desktop/test/app-menu.test.ts
@@ -2363,9 +2298,7 @@ eq 'verify_hits：GitHub 夹具只供桌面类型检查和浏览器测试' 'type
 eq 'verify_hits：记录请求的 hub 夹具只供 service 两项' 'service-typecheck service-test' vh test/ts/hub.mts
 eq 'verify_hits：找真实路径的公共文件只供 service 两项' 'service-typecheck service-test' vh test/ts/path.mts
 eq 'verify_hits：不把整个 test/ts 算作发布检查输入' '-' vh test/ts/http-hub.mts
-# What the checks' tests read beyond their own directory (GATESPEED): the Android shell's source its shim reads, the
-# native host packer and host operator sources the client's unit tests read, the transcripts the
-# service's adapter tests replay; the gates' runners (tools/test-station.sh, tools/netns-run.sh) for the checks they run.
+# What the checks' tests read beyond their own directory.
 has() { [[ " $1 " == *" $2 "* ]] && echo yes; }
 eq 'verify_hits：安卓外壳的 ShellPolicy.kt 是 test-browser 的输入（android-shim.ts 读它）' yes has \
   "$(vh apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt)" test-browser
@@ -2385,10 +2318,9 @@ eq 'verify_hits：playwright.config.ts 也是 test-unit 的输入（playwright-s
 verify_inputs_table > "$T/inputs.tsv"
 ok 'test-station.sh：未知的段名 → 退出码 2，一段都不跑' bash -c '
   out=$(timeout 20 bash "$1" bundle nope 2>&1); rc=$?; [[ $rc == 2 && $out == *"nope"* && $out != *"== test:station"* ]]' _ "$REPO/tools/test-station.sh"
-# test-station.sh's two lanes on a fake tree (TS): the script, a netns-run.sh that only runs its command, the scripts the
-# suites run, a getconf that says TS_CPUS CPUs (16 unless set), and a node on PATH that logs "start/end <suite>" and
-# "pid <suite> <its pid>" to TS_LOG and sleeps (segfetch TS_SEGFETCH_SECS, 2 unless set; the others 0.3 s; the sleep's
-# argument ends in .0<its pid>, to find it later); TS_FAIL names suites whose node fails
+# test-station.sh's two lanes on a fake tree: a getconf that says TS_CPUS CPUs, and a node that logs "start/end <suite>" and
+# "pid <suite> <its pid>" to TS_LOG and sleeps; the sleep's argument ends in .0<its pid>, to find it later. TS_FAIL names suites
+# whose node fails.
 TS=$T/station
 mkdir -p "$TS/tools" "$TS/apps/site/test" "$TS/bin"
 cp "$REPO/tools/test-station.sh" "$TS/tools/"
@@ -2410,7 +2342,6 @@ echo "output of $s, end"; echo "end $s" >> "$TS_LOG"
 EOF_NODE
 chmod +x "$TS/tools/test-station.sh" "$TS/tools/netns-run.sh" "$TS/apps/site/test/segfetch.test.sh" \
   "$TS/apps/site/test/install-mac.test.sh" "$TS/bin/node" "$TS/bin/getconf"
-# $TS/run.sh ARGS...: the fake tree's test-station.sh (stdout and stderr), TMPDIR $TS/tmp; its log in $TS/station.log.
 # Its timeout runs in the foreground (no process group of its own), so a timeout around run.sh reaches every process.
 mkdir -p "$TS/tmp"
 printf '%s\n' '#!/usr/bin/env bash' 'here=$(dirname "$0"); : > "$here/station.log"' \
@@ -2484,7 +2415,7 @@ ok 'inputs-reach.mjs：拼出来的路径（join(here, "..", …)）也认：没
   out=$(node "$1" "$2" "$3"); rc=$?
   [[ $rc == 1 && $out == *"site-test: apps/site/data/x.json (named in apps/site/test/build.test.mjs)"* ]]' \
   _ "$HERE/inputs-reach.mjs" "$IR" "$T/inputs-joined.tsv"
-# verify_plan on FR: commits made from C2's tree (plumbing; HEAD stays), the record of C2 (11 × 0) as the earlier result
+# verify_plan on commits made from C2's tree (plumbing; HEAD stays), with C2's record as the earlier result
 fr_commit() {   # fr_commit PATH CONTENT: a commit on top of C2 that writes PATH; prints it
   local idx=$T/fr-idx blob tree
   rm -f "$idx"
@@ -2510,8 +2441,7 @@ FR_DESKTOPTEST=$(fr_commit apps/desktop/test/desktop-smoke.mjs '// changed smoke
 FR_SRC=$(fr_commit apps/desktop/src/b.ts 'export const b = 1;')
 FR_ODD=$(fr_commit somewhere/new.txt 'what is this')
 ok 'verify_plan：同一提交、同一工具链、10 项全 0 → 10 项复用' bash -c '[[ $(grep -o ":reuse" <<< "$1" | wc -l) == 10 ]]' _ "$(vp "$FR_C2")"
-# The environment is part of the fingerprint: a record made under another umask (gates under 022, a kit under 077:
-# reuse would call the kit's reds green), or one from before the environment was recorded, is reused for nothing.
+# A record made under another umask, or one that names no environment, is reused for nothing.
 VP_OTHER=0022; [[ $(umask) != 0022 ]] || VP_OTHER=0077
 ok 'verify_plan：同一提交、同一工具链，但现在的 umask 与记录不同 → 10 项全跑，原因写明 env.umask' bash -c '
   [[ $(grep -o ":run" <<< "$1" | wc -l) == 10 ]] && grep -q "的环境不同：env.umask $3 ≠ $4" "$2"' _ "$(umask "$VP_OTHER"; vp "$FR_C2")" "$T/vp.tsv" "$(umask)" "$VP_OTHER"
@@ -2563,7 +2493,7 @@ ok 'run-check.sh test-desktop：不读写检出里的 node_modules' bash -c '
   [[ -f "$2/node_modules/sentinel" && ! -e "$2/apps/desktop/node_modules" ]] &&
   cmp -s "$3" <(find "$2/node_modules" -mindepth 1 -maxdepth 1 -printf "%f\n" | sort)' _ "$VS/calls" "$FR" "$T/fr-node_modules.before"
 rm -f "$FR/node_modules/sentinel"
-# a judgement that fails runs every check, never keeps one: verify_plan beside a verify-items.sh with a fault appended
+# a judgement that fails runs every check, never keeps one
 FR_SEGFETCH=$(fr_commit apps/site/segfetch.sh '# x')
 eq 'verify_plan：某项的输入表读不出（引用了没设的变量）→ 10 项都跑，那一项不会因此被复用' 10 bash -c 'grep -o ":run" <<< "$1" | wc -l' _ "$(PATH="$VS/bin:$PATH" bash -c '
   set -u; . "$1"; . "$2"; eval "orig_$(declare -f verify_inputs)"; verify_inputs() { [[ $1 != segfetch-test ]] || : "$NOPE_UNSET"; orig_verify_inputs "$@"; }
@@ -2581,7 +2511,6 @@ VRF_OUT=$(vrf 2>&1)
 ok 'verify：门禁记录里 test-desktop 是 1 → 只重跑 test-desktop，其余 9 项复用' bash -c '
   [[ $2 == *"test-desktop"*"要跑"*"退出码是 1"* && $(grep -c "test:desktop" "$1") -ge 1 && $(grep -c "test:browser\|test:unit" "$1") == 0 &&
      $(wc -l < "$3/reused-from.txt") == 9 ]]' _ "$VS/calls" "$VRF_OUT" "$FW/l/verify"
-# handoff on FW: the commit in BUILD-INFO and handoff.md, releases.tsv's commit column, LAST_COMMIT for the next freeze (provenance-ok: handoff is the kit's own step and artifact name)
 printf '# step\trc\tstarted\tended\tlog\n' > "$FW/w/steps.tsv"
 for s in $(plan_for host); do [[ $s == handoff ]] || steps_record "$FW/w/steps.tsv" "$s" 0 2026-12-04T00:00:00Z 2026-12-04T00:00:01Z "$FW/l/x.log"; done
 rec_write "$REC" && vrf > /dev/null 2>&1
@@ -2600,7 +2529,6 @@ ok 'handoff：host 列出共享 AIHub 的两个镜像存档与部署包（aihub/
   grep -q "^| 共享 AIHub 镜像 arm64（.*/channels/rc/aihub/arm64/polyforge-aihub-0.3.0-dev.29-arm64.tar.zst" "$1/handoff.md" &&
   grep -q "^| 共享 AIHub 部署包 | .*/channels/rc/aihub/{amd64,arm64}/polyforge-aihub-deploy-0.3.0-dev.29.tar.gz" "$1/handoff.md"' _ "$FW/w"
 
-# precheck.sh on the fake checkout: check 2 builds the page and scans it
 printf 'const s = "主机";\n' > "$VS/page.js"
 PCG_OUT=$(env PATH="$VS/bin:$PATH" VS="$VS" bash "$FRK/precheck.sh" --work "$T/pcg" 2>&1)
 ok 'precheck：第 2 项构建页面后扫禁用字样（干净的页面通过）' bash -c '[[ $1 == *"PASS  2 页面禁用字样"* ]]' _ "$PCG_OUT"
@@ -2608,8 +2536,7 @@ printf 'const s = "工作站"; crypto.randomUUID();\n' > "$VS/page.js"
 PCG_OUT=$(env PATH="$VS/bin:$PATH" VS="$VS" bash "$FRK/precheck.sh" --work "$T/pcg2" 2>&1)
 ok 'precheck：页面 JS 含禁用字样 → 第 2 项 FAIL，列出每个字样（冻结前就拦住）' bash -c '
   [[ $1 == *"FAIL  2 页面禁用字样"* ]] && grep -q "含「工作站」" "$2/2.log" && grep -q "含「randomUUID」" "$2/2.log"' _ "$PCG_OUT" "$T/pcg2"
-# preflight's gate result (gate_result_check): the local gate's signed result of the frozen commit, verified with the
-# pinned key; here a throwaway pair stands in for it
+# gate_result_check with a throwaway key pair in place of the pinned one
 GR=$T/gate-result
 mkdir -p "$GR/records"
 openssl genpkey -algorithm ed25519 -out "$GR/key.pem" 2> /dev/null && openssl pkey -in "$GR/key.pem" -pubout -out "$GR/pub.pem" 2> /dev/null
@@ -2635,7 +2562,7 @@ cp "$GR/records/$FR_C2.txt" "$GR/c1.txt" && sed -i "s/^commit\t.*/commit\t$FR_C1
 no 'gate_result_check：别的提交的结果放在本提交名下 → 拒绝' grc "$FR_C2" "$GR/pub.pem"
 gr_record "$FR_C2" 1 && gr_sign "$FR_C2"
 no 'gate_result_check：签名对，但有失败项 → 拒绝' grc "$FR_C2" "$GR/pub.pem"
-# a flaky item (red, then green in every rerun) is let through for a dev version and for nothing else
+# a flaky item is let through for a dev version and for nothing else
 gr_record "$FR_C2" 0 && sed -i 's/^\(item\tG8\.x\t.*\)run$/\1flaky/' "$GR/records/$FR_C2.txt" && gr_sign "$FR_C2"
 ok 'gate_result_check：dev 版，有偶发项 → 通过' grc "$FR_C2" "$GR/pub.pem" 0.3.0-dev.20261224.4
 for v in 0.3.0-rc.6 0.3.0 ''; do no "gate_result_check：版本「$v」，有偶发项 → 拒绝" grc "$FR_C2" "$GR/pub.pem" "$v"; done
