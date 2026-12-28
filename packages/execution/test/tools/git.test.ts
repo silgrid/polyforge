@@ -347,6 +347,10 @@ test('the owner answer on this ticket lets missing items through and the result 
   await assert.rejects(x.merge({ heads: x.heads, perOwner: 'mine' }), /lock/i);
   assert.equal(x.merges(), 0);
   await x.ready();
+  proven(x.w, { r: head }, { exit: 1 });
+  await assert.rejects(x.merge({ perOwner: 'mine' }), /^Error: Verified head required for r: pass --heads together with --per-owner$/);
+  assert.equal(x.merges(), 0);
+  await x.ready();
   const result = await x.merge({ heads: x.heads, perOwner: 'mine' });
   assert.deepEqual([result.status, result.waived], ['merged', ['file:artifacts/report.md', 'merge:r']]);
   const { change } = x.guard.ledger(x.wi).at(-1)!;

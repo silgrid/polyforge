@@ -156,7 +156,7 @@ async function unmerged(options: ToolOptions, run: Run) {
   }
   return names;
 }
-async function land(options: ToolOptions, run: Run, repo: Repo, human: boolean, expected?: string, signal?: AbortSignal, deadline?: number): Promise<Outcome> {
+async function land(options: ToolOptions, run: Run, repo: Repo, human: boolean, { heads, perOwner }: ToolInputs['/run/merge'], signal?: AbortSignal, deadline?: number): Promise<Outcome> {
   const { forge, guard } = options;
   if (!forge) throw new Error('Forge unavailable');
   const { wi } = run;
@@ -172,7 +172,10 @@ async function land(options: ToolOptions, run: Run, repo: Repo, human: boolean, 
     const pr = await forge.publish(input);
     return { name, head, base, pr, status: 'published' };
   }
-  if (head !== (expected ?? verified(join(options.root, wi), name))) throw new Error(`Verified head required for ${name}`);
+  const expected = heads?.[name];
+  if (head !== (expected ?? verified(join(options.root, wi), name))) {
+    throw new Error(`Verified head required for ${name}${perOwner && !expected ? ': pass --heads together with --per-owner' : ''}`);
+  }
   const current = await forge.inspect(input);
   let commit = current.merged;
   let checks: ForgeCheck[] | undefined;
@@ -221,7 +224,7 @@ export function gitTool(options: ToolOptions, tool: Tool, locks: { withSteps<T>(
         signal?.throwIfAborted();
         if ((await git(repo, 'branch', '--show-current')).trim() !== repo.branch) throw new Error(`Wrong branch: ${repo.name}`);
         const human = (run.settings as ProjectSettings).step?.[step]?.by === 'human';
-        const result = tool === 'sync' ? await sync(repo, !!input.continue, options.mergeRules, signal) : await land(options, run, repo, human, input.heads?.[repo.name], signal, deadline);
+        const result = tool === 'sync' ? await sync(repo, !!input.continue, options.mergeRules, signal) : await land(options, run, repo, human, input, signal, deadline);
         repos.push(result);
         if (result.status === 'base-moved') break;
       }
