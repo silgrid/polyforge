@@ -186,7 +186,7 @@ Mac 本机主机的页面也一样：在 Mac 应用、手机和浏览器里，�
 - **首装、升级、回滚**：候选取频道签名信封里的 `bundle/darwin-arm64`（开发版客户端只读开发频道；验签与 sha256），比已装版本新才提供；已装主机不是开发版本号时，开发版客户端提示需要重装。下载和解包与主机自己更新共用一份（`packages/host/src/host-release.ts` 的 `prepareHostRelease`）：把包下载到 `releases/.dl/`，核对 sha256，解到 `releases/<版本>.page.partial`，核对版本和平台，写入频道来源后改名发布；然后脱离应用启动该版本自带的 `runtime/bin/node hostop/hostop.mjs install|upgrade|rollback`。hostop 在 Mac 上停/起服务就是建/删 `hold` 并等端口上的监听者消失或稳定，`current` 用 rename(2) 切换，快照、迁移、验证（四项就绪后稳定 5 秒）、回滚与 Linux 共用同一流程和 `host-op.json` / `ops/<op>.jsonl` 格式；结果按最后一个事件发通知。
 - **日志**：station、aihub、tailscaled 的输出由看管器追加写 `<状态>/host/logs/` 下的 `station.log`、`aihub.log`、`tailscaled.log`，hostop 的输出写同目录的 `hostop.log`（都属主账户、0600）；每个日志上限 10 MiB，超限时改名为 `<名>.log.1` 再开新文件，只保留这一代。本机安装或升级的就绪等待失败时，启动窗口的失败卡显示 `station.log` 的摘录：最后一条 `pf daemon:` 行和最后 20 行。
 - **卸载**：同一个 hostop 的 `uninstall`：暂停、建 `hold` 等子进程停下，删 `~/.local/bin/pf` 和安装目录；提交后应用关掉登录项。勾选「同时删除主机数据」时应用给它加 `--delete-data`，由 hostop 在停服务前让内置节点退出 Tailscale 登录、提交后最后删 `<状态>`（含 `host/tls/` 证书与 `tailscale/` 节点状态，它自己的操作记录也在里面，所以应用看到 `<状态>` 已不在就算卸载完成）；工作空间目录永不删。
-- **应用自更新**：新包备好后、退出前，主机操作进行中就不更新；否则先 `pf pause --host`，主机不空闲时可「强制继续」、继续等或取消（取消即 `pf resume --host`）。新应用起来时主机重新启动，暂停随之清除。
+- **应用自更新**：新包备好后、退出前，主机操作进行中就不更新；否则先 `pf pause --host`，主机不空闲时可「强制继续」、继续等（每 2 秒查一次，空闲就继续；满 10 秒还忙再问一次）或取消（取消即 `pf resume --host`）。新应用起来时主机重新启动，暂停随之清除。
 
 Linux 夹具：`test/darwin-host.test.ts`、`test/darwin-supervisor.test.ts`；未在 Mac 真机验证。
 

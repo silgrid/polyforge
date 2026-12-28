@@ -519,9 +519,16 @@ before acknowledging the source.
    `pf run stop` stops every awake member for that moment only, while later mail
    still wakes them (queued letters may wake them immediately), so pausing or
    parking is how a ticket stays stopped. See [the contract](reference/workflow-contract.md).
+   A paused host (an upgrade pauses it) starts no next step. The step, tool
+   or butler round that runs goes on to its end, heavy slots included, and
+   then the host is idle, however many tickets are open or queued. The butler
+   is still woken for a step that stalls, runs over or fails; what would lead
+   to a next step waits, and the resume wakes the butler of each ticket that
+   waits for one.
 5. **Persist and recover.** The guard serializes mutations per work item,
    records state and the decision ledger, checks the expected step and
-   round, counts rework and manages leases and slots. On restart it ends
+   round, counts rework and manages leases and slots. A restart gives every
+   running ticket its job slot back before a queued one gets any, ends
    orphan sessions and reports recovered work to the butler: the interrupted
    current step is recorded as `station_restart` and waits for the ticket
    butler's `--resume`; live woken steps are not restarted automatically, their
