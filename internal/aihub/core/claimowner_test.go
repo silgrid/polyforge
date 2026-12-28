@@ -12,7 +12,7 @@ import (
 func ownerRegister(t *testing.T, env *testEnv, user, machine string) {
 	t.Helper()
 	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: machine, PublicKey: "pk-" + machine, Role: api.MachineRoleRunner},
-		HeartbeatProof{CallerID: user, KeyB64: "pk-" + machine}, nil); err != nil {
+		HeartbeatProof{CallerID: user, KeyB64: "pk-" + machine}); err != nil {
 		t.Fatalf("register %s for %s: %v", machine, user, err)
 	}
 }

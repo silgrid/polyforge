@@ -104,7 +104,7 @@ test('the workspace yaml row judges step keys against the custom lanes too, and 
 
 test('TestW286DoctorEveryCellUnbound', T, async () => {
   seams.lookPath = () => (name) => '/usr/bin/' + name;
-  const st = await fakeStation(t, { status: (p) => (p === '' || p === 'alpha' ? JSON.stringify({ machine_id: 'm', jobs: [], queue: {}, reload: {} }) : undefined), hub: () => ({ body: '{"items":[]}' }) });
+  const st = await fakeStation(t, { status: (p) => (p === '' || p === 'alpha' ? JSON.stringify({ machine_id: 'm', jobs: [], queue: {}, reload: {} }) : undefined), hub: () => ({ body: '{"items":[{"name":"web"}]}' }) });
   const m = machine(t, st.socket, []);
   writeFileSync(m.cfgPath, '[hub.alpha]\nserver = "http://a.invalid"\napi_key = "ka"\n', { flag: 'a' });
   const r = await doctorJSON(m.env);

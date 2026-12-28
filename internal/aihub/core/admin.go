@@ -378,11 +378,8 @@ func (m *AdminManager) machineCollisionError(machineID string) error {
 
 // HeartbeatAuthorized is the one heartbeat write path; one beat is one
 // transaction on the store's one connection, so concurrent beats serialize.
-// registrationGate is evaluated by the server beforehand — its query cannot
-// run while this transaction holds the connection — and is enforced only on
-// a registration (a fresh machine_id, or the claim of a row with no
-// operator). Refusal order: caller 403, signature 401, registration gate 403.
-func (m *AdminManager) HeartbeatAuthorized(req MachineHeartbeat, proof HeartbeatProof, registrationGate error) (*HeartbeatResult, error) {
+// Refusal order: caller 403, signature 401.
+func (m *AdminManager) HeartbeatAuthorized(req MachineHeartbeat, proof HeartbeatProof) (*HeartbeatResult, error) {
 	if strings.TrimSpace(req.MachineID) == "" {
 		return nil, Fail(api.ErrCoreBadInput, "", "machine_id required")
 	}
@@ -407,11 +404,8 @@ func (m *AdminManager) HeartbeatAuthorized(req MachineHeartbeat, proof Heartbeat
 			return nil, m.machineCollisionError(req.MachineID)
 		}
 		if curOperator == "" {
-			// Claiming a row with no operator is a registration too: the same
-			// gate, and the beat must be signed by a key it presents.
-			if registrationGate != nil {
-				return nil, registrationGate
-			}
+			// Claiming a row with no operator is a registration too: the beat
+			// must be signed by a key it presents.
 			if req.PublicKey == "" || proof.KeyB64 != req.PublicKey {
 				return nil, Fail(api.ErrAuthUnauthorized, "", "claiming machine %q requires a signature by the public key it presents", req.MachineID)
 			}
@@ -431,9 +425,6 @@ func (m *AdminManager) HeartbeatAuthorized(req MachineHeartbeat, proof Heartbeat
 		res.MultiMachine = m.operatorHasPeer(res.OperatorID, req.MachineID, machineStaleDefault)
 		return res, nil
 	case errors.Is(err, sql.ErrNoRows):
-		if registrationGate != nil {
-			return nil, registrationGate
-		}
 		if proof.CallerID == "" {
 			return nil, Fail(api.ErrCoreBadInput, "", "machine registration requires an authenticated caller")
 		}

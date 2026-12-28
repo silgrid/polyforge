@@ -51,11 +51,9 @@ A host joining an existing team connects to the team's AIHub from the
 host's settings (Settings › AIHub › Add AIHub, with your
 personal key; an AIHub admin adds users and issues their keys on Settings ›
 AIHub › Users).
-A new machine registers itself: when the key's user is a
-member of any project (or a global admin), the daemon's first signed
-heartbeat registers it; a refused heartbeat is AUTH-403 (no project
-membership, or the machine id is another operator's) or AUTH-401
-(signature or clock).
+A new machine registers itself with the daemon's first signed heartbeat;
+the key's user need not be in a project yet. A refused heartbeat is AUTH-403
+(the machine id is another operator's) or AUTH-401 (signature or clock).
 
 In Settings › Workspaces register the directory and map the AIHub and
 projects you work in. Without a mapping the station still serves the reads but

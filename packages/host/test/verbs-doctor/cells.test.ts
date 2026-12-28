@@ -174,7 +174,8 @@ async function dualCell() {
   const st = await fakeStation(t, {
     status: (p) => (p === '' || p === 'alpha' ? status(p) : undefined),
     hub: ({ path }) => {
-      if (path === '/api/v1/projects' || path === '/api/v1/work-items') return { body: '{"items":[]}' };
+      if (path === '/api/v1/projects') return { body: '{"items":[{"name":"dproj"}]}' };
+      if (path === '/api/v1/work-items') return { body: '{"items":[]}' };
       if (/\/ready-queue$/.test(path)) return { body: '{"items":[]}' };
       return { body: '{}' };
     },

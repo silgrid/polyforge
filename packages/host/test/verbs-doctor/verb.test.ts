@@ -106,7 +106,7 @@ test('--page on a config that does not load prints its row, the skipped ones and
 
 test('TestDoctorMappingChecksFailDistinctly', T, async (tt) => {
   await tt.test('mapping absent', async () => {
-    const st = await live([]);
+    const st = await live([], { hubStatus: 200, hubBody: '{"items":[{"name":"web"}]}' });
     const m = machine(t, st.socket, []);
     const r = await doctorJSON(m.env);
     assert.equal(r.code, 0, JSON.stringify(r.doc.checks.filter((c) => c.status === 'fail')));
@@ -116,6 +116,18 @@ test('TestDoctorMappingChecksFailDistinctly', T, async (tt) => {
     assert.ok(mp.detail.startsWith('unbound:') && mp.detail.includes('[workspace'), mp.detail);
     const d = find(r.doc, 'workspace dirs');
     assert.deepEqual(d, { status: 'skip', detail: 'not run: the mapping is absent' });
+  });
+  await tt.test('mapping absent, no project on the AIHub', async () => {
+    const st = await live([], { hubStatus: 200, hubBody: '{"items":[],"total":0}' });
+    const r = await doctorJSON(machine(t, st.socket, []).env);
+    assert.equal(r.code, 0, JSON.stringify(r.doc.checks.filter((c) => c.status === 'fail')));
+    assert.deepEqual(find(r.doc, 'workspace mapping'), { status: 'pass', detail: 'no project on the AIHub yet' });
+  });
+  await tt.test('mapping absent, the AIHub does not answer', async () => {
+    const st = await live([], { hubStatus: 503, hubBody: '{"code":"DAEMON-503","detail":"offline"}' });
+    const mp = find((await doctorJSON(machine(t, st.socket, []).env)).doc, 'workspace mapping');
+    assert.equal(mp.status, 'warn');
+    assert.ok(mp.detail.startsWith('unbound:'), mp.detail);
   });
   await tt.test('workspace dir missing', async () => {
     const st = await live(['polyforge']);
