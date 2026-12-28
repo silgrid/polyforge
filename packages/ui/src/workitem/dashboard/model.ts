@@ -21,25 +21,6 @@ export const activeStatuses: readonly { id: DashboardStatus; label: string }[] =
 ];
 export const isDashboardStatus = (value: unknown): value is DashboardStatus => activeStatuses.some(status => status.id === value);
 
-export type Later = { since: string; why: string };
-export const later = {
-  throughput: { since: 'v0.4 M1', why: '现有工单列表按创建时间排序，算不准近 1 小时完成数' },
-  successRate: { since: 'v0.4 M1', why: '要派发记录' },
-  tokens: { since: 'v0.4 M1', why: '要派发记录' },
-  cost: { since: 'v0.4 M1', why: '要派发记录与价格表' },
-  stuck: { since: 'v0.4 M1', why: '要各步骤的历史耗时' },
-  failed: { since: 'v0.4 M1', why: '要派发记录' },
-} as const satisfies Record<string, Later>;
-export const laterText = ({ since, why }: Later) => `${since} 起提供 · ${why}`;
-export function laterLine(entries: readonly (readonly [string, Later])[]) {
-  const releases = new Map<string, string[]>();
-  for (const [name, { since }] of entries) releases.set(since, [...releases.get(since) ?? [], name]);
-  return {
-    text: [...releases].map(([since, names]) => `${since} 起提供：${names.join('、')}`).join('；'),
-    reasons: entries.map(([name, { why }]) => `${name}：${why}`).join('\n'),
-  };
-}
-
 export function countText(value: number | null | undefined, capped = false) {
   if (value === null || value === undefined) return '—';
   return capped ? `${value}+` : String(value);

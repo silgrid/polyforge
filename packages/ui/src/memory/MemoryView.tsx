@@ -12,6 +12,7 @@ import type { DataScope, ScopeWorkspaces } from '../kit/ScopePicker.tsx';
 import { Button, EmptyState } from '../kit/ui/index.ts';
 import { BackIcon } from '../kit/ui/icons.tsx';
 import { useScopedRead } from '../kit/after-outage.ts';
+import { usePhone } from '../kit/mobile-shell.ts';
 import { HostError, hostJson } from '../kit/host-login.ts';
 import '../kit/list-filters.css';
 import './memory-view.css';
@@ -164,6 +165,7 @@ function MemoryResults({ pair, q, type, workspace, icon: Icon, ...actions }: Act
   type: string;
   workspace?: { path: string; name: string };
 }) {
+  const phone = usePhone();
   const [selected, setSelected] = useState<string>();
   const detail = useRef<HTMLElement>(null);
   const focusSelection = useRef(false);
@@ -217,8 +219,8 @@ function MemoryResults({ pair, q, type, workspace, icon: Icon, ...actions }: Act
               : <ListEnd state={paged.end} error={paged.error} onLoad={paged.more} noun="记忆" count={paged.rows.length} read={first} />}
     </section>
     <section className="memory-detail" ref={detail} aria-label="记忆详情" data-picked={picked || undefined}>
-      {picked && <button type="button" className="shell-button memory-detail-back" data-back-action
-        onClick={() => setSelected(undefined)}><BackIcon strokeWidth={1.25} />返回列表</button>}
+      {picked && <button type="button" className={`shell-button memory-detail-back${phone ? ' shell-icon-button' : ''}`} data-back-action
+        aria-label="返回列表" title={phone ? '返回列表' : undefined} onClick={() => setSelected(undefined)}><BackIcon />{!phone && '返回列表'}</button>}
       {active ? <MemoryDetail key={memoryKey(active)} item={active} pair={pair} workspace={workspace} icon={Icon} {...actions} />
         : <p className="memory-detail-empty">{firstPending || paged.end === 'loading' ? '正在加载列表…' : '暂无详情'}</p>}
     </section>

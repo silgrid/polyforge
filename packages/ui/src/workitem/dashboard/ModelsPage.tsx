@@ -1,5 +1,5 @@
 import type { DashboardLens, DashboardLive } from '@polyforge/contract';
-import { byModel, laterText } from './model.ts';
+import { byModel } from './model.ts';
 import { HostError } from '@polyforge/ui/kit/browser';
 import { GapNote, Loading, ReadError } from './parts.tsx';
 import { dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
@@ -11,11 +11,10 @@ export function ModelsPage({ profile, lens, project, onModel, token }: {
 }) {
   const read = usePolledRead(dashboardPaths.live(profile, lens, project || undefined), readLive, refreshMs.live, token);
   const answer = read.value;
-  const later = <p className="dash-foot">模型（24 小时）的派发、错误率、限流率与派发时长，harness 版本的失败率：{laterText({ since: 'v0.4 M1', why: '要派发记录' })}。</p>;
   if (!answer) return <div className="dash-models">{read.error
-    ? <ReadError error={read.error} retry={read.refresh} what="无法读取实时数据" /> : <Loading what="实时数据" />}{later}</div>;
+    ? <ReadError error={read.error} retry={read.refresh} what="无法读取实时数据" /> : <Loading what="实时数据" />}</div>;
   if (answer.issue) return <div className="dash-models">
-    <ReadError error={new HostError(answer.issue.error, { detail: answer.issue.detail })} retry={read.refresh} />{later}</div>;
+    <ReadError error={new HostError(answer.issue.error, { detail: answer.issue.detail })} retry={read.refresh} /></div>;
   const rows = byModel(answer.jobs);
   return <div className="dash-models">
     <GapNote gap={answer} retry={read.refresh} />
@@ -34,6 +33,5 @@ export function ModelsPage({ profile, lens, project, onModel, token }: {
         </table> : <p className="dash-empty">没有向此 AIHub 上报的机器在执行你可见的工单。</p>}
       <p className="dash-foot">来自各机器的心跳实时摘要，最多每 10 秒更新。</p>
     </section>
-    {later}
   </div>;
 }

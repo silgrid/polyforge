@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import type { AttentionRow, DashboardOverview, DashboardStatus, Row } from '@polyforge/contract';
 import { statusLabel, stepLabel } from '../labels.tsx';
-import { countText, later, laterLine, machineLabel, reasonLabels, sinceText, stepText } from './model.ts';
-import type { ActiveTag, Later } from './model.ts';
+import { countText, machineLabel, reasonLabels, sinceText, stepText } from './model.ts';
+import type { ActiveTag } from './model.ts';
 import { formatDuration } from '../../kit/format.ts';
 import { ItemName, Metric, SettingsJump, Tag } from './parts.tsx';
 import { NoProjects } from './ProjectsPage.tsx';
@@ -15,11 +15,6 @@ type Props = {
   onActive: (status: DashboardStatus, tag?: ActiveTag) => void;
   onItem: (row: Row) => void;
 };
-
-function LaterLine({ entries }: { entries: readonly (readonly [string, Later])[] }) {
-  const line = laterLine(entries);
-  return <p className="dash-later-line" title={line.reasons}>{line.text}</p>;
-}
 
 const phoneAttention = 10;
 
@@ -100,7 +95,6 @@ export function OverviewPage({ phone = false, overview, aihub, now, onActive, on
         </> : <Metric label="我的搁置 · 暂停" value={`${countText(counts.parked, capped('parked'))} · ${countText(counts.paused, capped('paused'))}`}
           caption="需要我处理或续跑" to={() => onActive('parked')} />}
       </div>
-      {!phone && <LaterLine entries={[['我的今日成本', later.cost], ['我的失败（24 小时）', later.failed]]} />}
       <div className="dash-columns">
         <Attention overview={overview} onItem={onItem} onMore={onMore} phone={phone} />
         {!phone && <Recent rows={overview.recent ?? []} now={now} onItem={onItem} />}
@@ -117,7 +111,6 @@ export function OverviewPage({ phone = false, overview, aihub, now, onActive, on
       <Metric label="排队已等待" value={queueWait ? `p50 ${formatDuration(queueWait.p50 * 1000, true)}` : '—'}
         caption={queueWait ? `p95 ${formatDuration(queueWait.p95 * 1000, true)} · 按进入排队的时间近似` : counts.ready === 0 ? '当前没有排队的工单' : undefined} />
     </div>
-    <LaterLine entries={[['每小时吞吐', later.throughput], ['成功率', later.successRate], ['今日 token', later.tokens], ['今日成本', later.cost]]} />
     <section className="dash-card dash-anomalies" aria-labelledby="dash-anomalies">
       <h3 className="dash-card-head" id="dash-anomalies">异常汇总</h3>
       <div className="dash-metrics">
@@ -127,7 +120,6 @@ export function OverviewPage({ phone = false, overview, aihub, now, onActive, on
           : <Metric label="机器失联" value="—" caption="仅 AIHub 管理员可见" />}
         {throttled}
       </div>
-      <LaterLine entries={[['卡住超时', later.stuck], ['失败（24 小时）', later.failed]]} />
     </section>
     <div className="dash-columns">
       <Attention overview={overview} onItem={onItem} onMore={onMore} />

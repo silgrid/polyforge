@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import ts from 'typescript';
 import type { DashboardLiveJob, Row, RowLive } from '@polyforge/contract';
 import {
-  byModel, countText, filtered, groupPage, groupValue, itemNumber, later, laterLine, laterText, modelText, rangeText, sinceText, sortPage,
+  byModel, countText, filtered, groupPage, groupValue, itemNumber, modelText, rangeText, sinceText, sortPage,
   stepOverdue, stepOverdueMinutes, stepStartOf, stepText, tagged,
 } from '../src/workitem/dashboard/model.ts';
 import { formatDuration } from '../src/kit/format.ts';
@@ -41,20 +41,6 @@ test('spans of time are coarse and Chinese', { timeout: 10_000 }, () => {
   assert.equal(formatDuration(3 * 60_000 + 5_000), '3 分 5 秒');
   assert.equal(sinceText('2026-12-05T10:00:00Z', Date.parse('2026-12-05T10:25:00Z')), '25 分钟');
   assert.equal(sinceText(undefined, 0), undefined);
-});
-
-test('a placeholder names the release and the reason, and has no number of its own', { timeout: 10_000 }, () => {
-  assert.equal(laterText(later.throughput), 'v0.4 M1 起提供 · 现有工单列表按创建时间排序，算不准近 1 小时完成数');
-  for (const [name, entry] of Object.entries(later)) assert.match(entry.since, /^v0\.4 M[1-4]$/, name);
-});
-
-test('the numbers of a later release share one line per block, grouped by release, their reasons kept for its title (UI-COPY)', { timeout: 10_000 }, () => {
-  assert.deepEqual(laterLine([['每小时吞吐', later.throughput], ['成功率', later.successRate]]), {
-    text: 'v0.4 M1 起提供：每小时吞吐、成功率',
-    reasons: '每小时吞吐：现有工单列表按创建时间排序，算不准近 1 小时完成数\n成功率：要派发记录',
-  });
-  assert.equal(laterLine([['甲', { since: 'v0.4 M1', why: '一' }], ['乙', { since: 'v0.4 M3', why: '二' }], ['丙', { since: 'v0.4 M1', why: '三' }]]).text,
-    'v0.4 M1 起提供：甲、丙；v0.4 M3 起提供：乙');
 });
 
 const live = (extra: Partial<RowLive> = {}): RowLive =>
@@ -165,10 +151,9 @@ function sourceTexts() {
 
 test('no sentence of the dashboard says 工作站, 客户端, 宿主机 or Cell', { timeout: 10_000 }, () => {
   const texts = sourceTexts();
-  assert.ok(texts.some(({ text }) => text.includes('起提供')), 'the scan reads the sources');
+  assert.ok(texts.some(({ text }) => text.includes('只看我的')), 'the scan reads the sources');
   const found = texts.filter(({ text }) => forbiddenWords.some(word => text.includes(word)));
   assert.deepEqual(found, []);
-  for (const entry of Object.values(later)) for (const word of forbiddenWords) assert.ok(!laterText(entry).includes(word), word);
 });
 
 test('the dashboard only reads: no request of its own names a method, none bypasses hostJson', { timeout: 10_000 }, () => {

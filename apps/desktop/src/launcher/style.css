@@ -226,12 +226,13 @@ input::placeholder { color: var(--muted); opacity: 1; }
 
 #native-setup { width: 100%; margin-top: 14px; }
 .desktop-dialog { user-select: text; overflow-wrap: anywhere; }
+.desktop-dialog label { margin: 0; font-weight: inherit; }
 .desktop-dialog-body > p { margin-block: 6px; }
 .desktop-dialog-body [role='alert'] { color: var(--red); }
 
 #status { margin-top: 12px; color: var(--muted); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 #status:empty { display: none; }
-#status.error { padding: 8px 9px; border-radius: var(--r12); background: var(--red-bg); color: var(--red); }
+#status.error { padding: 8px 12px; border-radius: var(--r8); background: var(--red-bg); color: var(--red); }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
 
 #version { padding: 0 16px 12px; color: var(--muted); font-size: 11px; text-align: center; font-variant-numeric: tabular-nums; }

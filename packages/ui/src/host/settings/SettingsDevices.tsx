@@ -153,7 +153,7 @@ export function SettingsDevices({ connected, androidApp }: { connected: boolean;
         {!list ? <ReadState loading={loading} error={readError?.message ?? '无法读取手机列表。'} what="手机列表" onRetry={() => void read()} />
           : <DeviceRows list={list} pending={pending === 'remove'} onRemove={removing.ask} />}
       </SettingBlock> : <DesktopRows list={list} pending={pending === 'remove'} onRemove={removing.ask} />}
-      {shown && <SettingBlock><div ref={reveal} className="pf-settings-panel pf-settings-devices-pair" role="group" aria-label="配对二维码">
+      {shown && <SettingBlock><div ref={reveal} className="pf-settings-devices-pair" role="group" aria-label="配对二维码">
         <div className="pf-settings-devices-scan">
           <div className="pf-settings-devices-code" data-expired={expired || undefined}>
             <QrCode className="pf-settings-devices-qr" value={shown.url} label="手机配对二维码" />

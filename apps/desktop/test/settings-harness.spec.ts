@@ -254,6 +254,8 @@ test('a failed settings snapshot keeps the connection snapshot\'s Antigravity av
   await expect(menu.getByRole('option', { name: 'pi', exact: true })).toBeEnabled();
 });
 
+/** The fixture serves no /api/settings, which the page says under its title. */
+const fixtureNotice = 'Session not found';
 const ready = { harnesses: { pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' } } };
 
 test('a default still saving on Pi, then refused, shows nothing on Claude Code', async ({ page }) => {
@@ -277,7 +279,7 @@ test('a default still saving on Pi, then refused, shows nothing on Claude Code',
   const refused = page.waitForResponse(response => response.status() === 409);
   answer.resolve();
   await refused;
-  await expect(detail(page).getByRole('alert')).toHaveCount(0);
+  await expect(detail(page).getByRole('alert')).toHaveText([fixtureNotice]);
   await expect(effort).toHaveValue('low');
 });
 
@@ -313,7 +315,7 @@ test('a model\'s values changed one right after the other are all saved; one ref
   await values.getByRole('checkbox', { name: '高', exact: true }).check();
   await expect.poll(() => writes.map(({ version }) => version)).toEqual(['v1', 'v2', 'v3', 'v4', 'v5']);
   expect(writes.slice(1).map(({ inputPrice, outputPrice, efforts }) => inputPrice ?? outputPrice ?? efforts)).toEqual([1, 2, ['low'], ['low', 'high']]);
-  await expect(detail(page).getByRole('alert')).toHaveCount(0);
+  await expect(detail(page).getByRole('alert')).toHaveText([fixtureNotice]);
   refuse = true;
   await values.getByLabel('输出价格', { exact: true }).fill('3');
   await values.getByLabel('输出价格', { exact: true }).press('Enter');

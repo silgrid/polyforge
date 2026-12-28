@@ -1,7 +1,7 @@
 // carries: packages/ui/src/execution/**, packages/ui/src/session/SessionPopover.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/test/butler-fixture.mjs
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { expectFinger, iconButton } from './finger-target.ts';
+import { expectFinger, iconButton, ink } from './finger-target.ts';
 import { signIn } from './page-fixture.ts';
 import { cardOf, openPane, routeHistory, shot, stepCell, stepFlyout, wake, world } from './run-world.ts';
 
@@ -12,11 +12,13 @@ const catalogs = {
 const tool = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行态', exact: true });
 test.describe.configure({ timeout: 90_000 });
 
-test('390 宽的运行视图没有横向溢出，运行行 44 像素、步骤设置只读，步骤浮框不出屏 @phone-390-only', async ({ page }) => {
+const laneHeader = { format: 1, lane: 'develop', summary: '开发', steps: [{ id: 'build', run: 'session', budget: '60m' }, { id: 'review', run: 'session', budget: '30m' },
+  { id: 'verification', run: 'session' }, { id: 'publish', run: 'tool:publish' }] };
+async function openDetail(page: Page, butler: Record<string, unknown> | true = true) {
   expect((await page.request.post('/__fixture/reset', { data: {
     workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] }],
       cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }] },
-    settings: { cells: [], harnessCatalogs: catalogs }, butler: true,
+    settings: { cells: [], harnessCatalogs: catalogs }, butler,
   } })).ok()).toBe(true);
   await routeHistory(page, 'ticket-butler-473', [{ role: 'user', text: wake('step.stalled', { step: 'review' }) }, { role: 'assistant', text: '票管家正在推进。' }]);
   await signIn(page);
@@ -27,6 +29,10 @@ test('390 宽的运行视图没有横向溢出，运行行 44 像素、步骤设
   await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await page.getByRole('button', { name: '工单入口', exact: true }).click();
   await page.getByRole('region', { name: '工单列表', exact: true }).getByRole('button', { name: /#473/ }).click();
+}
+
+test('390 宽的运行视图没有横向溢出，运行行 44 像素、步骤设置只读，步骤浮框不出屏 @phone-390-only', async ({ page }) => {
+  await openDetail(page);
   const { width, height } = page.viewportSize()!;
   const detail = page.getByRole('region', { name: '执行步骤', exact: true });
   await expect(detail.getByRole('tablist', { name: '步骤', exact: true })).toBeVisible();
@@ -87,6 +93,30 @@ const textOf = (part: Locator) => part.evaluate(node => {
   range.selectNodeContents(node);
   const rects = [...range.getClientRects()].filter(({ width }) => width > 0);
   return { left: rects[0]!.left, top: rects[0]!.top, right: node.getBoundingClientRect().right, lines: new Set(rects.map(({ top }) => Math.round(top))).size };
+});
+
+test('on a phone a step that ran 100 hours stays inside its box, and 「审查正在运行」 stays on one line with its link', async ({ page }) => {
+  const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+  const run = { hub: 'default', project: 'polyforge',
+    run: { wi: 'wi_run473', step: 'review', round: 1, session: 'step-review', status: 'active', awaiting: 'session', lane: { project: 'polyforge', header: laneHeader } },
+    ledger: [{ seq: 1, at: ago(150), change: { kind: 'run.opened', lane: { project: 'polyforge', header: laneHeader }, settings: {} } },
+      { seq: 2, at: ago(149), change: { kind: 'step.started', step: 'build', session: 'step-build', model: 'claude:claude-opus-5-5:high' } },
+      { seq: 3, at: ago(49), change: { kind: 'step.handed_off', session: 'step-build' } },
+      { seq: 4, at: ago(48), change: { kind: 'step.started', step: 'review', session: 'step-review', model: 'claude:claude-opus-5-5:high' } }] };
+  await openDetail(page, { runs: { wi_run473: run } });
+  const detail = page.getByRole('region', { name: '执行步骤', exact: true });
+  for (const tab of await detail.getByRole('tablist', { name: '步骤', exact: true }).getByRole('tab').all()) {
+    const edge = await tab.evaluate(node => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect().right - node.getBoundingClientRect().right; });
+    expect(edge).toBeLessThanOrEqual(.5);
+  }
+  await expect(detail.getByRole('tab', { name: /^构建/ }).locator('small')).toHaveText('4 天 4 小时');
+  const row = detail.locator('.run-running-row').first();
+  await row.scrollIntoViewIfNeeded();
+  const [title, link, meta] = await Promise.all([ink(row.locator('b')), ink(row.locator('em')), ink(row.locator('.run-running-meta'))]);
+  expect(title.lines).toBe(1);
+  expect(Math.abs(title.top - link.top)).toBeLessThanOrEqual(3);
+  expect(meta.top).toBeGreaterThanOrEqual(title.bottom - 1);
+  expect(meta.left).toBeCloseTo(title.left, 0);
 });
 
 test('on a phone this round and the next one line up', async ({ page }) => {

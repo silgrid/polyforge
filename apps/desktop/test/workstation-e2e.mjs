@@ -635,8 +635,9 @@ async function run() {
     await pathField.fill(project);
     await addDialog.getByRole('button', { name: '转到', exact: true }).click();
     await check(pathField).toHaveValue(projectReal);
-    const currentFix = addDialog.getByRole('option').filter({ has: page.locator('.workspace-add-dir-name', { hasText: /^\.$/ }) })
-      .getByRole('button', { name: '固定', exact: true });
+    const current = addDialog.getByRole('option').filter({ has: page.locator('.workspace-add-dir-name', { hasText: /^\.$/ }) });
+    const currentFix = current.getByRole('button', { name: '固定', exact: true });
+    await current.hover();
     const added = await postResponse(page, '/api/workspaces/register', null, () => currentFix.click());
     assert.equal(added.status(), 200);
     assert.deepEqual(added.request().postDataJSON(), { path: projectReal });

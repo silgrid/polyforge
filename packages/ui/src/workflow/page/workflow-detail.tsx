@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneHeader, type LaneRead, type LaneStep } from '@polyforge/contract';
 import { LaneGraph, isBuiltin, laneBody, runText, shortHash, versionText } from '../index.ts';
-import { failedText } from '@polyforge/ui/kit/browser';
-import { Button, Dialog, ErrorDetail, SafeSessionMarkdown } from '@polyforge/ui/kit/components';
+import { failedText, usePhone } from '@polyforge/ui/kit/browser';
+import { BackIcon, Button, Dialog, ErrorDetail, SafeSessionMarkdown } from '@polyforge/ui/kit/components';
 import { WorkflowHistory } from './workflow-history.tsx';
 import type { WorkflowEditorPlace } from './workflow-editor.tsx';
 export type DetailState = { loading: boolean; read?: LaneRead; error?: string };
@@ -34,6 +34,7 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
   onAnalyze: () => void; onEdit?: () => void; onClone?: () => void; onDelete: () => Promise<void>;
   onProjectOverride?: () => void;
 }) {
+  const phone = usePhone();
   const [confirming, setConfirming] = useState(false); const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState(''); const [conflict, setConflict] = useState(false);
   const builtin = isBuiltin(entry);
@@ -53,7 +54,8 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
   }
   return <section className="wf-detail-pane" aria-label="工作流详情">
     <header className="wf-detail-head">
-      {showBack && <Button kind="plain" className="wf-back" data-back-action="" onClick={onBack}>‹ 列表</Button>}
+      {showBack && <Button kind={phone ? 'icon' : 'plain'} className="wf-back" data-back-action="" aria-label="返回列表" title={phone ? '返回列表' : undefined}
+        icon={<BackIcon />} onClick={onBack}>{!phone && '返回列表'}</Button>}
       <h1>{entry.name}</h1>
       {builtin ? <span className="pf-tag">内置 · 只读</span> : <span className="pf-tag" data-tone="blue">本地已修改</span>}
       <span className="pf-tag">{label}</span>

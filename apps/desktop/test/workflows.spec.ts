@@ -1,6 +1,7 @@
 // carries: packages/ui/src/workflow/page/WorkflowPage.tsx, packages/ui/src/workflow/page/workflow-*.tsx, packages/ui/src/workflow/page/workflow-analysis.tsx, packages/ui/src/workflow/page/lane-analysis-client.ts, packages/ui/src/workflow/**, packages/ui/src/workitem/work-items-view.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { ink } from './finger-target.ts';
 import { signIn } from './page-fixture.ts';
 import { outage } from './page-requests.ts';
 import { join } from 'node:path';
@@ -532,6 +533,10 @@ test('分析 a lane: its statistics, versions, findings and the suggestions that
   await detail(page).getByRole('button', { name: '分析' }).click();
   const dialog = analysisDialog(page, 'team-review');
   await expect(dialog.getByText('这条工作流还没有分析过。')).toBeVisible();
+  const every = dialog.locator('label', { hasText: '包括这个 AIHub 上我能读的所有项目' });
+  const box = (await every.getByRole('checkbox').boundingBox())!, words = await ink(every);
+  expect(words.left - box.x - box.width).toBeCloseTo(8, 0);
+  expect(Math.abs((words.top + words.bottom) / 2 - box.y - box.height / 2)).toBeLessThanOrEqual(1);
   await dialog.getByRole('button', { name: '开始分析' }).click();
   expect(bodies.filter(item => item.path === '/api/workflow-analyses').map(item => ({ ...item.body, since: typeof item.body.since }))).toEqual([
     { profile: 'public', project: 'polyforge', lane: 'team-review', since: 'string' }]);
@@ -701,7 +706,7 @@ test.describe('on a phone, workflows are read-only single column with back', () 
     await expect(page.getByRole('button', { name: '新建', exact: true })).toHaveCount(0); await list(page).getByRole('button', { name: /^develop/ }).click();
     await expect(detail(page).getByRole('img', { name: '主路径与返工' })).toBeVisible(); await expect(detail(page).getByRole('button', { name: /编辑|克隆|删除|更新/ })).toHaveCount(0);
     await expect(detail(page).getByRole('button', { name: '分析' })).toBeVisible(); await page.screenshot({ path: `${process.env.WF_SCREENSHOT_DIR ?? info.outputDir}/workflows-narrow-390.png`, fullPage: true });
-    await detail(page).getByRole('button', { name: '‹ 列表' }).click(); await expect(list(page).getByRole('button', { name: /^develop/ })).toBeVisible();
+    await detail(page).getByRole('button', { name: '返回列表' }).click(); await expect(list(page).getByRole('button', { name: /^develop/ })).toBeVisible();
     await expect(page.getByRole('region', { name: '工作流编辑页' })).toHaveCount(0);
     expect(await page.evaluate(() => (window as unknown as { __wfEnsureCalls: unknown[] }).__wfEnsureCalls)).toEqual([]);
     expect(bodies.filter(item => item.path.startsWith('/api/lanes/copies'))).toEqual([]);
@@ -753,6 +758,9 @@ test('workflow copy entries: built-in only clone; new without steps; edit autosa
   await expect(name).toHaveValue('team-review');
   const summary = editor(page).getByRole('textbox', { name: '工作流说明' });
   await expect(summary).toHaveValue('检查');
+  for (const heading of await editor(page).getByRole('heading', { level: 2 }).all()) await expect(heading).toHaveCSS('font-size', '13px');
+  for (const label of await editor(page).locator('.wf-copy-pane .desktop-field-label').all()) await expect(label).toHaveCSS('clip-path', 'inset(50%)');
+  await expect(editor(page).getByRole('textbox', { name: '工作流正文 Markdown' })).toBeVisible();
   await expect(editor(page).getByRole('img', { name: '主路径与返工' })).toBeVisible();
   const beforeInvalid = bodies.filter(item => item.method === 'PUT').length;
   await name.fill('');
@@ -784,7 +792,9 @@ test('workflow copy entries: built-in only clone; new without steps; edit autosa
   await expect(editor(page)).toBeVisible();
   await expect(editor(page).getByRole('textbox', { name: '工作流名称' })).toHaveValue('fresh-lane');
   await expect(editor(page).getByText(noStepsHint)).toBeVisible();
-  await editor(page).getByRole('button', { name: '‹ 工作流' }).click();
+  const back = editor(page).getByRole('button', { name: '返回列表' });
+  expect((await back.locator('svg').boundingBox())!.x, 'the way back starts where the content does').toBeCloseTo((await editor(page).locator('.wf-editor-body').boundingBox())!.x, 0);
+  await back.click();
   await expect(editor(page)).toHaveCount(0);
 
   await list(page).getByRole('button', { name: /^team-review/ }).click();
@@ -1020,7 +1030,7 @@ test('unmount flushes a pending copy edit', async ({ page }) => {
   const { bodies } = await fakeHost(page); await page.goto(url);
   await list(page).getByRole('button', { name: /^team-review/ }).click(); await detailPane(page).getByRole('button', { name: '编辑', exact: true }).click();
   const summary = editor(page).getByRole('textbox', { name: '工作流说明' }); await expect(summary).toHaveValue('检查');
-  await summary.fill('离开前写'); await editor(page).getByRole('button', { name: '‹ 工作流' }).click();
+  await summary.fill('离开前写'); await editor(page).getByRole('button', { name: '返回列表' }).click();
   await expect.poll(() => bodies.some(item => item.method === 'PUT' && String(item.body.content).includes('离开前写'))).toBe(true);
 });
 
@@ -1038,7 +1048,7 @@ test('leaving the editor writes every file still waiting, each on the version th
   await summary.fill('新检查');
   await editor(page).getByRole('navigation', { name: '副本文件' }).getByRole('button', { name: 'steps/build.md' }).click();
   await editor(page).getByRole('textbox', { name: 'steps/build.md 内容' }).fill('改过的说明');
-  await editor(page).getByRole('button', { name: '‹ 工作流' }).click();
+  await editor(page).getByRole('button', { name: '返回列表' }).click();
   await expect(editor(page)).toHaveCount(0);
   const puts = () => bodies.filter(item => item.method === 'PUT').map(item => item.body);
   await expect.poll(() => puts().map(body => body.path), { timeout: 20_000 }).toEqual(['LANE.md', 'steps/build.md']);
@@ -1057,6 +1067,21 @@ test('narrow desktop width is read-only: no edit entries, no openCopy or ensureS
   expect(bodies.filter(item => item.path.startsWith('/api/lanes/copies'))).toEqual([]);
 });
 
+
+test('the workflow search is as high as the one over the work items and on the same ground', async ({ page }) => {
+  await page.request.post('/__fixture/reset', { data: { workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] }],
+    cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }] } } });
+  await page.route('**/api/polyforge/work-items?**', route => route.fulfill({ json: { pairs: [{ profile: 'default', project: 'polyforge' }], items: [] } }));
+  await signIn(page);
+  const look = async (entry: string, name: string) => {
+    await page.getByRole('button', { name: entry, exact: true }).click();
+    const field = page.locator('.list-search').filter({ has: page.getByRole('searchbox', { name }) });
+    await expect(field).toBeVisible();
+    return field.evaluate(node => { const { backgroundColor, borderRadius } = getComputedStyle(node); return { height: node.getBoundingClientRect().height, backgroundColor, borderRadius }; });
+  };
+  const work = await look('工单入口', '搜索');
+  expect(await look('工作流', '搜索工作流')).toEqual(work);
+});
 
 test('App composition: the workflow editor renders the real SessionPanel through renderSession and sends a prompt', async ({ page }) => {
   expect((await page.request.post('/__fixture/reset', { data: { workspaces: { list: [
@@ -1201,7 +1226,7 @@ test('未保存的工作流 list: continue editing, pending resave, discard conf
   await expect(editor).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __wfEnsureCalls: unknown[] }).__wfEnsureCalls)).toEqual([
     { id: fresh.id, harness: 'pi' }]);
-  await editor.getByRole('button', { name: '‹ 工作流' }).click();
+  await editor.getByRole('button', { name: '返回列表' }).click();
   await expect(drafts.locator(`[data-copy="${copy.id}"]`).getByRole('button', { name: '重存' })).toBeVisible();
   await drafts.locator(`[data-copy="${copy.id}"]`).getByRole('button', { name: '重存' }).click();
   await expect.poll(() => bodies.filter(item => item.path === `/api/lanes/copies/${copy.id}/save`).length).toBe(1);

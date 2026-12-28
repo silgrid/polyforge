@@ -151,7 +151,7 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
           <h1 id={label} className={phone ? 'shell-visually-hidden' : undefined}>AIHub</h1>
           {phone && readable && !issue && tabs}
           {!blocked && profile && (hubs.length > 1
-            ? <select className="dash-hub" aria-label="AIHub" value={profile} onChange={event => save({ dashboardAihub: event.target.value })}>
+            ? <select className="list-filter-select dash-hub" aria-label="AIHub" value={profile} onChange={event => save({ dashboardAihub: event.target.value })}>
               {hubs.map(cell => <option key={cell.profile} value={cell.profile}>{cellLabel(cells, cell.profile)}
                 {cellProblem(cell, '') ? '（不可用）' : ''}</option>)}</select>
             : <strong className="dash-hub">{cellLabel(cells, profile)}</strong>)}
@@ -175,7 +175,7 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
         {!phone && !blocked && hubs.length > 0 && <div className="dash-bar">
           <SettingsJump jump={{ to: 'aihub' }} label="管理 AIHub 连接 ›" />
           {readable && <>
-            {tab !== 'projects' && <select className="dash-project-pick" aria-label="项目" value={project}
+            {tab !== 'projects' && <select className="list-filter-select dash-project-pick" aria-label="项目" value={project}
               onChange={event => { setProject(event.target.value); setSelected(undefined); setProjectShown(undefined); }}>
               <option value="">全部项目</option>{projectNames.map(item => <option key={item} value={item}>{item}</option>)}
             </select>}

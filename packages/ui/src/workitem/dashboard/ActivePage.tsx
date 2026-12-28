@@ -130,14 +130,14 @@ export function ActivePage({ phone = false, profile, lens, project, overview, no
         <div className="pf-inline-segments dash-status-tabs" role="group" aria-label="状态">{activeStatuses.map(status =>
           <button key={status.id} type="button" data-tap aria-pressed={view.status === status.id}
             onClick={() => { onSelect(undefined); set({ status: status.id }); }}>{status.label} {count(status.id)}</button>)}</div>
-        {!phone && <><select aria-label="工作流" value={view.bundle} onChange={event => set({ bundle: event.target.value })}>
+        {!phone && <><select className="list-filter-select" aria-label="工作流" value={view.bundle} onChange={event => set({ bundle: event.target.value })}>
           <option value="">全部工作流</option>{choices.map(name => <option key={name} value={name}>{workflowLabel(name)}</option>)}
         </select>
-        {running && filterKeys.map(([key, label, all]) => <select key={key} aria-label={label} value={view.filter[key] ?? ''}
+        {running && filterKeys.map(([key, label, all]) => <select key={key} className="list-filter-select" aria-label={label} value={view.filter[key] ?? ''}
           onChange={event => onView({ ...view, filter: { ...view.filter, [key]: event.target.value || undefined }, paging: { ...paging, page: 0 } })}>
           <option value="">{all}</option>{filterChoices(key).map(name => <option key={name} value={name}>{name}</option>)}
         </select>)}
-        <select aria-label="分组" value={grouping} onChange={event => onView({ ...view, grouping: event.target.value as Grouping,
+        <select className="list-filter-select" aria-label="分组" value={grouping} onChange={event => onView({ ...view, grouping: event.target.value as Grouping,
           paging: { ...paging, page: running ? 0 : paging.page } })}>
           {groupings.filter(group => running || !liveGroupings.includes(group.id)).map(group => <option key={group.id} value={group.id}>
             {groupingText(group)}</option>)}

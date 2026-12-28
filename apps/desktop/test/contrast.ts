@@ -24,7 +24,11 @@ export async function contrasts(root: Locator): Promise<Contrast[]> {
       part.style.setProperty('transition', 'none', 'important');
       part.style.setProperty('color', 'transparent', 'important');
     }
-    return { found, restore: () => parts.forEach((part, i) => { part.style.cssText = styles[i]!; }) };
+    return { found, restore: () => {
+      parts.forEach((part, i) => { part.style.cssText = `${styles[i]};transition:none!important`; });
+      for (const part of parts) void getComputedStyle(part).color;
+      parts.forEach((part, i) => { part.style.cssText = styles[i]!; });
+    } };
   });
   const texts = await hidden.evaluate(({ found }) => found);
   const shot = (await page.screenshot({ animations: 'disabled', scale: 'css' })).toString('base64');

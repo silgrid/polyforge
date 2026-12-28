@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 import { conversation, stepCell, stepFlyout } from './run-world.ts';
 import type { Locator, Page } from '@playwright/test';
-import { button, expectFinger, iconButton } from './finger-target.ts';
+import { bare, button, expectFinger, iconButton, ink } from './finger-target.ts';
 import { expectSettingsPage, goToSettings } from './settings-nav.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -541,6 +541,22 @@ test('手机上的实际工单页步骤设置仍是只读', async ({ browser }) 
   await context.close();
 });
 
+test('手机上工单的字段名和值总在同一行，哪种宽度都不拆开', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await mock(page);
+  await openRunningItem(page);
+  const fields = detail(page).locator('.work-fields');
+  await expect(fields.locator('dt')).toHaveText(['项目', 'AIHub', '工作流', '当前步骤', '最近更新']);
+  for (let width = 340; width <= 430; width += 10) {
+    await page.setViewportSize({ width, height: 844 });
+    const tops = await fields.locator('dt').evaluateAll(names => names.map(name =>
+      [name, name.nextElementSibling!].map(part => Math.round(part.getBoundingClientRect().top))));
+    for (const [name, value] of tops) expect(value, `${width} wide`).toBe(name);
+  }
+  await context.close();
+});
+
 test('手机上的实际工单页能点开看会话，步骤浮框关闭按钮能点到 44 像素', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();
@@ -983,6 +999,39 @@ test('等你确认的工单显示三句说明和审查结论，没有回答框�
   await expect(waiting(page)).toHaveCount(0);
   await expect(detail(page).locator('.work-status').first()).toHaveText('运行中');
   await expect(row.locator('.work-status')).toHaveText('运行中');
+});
+
+test('等你确认的长工单：「确认并开跑」不滚动就在第一屏，在标题和字段下面、正文上面；没选工单时右边没有框', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mock(page, { prep: 'human', bodies: { wi_291: Array.from({ length: 60 }, (_, line) => `第 ${line + 1} 行正文。`).join('\n\n') } });
+  await page.goto(url);
+  expect(await bare(page.locator('.work-detail-empty'))).toBe(true);
+  await list(page).getByRole('button', { name: /#291/ }).click();
+  const confirm = waiting(page).getByRole('button', { name: '确认并开跑' });
+  await expect(confirm).toBeInViewport({ ratio: 1 });
+  const fields = detail(page).locator('.work-fields'), title = await ink(detail(page).getByRole('heading', { name: /默认关闭遥测/ }));
+  const row = await ink(fields), group = (await waiting(page).boundingBox())!, body = (await detail(page).locator('.work-body').boundingBox())!;
+  expect(row.lines, 'the fields take one line').toBe(1);
+  expect(row.top).toBeGreaterThanOrEqual(title.bottom);
+  expect(group.y).toBeGreaterThan(row.bottom);
+  expect(body.y).toBeGreaterThanOrEqual(group.y + group.height);
+  await expect(fields.locator('dt')).toHaveText(['项目', 'AIHub', '工作流', '最近更新']);
+  expect(await bare(waiting(page).locator('.work-prep-review-text'))).toBe(true);
+});
+
+test('四位数的编号在列表里显示完整；工单还没读完时不说「暂无执行步骤」', async ({ page }) => {
+  await mock(page, { more: 2 });
+  const gate = Promise.withResolvers<void>();
+  await page.route('**/api/polyforge/work-items/wi_1000?*', async route => { await gate.promise; await route.fallback(); });
+  await page.goto(url);
+  const row = list(page).getByRole('button', { name: /#1000/ }), number = row.locator('.work-ref');
+  await expect(number).toHaveText('#1000');
+  expect(await number.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+  await row.click();
+  await expect(detail(page).getByText('正在读取工单详情…')).toBeVisible();
+  await expect(detail(page).getByText('暂无执行步骤')).toHaveCount(0);
+  gate.resolve();
+  await expect(detail(page).getByText('正在读取工单详情…')).toHaveCount(0);
 });
 
 for (const [queuedReason, words] of [['本机已有 3 张票在跑', '本机已有 3 张票在跑'], ['starting on this host', '正在开跑'], ['waiting for a free execution slot', '等空位']] as const) {
@@ -2775,6 +2824,9 @@ test('工单评论按时间排、按 Markdown 显示，回复先引出所回的�
   await expect(comments.nth(1).locator('.work-comment-reply')).toHaveText(/^回复 owner（.+）：验收补充$/);
   await expect(comments.nth(1).locator('.session-markdown strong')).toHaveText('今天');
   await expect(comments.nth(2).locator('.work-comment-reply')).toHaveText('回复一条较早的评论');
+  const head = thread.locator('header');
+  expect(await bare(head)).toBe(true);
+  expect((await ink(head.getByRole('heading'))).left).toBeCloseTo((await ink(comments.nth(1).locator('.session-markdown'))).left, 0);
   await page.screenshot({ path: testInfo.outputPath('client-work-comments-1440x980.png') });
   await comments.nth(0).getByRole('button', { name: '#286', exact: true }).click();
   await expect(detail(page).getByRole('heading', { name: '#286 新 App 首期架构与最小闭环' })).toBeVisible();
@@ -2797,6 +2849,8 @@ test('工单详情列出运行记录：类型、状态、步骤与时间、正�
   await expect(notes.getByRole('heading', { name: '运行记录' })).toBeVisible();
   const rows = notes.getByRole('listitem');
   await expect(rows).toHaveCount(3);
+  expect(await bare(notes.locator('header'))).toBe(true);
+  expect((await ink(notes.getByRole('heading', { name: '运行记录' }))).left).toBeCloseTo((await ink(rows.nth(0).locator('.work-run-note-body'))).left, 0);
   await expect(rows.nth(0)).toHaveAccessibleName('自行决定：选了保守的默认值');
   await expect(rows.nth(0).locator('.work-run-note-state')).toHaveText('已处理');
   await expect(rows.nth(0).locator('.work-run-note-meta')).toHaveText(/^步骤 build · 第 2 轮 · .+$/);

@@ -66,3 +66,16 @@ export async function expectTaps(targets: Locator[], reach: number) {
   }
   await page.evaluate(() => (window as unknown as { tapsEnd: AbortController }).tapsEnd.abort());
 }
+
+export const ink = (target: Locator) => target.evaluate(node => {
+  const range = document.createRange(), texts = document.createTreeWalker(node, NodeFilter.SHOW_TEXT), rects: DOMRect[] = [];
+  while (texts.nextNode()) {
+    range.selectNodeContents(texts.currentNode);
+    rects.push(...[...range.getClientRects()].filter(({ width }) => width > 0));
+  }
+  return { left: rects[0]!.left, top: rects[0]!.top, bottom: Math.max(...rects.map(rect => rect.bottom)), lines: new Set(rects.map(({ top }) => Math.round(top))).size };
+});
+export const bare = (target: Locator) => target.evaluate(node => {
+  const { backgroundColor, borderTopWidth, borderBottomWidth, borderLeftWidth } = getComputedStyle(node);
+  return backgroundColor === 'rgba(0, 0, 0, 0)' && [borderTopWidth, borderBottomWidth, borderLeftWidth].every(width => width === '0px');
+});

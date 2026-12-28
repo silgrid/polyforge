@@ -7,20 +7,22 @@
 .pf-pair-card p { margin: 0; overflow-wrap: anywhere; }
 .pf-pair-card code { font-family: var(--pf-font-mono); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .pf-pair-muted { color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); }
-.pf-pair-note { padding: 8px 10px; border-radius: var(--r8); background: var(--sub); color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); }
-.pf-pair-warning { padding: 8px 10px; border-radius: var(--r8); color: var(--amber); background: var(--amber-bg); font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.pf-pair-note { color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.pf-pair-warning { padding: 8px 12px; border-radius: var(--r8); color: var(--amber); background: var(--amber-bg); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .pf-pair-app { display: grid; gap: 8px; justify-items: start; }
-.pf-pair-app a.desktop-button { display: inline-flex; align-items: center; min-height: 40px; padding-inline: 16px; text-decoration: none; color: var(--surface); }
-.pf-pair-card a:not(.desktop-button) { color: var(--blue); }
-.pf-pair-error { padding: 8px 10px; border-radius: var(--r8); color: var(--red); background: var(--red-bg); font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.pf-pair-card a { color: var(--blue); }
+.pf-pair-error { padding: 8px 12px; border-radius: var(--r8); color: var(--red); background: var(--red-bg); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .pf-pair-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.pf-pair-actions .desktop-button, .pf-pair-form .desktop-button { min-height: 44px; padding-inline: 18px; font-size: calc(15px * var(--pf-ui-scale, 1)); }
-.pf-pair-steps { display: grid; gap: 6px; padding: 10px 12px; border: var(--hair) solid var(--line); border-radius: var(--r12); font-size: calc(14px * var(--pf-ui-scale, 1)); }
+.pf-pair-steps { display: grid; gap: 6px; font-size: calc(14px * var(--pf-ui-scale, 1)); }
 .pf-pair-steps ol { display: grid; gap: 6px; margin: 0; padding-inline-start: 1.4em; }
-.pf-pair-steps li .desktop-button { min-height: 36px; }
 .pf-pair-form { display: grid; gap: 8px; }
-.pf-pair-form label { font-size: calc(13px * var(--pf-ui-scale, 1)); color: var(--muted); }
+.pf-pair-form label { font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .pf-pair-paste { display: flex; gap: 8px; }
-.pf-pair-paste input { flex: 1; min-width: 0; min-height: 44px; padding: 0 10px; border: var(--hair) solid var(--line); border-radius: var(--r8);
-  background: var(--surface); color: var(--text); font: inherit; font-size: calc(16px * var(--pf-ui-scale, 1)); }
+.pf-pair-paste input { flex: 1; min-width: 0; min-height: 32px; padding: 0 10px; border: var(--hair) solid var(--line); border-radius: var(--r8);
+  background: var(--surface); color: var(--text); font: inherit; }
+@media (pointer: coarse) {
+  .pf-pair-card :is(.pf-pair-actions, .pf-pair-form) .desktop-button { min-height: 44px; padding-inline: 18px; font-size: calc(15px * var(--pf-ui-scale, 1)); }
+  .pf-pair-steps li .desktop-button { min-height: 36px; }
+  .pf-pair-paste input { min-height: 44px; font-size: calc(16px * var(--pf-ui-scale, 1)); }
+}
 .pf-share-glyph { display: inline-block; vertical-align: -2px; color: var(--blue); }

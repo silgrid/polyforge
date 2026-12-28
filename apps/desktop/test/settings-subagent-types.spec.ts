@@ -1,6 +1,7 @@
 // carries: packages/ui/src/settings/settings/SettingsSubagentTypes.tsx packages/ui/src/settings/settings/SettingsSubagents.tsx packages/session/src/subagent-types.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { ink } from './finger-target.ts';
 import { signIn } from './page-fixture.ts';
 import { pickSettings, settingsPage } from './settings-nav.ts';
 
@@ -101,6 +102,10 @@ test('custom types: list with where the files live, invalid files with their err
   await expect(editor(page)).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(1);
   await expect(editor(page).getByLabel('名称')).toBeFocused();
+  for (const part of await editor(page).locator('fieldset').all()) expect(await part.evaluate(node => getComputedStyle(node).borderTopWidth)).toBe('0px');
+  const claude = editor(page).locator('fieldset').filter({ has: page.getByLabel('给 Claude Code 用') });
+  await expect(claude.locator('input, select, textarea')).toHaveCount(1);
+  expect((await ink(editor(page).getByText('名称', { exact: true }))).left).toBeCloseTo((await claude.getByRole('checkbox').boundingBox())!.x, 0);
   await editor(page).getByLabel('名称').fill('explore');
   await editor(page).getByLabel('说明').fill('Reviews changes');
   await editor(page).getByRole('button', { name: '保存', exact: true }).click();
@@ -115,6 +120,9 @@ test('custom types: list with where the files live, invalid files with their err
   await editor(page).getByRole('group', { name: 'Pi 工具' }).getByLabel('find').uncheck();
   await editor(page).getByLabel('给 Claude Code 用').check();
   await editor(page).getByLabel('Claude Code 工具').fill('Read, Grep');
+  const mark = (await claude.getByRole('checkbox').boundingBox())!, words = (await ink(claude.locator('legend label'))).left;
+  expect(words - mark.x - mark.width, 'the words stand 6px after their checkbox').toBeCloseTo(6, 0);
+  expect((await ink(claude.getByText('Claude Code 工具', { exact: true }))).left, 'and over what is below').toBeCloseTo(words, 0);
   await page.screenshot({ path: test.info().outputPath('type-editor.png') });
   await editor(page).getByRole('button', { name: '保存', exact: true }).click();
   await expect(editor(page)).toHaveCount(0);

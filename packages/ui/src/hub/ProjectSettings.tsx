@@ -204,8 +204,7 @@ function StepCard({ id, stepDef, laneParams, step, catalogs, saving, hostModels,
         <InlineField label={name} layout="bare" value={value}
           placeholder={hasStored && value === '' ? '空值' : laneDefault ?? ''} trim={false} validate={paramProblem}
           onSave={next => { clearParamError(name); return changeParam(name, next); }} />
-        {hasStored && <button type="button" className="pf-set-link" disabled={saving}
-          onClick={() => { void deleteParam(name); }}>删除</button>}
+        {hasStored && <RemoveButton label={`删除 ${name}`} disabled={saving} onClick={() => { void deleteParam(name); }} />}
       </SettingRow>;
     })}
     {showHuman && <SettingRow label="人工合并">
@@ -226,7 +225,7 @@ function UnavailableRow({ lane, step, saving, onRemove }: {
   const label = `${lane}/${step}`;
   return <li className="pf-projects-unavailable-row" aria-label={`本机不可用：${label}`}>
     <span>本机不可用：{label}</span>
-    <button type="button" className="pf-set-link" disabled={saving} onClick={() => setRemoving(true)}>删除</button>
+    <RemoveButton label={`删除 ${label}`} disabled={saving} onClick={() => setRemoving(true)} />
     {removing && <ConfirmDialog danger busy={saving} confirmLabel="删除" title={`删除 ${label} 的项目覆盖？`}
       message={<p>删除后这个步骤使用主机或工作流的默认值。</p>}
       onConfirm={() => { void onRemove().then(() => setRemoving(false), () => undefined); }}

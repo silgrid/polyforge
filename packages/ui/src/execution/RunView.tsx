@@ -170,7 +170,7 @@ function StepStrip({ view, labels, selectedId, waitingId, onSelect }: {
         : step.reworks > 0 ? `退回 ${step.reworks} 次`
         : step.state === 'skipped' ? stateText.skipped
         : step.state === 'pending' ? stepWord(step) ?? stateText.pending
-        : step.durationMs === undefined ? stateText[step.state] : formatDuration(step.durationMs);
+        : step.durationMs === undefined ? stateText[step.state] : formatDuration(step.durationMs, true);
       const word = waiting ? '停下等你' : stepWord(step) ?? stateText[step.state];
       return <button key={step.id} type="button" role="tab" className="run-step-tab"
         data-state={step.state} data-waiting={waiting ? 'owner' : undefined} aria-selected={selectedId === step.id}
@@ -213,7 +213,7 @@ function StepCard({ step, sessionStep, labels, catalogs, place, renderStep, sett
           {(step.state === 'pending' || step.state === 'skipped') && meta && <span>{meta}</span>}
         </p>
         {budgetMs !== undefined && step.startedAt
-          && <div className="run-step-progress"><i style={{ width: `${over ? 100 : pct}%` }} /></div>}
+          && <div className="run-step-progress" data-over={over || undefined}><i style={{ width: `${over ? 100 : pct}%` }} /></div>}
       </div>
       {showModel && <div className="run-step-fact"><span>实际模型</span>
         <b title={step.model ?? '模型未知'}>{modelName(step, labels, catalogs)}</b></div>}

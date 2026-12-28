@@ -6,7 +6,7 @@ import './lazy-styles.ts?of=./settings/nav.tsx';
 import type { SettingsNavPage } from './settings/nav.tsx';
 import { settingsPath } from '@polyforge/ui/kit/components';
 import type { SettingsPage, SettingsPlace, SettingsTarget, SettingsViewProps } from '@polyforge/ui/settings';
-import { Button, DetailFrameProvider, FrameActions, FrameTitle, Icon, PageNotices, PageScope, ReadState, TabMemory, UnsavedProvider, useUnsavedStore } from '@polyforge/ui/kit/components';
+import { Button, DetailFrameProvider, FrameActions, FrameTitle, Icon, PageNotices, PageNoticesPlace, PageScope, ReadState, TabMemory, UnsavedProvider, useUnsavedStore } from '@polyforge/ui/kit/components';
 import type { DetailFrame } from '@polyforge/ui/kit/components';
 import { ConfirmDialog, EmptyState } from '@polyforge/ui/kit/components';
 import { useResolvedTheme } from '@polyforge/ui/kit/theme';
@@ -209,6 +209,12 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsProps }) {
   const mounted = listing ? kept : [row, ...kept];
   const read = desktopOnly ? undefined : row.read?.(props);
   const group = desktopOnly ? nav.settingsNav.find(item => item.pages.includes(desktopOnly)) : groups.find(item => item.pages.includes(row));
+  const notices = <PageNotices notices={[
+    ...(desktopOnly ? [] : row.notices?.(props) ?? []),
+    read && (read.loading || read.error) ? { id: 'read', tone: read.error ? 'error' : 'note', role: 'note',
+      content: <ReadState loading={read.loading} error={read.error} what="主机设置"
+        onRetry={props.onRefreshSettings && (() => void props.onRefreshSettings?.())} /> } : undefined,
+  ]} />;
   function pageSection(item: SettingsNavPage) {
     const active = !listing && item === row;
     const mount = mountOf(item);
@@ -217,10 +223,10 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsProps }) {
       <FrameTitle value={phone && active ? deeper ? object : row.label : undefined}>
         <FrameActions value={phone && active ? headActions : null}>
           <DetailFrameProvider value={active ? level : keptLevel}>
-            <PageScope value={(active ? row : item).scope}>
+            <PageNoticesPlace value={active && !phone ? notices : undefined}><PageScope value={(active ? row : item).scope}>
               {item.render({ props, page: active ? row.id : item.id, active,
                 target: mountOf(row) === mount ? target : {}, navigate: asking(navigate), projects, select: asking(select) })}
-            </PageScope>
+            </PageScope></PageNoticesPlace>
           </DetailFrameProvider>
         </FrameActions>
       </FrameTitle>
@@ -261,12 +267,7 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsProps }) {
         </NavGroup>) : menu && <nav.DesktopMenu menu={menu} page={page} target={target} pick={asking(pick)} />}
       </nav>
       <div className="pf-settings-content" ref={scroll} hidden={listing}>
-        <PageNotices notices={[
-          ...(desktopOnly ? [] : row.notices?.(props) ?? []),
-          read && (read.loading || read.error) ? { id: 'read', tone: read.error ? 'error' : 'note', role: 'note',
-            content: <ReadState loading={read.loading} error={read.error} what="主机设置"
-              onRetry={props.onRefreshSettings && (() => void props.onRefreshSettings?.())} /> } : undefined,
-        ]} />
+        {phone && notices}
         {desktopOnly ? <>
           <section className="pf-settings-page" aria-label={pageLabel(desktopOnly.label)}>
             <EmptyState className="pf-settings-desktop-only">{desktopOnlyText}</EmptyState>

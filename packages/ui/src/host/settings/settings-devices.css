@@ -15,7 +15,7 @@
 .pf-settings-devices-target { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 .pf-settings-devices-target code, .pf-settings-devices-origin { font-family: var(--pf-font-mono); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .pf-settings-devices-pair [role='timer'] { font-variant-numeric: tabular-nums; font-weight: var(--pf-ui-medium); }
-.pf-settings-devices-warning { padding: 6px 8px; border-radius: var(--r8); color: var(--amber); background: var(--amber-bg); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-settings-devices-warning { color: var(--amber); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 
 .pf-settings-devices-list { display: grid; gap: 6px; margin: 0 0 4px; padding: 0; list-style: none; }
 .pf-settings-devices-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; }

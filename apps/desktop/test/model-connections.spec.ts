@@ -376,6 +376,13 @@ test('Pi add forms, discard by Esc or leaving, preset key, picking a saved conne
     await save(() => row.getByRole('group', { name: '图片', exact: true }).getByRole('radio', { name: '支持', exact: true }).check());
     const levels = row.getByRole('group', { name: '思考档位' });
     await expect(levels.getByRole('checkbox', { checked: true })).toHaveAccessibleName('默认');
+    const [chosen, other] = await Promise.all(['默认', '低'].map(name => levels.locator('label', { hasText: name }).first().evaluate(node => {
+      const { borderTopColor, backgroundColor } = getComputedStyle(node);
+      return { edge: borderTopColor, ground: backgroundColor };
+    })));
+    expect(other!.edge).toBe('rgba(0, 0, 0, 0)');
+    expect(chosen!.edge).not.toBe('rgba(0, 0, 0, 0)');
+    expect(chosen!.ground).not.toBe(other!.ground);
     for (const level of ['低', '高', '极高']) {
       await expect(levels.getByRole('checkbox', { name: level, exact: true })).toBeEnabled();
       await save(() => levels.getByRole('checkbox', { name: level, exact: true }).check());

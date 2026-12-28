@@ -28,18 +28,16 @@ export function CommandBlock({ label, text, copyLabel = checkCopy.copyFix, copie
 export { installStageOf, installStepRows, installBarOf, engineRefusalLine } from './install-progress.ts';
 export type { InstallStepRow } from './install-progress.ts';
 
-const stageMarks = ['①', '②', '③', '④'] as const;
-
 export function InstallStepBar({ at, error, variant = 'install' }: {
   at: 0 | 1 | 2 | 3; error?: boolean; variant?: 'install' | 'connect';
 }) {
   const stages = Object.values(variant === 'connect' ? installCopy.stageConnect : installCopy.stage);
   return <ol className="workstation-dialog-steps" aria-label={installCopy.stepsTitle}>
     {stages.map((name, index) => <li key={name}
-      data-state={index < at ? 'done' : index === at ? 'current' : undefined}
+      data-state={index < at || at === 3 ? 'done' : index === at ? 'current' : undefined}
       data-error={error && index === at ? true : undefined}
       aria-current={index === at ? 'step' : undefined}>
-      <span aria-hidden="true">{error && index === at ? '!' : index < at || at === 3 ? installCopy.doneMark : stageMarks[index]}</span>{name}</li>)}
+      <span aria-hidden="true">{error && index === at ? '!' : index < at || at === 3 ? installCopy.doneMark : index + 1}</span>{name}</li>)}
   </ol>;
 }
 

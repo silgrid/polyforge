@@ -13,7 +13,6 @@
   box-shadow: var(--desktop-menu-shadow);
   font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 1.35;
-  container-type: inline-size;
 }
 .shell-session-list:has(> .native-host-update-card) { margin-inline: -8px; padding-inline: 8px; }
 .shell-list-foot + .native-host-update-card { margin-top: 6px; }
@@ -24,13 +23,8 @@
   font-size: calc(13px * var(--pf-ui-scale, 1));
   font-weight: var(--pf-ui-bold);
 }
-.native-host-update-card p { text-align: center; }
 .native-host-update-summary { margin-top: 3px; color: var(--muted); }
-.native-host-update-warning {
-  margin: 3px -8px 0;
-  color: var(--red);
-  font-size: clamp(calc(9px * var(--pf-ui-scale, 1)), 5.7cqw, calc(11px * var(--pf-ui-scale, 1)));
-}
+.native-host-update-warning { margin-top: 3px; color: var(--amber); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .native-host-update-status {
   margin-top: 4px;
   font-size: calc(11px * var(--pf-ui-scale, 1));
@@ -65,28 +59,4 @@
   .native-host-update-progress::after { transition: none; }
   .native-host-update-progress::before { display: none; animation: none; }
 }
-.native-host-update-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 6px;
-  margin-top: 10px;
-}
-.native-host-update-actions button {
-  max-width: 100%;
-  min-height: 30px;
-  padding: 5px 10px;
-  border: 0;
-  border-radius: var(--r12);
-  font-size: inherit;
-  line-height: inherit;
-}
-.native-host-update-actions .native-host-update-later { background: transparent; color: var(--muted); }
-.native-host-update-actions .native-host-update-later:hover:not(:disabled) { background: var(--hover); color: var(--text); }
-.native-host-update-actions .native-host-update-primary {
-  background: var(--text);
-  color: var(--surface);
-  font-weight: var(--pf-ui-bold);
-}
-.native-host-update-actions .native-host-update-primary:hover:not([aria-disabled='true']) { background: var(--dim); }
-.native-host-update-actions .native-host-update-primary[aria-disabled='true'] { opacity: .55; cursor: wait; }
+.native-host-update-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }

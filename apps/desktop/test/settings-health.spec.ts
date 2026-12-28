@@ -1,6 +1,7 @@
 // carries: packages/ui/src/host/settings/SettingsHealth.tsx, packages/ui/src/host/settings/health-view.ts, packages/ui/src/host/settings/health-client.ts, apps/desktop/src/renderer/settings/nav.tsx, packages/ui/src/host/settings/settings-health.css
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
+import { bare, ink } from './finger-target.ts';
 import { signIn } from './page-fixture.ts';
 import { expectSettingsPage, goToSettings, settingsPage } from './settings-nav.ts';
 
@@ -96,6 +97,11 @@ test('开始检查 runs the check; one list, what needs care first with its sent
   await open1(page, '项目要求的主机工具');
   await expect(part(page, 'go（ieops）')).toContainText('ieops 要求的 go 没装好。提示：Go 1.24+');
   await expect(part(page, 'gcc（ieops）').getByRole('button')).toHaveCount(0);
+  await expect(tools.locator('.pf-set-under').first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  expect(await bare(tools.locator('.pf-settings-health-parts'))).toBe(true);
+  const marks = await Promise.all(['go（ieops）', 'gcc（ieops）', 'git（ieops）'].map(name => part(page, name).locator('.pf-tag').boundingBox()));
+  for (const mark of marks) expect(mark!.x + mark!.width).toBeCloseTo(marks[0]!.x + marks[0]!.width, 0);
+  expect((await ink(part(page, 'go（ieops）').locator('p').first())).left).toBeCloseTo((await ink(part(page, 'go（ieops）').getByText('go（ieops）', { exact: true }))).left, 0);
   await part(page, 'golangci-lint（ieops）').getByRole('button', { name: '复制命令', exact: true }).click();
   await expect(part(page, 'golangci-lint（ieops）')).toContainText('已复制');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('make golangci-lint');

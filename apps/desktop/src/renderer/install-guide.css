@@ -7,4 +7,4 @@
 .pf-install-guide ol { display: grid; gap: 4px; margin: 0; padding-inline-start: 1.4em; }
 .pf-install-muted { color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .pf-install-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.pf-install-actions .desktop-button { min-height: 40px; padding-inline: 16px; }
+@media (pointer: coarse) { .pf-install-actions .desktop-button { min-height: 40px; padding-inline: 16px; } }

@@ -141,6 +141,9 @@ export function PageNotices({ notices }: { notices: readonly (PageNotice | false
   </div>;
 }
 
+const placedNotices = createContext<ReactNode>(undefined);
+export const PageNoticesPlace = placedNotices.Provider;
+
 export type Download = { received: number; total?: number };
 
 export function DownloadBar({ download }: { download?: Download }) {
@@ -193,6 +196,7 @@ export function ObjectPage<T extends string>({ title, badge, description, action
   return <PageBody className={className}>
     {title !== undefined && <PageHead title={title} badge={badge} description={description} actions={actions} object={object} />}
     {!phone && tabs && tab !== undefined && onTab && <PageTabs label={`${title} 设置`} tabs={tabs.filter(row => !row.hidden)} value={tab} onChange={onTab} />}
+    {useContext(placedNotices)}
     <shownTab.Provider value={phone ? undefined : tab}>{children}</shownTab.Provider>
   </PageBody>;
 }

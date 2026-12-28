@@ -14,10 +14,10 @@ test('a phone opens the picker from the drawer, uses the inline ⋯ menu with 44
   const go = picker.getByRole('button', { name: '转到', exact: true }), footer = picker.locator('.desktop-dialog-footer');
   await expectFinger(picker.getByLabel('目录路径'), { box: 36 });
   await expectFinger(go, { box: 36, reach: 44 });
-  for (const name of ['.', '..', 'alpha']) expect(await heightOf(dirRow(page, name))).toBe(40);
+  for (const name of ['.', '..', 'alpha']) expect(await heightOf(dirRow(page, name))).toBe(44);
   await expectFinger(footer.getByRole('button', { name: '取消', exact: true }), button);
   const dot = dirRow(page, '.'), more = dot.getByRole('button', { name: '更多操作', exact: true });
-  await expectFinger(more, { box: 32, reach: 40, wide: 40 });
+  await expectFinger(more, { box: 32, reach: 44, wide: 44 });
   await expect(dot.getByRole('button', { name: '重命名', exact: true })).toHaveCount(0);
   await more.tap(); await expect(more).toHaveAttribute('aria-expanded', 'true');
   const items = dot.locator('.workspace-add-row-menu').getByRole('button');

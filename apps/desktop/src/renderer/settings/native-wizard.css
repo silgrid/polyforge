@@ -1,4 +1,4 @@
-.native-wizard-body { display: grid; gap: 10px; min-width: 0; }
+.native-wizard-body { display: grid; gap: 14px; min-width: 0; }
 .native-wizard-body h3, .native-wizard-body h4 { margin: 0; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .native-wizard-body h4 { color: var(--dim); margin-top: 4px; }
 .native-wizard-row2 { display: flex; gap: 10px; align-items: start; min-width: 0; }
@@ -16,6 +16,7 @@
   padding: calc(8px * var(--pf-ui-scale, 1)) 12px calc(8px * var(--pf-ui-scale, 1)) 10px; font-size: calc(13px * var(--pf-ui-scale, 1));
   border-top: var(--hair) solid var(--line); }
 .native-wizard-checks > li:first-child { border-top: 0; }
+.native-wizard-checks > li > :nth-child(n + 3) { grid-column: 2; }
 .native-wizard-checks > li[data-status='warn'] { background: var(--amber-bg); }
 .native-wizard-checks > li[data-status='fail'] { background: var(--red-bg); }
 .native-wizard-mark { flex: none; width: calc(16px * var(--pf-ui-scale, 1)); height: calc(16px * var(--pf-ui-scale, 1));
@@ -28,7 +29,6 @@
 [data-status='checking'] > .native-wizard-mark { background: none; border: 2px solid var(--line);
   border-top-color: var(--blue); animation: pf-spin 0.8s linear infinite; }
 [data-status='unfinished'] > .native-wizard-mark { background: var(--hover); color: var(--muted); }
-.native-wizard-checks .workstation-dialog-fix { margin-top: 6px; }
 
 .native-wizard-banner { margin: 0; padding: calc(8px * var(--pf-ui-scale, 1)) 12px; border-radius: var(--r8);
   background: var(--amber-bg); color: var(--amber); font-size: calc(13px * var(--pf-ui-scale, 1)); }

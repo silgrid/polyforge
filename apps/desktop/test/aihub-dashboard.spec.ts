@@ -5,6 +5,7 @@ import { hide, outage } from './page-requests.ts';
 import { aihubRows, settingsPage as shownPage, settingsTabs } from './settings-nav.ts';
 import { cursorOf, dashState, routeDashboard, stepRows } from './aihub-dashboard-fixture.ts';
 import type { DashRequest, DashState } from './aihub-dashboard-fixture.ts';
+import { bare, ink } from './finger-target.ts';
 import { expectArrows } from './scope-picker.ts';
 
 const forbiddenWords = ['工作站', '客户端', '宿主机', 'Cell'];
@@ -43,15 +44,9 @@ async function expectReadOnly(page: Page) {
   for (const word of forbiddenWords) expect(text, word).not.toContain(word);
 }
 
-async function expectLater(block: Locator, line: string, names: readonly string[]) {
-  await expect(block.locator(':scope > .dash-later-line')).toHaveText(line);
-  for (const name of names) await expect(block.getByRole('region', { name, exact: true })).toHaveCount(0);
-  await expect(block.locator('.dash-later-value')).toHaveCount(0);
-}
-
 test.use({ viewport: { width: 1440, height: 1000 } });
 
-test('the rail opens AIHub after 工作流; 运行态势 counts what it can and marks the rest for later, read-only', async ({ page }, info) => {
+test('the rail opens AIHub after 工作流; 运行态势 counts what it can, read-only', async ({ page }, info) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   const requests = await openDashboard(page);
@@ -77,9 +72,6 @@ test('the rail opens AIHub after 工作流; 运行态势 counts what it can and 
   await expect(metric(page, '等待答复')).toHaveCount(0);
   await expect(metric(page, '限流中').locator('.dash-metric-value')).toHaveText('6');
   await expect(dash(page)).not.toContainText('dev.31 起提供');
-  await expectLater(dash(page).locator('.dash-overview'), 'v0.4 M1 起提供：每小时吞吐、成功率、今日 token、今日成本',
-    ['每小时吞吐', '成功率', '今日 token', '今日成本']);
-  await expectLater(dash(page).locator('.dash-anomalies'), 'v0.4 M1 起提供：卡住超时、失败（24 小时）', ['卡住超时', '失败（24 小时）']);
   const attention = dash(page).getByRole('region', { name: /^需要关注/ });
   await expect(attention.getByRole('heading')).toHaveText('需要关注（12）');
   await expect(attention.locator('.dash-row .dash-ref')).toHaveText(['#302', '#700', '#420', '#313', '#701']);
@@ -113,10 +105,8 @@ test('只看我的: mine only, my queue counted and listed too; the choice is sa
   expect((await saved).postDataJSON()).toMatchObject({ dashboardLens: 'mine' });
   await expect(lens.getByRole('button', { name: '只看我的' })).toHaveAccessibleDescription('我提的、指派给我的、在我的机器上跑的。');
   await expect(dash(page).locator('.dash-banner')).toHaveCount(0);
-  await expectLater(dash(page).locator('.dash-overview'), 'v0.4 M1 起提供：我的今日成本、我的失败（24 小时）', ['我的今日成本', '我的失败（24 小时）']);
   await expect(metric(page, '我的运行中').locator('.dash-metric-value')).toHaveText('40');
   await expect(metric(page, '我的就绪').locator('.dash-metric-value')).toHaveText('8');
-  await expect(metric(page, '我的就绪').locator('.dash-later-value')).toHaveCount(0);
   await expect(dash(page)).not.toContainText('摘要行不带提单人');
   await expect(dash(page).getByRole('region', { name: /^我的执行/ }).locator('.dash-row')).toHaveCount(8);
   expect(overviewReads(requests).at(-1)?.params.lens).toBe('mine');
@@ -292,7 +282,6 @@ test('仅看：失联 from 运行态势 and 「机器：X」 from 执行池 narr
   await dash(page).getByRole('button', { name: '清除「仅看：持有机器已失联」' }).click();
   await expect(listRows(page)).toHaveCount(25);
   await tab(page, '执行池').click();
-  await expect(dash(page).getByText(/还没有执行池/)).toBeVisible();
   const machines = dash(page).getByRole('table', { name: '机器' });
   await expect(machines.locator('tbody tr')).toHaveCount(5);
   await expect(machines.getByRole('row', { name: /^mac-test/ })).toContainText('失联 18 分钟');
@@ -423,11 +412,33 @@ test('whole-read states: a refused key, an old AIHub, a failed read with 复制�
   await expect(dash(page).getByRole('alert').filter({ hasText: '无法读取 AIHub default 的工单。' })).toBeVisible();
   await expect(dash(page).getByText('default：pf 返回 CORE-503：hub busy')).toBeVisible();
   await expect(dash(page).getByRole('button', { name: '复制详情' })).toBeVisible();
+  const bar = (await dash(page).locator('.dash-bar').boundingBox())!, failed = (await dash(page).locator('.dash-content > .dash-note').boundingBox())!;
+  expect(failed.y - bar.y - bar.height).toBeCloseTo(14, 0);
   state.issue = undefined;
   state.gap = { unavailable: '无法读取搁置的工单。', reason: 'default：pf 返回 CORE-500', detail: 'queue --status parked' };
   await dash(page).getByRole('button', { name: '重试' }).click();
   await expect(metric(page, '运行中').locator('.dash-metric-value')).toHaveText('112');
   await expect(dash(page).getByRole('alert').filter({ hasText: '无法读取搁置的工单。' })).toBeVisible();
+});
+
+test('every tab: card titles stand over their text without a bar of their own, table heads are plain, and nothing speaks of a later release', async ({ page }) => {
+  await openDashboard(page);
+  for (const name of ['运行态势', '执行', '执行池', 'Agent', '项目', '模型与 harness']) {
+    await tab(page, name).click();
+    if (name === '项目') await dash(page).getByRole('button', { name: /^polyforge/ }).click();
+    await expect(dash(page).locator('.dash-page').locator('table, .dash-card, .dash-metric').first()).toBeVisible();
+    await expect(dash(page)).not.toContainText('起提供');
+    await expect(dash(page)).not.toContainText('还没有执行池');
+    for (const head of await dash(page).locator('.dash-card-head:visible').all()) {
+      expect(await bare(head), `${name}: ${await head.innerText()}`).toBe(true);
+      const card = head.locator('xpath=ancestor::*[contains(concat(" ", @class, " "), " dash-card ")][1]');
+      const start = (await ink(head)).left, inner = card.locator('.dash-metric h3, tbody tr > :first-child, .dash-row, .dash-empty, dl > dt').first();
+      if (await inner.count()) expect((await ink(inner)).left - start, `${name}: ${await head.innerText()}`).toBeLessThanOrEqual(12.5);
+      if (await card.locator('tbody').count()) expect((await ink(card.locator('tbody tr > :first-child').first())).left, `${name}: ${await head.innerText()}`).toBeCloseTo(start, 0);
+    }
+    for (const cell of await dash(page).locator('thead th:visible').all()) expect(await cell.evaluate(node =>
+      [node, node.parentElement!, node.closest('thead')!].every(part => getComputedStyle(part).backgroundColor === 'rgba(0, 0, 0, 0)')), name).toBe(true);
+  }
 });
 
 test('an AIHub this host cannot use now leaves the others readable; without any AIHub the page says so', async ({ page }) => {
@@ -512,7 +523,6 @@ test('dev.31 模型与 harness · 现在在跑: per model, its running and rate-
   await expect(now.locator('tbody tr')).toHaveCount(2);
   await expect(now.getByRole('row', { name: /^Pi · glm-5.3/ }).locator('td')).toHaveText(['56', '4']);
   await expect(now.getByRole('row', { name: /^Claude Code · claude-opus-5-5/ }).locator('td')).toHaveText(['28', '2']);
-  await expect(dash(page)).toContainText('v0.4 M1 起提供 · 要派发记录');
   expect(requests.filter(call => call.path === '/api/dashboard/live').at(-1)?.params).toEqual({ profile: 'default', lens: 'ops' });
   await now.getByRole('button', { name: 'Claude Code · claude-opus-5-5' }).click();
   await expect(tab(page, '执行')).toHaveAttribute('aria-current', 'page');

@@ -84,6 +84,7 @@ test('lists each AIHub\'s projects under its AIHub in the menu and shows a proje
   await openProjects(page);
   await expect(place(page, 'polyforge')).toHaveValue('');
   await expect(place(page, 'workbench')).toHaveValue('');
+  expect((await detail(page).locator('.pf-projects-head').boundingBox())!.height).toBe(28);
   await expect(projectRow(page, 'polyforge')).toHaveCount(0);
   await settingsNav(page).getByRole('button', { name: '其余 2 个', exact: true }).click();
   await expect(projectRow(page, 'workbench')).toBeVisible();
@@ -1158,7 +1159,10 @@ test('an undeclared stored empty-string param shows 空值 and is deleted in one
   const legacy = build.getByLabel('legacy', { exact: true });
   await expect(legacy).toHaveValue('');
   await expect(legacy).toHaveAttribute('placeholder', '空值');
-  await build.locator('.pf-set-row').filter({ hasText: 'legacy' }).getByRole('button', { name: '删除', exact: true }).click();
+  const remove = build.getByRole('button', { name: '删除 legacy', exact: true });
+  await expect(remove).toHaveText('');
+  expect((await remove.boundingBox())!.width).toBe(28);
+  await build.locator('.pf-set-row').filter({ hasText: 'legacy' }).getByRole('button', { name: '删除 legacy', exact: true }).click();
   await expect.poll(() => puts.length).toBe(1);
   expect(puts[0]).toEqual({ settings: {}, expected_rev: '2' });
 });
@@ -1370,7 +1374,7 @@ test('unavailable workflow overrides are listed across workflows, deleted with c
   await expect(unavailable.getByRole('listitem', { name: '本机不可用：gone/build', exact: true })).toHaveCount(1);
   const remove = async (name: string) => {
     const row = unavailable.getByRole('listitem', { name: `本机不可用：${name}`, exact: true });
-    await row.getByRole('button', { name: '删除', exact: true }).click();
+    await row.getByRole('button', { name: `删除 ${name}`, exact: true }).click();
     const dialog = page.getByRole('dialog', { name: `删除 ${name} 的项目覆盖？`, exact: true });
     await dialog.getByRole('button', { name: '删除', exact: true }).click();
   };
@@ -1412,7 +1416,7 @@ test('a plain member changes the default workflow and the workflow overrides of 
   const unavailable = detail(page).getByRole('list', { name: '本机不可用的设置', exact: true });
   await expect(unavailable.getByRole('listitem')).toHaveCount(1);
   await expect(unavailable.getByRole('listitem', { name: '本机不可用：develop/ghost', exact: true })).toContainText('本机不可用：develop/ghost');
-  await unavailable.getByRole('button', { name: '删除', exact: true }).click();
+  await unavailable.getByRole('button', { name: '删除 develop/ghost', exact: true }).click();
   await page.getByRole('dialog', { name: '删除 develop/ghost 的项目覆盖？' }).getByRole('button', { name: '删除', exact: true }).click();
   await expect(unavailable).toHaveCount(0);
   expect(puts.map(put => put.settings)).toEqual([
@@ -1534,7 +1538,7 @@ test('deleting a declared param after saving a value clears the field to the lan
   await audit.press('Enter');
   await expect.poll(() => puts.length).toBe(1);
   expect(puts[0]).toEqual({ settings: { workflows: { develop: { step: { build: { params: { audit: 'off' } } } } } }, expected_rev: '2' });
-  await build.locator('.pf-set-row').filter({ hasText: 'audit' }).getByRole('button', { name: '删除', exact: true }).click();
+  await build.locator('.pf-set-row').filter({ hasText: 'audit' }).getByRole('button', { name: '删除 audit', exact: true }).click();
   await expect.poll(() => puts.length).toBe(2);
   expect(puts[1]).toEqual({ settings: {}, expected_rev: '3' });
   await expect(audit).toHaveValue('');
@@ -1550,7 +1554,7 @@ test('a failed param delete shows the error on that row', async ({ page }) => {
   const build = detail(page).getByRole('region', { name: '步骤 build', exact: true });
   const row = build.locator('.pf-set-row').filter({ hasText: 'audit' });
   await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge', settings: {}, settings_rev: 5 } });
-  await row.getByRole('button', { name: '删除', exact: true }).click();
+  await row.getByRole('button', { name: '删除 audit', exact: true }).click();
   await expect(row.getByRole('alert')).toHaveText('项目设置已被他人修改，已重新读取，请重试。');
 });
 

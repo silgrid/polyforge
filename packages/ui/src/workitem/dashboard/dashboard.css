@@ -13,8 +13,8 @@
 .dash-content { max-width: 1800px; min-width: 0; min-height: 100%; margin-inline: auto; padding: 14px 20px 24px; background: var(--surface); }
 .dash-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
 .dash-head h1 { font-size: calc(21px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); line-height: 27px; }
-.dash-hub { min-width: 0; max-width: 260px; font-size: calc(14px * var(--pf-ui-scale, 1)); }
-strong.dash-hub { color: var(--text); font-weight: 500; overflow-wrap: anywhere; }
+.dash-hub { min-width: 0; max-width: 260px; }
+strong.dash-hub { color: var(--text); font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: 500; overflow-wrap: anywhere; }
 .dash small { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .dash code { font-family: var(--pf-font-mono); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 
@@ -30,7 +30,7 @@ strong.dash-hub { color: var(--text); font-weight: 500; overflow-wrap: anywhere;
   background: var(--surface);
   font-size: calc(13px * var(--pf-ui-scale, 1));
 }
-.dash-project-pick { max-width: 220px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.dash-project-pick { max-width: 220px; }
 .dash-me, .dash-read { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .dash-refresh { margin-inline-start: auto; }
 .dash-banner, .dash-note {
@@ -46,8 +46,11 @@ strong.dash-hub { color: var(--text); font-weight: 500; overflow-wrap: anywhere;
 .dash-note { display: grid; justify-items: start; gap: 6px; margin-bottom: 10px; }
 .dash-note[data-tone='error'] { border-color: var(--red); background: var(--red-bg); }
 .dash-note .desktop-error { margin: 0; }
-.dash-loading, .dash-empty, .dash-detail-empty { padding: 14px 12px; color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.dash-content > :is(.desktop-empty, .dash-note) { margin-top: 14px; }
+.dash-loading, .dash-empty, .dash-detail-empty { padding: 14px 16px; color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .dash-empty-state { display: grid; justify-items: start; gap: 6px; }
+.dash-card > .dash-empty-state { padding: 0 16px 14px; }
+.dash-card > .dash-empty-state > .dash-empty { padding: 10px 0 0; }
 
 .dash-body { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 14px; margin-top: 14px; }
 .dash-tabs { display: grid; align-content: start; gap: 2px; }
@@ -77,9 +80,8 @@ strong.dash-hub { color: var(--text); font-weight: 500; overflow-wrap: anywhere;
 .dash-link:hover { text-decoration: underline; }
 
 .dash-card { min-width: 0; border: var(--hair) solid var(--line); border-radius: var(--r8); background: var(--surface); }
-.dash-card > .dash-foot { padding: 6px 12px 8px; }
-.dash-card-head { padding: 9px 12px; border-bottom: var(--hair) solid var(--line); background: var(--sub); font-size: calc(13px * var(--pf-ui-scale, 1));
-  font-weight: var(--pf-ui-medium); border-start-start-radius: var(--r8); border-start-end-radius: var(--r8); }
+.dash-card > .dash-foot { padding: 6px 16px 10px; }
+.dash :is(h3, h4).dash-card-head { padding: 12px 16px 0; color: var(--text); font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .dash-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; align-items: start; }
 
 .dash-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
@@ -92,19 +94,18 @@ button.dash-metric-value:hover { color: var(--blue); }
 .dash-metric-value[data-tone='amber'] { color: var(--amber); }
 .dash-metric-value[data-tone='red'] { color: var(--red); }
 .dash-metric-caption { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.dash-later-line { margin-top: 6px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.dash-anomalies > .dash-later-line { margin: 0; padding: 0 10px 10px; }
 .dash-anomalies { margin-top: 12px; }
-.dash-anomalies .dash-metrics { padding: 10px; }
+.dash-anomalies .dash-metrics { padding: 10px 16px 16px; }
+.dash-anomalies .dash-metric { border: 0; background: var(--sub); }
 
-:is(.dash-rows, .dash-project-list ul) { display: grid; gap: 2px; padding: 4px; list-style: none; }
+:is(.dash-rows, .dash-project-list ul) { display: grid; gap: 2px; padding: 6px; list-style: none; }
 .dash-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding-block: 6px; }
 .dash-row-main { display: grid; flex: 1; min-width: 0; gap: 2px; overflow-wrap: anywhere; }
 .dash-row-name { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
 .dash-row-tags { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 .dash-ref { flex: none; color: var(--muted); font: calc(12px * var(--pf-ui-scale, 1)) var(--pf-font-mono); }
 .dash-title { min-width: 0; overflow-wrap: anywhere; }
-.dash-more { display: block; padding: 8px 12px; }
+.dash-more { display: block; padding: 4px 16px 12px; }
 .dash-good { color: var(--green); }
 .dash-warn { color: var(--amber); }
 .dash-bad { color: var(--red); }
@@ -112,6 +113,8 @@ button.dash-metric-value:hover { color: var(--blue); }
 
 .dash-table { width: 100%; border-collapse: collapse; font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .dash-table th, .dash-table td { padding: 8px 10px; border-bottom: var(--hair) solid var(--line); text-align: start; vertical-align: top; overflow-wrap: anywhere; }
+.dash-table tr > :first-child { padding-inline-start: 16px; }
+.dash-table tr > :last-child { padding-inline-end: 16px; }
 .dash-table :is(thead th, td[data-label='已运行'], td[data-label^='已排队']) { white-space: nowrap; }
 .dash-table .dash-row-link { min-width: 13em; }
 .dash-table .dash-row-link .dash-title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
@@ -120,7 +123,7 @@ button.dash-metric-value:hover { color: var(--blue); }
 .dash-table td small { white-space: normal; }
 .dash-table :is(th[data-label='机器'], td[data-label='操作者'], td[data-label='角色'], td[data-label='启动方式'], td[data-label='版本'],
   td[data-label='心跳'], td[data-label='状态']) { white-space: nowrap; }
-.dash-table thead th { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: 400; background: var(--sub); }
+.dash-table thead th { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: 400; }
 .dash-table tbody th { font-weight: var(--pf-ui-medium); }
 .dash-table td small { display: block; }
 /* model.ts stepOverdueMinutes. */
@@ -166,9 +169,9 @@ button.dash-metric-value:hover { color: var(--blue); }
 .dash-project-list ul { padding: 0; }
 .dash-project-list button { display: grid; width: 100%; gap: 1px; padding-block: 6px; overflow-wrap: anywhere; }
 .dash-project-list button[data-deactivated] span { color: var(--muted); }
-.dash-project-detail { padding: 12px 14px; }
+.dash-project-detail { padding: 4px 0 0; border: 0; background: none; }
 .dash-project .dash-columns { margin-top: 0; }
-.dash-plain { display: grid; gap: 4px; margin: 0; padding: 8px 12px; list-style: none; font-size: calc(13px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
+.dash-plain { display: grid; gap: 4px; margin: 0; padding: 8px 16px 12px; list-style: none; font-size: calc(13px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .dash-plain small { display: block; }
 .dash-members small { display: inline; }
 
@@ -207,21 +210,21 @@ button.dash-metric-value:hover { color: var(--blue); }
   .dash-table thead { display: none; }
   .dash-table, .dash-table tbody, .dash-table tr, .dash-table th, .dash-table td { display: block; width: 100%; }
   .dash-table tr { padding: 6px 0; border-bottom: var(--hair) solid var(--line); }
-  .dash-table th, .dash-table td { padding: 3px 12px; border: 0; }
+  .dash-table tr > :is(th, td) { padding: 3px 16px; border: 0; }
   .dash-table .dash-row-link { min-width: 0; }
-  .dash-table [data-label] { position: relative; padding-inline-start: calc(12px + 6.5em + 8px); }
-  .dash-table [data-label]::before { content: attr(data-label); position: absolute; inset-inline-start: 12px; color: var(--muted);
+  .dash-table tr > [data-label] { position: relative; padding-inline-start: calc(16px + 6.5em + 8px); }
+  .dash-table [data-label]::before { content: attr(data-label); position: absolute; inset-inline-start: 16px; color: var(--muted);
     font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: 400; line-height: calc(19.5 / 11); }
   .dash-table td small { display: inline; margin-inline-start: 6px; }
-  .dash-table td[data-label='工单'] { padding-inline-start: 12px; }
+  .dash-table tr > td[data-label='工单'] { padding-inline-start: 16px; }
   .dash-table td[data-label='工单']::before { content: none; }
   .dash-table td[data-label='标记']:not(:has(.pf-tag)) { display: none; }
   .dash-table .dash-row-tags { justify-content: flex-start; }
-  .dash-compact tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 14px; padding-inline: 12px; }
-  .dash-compact :is(th, td)[data-label] { display: flex; gap: 6px; width: auto; padding-inline: 0; }
+  .dash-compact tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 14px; padding-inline: 16px; }
+  .dash-compact tr > :is(th, td)[data-label] { display: flex; gap: 6px; width: auto; padding-inline: 0; }
   .dash-compact :is(th, td)[data-label]::before { position: static; line-height: inherit; }
   .dash-compact th[data-label] { flex: 1 1 100%; }
-  .dash-table .dash-group th { padding: 6px 12px; }
+  .dash-table .dash-group th { padding: 6px 16px; }
   .dash-toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
   .dash-toolbar > :is(.dash-status-tabs, .dash-chip) { grid-column: 1 / -1; }
   .dash-toolbar > .dash-chip { justify-self: start; }
@@ -255,7 +258,7 @@ button.dash-metric-value:hover { color: var(--blue); }
 .dash[data-phone] .dash-toolbar { display: block; }
 .dash[data-phone] .dash-toolbar > .dash-chip { display: inline-flex; margin-top: 8px; }
 .dash[data-phone][data-detail] :is(.dash-head, .dash-tabs) { display: none; }
-.dash[data-phone] .dash-detail { display: grid; grid-template-columns: minmax(0, 1fr); padding: 0 0 12px; }
+.dash[data-phone] .dash-detail { display: grid; grid-template-columns: minmax(0, 1fr); padding: 0 0 12px; border: 0; border-radius: 0; }
 .dash[data-phone] .dash-detail > .dash-detail-head { grid-column: 1; flex-wrap: nowrap; justify-content: flex-start; }
 .dash[data-phone] .dash-detail-head h3 { flex: 1; min-width: 0; }
 .dash[data-phone] .dash-detail-head > .dash-detail-back { display: inline-flex; flex: none; }

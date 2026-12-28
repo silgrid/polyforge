@@ -47,7 +47,7 @@ test('转到 accepts a quoted path and shows the tree rows with . and .. and no 
   await pathField(page).fill('/fixture/quote"dir'); await go(page).click(); await expect(pathField(page)).toHaveValue('/fixture/quote"dir');
   const dot = dirRow(page, '.'), parent = dirRow(page, '..');
   await expect(dot).toBeVisible(); await expect(parent).toBeVisible();
-  await expect(dot.getByRole('button')).toHaveCount(4); await expect(parent.getByRole('button')).toHaveCount(0);
+  await dot.hover(); await expect(dot.getByRole('button')).toHaveCount(4); await expect(parent.getByRole('button')).toHaveCount(0);
   for (const name of ['上级目录', '＋ 新建文件夹', '添加此目录']) await expect(dialog(page).getByRole('button', { name, exact: true })).toHaveCount(0);
 });
 
@@ -68,27 +68,63 @@ test('browsing lists only directories with hidden folders, row entry, breadcrumb
   await expect(pathField(page)).toHaveValue('/fixture/beta/inner');
   await crumbs.getByRole('button', { name: 'fixture', exact: true }).click(); await expect(pathField(page)).toHaveValue('/fixture');
   await expect(rowAction(page, 'alias', '重命名')).toHaveCount(0); await expect(rowAction(page, 'alias', '删除')).toHaveCount(0);
-  await expect(rowAction(page, 'team', '新增')).toBeEnabled();
-  await expect(rowAction(page, 'team', '重命名')).toBeDisabled(); await expect(rowAction(page, 'team', '删除')).toHaveAttribute('title', /含已登记/);
+  await dirRow(page, 'team').hover();
+  await expect(rowAction(page, 'team', '新增')).toBeVisible(); await expect(rowAction(page, 'team', '新增')).toBeEnabled();
+  await expect(rowAction(page, 'team', '重命名')).toHaveCount(0); await expect(dirRow(page, 'team')).toHaveAttribute('title', /含已登记/);
   const sent = registered(page); await rowAction(page, 'alias', '固定').click();
   expect((await sent).postDataJSON()).toEqual({ path: '/fixture/alpha' });
   await expect(dialog(page).getByRole('status')).toContainText('已登记工作空间 alpha');
   await done(page).click(); await expect(rail(page).getByTitle('/fixture/alpha', { exact: true })).toBeVisible();
 });
 
-test('protected directories show their reason and disable rename, create, delete and fix', async ({ page }) => {
+test('protected directories show their reason and leave out rename, create, delete and fix', async ({ page }) => {
   await openAdd(page, { directories: ['/fixture/system', '/fixture/system/inner', '/fixture/alpha'], protected: { '/fixture/system': 'system' } });
-  const row = dirRow(page, 'system'); await expect(row.locator('.workspace-add-dir-tag')).toHaveText('系统目录');
-  for (const label of ['重命名', '新增', '删除', '固定']) await expect(rowAction(page, 'system', label)).toBeDisabled();
-  await expect(rowAction(page, '.', '重命名')).toBeDisabled(); await expect(rowAction(page, '.', '删除')).toBeDisabled();
-  await expect(rowAction(page, '.', '固定')).toBeDisabled(); await expect(rowAction(page, '.', '新增')).toBeEnabled();
-  await expect(rowAction(page, 'system', '重命名')).toHaveAttribute('title', /系统目录/);
+  const row = dirRow(page, 'system'); await row.hover(); await expect(row.locator('.workspace-add-dir-tag')).toHaveText('系统目录');
+  for (const label of ['重命名', '新增', '删除', '固定']) await expect(rowAction(page, 'system', label)).toHaveCount(0);
+  await expect(row).toHaveAttribute('title', /系统目录/);
+  await dirRow(page, '.').hover();
+  await expect(rowAction(page, '.', '新增')).toBeVisible(); await expect(rowAction(page, '.', '新增')).toBeEnabled();
+  for (const label of ['重命名', '删除', '固定']) await expect(rowAction(page, '.', label)).toHaveCount(0);
   await row.click(); await expect(pathField(page)).toHaveValue('/fixture/system');
-  for (const label of ['重命名', '新增', '删除', '固定']) await expect(rowAction(page, '.', label)).toBeDisabled();
+  await dirRow(page, '.').hover();
+  for (const label of ['重命名', '新增', '删除', '固定']) await expect(rowAction(page, '.', label)).toHaveCount(0);
   const inner = dirRow(page, 'inner'); await expect(inner).toHaveAttribute('data-enterable', 'false'); await inner.click();
   await expect(pathField(page)).toHaveValue('/fixture/system');
-  for (const label of ['重命名', '新增', '删除', '固定']) await expect(rowAction(page, 'inner', label)).toBeDisabled();
+  for (const label of ['重命名', '新增', '删除', '固定']) await expect(rowAction(page, 'inner', label)).toHaveCount(0);
   await pathField(page).fill('/fixture/system/inner'); await go(page).click(); await expect(alert(page)).toHaveText('不能进入受保护的目录内部。');
+});
+
+const actionsShown = (page: Page, name: string) => dirRow(page, name).locator('.workspace-add-row-menu').evaluate(menu => getComputedStyle(menu).opacity);
+
+test('a row at rest shows its icon and name; hover, selection and keyboard focus bring its buttons, and a busy one greys without leaving', async ({ page }) => {
+  await openAdd(page);
+  await dialog(page).getByRole('heading', { name: '添加工作空间' }).hover();
+  for (const name of ['alpha', 'beta', 'team']) {
+    expect(await actionsShown(page, name), name).toBe('0');
+    await expect(dirRow(page, name).locator('.workspace-add-dir-icon svg')).toBeVisible();
+    expect(await dirRow(page, name).locator('.workspace-add-dir-icon').innerText()).toBe('');
+  }
+  await dirRow(page, 'alpha').hover();
+  expect(await actionsShown(page, 'alpha')).toBe('1'); expect(await actionsShown(page, 'beta')).toBe('0');
+  await rowAction(page, 'beta', '重命名').focus();
+  expect(await actionsShown(page, 'beta')).toBe('1');
+  await expect(dialog(page).locator('.desktop-button[data-kind="primary"]')).toHaveCount(0);
+  const held = await holdNext(page, 'POST', '/api/workspaces/register');
+  await rowAction(page, 'alpha', '固定').click(); await held.seen;
+  await expect(rowAction(page, 'alpha', '重命名')).toBeVisible(); await expect(rowAction(page, 'alpha', '重命名')).toBeDisabled();
+  await expect(rowAction(page, 'alpha', '新增')).toBeDisabled();
+  held.release(); await expect(done(page)).toBeVisible();
+  await expect(dialog(page).locator('.desktop-button[data-kind="primary"]')).toHaveCount(1);
+});
+
+test.describe('on a large touch screen', () => {
+  test.use({ viewport: { width: 1024, height: 900 }, hasTouch: true, isMobile: true });
+  test('the buttons of a row stay in sight, as nothing can hover', async ({ page }) => {
+    await openAdd(page);
+    for (const name of ['alpha', 'beta']) expect(await actionsShown(page, name), name).toBe('1');
+    await rowAction(page, 'beta', '重命名').tap();
+    await expect(dialog(page).getByLabel('重命名文件夹')).toHaveValue('beta');
+  });
 });
 
 test('新增 validates locally, creates a subfolder and keeps the row open on failure', async ({ page }) => {

@@ -18,4 +18,7 @@
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
-body:has(.connection-bar) .login-renewal-notice { margin-block-start: 48px; }
+:root:not([data-handheld]) { --login-notice-drop: 32px; }
+@media (pointer: coarse) { :root:not([data-handheld]) { --login-notice-drop: 42px; } }
+.login-renewal-notice { margin-block-start: var(--login-notice-drop, 0px); }
+body:has(.connection-bar) .login-renewal-notice { margin-block-start: calc(var(--login-notice-drop, 0px) + 48px); }

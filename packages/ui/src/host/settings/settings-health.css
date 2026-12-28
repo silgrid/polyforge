@@ -11,6 +11,10 @@
 .pf-settings-health-row p { margin: 0; overflow-wrap: anywhere; }
 .pf-settings-health-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 .pf-settings-health-action { display: inline-flex; align-items: center; gap: 6px; margin-inline-start: auto; }
-.pf-settings-health-parts { display: grid; gap: 6px; margin: 4px 0 0; padding: 0 0 0 12px; list-style: none;
-  border-inline-start: 2px solid var(--line); }
-.pf-settings-health-part { display: grid; gap: 2px; min-width: 0; }
+.pf-settings .pf-settings-health .pf-set-under { background: none; }
+.pf-settings-health-parts { display: grid; gap: 10px; margin: 4px 0 0; padding: 0; list-style: none; }
+.pf-settings-health-part { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; min-width: 0; }
+.pf-settings-health-part > .pf-settings-health-head { display: contents; }
+.pf-settings-health-part .pf-tag { grid-area: 1 / 2; justify-self: end; }
+.pf-settings-health-part .pf-settings-health-action { grid-area: 2 / 2; }
+.pf-settings-health-part > p { grid-area: 2 / 1; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
