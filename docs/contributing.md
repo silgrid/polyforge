@@ -175,7 +175,8 @@ allowed; docs, conformance goldens, test data and fixtures are not judged.
 A comment line that must keep such a reference carries
 `provenance-ok: <reason>`; the marker without a reason fails.
 
-A comment block over 8 lines (`long=8`) fails unless one of its lines says
+The default is no comment at all (AGENTS.md, "Comments"). A comment block
+over 3 lines (`long=3`) fails unless one of its lines says
 `long-ok: <reason>`. Consecutive comment-only lines make a block; a blank
 line, a code line and the `#!` line end it, `carries:` lines do not count,
 and text in a string or a shell here-document is not a comment.
