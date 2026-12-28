@@ -8,8 +8,7 @@ import (
 	"testing"
 )
 
-// w50PrefixFiles is a repository of suites that all carry lib/app.js, with the
-// threshold at 2 and an optional light-tier prefix declaration.
+// Every suite carries lib/app.js, and the start threshold is 2.
 func w50PrefixFiles(suites int, prefix string) map[string]string {
 	files := map[string]string{
 		"package.json":                 `{"scripts":{"test:e2e":"node e2e/all.mjs"}}` + "\n",
@@ -25,12 +24,7 @@ func w50PrefixFiles(suites int, prefix string) map[string]string {
 	return files
 }
 
-// TestEndToEndStartPrefixKey pins the light-tier prefix as a declared key
-// (AC5): the value the engine puts before the e2e_runner=
-// command when the selection exceeds e2e_start_threshold is the conf's
-// e2e_start_prefix= declaration — a repository declaring no key gets no
-// prefix — so no engine text names a repository's own environment
-// variable.
+// The prefix is only what the conf declares: no engine text may name a repository's own environment variable.
 func TestEndToEndStartPrefixKey(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

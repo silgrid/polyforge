@@ -2,18 +2,9 @@
 
 package test
 
-// w520_release_contract_check_test.go: the release's
-// workflow-contract check. LANE_FORMAT moves only on an incompatible
-// change, at most once per release; an incompatible change is registered in
-// packages/contract/lane-pending.md when it merges. The release
-// (.polyforge/release.sh, before anything is built, tagged or published)
-// compares the version at HEAD with the previous release's and counts the
-// list's entries: a registered change with the version not bumped refuses
-// with the way out; an empty list needs no bump; a bump releases only with
-// the list emptied, and only by one. A previous release whose tree carries
-// no contract (no lane.ts, or one without a LANE_FORMAT line) makes
-// this the first release with one: it releases only at contract 1 with an
-// empty list.
+// LANE_FORMAT moves only on an incompatible change, by one and at most once per release; such a change is registered
+// in packages/contract/lane-pending.md when it merges. A previous release without lane.ts, or without a LANE_FORMAT
+// line in it, makes this the first release with a contract.
 
 import (
 	"fmt"
@@ -22,8 +13,6 @@ import (
 	"testing"
 )
 
-// w520Land lands one PR that writes every file in files (path -> content)
-// the way `gh pr merge --merge` does, and records it as a merged PR.
 func w520Land(w *relWorld, topic, msg string, files map[string]string) {
 	w.t.Helper()
 	relGit(w.t, w.work, "checkout", "-q", "-b", topic)
@@ -39,7 +28,6 @@ func w520Land(w *relWorld, topic, msg string, files map[string]string) {
 	w.recordPR(relGit(w.t, w.work, "rev-parse", "HEAD"))
 }
 
-// w520Pending is the pending list with one registered incompatible change.
 const w520Pending = relContractPendingEmpty + "\n## lane key `retired` removed\n\n" +
 	"User lanes drop the key; work items in flight that use it are drained.\n"
 
@@ -48,15 +36,11 @@ func w520Register(w *relWorld) {
 		map[string]string{relContractPending: w520Pending})
 }
 
-// w520Refused asserts a refusal before any work that names the pending
-// list: nothing ran, no tag cut.
 func w520Refused(t *testing.T, w *relWorld, out string, err error, wants ...string) {
 	t.Helper()
 	w520RefusedNaming(t, w, out, err, append(wants, "lane-pending.md")...)
 }
 
-// w520RefusedNaming asserts a refusal before any work whose message carries
-// every want: nothing ran, no tag cut.
 func w520RefusedNaming(t *testing.T, w *relWorld, out string, err error, wants ...string) {
 	t.Helper()
 	if err == nil {
@@ -75,11 +59,8 @@ func w520RefusedNaming(t *testing.T, w *relWorld, out string, err error, wants .
 	}
 }
 
-// w520PrevWithout re-cuts the world's only release, v1.2.0, on a commit
-// whose tree carries prevContract at lane.ts ("" removes the file: a
-// release from before the workflow contract existed), landed through a
-// merged PR; then a merged PR restores the contract at version head with
-// the given pending list, so HEAD is one PR past the release.
+// Re-cuts the world's only release on a commit with prevContract at lane.ts ("" removes the file), then restores the
+// contract at version head with the pending list, so HEAD is one PR past the release.
 func w520PrevWithout(w *relWorld, prevContract string, head int, pending string) {
 	w.t.Helper()
 	relGit(w.t, w.work, "checkout", "-q", "-b", "topic-old")
@@ -103,7 +84,6 @@ func w520PrevWithout(w *relWorld, prevContract string, head int, pending string)
 	})
 }
 
-// w520Released asserts a published release whose contract line is want.
 func w520Released(t *testing.T, w *relWorld, out string, err error, want string) {
 	t.Helper()
 	if err != nil {
@@ -168,8 +148,6 @@ func TestReleaseContractCheck(t *testing.T) {
 		w520Refused(t, w, out, err, "LANE_FORMAT", "3", "at most once")
 	})
 
-	// The first release with a workflow contract: its previous release
-	// predates the contract.
 	const first = "release: contract: 1 (the first release with a workflow contract; the previous release v1.2.0 has none), no incompatible change registered"
 
 	t.Run("previous release without lane.ts: contract 1 releases", func(t *testing.T) {
