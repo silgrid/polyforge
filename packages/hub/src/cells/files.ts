@@ -8,33 +8,23 @@ import { byteText, diagnosticString } from '@polyforge/kernel';
 import { answerStrings } from '@polyforge/contract/host';
 import { privateKeyFromSeed, publicKeyRaw } from '../machinesign/index.ts';
 
-/** A Cell's AIHub identity domain. */
 export const IdentityFile = 'identity.json';
 export const EffectiveFile = 'effective-connection.json';
-/** THE machine id once written. */
 export const DaemonIDFile = 'daemon-id';
-/** The hex Ed25519 seed. */
 export const MachineKeyFile = 'machine-key';
 
 export interface HubIdentity {
-  /** normalized */
   server: string;
-  /** "" until the first heartbeat answered it */
   user: string;
 }
 
 export interface EffectiveConnection {
   apiKey: string;
-  /**
-   * A verified address change (normalized) waiting for the Cell to go idle, registered before the Cell's file names it.
-   * An older station ignores the field and refuses the file's other server.
-   */
   pendingServer?: string;
 }
 
 const storedText = (raw: Uint8Array) => byteText(raw).replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
 
-/** Null when the file does not exist; other errors throw. */
 async function readIfExists(path: string): Promise<Buffer | null> {
   try {
     return await readFile(path);
@@ -52,7 +42,6 @@ function readFields<K extends string>(raw: Uint8Array, keys: readonly K[]) {
   }
 }
 
-/** null: none, unreadable, or no server */
 export async function readIdentity(dir: string): Promise<HubIdentity | null> {
   let raw: Buffer;
   try {
@@ -70,7 +59,6 @@ export async function writeIdentity(dir: string, id: HubIdentity): Promise<void>
   await writeAsync(join(dir, IdentityFile), Buffer.from(text), 0o600);
 }
 
-/** "" = the server may take over the profile */
 export async function identityMismatch(profile: string, dir: string, server: string): Promise<string> {
   const rec = await readIdentity(dir);
   if (rec === null) return '';
@@ -85,7 +73,6 @@ export async function identityMismatch(profile: string, dir: string, server: str
   return `profile ${q} belongs to the AIHub identity ${rec.server} (recorded in ${join(dir, IdentityFile)}); a different AIHub (${norm}) is another identity domain — create a new profile with another name instead of reusing ${q} (its state and history stay with the old identity)`;
 }
 
-/** null: none, unreadable, or no api_key */
 export async function readEffective(dir: string): Promise<EffectiveConnection | null> {
   let raw: Buffer;
   try {
@@ -116,7 +103,6 @@ export function defaultMachineID(): string {
   return `m-${suffix}`;
 }
 
-/** daemon-id holds THE id once written: an explicit request for another one is refused. */
 export async function resolveDaemonID(dataDir: string, requested: string, explicit: boolean, generate?: () => string): Promise<string> {
   const path = join(dataDir, DaemonIDFile);
   const raw = await readIfExists(path);
@@ -141,13 +127,12 @@ export async function resolveDaemonID(dataDir: string, requested: string, explic
   return requested;
 }
 
-/** publicKeyB64 is the raw public half. */
 export interface MachineKey {
   key: KeyObject;
   publicKeyB64: string;
 }
 
-/** Created once and reused forever; a corrupt file refuses the start, an empty one is recreated. */
+/** Created once and reused forever: a corrupt file must refuse the start, not be recreated. */
 export async function loadOrCreateMachineKey(dataDir: string): Promise<MachineKey> {
   const path = join(dataDir, MachineKeyFile);
   let raw: Buffer | null;
@@ -161,7 +146,6 @@ export async function loadOrCreateMachineKey(dataDir: string): Promise<MachineKe
   return parseMachineKey(path, raw);
 }
 
-/** Written, fsynced and linked into place, so it never replaces a key; then the directory is fsynced. */
 async function createMachineKey(dataDir: string, path: string, replaceEmpty: boolean): Promise<MachineKey> {
   const seed = randomBytes(32);
   const tmp = join(dataDir, `.${MachineKeyFile}.tmp-${randomBytes(6).readUIntBE(0, 6)}`);
@@ -179,7 +163,6 @@ async function createMachineKey(dataDir: string, path: string, replaceEmpty: boo
       await link(tmp, path);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw new Error(`install machine key ${path}: ${(err as Error).message}`, { cause: err });
-      // another start won the create race: read its key
       return parseMachineKey(path, await readFile(path));
     }
     const dh = await open(dataDir, fsc.O_RDONLY);

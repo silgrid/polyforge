@@ -12,7 +12,6 @@ function fixedIdOf(value: string): string | undefined {
   }
 }
 
-/** Maps fixed ticket member addresses to the mailbox that currently serves them. */
 export function memberMailboxPort(options: {
   runs(): readonly Run[];
   members(wi: string): Members;
@@ -74,7 +73,6 @@ export function directoryExecution(run: Run, cell: string, workspacePath: string
   };
 }
 
-/** id: a fixed member address, or a woken session recorded in a ticket's member file. */
 export function projectOfMember(guard: Pick<Guard, 'list' | 'members'>, id: string): string | undefined {
   for (const run of guard.list()) {
     const members = guard.members(run.wi);
@@ -97,7 +95,6 @@ export function ticketMembers({ c, station, guard, projects, workspace }: Link) 
     butlerSession: (wi, project) => projects.rowFor(project, wi)?.view().sessionId,
     logicalButler: project => `butler:${hub}/${project}` as LocalAddress,
   });
-  /** The ticket's live steps, its current one first, and its butler that wait for an account's allowance or did. */
   function quotaOf(run: Run): NonNullable<RunMembers['quota']> {
     const woken = Object.entries(guard.members(run.wi).woken).flatMap(([step, { live, session }]) => live ? [{ step, session }] : []);
     const butler = { step: 'butler', session: projects.rowFor(run.lane.project, run.wi)?.view().sessionId };
@@ -140,7 +137,6 @@ export function ticketMembers({ c, station, guard, projects, workspace }: Link) 
     }
     const memberProject = projectOfMember(guard, id);
     if (memberProject) return memberProject;
-    // A step works in a workspace that several connections or projects can share: only its ticket tells its project.
     if (session && !session.dispatch) return c.plan().projectsOf(c.plan().matchWorkspace(session.cwd))?.[0];
   }
   return { mailbox, quotaOf, quotaWait, directory, projectOf };

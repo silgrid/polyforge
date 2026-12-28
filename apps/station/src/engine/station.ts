@@ -26,10 +26,8 @@ import { ENGINE_EXIT, EngineRefusal, type EngineHost, type EngineOptions } from 
 import type { EngineLaunch } from './launch.ts';
 import { ENGINE_ROUTES, type HarnessProvider, type HostView } from './status.ts';
 
-/** The route set's one declaration, in registration order; test/engine/routes.test.ts pins it. */
 export const STATION_ROUTES: readonly RoutePattern[] = Object.freeze([...HUBS_ROUTES, ...ANALYSIS_ROUTES, ...REVIEW_ROUTES, ...executionRoutes, ...ENVS_ROUTES, ...ENGINE_ROUTES]);
 
-/** How long the Host waits for one Cell to reach its serving point. */
 export const hubStartBoundMs = 60_000;
 
 function engineOf(hub: unknown): HubEngine {
@@ -166,7 +164,7 @@ class Station implements EngineHost {
       },
       reinstallHub: (profile: string, cause: string) => {
         setImmediate(() => {
-          if (this.#shutdown !== null) return; // the station is going down: the next start runs on the new address
+          if (this.#shutdown !== null) return;
           reinstallHub(this.#registry, profile, cause).then(
             () => this.#opts.log(`daemon: Cell ${profile} restarted: ${cause}`),
             (err: unknown) => this.#opts.log(`daemon: Cell ${profile} restart (${cause}): ${(err as Error).message}`),
@@ -194,7 +192,6 @@ class Station implements EngineHost {
         this.#registry.install({ profile, file, hub: null, invalid: `load failure: ${(err as Error).message}`, removed: false });
       }
     }
-    // A machine id names one Cell: a named Cell sharing one with another Cell is invalid.
     const byID = new Map<string, string[]>();
     for (const e of this.#registry.sorted()) {
       if (e.hub === null) continue;
@@ -231,7 +228,6 @@ class Station implements EngineHost {
     await Promise.all([connection?.stop(), c.shutdown(cause)]);
   }
 
-  /** `align` false leaves reconcile() to start(), which wakes the butlers only once their socket is open. */
   async #startHub(c: HubEngine, align = true): Promise<void> {
     let timer: NodeJS.Timeout | undefined;
     const bound = new Promise<'bound'>((r) => (timer = setTimeout(() => r('bound'), hubStartBoundMs)));
@@ -283,15 +279,12 @@ class Station implements EngineHost {
             this.#registry.install({ ...e, hub: null, invalid: `load failure: ${(err as Error).message}` });
           }
         }
-        // A shutdown that arrived meanwhile (a signal during startup) leaves nothing to serve.
         if (this.#shutdown !== null) throw new EngineRefusal('the station shut down during its startup', ENGINE_EXIT.OK);
       };
       await eachHub(c => this.#startHub(c, false));
       this.#server = await listenStation({ socket: this.socket, router: this.router, tokens: this.#tokens });
-      // Not through #connection(): it refuses during a shutdown, which must still end 0.
       await eachHub(async c => this.#connections.get(c.profile)?.reconcile());
     } catch (err) {
-      // A shutdown closes the socket itself, and a second close rejects.
       if (this.#shutdown === null) await this.#server?.close();
       await this.#shutdownHubs('default Cell start failure or socket refused');
       this.#lock.release();
@@ -322,7 +315,6 @@ class Station implements EngineHost {
   }
 }
 
-/** The engine's Cells and the host's custom workflows live under it. */
 export function hostDataDir(launch: EngineLaunch, opts: Pick<EngineOptions, 'cwd' | 'env' | 'home'>): string {
   return resolve(opts.cwd, launch.dataDir || defaultDataDir(opts.home, { ...opts.env, HOME: opts.home }));
 }
@@ -335,7 +327,6 @@ export async function assembleStation(launch: EngineLaunch, opts: EngineOptions,
   let host: Required<HostConfig>;
   try {
     doc = configFile(cfgPath).runtime();
-    // Clients discover the socket from their environment, not the daemon's --data-dir.
     const socket = doc.host.socket ?? defaultDaemonSocket(env);
     host = resolveHost({ ...doc.host, socket }, { ...env, POLYFORGE_DATA_DIR: dataDir });
   } catch (err) {

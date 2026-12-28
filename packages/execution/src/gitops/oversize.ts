@@ -1,8 +1,5 @@
-// The hub's pre-receive hook refuses a push that carries a blob over MaxBlobBytes, so one such file in the chain blocks
-// every later push of the work item. Before every commit a file over the limit is left out: an untracked one through a
-// daemon-owned block of the git-dir's info/exclude (never the tracked .gitignore), a tracked one by dropping it from the
-// index. It is listed in the tracked manifest and announced once. This runs before `git add -A`, so a multi-GB file is
-// never hashed.
+// The hub's pre-receive hook refuses a blob over MaxBlobBytes, and one such file blocks every later push of the work item.
+// Runs before `git add -A`, so a multi-GB file is never hashed.
 
 import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
@@ -15,31 +12,24 @@ import { compareNames, manifestTime, missing } from '../repo-files.ts';
 import { seams } from './seams.ts';
 import { optsEnv, pushedRef, type Opts } from './gitops.ts';
 
-/** Body: files, limit, manifest. */
 export const EventChainOversizeLeftOut = 'chain_oversize_left_out';
 
 export interface OversizeFile {
   path: string;
   size: number;
-  /** "" / absent when the file could not be read */
   sha256?: string;
-  /** mtime, RFC 3339 nanoseconds, UTC */
   modified: string;
 }
 
-/** The files the chain currently leaves out for their size. */
 interface OversizeManifestDoc {
   limit: number;
   files: OversizeFile[] | null;
 }
 
-/** Resolved against the unpushed range. */
 export interface RefusedBlob {
-  /** "" when no commit of the range names it */
   path: string;
   blob: string;
   size: number;
-  /** the oldest commit of the range that records the blob at path */
   commit?: string;
 }
 
@@ -47,7 +37,6 @@ function oversizeFile(p: string, size: number, sha256: string, modified: string)
   return sha256 !== '' ? { path: p, size, sha256, modified } : { path: p, size, modified };
 }
 
-/** Between the two marker lines: one anchored literal pattern per left-out path. */
 export const oversizeBlockBegin = '# pf-oversize:begin (daemon-owned: files over the capsule chain\'s blob limit, rebuilt before every commit)';
 export const oversizeBlockEnd = '# pf-oversize:end';
 
@@ -56,7 +45,6 @@ export function infoExcludePath(o: Opts): string {
   return path.join(gitDir, 'info', 'exclude');
 }
 
-/** info/exclude's lines outside the block, and the paths the block holds. */
 export async function readOversizeBlock(p: string): Promise<{ outside: string[]; held: string[] }> {
   let raw = '';
   try {
@@ -82,7 +70,6 @@ export async function readOversizeBlock(p: string): Promise<{ outside: string[];
   return { outside, held };
 }
 
-/** Escapes a literal path for a gitignore pattern. */
 export function escapeIgnore(p: string): string {
   let b = '';
   for (const r of p) {
@@ -106,10 +93,7 @@ export function unescapeIgnore(p: string): string {
   return b;
 }
 
-/**
- * Nothing is written when the file already reads so. A path holding a line break cannot be written as a pattern: it stays
- * out of the block, and the staged-tree check keeps it out of the commit.
- */
+/** A path holding a line break cannot be written as a pattern; the staged-tree check keeps it out of the commit. */
 export async function writeOversizeBlock(p: string, outside: readonly string[], paths: readonly string[]): Promise<void> {
   const lines = [...outside];
   while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
@@ -131,7 +115,6 @@ export async function writeOversizeBlock(p: string, outside: readonly string[], 
   await writeAsync(p, Buffer.from(want, 'utf8'), 0o644);
 }
 
-/** prior is empty when the manifest is absent or unreadable. */
 async function readOversizeManifest(capsuleDir: string): Promise<{ prior: Map<string, OversizeFile>; exists: boolean }> {
   let raw: string;
   try {
@@ -162,7 +145,6 @@ async function readOversizeManifest(capsuleDir: string): Promise<{ prior: Map<st
   return { prior: out, exists: true };
 }
 
-/** "" when the file cannot be read. */
 async function fileSHA256(p: string): Promise<string> {
   const h = createHash('sha256');
   try {
@@ -177,12 +159,6 @@ function underDownloads(p: string): boolean {
   return p.startsWith(DirDownloads + '/');
 }
 
-/**
- * Run under the lock, before a commit. Measures the index's paths, the untracked not-ignored ones and those the block
- * holds; every one over MaxBlobBytes, and each of forced whatever its size, is left out, as is every tracked path under
- * the downloads directory. Answers the entries the previous manifest did not list with the same size and sha256. Paths
- * go to git with --literal-pathspecs.
- */
 export async function leaveOutOversize(o: Opts, env: readonly string[] | null, forced: readonly string[]): Promise<OversizeFile[]> {
   const dir = o.capsuleDir;
   const exclude = infoExcludePath(o);
@@ -231,7 +207,6 @@ export async function leaveOutOversize(o: Opts, env: readonly string[] | null, f
     leftPaths.push(p);
     if (inIndex.has(p)) untrack.push(p);
   }
-  // the block before the index: a path that leaves the index is already excluded when `add -A` runs
   await writeOversizeBlock(exclude, outside, leftPaths);
   for (let i = 0; i < untrack.length; i += 200) {
     const r = await seams.git(env, dir, '--literal-pathspecs', 'rm', '--cached', '-q', '--ignore-unmatch', '--', ...untrack.slice(i, i + 200));
@@ -243,9 +218,7 @@ export async function leaveOutOversize(o: Opts, env: readonly string[] | null, f
     let same = false;
     try {
       same = (await fsp.readFile(mpath)).equals(blob);
-    } catch {
-      // rewritten below
-    }
+    } catch {}
     if (!same) {
       await fsp.mkdir(path.dirname(mpath), { recursive: true, mode: 0o755 });
       await writeAsync(mpath, blob, 0o644);
@@ -264,13 +237,10 @@ export function announceOversize(o: Opts, files: readonly OversizeFile[]): void 
   o.eventSink(EventChainOversizeLeftOut, { files: [...files], limit: MaxBlobBytes, manifest: OversizeManifest });
 }
 
-/** Its cause is the push's own error, so every classifier of push errors reads it unchanged. */
 export class OversizeRefusal extends Error {
   readonly limit: number;
-  /** `<pushed>..<head>`, or `<head>` when nothing of the chain was pushed yet */
   readonly range: string;
   readonly blobs: RefusedBlob[];
-  /** the push's own error (git's output included) */
   readonly push: Error | null;
   constructor(limit: number, range: string, blobs: RefusedBlob[], push: Error | null) {
     super(refusalText(limit, range, blobs, push), push ? { cause: push } : undefined);
@@ -303,11 +273,9 @@ function refusalText(limit: number, range: string, blobs: readonly RefusedBlob[]
   return push ? s + ' — ' + push.message : s;
 }
 
-/** The hook's size refusal: "blob exceeds the <limit>-byte limit: " then one "<sha> (<size> bytes)" per refused blob. */
 const blobLimitRe = /blob exceeds the ([0-9]+)-byte limit: /;
 const refusedBlobRe = /\b([0-9a-f]{40}(?:[0-9a-f]{24})?) \(([0-9]+) bytes\)/g;
 
-/** perr unchanged unless the hub refused the push for its blob limit. */
 export async function diagnoseOversize(o: Opts, perr: Error): Promise<Error> {
   const msg = errorText(perr);
   const loc = blobLimitRe.exec(msg);
@@ -326,7 +294,6 @@ export async function diagnoseOversize(o: Opts, perr: Error): Promise<Error> {
   let rng = h.out.trim();
   const pushed = await seams.git(env, o.capsuleDir, 'rev-parse', '--verify', '-q', pushedRef);
   if (!pushed.err) rng = pushed.out.trim() + '..' + rng;
-  // (blob, path) -> the oldest commit of the range recording it
   const commits = new Map<string, { blob: string; path: string; commit: string }>();
   const log = await seams.git(env, o.capsuleDir, 'log', '-m', '--root', '--no-renames', '--raw', '--no-abbrev', '--format=commit %H', rng);
   if (!log.err) {
@@ -338,11 +305,11 @@ export async function diagnoseOversize(o: Opts, perr: Error): Promise<Error> {
       }
       const i = line.indexOf('\t');
       if (i < 0) continue;
-      const f = line.slice(0, i).match(/\P{White_Space}+/gu) ?? []; // :oldmode newmode oldsha newsha status
+      const f = line.slice(0, i).match(/\P{White_Space}+/gu) ?? [];
       if (f.length !== 5) continue;
       if (sizes.has(f[3]!)) {
         const p = line.slice(i + 1);
-        commits.set(f[3]! + '\x00' + p, { blob: f[3]!, path: p, commit }); // newest first: the last one seen is the oldest
+        commits.set(f[3]! + '\x00' + p, { blob: f[3]!, path: p, commit });
       }
     }
   }

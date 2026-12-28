@@ -6,7 +6,6 @@ import type { Connection } from './connect.ts';
 
 type Filing = { connection(profile: string): Connection; log(line: string): void };
 
-// The proxy keeps its own signing and forwarding path. Only the station knows which machine holds the project token.
 export function checkCreate(req: RouteRequest, { connection: connectionOf }: Filing) {
   const actor = req.identity;
   let input;
@@ -23,7 +22,6 @@ export function checkCreate(req: RouteRequest, { connection: connectionOf }: Fil
   if (input.status === wistatus.StatusReady) throw new PfError('DAEMON-403', 'A butler files drafts only');
 }
 
-/** A successful proxied write that made a ticket ready rechecks its project (or all mapped projects without one). */
 export function readyWrite(req: RouteRequest, res: { status: number; body?: Uint8Array }, { connection: connectionOf, log }: Filing): void {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return;
   if (res.status < 200 || res.status >= 300) return;

@@ -1,8 +1,3 @@
-// A lane's statistics and findings are counted here; only when there are findings does one ordinary task's model turn them
-// into suggestions. A GET reads the finished task's report through checkSuggestions, so a suggestion's evidence is always
-// the counted finding's. The two GETs refuse step and task tokens here, since an analysis reads other work items' runs
-// and the guard lets agents read.
-
 import { randomBytes } from 'node:crypto';
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -18,14 +13,11 @@ import { LaneAnalysisPrompt } from './lane_analysis_prompt.ts';
 import { taskWorkDir } from './tasks.ts';
 
 export const laneAnalysesDir = 'lane-analyses';
-/** Records kept per (project, lane); older ones are removed after each new one. */
 export const laneAnalysesKept = 20;
 export const laneAnalysisDefaultDays = 90;
-/** The most summaries one analysis reads (newest first); past it the record says truncated. */
 export const laneAnalysisMaxRows = 2000;
 export const laneAnalysisPageSize = 200;
 export const laneAnalysisCases = 8;
-/** The data the model reads is cut to this (cases dropped from the end first). */
 export const laneAnalysisFactsBytes = 60 * 1024;
 
 const lanePattern = /^[a-z][a-z0-9-]{0,39}$/;
@@ -34,11 +26,9 @@ const idPattern = /^la_[0-9a-f]{16}$/;
 export interface LaneAnalysisRequest {
   project: string;
   lane: string;
-  /** a version key (versionKey): the findings and the suggestions are of that version only */
   version?: string;
   since?: string;
   until?: string;
-  /** read every project the Cell's key reads, not the request's project only */
   all_projects?: boolean;
 }
 
@@ -51,9 +41,7 @@ export interface LaneAnalysis {
   since: string;
   until: string;
   created_at: string;
-  /** done: nothing more will change; running: its task runs; failed: see error */
   state: 'running' | 'done' | 'failed';
-  /** insufficient: too few tickets; none: no finding (no model was asked); ask: a task was spawned */
   verdict: 'insufficient' | 'none' | 'ask';
   rows: number;
   skipped: number;
@@ -115,7 +103,6 @@ async function readSummaries(face: CellTaskFace, req: LaneAnalysisRequest, since
   }
 }
 
-/** The version's block, every version's headline, the findings and the cases that fit. */
 function facts(a: LaneAnalysis, block: LaneStatsBlock, cases: SampledCase[]): string {
   const versions = Object.fromEntries(a.stats.versions.map((v) => {
     const b = a.stats.by_version[v]!;
@@ -129,7 +116,7 @@ function facts(a: LaneAnalysis, block: LaneStatsBlock, cases: SampledCase[]): st
   return '';
 }
 
-// One turn at a time per Cell over the records: a settle racing a prune would write a removed record back.
+// One turn at a time per Cell: a settle racing a prune would write a removed record back.
 const turns = new WeakMap<CellTaskFace, Promise<unknown>>();
 function turn<R>(face: CellTaskFace, run: () => Promise<R>): Promise<R> {
   const next = (turns.get(face) ?? Promise.resolve()).then(run, run);
@@ -264,7 +251,6 @@ export async function laneAnalysisShowRoute(face: CellTaskFace, req: RouteReques
   return answer(200, a);
 }
 
-/** Newest first, without their statistics. */
 export async function laneAnalysisListRoute(face: CellTaskFace, req: RouteRequest): Promise<EngineResponse> {
   const q = new URLSearchParams(req.rawQuery);
   const project = q.get('project') ?? '';

@@ -1,10 +1,3 @@
-// `pf step followup`: only the lane's wrap step reports (the hub checks it too), and only for the work item its token
-// names: a key naming one is refused. A report is made at once, and the same report again is the same row.
-//
-// An item reported a second time (by a second work item, or judged the same with recurs) is a check to write, not a note:
-// one work item is filed for it in the AIHub transaction that claims the item, so a third report files none. Its source
-// is ai, so it waits for a maintainer's approval.
-
 import { diagnosticString as quoted } from '@polyforge/kernel';
 import { stepArgs } from '../request.ts';
 import { type GoRawJSON } from '@polyforge/kernel';
@@ -25,10 +18,8 @@ interface AddArgs {
   recurs?: string;
 }
 
-/** The occurrences at which an unclaimed item becomes a check to write. */
 export const EncodeCheckAt = 2;
 
-/** encode_check: the work item filed for a recurring item ("" = none). */
 export interface StepFollowupAnswer {
   followup: api.Followup;
   created: boolean;
@@ -42,7 +33,6 @@ function hubRefusal(err: unknown): never {
 
 type FollowupHub = Pick<StepHub, 'stepAddFollowup' | 'followups' | 'createWorkItemStamped'>;
 
-/** A claim another work item holds means it was filed already (a report repeated after a lost answer): that one is answered. */
 export async function fileEncodeCheck(hub: FollowupHub, project: string, wi: string, f: api.Followup): Promise<string> {
   const sources = (f.sources ?? []).map((s) => s.slug).join(', ');
   const content =

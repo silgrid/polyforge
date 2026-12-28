@@ -1,7 +1,3 @@
-// The "git identity" row; warns only. It asks each clone who a commit would be by, running git as the capsule commit
-// does: the invocation's HOME, system config read, every inherited GIT_* stripped, and the hardening flags pinned so a
-// clone's config starts no program.
-
 import { statSync } from 'node:fs';
 import { resolvePath } from '@polyforge/settings';
 import { mappedClones } from './clones.ts';
@@ -17,12 +13,10 @@ function git(r: DoctorRun, dir: string, ...args: string[]): Promise<ProcResult> 
   return runProc('git', [...hardening, ...args], { dir, env: { ...gitEnv(r.env), ...seams.identityEnv }, timeoutMs: gitTimeoutMs, selfPath: r.env.PATH ?? '' });
 }
 
-/** The last non-empty stderr line, else the error text. */
 function said(p: ProcResult): string {
   return p.stderr.trim().split('\n').filter((l) => l.trim() !== '').at(-1)?.trim() || p.err;
 }
 
-/** Of every Cell (r.dirs), else this run's. */
 function workspaceDirs(r: DoctorRun): string[] {
   const dirs = r.dirs !== null ? [...r.dirs.keys()] : r.present.map((ws) => resolvePath(ws));
   return dirs.filter((d) => {
@@ -41,7 +35,6 @@ export async function gitIdentityCheck(r: DoctorRun): Promise<Row> {
   const version = v.stdout.trim().replace(/^git version\s+/, '');
   const problems: string[] = [];
 
-  // outside any repository: the identity every commit falls back to
   const get = async (key: string): Promise<string> => {
     const p = await git(r, '/', 'config', '--global', '--includes', '--get', key);
     return p.err === '' ? p.stdout.trim() : '';

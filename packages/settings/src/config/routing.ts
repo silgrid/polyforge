@@ -41,14 +41,12 @@ export interface IndexEntry {
   projects: string[];
 }
 
-/** Its mapped workspace is the cwd or one of its ancestors. */
 export interface CwdCandidate {
   profile: string;
   workspace: string;
   projects: string[];
 }
 
-/** The cwd is a workspace of several Cells and the project hint picks none. */
 export class AmbiguousCwdError extends Error {
   readonly cwd: string;
   readonly project: string;
@@ -69,7 +67,6 @@ function projectList(ps: readonly string[]): string {
   return 'project(s) ' + ps.join(', ');
 }
 
-/** Both paths symlink-resolved; sorted by profile. */
 export function candidates(index: readonly IndexEntry[], cwd: string): CwdCandidate[] {
   if (cwd === '') return [];
   const c = resolvePath(cwd);
@@ -96,10 +93,6 @@ export function candidates(index: readonly IndexEntry[], cwd: string): CwdCandid
   return order.map((p) => ({ ...byProfile.get(p)!, projects: [...byProfile.get(p)!.projects] }));
 }
 
-/**
- * Null: no candidate, and the resolver falls through to the default Cell. The project hint tells several candidates
- * apart, else AmbiguousCwdError.
- */
 export function matchCwd(index: readonly IndexEntry[], cwd: string, project: string): string | null {
   const cands = candidates(index, cwd);
   if (cands.length === 0) return null;
@@ -126,11 +119,10 @@ function isUnder(p: string, root: string): boolean {
   return p !== root && p.startsWith(root === '/' ? '/' : root + '/');
 }
 
-/** scheme://host:port, lowercase, the default port explicit. */
 export function normalizeServer(raw: string): string {
   const s = trimSpace(raw);
   if (s === '') throw new Error('server is empty');
-  // Identity records preserve Unicode, explicit ports and IPv6 zones; WHATWG URL rewrites or rejects them.
+  // WHATWG URL rewrites or rejects Unicode, explicit ports and IPv6 zones, which identity records preserve.
   const match = /^([a-z][a-z\d+.-]*):\/\/(?:[^/?#\s]*@)?(\[[^\]\s]+\]|[^:/?#@\s\\]*)(?::(\d*))?(?=[/?#]|$)/i.exec(s);
   const invalid = () => new Error(`server ${goQuote(raw)} is not an absolute http(s) URL`);
   if (!match || (!match[2] && !match[3]) || /%(?![a-f\d]{2})/i.test(s.split('?')[0]!)) throw invalid();
@@ -155,7 +147,6 @@ export interface Party {
   workspaces: WorkspaceProjects[];
 }
 
-/** Symlinks resolved when it exists, only cleaned otherwise. */
 export function resolvePath(p: string): string {
   const a = resolve(p);
   try {
@@ -165,24 +156,18 @@ export function resolvePath(p: string): string {
   }
 }
 
-/** On physical paths; equal paths are not nested. */
 export function nested(a: string, b: string): boolean {
   if (a === b) return false;
   const trim = (x: string) => (x.endsWith('/') ? x.slice(0, -1) : x);
   return a.startsWith(trim(b) + '/') || b.startsWith(trim(a) + '/');
 }
 
-/** The paths are physical. */
 export interface Clash {
   path: string;
   other: string;
   project: string;
 }
 
-/**
- * Profile → reason, for every invalid named Cell. The default is the baseline and never invalidated; the order of
- * `named` does not matter.
- */
 export function conflicts(def: Party | null, named: readonly Party[]): Map<string, string> {
   const out = new Map<string, string>();
   interface Norm { server: string; ws: WorkspaceProjects[] }
@@ -230,7 +215,6 @@ export function conflicts(def: Party | null, named: readonly Party[]): Map<strin
   return out;
 }
 
-/** One per pair of workspaces, a shared directory's projects joined. */
 export function clashReasons(cs: readonly Clash[]): string[] {
   const out: string[] = [];
   const at = new Map<string, number>();

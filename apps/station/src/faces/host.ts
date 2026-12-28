@@ -17,7 +17,6 @@ import { httpErrorOf } from './http.ts';
 import type { LocalPagePorts } from './local.ts';
 import { page, type PageBindings, type PageCall, type PageHandler } from './page.ts';
 
-// A chat's images: a message with four of them is up to 4 MB, a third more as base64, and a slow AIHub is waited for longer.
 const imageBodyBytes = 8 * 1024 * 1024;
 const imageTimeoutMs = 60_000;
 
@@ -39,7 +38,6 @@ export function teamHub(pf: Pf, profile: string): TeamHub {
       jsonOf(await msgMessages(ctx, { conversation, before: 9223372036854775807n, limit })), limit === 1 ? 3000 : 5000),
     ack: (target, conversation, seq) => call(target, 'msg ack', async ctx => jsonOf((await msgAck(ctx, { conversation, seq })).payload)),
     send: (target, input) => call(target, 'msg send', async ctx => jsonOf(await msgSend(ctx, { ...input, about_wi: '' })), input.images ? imageTimeoutMs : 8000),
-    // The call's own signal takes it out of the queue only: the read under way ends by the client's.
     image: (target, message, image) => settled(pf.hub('msg image', { cwd: target.cwd, profile }, ({ hub }) =>
       hub.getMessageImage(message, image, { signal: target.signal }), { timeoutMs: imageTimeoutMs, signal: target.signal })),
     deleteImage: (target, message, image) => call(target, 'msg image delete', async ({ hub }) => jsonOf(await hub.deleteMessageImage(message, image)), 8000),
@@ -51,7 +49,6 @@ export function teamHub(pf: Pf, profile: string): TeamHub {
   };
 }
 
-/** One page of an AIHub's agent directory. */
 export const searchAgents = (pf: Pf): LocalPagePorts['searchAgents'] => ({ profile, cwd, signal }, { q, after, limit, notMachine }) =>
   settled(pf.hub('agents list', { cwd, profile }, ({ hub }) =>
     hub.listAgents({ ...(q && { q }), ...(after && { after }), limit: String(limit), not_machine: notMachine }), { timeoutMs: 5000, signal }));
@@ -177,7 +174,6 @@ export function githubPages(github: ReturnType<typeof createGitHub>): PageBindin
   };
 }
 
-/** Without `update` (a station that runs outside a host package) there is no version to update to and no update. */
 export function updatePages(update?: HostUpdate): PageBindings {
   const input = (call: PageCall) => noQuery(call, '查询参数无效。');
   return {
@@ -198,7 +194,6 @@ export function host(pf: Pf, cwd: string, scope: WorkspaceScope, state: string, 
   const limits = { max: maxStreams, heartbeatMs, maxQueuedBytes: maxBufferedBytes, maxTerminals: maxWorkspaceShells };
   return {
     ...teamPages(pf, scope, team), ...alertPages(pf, cwd), ...feedbackPages(cwd, scope, feedbackOps(pf, cwd)),
-    // The managed include files live in the host's own config directory, never the account's ~/.config/polyforge.
     ...identityPages(createGitIdentity({ configDir: join(state, 'config') })), ...githubPages(github), ...updatePages(update),
     'GET /api/workstation/debug': page(debug, ({ url, token }) => ({ query: url.searchParams, sources, token, limits })),
     'GET /api/workstation/resources': page(resources, ({ url }) => ({ query: url.searchParams, history: sampler.history, roots })),

@@ -1,7 +1,4 @@
-// The TS side of the machine signature's cross-language vectors: it signs a fixed set of requests, and
-// conformance/go/machinesignvec verifies every entry with Go's machinesign.
-// node packages/hub/scripts/gen-b3-vectors.ts          write conformance/tables/machinesign-ts-vectors.json
-// node packages/hub/scripts/gen-b3-vectors.ts --check  exit 1 when it is stale
+// Usage: node packages/hub/scripts/gen-b3-vectors.ts [--check]
 
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -12,7 +9,6 @@ const repoRoot = resolve(import.meta.dirname, '../../..');
 
 export const tsVectorPath = join(repoRoot, 'conformance', 'tables', 'machinesign-ts-vectors.json');
 
-/** A deterministic byte stream: sha256 chained over a label. */
 function stream(label: string, n: number): Buffer {
   const out: Buffer[] = [];
   let block = createHash('sha256').update(label).digest();
@@ -30,7 +26,6 @@ const SEGMENTS = ['api', 'v1', 'work-items', 'task#1', '项目', 'a b', '%2F', '
 const IDS = ['m1', 'mach_7f3a', 'machine-é', '', 'a'.repeat(64), '机器-1'];
 const TIMESTAMPS = [0n, 1n, -1n, 1_764_800_000n, 9_007_199_254_740_993n, -(2n ** 63n), 2n ** 63n - 1n, 4_102_444_800n];
 
-/** The generated request set and the TS port's canonical string and signature of each. */
 export function machinesignTSVectors(): string {
   const signed = [];
   for (let i = 0; i < 80; i++) {

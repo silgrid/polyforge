@@ -31,7 +31,6 @@ export function claudeSubagentSettings({ CLAUDE_SUBAGENT_LIMIT, claudeSubagentsF
 }) {
   const claudeFields: Record<string, { read(value: unknown): boolean; parse(value: string): unknown }> = {
     enabled: { read: value => typeof value === 'boolean', parse: value => value === 'true' ? true : value === 'false' ? false : undefined },
-    // '' clears it: Claude's own limit.
     limit: { read: value => value === null || isClaudeSubagentLimit(value),
       parse: value => value === '' ? null : /^\d{1,3}$/.test(value) && isClaudeSubagentLimit(Number(value)) ? Number(value) : undefined },
     model: { read: isModelChoice, parse: value => isModelChoice(value) ? value : undefined },
@@ -48,24 +47,16 @@ export function claudeSubagentSettings({ CLAUDE_SUBAGENT_LIMIT, claudeSubagentsF
     return { enabled: field('enabled', true), limit: field<number | null>('limit', null), model: field<ClaudeModelChoice>('model', 'native') };
   }
 
-  /** A catalog read starts a Claude probe: only a row that needs it gets one. */
   function needsClaudeCatalog(row: Data | undefined): boolean {
     return claudeValues(row).model === 'default';
   }
 
-  /**
-   * `claude:<model>[:<effort>]` as pf splits it, an effort Claude does not take dropped; undefined for another harness.
-   */
   function claudeCandidate(candidate: string): { model: string; effort?: string } | undefined {
     const read = readCandidate(candidate, { strict: false });
     if (!read.ok || read.harness !== 'claude' || !isClaudeModelId(read.model)) return;
     return { model: read.model, ...(claudeEfforts.includes(read.effort) ? { effort: read.effort } : {}) };
   }
 
-  /**
-   * `chain`: the candidates of the host's default chain, whose first usable Claude model counts; undefined when pf
-   * cannot be read.
-   */
   function resolveClaudeModel(choice: ClaudeModelChoice, chain: readonly string[] | undefined, catalog: Catalog | null): ClaudeEffective {
     if (choice === 'native' || choice === 'parent') return { kind: choice };
     if (!chain) return { kind: 'fallback', reason: '无法读取主机默认回退链，子代理沿用父会话的模型。' };
@@ -74,7 +65,6 @@ export function claudeSubagentSettings({ CLAUDE_SUBAGENT_LIMIT, claudeSubagentsF
     if (!claude.length) return { kind: 'fallback', reason: '主机默认回退链里没有 Claude Code 模型，子代理沿用父会话的模型。' };
     for (const candidate of claude) {
       const row = catalog?.models.find(entry => entry.id === candidate.model || entry.resolvedModel === candidate.model);
-      // Without a catalog nothing can be checked: the first Claude candidate goes, as pf's own chain would try it first.
       if (row || !catalog) {
         return { kind: 'chain', model: candidate.model, label: row?.name || candidate.model, ...(candidate.effort ? { effort: candidate.effort } : {}) };
       }
@@ -103,17 +93,13 @@ export function claudeSubagentSettings({ CLAUDE_SUBAGENT_LIMIT, claudeSubagentsF
     return { enabled: values.enabled, limit: values.limit, model };
   }
 
-  /**
-   * Writes the values where a Claude start reads them. With nothing saved and no copy there (and no `force`), Claude's
-   * own behaviour applies already and nothing is written under HOME.
-   */
   function publishClaude(dataRoot: string, row: Data | undefined, effective: ClaudeEffective, force = false): void {
     const file = claudeSubagentsFile(dataRoot);
     const text = `${JSON.stringify(publishedClaude(claudeValues(row), effective))}\n`;
     const present = existsSync(file);
     if (!force && !present && !Object.keys(row ?? {}).length) return;
     if (present) {
-      try { if (readFileSync(file, 'utf8') === text) return; } catch { /* rewritten below */ }
+      try { if (readFileSync(file, 'utf8') === text) return; } catch {}
     }
     mkdirSync(dataRoot, { recursive: true, mode: 0o700 });
     writeFileAtomic(file, text);

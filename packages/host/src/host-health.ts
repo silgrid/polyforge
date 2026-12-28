@@ -11,9 +11,6 @@ import { messageOf, runFile } from '@polyforge/kernel';
 import { statfsDisk } from './verbs/doctor/disk.ts';
 import { networkReason, reapRecorded, redactedTail, runLong, seconds, urlCredentials } from './tool-install.ts';
 
-// doctor's filesystem walks are synchronous, so it runs in a child process. Only the signed-in host page reaches this
-// route; step agents lack the login cookie.
-
 const pidFileName = 'host-health.pid';
 
 export type HealthTimeouts = { doctorMs: number; originMs: number };
@@ -22,7 +19,6 @@ const defaultTimeouts: HealthTimeouts = { doctorMs: 3 * 60_000, originMs: 5_000 
 export type DoctorItem = { subject?: string; name: string; status: 'pass' | 'fail' | 'warn'; detail?: string; hint?: string };
 export type DoctorRow = { name: string; status: 'pass' | 'fail' | 'warn' | 'skip'; detail: string; cell?: string; items?: DoctorItem[] };
 export type DoctorHarness = { found: boolean; version?: string; min_version?: string; version_error?: string };
-/** The harnesses come with the last line. */
 export type HealthReport = { checks: DoctorRow[]; harnesses?: Record<string, DoctorHarness> };
 export type OriginId = 'npm' | 'github';
 export type HealthOrigin = { id: OriginId; host: string; ok: boolean; message?: string };
@@ -32,28 +28,22 @@ export type HealthRunView = {
   id: string; state: 'running' | 'done' | 'failed' | 'cancelled'; startedAt: string; elapsedMs: number;
   doctor?: HealthReport; origins?: HealthOrigin[]; disks: HealthDisk[];
   native?: true; services?: NativeServices; tailscale?: TailscaleHealth;
-  /** Read fresh each check; absent when it cannot be read. */
   certExpiry?: number;
-  /** Four octal digits ("0022"). */
   umask?: string;
-  /** There /usr/bin/git is a stub that fails; absent otherwise. */
+  /** Without Xcode's tools /usr/bin/git is a stub that fails. */
   xcodeToolsMissing?: true;
-  /** harnesses.ts nodeView: PATH's node and npm, and what the installed harnesses ask for. */
   harnessNode?: unknown;
-  /** The SkillProblems of session-skills.ts; absent when every link is in place. */
   skills?: unknown[];
   error?: string; detail?: string;
 };
 
 type Run = Omit<HealthRunView, 'elapsedMs'> & { started: number; ended?: number; abort: AbortController; done: Promise<void> };
 
-/** A line per check, then the line with `cells`. Throws on a line that is not JSON. */
 function pageReportOf(stdout: string): { report: HealthReport; ended: boolean } | undefined {
   const lines = stdout.split('\n').slice(0, -1).map(line => JSON.parse(line) as DoctorRow | { cells: unknown });
   const last = lines.at(-1);
   if (!last) return;
   if (!('cells' in last)) return { report: { checks: lines as DoctorRow[] }, ended: false };
-  // The harnesses are the host's: the default Cell's facts, else the first Cell's that has them.
   const cells = record(last.cells);
   const facts = cells && (record(record(cells.default)?.harnesses) ??
     Object.values(cells).map(cell => record(record(cell)?.harnesses)).find(Boolean));
@@ -61,26 +51,18 @@ function pageReportOf(stdout: string): { report: HealthReport; ended: boolean } 
 }
 
 export type HostHealthOptions = {
-  /** Holds the running doctor's pid file and the npm registry. */
   state: string;
-  /** The Bundle's pf. */
   pf: string;
-  /** The station pf's environment (assemble.ts pfEnv). */
   env: NodeJS.ProcessEnv;
   nativeLinux?: NativeLinuxHealthOptions;
-  /** Probed only while host.json's switch is on. */
   nativeTailscale?: NativeTailscaleOptions;
-  /** In days; undefined when the host has none or it cannot be read. */
   certExpiry?: () => number | undefined;
   request?: typeof fetch;
   origins: () => Promise<{ id: OriginId; url: string }[]>;
-  /** The workspaces' directories. */
   roots: () => readonly string[];
   umask?: () => string | undefined;
-  /** The exit code; null when it did not run. */
   xcodeSelect?: () => Promise<number | null>;
   harnessNode?: () => Promise<unknown>;
-  /** What the start's skill links left out. */
   skills?: () => Promise<unknown[]>;
   timeouts?: Partial<HealthTimeouts>;
 };
@@ -90,7 +72,6 @@ export function processUmask(): string | undefined {
   try { return /^Umask:\s*([0-7]{4})$/m.exec(readFileSync('/proc/self/status', 'utf8'))?.[1]; } catch { return undefined; }
 }
 
-/** It exits 2 when no command line tools are installed. */
 const askXcodeSelect = async () => (await runFile('/usr/bin/xcode-select', ['-p'], { timeoutMs: 10_000, env: {} })).code;
 
 export function createHostHealth({ state, pf, env, nativeLinux, nativeTailscale, certExpiry, request = fetch, origins, roots, umask = processUmask, xcodeSelect = askXcodeSelect, harnessNode, skills, timeouts: overrides = {} }: HostHealthOptions) {
@@ -153,7 +134,7 @@ export function createHostHealth({ state, pf, env, nativeLinux, nativeTailscale,
         if (!read) return;
         current.doctor = read.report;
         complete = read.ended;
-      } catch { /* no last line follows: the check fails below */ }
+      } catch {}
     };
     const ended = await runLong(pf, args, { env, signal, timeoutMs: timeouts.doctorMs, maxOutput: 16 * 1024 * 1024,
       pidFile, pidFileError: '[health] 无法记录 pf doctor 的进程', onOutput: take });
@@ -188,7 +169,6 @@ export function createHostHealth({ state, pf, env, nativeLinux, nativeTailscale,
     })();
     const tailscale = (async () => {
       if (!nativeTailscale) return;
-      // With the switch off the row is absent, not a state.
       const found = await nativeTailscaleHealth(nativeTailscale, signal).catch(error => { console.warn(`[health] 读不到内置 Tailscale 节点：${messageOf(error)}`); });
       if (!signal.aborted && found !== undefined) current.tailscale = found;
     })();
@@ -206,7 +186,6 @@ export function createHostHealth({ state, pf, env, nativeLinux, nativeTailscale,
       const code = await xcodeSelect();
       if (!signal.aborted && code) current.xcodeToolsMissing = true;
     })();
-    // A doctor that fails still leaves the origins' answers.
     current.done = Promise.allSettled([doctor(current, signal), probes, node, native, tailscale, links, tools]).then(([checked, probed, , nativeResult, nodeResult]) => {
       if (signal.aborted) {
         current.state = 'cancelled';

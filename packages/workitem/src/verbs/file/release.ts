@@ -39,10 +39,6 @@ export const fileReleasePlan: Op<{ ref: string; set: ReleasePlanSet }, Buffer | 
   return ctx.hub.patchWorkItem(wi.id, { content });
 };
 
-/**
- * A maintainer's release confirmation: the gate is judged again, then the release lane bound and needs_owner → ready in
- * one PATCH. While an item fails, or the ticket does not wait on it, only the report is answered.
- */
 export const fileReleaseConfirm: Op<{ ref: string; now: number }, { check: VersionCheck; raw: Buffer | null }> = async (ctx, { ref, now }) => {
   const check = await ctx.versionCheck(ctx.hub, ref, now);
   if (check.plan === null) throw new Error(`file release confirm: ${ref} is no version ticket (it carries no release attrs)`);

@@ -1,6 +1,3 @@
-// The CLI and the station call the same ops, so a check beyond argv's shape (ack's read of the newest sequence) lives
-// here and neither can skip it. A server body is answered raw: --json hands it through byte for byte.
-
 import { api } from '@polyforge/contract/host';
 import { decodeStruct, type OpContext, type Raw } from '@polyforge/hub';
 
@@ -17,10 +14,7 @@ export const msgMessages: Op<{ conversation: string; after?: number | bigint; be
 
 const MaxInt64 = (1n << 63n) - 1n;
 
-/**
- * Without seq it reads the newest sequence first (one message below MaxInt64) and refuses an empty conversation. An
- * explicit seq, 0 or negative included, is forwarded unchanged: the server checks the bounds.
- */
+/** One message below MaxInt64 reads the newest. */
 export const msgAck: Op<{ conversation: string; seq?: number | bigint }, { payload: RawJSON; seq: number | bigint }> = async (ctx, i) => {
   let seq = i.seq;
   if (seq === undefined) {
@@ -38,14 +32,9 @@ export const msgGroupRemove: Op<{ conversation: string; user: string }, Raw> = (
 export const msgGroupLeave: Op<{ conversation: string }, Raw> = (ctx, i) => ctx.hub.leaveGroup(i.conversation);
 export const msgGroupDelete: Op<{ conversation: string }, Raw> = (ctx, i) => ctx.hub.deleteGroup(i.conversation);
 
-/** Never retried. */
 export const contactsInFlight = 4;
 export const contactsTimeoutMs = 15_000;
 
-/**
- * Merged in the order of `projects` and deduplicated by user id: the first display name wins. A project the caller
- * cannot read adds nothing. AIHub drops the caller and machine rows, not this.
- */
 export const msgContacts: Op<{ projects: readonly string[] }, api.ProjectMemberContacts> = async (ctx, i) => {
   const answers: (api.ProjectMemberContact[] | null)[] = i.projects.map(() => null);
   let next = 0;
@@ -55,9 +44,7 @@ export const msgContacts: Op<{ projects: readonly string[] }, api.ProjectMemberC
       const bound = AbortSignal.timeout(contactsTimeoutMs);
       try {
         answers[n] = await ctx.hub.projectContacts(i.projects[n]!, { signal: ctx.signal ? AbortSignal.any([ctx.signal, bound]) : bound });
-      } catch {
-        // an unreadable project adds nothing
-      }
+      } catch {}
     }
   };
   await Promise.all(Array.from({ length: Math.min(contactsInFlight, i.projects.length) }, worker));

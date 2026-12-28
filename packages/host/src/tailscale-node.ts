@@ -1,6 +1,3 @@
-// The host's own userspace Tailscale node, over an injected CLI call that already carries the socket: no host state
-// lives here.
-
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -17,7 +14,6 @@ export function tailscaleCliPath(installRoot: string): string {
   return join(installRoot, 'current', 'tailscale', 'tailscale');
 }
 
-/** The caller has added --socket. */
 export type TailscaleCli = (args: readonly string[], timeoutMs?: number) =>
   Promise<{ code: number; stdout: string; stderr: string }>;
 
@@ -25,7 +21,6 @@ const object = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const parse = (text: string): unknown => { try { return JSON.parse(text); } catch { return null; } };
 
-/** Undefined when BackendState is missing; the other fields default to empty. */
 export function parseTailscaleStatus(stdout: string):
   { backendState: string; authURL: string; dnsName: string; certDomains: readonly string[] } | undefined {
   const info = object(parse(stdout));
@@ -53,14 +48,12 @@ export class TailscaleOpError extends Error {
 
 const regular = (path: string) => { try { return lstatSync(path).isFile(); } catch { return false; } };
 
-/** By authkey, or by polling the login link: `note` receives "auth-url=<url>". */
 export async function tailscaleLogin(cli: TailscaleCli, opts: {
   hostname?: string; authKeyFile?: string; note: (detail: string) => void;
-  now(): number; sleep(ms: number): Promise<void>; timeoutMs?: number;   // timeoutMs defaults to 600_000
+  now(): number; sleep(ms: number): Promise<void>; timeoutMs?: number;
 }): Promise<void> {
   const hostname = opts.hostname ? ['--hostname', opts.hostname] : [];
   const keyFile = opts.authKeyFile;
-  // The key file is the caller's to remove: a resume that finds it gone takes the login-link path below.
   if (keyFile !== undefined && regular(keyFile)) {
     const r = await cli(['up', ...hostname, `--auth-key=file:${keyFile}`, '--timeout=60s'], 90_000);
     if (r.code) throw new TailscaleOpError('login-failed');
@@ -79,10 +72,6 @@ export async function tailscaleLogin(cli: TailscaleCli, opts: {
   }
 }
 
-/**
- * Only when the node runs, its name is under *.ts.net and it has that certificate; without the trailing dot, else
- * undefined.
- */
 export async function tailscaleDnsName(cli: TailscaleCli): Promise<string | undefined> {
   const status = await cli(['status', '--json']);
   const info = !status.code ? parseTailscaleStatus(status.stdout) : undefined;
@@ -92,7 +81,6 @@ export async function tailscaleDnsName(cli: TailscaleCli): Promise<string | unde
   return info.certDomains.includes(dns) ? dns : undefined;
 }
 
-/** Serves 443 on port and 8443 on port + 1. A conflict or missing certificates throw a TailscaleOpError. */
 export async function applyTailscaleServe(cli: TailscaleCli, opts: { port: number; dns: string }): Promise<void> {
   const { dns, port } = opts;
   const status = await cli(['serve', 'status', '--json']);
@@ -119,7 +107,6 @@ export type TailscaleHealth = 'unavailable' | 'signed-out' | 'not-running' | 'no
 
 const normalizeDns = (value: string) => value.toLowerCase().replace(/\.$/, '');
 
-/** A CLI that is missing or does not answer is only 'unavailable'. */
 export async function tailscaleHealth(cli: TailscaleCli, opts: { port: number }): Promise<TailscaleHealth> {
   const status = await cli(['status', '--json', '--peers=false']);
   const info = !status.code ? parseTailscaleStatus(status.stdout) : undefined;
@@ -131,7 +118,6 @@ export async function tailscaleHealth(cli: TailscaleCli, opts: { port: number })
   if (!info.certDomains.some(value => normalizeDns(value) === dns)) return 'no-certificate';
   const serve = await cli(['serve', 'status', '--json']);
   if (serve.code) return 'serve-unavailable';
-  // Serve answers the literal null while nothing is set: configured but empty, not unreadable.
   if (serve.stdout.trim() === 'null') return 'serve-not-ready';
   const parsed = parse(serve.stdout);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return 'serve-unavailable';

@@ -11,9 +11,7 @@ import {
 } from './mailbox/index.ts';
 import type { PostOffice } from './post-office.ts';
 
-/** `office` carries letters to and from other hosts; an assembly without it has its own mailboxes only. */
 export type LocalServices = { directory: Directory; mailbox: ReturnType<typeof createMailbox>; office?: PostOffice };
-/** A letter's receipt: `to` is a mailbox here, or the address at AIHub it went to. */
 export type LetterResult = Omit<LocalSendResult, 'from' | 'to'> & { from: string; to: string };
 
 export type LocalActorContext = {
@@ -28,7 +26,6 @@ export type LocalActorContext = {
   workItem?: string;
   step?: string;
   cell?: string;
-  /** The caller's `--profile`, where it named one. */
   profile?: string;
   fixture?: boolean;
 };
@@ -153,17 +150,11 @@ export function localList(svc: LocalServices, ctx: LocalActorContext, filter: Me
   return svc.directory.list(ctx.directoryActor, filter);
 }
 
-/** An agent of another host has its owner and host by name, and no workspace or state: AIHub does not tell them. */
 export type ListedAgent = Omit<Member, 'address' | 'workspace' | 'harness' | 'state'> & {
   address: string; workspace?: string; harness?: string; state?: string; own: boolean; owner?: string; host?: string; projects?: string[];
 };
-/**
- * `aihubs`: the AIHubs asked, when there are several; a row's `scope.cell` names its own. `more`: those with further
- * agents. `missing`: those whose agents are not in it, and why.
- */
 export type AgentListing = { agents: ListedAgent[]; aihubs?: string[]; more?: string[]; missing?: { profile: string; reason: string }[] };
 
-/** Most recently active first; a step's are its own ticket's, in the order of its address book. */
 export async function agentListing(svc: LocalServices, ctx: LocalActorContext, filter: MemberFilter): Promise<AgentListing> {
   const here = localList(svc, ctx, filter).map((member): ListedAgent => ({ ...member, own: true }));
   if (ctx.kind === 'step') return { agents: here };
@@ -221,7 +212,6 @@ function butlerTarget(value: string, ctx: LocalActorContext): string {
   return value;
 }
 
-/** An agent's address in the directory; a session that is gone keeps its own, for another agent's letters to it go to the owner. */
 function reachable(svc: LocalServices, ctx: LocalActorContext, to: string): string {
   const found = svc.directory.resolve(ctx.directoryActor, { kind: 'address', address: to });
   const parsed = parseAddress(to);
@@ -263,20 +253,16 @@ function sendText(value: unknown): string {
 }
 
 type Carried = Pick<SendInput, 'ref' | 'options' | 'inputId' | 'scope' | 'workItem' | 'step'>;
-/** undefined for an address that is not at AIHub. `carried` goes with it to a reader on this host. */
 export async function sendAway(svc: LocalServices, ctx: Pick<LocalActorContext, 'actor' | 'kind' | 'scope' | 'profile'>, to: unknown, text: unknown,
   carried: Carried): Promise<LetterResult | undefined> {
   if (parseAddress(to)?.domain !== 'aihub') return undefined;
   if (!svc.office) throw new PfError('CORE-409', 'This host has no AIHub connection.');
-  // A ticket butler belongs to one AIHub: its ticket's.
   const profile = ctx.kind === 'butler' ? ctx.scope?.hub : ctx.profile;
   return svc.office.send(ctx.actor, { ...carried, to: String(to), text: sendText(text), ...(profile && { profile }) });
 }
 
-/** undefined leaves the refusal to this host. */
 async function memberAway(svc: LocalServices, ctx: LocalActorContext, input: LocalSendInput): Promise<{ profile: string; address: string } | undefined> {
   const parsed = parseSendTarget(input as SendTargetInput);
-  // AIHub does not know which workspace a session is in.
   if (ctx.kind !== 'session' || !svc.office || !parsed.ok || parsed.target.kind !== 'member' || parsed.target.workspace !== undefined) return undefined;
   const here = svc.directory.resolve(ctx.directoryActor, parsed.target);
   if (here.kind !== 'unavailable' || here.reason !== 'not-found') return undefined;
@@ -329,7 +315,6 @@ export async function localStatus(svc: LocalServices, ctx: LocalActorContext, id
   return svc.office?.status(ctx.actor, id.trim()) ?? svc.mailbox.local(ctx.actor).status(id.trim());
 }
 
-/** Only the agent that started the matter may mark it; `done: false` takes that back. */
 export async function localDone(svc: LocalServices, ctx: LocalActorContext, input: { id?: unknown; done?: unknown }): Promise<{ id: string; done: boolean }> {
   if (typeof input.id !== 'string' || input.id.trim() === '') throw new PfError('CORE-400', 'Expected message id.');
   if (ctx.kind === 'user') throw new PfError('AUTH-403', '「办完了」由发起这件事的会话标；人在消息面板的「Agent」里点。');

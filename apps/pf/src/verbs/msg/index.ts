@@ -207,8 +207,6 @@ const msgVerb: Verb = {
         const seq = f.int('seq', 0, 'sequence to acknowledge (without it: the newest message)');
         const left = parseCommandArgs(f, rest);
         if (left.length !== 1) throw new Error('msg ack: expected exactly one conversation id');
-        // Without --seq the newest sequence is read first; an explicit one (0 or negative included) goes out unchanged: the
-        // server alone enforces the bound (CORE-400).
         const a = await msgAck(await cli.opContext(), { conversation: left[0]!, seq: f.changed('seq') ? seq.value : undefined });
         finishLine(cli, a.payload, `acknowledged ${left[0]!} through seq ${String(a.seq)}\n`);
         return;
@@ -233,7 +231,6 @@ const msgVerb: Verb = {
         return;
       }
       default:
-        // never echo the typed action: an unknown word must not read back as if pf offered it
         throw new Error(`msg: unknown action (expected ${actions})`);
     }
   },
@@ -284,10 +281,6 @@ interface CellContact {
   display_name: string;
   cell: string;
 }
-/**
- * Each candidate Cell's contacts are read through its own connection, every row naming its Cell (a CELL column; `cell` in
- * --json): a user id is one Hub's, so the same id in two Cells is two people.
- */
 async function contactsAcrossCells(cli: CliContext, cells: readonly string[]): Promise<void> {
   const doc: { contacts: CellContact[] } = { contacts: [] };
   for (const profile of cells) {
@@ -391,7 +384,7 @@ function list(v: readonly string[] | null | undefined): string {
 }
 
 
-/** Terminal escapes and embedded newlines must not reach the operator's terminal; --json passes the raw text through. */
+/** Terminal escapes and newlines in a message must not reach the operator's terminal. */
 export function msgText(s: string | undefined): string {
   let b = '';
   for (const ch of s ?? '') {

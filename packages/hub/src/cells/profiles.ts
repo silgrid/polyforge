@@ -50,14 +50,12 @@ export function profileInfo(core: HubCore, profile: string, file: string): cli.P
   };
 }
 
-/** Every Cell, valid or not, and the workspace index of the serving ones. */
 export function profilesResponse(reg: HubRegistry): cli.ProfilesResponse {
   const resp: cli.ProfilesResponse = { dir: reg.configDir, profiles: [], index: [] };
   for (const e of reg.sorted()) {
     const info = reg.profileRow(e);
     resp.profiles!.push(info);
     if (!info.valid || e.hub === null) continue;
-    // each row carries the projects its Cell maps there: one directory may be a workspace of several Cells
     resp.index!.push(...indexOf(e.profile, hubPlan(reg.coreOf(e.hub))));
   }
   return resp;

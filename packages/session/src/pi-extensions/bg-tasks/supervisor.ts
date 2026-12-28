@@ -1,18 +1,12 @@
 import { groupAlive, sameProcess, spawnGroupLeader } from '../common.ts';
 import { BG_LOG_MAX_BYTES } from './protocol.ts';
 
-/**
- * Each task runs in its own process group behind a wrapper process. Adapted from an MIT source (../SOURCE.md). The host pid
- * is handed to the wrapper: reading `process.ppid` at its own start is too late, as the host may die before it has booted.
- */
+/** The wrapper is told the host's pid: reading process.ppid at its own start is too late, as the host may have died. */
 
 export interface BgSupervisorSpawnOptions {
-  /** Run as `/bin/sh -c <command>`. */
   command: string;
   cwd: string;
-  /** Already sanitized by the caller. */
   env: NodeJS.ProcessEnv;
-  /** Its parent directory must exist. */
   logPath: string;
   logMaxBytes?: number;
 }
@@ -20,31 +14,20 @@ export interface BgSupervisorSpawnOptions {
 export interface BgSupervisorResult {
   exitCode: number | null;
   signal: string | null;
-  /** Null when the wrapper could not count them. */
   bytesWritten: number | null;
-  /** `log-limit` when the byte cap stopped the group, `stopped` when a SIGTERM to the wrapper did. */
   reason: 'log-limit' | 'stopped' | null;
 }
 
 export interface BgSupervisorTask {
-  /** Also the wrapper's pid. */
   pgid: number;
-  /** Null when it cannot be read. */
   start: number | null;
   logPath: string;
-  /** Resolves once the wrapper has installed its signal handlers. */
   ready: Promise<void>;
   done: Promise<BgSupervisorResult>;
-  /** Idempotent: a gone group is a success. */
   stop(): Promise<void>;
 }
 
-/**
- * The wrapper. It prints `R` once its SIGTERM handler is installed: a stop that lands earlier would hit node's default
- * disposition and lose the `stopped` report. It never writes the log past the byte cap, and kills its whole group past the
- * cap (`log-limit`), on a SIGTERM to itself (`stopped`) and once its parent is not the host pid it was told. Before dying
- * it prints one JSON result line to stdout.
- */
+/** It prints `R` once its SIGTERM handler is installed: a stop that lands earlier loses the `stopped` report. */
 const WRAPPER_SOURCE = String.raw`
 const fs = require("node:fs");
 const { spawn } = require("node:child_process");
@@ -133,7 +116,6 @@ const sleep = (ms: number): Promise<void> => new Promise(resolve => { setTimeout
 const STOP_TERM_GRACE_MS = 2_000;
 const STOP_POLL_MS = 50;
 
-/** Throws synchronously when the spawn itself fails. */
 export function spawnBgSupervisedTask(options: BgSupervisorSpawnOptions): BgSupervisorTask {
   const logMaxBytes = options.logMaxBytes ?? BG_LOG_MAX_BYTES;
   const { child, pid: pgid, start, ready, markReady: resolveReady } = spawnGroupLeader(WRAPPER_SOURCE,
@@ -167,15 +149,11 @@ export function spawnBgSupervisedTask(options: BgSupervisorSpawnOptions): BgSupe
             bytesWritten: typeof parsed.bytesWritten === 'number' ? parsed.bytesWritten : null,
             reason: parsed.reason === 'log-limit' || parsed.reason === 'stopped' ? parsed.reason : null,
           });
-        } catch {
-          // A malformed line falls through to the close event below.
-        }
+        } catch {}
       }
     });
-    // Drained, never surfaced: the task's own output lives in its log.
     child.stderr.on('data', () => {});
     child.on('close', (code, signal) => {
-      // A wrapper that reported nothing and died of SIGTERM was stopped while still booting.
       settle({ exitCode: code, signal: signal ?? null, bytesWritten: null, reason: signal === 'SIGTERM' ? 'stopped' : null });
     });
     child.on('error', () => {
@@ -184,12 +162,10 @@ export function spawnBgSupervisedTask(options: BgSupervisorSpawnOptions): BgSupe
   });
   const stop = async (): Promise<void> => {
     await ready;
-    // SIGTERM to the wrapper first, so it reports `stopped` itself, but only while its pid still names the process this
-    // task started. A group id is never handed to a new process while the group still has members.
     if (start !== null ? sameProcess(pgid, start) : !resultSettled) {
-      try { process.kill(pgid, 'SIGTERM'); } catch { /* fall through to the group */ }
+      try { process.kill(pgid, 'SIGTERM'); } catch {}
     } else if (groupAlive(pgid)) {
-      try { process.kill(-pgid, 'SIGTERM'); } catch { /* fall through to the poll */ }
+      try { process.kill(-pgid, 'SIGTERM'); } catch {}
     }
     const deadline = Date.now() + STOP_TERM_GRACE_MS;
     while (groupAlive(pgid) && Date.now() < deadline) {

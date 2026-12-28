@@ -10,7 +10,6 @@ const stepAgentAuthFile = 'auth.json';
 const stepAgentModelsFile = 'models.json';
 export type StepAgentConfig = Pick<Config, 'harnessRoot' | 'operatorAgentDir' | 'operatorAgentDirExplicit'>;
 
-/** Never inside a capsule. */
 export function stepAgentDir(cfg: Pick<Config, 'harnessRoot'>): string {
   return join(cfg.harnessRoot ?? '', StepAgentDirName);
 }
@@ -20,7 +19,6 @@ export function operatorAgentDirDefault(): string {
   return home === '' ? join('.pi', 'agent') : join(home, '.pi', 'agent');
 }
 
-/** The spawn or the station start that hit it is refused, never degraded. */
 export class StepAgentDirError extends PfError {
   readonly dir: string;
   readonly err: unknown;
@@ -39,12 +37,8 @@ export async function refreshStepAgentMinimalSet(src: string, dst: string): Prom
   } catch (err) {
     throw new StepAgentDirError(dst, err);
   }
-  // auth.json: the one mandatory member whenever the source can present it. Missing source file ⇒ no copy (the
-  // caller warned); unreadable source file ⇒ the loud refusal.
   const srcAuth = join(src, stepAgentAuthFile);
   if (await sourcePresent(srcAuth, dst)) await copyStepAgentFile(srcAuth, join(dst, stepAgentAuthFile), 0o600);
-  // models.json: only when the source has one (source mode kept); a stale destination copy is removed so "only if
-  // present in the source" holds both ways.
   const srcModels = join(src, stepAgentModelsFile);
   const dstModels = join(dst, stepAgentModelsFile);
   if (await sourcePresent(srcModels, dst)) {
@@ -57,7 +51,6 @@ export async function refreshStepAgentMinimalSet(src: string, dst: string): Prom
     }
   }
 }
-// A missing file is false; any other failure is the loud refusal naming dst.
 async function sourcePresent(p: string, dst: string): Promise<boolean> {
   try {
     await stat(p);
@@ -68,7 +61,6 @@ async function sourcePresent(p: string, dst: string): Promise<boolean> {
   }
 }
 
-/** Station start only. */
 export async function pruneStepAgentDir(dst: string): Promise<void> {
   const keepTop = new Set([stepAgentAuthFile, stepAgentModelsFile]);
   try {
@@ -86,7 +78,7 @@ export async function copyStepAgentFile(src: string, dst: string, mode: number):
     if (mode === 0) mode = Number(ss.mode & 0o777n);
     const srcMs = ss.mtimeNs / 1_000_000n;
     const ds = await stat(dst, { bigint: true }).catch(() => null);
-    if (ds !== null && ds.size === ss.size && ds.mtimeNs / 1_000_000n === srcMs) return; // unchanged since the last sync
+    if (ds !== null && ds.size === ss.size && ds.mtimeNs / 1_000_000n === srcMs) return;
     const raw = await readFile(src);
     await writeAsync(dst, raw, mode);
     const t = (Number(srcMs) + 0.5) / 1000;
@@ -104,10 +96,6 @@ export async function syncStepAgentDir(cfg: StepAgentConfig): Promise<void> {
   await pruneStepAgentDir(stepAgentDir(cfg));
 }
 
-/**
- * Runs at each spawn, without a prune: an explicit operator agent dir without a readable auth.json refuses; the implicit
- * default without one warns and carries on.
- */
 export async function refreshStepAgentDir(cfg: StepAgentConfig): Promise<void> {
   const src = cfg.operatorAgentDir ?? '';
   try {

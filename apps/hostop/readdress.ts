@@ -8,9 +8,6 @@ export interface ReaddressPlatform extends Pick<HostPlatform, 'now' | 'sleep' | 
 
 const reason = (error: unknown) => error instanceof OpError ? error.message : 'hostop-io';
 
-/**
- * The station's brief restart interrupts the engine like a crash restart does, so there is no pause and no commit step.
- */
 export async function runReaddressOp(run: HostOpRun, p: ReaddressPlatform,
   opts: { address: string; rotateCert?: boolean; readyMs?: number }): Promise<Outcome> {
   const initial = run.read();
@@ -40,7 +37,6 @@ export async function runReaddressOp(run: HostOpRun, p: ReaddressPlatform,
   } catch (error) {
     const code = reason(error);
     run.append({ ev: 'fail', code });
-    // Never stuck: every step can run again, so the next save is a new operation and nothing else is refused meanwhile.
     run.finish({ ev: 'failed', code, detail: code });
     return 'failed';
   }

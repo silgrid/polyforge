@@ -18,7 +18,7 @@ export function bindRegistry(pf: Pf, ops: {
 }): Pf {
   const reads = new Map<string, Promise<Data>>();
   pf.registry = (cwd, fresh) => {
-    // Concurrent page reads can share a snapshot; a pre-write check must always start a new one.
+    // Page reads can share a snapshot; a pre-write check must always start a new one.
     const running = reads.get(cwd);
     if (running && !fresh) return running;
     const started = pf.local('profiles', { cwd }, async cli => {
@@ -44,7 +44,6 @@ export function count(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 }
 
-/** A writer comparing counts must be able to distinguish missing rows from an empty registry. */
 export function hubRows(doc: Data | undefined): { profile: string; state: HubState; row: Data }[] | undefined {
   if (!Array.isArray(doc?.profiles)) return;
   const seen = new Set<string>();
@@ -59,7 +58,6 @@ export function hubRows(doc: Data | undefined): { profile: string; state: HubSta
   });
 }
 
-/** Registry IPv6 hosts have a port but no brackets. */
 export function serverUrl(server: string): string {
   const ipv6 = /^(https?:\/\/)([0-9a-f:.]+):(\d+)$/.exec(server);
   return ipv6 && isIP(ipv6[2]) === 6 ? `${ipv6[1]}[${ipv6[2]}]:${ipv6[3]}` : server;

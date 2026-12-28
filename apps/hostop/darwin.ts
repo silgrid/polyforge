@@ -17,16 +17,13 @@ export function darwinAccount(uid: number): Account {
   return account;
 }
 
-/** The Mac app stops both services while the hold file exists and starts them once it is gone; this only watches. */
 export function darwinServices(state: string, cmd: Command = command, wait = sleep): SupervisedServices {
   const listener = async (port: number) => {
     const r = await cmd('/usr/sbin/lsof', ['-nP', '-t', `-iTCP:${port}`, '-sTCP:LISTEN'], state);
-    // lsof exits 1 when nothing listens.
     if (r.code === 1 && r.stdout === '') return '';
     if (r.code || !/^(?:\d+\n)+$/.test(r.stdout)) throw new OpError('hostop-listener-unknown');
     return r.stdout.trim().split('\n').join(',');
   };
-  // Absent from an older host's configuration: the default port.
   const aihubPort = () => {
     const value = readHostConfig(join(state, 'host'))?.aihubPort;
     return typeof value === 'number' ? value : 8420;
@@ -41,10 +38,8 @@ export function darwinServices(state: string, cmd: Command = command, wait = sle
       }
       throw new OpError('hostop-app-stop-timeout');
     },
-    // Readiness is the verify step's to wait for.
     async start() {},
     async isActive(port) { return !!await listener(port); },
-    // The app restarts a crashed service as a new process, so a changed listener resets the stability window.
     async restartIdentity(port) {
       const [hub, station] = await listeners(port);
       return hub && station ? `${hub}/${station}` : null;
@@ -61,7 +56,6 @@ export function darwinUninstallPlatform(account: Account, layout: HostPaths, ver
   return {
     ...uninstallActions(account, layout, version, cmd, services, port),
     async logout() {
-      // A stopped node or a missing binary only makes this a harmless failure.
       await cmd(tailscaleCliPath(layout.install), ['--socket', tailscaleSocket(layout.state), 'logout'], account.home);
     },
   };

@@ -18,7 +18,6 @@ function price(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
-// As Pi's getSupportedThinkingLevels does.
 function modelEfforts(row: Record<string, unknown>): string[] | undefined {
   if (row.reasoning === false) return ['off'];
   if (row.reasoning !== true) return;
@@ -60,22 +59,16 @@ export function piCatalog(result: { models: unknown; state: unknown } | undefine
 
 const piDefaultReserve = 16_384;
 
-// undefined: no such file; null: a file that cannot be read as a JSON object.
 async function piSettings(path: string): Promise<Record<string, unknown> | null | undefined> {
   try { return record(JSON.parse((await readFile(path, 'utf8')).replace(/^\uFEFF/, ''))) ?? null; }
   catch (error) { return record(error)?.code === 'ENOENT' ? undefined : null; }
 }
 
-/**
- * Whether the project's `.pi/settings.json` may change Pi's compaction. Pi applies it only to a trusted project and the
- * service does not repeat Pi's trust rule, so then neither the switch nor the threshold is known.
- */
 export async function piProjectCompaction(cwd: string): Promise<boolean> {
   const project = await piSettings(join(cwd, '.pi', 'settings.json'));
   return project === null || project?.compaction !== undefined;
 }
 
-/** The tokens Pi keeps free before it compacts automatically. Unknown when the global settings.json cannot be read. */
 export async function piReserveTokens(agentDir: string, model: { provider: string; id: string }): Promise<number | undefined> {
   const global = await piSettings(join(agentDir, 'settings.json'));
   if (global === null) return;

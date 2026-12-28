@@ -1,12 +1,6 @@
 #!/usr/bin/env node
-// Builds the station as one ESM file, every workspace package inside it: type stripping cost 26 MB more RSS and twice
-// the start time, and a Bundle has no node_modules.
-// A module that reads import.meta.url gets the URL of station/<rel>, as if it stayed at its place in the source tree,
-// so package.mjs ships the files it opens at the same paths.
-// The build fails on any other import.meta use, an import esbuild cannot resolve, and a dynamic import of a computed
-// specifier (it would resolve against station/ at run time).
-// Usage: node build-station.mjs --out DIR [--version V] [--commit C] [--metafile F]; the defaults are $PF_BUILD_VERSION
-// or "dev", and $PF_BUILD_COMMIT or "".
+// Usage: node build-station.mjs --out DIR [--version V] [--commit C] [--metafile F]
+// The bundle keeps each module's import.meta.url as if it stayed in the source tree, so package.mjs ships the files it opens there.
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,23 +8,18 @@ import { parseArgs } from 'node:util';
 import { alias, notice } from '../../../tools/third-party.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-/** The repository root: esbuild's working directory, so the bundle's module comments name sources relative to it. */
 const repo = resolve(here, '..', '..', '..');
 export const service = resolve(repo, 'apps/station/src');
 export const session = join(repo, 'packages', 'session', 'src');
-/** Output file → entry module under apps/station/src. */
 export const STATION_ENTRIES = Object.freeze({ 'station.mjs': 'src.ts' });
 
 const loaders = { '.ts': 'ts', '.mts': 'ts', '.mjs': 'js', '.js': 'js' };
 
 const metaPattern = /\bimport\.meta(\.\w+)/g;
-// A dynamic import whose specifier is not a string literal (a comment's "import(" followed by a name counts too).
 const computedImport = /\bimport\(\s*[A-Za-z_$]/;
 const pfKernel = join(repo, 'apps', 'pf', 'src', 'kernel');
-/** The pf kernel's source-mode verb loading never runs here: verbsIndex() replaces kernel/verbs-index.ts. */
 const computedAllowed = new Set([join(pfKernel, 'command.ts')]);
 
-/** kernel/verbs-index.ts as bin/pf's build writes it: one lazy import per src/verbs/<dir>/index.ts present. */
 function verbsIndex() {
   const verbs = join(pfKernel, '..', 'verbs');
   const dirs = existsSync(verbs) ? readdirSync(verbs, { withFileTypes: true })
@@ -38,7 +27,7 @@ function verbsIndex() {
   return `export const verbModules = {${dirs.map(d => `${JSON.stringify(d)}: () => import(${JSON.stringify(`../verbs/${d}/index.ts`)})`).join(', ')}};\n`;
 }
 
-/** Refuses what the bundle could not serve. import.meta.main becomes false in every module but an entry. */
+/** import.meta.main becomes false in every bundled module but an entry. */
 export function stationSourcesPlugin(root, entries) {
   const entryFiles = new Set(entries.map(entry => resolve(root, entry)));
   return {
@@ -68,16 +57,13 @@ export function stationSourcesPlugin(root, entries) {
   };
 }
 
-/** Returns {file: bytes}. `root` and `entries` (output file → entry under root) are there for tests. */
 export async function buildStation({ out, version = 'dev', commit = '', metafile, root = service, entries = STATION_ENTRIES } = {}) {
   mkdirSync(out, { recursive: true });
-  // Loaded here, not at the top: package.mjs and its tests import this module's names without needing esbuild.
   const { build } = await import('esbuild');
   const result = await build({
     entryPoints: Object.entries(entries).map(([file, entry]) => ({ in: join(root, entry), out: file.replace(/\.mjs$/, '') })),
     outdir: out,
     outExtension: { '.js': '.mjs' },
-    // Not the caller's: the bytes are the same from any directory and any checkout (bundle-check rebuilds and compares).
     absWorkingDir: repo,
     bundle: true,
     splitting: false,
@@ -94,7 +80,6 @@ export async function buildStation({ out, version = 'dev', commit = '', metafile
     plugins: [stationSourcesPlugin(root, Object.values(entries))],
   });
   if (result.warnings.length) {
-    // An unresolved or unanalysable dynamic import is a module missing at run time: refuse it.
     const unbundled = result.warnings.filter(warning => /import|require/.test(warning.text));
     if (unbundled.length) throw new Error(`station bundle: ${unbundled.map(warning => `${warning.location?.file ?? ''}: ${warning.text}`).join('; ')}`);
   }

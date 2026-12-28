@@ -26,7 +26,6 @@ interface EventDetail {
   detail?: string;
   code?: string;
 }
-/** `step` defaults to the current one. */
 export interface HostOpProgress extends EventDetail {
   ev: 'start' | 'done' | 'wait' | 'fail';
   step?: string;
@@ -198,7 +197,7 @@ export function requestHostOp(hostDir: string, id: string, attempt: number, requ
     const state = readHostOp(hostDir);
     if (!state || state.id !== id || state.attempt !== attempt || state.phase !== 'running' || state.requestsClosed
       || terminalEvent(hostDir, id, attempt) || (state.request === 'cancel' && request === 'force')) return false;
-    // Repeat the durable write even for the same value: its first writer may have died after rename.
+    // Written again even for the same value: its first writer may have died after the rename, before the directory fsync.
     save(hostDir, { ...state, request });
     return true;
   });

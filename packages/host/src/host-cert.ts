@@ -4,7 +4,6 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } fr
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-/** hostop passes its own call(). */
 export type HostCertRun = (file: string, args: readonly string[], timeoutMs?: number) =>
   Promise<{ code: number; stdout: string; stderr: string }>;
 
@@ -15,7 +14,6 @@ export function hostTlsPaths(state: string): { dir: string; cert: string; key: s
   return { dir, cert: join(dir, 'server.crt'), key: join(dir, 'server.key') };
 }
 
-/** Exactly one certificate; it need not be a CA. Undefined when it does not parse. */
 export function parseHostCert(text: string): { pem: string; pin: string; fingerprint256: string } | undefined {
   const blocks = text.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g);
   if (!blocks || blocks.length !== 1) return undefined;
@@ -25,7 +23,6 @@ export function parseHostCert(text: string): { pem: string; pin: string; fingerp
   return { pem, pin: createHash('sha256').update(cert.raw).digest('base64url'), fingerprint256: cert.fingerprint256 };
 }
 
-// The system's openssl: the Bundle carries none, so a missing command is the host's setup to fix.
 const opensslRun: HostCertRun = (file, args, timeoutMs) => new Promise((resolve, reject) => {
   execFile(file, args, { timeout: timeoutMs ?? 30_000 }, (error, stdout, stderr) => {
     if (error && error.code === 'ENOENT') reject(new Error(`${file} is not installed`));
@@ -34,14 +31,9 @@ const opensslRun: HostCertRun = (file, args, timeoutMs) => new Promise((resolve,
   });
 });
 
-// A SAN entry never holds a port; the caller's address may.
 const hostOf = (address: string) => address.replace(/:\d{1,5}$/, '');
 const isIPv4 = (host: string) => /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host);
 
-/**
- * A pair that is there and parses is kept, so a reinstall or repair does not sign again; `renew` always signs a new
- * one. The old pair stays until the new one is signed. Throws when openssl is missing or fails.
- */
 export async function ensureHostCert(state: string, options: { address: string; run?: HostCertRun; renew?: boolean }): Promise<HostCert> {
   const { dir, cert: certPath, key: keyPath } = hostTlsPaths(state);
   const existing = !options.renew && [certPath, keyPath].every(existsSync) ? parseHostCert(readFileSync(certPath, 'utf8')) : undefined;
@@ -50,11 +42,10 @@ export async function ensureHostCert(state: string, options: { address: string; 
   const san = `${isIPv4(host) ? `IP:${host}` : `DNS:${host}`},DNS:localhost,IP:127.0.0.1`;
   const run = options.run ?? opensslRun;
   mkdirSync(dir, { recursive: true });
-  // Beside the pair, so both renames stay on one filesystem.
   const tmp = await mkdtemp(join(dir, '.gen-'));
   try {
     const out = await run('openssl', [
-      // iOS Safari only trusts a server cert valid for at most 825 days and with an EKU.
+      // iOS Safari only trusts a server certificate valid for at most 825 days and with an EKU.
       'req', '-x509', '-newkey', 'rsa:2048', '-sha256', '-days', '800', '-nodes',
       '-keyout', join(tmp, 'server.key'), '-out', join(tmp, 'server.crt'),
       '-subj', `/CN=${host}`, '-addext', `subjectAltName=${san}`,
@@ -71,7 +62,6 @@ export async function ensureHostCert(state: string, options: { address: string; 
       renameSync(join(tmp, 'server.key'), keyPath);
       renameSync(join(tmp, 'server.crt'), certPath);
     } catch (error) {
-      // A half pair reads as missing: leave none behind.
       rmSync(keyPath, { force: true });
       rmSync(certPath, { force: true });
       throw error;

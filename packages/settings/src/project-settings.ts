@@ -1,4 +1,3 @@
-// One file per project beside config.toml: projects/<AIHub>/<project>.json.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -17,7 +16,6 @@ export class InvalidSettings extends PfError {
   }
 }
 
-/** Unchecked, with the revision a save replaces; no file reads as `{}`. The one reader of the file. */
 export function readProjectSettings(configPath: string, hub: string, project: string) {
   const file = join(dirname(configPath), 'projects', hub, `${project}.json`);
   let text: string | undefined;

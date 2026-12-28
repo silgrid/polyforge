@@ -1,6 +1,3 @@
-// The wire types the runtime, the observer and the watch face speak. A descriptor's field order and omitempty are what
-// goes over the wire.
-
 import { go, type GoType } from './gotype.ts';
 import * as api from './api.ts';
 

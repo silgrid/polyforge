@@ -4,21 +4,10 @@ import type { FSWatcher } from 'node:fs';
 import { join } from 'node:path';
 import { utf8Truncate } from '../common.ts';
 
-/**
- * The model's `steer_subagent` tool and the host's inbox (a steer typed in the page) share `Subagents.steer`.
- *
- * The inbox is `<agentDir>/inbox/` (PROTOCOL.md §3, §7): the host writes `<uuid>.req.json` (renamed into place) and waits
- * for `<uuid>.ack.json`, which it removes once read. A scan every second catches what fs.watch misses. When the run ends
- * every request still there is answered `ended`; the host removes the directory with the session.
- */
-
 export const STEER_TOOL_NAME = 'steer_subagent';
 export const STEER_ENTRY_TYPE = 'polyforge.subagent-steer';
-/** In UTF-8 bytes; the host route takes the same. */
 export const STEER_MAX_BYTES = 8 * 1024;
-/** What a steer entry and a notification keep of each steer. */
 export const STEER_NOTE_BYTES = 1024;
-/** The latest page steers a completion notification or a foreground result lists. */
 export const STEER_NOTES_SHOWN = 3;
 const INBOX_SCAN_MS = 1_000;
 const REQUEST_LIMIT_BYTES = 64 * 1024;
@@ -40,7 +29,6 @@ export interface SteerNote {
   disposition: 'queued';
 }
 
-/** Throws a SteerError. */
 export function steerText(value: unknown): string {
   const text = typeof value === 'string' ? value.trim() : '';
   if (!text) throw new SteerError('invalid', 'steer_subagent: message must be a non-empty string.');
@@ -48,7 +36,6 @@ export function steerText(value: unknown): string {
   return text;
 }
 
-/** Only the steers typed in the page: the model knows its own. */
 export function steerLines(notes: readonly SteerNote[]): string[] {
   const user = notes.filter(note => note.by === 'user');
   if (!user.length) return [];
@@ -63,7 +50,6 @@ export type InboxAnswer = { disposition: 'queued' } | { error: SteerErrorCode; m
 
 export interface Inbox {
   readonly dir: string;
-  /** Answers every request left `ended`. */
   close(): void;
 }
 
@@ -75,11 +61,10 @@ function writeAnswer(dir: string, id: string, answer: InboxAnswer): void {
     writeFileSync(tmp, JSON.stringify(answer), { mode: 0o600 });
     renameSync(tmp, join(dir, `${id}.ack.json`));
   } catch {
-    try { unlinkSync(tmp); } catch { /* not written */ }
+    try { unlinkSync(tmp); } catch {}
   }
 }
 
-/** Requests left from an earlier run of the same agent (a resume) are answered `ended` at once. */
 export function openInbox(agentDir: string, steer: (message: unknown) => Promise<InboxAnswer>, scanMs = INBOX_SCAN_MS): Inbox {
   const dir = join(agentDir, 'inbox');
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -101,7 +86,7 @@ export function openInbox(agentDir: string, steer: (message: unknown) => Promise
     try {
       unlinkSync(path);
     } catch {
-      return; // Withdrawn by the host (it gave up waiting): not delivered, nobody to answer.
+      return;
     }
     return { id, message };
   };
@@ -125,7 +110,6 @@ export function openInbox(agentDir: string, steer: (message: unknown) => Promise
     }
   };
 
-  // They belong to no live run.
   scan({ error: 'ended', message: 'The subagent run this steer was meant for has ended.' });
   let watcher: FSWatcher | undefined;
   try {
@@ -133,7 +117,7 @@ export function openInbox(agentDir: string, steer: (message: unknown) => Promise
     watcher.on('error', () => {});
     watcher.unref();
   } catch {
-    watcher = undefined; // The scan below still finds every request.
+    watcher = undefined;
   }
   const timer = setInterval(() => { if (!closed) scan(); }, scanMs);
   timer.unref();

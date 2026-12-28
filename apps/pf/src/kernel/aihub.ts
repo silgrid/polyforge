@@ -1,5 +1,4 @@
-// `pf aihub`: bin/pf hands it to the built-in AIHub binary before any CLI dispatch. The verb table only serves its help,
-// so the flags below must stay the same as the binary's own (internal/aihub/main.go DefineFlags and SubcommandFlagSets).
+// The flags below only serve the help; they must stay the same as internal/aihub/main.go DefineFlags and SubcommandFlagSets.
 
 import { accessSync, constants, realpathSync } from 'node:fs';
 import { errnoText } from '../transport/uds.ts';
@@ -147,13 +146,11 @@ function aihubServerUsage(): string {
   return aihubServerUsageText + subcommandFlagsHelp();
 }
 
-/** Help only: bin/pf forwards `pf aihub` before the verb table is reached, so it runs only behind a global flag. */
 export const aihubVerb: Verb = {
   get usage() {
     return aihubServerUsage();
   },
   setup(fs) {
-    // The arguments are the binary's to judge: any of them reaches the refusal below.
     fs.parse = () => {};
   },
   async run() {
@@ -161,17 +158,15 @@ export const aihubVerb: Verb = {
   },
 };
 
-/** bin/pf is <bundle>/bin/pf. */
 export function aihubBinary(pfPath: string): string {
   return join(dirname(dirname(realpathSync(pfPath))), 'station', 'aihub', 'aihub');
 }
 
-/** Replaces this process (same pid) with the AIHub binary; returns only on failure, with the error to report. */
 export function forwardAihub(pfPath: string, args: readonly string[], env: NodeJS.ProcessEnv): Error {
   let bin: string;
   try {
     bin = aihubBinary(pfPath);
-    // execve aborts the process on failure (Node): check it can run first
+    // execve aborts the process on failure (Node), so check that it can run first.
     accessSync(bin, constants.X_OK);
   } catch (e) {
     const err = e as NodeJS.ErrnoException;

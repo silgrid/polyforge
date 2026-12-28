@@ -20,17 +20,12 @@ export interface ProgramOptions {
   settings?: ProjectSettings['butler'];
   bus: Pick<Bus, 'snapshotOf' | 'publish' | 'subscribe'>;
   guard: Pick<Guard, 'list'>;
-  /** The ready queue as this machine may claim it; undefined: this connection may not read it. */
   queue: { ready(project: string, machine: string): Promise<Row[] | undefined> };
   capabilities(): CapabilityFacts;
   starts: Pick<TicketStarts, 'submission' | 'cancel' | 'kept' | 'claimedOf' | 'launch' | 'leave' | 'wait' | 'reason' | 'failure' | 'settle'>;
-  /** Whether a person is claiming the ticket for a session, or holds it: auto_run keeps away. */
   taking(wi: string): boolean;
-  /** Tells the owner, once per wait, why a ready ticket has not started for half an hour. */
   remind(item: Row['item'], reason: string): void;
-  /** Whether the owner still has a reminder of this ticket. */
   reminded(wi: string): boolean;
-  /** Takes back the project's reminders of every ticket but these, and all but the newest of each. */
   keep(wis: ReadonlySet<string>): void;
   filing?: {
     primary(): Promise<string | undefined>;
@@ -44,9 +39,7 @@ export interface TicketButlerOptions {
   hub: string; project: string; wi: string; root: string;
   bus: Pick<Bus, 'subscribe'>;
   guard: Pick<Guard, 'list' | 'ledger' | 'members' | 'slots' | 'landing'> & Partial<Pick<Guard, 'view' | 'takeInterrupted'>>;
-  /** Parks the run it was judged on, with its one question to the owner. */
   park(run: Run, why: string, question: string): Promise<unknown>;
-  /** Resolve only when the session has finished this entire turn. */
   turn(input: ButlerTurn): Promise<void>;
   onError(error: unknown): void;
 }
@@ -56,7 +49,6 @@ type QueueOptions = {
   turn(input: ButlerTurn): Promise<void>; onError(error: unknown): void;
 };
 const wakeWindowMs = 1_000;
-/** A failed turn's batch waits this long before the retry turn. */
 const retryDelayMs = 10_000;
 function wakeQueue(options: QueueOptions) {
   const { hub, project, root } = options;
@@ -108,7 +100,6 @@ function wakeQueue(options: QueueOptions) {
       for (const answer of answers) consumeOwnerAnswer(root, answer.wi, answer.id);
     } catch (error) {
       onError(error);
-      // An event of the failed turn waits with it.
       clearTimeout(window);
       window = undefined;
       due = false;
@@ -136,7 +127,6 @@ export function projectProgram(options: ProgramOptions) {
   const wiTopic = topics.wi(hub, project);
   const waiting = new Map<string, { since: number; reminded: boolean }>();
   let ready = new Set<string>();
-  /** For the cards alone: the ready tickets of the last read that nobody submitted, each with what holds it. */
   let read: Pick<LocalQueueFacts, 'unread' | 'tickets'> = {};
   let told = '';
   let stopped = true;
@@ -157,7 +147,6 @@ export function projectProgram(options: ProgramOptions) {
     const rows = await options.queue.ready(project, machine);
     if (stopped) return;
     if (!rows) {
-      // No permission is not an empty queue: what was submitted keeps its place.
       const unread = '没有权限读这个项目的就绪队列';
       for (const wi of starts.kept(project)) starts.wait(wi, unread);
       read = { ...read, unread };
@@ -174,7 +163,6 @@ export function projectProgram(options: ProgramOptions) {
     }))) {
       const wi = item.id;
       if (item.project !== project || !item.bundle_name || open.has(wi)) continue;
-      // The main session's: nothing starts it, and what was asked for while it had a workflow is dropped.
       if (workedBySession(item.bundle_name)) { starts.cancel(wi); continue; }
       present.add(wi);
       const judgement = claimJudgement({ ...caps, heldBy: claim.heldBy, required: claim.capabilities });
@@ -189,7 +177,6 @@ export function projectProgram(options: ProgramOptions) {
       } else if (submitted) starts.wait(wi, why);
       if (!submitted && !autoRun) starts.leave(wi);
       const failure = starts.failure(wi);
-      // The half hour counts from the first read that finds the ticket asked for; a failed start has dropped its submission.
       if (!submitted && !autoRun && failure === undefined) { waiting.delete(wi); continue; }
       const wait = waiting.get(wi) ?? { since: Date.now(), reminded: options.reminded(wi) };
       waiting.set(wi, wait);
@@ -249,7 +236,6 @@ export function projectProgram(options: ProgramOptions) {
     finally { filing = false; }
   }
 
-  /** Whether a run took the ticket, which the last read may still list. */
   function taker() {
     const opened = new Set(guard.list().filter(run => !returnedToDraft(run)).map(run => run.wi));
     return (wi: string) => opened.has(wi);
@@ -258,13 +244,11 @@ export function projectProgram(options: ProgramOptions) {
     const opened = taker();
     return [...ready].filter(wi => !opened(wi));
   }
-  /** The last read as the cards show it. */
   function queue(): typeof read {
     const opened = taker();
     return { ...read, ...(read.tickets && { tickets: read.tickets.filter(({ wi }) => !opened(wi))
       .map(({ wi, reason = autoRun ? starts.reason(wi) : undefined }) => ({ wi, ...(reason && { reason }) })) }) };
   }
-  /** Has the pages read the cards again when what they say of the queue changed. */
   function tell() {
     const now = JSON.stringify(queue());
     if (now === told) return;
@@ -292,7 +276,6 @@ export function projectProgram(options: ProgramOptions) {
   return { start, stop, refresh, claimable, queue };
 }
 
-/** One ticket's event driver: wakes its ticket butler session only for that ticket. */
 export function ticketButler(options: TicketButlerOptions) {
   const { hub, project, guard, bus, onError, wi } = options;
   const listeners = new Map<string, () => void>();
@@ -349,7 +332,6 @@ export function ticketButler(options: TicketButlerOptions) {
       if (!id) return;
       sessions.set(wi, id);
       listen(topics.session(id), ({ kind, data }) => {
-        // A session turn end isn't a failed step. Only the guard knows whether it handed off.
         if (['step.stalled', 'step.model_wait', 'step.overtime'].includes(kind) && run()?.session === id) {
           wake(wakeKey(kind, data), { kind, wi, data });
         }
@@ -394,7 +376,6 @@ export function ticketButler(options: TicketButlerOptions) {
     queue.start();
     if (guard.slots.snapshot().paused) {
       queue.hold(true);
-      // Read paused and subscribe with no await between, or a resume event is missed.
       listen('host', () => {
         if (guard.slots.snapshot().paused) return;
         queue.hold(false);
@@ -422,10 +403,7 @@ export function ticketButler(options: TicketButlerOptions) {
     wake(`run.recovered:${wi}`, { kind: 'run.recovered', wi, data: { step: run.step, round: run.round } });
   }
   let stuckAt: string | undefined;
-  /** The minute check: a run that waits on its idle butler with nothing under way wakes it once, then parks. */
   async function checkStuck() {
-    // A paused host opens no step, so standing still says nothing; the count starts over when it goes on.
-    // Nor does a run that queues for the landing lock: the grant wakes its butler.
     if (guard.slots.snapshot().paused || guard.landing.queues(wi)) { stuckAt = undefined; return; }
     const run = current();
     if (stopped || !queue.idle || run?.status !== 'active' || run.awaiting !== 'butler' ||

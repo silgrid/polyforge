@@ -1,6 +1,3 @@
-// `pf feedback`: a public GitHub issue to the harness maintainers. The user sees the draft first; issue prints a prefilled
-// new-issue link they submit with their own account, and issue --submit files it with the host's gh instead.
-
 import { feedback, issue, preview, submit, type IssueResult, type SubmitResult } from '@polyforge/host';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';

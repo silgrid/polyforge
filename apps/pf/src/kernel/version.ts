@@ -1,5 +1,3 @@
-// scripts/build.mjs defines __PF_VERSION__/__PF_COMMIT__; from source they are "dev" and "".
-
 import { version, versionJSON } from '@polyforge/host';
 import type { Verb } from './command.ts';
 

@@ -24,14 +24,9 @@ const idPattern = /^[a-f0-9]{16}$/;
 const secretPattern = /^[A-Za-z0-9_-]{43}$/;
 const sha256 = (text: string) => createHash('sha256').update(text).digest();
 
-/**
- * 'web' is a phone browser the pairing page signed in, the others what the phone app says it is. All share every rule
- * and limit here; only 'web' gets no credential and a sliding 30-day session.
- */
 const platforms = ['android', 'ios', 'web'] as const;
 type Platform = typeof platforms[number];
 const isPlatform = (value: unknown): value is Platform => platforms.includes(value as Platform);
-/** Renewed when the page opens a day or more later (Auth.extend). */
 export const webLifetime = 30 * 24 * 60 * 60 * 1000;
 
 type Device = { id: string; name: string; platform: Platform; createdAt: number; lastSeenAt: number; origin: string; credential: string };
@@ -43,14 +38,12 @@ function deviceName(value: unknown): string | undefined {
   return name && Array.from(name).length <= 64 && !/[\x00-\x1f\x7f]/.test(name) ? name : undefined;
 }
 
-/** An address a phone reaches through WireGuard (a tailnet name or Tailscale's CGNAT range): no cleartext warning. */
 function tailnetHost(hostname: string): boolean {
   if (hostname.endsWith('.ts.net')) return true;
   const octets = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(hostname);
   return Boolean(octets && Number(octets[1]) === 100 && Number(octets[2]) >= 64 && Number(octets[2]) <= 127);
 }
 
-/** Where a browser may be handed a 30-day cookie: https, or http that never crosses a network readable (loopback, tailnet). */
 function browserSafe(origin: URL): boolean {
   if (origin.protocol === 'https:') return true;
   const host = origin.hostname;
@@ -74,11 +67,8 @@ function load(path: string, password: string): { salt: Buffer; devices: Map<stri
 
 export function createDevices({ state, password, auth, primary, ownCertPem, revoked }: {
   state: string; password: string; auth: Auth;
-  /** The primary origin every ticket names, whatever address its page was opened on. */
   primary: URL;
-  /** Reads the host's own certificate fresh each call; absent when the host has none. */
   ownCertPem?: () => string | undefined;
-  /** Ends what a removed device still holds open: its event streams, terminals and Claude logins. */
   revoked: () => void;
 }) {
   const path = join(state, fileName);
@@ -86,7 +76,6 @@ export function createDevices({ state, password, auth, primary, ownCertPem, revo
   const salt = stored?.salt ?? randomBytes(16);
   const keyFingerprint = fingerprint(password, salt).toString('base64');
   const devices = stored?.devices ?? new Map<string, Device>();
-  /** Live tickets by sha256(ticket): one per host-key session (by sha256 of its cookie), oldest first. */
   const tickets = new Map<string, Ticket>();
 
   function save(): void {
@@ -94,10 +83,8 @@ export function createDevices({ state, password, auth, primary, ownCertPem, revo
     writeFileAtomic(path, text);
   }
 
-  // A file bound to another key (or unreadable) is replaced at once, so its devices stay revoked; a session whose
-  // device the file has stopped naming ends.
   if (!stored) {
-    try { save(); } catch { /* the next change writes it */ }
+    try { save(); } catch {}
   }
   auth.retainDevices(id => devices.has(id));
 
@@ -118,7 +105,6 @@ export function createDevices({ state, password, auth, primary, ownCertPem, revo
     if (typeof input.ticket !== 'string' || !secretPattern.test(input.ticket) || !name || !isPlatform(platform)) {
       throw refuse(400, '配对请求无效：需要票据、1–64 个字符的设备名和 platform "android"、"ios" 或 "web"。', 'invalid-request');
     }
-    // Before the ticket is looked at: not a guess, the ticket stays usable (by the app, or on the https address).
     if (platform === 'web' && !browserSafe(origin)) {
       throw refuse(403, '浏览器只能经 https 地址配对：此地址是明文 http，30 天的登录 Cookie 会在网络上被看到。请在主机上打开「对外访问」，用新的二维码（ts.net 地址）配对，或用主机密钥登录。', 'pairing-needs-https');
     }
@@ -130,7 +116,6 @@ export function createDevices({ state, password, auth, primary, ownCertPem, revo
       auth.attempt(origin, false);
       throw refuse(401, '二维码已失效（过期、已用过或已重新生成），请在主机的「设置 › 主机 › 对外访问 › 手机」重新生成。', 'pairing-invalid');
     }
-    // A ticket shown for the ts.net address is not taken over plain HTTP, nor the other way round; it stays usable.
     if (ticket.origin !== origin.origin) {
       auth.attempt(origin, false);
       throw refuse(403, '二维码属于此主机的另一个地址，请用二维码里的地址连接。', 'pairing-origin-mismatch');
@@ -163,7 +148,7 @@ export function createDevices({ state, password, auth, primary, ownCertPem, revo
     auth.attempt(origin, ok);
     if (!device || !ok) throw refuse(401, '此设备已被主机移除或凭据无效，请重新扫码添加。', 'device-invalid');
     device.lastSeenAt = Date.now();
-    try { save(); } catch { /* the time seen is a hint; the login stands */ }
+    try { save(); } catch {}
     const session = auth.issue(previous, deviceId);
     return { session, answer: { ok: true, device: { id: device.id, name: device.name }, expiresAt: session.expiresAt } };
   }
@@ -181,7 +166,6 @@ export function createDevices({ state, password, auth, primary, ownCertPem, revo
     return { ok: true };
   }
 
-  /** `pin`: base64url of the DER's SHA-256. Read fresh each call; undefined when unreadable. */
   function ownCert(): { pem: string; pin: string; fingerprint256: string } | undefined {
     if (!ownCertPem) return undefined;
     try {
@@ -200,13 +184,11 @@ export function createDevices({ state, password, auth, primary, ownCertPem, revo
     return own.pem;
   }
 
-  /** The phone app checks it against the QR code's pin before it pairs. */
   function ca(): { ca: string; fingerprint: string } {
     const pem = caPem();
     return { ca: pem, fingerprint: new X509Certificate(pem).fingerprint256 };
   }
 
-  /** The url carries the pin when the host's own certificate backs it. */
   function pair(principal: Principal, input: { body: Body; token: string }, signal: AbortSignal): {
     url: string; origin: string; expiresAt: number; expiresIn: number; cleartext: boolean; caFingerprint?: string; caMissing?: true;
   } {
@@ -217,8 +199,6 @@ export function createDevices({ state, password, auth, primary, ownCertPem, revo
     while (tickets.size >= maxTickets) tickets.delete(tickets.keys().next().value!);
     const secret = randomBytes(32).toString('base64url');
     const expiresAt = now + ticketMs;
-    // The primary origin, never the address this page happened to be opened on. An https one outside the tailnet has
-    // the host's own certificate: its pin rides along in the code, and when it cannot be read the answer says so.
     const ownCa = primary.protocol === 'https:' && !tailnetHost(primary.hostname);
     const own = ownCa ? ownCert() : undefined;
     tickets.set(sha256(secret).toString('hex'), { expiresAt, origin: primary.origin, creator: sha256(input.token).toString('hex') });
@@ -246,16 +226,12 @@ export function createDevices({ state, password, auth, primary, ownCertPem, revo
     return device && { id: device.id, name: device.name };
   }
 
-  /**
-   * A browser device's page opening renews its session (Auth.extend rewrites at most daily), and that renewal is the
-   * device's 最近登录: a browser never makes a device login.
-   */
   function refresh(token: string | undefined): number | undefined {
     const id = token === undefined ? undefined : auth.device(token);
     const device = id === undefined ? undefined : devices.get(id);
     if (device?.platform !== 'web' || !auth.extend(token!, webLifetime)) return;
     device.lastSeenAt = Date.now();
-    try { save(); } catch { /* the time seen is a hint */ }
+    try { save(); } catch {}
     return webLifetime;
   }
 

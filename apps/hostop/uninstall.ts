@@ -11,11 +11,8 @@ export interface UninstallPlatform {
   resume(): Promise<void>;
   sleep(ms: number): Promise<void>;
   stop(): Promise<void>;
-  /** Signs the built-in node out before its state directory goes (the Mac app's own node); its failure never blocks
-   * the removal, and a host without a node simply has none. */
   logout?(): Promise<void>;
   removeFiles(): Promise<void>;
-  /** Deletes the state directory, records included; workspaces live outside it and stay. */
   removeState(): Promise<void>;
 }
 
@@ -73,7 +70,6 @@ export async function runUninstall(run: HostOpRun, p: UninstallPlatform, opts: {
       }
     }],
     ['uninstall-stop', async () => {
-      // While the node still runs, sign it out so the state data removal drops its login too; failure is tolerated.
       if (opts.deleteData) await p.logout?.().catch(() => {});
       await p.stop();
     }],
@@ -97,7 +93,6 @@ export async function runUninstall(run: HostOpRun, p: UninstallPlatform, opts: {
     if (cancelled) { run.read(); await p.resume(); }
   } catch (error) {
     const code = error instanceof OpError ? error.message : 'hostop-uninstall-io';
-    // Nothing but the pause has changed before the services stop, so a failed pause stays retryable as a new operation.
     if (run.read().step === 'uninstall-pause') await p.resume().catch(() => {});
     else run.update({ phase: 'stuck' });
     run.finish({ ev: 'failed', code });
@@ -108,7 +103,7 @@ export async function runUninstall(run: HostOpRun, p: UninstallPlatform, opts: {
     return 'rolled-back';
   }
   run.finish({ ev: 'committed' });
-  // Always the last step: it removes the records an interrupted uninstall would resume from.
+  // Always the last step: it removes the records an interrupted uninstall resumes from.
   if (opts.deleteData) await p.removeState();
   return 'committed';
 }

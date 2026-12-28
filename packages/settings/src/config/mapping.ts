@@ -4,7 +4,6 @@ import { normalize as clean, isAbsolute as isAbs, join } from 'node:path';
 import type { ConfigDocument } from '../model/config-file.ts';
 import { userHomeDir } from './host.ts';
 
-// Placement must be unique per hub, not across unrelated hubs.
 export interface Entry {
   workspace: string;
   projects: string[];
@@ -21,7 +20,6 @@ export class UnmappedError extends Error {
   }
 }
 
-/** Relative after ~ expansion, or with a trailing separator. */
 export class KeyError extends Error {
   readonly key: string;
   readonly reason: string;
@@ -33,7 +31,6 @@ export class KeyError extends Error {
   }
 }
 
-/** Within one workspace's list. */
 export class DuplicateError extends Error {
   readonly project: string;
   readonly workspace: string;
@@ -45,7 +42,6 @@ export class DuplicateError extends Error {
   }
 }
 
-/** The inverse would not be a function. */
 export class AmbiguityError extends Error {
   readonly project: string;
   readonly workspaces: string[];
@@ -80,7 +76,6 @@ export class Plan {
     return new Plan([], new Map());
   }
 
-  /** `~` (alone or as `~/`) expands to the home directory. Every refusal names the offender. */
   static build(entries: readonly Entry[]): Plan {
     const out: Entry[] = [];
     const inverse = new Map<string, string>();
@@ -107,7 +102,6 @@ export class Plan {
     return this.entries.length === 0;
   }
 
-  /** Order counts, and empty equals empty. */
   equal(other: Plan | null | undefined): boolean {
     const o = other ?? Plan.empty();
     if (this.entries.length !== o.entries.length) return false;
@@ -124,7 +118,6 @@ export class Plan {
     return this.entries.map((e) => e.workspace);
   }
 
-  /** "" = none; the longest root wins, and one contains cwd only at a path boundary. */
   matchWorkspace(cwd: string): string {
     const c = clean(cwd);
     let best = '';
@@ -140,7 +133,6 @@ export class Plan {
     return this.entries.flatMap((e) => e.projects);
   }
 
-  /** null = not mapped */
   projectsOf(workspace: string): string[] | null {
     for (const e of this.entries) if (e.workspace === workspace) return [...e.projects];
     return null;

@@ -8,42 +8,21 @@ function record(value: unknown): Data | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Data : undefined;
 }
 
-/** The application supplies the concrete contexts for its in-process calls. */
 export interface CallContexts extends Record<string, unknown> {}
 
 export const pfTimedOut = 'pf 未在时限内返回。';
-/** Where pf finds config.toml, its data dir and its daemon socket; the browser terminal gets them too. */
 export const pfConfigEnvironment = ['XDG_CONFIG_HOME', 'POLYFORGE_DATA_DIR', 'POLYFORGE_CONFIG_DIR', 'PF_DAEMON_SOCKET'] as const;
 
-/**
- * `timeoutMs` (default 10 s): past it the call rejects `timedOut` and its requests are aborted. `signal`: while the
- * call waits for a slot, its abort takes it out of the queue (the call rejects with the signal's reason and nothing
- * runs); once it started, it runs to its end. Pass it only for a call its request alone waits for (requestAborted),
- * never for a read other requests share. `secret`: a value the call carries (an api key) that no refusal may repeat.
- */
 export type PfCallOptions = { timeoutMs?: number; signal?: AbortSignal; secret?: string };
 
 export type PfHub = { profile: string; cwd: string };
 
-/**
- * `op` names the call (`queue`, `watch`, …) in the refusals and the failure details.
- * `hub`: one Cell's business, after the Host file loads (a broken one refuses).
- * `local`: a local library entry without a config load; `profile` routes it as --profile does.
- * `engineDown`: while no engine runs, the sentence the pages show.
- */
 export interface Pf {
   hub<R>(op: string, at: PfHub, body: (ctx: CallContexts['hub'], cli: CallContexts['local']) => Promise<R>, options?: PfCallOptions): Promise<R>;
   local<R>(op: string, at: { profile?: string; cwd: string }, body: (cli: CallContexts['local']) => Promise<R>, options?: PfCallOptions): Promise<R>;
   engineDown(): string | undefined;
 }
 
-/**
- * Why a pf call did not answer. `code`: pf's typed refusal code ('' for a local check). `declined`: pf refused — a
- * client-class failure (exitCode 1): nothing was written. `timedOut`: no answer within the time limit — a write's
- * outcome is unknown. Neither: a server-class failure (exitCode 2), a write's outcome unknown too. `busy`: the service's
- * queue of waiting calls was full, so the call never ran (declined, no code). `context`: the line pf says ahead of the
- * refusal (an answer to a parked work item); `extra`: the refusal envelope's extra object.
- */
 export class PfRefusal extends Error {
   readonly op: string;
   readonly code: string;
@@ -67,7 +46,6 @@ export class PfRefusal extends Error {
     this.busy = r.busy === true;
   }
 
-  /** pf's words on one line: `<code>: <detail>`, or the detail alone without a code. */
   reason(): string {
     const detail = this.detail.replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ').trim();
     return this.code && detail ? `${this.code}: ${detail}` : detail;
@@ -75,14 +53,9 @@ export class PfRefusal extends Error {
 }
 
 export const pfConcurrency = 8;
-/**
- * One more waiting call is refused `busy` at once (pfBusy, 429) and never runs. A page's reads queue a few dozen at
- * most, so only a pf that stopped answering fills it.
- */
 export const pfQueueLimit = 128;
 export const pfBusy = `主机正忙：已有 ${pfQueueLimit} 个 pf 调用在排队，请稍后重试。`;
 
-/** A call's value or its refusal, for a read that reports its failure beside others; any other rejection (an abort) passes. */
 export function settled<R>(call: Promise<R>): Promise<R | PfRefusal> {
   return call.catch(error => {
     if (error instanceof PfRefusal) return error;
@@ -90,23 +63,15 @@ export function settled<R>(call: Promise<R>): Promise<R | PfRefusal> {
   });
 }
 
-/** A server body pf answered as is (RawJSON) as its JSON value; undefined when it is none (empty, not JSON). */
 export function jsonOf(raw: Uint8Array | null | undefined): unknown {
   if (!raw || raw.length === 0) return undefined;
   try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw)); } catch { return undefined; }
 }
 
-/** A typed value of pf in the JSON shape the pages read. */
 export function wire<T>(type: GoType<T>, value: T): unknown {
   return JSON.parse(marshal(type, value));
 }
 
-/**
- * A refusal's HTTP status, one table for every route: no answer in time 504; the queue full (busy) 429; a server-class
- * failure 502; pf's refusal by its code — AUTH-401 and any other *-401 502 (the Cell's key, never the page's login),
- * DAEMON-410 503 (no engine), HTTP-404/405 501 (a route the AIHub does not have), any other <family>-4nn nn, a local
- * check (no code) 409.
- */
 export function pfStatus(refusal: PfRefusal): number {
   if (refusal.timedOut) return 504;
   if (refusal.busy) return 429;
@@ -119,23 +84,16 @@ export function pfStatus(refusal: PfRefusal): number {
 }
 
 
-/**
- * A read pf did not answer usably: whose it was (an AIHub·项目 for a queue, an AIHub for its tasks or jobs, a part of
- * the settings), the step, the call (`op` in `cwd`, `profile` its AIHub — '' a Host-wide call), its time limit, and
- * either pf's refusal or, for an answer that lacked what the read needs, `shape` naming it and the `value` it got.
- */
 export type ReadFailure = Readonly<{
   where: string; step: string; op: string; profile: string; cwd: string; timeout: number; refusal?: PfRefusal; shape?: string; value?: unknown;
 }>;
 
-/** A failure of one read: `outcome` is the call's refusal, or the answer that lacked `shape`. */
 export function readFailure(where: string, step: string, op: string, at: { profile?: string; cwd: string }, timeout: number, outcome: unknown,
   shape: string): ReadFailure {
   const base = { where, step, op, profile: at.profile ?? '', cwd: at.cwd, timeout, shape };
   return outcome instanceof PfRefusal ? { ...base, refusal: outcome } : { ...base, value: outcome };
 }
 
-/** HOME is shortened and anything credential-like masked. */
 function oneLine(text: string, max = 300): string {
   const flat = redactedDetail(text.replace(/\s+/g, ' ').trim(), [[homedir(), '~']]);
   return flat.length > max ? `${flat.slice(0, max)}…` : flat;
@@ -164,13 +122,8 @@ function failureDetail(failure: ReadFailure): string {
   return lines.join('\n');
 }
 
-/**
- * Failures as `reason` (one line: whose read and why) and `detail` (what 「复制详情」 copies), also written to the host
- * log under `[<log>]`. Without a failure: no fields.
- */
 export function failureReport(failures: readonly ReadFailure[], what: string, log = 'work-items'): { reason?: string; detail?: string } {
   if (!failures.length) return {};
-  // The reads of one pair (one per status) often fail alike: each different cause once.
   const causes = [...new Set(failures.map(failure => `${failure.where}：${failureCause(failure)}`))];
   const shown = causes.slice(0, 3);
   const more = causes.length - shown.length;

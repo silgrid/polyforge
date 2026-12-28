@@ -7,7 +7,6 @@ export const currentPath = (install: string) => join(install, 'current');
 export const hostConfigPath = (hostDir: string) => join(hostDir, 'host.json');
 export const supervisorPath = (hostDir: string) => join(hostDir, 'supervisor.json');
 
-/** The release `current` points to, its name unchecked; undefined when nothing is installed. */
 export function readCurrentRelease(install: string): string | undefined {
   try {
     const target = readlinkSync(currentPath(install));
@@ -15,7 +14,6 @@ export function readCurrentRelease(install: string): string | undefined {
   } catch { return undefined; }
 }
 
-/** Its values unchecked; undefined when absent or unreadable. */
 export function readHostConfig(hostDir: string): Record<string, unknown> | undefined {
   try { return JSON.parse(readFileSync(hostConfigPath(hostDir), 'utf8')) ?? undefined; } catch { return undefined; }
 }
@@ -30,7 +28,6 @@ const validService = (value: unknown): value is ServiceRecord => {
   return !!record && validPid(record.pid) && typeof record.pidStart === 'string' && typeof record.startedAt === 'string';
 };
 
-/** A malformed or unreadable file reads as absent. */
 export function readSupervisor(hostDir: string): SupervisorRecord | undefined {
   let raw: unknown;
   try { raw = JSON.parse(readFileSync(supervisorPath(hostDir), 'utf8')); } catch { return undefined; }

@@ -1,19 +1,12 @@
-// JSON read and written by a type's descriptor (gotype.ts), so that the bodies pf and the station exchange with AIHub
-// keep every field: an unset one is written as its zero value unless its descriptor omits it when empty.
-// Reading drops the fields the type does not name, and a null where the type takes none reads as absent.
-
 import { GoRawJSON } from '@polyforge/kernel';
 import type { GoType } from './gotype.ts';
 
-/** An unset time in a record. */
 const GO_ZERO_TIME = '0001-01-01T00:00:00Z';
 
-/** RFC 3339 in UTC, the fraction without trailing zeros. */
 export function formatTime(at: Date): string {
   return at.toISOString().replace(/\.?0+Z$/, 'Z');
 }
 
-/** A value inside an untyped body that is written by its type. */
 export class GoTyped<T = unknown> {
   readonly type: GoType<T>;
   readonly value: T;
@@ -31,10 +24,8 @@ function isEmpty(t: GoType, v: unknown): boolean {
     case 'struct':
     case 'time':
       return false;
-    // a null attribute value is what deletes the key
     case 'raw':
       return v === undefined || (v instanceof GoRawJSON && v.text === '');
-    // a pointer to an empty list says "clear it"
     case 'ptr':
     case 'any':
       return v === undefined || v === null;
@@ -48,7 +39,6 @@ function isEmpty(t: GoType, v: unknown): boolean {
   }
 }
 
-/** What JSON.stringify writes for `v` as a `t`. */
 function plain(t: GoType, v: unknown): unknown {
   switch (t.kind) {
     case 'string':
@@ -91,7 +81,6 @@ const wanted = {
   slice: 'a list', map: 'an object', struct: 'an object',
 };
 
-/** The refusal of a value of the wrong kind; `at` is the field's path, '' for the whole document. */
 export function wrongKind(at: string, want: string, got: unknown): Error {
   const is = got === null ? 'null' : Array.isArray(got) ? 'a list' : typeof got === 'object' ? 'an object' : `a ${typeof got}`;
   return new Error(`${at && at + ': '}expected ${want}, got ${is}`);
@@ -146,7 +135,6 @@ export function decode<T>(t: GoType<T>, text: string): T {
   return conv(t, JSON.parse(text), '') as T;
 }
 
-/** The top-level members, each to be embedded or read on its own. A null document has none. */
 export function rawMembers(source: string): Record<string, GoRawJSON> {
   const doc: unknown = JSON.parse(source);
   const result: Record<string, GoRawJSON> = Object.create(null);
@@ -156,7 +144,6 @@ export function rawMembers(source: string): Record<string, GoRawJSON> {
   return result;
 }
 
-/** One member that is a string, or left out (null reads so too). */
 export function replyString(value: unknown): string | undefined {
   if (value == null) return undefined;
   if (typeof value !== 'string') throw wrongKind('', wanted.string, value);

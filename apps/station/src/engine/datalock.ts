@@ -1,7 +1,5 @@
-// One engine per Host data dir, so one owner per work item. The lock is taken BEFORE the socket probe, because the
-// probe alone races: two engines can both see a dead socket and both bind it.
-// Node has no flock: a command takes it on the descriptor this process opened. No child inherits that descriptor, so an
-// exit or a kill -9 drops the lock.
+// Take the lock before the socket probe: two engines can both see a dead socket and both bind it.
+// Node has no flock: a command takes it on the descriptor this process opened, so an exit or a kill -9 drops it.
 
 import { spawnSync } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
@@ -11,16 +9,13 @@ import { lockCommand, lockHeldExit } from '@polyforge/host';
 
 export const HostLockFile = 'daemon.lock';
 
-/** How long a refused start keeps retrying: the station it follows may still be exiting. */
 const retryForMs = 1_000;
 
-/** release() is idempotent. */
 export interface DataDirLock {
   readonly path: string;
   release(): void;
 }
 
-/** Whether the lock was free, now held by the open `fd`. */
 function tryLock(path: string, fd: number): boolean {
   const [file, args] = lockCommand(undefined, false);
   const result = spawnSync(file, args, { stdio: ['ignore', 'ignore', 'pipe', fd] });
@@ -31,7 +26,6 @@ function tryLock(path: string, fd: number): boolean {
   return result.status === 0;
 }
 
-/** Rejects naming the holder's pid. */
 export async function acquireDataDirLock(dataDir: string): Promise<DataDirLock> {
   const path = join(dataDir, HostLockFile);
   let fd: number | undefined = openSync(path, 'a', 0o600);
@@ -47,7 +41,6 @@ export async function acquireDataDirLock(dataDir: string): Promise<DataDirLock> 
       }
       await new Promise(resolve => setTimeout(resolve, 100));
     }
-    // The pid stamp names the holder to a refused engine; the lock itself is the guard.
     await writeFile(path, `${process.pid}\n`);
   } catch (error) {
     release();

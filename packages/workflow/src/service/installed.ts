@@ -15,7 +15,6 @@ const LANE_ID = /^wf_[0-9a-f]{16}$/;
 const VERSION_HASH = /^sha256:[0-9a-f]{64}$/;
 export const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
-/** One directory for the whole host. */
 export function customWorkflowsDir(hostDataDir: string) {
   return join(hostDataDir, 'custom-workflows');
 }
@@ -239,7 +238,6 @@ async function validLaneDir(root: string, dir: string, name: string) {
     return true;
   } catch { return false; }
 }
-/** Restore only this service's interrupted custom replacements; callers hold the write queue. */
 export async function recoverCustomDirs(root: string) {
   if (!existsSync(root)) return;
   const groups = new Map<string, Map<string, { tmp?: string; old?: string }>>();
@@ -247,7 +245,6 @@ export async function recoverCustomDirs(root: string) {
     if (!entry.isDirectory() || entry.name.startsWith('_')) continue;
     const match = PENDING_DIR.exec(entry.name);
     if (!match) continue;
-    // What a removal left behind; its lane is gone already.
     if (match[3] === 'del') { await rm(join(root, entry.name), { recursive: true, force: true }); continue; }
     const name = match[1]!, suffix = match[2]!, kind = match[3] as 'tmp' | 'old';
     try { laneName(name); } catch { continue; }
@@ -275,7 +272,7 @@ export async function recoverCustomDirs(root: string) {
     if (!olds.length) {
       for (const tmpEntry of entries.filter(e => e.kind === 'tmp')) {
         if (!await validLaneDir(root, tmpEntry.path, name)) continue;
-        try { await rename(tmpEntry.path, target); restored = tmpEntry.path; break; } catch { /* pure new tmp */ }
+        try { await rename(tmpEntry.path, target); restored = tmpEntry.path; break; } catch {}
       }
       await cleanup();
       continue;
@@ -323,7 +320,7 @@ export async function writeCustomDir(root: string, name: string, files: LaneFile
 
 export async function removeCustomDir(root: string, name: string) {
   if (!existsSync(root)) return;
-  // Out of the way in one step: a removal cut short must not leave half a lane under its name.
+  // Renamed away first: a removal cut short must not leave half a lane under its name.
   const gone = join(root, `.${name}.${process.pid}.${randomBytes(4).toString('hex')}.del`);
   if (existsSync(join(root, name))) await rename(join(root, name), gone);
   await rm(gone, { recursive: true, force: true });

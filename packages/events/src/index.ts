@@ -61,7 +61,7 @@ export function createBus(): Bus {
         onError(error);
       }
       async function reset() {
-        // Read from the cut before I/O: a concurrent write may be seen twice, but never lost.
+        // Read from the cut before the I/O: a concurrent write may be seen twice, but never lost.
         seq = head;
         const entries = await Promise.all([...selected].map(snapshot));
         if (!listeners.has(drain)) return;

@@ -27,12 +27,10 @@ export function claudeCatalog(value: unknown): Catalog | null {
   return { models };
 }
 
-/** null when Claude did not answer. */
 export function probeClaudeCatalog(executable: string, args: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<Catalog | null> {
   return probeClaude(executable, args, cwd, env, claudeCatalog);
 }
 
-/** Claude answers a standalone initialize before any message (measured on 2.1.329). null when it did not answer. */
 export function probeClaudeCommands(executable: string, args: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<SessionCommand[] | null> {
   return probeClaude(executable, args, cwd, env, reply => {
     const commands = record(reply)?.commands;
@@ -40,7 +38,6 @@ export function probeClaudeCommands(executable: string, args: string[], cwd: str
   });
 }
 
-// Discovery only writes initialize and leaves no session on disk.
 function probeClaude<T>(executable: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, read: (reply: unknown) => T | null): Promise<T | null> {
   return new Promise(resolve => {
     const child = openClaude(executable, ['--no-session-persistence', '--permission-prompts', 'none', ...args], cwd, env, true);

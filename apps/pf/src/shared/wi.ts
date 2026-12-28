@@ -6,7 +6,6 @@ export const LeaseWaiting = 'waiting';
 export const LeaseStale = 'stale';
 export const LeaseUnavailable = 'unavailable';
 
-/** "" when the ticket waits on no lock. */
 export function leaseProjectionLine(l: api.LeaseProjection | null | undefined): string {
   if (!l) return '';
   switch (l.state) {
@@ -22,7 +21,6 @@ export function leaseProjectionLine(l: api.LeaseProjection | null | undefined): 
   return '';
 }
 
-/** The 1-based queue positions in key order, "#3", "#1,#3"; "#?" when no key holds a position. */
 function landingPositions(l: api.LeaseProjection): string {
   const out: string[] = [];
   for (const k of l.keys ?? []) {
@@ -33,7 +31,6 @@ function landingPositions(l: api.LeaseProjection): string {
   return out.length === 0 ? '#?' : out.join(',');
 }
 
-/** "repo (branch)" per lock key, comma separated ("" = none); never a holder. */
 export function leaseKeysText(l: api.LeaseProjection | null | undefined): string {
   if (!l || !l.keys || l.keys.length === 0) return '';
   return l.keys

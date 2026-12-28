@@ -4,9 +4,6 @@ import { object as record } from '@polyforge/contract';
 
 type Data = Record<string, unknown>;
 
-// Display-only projections of tool calls (their shapes: @polyforge/contract session-tools.ts). Each field has a byte
-// budget for its JSON encoding, in the style of toolResultText; the native transcript keeps the rest.
-
 export const argsBudget = 3_072;
 export const subagentArgsBudget = 384;
 const patchBudget = 12_288;
@@ -40,10 +37,8 @@ function clip(value: unknown, text: number, items: number, depth: number): unkno
 
 const toolResultLimit = 8 * 1024;
 
-/** Cut by the size of its JSON encoding in bytes: halved until it fits with `suffix`; `room` is the first cut's size. */
 export function boundedText(text: string, limit: number, suffix: string, room = limit - suffix.length): string {
   if (Buffer.byteLength(JSON.stringify(text)) <= limit) return text;
-  // A UTF-16 slice may land in the middle of a surrogate pair.
   let preview = unpaired(text.slice(0, room));
   while (Buffer.byteLength(JSON.stringify(preview + suffix)) > limit) {
     preview = unpaired(preview.slice(0, Math.floor(preview.length / 2)));
@@ -51,8 +46,6 @@ export function boundedText(text: string, limit: number, suffix: string, room = 
   return preview + suffix;
 }
 
-/** A tool result's text pieces: the result itself when it is a string, else its content array's text blocks (an
- *  image block as its word, `images`). */
 export function toolTexts(result: unknown, images = false): string[] {
   if (typeof result === 'string') return [result];
   const content = record(result)?.content;
@@ -64,10 +57,6 @@ export function toolTexts(result: unknown, images = false): string[] {
   });
 }
 
-/**
- * A runtime's tool result as the adapters hand it to the host: `result` when its JSON fits in 8 KiB, else one text block
- * holding the start of its `texts` (joined by newlines) and a mark that it was cut, or `omitted` when no text is left.
- */
 export function boundToolResult(result: unknown, texts: () => string[], omitted?: string): unknown {
   if (Buffer.byteLength(JSON.stringify(result)) <= toolResultLimit) return result;
   let preview = '';
@@ -76,7 +65,6 @@ export function boundToolResult(result: unknown, texts: () => string[], omitted?
     preview += text.slice(0, toolResultLimit - preview.length);
     if (preview.length >= toolResultLimit) break;
   }
-  // The JSON wrapper costs bytes too; the assembled preview is already bounded, so the first cut is the whole of it.
   const mark = '\n… [tool output truncated]';
   const overhead = Buffer.byteLength(JSON.stringify({ content: [{ type: 'text', text: '' }] })) - 2;
   const text = preview ? boundedText(preview, toolResultLimit - overhead, mark, preview.length)
@@ -84,7 +72,6 @@ export function boundToolResult(result: unknown, texts: () => string[], omitted?
   return { content: [{ type: 'text', text }] };
 }
 
-/** Keeps the call's structure and drops what does not fit, never a partial JSON. */
 export function toolArgs(input: unknown, budget = argsBudget): ToolArgs | undefined {
   const source = record(input);
   if (!source) return;
@@ -97,12 +84,6 @@ export function toolArgs(input: unknown, budget = argsBudget): ToolArgs | undefi
 
 const hunkHeader = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/;
 
-/**
- * Counts a unified patch before clipping it. A hunk lasts for the line counts its header gives; lines
- * outside a hunk are file headers, before the first one and between the files of a multi-file patch.
- * A bare `@@` (argumentDiff) gives no counts and lasts until the next `@@`. A whole-file write
- * (argumentDiff: one bare `@@`, then only added lines) has no removed count.
- */
 export function toolDiff(input: unknown): ToolDiff | undefined {
   if (typeof input !== 'string' || !input.includes('@@')) return;
   const lines = input.replace(/\n$/, '').split('\n');
@@ -137,7 +118,6 @@ export function toolDiff(input: unknown): ToolDiff | undefined {
   let patch = lines.join('\n');
   if (Buffer.byteLength(JSON.stringify(patch)) > patchBudget) {
     const suffix = '\n…（diff 已截断）';
-    // Each kept line costs its escaped bytes plus the escaped newline before the suffix.
     let room = patchBudget - Buffer.byteLength(JSON.stringify(suffix));
     let kept = 0;
     for (const line of lines) {
@@ -168,12 +148,6 @@ function replacement(before: string, after: string): string[] {
   ];
 }
 
-/**
- * A patch built from an edit or write call's own arguments, for harnesses that
- * report no patch. It has no line numbers: `@@` separates the replacements, each
- * with a removed or context line. A write is one `@@` and the written lines as
- * additions, which toolDiff reads as a whole-file write.
- */
 export function argumentDiff(toolName: string, input: unknown): string | undefined {
   const args = record(input);
   if (!args) return;

@@ -12,8 +12,6 @@ import { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from
 import { forkSession, rewindSession } from '../fork.ts';
 import { admissionDeferredFailure, admissionFailure, requireWorkflowHostSession, type Principal, type Ref, type SessionOptions, type Turns } from './turns.ts';
 
-// The write routes' refusals carry {ok, outcome} and the agent commands' {accepted: false}, the page's exact shape, as
-// PfError extras; the station's route maps them to its HTTP answers.
 export function createPages(options: SessionOptions, store: SessionStore,
   { admit, drop, hostFor, hostOf, sessionBusy }: Pick<Turns, 'admit' | 'drop' | 'hostFor' | 'hostOf' | 'sessionBusy'>,
   harnessAvailable: (harness: Harness) => Promise<boolean>) {
@@ -35,24 +33,19 @@ export function createPages(options: SessionOptions, store: SessionStore,
     return terminals ? [...lines, `有 ${terminals} 个终端开在此目录，请先关闭。`] : lines;
   }
 
-  /** Closes every open session in a workspace that is being deregistered: timers alone do not hold it back (busyHolds). */
   async function stopInside(path: string): Promise<void> {
     await Promise.all([...store.sessions.values()].filter(session => matchWorkspace([{ path }], session.cwd) !== undefined)
       .map(session => hostOf(session.id)?.stopFor('注销')));
   }
 
-  /** A session the owner has not marked seen since this service began has no `seenAt`: the list reports its latest
-   * message time when this service first listed it, so only messages after that read as unread (nothing is written). */
   const seenSince = new Map<string, number>();
 
   function rows(_principal: Principal) {
     const root = workspaceRoot();
-    // Each lookup reads config.toml, and the sessions share a few directories.
     const places = new Map<string, { workspace: string | null; deleted?: string }>();
     const runningSessionIds: string[] = [];
     const awaitingSessionIds: string[] = [];
     const backgroundSessionIds: string[] = [];
-    // Step sessions stay reachable through their ticket's transcript, not the sidebar.
     const sessions = [...store.sessions.values()].filter(session => !session.kind && session.dispatch !== 'step').sort((a, b) => b.createdAt - a.createdAt).map(session => {
       const status = hostOf(session.id)?.status();
       if (status?.running) runningSessionIds.push(session.id);
@@ -67,7 +60,6 @@ export function createPages(options: SessionOptions, store: SessionStore,
         id: session.id, cwd: session.cwd, harness: session.harness, createdAt: session.createdAt, modified: store.modified(session),
         name: session.title ?? session.firstMessage ?? '新会话', archived: session.archived === true,
         ...(session.public && { public: true }), lastMessageAt, messageCount: store.messageCount(session), seenAt: session.seenAt ?? seenSince.get(session.id), interrupted: status?.interrupted ?? session.inFlight,
-        // Outside the registered workspaces and the root, a deleted workspace's name marks read-only history.
         workspace, general: session.cwd === root,
         ...(deleted && { deletedWorkspace: deleted }),
       };
@@ -75,7 +67,6 @@ export function createPages(options: SessionOptions, store: SessionStore,
     return { sessions, runningSessionIds, awaitingSessionIds, backgroundSessionIds, defaultCwd: root };
   }
 
-  /** POST /api/agent/new (`ensure_session`). */
   async function ensure(_principal: Principal, input: Record<string, unknown>) {
     if (!isHarness(input.harness)) throw refused(400, 'Expected ensure_session and a supported harness.');
     const cwd = authorizedCwd('/', input.cwd);
@@ -90,8 +81,6 @@ export function createPages(options: SessionOptions, store: SessionStore,
     return { success: true, sessionId: created.id, harness: created.harness, cwd };
   }
 
-  /** DELETE /api/sessions/<id>: removes a session nobody used — no message, no history, nothing running. Its
-   * directory stays, and so does a terminal running there. */
   function removeUnused(_principal: Principal, { id }: Ref) {
     const item = store.sessions.get(id);
     if (!item) throw refused(404, 'Session not found.', { ok: false, outcome: 'refused' });
@@ -106,8 +95,6 @@ export function createPages(options: SessionOptions, store: SessionStore,
     return { ok: true, sessionId: id };
   }
 
-  /** PATCH /api/sessions/<id> with exactly one key. An archive stops what the session runs first, as a delete does; a
-   * restore starts nothing. `seenAt` only moves forward and never past now. */
   async function patch(_principal: Principal, input: Record<string, unknown> & Ref) {
     const keys = Object.keys(input).filter(key => key !== 'id');
     if (keys.length !== 1 || !['name', 'archived', 'public', 'seenAt'].includes(keys[0]!)) {
@@ -128,7 +115,6 @@ export function createPages(options: SessionOptions, store: SessionStore,
         throw refused(409, '工作流已删除，归档会话不能恢复。', { ok: false, outcome: 'refused' });
       }
       if (input.archived && !item.archived) {
-        // Marked first: what waits for the session's turn to end (a letter, a draft) finds it archived, not free.
         store.update(item, { archived: true });
         try { await hostOf(item.id)?.stopFor('归档'); }
         catch (error) { store.update(item, { archived: undefined }); throw error; }
@@ -147,16 +133,12 @@ export function createPages(options: SessionOptions, store: SessionStore,
       ...(item.public && { public: true }), ...(item.seenAt !== undefined && { seenAt: item.seenAt }) };
   }
 
-  /** POST /api/sessions/<id>/delete: its `sessions/<uuid>/` directory goes, with it Claude Code's own transcript or what
-   * the Bundle's extensions kept of a Pi session's background work; the working directory is not touched. After stopFor
-   * (at most 10 s) the checks and the removal run without awaiting, so a prompt that started meanwhile refuses the
-   * delete. */
+  /** The checks and the removal run without awaiting, so a prompt that started meanwhile refuses the delete. */
   async function erase(_principal: Principal, { id, removeWorktrees }: Ref & { removeWorktrees: boolean }) {
     const item = store.sessions.get(id);
     if (!item) throw refused(404, 'Session not found.', { ok: false, outcome: 'refused' });
     requireWorkflowHostSession(_principal, item);
     await hostOf(id)?.stopFor('删除');
-    // Before anything of the session goes: its agent records are what makes a worktree trusted for removal.
     if (removeWorktrees && item.harness === 'pi') {
       const roots = worktreeRoots();
       for (const { agentId } of await piSessionWorktrees(id, roots)) {
@@ -177,12 +159,10 @@ export function createPages(options: SessionOptions, store: SessionStore,
       }
     }
     drop(id);
-    // The session is gone either way; background work left behind is only disk space.
     if (item.harness === 'pi') await removePiBackground(id).catch(() => undefined);
     return { ok: true, sessionId: id };
   }
 
-  /** The background task routes: `body` is read only where the branch reads one, after its checks passed. */
   async function background(_principal: Principal, call: {
     session: Session; task: string; part: string; method: string; tail?: string; maxBytes?: string; before?: string;
     body?: () => Promise<unknown>; verify(): void;
@@ -209,9 +189,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
       const tail = call.tail;
       if (tail !== undefined && (!/^\d{1,4}$/.test(tail) || Number(tail) > piTranscriptRows)) throw refused(400, 'Invalid tail.');
       verify();
-      // A task id goes to Claude only as one of its own ids are written.
       if (part === 'output' && !backgroundId(taskId)) throw refused(404, '找不到这个后台任务。');
-      // Claude serves only the tail of a command's output: `before` and `maxBytes` are taken and answered with it.
       return part === 'output' ? await (hostOf(id) ?? hostFor(session)).backgroundOutput(taskId)
         : await claudeBackgroundTranscript(id, taskId, Number(tail) || undefined);
     }
@@ -264,7 +242,6 @@ export function createPages(options: SessionOptions, store: SessionStore,
     return result;
   }
 
-  /** GET /api/sessions/<id>/worktrees. */
   async function worktrees(_principal: Principal, { session }: { session: Session }, verify: () => void) {
     requireWorkflowHostSession(_principal, session);
     const rows = session.harness === 'pi' ? await piSessionWorktrees(session.id, worktreeRoots()) : [];
@@ -272,7 +249,6 @@ export function createPages(options: SessionOptions, store: SessionStore,
     return { worktrees: rows };
   }
 
-  /** POST /api/agent/<id>. `verify` is the login recheck, `admitWrite` the maintenance gate. */
   async function command(_principal: Principal, call: {
     session: Session; input: Record<string, unknown> & { type?: unknown }; images: readonly ImageAttachment[];
     sendId?: string; verify(): void; admitWrite(): void;
@@ -286,7 +262,6 @@ export function createPages(options: SessionOptions, store: SessionStore,
     if (registry?.deletedAt(session.cwd)) throw refused(409, removedText, { accepted: false });
     admitWrite();
     switch (input.type) {
-      // The composer's 「/」 palette; a Pi session's own Pi answers, so it may start here as 恢复 starts it.
       case 'get_commands':
         if (Object.keys(input).length !== 1) throw refused(400, 'get_commands takes no other field.', { accepted: false });
         return { ...await host.commands(verify) };
@@ -308,7 +283,6 @@ export function createPages(options: SessionOptions, store: SessionStore,
       }
       case 'prompt': {
         const message = input.message;
-        // The page's request ID names the message it echoes (host.ts stamp); the route has checked it.
         if (typeof message !== 'string' || message.length > 100_000 || message.includes('\0') ||
             (!message.trim() && !images.length)) {
           throw refused(400, 'Prompt is empty or invalid.', { accepted: false });

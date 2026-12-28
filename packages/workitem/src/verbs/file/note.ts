@@ -2,7 +2,6 @@ import { api, decode } from '@polyforge/contract/host';
 import { WrappedError } from '@polyforge/kernel';
 import type { Op } from '../context.ts';
 
-/** One work item's notes (ref), or the notes the filter selects across work items. */
 export interface FileNoteListInput {
   ref?: string;
   project?: string;
@@ -19,7 +18,6 @@ function pageOf(b: Buffer | null, what: string): api.RunNotesList {
   }
 }
 
-/** Every page followed, each ticket once. */
 export const fileNoteList: Op<FileNoteListInput, api.RunNotesList> = async (ctx, f) => {
   if (f.ref) return pageOf(await ctx.hub.workItemNotesRaw(f.ref), 'file note list');
   const out: api.RunNotesList = { notes: [], tickets: [] };

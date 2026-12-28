@@ -1,6 +1,4 @@
-// Judges each session/request_permission of agy at the tool call itself. network: off cannot be enforced, because
-// search_web does not request a permission (seen on a device), so a session or a step with it is refused — an
-// undeclared step too, whose default is network: off.
+// agy's search_web requests no permission, so `network: off` cannot be enforced and is refused.
 
 import { posix } from 'node:path';
 import { expandActions, matchCommand } from './actions.ts';
@@ -32,7 +30,7 @@ function toolArgs(toolCall: Record<string, unknown>): Record<string, unknown> {
   const args = toolCall.rawInput ?? toolCall.raw_input ?? toolCall.arguments ?? toolCall.input;
   if (isObj(args)) return args;
   if (typeof args === 'string') {
-    try { const parsed: unknown = JSON.parse(args); if (isObj(parsed)) return parsed; } catch { /* plain repr */ }
+    try { const parsed: unknown = JSON.parse(args); if (isObj(parsed)) return parsed; } catch {}
     const command = /(?:CommandLine|command|cmd)\s*[:=]\s*['"]([^'"]+)['"]/i.exec(args)?.[1] ??
       /(?:Path|path|file)\s*[:=]\s*['"]([^'"]+)['"]/i.exec(args)?.[1];
     if (command) return { command };

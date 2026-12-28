@@ -35,7 +35,6 @@ function owe(value: unknown) {
   return ['file', 'handoff', 'evidence'].includes(key) && text(name);
 }
 
-/** As `kind:name`, whichever way the author wrote it. */
 export function oweKey(item: LaneOwe) {
   const [kind, name] = typeof item === 'string' ? [item.slice(0, item.indexOf(':')), item.slice(item.indexOf(':') + 1)] : Object.entries(item)[0]!;
   return `${kind}:${name.trim()}`;
@@ -55,7 +54,6 @@ export function parseHeader(md: string, name?: string): LaneHeader {
   return readHeader(md, name, false);
 }
 
-/** Checked as `parseHeader` does, but the summary and the steps may still be empty, as a new copy starts. */
 export function parseCopyHeader(md: string, name?: string): LaneHeader {
   return readHeader(md, name, true);
 }
@@ -115,7 +113,6 @@ const STEP_KEYS = {
   id: true, run: true, brief: true, budget: true, back: true, owes: true, access: true, metric: true, hub: true,
 } satisfies Record<keyof LaneStep, true>;
 
-/** What saving or validating a lane also refuses. Reading an installed lane does not ask, so older lanes keep working. */
 export function authoringErrors(header: LaneHeader): string[] {
   const unknown = (where: string, value: object, known: object) => Object.keys(value).filter(key => !Object.hasOwn(known, key))
     .map(key => `LANE.md 格式错误：${where}不认识的键 ${key}；可用的键：${Object.keys(known).join('、')}`);

@@ -1,5 +1,3 @@
-// pf's flags over Node's parseArgs: `-name` and `--name` alike, one line for an error, then the usage.
-
 import { parseArgs } from 'node:util';
 import { diagnosticString } from '@polyforge/kernel';
 
@@ -14,7 +12,6 @@ export class FlagHelpError extends Error {
   }
 }
 
-/** set throws an Error whose message is the reason printed. */
 export interface Value {
   string(): string;
   set(s: string): void;
@@ -26,7 +23,6 @@ export interface Flag {
   name: string;
   usage: string;
   value: Value;
-  /** the default as text */
   defValue: string;
   kind: FlagKind;
 }
@@ -65,7 +61,6 @@ class StringValue implements Value, Ref<string> {
   }
 }
 
-/** Decimal, with an optional sign. */
 class IntValue implements Value, Ref<number> {
   value: number;
   constructor(v: number) {
@@ -84,7 +79,6 @@ class IntValue implements Value, Ref<number> {
 
 const ZERO: Record<FlagKind, string> = { bool: 'false', string: '', int: '0', value: '' };
 
-/** The message is already written to the set's output, with the usage. */
 export class FlagError extends Error {
   constructor(message: string) {
     super(message);
@@ -95,7 +89,6 @@ export class FlagError extends Error {
 export class FlagSet {
   readonly name: string;
   output: Writer;
-  /** null = the default, "Usage of <name>:" + printDefaults */
   usage: (() => void) | null = null;
   readonly #formal = new Map<string, Flag>();
   readonly #actual = new Map<string, Flag>();
@@ -132,7 +125,6 @@ export class FlagSet {
     this.#define(value, name, usage, 'value');
   }
 
-  /** The value of a flag, by its name. */
   text(name: string): string {
     return this.#formal.get(name)!.value.string();
   }
@@ -150,7 +142,6 @@ export class FlagSet {
     return new FlagError(msg);
   }
 
-  /** `t`, one flag of `args`: t.index is its word, the next word its value unless that is inline. */
   #read(t: { name: string; index: number; value?: string; inlineValue?: boolean }, args: readonly string[]): void {
     const { name } = t;
     if (name === '' || name.startsWith('-') || name.startsWith('=')) throw this.#fail(`bad flag syntax: ${args[t.index]}`, args.slice(t.index));
@@ -175,16 +166,10 @@ export class FlagSet {
     this.#actual.set(name, flag);
   }
 
-  /**
-   * Reads the flags before the first positional, args() then holding it and the rest; with `anywhere` the flags between
-   * the positionals too. A "--" is dropped. Throws after writing the error and the usage.
-   */
   parse(args: readonly string[], anywhere = false): void {
     const options = Object.fromEntries([...this.#formal.values()].map((f) => [f.name, { type: f.kind === 'bool' ? 'boolean' as const : 'string' as const }]));
-    // parseArgs reads `-name` as single letters. A value may get the second dash too: values are taken from args.
     const words = args.map((a) => a.replace(/^-(?=[^-])/, '--'));
     this.#args = [];
-    // not strict: a value may start with "-"
     for (const t of parseArgs({ args: words, options, strict: false, allowPositionals: true, tokens: true }).tokens) {
       if (t.kind === 'option') {
         this.#read(t, args);
@@ -245,7 +230,6 @@ export class FlagSet {
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-/** The back-quoted name (or the type name) and the usage without the quotes. */
 export function unquoteUsage(f: Flag): { name: string; usage: string } {
   const usage = f.usage;
   const i = usage.indexOf('`');
@@ -263,16 +247,11 @@ export function subFlags(cli: { readonly stderr: Writer }, name: string): FlagSe
   return new FlagSet('pf ' + name, cli.stderr);
 }
 
-/**
- * Flags may stand anywhere among the positionals; a set without flags stops at the first positional and hands the rest
- * over verbatim. Throws once the set printed the error and usage: the caller exits 2.
- */
 export function parseCommandArgs(fs: FlagSet, args: readonly string[]): string[] {
   fs.parse(args, fs.hasFlags());
   return fs.args();
 }
 
-/** Records whether it was given (PATCH semantics). */
 export class OptString implements Value {
   val = '';
   isSet = false;

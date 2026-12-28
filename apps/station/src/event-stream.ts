@@ -13,36 +13,19 @@ import { maxShellRequestBytes, shellSize } from '@polyforge/files';
 import type { ShellSink, WorkspaceShell } from '@polyforge/files';
 
 export const streamRoute = /^\/api\/stream\/([a-f0-9-]{36})\/(watch|shell|close)$/;
-/** Sessions one stream may watch at a time: a page's panes, and the sessions behind their tabs with messages still to send. */
 export const maxStreamWatches = 16;
-/** Terminals one stream may run at a time, as many as a page's Shell shows; the workstation caps all of them too. */
 export const maxStreamTerminals = 4;
 export const maxStreams = 64;
-// A stream that cannot take this much more is cut; its page reconnects.
 export const maxBufferedBytes = 4 * 1024 * 1024;
-// A terminal's output waits while this much of its stream is still unsent.
 const maxShellBacklog = 256 * 1024;
-/**
- * Kept equal to hostHeartbeatMs in packages/ui/src/kit/browser/page-stream.ts by connection-timing.test.ts: the page
- * counts a stream silent for 3 heartbeats as dropped. Short, so a stream a mobile network let die silently is noticed
- * in seconds and a carrier NAT's idle mapping stays warm.
- */
+/** Must equal hostHeartbeatMs in packages/ui/src/kit/browser/page-stream.ts; short enough to keep a carrier NAT's mapping warm. */
 export const heartbeatMs = 2_000;
 const epochPattern = /^[a-f0-9-]{36}$/;
 
 type Channel = { unsubscribe: () => void } | { session: string; unsubscribe: () => void } | { terminal: string; sink: ShellSink };
 type Stream = { token: string; res: ServerResponse; channels: Map<string, Channel>; openedAt: number; lastWriteAt: number };
-/** `watched`: the sessions the login's named stream watches, for the rows' order; never sent. */
 export type StreamsDebug = Omit<DebugStreams, 'max' | 'heartbeatMs' | 'maxQueuedBytes'> & { watched: string[] };
 
-/**
- * One event stream per page: every session and terminal of it is a channel. The first frame is `{type:'stream', id,
- * mine, backgrounds}`: `mine` counts this login's open streams (the page's HTTP/1.1 hint), `backgrounds` is every
- * session's background work then; later ones come as `{type:'background', session, task}`. Then heartbeats, `{channel,
- * event}` (with `seq`, its place in the journal, for a session's event), `{channel, end: true}` when the service ends a
- * channel, and host-wide frames. A closed stream's terminals are only detached: a later stream of the same login may
- * attach them.
- */
 export function createEventStreams({ bus, active, device, session, host, shells, backgrounds }: {
   bus?: Bus;
   active(token: string): boolean;
@@ -53,7 +36,6 @@ export function createEventStreams({ bus, active, device, session, host, shells,
   backgrounds(): { session: string; task: BackgroundTask }[];
 }) {
   const streams = new Map<string, Stream>();
-  // Since the service started, for the 调试 panel.
   let opened = 0;
   let refused = 0;
   let cut = 0;
@@ -75,12 +57,10 @@ export function createEventStreams({ bus, active, device, session, host, shells,
     return true;
   }
 
-  /** Workflow sessions are host-only; a paired device's stream never watches or shells them. */
   function refuseDeviceWorkflow(token: string, target: Session | undefined): void {
     if (target?.kind === 'workflow' && device?.(token)) throw new HttpError(403, '工作流会话只能在主机上打开。');
   }
 
-  /** Ends a channel: a terminal stops when the page closed it, and is only detached when its stream dropped. */
   function drop(stream: Stream, name: string, closed = true): void {
     const channel = stream.channels.get(name);
     if (!channel) return;
@@ -102,7 +82,6 @@ export function createEventStreams({ bus, active, device, session, host, shells,
     opened++;
     res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'x-accel-buffering': 'no' });
     write(stream, { type: 'stream', id, mine: owned(token), backgrounds: backgrounds() });
-    // The client resets its idle timer on data frames, not on SSE comments.
     const heartbeat = setInterval(() => write(stream, { type: 'heartbeat' }), heartbeatMs);
     heartbeat.unref();
     res.once('close', () => {
@@ -112,11 +91,6 @@ export function createEventStreams({ bus, active, device, session, host, shells,
     });
   }
 
-  /**
-   * `epoch` and `since` (together or neither) name the last event the page saw of this session. When the host still
-   * keeps every event after it, the channel gets those and the live ones (`resumed: true`) without a state replay;
-   * otherwise it is a new watch and the page reads the history again.
-   */
   function watch(res: ServerResponse, stream: Stream, name: string, body: Data): void {
     if (bus && body.topics !== undefined) {
       if (Object.keys(body).some(key => !['channel', 'topics', 'since'].includes(key))) {
@@ -166,8 +140,6 @@ export function createEventStreams({ bus, active, device, session, host, shells,
       shells.write(channel.terminal, token, body);
       return json(res, 200, { ok: true });
     }
-    // Without a session the terminal starts in the workspace root; with one, in that session's directory, or its folder
-    // `path`. `attach` takes a running terminal of this login onto this channel, with its output from byte `since`.
     const attach = body.type === 'attach';
     if (attach ? Object.keys(body).some(key => !['channel', 'type', 'terminal', 'since'].includes(key)) || !validId(body.terminal)
       : Object.keys(body).some(key => !['channel', 'type', 'session', 'path', 'cols', 'rows'].includes(key)) ||
@@ -179,7 +151,6 @@ export function createEventStreams({ bus, active, device, session, host, shells,
     const target = typeof body.session === 'string' ? session(body.session) : undefined;
     if (typeof body.session === 'string' && !target) throw new HttpError(404, 'Session not found.');
     refuseDeviceWorkflow(token, target);
-    // A channel of this stream that holds the terminal being attached gives it up, so it takes no second place.
     if ([...stream.channels.values()].filter(channel => 'terminal' in channel && !(attach && channel.terminal === body.terminal)).length >=
         maxStreamTerminals) {
       throw new HttpError(429, `每个页面最多运行 ${maxStreamTerminals} 个终端。`);
@@ -200,7 +171,6 @@ export function createEventStreams({ bus, active, device, session, host, shells,
       },
     };
     if (attach) {
-      // Held before the replay is written, so the stream's close finds the channel and detaches the terminal again.
       stream.channels.set(name, { terminal, sink });
       try { shells.attach(sink, token, terminal, body.since); } catch (error) {
         const held = stream.channels.get(name);
@@ -219,7 +189,6 @@ export function createEventStreams({ bus, active, device, session, host, shells,
     if (url.search) throw new HttpError(400, 'Event stream requests do not accept query parameters.');
     const body = await readJson(req, action === 'shell' ? maxShellRequestBytes : 512);
     const stream = streams.get(id);
-    // Another login's request finds no stream: it cannot tell a foreign stream from a closed one.
     if (!stream || stream.token !== token || stream.res.writableEnded || stream.res.destroyed) {
       throw new HttpError(404, 'Event stream not found.');
     }
@@ -227,7 +196,6 @@ export function createEventStreams({ bus, active, device, session, host, shells,
     if (!validId(name)) throw new HttpError(400, 'Expected a channel identifier.');
     if (action === 'watch') return watch(res, stream, name, body);
     if (action === 'shell') return shell(res, stream, token, name, body);
-    // `terminal` names a terminal of this login on a channel the page has dropped (its stream dropped): it stops too.
     if (Object.keys(body).some(key => key !== 'channel' && key !== 'terminal') || (body.terminal !== undefined && !validId(body.terminal))) {
       throw new HttpError(400, 'Expected channel and an optional terminal.');
     }
@@ -239,7 +207,6 @@ export function createEventStreams({ bus, active, device, session, host, shells,
   return {
     open,
     handle,
-    /** A removed session: its watches end with `{channel, end: true}`. */
     endSession(id: string): void {
       for (const stream of streams.values()) {
         for (const [name, channel] of [...stream.channels]) {
@@ -249,7 +216,6 @@ export function createEventStreams({ bus, active, device, session, host, shells,
         }
       }
     },
-    /** A host-wide frame outside any channel (`{type:'host-memory', …}`) to every open stream; pages ignore types they do not know. */
     broadcast(frame: Data): void {
       for (const stream of streams.values()) write(stream, frame);
     },
@@ -259,10 +225,7 @@ export function createEventStreams({ bus, active, device, session, host, shells,
     close(): void {
       for (const stream of streams.values()) stream.res.end();
     },
-    /**
-     * Only `token`'s own streams, `self` marked. Reads only: write() would end a stream whose login ended. Returns no
-     * stream id or token.
-     */
+    /** Reads only: write() would end a stream whose login ended. */
     debug(token: string, self: string | undefined): StreamsDebug {
       const mine: StreamsDebug['mine'] = [];
       let watched: string[] = [];

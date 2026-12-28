@@ -6,7 +6,6 @@ import type { Writer } from '../../kernel/flag.ts';
 import { type MemorySearchHit, nullable, orDash, printTable, renderMemories, truncate } from '../../render/index.ts';
 import { leaseProjectionLine, waitingText } from '../../shared/wi.ts';
 
-/** The wire work item, the session fields and pf queue's own marks. */
 export type WIView = Partial<cli.WIView>;
 
 const acceptanceMissingLabel = '需要交互：缺验收';
@@ -14,7 +13,6 @@ const analysisMissingLabel = '需要交互：未分析';
 const childFailedLabel = '需要交互：子票失败';
 const blockerParkedLabel = '前置被搁置';
 
-/** A lane that cannot be read requires acceptance. */
 export function markNeedsInteraction(items: WIView[], laneOf: (bundle: string) => Promise<Lane | null> | null): Promise<void> {
   return markRows(items, async (bundle) => requiresAcceptance(await laneOf(bundle)));
 }
@@ -30,7 +28,6 @@ function wiRow(it: WIView): string[] {
   return [slug, orDash(it.project ?? ''), status, sess, it.priority ?? '', nullable(it.bundle_name), truncate(it.goal ?? '', 60)];
 }
 
-/** LANDING and WAITING-FOR go before GOAL when a row has one, CELL first when a row names one. */
 export function renderWITable(w: Writer, items: readonly WIView[]): void {
   const waiting = items.some((it) => (it.waiting_for ?? []).length > 0);
   const landing = items.some((it) => leaseProjectionLine(it.landing_lock) !== '');
@@ -51,7 +48,6 @@ export function renderWITable(w: Writer, items: readonly WIView[]): void {
   printTable(w, headers, rows);
 }
 
-/** The summary row plus pf queue's marks and Cell. */
 export type QueueSummaryRow = api.WorkItemSummary & {
   acceptance_missing?: boolean;
   analysis_missing?: boolean;

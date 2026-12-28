@@ -33,7 +33,6 @@ import { sessionMarker } from '@polyforge/contract/host';
 type RecordValue = Record<string, unknown>;
 type Command = 'get_state' | 'set_model' | 'set_thinking_level' | 'get_available_thinking_levels' |
   'prompt' | 'steer' | 'follow_up' | 'clear_queue' | 'abort' | 'get_commands' | 'get_session_stats' | 'compact';
-// `compact`: a manual compaction (/compact), which takes no steer or follow-up.
 type Turn = { admission?: Promise<void>; accepted: boolean; settled?: { aborted: boolean }; cancelRequested: boolean; compact?: boolean; token?: string };
 type Dialog = { expiresAt?: number; timer?: NodeJS.Timeout };
 
@@ -42,24 +41,16 @@ const executable = () => {
   return /[\\/]/.test(name) ? resolve(name) : name;
 };
 const childEnv = () => {
-  // Pi's bash tool finds the owner's tools in ~/.local/bin first; Pi itself runs on the Node its PATH finds.
   const env: NodeJS.ProcessEnv = { ...withUserBin(process.env), ...nodeCompileCacheEnv() };
   return launchEnvironment('pi', { kind: 'interactive' }, env);
 };
-// Tools of a native Pi, which has no per-command confirmation. `--tools` filters extension tools as well, so the
-// allowlist names the Bundle extensions' tools too.
+// `--tools` filters extension tools as well, so the allowlist must name the Bundle extensions' tools too.
 const nativeTools = ['read', 'bash', 'grep', 'find', 'ls', 'edit', 'write', 'ask_question'];
-/** Why a point other than 全部放行 cannot start while Pi is not installed. */
 const piMissing = '需要已安装的 Pi 1.x（不低于 1.4.0）。';
-// In a Bundle the station runs from <release>/station and the same relative path holds the extensions.
 const bundledExtensions = createPiExtensions({ root: fileURLToPath(new URL('../pi-extensions/', import.meta.url)) });
-// Session rules go with or without the extensions. Pi rebuilds its system prompt for every run, so a compaction never drops them.
 const nativeArgs = (extensions?: PiExtensionLaunch, builtins: readonly string[] = nativeTools, rules: string = SESSION_RULES) => [
   '--tools', [...builtins, ...(extensions?.tools ?? [])].join(','), '--append-system-prompt', rules, ...(extensions?.args ?? [])];
-// Any soft point but 全部放行 runs the native Pi under the access policy extension (PROTOCOL.md §12); the policy text goes in
-// the environment, as it is no credential.
 const bundledPolicy = fileURLToPath(new URL('../pi-extensions/policy/index.ts', import.meta.url));
-/** `text` is the PF_PI_POLICY value, `builtins` the tools the policy is compiled to. */
 type PolicyLaunch = { extension: string; text: string; builtins: readonly string[] };
 const rpcLineLimit = 32 * 1024 * 1024;
 
@@ -74,19 +65,16 @@ function projectUserMessage(value: unknown, save?: SaveImage): unknown {
   for (const item of message.content) {
     const block = record(item);
     if (block?.type === 'image') content.push(keepImage(block, save));
-    // Pi supplies an empty text block for image-only prompts.
     else if (block?.type !== 'text' || block.text !== '') content.push(item);
   }
   return { ...message, content };
 }
 
 function projectMessageEvent(event: RecordValue, save?: SaveImage): RecordValue {
-  // Image bytes never leave the adapter. The host keeps the images at the message's end, the event the history records.
   const message = projectUserMessage(event.message, event.type === 'message_end' ? save : undefined);
   return message === event.message ? event : { ...event, message };
 }
 
-/** Only the first maxToolImages are kept. */
 function liftImages(result: unknown, save?: SaveImage): { result: unknown; images: HistoryImage[] } {
   const value = record(result);
   if (!value || !Array.isArray(value.content) || !value.content.some(item => record(item)?.type === 'image')) return { result, images: [] };
@@ -103,13 +91,10 @@ function boundedToolResult(result: unknown): unknown {
   return boundToolResult(result, () => toolTexts(result), '[tool output omitted: exceeds 8 KiB]');
 }
 
-// They repeat the turn's messages whole, images included, and the pages read none of them (the bounded
-// tool_execution_end carries a result). agent_end still goes out, empty: the mobile app resyncs on it.
 const unread = (event: RecordValue) => event.type === 'turn_end' || event.type === 'entry_appended' ||
   ((event.type === 'message_start' || event.type === 'message_end') && record(event.message)?.role === 'toolResult');
 
 class PiRuntime implements Runtime {
-  /** Pi's toolcall_* frames repeat the arguments, so they go out as a throttled size; any other update as Pi wrote it. */
   private callUpdate(event: RecordValue): RecordValue | undefined {
     const update = record(event.assistantMessageEvent);
     const index = update?.contentIndex;
@@ -126,13 +111,11 @@ class PiRuntime implements Runtime {
   private readonly input: RuntimeInput;
   private readonly child: ChildProcessWithoutNullStreams;
   private readonly closed = Promise.withResolvers<void>();
-  // Aborting `stopping` (with the reason) ends every command still waiting.
   private readonly frames: PiFrames;
   private readonly stopping = new AbortController();
   private exitStatus?: { code: number | null; signal: NodeJS.Signals | null };
   private readonly deliveries = new Set<Promise<void>>();
   private readonly dialogs = new Map<string, Dialog>();
-  // Native arguments of calls still running, for a write's patch at its end.
   private readonly toolInputs = new Map<string, unknown>();
   private readonly calls = new CallProgress();
   private ready = false;
@@ -146,7 +129,6 @@ class PiRuntime implements Runtime {
   private retries = 0;
   private observed: RuntimeOptions = {};
   private readonly policy?: PolicyLaunch;
-  // The Bundle extensions' background work still running: it ends with this Pi process.
   private readonly background = new Set<string>();
   private readonly save?: SaveImage;
 
@@ -171,8 +153,6 @@ class PiRuntime implements Runtime {
       ...(dispatch ? workspaceRulesArgs(input.cwd, input.dispatch?.env[STEP_WORKSPACE_RULES_ENV]) : []),
     ] };
     const policyEnv = this.policy ? { [POLICY_ENV]: this.policy.text } : {};
-    // The owner's variables go over the station's own, the launch's own protocol variables over them, and last the
-    // session's marker, by which 端口 names this session for a server its tools start.
     this.child = spawn(launch.command, launch.args, { cwd: input.cwd, detached: !!dispatch,
       env: dispatch ? launchEnvironment('pi', dispatch, process.env, variables)
         : { ...childEnv(), ...variables, ...input.env, ...policyEnv, ...hostEnv, [sessionMarker]: input.id }, stdio: 'pipe', windowsHide: true });
@@ -192,7 +172,6 @@ class PiRuntime implements Runtime {
     this.child.stderr.on('error', error => this.shutdown(error));
   }
 
-  /** Every record of the process went through read() by now. */
   private async exited(diagnostic: string) {
     clearTimeout(this.killTimer);
     const { code, signal } = this.exitStatus ?? { code: null, signal: null };
@@ -204,7 +183,6 @@ class PiRuntime implements Runtime {
     this.clear(error ?? new Error('Pi RPC exited'));
     this.closed.resolve();
     if (this.ready) this.input.onExit(error, this.input.dispatch ? diagnostic : undefined);
-    // Frames also drain a failed spawn, but only a real child emits 'exit'.
     else if (this.exitStatus) this.input.dispatch?.onStartupExit?.(
       classifyExitFacts({ stderrTail: diagnostic, lastErrors: [], turnError: false }));
   }
@@ -239,12 +217,10 @@ class PiRuntime implements Runtime {
     return this.input.access ?? allowAll;
   }
 
-  /** No prompt templates among them: Pi runs with --no-prompt-templates. */
   async commands(): Promise<SessionCommand[]> {
     return sessionCommands(record((await this.request('get_commands')).data)?.commands, 'extension');
   }
 
-  /** Retiring this runtime (a rewind, a permission change) would end its background work. */
   permissionsBusy() { return this.background.size > 0; }
 
   private backgroundEntry(value: unknown): void {
@@ -269,7 +245,6 @@ class PiRuntime implements Runtime {
       try {
         const state = piRuntimeOptions((await this.request('get_state')).data);
         this.observed = state;
-        // Active runtime capabilities can differ from the isolated workstation catalog.
         const levels = record((await this.request('get_available_thinking_levels').catch(() => undefined))?.data)?.levels;
         if (Array.isArray(levels)) state.efforts = piEfforts.filter(level => levels.includes(level));
       } catch {
@@ -287,7 +262,7 @@ class PiRuntime implements Runtime {
     this.assistantError = undefined;
     const compact = images?.length ? null : /^\/compact(?:\s+([\s\S]*))?$/.exec(text.trim());
     if (compact) {
-      // Pi's RPC reads no `/compact` prompt (the command is its TUI's). A stop cancels the compaction (abort).
+      // Pi's RPC reads no `/compact` prompt: the command is its TUI's.
       const instructions = compact[1]?.trim();
       turn.compact = true;
       this.input.onEvent({ type: 'agent_start' });
@@ -298,7 +273,7 @@ class PiRuntime implements Runtime {
     }
     turn.admission = this.request('prompt', { message: text, ...(images?.length ? { images } : {}) }, response => {
       turn.accepted = true;
-      // Apply the response in wire order, including when a later event is in the same chunk.
+      // Applied in wire order, even when a later event is in the same chunk.
       const disposition = record(response.data)?.disposition;
       if (!this.running && (turn.settled || disposition === 'handled')) {
         this.finishPrompt(turn, turn.settled?.aborted ?? turn.cancelRequested);
@@ -350,10 +325,8 @@ class PiRuntime implements Runtime {
       }
       await Promise.all([clear, abort]);
       await preflight?.admission?.catch(() => undefined);
-      // A preflight prompt can start after an abort that found no active run.
       if (preflight && this.turn === preflight && preflight.accepted && this.running) await this.request('abort');
       if (deliveries.length) {
-        // An RPC input handler may finish and enqueue after the first clear_queue.
         await Promise.allSettled(deliveries);
         await this.request('clear_queue');
       }
@@ -365,7 +338,6 @@ class PiRuntime implements Runtime {
   }
 
   async answer(id: string, value: RecordValue): Promise<void> {
-    // Already validated, and the dialog is still pending (host.ts answer).
     const sent = this.write({ type: 'extension_ui_response', id, ...value });
     this.closeDialog(id);
     await sent;
@@ -382,11 +354,10 @@ class PiRuntime implements Runtime {
     this.failure = error;
     this.clear(error ?? new Error('Pi RPC closed'));
     noteStepProcesses(this.input.dispatch?.env, this.child.pid);
-    // EOF requests disposal and gives Pi time to finish writing its session.
     this.frames.closeInput();
     this.killTimer = setTimeout(() => {
       if (this.input.dispatch && this.child.pid) {
-        try { process.kill(-this.child.pid, 'SIGKILL'); } catch { /* already gone */ }
+        try { process.kill(-this.child.pid, 'SIGKILL'); } catch {}
       } else this.child.kill('SIGKILL');
     }, 3_000);
   }
@@ -401,7 +372,6 @@ class PiRuntime implements Runtime {
     return this.frames.write(event);
   }
 
-  /** `onSuccess` runs at the response's place in the stream. A command that could not be written shuts the runtime down. */
   private request(command: Command, payload: RecordValue = {}, onSuccess?: (response: RecordValue) => void): Promise<RecordValue> {
     if (this.closing) return Promise.reject(new Error('Pi RPC is closed'));
     const { signal } = this.stopping;
@@ -412,7 +382,6 @@ class PiRuntime implements Runtime {
     });
   }
 
-  /** A line that is no JSON record ends the session. */
   private read({ json, raw: event }: PiRecord) {
     if (this.closing) return;
     if (!json || typeof event.type !== 'string') {
@@ -435,7 +404,6 @@ class PiRuntime implements Runtime {
     if (event.type === 'tool_execution_start' || event.type === 'tool_execution_update' || event.type === 'tool_execution_end') {
       const { toolCallId, toolName } = event;
       if (typeof toolCallId !== 'string' || !toolCallId || typeof toolName !== 'string' || !toolName) return;
-      // The sub-agent and the worktree are in the details, which bounding drops.
       let agent: RecordValue | undefined;
       if (event.type === 'tool_execution_start') {
         this.toolInputs.set(toolCallId, event.args);
@@ -447,19 +415,16 @@ class PiRuntime implements Runtime {
         if (typeof event.isError !== 'boolean' || !Object.hasOwn(event, 'result')) return;
         const args = this.toolInputs.get(toolCallId);
         this.toolInputs.delete(toolCallId);
-        // Pi's edit reports a patch in its details; a write reports none.
         const patch = record(record(event.result)?.details)?.patch;
         const diff = event.isError ? undefined : typeof patch === 'string' ? patch : argumentDiff(toolName, args);
         agent = piCallAgent(toolName, event.result);
         const worktree = piAgentWorktree(toolName, event.result);
-        // The host keeps a read picture; the event carries only its reference (history-images.ts).
         const { result, images: lifted } = liftImages(event.result, this.save);
         const images = toolImages(lifted);
         event = { ...event, result: boundedToolResult(result), ...(diff ? { diff } : {}), ...(worktree ? { worktree } : {}),
           ...(images.length ? { images } : {}) };
       }
       const update = agent && { type: 'subagent_update', toolCallId, toolName, agent };
-      // The host saves a call's sub-agent with its end row, so the final state goes before it.
       if (update && event.type === 'tool_execution_end') this.input.onEvent(update);
       this.input.onEvent(event);
       if (update && event.type !== 'tool_execution_end') this.input.onEvent(update);
@@ -485,7 +450,6 @@ class PiRuntime implements Runtime {
     } else if (event.type === 'auto_retry_start') {
       this.retries = Number(event.attempt) || 0;
     } else if (event.type === 'auto_retry_end' && event.success === true) {
-      // One that gave up comes before the turn's end, whose error row names the count.
       this.retries = 0;
     } else if (event.type === 'agent_settled') {
       this.running = false;
@@ -503,12 +467,11 @@ class PiRuntime implements Runtime {
         this.input.onEvent({ type: 'prompt_error', errorMessage: error, recorded: true });
       }
     } else if (event.type === 'compaction_end' && !this.running) {
-      // A compaction ends without an agent round: an options read it made busy must not stick until the next round.
+      // A compaction ends without an agent round: an options read it made busy must not stick until the next one.
       this.observed.busy = false;
     }
     if (event.type === 'message_start' && record(event.message)?.role === 'assistant') for (const frame of this.calls.clear()) this.input.onEvent(frame);
     if (event.type === 'agent_settled') this.calls.clear();
-    // Release the native admission before telling session: its end callback may open the next request at once.
     const completed = event.type === 'agent_settled' && turn?.accepted ? turn : undefined;
     if (completed) this.turn = undefined;
     const usage = event.type === 'agent_settled' ? this.refreshUsage(completed?.token ?? turn?.token) : undefined;
@@ -519,17 +482,13 @@ class PiRuntime implements Runtime {
       if (usage) emitted = markUsageReady(emitted, usage);
       this.input.onEvent(emitted);
     }
-    // Neither a cancelled compaction nor one refused as needless leaves a notice row.
     if (event.type === 'compaction_end' && event.aborted !== true && record(event.result)) {
       this.input.onEvent({ type: 'message_end', message: compactionNotice() });
     }
-    // Last: a listener can submit a new prompt as soon as an independent run settles.
     if (completed) this.promptDone(completed, event.aborted === true);
     if (event.type === 'compaction_end') this.refreshUsage();
   }
 
-  // Pi reports the active branch's context, the session's running totals (sub-sessions and compaction summaries included)
-  // and its compaction switch only on request; a settled run and a finished compaction are what changes them.
   private refreshUsage(turnId?: string): Promise<void> {
     if (this.closing) return Promise.resolve();
     const state = this.request('get_state').catch(() => undefined);
@@ -548,8 +507,6 @@ class PiRuntime implements Runtime {
       const model = modelRef(native?.model, 'pi') ?? this.observed.model;
       const size = usage?.contextWindow ?? record(native?.model)?.contextWindow;
       const contextWindow = isCount(size) && size > 0 ? size : undefined;
-      // Compaction settings in the project directory may turn it back on, so then neither the threshold nor 「已关闭」 is
-      // shown.
       let autoCompact: number | false | undefined;
       const enabled = native?.autoCompactionEnabled;
       if (typeof enabled === 'boolean' && !await piProjectCompaction(this.input.cwd).catch(() => true)) {
@@ -586,7 +543,6 @@ class PiRuntime implements Runtime {
   }
 
   private openDialog(event: RecordValue) {
-    // host.ts openDialog validates the request; here it is only tracked for its expiry and its cancellation.
     const { id, timeout } = event;
     if (typeof id === 'string') {
       if (this.dialogs.has(id)) return;
@@ -618,7 +574,6 @@ class PiRuntime implements Runtime {
   }
 }
 
-/** `variables` is read at each start: a running Pi keeps what it started with. */
 export function createPiAdapter(select = executable as () => string | undefined, extensions: PiExtensions = bundledExtensions,
   policyExtension = bundledPolicy, variables: () => Readonly<Record<string, string>> = () => ({}),
   workspaceRoots?: () => readonly string[]): Adapter {
@@ -665,14 +620,10 @@ export function createPiAdapter(select = executable as () => string | undefined,
         try {
           return await native(launch);
         } catch (error) {
-          // The Pi may not run with the extensions at all, and need not say so: this session starts once more without
-          // them. startFailed records the degraded state only when the failure names one of the entries, so a Pi that
-          // simply dies on the launch does not turn them off for later starts of the same installation.
           await extensions.startFailed(binary, error);
           return native();
         }
       }
-      // A start that dies (the policy failing to load among them) is the session's failure: never a start without the policy.
       input.authorizePermissionApplication?.();
       const launch = await extensions.launch(binary);
       const compiled = compilePiSession(input.access, {
@@ -686,7 +637,6 @@ export function createPiAdapter(select = executable as () => string | undefined,
         await runtime.initialize(stateDir);
         return runtime;
       } catch (error) {
-        // The Bundle extension it died on is left out of later starts.
         await extensions.startFailed(binary, error);
         throw error;
       }

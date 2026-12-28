@@ -14,7 +14,6 @@ export function durationNanos(input: string): bigint | null {
     if (!m || (!m[1] && !m[2])) return null;
     const scale = units[m[3]!]!;
     total += BigInt(m[1]!) * BigInt(scale);
-    // Fractions use the longest prefix fitting the signed magnitude, then truncate to ns.
     const digits = (m[2] ?? '').replace(/^0+/, '');
     let n = Math.min(digits.length, 19);
     if (BigInt(digits.slice(0, n)) > limit) n--;
@@ -24,7 +23,6 @@ export function durationNanos(input: string): bigint | null {
   return input.startsWith('-') ? -total : total === limit ? null : total;
 }
 
-/** Signed 64-bit nanoseconds; h/m parts and the first unit that fits, its fraction trimmed. */
 export function durationText(value: bigint): string {
   const ns = BigInt.asIntN(64, value);
   if (ns === 0n) return '0s';

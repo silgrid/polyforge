@@ -2,15 +2,10 @@ import { lstat, realpath } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { contains } from '@polyforge/kernel';
 
-// `/files/<workspace>/<path>` serves a file of that workspace's www/ folder, where a session puts the pages it makes
-// for the browser; <workspace> is the registered workspace's folder name. Only the preview origin serves them, so such
-// a page reaches neither the host page's window nor /api; the host origin redirects there. Read-only: a folder answers
-// its index.html and is never listed. A path that leaves www/ (a dot segment, an encoded separator, a symlink pointing
-// out, a www/ that is a symlink itself) is 404, as is a dot-name: a .env beside the page stays unseen.
+// Only the preview origin serves these: on the host origin such a page would reach the host page's window and /api.
 
 export const filesPrefix = '/files/';
 
-/** The URL parser has resolved the dot segments before. */
 export const isFilesPath = (path: string) => path === '/files' || path.startsWith(filesPrefix);
 
 export const contentTypes: Readonly<Record<string, string>> = {
@@ -24,19 +19,15 @@ export const contentTypes: Readonly<Record<string, string>> = {
   '.wav': 'audio/wav', '.ogg': 'audio/ogg',
 };
 
-/** Anything unknown is bytes for the browser to save. */
 export const contentType = (name: string) => contentTypes[extname(name).toLowerCase()] ?? 'application/octet-stream';
 
 export type WwwOptions = {
-  /** Undefined while the registry is damaged. */
   workspaces: () => readonly { path: string }[] | undefined;
 };
 
-/** `shared`: several workspaces' folders have the name. */
 type Found = { kind: 'file'; path: string; size: number } | { kind: 'slash' } | { kind: 'missing' } | { kind: 'shared'; name: string };
 
 export function createWww({ workspaces }: WwwOptions) {
-  /** Checked against the disk, by the rules above. */
   async function find(pathname: string): Promise<Found> {
     const missing: Found = { kind: 'missing' };
     const raw = pathname.slice(filesPrefix.length).split('/');

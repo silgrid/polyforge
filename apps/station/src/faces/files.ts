@@ -33,7 +33,6 @@ export function serveFrame(req: IncomingMessage, res: ServerResponse, url: URL, 
   res.end(req.method === 'HEAD' ? undefined : body);
 }
 
-/** RFC 6266 with the exact name in RFC 8187 UTF-8 (`filename*`); the quoted fallback keeps printable ASCII only. */
 function contentDisposition(name: string): string {
   const fallback = name.replace(/[^\x20-\x7e]|["\\%]/gu, '_');
   const exact = encodeURIComponent(name).replace(/['()*]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
@@ -182,10 +181,8 @@ export function createWww(options: Parameters<typeof staticFiles>[0]) {
 
 export function createPreview(options: PreviewOptions) {
   const { check, ports, list } = previewService(options);
-  /** Open WebSocket tunnels and forwarded requests: the station's close ends them (closeAllConnections misses tunnels). */
   const open = new Set<{ destroy(): void }>();
 
-  /** `home`: on the preview origin, its host origin, which the error pages link to. */
   async function serve(req: IncomingMessage, res: ServerResponse, url: URL, origin: URL, home?: URL): Promise<void> {
     const named = previewPort(url.pathname);
     if (!named) return refusePage(res, 400, home);
@@ -207,7 +204,6 @@ export function createPreview(options: PreviewOptions) {
       if (!res.writableFinished) upstream.destroy();
     });
     upstream.on('response', answer => {
-      // The dev server's answer as it wrote it: not the station's own no-store and nosniff (station.ts).
       res.removeHeader('cache-control');
       res.removeHeader('x-content-type-options');
       res.writeHead(answer.statusCode ?? 502, answer.statusMessage, answerHeaders(answer, named.port, false,
@@ -215,8 +211,7 @@ export function createPreview(options: PreviewOptions) {
       pipeline(answer, res, () => undefined);
     });
     upstream.on('error', () => {
-      // A body still arriving is read and dropped (pipe has already unpiped it): destroying the request would reset the
-      // browser's connection before it reads the 502 page.
+      // Read and drop a body still arriving: destroying the request resets the browser's connection before it reads the 502 page.
       req.unpipe(upstream);
       req.resume();
       if (!res.headersSent) unreachable(res, url, named.port, home);
@@ -255,7 +250,6 @@ export function createPreview(options: PreviewOptions) {
       socket.pipe(peer);
     });
     upstream.on('response', answer => {
-      // The dev server refused the upgrade (Vite without its token, say): its answer goes back as it is.
       socket.write(`HTTP/1.1 ${answer.statusCode} ${answer.statusMessage ?? ''}\r\n${headerLines([...answerHeaders(answer, named.port),
         'connection', 'close'])}\r\n`);
       answer.pipe(socket);
@@ -294,7 +288,6 @@ export function createPreview(options: PreviewOptions) {
   return { check, ports, serve, upgrade, refusePage, list, close };
 }
 
-/** A connection to `port` at the first of `addresses` that takes it; rejects with the last one's error. */
 function connectFirst(addresses: string[], port: number): Promise<Socket> {
   return new Promise((resolve, reject) => {
     const attempt = (at: number) => {
@@ -307,7 +300,7 @@ function connectFirst(addresses: string[], port: number): Promise<Socket> {
       socket.once('error', failed);
       socket.once('connect', () => {
         socket.off('error', failed);
-        // Until the request takes the socket over (its own error listener), an error must not go unhandled.
+        // Until the request takes the socket over, an error on it would go unhandled.
         socket.on('error', () => undefined);
         resolve(socket);
       });
@@ -316,12 +309,11 @@ function connectFirst(addresses: string[], port: number): Promise<Socket> {
   });
 }
 
-// Hop-by-hop headers (RFC 9110 §7.6.1) and the ones a proxy in front of the host adds: never forwarded.
+// Hop-by-hop headers (RFC 9110 §7.6.1) and those a proxy in front of the host adds.
 const hopByHop = new Set(['connection', 'keep-alive', 'proxy-connection', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding',
   'upgrade', 'expect', 'host', 'forwarded', 'x-real-ip']);
 const proxyAdded = /^(x-forwarded-|tailscale-)/;
 
-/** As a local request to the dev server; raw pairs, so duplicates are kept. */
 function forwardHeaders(req: IncomingMessage, origin: URL, port: number, upgrading = false): string[] {
   const local = `http://localhost:${port}`;
   const named = new Set(String(req.headers.connection ?? '').toLowerCase().split(',').map(name => name.trim()).filter(Boolean));
@@ -343,23 +335,14 @@ function forwardHeaders(req: IncomingMessage, origin: URL, port: number, upgradi
   return out;
 }
 
-/**
- * Whether a preview origin's request is a dev page loading in a frame of that same origin (the frame page's, or one a
- * dev page opens); a request without Fetch Metadata (a native client) is not one.
- */
 function heldByFrame(req: IncomingMessage): boolean {
   return req.headers['sec-fetch-dest'] === 'iframe' && req.headers['sec-fetch-site'] === 'same-origin';
 }
 
-/** A Content-Security-Policy without its frame-ancestors directive; empty when nothing else was in it. */
 function withoutFrameAncestors(policy: string): string {
   return policy.split(';').map(part => part.trim()).filter(part => part && !/^frame-ancestors(\s|$)/i.test(part)).join('; ');
 }
 
-/**
- * The dev server's headers as the browser gets them (raw pairs). `framedBy`: the host origin of a dev page in a frame
- * of its preview origin.
- */
 function answerHeaders(answer: IncomingMessage, port: number, upgraded = false, framedBy?: URL): string[] {
   const framed = framedBy !== undefined;
   const named = new Set(String(answer.headers.connection ?? '').toLowerCase().split(',').map(name => name.trim()).filter(Boolean));
@@ -368,13 +351,10 @@ function answerHeaders(answer: IncomingMessage, port: number, upgraded = false, 
   for (let i = 0; i < raw.length; i += 2) {
     const name = raw[i].toLowerCase();
     let value = raw[i + 1];
-    // A 101 keeps its Connection and Upgrade: they are the switch itself.
     if (!(upgraded && (name === 'connection' || name === 'upgrade')) && (hopByHop.has(name) || named.has(name))) continue;
-    // A page under /preview/ never reaches the host page's login or its service worker (/app/sw.js).
     if (name === 'service-worker-allowed' || name === 'clear-site-data') continue;
     if (name === 'set-cookie' && sessionCookie.test(value.trimStart())) continue;
     if (name === 'location') value = localLocation(value, port);
-    // The 网页 tab: the dev server's refusal to be framed gives way to the frame-ancestors added below.
     if (framed && name === 'x-frame-options') continue;
     if (framed && name === 'content-security-policy') {
       value = withoutFrameAncestors(value);
@@ -386,7 +366,6 @@ function answerHeaders(answer: IncomingMessage, port: number, upgraded = false, 
   return out;
 }
 
-/** A redirect to the dev server's own local address becomes the same path on the host; any other stays. */
 function localLocation(value: string, port: number): string {
   const url = URL.parse(value);
   if (!url || (url.protocol !== 'http:' && url.protocol !== 'https:') || url.port !== String(port) ||
@@ -416,15 +395,12 @@ type PageParts = {
   reasons?: readonly string[];
   list?: { title: string; links: Link[] };
   actions?: Link[];
-  /** Seconds until the page reloads itself. */
   refresh?: number;
 };
 
 const backHome = (home?: URL): Link => ({ href: `${home?.origin ?? ''}/app/`, text: '返回主机' });
 const causes = ['服务没有启动或已经退出', '端口不对', '开发服务器没有用 /preview/<端口>/ 作 base', '服务跑在别的网络里（例如另一个容器），主机看不到它'] as const;
 
-// Follows the system's light or dark; the 网页 tab, which sees the pf-preview-error marker, draws its own state in the
-// chosen theme instead.
 const pageStyle = `:root{color-scheme:light dark;--bg:#f6f7f8;--fg:#1f2328;--muted:#5b636e;--line:#d6dadf;--button:#fff;font:15px/1.6 system-ui,sans-serif}
 @media (prefers-color-scheme: dark){:root{--bg:#16181b;--fg:#e6e8eb;--muted:#9aa3ad;--line:#353a40;--button:#22262a}}
 body{background:var(--bg);color:var(--fg);max-width:38rem;margin:12vh auto;padding:0 20px}h1{font-size:1.25rem;margin:0 0 .5rem}

@@ -1,8 +1,3 @@
-// One environment's last deploy on this host, <data-dir>/envs/state/<project>.<env>.json, written `running` before the
-// first process starts. A running record is the environment's lock on this host. A station killed mid-deploy leaves it
-// running; the next start marks it `interrupted`, which frees the lock, and kills what is left of its process group. It
-// never runs the deploy again: a deploy is not known to be idempotent.
-
 import { mkdirSync, readFileSync } from 'node:fs';
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -14,7 +9,6 @@ export const ResultFailed = 'failed';
 export const ResultTimeout = 'timeout';
 export const ResultInterrupted = 'interrupted';
 
-/** The variable a deploy's processes carry, naming their run: recovery kills a process group only when it matches. */
 export const RunMarkerVar = 'PF_ENV_RUN';
 
 export interface DeployRecord {
@@ -26,15 +20,12 @@ export interface DeployRecord {
   commit: string;
   wi: string;
   result: string;
-  /** the step that ended it: deploy, health or e2e (teardown while one runs; '' while running, or when nothing ran) */
   step: string;
   exit: number | null;
   detail: string;
   started_at: string;
   ended_at: string;
-  /** this host's log of the run (redacted); never sent to the AIHub */
   log: string;
-  /** the running step's process group (0 when none) */
   pgid: number;
 }
 
@@ -42,7 +33,6 @@ export function envsRoot(dataDir: string): string {
   return join(dataDir, 'envs');
 }
 
-/** A run's checkout of the deployed commit; gone when the run ends. */
 export function runDir(dataDir: string, run: string): string {
   return join(envsRoot(dataDir), 'run', run);
 }
@@ -63,7 +53,7 @@ export async function readRecord(dataDir: string, project: string, env: string):
   }
 }
 
-/** Written synchronously: the running record must be on disk before the deploy's first process exists. */
+/** Synchronous: the running record must be on disk before the deploy's first process exists. */
 export function writeRecordSync(dataDir: string, rec: DeployRecord): void {
   mkdirSync(stateDir(dataDir), { recursive: true, mode: 0o700 });
   write(statePath(dataDir, rec.project, rec.env), Buffer.from(JSON.stringify(rec, null, 2) + '\n'), 0o600);
@@ -73,7 +63,6 @@ export async function writeRecord(dataDir: string, rec: DeployRecord): Promise<v
   await writeAsync(statePath(dataDir, rec.project, rec.env), Buffer.from(JSON.stringify(rec, null, 2) + '\n'), 0o600);
 }
 
-/** Whether pgid still leads a group of this run (Linux: its environment names the run); false when unknown. */
 function groupOfRun(pgid: number, run: string): boolean {
   if (pgid <= 0 || run === '') return false;
   try {
@@ -84,7 +73,6 @@ function groupOfRun(pgid: number, run: string): boolean {
   }
 }
 
-/** A process group is killed only when it is provably the run's. Answers the records it changed. */
 export async function recoverDeploys(dataDir: string, now: Date, log: (line: string) => void): Promise<DeployRecord[]> {
   let names: string[];
   try {
@@ -106,9 +94,7 @@ export async function recoverDeploys(dataDir: string, now: Date, log: (line: str
       try {
         process.kill(-rec.pgid, 'SIGKILL');
         killed = true;
-      } catch {
-        // the group ended meanwhile
-      }
+      } catch {}
     }
     rec.result = ResultInterrupted;
     rec.ended_at = now.toISOString();

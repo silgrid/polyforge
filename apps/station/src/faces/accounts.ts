@@ -26,7 +26,7 @@ function cookie(req: IncomingMessage, name: string) {
   return matches?.length === 1 ? matches[0].slice(name.length + 1) : undefined;
 }
 
-// Native clients expect the plain cookie first. Browsers on one host need distinct names per port.
+// Native clients expect the plain cookie first; browsers on one host need distinct names per port.
 function names(req: IncomingMessage, origin: URL) {
   return origin.port && req.headers['sec-fetch-site'] !== undefined ? [plain, `${plain}_${origin.port}`] : [plain];
 }
@@ -203,7 +203,7 @@ export function accounts(pf: Pf, cwd: string, builtin: () => Promise<DefaultHub>
       session(call);
       json(call.res, 200, devices.ca());
     },
-    // The same certificate as a download: Safari sees the .crt content type and offers the profile installer.
+    // Safari needs the .crt content type to offer the profile installer.
     'GET /api/devices/ca.crt': call => {
       session(call);
       const pem = devices.caPem();

@@ -22,12 +22,11 @@ export function loadSubagentSettings(state: string): Stored {
   if (file.kind !== 'file' && file.kind !== 'too-large') throw new PfError('HTTP-503', readFailure);
   let data: Data | undefined;
   if (file.kind === 'file') {
-    try { data = record(JSON.parse(file.bytes.toString('utf8'))); } catch { /* not JSON */ }
+    try { data = record(JSON.parse(file.bytes.toString('utf8'))); } catch {}
   }
   if (!data) return { rows: {}, damaged: true };
   const rows: Stored['rows'] = {};
   for (const [key, value] of Object.entries(data)) {
-    // Every key is kept; a harness key this version knows must hold an object.
     if (isHarness(key)) {
       const row = record(value);
       if (row) rows[key] = row;
@@ -44,14 +43,12 @@ export function saveSubagentSettings(state: string, rows: Stored['rows'], damage
   } catch { throw new PfError('HTTP-503', saveFailure); }
 }
 
-/** `pi:<provider>/<model>[:<effort>]` as pf splits it, a model Pi takes as one argument; undefined for another harness. */
 export function piCandidate(candidate: string): { model: string; thinking?: string } | undefined {
   const read = readCandidate(candidate, { strict: false });
   if (!read.ok || read.harness !== 'pi' || /\s/.test(read.model) || read.model.startsWith('-')) return;
   return { model: read.model, ...(read.effort ? { thinking: read.effort } : {}) };
 }
 
-/** A managed connection's internal key is never shown. */
 function modelLabel(model: string, catalog: Catalog | null): { found: boolean; label: string } {
   const slash = model.indexOf('/');
   const provider = slash > 0 ? model.slice(0, slash) : undefined;
@@ -62,10 +59,6 @@ function modelLabel(model: string, catalog: Catalog | null): { found: boolean; l
   return { found: true, label: `${row.name || row.id}${connection ? ` · ${connection}` : ''}` };
 }
 
-/**
- * `chain`: the candidates of the host's default chain, whose first usable Pi model counts; undefined when pf cannot be
- * read.
- */
 export function resolvePiModel(choice: PiModelChoice, chain: readonly string[] | undefined, catalog: Catalog | null): Effective {
   if (choice === 'parent') return { kind: 'parent' };
   if (!chain) return { kind: 'fallback', reason: '无法读取主机默认回退链，子代理沿用父会话的模型。' };
@@ -74,7 +67,6 @@ export function resolvePiModel(choice: PiModelChoice, chain: readonly string[] |
   if (!pi.length) return { kind: 'fallback', reason: '主机默认回退链里没有 Pi 模型，子代理沿用父会话的模型。' };
   for (const candidate of pi) {
     const { found, label } = modelLabel(candidate.model, catalog);
-    // Without a catalog nothing can be checked: the first Pi candidate goes, as pf's own chain would try it first.
     if (found || !catalog) return { kind: 'chain', model: candidate.model, label, ...(candidate.thinking ? { thinking: candidate.thinking } : {}) };
   }
   return { kind: 'fallback', reason: '主机默认回退链里的 Pi 模型都不在 Pi 的模型目录里，子代理沿用父会话的模型。' };

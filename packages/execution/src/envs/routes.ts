@@ -1,5 +1,3 @@
-// These rows are user-only. Answers report which values this host holds, never a credential's value.
-
 import { socket } from '@polyforge/contract';
 import { bindSocket } from '@polyforge/contract/host';
 import { ERROR_CODES } from '@polyforge/contract/host';

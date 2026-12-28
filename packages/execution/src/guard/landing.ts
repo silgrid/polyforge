@@ -17,7 +17,6 @@ type Hold = {
   abort: AbortController;
   ready: Promise<void>;
   state: 'asking' | 'queued' | 'held';
-  /** Settles when a repository's lock turns out taken: from there on the request queues without its caller. */
   queued: PromiseWithResolvers<void>;
   renewing?: Promise<void>;
   timer?: NodeJS.Timeout;
@@ -38,12 +37,10 @@ export class Landing {
     this.#tell = tell;
   }
 
-  /** Whether the run queues for its lock; `landing.granted` tells when it has it. */
   queues(wi: string): boolean {
     return this.#holds.get(wi)?.state === 'queued';
   }
 
-  /** Whether the lock is held now; false: the request queues on by itself. */
   async enter(wi: string, repos: string[], signal?: AbortSignal): Promise<boolean> {
     signal?.throwIfAborted();
     if (!this.#options || !repos.length) throw new Error('Landing requires a hub and repositories');
@@ -68,7 +65,6 @@ export class Landing {
       await this.#drop(wi, hold);
       throw error;
     });
-    // Once it queues, nobody waits for it to end.
     hold.ready.catch(() => {});
     try { await Promise.race([hold.ready, hold.queued.promise]); }
     finally { signal?.removeEventListener('abort', cancel); }
@@ -87,7 +83,6 @@ export class Landing {
         for (;;) {
           signal.throwIfAborted();
           const grant = await client.acquireLease('landing', { work_item: wi, branch: branch(wi), repo, request_id })
-            // A request that queues already asks again while AIHub cannot be reached.
             .catch(error => { if (hold.state === 'asking' || !hubFailure(error)) throw error; });
           signal.throwIfAborted();
           if (grant?.status === 'granted' && grant.token) {
@@ -123,7 +118,6 @@ export class Landing {
         await this.#options!.client.renewLease('landing', { ...grant, work_item: wi });
       }
     })().catch(async error => {
-      // An AIHub that cannot be reached refuses nothing: the lease outlives several tries.
       if (!hubFailure(error) && !hold.abort.signal.aborted) {
         this.#tell(wi, 'landing.lost');
         await this.#drop(wi, hold);
@@ -152,7 +146,6 @@ export class Landing {
     try {
       await this.#withdraw(wi, request_id, grant);
     } catch {
-      // Keep the journal entry until a new interval or startup can retry.
       this.#unreleased.set(request_id, wi);
     }
   }
@@ -167,7 +160,6 @@ export class Landing {
           .catch(() => client.releaseLease('landing', request));
       } else await client.releaseLease('landing', request);
     } catch (err) {
-      // A refused request is not this host's to give back; nobody renews it, so it runs out by itself.
       if (hubFailure(err)) throw err;
     }
     await this.#journal.remove(request_id);

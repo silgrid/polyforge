@@ -25,25 +25,22 @@ async function main(): Promise<void> {
   if (releaseRoot && launch) launch.workflowsDir = join(releaseRoot, 'workflows');
   let config: ReturnType<typeof readConfig>;
   try {
-    // The release's TLS pair decides the https listeners readConfig describes.
     config = { ...readConfig(process.env, releaseRoot, hostTlsProbe), skill: fileURLToPath(new URL('./skills/polyforge', import.meta.url)) };
   } catch (error) {
     process.stderr.write(`${errorText(error)}\n`);
     process.exitCode = 1;
     return;
   }
-  // Children must not inherit station login or overrides of their default account directories.
+  // Children must not inherit the station login or overrides of their default account directories.
   delete process.env.PF_STATION_PASSWORD;
   delete process.env.PI_CODING_AGENT_DIR;
   delete process.env.CLAUDE_CONFIG_DIR;
-  // The process's own PATH, not a copy: the harness lookups read it. An upgrade keeps the host's station.env as it is.
   if (process.env.PATH) process.env.PATH = withHomebrewBin(process.env.PATH);
   let station: ReturnType<typeof production>;
   try {
     station = production(config, launch, { env: withUserBin({ ...process.env }), home: homedir(),
       cwd: process.cwd(), log: line => process.stderr.write(`${line}\n`) }, launchIssue);
   } catch (error) {
-    // A boot failure names its own cause (an unreadable TLS pair, a missing release file), not a generic sentence.
     process.stderr.write(`${errorText(error)}\n`);
     process.exitCode = 1;
     return;

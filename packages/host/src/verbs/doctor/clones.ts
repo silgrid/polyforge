@@ -6,11 +6,9 @@ export interface MappedClone {
   ws: string;
   name: string;
   dir: string;
-  /** False for a clone linked into .repo/. */
   isDir: boolean;
 }
 
-/** Every workspace's clones; a workspace whose .repo/ cannot be listed has none. */
 export function mappedClones(workspaces: readonly string[]): MappedClone[] {
   return workspaces.flatMap(ws => {
     let entries: DirEntry[];

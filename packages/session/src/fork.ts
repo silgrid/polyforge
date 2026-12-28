@@ -26,12 +26,6 @@ function nativeError(error: unknown): unknown {
   return error;
 }
 
-/**
- * The native prompt behind history row `rowId`, a user message. The native prompts on the active branch line up with the
- * projected ones from the start (a fork or a rewind keeps both on the same prefix). Every prompt up to the row must have
- * the same preview as its native counterpart: a projected prompt the runtime never recorded shifts the rest, and then
- * the row has no known native prompt. `claude` is the transcript as read here, for the caller to go on with.
- */
 async function nativePrompt(store: SessionStore, session: Session, rowId: string): Promise<{ entryId: string; claude?: ClaudeConversation }> {
   const prompts = store.userRows(session.id, rowId);
   if (!prompts) throw anchorMissing();
@@ -52,11 +46,6 @@ async function nativePrompt(store: SessionStore, session: Session, rowId: string
   return { entryId: anchors[prompts.length - 1].entryId, claude };
 }
 
-/**
- * 「从此处编辑」: moves the session's native branch to before the prompt of history row `rowId`; the caller has stopped
- * the runtime. Pi's move is written at once and the history projection is cut with it. Claude's takes effect when the
- * runtime starts with a truncating resume at `resumeAt` and records the next prompt; the caller cuts the projection then.
- */
 export async function rewindSession(store: SessionStore, session: Session, rowId: string): Promise<{ resumeAt?: string }> {
   const { entryId, claude } = await nativePrompt(store, session, rowId);
   const source = { ...session, stateDir: store.runtimeDir(session.id) };
@@ -97,10 +86,8 @@ export async function forkSession(store: SessionStore, session: Session, rowId: 
       history = store.forkHistory(session.id, prefix, message => JSON.stringify(message.content) === content);
     }
     verify();
-    // The copied rows' kept images come along (history-images.ts); a rebuilt prefix names none.
     return child.publish(history, session.id);
   } catch (error) {
-    // Claude publishes outside the workstation staging directory.
     try { if (transcriptPath) await rm(transcriptPath, { force: true }); }
     finally { child.discard(); }
     throw nativeError(error);
@@ -117,7 +104,6 @@ async function claudePrefix(path: string, anchors: { entryId: string; content: M
       if (content) history.push({ role: 'user', content });
     } else if (frame?.type === 'assistant') {
       const message = projectMessage(frame.message);
-      // The live Claude adapter projects assistant text only.
       const content = message?.content.filter(block => block.type === 'text');
       if (content?.length) history.push({ role: 'assistant', content });
     }

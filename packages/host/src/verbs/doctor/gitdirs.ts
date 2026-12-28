@@ -1,10 +1,3 @@
-// The "capsule retention" row, once per Cell: the git dirs, scenes and capsules the runtime never deletes. It reports
-// them; `--prune-capsules` slims a done work item's capsule and deletes the rest, `--prune-repos` takes only repos/.
-// An entry is pruned only when its work item is terminal (a live capsule: done), its newest change is over 14 days old,
-// the station answers and has no job for it, and no clone in it holds work that exists nowhere else. Anything unknown
-// is counted, never deleted.
-// Local facts are judged first, so only a terminal work item's entry is walked.
-
 import { existsSync, lstatSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { AihubClient } from '@polyforge/hub';
@@ -16,27 +9,18 @@ import { ownsCapsule, proxyClient, type DoctorRun } from './ladder.ts';
 import { probeGit } from './proc.ts';
 import { capRows, fmtSize, startStation, type Row } from './report.ts';
 
-/** after its newest change */
 export const gitDirRetentionMs = 14 * 24 * 3600 * 1000;
-/** AIHub's own cap for a list */
 export const gitDirListLimit = 1000;
 
 export interface RetainedDir {
   path: string;
-  /** "" when the owning work item could not be read */
   wi: string;
   quarantined: boolean;
-  /** a capsule dir (live or set aside), not an external git dir */
   capsule: boolean;
-  /** it holds nothing but artifacts/ and capsule.json */
   slimmed: boolean;
-  /** the prune slims it instead of deleting it */
   slim: boolean;
-  /** 0 for an entry never walked */
   size: number;
-  /** ms; measureDir raises it to the newest change under it */
   newest: number;
-  /** non-empty: the entry could not be read */
   err: string;
 }
 
@@ -49,21 +33,18 @@ const newDir = (path: string, over: Partial<RetainedDir> = {}): RetainedDir => (
   path, wi: '', quarantined: false, capsule: false, slimmed: false, slim: false, size: 0, newest: 0, err: '', ...over,
 });
 
-/** From <project>-<seq>, a scene's suffix dropped; "" when it names none. */
 export function capsuleNameProject(name: string): string {
   const i = name.indexOf('.quarantined.');
   if (i >= 0) name = name.slice(0, i);
   return projectOfRef(name);
 }
 
-/** From its capsule.json, else its name; "" when neither says. */
 export function capsuleProject(dir: string): string {
   const id = readIdentity(dir);
   if (id !== null && id.project !== '') return id.project;
   return capsuleNameProject(basename(dir));
 }
 
-/** Null when capsule.json does not read or decode. */
 function readIdentity(dir: string): { wi: string; project: string } | null {
   let raw: string;
   try {
@@ -79,7 +60,6 @@ function readIdentity(dir: string): { wi: string; project: string } | null {
   }
 }
 
-/** all a slimmed capsule keeps */
 const slimKeeps = new Set([DirArtifacts, CapsuleJSON]);
 
 function slimmedCapsule(dir: string): boolean {
@@ -105,7 +85,6 @@ function slimCapsule(dir: string): Error | null {
   return null;
 }
 
-/** A missing path is no error. */
 function removeAll(p: string): Error | null {
   try {
     rmSync(p, { recursive: true, force: true });
@@ -115,7 +94,6 @@ function removeAll(p: string): Error | null {
   }
 }
 
-/** Removes the links to capsules that are gone, except a running job's. A capsule that lives there itself is no link. */
 function pruneCapsuleLinks(dataDir: string, live: Set<string>): string[] {
   const root = join(dataDir, 'capsules');
   if (!existsSync(root)) return [];
@@ -125,7 +103,6 @@ function pruneCapsuleLinks(dataDir: string, live: Set<string>): string[] {
   return gone;
 }
 
-/** The entry's own mtime, the floor of its newest change. */
 function statDir(d: RetainedDir): RetainedDir {
   try {
     d.newest = lstatSync(d.path).mtimeMs;
@@ -135,7 +112,6 @@ function statDir(d: RetainedDir): RetainedDir {
   return d;
 }
 
-/** Follows no symlink; an entry to be slimmed counts only what the slim removes. */
 export function measureDir(d: RetainedDir): RetainedDir {
   const err = walkDir(d.path, (p, _e, werr) => {
     if (werr !== null) return werr;
@@ -156,10 +132,8 @@ export function measureDir(d: RetainedDir): RetainedDir {
   return d;
 }
 
-/** A seam: the tests pin which entries are walked. */
 export const gitdirsSeams = { measureEntry: measureDir as (d: RetainedDir) => RetainedDir };
 
-/** owns picks this Cell's capsules in a shared workspace; null = every capsule. */
 export function scanRetainedDirs(dataDir: string, wss: readonly string[], owns: ((ws: string, project: string) => boolean) | null): { dirs: RetainedDir[]; errs: string[] } {
   const out: RetainedDir[] = [];
   const errs: string[] = [];
@@ -181,11 +155,10 @@ export function scanRetainedDirs(dataDir: string, wss: readonly string[], owns: 
     } else if (name.endsWith('.git') && name.length > '.git'.length) {
       d.wi = name.slice(0, -'.git'.length);
     } else {
-      continue; // askpass/ and anything else the runtime keeps there
+      continue;
     }
     out.push(statDir(d));
   }
-  // staged adopt chains, <data-dir>/adopt/<wi>.git; a dot entry is a staging cut short
   const adoptRoot = join(dataDir, 'adopt');
   let adopted: ReturnType<typeof readDir> = [];
   try {
@@ -217,7 +190,7 @@ export function scanRetainedDirs(dataDir: string, wss: readonly string[], owns: 
         project = id.project;
       }
       if (project === '') project = capsuleNameProject(e.name);
-      if (owns !== null && !owns(ws, project)) continue; // another Cell's capsule in a shared workspace
+      if (owns !== null && !owns(ws, project)) continue;
       d.slimmed = slimmedCapsule(d.path);
       out.push(statDir(d));
     }
@@ -229,27 +202,23 @@ export function terminalState(state: string): boolean {
   return wistatus.isTerminal(state);
 }
 
-/** From local facts alone; null: the owner's state decides. */
 function keepLocally(d: RetainedDir, live: Set<string>, nowMs: number): string | null {
   if (d.err !== '' || d.wi === '') return retUnknown;
   if (d.slimmed || live.has(d.wi) || nowMs - d.newest <= gitDirRetentionMs) return retRetained;
   return null;
 }
 
-/** Any terminal state, but a live capsule is slimmed only for a done work item. */
 export function prunableOwner(d: RetainedDir, state: string): boolean {
   if (d.capsule && !d.quarantined) return state === wistatus.StatusDone;
   return terminalState(state);
 }
 
-/** state "" = not read. */
 function classifyRetained(d: RetainedDir, state: string, live: Set<string>, nowMs: number): string {
   if (d.err !== '' || d.wi === '' || state === '') return retUnknown;
   if (!prunableOwner(d, state) || live.has(d.wi) || nowMs - d.newest <= gitDirRetentionMs) return retRetained;
   return d.quarantined ? retRetired : retReclaimable;
 }
 
-/** "" = not read. More owners than projects are read with one list per project, then per id for the rest. */
 export async function workItemStates(client: AihubClient, projects: readonly string[], owners: readonly string[]): Promise<Map<string, string>> {
   const states = new Map<string, string>();
   if (owners.length > projects.length) {
@@ -260,7 +229,7 @@ export async function workItemStates(client: AihubClient, projects: readonly str
       try {
         raw = await client.listWorkItemsFilteredRaw({ project: p, limit: gitDirListLimit });
       } catch {
-        continue; // its owners fall to the per-id read
+        continue;
       }
       let page: { items?: unknown } | null;
       try {
@@ -320,13 +289,13 @@ export async function capsuleRetentionCheck(r: DoctorRun, dataDir: string, now: 
     const reposGo = r.pruneRepos && r.sockOK && terminalState(state) && holdsRepos(d);
     if (prunableOwner(d, state) || reposGo) {
       d.slim = d.capsule && state === wistatus.StatusDone;
-      d = gitdirsSeams.measureEntry(d); // only an entry a prune may act on is walked
+      d = gitdirsSeams.measureEntry(d);
       dirs[i] = d;
     }
     classes[i] = classifyRetained(d, state, live, nowMs);
     if (reposGo && keepLocally(d, live, nowMs) === null) oldRepos.push(d);
   }
-  // a prune must not delete work no remote has: such a capsule is kept, and so are the work item's git dirs
+  // A prune must not delete work no remote has.
   const kept: string[] = [];
   const keptScene = new Map<string, string>();
   for (let i = 0; i < dirs.length; i++) {
@@ -402,7 +371,7 @@ export async function capsuleRetentionCheck(r: DoctorRun, dataDir: string, now: 
   if (r.pruneRepos) {
     const cleared: string[] = [];
     const held: string[] = [];
-    for (const d of oldRepos.filter(holdsRepos)) { // a capsule prune can have taken it already
+    for (const d of oldRepos.filter(holdsRepos)) {
       const reason = await unpushedWork(d.path, git);
       if (reason !== '') {
         held.push(`${d.path} (${reason})`);

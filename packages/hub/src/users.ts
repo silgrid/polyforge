@@ -32,7 +32,6 @@ function userOf(row: api.User): AihubUser {
   };
 }
 
-/** A write's error names its outcome: refused = nothing written, unknown = maybe. */
 function failure(result: PfRefusal, write: boolean, denied: string = usersText.notAdmin) {
   const extra: Data = { detail: result.reason() };
   if (result.declined) {
@@ -115,7 +114,6 @@ export function createUsers({ pf, cwd, registry: registryRead, builtin }: Accoun
     const [result, me, listed] = await Promise.all([
       settled(pf.hub('machines list', at, async ctx => jsonOf(await machinesList(ctx)), { timeoutMs: readTimeoutMs })),
       readWhoami(pf, at, readTimeoutMs),
-      // The local machine id only annotates the page; a failed registry read must not fail the list.
       registryRead().catch(() => undefined),
     ]);
     verify();

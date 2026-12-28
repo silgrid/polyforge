@@ -7,7 +7,6 @@ import { owner, type StationServices } from '../services.ts';
 import { HttpError, json, readJson, type Data } from '../http.ts';
 import type { PageBindings, PageCall, PageHandler } from './page.ts';
 
-/** `handbook`: the two handbook parts every project of this host shares. */
 export function butlerPages(services: StationServices, state: string, handbook: ReturnType<typeof workflow>['handbook']): PageBindings {
   const file = join(state, 'butler', 'settings.json');
   services.threshold = () => {

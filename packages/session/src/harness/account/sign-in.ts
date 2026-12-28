@@ -1,5 +1,3 @@
-// One harness's accounts on this host and the sign-in to them: who may drive a sign-in, one at a time, its deadline, its
-// end with the host. What differs between harnesses is an AccountProvider's; nothing here starts a process or logs.
 import { randomUUID } from 'node:crypto';
 import { firstAccount, gatewayAccount } from '@polyforge/contract';
 import type { AccountAbility, AccountEntry, AccountGateway, HarnessAccounts, SignInStatus } from '@polyforge/contract';
@@ -13,44 +11,30 @@ const maxInputBytes = 2048;
 const maxInputs = 4;
 const maxNameLength = 60;
 const retentionMs = 60_000;
-/** The fields each action takes besides `action`. */
 const actionFields = new Map<unknown, readonly string[]>([['start', ['account']], ['sign-out', ['account']], ['cancel', ['id']],
   ['input', ['id', 'input']], ['add', ['name']], ['rename', ['account', 'name']], ['enable', ['account']], ['remove', ['account']]]);
 export const defaultSignInTimeoutMs = 10 * 60_000;
 
-/** What a sign-in tells the service, after `signIn` returned; once it is stopped only `ended` counts. */
 export type SignInReport = {
-  /** What the user does next: the official page to open, the code to type there, whether to paste a text back. */
   prompt(step: { link?: string; code?: string; input?: boolean }): void;
-  /** It cannot go on, and why: the service stops it. */
   fail(message: string): void;
-  /** Nothing of it is left running. */
   ended(signedIn: boolean): void;
 };
 
 export type SignInRun = {
-  /** Hands the user's text over; false when it cannot be taken. */
   input(text: string): boolean;
-  /** Ends it early; `ended` still follows. */
   stop(): void;
 };
 
-/** What a harness that keeps several accounts adds: the list of them, and what it runs on while none is picked. */
 export type SeveralAccounts = {
   load(): SavedAccounts;
   save(accounts: SavedAccounts): void;
-  /** Makes what the new account `id` keeps its sign-in in. */
   create(id: string): void;
-  /**
-   * Its own configuration, nothing put over it: whether that comes to the first account's login, and what else is in it.
-   * Absent where it is that login and never another: the one account there is can then be signed out of while in use.
-   */
   unpicked?(signal: AbortSignal): Promise<{ login: boolean; gateway?: Pick<AccountGateway, 'name' | 'manual'> & { ready: boolean } }>;
 };
 
 export type AccountProvider = {
   name: string;
-  /** `signal` aborts with the host's shutdown: what runs by then is killed, nothing starts after. `ids`: the ones to read. */
   read(signal: AbortSignal, ids: string[]): Promise<AccountEntry[]>;
   signIn(report: SignInReport, account: string): SignInRun;
   signOut?(signal: AbortSignal, account: string): Promise<void>;
@@ -58,7 +42,6 @@ export type AccountProvider = {
   quota?: QuotaSource;
 };
 
-/** Called when these ids are signed out or gone, or, `ended`, when a sign-in to one that succeeded or a sign-out has just ended. */
 export type AccountsChanged = (ids: string[], ended?: 'sign-in' | 'sign-out') => void;
 
 export const notFound = (name: string) => `主机未找到可用的 ${name}。`;
@@ -78,7 +61,6 @@ type Attempt = SignInStatus & {
 const status = ({ id, state, message, link, code, input }: Attempt): SignInStatus =>
   ({ id, state, message, ...(link && { link }), ...(code && { code }), ...(input && { input }) });
 
-/** The rows with what can be asked of each. Without one picked, the harness's own configuration says which is in use. */
 function listed(accounts: AccountEntry[], { names, picked }: SavedAccounts,
   unpicked: Awaited<ReturnType<NonNullable<SeveralAccounts['unpicked']>>> | undefined): HarnessAccounts {
   const { login, gateway } = unpicked ?? { login: true };
@@ -279,7 +261,6 @@ export class HarnessAccountService {
     if (this.attempt === attempt) this.attempt = undefined;
   }
 
-  /** Ends a sign-in whose starter signed out of the host, or whose time is up. */
   revokeInactive(): void {
     const attempt = this.attempt;
     if (!attempt) return;

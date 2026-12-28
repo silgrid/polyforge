@@ -35,7 +35,6 @@ export function memorySource(pf: Pf): MemorySource {
 export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() => Promise<DefaultHub>) | undefined,
   { now, localCards, retryClaimed, closed, ...limits }: { now?: () => number; jobsShareMs?: number; listTimeoutMs?: number;
     localCards?: (profile: string) => Promise<LocalCardFacts> | LocalCardFacts;
-    /** undefined when this host holds no claim of the ticket. */
     retryClaimed?: (profile: string, wi: string) => unknown;
     closed?: (profile: string, project: string, wi: string) => unknown } = {}): PageBindings {
   const reopened = (profile: string, { wi, action }: { wi: string; action: PrepAction }) => action === 'submit' ? retryClaimed?.(profile, wi) : undefined;
@@ -59,7 +58,6 @@ export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() =
   const source: WorkSource = {
     ...reads,
     localCards: at => localCards?.(at.profile) ?? emptyLocalCardFacts(),
-    // Workspace lists require a routed mapping; the dashboard reads all projects visible to the key.
     queue: (at, input) => call('queue', at, async (ctx, cli) => {
       await cli.routedCellMapping();
       return jsonOf(await queue(ctx, input));

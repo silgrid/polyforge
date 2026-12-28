@@ -1,4 +1,4 @@
-// The host must match AIHub's ready queue (conformance/tables/ready-order.json).
+// Must match AIHub's ready queue (conformance/tables/ready-order.json).
 
 export interface OrderKeys {
   waitedBy: number;
@@ -8,7 +8,6 @@ export interface OrderKeys {
 
 const priorityRank: Readonly<Record<string, number>> = { urgent: 0, high: 1, normal: 2, low: 3 };
 
-/** More work items waiting on it first, then priority, then age. */
 export function readyLess(a: OrderKeys, b: OrderKeys): boolean {
   if (a.waitedBy !== b.waitedBy) return a.waitedBy > b.waitedBy;
   const ra = priorityRank[a.priority] ?? 2;
@@ -17,7 +16,6 @@ export function readyLess(a: OrderKeys, b: OrderKeys): boolean {
   return a.createdAt < b.createdAt;
 }
 
-/** Stable. */
 export function readyOrder<T>(rows: readonly T[], keys: (r: T) => OrderKeys): T[] {
   return rows
     .map((r, i) => ({ r, i, k: keys(r) }))
@@ -25,20 +23,17 @@ export function readyOrder<T>(rows: readonly T[], keys: (r: T) => OrderKeys): T[
     .map((x) => x.r);
 }
 
-/** The capability declaration of a repository: `.polyforge/capabilities.json`, format pf-capabilities/1. */
 export const CapabilitiesFile = '.polyforge/capabilities.json';
 export const CapabilitiesFormat = 'pf-capabilities/1';
 
 export interface Capability {
   id: string;
   label: string;
-  /** one line, run under /bin/sh in the repository's clone: exit 0 = this host has it */
   check: string;
 }
 
 const capabilityId = /^[a-z][a-z0-9-]{0,39}$/;
 
-/** Throws an Error naming the defect. */
 export function parseCapabilities(text: string): Capability[] {
   const doc = JSON.parse(text) as { format?: unknown; capabilities?: unknown };
   if (doc === null || typeof doc !== 'object' || doc.format !== CapabilitiesFormat) throw new Error(`format is not ${CapabilitiesFormat}`);

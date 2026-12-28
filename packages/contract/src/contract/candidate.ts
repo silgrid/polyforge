@@ -1,5 +1,3 @@
-// pf's names and refusal texts over the shared readCandidate.
-
 import { candidateHarnesses, candidateString, harnessEfforts, readCandidate, type CandidateHarness, type CandidateRead } from '../candidate.ts';
 import { diagnosticString } from '@polyforge/kernel';
 
@@ -12,11 +10,9 @@ export const Antigravity = candidateHarnesses[2];
 export interface Candidate {
   harness: string;
   model: string;
-  /** "" = none given */
   effort: string;
 }
 
-/** PrefixHint: the shape every refusal of an unprefixed candidate names. */
 export const PrefixHint = candidateHarnesses.map(harness => `${harness}:…`).join(' or ');
 
 export class CandidateError extends Error {
@@ -44,7 +40,6 @@ export function parseCandidate(s: string): Candidate {
   return { harness: c.harness, model: c.model, effort: c.effort };
 }
 
-/** Throws parseCandidate's refusal. */
 export function normalizeCandidate(s: string): string {
   return candidateString(parseCandidate(s));
 }

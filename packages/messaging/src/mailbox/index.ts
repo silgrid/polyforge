@@ -17,12 +17,10 @@ type AnswerTarget = {
 
 export type MailAdmitResult = { outcome: 'accepted' | 'deferred' | 'failed'; reason?: string; queued?: boolean; wait?: boolean };
 
-/** Steps keep a fixed mailbox; a ticket butler's address leads to its current session or its logical box. */
 export type MemberMailboxPort = {
   fixedStep?(session: string): LocalAddress | undefined;
   resolve?(address: LocalAddress):
     | { kind: 'step'; wi: string; session?: LocalAddress }
-    /** No target: the ticket has ended. */
     | { kind: 'butler'; wi: string; target?: LocalAddress }
     | undefined;
 };
@@ -34,7 +32,6 @@ export interface MailboxPorts {
     snapshotOf(prefix: string, read: (topic: string) => Promise<unknown>): void;
   };
   projectOf(session: string): Project | undefined;
-  /** Undefined for a session this host does not have (any more). */
   agent?(session: string): { name?: string; gone?: boolean } | undefined;
   admitMail(input: { address: LocalAddress; message: Message; onBoundary?: () => void }): Promise<MailAdmitResult> | MailAdmitResult;
   echoed?(input: { address: LocalAddress; message: Message }): Promise<boolean> | boolean;
@@ -42,18 +39,10 @@ export interface MailboxPorts {
   notifyFailure?(input: { message: Message; notice: Message }): Promise<void> | void;
   available?(input: { id: string; source: 'user' | 'agent'; retry(): void; steer?: boolean }): () => void;
   dispatchOf?(session: string): MailDispatch | undefined;
-  /** Undefined while that butler is not up. */
   resolveButler?(scope: Project, wi: string): LocalAddress | undefined;
-  /** The ticket whose butler a session is. */
   butlerTicket?(session: string): string | undefined;
-  /** It has an open run, so its butler owns it; an assembly without runs treats every ticket as open. */
   ticketOpen?(scope: Project, wi: string): boolean;
-  /**
-   * This host holds the ticket's claim, so its run may take the owner's kept words; an assembly without runs treats
-   * every ticket as held.
-   */
   ticketClaimed?(scope: Project, wi: string): boolean;
-  /** Only for a ticket that has a run here. */
   ticketSlug?(scope: Project, wi: string): string | undefined;
   formalRoute?(input: { scope: Project; run: AnswerTarget }): 'direct' | 'execution' | undefined;
   recordFormal?(input: { scope: Project; message: Message; run?: AnswerTarget; reason?: string }): Promise<void> | void;
@@ -120,7 +109,6 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
     if (!address.startsWith('session:')) return address;
     return fixedStep(address.slice('session:'.length)) ?? address;
   };
-  /** A fixed step stays as it is; a ticket butler leads to its current session or logical box. */
   const targetKey = (address: LocalAddress): LocalAddress => {
     const member = memberOf(address);
     if (member?.kind === 'butler') return member.target ?? address;
@@ -132,15 +120,10 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
     if (member) return member.kind === 'butler' ? member.wi : undefined;
     return storage?.startsWith('session:') ? butlerTicket?.(storage.slice('session:'.length)) : undefined;
   };
-  /** A step's letters to `butler` go to its own ticket's butler, whatever ticket they are about. */
   const stepTicketOf = (address: LocalAddress): string | undefined => {
     const member = memberOf(canonical(address));
     return member?.kind === 'step' ? member.wi : undefined;
   };
-  /**
-   * To the butler of the running ticket the letter names, staying in the logical box until that butler is up; any other
-   * goes to the owner's local messages.
-   */
   function butlerRoute(box: LocalAddress, wi: string | undefined, senderTicket: string | undefined): LocalAddress {
     const scope = butlerScope(box);
     if (wi === undefined || wi === senderTicket || !ticketOpen(scope, wi)) return OwnerLocalAddress;
@@ -151,7 +134,6 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
     const member = storage && memberOf(storage);
     if (member && member.kind === 'butler' && !member.target) throw new PfError('CORE-409', '票已结束');
   }
-  /** Undefined when a fixed step has no current session. */
   const deliveryKey = (address: LocalAddress): LocalAddress | undefined => {
     const member = memberOf(address);
     if (member?.kind === 'step') return member.session;
@@ -199,13 +181,11 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
   function mark(address: LocalAddress, id: string) {
     if (store.ack(address, id)) bus.publish(`mailbox/${address}`, 'msg.ack', { id });
   }
-  /** Names the session it was for. */
   function forOwner(message: Message, gone: LocalAddress): Message {
     const { toDispatch: _dispatch, toGeneration: _generation, toName, ...rest } = message;
     const name = agent?.(gone.slice('session:'.length))?.name ?? toName;
     return { ...rest, to: OwnerLocalAddress, read: false, status: 'delivered', was: { address: gone, ...(name && { name }) } };
   }
-  /** Once a letter is kept elsewhere, nothing may still count the copy left behind as undelivered. */
   function movedOn(address: LocalAddress, id: string) {
     mark(address, id);
     if (store.setStatus(address, id, 'delivered')) publishStatus(address, id, 'delivered');
@@ -253,8 +233,6 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
   }
 
   async function noticeFailure(address: LocalAddress, message: Message, reason: string) {
-    // The host's own notices have no writer to tell; another host's letter that got no further than here is the owner's
-    // to see.
     if (message.source === 'system') return;
     const elsewhere = parseAddress(message.from)?.domain === 'aihub';
     const rawSenderBox = elsewhere ? OwnerLocalAddress : mailStorageAddress(message.from);
@@ -278,9 +256,8 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
       publishStatus(notice.to, notice.id, 'delivered');
     }
     store.claimFailureNotice(address, message.id);
-    try { await notifyFailure?.({ message, notice }); } catch { /* the durable notice is already kept */ }
+    try { await notifyFailure?.({ message, notice }); } catch {}
   }
-  /** The owner picks another session. A letter that came over AIHub stays until it is given back there (`unread`). */
   function backToOwner(address: LocalAddress, message: Message, reason: string): boolean {
     if (!/^session-(?:not-found|archived)$/.test(reason) || message.toName === undefined ||
         (message.source !== 'agent' && message.source !== 'butler')) return false;
@@ -398,7 +375,6 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
       }
     });
   }
-  /** To the ticket's present butler, or to the logical box while none is up. */
   async function migrateSession(scope: Project, session: string, wi: string) {
     const from = `session:${session}` as const;
     for (const message of store.inbox(from, { unread: true })) {
@@ -426,7 +402,6 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
     }
   }
 
-  /** To the ticket's butler, now up. */
   async function migrate(scope: Project, target: { session: string; generation?: number }, wi: string) {
     const from = butlerAddress(scope);
     const address = `session:${target.session}` as const;
@@ -440,7 +415,6 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
     }
   }
 
-  /** Bound to that butler's present session. */
   function toButler(message: Message, to: LocalAddress): Message {
     const { toDispatch: _dispatch, toGeneration: _generation, ...rest } = message;
     const session = sessionIDOf(to);
@@ -452,7 +426,7 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
   async function receive(input: Message, senderTicket = butlerTicketOf(input.from)) {
     let msg = input;
     if (input.to.startsWith('butler:') && input.from !== 'owner') {
-      // A replay finds the letter where it first went, whatever its ticket became since.
+      // A replay must find the letter where it first went, whatever its ticket became since.
       const kept = store.locate(input.id);
       msg = kept ? { ...input, to: kept.address } : toButler(input, butlerRoute(input.to, ticketOf(input), senderTicket));
     }
@@ -573,7 +547,6 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
   }
 
   type Reply = { original: Message; target: LocalAddress; ticket?: string; targetDispatch?: MailDispatch; targetGeneration?: number;
-    /** The letter goes to who acts for that side now, not to the instance the original names. */
     fresh?: boolean; gone?: LocalAddress; goneName?: string };
   async function prepareReply(actorAddress: LocalAddress, originalId: string, source: MailSource): Promise<Reply> {
     const located = store.locate(originalId, actorAddress);
@@ -581,7 +554,6 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
     const original = located.message;
     if (original.notice || original.source === 'system') throw new PfError('CORE-409', 'Cannot reply to a delivery notice.');
     const fromMatch = original.from === actorAddress;
-    // Nobody acts for its reader: any of the owner's sessions may answer, and the next letter then comes to that one.
     const takes = !fromMatch && source === 'agent' && (original.to === OwnerLocalAddress || isGone(original.to, original.toName !== undefined));
     const toMatch = original.to === actorAddress || takes;
     if (!fromMatch && !toMatch) deny();
@@ -591,7 +563,6 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
     const targetStorage = targetKey(rawStorage);
     if (source !== 'user' && (targetStorage === OwnerLocalAddress ? fromMatch
       : isGone(targetStorage, toMatch ? original.source === 'agent' : original.toName !== undefined))) {
-      // Its own side may have written it before it took over: then too the letter is for the other one.
       const writer = rounds.writer(original.id)?.address;
       const peer = fromMatch || writer === actorAddress ? rounds.peer(original.id)?.address : writer;
       const now = peer && peer !== targetStorage && peer !== OwnerLocalAddress && !isGone(peer, true) ? targetKey(peer) : undefined;
@@ -604,7 +575,6 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
     if (ticket && original.hub !== undefined && original.project !== undefined) {
       const scope = { hub: original.hub, project: original.project };
       const present = resolveButler?.(scope, ticket) ?? butlerAddress(scope);
-      // A replaced butler session: the reply goes to the ticket's butler as it is now.
       if (present !== targetStorage) return { original, target: present, ticket };
     }
     let targetDispatch: MailDispatch | undefined;
@@ -700,7 +670,6 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
     const bound = !fresh && !toButlerBox && !moved;
     const toDispatch = bound ? targetDispatch : stepSender ? undefined : freshDispatch;
     const toGeneration = bound ? targetGeneration : stepSender ? undefined : freshDispatch?.generation;
-    // Every session of this host is its owner's; a ticket's own members need no such word.
     const writer = actor.source === 'agent' && actorSession ? agent?.(actorSession) : undefined;
     const reader = target.startsWith('session:') && !stepSender ? agent?.(target.slice('session:'.length)) : undefined;
     const called = gone && (agent?.(gone.slice('session:'.length))?.name ?? goneName);
@@ -732,7 +701,6 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
     return { id, state: messageState(target, id), from: actor.address, to: target };
   }
 
-  /** Archived, or one this host had (`had`, else by its mail) and has no more. */
   function isGone(address: LocalAddress, had = store.hadSession(address)): boolean {
     if (!agent || !address.startsWith('session:') || memberOf(address) || butlerTicketOf(address)) return false;
     const known = agent(address.slice('session:'.length));
@@ -795,10 +763,6 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
     return ownerInbox({ unread: true }).filter(m => sameProject(scope, m) && m.ref?.wi === wi);
   }
 
-  /**
-   * `released`: the run's claim is gone. The words then wait in the logical butler box, on disk and outside the
-   * capsule, until the ticket's next run takes them (`handOver`).
-   */
   async function answer(scope: Project, run: AnswerTarget, text: string, by?: string, released = false): Promise<protocol.OwnerMessageAck & { id: string }> {
     if (run.lane.project !== scope.project) deny();
     if (run.status === 'done' || run.status === 'fail') throw new PfError('CORE-409', 'Run has ended.');
@@ -897,7 +861,6 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
     });
   }
 
-  /** Letters its members never got go back to their senders as failed, and its open questions need no answer. */
   async function expireTicket(scope: Project, wi: string, reason = 'ticket-ended') {
     const box = butlerAddress(scope);
     for (const address of new Set(store.pending().map(letter => letter.address))) {
@@ -916,11 +879,9 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
 
   const ownerInbox = (query?: Query) => store.inbox('owner', query);
 
-  /** In the owner's local box, by the start of their id; oldest first. */
   const notices = (prefix: string) => store.inbox(OwnerLocalAddress).filter(m => m.notice && m.id.startsWith(prefix));
   const retract = (id: string) => store.retract(OwnerLocalAddress, id);
 
-  /** Its delivery goes on by itself, under the receiving session's own project. False: the letter is here already. */
   function accept(letter: Omit<Message, 'read' | 'status'>): boolean {
     const to = targetKey(letter.to);
     const target = projectOf(concreteId(to) ?? '');
@@ -930,7 +891,6 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
     if (to.startsWith('session:')) void flush(to).catch(() => {});
     return true;
   }
-  /** The letters whose session went away before reading them. One whose session is back is tried again. */
   async function unread(aihub: string): Promise<{ address: LocalAddress; id: string }[]> {
     const out: { address: LocalAddress; id: string }[] = [];
     for (const { address, message } of pending()) {
@@ -944,7 +904,6 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
     }
     return out;
   }
-  /** A session that came back and took the letter meanwhile keeps it. */
   function givenBack({ address, id }: { address: LocalAddress; id: string }) {
     return serialized(address, async () => {
       if (claimed.has(id) || store.status(address, id)?.state !== 'pending') return;
@@ -952,13 +911,10 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
       publishStatus(address, id, 'delivered');
     });
   }
-  /** A session that is gone is told nothing. */
   function tell(address: LocalAddress, notice: Pick<Message, 'id' | 'from' | 'text' | 'workItem'>) {
     if (!isGone(address, true)) accept({ ...notice, to: address, at: new Date().toISOString(), source: 'system' });
   }
-  /** Wherever it is; the copy to or from `prefer` first. */
   const letter = (id: string, prefer?: LocalAddress) => store.locate(id, prefer)?.message;
-  /** Also once had. */
   const here = (address: LocalAddress) => memberOf(address) !== undefined || agent?.(address.slice('session:'.length)) !== undefined || store.hadSession(address);
 
   return { for: bind, ownerInbox, notices, retract, accept, tell, letter, here, gone: (address: LocalAddress) => isGone(address), rounds: rounds.list, round: rounds.find,

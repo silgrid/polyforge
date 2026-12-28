@@ -16,8 +16,6 @@ import { errorExtra } from './faces/http.ts';
 
 const maxDetail = 2000;
 
-/** The only environment pf sees: its config, data dir and daemon socket — never a service secret, nor PF_USER_ID or
- * PF_PROFILE: a page's call names its connection, and its user is that hub section's user_id. */
 const pfEnvironment = ['PATH', 'HOME', ...pfConfigEnvironment] as const;
 
 export function pfEnv(): NodeJS.ProcessEnv {
@@ -39,7 +37,6 @@ function clean(text: string, secret?: string): string {
 
 function refusalOf(op: string, error: unknown, secret?: string): PfRefusal {
   if (error instanceof PfRefusal) return error;
-  // `pf answer` to a parked work item says which door it was before the refusal.
   const context = error instanceof ParkError ? clean(error.message, secret) : undefined;
   const cause = error instanceof ParkError ? error.cause : error;
   const typed = asPfError(cause);
@@ -84,7 +81,6 @@ function slots() {
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
-        // Answered first: whatever the call makes of its abort comes after.
         reject(new PfRefusal(op, { detail: pfTimedOut, declined: false, timedOut: true }));
         deadline.abort(new Error(pfTimedOut));
       }, timeoutMs);
@@ -102,15 +98,11 @@ export interface PfEngine {
   dispatch(req: EngineRequest, identity: Identity): Promise<EngineResponse>;
 }
 
-/**
- * `engine`: null while it is not running. `env`: every config path the library derives reads it, never the process's.
- */
 export type CallsOptions = {
   engine: () => PfEngine | null; down?: () => string | undefined; env: Readonly<Record<string, string | undefined>>; now?: () => Date;
   configPath?: string; retry?: () => void;
 };
 
-/** The context the station's own requests run in: outside any caller's env scope (the station reads its process env). */
 const stationScope = AsyncLocalStorage.snapshot();
 
 declare module '@polyforge/contract/host' {
@@ -156,7 +148,6 @@ export function assembleCalls(opts: CallsOptions): Pf {
     };
   }
 
-  // Execution cannot see the host package, so the assembly hands it the version gate.
   const work = { versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff };
   function context(profile: string, cwd: string, deadline: AbortSignal, config?: ConfigDocument): CallContext {
     return new CallContext({
@@ -178,7 +169,6 @@ export function assembleCalls(opts: CallsOptions): Pf {
 export function withRegistry(pf: Pf) {
   return bindRegistry(pf, {
     hubList: ctx => callEngine(ctx.engine, 'GET', '/profiles', { signal: ctx.signal }),
-    // Keep the repair page available when an inaccessible workspace prevents engine startup.
     localRegistry(reason) {
       const file = pf.configPath || defaultConfigPath();
       const doc = configFile(file).routing();

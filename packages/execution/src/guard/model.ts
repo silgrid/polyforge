@@ -12,7 +12,6 @@ export interface LaneSnapshot {
 export type Expect = { step: string; round: number };
 export type Decision = {
   kind: 'decision';
-  // `accept` only replays rows of older ledgers; remove it before v0.3.0 is released.
   action: 'next' | 'rework' | 'accept' | 'park' | 'done' | 'fail';
   target?: string;
   why: string;
@@ -23,7 +22,6 @@ export type Decision = {
 export type StepStarted = { kind: 'step.started'; step: string; session: string; model?: string };
 export type StepEnded = {
   kind: 'step.ended' | 'step.handed_off' | 'step.overtime'; session: string; cause?: string;
-  /** What the step waited for its account's allowance, when it did: none of its work. */
   heldMs?: number;
 };
 export type Tool = 'sync' | 'publish' | 'merge';
@@ -47,7 +45,6 @@ export interface Run extends Expect {
   tool?: Tool;
 }
 
-/** Which round of a step runs, as the pages count it: how often the step started. The run's own round counts its decisions too. */
 export const startsOf = (ledger: readonly LedgerEntry[], step: string): number =>
   ledger.filter(({ change }) => change.kind === 'step.started' ? change.step === step
     : change.kind === 'tool.started' && (change.step ?? change.tool) === step).length;
@@ -56,7 +53,6 @@ export function returnedToDraft(run: Run): boolean {
   return run.status === 'needs_owner' && run.awaiting === null;
 }
 
-/** Whether a run still needs a ticket butler: active, or parked without being returned to draft. */
 export function ticketOpen(run: Run): boolean {
   return run.status === 'active' || (run.status === 'needs_owner' && !returnedToDraft(run));
 }

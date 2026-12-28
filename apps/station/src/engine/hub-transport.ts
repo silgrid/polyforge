@@ -1,9 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 import { decodeAnswer, type HubTransport, type HubExchange, type HubAnswer } from '@polyforge/hub';
 
-// One keep-alive agent per scheme: node's global agent's settings (keep-alive, lifo, a 5 s idle timeout) but one idle
-// connection a host. A station holds one call open at all times (the inbox long-poll), so a burst of concurrent calls
-// (the auto-pull beside the heartbeat) leaves it at two connections, the bound the leak probe holds it to.
 export const MaxIdleConnsPerHost = 1;
 const agents = new Map<string, unknown>();
 
@@ -29,7 +26,6 @@ export const httpTransport: HubTransport = {
     return new Promise<HubAnswer>((resolve, reject) => {
       req.on('error', reject);
       req.on('response', (res: IncomingMessage) => {
-        // The raw answer goes to the hub client's own decoder, the one place for gzip and the 32 MiB cut.
         const headers = res.headersDistinct as Record<string, string[]>;
         const chunks: Buffer[] = [];
         let size = 0;

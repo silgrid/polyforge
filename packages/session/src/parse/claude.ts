@@ -1,13 +1,3 @@
-// `claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages`: one JSON
-// record per line. decodeClaude is what the workstation's adapter and the engine's supervision read; what its view does
-// not lift (control requests, task_* records, …) stays in `raw`.
-
-// system/init: session ready, the first model call; system/api_retry: attempt, max_retries, retry_delay_ms, error_status,
-// error; stream_event: token-level partial messages; assistant: `message.content` with tool_use blocks, and `error` when
-// the API failed; user: tool_result blocks; result: the end, with is_error, result, api_error_status, terminal_reason,
-// errors and `modelUsage: {"<model>": {contextWindow, …}}`; command_lifecycle: a command_uuid queued, started or
-// completed; control_request / control_response / control_cancel_request: the host protocol.
-
 import type { ExitInfo, Granularity, Sink, Translator } from './supervise.ts';
 import { GranularityToken, OutputText, OutputThinking, OutputToolCall, fedRecord } from './supervise.ts';
 import { trimSpace } from '@polyforge/contract/host';
@@ -20,17 +10,12 @@ const obj = (value: unknown): Frame => isObject(value) ? value : {};
 const str = (value: unknown): string => typeof value === 'string' ? value : '';
 const int = (value: unknown): number => typeof value === 'number' && Number.isInteger(value) ? value : 0;
 
-/**
- * A field that is absent or of the wrong JSON type reads as its zero value. `id`, `name` and `input` are a tool_use's;
- * `toolUseId`, `isError` and `content` a tool_result's.
- */
 export interface ClaudeBlock {
   raw: Frame;
   type: string;
   id: string;
   name: string;
   input: unknown;
-  /** The arguments' JSON text exactly as the line carries it: what the translator hands on as the tool args. */
   inputText: string;
   toolUseId: string;
   text: string;
@@ -38,21 +23,14 @@ export interface ClaudeBlock {
   content: unknown;
 }
 
-/** Absent or mistyped fields read as their zero value; most belong to one type of event, named below. */
 export interface ClaudeStreamEvent {
   raw: Frame;
   type: string;
-  /** undefined unless a safe integer. */
   index: number | undefined;
-  /** content_block_delta: thinking_delta, text_delta, input_json_delta, … */
   deltaType: string;
-  /** content_block_delta of a text_delta */
   deltaText: string;
-  /** content_block_start */
   contentBlock: Frame;
-  /** message_start */
   message: Frame;
-  /** message_delta */
   usage: Frame | undefined;
 }
 
@@ -63,47 +41,34 @@ export interface ClaudeMessage {
   role: string;
   usage: Frame | undefined;
   content: unknown;
-  /** [] when `content` is no array. */
   blocks: ClaudeBlock[];
 }
 
-/** A category string, or an object carrying one. */
 export interface ClaudeErrorField {
-  /** The string itself, or the object's `type`. */
   category: string;
   message: string;
 }
 
-/** One stdout line; a field that is absent or of the wrong JSON type reads as its zero value. */
 export interface ClaudeRecord {
   raw: Frame;
-  /** False when the line is no JSON object (a startup notice, garbage). */
   json: boolean;
   type: string;
   subtype: string;
   session_id: string;
-  /** '' at the top level. */
   parentToolUseId: string;
   event: ClaudeStreamEvent;
-  /** assistant, user */
   message: ClaudeMessage;
-  /** assistant, api_retry */
   error: ClaudeErrorField;
-  /** api_retry */
   errorStatus: number;
-  /** This and the fields down to modelUsage: result. */
   isError: boolean;
   result: string;
   apiErrorStatus: number;
   terminalReason: string;
   errors: string[];
-  /** The session's running totals per model. */
   modelUsage: Frame;
-  /** user: an echo of an earlier input, never work of this turn. */
   isReplay: boolean;
 }
 
-/** null for a blank line. */
 export function decodeClaude(line: string): ClaudeRecord | null {
   const text = trimSpace(line);
   if (text === '') return null;
@@ -156,7 +121,6 @@ export function decodeClaude(line: string): ClaudeRecord | null {
   };
 }
 
-// Each tool_use's arguments keep their raw text from the line.
 function claudeBlocks(line: string, content: unknown[]): ClaudeBlock[] {
   const inputs = content.some(item => isObject(item) && Object.hasOwn(item, 'input'))
     ? rawElements(rawMember(rawMember(line, 'message'), 'content')) : undefined;
@@ -177,7 +141,6 @@ function claudeBlocks(line: string, content: unknown[]): ClaudeBlock[] {
   });
 }
 
-// A record whose fields do not fit is noise.
 const claudeRecordShape: GoShape = {
   type: 'string', subtype: 'string', parent_tool_use_id: 'string', event: 'raw', message: { struct: { content: 'raw' } },
   error: 'raw', error_status: 'int', is_error: 'bool', result: 'string', api_error_status: 'int',
@@ -186,8 +149,6 @@ const claudeRecordShape: GoShape = {
 
 export class ClaudeTranslator implements Translator {
   readonly #sink: Sink;
-  // lastCategory / lastText: the newest API-error assistant message, the result record's fallback when it carries no
-  // detail of its own.
   #lastCategory = '';
   #lastText = '';
 
@@ -199,7 +160,6 @@ export class ClaudeTranslator implements Translator {
     return 'claude';
   }
 
-  /** --include-partial-messages streams token deltas. */
   granularity(): Granularity {
     return GranularityToken;
   }
@@ -214,10 +174,10 @@ export class ClaudeTranslator implements Translator {
           sink.noise();
           break;
         case 'tool_progress':
-          sink.alive(); // the harness's heartbeat for a running call
+          sink.alive();
           break;
         default:
-          sink.toolActive(rec.parentToolUseId); // sub-agent internals
+          sink.toolActive(rec.parentToolUseId);
       }
       return;
     }
@@ -227,13 +187,12 @@ export class ClaudeTranslator implements Translator {
           sink.alive();
           sink.waitingModel();
         } else if (rec.subtype === 'api_retry') {
-          // Claude's own bounded retry: a new request starts (the wait clock restarts — never a model_hung), and the error is
-          // evidence only until Claude gives up (the result record).
+          // Claude retries by itself: the error is evidence only until the result record.
           sink.alive();
           sink.waitingModel();
           sink.errorSeen(claudeCanonicalError(rec.error.category, rec.errorStatus, '', rec.error.message));
         } else {
-          sink.noise(); // task_*, permission_denied, status, compaction chatter
+          sink.noise();
         }
         return;
       case 'stream_event':
@@ -244,7 +203,6 @@ export class ClaudeTranslator implements Translator {
             case 'input_json_delta': sink.modelOutput(OutputToolCall); return;
           }
         }
-        // message_start / content_block_start / message_delta / message_stop / ping: life, never output
         sink.alive();
         return;
       case 'assistant': {
@@ -273,7 +231,7 @@ export class ClaudeTranslator implements Translator {
             ended = true;
           }
         }
-        if (ended) sink.waitingModel(); // the next request starts
+        if (ended) sink.waitingModel();
         else sink.alive();
         return;
       }
@@ -286,7 +244,6 @@ export class ClaudeTranslator implements Translator {
           sink.turnEnded(true, '');
           return;
         }
-        // A null entry of `errors` counts as ''.
         const errors = Array.isArray(rec.raw.errors) ? rec.raw.errors.map(item => str(item)) : [];
         let msg = trimSpace(rec.result);
         if (errors.length > 0) msg = trimSpace([msg, ...errors].join(' '));
@@ -297,7 +254,6 @@ export class ClaudeTranslator implements Translator {
         return;
       }
       default:
-        // rate_limit_event and anything unknown: not work
         sink.noise();
     }
   }
@@ -307,10 +263,6 @@ export class ClaudeTranslator implements Translator {
   }
 }
 
-/**
- * `claude-code <phrase> (HTTP <status>, terminal_reason=<r>): <message>`. The driver's text classifier reads the phrase,
- * so it is chosen to land the failure in the intended class. `status` 0 = none; the message is cut at 400 UTF-8 bytes.
- */
 export function claudeCanonicalError(category: string, status: number, terminalReason: string, message: string): string {
   const phrase = claudePhrase(category, status, terminalReason, message);
   const meta: string[] = [];
@@ -341,8 +293,6 @@ function claudePhrase(category: string, status: number, terminalReason: string, 
   return 'error';
 }
 
-// The tracker parses the arguments for the live-progress summary and the changed file paths; an oversized payload is cut
-// and so not parsed.
 const maxToolArgsBytes = 8 << 10;
 
 export function boundedArgs(raw: string): string {

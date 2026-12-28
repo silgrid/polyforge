@@ -4,7 +4,6 @@ import { butlerAddress, type LocalAddress, type MailPrincipal, type Project } fr
 import { localButlerContext, localSessionContext, localStepContext, localUserContext, type LocalActorContext } from '@polyforge/messaging/host';
 import type { StationServices } from './services.ts';
 
-/** Of the pages it reaches at all, a device reads what the host user does. */
 export function scenarioLocalContext(scope: Project, caller: { kind: string; session?: string; step?: string; round?: number; wi?: string }): LocalActorContext {
   if (caller.kind === 'user' || caller.kind === 'device') return localUserContext(scope.hub);
   if (caller.kind === 'step') return { ...localStepContext({ session: caller.session ?? 'fixture', scope, wi: caller.wi ?? 'fixture', step: caller.step ?? 'work', round: caller.round ?? 1 }), fixture: true };

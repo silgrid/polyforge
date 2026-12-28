@@ -67,8 +67,6 @@ function workspace(path: string, section: WorkspaceSection): Workspace {
   return { path, name: section.name, bindings: bindings(section.project), ...(section.disabled && { disabled: true }) };
 }
 
-// The binding dialog can release projects in other directories, so its version covers those too; each changed section
-// still needs its own CAS under the writer lock.
 function bindingHash(hub: string, versions: string[]) {
   return createHash('sha256').update(JSON.stringify([hub, versions])).digest('hex');
 }
@@ -78,7 +76,6 @@ function initialize(path: string, profile: string | null, memoryPolicy: 'unmappe
   catch (error) { return { ok: false, profile, error: (error as Error).message }; }
 }
 
-// Only history grants read access to removed session directories. Never take those paths from UI state.
 function sessionHistory(state: string) {
   const path = join(state, 'removed-session-roots.json');
   const file = readSmallFile(path, 512 * 1024);
@@ -87,7 +84,7 @@ function sessionHistory(state: string) {
     try {
       const rows = JSON.parse(file.bytes.toString());
       if (Array.isArray(rows)) roots = rows.filter(row => validPath(row?.path) && validName(row?.name));
-    } catch { /* Unreadable history grants no access. */ }
+    } catch {}
   }
   return {
     remember(entry: Entry) {

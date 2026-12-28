@@ -1,5 +1,3 @@
-// This package cannot see the workflow package (arch.tsv), so the lane reads come in through the doctor's ports.
-
 import { LANE_FORMAT } from '@polyforge/contract';
 import { cli as wire, wistatus } from '@polyforge/contract/host';
 import { errorText } from '@polyforge/kernel';

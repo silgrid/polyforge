@@ -1,5 +1,3 @@
-// Each verb runs its local checks before any request, so a refusal sends nothing.
-
 import type { Plan } from '@polyforge/settings';
 import { api, cli as wire, decode, GoTyped, marshal, wistatus } from '@polyforge/contract/host';
 import { WrappedError } from '@polyforge/kernel';
@@ -38,7 +36,6 @@ async function markLanes(items: WIView[], facts: FactsReader): Promise<void> {
   await markNeedsInteraction(items, (bundle) => laneFor(laneRoots, bundle));
 }
 
-/** null when the station does not answer (its lanes are unknown) or none is missing. */
 async function queueMissingLanes(facts: FactsReader, items: readonly WIView[]): Promise<LaneMissing[] | null> {
   const { laneRoots } = await facts();
   return laneRoots && missingLanes(laneRoots, items);
@@ -106,28 +103,23 @@ const queueVerb: Verb = {
       attrs: (fs.lookup('attr')!.value as StringList).items, limit: fs.changed('limit') ? fs.number('limit') : undefined, after: fs.text('after'),
       mine: fs.changed('mine') ? fs.text('mine') : undefined,
     };
-    queueFilter(input); // for its checks alone: a refusal comes before any config is resolved or request sent
-    cli.bindProject(project); // --project names its Cell in a shared directory
+    queueFilter(input);
+    cli.bindProject(project);
     const merged = project === '' && input.readable !== true;
     if (merged) {
-      // in a directory several Cells map, the project-less queue lists every one of them
       const cells = await cli.candidateCells();
       if (cells !== null && cells.length > 1) return queueAcrossCells(cli, cells, input);
     }
-    // an unreadable mapping is a loud refusal
     const { plan, file } = await cli.routedCellMapping();
     if (merged) {
-      // no ambient default project — every mapped project, merged; no mapping at all is a loud refusal
       if (plan.isEmpty()) throw unboundProjectRequired('queue', file);
       return queueMerged(cli, plan, input);
     }
-    // an explicit --project passes through to aihub unvalidated; --readable names no project and aihub narrows the list to the key
     const raw = await queue(await cli.opContext(), input);
     if (cli.json) {
       emit(cli, raw);
       return;
     }
-    // a summary row decodes into the same WIView (its content_facts mark it)
     let items: WIView[];
     try {
       items = workItems(text(raw));
@@ -149,7 +141,6 @@ async function renderMissingLanes(cli: CliContext, facts: FactsReader, items: re
   if (rows !== null && rows.length > 0) cli.stdout.write(`\n${missingLanesText(rows)}\n`);
 }
 
-/** Each item whole, or with summary its summary row. */
 function queueDoc(items: WIView[], missing: LaneMissing[] | null, summary: boolean): string {
   const rows = items.map(item => {
     if (!summary) return new GoTyped(wire.WIView, item as wire.WIView);
@@ -164,7 +155,6 @@ function queueDoc(items: WIView[], missing: LaneMissing[] | null, summary: boole
   return JSON.stringify({ items: summary || rows.length ? rows : null, total: rows.length, lanes_missing: lanes?.length ? lanes : undefined });
 }
 
-/** One presentation of every mapped project's list; lanes_missing in --json holds the queued items whose lane this host does not have. */
 async function queueMerged(cli: CliContext, m: Plan, input: QueueInput): Promise<void> {
   const facts = cliFacts(cli);
   const items = await queueItems(await cli.opContext(), m, input, facts);
@@ -177,10 +167,6 @@ async function queueMerged(cli: CliContext, m: Plan, input: QueueInput): Promise
   await renderMissingLanes(cli, facts, items);
 }
 
-/**
- * Each Cell's merged list through its own connection, in Cell order, each row naming its Cell. A Cell with an empty
- * mapping contributes nothing; a Cell's failure fails the verb.
- */
 async function queueAcrossCells(cli: CliContext, cells: readonly string[], input: QueueInput): Promise<void> {
   const items: WIView[] = [];
   const missing: LaneMissing[] = [];
@@ -218,7 +204,7 @@ const cancelVerb: Verb = {
   setup() {},
   async run(cli, _fs, args) {
     if (args.length !== 1) throw new Error('cancel: expected exactly one work item id');
-    cli.bindRef(args[0]!); // a <project>#<seq> names its Cell in a shared directory
+    cli.bindRef(args[0]!);
     const raw = await stationClient(await cli.engine())(socket.postJobsCancel, { params: { wi: args[0]! } });
     finishRead(cli, raw, source => decode(api.WorkItem, source), (wi) => cli.stdout.write(`cancelled ${wi.slug ?? ''} (status ${wi.status ?? ''})\n`));
   },
@@ -233,7 +219,6 @@ const recallVerb: Verb = {
     fs.string('tags', '', 'comma-separated tags');
     fs.int('limit', 20, 'max results / browse page size (1..200; default 20)');
     fs.bool('any', false, 'ranked any-term match (memories sharing ANY of the query\'s words, best first) instead of the default every-word match; for long queries');
-    // no default for --sort: aihub refuses sort on a keyword search (MEM-400)
     fs.string('after', '', 'browse mode: continue after a previous page\'s next cursor');
     fs.string('sort', '', 'browse mode: updated (aihub\'s default) or created, both descending');
     fs.string('writer-kind', '', 'writer filter: session or step (memories the daemon stamped as a session or a step dispatch)');
@@ -244,7 +229,6 @@ const recallVerb: Verb = {
       project, q: args.join(' '), any: fs.on('any'), type: fs.text('type'), tags: fs.text('tags'), limit: fs.number('limit'),
       after: fs.text('after'), sort: fs.text('sort'), writerKind: fs.text('writer-kind'),
     };
-    // local checks ahead of any config resolution or wire call
     const { browse } = recallCheck(input, cli.task !== '');
     if (project === '') throw await projectRequired(cli, 'recall', recallProjectRequired());
     try {
@@ -306,7 +290,6 @@ const memoryVerb: Verb = {
       case 'show':
         return memoryShowWith(cli, 'memory show', rest, async (id) => readMemory(await cli.opContext(), id));
       case 'redact': {
-        // a task agent's guard admits `memory` for show; redact is refused here, before any request
         if (cli.task !== '') throw redactRefusal(cli.env.PF_TASK_ID ?? '');
         const ids = parseCommandArgs(new FlagSet('pf memory redact', cli.stderr), rest);
         if (ids.length !== 1) throw new Error('memory redact: expected exactly one memory id');

@@ -1,5 +1,3 @@
-// Every task-lane run carries this section; only the task's own prompt may require a listed action.
-
 export function taskProhibitedActions(workDir: string): string {
   return prohibitedActions('your task', workDir);
 }

@@ -1,7 +1,6 @@
 import type { LocalRunFacts, QuotaWait } from '@polyforge/contract';
 import { StuckReasonPrefix } from '../butler/stuck.ts';
 import { returnedToDraft, type Guard, type LedgerEntry, type Run } from '../guard/index.ts';
-/** Whether the last decision is the operator's own pause. */
 export function ownerPaused(guard: Pick<Guard, 'ledger'>, run: Run): boolean {
   if (run.status !== 'needs_owner') return false;
   const change = guard.ledger(run.wi).findLast(entry => entry.change.kind === 'decision')?.change;

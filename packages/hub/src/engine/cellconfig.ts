@@ -3,7 +3,6 @@ import { defaultMaxConcurrentJobs, DefaultProfile, durationMs, resolveHost, type
 import { validateHub } from '../config/connection.ts';
 import { assembleHubIdentity } from '../cells/index.ts';
 
-/** 0 = the documented default. */
 export interface SupervisionConfig {
   silenceWindowMs: number;
   toolWindowMs: number;
@@ -17,7 +16,7 @@ export interface HubConfig {
   profile: string;
   displayName: string;
   socketPath: string;
-  /** Reload must not overwrite explicit launch flags. */
+  /** A reload must not overwrite explicit launch flags. */
   flagPinned: ReadonlySet<string>;
   workflowsDir: string;
   piBin: string;
@@ -34,35 +33,27 @@ export interface HubConfig {
   launcher: string;
   supervision: SupervisionConfig;
   configPath: string;
-  /** the file-only baseline the Cell started from */
   startupFile: RuntimeConfig;
   mapping: Plan | null;
   server: string;
   apiKey: string;
-  /** an AIHub address change the Cell resumes draining (normalized; absent = none) */
   pendingServer?: string;
   fileAPIKey: string;
   dataDir: string;
-  /** the import files and the layout live under it */
   hostDataDir: string;
-  /** "" = the Cell's dir, filled by the runtime */
   harnessRoot: string;
   gitRemoteBase: string;
   machineID: string;
-  /** "" = open */
   executionDisabled: string;
 }
 
 export interface HubBuildInput {
   profile: string;
-  /** the Host file for default */
   file: RuntimeConfig;
   hostRoot: string;
   configPath: string;
-  /** An empty harness root uses the connection directory. */
   harnessRoot: string;
   gitRemoteBase: string;
-  /** the test/dev launch flags; they address the default Cell only */
   flagServer: string;
   flagAPIKey: string;
   flagMachineID: string;
@@ -85,7 +76,6 @@ export function flagPinned(set: ReadonlySet<string>): Set<string> {
 export type HubBase = Omit<HubConfig, 'profile' | 'configPath' | 'startupFile' | 'mapping' | 'server' | 'apiKey' | 'pendingServer' | 'fileAPIKey' |
   'dataDir' | 'hostDataDir' | 'harnessRoot' | 'gitRemoteBase' | 'machineID' | 'executionDisabled' | 'hubMaxConcurrentJobs' | 'claudeBin'>;
 
-/** Throws the refusal. */
 export async function hubConfig(base: HubBase, inp: HubBuildInput): Promise<HubConfig> {
   const { hub, mapping } = validateHub(inp.file, inp.profile);
   const named = inp.profile !== DefaultProfile;
@@ -112,7 +102,7 @@ export async function hubConfig(base: HubBase, inp: HubBuildInput): Promise<HubC
     seed,
     explicit,
   });
-  server = id.server; // the recorded address while an address change drains
+  server = id.server;
   let gitRemoteBase = inp.gitRemoteBase;
   if (gitRemoteBase === '' || named) gitRemoteBase = (server.endsWith('/') ? server.slice(0, -1) : server) + '/git';
   return {

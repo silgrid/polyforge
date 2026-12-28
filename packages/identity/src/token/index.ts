@@ -3,13 +3,11 @@ import type { Claims, TokenKind } from '@polyforge/contract/host';
 
 export type { Claims, TokenKind };
 
-/** Only the digest is kept in memory, so a station restart invalidates every dispatch. */
 export interface TokenIssuer {
   mint(claims: Claims): string;
   revokeDispatch(wi: string, step: string, spawnN: number): number;
 }
 
-/** A header that fails to resolve never falls back to the user face. */
 export interface TokenResolver {
   resolve(bearer: string | null | undefined): Claims | null;
 }
@@ -18,7 +16,6 @@ export const EnvStepToken = 'PF_STEP_TOKEN';
 export const EnvTaskToken = 'PF_TASK_TOKEN';
 
 const PREFIX: Readonly<Record<TokenKind, string>> = { step: 'pfst_', task: 'pftk_', butler: 'pfbt_' };
-/** Exactly what mint answers (43 base64url characters, 32 bytes), nothing looser. */
 const BEARER = /^Bearer ((?:pfst|pftk|pfbt)_[A-Za-z0-9_-]{43})$/;
 
 function digest(dispatchSecret: string): string {
@@ -61,7 +58,6 @@ export class TokenRegistry implements TokenIssuer, TokenResolver {
     return this.#byDigest.size;
   }
 
-  /** Test seam: sha256 hex digests, never a token. */
   digests(): string[] {
     return [...this.#byDigest.keys()];
   }

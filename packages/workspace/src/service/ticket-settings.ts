@@ -61,7 +61,6 @@ export function paramsView(run: Run): protocol.ParamsView {
 
 function invalid(message: string): never { throw new PfError('DAEMON-400', message); }
 
-// The guard calls this in the ticket turn. Only the first change needs to save the original step for later clears.
 export function override(run: Run, request: protocol.OverrideWriteRequest): { settings: Settings; result: Omit<protocol.OverrideWriteResult, 'published'> } {
   const { step: id, operator: by = '', models, clear_models, skip, param, clear_param } = request;
   const spec = run.lane.header.steps.find(s => s.id === id);

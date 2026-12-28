@@ -34,16 +34,12 @@ import { inboxLoop } from './watch.ts';
 const exec = promisify(execFile);
 const ALIGNMENT_INTERVAL_MS = 60_000;
 
-/** apps/station's EngineOptions satisfies this. */
 export interface EngineInputs {
-  /** the station's environment; a step and a task inherit only the allowlist of it */
   env: Readonly<Record<string, string | undefined>>;
-  /** the owner's Pi variables a pi step and task carry; null = none */
   piEnv?: (() => Readonly<Record<string, string>>) | null;
   now?: () => Date;
 }
 
-/** apps/station/src/services.ts satisfies this. */
 export interface StationWiring {
   bus: Bus;
   sessions: Sessions;
@@ -58,13 +54,11 @@ export interface StationWiring {
   disabled(cwd: string): boolean;
   workspaceState?(cwd: string): 'active' | 'disabled' | 'deleted';
   available(harness: Harness, use?: HarnessUse): Promise<boolean>;
-  /** null: unavailable right now. */
   catalog?(harness: Harness, cwd: string): Promise<Catalog | null>;
   office?: Pick<PostOffice, 'attach' | 'detach' | 'faces' | 'starting' | 'receive' | 'sync'>;
   threshold(): number;
 }
 
-/** What the parts of one connection share. */
 export interface Link {
   c: HubEngine; station: StationWiring; root: string; guard: Guard;
   claims: ReturnType<typeof laneClaims>; manual: SessionClaims; tools: ReturnType<typeof runTools>;
@@ -73,7 +67,6 @@ export interface Link {
   admission(project?: string, continuing?: boolean): void;
 }
 
-/** A step credential proves the session and step; the ledger round is always read from guard.view(session). */
 export function mintStepToken(tokens: Pick<TokenRegistry, 'mint'>, input: {
   cell: string; wi: string; step: string; spawnN: number; project: string;
 }): string {
@@ -81,7 +74,6 @@ export function mintStepToken(tokens: Pick<TokenRegistry, 'mint'>, input: {
     spawnN: input.spawnN, project: input.project });
 }
 
-/** The host default chain filtered to harnesses that can run one-shot tasks, refusing when none is left. */
 export function taskCandidates(project: string, defaultModels: readonly string[] | undefined): string[] {
   const list = (defaultModels ?? []).filter(candidate => {
     const pick = candidatePicks(candidate);
@@ -108,7 +100,6 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   const file = configFile(cfg.configPath);
   const settings = async (project: string) => {
     const cwd = workspace(project);
-    // A hand edit can invalidate a project before the next mapping reload.
     let ws;
     try { ws = file.read({ workspace: cwd }).value; }
     catch (error) { throw new PfError('DAEMON-414', errorText(error)); }
@@ -178,7 +169,6 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     admission(project);
     const at = new Date().toISOString();
     const heldBy = (await client.readyItems(project, machine)).find(entry => entry.item.id === id)?.claim.heldBy;
-    // Any other hold or a predecessor not done lifts while the submission waits; this one never does here.
     if (heldBy?.startsWith('waits for the primary host ')) {
       const error = claimHeld(heldBy);
       rejected(id, project, error, at);
@@ -203,7 +193,6 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       queued_reason: waitingForSlot(id) ? 'waiting for a free execution slot' : starts.reason(id) ?? 'starting on this host',
       machine_id: machine, capsule_path: capsuleDir(root, id) };
   }
-  /** The page's retry of a ticket this host already claimed; undefined: a submit is what starts it. */
   function retryClaimed(id: string) { return starts.retry(id) ? queuedReply(id) : undefined; }
   function admission(project?: string, continuing = false) {
     const refusal = paused() ?? c.execDisabledRefusal() ?? (continuing ? null : drainRefusal(c.core));
@@ -219,7 +208,6 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     async claim(wi, signal) {
       const before = claims.projectOf(wi);
       const claim = await claims.claim(wi, signal).catch(async error => {
-        // A claim kept from an earlier try that AIHub refuses now is forgotten: without a run here, the letters it took have no reader.
         if (before !== undefined && claims.projectOf(wi) === undefined && !guard.list().some(run => run.wi === wi)) await progress.lost(wi, before, neverOpened);
         const submission = starts.submission(wi);
         const refusal = asPfError(error);
@@ -234,7 +222,6 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     progress: (run, draftReason) => progress.report(run, draftReason), quota: run => members.quotaWait(run), async cancel(wi) {
       await client.cancelWorkItem(wi);
       starts.cancel(wi);
-      // Cancel already revoked the session. The guard's fail decision is local.
       claims.forget(wi);
     },
     stepServices: productionSteps({ root, guard, hub: client, message: (id, project) => mailbox.ownerMessage({ hub, project }, id), envDeploy }),
@@ -285,7 +272,6 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     else {
       await client.cancelWorkItem(wi);
       const project = claims.projectOf(wi);
-      // The letters it took while it was being set up have no butler to wait for.
       try { if (project !== undefined) await mailbox.expireTicket({ hub, project }, wi); }
       finally {
         claims.forget(wi);
@@ -349,7 +335,6 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     await tasks.recover();
     await manual.reconcile(checks.manualGone);
   }
-  // Page writes and hub reloads can overlap while a project session is starting.
   let alignment = Promise.resolve();
   function queued(task: () => Promise<void>) {
     alignment = alignment.then(task, task);
@@ -363,7 +348,6 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     await catalogue();
     await projects.reconcile();
     if (controller.signal.aborted) return;
-    // A letter to a butler waits for its session and handbook; the engine's start does not.
     void station.mailbox.recover().catch(error => log(errorText(error)));
     station.office?.attach(hub, { client, machine, version: () => c.core.face.version, user: () => c.core.hb.operator, builtin: isBuiltinServer(cfg.server) });
     void station.office?.sync(hub).catch(error => log(errorText(error)));
@@ -396,7 +380,6 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   return { root, client, hub, guard, tools, quotaOf: members.quotaOf, manual, projects, claims, tasks, analysis, review, ...views, verify,
     starts, lanes, recover, reconcile, stop, workspace, machine, settings, directory: members.directory, memberMailbox: members.mailbox,
     projectOf: members.projectOf,
-    /** Makes sure the ticket has a capsule here, for words kept in it before it runs. */
     async placeCapsule(wi: string) {
       if (existsSync(join(root, wi))) return;
       const item = await client.getWorkItem(wi);
@@ -406,11 +389,9 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     resumePaused: answers.resumePaused, answerWaiting: answers.answerWaiting, ownerAnswerRecorded: answers.ownerAnswerRecorded, released: checks.released,
     turnLimits() {
       const { silenceWindowMs, toolWindowMs, modelErrorGraceMs } = cfg.supervision;
-      // The guard owns the lane budget, which can exceed the host timeout.
       return { silenceWindowMs, toolWindowMs, modelErrorGraceMs, stepTimeoutMs: 0,
         stallWindowMs: Number(c.live.getStallWindow()) / 1e6 || undefined };
     },
-    /** The projects a session's workspace is bound to here. */
     projectsAt: (cwd: string) => c.plan().projectsOf(c.plan().matchWorkspace(cwd)) ?? [],
     max: () => slots.hubMax(hub), setMax(n: number) { slots.setHubMax(hub, n); },
     startQueries() {

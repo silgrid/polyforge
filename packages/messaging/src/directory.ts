@@ -230,7 +230,7 @@ function buildMembers(input: DirectoryInput, includeArchived: boolean): Member[]
     let address: Member['address'] | undefined;
     for (const id of [fixedButler, sessionId]) {
       if (!id || address) continue;
-      try { address = canonicalAgentAddress(id); } catch { /* not a public address */ }
+      try { address = canonicalAgentAddress(id); } catch {}
     }
     if (!address) continue;
     const model = butler.model ?? session?.model;
@@ -304,7 +304,6 @@ export function createDirectory(source: DirectoryInput | (() => DirectoryInput))
       if (!parsed) return { kind: 'unavailable', reason: 'invalid-address' };
       if (parsed.kind === 'user') return { kind: 'unavailable', reason: 'not-an-agent' };
       if (parsed.domain === 'aihub') {
-        // Whoever is here is reached here, whichever way the address is written.
         const here = uniqueByAddress(rows.filter(row => parsed.kind === 'agent' ? row.address === canonicalAgentAddress(parsed.id)
           : row.role === 'butler' && row.scope.wi === parsed.id));
         return here.kind === 'unavailable' ? { kind: 'unavailable', reason: 'not-on-this-host' } : here;
@@ -343,7 +342,6 @@ function uniqueByAddress(members: readonly Member[]): MemberResolution {
 
 export type AddressBookEntry = { member: string; address: string; duty: string };
 
-/** The step id when the brief starts without a heading. */
 export function stepDuty(text: string, fallback: string): string {
   const line = text.split(/\r?\n/u).map(row => row.trim()).find(row => row !== '');
   if (!line) return fallback;

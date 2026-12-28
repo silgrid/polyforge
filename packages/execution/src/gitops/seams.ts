@@ -1,5 +1,3 @@
-// What the tests replace; the module reads them at call time.
-
 import { MaxTaskBlobBytes } from './layout.ts';
 import { runGit, runGitCtx, type GitResult } from './exec.ts';
 
@@ -13,11 +11,8 @@ export type GitTimedFn = (
 ) => Promise<GitResult>;
 
 export const seams: {
-  /** env null = inherit */
   git: GitFn;
-  /** timeoutMs 0 = none; ends by killing the process group */
   gitTimedCtx: GitTimedFn;
-  /** runs between cutting a borrowed store and the connectivity check */
   carrierHealCut: ((dir: string) => void | Promise<void>) | null;
   carrierCheckTimeoutMs: number;
   carrierPushTimeoutMs: number;

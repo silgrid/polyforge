@@ -1,8 +1,3 @@
-/**
- * Background shell tasks for a native Pi session, and its question tool. The Polyforge host loads it with `pi -e` and
- * never installs it into `~/.pi/agent` (../PROTOCOL.md); sources and licenses are in ../SOURCE.md.
- */
-
 import { sendHandshake } from '../common.ts';
 import type { PiApi, PiContext, ToolResult } from '../common.ts';
 import { registerAskQuestion } from './ask-question.ts';
@@ -13,7 +8,6 @@ import {
 } from './protocol.ts';
 import type { BgTaskInfo, BgTaskOutput } from './protocol.ts';
 
-/** For bg_output's own prompt lines (header, range, log path). */
 const BG_OUTPUT_RESERVE_BYTES = 256;
 
 const utf8Bytes = (text: string): number => Buffer.byteLength(text, 'utf8');
@@ -46,14 +40,12 @@ export function statusLine(info: BgTaskInfo): string {
   return `- ${info.id} ${outcome}${duration ? ` ${duration}` : ''}${size} · ${info.command}`;
 }
 
-/** Excerpt, byte range and log path together stay within the budget. */
 export function formatOutput(id: string, output: BgTaskOutput): ToolResult {
   const header = `Output of background task ${id}:\n`;
   let text = output.text;
   let startByte = output.startByte;
   const footerOf = () => `\n--- log: ${output.logPath} (bytes ${startByte}-${startByte + utf8Bytes(text)} of ${output.totalBytes}${startByte > 0 || output.truncated ? ', tail excerpt' : ', full log'})`;
   let footer = footerOf();
-  // An over-budget excerpt is cut from its front, never losing the log's latest bytes.
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const total = utf8Bytes(header) + utf8Bytes(text) + utf8Bytes(footer);
     if (total <= BG_OUTPUT_MAX_BYTES) break;
@@ -68,7 +60,6 @@ export function formatOutput(id: string, output: BgTaskOutput): ToolResult {
 const text = (value: string): ToolResult['content'] => [{ type: 'text', text: value }];
 const taskIdParam = { type: 'string', minLength: 1, maxLength: 128, description: 'The task\'s id (as bg_run returned).' };
 
-/** The options are for tests. */
 export function registerBgTasks(pi: PiApi, options: Omit<BgTasksOptions, 'pi'> = {}): BgTasks {
   const tasks = createBgTasks({ ...options, pi });
 

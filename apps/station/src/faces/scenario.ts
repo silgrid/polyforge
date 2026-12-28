@@ -30,7 +30,6 @@ export interface ScenarioPorts<Input extends object = Data> {
   toolOps?: readonly Operation[];
 }
 
-/** Scenario callers already hold their dispatch identity; the request body cannot supply it. */
 export function scenario<Input extends object = Data>({ bus, mailbox, tools, toolOps = [], workflow: selected }: ScenarioPorts<Input>) {
   const mounted = new Map<string, { operation: Operation; handler: Handler }>();
   function bind(operation: Operation, handler: Handler) {

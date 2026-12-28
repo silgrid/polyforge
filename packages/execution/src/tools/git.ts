@@ -14,13 +14,10 @@ export type MergeResult = { commit: string | null; checks?: ForgeCheck[] };
 export type ForgeInput = { wi: string; repo: Repo; head: string; base: string; title: string; deadline?: number; recheck?: () => Promise<void> };
 export type ToolForge = {
   inspect(input: ForgeInput): Promise<{ published?: string; merged?: string; head?: string; closed?: boolean }>;
-  /** Push without force and create or update the pull request for this head. */
   publish(input: ForgeInput): Promise<string>;
-  /** The forge must compare both revisions at merge time. */
   merge(input: ForgeInput, signal?: AbortSignal): Promise<MergeResult>;
   record(input: ForgeInput, commit: string): Promise<void>;
   clean(input: ForgeInput): Promise<void>;
-  /** Tag the commit `green/<UTC day>-<n>` on the origin only; one that already carries a marker keeps it. */
   mark(repo: Repo, sha: string): Promise<void>;
 };
 export async function git(repo: Repo, ...args: string[]) {
@@ -169,7 +166,6 @@ async function land(options: ToolOptions, run: Run, repo: Repo, human: boolean, 
     commit = merged.commit;
     checks = merged.checks;
   }
-  // The merge happened on the forge; the close, offline, tells by origin/<target> that this clone's commits are pushed.
   const target = await fetchBase(repo, signal);
   if (human) {
     const side = await ref(repo, `${commit}^2`).catch(() => '');

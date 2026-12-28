@@ -1,6 +1,3 @@
-// The CLI's station socket client: HTTP/1.1 written by hand over node:net, because loading node:http slows every start
-// (see uds.ts).
-
 import { AihubClient, decodeAnswer, type HubTransport } from '@polyforge/hub';
 import { ENGINE_TIMEOUT_MS, StationDownError, engineHost, parseWireError, proxyBase } from '@polyforge/execution';
 import type { EngineTransport } from '@polyforge/contract/host';
@@ -9,7 +6,6 @@ import { DialError, udsExchange } from './uds.ts';
 
 export { DialError, ExchangeAbortedError, errnoText, udsExchange, type UdsAnswer, type UdsExchange } from './uds.ts';
 
-/** Interactive sessions carry their station session id on mailbox requests; step, butler and task tokens keep their own identity. */
 export function withStationSession(engine: EngineTransport, env: Readonly<Record<string, string | undefined>>): EngineTransport {
   const session = (env.PF_STATION_SESSION ?? '').trim();
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(session);
@@ -19,20 +15,14 @@ export function withStationSession(engine: EngineTransport, env: Readonly<Record
 
 export interface UdsOptions {
   socket: string;
-  /** X-PF-Profile on every request ("" = none) */
   profile?: string;
-  /** the resolver's fail-closed answer: every request throws it before any dial */
   refusal?: Error | null;
-  /** Authorization: Bearer on every request (PF_STEP_TOKEN / PF_TASK_TOKEN; "" = the user face) */
   token?: string;
-  /** default ENGINE_TIMEOUT_MS */
   timeoutMs?: number;
 }
 
-/** UTF-8 bytes as a latin1 string: request lines and headers go out as bytes. */
 const binary = (s: string): string => Buffer.from(s, 'utf8').toString('latin1');
 
-/** "x-pf-profile" → "X-Pf-Profile" */
 function canonicalKey(k: string): string {
   if (!/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(k)) return k;
   return k.toLowerCase().replace(/(^|-)([a-z])/g, (_m, p: string, c: string) => p + c.toUpperCase());
@@ -65,7 +55,6 @@ export function udsTransport(opts: UdsOptions): EngineTransport {
   };
 }
 
-/** Holds the host's test gate for `command`: resolves when it is granted, however long that takes; the call it returns gives it back. */
 export async function holdExclusive(socket: string, token: string, command: string): Promise<() => void> {
   const body = Buffer.from(JSON.stringify({ command }));
   const headers: [string, string][] = [['Host', engineHost], ['Content-Type', 'application/json'], ['Content-Length', String(body.length)],
@@ -81,7 +70,6 @@ function stationDownDetail(socket: string, reason: string): string {
   return `the daemon does not answer (dial unix ${socket}: ${reason}): AIHub business goes through the daemon's Cell connection and never dials a Hub directly — start the station (open the Polyforge app and connect to this host); pf doctor works without it`;
 }
 
-/** AIHub calls through the station's /aihub proxy route; a dial failure is DAEMON-410. */
 export function udsHubTransport(opts: { socket: string; token?: string; refusal?: Error | null }): HubTransport {
   return {
     async send(x) {
@@ -102,7 +90,6 @@ export function udsHubTransport(opts: { socket: string; token?: string; refusal?
   };
 }
 
-/** An AIHub client whose exchanges go over the station socket, stamped with the routed Cell (profile "" = none). */
 export function newProxyClient(socket: string, profile: string, opts: { token?: string; refusal?: Error | null; timeoutMs?: number } = {}): AihubClient {
   return new AihubClient(proxyBase, '', {
     header: profile !== '' ? { 'X-PF-Profile': profile } : undefined,

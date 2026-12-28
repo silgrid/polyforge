@@ -2,7 +2,7 @@ import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypt
 import { join } from 'node:path';
 import { readSmallFile, writeFileAtomic } from '@polyforge/settings';
 
-/** Preview must filter both the native cookie and every port-specific browser cookie. */
+/** The preview must filter both the native cookie and every port-specific browser cookie. */
 export const sessionCookie = /^pi_web_session(?:_\d{1,5})?=/;
 const lifetime = 12 * 60 * 60 * 1000;
 export const maxDeviceLifetime = 30 * 24 * 60 * 60 * 1000;
@@ -15,7 +15,6 @@ export function fingerprint(password: string, salt: Buffer): Buffer {
   return scryptSync(password, salt, 32);
 }
 
-/** Both stores are invalidated by a change of host key. */
 export function readKeyBound(path: string, password: string, version: number, key: string): { salt: Buffer; rows: unknown[] } | undefined {
   const file = readSmallFile(path, 64 * 1024);
   if (file.kind !== 'file') return;
@@ -73,7 +72,7 @@ export class Auth {
     const text = `${JSON.stringify({ version: 2, salt: this.salt.toString('base64'), password: this.passwordFingerprint,
       sessions: [...this.sessions].map(([token, session]) => ({ token, ...session })) })}\n`;
     try { writeFileAtomic(this.path, text); }
-    catch { /* keep the in-memory session */ }
+    catch {}
   }
 
   private remaining(token: string): number {
@@ -95,7 +94,6 @@ export class Auth {
     return window.failures >= 8 ? Math.ceil((window.resetAt - now) / 1000) : 0;
   }
 
-  /** Pairing, device and host logins share one counter per origin. */
   attempt(origin: URL, ok: boolean): void {
     const now = Date.now();
     for (const [key, ended] of this.attempts) if (now >= ended.resetAt) this.attempts.delete(key);

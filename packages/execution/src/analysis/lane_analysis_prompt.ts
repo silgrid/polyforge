@@ -1,5 +1,4 @@
-// The station appends the data (statistics, numbered findings, sampled cases) after this template. It names no lane,
-// project or product; its answer format must stay what checkSuggestions reads.
+// The answer format must stay what checkSuggestions reads.
 
 export const LaneAnalysisPrompt: string = `# 车道改进分析
 

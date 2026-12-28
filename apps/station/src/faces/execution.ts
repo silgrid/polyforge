@@ -7,11 +7,9 @@ import type { StationServices } from '../services.ts';
 import { LaneRequestError, laneAnswer, laneErrorCode, laneErrorStatus, parseLaneBody } from './lane-requests.ts';
 import type { PageBindings, PageCall } from './page.ts';
 
-/** `settled`: the start's reconcile of the custom workflows, which the workflow pages wait for. */
 export function executionPages(services: StationServices, { lanes, custom, settled }: {
   lanes: ReturnType<typeof workflow>['lanes']; custom: string; settled?: Promise<unknown>;
 }): PageBindings {
-  // The guard's own not-open refusal is the page's 404.
   function runOf(hub: ReturnType<StationServices['hub']>, wi: string) {
     try { return hub.guard.get(wi); } catch { throw new HttpError(404, `Run not open: ${wi}`); }
   }
@@ -24,8 +22,6 @@ export function executionPages(services: StationServices, { lanes, custom, settl
   const pages: PageBindings = {
     'GET /api/polyforge/runs/{wi}': call => {
       const { hub, project } = scope(call);
-      // Without a run here the answer is the guard's own sentence: the page words that absence itself, so it must not
-      // become the host's generic failure.
       const run = runOf(hub, call.params.wi);
       if (run.lane.project !== project) throw new HttpError(404, 'Unknown run');
       const members: RunMembers = { ...hub.guard.members(run.wi), quota: hub.quotaOf?.(run) };
@@ -62,13 +58,11 @@ export function executionPages(services: StationServices, { lanes, custom, settl
       const scope = { hub: pair.profile, project: pair.project };
       const found = await services.mailbox.message(scope, id);
       if (!found || found.to === OwnerLocalAddress) continue;
-      // A question on a run whose claim is released or that the owner paused: the answer has to open that first.
       const wi = found.to === 'owner' && !found.read && text !== undefined ? found.ref?.wi : undefined;
       const connection = services.hubs.get(pair.profile);
       const run = wi && connection?.guard.list().find(row => row.wi === wi);
       return run && connection?.parkOf?.(run) ? connection.answerWaiting!(run.wi, text!) : ownerReply(services, scope, id, text);
     }
-    // A run that waits for its owner without a question is answered by its work item id.
     if (text !== undefined) for (const connection of services.hubs.values()) {
       const answered = await connection.answerWaiting?.(id, text);
       if (answered) return answered;

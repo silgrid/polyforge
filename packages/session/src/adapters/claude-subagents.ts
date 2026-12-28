@@ -4,21 +4,13 @@ import { claudeEfforts } from '@polyforge/contract';
 import { polyforgeDataRoot } from '../pi-extensions/common.ts';
 import { claudeModelPattern } from '../pi-extensions/subagents/agent-files.ts';
 
-/**
- * The owner's subagent settings as a native Claude start reads them: the host (packages/settings) publishes them to
- * `<data root>/claude-subagents.json` with the default chain already resolved, for example
- * `{"enabled": true, "limit": 4, "model": {"model": "opus", "effort": "high"}}`. A null `limit` or `model`, and a missing
- * or invalid file or field, leave Claude's own behaviour. PROTOCOL.md §10 describes the custom types in claude-agents.json.
- */
 export const CLAUDE_SUBAGENT_LIMIT = { min: 1, max: 32, native: 20 } as const;
 
 export type ClaudeSubagentModel = { model: string; effort?: string };
 export interface ClaudeSubagentSettings {
   enabled: boolean;
   limit: number | null;
-  /** null: Claude's own choice; `inherit`: the parent's model for every subagent. */
   model: 'inherit' | ClaudeSubagentModel | null;
-  /** The file of compiled custom types. */
   agents?: string;
 }
 
@@ -72,16 +64,11 @@ export function readClaudeSubagents(root: string = polyforgeDataRoot()): ClaudeS
   };
 }
 
-/**
- * Measured on Claude Code 2.1.326 and 2.1.329. The environment goes in `--settings`, because an `env` in the user's
- * ~/.claude/settings.json overrides the process environment, while `--settings` overrides that file and keeps its other
- * keys (the gateway). `_FORCE=1` makes Claude ignore the Agent call's `model` and a definition's. `--agents` takes a file
- * path, and a name there wins over ~/.claude/agents.
- */
+// In `--settings`: an `env` in ~/.claude/settings.json overrides the process environment, and `--settings` overrides that file.
+// `_FORCE=1` makes Claude ignore the Agent call's `model` and a definition's (2.1.326, 2.1.329).
 export function claudeSubagentArgs(settings: ClaudeSubagentSettings): string[] {
   // The `=` form: the option is variadic and would take a following positional value as another tool name.
   if (!settings.enabled) return [`--disallowedTools=${claudeSubagentTools.join(',')}`];
-  // No nesting, as with Pi's subagents: depth 1 removes the Agent tool from every subagent (Claude allows 3 levels).
   const env: Record<string, string> = { CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: '1' };
   if (settings.limit !== null) env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS = String(settings.limit);
   if (settings.model === 'inherit') Object.assign(env, { CLAUDE_CODE_SUBAGENT_MODEL: 'inherit', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' });

@@ -3,7 +3,6 @@ import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, renameSync, s
 import { dirname, join } from 'node:path';
 const POLL_MS = 200;
 const CRASH_WINDOW_MS = 5 * 60_000;
-// One older file is kept beside the live one, which stays within 10 MiB.
 export const LOG_LIMIT = 10 * 1024 * 1024;
 type Child = {
   pid?: number; once(event: 'exit', listener: () => void): void; on(event: 'error', listener: () => void): void;
@@ -15,17 +14,17 @@ export type ServiceCommand = { file: string; args: string[]; options?: Pick<Spaw
 export type ServiceRecord = { pid: number; pidStart: string; startedAt: string };
 export type ServiceSpec = {
   name: string;
-  command(): ServiceCommand | undefined; // undefined starts nothing this round
-  after?: string; // starts only after this dependency is ready, and stops before it
+  command(): ServiceCommand | undefined;
+  after?: string;
   ready?: () => Promise<boolean>;
-  stopTimeoutMs?: number; // SIGKILL after SIGTERM; undefined waits for exit
-  quiet?: boolean; // failures skip the crash-loop notification
+  stopTimeoutMs?: number;
+  quiet?: boolean;
 };
 export type SupervisorOptions = {
   holdPath: string;
-  logDir?: string; // each service's output goes to <logDir>/<name>.log and rotates on every poll
+  logDir?: string;
   onCrashLoop?(service: string): void;
-  onServices?(services: Record<string, ServiceRecord>): void; // called after each start and exit with the services running
+  onServices?(services: Record<string, ServiceRecord>): void;
 };
 export type SupervisorDeps = {
   spawn?: (command: ServiceCommand, service: string) => Child;
@@ -38,12 +37,12 @@ export function openHostLog(file: string): number {
   return openSync(file, 'a', 0o600);
 }
 export function rotateHostLogIfOversize(file: string): void {
-  try { if (statSync(file).size > LOG_LIMIT) renameSync(file, `${file}.1`); } catch { /* nothing there yet */ }
+  try { if (statSync(file).size > LOG_LIMIT) renameSync(file, `${file}.1`); } catch {}
 }
 export function rotateHostLogWhileRunning(file: string): void {
   try {
     if (statSync(file).size > LOG_LIMIT) { copyFileSync(file, `${file}.1`); truncateSync(file, 0); }
-  } catch { /* nothing there yet */ }
+  } catch {}
 }
 export function probeHubAt(aihubPort: number): () => Promise<boolean> {
   return async () => {
@@ -131,7 +130,7 @@ export function superviseHost(services: readonly ServiceSpec[], options: Supervi
     slot.task = task;
     if (child.pid !== undefined) {
       let pidStart = '';
-      try { pidStart = deps.pidStart(child.pid) ?? ''; } catch { /* unavailable */ }
+      try { pidStart = deps.pidStart(child.pid) ?? ''; } catch {}
       records[spec.name] = { pid: child.pid, pidStart, startedAt: new Date(now()).toISOString() };
       publishServices();
     }
@@ -158,7 +157,7 @@ export function superviseHost(services: readonly ServiceSpec[], options: Supervi
     const ready = slot.spec.ready;
     if (!ready) return;
     task.probing = true;
-    try { task.ready = await ready(); } catch { /* The listener may not be up yet. */ }
+    try { task.ready = await ready(); } catch {}
     task.probing = false;
     if (task.ready && slot.task === task) reconcile();
   }

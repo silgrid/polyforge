@@ -17,7 +17,6 @@ export const releaseUsage =
   'pf file release confirm <id>\n' +
   'pf file release waive <fix-id> --reason R --until T';
 
-/** RFC 3339 in whole seconds. */
 function iso(ms: number): string {
   return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 }

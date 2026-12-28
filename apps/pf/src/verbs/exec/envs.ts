@@ -1,7 +1,4 @@
 import { socket as routes } from '@polyforge/contract';
-// `pf ops envs`. set and credential set write this host's values for one environment. A credential's value is read from
-// stdin only (a no-echo prompt on a terminal), never from argv, so it stays out of the shell history and the process list.
-// The station refuses a step or task agent.
 
 import type { CliContext } from '../../kernel/context.ts';
 import { ExitStatus } from '../../kernel/command.ts';
@@ -46,8 +43,7 @@ interface Row {
 
 const text = (raw: Uint8Array): unknown => JSON.parse(Buffer.from(raw).toString('utf8'));
 
-// An environment's deploy and health commands are each bounded at 1440 minutes by their declaration; the request
-// allows both plus a 15-minute margin, since the engine answers when both ended.
+// Deploy and health are each bounded at 1440 minutes by the declaration; both, plus 15 minutes.
 const DeployTimeoutMs = (2 * 1440 + 15) * 60_000;
 
 function lastLine(l: Last | null): string {
@@ -71,7 +67,6 @@ function rowText(r: Row, detail: boolean): string {
   return b;
 }
 
-/** A no-echo line on a terminal, else all of stdin less one trailing newline. */
 function readCredential(cli: CliContext): string {
   const fd = cli.stdin.fd;
   if (fd !== undefined && termiosOK(fd)) return readSecretLine(fd, cli.stderr);
@@ -79,13 +74,11 @@ function readCredential(cli: CliContext): string {
   return readStdin(cli).toString('utf8').replace(/\r?\n$/, '');
 }
 
-/** args: what follows `envs`. */
 export async function opsEnvs(cli: CliContext, args: string[]): Promise<void> {
   const f = subFlags(cli, 'ops envs');
   const projectFlag = f.string('project', '', 'the project (default: the mapped one)');
   const commit = f.string('commit', '', 'deploy: the commit (default: the default branch\'s head)');
   const wi = f.string('wi', '', 'deploy: the work item the outcome is recorded on');
-  // the empty word gives a last flag without a value an empty one, refused below with this verb's own words
   const pos = parseCommandArgs(f, [...args, '']);
   if (pos.at(-1) === '') pos.pop();
   f.visit(({ name }) => {

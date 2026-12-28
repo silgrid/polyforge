@@ -7,12 +7,8 @@ import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-// Who the commits made on this host are by. Git's own files hold it all: ~/.gitconfig's [user], and per rule a few
-// `[includeIf "hasconfig:remote.*.url:<pattern>"]` sections naming one file this module manages. The include path is
-// absolute because `~/` cannot reach the station's config directory. Every other include is the owner's: shown, never
-// changed. A write takes git's own lock, ~/.gitconfig.lock, as `git config --global` and `gh auth setup-git` do, so the
-// one that comes second fails instead of interleaving. An older git than 2.36 ignores the rules (the page and `pf
-// doctor` say so).
+// The include path is absolute because `~/` cannot reach the station's config directory. git before 2.36 ignores hasconfig rules.
+// A write takes ~/.gitconfig.lock, git's own lock, so a concurrent `git config` fails instead of interleaving.
 
 const gitIdentityDir = 'git-identity';
 const hasconfig = 'hasconfig:remote.*.url:';
@@ -22,9 +18,7 @@ const lockWaitMs = 1_000;
 const fileHeader = '# Managed by Polyforge (设置 › 主机 › Git 与 GitHub); edits here are overwritten.\n';
 
 export type GitIdentityGit = { state: 'ready'; version: string; hasconfig: boolean } | { state: 'missing'; error: string };
-/** `remote` is a host or host/group; `patterns` are the URL patterns it covers. */
 export type GitIdentityRule = { id: string; remote: string; name?: string; email?: string; patterns: string[] };
-/** An include this module does not manage. `conditions`: '' = unconditional. */
 export type GitIdentityManual = { path: string; conditions: string[]; name?: string; email?: string; unreadable?: true };
 export type GitIdentityStatus = {
   git: GitIdentityGit;
@@ -37,18 +31,12 @@ export type GitIdentityStatus = {
 
 export type GitIdentityOptions = {
   home?: string;
-  /** git is looked up on its PATH. */
   env?: NodeJS.ProcessEnv;
-  /** default ~/.config/polyforge */
   configDir?: string;
 };
 
 type Ran = { code: number | null; stdout: string; stderr: string; error?: string };
 
-/**
- * https, https with userinfo, ssh:// and scp-like remotes. A host alone also covers scp-like ones with no group
- * (`git@host:repo`).
- */
 export function rulePatterns(remote: string): string[] {
   const slash = remote.indexOf('/');
   const host = slash < 0 ? remote : remote.slice(0, slash);
@@ -57,7 +45,6 @@ export function rulePatterns(remote: string): string[] {
   return [`https://${host}/${tail}`, `https://*@${host}/${tail}`, `ssh://*@${host}/${tail}`, ...scp];
 }
 
-/** '' when it has no https pattern. */
 function remoteOf(patterns: readonly string[]): string {
   for (const pattern of patterns) {
     const match = /^https:\/\/([^/*@]+)\/(.*)$/.exec(pattern);
@@ -72,10 +59,6 @@ const hostPart = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z
 const groupPart = /^[A-Za-z0-9._-]+$/;
 const badRemote = '远程地址要写成「主机」或「主机/组织」，例如 github.com/GMISWE。';
 
-/**
- * A pasted URL (https://…, ssh://…, git@host:group), a trailing `/**` or `.git` all come down to `host[/group…]`;
- * anything else is refused.
- */
 export function normalizeRemote(value: unknown): string {
   if (typeof value !== 'string') throw new PfError('HTTP-400', badRemote);
   let text = value.trim();
@@ -117,7 +100,6 @@ export function checkEmail(value: unknown): string {
   return (value as string).trim();
 }
 
-/** An unreadable version counts as new enough, as in `pf doctor`. */
 export function supportsHasconfig(version: string): boolean {
   const match = /(\d+)\.(\d+)/.exec(version);
   if (!match) return true;
@@ -127,15 +109,10 @@ export function supportsHasconfig(version: string): boolean {
 
 const reSource = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** The pattern needs no quoting: normalizeRemote's alphabet has no `"`, `\` or newline. */
 function sectionText(pattern: string, id: string, dir: string): string {
   return `[includeIf "${hasconfig}${pattern}"]\n\tpath = ${join(dir, `${id}.gitconfig`)}\n`;
 }
 
-/**
- * A section goes only when its header is an includeIf and every key line in it is `path = <dir>/<id>.gitconfig`; every
- * other byte stays.
- */
 export function withoutRule(text: string, id: string, dir: string): string {
   const lines = text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
   const header = /^\s*\[/;
@@ -167,7 +144,6 @@ export function withUserSection(text: string): string {
 
 export function createGitIdentity({ home = homedir(), env: baseEnv = process.env, configDir }: GitIdentityOptions = {}) {
   const path = baseEnv.PATH?.split(':').filter(isAbsolute).join(':') || '/usr/local/bin:/usr/bin:/bin';
-  // No inherited GIT_*, no system config (it is not ours to show), no prompt.
   const env = { HOME: home, PATH: path, LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' };
   const file = join(home, '.gitconfig');
   const dir = join(configDir ?? join(home, '.config', 'polyforge'), gitIdentityDir);
@@ -191,7 +167,6 @@ export function createGitIdentity({ home = homedir(), env: baseEnv = process.env
     return { state: 'ready', version, hasconfig: supportsHasconfig(version) };
   }
 
-  /** In file order; [] for a missing file. */
   async function entries(path: string): Promise<[string, string][]> {
     const ran = await git(['config', '--file', path, '--null', '--list']);
     if (ran.code !== 0) {
@@ -207,10 +182,8 @@ export function createGitIdentity({ home = homedir(), env: baseEnv = process.env
   }
 
   const shown = (path: string) => path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
-  /** As git reads it: a relative path is next to ~/.gitconfig. */
   const resolved = (value: string) => value.startsWith('~/') ? join(home, value.slice(2)) : isAbsolute(value) ? value : join(home, value);
 
-  /** The last value wins, as in git; undefined for a missing or unreadable file. */
   async function identity(path: string): Promise<{ name?: string; email?: string } | undefined> {
     try {
       await stat(path);
@@ -249,7 +222,6 @@ export function createGitIdentity({ home = homedir(), env: baseEnv = process.env
     };
   }
 
-  /** A refusal carries git's own last line. */
   async function setValue(path: string, key: string, value: string): Promise<void> {
     const ran = await git(['config', '--file', path, key, value]);
     if (ran.code === 0) return;
@@ -257,7 +229,6 @@ export function createGitIdentity({ home = homedir(), env: baseEnv = process.env
     throw new PfError('HTTP-409', `写入 ${key} 失败：${said}`);
   }
 
-  /** Written beside it by git, for git's quoting, then renamed into place. */
   async function writeInclude(id: string, name: string | undefined, email: string): Promise<void> {
     await mkdir(dir, { recursive: true, mode: 0o700 });
     const scratch = join(dir, `.${id}.${randomBytes(4).toString('hex')}.tmp`);
@@ -273,16 +244,12 @@ export function createGitIdentity({ home = homedir(), env: baseEnv = process.env
     }
   }
 
-  /**
-   * Runs under git's lock: `change` makes the new text, git writes `values` into the locked copy, and the copy is
-   * renamed over the file. Any failure leaves the file as it was.
-   */
   async function editConfig(change: (text: string) => string, values: [string, string][], verify: () => void): Promise<void> {
     let target = file;
-    try { target = await realpath(file); } catch { /* not there yet */ }
+    try { target = await realpath(file); } catch {}
     const lock = `${target}.lock`;
     let mode = 0o644;
-    try { mode = (await stat(target)).mode & 0o7777; } catch { /* a new file */ }
+    try { mode = (await stat(target)).mode & 0o7777; } catch {}
     const deadline = performance.now() + lockWaitMs;
     let handle;
     for (;;) {
@@ -310,7 +277,6 @@ export function createGitIdentity({ home = homedir(), env: baseEnv = process.env
     }
   }
 
-  /** Another managed rule with the same remote, or a manual include on one of the patterns. */
   function conflicts(current: GitIdentityStatus, remote: string, id?: string): string | undefined {
     if (current.rules.some(rule => rule.id !== id && rule.remote === remote)) return `已有「${remote}」的规则。`;
     const patterns = new Set(rulePatterns(remote).map(pattern => `${hasconfig}${pattern}`));
@@ -380,7 +346,6 @@ export function createGitIdentity({ home = homedir(), env: baseEnv = process.env
     throw new PfError('HTTP-400', '未知的 Git 身份操作。');
   }
 
-  /** Git's lock covers the other processes. */
   function serialized<T>(work: () => Promise<T>): Promise<T> {
     const result = chain.then(work, work);
     chain = result.catch(() => undefined);

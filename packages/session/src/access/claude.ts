@@ -1,8 +1,5 @@
-// A session's rules go in one inline `--settings` JSON and join the user's own ~/.claude rules at the CLI layer:
-// polyforge only adds (a deny anywhere beats an allow anywhere). The host prompt flags go with every mode, full too:
-// an explicit ask rule prompts even under bypassPermissions, which 防误操作 relies on.
-// A step's rules merge into the step's own `--settings` (claudespawn.ts claudeIsolationSettings). Rule paths are
-// absolute, written with `//`.
+// The host prompt flags go with every mode: an explicit ask rule prompts even under bypassPermissions.
+// An absolute rule path is written with `//`.
 
 import { posix } from 'node:path';
 import { expandActions } from './actions.ts';
@@ -14,10 +11,8 @@ import type {
 
 const modes: Readonly<Record<Access['autonomy'], ClaudePermissionMode>> = { full: 'bypassPermissions', edits: 'acceptEdits', ask: 'default' };
 const promptArgs: readonly string[] = Object.freeze(['--permission-prompts', 'host', '--permission-prompt-tool', 'stdio']);
-/** An Edit rule covers every file-changing built-in; the bare names drop the tools themselves. */
 const fileWriteTools: readonly string[] = Object.freeze(['Edit', 'Write', 'NotebookEdit']);
 const networkTools: readonly string[] = Object.freeze(['WebFetch', 'WebSearch', 'mcp__*']);
-/** On top of claudespawn.ts ClaudeStepTools. */
 const stepWebTools: readonly string[] = Object.freeze(['WebFetch', 'WebSearch']);
 
 const bashRules = (actions: readonly Action[]) => expandActions(actions).flatMap(e => e.globs.map(g => `Bash(${g})`));
@@ -46,7 +41,6 @@ export function compileClaudeSession(access: Access): ClaudeSessionCompiled {
 export function compileClaudeStep(access: StepAccess | undefined, ctx: StepContext): ClaudeStepCompiled {
   if (access === undefined) return { harness: 'claude', addTools: [] };
   const deny = [
-    // read-only: repos/ under the capsule stays untouched; Write remains for artifacts/
     ...(access.files === 'read-only' ? [`Edit(/${posix.join(absoluteDir('capsuleDir', ctx.capsuleDir), 'repos')}/**)`] : []),
     ...bashRules(access.deny ?? []),
   ];
@@ -58,7 +52,6 @@ export function compileClaudeStep(access: StepAccess | undefined, ctx: StepConte
   };
 }
 
-/** When the step changes nothing, the very strings of `base` come back. */
 export function applyClaudeStep(base: { readonly settings: string; readonly tools: string }, step: ClaudeStepCompiled):
   { settings: string; tools: string } {
   const have = base.tools.split(',');

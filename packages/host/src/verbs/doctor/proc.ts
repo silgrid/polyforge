@@ -1,6 +1,4 @@
-// The doctor's child processes. A clone or task repo is untrusted: the git run on it starts no program its config names
-// (fsmonitor, hooks, ssh command, external diff), ignores the system config and every inherited GIT_*, never prompts
-// and is bounded. The rows quote its error texts.
+// A clone or task repo is untrusted: git run on it must start no program its config names.
 
 import { execFile } from 'node:child_process';
 import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, statSync } from 'node:fs';
@@ -10,10 +8,8 @@ import { fileError, lookPathSync, spawnGrouped, startErrorText, type GroupedRun 
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-/** Every program a repository's config can name is pinned to none, or to git's own default ssh. */
 export const hardening = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.sshCommand=ssh', '-c', 'diff.external='];
 
-/** No inherited GIT_*, the C locale and no prompt. */
 export function gitEnv(base: Env): Env {
   return { ...Object.fromEntries(Object.entries(base).filter(([k]) => !k.startsWith('GIT_'))), GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' };
 }
@@ -21,17 +17,12 @@ export function gitEnv(base: Env): Env {
 export interface ProcResult {
   stdout: string;
   stderr: string;
-  /** "" = success; else the exit or start error */
   err: string;
-  /** -1 when killed by a signal or never started */
   exitCode: number;
-  /** the deadline killed it */
   timedOut: boolean;
-  /** it ran and did not exit 0 */
   exited: boolean;
 }
 
-/** A missing working directory reads as chdir's failure. */
 function startError(prog: string, dir: string, e: NodeJS.ErrnoException): string {
   if (e.code === 'ENOENT' && dir !== '') {
     try {
@@ -43,7 +34,6 @@ function startError(prog: string, dir: string, e: NodeJS.ErrnoException): string
   return startErrorText(prog, e);
 }
 
-/** prog is looked up on the doctor's own PATH, not env's. SIGKILL at the deadline. Never rejects. */
 export function runProc(prog: string, args: readonly string[], opts: { dir: string; env: Env; timeoutMs: number; selfPath: string }): Promise<ProcResult> {
   const resolved = prog.includes('/') ? prog : lookPathSync(prog, opts.selfPath);
   if (resolved === null) {
@@ -71,10 +61,8 @@ export function runProc(prog: string, args: readonly string[], opts: { dir: stri
   });
 }
 
-/** Bounds each git read. */
 export const gitTimeoutMs = 10_000;
 
-/** Read-only and hardened. Its stdout, or an error "git [args]: <stderr, else the exec error>". */
 export async function probeGit(env: Env, dir: string, ...args: string[]): Promise<string> {
   const r = await runProc('git', [...hardening, '--no-optional-locks', '--literal-pathspecs', ...args], { dir, env: { ...gitEnv(env), GIT_CONFIG_NOSYSTEM: '1' }, timeoutMs: gitTimeoutMs, selfPath: env.PATH ?? '' });
   if (r.err === '') return r.stdout;
@@ -84,21 +72,16 @@ export async function probeGit(env: Env, dir: string, ...args: string[]): Promis
   throw new Error(prefix + msg);
 }
 
-/** out and errOut are the same text when merged. */
 export interface BoundedResult {
   out: string;
   errOut: string;
-  /** "" = exit status 0; else the exit or start error */
   err: string;
   exitCode: number;
   timedOut: boolean;
   exited: boolean;
 }
 
-/**
- * In its own process group, killed whole at the deadline. merged: both streams go through one file, so their order is
- * the child's.
- */
+/** Both streams go through one file, so their order is the child's. */
 export function runBounded(argv: readonly string[], opts: { dir: string; env: Env; timeoutMs: number; selfPath: string; merged: boolean }): Promise<BoundedResult> {
   const prog = argv[0]!;
   const resolved = prog.includes('/') ? prog : lookPathSync(prog, opts.selfPath);

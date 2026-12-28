@@ -9,7 +9,6 @@ import { parse } from 'yaml';
 import { authoringErrors, laneName, parseCopyHeader, relativeFile, splitLane } from '../model/header.ts';
 import { isRecord, readTreeFiles, validateLaneFiles } from './installed.ts';
 
-/** `_drafts/<wf_id>.json`; written last and authoritative for whether an edit copy exists. */
 export type LaneCopyMeta = { kind: LaneCopyKind; baseHash: string; lastSavedName?: string; createdAt: string };
 export type LaneCopyMetaRow = { id: string; meta: LaneCopyMeta };
 
@@ -164,7 +163,6 @@ async function pruneCopyDir(dir: string, keep: Set<string>, prefix = ''): Promis
   }
 }
 
-/** Per-file atomic copy write: briefs, then LANE.md, then extra-file cleanup, then metadata last. */
 export async function writeCopyTree(root: string, id: string, files: LaneFiles, meta: LaneCopyMeta) {
   checkCopyId(id);
   const dir = copyDir(root, id);

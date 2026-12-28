@@ -19,8 +19,6 @@ export function defaultDaemonSocket(env: Env = configEnv()): string {
 }
 
 export function defaultConfigPath(env: Env = configEnv()): string {
-  // It points straight at polyforge's own config directory (the native host's <state>/config), so a host never reads
-  // the account's ~/.config/polyforge; XDG_CONFIG_HOME serves an interactive account.
   if (env.POLYFORGE_CONFIG_DIR) return join(env.POLYFORGE_CONFIG_DIR, 'config.toml');
   const xdg = env.XDG_CONFIG_HOME;
   const base = xdg && isAbsolute(xdg) ? xdg : join(userHomeDir(env), '.config');
@@ -39,7 +37,6 @@ export function hostResources(): HostResources {
   return { cpus: availableParallelism(), memoryMiB: Math.floor(bytes / (1024 * 1024)) };
 }
 
-// Reserve two CPUs for the station and UI and 2.5 GiB per job for its agents.
 export function defaultMaxConcurrentJobs(r: HostResources = hostResources()): number {
   return Math.max(1, Math.min(r.cpus - 2, Math.floor(r.memoryMiB / 2560)));
 }

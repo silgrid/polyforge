@@ -37,7 +37,6 @@ export function mountedPages(http: PageBindings, preview: PageBindings, upgrade:
   return operations;
 }
 
-/** What a refusal carries besides its status and detail. */
 export const errorExtra = (error: PfError) => error.extra && record(JSON.parse(error.extra.text));
 
 export const httpErrorOf = (error: PfError) => new HttpError(error.httpStatus, error.detail, errorExtra(error));

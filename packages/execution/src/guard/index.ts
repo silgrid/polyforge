@@ -34,15 +34,12 @@ export interface GuardOptions {
   slots: Slots;
   stepTimeoutMs: number;
   deadlineCause?(session: string, budgetMs: number): string | undefined;
-  /** How long the session has waited for its account's allowance in all: no step's budget counts it. */
   heldMs?(session: string): number;
   stop(wi: string, session: string, cause?: string): Promise<void>;
-  /** The hub queue deduplicates by ticket and ledgerSeq, including completed writes. */
   pendingwrites: { enqueue(comment: DecisionComment): Promise<void> };
   landing?: LandingOptions;
   capsule?: CapsuleOptions;
   crashpoint?(point: Crashpoint, wi: string, kind: CrashpointKind): void;
-  /** Message rows of a session; an empty session is treated as having no previous dispatch. */
   sessionMessages?(session: string): readonly unknown[];
   log?(line: string): void;
 }
@@ -60,7 +57,6 @@ function budget(run: Run, fallback: number) {
   return ms;
 }
 
-/** One hub per guard. Complete recovery before accepting work. */
 export class Guard {
   readonly slots: Slots;
   readonly landing: Landing;
@@ -71,7 +67,6 @@ export class Guard {
   readonly #runs = new Map<string, Run>();
   readonly #tails = new Map<string, Promise<unknown>>();
   readonly #timers = new Map<string, NodeJS.Timeout>();
-  /** By ticket, what the session had already waited for its allowance, woken by a letter, when its step was dispatched. */
   readonly #heldFrom = new Map<string, number>();
   readonly #sync = new Map<string, NodeJS.Timeout>();
   readonly #capsules = new Map<string, Capsule>();
@@ -120,7 +115,6 @@ export class Guard {
     this.#emit(wi, 'member.changed', { wi });
   }
 
-  /** The session's step and round as the ledger or a woken member sees it. */
   view(session: string): LocatedView | undefined {
     return locateSession(this.#runs.values(), id => this.#members.read(id), session);
   }
@@ -133,31 +127,26 @@ export class Guard {
     return pickPreviousSession(this.ledger(wi), this.#members.read(wi), step, session => this.#messages(session));
   }
 
-  /** Members interrupted by this guard's recovery. */
   interruptedMembers(): InterruptedRecovery[] {
     return structuredClone(this.#recovered);
   }
 
-  /** Each ticket's butler takes its own interrupted members once. */
   takeInterrupted(wi: string): InterruptedRecovery[] {
     const taken = this.#recovered.filter(member => member.wi === wi);
     this.#recovered.splice(0, Infinity, ...this.#recovered.filter(member => member.wi !== wi));
     return taken;
   }
 
-  /** How long the current step has waited for its account's allowance since it was dispatched. */
   heldMs(wi: string): number {
     const session = this.#runs.get(wi)?.session;
     return session ? (this.#options.heldMs?.(session) ?? 0) - this.#heldFrom.get(wi)! : 0;
   }
 
-  /** That wait as the record of the step's end keeps it. Read it before the session stops, which forgets it. */
   held(wi: string): { heldMs?: number } {
     const heldMs = this.heldMs(wi);
     return heldMs > 0 ? { heldMs } : {};
   }
 
-  /** Of any step, not only the current one. */
   budgetOf(wi: string, step: string): number {
     return budget({ ...this.get(wi), step }, this.#options.stepTimeoutMs);
   }
@@ -192,7 +181,6 @@ export class Guard {
     if (changed) this.#writeMembers(wi, members);
   }
 
-  /** Stop every live woken member; the ticket queue calls this without the step queue. */
   stopAll(wi: string, cause?: string): Promise<string[]> {
     return this.#turn(wi, () => this.#stopMembers(wi, cause));
   }
@@ -303,7 +291,6 @@ export class Guard {
     });
   }
 
-  /** One turn of the ticket's queue, skipped when its run is not active by then. */
   whileActive(wi: string, fn: () => Promise<void>): Promise<void> {
     return this.#turn(wi, () => this.#runs.get(wi)?.status === 'active' ? fn() : undefined);
   }
@@ -385,7 +372,6 @@ export class Guard {
     else if (change.kind === 'run.resumed' && change.settings !== undefined) this.#clearWoken(wi);
     if (prev) this.#comment(prev, entry);
     const at = (hit: (s: LaneSnapshot['header']['steps'][number]) => boolean) => run.lane.header.steps.findIndex(hit);
-    // A rewind before the lock-taking tool releases the landing lock so other tickets do not wait.
     const rolledBeforeLock = change.kind === 'decision' && at(s => s.id === run.step) < at(s => s.run === 'tool:sync');
     if (run.status !== 'active' || (change.kind === 'tool.done' && change.tool === 'merge') || rolledBeforeLock) {
       await this.landing.leave(wi);
@@ -399,7 +385,7 @@ export class Guard {
     clearTimeout(this.#sync.get(wi));
     this.#sync.delete(wi);
     const active = status === 'active';
-    // The hub refuses Git while paused. Resume attaches the session before the first push.
+    // AIHub refuses Git while paused: attach the session before the first push.
     if (active && !tick) await this.#progress?.(this.get(wi));
     const result = await this.#capsule(wi)?.publish(run, session);
     const again = (ms: number) => {
@@ -412,12 +398,10 @@ export class Guard {
       this.#sync.set(wi, timer);
     };
     if (result && (active || !result.pushed)) again(result.retryMs);
-    // Ending the claim revokes the only credential that can seal the chain.
     if (active || result?.pushed === false) return;
     try { await this.#progress?.(this.get(wi)); }
     catch (error) {
       if (!unreachable(error)) throw error;
-      // The stop is on record here: AIHub is told again until it answers.
       (this.#options.log ?? this.#options.capsule?.log)?.(`guard stop of ${wi} not at AIHub yet: ${error}`);
       again(5000);
     }
@@ -437,7 +421,6 @@ export class Guard {
             counted += waited;
             return arm(waited);
           }
-          // Stopping clears the live supervision snapshot, including on a retry.
           if (!verdict) {
             const cause = this.#options.deadlineCause?.(session!, ms);
             verdict = { ...(cause ? { kind: 'step.ended', cause } : { kind: 'step.overtime' }), session: session!, ...this.held(wi) };
@@ -469,7 +452,6 @@ export class Guard {
     submit();
   }
 
-  /** A confirmed missing ticket has no hub session to end or publish to. */
   discard(wi: string, quarantine: () => void): Promise<void> {
     return this.#turn(wi, async () => {
       clearTimeout(this.#timers.get(wi));
@@ -479,7 +461,6 @@ export class Guard {
       const session = this.#runs.get(wi)?.session;
       if (session) await this.#options.stop(wi, session);
       else if (this.#expire) {
-        // Startup verifies the claim before replay has populated #runs.
         const last = this.ledger(wi).findLast(e => e.change.kind === 'step.started')?.change;
         if (last?.kind === 'step.started') await this.#expire(last.session);
       }
@@ -540,7 +521,6 @@ export class Guard {
     this.#runs.set(wi, run);
     await this.#recoverMembers(wi, run, this.ledger(wi));
     this.#changed(structuredClone(run));
-    // A crash after appending the resume can leave the local record behind.
     const pending = this.#store.pending(wi);
     if (pending && pending.seq !== run.seq) this.#store.clearPending(wi);
     const claimed = takeover && returnedToDraft(run)

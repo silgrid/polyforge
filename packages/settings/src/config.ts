@@ -14,33 +14,18 @@ export type Config = {
   native?: {
     local: URL;
     localPreview: URL;
-    /** The station's own pair under <state>/host/tls: present when the native release answers https. */
     tls?: { cert: string; key: string };
     installRoot: string;
     release: { version: string; minClient: string };
   };
-  /** PF_STATION_ORIGIN, the primary origin. */
   origin: URL;
-  /**
-   * PF_STATION_PREVIEW_ORIGIN: the primary's scheme and host name on another port, which the installer or the Mac app
-   * publishes to the same ingress. Unset: the page opens no 网页 tab.
-   */
   previewOrigin?: URL;
   web?: string;
-  /** The Bundle's own pf (`<release>/bin/pf`): it tells which installed Bundle this station is. */
   pf: string;
-  /**
-   * Every pf call of the service, in this process against its engine. Without one (an embedding that runs no engine)
-   * every call answers that the engine is not running.
-   */
   pfCalls?: Pf;
-  /** While the engine does not run, the sentence the pages show. */
   engineDown?: () => string | undefined;
-  /** The Bundle's polyforge skill, which the station links into the harnesses' user-level skill directories. */
   skill?: string;
-  /** In a Bundle, the built-in workflows and butler handbooks. */
   factoryWorkflows?: string;
-  /** The host's custom workflows, edit copies and changed handbooks, in the engine's data dir. */
   customWorkflows?: string;
 };
 
@@ -50,10 +35,6 @@ function directory(path: string): string {
   return canonical;
 }
 
-/**
- * How many of the pair's two files exist, and their paths. Settings imports no host package, so the station's entry
- * probes them and passes the answer here.
- */
 export type HostTlsProbe = (state: string) => { cert: string; key: string; found: 0 | 1 | 2 };
 
 export function readConfig(env: NodeJS.ProcessEnv = process.env, releaseRoot?: string, hostTls?: HostTlsProbe): Config {
@@ -62,7 +43,6 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env, releaseRoot?: s
   if (!releaseRoot && !validKey(legacyPassword)) throw new Error('PF_STATION_PASSWORD must be set and contain at most 4096 characters.');
   const statePath = env.PF_STATION_STATE ?? join(home, '.local', 'state', 'polyforge', 'station');
   const tls = releaseRoot && hostTls ? hostTls(statePath) : undefined;
-  // One file of the pair is a broken setup, not a mode to guess.
   if (tls?.found === 1) throw new Error('host/tls must hold both server.crt and server.key.');
   const https = tls?.found === 2;
   const host = releaseRoot ? (https ? '0.0.0.0' : '127.0.0.1') : env.PF_STATION_HOST ?? '127.0.0.1';
@@ -76,7 +56,6 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env, releaseRoot?: s
   let origin: URL;
   try {
     origin = new URL(rawOrigin);
-    // Plain HTTP is allowed on any host name: a remote workstation may be reached without TLS.
     if (!/^https?:\/\/[^/?#\\\s]+\/?$/.test(rawOrigin) || origin.username || origin.password) throw new Error();
   } catch {
     throw new Error('PF_STATION_ORIGIN must be an HTTP or HTTPS origin without path, query, fragment or credentials.');
@@ -113,7 +92,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env, releaseRoot?: s
 
 function readHostKey(state: string): string {
   let key: string | undefined;
-  try { key = readFileSync(join(state, 'host', 'host-key'), 'utf8').split('\n')[0]; } catch { /* reported below */ }
+  try { key = readFileSync(join(state, 'host', 'host-key'), 'utf8').split('\n')[0]; } catch {}
   if (!validKey(key)) throw new Error('host/host-key must contain a valid station key.');
   return key;
 }
@@ -132,14 +111,11 @@ function readRelease(root: string): { version: string; minClient: string } {
         return { version, minClient };
       }
     }
-  } catch { /* report only the invalid field contract, never the file contents */ }
+  } catch {}
   throw new Error('Native .release.json must declare version and minClient.');
 }
 
-/**
- * It differs from `origin` by its port alone: the host login's cookie is host-only and ignores the port, so it reaches
- * the preview origin; another host name would not get it.
- */
+/** Another port of `origin`'s host name, never another name: the login cookie is host-only and must reach it. */
 function readPreviewOrigin(raw: string, origin: URL): URL {
   const url = URL.parse(raw);
   if (!url || !/^https?:\/\/[^/?#\\\s]+\/?$/.test(raw) || url.username || url.password || !url.port ||
@@ -154,5 +130,5 @@ export function authorizedCwd(root: string, input: unknown): string | undefined 
   try {
     const cwd = directory(input);
     if (contains(root, cwd)) return cwd;
-  } catch { /* missing or inaccessible */ }
+  } catch {}
 }

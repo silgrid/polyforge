@@ -1,19 +1,9 @@
 import type { SubagentProfile } from './profiles.ts';
 import type { SubagentModel, SubagentSettings } from './settings.ts';
 
-/**
- * Which model a child Pi runs on, in order: a custom type's `pi-model`; its `model: parent` (the parent session's current
- * model); its `model: default` (`settings.default`, resolved by the host); otherwise the owner's 子代理模型 setting, else the
- * parent's model. A chosen model Pi's registry does not list falls back to the parent's and `note` says so: the run does
- * not fail. A type's `pi-thinking` applies whichever model runs.
- */
-
 export interface ModelPick {
-  /** Absent: the parent's current model. */
   model?: SubagentModel;
-  /** Only for the parent's model: a type's `pi-thinking`. */
   thinking?: string;
-  /** Why the chosen model is not used. */
   note?: string;
 }
 
@@ -22,15 +12,12 @@ export interface ModelRegistryLike {
   getAll?(): readonly { id?: unknown }[];
 }
 
-/** True when the registry cannot be asked. */
 export function registryHas(registry: ModelRegistryLike | undefined, model: string): boolean {
   try {
     const slash = model.indexOf('/');
     if (slash > 0 && typeof registry?.find === 'function') return registry.find(model.slice(0, slash), model.slice(slash + 1)) !== undefined;
     if (slash <= 0 && typeof registry?.getAll === 'function') return registry.getAll().some(entry => entry?.id === model);
-  } catch {
-    // An API this Pi does not have: the child reports a missing model itself (runtime.ts relaunches on the parent's).
-  }
+  } catch {}
   return true;
 }
 
@@ -66,5 +53,4 @@ export function pickModel(profile: SubagentProfile, settings: Pick<SubagentSetti
   return { model: withThinking(chosen) };
 }
 
-/** Pi 1.4.0 and 1.7.0 exit 1 at startup with it. */
 export const MISSING_MODEL = /Model "[^"\n]*" not found\b(?! for provider)/;

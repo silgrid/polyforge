@@ -56,7 +56,6 @@ export type ToolInputs = {
   '/step/handoff': HandoffInput;
 };
 
-/** Every replan block's reason opens with it: the runtime closes such a blocked workflow to draft, not parked. */
 export const ReplanReasonPrefix = 'replan: ';
 
 function isReplanBlock(reason: string | null | undefined): boolean {
@@ -76,7 +75,7 @@ export function runTools(options: ToolOptions) {
   async function decide(input: ToolInputs['/run/decide']) {
     const { wi, expect, question, options: choices, ...rest } = input;
     const decision = { ...rest } as Omit<Decision, 'kind'>;
-    // Only decide sets released, from perOwner; a caller value must not become the permission record.
+    // Only decide sets released, from perOwner: a caller's value must not become the permission record.
     delete decision.released;
     if (decision.action === 'park') {
       delete decision.target;
@@ -86,17 +85,14 @@ export function runTools(options: ToolOptions) {
       }
     }
     if (decision.action === 'rework' && decision.perOwner) {
-      // Keyed on released, not perOwner: a ledger with a perOwner rework that parked still replays as parked.
       decision.released = true;
     }
-    // A decision without citations speaks for the step it decides on: its latest evidence.
     if (!decision.evidence?.length) {
       const latest = evidence(dir(wi)).findLast(e => e.step === guard.get(wi).step);
       if (latest) decision.evidence = [latest.id];
     }
     try {
       const run = await guard.apply(wi, { ...decision, kind: 'decision' }, expect);
-      // The park and its question are one operation: exactly one owner message per recorded park.
       if (question !== undefined) {
         if (!options.mailbox) throw new Error('Mailbox service unavailable');
         const scope = { hub: options.hub, project: run.lane.project };
@@ -107,7 +103,6 @@ export function runTools(options: ToolOptions) {
       if (guard.get(wi).status !== 'active') life.release(wi);
     }
   }
-  /** The run less the clones that are gone: a closed ticket's are deleted. */
   const present = (run: Run): Run => ({ ...run, lane: { ...run.lane, repos: frozenLane(run.lane).repos.filter(({ dir }) => existsSync(dir)) } });
   const { register, paths } = projectTools(options);
   const handlers = {
@@ -172,7 +167,6 @@ export function runTools(options: ToolOptions) {
     const handler = handlers[path] as unknown as (body: ToolInputs[K], p: ToolPrincipal, signal?: AbortSignal) => ReturnType<typeof handlers[K]>;
     return await handler(input, principal, signal);
   }
-  /** Records the owner's decision on a run just stopped; a step the butler started in between is stopped as well. */
   async function decideStopped(run: Run, decision: { action: 'park' | 'fail'; why: string }) {
     for (let left = 5; ; left--) {
       try { return (await decide({ wi: run.wi, ...decision, expect: run })).run; }
@@ -185,11 +179,6 @@ export function runTools(options: ToolOptions) {
     if (run.status === 'needs_owner') return run;
     return decideStopped(run, { action: 'park', why: 'owner 暂停' });
   }
-  /**
-   * The owner's `pf wrap` registers first and closes after: an error means it is not closed and may be run again,
-   * unless AIHub refused the close itself. An AIHub that does not answer is no error: the guard tells it again until it
-   * does. It is the only close without the completion check, and the only one that needs no summary.
-   */
   async function ownerWrap(wi: string) {
     const run = guard.get(wi);
     if (returnedToDraft(run)) throw new PfError(ERROR_CODES.ErrDaemonConflict, '票已退回草稿，不能关成完成；不做了就取消它');

@@ -1,6 +1,3 @@
-// The "light verification fallbacks" row: which live capsules' latest light verification ran full, and why. Always
-// passes.
-
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { compareNames, readDir } from './gofs.ts';
@@ -15,7 +12,6 @@ export function lightFallbacksCheck(r: DoctorRun): Row {
   return ['pass', "no live capsule's latest light verification ran full"];
 }
 
-/** Unknown text is `other`. */
 export function lightFallbackKind(reason: string): string {
   let s = reason;
   if (s.startsWith('repos/')) {
@@ -42,10 +38,6 @@ function atoi(s: string): number | null {
   return Number.isSafeInteger(n) ? n : null;
 }
 
-/**
- * "" when none did. Only a capsule's latest run counts; a `.quarantined.` one is a set-aside scene. owns null counts
- * every capsule.
- */
 export function lightFallbackNote(wss: readonly string[], owns: ((ws: string, project: string) => boolean) | null): string {
   let capsules = 0;
   const kinds = new Map<string, number>();

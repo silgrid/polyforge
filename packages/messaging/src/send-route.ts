@@ -1,6 +1,5 @@
 import { parseAddress } from '@polyforge/contract';
 
-/** A person's AIHub user id, alone or in an address. */
 export function hubUserId(value: string): string | undefined {
   const parsed = parseAddress(value);
   if (parsed?.kind === 'user') return parsed.domain === 'aihub' ? parsed.id : undefined;

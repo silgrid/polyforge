@@ -14,7 +14,6 @@ export async function changeSettings({ c, req, services, body }: EngineCall, wi:
   const request = body as unknown as protocol.OverrideWriteRequest;
   const { cfg } = req.hub as HubEngine;
   const available = request.models && await readPiModels(cfg.harnessRoot || cfg.dataDir);
-  // Only the capsule push for this ledger entry counts, not a periodic retry of a previous revision.
   let seq = 0, published = false;
   const stop = services.bus.subscribe([topics.run(c.hub, wi)], null, event => {
     if ('kind' in event && event.kind === 'published' && (event.data as { seq?: number } | undefined)?.seq === seq) published = true;

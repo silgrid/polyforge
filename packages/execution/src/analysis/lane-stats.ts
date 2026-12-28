@@ -1,19 +1,13 @@
-// What a lane's run summaries say about the lane, as pure functions over pf-run-summary/1 records
-// (conformance/tables/run-summary.schema.json). Every number a person sees is counted here: a model only names the finding
-// a suggestion stands on, and the evidence shown is copied from that finding, so no count is the model's.
-
 export const RunSummarySchema = 'pf-run-summary/1';
 
 type Usage = { input: number; cache_read: number; cache_write: number; output: number };
 type ReasonKind = '' | 'rework_exhausted' | 'model_unavailable' | 'parked' | 'other';
 type ReviewClass = 'bug' | 'ac_gap' | 'regression' | 'ruling' | 'project_rule';
 
-/** Only the fields read here; the schema is the full contract. */
 export interface RunSummary {
   schema: string;
   written_at: string;
   work_item: { id: string; slug: string; project: string };
-  // builtin and public: summaries stored by earlier releases
   lane: { source: 'installed' | 'workspace' | 'builtin' | 'public'; name: string; version: number | null; hash: string; max_rewinds: number };
   capsule: { id: string; machine: string; first_claim_at: string; session_claimed_at: string; session_ended_at: string };
   outcome: { status: 'done' | 'parked' | 'failed'; reason: string; reason_kind: ReasonKind };
@@ -31,12 +25,10 @@ export interface RunSummary {
   };
   verification: { rounds: { round: number; status: string; ran: number | null; reused: number | null }[]; first_red: boolean | null };
   notes: { total: number; by_kind: Record<string, number>; by_state: Record<string, number> } | null;
-  /** optional: the stored summaries of earlier hosts carry none, and nothing here reads it */
   events?: Record<'rewind' | 'cancel' | 'waive', { step: string; round: number; dispatch: number; usage: Usage | null }[]>;
   usage: { known_dispatches: number; unknown_dispatches: number; total: Usage; by_step: Record<string, Usage>; by_model: Record<string, Usage> };
 }
 
-/** Every summary keeps its outcome even when a later one of its capsule supersedes its counts. */
 export interface SessionOutcome {
   work_item: string;
   capsule: string;
@@ -50,10 +42,6 @@ const byTime = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const label = (s: RunSummary) => s.work_item.slug || s.work_item.id;
 const naturally = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
 
-/**
- * latest: per (work item, capsule), the summary whose counts stand; outcomes: every session end in time order, one written
- * twice counted once. A record of another schema is counted as skipped, never read as this one.
- */
 export function latestPerCapsule(rows: readonly RunSummary[]): { latest: RunSummary[]; outcomes: SessionOutcome[]; skipped: number } {
   const latest = new Map<string, RunSummary>();
   const ends = new Map<string, RunSummary>();
@@ -74,14 +62,12 @@ export function latestPerCapsule(rows: readonly RunSummary[]): { latest: RunSumm
   return { latest: [...latest.values()], outcomes, skipped };
 }
 
-/** A public lane's registry version, else its source and the pin's hash prefix. */
 export function versionKey(s: RunSummary): string {
   if (s.lane.source === 'public' && s.lane.version !== null) return `v${s.lane.version}`;
   const hash = s.lane.hash.replace(/^sha256:/, '').slice(0, 12);
   return hash ? `${s.lane.source}:${hash}` : s.lane.source;
 }
 
-/** The ⌈p·n⌉-th smallest; null for no value. */
 export function nearestRank(values: readonly number[], p: number): number | null {
   if (!values.length) return null;
   const sorted = [...values].sort((a, b) => a - b);
@@ -92,18 +78,13 @@ type Counted<K extends string> = { [key in K]: string } & { count: number; ticke
 
 export interface LaneStatsBlock {
   tickets: number;
-  /** each ticket's status after its last session end */
   final: { done: number; parked: number; failed: number };
-  /** tickets that were parked (or failed) at least once, per reason kind ("" reads as other) */
   parked: { tickets: number; by_kind: Counted<'kind'>[] };
   failed: { tickets: number; by_kind: Counted<'kind'>[] };
-  /** the first review round of a ticket's first reviewed capsule; rate over the tickets that had one */
   first_pass: { yes: number; no: number; unknown: number; rate: number | null; failed_tickets: string[] };
-  /** charged rewinds per ticket, and tickets whose rework budget ran out */
   rework: { '0': number; '1': number; '2': number; '3+': number; exhausted: number };
   rewinds: (Counted<'gate' | 'to_step'>)[];
   review_classes: Counted<'class'>[];
-  /** blocked hand-offs, and fails that no rewind of that gate accounts for */
   step_failures: Counted<'step'>[];
   verification_first_red: { yes: number; no: number; unknown: number; tickets: string[] };
   infra: Counted<'cause'>[];
@@ -114,7 +95,6 @@ export interface LaneStatsBlock {
 export interface LaneStats {
   tickets: number;
   skipped: number;
-  /** version keys in the order their first session ended */
   versions: string[];
   overall: LaneStatsBlock;
   by_version: Record<string, LaneStatsBlock>;
@@ -127,7 +107,6 @@ function add(into: Usage, u: Usage): void {
   into.input += u.input; into.cache_read += u.cache_read; into.cache_write += u.cache_write; into.output += u.output;
 }
 
-/** Sorted by count (desc), then key. */
 function tally<K extends string>(names: readonly K[]) {
   const rows = new Map<string, { keys: string[]; count: number; tickets: Set<string> }>();
   return {
@@ -237,7 +216,6 @@ function ticketsOf(rows: readonly RunSummary[]): { tickets: Ticket[]; skipped: n
   return { tickets: [...tickets.values()], skipped };
 }
 
-/** A ticket counts under the version of its latest capsule: one that went back to draft and ran again may have been re-pinned. */
 export function laneStats(rows: readonly RunSummary[]): LaneStats {
   const { tickets, skipped } = ticketsOf(rows);
   const groups = new Map<string, Ticket[]>();
@@ -255,13 +233,11 @@ export function laneStats(rows: readonly RunSummary[]): LaneStats {
   };
 }
 
-/** The summaries of the tickets laneStats counts under version. */
 export function versionRows(rows: readonly RunSummary[], version: string): RunSummary[] {
   const keep = new Set(ticketsOf(rows).tickets.filter(t => versionKey(t.capsules.at(-1)!) === version).map(t => t.capsules[0]!.work_item.id));
   return rows.filter(s => s?.schema === RunSummarySchema && keep.has(s.work_item.id));
 }
 
-/** A fixed set, so a comparison across versions can read it. */
 export const SuggestionMetrics = ['first_pass_rate', 'rework_rounds', 'park_rate', 'step_duration', 'tokens'] as const;
 export type SuggestionMetric = (typeof SuggestionMetrics)[number];
 
@@ -271,22 +247,18 @@ export interface Finding {
   id: string;
   kind: FindingKind;
   key: string;
-  /** occurrences (rewinds, blocking findings, failures) or tickets, as the kind counts */
   count: number;
   tickets: string[];
   metric: SuggestionMetric;
   text: string;
 }
 
-/** The kinds are the schema's x-reason-prefixes plus other. */
 const reasonWords: Partial<Record<ReasonKind, string>> = { rework_exhausted: '返工次数用完', model_unavailable: '没有可用的模型', parked: '停下等人处理', other: '其他' };
 
-/** A parked or failed ticket stopped and is worth one; the repeatable kinds need two, since one ticket's trouble is not yet a pattern. */
 const minTickets: Record<FindingKind, number> = {
   parked: 1, failed: 1, first_pass: 2, rewind: 2, step_failure: 2, review_class: 2, verification_red: 2, infra: 2,
 };
 
-/** Numbered F1… in a fixed order of kinds, then by count. */
 export function laneFindings(stats: LaneStatsBlock): Finding[] {
   const out: Omit<Finding, 'id'>[] = [];
   const push = (kind: FindingKind, key: string, count: number, tickets: string[], metric: SuggestionMetric, text: string) => {
@@ -320,7 +292,6 @@ export function laneVerdict(stats: LaneStatsBlock, findings: readonly Finding[])
   return findings.length ? { kind: 'ask' } : { kind: 'none' };
 }
 
-/** What a model gets: the summaries' numbers and the engine's own reasons, nothing else. */
 export interface SampledCase {
   ticket: string;
   version: string;
@@ -332,7 +303,6 @@ export interface SampledCase {
   infra: { step: string; failure_cause: string }[];
 }
 
-/** One ticket per finding in turn (its newest not yet taken), so every kind of trouble is shown before any is shown twice. */
 export function sampleCases(rows: readonly RunSummary[], findings: readonly Finding[], max: number): SampledCase[] {
   const { tickets } = ticketsOf(rows);
   const byLabel = new Map(tickets.map(t => [t.label, t]));
@@ -377,15 +347,9 @@ export interface Suggestion {
   evidence: { kind: FindingKind; key: string; count: number; tickets: string[] };
 }
 
-/** A longer text field is cut. */
 export const MaxSuggestions = 10;
 export const MaxSuggestionText = 500;
 
-/**
- * Reads the last JSON object with a `suggestions` array (a fenced ```json block, or the whole answer). A suggestion is
- * kept only when it names an existing finding, says the problem and the change, and picks a known metric. An answer with
- * no such object is a failure, not "no suggestion".
- */
 export function checkSuggestions(answer: string, findings: readonly Finding[]):
   { ok: true; suggestions: Suggestion[]; dropped: number } | { ok: false; error: string } {
   const doc = lastJson(answer);
@@ -416,7 +380,7 @@ function lastJson(answer: string): unknown {
     try {
       const v: unknown = JSON.parse(c.trim());
       if (v && typeof v === 'object') return v;
-    } catch { /* the next candidate */ }
+    } catch {}
   }
   return undefined;
 }

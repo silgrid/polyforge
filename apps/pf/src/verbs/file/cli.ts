@@ -1,5 +1,3 @@
-// Each sub-action binds the project its reference names before the first Cell-scoped request.
-
 import { socket as routes } from '@polyforge/contract';
 import { api, cli as clic, decode, wistatus, type TicketReviewReply, type TicketReviewRequest } from '@polyforge/contract/host';
 import { WrappedError } from '@polyforge/kernel';
@@ -90,7 +88,6 @@ function renderDetail(cli: CliContext, raw: RawJSON): void {
   });
 }
 
-/** The host checks and writes the plan review. */
 async function runReview(cli: CliContext, args: string[]): Promise<void> {
   const f = subFlags(cli, 'file review');
   const content = new OptString();
@@ -127,7 +124,6 @@ async function runAnalysis(cli: CliContext, args: string[]): Promise<void> {
   });
 }
 
-/** "A blocks B" = `dep add A B`. */
 async function runDep(cli: CliContext, args: string[]): Promise<void> {
   if (args.length === 0) throw new Error('file dep: expected add|rm|list (see `pf help file`)');
   const sub = args[0]!;
@@ -168,7 +164,6 @@ async function runDep(cli: CliContext, args: string[]): Promise<void> {
   });
 }
 
-/** A PATCH carrying only the flags given. */
 async function runEdit(cli: CliContext, args: string[]): Promise<void> {
   const f = subFlags(cli, 'file edit');
   const goal = new OptString();
@@ -191,7 +186,6 @@ async function runEdit(cli: CliContext, args: string[]): Promise<void> {
   f.var(waitingOn, 'waiting-on', 'waiting_on value');
   f.var(assignee, 'assignee', 'the executor, a user id: only their primary host claims it ("" = back to the reporter); in preparation only');
   f.var(parent, 'parent', 'only "" — detaches the work item from its parent (aihub refuses a running one; re-parenting is not supported)');
-  // no --attr: attrs are set at create only (AIHub's PATCH whitelist refuses the key, CORE-400 IMMUTABLE)
   const rest = parseCommandArgs(f, args);
   if (rest.length !== 1 && !useStdin.value) throw new Error('file edit: expected exactly one work item id');
   let id = rest.length === 1 ? rest[0]! : '';
@@ -214,7 +208,6 @@ async function runEdit(cli: CliContext, args: string[]): Promise<void> {
   }
   if (id === '') throw new Error('file edit: work item id required');
   cli.bindRef(id);
-  // AIHub only clears parent_id (re-parenting is IMMUTABLE); a value is refused before the wire
   if (parent.isSet && parent.val !== '') throw new Error(`file edit: --parent only detaches (--parent ""); re-parenting ${id} under ${parent.val} is not supported`);
   if (goal.isSet) body.goal = goal.val;
   if (content.isSet) body.content = readValueOrStdin(cli, content.val);
@@ -233,7 +226,6 @@ async function runEdit(cli: CliContext, args: string[]): Promise<void> {
       onRedirect: (to) => cli.stderr.write(`milestone ${body.milestone} closed for new work at ${to.cutoff_at}: moved ${to.milestone ? `into ${to.milestone}` : 'out of every milestone'} (--after-cutoff keeps ${body.milestone})\n`),
     });
   } catch (err) {
-    // --json keeps the server envelope verbatim
     throw cli.json ? err : reasonErr(err);
   }
   renderDetail(cli, raw);
@@ -267,7 +259,6 @@ async function runComment(cli: CliContext, args: string[]): Promise<void> {
   });
 }
 
-/** The human face appends the dependency block (and the event list); --json stays the verbatim body. */
 async function runShow(cli: CliContext, args: string[]): Promise<void> {
   const f = subFlags(cli, 'file show');
   const events = f.bool('events', false, "also read AIHub's event history of the work item (attrs.events)");
@@ -294,7 +285,6 @@ async function runShow(cli: CliContext, args: string[]): Promise<void> {
 
 const actions = 'create|edit|comment|show|dep|review|analysis|followup|note|release';
 
-/** The verb's own set has no flags: the tail goes to the action. */
 export const fileVerb: Verb = {
   usage: fileUsage,
   setup() {},

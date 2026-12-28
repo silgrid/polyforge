@@ -17,7 +17,6 @@ const builtinPolicy: { record: readonly string[]; skip: readonly string[] } = Ob
   ]),
 });
 
-/** A fresh copy. */
 export function defaultMemoryPolicy(): MemoryPolicy {
   return { record: [...builtinPolicy.record], skip: [...builtinPolicy.skip] };
 }

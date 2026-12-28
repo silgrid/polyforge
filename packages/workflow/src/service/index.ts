@@ -22,7 +22,6 @@ export { withLaneWrite } from './queue.ts';
 export { contentHash, customWorkflowsDir, shortHash } from './installed.ts';
 export { copyMetaExists as laneCopyExists, copyDir as laneCopyDir, draftsRoot as laneDraftsDir } from './copies.ts';
 
-/** Of an edit copy's bound workflow session. */
 export type LaneSessionPort = {
   busy(id: string): boolean;
   close(id: string): Promise<void> | void;
@@ -32,7 +31,6 @@ export type LaneSessionPort = {
 
 export const butlerHandbookParts = ['common', 'ticket'] as const;
 export type ButlerHandbookPart = (typeof butlerHandbookParts)[number];
-/** The ticket handbook comes first, so its 「下面的硬规矩」 points to the common one below. */
 export const butlerHandbookPreface: readonly ButlerHandbookPart[] = ['ticket', 'common'];
 export function isButlerHandbookPart(value: unknown): value is ButlerHandbookPart {
   return typeof value === 'string' && (butlerHandbookParts as readonly string[]).includes(value);
@@ -43,7 +41,6 @@ function handbookFile(part: string): string {
   return `_butler/${part}.md`;
 }
 
-/** `factory`: the host package's own workflows; `custom`: the directory of the custom ones. */
 export type LaneRoots = { factory: string; custom: string };
 export type WorkflowOptions = LaneRoots & { registry?: LaneRegistry; sessions?: LaneSessionPort };
 
@@ -51,7 +48,6 @@ export interface LaneRegistry {
   archive(name: string, version: number): Promise<LaneFiles>;
 }
 
-/** Pinned tickets read one published version by number. */
 export function laneRegistry(hub: { doRaw(method: string, path: string, body?: unknown): Promise<Buffer | null> }): LaneRegistry {
   return {
     async archive(name, version) {
@@ -62,7 +58,6 @@ export function laneRegistry(hub: { doRaw(method: string, path: string, body?: u
   };
 }
 
-/** Offline. An edit copy (`_drafts/<wf_id>`) takes its name from its LANE.md header. */
 export async function readLaneDirectory(path: string): Promise<LaneRead> {
   const dir = resolve(path), parent = dirname(dir);
   const draft = basename(parent) === '_drafts' && isCopyId(basename(dir));
@@ -78,8 +73,6 @@ export async function readLaneDirectory(path: string): Promise<LaneRead> {
 
 async function saveSnapshot(dir: string, files: LaneFiles) {
   for (const path of Object.keys(files)) relativeFile(path);
-  // Publish the header only after all the briefs it names exist. The crash point between them lets a test kill a claim
-  // snapshot with the briefs out, the header and the pin not. Content-library writes never call this.
   for (const path of Object.keys(files).sort((a, b) => Number(a === 'LANE.md') - Number(b === 'LANE.md'))) {
     if (path === 'LANE.md') at('lane.briefs-published');
     await writeAsync(join(dir, path), Buffer.from(files[path]), 0o644);
@@ -122,7 +115,6 @@ async function reconcileManifestLocked(custom: string, manifest: LaneManifest | 
 
 async function reconcileLocked(custom: string, sessions?: LaneSessionPort): Promise<LaneManifest | null> { await recoverCustomDirs(custom); return reconcileManifestLocked(custom, await readLaneManifest(custom), sessions); }
 
-/** The caller holds the write queue. */
 export async function reconcileLanes(custom: string, sessions?: LaneSessionPort): Promise<void> {
   await reconcileLocked(custom, sessions);
 }
@@ -152,7 +144,6 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
   function customDir(name: string) {
     return join(custom, name);
   }
-  /** A custom lane's files; one that does not load comes as it stands, for the editor to repair. */
   async function editableFiles(name: string): Promise<LaneFiles> {
     try { return await loadLane(customDir(name), name, custom); } catch { return readTreeFiles(customDir(name)); }
   }
@@ -216,7 +207,6 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
     catch (err) { throw new LaneError('lane-invalid', `built-in lane ${name}: ${errorText(err)}`, { cause: err }); }
     return makeRead(files, { name, source: 'factory', version: 1 }, undefined, { builtin: true, versionLabel: shortHash(contentHash(files)) });
   }
-  // A custom lane keeps its name when a later host package ships a built-in of the same name.
   async function readUnpinned(name: string): Promise<LaneRead> {
     if (existsSync(customDir(name))) {
       let files: LaneFiles;
@@ -235,7 +225,7 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
       if (pin.version !== 0) throw new Error('lane_pin version 不匹配');
       const label = await versionLabelFor(name, pin.hash);
       let files: LaneFiles | null = null;
-      try { files = await readContent(custom, pin.hash, name); } catch { /* fall through to local */ }
+      try { files = await readContent(custom, pin.hash, name); } catch {}
       if (files) {
         return makeRead(files, { name, source: 'workspace', version: 0 }, pin, {
           builtin: false, versionLabel: label,
@@ -285,7 +275,7 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
   }
   async function snapshot(name: string, destination: string, pinned?: LanePin) {
     const { files, header, pin } = await read(name, pinned);
-    // A later claim of this ticket reads the same content, whatever the host package or the custom lane is by then.
+    // A later claim of this ticket must read the same content, whatever the host package is by then.
     if (pin.source !== 'registry') await writeContent(custom, files);
     await saveSnapshot(destination, files);
     return { header, pin };
@@ -317,7 +307,7 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
           const parsed = parseCopyFiles(files);
           if (parsed.header) header = parsed.header;
           if (files['LANE.md'] !== undefined) hash = contentHash(files);
-        } catch { /* the pending row still names the save */ }
+        } catch {}
         entries.set(name, entryFor(name, { source: 'workspace', version: 0, builtin: false, readonly: false, versionLabel: '待完成保存', pending: true, id: entry.id, ...(hash ? { hash } : {}), ...(header ? { header } : {}) }));
       }
     }
@@ -360,7 +350,7 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
           try {
             const files = await readCopyFilesRaw(custom, id);
             if (files['LANE.md'] !== undefined) copyHash = contentHash(files);
-          } catch { /* the latest version hash can still authorize the pending delete */ }
+          } catch {}
         }
         const matches = options.ifHash === copyHash || options.ifHash === latestHash;
         if (!laneEntry || !matches) {
@@ -379,7 +369,7 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
       if (oldFiles) await writeContent(custom, oldFiles);
       for (const oldName of oldNames) if (oldName !== name && existsSync(customDir(oldName))) try {
         await writeContent(custom, await loadLane(customDir(oldName), oldName, custom));
-      } catch { /* unreadable residue is not archived */ }
+      } catch {}
       if (id) {
         await removeCopyMeta(custom, id);
         await removeCopyDir(custom, id);
@@ -559,7 +549,7 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
     if (!entry) return [];
     let currentHash: string | undefined;
     if (existsSync(customDir(name))) {
-      try { currentHash = contentHash(await loadLane(customDir(name), name, custom)); } catch { /* unreadable current lane marks no version */ }
+      try { currentHash = contentHash(await loadLane(customDir(name), name, custom)); } catch {}
     }
     return entry.versions.map(version => ({
       ...version, ...(currentHash !== undefined && version.hash === currentHash ? { current: true } : {}),
@@ -626,7 +616,6 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
       const book = handbookFile(part);
       return await readFile(join(existsSync(join(custom, book)) ? custom : factory, book), 'utf8');
     },
-    /** Whether this host has its own edited copy. */
     edited: (part: ButlerHandbookPart) => existsSync(join(custom, handbookFile(part))),
     write: async (part: ButlerHandbookPart, md: string) => {
       await writeAsync(join(custom, handbookFile(part)), Buffer.from(md), 0o644);

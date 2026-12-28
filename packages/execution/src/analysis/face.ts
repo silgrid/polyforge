@@ -9,9 +9,7 @@ export class CellTaskFace {
   readonly ports: AnalysisPorts;
   #tasks: AnalysisTasks | null = null;
   #held = 0;
-  /** close() began: no analysis spawns any more */
   #closing = false;
-  /** false once the manager closed: no new route write may start */
   #accepting = true;
   #closed: Promise<void> | null = null;
   readonly #inflight = new Set<Promise<unknown>>();
@@ -20,7 +18,6 @@ export class CellTaskFace {
     this.ports = ports;
   }
 
-  /** Once; newTaskManager does it. */
   bindTasks(tasks: AnalysisTasks): void {
     if (this.#tasks !== null) throw new Error('analysis face: a task manager is already bound');
     this.#tasks = tasks;
@@ -34,8 +31,6 @@ export class CellTaskFace {
   taskHooks(): TaskHooks {
     return {
       workDir: async (project) => taskWorkDir(this, project),
-      // Refused while the station stops, the plane is closed or a rotation drains. The check and the count are one step:
-      // the drain switch waits until no admitted task is left.
       admit: () => {
         if (this.stopping()) throw new PfError(ERROR_CODES.ErrDaemonGone, shuttingDownText);
         const disabled = this.ports.execDisabledRefusal();
@@ -50,12 +45,10 @@ export class CellTaskFace {
     };
   }
 
-  /** The admitted one-off tasks not yet done. */
   tasksHeld(): number {
     return this.#held;
   }
 
-  /** The station's latch is set, or close() began. */
   stopping(): boolean {
     return this.#closing || this.ports.shuttingDown();
   }
@@ -64,13 +57,11 @@ export class CellTaskFace {
     return this.ports.now?.() ?? new Date();
   }
 
-  /** Runs a route's write while the face accepts work, tracked so close() waits for it. */
   serve(run: () => Promise<EngineResponse>): Promise<EngineResponse> {
     if (!this.#accepting) return Promise.resolve(answerError(ERROR_CODES.ErrDaemonGone, shuttingDownText));
     return this.#track(run());
   }
 
-  /** From its call on no analysis spawns; then it waits for the bound manager and every write in flight. Idempotent. */
   close(): Promise<void> {
     this.#closed ??= (async () => {
       this.#closing = true;

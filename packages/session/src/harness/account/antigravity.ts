@@ -1,5 +1,3 @@
-// Antigravity's side of its accounts: `agy login`, its `--status` and `agy logout`, each run on one account's own login
-// (agy-account.ts).
 import { spawn } from 'node:child_process';
 import { agyCommandEnv, type AccountEntry } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
@@ -23,7 +21,6 @@ type Status = Omit<AccountEntry, 'id'>;
 const unknown: Status = { state: 'unknown', reason: '无法读取 Antigravity 账号状态。' };
 const unavailable: Status = { state: 'unavailable', reason: notFound(name) };
 
-/** The status command's exit code says it (0 signed in, 1 signed out); its output is ignored. */
 function fromCode(code: unknown): Status {
   if (code === 0) return { state: 'signed-in' };
   if (code === 1) return { state: 'signed-out' };
@@ -32,13 +29,11 @@ function fromCode(code: unknown): Status {
 
 type Reading = { kill(): void; stale: boolean; result: Promise<Status> };
 
-/** `select`: the Antigravity command to run; none when it answers undefined. `state`: the host's state directory. */
 export function antigravityProvider(select: () => string | undefined, state: string): AccountProvider {
   const readings = new Map<string, Reading>();
   let signingOut: Promise<void> | undefined;
 
   function status(account: string, signal: AbortSignal): Promise<Status> {
-    // One asked for during a sign-out reads the state after it.
     if (signingOut) return signingOut.catch(() => {}).then(() => status(account, signal));
     const reading = readings.get(account);
     if (reading) return reading.result;
@@ -68,7 +63,6 @@ export function antigravityProvider(select: () => string | undefined, state: str
     async signOut(signal, account) {
       const binary = select();
       if (!binary) throw failure(503, notFound(name));
-      // A status read before the sign-out must not answer with the account just signed out.
       const reading = readings.get(account);
       if (reading) {
         reading.stale = true;

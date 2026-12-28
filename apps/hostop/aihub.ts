@@ -4,9 +4,7 @@ import { OpError, type HostPlatform, type Outcome } from './operations.ts';
 export interface AihubPlatform extends Pick<HostPlatform, 'now' | 'sleep' | 'hold' | 'isActive' | 'pause' | 'resume' | 'hubReady' | 'snapshotReady'> {
   stopHub(): Promise<void>;
   startHub(): Promise<void>;
-  /** Idempotent: a finished restore of this operation is not repeated. */
   restoreSnapshot(version: string, name: string): Promise<void>;
-  /** Moves the store and its snapshots into one quarantine entry, then initializes an empty store. */
   deleteStore(version: string): Promise<void>;
   clearQuarantine(): Promise<void>;
 }
@@ -31,7 +29,6 @@ export async function runAihubOp(run: HostOpRun, p: AihubPlatform, opts: { snaps
       }
     }
   };
-  // The station is resumed only when it runs; a host whose station is down has nothing to pause.
   const resume = async () => { if (await p.isActive()) await p.resume(); };
   const steps: [string, () => Promise<void>][] = [
     ['aihub-check', async () => {
@@ -85,7 +82,6 @@ export async function runAihubOp(run: HostOpRun, p: AihubPlatform, opts: { snaps
       run.finish({ ev: 'rolled-back', code });
       return 'rolled-back';
     }
-    // Before the stop nothing changed but the pause; after it the host stays held and the same operation is retried.
     if (step === 'aihub-pause') await resume().catch(() => {});
     else if (step !== 'aihub-check') run.update({ phase: 'stuck' });
     run.finish({ ev: 'failed', code, detail: code });

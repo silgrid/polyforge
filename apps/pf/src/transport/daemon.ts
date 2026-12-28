@@ -8,17 +8,14 @@ function withOrigin(body: Record<string, unknown>, user: string): Record<string,
   return body;
 }
 
-/** This host takes wi to running for a session that works it by hand; no lane runs it. */
 export function sessionClaim(engine: EngineTransport, wi: string, user: string, approve: boolean): Promise<RawJSON> {
   return stationClient(engine)(routes.postJobsSessionClaim, { params: { wi }, body: withOrigin(approve ? { approve: true } : {}, user) });
 }
 
-/** wi must be held by a session claim of this host. */
 export function sessionNote(engine: EngineTransport, wi: string, note: { kind: string; title: string; body: string; evidence: string }): Promise<RawJSON> {
   return stationClient(engine)(routes.postJobsSessionNote, { params: { wi }, body: { ...note } });
 }
 
-/** wi must be held by a session claim of this host. */
 export function sessionNotes(engine: EngineTransport, wi: string): Promise<RawJSON> {
   return stationClient(engine)(routes.getJobsSessionNotes, { params: { wi } });
 }
@@ -31,7 +28,6 @@ export function overrideView(engine: EngineTransport, wi: string): Promise<RawJS
   return stationClient(engine)(routes.getJobsOverrides, { params: { wi } });
 }
 
-/** Every declared step param's final value and source. */
 export function paramsView(engine: EngineTransport, wi: string): Promise<RawJSON> {
   return stationClient(engine)(routes.getJobsParams, { params: { wi } });
 }

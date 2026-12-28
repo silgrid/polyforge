@@ -3,14 +3,10 @@ import type { ToolResult } from '../common.ts';
 import type { SubagentStatus, SubagentToolCall } from './runtime.ts';
 import type { TranscriptSummary } from './records.ts';
 
-/**
- * PROTOCOL.md §9. It answers at once and never waits, which would hold the session's turn: a running agent's completion
- * notification opens a turn when it ends. An ended result the model received here is not announced again.
- */
+/** Never waits: that would hold the session's turn. */
 
 export const RESULT_TOOL_NAME = 'get_subagent_result';
 export const RESULT_DETAILS_KIND = 'polyforge-subagent-result';
-/** For a running agent's latest reply. */
 const PROGRESS_TEXT_MAX_BYTES = 4 * 1024;
 
 export interface ResultParams {
@@ -25,7 +21,6 @@ export function parseResultParams(params: Record<string, unknown>): ResultParams
   return { agentId };
 }
 
-/** From this process (`live`), or from the agent's record and session file. */
 export interface ResultSnapshot {
   agentId: string;
   subagentType: string;
@@ -34,16 +29,12 @@ export interface ResultSnapshot {
   status: SubagentStatus;
   startedAt: number;
   endedAt?: number | null;
-  /** Live runs only: of the current run. */
   toolCount?: number;
   tools?: SubagentToolCall[];
-  /** Final when ended, the latest so far while running. */
   lastText: string;
   error?: string | null;
   sessionFile?: string | null;
-  /** False for a record read from disk. */
   live: boolean;
-  /** It runs in another Pi process on this session. */
   elsewhere?: boolean;
 }
 
@@ -51,7 +42,6 @@ function seconds(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
-/** Text for the model, small details for the host. */
 export function resultOutput(snapshot: ResultSnapshot, input: {
   now: number; maxResultBytes: number; summary?: TranscriptSummary;
 }): ToolResult {

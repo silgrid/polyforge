@@ -1,14 +1,9 @@
-// The "disk watermark" row. A filesystem several workspaces share is reported once. It warns, never fails; an
-// unreadable filesystem warns too, so it never looks healthy.
-
 import { statfsSync, statSync } from 'node:fs';
 import { fileError, fileErrorText } from '@polyforge/kernel';
 import { capRows, fmtSize, type DoctorCheck } from './report.ts';
 
-/** in percent */
 export const diskWatermarkPct = 70;
 
-/** In bytes; `dev` identifies it. */
 export interface DiskFS {
   dev: bigint;
   total: bigint;
@@ -16,7 +11,6 @@ export interface DiskFS {
   avail: bigint;
 }
 
-/** An Error names why it cannot be read. */
 export function statfsDisk(path: string): DiskFS | Error {
   let st;
   try {
@@ -35,10 +29,8 @@ export function statfsDisk(path: string): DiskFS | Error {
   return { dev: info.dev, total, used: total - free, avail: st.bavail * st.bsize };
 }
 
-/** A seam: the tests put a filesystem on either side of the watermark. */
 export const diskSeams = { diskStat: statfsDisk as (path: string) => DiskFS | Error };
 
-/** As df counts it: of what a user can fill (used + available), rounded up. */
 export function usedPct(d: DiskFS): number {
   const room = d.used + d.avail;
   if (room === 0n) return 0;

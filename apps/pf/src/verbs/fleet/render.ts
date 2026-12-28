@@ -1,10 +1,7 @@
-// The machine table shows in the admin view only; then one row per job the key may see.
-
 import type { api } from '@polyforge/contract/host';
 import type { Writer } from '../../kernel/flag.ts';
 import { orDash, printTable, truncate } from '../../render/index.ts';
 
-/** 45s, 12m, 3h05m. */
 export function shortAge(seconds: number): string {
   const s = Math.max(Math.floor(seconds), 0);
   if (s < 60) return `${s}s`;
@@ -12,7 +9,6 @@ export function shortAge(seconds: number): string {
   return `${Math.floor(s / 3600)}h${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}m`;
 }
 
-/** harness:model[:effort], or the harness alone (its default model), or "-". */
 function modelCell(j: api.FleetLiveJob): string {
   if ((j.model ?? '') === '') return orDash(j.harness ?? '');
   return [j.harness ?? '', j.model ?? '', j.effort ?? ''].filter((p) => p !== '').join(':');

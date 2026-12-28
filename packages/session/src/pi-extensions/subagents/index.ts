@@ -1,9 +1,4 @@
-/**
- * The subagent tools of a native Pi session. The Polyforge host loads it with `pi -e` and never installs it into
- * `~/.pi/agent` (../PROTOCOL.md); sources and licenses are in ../SOURCE.md. In a subagent's own process tree
- * (POLYFORGE_SUBAGENT=1) it registers nothing: a subagent never starts or steers agents, even through a `pi -e …` it
- * runs in bash.
- */
+/** In a subagent's own process tree it registers nothing: a subagent must not start agents, even through a `pi -e` in bash. */
 
 import { sendHandshake, sessionIdOf } from '../common.ts';
 import type { PiApi, PiContext } from '../common.ts';
@@ -17,10 +12,8 @@ import { STEER_MAX_BYTES, STEER_TOOL_NAME } from './steer.ts';
 import { MAX_INPUT_BYTES, MAX_INPUT_FILES } from './input.ts';
 
 export { RESULT_TOOL_NAME };
-/** In the order of the host's list (pi-extensions.ts). */
 export const SUBAGENT_TOOLS = [AGENT_TOOL_NAME, STEER_TOOL_NAME, RESULT_TOOL_NAME] as const;
 
-/** For the tool description, read when the extension loads. */
 const TYPE_LINE_MAX = 300;
 function typeLines(root: string, step: boolean): string[] {
   const catalog = loadProfiles(root, step);
@@ -35,7 +28,6 @@ function typeLines(root: string, step: boolean): string[] {
   ];
 }
 
-/** Undefined, registering nothing, inside a subagent. The options are for tests. */
 export function registerSubagents(pi: PiApi, options: Omit<SubagentsOptions, 'pi'> & { hostEnv?: NodeJS.ProcessEnv } = {}): Subagents | undefined {
   const { hostEnv = process.env, ...rest } = options;
   if (hostEnv[SUBAGENT_ENV] === '1') return undefined;

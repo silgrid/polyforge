@@ -1,14 +1,8 @@
 import { stripVTControlCharacters } from 'node:util';
 
-/** The pattern and its replacement. */
 export type Mask = readonly [RegExp, string];
-/** `//user:secret@` */
 export const urlCredentials: Mask = [/(\/\/)[^/\s:@]+:[^/\s@]+@/g, '$1***@'];
 
-/**
- * For a failure's detail: ANSI escapes gone (unless `ansi: false`), each path shortened to its label, `masks` applied
- * in order.
- */
 export function redactedTail(text: string, masks: readonly Mask[], paths: readonly (readonly [string | undefined, string])[] = [],
   { ansi = true } = {}): string {
   let out = ansi ? stripVTControlCharacters(text) : text;
@@ -17,7 +11,6 @@ export function redactedTail(text: string, masks: readonly Mask[], paths: readon
   return out.split('\n').map(line => line.trimEnd()).filter(Boolean).slice(-40).join('\n').slice(-8000);
 }
 
-/** The scratch and HOME paths shortened, and anything that looks like a credential masked. */
 export function redactedDetail(text: string, paths: readonly [string | undefined, string][] = []): string {
   return redactedTail(text, npmMasks, paths, { ansi: false });
 }

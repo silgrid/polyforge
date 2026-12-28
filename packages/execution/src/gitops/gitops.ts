@@ -1,11 +1,3 @@
-// The one place that runs git on a capsule (clone at start, commit and push as it changes). What it keeps true:
-//   - one work item's git calls never run concurrently (lock), and the git-dir is always outside the capsule, which an
-//     agent may write;
-//   - a push gets its credential through a one-shot GIT_ASKPASS helper, never in argv or a lasting environment;
-//   - no gitlink and no blob over the hub's limit enters local history: both are caught before the commit is made;
-//   - every publish also mirrors each repos/<name> HEAD into the work item's bare repo as refs/pf-task/<name>, and a
-//     failure there never fails the publish.
-
 import * as fsp from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -18,36 +10,24 @@ import { seams } from './seams.ts';
 import { diagnoseOversize, leaveOutOversize, announceOversize, infoExcludePath, escapeIgnore } from './oversize.ts';
 import { compareNames, missing } from '../repo-files.ts';
 
-/** Receives the durable error events, already bound to the work item. */
 export type EventSink = (kind: string, body: Record<string, unknown>) => void;
 
-/** One capsule worktree and its external git-dir. */
 export interface Opts {
-  /** mutex key and push identity */
   workItemID: string;
-  /** worktree root (agent-writable) */
   capsuleDir: string;
-  /** external git-dir (e.g. <data>/git/wi_xxx.git) */
   gitDir: string;
-  /** aihub git proxy URL, e.g. http://host:8420/git/wi_xxx.git */
   remoteURL: string;
-  /** push credential username (= work item id) */
   username: string;
-  /** push credential secret (the session id): askpass only, never argv, never env */
   secret: string;
-  /** null/undefined drops the durable error events */
   eventSink?: EventSink | null;
-  /** remembers which refs already raised a failure; null/undefined raises every one */
   carrierAlerts?: CarrierAlerts | null;
 }
 
-/** Integer milliseconds; 0 = the call did not happen. */
 export interface PushTimings {
   commitMs: number;
   pushMs: number;
 }
 
-/** sha stands even when err is set: a local commit whose push failed. */
 export interface CommitPushResult {
   sha: string;
   pushed: boolean;
@@ -55,7 +35,6 @@ export interface CommitPushResult {
   err: Error | null;
 }
 
-/** One work item's FIFO mutex and the count of its holders and waiters; the entry lives while the count is non-zero. */
 interface WiLock {
   refs: number;
   tail: Promise<void>;
@@ -63,10 +42,6 @@ interface WiLock {
 
 const locks = new Map<string, WiLock>();
 
-/**
- * Answers the release func. A waiter counts itself before it waits, so the entry is deleted only when nobody holds or
- * awaits it: never a second mutex for one work item.
- */
 export async function lock(workItemID: string): Promise<() => void> {
   let l = locks.get(workItemID);
   if (!l) {
@@ -92,15 +67,10 @@ export function optsEnv(o: Opts): string[] {
   return [...environ(), 'GIT_DIR=' + o.gitDir, 'GIT_WORK_TREE=' + o.capsuleDir];
 }
 
-/** Killed with its process group at timeoutMs. */
 export function gitT(timeoutMs: number, env: readonly string[] | null, dir: string, ...args: string[]): Promise<GitResult> {
   return seams.gitTimedCtx(null, timeoutMs, env, dir, ...args);
 }
 
-/**
- * For every git call that talks to the hub with the session credential: no inherited GIT_* variable, no system config,
- * and an empty global config (emptyGlobalConfig). bindRepo adds the external git-dir; additions (the askpass pair) come last.
- */
 export async function hubEnv(o: Opts, bindRepo: boolean, additions: readonly string[] | null): Promise<string[]> {
   const global = await emptyGlobalConfig(o);
   const env: string[] = [];
@@ -110,7 +80,6 @@ export async function hubEnv(o: Opts, bindRepo: boolean, additions: readonly str
   env.push(
     'GIT_CONFIG_NOSYSTEM=1',
     'GIT_CONFIG_GLOBAL=' + global,
-    // a stalled HTTP transfer (below 1 KB/s for 60 s) aborts long before chainRemoteTimeoutMs
     'GIT_HTTP_LOW_SPEED_LIMIT=1000',
     'GIT_HTTP_LOW_SPEED_TIME=60',
   );
@@ -119,13 +88,9 @@ export async function hubEnv(o: Opts, bindRepo: boolean, additions: readonly str
   return env;
 }
 
-/** Daemon-owned, next to the external git-dirs. */
 export const emptyConfigName = 'empty.config';
 
-/**
- * What git gets as GIT_CONFIG_GLOBAL. Checked before each use: anything but a regular file of size 0 (missing, holding
- * text, a symlink) is rebuilt atomically, empty and mode 0444.
- */
+/** Checked before each use: anything but an empty regular file (text, a symlink) is rebuilt. */
 export async function emptyGlobalConfig(o: Opts): Promise<string> {
   const base = path.dirname(o.gitDir);
   if (o.gitDir === '' || base === '.') {
@@ -135,9 +100,7 @@ export async function emptyGlobalConfig(o: Opts): Promise<string> {
   try {
     const st = await fsp.lstat(p);
     if (st.isFile() && st.size === 0) return p;
-  } catch {
-    // rebuilt below
-  }
+  } catch {}
   try {
     await writeAsync(p, new Uint8Array(0), 0o444);
   } catch (err) {
@@ -150,10 +113,8 @@ export function asError(err: unknown): Error {
   return err instanceof Error ? err : new Error(String(err));
 }
 
-/** A clean tree with no standing HEAD: a retry does not help. commitPush's err has it as its cause. */
 export const ErrEmptyHistory: Error = new Error('gitops: empty capsule history (clean tree with no standing HEAD)');
 
-/** Marks the local check's refusal: the push-failure classification reads it. */
 export const localGitlinkPrefix = 'LOCAL_GITLINK_DETECTED';
 
 export function isLocalGitlink(err: unknown): boolean {
@@ -165,7 +126,6 @@ export function isLocalGitlink(err: unknown): boolean {
   return false;
 }
 
-/** Paths of mode 160000. */
 async function stagedGitlinks(env: readonly string[] | null, dir: string): Promise<{ paths: string[]; err: Error | null }> {
   const r = await seams.git(env, dir, 'ls-files', '-z', '--stage');
   if (r.err) return { paths: [], err: r.err };
@@ -179,18 +139,15 @@ async function stagedGitlinks(env: readonly string[] | null, dir: string): Promi
   return { paths, err: null };
 }
 
-/** Only a path without a line break can be named in a one-line exclude pattern. */
 function inScratch(p: string): boolean {
   return p.startsWith('scratch/') && !/[\n\r]/.test(p);
 }
 
-/** Drops the staged index (best effort) and answers the typed refusal. */
 export async function refuseGitlink(env: readonly string[] | null, dir: string, found: string, p: string): Promise<Error> {
   await seams.git(env, dir, 'reset', '-q');
   return gitlinkRefusal(found, 'No commit was created. ', p);
 }
 
-/** found says what was found, done what the daemon did; the refusal carries the cleanup recipe for p. */
 function gitlinkRefusal(found: string, done: string, p: string): PfError {
   let remedy =
     'Clean it: move the embedded repository out of the capsule (or add ' + p + ' to the capsule .gitignore); ' +
@@ -211,13 +168,8 @@ function gitlinkRefusal(found: string, done: string, p: string): PfError {
   );
 }
 
-/** The chain head the hub last accepted from this capsule. */
 export const pushedRef = 'refs/remotes/origin/main';
 
-/**
- * Refuses any commit about to be pushed (pushedRef..HEAD; all of HEAD's history without the ref) that records a gitlink.
- * Nothing is pushed or rewritten.
- */
 async function checkUnpushedGitlinks(o: Opts): Promise<Error | null> {
   const env = optsEnv(o);
   let rng = 'HEAD';
@@ -225,7 +177,7 @@ async function checkUnpushedGitlinks(o: Opts): Promise<Error | null> {
     rng = pushedRef + '..HEAD';
   }
   const r = await seams.git(env, o.capsuleDir, 'log', '--no-renames', '--raw', '--format=commit %H', rng);
-  if (r.err) return null; // unborn HEAD: the push answers for itself
+  if (r.err) return null;
   let commit = '';
   for (const line of r.out.split('\n')) {
     if (line.startsWith('commit ')) {
@@ -233,7 +185,7 @@ async function checkUnpushedGitlinks(o: Opts): Promise<Error | null> {
       continue;
     }
     const i = line.indexOf('\t');
-    const f = (i < 0 ? line : line.slice(0, i)).match(/\P{White_Space}+/gu) ?? []; // :oldmode newmode oldsha newsha status
+    const f = (i < 0 ? line : line.slice(0, i)).match(/\P{White_Space}+/gu) ?? [];
     if (i >= 0 && f.length === 5 && f[1] === '160000' && f[4] !== 'D') {
       const p = line.slice(i + 1);
       return gitlinkRefusal(
@@ -246,7 +198,6 @@ async function checkUnpushedGitlinks(o: Opts): Promise<Error | null> {
   return null;
 }
 
-/** The path in git's "error: '<path>/' does not have a commit checked out"; "" when it names none. */
 export function uncheckedOutPath(msg: string): string {
   const i = msg.indexOf("' does not have a commit checked out");
   if (i < 0) return '';
@@ -256,19 +207,14 @@ export function uncheckedOutPath(msg: string): string {
   return p;
 }
 
-/**
- * Stages everything, commits and pushes; the caller must not hold the lock. A clean tree pushes the standing HEAD, a no-op
- * when the server already holds it, so the pushed flag is honest after a failed push too. An ended signal commits
- * nothing, bounds the push and skips the task-repo mirror; the local status, add and commit are not cut short, since a
- * killed one leaves index.lock behind.
- */
+/** A signal does not cut status, add and commit short: a killed one leaves index.lock behind. */
 export async function commitPush(signal: AbortSignal | null, o: Opts, message: string): Promise<CommitPushResult> {
   const release = await lock(o.workItemID);
   const timings: PushTimings = { commitMs: 0, pushMs: 0 };
   const fail = (err: Error): CommitPushResult => ({ sha: '', pushed: false, timings, err });
   try {
     if (signal?.aborted) {
-      return fail(ctxError(signal)); // ended while waiting for the lock: commit nothing that would not be pushed
+      return fail(ctxError(signal));
     }
     try {
       await cleanStaleLocks(o.gitDir);
@@ -277,8 +223,6 @@ export async function commitPush(signal: AbortSignal | null, o: Opts, message: s
       return fail(asError(err));
     }
     const env = optsEnv(o);
-    // Files over the hub's blob limit, and tracked files under the downloads directory, leave the index before anything
-    // is staged; the manifest that lists them is part of this commit.
     let fresh;
     try {
       fresh = await leaveOutOversize(o, env, []);
@@ -289,8 +233,6 @@ export async function commitPush(signal: AbortSignal | null, o: Opts, message: s
     const status = await seams.git(env, o.capsuleDir, 'status', '--porcelain');
     if (status.err) return fail(status.err);
     if (status.out.trim() !== '') {
-      // Repository copies under scratch/ are temporary step output: they leave the index through info/exclude, never
-      // deleted, and staging retries.
       const skipped = new Set<string>();
       const skipScratch = async (paths: readonly string[]): Promise<void> => {
         for (const p of paths) skipped.add(p);
@@ -300,7 +242,6 @@ export async function commitPush(signal: AbortSignal | null, o: Opts, message: s
       for (;;) {
         const add = await seams.git(env, o.capsuleDir, 'add', '-A');
         if (add.err) {
-          // An embedded repository with no commit checked out fails the add itself.
           if (add.err.message.includes('does not have a commit checked out')) {
             const p = uncheckedOutPath(add.err.message);
             if (inScratch(p) && !skipped.has(p)) {
@@ -311,7 +252,6 @@ export async function commitPush(signal: AbortSignal | null, o: Opts, message: s
           }
           return fail(add.err);
         }
-        // before the commit is created
         const gl = await stagedGitlinks(env, o.capsuleDir);
         if (gl.err) return fail(gl.err);
         const scratchPaths = gl.paths.filter((p) => inScratch(p) && !skipped.has(p));
@@ -339,7 +279,6 @@ export async function commitPush(signal: AbortSignal | null, o: Opts, message: s
         if (c.err) return fail(c.err);
       }
     }
-    // A clean tree's standing HEAD is pushed too, not presumed to be on the hub.
     const sha = await seams.git(env, o.capsuleDir, 'rev-parse', 'HEAD');
     if (sha.err) {
       return fail(new Error(`${ErrEmptyHistory.message}: ${sha.err.message}`, { cause: ErrEmptyHistory }));
@@ -352,10 +291,6 @@ export async function commitPush(signal: AbortSignal | null, o: Opts, message: s
   }
 }
 
-/**
- * The caller holds the lock. The task repos are mirrored after the chain push whether it landed or not, unless signal
- * ended. pushMs is measured on failure too.
- */
 async function pushLocked(signal: AbortSignal | null, o: Opts): Promise<{ pushed: boolean; pushMs: number; err: Error | null }> {
   if (o.remoteURL === '') {
     return { pushed: false, pushMs: 0, err: new PfError(ERROR_CODES.ErrGitUnauthorized, 'no push remote configured') };
@@ -382,10 +317,8 @@ async function pushLocked(signal: AbortSignal | null, o: Opts): Promise<{ pushed
     pushMs = Date.now() - pushStart;
     perr = null;
     if (r.err) {
-      // a size refusal names the paths and the unpushed range
       perr = await diagnoseOversize(o, new PfError(ERROR_CODES.ErrGitInternal, r.out.trim() + ': ' + r.err.message));
     } else {
-      // the hub now holds HEAD: the next gitlink scan starts above it
       await seams.git(optsEnv(o), o.capsuleDir, 'update-ref', pushedRef, 'HEAD');
     }
   } finally {
@@ -395,7 +328,6 @@ async function pushLocked(signal: AbortSignal | null, o: Opts): Promise<{ pushed
     process.stderr.write(`gitops: ${o.workItemID}: task-ref push skipped: the publish ended (${ctxError(signal).message})\n`);
     return { pushed: perr === null, pushMs, err: perr };
   }
-  // Its failures are never the chain's result; one is raised as a human decision only when the chain push landed.
   await pushTaskRefsLocked(o, perr === null);
   return { pushed: perr === null, pushMs, err: perr };
 }
@@ -406,34 +338,25 @@ export function taskRefName(repo: string): string {
   return TaskCarrierNamespace + repo;
 }
 
-/** A task repo that passed carrierSource with a born HEAD. */
 export interface CarrierSrc {
   name: string;
   objects: string;
   sha: string;
 }
 
-/** By name, bytewise. */
 async function readDirSorted(dir: string): Promise<import('node:fs').Dirent[]> {
   const ents = await fsp.readdir(dir, { withFileTypes: true });
   return ents.sort((a, b) => compareNames(a.name, b.name));
 }
 
-/**
- * Mirrors every task repo's HEAD into the work item's bare repo (HEAD:refs/pf-task/<name>). The caller holds the lock and
- * pushed the chain first. A failure is logged and, when the chain push landed (chainOK), raised once per repo and job.
- * The credentialed push never runs inside the agent-controlled task repo, but from a daemon-owned temporary bare repo
- * that borrows its objects. failed names the repos whose carrier was not written.
- */
 export async function pushTaskRefsLocked(o: Opts, chainOK: boolean): Promise<{ reposDir: string; srcs: CarrierSrc[]; failed: string[] }> {
   let reposDir = path.join(o.capsuleDir, DirRepos);
   let ents;
   try {
     ents = await readDirSorted(reposDir);
   } catch {
-    return { reposDir: '', srcs: [], failed: [] }; // no repos/ tree: nothing to carry
+    return { reposDir: '', srcs: [], failed: [] };
   }
-  // the same symlink-resolved dir for every check and push
   try {
     reposDir = await fsp.realpath(reposDir);
   } catch (err) {
@@ -450,7 +373,7 @@ export async function pushTaskRefsLocked(o: Opts, chainOK: boolean): Promise<{ r
       failed.push(e.name);
       continue;
     }
-    if (src.sha === '') continue; // unborn HEAD: nothing to carry yet
+    if (src.sha === '') continue;
     srcs.push({ name: e.name, objects: src.objects, sha: src.sha });
   }
   if (srcs.length === 0) return { reposDir, srcs, failed };
@@ -466,7 +389,6 @@ export async function pushTaskRefsLocked(o: Opts, chainOK: boolean): Promise<{ r
     for (const s of srcs) {
       const r = await pushCarrier(o, reposDir, s.objects, s.sha, s.name, cred.additions);
       if (r.behind) {
-        // The carrier already holds a superset: not a divergence, and never a backwards push.
         process.stderr.write(`gitops: ${o.workItemID}: task-ref push for repo ${s.name}: HEAD ${s.sha} is behind the carried head — nothing to carry, carrier kept\n`);
       }
       if (!r.err) {
@@ -477,7 +399,6 @@ export async function pushTaskRefsLocked(o: Opts, chainOK: boolean): Promise<{ r
       process.stderr.write(`gitops: ${o.workItemID}: task-ref push for repo ${s.name} failed (task-repo state may not survive a re-claim): ${detail}: ${r.out.trim()}\n`);
       carrierFailed(o, s.name, chainOK, detail);
       failed.push(s.name);
-      // The carrier and this worktree diverged: neither contains the other.
       if (
         isNonFastForward(r.err, r.out) && chainOK && o.eventSink &&
         firstDiverged(o.carrierAlerts, taskRefName(s.name))
@@ -491,7 +412,6 @@ export async function pushTaskRefsLocked(o: Opts, chainOK: boolean): Promise<{ r
   return { reposDir, srcs, failed };
 }
 
-/** For every git call that mirrors a task repo: as hubEnv, with repository discovery fenced at reposDir. */
 export async function carrierEnv(o: Opts, reposDir: string): Promise<string[]> {
   const global = await emptyGlobalConfig(o);
   const env: string[] = [];
@@ -502,13 +422,8 @@ export async function carrierEnv(o: Opts, reposDir: string): Promise<string[]> {
   return env;
 }
 
-/** No credential helper, no http proxy. */
 export const carrierFlags: readonly string[] = ['-c', 'credential.helper=', '-c', 'http.proxy='];
 
-/**
- * Validates repos/<name>: its object directory and HEAD commit (sha "" = unborn), or a refusal reason. A repo that
- * borrows objects from another local store is made self-contained first.
- */
 export async function carrierSourceT(o: Opts, reposDir: string, name: string): Promise<{ objects: string; sha: string; reason: string }> {
   const dir = path.join(reposDir, name);
   const gitDir = path.join(dir, '.git');
@@ -518,7 +433,6 @@ export async function carrierSourceT(o: Opts, reposDir: string, name: string): P
   } catch (err) {
     return { objects: '', sha: '', reason: 'repos/' + name + ': ' + errorText(err) };
   }
-  // safe.directory: the repo may be owned by another uid.
   const flags = [...carrierFlags, '-c', 'safe.directory=' + dir];
   let reason = await carrierLayoutRefusal(gitDir);
   if (reason === carrierAlternatesRefusal) {
@@ -532,13 +446,12 @@ export async function carrierSourceT(o: Opts, reposDir: string, name: string): P
     return { objects: '', sha: '', reason: 'git does not resolve repos/' + name + ' to its own .git directory' };
   }
   const h = await gitT(seams.carrierCheckTimeoutMs, env, dir, ...flags, 'rev-parse', '--verify', '-q', 'HEAD^{commit}');
-  if (h.err) return { objects, sha: '', reason: '' }; // unborn HEAD
+  if (h.err) return { objects, sha: '', reason: '' };
   return { objects, sha: h.out.trim(), reason: '' };
 }
 
 export const carrierAlternatesRefusal = 'borrows objects from another store (objects/info/alternates)';
 
-/** The alternates file is renamed to this while the borrow is cut for the connectivity check. */
 export const carrierHealAside = '.pf-heal';
 
 async function lstatOrNull(p: string): Promise<import('node:fs').Stats | null> {
@@ -549,19 +462,15 @@ async function lstatOrNull(p: string): Promise<import('node:fs').Stats | null> {
   }
 }
 
-/**
- * Order: repack first, then cut the borrow (rename aside), then `fsck --connectivity-only`; a failed check puts the
- * record back. "" when the repo is self-contained now, else carrierAlternatesRefusal.
- */
+/** Repack first, then cut the borrow, then fsck: a failed check can still put the record back. */
 async function carrierSelfContainBorrowedStore(o: Opts, dir: string, gitDir: string, env: string[], flags: string[]): Promise<string> {
   const altPath = path.join(gitDir, 'objects', 'info', 'alternates');
   const aside = altPath + carrierHealAside;
-  // A crash after the borrow was cut left only the record aside: put it back and heal again.
   try {
     await fsp.lstat(altPath);
   } catch (err) {
     if (missing(err)) {
-      if (!(await lstatOrNull(aside))) return ''; // not borrowed after all
+      if (!(await lstatOrNull(aside))) return '';
       try {
         await fsp.rename(aside, altPath);
       } catch {
@@ -599,10 +508,6 @@ async function carrierSelfContainBorrowedStore(o: Opts, dir: string, gitDir: str
   return '';
 }
 
-/**
- * Why the git dir does not own its storage outright ("" = it does). `git worktree` writes a gitfile instead of a real .git
- * directory, and a linked worktree has a commondir.
- */
 export async function carrierLayoutRefusal(gitDir: string): Promise<string> {
   const st = await lstatOrNull(gitDir);
   if (!st || !st.isDirectory()) return '.git is not a real directory (missing, a symlink or a gitfile)';
@@ -614,11 +519,6 @@ export async function carrierLayoutRefusal(gitDir: string): Promise<string> {
   return '';
 }
 
-/**
- * Pushes from a temporary bare repo whose only object source is the task repo's store, with a shallow boundary so the ref
- * reaches only the work item's own history. behind: sha is an ancestor of the hub's tip, which counts as done. A rewind
- * whose stale tip's tree is contained in the new head replaces it under a lease on the observed tip.
- */
 async function pushCarrier(
   o: Opts,
   reposDir: string,
@@ -641,7 +541,6 @@ async function pushCarrier(
     if (u.err) return { out: u.out, behind: false, err: u.err };
     const ref = taskRefName(name);
     const boundary = await carrierBoundary(o, env, tmp, reposDir, name, sha, credAdditions);
-    // The shallow file names the commits the send side treats as roots.
     try {
       await fsp.writeFile(path.join(tmp, 'shallow'), boundary + '\n', { mode: 0o600 });
     } catch (err) {
@@ -660,10 +559,6 @@ async function pushCarrier(
   }
 }
 
-/**
- * The commits the push treats as roots: the upstream commits the work rests on, else the hub's own carrier tip when head
- * descends from it, else the recorded baseline, else the head itself.
- */
 async function carrierBoundary(
   o: Opts,
   env: string[],
@@ -682,7 +577,6 @@ async function carrierBoundary(
   return sha;
 }
 
-/** The upstream commits the work rests on; polyforge's own branches are not upstream. usable is false without readable origin refs. */
 async function carrierUpstreamBoundary(o: Opts, reposDir: string, name: string, headSha: string): Promise<{ roots: string; usable: boolean }> {
   const dir = path.join(reposDir, name);
   const flags = [...carrierFlags, '-c', 'safe.directory=' + dir];
@@ -706,20 +600,17 @@ async function carrierUpstreamBoundary(o: Opts, reposDir: string, name: string, 
   return { roots: found.join('\n'), usable: true };
 }
 
-/** The baseline capsule.json records for the repo, when it is an ancestor of head; else "". */
 async function carrierBaselineBoundary(o: Opts, env: string[], tmp: string, name: string, headSha: string): Promise<string> {
   const baseline = await capsuleRepoBaseline(o.capsuleDir, name);
   if (baseline === '' || baseline === headSha || !(await carrierIsAncestor(env, tmp, baseline, headSha))) return '';
   return baseline;
 }
 
-/** Read in the temporary repo, which borrows the task repo's objects. */
 async function carrierIsAncestor(env: string[], tmp: string, ancestor: string, commit: string): Promise<boolean> {
   const r = await gitT(seams.carrierCheckTimeoutMs, env, tmp, ...carrierTmpFlags(tmp), 'merge-base', '--is-ancestor', ancestor, commit);
   return r.err === null;
 }
 
-/** "" when the file or the repo entry is absent. */
 async function capsuleRepoBaseline(capsuleDir: string, name: string): Promise<string> {
   let raw: string;
   try {
@@ -737,7 +628,6 @@ async function capsuleRepoBaseline(capsuleDir: string, name: string): Promise<st
   }
 }
 
-/** "" when the hub holds no such ref or the read fails. */
 async function carrierTip(o: Opts, env: string[], tmp: string, ref: string, credAdditions: readonly string[]): Promise<string> {
   const r = await gitT(seams.carrierPushTimeoutMs, [...env, ...credAdditions], tmp, ...carrierTmpFlags(tmp), ...carrierProtocolFlags(o), 'ls-remote', o.remoteURL, ref);
   if (r.err) return '';
@@ -748,7 +638,6 @@ async function carrierTip(o: Opts, env: string[], tmp: string, ref: string, cred
   return '';
 }
 
-/** Whether every entry of the hub tip's tree is present unchanged in head's tree. */
 async function carrierContainsTip(o: Opts, env: string[], tmp: string, tip: string, headSha: string): Promise<boolean> {
   const tipEntries = await carrierTreeEntries(env, tmp, tip);
   if (!tipEntries) return false;
@@ -760,7 +649,6 @@ async function carrierContainsTip(o: Opts, env: string[], tmp: string, tip: stri
   return true;
 }
 
-/** path -> "mode type object" of every non-tree entry; null when the tree cannot be read. */
 async function carrierTreeEntries(env: string[], tmp: string, commit: string): Promise<Map<string, string> | null> {
   const r = await gitT(seams.carrierCheckTimeoutMs, env, tmp, ...carrierTmpFlags(tmp), 'ls-tree', '-r', '-z', commit);
   if (r.err) return null;
@@ -772,7 +660,6 @@ async function carrierTreeEntries(env: string[], tmp: string, commit: string): P
   return entries;
 }
 
-/** Next to the external git-dirs, never inside the capsule; it borrows objects ("" = none). The caller removes tmp, on error too when it is non-empty. */
 export async function carrierTempRepo(o: Opts, env: string[], objects: string): Promise<{ tmp: string; out: string; err: Error | null }> {
   const base = o.gitDir !== '' ? path.dirname(o.gitDir) : os.tmpdir();
   let tmp: string;
@@ -797,7 +684,6 @@ export function carrierTmpFlags(tmp: string): string[] {
   return ['--git-dir=' + tmp, ...carrierFlags];
 }
 
-/** Allow exactly the remote's own transport scheme. */
 export function carrierProtocolFlags(o: Opts): string[] {
   let scheme = 'file';
   const i = o.remoteURL.indexOf('://');
@@ -805,7 +691,6 @@ export function carrierProtocolFlags(o: Opts): string[] {
   return ['-c', 'protocol.allow=never', '-c', 'protocol.' + scheme + '.allow=always'];
 }
 
-/** The lease is on the tip the containment check read. */
 function carrierReconcilePush(o: Opts, env: string[], tmp: string, sha: string, ref: string, tip: string, credAdditions: readonly string[]): Promise<GitResult> {
   return carrierPush(o, env, tmp, sha + ':' + ref, credAdditions, '--force-with-lease=' + ref + ':' + tip);
 }
@@ -815,18 +700,15 @@ export function carrierPush(o: Opts, env: string[], tmp: string, refspec: string
   return gitT(seams.carrierPushTimeoutMs, [...env, ...credAdditions], tmp, ...args);
 }
 
-/** Raised only when the chain push landed, and once since the repo's last success. */
 export function carrierFailed(o: Opts, repo: string, chainOK: boolean, detail: string): void {
   carrierRefFailed(o, repo, taskRefName(repo), chainOK, detail);
 }
 
-/** ref is the task carrier or the WIP ref. */
 export function carrierRefFailed(o: Opts, repo: string, ref: string, chainOK: boolean, detail: string): void {
   if (!chainOK || !o.eventSink || !first(o.carrierAlerts, ref)) return;
   o.eventSink(EventCarrierPushFailed, { repo, ref, error: eventDetail(detail) });
 }
 
-/** Bytes. */
 export const eventDetailMax = 2048;
 
 export function eventDetail(s: string): string {
@@ -834,26 +716,23 @@ export function eventDetail(s: string): string {
   return prefix === s ? s : prefix + '…(truncated)';
 }
 
-/** Into the task worktree at dir; answers the SHA, or "" when the hub holds none yet (the normal first claim). */
 export function fetchTaskRef(signal: AbortSignal | null, o: Opts, dir: string, name: string): Promise<string> {
   return fetchCarrierRef(signal, o, dir, taskRefName(name));
 }
 
-/** "" when the hub holds no such ref. */
 export async function fetchCarrierRef(signal: AbortSignal | null, o: Opts, dir: string, ref: string): Promise<string> {
-  if (o.remoteURL === '') return ''; // no capsule remote: nowhere a carrier could exist
+  if (o.remoteURL === '') return '';
   const release = await lock(o.workItemID);
   try {
     const cred = await credentialEnv(o);
     try {
       const env = await hubEnv(o, false, cred.additions);
-      // --exit-code answers 2 when no ref matches, whatever git's language
+      // --exit-code answers 2 when no ref matches, whatever git's language.
       const ls = await seams.gitTimedCtx(signal, seams.chainRemoteTimeoutMs, env, dir, 'ls-remote', '--exit-code', o.remoteURL, ref);
       if (ls.err) {
         if (exitCode(ls.err) === 2) return '';
         throw ls.err;
       }
-      // The carrier is rooted at a shallow boundary: --update-shallow lets the fetch record it.
       const f = await seams.gitTimedCtx(signal, seams.chainRemoteTimeoutMs, env, dir, 'fetch', '--quiet', '--no-tags', '--update-shallow', o.remoteURL, ref);
       if (f.err) throw f.err;
       const r = await seams.git(env, dir, 'rev-parse', 'FETCH_HEAD');
@@ -867,10 +746,6 @@ export async function fetchCarrierRef(signal: AbortSignal | null, o: Opts, dir: 
   }
 }
 
-/**
- * A fresh capsule worktree with its git-dir outside it, at o.gitDir. An existing git-dir there is a previous session's:
- * refused, nothing touched.
- */
 export async function clone(signal: AbortSignal | null, o: Opts): Promise<void> {
   const release = await lock(o.workItemID);
   try {
@@ -900,10 +775,8 @@ export async function clone(signal: AbortSignal | null, o: Opts): Promise<void> 
   }
 }
 
-/** How old an index.lock must be before cleanStaleLocks removes it. */
 export const staleLockAgeMs = 10 * 60 * 1000;
 
-/** additions serve one git invocation; cleanup removes the script. */
 export interface Credential {
   additions: string[];
   cleanup: () => Promise<void>;
@@ -911,10 +784,6 @@ export interface Credential {
 
 const noCredential: Credential = { additions: [], cleanup: async () => {} };
 
-/**
- * For an http(s) remote a GIT_ASKPASS script holds the answers, in a 0700 directory next to the external git-dir, so the
- * secret is never in argv or a lasting environment. Any other remote needs no credential.
- */
 export async function credentialEnv(o: Opts): Promise<Credential> {
   if (o.username === '' || o.secret === '') return noCredential;
   if (!o.remoteURL.startsWith('http://') && !o.remoteURL.startsWith('https://')) return noCredential;
@@ -924,7 +793,6 @@ export async function credentialEnv(o: Opts): Promise<Credential> {
   }
   const dir = path.join(base, 'askpass');
   await fsp.mkdir(dir, { recursive: true, mode: 0o700 });
-  // mkdir keeps an existing dir's mode: pin 0700 every time.
   await fsp.chmod(dir, 0o700);
   const suffix = randomBytes(8).toString('hex');
   const script = path.join(dir, 'askpass-' + o.workItemID + '-' + suffix);
@@ -937,35 +805,30 @@ export async function credentialEnv(o: Opts): Promise<Credential> {
   await fsp.writeFile(script, body, { mode: 0o700 });
   return {
     additions: ['GIT_ASKPASS=' + script, 'GIT_TERMINAL_PROMPT=0'],
-    // Only the own script goes: the directory is shared by every work item, and removing it while another one sits
-    // between its mkdir and its write would fail that delivery.
+    // Only the own script goes: another work item may sit between its mkdir of the shared directory and its write.
     cleanup: async () => {
       await fsp.rm(script, { force: true }).catch(() => {});
     },
   };
 }
 
-/** For /bin/sh. */
 export function shellQuote(s: string): string {
   return "'" + s.split("'").join("'\\''") + "'";
 }
 
-/** Atomic writes in flight (".<name>.<rand>.tmp"). */
 export const tempFilePattern = '.*.tmp';
 
-/** Through the git-dir's info/exclude, never the tracked .gitignore. */
 async function excludeTempFiles(o: Opts): Promise<void> {
   await appendInfoExclude(o, [tempFilePattern]);
 }
 
-/** Adds the missing lines only. */
 async function appendInfoExclude(o: Opts, lines: readonly string[]): Promise<void> {
   const p = infoExcludePath(o);
   try {
     const st = await fsp.stat(path.dirname(path.dirname(p)));
     if (!st.isDirectory()) return;
   } catch {
-    return; // no git-dir: the git call itself reports it
+    return;
   }
   let raw = Buffer.alloc(0);
   try {
@@ -983,10 +846,7 @@ async function appendInfoExclude(o: Opts, lines: readonly string[]): Promise<voi
   await writeAsync(p, Buffer.concat(parts), 0o644);
 }
 
-/**
- * git's index.lock holds no PID, so age is the only safe signal: our own locks live as long as one git call, and a young
- * lock is left for git to report.
- */
+/** git's index.lock holds no PID, so age is the only safe signal. */
 export async function cleanStaleLocks(gitDir: string): Promise<void> {
   if (gitDir === '') return;
   const lockPath = path.join(gitDir, 'index.lock');
@@ -994,30 +854,24 @@ export async function cleanStaleLocks(gitDir: string): Promise<void> {
   try {
     st = await fsp.stat(lockPath);
   } catch {
-    return; // absent or unreadable: git reports loudly if it matters
+    return;
   }
   if (Date.now() - st.mtimeMs < staleLockAgeMs) return;
   await fsp.unlink(lockPath);
 }
 
-/**
- * Whatever their age: only for a caller that has just reaped every step process of the work item; the lock keeps the
- * daemon's own git calls out. Answers the removed paths.
- */
+/** Only for a caller that has just reaped every step process of the work item. */
 export async function clearIndexLocks(workItemID: string, gitDir: string, capsuleDir: string): Promise<string[]> {
   const release = await lock(workItemID);
   try {
     const paths: string[] = [];
     if (gitDir !== '') paths.push(path.join(gitDir, 'index.lock'));
     if (capsuleDir !== '') {
-      // dot names too
       const reposDir = path.join(capsuleDir, DirRepos);
       let names: string[] = [];
       try {
         names = (await fsp.readdir(reposDir)).sort(compareNames);
-      } catch {
-        // no repos/
-      }
+      } catch {}
       for (const n of names) {
         const p = path.join(reposDir, n, '.git', 'index.lock');
         if (await lstatOrNull(p)) paths.push(p);
@@ -1025,9 +879,7 @@ export async function clearIndexLocks(workItemID: string, gitDir: string, capsul
         let linked: string[] = [];
         try {
           linked = (await fsp.readdir(worktrees)).sort(compareNames);
-        } catch {
-          // no linked worktrees
-        }
+        } catch {}
         for (const w of linked) {
           const q = path.join(worktrees, w, 'index.lock');
           if (await lstatOrNull(q)) paths.push(q);
@@ -1039,9 +891,7 @@ export async function clearIndexLocks(workItemID: string, gitDir: string, capsul
       try {
         await fsp.unlink(p);
         removed.push(p);
-      } catch {
-        // not there (or not removable): nothing removed
-      }
+      } catch {}
     }
     return removed;
   } finally {
@@ -1049,18 +899,14 @@ export async function clearIndexLocks(workItemID: string, gitDir: string, capsul
   }
 }
 
-/** A task repo's carrier and worktree diverged. */
 export const EventTaskRefDiverged = 'task_ref_diverged';
 
-/** Surfaced for a human decision. */
 export const EventCarrierPushFailed = 'carrier_push_failed';
 
-/** The refs whose failure one job already raised; a successful push of that ref clears it. */
 export class CarrierAlerts {
   private readonly m = new Set<string>();
   private readonly diverged = new Set<string>();
 
-  /** True when it is the first failure since the ref's last success. */
   first(ref: string): boolean {
     if (this.m.has(ref)) return false;
     this.m.add(ref);
@@ -1079,7 +925,6 @@ export class CarrierAlerts {
   }
 }
 
-/** A missing record raises every failure. */
 function first(a: CarrierAlerts | null | undefined, ref: string): boolean {
   return a ? a.first(ref) : true;
 }
@@ -1088,7 +933,6 @@ function firstDiverged(a: CarrierAlerts | null | undefined, ref: string): boolea
   return a ? a.firstDiverged(ref) : true;
 }
 
-/** err may be null; out is the push output. */
 export function isNonFastForward(err: unknown, out: string): boolean {
   let msg = out;
   if (err !== null && err !== undefined) msg += ' ' + errorText(err);

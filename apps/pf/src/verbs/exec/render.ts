@@ -10,7 +10,6 @@ export function onOff(b: boolean | undefined): string {
 
 const n = (v: number | bigint | null | undefined): number => Number(v ?? 0);
 
-/** The CANDIDATE, RETRY, VERIFY and ORIGIN columns show only while some job has one. */
 export function renderStatus(w: Writer, s: Partial<cli.StatusResponse>): void {
   let head = `daemon: ${s.machine_id ?? ''}`;
   if (s.display_name) head += ` (${s.display_name})`;
@@ -48,7 +47,6 @@ export function renderStatus(w: Writer, s: Partial<cli.StatusResponse>): void {
   printTable(w, cols, rows);
 }
 
-/** Keys pending a restart and keys a daemon flag overrides; nothing when neither. */
 function renderReloadStatus(w: Writer, r: cli.ReloadStatus | null): void {
   if (r === null) return;
   const parts: string[] = [];
@@ -58,7 +56,6 @@ function renderReloadStatus(w: Writer, r: cli.ReloadStatus | null): void {
   w.write(`reload: ${parts.join('; ')}\n`);
 }
 
-/** The test commands on this host, running then waiting; nothing when there are none. */
 function renderTestGate(w: Writer, gate: cli.TestGate | null): void {
   if (gate === null) return;
   const row = (state: string) => (r: cli.TestGateRow) =>
@@ -68,12 +65,10 @@ function renderTestGate(w: Writer, gate: cli.TestGate | null): void {
   w.write('\n');
 }
 
-/** "queued #2: <reason>"; "-" when none waits. */
 function verifyQueueFace(q: protocol.WatchVerifyQueue | null): string {
   return q === null ? '-' : `queued #${n(q.position)}: ${q.reason ?? ''}`;
 }
 
-/** "retry in 3m: <cause>": whole minutes rounded up from a minute on, seconds below. */
 function retryFace(sec: number | bigint | null | undefined, cause: string): string {
   if (sec === null || sec === undefined) return '-';
   const s = n(sec);
@@ -81,7 +76,6 @@ function retryFace(sec: number | bigint | null | undefined, cause: string): stri
   return cause === '' ? 'retry in ' + inText : `retry in ${inText}: ${cause}`;
 }
 
-/** mm:ss, minutes unbounded. */
 function mmssAgo(sec: number): string {
   const s = Math.max(sec, 0);
   const two = (x: number): string => String(x).padStart(2, '0');

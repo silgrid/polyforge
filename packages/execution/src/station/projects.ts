@@ -13,7 +13,6 @@ import type { StationWiring } from './connect.ts';
 import type { TicketStarts } from './starts.ts';
 import { ticketButlerSession } from './ticket-butler-session.ts';
 
-/** A mapped project whose settings cannot be used now: none of its tickets starts. */
 export type UnreadProject = { pair: { profile: string; project: string; workspace: string }; reason: string; file?: string; problems?: SettingsProblems };
 
 export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guard, tokens: TokenRegistry,
@@ -29,7 +28,6 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
   const ending = new Set<Promise<unknown>>();
   const butlerPorts = { c, station, guard, tokens, root, handbook, park, ending, settingsNow: (project: string) => rows.get(project)?.config };
   let closed = false;
-  // A session restart or project settings change doesn't lift a refusal on this hub connection.
   const denied = new Set<string>();
   async function ready(project: string, machine: string) {
     if (denied.has(project)) return undefined;
@@ -43,7 +41,6 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       return undefined;
     }
   }
-  /** This AIHub's reminders of tickets that have not started. */
   const reminders = () => station.mailbox.notices('ready-wait:').filter(m => m.hub === hub);
   const primary = async () => JSON.parse(String(await client.me())).primary_machine_id;
   const driverKey = (cwd: string, config: Partial<ProjectSettings>) => JSON.stringify([cwd, config.butler]);
@@ -82,8 +79,6 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     if (existing && !existing.leaving) return;
     const projectRow = rows.get(project);
     if (!projectRow) return;
-    // The ticket opened again while the butler of its last run was still in its turn: the new run needs its own, handed
-    // the words that waited for it.
     existing?.remove(true);
     const map = tickets.get(project) ?? new Map<string, ReturnType<typeof ticketButlerSession>>();
     tickets.set(project, map);
@@ -97,7 +92,6 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     });
     map.set(wi, row);
     ticketOwners.set(wi, project);
-    // The butler's first prompt already carries the words the owner left for this run.
     void station.mailbox.handOver({ hub, project }, wi).catch(error => log(`${hub}/${project}/${wi}: ${errorText(error)}`))
       .then(() => tickets.get(project)?.get(wi) === row ? row.start() : undefined).catch(error => log(`${hub}/${project}/${wi}: ${errorText(error)}`));
   }
@@ -122,7 +116,6 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       return;
     }
     ensureTicket(project, run.wi);
-    // A parked ticket's butler leaves as its turn ends, so a turn that waits for an allowance ends now.
     const butler = run.status === 'needs_owner' && rowFor(project, run.wi)?.view().sessionId;
     if (butler) sessions.endQuotaWait(butler);
   }
@@ -158,14 +151,11 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
         unread.set(project, { pair: { profile: hub, project, workspace: cwd }, reason: failure.detail,
           ...(failure instanceof InvalidSettings && { file: failure.file, problems: failure.problems }) });
       } else unread.delete(project);
-      // A program tells its own reads; what only this line-up decides is told here.
       if (unread.get(project)?.reason !== told || (old && !config && !unread.has(project))) bus.publish(topics.wi(hub, project), 'queue.changed', {});
       if (failure) {
         if (failure.code === 'DAEMON-414') {
           log(`${hub}/${project}: ${errorText(failure)}`);
-          // Only a same-workspace edit can leave frozen runs with this driver.
           if (old?.pair.workspace === cwd) { await old.driver.refresh(); continue; }
-          // No program reads the queue now, so the reason comes from here.
           for (const wi of [...starts.kept(project), ...starts.claimedOf(project)]) starts.wait(wi, errorText(failure));
         } else if (failure.code !== 'DAEMON-412') throw failure;
       }
@@ -179,7 +169,6 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     }
     if (closed) return;
     for (const run of guard.list()) syncTicket(run);
-    // No program answers for the reminders of a project this host does not run.
     for (const { id, project } of reminders()) if (!rows.has(project!) && !unread.has(project!)) station.mailbox.retract(id);
   }
   async function stop() {

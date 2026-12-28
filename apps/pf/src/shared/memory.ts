@@ -1,5 +1,4 @@
-// What `pf memory show` and `pf step memory show` share. `pf step` loads this on every step's hot path: import only what
-// the kernel already loaded.
+// On the hot path of every `pf step`: import only what the kernel already loaded.
 
 import type { CliContext } from '../kernel/context.ts';
 import { FlagSet, parseCommandArgs, type Writer } from '../kernel/flag.ts';
@@ -7,7 +6,6 @@ import { decodeMemoryMeta, defaultMemoryShowCap, type MemoryMetaView, memoryJSON
 import type { RawJSON } from '@polyforge/execution';
 import { memoryAuthor, orDash, out } from '../render/index.ts';
 
-/** The body is capped at capBytes (0 = unlimited), with a notice when it was cut. */
 export function renderMemoryShow(w: Writer, meta: MemoryMetaView, body: Uint8Array, capBytes: number): void {
   w.write(`id: ${meta.id ?? ''}\n`);
   w.write(`type: ${meta.type ?? ''}\n`);
@@ -21,7 +19,7 @@ export function renderMemoryShow(w: Writer, meta: MemoryMetaView, body: Uint8Arr
   let shown = body;
   let truncated = false;
   if (capBytes > 0 && body.length > capBytes) {
-    shown = body.subarray(0, capBytes); // a byte cap: the notice counts bytes, not characters
+    shown = body.subarray(0, capBytes);
     truncated = true;
   }
   w.write(shown);
@@ -29,10 +27,6 @@ export function renderMemoryShow(w: Writer, meta: MemoryMetaView, body: Uint8Arr
   if (truncated) w.write(`[truncated: showed ${capBytes} of ${body.length} bytes — use --max-bytes 0 for the full body]\n`);
 }
 
-/**
- * read answers through the caller's own route: the Cell's AIHub, the station for a task, the step's call. --json is the
- * server metadata verbatim plus a top-level "content", the full body.
- */
 export async function memoryShowWith(cli: CliContext, name: string, args: readonly string[], read: (id: string) => Promise<{ meta: RawJSON | null; body: Buffer }>): Promise<void> {
   const f = new FlagSet('pf ' + name, cli.stderr);
   const maxBytes = f.int('max-bytes', defaultMemoryShowCap, 'human-mode body cap in bytes (default 262144; 0 = unlimited)');

@@ -6,11 +6,6 @@ import { authorize } from './authorize.ts';
 
 export const STEP_CALL_PATH = '/step/call';
 
-/**
- * authorization absent = the user face; profile (X-PF-Profile) is used by the user face only, for an agent's Cell is
- * its token's. Throws DAEMON-403 when a header is present but does not resolve (malformed, unknown, revoked, repeated,
- * empty).
- */
 export function identify(
   method: string,
   path: string,
@@ -60,13 +55,11 @@ export function stepOriginRefusal(method: string, path: string, identity: Identi
   return `${method} ${path} refused: ${stepCaller(identity.claims)} — a step agent must never drive the daemon; only a human session may`;
 }
 
-/** A task identity is refused every write; "" for other identities. */
 export function taskOriginRefusal(method: string, path: string, identity: Identity): string {
   if (identity.kind !== 'task') return '';
   return `${method} ${path} refused: ${taskCaller(identity.claims)} — a task agent reads memories and watch snapshots only and never drives the daemon; only a human session may`;
 }
 
-/** For a route serving a human session only; "" for the user face. */
 export function agentRefusal(method: string, path: string, identity: Identity): string {
   if (identity.kind === 'user') return '';
   if (identity.kind === 'butler') return `${method} ${path} refused: this route does not serve a ticket butler`;
@@ -78,7 +71,6 @@ function stepCaller(c: Readonly<Claims>): string {
   return `the caller (step ${c.step}, spawn ${c.spawnN}) belongs to the step process tree of work item ${c.wi}`;
 }
 
-/** A task token's claims.step is its task id. */
 function taskCaller(c: Readonly<Claims>): string {
   return `the caller belongs to the task process tree of ${c.step}`;
 }

@@ -1,8 +1,5 @@
-// A Cell never changes identity in place: another AIHub or another Hub user's key is refused, and a key that cannot be
-// verified is never taken. A same-user key rotation applies at once. No answer carries a key.
-// An AIHub address change (the same AIHub reached another way) drains first: running capsules hold `<server>/git`
-// remotes written at their claim. It is registered (pending_server) before the Cell's file names it, so a crash in
-// between resumes the drain instead of refusing the file.
+// The new address is registered (pending_server) before the Cell's file names it, so a crash in between resumes the drain.
+// Running capsules hold `<server>/git` remotes, so the change waits until they end.
 
 import { createHash } from 'node:crypto';
 import { DefaultProfile, normalizeServer } from '@polyforge/settings';
@@ -13,7 +10,6 @@ import type { HubCore } from './core.ts';
 import { readIdentity, writeEffective, writeIdentity } from './files.ts';
 import { heartbeatRequest } from './heartbeat.ts';
 
-/** How long a successful identity check of one credential stands. */
 export const KeyCheckTTLMs = 60_000;
 
 const probeTimeoutMs = 10_000;
@@ -31,13 +27,11 @@ const internal = (detail: string) => new PfError(ERROR_CODES.ErrDaemonInternal, 
 export const ServerPendingOutcome =
   'pending: the AIHub address change (same AIHub, same Hub user) drains — new submits wait, the Host restarts the Cell on the new address by itself once idle';
 
-/** "" = none */
 export function pendingChange(core: HubCore): string {
   if (core.pendingServer !== '') return `AIHub address change to ${core.pendingServer} (same AIHub, same Hub user) waits for the Cell to go idle`;
   return '';
 }
 
-/** Null when new work is admitted. */
 export function drainRefusal(core: HubCore): Error | null {
   const p = pendingChange(core);
   if (p !== '') {
@@ -50,16 +44,12 @@ export function drainRefusal(core: HubCore): Error | null {
   return core.ports.hostPauseRefusal();
 }
 
-/**
- * The outcome to report, or a refusal. A verified key applies at once: every request is stamped per call, so nothing in
- * flight drains on the old one.
- */
 export async function checkConnectionChange(core: HubCore, newServer: string, newKey: string): Promise<string> {
   let cur: string;
   try {
     cur = normalizeServer(core.server);
   } catch {
-    return ''; // a Cell assembled without a server has no identity to keep
+    return '';
   }
   let next: string;
   try {
@@ -74,11 +64,10 @@ export async function checkConnectionChange(core: HubCore, newServer: string, ne
   }
   const effective = core.effectiveKey;
   if (newKey === '' && effective !== '') {
-    // with no key in the file there is no other change to adopt
     return recordKeyRemoval(core, effective);
   }
   if (newKey === effective) {
-    setConnNotice(core, ''); // the file agrees with the Cell again: an earlier notice is stale
+    setConnNotice(core, '');
     return '';
   }
   const { user, recorded, verr } = await keyUsers(core, newServer, newKey);
@@ -107,7 +96,6 @@ export async function checkConnectionChange(core: HubCore, newServer: string, ne
   return effective === '' ? KeyAppliedOutcome : KeyRotatedOutcome;
 }
 
-/** Runs before checkConnectionChange. The outcome to report ("" = no change), or a refusal that changed nothing. */
 export async function checkServerChange(core: HubCore, newServer: string, newKey: string): Promise<string> {
   let cur: string;
   try {
@@ -123,8 +111,7 @@ export async function checkServerChange(core: HubCore, newServer: string, newKey
   }
   const keyChanged = newKey !== '' && newKey !== core.effectiveKey;
   if (next === cur) {
-    if (core.pendingServer === '') return ''; // a registration the file never followed is the next start's to clear
-    // the file is back on the current address: the change is dropped
+    if (core.pendingServer === '') return '';
     if (core.serverSwitching) throw conflict(`config reload: this Cell is restarting on ${core.pendingServer}; reload once it serves there (nothing was applied)`);
     try {
       await persistConnection(core, core.effectiveKey, '');
@@ -156,7 +143,6 @@ export async function checkServerChange(core: HubCore, newServer: string, newKey
   return ServerPendingOutcome;
 }
 
-/** next is normalized and differs from the current address. Changes nothing. */
 async function verifyServerChange(core: HubCore, next: string, what: string, cur: string): Promise<string> {
   if (core.profile === '' || core.profile === DefaultProfile) {
     throw conflict(
@@ -190,7 +176,6 @@ async function verifyServerChange(core: HubCore, next: string, what: string, cur
   return user;
 }
 
-/** "" = none */
 function meUser(raw: unknown): string {
   const text = raw instanceof Uint8Array ? Buffer.from(raw).toString('utf8') : typeof raw === 'string' ? raw : '';
   try {
@@ -201,10 +186,6 @@ function meUser(raw: unknown): string {
   }
 }
 
-/**
- * Verifies as a reload would, then registers the address so a start that finds the file on it resumes the change. Call
- * it before the Cell's file names the address. A refusal registers nothing.
- */
 export async function prepareServerChange(core: HubCore, server: string): Promise<{ server: string; user: string }> {
   let next: string;
   try {
@@ -231,10 +212,6 @@ export async function prepareServerChange(core: HubCore, server: string): Promis
   });
 }
 
-/**
- * The Hub user a credential answers for (verr: it could not be verified) and the one the Cell belongs to ("" = not
- * known yet).
- */
 async function keyUsers(core: HubCore, server: string, key: string): Promise<{ user: string; recorded: string; verr: unknown }> {
   const digest = createHash('sha256').update(server + '\n' + key).digest('hex');
   const memo = core.keyCheck;
@@ -256,7 +233,6 @@ async function keyUsers(core: HubCore, server: string, key: string): Promise<{ u
   return { user, recorded, verr };
 }
 
-/** The refusal is the one a reload of this key would get; changes nothing. */
 export async function verifyCandidateKey(core: HubCore, key: string): Promise<string> {
   if (!/\P{White_Space}/u.test(key)) {
     throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'verify-key: an api_key is required; nothing was changed');
@@ -278,7 +254,6 @@ export async function verifyCandidateKey(core: HubCore, key: string): Promise<st
   return user;
 }
 
-/** A key removed from the file is recorded: the persisted copy must not stand in for it. */
 async function recordKeyRemoval(core: HubCore, effective: string): Promise<string> {
   try {
     await persistConnection(core, effective);
@@ -290,7 +265,6 @@ async function recordKeyRemoval(core: HubCore, effective: string): Promise<strin
   return KeyRemovedOutcome;
 }
 
-/** "" = it holds one */
 export function missingCredential(core: HubCore): string {
   try {
     normalizeServer(core.server);
@@ -309,7 +283,6 @@ export function connectionNotice(core: HubCore): string {
   return core.connNotice;
 }
 
-/** A file credential that differs at start goes through the identity check; the outcome is only logged. */
 export async function adoptFileKey(core: HubCore): Promise<void> {
   const key = core.fileAPIKey;
   if (key === '') return;
@@ -342,7 +315,7 @@ function safeIdle(core: HubCore): boolean {
 
 export async function maybeSwitchConnection(core: HubCore): Promise<void> {
   const release = core.applyLock.tryLock();
-  if (release === null) return; // a reload is deciding the connection: the next tick retries
+  if (release === null) return;
   try {
     if (core.pendingServer !== '' && !core.serverSwitching && safeIdle(core)) await switchServer(core);
   } finally {
@@ -350,10 +323,7 @@ export async function maybeSwitchConnection(core: HubCore): Promise<void> {
   }
 }
 
-/**
- * The caller holds applyLock. The order matters: identity.json first, so a start from then on runs on the new address,
- * then the record without the change, then the restart.
- */
+/** identity.json first, so a start from then on runs on the new address; then the record, then the restart. */
 async function switchServer(core: HubCore): Promise<void> {
   const next = core.pendingServer;
   let fileServer = '';
@@ -384,7 +354,6 @@ async function switchServer(core: HubCore): Promise<void> {
   try {
     await persistConnection(core, core.effectiveKey, '');
   } catch (err) {
-    // the identity names the new address already: the next start clears the record's leftover
     core.ports.log(`daemon: clear the switched address change from the record: ${errorText(err)}`);
   }
   core.serverSwitching = true;

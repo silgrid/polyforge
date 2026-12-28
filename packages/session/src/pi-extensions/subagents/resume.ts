@@ -2,23 +2,14 @@ import { BUILTIN_PROFILES } from './profiles.ts';
 import { AgentLookupError, effectiveStatus, lookupAgent } from './records.ts';
 import type { SubagentRecord } from './runtime.ts';
 
-/**
- * The child Pi starts again with the same `--session-dir` and `--session-id`, so it opens the same session file and the new
- * prompt follows its whole history (Pi 1.4.0 and 1.7.0). It runs with the parent session's current model and thinking
- * level, as a new agent does, under the profile it first ran with.
- */
-
 export interface ResumeTarget {
   agentId: string;
-  /** A resume cannot change it. */
   subagentType: string;
   previous: SubagentRecord;
 }
 
-/** Throws an AgentLookupError whose message is for the model. `running(agentId)`: whether this Pi process runs it now. */
 export function resolveResume(input: {
   agentsDir: string; sessionId: string; agentId: unknown; subagentType?: string; running(agentId: string): boolean;
-  /** Those that exist now; default the built-ins. */
   profiles?: ReadonlyMap<string, unknown>;
 }): ResumeTarget {
   const previous = lookupAgent(input.agentsDir, input.sessionId, input.agentId, 'Agent resume');

@@ -8,7 +8,6 @@ import type { Guard, runTools, ToolInputs, ToolPrincipal } from '../index.ts';
 import { ownerPaused } from './card-facts.ts';
 import type { Connection } from './connect.ts';
 
-/** apps/station's StationServices satisfies this. */
 export interface EngineServices {
   mailbox: ReturnType<typeof createMailbox>;
   bus: Bus;
@@ -25,10 +24,8 @@ export interface EngineCall {
   req: RouteRequest;
 }
 
-/** Bound by apps/station/src/engine/routes.ts's route(). */
 export type EngineBind<R> = (op: Operation, handle: (call: EngineCall) => Promise<unknown> | unknown) => R;
 
-/** Admission every job route shares: the addressed ticket's run, the caller's reach into it, and the refusals. */
 export function jobTicket<R>(op: Operation, route: EngineBind<R>, handle: (call: EngineCall, wi: string) => Promise<unknown> | unknown) {
   return route(op, async call => {
     const { c, req } = call;
@@ -101,7 +98,6 @@ export async function ownerReply(services: EngineServices, scope: { hub: string;
   if (fresh && wi && text) {
     const { guard, tools, activityRows } = services.hub(scope.hub);
     const run = guard.list().find(run => run.wi === wi && run.lane.project === scope.project);
-    // A reply delivers the words but cannot reclaim a released ticket.
     if (run?.awaiting === 'owner' && !ownerPaused(guard, run) && activityRows().some(row => row.wi === wi)) await tools.resume(wi);
   }
 }

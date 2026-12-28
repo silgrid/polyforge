@@ -5,7 +5,6 @@ import { agyNetworkRefusal } from '../access/antigravity.ts';
 import { isHarness, validWorkflowKey, type Harness, type Session, type SessionStore } from '../store.ts';
 import type { Principal, SessionOptions, Turns } from './turns.ts';
 
-/** Workflow sessions belong to the host user alone; devices, steps and tasks never open or drive them. */
 function requireWorkflowHost(principal: Principal): void {
   if (principal.kind !== 'user') throw refused(403, '工作流会话仅限主机用户。', { ok: false, outcome: 'refused' });
 }
@@ -28,15 +27,10 @@ export function createWorkflowSessions(options: SessionOptions, store: SessionSt
     };
   }
   function refuseWorkflowHarness(harness: Harness): void {
-    // Workflow sessions always lock network: off; agy refuses any permission point it cannot enforce.
     const reason = harness === 'antigravity' ? agyNetworkRefusal('off') : undefined;
     if (reason) throw refused(409, reason, { ok: false, outcome: 'refused' });
   }
 
-  /**
-   * One session per workflow copy binding, in `_drafts/<wf_id>/`; rechecks the binding after waiting for the harness so
-   * a concurrent ensure or a deleted copy never opens a second session.
-   */
   async function ensureWorkflowSession(principal: Principal, input: Record<string, unknown>) {
     requireWorkflowHost(principal);
     if (!isHarness(input.harness)) throw refused(400, 'Expected a supported harness.');
@@ -85,7 +79,6 @@ export function createWorkflowSessions(options: SessionOptions, store: SessionSt
       .map(item => ({ id: item.workflow!.id, sessionId: item.id }));
   }
 
-  /** For a deleted or discarded workflow copy. */
   async function archiveWorkflowSession(principal: Principal, input: Record<string, unknown>) {
     requireWorkflowHost(principal);
     const item = typeof input.sessionId === 'string' ? store.sessions.get(input.sessionId)

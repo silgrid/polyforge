@@ -3,7 +3,6 @@ import {
   type HubInput, type RuntimeConfig,
 } from '@polyforge/settings';
 
-/** An empty host still serves settings. Never let an absent named hub fall back to it. */
 export function connection(file: RuntimeConfig, profile: string): HubInput {
   const hub = file.hub[profile];
   if (hub) return hub;

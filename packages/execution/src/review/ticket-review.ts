@@ -1,6 +1,4 @@
-// The order matters: the machine checks, then the two facts AIHub schedules by, then one last write of the `## 方案审查`
-// section with the status it leads to. A check or a write that fails leaves the ticket's body and status as they were, so
-// running the same command again starts over.
+// The checks, then the two facts AIHub schedules by, then one write of section and status: a failure in between can simply run again.
 
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -17,17 +15,13 @@ import { deadPredecessors } from '@polyforge/workitem';
 import { repoCloneDir } from '@polyforge/workspace';
 import { requestText } from '../request.ts';
 
-/** The Cell's own AIHub client; the lease and the facts go out signed by this machine. */
 type ReviewHub = Pick<AihubClient,
   'getWorkItemRaw' | 'dependenciesRaw' | 'acquireLease' | 'releaseLease' | 'writeAnalysisFacts' | 'patchWorkItem' | 'addComment'>;
 
 export interface ReviewPorts {
   hub: ReviewHub;
-  /** the project's lane by name; null when this host has none of that name */
   laneOf(project: string, bundle: string): LaneHeader | null;
-  /** this host's settings of the project, mapped here or not */
   settings(project: string): ProjectSettings;
-  /** the project's mapped workspace; throws for an unmapped project */
   workspaceFor(project: string): string;
   log(line: string): void;
   now?: (() => Date) | null;
@@ -68,7 +62,6 @@ async function readTicket(hub: ReviewHub, ref: string): Promise<Ticket> {
     updated_at: v.updated_at ?? '', bundle_name: trimSpace(v.bundle_name ?? ''), attrs: v.attrs ?? null };
 }
 
-/** The ticket's own lane, else the project's default workflow. */
 function laneName(ports: ReviewPorts, t: Ticket): string {
   if (t.bundle_name !== '') return t.bundle_name;
   try {
@@ -80,13 +73,11 @@ function laneName(ports: ReviewPorts, t: Ticket): string {
   }
 }
 
-/** The declared path itself, or anything under it. */
 function under(path: string, declared: string): boolean {
   const d = declared.replace(/\/+$/, '');
   return path === d || path.startsWith(d + '/');
 }
 
-/** [] = it fits. confPaths answers null when the repository is not here to read: it is not judged. */
 export function laneFitProblems(fits: LaneHeader['fits'], paths: ChangeScope['paths'], confPaths: (repo: string, key: string) => string[] | null): string[] {
   if (!fits) return [];
   const key = fits.conf_paths;
@@ -94,7 +85,6 @@ export function laneFitProblems(fits: LaneHeader['fits'], paths: ChangeScope['pa
     .map(p => `${p.repo}:${p.path} 不在仓库 ${p.repo} 用 ${key} 声明的路径里`);
 }
 
-/** One value per line; comments and blanks are skipped. */
 export function confDeclared(conf: string, key: string): string[] {
   const out: string[] = [];
   for (const line of conf.split('\n')) {
@@ -108,7 +98,6 @@ export function confDeclared(conf: string, key: string): string[] {
   return out;
 }
 
-/** null when the repository's clone is not here to read. */
 function confPaths(ports: ReviewPorts, project: string, repo: string, key: string): string[] | null {
   let dir: string;
   try {
@@ -132,7 +121,6 @@ async function checkProblems(ports: ReviewPorts, t: Ticket, lane: string, scope:
   return out;
 }
 
-/** AIHub takes the two facts only from the machine holding the ticket's analysis lease. */
 async function writeFacts(ports: ReviewPorts, wi: string, scope: ChangeScope): Promise<void> {
   const { hub, log } = ports;
   const lease = { request_id: 'rev_' + randomBytes(8).toString('hex'), work_item: wi };

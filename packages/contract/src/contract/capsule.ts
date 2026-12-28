@@ -9,7 +9,6 @@ export interface Identity {
   capsule_id?: string;
   project?: string;
   bundle_name?: string;
-  /** repo name → the SHA checked out at the latest materialization */
   repos?: Record<string, string> | null;
   created_at?: string;
 }
@@ -29,7 +28,6 @@ export function projectOfRef(ref: string): string {
     const i = ref.lastIndexOf(sep);
     if (i <= 0 || i === ref.length - 1) continue;
     const tail = ref.slice(i + 1);
-    // As Go's strconv.ParseUint(tail, 10, 63) takes it.
     if (/^[0-9]+$/.test(tail) && BigInt(tail) < 1n << 63n) return ref.slice(0, i);
   }
   return '';

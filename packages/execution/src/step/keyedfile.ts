@@ -1,22 +1,15 @@
-// Files a work item without submitting it. Station code only: a step reaches it through the pending writes of its
-// `pf step hub` calls, made when its round hands off done (a step process holds no AIHub or machine key).
-
 import { hubFields } from './hub-data.ts';
 import type { api } from '@polyforge/contract/host';
 import { WrappedError } from '@polyforge/kernel';
 import type { AihubClient, Relation } from '@polyforge/hub';
 import { displayName } from '@polyforge/workitem';
 
-/** Already written into existing tickets, by which fileKeyed finds them again: renamed, the next batch would file duplicates. */
+/** Already written into existing tickets: renamed, the next batch would file duplicates. */
 export function ticketKeyLine(key: string): string {
   return 'integration-ticket-key: ' + key;
 }
 
 
-/**
- * A work item of the project and lane whose body carries the key's line is answered instead of filing another; an empty
- * key files unconditionally. The relations ride the create, so AIHub writes them in the same transaction.
- */
 export async function fileKeyed(
   c: Pick<AihubClient, 'listWorkItems' | 'createWorkItem'> & Partial<Pick<AihubClient, 'createWorkItemStamped'>>,
   project: string,
@@ -47,7 +40,6 @@ export async function fileKeyed(
     project, goal, content, priority, labels, bundle_name: bundle,
     ...(relations !== null && relations.length > 0 ? { relations } : {}),
   };
-  // the station's stamp rides a signed create; without one (a test client) the create is plain
   const raw = source !== '' && c.createWorkItemStamped ? await c.createWorkItemStamped(req, source) : await c.createWorkItem(req);
   let wi: { id?: string; slug?: string } = {};
   let err = '<nil>';

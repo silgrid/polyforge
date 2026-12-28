@@ -1,7 +1,3 @@
-// The "workspace layout" and "workspace scratch" rows. They warn, never fail, and never write, except --prune-scratch:
-// the host runs it once a day (daily-cleaning.ts) and it removes only the stale batches, so a batch still there two
-// days past its retention is a warning.
-
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -77,10 +73,8 @@ export function workspaceLayoutCheck(wss: readonly string[]): DoctorCheck {
   return c;
 }
 
-/** Shown in every row that names the retentions. */
 export const scratchRetention = 'raw/ 3 days, tasks/ 14 days, sessions/ 14 days';
 
-/** A batch this long past its retention has outlived a daily cleaning. */
 const leftBehindNs = 2n * 24n * 3_600_000_000_000n;
 
 function keepBytes(keep: string): number {
@@ -91,7 +85,6 @@ function keepBytes(keep: string): number {
   return bytes;
 }
 
-/** With prune it removes the stale batches, never a stray. */
 export function scratchCheck(wss: readonly string[], now: Date, prune: boolean): DoctorCheck {
   const c: DoctorCheck = { name: 'workspace scratch', status: 'pass', detail: '' };
   const stale: string[] = [];

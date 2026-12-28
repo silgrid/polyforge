@@ -1,13 +1,10 @@
-// A Mac has no /proc: ps(1) lists the processes. macOS hides the environment of its own programs (/bin/sh, /bin/sleep),
-// so the env markers alone miss a step's commands: the step's processes are also written down by descent before it closes
-// (noteStepProcesses).
+// macOS hides the environment of its own programs (/bin/sh, /bin/sleep), so the markers alone miss a step's commands.
 
 import { runFile } from '@polyforge/kernel';
 import { macPs } from '../../pi-extensions/common.ts';
 
 export interface DarwinProcess { pid: number; ppid: number; pgrp: number; state: string }
 
-/** Rejects when ps fails. Tests replace `read`. */
 export const darwinPs = {
   async read(args: string[]): Promise<string> {
     const ran = await runFile('/bin/ps', args, { timeoutMs: 10_000, env: { LC_ALL: 'C' }, maxBuffer: 64 * 1024 * 1024 });
@@ -16,7 +13,6 @@ export const darwinPs = {
   },
 };
 
-// One -o per column: BSD ps takes everything after a column's `=` as its header.
 const listArgs = ['-Ax', '-o', 'pid=', '-o', 'ppid=', '-o', 'pgid=', '-o', 'stat='];
 
 function parseList(text: string): DarwinProcess[] {
@@ -30,7 +26,6 @@ export async function darwinProcesses(): Promise<DarwinProcess[]> {
   return parseList(await darwinPs.read(listArgs)).filter(p => p.pid > 1 && p.state !== 'Z');
 }
 
-/** Only where ps shows the environment; `markers`: KEY=VALUE without spaces, all of them carried. */
 async function markedPids(markers: readonly string[]): Promise<Set<number>> {
   const found = new Set<number>();
   for (const line of (await darwinPs.read(['-Ax', '-E', '-ww', '-o', 'pid=', '-o', 'command='])).split('\n')) {
@@ -40,7 +35,6 @@ async function markedPids(markers: readonly string[]): Promise<Set<number>> {
   return found;
 }
 
-/** `seeds` with all their descendants and every member of a group one of them leads or `groups` names. */
 function family(list: readonly DarwinProcess[], seeds: Iterable<number>, groups: ReadonlySet<number>): Set<number> {
   const found = new Set(seeds);
   for (let size = -1; size !== found.size;) {
@@ -52,14 +46,9 @@ function family(list: readonly DarwinProcess[], seeds: Iterable<number>, groups:
   return found;
 }
 
-/** The processes of the closing steps, by step token: each pid with its group, and the groups that are the step's own. */
 const noted = new Map<string, { pids: Map<number, number>; groups: Set<number> }>();
 
-/**
- * Writes down, on a Mac, a step's harness process `pid` and everything below it, for the sweep that follows the step's
- * end. An adapter calls it right before it ends the harness: the children of an exited process belong to launchd, and
- * nothing names their step any more.
- */
+/** Right before the harness ends: the children of an exited process belong to launchd, and nothing names their step any more. */
 export function noteStepProcesses(env: Readonly<Record<string, string>> | undefined, pid: number | undefined): void {
   const token = env?.PF_STEP_TOKEN;
   if (process.platform !== 'darwin' || !token || pid === undefined) return;
@@ -72,13 +61,10 @@ export function noteStepProcesses(env: Readonly<Record<string, string>> | undefi
     groups: new Set(members.map(p => p.pgrp).filter(group => group !== own)) });
 }
 
-/** The live processes of a step (`token`) or, without one, of a whole work item. */
 export async function darwinStepProcesses(markers: readonly string[], token?: string): Promise<number[]> {
   const step = token === undefined ? undefined : noted.get(token);
-  // What was written down does not depend on ps showing environments.
   const marked = await markedPids(markers).catch(() => new Set<number>());
   const list = await darwinProcesses();
-  // A pid now in another group is another process. A group leader's number taken over by a new group goes unnoticed.
   const seeds = list.filter(p => marked.has(p.pid) || step?.pids.get(p.pid) === p.pgrp).map(p => p.pid);
   const found = family(list, seeds, step?.groups ?? new Set());
   return list.filter(p => found.has(p.pid) && p.pid !== process.pid).map(p => p.pid);

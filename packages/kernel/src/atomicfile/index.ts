@@ -5,7 +5,7 @@ import { basename, dirname, normalize } from 'node:path';
 import { codeOf, ensureParent, fileError } from '../file-errors.ts';
 import { pathBytes } from '../text.ts';
 
-// After rename the file is already replaced, even if durability is uncertain.
+// After the rename the file is already replaced, even if its durability is uncertain.
 export class ErrDirSync extends Error {
   static readonly text = 'atomicfile: rename committed but directory fsync failed';
   constructor(detail?: string) {
@@ -49,20 +49,20 @@ export function writeHooked(path: string, data: Uint8Array, perm: number, before
       op = 'close';
       fs.closeSync(fd);
     } catch (err) {
-      if (op !== 'close') try { fs.closeSync(fd); } catch { /* preserve the write failure */ }
-      try { fs.unlinkSync(name); } catch { /* best effort */ }
+      if (op !== 'close') try { fs.closeSync(fd); } catch {}
+      try { fs.unlinkSync(name); } catch {}
       throw fileError(op, tmp, err);
     }
     try {
       beforeRename?.();
     } catch (err) {
-      try { fs.unlinkSync(name); } catch { /* the hook's own failure is the one to report */ }
+      try { fs.unlinkSync(name); } catch {}
       throw err;
     }
     try {
       fs.renameSync(name, pathBytes(path));
     } catch (err) {
-      try { fs.unlinkSync(name); } catch { /* preserve the rename failure */ }
+      try { fs.unlinkSync(name); } catch {}
       throw fileError('rename', `${tmp} ${path}`, err);
     }
     afterRename?.();
@@ -75,23 +75,16 @@ export function writeHooked(path: string, data: Uint8Array, perm: number, before
   } catch (err) {
     throw new ErrDirSync(dir === undefined ? `open dir: ${fileError('open', parent, err).message}` : fileError('sync', parent, err).message);
   } finally {
-    if (dir !== undefined) try { fs.closeSync(dir); } catch { /* already synced */ }
+    if (dir !== undefined) try { fs.closeSync(dir); } catch {}
   }
 }
 
-/**
- * A new 0600 file in the same directory (`.<file name>.<n>.tmp` unless `tempName` names it) is written, fsynced and
- * renamed over `path`. `beforeRename` runs between the fsync and the rename; its failure removes the temporary file and
- * is rethrown as it was. `mode` replaces 0600 exactly, whatever the umask.
- */
 export function writeFileAtomic(path: string, text: string, { tempName, beforeRename, mode }: {
   tempName?: string; beforeRename?: () => void; mode?: number;
 } = {}): void {
   writeHooked(path, Buffer.from(text, 'utf8'), mode ?? 0o600, beforeRename, undefined, { tempName });
 }
 
-// Station writers must not block the event loop, including on cleanup. `fs` replaces the backend; the desktop's
-// private files pass a fault-injecting subset of fs/promises so their failure tests keep working.
 export async function writeAsync(
   path: string,
   data: Uint8Array,

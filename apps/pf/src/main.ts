@@ -1,6 +1,3 @@
-// bin/pf's entry: `pf aihub …` is handed to the built-in AIHub binary before anything else loads. scripts/build.mjs
-// bundles this file and calls main(process.argv.slice(2)).
-
 import { enableCompileCache } from 'node:module';
 import { forwardAihub } from './kernel/aihub.ts';
 import { run } from './kernel/run.ts';
@@ -8,7 +5,6 @@ import { readAllFd } from './kernel/tty.ts';
 
 const stdin = { fd: 0, readAll: () => readAllFd(0) };
 
-/** Sets process.exitCode instead of calling process.exit, so stdout drains first. */
 export async function main(argv: readonly string[]): Promise<void> {
   if (argv[0] === 'aihub') {
     const err = forwardAihub(process.argv[1]!, argv.slice(1), process.env);
@@ -16,7 +12,6 @@ export async function main(argv: readonly string[]): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  // A reader that is gone (`pf … | head`) ends the command quietly; any other write error still fails the run.
   // Not before the hand-over above: touching stdout makes a pipe non-blocking for the AIHub binary too.
   process.stdout.on('error', (err: NodeJS.ErrnoException) => {
     if (err.code !== 'EPIPE') throw err;
@@ -25,11 +20,8 @@ export async function main(argv: readonly string[]): Promise<void> {
   process.exitCode = await run(argv, { stdin, stdout: process.stdout, stderr: process.stderr, env: process.env, cwd: process.cwd() });
 }
 
-/** Called by the bundle's footer (bin/pf), before main: Node's on-disk code cache for what loads after. */
 export function boot(): void {
   try {
     enableCompileCache();
-  } catch {
-    // a read-only or unwritable cache dir: run uncached
-  }
+  } catch {}
 }

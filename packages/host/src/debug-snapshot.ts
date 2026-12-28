@@ -1,8 +1,5 @@
 import { type Principal } from '@polyforge/contract';
 import { PfError } from '@polyforge/kernel';
-// The page's 调试 panel. The snapshot must not change what it reads: one synchronous pass, no I/O, no pf, no session host
-// made, no adapter asked (README「调试快照」 lists each guarantee). A reader that throws leaves its part empty; nothing is
-// logged, because a panel reads every 2 s. Only the host login reaches it, which no step or task agent has.
 import { debugSessionRowsMax, debugSnapshotVersion } from '@polyforge/contract';
 import type { DebugStreams, DebugHolds, DebugSessionRow, DebugSnapshot } from '@polyforge/contract';
 
@@ -10,15 +7,12 @@ type DebugLimits = Pick<DebugStreams, 'max' | 'heartbeatMs' | 'maxQueuedBytes'> 
 type StreamsDebug = Omit<DebugStreams, keyof DebugLimits> & { watched: string[] };
 const streamId = /^[a-f0-9-]{36}$/;
 
-/** Each is read synchronously and changes nothing. */
 export type DebugSources = {
   startedAt: number;
-  /** Read without dropping an expired lease. */
   maintenance(): boolean;
   holds(): DebugHolds;
   streams(token: string, self: string | undefined): StreamsDebug;
   terminals(): { running: number; detached: number };
-  /** The session hosts already made; never one made for this. */
   sessions(): Iterable<DebugSessionRow>;
 };
 
@@ -28,10 +22,6 @@ function attempt<T>(read: () => T, fallback: T): T {
 
 const busyRow = (row: DebugSessionRow) => row.turn !== 'idle' || row.awaitingInput > 0;
 
-/**
- * `self` is the page's own stream. Rows: the sessions it watches first, then those running or asking, then by their
- * last event, newest first; at most debugSessionRowsMax, the others counted.
- */
 export function debugSnapshot(sources: DebugSources, token: string, self: string | undefined, limits: DebugLimits): DebugSnapshot {
   const streams = attempt(() => sources.streams(token, self), { total: 0, others: 0, opened: 0, refused: 0, cut: 0, mine: [], watched: [] });
   const terminals = attempt(() => sources.terminals(), { running: 0, detached: 0 });
@@ -56,7 +46,6 @@ export function debugSnapshot(sources: DebugSources, token: string, self: string
   };
 }
 
-/** A reader that threw reads as nothing held. */
 function holdsOf(holds: DebugHolds | undefined): DebugHolds {
   const oldest = holds?.writes.oldest;
   return {
@@ -66,7 +55,6 @@ function holdsOf(holds: DebugHolds | undefined): DebugHolds {
   };
 }
 
-/** Field by field: what a host's debug() gains later never comes along. */
 function debugRow(row: DebugSessionRow): DebugSessionRow {
   const { busy, journal, lastEvent, lastExit } = row;
   return {

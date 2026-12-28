@@ -3,10 +3,7 @@ import type { Access, AccessHarness, AccessStrengths, Action, PresetId } from '.
 import type { AccessCapability } from './adapters/types.ts';
 import { failure } from '@polyforge/kernel';
 
-// The host words each point for its harness: the client keeps no text of its own.
-
 export type PermissionChoice = { id: PresetId | 'custom'; label: string; tag?: '软约束'; description: string; access: Access };
-/** `available`: this host can start it; `reason`: why not. */
 export type PermissionPreset = PermissionChoice & { available: boolean; reason?: string; strengths: AccessStrengths };
 
 const labels: Readonly<Record<PresetId | 'custom', string>> = { 'allow-all': '全部放行', ask: '按需确认', guard: '防误操作', custom: '自定义' };
@@ -26,7 +23,6 @@ function describe(harness: AccessHarness, access: Access): string {
     ...(confirm.length ? [`${actions(confirm)}先问你`] : []),
     ...(deny.length ? [`${actions(deny)}一律拒绝`] : []),
   ];
-  // A soft limit binds the file and web tools and the commands as written; a script that runs one is not seen.
   if (files !== 'any' || network === 'off' || confirm.length || deny.length) parts.push('只管文件工具和直接写出的命令，经脚本间接执行的拦不住');
   return `${parts.join('；')}。`;
 }
@@ -36,7 +32,6 @@ export function permissionChoice(harness: AccessHarness, access: Access): Permis
   return { id, label: labels[id], ...(id === 'allow-all' ? {} : { tag: '软约束' as const }), description: describe(harness, access), access };
 }
 
-/** undefined when `access` can start here; without a `capability` only 全部放行 can. */
 export function permissionRefusal(access: Access, capability: AccessCapability | undefined): string | undefined {
   if (sameAccess(access, allowAll)) return;
   return capability ? capability.refusal(access) : noCapability;
@@ -50,10 +45,6 @@ export function permissionPresets(harness: AccessHarness, capability: AccessCapa
   });
 }
 
-/**
- * null reads as 全部放行; what does not read is a 400. Only the host login cookie reaches the routes that take a point,
- * and a step agent holds no cookie.
- */
 export function postedAccess(input: Record<string, unknown>, keys: readonly string[]): Access {
   if (Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key))) {
     throw failure(400, 'Expected an authorization point or null.', { accepted: false });
@@ -63,11 +54,6 @@ export function postedAccess(input: Record<string, unknown>, keys: readonly stri
   catch (error) { throw failure(400, `Expected an authorization point or null: ${(error as Error).message}.`, { accepted: false }); }
 }
 
-/**
- * A point as meta.json or the defaults file keeps it: undefined when absent. One that does not read — a key or value
- * this version does not know, a newer version's or a removed one's — reads as 按需确认, so the session stays and asks
- * before each change instead of acting on a guess.
- */
 export function storedAccess(value: unknown): Access | undefined {
   if (value === undefined) return undefined;
   try { return normalize(value); }

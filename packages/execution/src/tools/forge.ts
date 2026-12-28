@@ -116,7 +116,6 @@ export function pullRequests(port: {
     },
     async mark(repo, sha) {
       const listed = await port.run(repo, 'git', ['ls-remote', '--tags', 'origin', 'refs/tags/green/*']);
-      // An annotated tag's `^{}` line names the commit; its own line names the tag object.
       const markers = [...listed.matchAll(/^(\w+)\trefs\/tags\/green\/(\d{8})-(\d+)(?:\^\{\})?$/gm)];
       if (markers.some(([, commit]) => commit === sha)) return;
       const today = new Date(now()).toISOString().slice(0, 10).replaceAll('-', '');

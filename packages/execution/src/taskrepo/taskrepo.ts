@@ -1,6 +1,4 @@
-// The one way polyforge starts git. A task repo is agent-controlled, so nothing its own config names may run: fsmonitor,
-// hooks, the ssh command and the external diff are pinned on the command line, which outranks every config file.
-// Environments are `KEY=VALUE` lists, where a later duplicate wins.
+// A task repo is agent-controlled: whatever its config could start is pinned on the command line, which outranks every config file.
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -12,7 +10,7 @@ import { compareNames } from '../repo-files.ts';
 
 const readTimeoutMs = 10_000;
 
-/** An empty diff.external makes a patch-form git diff fail closed instead of running anything; a caller that needs the patch passes --no-ext-diff. */
+/** An empty diff.external makes a patch-form git diff fail closed; a caller that needs the patch passes --no-ext-diff. */
 const hardening: readonly string[] = [
   '-c', 'core.fsmonitor=false',
   '-c', 'core.hooksPath=/dev/null',
@@ -23,12 +21,10 @@ const hardening: readonly string[] = [
 export interface CmdResult {
   stdout: string;
   stderr: string;
-  /** null = exit status 0; an ExitError for a non-zero exit or a kill; any other Error for a start failure */
   err: Error | null;
 }
 
 export class ExitError extends Error {
-  /** -1 when the process was killed by a signal */
   readonly exitCode: number;
   readonly signalCode: NodeJS.Signals | null;
   readonly stderr: string;
@@ -41,7 +37,6 @@ export class ExitError extends Error {
   }
 }
 
-/** A deadline (AbortSignal.timeout) and a cancel read differently. */
 export function ctxError(signal: AbortSignal): Error {
   const deadline = isDeadline(signal);
   const e = new Error(deadline ? 'context deadline exceeded' : 'context canceled', { cause: signal.reason });
@@ -54,22 +49,13 @@ export function isDeadline(signal: AbortSignal): boolean {
   return r instanceof Error && r.name === 'TimeoutError';
 }
 
-/**
- * One hardened git command, not started: the caller may set stdin, setpgid and waitDelayMs first. The executable is
- * looked up when the command runs, so no synchronous fs blocks the engine's event loop.
- */
 export class Cmd {
   readonly args: readonly string[];
-  /** "" = the current directory */
   dir: string;
-  /** `KEY=VALUE` lines */
   env: string[];
   readonly signal: AbortSignal | null;
-  /** null = no stdin */
   stdin: string | Uint8Array | null = null;
-  /** its own process group, killed whole when signal ends */
   setpgid = false;
-  /** after the kill, how long to wait for the output pipes (0 = forever) */
   waitDelayMs = 0;
 
   constructor(args: readonly string[], dir: string, env: string[], signal: AbortSignal | null) {
@@ -79,7 +65,6 @@ export class Cmd {
     this.signal = signal;
   }
 
-  /** Never rejects. */
   async run(): Promise<CmdResult> {
     if (this.signal?.aborted) {
       return { stdout: '', stderr: '', err: ctxError(this.signal) };
@@ -94,7 +79,6 @@ export class Cmd {
     return new Promise<CmdResult>((resolve) => {
       let child: ChildProcess;
       try {
-        // spawn, not execFile: execFile drops `detached`, which the group kill needs
         child = spawn(file, [...this.args], {
           cwd: this.dir === '' ? undefined : this.dir,
           env: envObject(this.env),
@@ -134,7 +118,6 @@ export class Cmd {
           spawnErr ??= err;
           return;
         }
-        // the process never started
         void startFailure(file, this.dir, err).then((e) => {
           spawnErr = e;
           finish(null, null);
@@ -144,7 +127,6 @@ export class Cmd {
       if (this.stdin !== null) {
         child.stdin!.end(this.stdin);
       } else {
-        // an immediate end of input
         child.stdin!.end();
       }
       if (this.signal) {
@@ -154,9 +136,7 @@ export class Cmd {
             try {
               if (this.setpgid) process.kill(-pid, 'SIGKILL');
               else child.kill('SIGKILL');
-            } catch {
-              // already gone
-            }
+            } catch {}
           }
           if (this.waitDelayMs > 0) {
             delay = setTimeout(() => {
@@ -172,7 +152,6 @@ export class Cmd {
     });
   }
 
-  /** Resolves stdout; rejects with the ExitError or the start error. */
   async output(): Promise<string> {
     const r = await this.run();
     if (r.err) throw r.err;
@@ -180,7 +159,7 @@ export class Cmd {
   }
 }
 
-/** A missing working directory also fails the spawn with ENOENT: it is told apart here. */
+/** A missing working directory also fails the spawn with ENOENT: told apart here. */
 async function startFailure(file: string, dir: string, err: unknown): Promise<Error> {
   if ((err as NodeJS.ErrnoException)?.code === 'ENOENT' && dir !== '') {
     try {
@@ -196,12 +175,10 @@ function startError(file: string, err: unknown): Error {
   return new Error(startErrorText(file, err), { cause: err });
 }
 
-/** env null = env(null). */
 export function command(signal: AbortSignal | null, env: string[] | null, dir: string, ...args: string[]): Cmd {
   return new Cmd([...hardening, ...args], dir, env ?? envFor(null), signal);
 }
 
-/** base (null = the process environment) without GIT_* and LC_ALL, plus GIT_CONFIG_NOSYSTEM=1, GIT_TERMINAL_PROMPT=0 and LC_ALL=C. */
 export function env(base: readonly string[] | null): string[] {
   return envFor(base);
 }
@@ -217,7 +194,6 @@ function envFor(base: readonly string[] | null): string[] {
   return out;
 }
 
-/** The first git in an absolute directory of env's PATH (its last PATH= entry, as exec reads a duplicated name), else on the process's PATH. */
 async function resolveGit(envList: readonly string[]): Promise<string | Error> {
   let p = '';
   for (const kv of envList) {
@@ -227,7 +203,6 @@ async function resolveGit(envList: readonly string[]): Promise<string | Error> {
   return found ?? new Error(startErrorText('git', { code: 'ENOENT' }));
 }
 
-/** flags go between the hardening flags and the caller's arguments; trim trims stdout. */
 export interface GitRun {
   timeoutMs?: number;
   signal?: AbortSignal | null;
@@ -237,7 +212,6 @@ export interface GitRun {
   trim?: boolean;
 }
 
-/** Rejects with what error words; without error it answers the raw result, for a caller that judges the failure itself. */
 export async function runGit(dir: string, options: GitRun & { error: (r: CmdResult, args: readonly string[]) => Error }, ...args: string[]): Promise<string>;
 export async function runGit(dir: string, options: GitRun, ...args: string[]): Promise<CmdResult>;
 export async function runGit(dir: string, options: GitRun, ...args: string[]): Promise<string | CmdResult> {
@@ -254,7 +228,6 @@ export async function git(dir: string, ...args: string[]): Promise<string> {
     error: (r, a) => new Error(`git ${a.join(' ')}: ${r.stderr.trim() || r.err!.message}`, { cause: r.err }) }, ...args);
 }
 
-/** Every directory not starting with a dot, sorted; [] when reposDir cannot be read. */
 export async function names(reposDir: string): Promise<string[]> {
   let ents;
   try {
@@ -269,10 +242,6 @@ export async function names(reposDir: string): Promise<string[]> {
   return out.sort(compareNames);
 }
 
-/**
- * Clones source to repos/<name> unless it is there, through a path of its own: the git of a killed host lives on, and
- * when it fails it removes the path it was given.
- */
 export async function cloneRepo(repos: string, name: string, source: string, git: (cwd: string, ...args: string[]) => Promise<unknown>): Promise<void> {
   const dir = path.join(repos, name);
   if (existsSync(path.join(dir, '.git'))) return;

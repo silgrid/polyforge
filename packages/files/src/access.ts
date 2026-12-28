@@ -7,5 +7,5 @@ export function authorizedCwd(root: string, path: string): string | undefined {
   try {
     const dir = realpathSync(path);
     if (contains(root, dir) && statSync(dir).isDirectory()) return dir;
-  } catch { /* missing or inaccessible */ }
+  } catch {}
 }

@@ -110,7 +110,6 @@ export function projectTools(options: ToolOptions) {
     const reds = knownRedVerdict(items, branch, Date.now());
     return { ...batch, branch, new_red: latest?.new_red, reds, ok: batch.ok && reds.ok };
   }
-  /** Registers a ticket's close-out; `unwritten`: the summary when nobody wrote one, which only the owner's wrap may go without. */
   async function register(wi: string, unwritten = '') {
     const run = options.guard.get(wi);
     if (running(options.guard, wi).length) throw new Error('Cannot wrap while a step or tool is running');

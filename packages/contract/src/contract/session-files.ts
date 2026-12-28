@@ -1,4 +1,3 @@
-/** Inherited by background servers so preview discovery can name the session or terminal. */
 export const sessionMarker = 'PF_STATION_SESSION';
 
 export type Mime = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp';

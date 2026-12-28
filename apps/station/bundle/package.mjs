@@ -1,5 +1,3 @@
-// The inputs every native host package shares (native-package.mjs). bin/pf.mjs is one JavaScript file for both
-// architectures; the built-in AIHub is a Go executable that `pf aihub` hands over to.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { lstat, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
@@ -9,12 +7,7 @@ import { join, posix, resolve } from 'node:path';
 import { service, session, STATION_ENTRIES } from './build-station.mjs';
 const entryName = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
 const webAsset = /\.(?:avif|css|gif|ico|jpe?g|js|json|mjs|otf|png|svg|ttf|wasm|webp|woff2?)$/;
-// Skills must match the pf artifact's commit, like workflows/.
 const artifactSkills = Object.freeze(['polyforge', 'output-format', 'lane-authoring', 'ticket-talk', 'polyforge-feedback', 'project-onboarding']);
-/**
- * Every caller runs it by its absolute path (the installed pf entry, the station's PF_STATION_PF), so $0 names the
- * release; it forks nothing and keeps its pid.
- */
 export const PF_WRAPPER = '#!/bin/sh\n'
   + 'case $0 in /*/bin/pf) ;; *) echo "pf: run by an absolute path ending in /bin/pf, not $0" >&2; exit 70 ;; esac\n'
   + 'exec "${0%/bin/pf}/runtime/bin/node" "${0%/pf}/pf.mjs" "$@"\n';
@@ -50,8 +43,6 @@ async function tree(root, prefix, allowedFile) {
   return entries;
 }
 
-// The station's Pi extensions, loaded with `pi -e`. Anything but sources and the license and protocol notes is refused,
-// so a module an extension imports cannot be left out silently.
 async function piExtensionEntries() {
   const entries = [];
   async function walk(dir, parent) {
@@ -73,11 +64,9 @@ async function piExtensionEntries() {
   return entries;
 }
 
-/** Files the station's code opens by path beside itself, all required. */
 const STATION_FILES = Object.freeze(['pi-extensions/bg-tasks/index.ts', 'pi-extensions/subagents/index.ts',
   'pi-extensions/policy/index.ts']);
 
-/** The station tree but the AIHub and the skills; package.json is there for the Pi extensions' module type. */
 export async function stationEntries(built) {
   const entries = [await fileEntry(join(service, '..', 'package.json'), 'station/package.json', 0o644)];
   for (const file of Object.keys(STATION_ENTRIES)) entries.push(await fileEntry(join(built, file), `station/${file}`, 0o644));
@@ -88,7 +77,6 @@ export async function stationEntries(built) {
       runtime.push(await fileEntry(join(adapters, name), `station/adapters/${name}`, 0o644));
     }
   }
-  // Loaded outside the bundle, they can reach only node: modules and each other.
   await checkImports(runtime, new Set(runtime.map(entry => entry[1])), 'Adapter');
   entries.push(...runtime, ...await piExtensionEntries());
   for (const name of STATION_FILES) {
@@ -97,7 +85,6 @@ export async function stationEntries(built) {
   return entries;
 }
 
-/** Returns its {version, commit}, the stamp the station gets. */
 export function checkPf(path) {
   const bytes = readFileSync(path);
   if (bytes.subarray(0, 4).equals(Buffer.from('\x7fELF', 'latin1'))) throw new Error('bin/pf.mjs must be the TS pf, one JavaScript file, not an ELF executable.');
@@ -114,10 +101,8 @@ export function checkPf(path) {
   } finally { rmSync(home, { recursive: true, force: true }); }
 }
 
-// Relative and bare specifiers of static imports, re-exports and dynamic imports with a literal argument.
 const importPattern = /(?:\bfrom\s*|\bimport\s*\(\s*|^\s*import\s+)(['"])([^'"\n]+)\1/gm;
 
-/** The import/export problems of the .mjs ENTRIES ([path, name]): only builtins and relative paths to NAMES. */
 async function checkImports(entries, names, what) {
   for (const [path, name] of entries) {
     if (!name.endsWith('.mjs')) continue;

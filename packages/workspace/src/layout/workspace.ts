@@ -1,8 +1,3 @@
-// The workspace convention; LAYOUT_BLOCK below states it for the reader of the notes file. Registration applies it, a
-// host's start refreshes it, `pf doctor` lints it. Nothing here moves or deletes anything, except scratch with prune.
-// A notes file may hold invalid UTF-8: each such byte is read as a lone surrogate and written back as it was, so the
-// human part survives a rewrite untouched.
-
 import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import { join } from 'node:path';
@@ -20,22 +15,17 @@ export const WwwDir = 'www';
 export const AgentsNotes = 'AGENTS.md';
 export const ClaudeNotes = 'CLAUDE.md';
 
-// A category's immediate subdirectory is one batch, the unit doctor judges and --prune-scratch removes. Everything else
-// under scratch/ is only reported, never removed.
 export const ScratchRawDir = 'raw';
 export const ScratchTasksDir = 'tasks';
 export const ScratchSessionsDir = 'sessions';
-/** No category: what is in it is no batch and is never cleaned. */
 export const ScratchKeepDir = 'keep';
 const scratchDirs = [ScratchRawDir, ScratchTasksDir, ScratchSessionsDir, ScratchKeepDir];
 
 const HOUR_NS = 3_600_000_000_000n;
-/** In nanoseconds. */
 export const RawMaxAge = 3n * 24n * HOUR_NS;
 export const TasksMaxAge = 14n * 24n * HOUR_NS;
 export const SessionsMaxAge = 14n * 24n * HOUR_NS;
 
-/** .git is a directory, or a linked worktree's pointer file. Every check for a clone uses this one rule. */
 export function isRepoClone(dir: string): boolean {
   try {
     const fi = fs.lstatSync(diskBytes(join(dir, '.git')));
@@ -49,24 +39,16 @@ export function repoCloneDir(ws: string, name: string): string {
   return join(ws, ReposDir, name).replace(/\/$/, '');
 }
 
-/**
- * Entries of the root that need no dot. Every dot-entry is tolerated too, except the config backups strayEntries names:
- * those are disposable.
- */
 const rootAllowed: ReadonlySet<string> = new Set([
   CapsulesDir, ScratchDir, WwwDir, AgentsNotes, ClaudeNotes, 'CLAUDE.local.md',
-  // A Go workspace file at the root ties the .repo/ clones together.
   'go.work', 'go.work.sum',
 ]);
 
 /** Tolerated under .polyforge/ though nothing generates them: earlier versions' lanes and artifacts. */
 const generatedAllowed: ReadonlySet<string> = new Set(['workflows', 'repo-map', 'watchers']);
 
-/** An entry outside the convention and where it should go. */
 export interface Stray {
-  /** workspace-relative, e.g. "notes.md" or ".polyforge/design.md" */
   path: string;
-  /** one of the Dest* values */
   dest: string;
 }
 
@@ -75,10 +57,8 @@ export const DestScratch = 'scratch/';
 export const DestRepo = '.repo/';
 export const DestDir = 'scratch/ (share any documents in it through aihub)';
 
-/** Treated as prose documents. */
 const docExt: ReadonlySet<string> = new Set(['.md', '.markdown', '.txt', '.pdf', '.html', '.rst', '.adoc']);
 
-/** Sorted by path. Reads only; a missing root throws, a missing (or non-directory) .polyforge/ answers nothing. */
 export function strayEntries(root: string): Stray[] {
   const out: Stray[] = [];
   for (const e of layoutEntries(root)) {
@@ -116,7 +96,6 @@ function destFor(path: string, e: DirEntry): string {
   return docExt.has(e.name.slice(e.name.lastIndexOf('.')).toLowerCase()) ? DestAihub : DestScratch;
 }
 
-// The managed block may also carry a repo listing; the layout section inside it is registration's.
 export const ManagedOpen = '<!-- polyforge:managed:version="1.0" -->';
 export const ManagedOpenPrefix = '<!-- polyforge:managed';
 export const ManagedClose = '<!-- /polyforge:managed -->';
@@ -170,15 +149,10 @@ const LAYOUT_BLOCK = [
   '',
 ].join('\n');
 
-/** Markers included. The contract tests hold the skills and docs to its category names and retentions. */
 export function layoutBlock(): string {
   return LAYOUT_BLOCK;
 }
 
-/**
- * `created`: scratch/ itself was made now. A scratch or a category that exists as anything but a plain directory is
- * refused: never followed, never moved away.
- */
 export function ensureScratch(root: string): { dir: string; created: boolean } {
   const dir = join(root, ScratchDir);
   let created = false;
@@ -187,7 +161,6 @@ export function ensureScratch(root: string): { dir: string; created: boolean } {
   return { dir, created };
 }
 
-/** For the engine, where sync fs is not allowed: the same steps and refusals. */
 export async function ensureScratchAsync(root: string): Promise<{ dir: string; created: boolean }> {
   const dir = join(root, ScratchDir);
   let created = false;
@@ -196,10 +169,6 @@ export async function ensureScratchAsync(root: string): Promise<{ dir: string; c
   return { dir, created };
 }
 
-/**
- * Unlike the sync twin it can run beside another caller: a plain directory made between the lstat and the mkdir is
- * accepted; anything else keeps the mkdir error.
- */
 async function ensurePlainDirAsync(p: string): Promise<boolean> {
   let st: fs.BigIntStats;
   try {
@@ -218,7 +187,6 @@ async function ensurePlainDirAsync(p: string): Promise<boolean> {
   return false;
 }
 
-/** Made 0o755 when missing (true = made now); anything else there is refused. */
 function ensurePlainDir(p: string): boolean {
   let st: fs.BigIntStats;
   try {
@@ -235,21 +203,12 @@ function ensurePlainDir(p: string): boolean {
 
 export interface InitResult {
   workspace: string;
-  /** created | exists */
   scratch: string;
-  /** created | exists */
   www: string;
-  /** created | inserted | updated | unchanged */
   notes_file: string;
-  /** the notes file chosen: AGENTS.md | CLAUDE.md */
   notes_path: string;
 }
 
-/**
- * Idempotent. Writes scratch/, www/ and the notes file's layout section, atomically, keeping the file's mode and
- * following a symlink to its target. A CLAUDE.md with a second managed block beside AGENTS.md is refused before
- * anything is written.
- */
 export function init(root: string): InitResult {
   const res: InitResult = { workspace: root, scratch: '', www: '', notes_file: '', notes_path: '' };
   let info: fs.Stats;
@@ -283,9 +242,7 @@ export function init(root: string): InitResult {
   if (raw !== null) {
     try {
       mode = fs.statSync(diskBytes(notesPath)).mode & 0o777;
-    } catch {
-      // keep 0o644
-    }
+    } catch {}
   }
   let up: { text: string; how: string };
   try {
@@ -299,23 +256,14 @@ export function init(root: string): InitResult {
   return res;
 }
 
-/**
- * A notes file without the layout section stays as it is: nobody registered the directory, or somebody took the section
- * out.
- */
 export function refreshNotes(root: string): void {
   if (layoutSection(join(root, notes(root).name)).has) init(root);
 }
 
-/** A seam: the tests make the write fail. */
 export const layoutSeams: { write: (path: string, data: Uint8Array, perm: number) => void } = {
   write: atomicWrite,
 };
 
-/**
- * A failed directory fsync after the rename is not an error: the file is in place, and repeating init repairs a lost
- * rename.
- */
 function writeLayoutFile(path: string, data: Uint8Array, mode: number): void {
   try {
     layoutSeams.write(path, data, mode);
@@ -324,10 +272,6 @@ function writeLayoutFile(path: string, data: Uint8Array, mode: number): void {
   }
 }
 
-/**
- * AGENTS.md when it exists, else CLAUDE.md when that exists, else AGENTS.md. dup: a separate CLAUDE.md beside AGENTS.md
- * carries a managed block of its own. Two names for one file (a symlink either way) are never a duplicate.
- */
 export function notes(root: string): { name: string; dup: boolean } {
   const agents = join(root, AgentsNotes);
   const claude = join(root, ClaudeNotes);
@@ -356,14 +300,10 @@ export function notes(root: string): { name: string; dup: boolean } {
     throw layoutError(`${agents}: stat`, agents, err);
   }
   if (afi.dev === cfi.dev && afi.ino === cfi.ino) return { name: AgentsNotes, dup: false };
-  const { i } = managedBlock(byteText(layoutContents(claude))); // an unclosed block is still a block
+  const { i } = managedBlock(byteText(layoutContents(claude)));
   return { name: AgentsNotes, dup: i >= 0 };
 }
 
-/**
- * A layout marker outside the managed block does not count. A managed block without its closing marker throws, as init
- * does.
- */
 export function layoutSection(path: string): { exists: boolean; has: boolean } {
   let raw: Buffer;
   try {
@@ -379,10 +319,6 @@ export function layoutSection(path: string): { exists: boolean; has: boolean } {
   return { exists: true, has: text.slice(i, at).includes(LayoutOpen) };
 }
 
-/**
- * From its opening to its closing marker, line endings normalized to \n; "" when the file has none. An unclosed block
- * or section throws. `pf doctor` compares it with layoutBlock(): anything else is outdated.
- */
 export function layoutSectionText(path: string): { text: string; exists: boolean } {
   let raw: Buffer;
   try {
@@ -404,10 +340,6 @@ export function layoutSectionText(path: string): { text: string; exists: boolean
   return { text: text.slice(i + s, i + s + k + LayoutClose.length), exists: true };
 }
 
-/**
- * The indexes of its opening and closing markers, -1 when there is none. An unclosed block answers its opening index
- * and the refusal.
- */
 function managedBlock(text: string): { i: number; at: number; err: Error | null } {
   const i = text.indexOf(ManagedOpenPrefix);
   if (i < 0) return { i: -1, at: -1, err: null };
@@ -422,10 +354,6 @@ function count(s: string, needle: string): number {
   return s.split(needle).length - 1;
 }
 
-/**
- * Layout markers count only inside the managed block: one quoted in the human part is ignored. More than one section
- * there is refused. A CRLF file gets a CRLF section. absent = there is no file; an empty file is not absent.
- */
 export function upsertLayout(text: string, absent: boolean): { text: string; how: string } {
   const nl = text.includes('\r\n') ? '\r\n' : '\n';
   const block = LAYOUT_BLOCK.replaceAll('\n', nl);

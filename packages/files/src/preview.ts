@@ -5,11 +5,7 @@ import { homedir } from 'node:os';
 import { basename, relative, sep } from 'node:path';
 import { contains, failure, runFile } from '@polyforge/kernel';
 
-/**
- * The host's own services: its ingress, the built-in AIHub (PF_STATION_AIHUB_PORT, set by the host's launcher; the
- * container host keeps 8420 and sets nothing), and the container engine: 80 and 443 for its container names (below
- * 1024, so refused as privileged first) and 47391, its build image cache.
- */
+/** The container host sets no PF_STATION_AIHUB_PORT and keeps 8420; 47391 is the container engine's build image cache. */
 const aihubPort = Number(process.env.PF_STATION_AIHUB_PORT ?? '8420');
 export const hostPorts = [30141, aihubPort, 80, 443, 47391] as const;
 
@@ -18,13 +14,11 @@ const tableMs = 1_000;
 const maxCommand = 80;
 const maxPlace = 60;
 
-/** Dot segments resolved. The station hands only these upgrades to `upgrade`, and keeps its request IDs off them. */
 export function isPreviewTarget(target: string | undefined): boolean {
   const path = URL.parse(target ?? '', 'http://host')?.pathname;
   return path === '/preview' || !!path?.startsWith('/preview/');
 }
 
-/** `slash`: it has the slash after the port. Undefined when it is no preview address. */
 export function previewPort(pathname: string): { port: number; slash: boolean } | undefined {
   const match = previewPath.exec(pathname);
   const port = Number(match?.[1]);
@@ -32,13 +26,8 @@ export function previewPort(pathname: string): { port: number; slash: boolean } 
   return { port, slash: match[2] !== undefined };
 }
 
-/**
- * A row of `/proc/net/tcp` or `tcp6`. On a Mac, from lsof, `inode` is the pid that holds the socket and `command` that
- * process's name.
- */
 export type Listener = { port: number; address: string; uid: number; inode: string; command?: string };
 
-/** State 0A is listening. */
 export function parseListeners(text: string): Listener[] {
   const listeners: Listener[] = [];
   for (const line of text.split('\n')) {
@@ -50,10 +39,6 @@ export function parseListeners(text: string): Listener[] {
   return listeners;
 }
 
-/**
- * Of `lsof -F pcun`: a process's lines (p, c, u) and then its sockets' (f, n). lsof names a wildcard `*` in either
- * family: it is taken as `::`, which is tried over IPv6 and then IPv4.
- */
 export function parseLsof(text: string): Listener[] {
   const listeners: Listener[] = [];
   let [pid, command, uid] = ['', '', -1];
@@ -68,10 +53,8 @@ export function parseLsof(text: string): Listener[] {
   return listeners;
 }
 
-/** lsof writes a byte it does not print as `\xe9`. */
 const unescaped = (text: string) => text.replace(/(?:\\x[0-9a-f]{2})+/g, bytes => Buffer.from(bytes.replaceAll('\\x', ''), 'hex').toString('utf8'));
 
-/** lsof exits 1 when it left something out, and what it did list still counts. */
 const runLsof = async (args: string[]) =>
   (await runFile('/usr/sbin/lsof', args, { timeoutMs: 10_000, env: { LC_ALL: 'C' }, maxBuffer: 4 * 1024 * 1024 })).stdout;
 
@@ -82,7 +65,6 @@ function address(hex: string): string {
   if (bytes.length === 4) return bytes.join('.');
   if (bytes.slice(0, 10).every(byte => byte === 0) && bytes[10] === 255 && bytes[11] === 255) return bytes.slice(12).join('.');
   const groups = Array.from({ length: 8 }, (_, i) => (bytes[2 * i] << 8 | bytes[2 * i + 1]).toString(16));
-  // The longest run of zero groups (two or more) becomes `::`.
   let best = [-1, 0];
   for (let i = 0; i < 8;) {
     let j = i;
@@ -94,33 +76,23 @@ function address(hex: string): string {
   return `${groups.slice(0, best[0]).join(':')}::${groups.slice(best[0] + best[1]).join(':')}`;
 }
 
-/**
- * In order: the loopback of its family for a wildcard, else the address itself; `::` also 127.0.0.1 after ::1, for a
- * host without ::1 (Linux's `::` takes IPv4 unless bindv6only).
- */
+/** `::` also at 127.0.0.1: Linux's `::` takes IPv4 unless bindv6only, and a host may have no ::1. */
 const targets = (address: string) => address === '0.0.0.0' ? ['127.0.0.1'] : address === '::' ? ['::1', '127.0.0.1'] : [address];
 const rank = (address: string) => address === '0.0.0.0' ? 0 : address.startsWith('127.') ? 1 : address === '::' ? 2 : address === '::1' ? 3 : 4;
 
 export type Verdict = { ok: true; addresses: string[] } | { ok: false; status: 403 | 404; reason: 'privileged' | 'host' | 'user' | 'closed' };
-/** Who started a listener: a session (its id), the host's terminal, a step (its work item), or unknown (null). */
 export type PortOwner = { kind: 'session'; id: string } | { kind: 'terminal' } | { kind: 'work-item'; id: string };
 export type PreviewPort = { port: number; process: string | null; cwd: string | null; owner: PortOwner | null };
 
 const markerId = /^[A-Za-z0-9_-]{1,128}$/;
 
 export type PreviewOptions = {
-  /** The host's own service ports. */
   denied: Iterable<number>;
-  /** The preview origin of a host origin, which the port list names for the 网页 tab. */
   previewOf?: (home: URL) => URL | undefined;
-  /** A process's folder is named relative to it. */
   workspace: string;
   home?: string;
-  /** Test only: a stand-in for /proc. */
   proc?: string;
-  /** Test only: a stand-in for a Mac's lsof. */
   lsof?: (args: string[]) => Promise<string>;
-  /** Test only: the user whose listeners are forwarded, else this process's. */
   uid?: number;
 };
 
@@ -140,18 +112,16 @@ export function createPreview({ denied, previewOf = () => undefined, workspace, 
     return { at: performance.now(), listeners, own: mac ? new Set([String(process.pid)]) : await sockets(`${proc}/self`) };
   }
 
-  /** At most a second old; `fresh` reads it again unless it was read just now, for a server that just started. */
   async function current(fresh = false): Promise<Table> {
     const held = table;
     const cached = held && await held;
     if (cached && performance.now() - cached.at < (fresh ? 50 : tableMs)) return cached;
-    if (table && table !== held) return table; // another caller began to read it meanwhile
+    if (table && table !== held) return table;
     const reading = read();
     table = reading;
     return reading;
   }
 
-  /** `addresses`: where its listener answers, to try in order. */
   async function check(port: number): Promise<Verdict> {
     if (port < 1024) return { ok: false, status: 403, reason: 'privileged' };
     if (deniedPorts.has(port)) return { ok: false, status: 403, reason: 'host' };
@@ -160,13 +130,11 @@ export function createPreview({ denied, previewOf = () => undefined, workspace, 
     if (!found) return { ok: false, status: 404, reason: 'closed' };
     const { own } = await current();
     if (found.some(listener => own.has(listener.inode))) return { ok: false, status: 403, reason: 'host' };
-    // Only the host service's own user: a root process (Kiri's container engine, say) or another account's stays out.
     const mine = found.filter(listener => listener.uid === uid);
     if (!mine.length) return { ok: false, status: 403, reason: 'user' };
     return { ok: true, addresses: targets(mine.toSorted((a, b) => rank(a.address) - rank(b.address))[0].address) };
   }
 
-  /** The command and folder are null when unknown. */
   async function ports(): Promise<PreviewPort[]> {
     const { listeners } = await current(true);
     const admitted: number[] = [];
@@ -186,7 +154,6 @@ export function createPreview({ denied, previewOf = () => undefined, workspace, 
     }));
   }
 
-  /** lsof names each process and its folder; nothing tells who started it. */
   async function darwinPorts(found: Listener[]): Promise<PreviewPort[]> {
     const cwds = new Map<string, string>();
     if (found.length) {
@@ -203,7 +170,6 @@ export function createPreview({ denied, previewOf = () => undefined, workspace, 
     });
   }
 
-  /** The session marker, else a step's PF_WI_ID; no other variable of the environment is kept. */
   function ownerOf(environ: string): PortOwner | null {
     let session: string | undefined;
     let item: string | undefined;
@@ -216,14 +182,12 @@ export function createPreview({ denied, previewOf = () => undefined, workspace, 
     return item !== undefined && markerId.test(item) ? { kind: 'work-item', id: item } : null;
   }
 
-  /** `node /a/b/vite --base /x/` → `node vite --base /x/` */
   function summary(cmdline: string): string {
     const args = cmdline.split('\0').filter(Boolean).map((arg, i) => i < 2 && arg.startsWith('/') ? basename(arg) : arg);
     const text = args.join(' ');
     return text.length > maxCommand ? `${text.slice(0, maxCommand - 1)}…` : text;
   }
 
-  /** Relative to the workstation root or as `~/…`. */
   function place(cwd: string): string {
     const named = contains(workspace, cwd) && cwd !== workspace ? relative(workspace, cwd)
       : contains(home, cwd) ? `~${cwd === home ? '' : `/${relative(home, cwd)}`}` : cwd;
@@ -240,7 +204,6 @@ export function createPreview({ denied, previewOf = () => undefined, workspace, 
   return { check, ports, list };
 }
 
-/** Empty when its descriptors cannot be read. */
 async function sockets(dir: string): Promise<Set<string>> {
   const found = new Set<string>();
   const fds = await readdir(`${dir}/fd`).catch(() => []);

@@ -25,7 +25,7 @@ function input(body: Uint8Array) {
   try {
     const value = record(JSON.parse(Buffer.from(body).toString()));
     if (value) return value;
-  } catch { /* report the same refusal for all malformed bodies */ }
+  } catch {}
   throw bad('Expected a JSON object');
 }
 const result = (value: unknown) => answerJSON(200, JSON.stringify(value ?? {}));

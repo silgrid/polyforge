@@ -1,7 +1,3 @@
-// What a one-shot task's stream fills of the context window, counted the way the chat header counts an interactive
-// session of the same harness. A record without a timestamp of its own is stamped with the receive time. A malformed
-// line is skipped, never an error.
-
 import { trimSpace, type protocol } from '@polyforge/contract/host';
 import { agyEventPayload, agyEventType, agyUsageTotal } from '../parse/agy-task.ts';
 import { instantNanos } from '../record-time.ts';
@@ -9,15 +5,10 @@ import { instantNanos } from '../record-time.ts';
 type GoInt = number | bigint;
 type Obj = Record<string, unknown>;
 
-/** The zero value ({tokens: 0, tokensKnown: false, model: '', at: ''}) is "unknown". */
 export interface Context {
-  /** the count; meaningful only when tokensKnown */
   tokens: GoInt;
-  /** false when the conversation shows nothing to count, or a compaction left the count unknown until the next reply */
   tokensKnown: boolean;
-  /** the model id (pi: "<provider>/<model>"); "" when none or not a plain model id */
   model: string;
-  /** the timestamp of the record that last decided tokens */
   at: string;
 }
 
@@ -30,7 +21,6 @@ function windowOf(windows: Windows | null | undefined, model: string): bigint {
   return Object.hasOwn(o, model) ? BigInt(o[model]!) : 0n;
 }
 
-/** null when neither tokens nor a model is known; the window and the percent only when `windows` carries the model's. */
 export function contextUsage(c: Context, windows: Windows | null | undefined): protocol.ContextUsage | null {
   const u: protocol.ContextUsage = { model: c.model };
   if (c.tokensKnown) {
@@ -54,44 +44,37 @@ function own(rec: Obj, key: string): unknown {
   return Object.hasOwn(rec, key) ? rec[key] : undefined;
 }
 
-/** As amd64's CVTTSD2SI answers: out of range or NaN is math.MinInt64. */
 function int64OfFloat(f: number): bigint {
   if (!Number.isFinite(f) || f >= 2 ** 63 || f < -(2 ** 63)) return -(2n ** 63n);
   return BigInt(Math.trunc(f));
 }
 
-/** Two's-complement wrap. */
 function int64(b: bigint): bigint {
   return BigInt.asIntN(64, b);
 }
 
-/** A number when it is safe, else the bigint. */
 function goInt(b: bigint): number | bigint {
   const n = Number(b);
   return Number.isSafeInteger(n) ? n : b;
 }
 
-/** 0 when absent, null, negative, another type or over MaxInt64/2. */
 function num(rec: Obj, key: string): bigint {
   const v = own(rec, key);
   if (v === null || typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 4611686018427387904) return 0n;
   return int64OfFloat(v);
 }
 
-/** null reads as 0; ok is false for anything that is no number. */
 function float(rec: Obj | null, key: string): [number, boolean] {
   const v = rec !== null && Object.hasOwn(rec, key) ? rec[key] : undefined;
   if (v === null) return [0, true];
   return typeof v === 'number' && Number.isFinite(v) ? [v, true] : [0, false];
 }
 
-/** "" for anything but a plain model id. */
 function modelID(s: string): string {
   if (s === '' || s.length > 128) return '';
   return /^[A-Za-z0-9._:/@+-]+$/.test(s) ? s : '';
 }
 
-/** "<provider>/<model>"; "" when either is missing or not plain. */
 function piModel(provider: string, model: string): string {
   if (provider === '' || model === '') return '';
   return modelID(provider + '/' + model);
@@ -101,7 +84,6 @@ function utf16Len(s: string): number {
   return s.length;
 }
 
-/** Of compact JSON text; a lone surrogate counts as one byte. */
 function byteCount(text: string): number {
   return Buffer.byteLength(text) - 2 * (text.match(/[\udc80-\udcff]/gu)?.length ?? 0);
 }
@@ -116,17 +98,15 @@ function piEstimateChars(chars: number): bigint {
   return BigInt(Math.floor((chars + 3) / 4));
 }
 
-/** pi's own estimate for an image. */
 const piImageChars = 4800;
 
-/** In UTF-16 code units, as pi counts. */
 function piContentChars(content: unknown): number {
   if (typeof content === 'string') return utf16Len(content);
   if (!Array.isArray(content)) return 0;
   let chars = 0;
   for (const b of content) {
     if (b === null) continue;
-    if (!isObj(b)) return 0; // an element that is not a block spoils the estimate
+    if (!isObj(b)) return 0;
     switch (str(b.type)) {
       case 'text':
         chars += utf16Len(str(b.text));
@@ -139,7 +119,6 @@ function piContentChars(content: unknown): number {
   return chars;
 }
 
-/** A plain string content has no blocks; an element that is no object reads as an empty block. */
 function blocks(content: unknown): Obj[] {
   if (!Array.isArray(content)) return [];
   const out: Obj[] = [];
@@ -147,7 +126,6 @@ function blocks(content: unknown): Obj[] {
   return out;
 }
 
-/** The same as pi's estimateTokens. */
 function piEstimate(msg: Obj): bigint {
   let chars = 0;
   switch (str(own(msg, 'role'))) {
@@ -192,7 +170,6 @@ function piEstimate(msg: Obj): bigint {
   return piEstimateChars(chars);
 }
 
-/** Only a valid reply's usage counts. */
 function piUsage(msg: Obj): [bigint, boolean] {
   const stop = str(own(msg, 'stopReason'));
   if (stop === 'aborted' || stop === 'error') return [0n, false];
@@ -252,10 +229,6 @@ class AgyFold {
   }
 }
 
-/**
- * As pi's getContextUsage: the last valid reply's usage (stopReason neither "aborted" nor "error", totalTokens or the sum
- * of its parts above zero) plus a chars/4 estimate of every message after it; without a reply yet, of every message.
- */
 class PiFold {
   usage = 0n;
   trailing = 0n;
@@ -291,11 +264,6 @@ class PiFold {
   }
 }
 
-/**
- * As the chat header counts a claude session: the last main-chain reply's input + cache creation + cache read + output (a
- * reply counting zero keeps the previous value). A later compact_boundary replaces it with its
- * compactMetadata.postTokens, or leaves it unknown when it reported none.
- */
 class ClaudeFold {
   tokens = 0n;
   known = false;
@@ -342,18 +310,12 @@ class ClaudeFold {
   }
 }
 
-/** RFC 3339 without trailing zeros in the fraction, and none when it is zero. */
 function rfc3339Nano(t: Date): string {
-  const iso = t.toISOString(); // YYYY-MM-DDTHH:MM:SS.mmmZ
+  const iso = t.toISOString();
   const fraction = iso.slice(20, 23).replace(/0+$/, '');
   return `${iso.slice(0, 19)}${fraction ? `.${fraction}` : ''}Z`;
 }
 
-/**
- * `feed` answers the context after folding the line, or null for a line it does not take (a turn marker, a tool event, a
- * malformed record). A pi `message_end` is stamped with the receive time; a claude `assistant` / `system` record with its
- * own timestamp when it carries one.
- */
 export class ContextReader {
   readonly #claude: boolean;
   readonly #acp: boolean;

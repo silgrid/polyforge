@@ -9,10 +9,6 @@ import { isPathSegment, polyforgeDataRoot, procStartTime, wholeCharacters } from
 import { projectMessage } from './store.ts';
 import { toolArgs } from './tool-projection.ts';
 
-// Read from what the Bundle's Pi extensions keep under the station's HOME (pi-extensions/PROTOCOL.md §3, §7). Every path
-// is rebuilt from the session and the extension's id, so nothing outside `~/.pi/agent/polyforge/<kind>/<session>/<id>/`
-// is named.
-
 export const piOutputLimit = 8 * 1024;
 const recordLimit = 64 * 1024;
 const transcriptLimit = 16 * 1024 * 1024;
@@ -47,7 +43,6 @@ async function readRecord(path: string): Promise<Data | undefined> {
 
 export { openFile as openRecordFile, readRecord as readPiRecord, workDir as piWorkDir };
 
-/** At most `maxBytes` (≤ 8 KiB) ending at byte `before` (the log's end by default), cut to whole UTF-8 characters. */
 export async function piBackgroundOutput(sessionId: string, taskId: string, maxBytes = piOutputLimit, before?: number) {
   const dir = await workDir('bg-tasks', sessionId, taskId);
   const file = await openFile(join(dir, 'log'));
@@ -61,11 +56,6 @@ export async function piBackgroundOutput(sessionId: string, taskId: string, maxB
   } finally { await file.handle.close(); }
 }
 
-/**
- * Sends SIGTERM to the process behind a running command (its wrapper) or background sub-agent (its guard), once its
- * record names this session and the process still has the recorded start time. The extension then records the stop
- * and wakes the model, as when the model stops the work itself.
- */
 export async function stopPiBackground(sessionId: string, taskId: string, kind: 'bash' | 'agent'): Promise<void> {
   const dir = await workDir(kind === 'bash' ? 'bg-tasks' : 'subagents', sessionId, taskId);
   const data = await readRecord(join(dir, kind === 'bash' ? 'task.json' : 'agent.json'));
@@ -80,10 +70,7 @@ export async function stopPiBackground(sessionId: string, taskId: string, kind: 
   catch { throw refused(409, '任务的进程已不在，未发送停止信号。'); }
 }
 
-/**
- * Call it once the session's Pi has exited, since its session_shutdown may still write. An id that is no path segment
- * names nothing the extensions wrote, so nothing is removed.
- */
+/** Only once the session's Pi has exited: its session_shutdown may still write. */
 export async function removePiBackground(sessionId: string): Promise<void> {
   if (!isPathSegment(sessionId)) return;
   const root = polyforgeDataRoot();
@@ -91,7 +78,6 @@ export async function removePiBackground(sessionId: string): Promise<void> {
     rm(join(root, kind, sessionId), { recursive: true, force: true }).catch(() => {})));
 }
 
-/** What one line of a harness's transcript adds: a message, the tool calls it makes and those it ends. */
 type TranscriptLine = {
   message?: Data;
   timestamp?: unknown;
@@ -99,7 +85,6 @@ type TranscriptLine = {
   ended?: { id: unknown; isError?: boolean }[];
 };
 
-/** The last rows of a sub-agent's transcript. The child writes it once it has started; until then there is nothing to show. */
 export async function transcriptContext(path: string | undefined, tail: number, readLine: (entry: Data) => TranscriptLine | undefined) {
   const file = path === undefined ? undefined : await openFile(path);
   if (!file) return { messages: [], hasMore: false };
@@ -111,7 +96,6 @@ export async function transcriptContext(path: string | undefined, tail: number, 
     text = bytes.subarray(0, bytesRead).toString('utf8');
   } finally { await file.handle.close(); }
   const lines = text.split('\n');
-  // A clipped read starts inside a line.
   if (clipped) lines.shift();
   const rows: Data[] = [];
   const calls = new Map<unknown, Data>();

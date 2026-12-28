@@ -5,10 +5,6 @@ export type DefaultHub = { identity?: DefaultHubIdentity };
 
 const cacheMs = 1_000;
 
-/**
- * A loopback host name on the port of PF_STATION_AIHUB_PORT, 8420 when unset: a native host's hostop writes
- * `http://127.0.0.1:<port>`, and pf's unset default names `http://localhost:8420`.
- */
 export function isBuiltinServer(server: string): boolean {
   try {
     const url = new URL(server);
@@ -29,10 +25,6 @@ export function defaultHubFacts(file: ConfigFile, registryServer?: string): { ap
   }
 }
 
-/**
- * `placeholder`: the built-in address without a key; `foreign`: another address. Undefined when the key is unknown and
- * the address is local.
- */
 export function defaultHubIdentity({ apiKey, server }: { apiKey?: boolean; server?: string }):
   DefaultHubIdentity | undefined {
   const local = server === undefined || isBuiltinServer(server);
@@ -41,10 +33,6 @@ export function defaultHubIdentity({ apiKey, server }: { apiKey?: boolean; serve
   return apiKey === false ? 'placeholder' : undefined;
 }
 
-/**
- * The identity is shared for a second. The station runs no built-in AIHub of its own, so it never knows that one's
- * state.
- */
 export function createHostAihub({ file }: { file: ConfigFile }) {
   let identityRead: { at: number; value: Promise<DefaultHubIdentity | undefined> } | undefined;
 

@@ -38,14 +38,12 @@ export function render(section: Section, value: object | undefined): string {
   return lines.join('\n') + '\n';
 }
 
-// Keep raw spans: a section can have children on either side of an unrelated table.
 export function parse(text: string) {
   const root: Table = {};
   const spans: { section: string; start: number; end: number }[] = [];
   const declared = new Set<string>();
   const sealed = new WeakSet<object>();
   const dotted = new WeakSet<object>();
-  // Keep offsets, not source excerpts: the line may contain a credential.
   const offsets = new Map<string, number>();
   const line = (offset: number) => text.slice(0, offset).split('\n').length;
   function lineOf(key: string) {
@@ -73,7 +71,7 @@ export function parse(text: string) {
       const decoded: string = JSON.parse(raw.replaceAll('\t', '\\t').replace(/\\\\|\\U([\da-fA-F]{8})/g,
         (all, code) => code ? quoted(String.fromCodePoint(parseInt(code, 16))).slice(1, -1) : all));
       if (decoded.isWellFormed()) return decoded;
-    } catch { /* No source excerpts: an invalid line may contain a key. */ }
+    } catch {}
     return invalid();
   }
   function names() {
@@ -167,7 +165,6 @@ export function parse(text: string) {
     gap();
   }
   const config = { host: {}, hub: {}, workspace: {}, ...root } as RuntimeConfig;
-  // Older files still name this setting. Delete this line in the first release after v0.3.0.
   delete (config.host as Table).heavy_load_threshold;
   function section(id: Section) {
     const name = header(parts(id));

@@ -1,5 +1,3 @@
-// Agent-authored text is stripped of control characters; ids are reduced to a safe charset.
-
 import { decode, go, trimSpace } from '@polyforge/contract/host';
 import { GoRawJSON } from '@polyforge/kernel';
 import type { api, protocol } from '@polyforge/contract/host';
@@ -11,17 +9,12 @@ export const StateQueued = 'queued/preparing';
 export const StateRunning = 'running';
 const maxFieldWidth = 60;
 
-/** m may be a Map or a plain object (own keys only). */
 function mapGet<T>(m: Record<string, T> | ReadonlyMap<string | number, T> | null | undefined, k: string): T | undefined {
   if (!m) return undefined;
   if (m instanceof Map) return m.get(k);
   return Object.hasOwn(m, k) ? (m as Record<string, T>)[k] : undefined;
 }
 
-/**
- * The hub status of a manual close outranks a stale snapshot; a work item the station holds nothing for yet is
- * queued/preparing, a normal transient and never an error.
- */
 export function stateLabel(s: protocol.WatchSnapshot): string {
   const hub = s.hub_status ?? '';
   if (hub !== '' && statusClass.has(hub)) return statusClass.get(hub)!;
@@ -33,7 +26,6 @@ export function stateLabel(s: protocol.WatchSnapshot): string {
   return clean(ws);
 }
 
-/** maxEvents ≤ 0 shows every event. */
 export function formatOnce(s: protocol.WatchSnapshot, now: Date, maxEvents: number): string {
   let b = '';
   if ((s.slug ?? '') !== '') b += `work item:  ${safeID(s.slug!)} (${safeID(s.work_item ?? '')})\n`;
@@ -59,7 +51,6 @@ export function formatOnce(s: protocol.WatchSnapshot, now: Date, maxEvents: numb
       const st = mapGet(ex.steps, cur);
       if (st !== undefined) {
         line += ' (' + clean(st.status ?? '');
-        // Both the run and the step must be live: a parked run retains its last step.
         const runs = (ex.workflow_status === 'active' && st.status === 'running') ||
           (ex.workflow_status === 'running' && st.status === 'in_progress');
         const age = runs ? ageSince(st.started_at ?? '', now) : null;
@@ -68,7 +59,6 @@ export function formatOnce(s: protocol.WatchSnapshot, now: Date, maxEvents: numb
       }
       b += `step:       ${line}\n`;
     }
-    // the rewinds the owner orders never spend the agents' budget, and the lane's uncounted class keeps its own tally
     const rw = ex.rewinds;
     if (rw && ((rw.agent ?? 0) > 0 || (rw.owner ?? 0) > 0 || (rw.uncounted ?? 0) > 0)) {
       let line = `agent ${rw.agent ?? 0}/${rw.max_rewinds ?? 0} (max_rewinds), owner-initiated ${rw.owner ?? 0} (charged to no budget)`;
@@ -96,7 +86,6 @@ export function formatOnce(s: protocol.WatchSnapshot, now: Date, maxEvents: numb
   return b;
 }
 
-/** Ends `pf watch <wi> --once`: nothing without notes, the reason when AIHub could not answer (the snapshot still stands). */
 export function formatNotes(list: api.RunNotesList | undefined, failure: string): string {
   if (failure !== '') {
     const reason = [...cleanMultiline(failure).replaceAll('\n', ' ')];
@@ -113,7 +102,6 @@ export function formatNotes(list: api.RunNotesList | undefined, failure: string)
 const OverrideBody = go.struct<{ step?: string; aspect?: string; value?: string; operator?: string }>('overrideBody', () =>
   ['step', 'aspect', 'value', 'operator'].map((name) => go.field(name, go.string)));
 
-/** The operator, step and new value of an overlay event; "" for any other kind or an empty body. */
 export function overrideEventSuffix(e: protocol.EventEntry): string {
   if (e.kind !== 'override_set' && e.kind !== 'override_clear') return '';
   if (!(e.body instanceof GoRawJSON)) return '';
@@ -122,7 +110,6 @@ export function overrideEventSuffix(e: protocol.EventEntry): string {
   return ` step=${step} aspect=${aspect} value=${value} by=${operator}`;
 }
 
-/** Nanoseconds (0 for a future stamp); null for an empty or unparsable one. */
 function ageSince(ts: string, now: Date): bigint | null {
   const match = /^(\d{4}-\d\d-\d\d)T(\d\d?):(\d\d):(\d\d)(?:[.,](\d+))?(?:Z|([+-])(\d\d):(\d\d))$/.exec(ts);
   if (!match) return null;
@@ -136,7 +123,6 @@ function ageSince(ts: string, now: Date): bigint | null {
   return d > 0n ? d : 0n;
 }
 
-/** 45s, 4m12s, 2h05m. */
 function formatAge(secs: bigint): string {
   const s = secs;
   if (s < 60n) return `${s}s`;
@@ -148,12 +134,10 @@ export function formatAgeNs(ns: bigint): string {
   return formatAge(ns / 1_000_000_000n);
 }
 
-/** C0, C1 or DEL. */
 function isControl(cp: number): boolean {
   return cp < 0x20 || cp === 0x7f || (cp >= 0x80 && cp < 0xa0);
 }
 
-/** Agent text without terminal controls, its lines kept (tabs become spaces). */
 export function cleanMultiline(s: string): string {
   let b = '';
   for (const ch of trimSpace(s.replaceAll('\r\n', '\n'))) {
@@ -165,7 +149,6 @@ export function cleanMultiline(s: string): string {
   return b;
 }
 
-/** One field without control characters, cut at 60 characters. */
 export function clean(s: string): string {
   const rs: string[] = [];
   for (const ch of s) if (!isControl(ch.codePointAt(0)!)) rs.push(ch);

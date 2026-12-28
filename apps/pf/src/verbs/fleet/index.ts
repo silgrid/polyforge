@@ -49,7 +49,7 @@ const fleetVerb: Verb = {
     const rest = parseCommandArgs(f, args.slice(1));
     if (rest.length !== 0) throw new Error(`fleet live: unexpected arguments [${rest.join(' ')}]`);
     const input = { project: project.value, mine: mine.value, machine: machine.value };
-    cli.bindProject(input.project); // --project names its Cell in a shared directory, as pf queue's does
+    cli.bindProject(input.project);
     const { raw, live } = await fleetLive(await cli.opContext(), input);
     if (cli.json) {
       emit(cli, raw);

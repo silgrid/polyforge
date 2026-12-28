@@ -1,9 +1,8 @@
 import { execFile } from 'node:child_process';
 import { errorText } from './errors/index.ts';
 
-/** `message`: the page's one line; `detail`: what 「复制详情」 copies; `reason`: a route's fixed code. */
 export class StepFailure extends Error {
-  // Plain fields: the station runs with Node's type stripping, which has no parameter properties.
+  // Plain fields: Node's type stripping does not support parameter properties.
   readonly reason: string;
   readonly detail?: string;
   constructor(reason: string, message: string, detail?: string) {
@@ -15,7 +14,6 @@ export class StepFailure extends Error {
 
 export const messageOf = (error: unknown) => errorText(error).split('\n')[0].slice(0, 300);
 
-/** Undefined (the body cancelled) once it exceeds `limit` bytes; rejects as the stream does. */
 export async function readCapped(body: ReadableStream<Uint8Array> | null, limit: number): Promise<Buffer | undefined> {
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -31,10 +29,8 @@ export async function readCapped(body: ReadableStream<Uint8Array> | null, limit:
   return Buffer.concat(chunks, size);
 }
 
-/** `code`: null when it did not exit. */
 export type Ran = { code: number | null; stdout: string; stderr: string; timedOut: boolean; error?: string };
 
-/** No shell, cwd `/`; SIGKILL after `timeoutMs`; never rejects. */
 export function runFile(file: string, args: string[], { timeoutMs, signal, env, maxBuffer = 64 * 1024 }:
   { timeoutMs: number; signal?: AbortSignal; env: NodeJS.ProcessEnv; maxBuffer?: number }): Promise<Ran> {
   return new Promise(resolve => {

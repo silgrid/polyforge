@@ -8,13 +8,12 @@ interface CommentWrite {
   decision: { action: string; target?: string; why: string; evidence?: string[]; perOwner?: string };
 }
 
-/** Station only. The guard ledger is the pending list; no step can declare a decision. */
 export function decisionWrites(root: string, client: Pick<AihubClient, 'getWorkItemRaw' | 'addComment'>) {
   const tails = new Map<string, Promise<void>>();
   async function submit({ wi, ledgerSeq, step, round, decision }: CommentWrite) {
     const dir = join(root, wi);
     const path = join(dir, 'decision-comments.json');
-    // Retries can arrive out of order; a high water mark would skip earlier failures.
+    // Retries can arrive out of order; a high-water mark would skip earlier failures.
     const sent: number[] = JSON.parse(await readFile(path, 'utf8').catch(err => {
       if (err.code === 'ENOENT') return '[]';
       throw err;

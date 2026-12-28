@@ -22,7 +22,6 @@ export interface LaneClaimOptions {
   root: string;
   hub: Pick<AihubClient, 'getWorkItem' | 'getWorkItemRaw' | 'sessionClaim'>;
   machineID: string;
-  /** The workspace that holds the project's capsules. */
   workspace(project: string): string;
   lanes: Lanes;
   contentFactsOf(content: string): api.ContentFacts;
@@ -36,7 +35,7 @@ interface Intent {
   settings: Settings;
 }
 
-// Go omits a zero version on the wire. A registry or factory pin never has version zero.
+// Go omits a zero version on the wire; a registry or factory pin never has version zero.
 export function lanePin(raw: api.LanePin | null | undefined): LanePin | undefined {
   if (!raw) return;
   const { name, source, hash, version = 0 } = raw;
@@ -51,7 +50,6 @@ function match(pin: LanePin, expected: LanePin | undefined) {
   }
 }
 
-// Station only. The session journal is outside the capsule, never part of run.json or a tool result.
 export function laneClaims(options: LaneClaimOptions) {
   const { root, hub, machineID, lanes } = options;
   const journal = join(root, '.claims');
@@ -65,7 +63,6 @@ export function laneClaims(options: LaneClaimOptions) {
   const forget = (wi: string) => rmSync(file(wi), { force: true });
   const models = (wi: string) => join(root, wi, 'submit-models.json');
   const staged = adoption(root, hub, lanes);
-  // A ticket that ran here keeps its frozen lane: another claim of it needs neither the host package nor the content library.
   const kept = (wi: string, pin?: LanePin) => pin && lanes.frozen(join(root, wi, 'lane'), pin).catch(() => undefined);
 
   async function prepare(item: api.WorkItem) {
@@ -89,7 +86,6 @@ export function laneClaims(options: LaneClaimOptions) {
       }
       if (err.code !== 'ENOENT' || !err.path || basename(err.path) !== 'LANE.md') throw err;
       const dir = dirname(err.path);
-      // A present lane with a broken header or missing brief is not an uninstalled lane.
       if (basename(dir) !== name || lstatSync(dir, { throwIfNoEntry: false })) throw err;
       throw missingLane();
     });
@@ -118,7 +114,6 @@ export function laneClaims(options: LaneClaimOptions) {
     const { pin } = await prepare(item);
     const settings = structuredClone(await options.settings(item));
     if (existsSync(models(wi))) {
-      // Ticket overrides layer on top of this manual chain, and clear back to it.
       settings.models = JSON.parse(readFileSync(models(wi), 'utf8'));
       for (const step of Object.values(settings.step ?? {})) delete step.models;
     }
@@ -165,7 +160,6 @@ export function laneClaims(options: LaneClaimOptions) {
     if (!pending) throw new Error(`No claim for ${wi}`);
     match(frozen, pending.pin);
     await lanes.frozen(join(root, wi, 'lane'), frozen);
-    // claim.json can outlive the process. Replay the same CAS, never PATCH a frozen ticket.
     await acquire(wi, pending);
   }
 

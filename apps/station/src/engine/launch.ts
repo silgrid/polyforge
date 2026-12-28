@@ -1,40 +1,21 @@
-// The flags follow Go's flag syntax, signed duration strings included.
-
 import { durationNanos } from '@polyforge/kernel';
 
-/** Durations are in ms; 0 = the documented default. */
 export interface EngineLaunch {
-  /** --config: the Host file (default env POLYFORGE_CONFIG_DIR, else ~/.config/polyforge/config.toml) */
   config: string;
-  /** --socket: the station's unix socket ("" = env PF_DAEMON_SOCKET, else host.socket, else the default) */
   socket: string;
-  /** --server: the default Cell's AIHub base URL (test/dev; production reads the Host file) */
   server: string;
-  /** --api-key: the default Cell's AIHub key (test/dev; pins the key) */
   apiKey: string;
-  /** --machine-id: the default Cell's daemon id seed */
   machineId: string;
-  /** --display-name (test/dev; default hostname) */
   displayName: string;
-  /** --data-dir: the Host data dir (default env POLYFORGE_DATA_DIR, else ~/.local/share/polyforge) */
   dataDir: string;
-  /** --workflows-dir (default ./workflows, made absolute) */
   workflowsDir: string;
-  /** --pi-bin: the pi harness binary (test/dev injection point; default pi) */
   piBin: string;
-  /** --claude-bin: the claude harness binary (pins claude_bin) */
   claudeBin: string;
-  /** --harness-root (host.harness_root) */
   harnessRoot: string;
-  /** --operator-agent-dir (host.operator_agent_dir) */
   operatorAgentDir: string;
-  /** --git-remote-base (test/dev; default <server>/git) */
   gitRemoteBase: string;
-  /** --launcher: what started this host (claude, non-interactive…), reported to AIHub as given. */
   launcher: string;
-  /** --max-concurrent-jobs (host.max_jobs; 0 = the host's resource default) */
   maxConcurrentJobs: number;
-  /** --recall-topk (test/dev; 0 = default 10) */
   recallTopK: number;
   silenceWindowMs: number;
   toolWindowMs: number;
@@ -42,13 +23,10 @@ export interface EngineLaunch {
   stallWindowMs: number;
   modelErrorGraceMs: number;
   revalidateEveryMs: number;
-  /** --heartbeat-every (default 60 s; 0 disables) */
   heartbeatEveryMs: number;
-  /** The flag names given on the command line. */
   set: ReadonlySet<string>;
 }
 
-/** A command line the vocabulary does not accept: exit 2, the message on stderr. */
 export class EngineUsageError extends Error {
   override readonly name = 'EngineUsageError';
 }
@@ -95,7 +73,6 @@ const FLAGS: ReadonlyMap<string, { kind: Kind; key: StrKey | NumKey }> = new Map
   ['heartbeat-every', { kind: 'duration', key: 'heartbeatEveryMs' }],
 ]);
 
-/** Takes the 0x, 0o, 0b and leading-0 prefixes; null on an error or beyond the safe integers. */
 function parseInt0(s: string): number | null {
   const raw = s.replace(/^(\+|-)?0([0-7]+)$/, '$10o$2');
   if (!/^[+-]?(?:0[oO][0-7]+|0[xX][0-9a-fA-F]+|0[bB][01]+|0|[1-9]\d*)$/.test(raw)) return null;
@@ -114,12 +91,12 @@ export function parseEngineArgs(argv: readonly string[]): EngineLaunch {
   const args = [...argv];
   while (args.length > 0) {
     const a = args[0]!;
-    if (a.length < 2 || a[0] !== '-') break; // a non-flag (or a lone "-") ends the flags
+    if (a.length < 2 || a[0] !== '-') break;
     let numMinuses = 1;
     if (a[1] === '-') {
       numMinuses = 2;
       if (a.length === 2) {
-        args.shift(); // "--" terminates the flags
+        args.shift();
         break;
       }
     }

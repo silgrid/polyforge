@@ -1,6 +1,3 @@
-// ACP: JSON-RPC 2.0 over stdio. A request id only matches a response to a local pending call; the adapter keeps its
-// message and turn identities apart from it.
-
 import { attachRecords, stderrLog, type HarnessProcess, type Stdio, type StdioOptions } from './process.ts';
 
 export type AcpId = string | number;
@@ -44,7 +41,6 @@ function validError(value: unknown): value is AcpError {
     typeof value.message === 'string';
 }
 
-/** null: invalid JSON, or a frame outside the three JSON-RPC shapes. */
 export function decodeAcp(line: string): AcpMessage | null {
   let raw: unknown;
   try { raw = JSON.parse(line); } catch { return null; }
@@ -78,7 +74,6 @@ export interface AcpCall {
 }
 
 export interface AcpRequestOptions {
-  /** Ends the pending call while the process runs; the response still reaches the sink. */
   signal?: AbortSignal;
   timeoutMs?: number;
 }
@@ -98,7 +93,6 @@ interface Pending {
   finish: (run: () => void) => void;
 }
 
-/** sink sees every valid message in stream order, before it settles a call. */
 export function attachAcp(proc: HarnessProcess, sink: (message: AcpMessage, line: string) => void, o: StdioOptions = {}): AcpFrames {
   const log = o.log ?? stderrLog;
   const pending = new Map<string, Pending>();
@@ -150,7 +144,6 @@ export function attachAcp(proc: HarnessProcess, sink: (message: AcpMessage, line
     }
     const frame = { jsonrpc: '2.0', id, method, ...(params !== undefined ? { params } : {}) };
     const written = stdio.writeLine(JSON.stringify(frame));
-    // A caller may await only the response; the write's own rejection still rejects the response below.
     written.catch(() => {});
     void written.then(
       () => undefined,

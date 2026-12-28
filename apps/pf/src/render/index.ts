@@ -1,12 +1,8 @@
-// Rendering helpers several verbs share: --json emits the server's body as is; the human form is a per-verb renderer,
-// falling back to pretty-printed JSON; errors are the kernel's (run.ts renderError).
-
 export * from './output.ts';
 import { trimSpace, type api } from '@polyforge/contract/host';
 import type { Writer } from '../kernel/flag.ts';
 import type { RawJSON } from '@polyforge/execution';
 
-/** Aligned columns, a dash rule under the header, no trailing whitespace; a wide character counts as two columns. */
 export function printTable(w: Writer, headers: readonly string[], rows: readonly (readonly string[])[]): void {
   const widths = headers.map(columns);
   for (const row of rows) {
@@ -27,25 +23,20 @@ export function padRunes(text: string, width: number): string {
 }
 
 const wide = /[\u1100-\u115f\u2e80-\u303e\u3041-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff01-\uff60\uffe0-\uffe6\u{1f300}-\u{1faff}\u{20000}-\u{3fffd}]/gu;
-/** Terminal columns: a CJK character takes two. */
 const columns = (s: string): number => [...s].length + (s.match(wide)?.length ?? 0);
 
-/** Pads to a display width. */
 export function pad(s: string, width: number): string {
   return s + ' '.repeat(Math.max(0, width - columns(s)));
 }
-/** At most max characters, the last one "…" when cut. */
 export function truncate(s: string, max: number): string {
   const r = [...s];
   if (r.length <= max) return s;
   if (max <= 1) return r.slice(0, max).join('');
   return r.slice(0, max - 1).join('') + '…';
 }
-/** One run note on a line. */
 export function noteLine(n: api.RunNote): string {
   return `${n.id}  ${n.kind}  ${n.state}  ${n.title}\n`;
 }
-/** What a deploy of an environment ended with; of names its kind or its project. */
 export function deployText(d: { env: string; of?: string; commit?: string; result?: string; detail?: string; evidence?: string; log?: string; log_tail?: string }): string {
   let b = `env ${d.env} (${d.of ?? ''}) at ${(d.commit ?? '').slice(0, 12)}: ${d.result ?? ''}${d.detail ? ': ' + d.detail : ''}\n`;
   if (d.evidence) b += `evidence ${d.evidence}\n`;

@@ -3,20 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { isWithin } from './pi-extensions/common.ts';
 
-// Claude and Pi discover the same station skills through their user-level skill directories.
-// Work-item steps never read these directories: pf runs Claude steps with --safe-mode and
-// --disable-slash-commands, and Pi steps with --no-skills in a daemon-owned agent directory.
-
 const bundledSkills = ['skills/polyforge', 'skills/output-format', 'skills/lane-authoring', 'skills/ticket-talk', 'skills/polyforge-feedback', 'skills/project-onboarding'];
 
 export type SkillLink = {
-  /** `~/.claude/skills/polyforge` (Claude Code) or `~/.pi/agent/skills/polyforge` (Pi's default agent directory). */
   target: string;
-  /**
-   * linked: created, or moved here from another Bundle release or a missing target; current: already this
-   * one; kept: the operator's own entry (a directory, a file or a link that resolves elsewhere), left untouched;
-   * failed: not written.
-   */
   outcome: 'linked' | 'current' | 'kept' | 'failed';
 };
 
@@ -29,10 +19,6 @@ export function agySkillTarget(home: string, name = 'polyforge'): string {
   return join(home, agySkillDirectory, name);
 }
 
-/**
- * A link this workstation made: it points at the same skill (`place` in the station tree) of some release next to the
- * current one (<releases>/<id>/station/<place>), possibly one the runtime has since pruned.
- */
 function bundleLink(station: string, place: string, link: string): boolean {
   const releases = resolve(station, '..', '..');
   const parts = relative(releases, link).split(sep);
@@ -40,7 +26,6 @@ function bundleLink(station: string, place: string, link: string): boolean {
   return isWithin(releases, link) && parts.length === expected.length + 1 && expected.every((part, index) => parts[index + 1] === part);
 }
 
-/** A link to a place that does not exist (an older installation's removed release) serves no session. */
 const dangling = (target: string) => stat(target).then(() => false, error => (error as NodeJS.ErrnoException).code === 'ENOENT');
 
 async function linkOne(skill: string, target: string, ours: (link: string) => boolean): Promise<SkillLink['outcome']> {
@@ -59,7 +44,6 @@ async function linkOne(skill: string, target: string, ours: (link: string) => bo
     if (existing === undefined) {
       await symlink(skill, target);
     } else {
-      // Replace the old link in one step; rename never replaces a directory someone put there meanwhile.
       const temporary = `${target}.pf-${randomUUID()}`;
       await symlink(skill, temporary);
       try { await rename(temporary, target); }
@@ -71,20 +55,14 @@ async function linkOne(skill: string, target: string, ours: (link: string) => bo
   }
 }
 
-/** Anything but a link this workstation made (`ours`) stays as it is. */
 async function unlinkOurs(target: string, ours: (link: string) => boolean) {
   try {
     if (!(await lstat(target)).isSymbolicLink()) return;
     if (ours(resolve(dirname(target), await readlink(target)))) await unlink(target);
-  } catch { /* nothing there, or not removable: the session keeps what it has */ }
+  } catch {}
 }
 
-/**
- * `skill`: this station's copy of the polyforge skill. A skill this release does not ship takes away the links this
- * workstation made for it; the operator's own entries stay. A service run from source has no bundled skill: it links
- * nothing, and removes nothing either, since the Bundle's links are not of its tree. Run at every station start, so a
- * Bundle switch moves the links to the new release's copy. Only the links in place are reported.
- */
+/** A service run from source has no bundled skill: it must not remove the Bundle's links either. */
 export async function linkSessionSkills({ skill, home }: { skill: string; home: string }): Promise<SkillLink[]> {
   const station = resolve(skill, '..', '..');
   const results: SkillLink[] = [];
@@ -93,7 +71,7 @@ export async function linkSessionSkills({ skill, home }: { skill: string; home: 
     const ours = (link: string) => bundleLink(station, place, link);
     const targets = skillTargets(home, basename(place));
     let shipped = false;
-    try { shipped = (await lstat(join(source, 'SKILL.md'))).isFile(); } catch { /* not in this release */ }
+    try { shipped = (await lstat(join(source, 'SKILL.md'))).isFile(); } catch {}
     if (!shipped) {
       for (const target of targets) await unlinkOurs(target, ours);
       continue;
@@ -105,7 +83,6 @@ export async function linkSessionSkills({ skill, home }: { skill: string; home: 
 
 export type SkillProblem = { skill: string; place: string; outcome: 'kept' | 'failed' };
 
-/** For 健康检查: the skills that are not this release's, with their directories under `~`. */
 export function skillProblems(links: readonly SkillLink[], home: string): SkillProblem[] {
   return links.flatMap(({ target, outcome }) => outcome === 'kept' || outcome === 'failed'
     ? [{ skill: basename(target), place: `~/${relative(home, dirname(target))}`, outcome }] : []);

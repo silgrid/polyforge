@@ -11,17 +11,11 @@ import {
 } from './pi-extensions/subagents/worktree.ts';
 import type { WorktreeChanges, WorktreeInfo } from './pi-extensions/subagents/worktree.ts';
 
-// The git worktree of an isolated Pi sub-agent (pi-extensions/PROTOCOL.md §11). The one the extension's `agent.json`
-// names is trusted only when it is one folder in `<workspace>/.polyforge-worktrees`, on a `polyforge/agent-…` branch of
-// a repository inside that workspace, and git lists it there. The host writes no record: the state is read off the disk
-// each time.
-
 export type PiWorktreeView = {
   agentId: string;
   path: string;
   branch: string;
   base: string;
-  /** `active` while the agent runs in it, `kept` once it ended with the worktree still there, `removed` once it is gone. */
   state: 'active' | 'kept' | 'removed';
   changes?: WorktreeChanges;
 };
@@ -44,7 +38,6 @@ async function load(sessionId: string, agentId: string, roots: Roots) {
   const root = worktree ? workspaceOf(roots, worktree.repo) : undefined;
   if (!worktree || !root || !plausibleWorktree(worktree, root)) throw failure(404, '这个子 Agent 没有隔离的 worktree。');
   const pid = data.childPid;
-  // undefined: its process could not be read, so it may still be writing there.
   const running = data.status === 'running' && typeof pid === 'number' && Number.isSafeInteger(pid) && pid > 1 &&
     stillRuns(pid, data.childStart);
   const info: WorktreeInfo = { repo: worktree.repo, path: worktree.path, branch: worktree.branch, base: worktree.base, cwd: worktree.cwd };
@@ -59,18 +52,11 @@ async function view(agentId: string, info: WorktreeInfo, running: boolean): Prom
   return { ...base, state: running ? 'active' : 'kept', ...(changes ? { changes } : {}) };
 }
 
-/** GET …/background/<agentId>/worktree. */
 export async function piSubagentWorktree(sessionId: string, agentId: string, roots: Roots): Promise<PiWorktreeView> {
   const { info, running } = await load(sessionId, agentId, roots);
   return view(agentId, info, running !== false);
 }
 
-/**
- * POST …/background/<agentId>/worktree `{action: 'remove'}`: removes the kept worktree of an ended agent, uncommitted
- * changes included, and its branch when the branch holds no commit past its base (a branch with commits stays, so
- * nothing committed is lost). A worktree already gone answers its state. Refused (409) while the agent runs or when
- * nothing tells whether it does.
- */
 export async function removePiSubagentWorktree(sessionId: string, agentId: string, roots: Roots):
   Promise<PiWorktreeView & { branchDeleted: boolean; branchCommits: number }> {
   const { info, running } = await load(sessionId, agentId, roots);
@@ -86,10 +72,6 @@ export async function removePiSubagentWorktree(sessionId: string, agentId: strin
   return { ...await view(agentId, info, false), ...outcome };
 }
 
-/**
- * GET /api/sessions/<id>/worktrees: those still on disk, for the delete confirmation. Records that name no plausible
- * worktree are left out.
- */
 export async function piSessionWorktrees(sessionId: string, roots: Roots): Promise<PiWorktreeView[]> {
   if (!isPathSegment(sessionId)) return [];
   let names: string[];

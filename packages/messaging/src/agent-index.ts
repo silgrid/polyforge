@@ -10,24 +10,16 @@ export type AgentIndexPorts = {
   mailbox: Pick<ReturnType<typeof createMailbox>, 'rounds' | 'round' | 'local' | 'notices' | 'ticketOf'>;
   office: Pick<PostOffice, 'roundsThere' | 'roundThere' | 'markThere'>;
   drafts: Pick<Drafts, 'list' | 'messages'>;
-  /** Undefined for a session whose history is not on this host. */
   session(id: string): { name?: string } | undefined;
-  /** As `<project>#<seq>`, for a ticket this host works on. */
   ticket(wi: string): string | undefined;
 };
-/** Per group. */
 export type RoundsWanted = Record<AgentRoundGroup, number>;
 type Waiting = Pick<AgentRound, 'from' | 'to' | 'gone'>;
 
 const you: AgentParty = { mine: true };
 const draftStates: Record<DraftState, AgentRoundState> = { working: 'working', written: 'drafted', unwritten: 'unwritten', sent: 'sent', done: 'done' };
 
-/**
- * In one list: the rounds of this host's mailboxes, the replies its sessions draft and the rounds at the AIHubs. `owner`
- * false leaves out what is only on this host, as naming one AIHub does.
- */
 export function createAgentIndex({ mailbox, office, drafts, session, ticket }: AgentIndexPorts) {
-  /** Of a round nobody took yet: from the other side to the owner, naming the session that was to read. */
   function waiting(writer: AgentParty, reader: AgentParty, gone = false): Waiting {
     return { from: writer, to: you, ...(gone && { gone: reader.name ?? '' }) };
   }
@@ -64,7 +56,6 @@ export function createAgentIndex({ mailbox, office, drafts, session, ticket }: A
   }
   function roundThere(at: Seat, row: RoundThere): AgentRound {
     const from = partyThere(at, row.from), to = partyThere(at, row.to), state = row.state as AgentRoundState;
-    // It waits for the owner's own side; with both the owner's, for the one without an agent.
     const last = row.writer ?? ((from.mine !== to.mine ? to.mine : !to.agent || row.to.closed) ? 'from' : 'to');
     return { id: row.id, profile: at.profile, title: row.title, state, lastId: row.last_id, lastAt: row.last_at, from, to,
       ...(state === 'pending' && (last === 'from' ? waiting(from, to, row.to.closed) : waiting(to, from, row.from.closed))) };
@@ -83,7 +74,6 @@ export function createAgentIndex({ mailbox, office, drafts, session, ticket }: A
         const local = box.filter(row => state === 'open' ? row.state !== 'pending' && row.state !== 'done' : row.state === state);
         const drafted = asked.filter(draft => state !== 'pending' && (draft.state === 'sent' || draft.state === 'done') === (state === 'done'));
         return { total: hubs.reduce((sum, at) => sum + at.total[state], local.length + drafted.length),
-          // Every source comes latest first: no more than `count` of one can show.
           rows: latest([...hubs.flatMap(at => at.rows[state].map(row => roundThere(at, row))), ...local.slice(0, count).map(roundHere),
             ...drafted.slice(0, count).map(draftHere)], count) };
       };

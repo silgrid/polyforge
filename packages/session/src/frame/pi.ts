@@ -1,18 +1,13 @@
-// `pi --mode rpc`: one JSON command per line on stdin; a `response` record on stdout repeats a command's id and type
-// and says whether pi took it. Every record reaches the sink before it settles a command.
-
 import { decodePi, type Frame, type PiRecord } from '../parse/index.ts';
 import { attachRecords, stderrLog, type HarnessProcess, type Stdio, type StdioOptions } from './process.ts';
 import { abortText } from './wait.ts';
 
-/** An absent id is assigned: "1", "2", … */
 export interface PiCommand {
   type: string;
   id?: string;
   [field: string]: unknown;
 }
 
-/** success is not true, or the response names another command. */
 export class PiCommandError extends Error {
   readonly id: string;
   readonly command: string;
@@ -28,23 +23,16 @@ export class PiCommandError extends Error {
 }
 
 export interface PiFrames extends Stdio {
-  /** For a command nobody awaits: a response refusing it is logged. Settles once written. */
   send(command: PiCommand): Promise<void>;
-  /**
-   * Resolves when pi took the command; PiCommandError when it refused. onResponse runs at the response's place in the
-   * stream, before any later record reaches the sink.
-   */
   request(signal: AbortSignal, command: PiCommand, onResponse?: (response: Frame) => void): Promise<Frame>;
   write(frame: Frame): Promise<void>;
 }
 
-/** In `pending`, null stands for a command nobody awaits. */
 interface Waiter {
   command: string;
   settle: (response: Frame) => void;
 }
 
-/** sink receives every non-blank stdout record. */
 export function attachPi(proc: HarnessProcess, sink: (record: PiRecord, line: string) => void, o: StdioOptions = {}): PiFrames {
   const log = o.log ?? stderrLog;
   const pending = new Map<string, Waiter | null>();
@@ -111,7 +99,6 @@ export function attachPi(proc: HarnessProcess, sink: (record: PiRecord, line: st
     });
     if (signal.aborted) aborted();
     else signal.addEventListener('abort', aborted, { once: true });
-    // the exit is reported after the stdout reader caught up: a response that landed before it was handed over
     void stdio.exited.then(() => finish(() => reject(new Error(`runtime: harness exited before answering command ${id}`))));
     if (!finished) stdio.writeLine(text).catch(err => finish(() => reject(err)));
     return promise;

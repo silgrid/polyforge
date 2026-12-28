@@ -28,14 +28,7 @@ type DashboardInput = {
   verify: Verify;
 };
 
-// The AIHub 大盘 (README「AIHub 大盘」): one AIHub and every project the host's key for it may read. AIHub filters by the
-// key; the workspace mapping only names a project's bound workspaces. Every route is a GET. Each pf read is shared
-// while it runs and its answer kept a while, so several open pages cost one call; a failed read is not kept, and no
-// shared read carries a request's abort. What runs where comes from AIHub's live view. Only the host login reaches
-// these routes, which no step or task agent has.
-
 const pageSize = 25;
-/** pf queue's largest --limit. */
 const wideLimit = 200;
 const recentLimit = 20;
 const attentionShown = 8;
@@ -46,10 +39,8 @@ const projectsKeptMs = 2 * 60_000;
 const listTimeoutMs = 30_000;
 const readTimeoutMs = 15_000;
 const contentCap = 256 * 1024;
-/** as a heartbeat names it: the station's hostname by default, else the configured machine_id */
 const machineId = /^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,127}$/;
 const bundleName = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
-/** base64url; never a leading dash */
 const pfCursor = /^[A-Za-z0-9_][A-Za-z0-9_=-]{0,511}$/;
 const statuses: readonly DashboardStatus[] = ['running', 'paused', 'parked', 'ready'];
 const lenses: readonly DashboardLens[] = ['ops', 'mine'];
@@ -79,19 +70,14 @@ const text = {
   machine: '机器 ID 无效。',
 } as const;
 
-/** failure: pf's refusal, or an answer without what the read needs. */
 type Read<T> = { value: T; failure?: undefined } | { value?: undefined; failure: ReadFailure };
-/** next: AIHub's cursor of the page after it ('' at the list's end). */
 type Listed = { rows: Row[]; next: string };
-/** `mine`: AIHub's own filter by the key's user (`--mine any`). */
 type ListQuery = { status: DashboardStatus | ''; project: string; bundle: string; summary: boolean; limit: number; after: string; mine: boolean };
 type LocalJob = { id: string; slug: string; project: string };
 type Verify = () => void;
 
-/** `issue`: why it cannot be read. */
 type Target = { profile: string; issue?: DashboardIssue };
 
-/** One read in flight is shared; an answer is reused until `ttl` after it came, a failure is forgotten at once. */
 function keptReads(clock: () => number) {
   const kept = new Map<string, { done?: number; ttl: number; read: Promise<Read<unknown>> }>();
   return function shared<T>(key: unknown[], ttl: number, read: () => Promise<Read<T>>): Promise<Read<T>> {
@@ -112,10 +98,8 @@ function keptReads(clock: () => number) {
   };
 }
 
-/** A full or a summary row. */
 type ItemRow = api.WorkItem & { session_machine?: string | null; session_started_at?: string | null; waiting_for?: unknown };
 
-/** Undefined for a row without an id, a slug or a status. */
 function rowOf(raw: ItemRow): Row | undefined {
   const { project } = raw;
   const base = workRow(raw, { profile: '', project });
@@ -141,7 +125,6 @@ const liveJobOf = (job: api.FleetLiveJob, machine: string): DashboardLiveJob => 
 const slotsOf = (slots: api.MachineLiveSlots): DashboardSlots =>
   ({ busy: slots.busy, max: slots.max, pending: slots.pending, tasksBusy: slots.tasks_busy, tasksMax: slots.tasks_max });
 
-/** Only an admin's machines carry operator, slots and drain. */
 function liveOf(live: api.FleetLive): { machines: DashboardLiveMachine[]; jobs: DashboardLiveJob[] } {
   const machines = live.machines ?? [];
   return {
@@ -151,27 +134,22 @@ function liveOf(live: api.FleetLive): { machines: DashboardLiveMachine[]; jobs: 
   };
 }
 
-/** By work item; undefined: the read failed. */
 const liveByItem = (view: Read<api.FleetLive> | undefined): Map<string, DashboardLiveJob> | undefined =>
   view?.value && new Map(liveOf(view.value).jobs.map(job => [job.wi, job]));
 
 const rowLive = ({ wi: _w, slug: _s, project: _p, machine: _m, ...live }: DashboardLiveJob): RowLive => live;
 
-/** `local`: a job of this host's engine; `live`: a job a host reports. */
 const withJobs = (local: Map<string, LocalJob>, live: Map<string, DashboardLiveJob> | undefined) => <T extends Row>(row: T): T => {
   const reported = live?.get(row.id);
   return { ...row, ...(local.has(row.id) ? { local: {} } : {}), ...(reported ? { live: rowLive(reported) } : {}) };
 };
 
-/** AIHub's order: created_at DESC, id DESC. */
 const placeOf = (row: Row): [string, string] => [row.createdAt ?? '', row.id];
 
-/** The ⌈p·n⌉-th smallest. */
 function nearestRank(sorted: readonly number[], p: number): number {
   return sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)]!;
 }
 
-/** Only `allowed`, each once; else 400. */
 function params(query: URLSearchParams, allowed: readonly string[]): Record<string, string | undefined> {
   for (const key of query.keys()) {
     if (!allowed.includes(key) || query.getAll(key).length !== 1) throw failure(400, text.query);
@@ -179,14 +157,12 @@ function params(query: URLSearchParams, allowed: readonly string[]): Record<stri
   return Object.fromEntries(allowed.map(key => [key, query.get(key) ?? undefined]));
 }
 
-/** For an answer whose other parts were read. */
 function gapOf(failures: readonly ReadFailure[]): DashboardGap {
   if (!failures.length) return {};
   const parts = [...new Set(failures.map(failure => failure.where))];
   return { unavailable: `无法读取${parts.join('、')}。`, ...failureReport(failures, '大盘有部分内容读取失败：', 'dashboard') };
 }
 
-/** Set when a failure speaks for the whole AIHub: a refused key (any *-401), or with `whole` any failure. */
 function issueOf(failures: readonly ReadFailure[], whole: boolean): DashboardIssue | undefined {
   if (!failures.length) return;
   const rejected = failures.find(failure => /^[A-Z]+-401$/.test(failure.refusal?.code ?? ''));
@@ -209,15 +185,12 @@ function readError(problem: ReadFailure, message: string) {
   });
 }
 
-/** `cwd`: the workstation root, where pf runs; `now`: the clock. */
 export function createDashboardService({ source, cwd, scope, builtin, now = Date.now }: {
   source: DashboardSource; cwd: string; scope: WorkspaceScope; builtin?: () => Promise<DefaultHub>; now?: () => number;
 }): Service<DashboardInput, Data> {
   const shared = keptReads(now);
-  // A shared read outlives any one subscriber.
   const at = (profile: string, timeoutMs = readTimeoutMs) => ({ profile, cwd, timeoutMs });
 
-  /** 404 when the host has none of that name; `issue` when it cannot be read now. */
   async function target(profile: string, verify: Verify): Promise<Target> {
     const listed = await shared(['cell list'], keptMs, async () => {
       try { return { value: await source.registry() }; } catch (error) {
@@ -239,7 +212,6 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
     return 'me' in who ? { value: who.me } : { failure: readFailure('账号', '读取账号', 'whoami', at(profile), readTimeoutMs, result, '账号（id）') };
   });
 
-  /** Deactivated ones too. */
   const projectsRead = (profile: string) => shared(['projects list', profile], projectsKeptMs, async (): Promise<Read<unknown[]>> => {
     const result = await source.projects(at(profile, listTimeoutMs));
     const items = result instanceof PfRefusal ? undefined : record(result)?.items;
@@ -247,23 +219,19 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
       : { failure: readFailure('项目列表', '读取项目列表', 'projects list', at(profile), listTimeoutMs, result, '项目列表（items）') };
   });
 
-  /** Every readable project, or the one named. */
   const listRead = (profile: string, q: ListQuery, where: string) => shared(['queue', profile, q], keptMs, async (): Promise<Read<Listed>> => {
     const result = await source.queue(at(profile, listTimeoutMs), {
       ...(q.project ? { project: q.project } : { readable: true }), summary: q.summary, status: q.status, bundle: q.bundle, limit: q.limit, after: q.after,
       ...(q.mine ? { mine: 'any' } : {}),
     });
-    // AIHub's Go slice is null for an empty result
     const raw = result instanceof PfRefusal ? undefined : record(result) as { items: ItemRow[] | null; next_cursor?: string } | undefined;
     if (raw) return { value: { rows: (raw.items ?? []).flatMap(row => rowOf(row) ?? []), next: raw.next_cursor ?? '' } };
     return { failure: readFailure(where, '读取工单列表', 'queue', at(profile), listTimeoutMs, result, '工单列表（items）') };
   });
 
-  /** Summary rows unless `full`. */
   const wideRead = (profile: string, status: DashboardStatus, project: string, bundle: string, full: boolean, mine = false) =>
     listRead(profile, { status, project, bundle, summary: !full, limit: wideLimit, after: '', mine }, statusWhere[status]);
 
-  /** What each job runs comes from the live view, not from a watch per job. */
   const localRead = (profile: string) => shared(['local', profile], keptMs, async (): Promise<Read<LocalJob[]>> => {
     const result = await source.status(at(profile));
     const ops = result instanceof PfRefusal ? undefined : record(result);
@@ -282,7 +250,6 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
     return { value: jobs };
   });
 
-  /** With lens=mine, AIHub's own filter. */
   const liveRead = (profile: string, project: string, lens: DashboardLens, machine = '') =>
     shared(['fleet live', profile, project, lens, machine], keptMs, async (): Promise<Read<api.FleetLive>> => {
       const result = await source.live(at(profile), { project, mine: lens === 'mine' ? 'any' : '', machine });
@@ -290,7 +257,6 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
         ? { failure: readFailure('机群实时数据', '读取机群实时数据', 'fleet live', at(profile), readTimeoutMs, result, '机群实时数据') } : { value: result };
     });
 
-  /** An admin's read; `forbidden` when the key may not read them (AUTH-403). */
   const machinesRead = (profile: string) => shared(['machines list', profile], keptMs, async (): Promise<Read<Data>> => {
     const result = await source.machines(at(profile));
     const doc = result instanceof PfRefusal ? undefined : record(result);
@@ -304,10 +270,6 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
     return value?.id === wi ? { value } : { failure: readFailure('工单', '读取工单', 'file show', at(profile), readTimeoutMs, result, '此工单的记录（id）') };
   });
 
-  /**
-   * Per project, the host's workspaces that map it on this AIHub. None when the registry cannot be read: a missing
-   * binding only hides 「本机已绑定」.
-   */
   async function boundOf(profile: string): Promise<Map<string, string[]>> {
     const bound = new Map<string, string[]>();
     const pairs = await shared(['workspace pairs'], keptMs, async (): Promise<Read<Pair[]>> => {
@@ -363,7 +325,6 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
     const counts: DashboardOverview['counts'] = { running: sized('running'), paused: sized('paused'), parked: sized('parked'),
       ready: sized('ready'),
       throttled: liveJobs ? liveJobs.filter(job => job.throttled).length : null, capped };
-    // an admin's unscoped key: the slots of the machines reporting fresh summaries, and what stale ones still hold
     const liveMachines = live.value?.admin_view ? liveOf(live.value).machines : undefined;
     const slots = liveMachines ? liveMachines.reduce((sum, machine) => machine.stale
       ? { ...sum, staleJobs: sum.staleJobs + (liveJobs ?? []).filter(job => job.machine === machine.id).length }
@@ -410,7 +371,6 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
     };
   }
 
-  /** Each once with every reason, in reasonOrder; rows of the same first reason by updated_at, the oldest first. */
   function attentionRows(byStatus: Map<DashboardStatus, Row[]>, staleItems: Set<string>, live: readonly DashboardLiveJob[]): AttentionRow[] {
     const unfinished = new Map<string, Row>();
     for (const status of ['running', 'paused', 'parked'] as const) for (const row of byStatus.get(status) ?? []) unfinished.set(row.id, row);
@@ -420,7 +380,6 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
       entry.reasons.add(reason);
       found.set(row.id, entry);
     };
-    // a job a host reports as rate-limited, even one the list did not read: a list stops at wideLimit
     for (const job of live) {
       const row = unfinished.get(job.wi) ?? { id: job.wi, slug: job.slug, project: job.project, goal: '', status: 'running', machine: job.machine };
       if (job.throttled) add(row, 'throttled');
@@ -454,7 +413,6 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
     return { ...base, items, ...(page.value.next ? { nextCursor: page.value.next } : {}), ...gapOf(failures) };
   }
 
-  /** Every running work item at once, up to wideLimit: the page pages, filters and groups them. */
   async function allRunning(target: Target, q: { project: string; bundle: string; lens: DashboardLens }, verify: Verify): Promise<DashboardActive> {
     const { profile } = target;
     const base = { profile, status: 'running' as const, lens: q.lens, readAt: new Date(now()).toISOString() };
@@ -482,7 +440,6 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
     return { profile: target.profile, readAt: new Date(now()).toISOString(), item: { ...shown, ...(content !== undefined ? { content } : {}) } };
   }
 
-  /** The shape of GET /api/polyforge/watch: the steps, a note why there are none, or why pf could not be read. */
   async function progress(target: Target, wi: string, verify: Verify): Promise<Data> {
     if (target.issue) throw failure(503, target.issue.error, { issue: target.issue });
     const { profile } = target;
@@ -547,7 +504,6 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
     const failures: ReadFailure[] = [];
     if (who.failure) failures.push(who.failure);
     if (listed?.value) {
-      // a held work item by its slug where this key may read it
       const [running, paused, live] = await Promise.all([wideRead(profile, 'running', '', '', false), wideRead(profile, 'paused', '', '', false),
         liveRead(profile, '', 'ops')]);
       verify();
@@ -575,7 +531,6 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
         ...gapOf([...failures, ...[running.failure, paused.failure, live.failure].flatMap(f => f ? [f] : [])]) };
     }
     if (listed?.failure && listed.failure.refusal?.code !== 'AUTH-403') failures.push(listed.failure);
-    // no admin, or the machine list failed: the machines that hold what the key may read
     const [running, paused] = await Promise.all([wideRead(profile, 'running', '', '', true), wideRead(profile, 'paused', '', '', true)]);
     verify();
     for (const read of [running, paused]) if (read.failure) failures.push(read.failure);

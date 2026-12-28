@@ -15,26 +15,15 @@ import { redactedDetail as redactedTail } from '@polyforge/kernel';
 export { redactedTail };
 import { messageOf, readCapped, runFile, StepFailure } from '@polyforge/kernel';
 
-// Pi and Claude Code are ordinary npm installs under `$HOME/.local` (on the image's PATH, so the pf daemon finds the
-// same harness). They are the owner's tools on the owner's Node, the `node` and `npm` PATH finds: never the Node the
-// Bundle brings, and the host installs none itself. npm gets every setting on its command line and no npmrc is ever
-// written. Settings → install/update upgrades this one installation in place, always to the newest supported release:
-// there is no pinned version. Any other command at `~/.local/bin/<id>` (Claude's official installer links there) belongs
-// to whoever installed it: its version is reported and it is never replaced.
 const ids = candidateHarnesses;
 const labels = Object.fromEntries(candidateHarnesses.map(id => [id, harnessFacts[id].displayName])) as Readonly<Record<Harness, string>>;
-/**
- * The oldest supported release of each harness, within its major version (Pi 1.x, Claude Code 2.x): the adapters
- * are tested from Pi 1.4.0 on, and Claude Code 2.1.326 is the first that answers `get_context_usage`.
- */
+/** The adapters are tested from Pi 1.4.0 on; Claude Code 2.1.326 is the first that answers `get_context_usage`. */
 export const minimumHarnessVersions: Readonly<Record<Harness, string>> = { pi: '1.4.0', claude: '2.1.326', antigravity: minimumAgyVersion };
 const antigravityId = 'antigravity' as const;
 type AntigravitySource = 'managed' | 'external';
-/** `startedAt`: when an install or update in progress began (epoch ms). `command`, `source`, `progress`: Antigravity's only. */
 type Row = { id: Harness; command?: string; state: 'missing' | 'installing' | 'ready' | 'failed'; version?: string;
   source?: AntigravitySource; error?: string; detail?: string; updateStatus?: UpdateResult['updateStatus'] | 'updating';
   progress?: { received: number; total?: number }; startedAt?: number };
-/** Any other choice is an https address of the owner's. */
 export const npmRegistries = { npmmirror: 'https://registry.npmmirror.com/', npmjs: 'https://registry.npmjs.org/' } as const;
 const registryFile = 'harness-registry.json';
 type RegistryChoice = { choice: 'npmmirror' | 'npmjs' | 'custom'; url: string };
@@ -45,7 +34,6 @@ const checkFailed = (id: Harness, from: string) => `无法从 npm 源 ${new URL(
 const tooOld = (id: Harness, version: string) => `已安装的 ${labels[id]} ${version} 低于最低支持版本 ${minimumHarnessVersions[id]}。`;
 const fixedPath = (platform: NodeJS.Platform) => `${platform === 'darwin' ? `${homebrewBin}:` : ''}/usr/local/bin:/usr/bin:/bin`;
 
-/** `error`: why node does not answer. */
 export type HarnessNode = { node?: string; version?: string; npm?: string; error?: string };
 
 /** PATH's node directory first: a harness starts with `#!/usr/bin/env node`. */
@@ -53,7 +41,6 @@ export function harnessPath(found: HarnessNode, platform = process.platform): st
   return found.node ? `${dirname(found.node)}:${fixedPath(platform)}` : fixedPath(platform);
 }
 
-/** PATH's node and npm (as found, links not followed: an nvm link in ~/.local/bin stays that link) and node's version. */
 export async function probeNode(env: NodeJS.ProcessEnv = process.env, timeoutMs = 10_000): Promise<HarnessNode> {
   const path = env.PATH ?? '';
   const node = lookPathSync('node', path) ?? undefined;
@@ -65,7 +52,6 @@ export async function probeNode(env: NodeJS.ProcessEnv = process.env, timeoutMs 
     ...(version ? { version } : { error: `${node} --version 没有报告版本（${ran.code !== null ? `退出码 ${ran.code}` : ran.error ?? '没有退出'}）。` }) };
 }
 
-/** `range`: the harness's engines.node; undefined: it can be installed. */
 export function nodeRefusal(label: string, range: string | undefined, found: HarnessNode): string | undefined {
   const wants = range ? `，${label} 要 Node.js ${range}` : '';
   if (!found.node) return `PATH 上没有 Node.js（node）${wants}。请装好后把 node 放到 PATH 上，例如把 node 和 npm 链接到 ~/.local/bin。`;
@@ -84,13 +70,10 @@ function installedEngines(dir: string): string | undefined {
     return typeof engines?.node === 'string' && engines.node.trim() ? engines.node.trim() : undefined;
   } catch { return; }
 }
-// A slow registry (a large native package over a slow link) gets ten minutes for the download and as much for npm.
 const npmTimeoutMs = 600_000;
-// Pi's first start compiles its bundle (Node's compile cache lives in a TMPDIR the check makes afresh): 4–6 s on a slow
-// arm64 (QEMU), well under a second natively. The check allows 30 s.
+// Pi's first start compiles its bundle: 4–6 s on a slow arm64 (QEMU).
 const probeTimeoutMs = 30_000;
 
-/** An address is normalized to its root (query and fragment dropped, the path ending in one `/`); undefined: not one we take. */
 export function registryUrl(input: unknown): string | undefined {
   if (input === 'npmmirror' || input === 'npmjs') return npmRegistries[input];
   if (typeof input !== 'string' || !input.trim() || input.length > 512) return;
@@ -107,7 +90,6 @@ function registryChoice(url: string): RegistryChoice {
   return { choice: url === npmRegistries.npmmirror ? 'npmmirror' : url === npmRegistries.npmjs ? 'npmjs' : 'custom', url };
 }
 
-/** `error` is the one line Settings shows, `detail` what its 「复制详情」 copies. Both also go to the host's log. */
 type Failure = { error: string; detail?: string };
 const raise = ({ error, detail }: Failure) => new StepFailure('harness', error, detail);
 const failureOf = (error: StepFailure): Failure => ({ error: error.message, ...(error.detail ? { detail: error.detail } : {}) });
@@ -142,9 +124,7 @@ function packageFor(id: Harness): Package | undefined {
     case 'pi': return piPackage;
     case 'antigravity': return undefined;
     case 'claude':
-      // The workstation runtime is Linux/glibc or an Apple silicon Mac. Use the native package directly so
-      // the wrapper's postinstall script is unnecessary; it declares no command, so
-      // the service links ~/.local/bin/claude itself.
+      // The native package, so the wrapper's postinstall script is not needed; it declares no command, so the link is made here.
       if (['linux-x64', 'linux-arm64', 'darwin-arm64'].includes(`${process.platform}-${process.arch}`)) {
         return { name: `@anthropic-ai/claude-code-${process.platform}-${process.arch}`, binary: 'claude' };
       }
@@ -157,7 +137,6 @@ function packageFor(id: Harness): Package | undefined {
   }
 }
 
-/** Relative to ~/.local/bin. */
 function linkTarget(pkg: Package): string {
   return join('..', 'lib', 'node_modules', pkg.name, pkg.binary);
 }
@@ -169,15 +148,10 @@ function foreignInstall(id: string, path = `~/.local/bin/${id}`): string {
 type HarnessExecutable = (id: Harness) => string | undefined;
 type UpdateResult = { updateStatus: 'up-to-date' | 'updated' | 'failed'; error?: string; detail?: string };
 export type HarnessNodeView = HarnessNode & { requirements: { harness: Harness; range: string; ok?: boolean }[] };
-/** `spec`: `<name>@<version>`; `scratch` holds npm's cache and config. */
 type Installer = (target: { spec: string; registry: string; npm: string; path: string }, prefix: string,
   scratch: string, signal: AbortSignal) => Promise<void>;
 type Release = { version: string; engines?: string };
 
-/**
- * How a harness reports its version, and which reported ones are releases of it (Pi 1.x, Claude Code 2.x): an older one
- * than the minimum is reported as such, anything else is no harness.
- */
 const versionRules: Readonly<Record<Harness, { args: readonly string[]; reply: RegExp; release: RegExp }>> = {
   pi: { args: ['--offline', '--version'], reply: /^(\d+\.\d+\.\d+)$/, release: /^1(\.(0|[1-9]\d{0,3})){2}$/ },
   claude: { args: ['--version'], reply: /^(\d+\.\d+\.\d+)(?: \(Claude Code\))?$/, release: /^2(\.(0|[1-9]\d{0,3})){2}$/ },
@@ -192,9 +166,7 @@ function supportedVersion(id: Harness, version: unknown): version is string {
   return releaseVersion(id, version) && compareVersions(version, minimumHarnessVersions[id]) >= 0;
 }
 
-/** undefined: an answer that is not `pkg`'s metadata; throws when unreachable. */
 async function packument(pkg: Package, registry: string, signal: AbortSignal, request: typeof fetch) {
-  // Node's fetch keeps no HTTP cache, so every lookup reaches the registry (Node's RequestInit has no `cache` field).
   const response = await request(new URL(encodeURIComponent(pkg.name), registry), {
     headers: { accept: 'application/vnd.npm.install-v1+json' }, redirect: 'error',
     signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
@@ -210,7 +182,6 @@ async function packument(pkg: Package, registry: string, signal: AbortSignal, re
   return metadata?.name === pkg.name && versions ? { versions, latest: record(metadata['dist-tags'])?.latest } : undefined;
 }
 
-/** undefined: the registry cannot tell. */
 async function latestRelease(id: Harness, pkg: Package, registry: string, signal: AbortSignal, request: typeof fetch): Promise<Release | undefined> {
   const metadata = await packument(pkg, registry, signal, request);
   if (!metadata) return;
@@ -231,7 +202,6 @@ function executableFile(candidate: string): string | undefined {
   } catch { return; }
 }
 
-/** PF_STATION_PI / PF_STATION_CLAUDE name a harness the workstation does not manage (tests, development). */
 const overrideEnv: Readonly<Record<Harness, string>> = { pi: 'PF_STATION_PI', claude: 'PF_STATION_CLAUDE', antigravity: 'PF_STATION_AGY' };
 function overrideOf(id: Harness): string | undefined {
   const name = overrideEnv[id];
@@ -296,7 +266,6 @@ function probeFailure(id: Harness, version: string, reply: VersionReply, paths: 
     `错误：${redactedTail(messageOf(reply.error), paths)}`, ...(output ? ['--- 输出末尾 ---', output] : [])].join('\n') };
 }
 
-/** npmmirror when none is saved or it is unreadable. */
 export function savedRegistry(state?: string): string {
   if (!state) return npmRegistries.npmmirror;
   try {
@@ -308,30 +277,22 @@ async function saveRegistry(state: string, url: string): Promise<void> {
   await writeAsync(join(state, registryFile), Buffer.from(`${JSON.stringify({ registry: url })}\n`), 0o600);
 }
 
-// The harness facts `/status?harnesses=1` answers per Cell. Values are read in memory only and never reported: set/unset,
-// present/absent and counts; no login is attempted, no model is called.
-
-/** Read anew by every `statuses` call. `piBin` / `claudeBin` '': `pi` / `claude` on PATH; `profile` '': the default Cell. */
 export type HarnessCell = {
   piBin: string; claudeBin: string; harnessRoot: string; profile: string;
 };
 
-/** Reported as set/unset, never a value. */
 const settingsEnvKeys = ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_OAUTH_TOKEN',
   'CLAUDE_CONFIG_DIR', 'BASH_DEFAULT_TIMEOUT_MS', 'BASH_MAX_TIMEOUT_MS'] as const;
-/** What `claude setup-token` mints. */
 const settingsTokenPrefix = 'sk-ant-oat01-';
 const claudeVersionTimeoutMs = 10_000;
 type ClaudeVersion = { version: string; error: string };
 
-/** The shorter is padded with zeros; an unparsable one is false (compareVersions reads a pre-release instead). */
 export function claudeVersionAtLeast(v: string, min: string): boolean {
   return [v, min].every(text => /^\d+(\.\d+)*$/.test(text)) && compareVersions(v, min) >= 0;
 }
 
 const setOrUnset = (v: string | undefined) => v ? 'set' : 'unset';
 
-/** A credential file is stat'ed, never read. */
 function filePresence(path: string): 'present' | 'absent' {
   try {
     statSync(path);
@@ -341,11 +302,10 @@ function filePresence(path: string): 'present' | 'absent' {
 
 function dirFact(path: string): cli.HarnessDir {
   let exists = false;
-  try { exists = path !== '' && statSync(path).isDirectory(); } catch { /* missing */ }
+  try { exists = path !== '' && statSync(path).isDirectory(); } catch {}
   return path ? { path, exists } : { exists };
 }
 
-/** A key of another shape counts as absent; no counts when the file is unreadable or no JSON object. */
 async function claudeSettingsRules(path: string): Promise<{ rules?: Record<string, number>; sandbox: boolean }> {
   let doc: unknown;
   try { doc = JSON.parse(await readFile(path, 'utf8')); } catch { return { sandbox: false }; }
@@ -356,12 +316,7 @@ async function claudeSettingsRules(path: string): Promise<{ rules?: Record<strin
     sandbox: record(record(doc)?.sandbox)?.enabled === true };
 }
 
-/**
- * The warnings name what in the operator's settings works against a claude step: the env block applies over the step's
- * process env, so another value for one of the adapter's own switches (claudeStepEnv) overrides it; CLAUDE_CONFIG_DIR
- * there moves the native sessions away from the dir the locators read; sandbox.enabled runs the steps' Bash sandboxed.
- * The permission rule counts are facts only: under dontAsk a deny or ask rule refuses the step's matching tool call.
- */
+/** Claude's settings.json env block applies over the step's process env, and under dontAsk a deny or ask rule refuses the tool call. */
 async function claudeConfigFacts(root: string, ccDir: string, cl: cli.HarnessStatus): Promise<void> {
   cl.harness_dirs = {
     step_agent: dirFact(join(root, 'step-agent')),
@@ -418,16 +373,11 @@ function claudeVersionOf(reply: VersionReply): ClaudeVersion {
   return { version: reply.stdout.trim().split(/\s+/)[0] ?? '', error: '' };
 }
 
-/** An optional field left '' or false is not set. */
 function omitEmpty(status: cli.HarnessStatus): cli.HarnessStatus {
   return Object.fromEntries(Object.entries(status).filter(([key, value]) =>
     key === 'bin' || key === 'found' || (value !== '' && value !== false && value !== undefined))) as cli.HarnessStatus;
 }
 
-/**
- * `state`: where the chosen npm registry is kept (harness-registry.json); without one the choice lives in memory.
- * `env`: where PATH's node and npm are looked up (the station's). `homebrew`: where Homebrew links commands.
- */
 export function createHarnesses({ workspace, state }: { workspace: string; state?: string },
   install: Installer = installWithNpm, request: typeof fetch = fetch, home = homedir(),
   { probeTimeout = probeTimeoutMs, env = process.env, registeredWorkspaces, agyInstaller, homebrew = homebrewBin }: {
@@ -437,8 +387,6 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
   type Job = { pending: Promise<void>; previousVersion?: string; startedAt: number; progress?: Row['progress'] };
   const jobs = new Map<Harness, Job>();
   let registry = savedRegistry(state);
-  // By the binary's identity, so a replaced binary is probed anew. A running probe is shared by every caller; a `keep`t
-  // answer also goes to later ones.
   const probes = new Map<string, Promise<unknown>>();
 
   function probe<T>(key: string, run: () => Promise<T>, keep = false): Promise<T> {
@@ -457,7 +405,6 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
   const abort = new AbortController();
   const settled = new Set<() => void>();
   const command = (id: Harness) => join(prefix, 'bin', harnessFacts[id].command);
-  // Session tools write inside registered workspaces; the harness they run must live outside them.
   const workspaceRoots = () => registeredWorkspaces ? registeredWorkspaces() : [workspace];
   const conflictOf = (path: string) => conflictingWorkspace(path, workspaceRoots());
   const separate = () => isAbsolute(home) && !conflictOf(prefix);
@@ -470,10 +417,6 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     const bin = executableFile(command(id)) ?? (other && executableFile(other));
     return bin && separate() && !conflictOf(bin) ? bin : undefined;
   };
-  /**
-   * The command to use when nothing is at ~/.local/bin/<command>: Antigravity's from PATH and, on a Mac, the Claude Code
-   * Homebrew or its npm installed.
-   */
   function elsewhere(id: Harness): string | undefined {
     if (lstatSync(command(id), { throwIfNoEntry: false })) return;
     if (id === antigravityId) return lookPathSync(harnessFacts[id].command, env.PATH ?? '') ?? undefined;
@@ -481,7 +424,7 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     return process.platform === 'darwin' && id === 'claude' && executableFile(brewed) ? brewed : undefined;
   }
 
-  /** Changes whenever the executable is replaced, even in place: an update keeps the path but not the inode. */
+  /** The inode counts too: an update keeps the path. */
   function revision(id: Harness): string | undefined {
     const bin = executable(id);
     if (!bin) return;
@@ -492,12 +435,10 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
   }
 
   function inspect(id: Harness, bin: string) {
-    // The probe needs neither account state nor access to the real HOME.
     return probe(`${id}:${revision(id) ?? bin}`,
       () => versionReply(id, bin, '/dev/null', abort.signal, probeTimeout, toolPath(env)).then(reply => replyVersion(id, reply)));
   }
 
-  /** Antigravity's rows name its command, which is not its id, and who installed it. */
   const named = (id: Harness) => id === antigravityId ? { id, command: harnessFacts[id].command } : { id };
   function sourceOf(id: Harness): Pick<Row, 'source'> {
     if (id !== antigravityId) return {};
@@ -524,7 +465,6 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
       ...(job.progress ? { progress: job.progress } : {}), startedAt: job.startedAt };
   }
 
-  /** The same probe as the snapshot's `ready`. Never rejects. */
   async function ready(id: Harness): Promise<boolean> {
     const bin = executable(id);
     return !!bin && supportedVersion(id, await inspect(id, bin));
@@ -537,11 +477,10 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     return installing(id) ?? { ...row, ...updates.get(id) };
   }
 
-  /** Atomic; npm already does this for Pi. */
   function link(id: Harness, pkg: Package) {
     const target = linkTarget(pkg);
     const path = command(id);
-    try { if (readlinkSync(path) === target) return; } catch { /* missing or not a link */ }
+    try { if (readlinkSync(path) === target) return; } catch {}
     const next = `${path}.${process.pid}-${Date.now()}`;
     try {
       symlinkSync(target, next);
@@ -549,7 +488,6 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     } finally { rmSync(next, { force: true }); }
   }
 
-  /** A failed step throws a StepFailure that says which one and why. */
   async function installVersion(id: Harness, pkg: Package, release: Release, from: string, signal: AbortSignal = abort.signal) {
     let scratch: string | undefined;
     const { version } = release;
@@ -584,7 +522,6 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     return failure;
   }
 
-  /** Something at ~/.local/bin/<command> other than the link npm or this workstation makes there. */
   function foreign(id: Harness): boolean {
     const path = command(id);
     try {
@@ -614,13 +551,10 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
       progress: (received, total) => { job.progress = { received, ...(total !== undefined ? { total } : {}) }; } })).changed;
   }
 
-  /** Whether it changed anything, or why it was refused. A failed step throws. */
   async function installPackage(id: Harness, { previousVersion }: Job): Promise<boolean | string> {
     const pkg = packageFor(id)!;
-    // Without a Node on PATH npm cannot run at all: say so before asking the registry.
     const absent = nodeRefusal(labels[id], undefined, await probeNode(env, probeTimeout));
     if (absent) return absent;
-    // No fallback: without an answer from the chosen registry nothing is installed.
     const from = registry;
     const release = await newestRelease(id, pkg, from);
     if (!release) return checkFailed(id, from);
@@ -651,7 +585,6 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     });
   }
 
-  /** npm has no package of it for this platform. */
   const unsupported = (id: Harness) => id !== antigravityId && !packageFor(id);
 
   async function initialize(id: Harness, authorize: () => void): Promise<void> {
@@ -698,7 +631,6 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     return { harnesses: await Promise.all(ids.map(status)), registry: registryChoice(registry), node: await nodeView() };
   }
 
-  /** An install in progress keeps its own registry. Answers why it refused the choice, or undefined. */
   async function setRegistry(choice: unknown, authorize: () => void): Promise<string | undefined> {
     const url = registryUrl(choice);
     if (!url) return '请填写 https 开头的 npm 源地址（不含用户名和密码）。';
@@ -707,7 +639,6 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     registry = url;
   }
 
-  /** Probed without account state (HOME /dev/null); the answer is kept per binary. */
   async function claudeVersion(path: string): Promise<ClaudeVersion> {
     let info;
     try { info = await stat(path, { bigint: true }); } catch (error) { return { version: '', error: messageOf(error) }; }
@@ -715,7 +646,6 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
       () => versionReply('claude', path, '/dev/null', abort.signal, claudeVersionTimeoutMs, toolPath(env)).then(claudeVersionOf), true);
   }
 
-  /** Credential files are stat'ed, never read. Every Cell's claude steps run on the operator's ~/.claude. */
   async function statuses(cell: HarnessCell): Promise<{ pi: cli.HarnessStatus; claude: cli.HarnessStatus; antigravity: cli.HarnessStatus }> {
     const pi: cli.HarnessStatus = { bin: cell.piBin || 'pi', found: false };
     const piPath = lookPathSync(pi.bin, process.env.PATH ?? '');
@@ -732,7 +662,7 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     const ccDir = claudeConfigDir();
     await claudeConfigFacts(cell.harnessRoot, ccDir, cl);
     cl.config_root = ccDir;
-    cl.credentials_file = ccDir === '' ? 'absent' : filePresence(join(ccDir, '.credentials.json')); // never a cwd-relative stat
+    cl.credentials_file = ccDir === '' ? 'absent' : filePresence(join(ccDir, '.credentials.json'));
     const claudePath = lookPathSync(cl.bin, process.env.PATH ?? '');
     if (claudePath !== null) {
       const { version, error } = await claudeVersion(claudePath);
@@ -756,7 +686,6 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     abort.abort();
     await Promise.allSettled([...[...jobs.values()].map(job => job.pending), ...probes.values()]);
   }
-  /** `listener` runs when an install or update has ended, whatever its outcome. */
   const onSettled = (listener: () => void) => { settled.add(listener); };
   const antigravity = {
     executable: () => executable(antigravityId), status: () => status(antigravityId),

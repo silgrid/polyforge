@@ -1,8 +1,5 @@
-// Agent and user addresses shared by the station, the CLI and the page. Pure data: no Node or browser globals.
-
 import { validWorkItem } from './wire/client/jobs-wire.ts';
 
-/** The domain of this host's own mailboxes; anything reached through AIHub is `@aihub`. */
 export const LocalDomain = 'localhost';
 export const HubDomain = 'aihub';
 export const OwnerLocalAddress = 'user:owner@localhost' as const;
@@ -10,7 +7,6 @@ export const OwnerLocalAddress = 'user:owner@localhost' as const;
 export type OwnerLocalAddress = typeof OwnerLocalAddress;
 export type AgentLocalAddress = `agent:${string}@localhost`;
 export type AgentHubAddress = `agent:${string}@aihub`;
-/** The butler of a ticket, by the ticket's id: AIHub knows which host it runs on. */
 export type ButlerHubAddress = `butler:${string}@aihub`;
 export type UserHubAddress = `user:${string}@aihub`;
 
@@ -25,7 +21,6 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const shortId = /^[0-9a-f]{4,32}$/u;
 const userId = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
 
-/** Values shaped like dispatch tokens or claim credentials are never addresses. */
 export function looksLikeCredential(value: string): boolean {
   if (/^(?:pfst_|pftk_|pfbt_)/iu.test(value)) return true;
   if (/^Bearer\s/iu.test(value)) return true;
@@ -34,7 +29,6 @@ export function looksLikeCredential(value: string): boolean {
   return /^[0-9a-f]{64}$/iu.test(value);
 }
 
-/** Parse a full address, a local agent's short prefix or the reserved local owner box; undefined refuses it. */
 export function parseAddress(value: unknown): ParsedAddress | undefined {
   if (typeof value !== 'string' || value === '' || value.trim() !== value) return undefined;
   if (looksLikeCredential(value)) return undefined;
@@ -80,14 +74,12 @@ export function canonicalAgentAddress(id: string): AgentLocalAddress {
   return `agent:${id}@localhost`;
 }
 
-/** Whether an id or short prefix matches an agent's canonical UUID, ignoring dashes on the prefix side. */
 export function agentIdMatches(candidate: string, id: string): boolean {
   if (!/^[0-9a-f]{4,36}$/u.test(candidate) || !uuid.test(id)) return false;
   if (candidate.length === 36) return candidate === id;
   return id.replaceAll('-', '').startsWith(candidate);
 }
 
-/** What narrows --member to one of several members of its name. */
 export type MemberNarrowing = { wi?: string; project?: string; workspace?: string };
 
 export type SendTarget =
@@ -102,7 +94,6 @@ export type SendTargetResult =
   | { ok: true; target: SendTarget }
   | { ok: false; reason: SendTargetRefusal; message: string };
 
-/** Exactly one of --to and --member must be set. */
 export function parseSendTarget(input: SendTargetInput): SendTargetResult {
   const to = typeof input.to === 'string' ? input.to.trim() : '';
   const member = typeof input.member === 'string' ? input.member.trim() : '';

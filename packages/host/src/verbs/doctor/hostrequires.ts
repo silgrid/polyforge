@@ -1,4 +1,3 @@
-// Run repository probes under the step PATH, never the install hints.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { errorText } from '@polyforge/kernel';
@@ -8,7 +7,6 @@ import type { DoctorRun } from './ladder.ts';
 import { runBounded } from './proc.ts';
 import { row, startStation, type DoctorCheck, type DoctorCheckItem, type Row } from './report.ts';
 
-/** Per probe. */
 export const hostRequiresSeams = { timeoutMs: 30_000 };
 
 export async function hostRequiresCheck(r: DoctorRun): Promise<Row> {
@@ -25,7 +23,6 @@ interface HostRequire {
   hint: string;
 }
 
-/** The prerequisites the .repo clones declare. */
 export async function hostRequiresRow(workspaces: readonly string[], stepPath: string, timeoutMs: number, env: Readonly<Record<string, string | undefined>>): Promise<DoctorCheck> {
   const c: DoctorCheck = { name: 'host prerequisites', status: '', detail: '' };
   const met: string[] = [];
@@ -91,7 +88,6 @@ function hostRequiresOf(conf: string): HostRequire[] {
   return [...tools.values()];
 }
 
-/** The first non-empty output line and the verdict ("" = met). */
 export async function probeHostRequire(clone: string, stepPath: string, probe: string, timeoutMs: number, env: Readonly<Record<string, string | undefined>>): Promise<[string, string]> {
   const r = await runBounded(['bash', '-c', probe], { dir: clone, env: { ...env, PATH: stepPath }, timeoutMs, selfPath: env.PATH ?? '', merged: true });
   let line = firstNonEmptyLine(r.out);

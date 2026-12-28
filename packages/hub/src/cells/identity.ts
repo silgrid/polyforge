@@ -7,48 +7,34 @@ import { IdentityFile, defaultMachineID, identityMismatch, readEffective, readId
 
 export interface HubIdentityInput {
   profile: string;
-  /** cells/<profile> */
   dataDir: string;
-  /** the file's, or the default Cell's --server flag */
   server: string;
-  /** the file's, or the default Cell's --api-key flag when flagAPIKey is set */
   apiKey: string;
-  /** "" = none; a named Cell never has one */
   flagAPIKey: string;
-  /** The persisted machine ID takes precedence over this seed. */
   seed: string;
-  /** Distinguishes an operator setting from a generated hostname. */
   explicit: boolean;
 }
 
 export interface HubIdentityResult {
-  /** the input's, or the recorded one while an address change drains */
   server: string;
-  /** the AIHub address change (normalized) the Cell resumes draining ("" = none) */
   pendingServer: string;
   machineID: string;
   apiKey: string;
   fileAPIKey: string;
 }
 
-/**
- * Refuses another identity domain. The persisted connection wins over the file: a differing file key becomes
- * fileAPIKey, which adoptFileKey checks later. A file without api_key deletes the record.
- */
 export async function assembleHubIdentity(input: HubIdentityInput): Promise<HubIdentityResult> {
   const { profile, dataDir, flagAPIKey, seed, explicit } = input;
   const named = profile !== DefaultProfile;
   await mkdir(dataDir, { recursive: true, mode: 0o755 });
   const machineID = await resolveDaemonID(dataDir, seed, explicit, defaultMachineID);
   const { server, pendingServer } = await resumeServerChange(dataDir, input.server);
-  // another server than the recorded one is another identity domain
   const why = await identityMismatch(profile, dataDir, server);
   if (why !== '') throw new Error(why);
   let apiKey = input.apiKey;
   let fileAPIKey = '';
   if (named || flagAPIKey === '') {
     if (apiKey === '') {
-      // the file holds no api_key: the persisted copy never stands in for it
       try {
         await removeEffective(dataDir);
       } catch (err) {
@@ -71,10 +57,6 @@ export async function assembleHubIdentity(input: HubIdentityInput): Promise<HubI
   return { server, pendingServer, machineID, apiKey, fileAPIKey };
 }
 
-/**
- * The file already on the new address while identity.json is not: the Cell starts on the recorded one and drains again.
- * Otherwise the leftover registration is cleared and the file is judged as usual.
- */
 async function resumeServerChange(dataDir: string, fileServer: string): Promise<{ server: string; pendingServer: string }> {
   const rec = await readEffective(dataDir);
   const pending = rec?.pendingServer ?? '';
@@ -95,7 +77,6 @@ async function resumeServerChange(dataDir: string, fileServer: string): Promise<
   return { server: fileServer, pendingServer: '' };
 }
 
-/** Records the user once known; answers a user mismatch ("" = consistent). */
 export async function recordIdentity(core: HubCore, user: string): Promise<string> {
   let server: string;
   try {
@@ -112,14 +93,11 @@ export async function recordIdentity(core: HubCore, user: string): Promise<strin
   if (user !== '') cur.user = user;
   try {
     await writeIdentity(core.dataDir, cur);
-  } catch {
-    // a failed write is ignored: the next beat records it
-  }
+  } catch {}
   return '';
 }
 
 export async function hubStarted(core: HubCore): Promise<void> {
   await recordIdentity(core, '');
-  // the check is one bounded heartbeat: the start does not wait for it
   void adoptFileKey(core).catch((err: unknown) => core.ports.log(`daemon: Cell ${core.profile}: adopt the file api_key: ${(err as Error).message}`));
 }

@@ -13,7 +13,6 @@ const owner = { kind: 'user' } as const;
 export type FormalCell = {
   root: string;
   guard?: { list(): Array<{ wi: string; lane?: unknown }>; ledger?(wi: string): LedgerEntry[] };
-  /** Makes the ticket's capsule when this host has none. */
   placeCapsule?(wi: string): Promise<void>;
   ownerAnswerRecorded?(wi: string): void;
 };
@@ -37,7 +36,6 @@ export interface Connected {
   projectsAt?(cwd: string): string[];
   directory(): DirectoryContribution;
   memberMailbox?: MemberMailboxPort;
-  /** Makes the ticket's capsule when this host has none. */
   placeCapsule?(wi: string): Promise<void>;
   ownerAnswerRecorded?(wi: string): void;
   reconcile(): Promise<void>;
@@ -77,7 +75,6 @@ export function ticketMail({ hubs, cellFor, service, mailbox, workspaceState, pr
       if (found) return found;
     }
   }
-  /** A step id, or `butler` for the ticket butler. */
   function senderLabel(connection: Connected, run: Run, from: string): string | undefined {
     const step = Object.entries(connection.guard.members(run.wi).agents).find(([, id]) => from === `session:${id}`)?.[0];
     const butler = service().store.sessions.get(from.slice('session:'.length))?.butler;
@@ -129,7 +126,6 @@ export function ticketMail({ hubs, cellFor, service, mailbox, workspaceState, pr
         const { state, session } = await connection.tools.wake({ wi, step, from });
         if (state === 'awake' && !service().hosts.has(session!)) await connection.tools.ended(session!, 'exit_other');
         waking.delete(key);
-        // A wake that opened no reply and has no letter left would never close by itself.
         if (session && connection.guard.view(session)?.round === 0 && !service().hosts.get(session)?.status().running && !stayRound(session)) {
           await connection.tools.ended(session, 'ended_without_result');
         }
@@ -208,7 +204,7 @@ export function ticketMail({ hubs, cellFor, service, mailbox, workspaceState, pr
     if (!wi || !root) return undefined;
     return ownerAnswers(root, wi).find(answer => answer.id === message.id)?.state;
   }
-  /** The last answer being kept for each ticket: a capsule still to be made must not let a later answer pass an earlier one. */
+  /** A capsule still to be made must not let a later answer pass an earlier one. */
   const keeping = new Map<string, Promise<unknown>>();
   async function persistFormal(input: { scope: Project; message: Message; run?: { wi: string; lane?: unknown }; reason?: string }) {
     const { scope, message, run, reason } = input;
@@ -287,7 +283,6 @@ export function ticketMail({ hubs, cellFor, service, mailbox, workspaceState, pr
         const step = connection.guard.view(sessionIDOf(address) ?? '')?.step ??
           Object.entries(connection.guard.members(run.wi).agents).find(([, fixed]) => address === `session:${fixed}`)![0];
         if (!id || !service().hosts.has(id)) {
-          // The ledger still names a session that is closing: its end rechecks the ticket.
           if (id && run.session === id) return later('member-not-awake');
           const from = senderLabel(connection, run, String(message.from));
           if (from) startWake(connection, profile, run.wi, step, from);
@@ -323,7 +318,6 @@ export function ticketMail({ hubs, cellFor, service, mailbox, workspaceState, pr
             const opening = service().admit({ id, text: message.text, sendId: message.id, source: 'user', dispatch });
             const result = opening instanceof Promise ? await opening : opening;
             if (result.outcome === 'accepted') {
-              // Arm the brief before a synchronous response can reach beforeSettle.
               onBoundary();
               await result.turn.submitted;
               return { outcome: 'accepted' };
@@ -364,7 +358,6 @@ export function ticketMail({ hubs, cellFor, service, mailbox, workspaceState, pr
           try {
             if (await row.attach() !== id) return { outcome: 'failed', reason: 'stale-generation' };
           } catch (error) {
-            // The host is stopping: the letter waits for its next start.
             if (hubs.get(session.butler.cell) !== connection) return { outcome: 'deferred', reason: 'connections-starting', wait: false };
             return { outcome: 'failed', reason: errorText(error) };
           }

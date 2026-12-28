@@ -1,5 +1,4 @@
-// Claude Code's quota: the `usage_report` beside the text of its own `/usage`, which runs no model. The structure is
-// documented as experimental (https://code.claude.com/docs/en/agent-sdk/typescript#sdkusagereport).
+// `usage_report` is documented as experimental: https://code.claude.com/docs/en/agent-sdk/typescript#sdkusagereport
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,10 +8,9 @@ import { withClaudeSettings } from '../../claude-account.ts';
 import { quotaAnswer, windowReading } from './command.ts';
 import type { QuotaSource } from './index.ts';
 
-// No transcript, no hooks, no MCP servers and no tools of the user's.
 const args = ['-p', '/usage', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--safe-mode',
   '--strict-mcp-config', '--tools', ''];
-// With it on, as the user may have it for sessions, Claude Code does not ask for the limits and reports none.
+// With it on, Claude Code does not ask for the limits and reports none.
 const asked = { env: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '' } };
 const labels: Readonly<Record<string, string>> = { session: '5 小时', weekly_all: '每周', weekly_scoped: '每周' };
 
@@ -25,9 +23,7 @@ function usageReport(stdout: string): Record<string, unknown> | undefined {
   }
 }
 
-/** undefined: no figures for this account. `known`: there were some, so rate limits that are not there now are a failure. */
 export function claudeMeters(stdout: string, known: boolean): QuotaMeter[] | undefined {
-  // Without a subscription (a gateway, an API key, a `setup-token` one) the command succeeds and has no report.
   const report = usageReport(stdout);
   if (!report || report.rate_limits === null && !known) return undefined;
   const limits = object(report.rate_limits)?.limits;
@@ -43,7 +39,6 @@ export function claudeMeters(stdout: string, known: boolean): QuotaMeter[] | und
   });
 }
 
-/** `select`: the Claude Code to run; none when it answers undefined. `of`: what an account's commands run with. */
 export const claudeQuota = (select: () => string | undefined, of: (account: string) => { env: NodeJS.ProcessEnv; args: string[] }): QuotaSource => ({
   interval: 0,
   note: '官方没有说明能不能定时查，默认关闭',

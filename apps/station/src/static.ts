@@ -16,25 +16,22 @@ const types: Record<string, string> = {
   '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.webp': 'image/webp', '.jpg': 'image/jpeg',
 };
 
-// A phone on a link of tens of KB/s waited minutes for the page's 1.8 MB uncompressed. The Bundle ships no .br/.gz
-// files, so each file is compressed here once and kept in memory by its identity on disk: gzip before its first answer
-// (tens of ms for the main script), brotli at its best quality in the background, one file at a time, because its 2 s
-// hold a libuv thread the station's file I/O shares.
+// Brotli at its best quality holds a libuv thread for 2 s, which the station's file I/O shares: one file at a time, in the background.
 const compressible = new Set(['.html', '.js', '.mjs', '.css', '.json', '.svg', '.ico', '.wasm', '.txt', '.map']);
 const minCompressed = 1024;
-const maxHeld = 32 * 1024 * 1024; // a larger file streams as it is, without a validator
+const maxHeld = 32 * 1024 * 1024;
 const cacheLimit = 64 * 1024 * 1024;
 const gzipAsync = promisify(gzip);
 const brotliAsync = promisify(brotliCompress);
 
 type Packed = { tag: string; gzip?: Buffer; br?: Buffer };
 const packs = new Map<string, Promise<Packed>>();
-const sizes = new Map<string, number>(); // bytes each pack holds, oldest first
+const sizes = new Map<string, number>();
 let held = 0;
 let brotliQueue: Promise<unknown> = Promise.resolve();
 
 function hold(key: string, packed: Promise<Packed>, bytes: number): void {
-  if (packs.get(key) !== packed) return; // evicted meanwhile
+  if (packs.get(key) !== packed) return;
   sizes.set(key, (sizes.get(key) ?? 0) + bytes);
   held += bytes;
   for (const [old, size] of sizes) {
@@ -67,13 +64,12 @@ function pack(key: string, read: () => Promise<Buffer>, compress: boolean): Prom
       if (!br || packs.get(key) !== packed) return;
       result.br = br;
       hold(key, packed, br.length);
-    }, () => undefined); // gzip stays the compressed form
+    }, () => undefined);
     return result;
   })().then(resolve, reject);
   return packed;
 }
 
-/** If-None-Match against the ETag this answer would carry (weak comparison, RFC 9110 §13.1.2). */
 function unchanged(header: string | undefined, tag: string): boolean {
   if (!header) return false;
   return header.split(',').some(item => {
@@ -95,14 +91,12 @@ async function reply(req: IncomingMessage, res: ServerResponse, source: Source, 
   }
   const candidate = compressible.has(source.ext) && source.size >= minCompressed;
   const packed = await pack(source.key, source.read, candidate);
-  // A range request gets the whole file: nothing the page loads asks for a range.
   const accept = req.headers.range === undefined ? req.headers['accept-encoding'] : undefined;
   const coding = packed.br && accepts(accept, 'br') ? 'br' : packed.gzip && accepts(accept, 'gzip') ? 'gzip' : undefined;
   const body = coding && packed[coding];
   headers.etag = `"${packed.tag}${coding ? `-${coding}` : ''}"`;
   if (candidate) headers.vary = 'accept-encoding';
   if (unchanged(req.headers['if-none-match'], headers.etag)) {
-    // RFC 9110 §15.4.5: the validator and caching fields a 200 would carry, no content metadata.
     res.writeHead(304, { etag: headers.etag, 'cache-control': cacheControl, ...(candidate && { vary: 'accept-encoding' }) }).end();
     return;
   }
@@ -136,8 +130,6 @@ export async function serveApp(req: IncomingMessage, res: ServerResponse, root: 
   try { parts = url.pathname.slice('/app/'.length).split('/').map(decodeURIComponent); }
   catch { throw new HttpError(400, 'Invalid app path.'); }
   if (parts.some(part => part.startsWith('.') || /[/\\\0]/.test(part))) throw new HttpError(404, 'Not found.');
-  // The service worker is generated for the index.html served now and revalidated every time like it, so a new Bundle's
-  // worker is seen at once.
   if (parts.length === 1 && parts[0] === 'sw.js') {
     const index = await file(root, join(root, 'index.html'));
     if (!index) throw new HttpError(404, 'Not found.');
@@ -150,8 +142,6 @@ export async function serveApp(req: IncomingMessage, res: ServerResponse, root: 
   const found = (parts.some(Boolean) ? await file(root, join(root, ...parts)) : undefined) ??
     (!ext && parts[0] !== 'assets' ? await file(root, join(root, 'index.html')) : undefined);
   if (!found) throw new HttpError(404, 'Not found.');
-  // A name under assets/ holds a content hash, so its bytes never change and the browser keeps it. index.html is
-  // revalidated every time by its content's ETag, so a new Bundle's page is taken at once.
   await reply(req, res, { key: found.key, ext: extname(found.path), size: found.size, read: () => readFile(found.path),
     stream: () => createReadStream(found.path) }, parts[0] === 'assets' ? 'public, max-age=31536000, immutable' : 'no-cache');
 }

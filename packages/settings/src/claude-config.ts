@@ -3,7 +3,6 @@ import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { PfError } from '@polyforge/kernel';
 
-/** HOME unset or empty: the account's home from the password database; "" when neither is known. */
 export function claudeConfigDir(): string {
   let home = process.env.HOME ?? '';
   if (home === '') {
@@ -17,10 +16,6 @@ export function claudeConfigDir(): string {
   return join(home, '.claude');
 }
 
-/**
- * null for ccDir "" or an absent file, {} for a file without `env`; a file that is unreadable, is not JSON or whose `env`
- * is not a string map rejects with an error that names the file, never a value from it.
- */
 export async function readClaudeSettingsEnv(ccDir: string): Promise<Record<string, string> | null> {
   if (ccDir === '') return null;
   const path = join(ccDir, 'settings.json');
@@ -42,10 +37,6 @@ export async function readClaudeSettingsEnv(ccDir: string): Promise<Record<strin
   return env;
 }
 
-/**
- * undefined: refused. A top-level null and a missing or null `env` are an empty block; the key matches
- * case-insensitively and the last one wins; a null value is "".
- */
 function settingsEnvField(doc: unknown): Record<string, string> | undefined {
   if (doc === null) return {};
   if (typeof doc !== 'object' || Array.isArray(doc)) return undefined;
@@ -62,7 +53,6 @@ function settingsEnvField(doc: unknown): Record<string, string> | undefined {
   return out;
 }
 
-/** Approximated from V8's message: the bytes read before the error. */
 function syntaxOffset(err: unknown, raw: string): number {
   const m = /position (\d+)/.exec(err instanceof Error ? err.message : '');
   return m ? Number(m[1]) + 1 : Buffer.byteLength(raw);

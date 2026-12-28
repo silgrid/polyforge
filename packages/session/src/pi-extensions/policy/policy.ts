@@ -1,8 +1,4 @@
-/**
- * The judgement of each tool call under the session's access policy, and the fixed reasons the model reads. This tree
- * cannot import packages/session/src/access at run time (pi loads it from the station's own directory), so the command
- * matcher lives here and the station imports it. Node built-ins only.
- */
+/** Pi loads this from the station's own directory: it cannot import packages/session/src/access at run time. */
 
 import { lstatSync, realpathSync } from 'node:fs';
 import { basename, isAbsolute, join, resolve } from 'node:path';
@@ -12,7 +8,6 @@ import { parseCommandSegments } from './guard-rules.ts';
 import { matchWith } from './match.ts';
 
 export const POLICY_ENV = 'PF_PI_POLICY';
-/** Set in every subagent Pi: the subagents extension registers nothing there. */
 export const SUBAGENT_ENV = 'POLYFORGE_SUBAGENT';
 
 export type Autonomy = 'full' | 'edits' | 'ask';
@@ -31,7 +26,6 @@ export interface PolicyConfig {
   readonly actionsVersion: number;
   readonly autonomy: Autonomy;
   readonly files: Files;
-  /** null: anywhere; []: nowhere; else the absolute roots the file tools may write under. */
   readonly writeRoots: readonly string[] | null;
   readonly network: Network;
   readonly confirm: readonly PolicyAction[];
@@ -61,7 +55,6 @@ function actionsOf(value: unknown, key: string): PolicyAction[] {
   });
 }
 
-/** Checked whole: an unknown key, a missing one or a value out of its set is refused, and Pi then does not start. */
 export function parsePolicy(text: string | undefined): PolicyConfig {
   if (!isText(text)) fail('missing');
   let value: unknown;
@@ -99,13 +92,9 @@ export function parsePolicy(text: string | undefined): PolicyConfig {
   };
 }
 
-/** Tools that run a shell command line → the input field holding it. */
 export const commandTools: Readonly<Record<string, string>> = Object.freeze({ bash: 'command', bg_run: 'command' });
-/** Tools that write one file → the input field holding its path. */
 export const fileTools: Readonly<Record<string, string>> = Object.freeze({ edit: 'path', write: 'path' });
-/** They act without a command or a file of their own: a subagent runs under this same policy. */
 export const actingTools: readonly string[] = Object.freeze(['Agent', 'steer_subagent', 'bg_stop']);
-/** Added to the config's readOnlyTools. */
 export const bundleReadOnlyTools: readonly string[] = Object.freeze(['bg_status', 'bg_output', 'get_subagent_result']);
 
 export type Verdict =
@@ -129,7 +118,6 @@ export const reasons = Object.freeze({
   declined: (tool: string) => `${BLOCKED}: the user declined this ${tool} call.`,
 });
 
-/** Tests swap `realpath` and `lstat`. */
 export interface Where {
   readonly cwd: string;
   readonly home: string;
@@ -151,10 +139,6 @@ export function toolPath(input: string, cwd: string, home: string): string {
 
 const errorCode = (error: unknown) => (error as { code?: unknown })?.code;
 
-/**
- * The real path a write to `path` lands on; what does not exist yet is appended to its nearest existing ancestor's.
- * Undefined when that cannot be told (a dangling symlink, a loop, an unreadable component): the write is then not allowed.
- */
 export function realTarget(path: string, realpath: (path: string) => string = realpathSync,
   lstat: (path: string) => unknown = lstatSync): string | undefined {
   const rest: string[] = [];
@@ -165,7 +149,7 @@ export function realTarget(path: string, realpath: (path: string) => string = re
     } catch (error) {
       if (errorCode(error) !== 'ENOENT') return undefined;
     }
-    // ENOENT: nothing there at all, or a symlink whose target is missing (writing would create that target).
+    // A symlink whose target is missing counts too: writing would create that target.
     try {
       lstat(current);
       return undefined;
@@ -216,7 +200,7 @@ function judgeCommand(policy: PolicyConfig, tool: string, input: Record<string, 
   return { kind: 'confirm', title: title(tool), message: lines.join('\n') };
 }
 
-/** Any tool not known here is blocked, so a tool the policy has never heard of cannot go around it. */
+/** A tool not known here is blocked, so none the policy never heard of goes around it. */
 export function judge(policy: PolicyConfig, toolName: string, input: unknown, where: Where): Verdict {
   const args = typeof input === 'object' && input !== null && !Array.isArray(input) ? input as Record<string, unknown> : {};
   if (Object.hasOwn(commandTools, toolName)) return judgeCommand(policy, toolName, args);

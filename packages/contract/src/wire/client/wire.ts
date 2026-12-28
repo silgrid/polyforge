@@ -4,21 +4,14 @@ import type { Dialog, Event, HistoryImage, HistoryNotice, HistoryTool, Message, 
 import type { BackgroundOutput, BackgroundTranscript, TranscriptRow } from './contract.ts';
 import type { SubagentWorktreeState, WorktreeChanges } from './contract.ts';
 
-/** A JSON object: not null, not an array. */
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
-/** `value` if it is a JSON object, else undefined. */
 export const object = (value: unknown): Record<string, unknown> | undefined => isRecord(value) ? value : undefined;
-/** `value` if it is a JSON object, else an empty one. */
 export const record = (value: unknown): Record<string, unknown> => isRecord(value) ? value : {};
 export const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-/** A positive safe integer: a time in epoch milliseconds. */
 export const epochMs = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 
-/**
- * A random RFC 4122 version 4 UUID. Not crypto.randomUUID: browsers offer it only in a secure context, and a host page
- * served over plain HTTP on another address than loopback is none; crypto.getRandomValues works in every context.
- */
+/** Not crypto.randomUUID: browsers offer it only in a secure context, and a host page may be served over plain HTTP. */
 export function randomUuid(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   bytes[6] = (bytes[6] & 0x0f) | 0x40;
@@ -42,10 +35,6 @@ export function historyImage(value: unknown): HistoryImage | undefined {
 const historyImages = (value: unknown): HistoryImage[] =>
   Array.isArray(value) ? value.flatMap(item => historyImage(item) ?? []).slice(0, 16) : [];
 
-/**
- * A message's text blocks by content index; an image is 「[图片]」, unless `images` collects the pictures the host kept
- * (and the reasons it left one out): those leave no text.
- */
 export function textBlocks(value: unknown, images?: HistoryImage[]): Record<number, string> {
   if (typeof value === 'string') return { 0: value };
   const blocks: Record<number, string> = {};
@@ -76,17 +65,11 @@ export function thinkingBlocks(value: unknown): { blocks: Record<number, string>
 
 const thinkingOpen = '<thinking>', thinkingClose = '</thinking>';
 
-/** `text` without an ending that begins `tag`. */
 function withoutTagStart(text: string, tag: string): string {
   for (let length = tag.length - 1; length > 0; length--) if (text.endsWith(tag.slice(0, length))) return text.slice(0, -length);
   return text;
 }
 
-/**
- * A text block's thinking apart from its text: some models write their thinking as text, in a `<thinking>` tag the block
- * begins with; a tag further on is text. While the reply is `streaming` a tag left open is thinking, and a tag half
- * written shows nowhere; once it ended, a tag left open is dropped and the block is text.
- */
 function splitThinkingTag(block: string, streaming: boolean): { text?: string; thinking?: string } {
   const start = block.trimStart();
   if (streaming && thinkingOpen.startsWith(start)) return {};
@@ -97,11 +80,6 @@ function splitThinkingTag(block: string, streaming: boolean): { text?: string; t
   return streaming ? { thinking: withoutTagStart(inner, thinkingClose).trim() } : { text: inner.trimStart() };
 }
 
-/**
- * A reply's text and thinking as the page shows them, from its blocks by content index: a finished reply (`message`) and
- * one still written (StreamedReply, `streaming`) read alike. Each text block is read alone, as an open tag in one takes
- * nothing of the next.
- */
 export function replyParts(texts: Record<number, string>, thoughts: Record<number, string>, streaming = false): { text: string; thinking: string } {
   const shown: string[] = [];
   const thinking = { ...thoughts };
@@ -180,7 +158,6 @@ function toolOutput(value: unknown): string | undefined {
 const validToolKey = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value);
 
-// The workstation bounds these fields; the client only refuses what exceeds its own display limits.
 function toolArgs(value: unknown, limit = 8_192): ToolArgs | undefined {
   if (!isRecord(value) || !Object.keys(value).length) return;
   return JSON.stringify(value).length <= limit ? value : undefined;
@@ -211,7 +188,6 @@ function subagent(value: unknown): SubagentRun | undefined {
   };
 }
 
-/** undefined unless it answers for `agentId`. */
 export function subagentWorktreeState(value: unknown, agentId: string): SubagentWorktreeState | undefined {
   const response = record(value);
   const worktree = subagentWorktree(response);
@@ -264,7 +240,6 @@ export function backgroundOutput(value: unknown): BackgroundOutput | undefined {
   return { text, startByte, endByte, totalBytes };
 }
 
-/** Read only; undefined unless it answers for `agentId`. */
 export function backgroundTranscript(value: unknown, agentId: string): BackgroundTranscript | undefined {
   const response = record(value);
   const context = record(response.context);
@@ -272,7 +247,6 @@ export function backgroundTranscript(value: unknown, agentId: string): Backgroun
   const rows: TranscriptRow[] = [];
   for (const item of context.messages.slice(-200)) {
     const text = message(item);
-    // A sub-agent's thinking is not shown: a reply of thinking alone leaves no row.
     if (text && !text.text && !text.images) continue;
     if (text) {
       rows.push({ kind: 'message', message: { ...text, text: text.text.slice(0, 16_000) } });
@@ -289,10 +263,6 @@ export function backgroundTranscript(value: unknown, agentId: string): Backgroun
     ...(typeof subagentType === 'string' && /^[A-Za-z0-9][\w.-]{0,63}$/.test(subagentType) ? { subagentType } : {}) };
 }
 
-/**
- * Background work that ended and woke the agent, a compaction, why a turn failed, or the mark of a round the runtime
- * began with nothing to note (`wake`, which the page does not show).
- */
 export function historyNotice(value: unknown, entryId: string): HistoryNotice | undefined {
   const row = record(value);
   if (row.role !== 'notice' || !['background_task', 'subagent', 'compaction', 'wake', 'error', 'account'].includes(row.source as string)) return;
@@ -305,14 +275,12 @@ function toolDetail(row: Record<string, unknown>): ToolDetail {
   const args = toolArgs(row.args);
   const diff = toolDiff(row.diff);
   const agent = subagent(row.agent);
-  // A tool row's worktree names its agent: the card asks the host about it.
   const worktree = subagentWorktree(row.worktree);
   const images = historyImages(row.images);
   return { ...(args ? { args } : {}), ...(diff ? { diff } : {}), ...(agent ? { agent } : {}), ...(worktree?.agentId ? { worktree } : {}),
     ...(images.length ? { images } : {}) };
 }
 
-/** A background task's worktree, without the agent id (the task id is the agent's). */
 const withWorktree = (worktree: SubagentWorktree | undefined) =>
   worktree ? { worktree: { path: worktree.path, branch: worktree.branch, state: worktree.state } } : {};
 
@@ -418,7 +386,6 @@ export function agentEvent(value: unknown, id: string): Event | undefined {
       if (update.type === 'thinking_delta' && typeof update.delta === 'string') return update.delta ? { type: 'thinking-delta', index, text: update.delta } : undefined;
       if (update.type === 'thinking_start') return { type: 'activity', index, kind: 'thinking' };
       if (update.type === 'toolcall_start' || update.type === 'toolcall_delta') {
-        // A call's name and id as the harness wrote them, bounded; its size so far (none yet at its start).
         const name = (value: unknown) => typeof value === 'string' && value.length > 0 && value.length <= 128 && !/[\u0000-\u001f]/.test(value);
         if (!name(update.toolName)) return;
         const bytes = update.type === 'toolcall_start' ? 0 : update.bytes;
@@ -435,7 +402,6 @@ export function agentEvent(value: unknown, id: string): Event | undefined {
   }
 }
 
-// Parse the SSE framing before parsing JSON. CRLF and UTF-8 can split across chunks.
 export async function* sse(body: ReadableStream<Uint8Array>): AsyncGenerator<unknown> {
   const reader = body.getReader();
   const decoder = new TextDecoder();

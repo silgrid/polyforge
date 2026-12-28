@@ -30,7 +30,6 @@ export function target(text: string, base?: URL) {
   const q = resource!.indexOf('?');
   const path = q < 0 ? resource! : resource!.slice(0, q);
   const raw = pathBytes(path);
-  // An already escaped path retains its spelling. A path needing escaping is encoded as a whole.
   const escaped = /[^\w.~!$&'()*+,;=:@%/\[\]-]/.test(path)
     ? escapeBytes(raw, /[^a-zA-Z0-9_.~$&+,/:;=@-]/g) : path;
   const suffix = q < 0 ? '' : resource!.slice(q);

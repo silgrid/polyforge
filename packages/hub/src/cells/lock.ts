@@ -1,9 +1,7 @@
-/** A FIFO async mutex; not reentrant. */
 export class AsyncLock {
   #held = false;
   readonly #waiters: (() => void)[] = [];
 
-  /** Resolves with the release function once the lock is held. */
   async lock(): Promise<() => void> {
     if (!this.#held) {
       this.#held = true;
@@ -13,7 +11,6 @@ export class AsyncLock {
     return this.#releaser();
   }
 
-  /** The release function, or null when the lock is held. */
   tryLock(): (() => void) | null {
     if (this.#held) return null;
     this.#held = true;
@@ -36,7 +33,7 @@ export class AsyncLock {
       done = true;
       const next = this.#waiters.shift();
       if (next === undefined) this.#held = false;
-      else next(); // the lock passes straight to the next waiter (held stays true)
+      else next();
     };
   }
 }

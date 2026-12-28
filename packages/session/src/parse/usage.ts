@@ -1,9 +1,3 @@
-// The budget counts fresh tokens only, what a call newly adds to the conversation (uncached input, output, newly written
-// cache): the prefix the provider serves from its cache was paid for once already.
-// - claude: an assistant record's message.usage, once per message id; the final result's aggregate only when no assistant
-//   usage was seen.
-// - pi: a call's message_end usage is authoritative; a message_update's stands in only when message_end carried none.
-
 import { harnessFacts, type HarnessFacts } from '@polyforge/contract';
 import { trimSpace } from '@polyforge/contract/host';
 import { goFits, goShapeFits, type GoKind, type GoShape } from './gojson.ts';
@@ -28,7 +22,6 @@ export function supportsUsage(h: string, facts: Readonly<Record<string, HarnessF
 const piUsageShape: GoShape = { input: 'int', output: 'int', cacheRead: 'int', cacheWrite: 'int' };
 const piFresh = (u: Obj): number => num(u.input) + num(u.output) + num(u.cacheWrite);
 
-// cache_read is the re-sent prefix of earlier calls: not counted.
 const claudeUsageShape: GoShape = {
   input_tokens: 'int', output_tokens: 'int', cache_creation_input_tokens: 'int', cache_read_input_tokens: 'int',
 };
@@ -44,17 +37,16 @@ const textBlocks: GoKind = { slice: { struct: { type: 'string', text: 'string' }
 
 const isObject = (value: unknown): value is Obj => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-/** One runner owns one parser. */
 export class StreamParser {
   readonly #harness: string;
-  #total = 0; // flushed turns (pi) / accumulated messages (claude)
-  #turnMax = 0; // pi's current message's largest fresh per-call count
-  #claudeUsage = false; // an assistant usage was seen (the result aggregate is then skipped)
-  readonly #claudeSeen = new Set<string>(); // claude assistant message ids whose usage was already counted
-  readonly #claudeAssistant: string[] = []; // assistant message texts, in order
-  #claudeResult = ''; // the final result text (authoritative when non-empty)
+  #total = 0;
+  #turnMax = 0;
+  #claudeUsage = false;
+  readonly #claudeSeen = new Set<string>();
+  readonly #claudeAssistant: string[] = [];
+  #claudeResult = '';
   readonly #piTurns: string[] = [];
-  #piDeltas = ''; // fallback when no message_end text arrives
+  #piDeltas = '';
   #acpText = '';
   #agy: AgyTaskParser | undefined;
 
@@ -64,7 +56,6 @@ export class StreamParser {
     this.#harness = harness;
   }
 
-  /** pi includes the unflushed turn. */
   tokens(): number {
     if (this.#harness === harnessPi) return this.#total + this.#turnMax;
     if (this.#harness === harnessClaude || this.#harness === harnessAcp) return this.#total;
@@ -72,7 +63,6 @@ export class StreamParser {
     return 0;
   }
 
-  /** Reported by agy only. */
   error(): string { return this.#agy?.error() ?? ''; }
 
   text(): string {
@@ -92,7 +82,6 @@ export class StreamParser {
     }
   }
 
-  /** A malformed record is ignored. */
   feed(line: string): void {
     if (this.#agy) { this.#agy.feed(line); return; }
     const text = trimSpace(line);
@@ -117,7 +106,6 @@ export class StreamParser {
     }
     if (message.kind === 'response' && !message.error) {
       const usage = acpResultUsage(message.result);
-      // A replayed cache prefix (cacheRead) is not counted.
       if (usage) this.#total += usage.input + usage.output + usage.cacheWrite;
     }
   }
@@ -140,7 +128,6 @@ export class StreamParser {
       case 'message_end': {
         const text = messageText(value.message);
         if (text !== undefined) this.#piTurns.push(text);
-        // the finished call's own usage is authoritative: it replaces an in-flight message_update value
         const usage = piAssistantUsage(value.message);
         if (usage !== undefined) this.#turnMax = piFresh(usage);
         this.#flushPiTurn();
@@ -165,8 +152,6 @@ export class StreamParser {
         const msg = value.message;
         if (!goShapeFits(msg, claudeMessageShape)) return;
         const m = isObject(msg) ? msg : {};
-        // One API message is emitted as several content-block records, each repeating the SAME usage; count it once
-        // per message id.
         const id = str(m.id);
         if (isObject(m.usage) && (id === '' || !this.#claudeSeen.has(id))) {
           this.#total += claudeFresh(m.usage);
@@ -188,7 +173,6 @@ export class StreamParser {
 }
 
 
-// Only of an assistant message whose call did not end aborted or in error.
 function piAssistantUsage(message: unknown): Obj | undefined {
   if (message === undefined) return undefined;
   if (!goShapeFits(message, { role: 'string', stopReason: 'string', usage: { struct: piUsageShape } })) return undefined;
@@ -206,7 +190,6 @@ function messageText(message: unknown): string | undefined {
   return contentText(m, 'content');
 }
 
-// undefined when there is no text.
 function contentText(holder: Obj, key: string): string | undefined {
   if (!Object.hasOwn(holder, key)) return undefined;
   const content = holder[key];

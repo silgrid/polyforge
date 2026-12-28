@@ -21,7 +21,6 @@ export class HttpError extends Error {
 
 const answers = new WeakMap<ServerResponse, (status: number, value: Data | null) => void>();
 
-/** request-ids.ts keeps a write's answer by its request ID. */
 export function onAnswer(res: ServerResponse, listener: (status: number, value: Data | null) => void): void {
   answers.set(res, listener);
 }
@@ -32,7 +31,6 @@ export function json(res: ServerResponse, status: number, value: Data | null): v
   res.end(JSON.stringify(value));
 }
 
-/** `coding` by name or by `*`, with q > 0. */
 export function accepts(header: string | undefined, coding: 'br' | 'gzip'): boolean {
   let any = false;
   for (const part of (header ?? '').toLowerCase().split(',')) {
@@ -45,7 +43,6 @@ export function accepts(header: string | undefined, coding: 'br' | 'gzip'): bool
   return any;
 }
 
-// Below this a compressed answer saves less than the time compressing it takes.
 const minCompressed = 8 * 1024;
 
 export function compressedJson(req: IncomingMessage, res: ServerResponse, status: number, value: Data): void {
@@ -60,16 +57,11 @@ export function refused(status: number, message: string, extra: Data = {}): Http
   return new HttpError(status, message, { ...extra, ok: false, outcome: 'refused' });
 }
 
-/**
- * A write's error that names no outcome yet came before the write ran, so it is a refusal; errors after it ran name
- * their outcome themselves.
- */
 export function writeError(error: unknown): unknown {
   if (!(error instanceof HttpError) || error.extra.outcome !== undefined) return error;
   return refused(error.status, error.message, error.extra);
 }
 
-/** Runs a page check, keeping its HttpError's status, detail and extra in a PfError refusal. */
 export function verifyRefusal(verify: () => void): void {
   try { verify(); } catch (error) {
     if (!(error instanceof HttpError)) throw error;
@@ -77,7 +69,6 @@ export function verifyRefusal(verify: () => void): void {
   }
 }
 
-/** Aborts when the response's connection closes before the answer was sent (the client gave up or timed out). */
 export function requestAborted(res: ServerResponse): AbortSignal {
   const gone = new AbortController();
   if (res.destroyed && !res.writableFinished) gone.abort();
@@ -85,7 +76,6 @@ export function requestAborted(res: ServerResponse): AbortSignal {
   return gone.signal;
 }
 
-/** The body of a request, refused with 413 past `limit` bytes; `onChunk` runs before each chunk's size is checked. */
 export async function readBody(req: IncomingMessage, limit: number, message: string, onChunk?: () => void): Promise<Buffer> {
   if (Number(req.headers['content-length']) > limit) throw new HttpError(413, message);
   let size = 0;
@@ -112,7 +102,7 @@ export async function readJson(req: IncomingMessage, limit = 640 * 1024): Promis
   try {
     const value = record(JSON.parse(body.toString('utf8')));
     if (value) return value;
-  } catch { /* invalid JSON */ }
+  } catch {}
   throw new HttpError(400, 'Expected a JSON object.');
 }
 

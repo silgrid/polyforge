@@ -8,10 +8,8 @@ import { HttpError, json, readJson } from './http.ts';
 
 const maintenanceLeaseMs = 60_000;
 
-/** A maintenance hold in the refusal's own words: `containers`, `session <id> (turn+runtimeBusy)`. */
 const holdName = (hold: MaintenanceHold) => hold.item === 'session' ? `session ${hold.sessionId} (${hold.holds.join('+')})` : hold.item;
 
-/** A route for the 调试 panel: its first two segments after /api/, any other than a plain word read as `:id`. */
 export function writeRoute(path: string): string {
   const [, api, ...rest] = path.split('/');
   if (api !== 'api') return 'other';
@@ -26,11 +24,9 @@ export function createMaintenance({ harnesses, workspaceShell, harnessAccounts, 
   hosts: Sessions['hosts'];
   authorizeRequest(token: string): void;
 }) {
-  // Admitted and not answered yet: they hold off maintenance.
   const writes = new Set<{ route: string; since: number }>();
   let maintenance: { owner: string; expiresAt: number } | undefined;
 
-  /** Read synchronously by the 调试 panel and maintenance. */
   function hostHolds(): DebugHolds {
     let oldest: { route: string; since: number } | null = null;
     for (const write of writes) if (!oldest || write.since < oldest.since) oldest = write;
@@ -40,7 +36,6 @@ export function createMaintenance({ harnesses, workspaceShell, harnessAccounts, 
     };
   }
 
-  /** Only the session hosts already made. */
   function maintenanceHolds(): MaintenanceHold[] {
     const { writes: inFlight, ...flags } = hostHolds();
     const held: MaintenanceHold[] = inFlight.count ? [{ item: 'writes' }] : [];
@@ -73,7 +68,6 @@ export function createMaintenance({ harnesses, workspaceShell, harnessAccounts, 
       maintenance = undefined;
       return json(res, 200, { maintenance: false });
     }
-    // From the holds read to the lease taken nothing awaits, so no write is admitted in between.
     if (!lease) {
       const busy = maintenanceHolds();
       if (busy.length) throw new HttpError(409, `Workstation is busy: ${busy.map(holdName).join(', ')}.`, { busy });

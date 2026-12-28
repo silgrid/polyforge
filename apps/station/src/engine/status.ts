@@ -68,7 +68,7 @@ export interface HostView {
 }
 
 export async function hostStatus(h: HostView, withHarnesses: boolean): Promise<cli.StatusResponse> {
-  const def = h.hubOf(h.registry.resolve('default')); // DAEMON-404 when the default Cell has no runtime
+  const def = h.hubOf(h.registry.resolve('default'));
   const agg = await statusSnapshot(h, def, withHarnesses, h.harnesses);
   agg.jobs = [];
   delete agg.submitted;
@@ -101,9 +101,6 @@ export async function hostStatus(h: HostView, withHarnesses: boolean): Promise<c
   return agg;
 }
 
-/**
- * A user request naming a profile gets that Cell's own snapshot; any other, an agent's included, the Host aggregate.
- */
 export function statusRoute(h: HostView): RouteHandler {
   return async (req) => {
     const withHarnesses = new URLSearchParams(req.rawQuery).get('harnesses') === '1';
@@ -138,11 +135,10 @@ function hostPauseRoute(paused: boolean): (h: HostView) => RouteHandler {
   };
 }
 
-/** `pf ops exclusive`: answered once the command has the host's test gate, which it keeps while its connection is open. */
 function exclusiveRoute(h: HostView): RouteHandler {
   return async req => {
     let command: unknown;
-    try { command = JSON.parse(Buffer.from(req.body).toString()).command; } catch { /* refused below */ }
+    try { command = JSON.parse(Buffer.from(req.body).toString()).command; } catch {}
     if (typeof command !== 'string' || !command) return answerError(ERROR_CODES.ErrDaemonBadInput, 'Expected command');
     const { gate } = h.slots, key = `session/${randomUUID()}`;
     await gate.acquire(key, { who: 'pf ops exclusive', command: command.slice(0, 200), exclusive: true }, req.signal);

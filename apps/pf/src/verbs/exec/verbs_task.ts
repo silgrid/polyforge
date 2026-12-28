@@ -40,14 +40,12 @@ export const taskVerb: Verb = {
   },
 };
 
-/** Truncated to the second. */
 function ageText(createdAt: string | Date | undefined, now: Date): string {
   const created = timeMs(createdAt);
   if (isZeroTime(createdAt) || now.getTime() < created) return '0s';
   return formatDuration(BigInt(Math.floor((now.getTime() - created) / 1000)) * 1_000_000_000n);
 }
 
-/** The routed Cell's tasks; in a directory several Cells map, every candidate Cell's. */
 async function taskListVerb(cli: CliContext): Promise<void> {
   const cells = await cli.candidateCells();
   if (cells !== null && cells.length > 1) return taskListAcrossCells(cli, cells);
@@ -59,7 +57,6 @@ async function taskListVerb(cli: CliContext): Promise<void> {
   });
 }
 
-/** In Cell order, each task naming its Cell (a CELL column; `cell` on every --json task). */
 async function taskListAcrossCells(cli: CliContext, cells: string[]): Promise<void> {
   const all: { cell: string; task: cliT.TaskTask }[] = [];
   for (const profile of cells) {
@@ -85,14 +82,12 @@ async function taskListAcrossCells(cli: CliContext, cells: string[]): Promise<vo
   });
 }
 
-/** Nanoseconds from the wire, truncated to whole seconds when asked. */
 function durationText(ns: number | bigint | undefined, truncate: boolean): string {
   let v = BigInt(ns ?? 0);
   if (truncate) v -= v % 1_000_000_000n;
   return formatDuration(v);
 }
 
-/** The stuck-detection causes a task attempt records; any other cause is a failed run. */
 const stuckCauses = new Set(['harness_silent', 'model_hung', 'tool_hung']);
 
 async function taskShowVerb(cli: CliContext, id: string): Promise<void> {
@@ -105,7 +100,6 @@ async function taskShowVerb(cli: CliContext, id: string): Promise<void> {
     b += `tokens: ${String(t.tokens_consumed ?? 0)} of ${String(t.spec?.max_tokens ?? 0)}\n`;
     if (t.candidate) b += `candidate: ${t.candidate}\n`;
     if (t.error) b += `error: ${t.error}\n`;
-    // the candidates the stuck detection ended and the runs a transient failure ended
     for (const a of t.attempts ?? []) {
       const label = stuckCauses.has(a.cause ?? '') ? 'stuck' : 'failed';
       b += `${label}: ${a.candidate ?? ''} (${a.cause ?? ''}): ${a.evidence ?? ''}\n`;

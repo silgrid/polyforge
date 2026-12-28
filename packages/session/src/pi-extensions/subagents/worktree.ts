@@ -3,22 +3,15 @@ import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, sep } from 'node:path';
 import { isWithin, WORKSPACES_ENV } from '../common.ts';
 
-/**
- * `Agent{isolation: "worktree"}` (PROTOCOL.md §11.1); the host imports this module too (pi-worktree.ts), so it uses only
- * Node built-ins. The worktree starts from the parent's HEAD, so tracked changes refuse it: it would not see them.
- * Untracked files do not count and are not copied. It lies in a dot folder beside the workspaces, which the host's
- * folder list skips, never inside a repository. The branch name takes the full agent id when the short one is taken.
- */
+/** Starts from the parent's HEAD, so tracked changes refuse it: it would not see them. Node built-ins only: the host imports it too. */
 
 export const WORKTREES_DIR = '.polyforge-worktrees';
 export const BRANCH_PREFIX = 'polyforge/agent-';
 const GIT_TIMEOUT_MS = 60_000;
-/** A checkout of a large repository can take minutes. */
 const CHECKOUT_TIMEOUT_MS = 5 * 60_000;
 const STAT_LINES = 20;
 const STAT_MAX_BYTES = 4096;
 
-/** The message is for the model or the page. */
 export class WorktreeRefused extends Error {
   constructor(message: string) {
     super(message);
@@ -26,44 +19,32 @@ export class WorktreeRefused extends Error {
   }
 }
 
-/** Kept in the agent's `agent.json` and entries. */
 export interface WorktreeInfo {
-  /** The top level of the parent's checkout. */
   repo: string;
   path: string;
   branch: string;
-  /** The parent's HEAD when it was made. */
   base: string;
-  /** The worktree's counterpart of the parent's cwd. */
   cwd: string;
 }
 
 export interface WorktreeChanges {
-  /** On the worktree's HEAD past its base. */
   commits: number;
-  /** Tracked paths with uncommitted changes. */
   dirty: number;
-  /** Not counting ignored paths. */
   untracked: number;
-  /** Against the base: committed and uncommitted changes to tracked files. */
   files: number;
   insertions: number;
   deletions: number;
-  /** At most 20 files, and the first untracked names. */
   stat: string;
 }
 
 export type WorktreeState = 'active' | 'kept' | 'removed';
 
-/** `state` is how its last run left it. */
 export interface WorktreeRecord extends WorktreeInfo {
   state: WorktreeState;
   changes?: WorktreeChanges;
-  /** A cleanup that failed: the worktree stays. */
   error?: string;
 }
 
-/** No prompts, English messages, no repository forced from outside. */
 function gitEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' };
   for (const name of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY', 'GIT_CEILING_DIRECTORIES']) delete env[name];
@@ -77,7 +58,6 @@ class GitFailed extends Error {
   }
 }
 
-/** Rejects with git's own message. */
 export function git(cwd: string, args: readonly string[], timeoutMs = GIT_TIMEOUT_MS): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile('git', ['-c', 'core.fsmonitor=false', '-C', cwd, ...args],
@@ -112,13 +92,12 @@ export function registeredWorkspaces(env: NodeJS.ProcessEnv = process.env): stri
     try {
       const real = realpathSync(path);
       if (statSync(real).isDirectory()) roots.push(real);
-    } catch { /* a registered workspace that is gone is skipped */ }
+    } catch {}
   }
   if (!roots.length) throw new WorktreeRefused('Agent isolation: no registered workspace exists here; run the agent without isolation.');
   return roots;
 }
 
-/** Path-safe. */
 function repoLabel(toplevel: string): string {
   const name = basename(toplevel).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[.-]+|-+$/g, '').slice(0, 48);
   return name || 'repo';
@@ -129,7 +108,6 @@ const OPERATIONS: [string, string][] = [
   ['CHERRY_PICK_HEAD', 'a cherry-pick'], ['REVERT_HEAD', 'a revert'], ['BISECT_LOG', 'a bisect'],
 ];
 
-/** Throws WorktreeRefused, with nothing written, when the checkout holding `cwd` cannot be isolated. */
 export async function createWorktree(input: { cwd: string; agentId: string; root?: string; workspaces?: readonly string[] }): Promise<WorktreeInfo> {
   const workspaces = (input.workspaces ?? (input.root ? [input.root] : [])).flatMap(path => {
     try {
@@ -178,7 +156,6 @@ export async function createWorktree(input: { cwd: string; agentId: string; root
   for (let index = 0; index < fields.length; index += 1) {
     if (!fields[index]) continue;
     changed.push(fields[index].slice(3));
-    // A rename or copy carries its source as the next field.
     if (/^[RC]/.test(fields[index])) index += 1;
   }
   if (changed.length) {
@@ -217,7 +194,6 @@ export async function createWorktree(input: { cwd: string; agentId: string; root
   return info;
 }
 
-/** For a run that never started. Never throws. */
 export async function discardWorktree(info: WorktreeInfo): Promise<void> {
   await git(info.repo, ['worktree', 'remove', '--force', '--', info.path]).catch(() => undefined);
   if ((await git(info.repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${info.branch}`]).catch(() => '')).trim() === info.base) {
@@ -241,7 +217,6 @@ export async function worktreeChanges(info: WorktreeInfo): Promise<WorktreeChang
     if (!entry) continue;
     if (entry.startsWith('??')) untrackedNames.push(entry.slice(3));
     else if (!entry.startsWith('!!')) dirty += 1;
-    // A rename or copy carries its source as the next field.
     if (/^[RC]/.test(entry)) index += 1;
   }
   const short = await git(path, ['diff', '--shortstat', info.base]);
@@ -270,7 +245,6 @@ export function changesSummary(changes: WorktreeChanges): string {
   return parts.join('; ') || 'no changes';
 }
 
-/** Without changes the worktree is removed with its branch. A failed check or removal keeps it and says why. Never throws. */
 export async function finishWorktree(info: WorktreeInfo): Promise<Pick<WorktreeRecord, 'state' | 'changes' | 'error'>> {
   if (!existsSync(info.path)) return { state: 'removed' };
   let changes: WorktreeChanges;
@@ -285,14 +259,12 @@ export async function finishWorktree(info: WorktreeInfo): Promise<Pick<WorktreeR
   } catch (error) {
     return { state: 'kept', changes, error: `removing it failed: ${firstLine(error instanceof Error ? error.message : String(error))}` };
   }
-  // Only while the branch never moved past its base: nothing is lost with it.
   if ((await git(info.repo, ['rev-parse', '--verify', '--quiet', `refs/heads/${info.branch}`]).catch(() => '')).trim() === info.base) {
     await git(info.repo, ['branch', '-D', info.branch]).catch(() => undefined);
   }
   return { state: 'removed', changes };
 }
 
-/** For the model. */
 export function worktreeText(record: WorktreeRecord): string {
   const where = `${record.path} (branch ${record.branch}, from ${record.base.slice(0, 12)})`;
   if (record.state === 'active') return `Isolated in a git worktree: ${where}.`;
@@ -305,7 +277,6 @@ export function worktreeText(record: WorktreeRecord): string {
   return lines.join('\n');
 }
 
-/** Starts an isolated child's first prompt. */
 export function isolationNote(info: WorktreeInfo, parentCwd: string): string {
   return [
     `You work in an isolated git worktree of ${info.repo}: ${info.path}, on branch ${info.branch} (created from ${info.base.slice(0, 12)}).`,
@@ -314,7 +285,6 @@ export function isolationNote(info: WorktreeInfo, parentCwd: string): string {
   ].join('\n');
 }
 
-/** From agent.json; undefined when it is malformed. */
 export function readWorktreeRecord(value: unknown): WorktreeRecord | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const item = value as Record<string, unknown>;
@@ -323,7 +293,6 @@ export function readWorktreeRecord(value: unknown): WorktreeRecord | undefined {
   return item as unknown as WorktreeRecord;
 }
 
-/** Whether this module made `record` under `root`. The host checks this before it touches anything. */
 export function plausibleWorktree(record: WorktreeInfo, root: string): boolean {
   const dir = join(root, WORKTREES_DIR);
   return relative(dir, record.path).split(sep).length === 1 && isWithin(dir, record.path) &&
@@ -341,7 +310,6 @@ export async function registeredWorktree(repo: string, path: string): Promise<bo
   return listing.split('\n').some(line => line === `worktree ${path}`);
 }
 
-/** On the owner's request: uncommitted changes go with it, but a branch with commits past its base is kept. */
 export async function removeWorktree(info: WorktreeInfo): Promise<{ branchDeleted: boolean; branchCommits: number }> {
   if (existsSync(info.path)) {
     if (!await registeredWorktree(info.repo, info.path)) {

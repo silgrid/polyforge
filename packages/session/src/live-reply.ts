@@ -2,17 +2,10 @@ import { object as record } from '@polyforge/contract';
 
 type Data = Record<string, unknown>;
 
-// The content indices a page takes (packages/contract/src/wire/client/wire.ts message_update): an event naming another changes nothing.
 const maxIndex = 10_000;
 const validIndex = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= maxIndex;
-// A place of the reply that holds neither text nor thinking so far (a tool call, say).
 const noText = { type: 'thinking', thinking: '' };
 
-/**
- * The assistant reply streaming in a session: the message its `message_start` carried and the text and the thinking of
- * each block so far, by content index, kept as a page keeps them. A watch that joins while it streams gets it as one
- * `message_start` (`start()`), so the page shows the reply whole and goes on with its deltas.
- */
 export class LiveReply {
   private readonly message: Data;
   private readonly blocks = new Map<number, string>();
@@ -31,7 +24,6 @@ export class LiveReply {
     }
   }
 
-  /** The reply streaming after `event`; `reply`: the one before it. */
   static follow(reply: LiveReply | undefined, event: Data): LiveReply | undefined {
     switch (event.type) {
       case 'message_start': {
@@ -55,10 +47,6 @@ export class LiveReply {
     }
   }
 
-  /**
-   * The `message_start` as it was — a page knows the reply and times its rate by its timestamp, provider and model — with
-   * each block so far at its own index, the places between holding neither text nor thinking.
-   */
   start(): Data {
     const used = [...this.blocks.keys(), ...this.thoughts.keys()];
     const length = used.length ? Math.max(...used) + 1 : 0;
@@ -71,12 +59,6 @@ export class LiveReply {
   }
 }
 
-/**
- * What the model writes now that shows no text — a thinking block, a call's arguments (adapters/call-progress.ts) — each
- * as its latest frame, by content index. Kept by the turn, not the reply: Claude thinks and writes a call before any text
- * of its own starts a reply (adapters/claude.ts). A watch that joins gets these after the reply so far (host.ts
- * subscribe), so the page names them at once. A frame's end, the end of an assistant message or of the run clears.
- */
 export class Writing {
   private readonly frames = new Map<number, Data>();
 
