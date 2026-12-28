@@ -129,7 +129,7 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
             <FailureReason failure={{ reason: issue.error, detail: issue.detail }} />
             <Button size="small" onClick={read.refresh}>重试</Button>
           </div> : <EmptyState tone="alert" actions={<SettingsJump jump={{ to: issue.reason === 'keyRejected' ? 'key' : 'aihub' }} />}>{{
-            inactive: `${name} 当前不可用。`, stopped: '内置 AIHub 未运行。', keyRejected: 'AIHub 拒绝了此主机保存的密钥。',
+            inactive: `${name} 当前不可用。`, keyRejected: 'AIHub 拒绝了此主机保存的密钥。',
           }[issue.reason]}</EmptyState>
             : !overview ? read.error ? <ReadError error={read.error} retry={read.refresh} what={`无法读取 ${name} 的大盘`} /> : <Loading what="大盘" />
               : undefined;

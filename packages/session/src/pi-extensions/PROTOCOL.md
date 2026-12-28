@@ -233,7 +233,7 @@ prompt）；10 分钟后会话仍忙则作为 follow-up 排队。每条工作只
 ### 7.1 插话（页面 → 主机 → 扩展）
 
 页面 `POST /api/sessions/<id>/background/<agentId>/steer`，body `{"message": string}`（去掉首尾空白后 1–8192 字节）。
-鉴权与其他会话路由相同（登录 cookie）。主机（`station.ts` → `pi-steer.ts`）依次检查：Pi 会话、正在运行且
+鉴权与其他会话路由相同（登录 cookie）。主机（`apps/station/src/faces/sessions.ts` → `pi-steer.ts`）依次检查：Pi 会话、正在运行且
 `steerable` 的 `agent` 任务、`agent.json` 属于这个会话且 `running`、`childPid` 的 starttime 对得上、
 `inbox/` realpath 后就是它自己。然后：
 
@@ -324,7 +324,7 @@ prompt）；10 分钟后会话仍忙则作为 follow-up 排队。每条工作只
 ### 9.3 子代理设置（启用、数量、模型）
 
 owner 在 设置 → Harness → 子代理 → Pi 设置三项。主机存在 `<state>/subagent-settings.json`（与 Harness 的其他设置
-`session-defaults.json` 同目录，按 harness 分键：`{"pi": {"enabled", "limit", "model"}, "claude": {…}}`，`packages/settings/src/subagent-model.ts`；装配见 `apps/station/src/settings/subagent-settings.ts`），
+`session-defaults.json` 同目录，按 harness 分键：`{"pi": {"enabled", "limit", "model"}, "claude": {…}}`，`packages/settings/src/subagent-model.ts`；装配见 `packages/session/src/subagent-settings.ts`），
 并把 Pi 的生效值发布到 `~/.pi/agent/polyforge/settings.json`：
 
 ```json
@@ -407,7 +407,7 @@ isolation: worktree                 # 可选；Claude Code 在 git worktree 里�
   说明文本 `The subagent model <m> (<来源>) is not available in Pi (…); this agent runs on the parent session's model (<p>) instead.`
   附在前台结果末尾（方括号）、后台启动返回和结束通知里，`details.modelFallback` 同文。
 
-### 10.4 主机侧（`subagent-types.ts`，路由在 `station.ts`，鉴权同其他设置路由）
+### 10.4 主机侧（`subagent-types.ts`，路由在 `apps/station/src/faces/settings.ts`，鉴权同其他设置路由）
 
 - `GET /api/settings/subagents` 的快照多一个 `types`：`{dir, truncated, items: [{file, name, valid, errors[], fields, harnesses?: {pi?, claude?:
   {label, model}}}], builtins, reserved, tools: {pi, claude}, thinking}`。
