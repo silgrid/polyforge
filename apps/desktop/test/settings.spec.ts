@@ -40,11 +40,11 @@ const cellProfile = (page: Page) => settingsPage(page).locator('.pf-settings-pag
 const blueBg = 'color(srgb 0.846039 0.876235 0.942745)';
 const blue = 'rgb(36, 91, 206)';
 
-const harnessTab = (page: Page, name: '安装与登录' | '模型' | '默认值' | '子代理' | '环境变量' | 'AGENTS.md') => settingsTab(page, name);
+const harnessTab = (page: Page, name: '安装与登录' | '模型' | '默认值' | '子代理' | '环境变量' | 'MCP' | 'AGENTS.md') => settingsTab(page, name);
 
 async function expectHarnessSections(page: Page) {
-  await expect(settingsTabs(page)).toHaveText(['安装与登录', '模型', '默认值', '子代理', '环境变量', 'AGENTS.md']);
-  await expect(harnessDetail(page).locator('h3')).toHaveText(['安装状态', '授权状态（登录）', '模型列表管理', '默认值', '子代理', '环境变量', 'AGENTS.md']);
+  await expect(settingsTabs(page)).toHaveText(['安装与登录', '模型', '默认值', '子代理', '环境变量', 'MCP', 'AGENTS.md']);
+  await expect(harnessDetail(page).locator('h3')).toHaveText(['安装状态', '授权状态（登录）', '模型列表管理', '默认值', '子代理', '环境变量', 'MCP', 'AGENTS.md']);
 }
 
 async function openSettings(page: Page) {

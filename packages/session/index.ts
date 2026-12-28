@@ -8,6 +8,7 @@ export { createSessionDefaults } from './src/session-defaults.ts';
 export { createSubagentSettings, claudeSettings } from './src/subagent-settings.ts';
 export { claudeTranscript } from './src/adapters/claude-fork.ts';
 export { accountProviders, createHarnessAccounts, maxSignInRequestBytes } from './src/harness/account/index.ts';
+export { createHarnessMcp } from './src/harness/mcp.ts';
 export { createHarnessQuota } from './src/harness/quota/index.ts';
 export { agyInstructionsLocation, agyInstructionsPath } from './src/harness-instructions.ts';
 export { agySkillDirectory, agySkillTarget } from './src/session-skills.ts';
@@ -20,6 +21,7 @@ export { polyforgeDataRoot, STEP_WORKSPACE_RULES_ENV } from './src/pi-extensions
 export type { Dispatch } from './src/driver.ts';
 export type { StepAccess, Access } from './src/access/index.ts';
 export { createPiAdapter } from './src/adapters/pi.ts';
+export { piMcpServers } from './src/adapters/pi-options.ts';
 export { createClaudeAdapter } from './src/adapters/claude.ts';
 export { createAcpAdapter } from './src/adapters/acp.ts';
 export { nodeCompileCacheEnv } from './src/compile-cache.ts';

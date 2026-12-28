@@ -1,6 +1,6 @@
 import type { createHarnesses } from '@polyforge/host/host';
 import { authorize } from '@polyforge/identity';
-import { isHarness, maxInstructionsRequestBytes, type Adapter, type createHarnessInstructions,
+import { isHarness, maxInstructionsRequestBytes, type Adapter, type createHarnessInstructions, type createHarnessMcp,
   type createSessionDefaults, type createSubagentSettings, type Harness } from '@polyforge/session/host';
 import { maxClientStateRequestBytes, maxHarnessEnvRequestBytes, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes,
   type createClientState, type createHarnessEnv, type createModelConnections } from '@polyforge/settings/host';
@@ -9,12 +9,13 @@ import type { createSettingsService } from '../settings/settings-service.ts';
 import { selectPage } from './http.ts';
 import type { PageBindings, PageCall } from './page.ts';
 
-export function settingsPages({ harnesses, pi, modelConnections, harnessEnv, harnessInstructions, subagentSettings, sessionDefaults, settings,
+export function settingsPages({ harnesses, pi, modelConnections, harnessEnv, harnessMcp, harnessInstructions, subagentSettings, sessionDefaults, settings,
   clientState, native, catalogsChanged }: {
   harnesses: ReturnType<typeof createHarnesses>;
   pi: Adapter;
   modelConnections: ReturnType<typeof createModelConnections>;
   harnessEnv: ReturnType<typeof createHarnessEnv>;
+  harnessMcp: ReturnType<typeof createHarnessMcp>;
   harnessInstructions: ReturnType<typeof createHarnessInstructions>;
   subagentSettings: ReturnType<typeof createSubagentSettings>;
   sessionDefaults: Pick<ReturnType<typeof createSessionDefaults>, 'read' | 'write'>;
@@ -80,6 +81,20 @@ export function settingsPages({ harnesses, pi, modelConnections, harnessEnv, har
     verify();
     if (body.action === 'reveal' && !authorize(call.principal, selectPage('http', 'POST', url.pathname, native, true)!.operation)) throw new HttpError(403, '环境变量的值请在电脑上查看。');
     return json(res, 200, harnessEnv.write(body, verify));
+  }
+
+  async function mcpServers(call: PageCall) {
+    const { req, res, verify, params: { harness } } = call;
+    if (harness !== 'pi' && harness !== 'claude') throw new HttpError(404, '此 Harness 的 MCP 不在这里管理。');
+    if (call.operation.method === 'GET') return json(res, 200, harnessMcp.read(harness));
+    const body = await readJson(req, 64 * 1024);
+    verify();
+    switch (body.action) {
+      case 'check': return json(res, 200, await harnessMcp.check(harness));
+      case 'add': return json(res, 200, await harnessMcp.add(harness, body as Parameters<typeof harnessMcp.add>[1]));
+      case 'remove': return json(res, 200, await harnessMcp.remove(harness, body.name as string));
+      default: throw new HttpError(400, 'Expected check, add or remove.');
+    }
   }
 
   async function instructions(call: PageCall) {
@@ -152,6 +167,8 @@ export function settingsPages({ harnesses, pi, modelConnections, harnessEnv, har
     'POST /api/settings/connections/models': models,
     'POST /api/settings/harness-env': environment,
     'GET /api/settings/harness-env': environment,
+    'GET /api/settings/harness-mcp/{harness}': mcpServers,
+    'POST /api/settings/harness-mcp/{harness}': mcpServers,
     'GET /api/settings/harness-instructions': instructions,
     'POST /api/settings/harness-instructions': instructions,
     'GET /api/settings/subagents': subagents,
