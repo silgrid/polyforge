@@ -11,12 +11,24 @@ const signal = new AbortController().signal;
 const verify = () => {};
 const profile = 'team';
 const raw = (value: unknown) => Buffer.from(JSON.stringify(value));
+const ownMachines = [
+  { id: 'm', operator_id: 'u', stale: false, last_heartbeat_at: '2026-12-28T12:00:00Z' },
+  { id: 'n', operator_id: 'u', stale: false, last_heartbeat_at: '2026-12-28T11:59:00Z' },
+  { id: 'off-new', operator_id: 'u', stale: true, last_heartbeat_at: '2026-12-15T12:00:00Z' },
+  { id: 'off-old', operator_id: 'u', stale: true, last_heartbeat_at: '2026-10-01T12:00:00Z' },
+];
 function fixture(registry: Record<string, unknown> | Error = { profiles: [] }) {
   const calls: unknown[] = [];
   const hub = {
     listApiKeys: async () => raw({ items: [{ id: 'k', user_id: 'u', project_id: null, revoked_at: null, other: 'private' }] }),
     revokeApiKey: async (id: string) => { calls.push(['revoke', id]); return null; },
-    listMachinesRaw: async () => raw({ machines: [{ id: 'm', operator_id: 'u', stale: false, launcher: 'hidden' }] }),
+    listMachinesRaw: async () => raw({ machines: [
+      { id: 'off-old', operator_id: 'u', stale: true, last_heartbeat_at: '2026-10-01T12:00:00Z' },
+      { id: 'other', operator_id: 'v', stale: false, last_heartbeat_at: '2026-12-28T12:00:00Z' },
+      { id: 'off-new', operator_id: 'u', stale: true, last_heartbeat_at: '2026-12-15T12:00:00Z' },
+      { id: 'n', operator_id: 'u', stale: false, last_heartbeat_at: '2026-12-28T11:59:00Z' },
+      { id: 'm', operator_id: 'u', stale: false, last_heartbeat_at: '2026-12-28T12:00:00Z', launcher: 'hidden' },
+    ] }),
     setPrimaryMachine: async (id: string) => { calls.push(['primary', id]); return raw({ primary_machine_id: id }); },
     me: async () => raw({ id: 'u', primary_machine_id: 'm' }),
     patchProject: async (id: string, patch: unknown) => { calls.push([id, patch]); return null; },
@@ -40,10 +52,10 @@ test('key list returns metadata only and revocation targets the selected key', a
   assert.deepEqual(calls, [['revoke', 'k']]);
 });
 
-test('machine list shows the account primary and selection writes only that machine', async () => {
+test('machine list shows the account primary and only its own machines, online and latest first, and selection writes only that machine', async () => {
   const { calls, users } = fixture();
   assert.deepEqual(await users.list(principal, { verify, profile, view: 'machines' }, signal), {
-    primary_machine_id: 'm', machines: [{ id: 'm', operator_id: 'u', stale: false }],
+    primary_machine_id: 'm', machines: ownMachines,
   });
   assert.deepEqual(await users.write(principal, { verify, body: { profile, action: 'primary', machine: 'm' } }, signal), { ok: true });
   await assert.rejects(async () => users.write(principal, { verify, body: { profile, action: 'primary', machine: '' } }, signal), { code: 'HTTP-400' });
@@ -53,11 +65,11 @@ test('machine list shows the account primary and selection writes only that mach
 test('machine list marks this host from the registry and omits current without a local id', async () => {
   const marked = fixture({ profiles: [{ profile, state: 'serving', machine_id: 'm' }] }).users;
   assert.deepEqual(await marked.list(principal, { verify, profile, view: 'machines' }, signal), {
-    primary_machine_id: 'm', current: { id: 'm', hostname: hostname() }, machines: [{ id: 'm', operator_id: 'u', stale: false }],
+    primary_machine_id: 'm', current: { id: 'm', hostname: hostname() }, machines: ownMachines,
   });
   const unmarked = [fixture({ profiles: [{ profile, state: 'serving' }] }).users, fixture(new Error('registry unavailable')).users];
   for (const users of unmarked) assert.deepEqual(await users.list(principal, { verify, profile, view: 'machines' }, signal), {
-    primary_machine_id: 'm', machines: [{ id: 'm', operator_id: 'u', stale: false }],
+    primary_machine_id: 'm', machines: ownMachines,
   });
 });
 

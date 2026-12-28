@@ -212,7 +212,8 @@ function createProjectsHub(options = {}, created) {
 
   let keySerial = 0;
   const issued = [];
-  const machines = { machines: [{ id: 'station-a', stale: false }, { id: 'station-b', stale: true }], primary_machine_id: 'station-a',
+  const machines = { machines: [{ id: 'station-a', stale: false, last_heartbeat_at: '2026-12-28T12:00:00Z' },
+    { id: 'station-b', stale: true, last_heartbeat_at: '2026-12-15T12:00:00Z' }], primary_machine_id: 'station-a',
     current: { id: 'station-a', hostname: 'fixture' } };
   function usersRoute(request, response, method, pathname, searchParams, input) {
     const userRow = row => ({ id: row.id, displayName: row.name, ...(row.email ? { email: row.email } : {}), kind: row.type,
