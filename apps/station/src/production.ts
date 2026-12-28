@@ -6,7 +6,7 @@ import { parseHostOpState } from '@polyforge/host';
 import { errorText } from '@polyforge/kernel';
 import { pfEnv } from './assemble.ts';
 import { configFile, defaultConfigPath } from '@polyforge/settings';
-import { createAntigravityAdapter, createClaudeAdapter, createPiAdapter, type Adapter, type Harness } from '@polyforge/session/host';
+import { createAntigravityAdapter, createClaudeAdapter, createPiAdapter, piMcpServers, type Adapter, type Harness } from '@polyforge/session/host';
 import { agyManifestUrl, createAgyInstaller, createHarnesses } from '@polyforge/host/host';
 import { piVariables, type Config } from '@polyforge/settings/host';
 import { assembleCalls } from './assemble.ts';
@@ -38,7 +38,7 @@ export function production(config: Config, launch: EngineLaunch | undefined, opt
       manifestUrl: agyManifestUrl(process.platform, process.arch) }) });
   const piEnv = () => piVariables(config.state);
   const adapters: Record<Harness, Adapter> = {
-    pi: createPiAdapter(() => harnesses.executable('pi'), undefined, undefined, piEnv, roots),
+    pi: createPiAdapter(() => harnesses.executable('pi'), undefined, undefined, piEnv, roots, () => Object.keys(piMcpServers()).length > 0),
     claude: createClaudeAdapter(() => harnesses.executable('claude'), config.state),
     antigravity: createAntigravityAdapter(() => harnesses.executable('antigravity'), config.state, () => harnesses.ready('antigravity')),
   };

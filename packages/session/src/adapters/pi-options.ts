@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { label, modelRef, piEfforts } from '@polyforge/contract';
 import type { Catalog, CatalogModel, RuntimeOptions } from '@polyforge/contract';
@@ -83,4 +85,9 @@ export function piRuntimeOptions(value: unknown): RuntimeOptions {
   const model = modelRef(state?.model, 'pi');
   const effort = label(state?.thinkingLevel);
   return { model, effort, busy: state?.isStreaming === true || state?.isCompacting === true };
+}
+
+export function piMcpServers(): Record<string, unknown> {
+  try { return record(record(JSON.parse(readFileSync(join(homedir(), '.pi', 'agent', 'mcp.json'), 'utf8')))?.mcpServers) ?? {}; }
+  catch { return {}; }
 }

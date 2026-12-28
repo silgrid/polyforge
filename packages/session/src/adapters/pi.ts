@@ -48,8 +48,8 @@ const childEnv = () => {
 const nativeTools = ['read', 'bash', 'grep', 'find', 'ls', 'edit', 'write', 'ask_question'];
 const piMissing = '需要已安装的 Pi 1.x（不低于 1.4.0）。';
 const bundledExtensions = createPiExtensions({ root: fileURLToPath(new URL('../pi-extensions/', import.meta.url)) });
-const nativeArgs = (extensions?: PiExtensionLaunch, builtins: readonly string[] = nativeTools, rules: string = SESSION_RULES) => [
-  '--tools', [...builtins, ...(extensions?.tools ?? [])].join(','), '--append-system-prompt', rules, ...(extensions?.args ?? [])];
+const nativeArgs = (extensions?: PiExtensionLaunch, builtins: readonly string[] = nativeTools, rules: string = SESSION_RULES, mcp = false) => [
+  '--tools', [...builtins, ...(extensions?.tools ?? []), ...(mcp ? ['codemode'] : [])].join(','), '--append-system-prompt', rules, ...(extensions?.args ?? [])];
 const bundledPolicy = fileURLToPath(new URL('../pi-extensions/policy/index.ts', import.meta.url));
 type PolicyLaunch = { extension: string; text: string; builtins: readonly string[] };
 const rpcLineLimit = 32 * 1024 * 1024;
@@ -135,12 +135,12 @@ class PiRuntime implements Runtime {
 
   constructor(input: RuntimeInput, stateDir: string, binary: string, extensions?: PiExtensionLaunch,
     policy?: PolicyLaunch, variables: Readonly<Record<string, string>> = {},
-    hostEnv: Readonly<Record<string, string>> = {}) {
+    hostEnv: Readonly<Record<string, string>> = {}, mcp = false) {
     this.input = input;
     if (input.saveImage) this.save = image => input.saveImage!(image);
     this.policy = policy;
     const rules = sessionRules(input.kind);
-    const native = this.policy ? [...nativeArgs(extensions, this.policy.builtins, rules), '-e', this.policy.extension] : nativeArgs(extensions, nativeTools, rules);
+    const native = this.policy ? [...nativeArgs(extensions, this.policy.builtins, rules, mcp), '-e', this.policy.extension] : nativeArgs(extensions, nativeTools, rules, mcp);
     const dispatch = input.dispatch && piDispatch(input.dispatch, input.cwd);
     const agents = bundledPiExtensions.find(extension => extension.id === 'subagents')!;
     const restricted = ['--no-extensions', '--no-skills', '--tools',
@@ -149,7 +149,7 @@ class PiRuntime implements Runtime {
       ...(dispatch?.env.PF_STEP_ACCESS ? ['-e', bundledPolicy] : [])];
     const launch = { command: binary, args: [
       '--mode', 'rpc', '--session-dir', stateDir, '--session-id', input.id,
-      '--offline', '--no-approve', '--no-mcp', '--no-prompt-templates',
+      '--offline', '--no-approve', ...(mcp ? [] : ['--no-mcp']), '--no-prompt-templates',
       ...(dispatch ? restricted : native),
       ...(dispatch ? workspaceRulesArgs(input.cwd, input.dispatch?.env[STEP_WORKSPACE_RULES_ENV]) : []),
     ] };
@@ -581,7 +581,7 @@ class PiRuntime implements Runtime {
 
 export function createPiAdapter(select = executable as () => string | undefined, extensions: PiExtensions = bundledExtensions,
   policyExtension = bundledPolicy, variables: () => Readonly<Record<string, string>> = () => ({}),
-  workspaceRoots?: () => readonly string[]): Adapter {
+  workspaceRoots?: () => readonly string[], hasMcp: () => boolean = () => false): Adapter {
   return {
     async accessCapability() {
       const installed = Boolean(select());
@@ -614,9 +614,10 @@ export function createPiAdapter(select = executable as () => string | undefined,
         await runtime.initialize(stateDir);
         return runtime;
       }
+      const mcp = input.access?.network !== 'off' && hasMcp();
       if (input.access === undefined || sameAccess(input.access, allowAll)) {
         const native = async (launch?: PiExtensionLaunch) => {
-          const runtime = new PiRuntime(input, stateDir, binary, launch, undefined, variables(), hostEnv);
+          const runtime = new PiRuntime(input, stateDir, binary, launch, undefined, variables(), hostEnv, mcp);
           await runtime.initialize(stateDir);
           return runtime;
         };
@@ -638,7 +639,7 @@ export function createPiAdapter(select = executable as () => string | undefined,
       const policy: PolicyLaunch = { extension: policyExtension, text: JSON.stringify(compiled.policy),
         builtins: compiled.tools };
       try {
-        const runtime = new PiRuntime(input, stateDir, binary, launch, policy, variables(), hostEnv);
+        const runtime = new PiRuntime(input, stateDir, binary, launch, policy, variables(), hostEnv, mcp);
         await runtime.initialize(stateDir);
         return runtime;
       } catch (error) {

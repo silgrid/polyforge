@@ -27,7 +27,7 @@ if (process.env.PF_STATION_PI_FIXTURE_ARGS) {
 }
 const arg = flag => args[args.indexOf(flag) + 1];
 assert.equal(arg('--mode'), 'rpc');
-assert.ok(args.includes('--no-approve') && args.includes('--no-mcp'));
+assert.ok(args.includes('--no-approve'));
 const isCatalog = args.includes('--no-session');
 const stateDir = isCatalog ? process.cwd() : arg('--session-dir');
 const sessionId = isCatalog ? undefined : arg('--session-id');

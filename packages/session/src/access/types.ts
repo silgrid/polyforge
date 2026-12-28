@@ -33,7 +33,7 @@ export type PresetId = 'allow-all' | 'ask' | 'guard';
 
 export type Strength = 'native' | 'extension';
 
-/** pi-no-network-tools: Pi has no web tool, so network off removes nothing more; its shell reaches the network either way. */
+/** pi-no-network-tools: Pi has no web tool and network off starts it without MCP, so nothing more is removed; its shell reaches the network either way. */
 export type ReasonCode =
   | 'soft-not-shell'
   | 'claude-block-writes-min-version'
