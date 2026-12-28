@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Button, ConfirmDialog, Field, toast, useClosed } from '../../kit/ui/index.ts';
-import { FoldRow, RemoveButton, reveal, ScrollList, SettingBlock, StatusBadge } from '@polyforge/ui/kit/components';
+import { FoldRow, Icon, RemoveButton, reveal, ScrollList, SettingBlock, StatusBadge } from '@polyforge/ui/kit/components';
 import { usePhone } from '../../kit/mobile-shell.ts';
 import { effortLabel } from '@polyforge/contract';
 import type { SettingsChoice } from '../../kit/settings/inline.tsx';
@@ -143,7 +143,7 @@ export function SubagentTypesSection({ types, harness, save }: {
     </ScrollList>
     {save && (creating.open ? <div ref={reveal}><TypeEditor initial={{ ...harness === 'pi' ? { piTools: tools } : { claudeTools: tools }, model: 'inherit' }} types={types}
       {...form('')} save={save} /></div>
-      : <SettingBlock><button type="button" className="pf-set-link" onClick={creating.onToggle}>新建类型</button></SettingBlock>)}
+      : <SettingBlock><button type="button" className="pf-set-link" onClick={creating.onToggle}><Icon name="plus" />新建类型</button></SettingBlock>)}
   {deleting && <ConfirmDialog title={`删除类型 ${deleting.name}？`} danger busy={deleting.busy} confirmLabel="删除"
     message={<>删除 {deleting.name}.md，两个 Harness 都不能再用它。{deleting.error &&
       <span className="desktop-field-error" role="alert"> {deleting.error}</span>}</>}

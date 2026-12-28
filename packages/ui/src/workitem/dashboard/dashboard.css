@@ -137,7 +137,7 @@ button.dash-metric-value:hover { color: var(--blue); }
 .dash-active[data-detail] .dash-table :is(thead th, tr:not(.dash-group) td):is(:nth-child(2), :nth-child(6)) { display: none; }
 .dash-list { display: grid; gap: 10px; min-width: 0; }
 .dash-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.dash-toolbar select { max-width: 180px; }
+.dash-toolbar select { max-width: 180px; field-sizing: content; }
 .dash-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 4px 1px 8px; border: 1px dashed var(--line); border-radius: var(--r12); color: var(--text); }
 .dash-chip button { min-width: 24px; min-height: 24px; border: 0; border-radius: var(--r12); background: transparent; color: var(--muted); }
 .dash-pager { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }

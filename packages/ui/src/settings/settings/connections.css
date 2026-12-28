@@ -46,7 +46,6 @@
 
 .pf-settings-model-toggle { display: flex; align-items: center; min-height: 46px; }
 .pf-settings-model-form.pf-inline-group { gap: 10px; padding: 4px 0; }
-.pf-settings-model-form .pf-inline-stack .pf-inline-input { border-color: var(--line); }
 
 .pf-settings .pf-models-bar { margin-bottom: 10px; }
 .pf-settings:not([data-phone]) .pf-models .pf-set-scroll[data-tall] { max-height: max(200px, 100dvh - 520px); }

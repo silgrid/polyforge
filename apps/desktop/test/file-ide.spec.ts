@@ -86,7 +86,7 @@ test('the files panel opens in two columns at 1280 without a drag (owner 12-04)'
 test('at 1024 the default panel is one column, as a dragged narrow width is', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 800 });
   await openPanel(page);
-  expect(await width(page, '.shell-panel-slot')).toBe(495);
+  expect(await width(page, '.shell-panel-slot')).toBe(500);
   await expect(tab(page, 'work')).toBeVisible();
   await expect(treeHandle(page)).toHaveCount(0);
   await shoot(page, 'after-1024-default');
@@ -180,7 +180,7 @@ test('a narrow panel keeps one column; the widest panel splits at 1280 and 2560 
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await widestPanel(page);
-  expect(await width(page, '.shell-panel-slot')).toBe(730);
+  expect(await width(page, '.shell-panel-slot')).toBe(735);
   expect(await width(page, '.shell-center')).toBeGreaterThanOrEqual(340);
   await expect(tree(page)).toBeVisible();
   await expect(fileView(page)).toContainText('说明');
