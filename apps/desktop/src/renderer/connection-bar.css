@@ -1,7 +1,7 @@
 /* Under the status bar where an installed web app leaves the safe area to the page. */
 .connection-bar {
   position: fixed;
-  z-index: 21;
+  z-index: 41;
   inset: calc(env(safe-area-inset-top, 0px) + var(--shell-toolbar-height, 44px) + 8px) auto auto 50%;
   display: flex;
   align-items: center;
