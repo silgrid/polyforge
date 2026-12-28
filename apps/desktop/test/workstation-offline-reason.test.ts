@@ -1,32 +1,24 @@
-// carries: apps/desktop/src/main/index.ts
+// carries: apps/desktop/src/main/host-status.ts
 // noteResult keeps an offline row's reason line when a sign-in fails again: without it the row's reconnect entries vanish
 // until the next background probe.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { failureStatus } from '../src/main/remote-auth.ts';
-import { offlineReasonOf } from '../src/main/offline-reason.ts';
-import { mainFactory, mainFunction } from './main-source.ts';
+import { createHostStatus } from '../src/main/host-status.ts';
+import type { WorkstationFailure, WorkstationFailureCode } from '../src/shared/client-app-bridge.ts';
 
-// The statuses map is a stub, the reason mappings are imported for real.
-const factory = new Function('statuses', 'announce', 'failureStatus', 'offlineReasonOf',
-  `${mainFunction('setStatus')}\n` +
-  `${mainFunction('noteResult')}\nreturn { setStatus, noteResult };`);
-
-type Entry = { status: string; checkedAt: number; reason?: string };
-type Result = { ok: true } | { ok: false; code: string; message: string };
+const noHosts = { remotes: { get: () => undefined, list: () => [] }, request: () => Promise.reject(new Error('no host to ask')) };
 
 /** With the row's entry at hand. */
 function fixture() {
-  const statuses = new Map<string, Entry>();
   const announced: number[] = [];
-  const { setStatus, noteResult } = factory(statuses, () => announced.push(announced.length), failureStatus, offlineReasonOf);
+  const { statuses, setStatus, noteResult } = createHostStatus({ ...noHosts, announce: () => announced.push(announced.length) });
   return {
     setStatus, noteResult, announced,
     entry: (id: string) => statuses.get(id),
   };
 }
 
-const failure = (code: string): Result => ({ ok: false, code, message: '' });
+const failure = (code: WorkstationFailureCode): WorkstationFailure => ({ ok: false, code, message: '' });
 
 test('a failed sign-in keeps the offline row\'s reason, so its reconnect entries stay', () => {
   const f = fixture();
@@ -71,11 +63,10 @@ test('a code the reason lines say nothing about leaves the row as it was', () =>
 });
 
 test('an online background probe keeps the refused-key reason but stamps checkedAt so it is not re-probed', () => {
-  const statuses = new Map<string, Entry>();
   const announced: number[] = [];
-  const { setStatus } = factory(statuses, () => announced.push(announced.length), failureStatus, offlineReasonOf);
   let now = 0;
-  const probedOnline = mainFactory('probedOnline', 'statuses', 'setStatus', 'Date')(statuses, setStatus, { now: () => now });
+  const { statuses, setStatus, probedOnline } = createHostStatus({
+    ...noHosts, announce: () => announced.push(announced.length), now: () => now });
   setStatus('r-1', 'offline', 'auth-expired');
   const before = statuses.get('r-1')!;
   now = before.checkedAt + 5000;

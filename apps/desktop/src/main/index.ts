@@ -1,4 +1,3 @@
-import type { WorkstationOfflineReason, WorkstationStatus } from '@polyforge/ui/kit/browser';
 import {
   app, BaseWindow, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, session, shell, Tray,
   WebContentsView,
@@ -35,7 +34,9 @@ import { cleanupInterruptedOp, darwinHostPaths, stationLogExcerpt } from './darw
 import { darwinLocalHost } from './darwin-host-app.ts';
 import { readNativeHostCatalogue } from './native-host-catalogue.ts';
 import { signInLocalHost } from './local-auth.ts';
+import { createAttempts } from './attempts.ts';
 import { createStage } from './host-stage.ts';
+import { createHostStatus } from './host-status.ts';
 import { HostPartitions } from './host-proxy.ts';
 import type { ProxyMode } from './host-proxy.ts';
 import { certSha256 } from './host-trust.ts';
@@ -46,8 +47,9 @@ import { aihubSource } from './aihub-source.ts';
 import { REFUSED, registerRemoteInstall } from './remote-install.ts';
 import { DEV_CLIENT_NAME, importFromPolyforge, importOffer, skipImport } from './import-polyforge.ts';
 import { registerLinuxSandbox } from './linux-sandbox.ts';
-import { authFailure, failureStatus, netCall, netRequest, probe, signIn } from './remote-auth.ts';
-import { classifyVersionAnswer, connectionReportAfterProbe, hostVersionIssue, offlineReasonOf } from './offline-reason.ts';
+import { authFailure, netCall, netRequest, signIn } from './remote-auth.ts';
+import { classifyVersionAnswer, connectionReportAfterProbe, hostVersionIssue } from './offline-reason.ts';
+import { nativeConfirm } from './native-confirm.ts';
 import { NATIVE_MIN_HOST, NativeClientError } from './native-remote.ts';
 import { isRemoteId, LOCAL_ID, RemoteWorkstations } from './remote-workstations.ts';
 import type { RemoteRecord } from './remote-workstations.ts';
@@ -171,8 +173,6 @@ const hostDownloads = createHostDownloads({
   failed: message => void (stage ? dialog.showMessageBox(stage.window, { type: 'warning', message, buttons: ['好'] })
     : dialog.showMessageBox({ type: 'warning', message, buttons: ['好'] })),
 });
-/** A probe older than this is repeated in the background when a page or the launcher lists the hosts. */
-const statusLifetime = 30_000;
 const loadTimeout = 30_000;
 /** How long a start that opens the last remote host waits before it shows the launcher with its progress. */
 const quietOpen = 1_000;
@@ -203,8 +203,9 @@ const opening = new Map<WorkstationId, HostView>();
 let currentId: WorkstationId | undefined;
 let stage: Stage | undefined;
 let launcher: WebContentsView | undefined;
-const statuses = new Map<WorkstationId, { status: WorkstationStatus; checkedAt: number; reason?: WorkstationOfflineReason }>();
-const probes = new Map<WorkstationId, Promise<boolean>>();
+const { statuses, setStatus, noteResult, probeHost, probeStale } = createHostStatus({
+  remotes, announce, request: async row => netRequest(net, await remoteSession(row.origin, row.cert), row.origin),
+});
 /** One switch at a time: concurrent opens and adds are busy. */
 let switching = false;
 let launcherPage: { url: string; ready: Promise<void> } | undefined;
@@ -360,21 +361,6 @@ function announce() {
   }
 }
 
-/** `reason`: why it is offline, cleared by every answer without one. */
-function setStatus(id: WorkstationId, status: WorkstationStatus, reason?: WorkstationOfflineReason) {
-  const before = statuses.get(id);
-  const entry: { status: WorkstationStatus; checkedAt: number; reason?: WorkstationOfflineReason } =
-    { status, checkedAt: Date.now(), ...(reason && { reason }) };
-  statuses.set(id, entry);
-  if (before?.status !== status || before?.reason !== entry.reason) announce();
-}
-
-/** An offline answer says why again: without the reason the row loses its reconnect entries until the next probe. */
-function noteResult(id: WorkstationId | undefined, result: WorkstationResult, pinned: boolean) {
-  const status = result.ok ? 'online' : failureStatus(result.code);
-  if (id && status) setStatus(id, status, !result.ok && status === 'offline' ? offlineReasonOf(result.code, pinned) : undefined);
-}
-
 /** Per origin and per pinned certificate: a partition keeps its old verdicts cached (host-proxy.ts). */
 function partitionName(origin: string, owned: boolean, cert?: string) {
   if (owned) return 'workstation-owned';
@@ -403,38 +389,6 @@ async function remoteSession(origin: string, cert?: string) {
 function applyProxy(origin: string, cert?: string): Promise<void> {
   return partitions.changed(workstationSession(origin, false, cert), origin, cert)
     .catch(error => console.error('Cannot apply a host\'s proxy mode:', error));
-}
-
-/** Without credentials a probe cannot prove a refused key works again, so that verdict stays; the stamp keeps the row
- * from being probed again on every list refresh. */
-function probedOnline(id: WorkstationId) {
-  const current = statuses.get(id);
-  if (current?.reason === 'auth-expired') statuses.set(id, { ...current, checkedAt: Date.now() });
-  else setStatus(id, 'online');
-}
-
-function probeHost(row: RemoteRecord): Promise<boolean> {
-  const running = probes.get(row.id);
-  if (running) return running;
-  const task = remoteSession(row.origin, row.cert).then(profile => probe(netRequest(net, profile, row.origin))).then(answer => {
-    if (remotes.get(row.id)?.origin !== row.origin) return false;
-    if (answer.status === 'https-required') { setStatus(row.id, 'unchecked', 'https-required'); return false; }
-    if (answer.status === 'online') {
-      probedOnline(row.id);
-      return true;
-    }
-    setStatus(row.id, answer.status, answer.status === 'offline' ? offlineReasonOf(answer.code, row.cert !== undefined) : undefined);
-    return false;
-  }).finally(() => probes.delete(row.id));
-  probes.set(row.id, task);
-  return task;
-}
-
-function probeStale() {
-  const now = Date.now();
-  for (const row of remotes.list()) {
-    if (now - (statuses.get(row.id)?.checkedAt ?? 0) > statusLifetime) void probeHost(row);
-  }
 }
 
 async function signInRemote(origin: string, name: string, key: string, reuse: boolean, signal?: AbortSignal, cert?: string) {
@@ -947,32 +901,20 @@ ipcMain.handle(OPEN_WORKSTATION, async (event, id: unknown) => {
   return typeof id === 'string' ? openHost(id) : notFound();
 });
 /** 启动页自己的 attempt，与主机页的 attempts 分开：各自只能放弃自己发起的。 */
-const launcherAttempts = new Map<string, AbortController>();
-async function withLauncherAttempt<T>(id: unknown, task: (signal?: AbortSignal) => Promise<T>): Promise<T> {
-  const attempt = typeof id === 'string' && /^[A-Za-z0-9_-]{16,64}$/.test(id) && !launcherAttempts.has(id) ? id : undefined;
-  if (!attempt) return task();
-  const abort = new AbortController();
-  launcherAttempts.set(attempt, abort);
-  try { return await task(abort.signal); }
-  finally { if (launcherAttempts.get(attempt) === abort) launcherAttempts.delete(attempt); }
-}
+const launcherAttempts = createAttempts<'launcher'>();
 ipcMain.handle(ADD_WORKSTATION, (event, input: unknown) => {
   if (quitting || !fromLauncher(event)) throw new Error(REFUSED);
   const { name, origin, key, cert, attempt } = (input ?? {}) as Record<string, unknown>;
-  return withLauncherAttempt(attempt, signal => addHost({ name, origin, key, cert }, signal));
+  return launcherAttempts.run('launcher', attempt, signal => addHost({ name, origin, key, cert }, signal));
 });
 ipcMain.handle(TEST_WORKSTATION.invoke, (event, input: unknown) => {
   if (quitting || !fromLauncher(event)) throw new Error(REFUSED);
   const { origin, key, cert, attempt } = (input ?? {}) as Record<string, unknown>;
-  return withLauncherAttempt(attempt, signal => testHost({ origin, key, cert }, signal));
+  return launcherAttempts.run('launcher', attempt, signal => testHost({ origin, key, cert }, signal));
 });
 ipcMain.handle(ABORT_WORKSTATION.invoke, (event, attempt: unknown) => {
   if (quitting || !fromLauncher(event)) throw new Error(REFUSED);
-  if (typeof attempt !== 'string') return;
-  const abort = launcherAttempts.get(attempt);
-  if (!abort) return;
-  launcherAttempts.delete(attempt);
-  abort.abort();
+  launcherAttempts.abandon('launcher', attempt);
 });
 ipcMain.handle(EDIT_WORKSTATION.invoke, async (event, id: unknown, change: unknown) => {
   if (quitting || !fromLauncher(event)) throw new Error(REFUSED);
@@ -1291,49 +1233,7 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
     if (answer.kind === 'declaration') return answer.info;
     throw new NativeClientError('主机版本接口没有返回有效的声明。');
   },
-  async confirm(target, input) {
-    const where = `${target.user}@${target.host}:${target.port}`;
-    if (input.kind === 'uninstall') {
-      const { response } = await appUpdateDialog({ type: 'warning', message: `卸载 ${where} 上的原生主机 ${input.version}${input.deleteData ? '并删除数据' : ''}？`,
-        detail: input.deleteData ? '将停用并删除主机服务和安装文件，最后永久删除主机状态和 AIHub 数据（含快照与隔离区）；工作空间和主机列表条目保留。'
-          : '将停用并删除主机服务和安装文件；状态、AIHub 数据、工作空间和主机列表条目都保留。',
-        buttons: ['返回', input.deleteData ? '卸载并删除数据' : '卸载并保留数据'], defaultId: 0, cancelId: 0 });
-      return response === 1;
-    }
-    if (input.kind === 'aihub-restore' || input.kind === 'aihub-delete' || input.kind === 'aihub-clear') {
-      const [action, detail] = input.kind === 'aihub-restore' ? ['从快照恢复 AIHub', `将暂停主机并停 AIHub，用快照 ${input.snapshot} 替换当前库；当前库移入隔离区。`]
-        : input.kind === 'aihub-delete' ? ['删除 AIHub 数据', '将暂停主机并停 AIHub，把当前库和全部快照移入隔离区，再建同一管理员的空库（重新签发密钥）。']
-        : ['清空隔离区', '将永久删除 AIHub 隔离区里的全部内容，无法恢复；当前库和快照不变。'];
-      const { response } = await appUpdateDialog({ type: 'warning', message: `在 ${where}（${input.version}）${action}？`, detail,
-        buttons: ['返回', action], defaultId: 0, cancelId: 0 });
-      return response === 1;
-    }
-    const rollback = input.kind === 'rollback';
-    const action = rollback ? '回滚' : input.kind === 'install' ? '安装' : '升级';
-    const detail = rollback ? `若旧版不能读取现有数据，将恢复快照 ${input.previous.snapshot}，之后写入的数据会移入隔离区。`
-      : `这是已验证签名的频道版本。${input.kind === 'install' ? (target.user === 'root' ? '初次安装以 root 运行主机。' : '') : '升级会暂停并重启主机服务。'}`;
-    const { response } = await appUpdateDialog({ type: 'warning', message: `在 ${target.user}@${target.host}:${target.port} ${action}到 ${rollback ? input.previous.version : input.version}？`,
-      detail, buttons: ['取消', action], defaultId: 0, cancelId: 0 });
-    return response === 1;
-  },
-  async confirmRequest(target, request, operation, other) {
-    // Ending another client's operation (the busy card) says whose operation it is.
-    if (request === 'cancel' && other) {
-      const copy = WORKSTATION_COPY.busy;
-      const kind = copy.kind[other.kind as keyof typeof copy.kind] ?? other.kind;
-      const { response } = await appUpdateDialog({ type: 'warning',
-        message: `向 ${target.user}@${target.host}:${target.port} ${copy.stopConfirmTitle}`,
-        detail: `${copy.stopConfirmBody(kind, other.client)}\n操作 ${operation.id}（第 ${operation.attempt} 次尝试）。`,
-        buttons: ['返回', copy.stopRequest], defaultId: 0, cancelId: 0 });
-      return response === 1;
-    }
-    const action = request === 'force' ? '强制继续' : '取消主机操作';
-    const impact = request === 'force' ? '不再等待主机空闲；正在运行的工作可能中断。' : '仅在主机仍处于本次等待窗口时接受取消。';
-    const { response } = await appUpdateDialog({ type: 'warning', message: `向 ${target.user}@${target.host}:${target.port} 请求${action}？`,
-      detail: `操作 ${operation.id}（第 ${operation.attempt} 次尝试）。${impact}`,
-      buttons: ['返回', action], defaultId: 0, cancelId: 0 });
-    return response === 1;
-  },
+  ...nativeConfirm(appUpdateDialog),
 } });
 handlePage(CLIENT_WORKSTATIONS.list, false, host => {
   probeStale();
@@ -1344,25 +1244,10 @@ handlePage(CLIENT_WORKSTATIONS.refresh, false, async host => {
   return workstationRows(host.id);
 });
 handlePage(CLIENT_WORKSTATIONS.generateKey, false, () => randomBytes(32).toString('base64url'));
-// 测试 and 添加 a page may abandon (its dialog closed meanwhile), by the page's own attempt id; only the page that started
-// one can.
-const attempts = new Map<string, { host: HostView; abort: AbortController }>();
+const attempts = createAttempts<HostView>();
 const cancelled = (): WorkstationFailure => ({ ok: false, code: 'cancelled', message: failText.cancelled });
-async function withAttempt<T>(host: HostView, id: unknown, task: (signal?: AbortSignal) => Promise<T>): Promise<T> {
-  const attempt = typeof id === 'string' && /^[A-Za-z0-9_-]{16,64}$/.test(id) && !attempts.has(id) ? id : undefined;
-  if (!attempt) return task();
-  const abort = new AbortController();
-  attempts.set(attempt, { host, abort });
-  try { return await task(abort.signal); }
-  finally { if (attempts.get(attempt)?.abort === abort) attempts.delete(attempt); }
-}
-handlePage(CLIENT_WORKSTATIONS.abort, false, (host, id) => {
-  const found = typeof id === 'string' ? attempts.get(id) : undefined;
-  if (!found || found.host !== host) return;
-  attempts.delete(id as string);
-  found.abort.abort();
-});
-handlePage(CLIENT_WORKSTATIONS.test, false, (host, input) => withAttempt(host, (input as { attempt?: unknown } | null)?.attempt,
+handlePage(CLIENT_WORKSTATIONS.abort, false, (host, id) => attempts.abandon(host, id));
+handlePage(CLIENT_WORKSTATIONS.test, false, (host, input) => attempts.run(host, (input as { attempt?: unknown } | null)?.attempt,
   signal => testHost(input, signal)));
 async function testHost(input: unknown, signal?: AbortSignal): Promise<WorkstationResult> {
   const { origin: address, key: given, id, cert: givenCert } = (input ?? {}) as Record<string, unknown>;
@@ -1390,7 +1275,7 @@ async function testHost(input: unknown, signal?: AbortSignal): Promise<Workstati
 }
 handlePage(CLIENT_WORKSTATIONS.add, true, (host, draft) => {
   const { name, origin, key, cert, attempt } = (draft ?? {}) as Record<string, unknown>;
-  return withAttempt(host, attempt, signal => addHost({ name, origin, key, cert }, signal));
+  return attempts.run(host, attempt, signal => addHost({ name, origin, key, cert }, signal));
 });
 handlePage(CLIENT_WORKSTATIONS.open, true, (_host, id) => typeof id === 'string' ? openHost(id) : notFound());
 handlePage(CLIENT_WORKSTATIONS.localAction, true, (_host, action) => localActionFromPage(action));
