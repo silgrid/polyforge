@@ -23,7 +23,7 @@ export type ButlerRow = {
 };
 export type ButlerTicket = {
   wi: string; state: ButlerState; reason?: string;
-  sessionId?: string; generation: number;
+  sessionId?: string; generation: number; public?: boolean;
 };
 export type ButlerEnded = { wi: string; sessionId: string; harness: Harness; cwd: string };
 export type ButlerView = { rows: ButlerRow[]; handoverThreshold: number };
@@ -80,6 +80,8 @@ export function runAsks(rows: readonly ButlerRow[] | undefined, cell: string, pr
 
 export const restartButler = (cell: string, project: string, wi: string) => hostJson(
   `/api/butler/${encodeURIComponent(cell)}/${encodeURIComponent(project)}/restart`, { method: 'POST', body: { wi } });
+export const publishButler = (sessionId: string, shared: boolean) => hostJson(
+  `/api/sessions/${encodeURIComponent(sessionId)}`, { method: 'PATCH', body: { public: shared } });
 export async function readTicketButler(cell: string, project: string, wi: string, signal?: AbortSignal): Promise<ButlerTicketRead> {
   const view = await hostJson(`/api/butler?${new URLSearchParams({ wi })}`, { signal }) as ButlerView;
   const row = view.rows.find(item => item.cell === cell && item.project === project);

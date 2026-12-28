@@ -69,7 +69,7 @@ async function withFixture(run: (fx: Fixture) => Promise<void>) {
       await writeFile(bin, `#!/usr/bin/env node\nif (process.argv.at(-1) === "--version") console.log("${version}"); else process.exit(7);\n`, { mode: 0o700 });
     }
     let connections: ReturnType<typeof createModelConnections> | undefined;
-    const settings = createSettingsService({ pf: withRegistry(offlinePf()), cwd: root, selectPi: () => undefined });
+    const settings = createSettingsService({ pf: withRegistry(offlinePf()), cwd: root, state: root, selectPi: () => undefined });
     const frontend = vite = await createVite({ configFile: false, esbuild: { jsx: 'automatic' }, server: { middlewareMode: true, ws: false, watch: null } });
     server = createServer(async (req, res) => {
       const path = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;

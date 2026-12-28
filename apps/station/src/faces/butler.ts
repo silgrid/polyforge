@@ -43,7 +43,7 @@ export function butlerPages(services: StationServices, state: string, handbook: 
   }
   function ticketView(cell: string, project: string, wi: string) {
     const item = services.hubs.get(cell)?.projects.rowFor(project, wi)?.view();
-    return item && withUsage(item);
+    return item && { ...withUsage(item), public: services.sessions.butlerPublic({ cell, project, wi }) };
   }
   type Mapped = Pick<ReturnType<typeof row>, 'pair'>;
   function view({ pair }: Mapped, questions: ReturnType<typeof services.mailbox.ownerInbox>, wanted?: string) {

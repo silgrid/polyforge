@@ -53,6 +53,7 @@
 .run-pane[data-phone] .run-conv-head > :is(h2, .run-conv-reason) { padding: 0 6px 0 10px; }
 .run-pane[data-phone] .run-conv .run-icon-button { width: var(--phone-button); height: var(--phone-button); }
 .run-pane[data-phone] .run-conv-composer > button { width: var(--phone-field); height: var(--phone-field); }
+.run-pane[data-phone] .run-conv-who { flex-wrap: wrap; row-gap: 2px; }
 .run-pane[data-phone] .run-conv-tools { gap: 12px; }
 .run-pane[data-phone] .run-conv-back { padding-bottom: 5px; font-size: calc(26px * var(--pf-ui-scale, 1)); line-height: 1; }
 .run-pane[data-phone] .run-conv-tools > .shell-button { min-height: var(--phone-button); }

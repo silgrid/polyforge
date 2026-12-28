@@ -346,7 +346,7 @@
 .shell-theme-popover .shell-icon:last-child:not(:first-child) { width: 13px; height: 13px; }
 .shell-side-tool[aria-expanded='true'] { color: var(--blue); border-color: var(--line); background: var(--nav-active); }
 .shell-side-tool:has(:is(.shell-tool-count, .shell-tool-attention-count)) { position: relative; }
-.shell-tool-count { position: absolute; inset: auto -4px -4px auto; min-width: 14px; height: 14px; padding-inline: 2px; border-radius: 999px; corner-shape: round;
+.shell-tool-count { position: absolute; pointer-events: none; inset: auto -4px -4px auto; min-width: 14px; height: 14px; padding-inline: 2px; border-radius: 999px; corner-shape: round;
   background: var(--blue-bg); color: var(--blue); font-size: max(var(--pf-ui-min-font, 0px), calc(9px * var(--pf-ui-scale, 1))); font-weight: var(--pf-ui-medium); line-height: 14px; text-align: center; }
 .shell-mobile-nav, .shell-nav-scrim { display: none; }
 
@@ -462,7 +462,7 @@
   .shell-rail .shell-button { min-height: 36px; }
   .shell-rail .shell-icon-button { width: 44px; }
   .shell-rail :is(.shell-projects-heading, .shell-general-group > .shell-directory-head) .shell-button { min-height: 32px; }
-  :is(.shell-rail, .pf-settings) .shell-group-popover .shell-button { min-height: 44px; }
+  :is(.shell-rail, .pf-settings, .run-conv-tools) .shell-group-popover .shell-button { min-height: 44px; }
   .shell-rail :is(.shell-session-row, .shell-workspace .shell-directory-toggle) { padding-block: 2px; }
   .shell-rail :is(.shell-session-text, .shell-workspace-label) { line-height: 1.15; }
   .shell-rail .shell-session-title { font-size: calc(13px * var(--pf-ui-scale, 1)); }

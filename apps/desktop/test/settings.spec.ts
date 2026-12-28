@@ -102,7 +102,7 @@ test.beforeEach(async ({ page }, info) => {
   originalConfigHome = process.env.XDG_CONFIG_HOME;
   process.env.XDG_CONFIG_HOME = configHome;
   station = settingsStation(cwd, configHome);
-  service = createSettingsService({ pf: station.pf, cwd, selectPi: () => bin });
+  service = createSettingsService({ pf: station.pf, cwd, state: cwd, selectPi: () => bin });
   rejectReads = false;
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
 });

@@ -99,6 +99,8 @@ export const WORKSTATION_COPY = {
     address: '地址',
     link: '地址与主机密钥',
     record: '连接',
+    sharing: '会话公开给队友',
+    sharingHelp: '新会话和票管家都按这个来，单个可以在菜单里改。工作空间没绑共享 AIHub 的项目时，公开了队友也看不到。',
     connected: '已连接',
     disconnected: '未连接',
     refreshing: '正在刷新…',

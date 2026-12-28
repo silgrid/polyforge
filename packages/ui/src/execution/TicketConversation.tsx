@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import type { ReactNode, RefObject } from 'react';
 import type { CardRow } from '@polyforge/contract';
 import { formatDuration } from '@polyforge/ui/kit/browser';
+import { Icon, RailMenu } from '@polyforge/ui/kit/components';
 import { ButlerAsk, type WorkLabels } from './ButlerAsk.tsx';
 import { restartButler, type ButlerPending } from './butler-client.ts';
 import { useRun } from './LivePanels.tsx';
@@ -28,6 +29,7 @@ type StepParts = {
   step?: string; onStep: (step?: string) => void;
 };
 
+const MoreIcon = () => <Icon name="more" />;
 const composerOf = (root: HTMLElement | null) => root?.querySelector<HTMLTextAreaElement>('.session-composer textarea');
 export const stepCell = (root: HTMLElement | null, step: string) =>
   root?.querySelector<HTMLElement>(`.run-conv-steps [data-step="${CSS.escape(step)}"]`);
@@ -130,12 +132,14 @@ export function TicketConversation({ row, asks, onAnswered, onBack, onOpenWorkIt
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"
             strokeLinejoin="round" aria-hidden="true"><path d="M13.2 8A5.2 5.2 0 1 1 11.4 4.1M11.6 1.6v2.7H8.9" /></svg></button>
         {onOpenWorkItem && <button type="button" className="shell-button" data-tap onClick={() => onOpenWorkItem(wi)}>打开工单</button>}
+        <RailMenu button label="更多操作" icon={MoreIcon} items={[{ label: '公开给队友', checked: running?.public === true, disabled: !running?.sessionId,
+          run: () => void butler.publish(running!.sessionId!, !running!.public) }]} />
       </div>
       <h2 title={title}>{title}</h2>
       {row.reason && !down && <p className="run-conv-reason">{row.reason}</p>}
     </header>
     {snapshot && <Steps snapshot={snapshot} wi={wi} profile={profile} {...steps} />}
-    {[error, butler.read?.error && `无法读取票管家：${butler.read.error}`, butler.restarting.error].map(text => text
+    {[error, butler.read?.error && `无法读取票管家：${butler.read.error}`, butler.restarting.error, butler.publishError].map(text => text
       && <p key={text} className="run-error run-conv-error" role="alert">{text}</p>)}
     <div ref={body} className="run-conv-body" tabIndex={-1} data-keyboard-slide={shown ? '' : undefined}>{shown && ticketButler
       ? ticketButler.renderSession(shown, { transcriptEnd: end, onAnswer, placeholder: hint, beforeComposer: onAnswer

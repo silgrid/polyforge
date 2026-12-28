@@ -1,0 +1,130 @@
+// carries: packages/session/src/service/sharing.ts packages/session/src/fork.ts
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import type { TestContext } from 'node:test';
+import type { Adapter } from '../src/adapters/types.ts';
+import { forkSession, sessions } from '../index.ts';
+
+const owner = { kind: 'user' } as const;
+const ticket = { cell: 'default', project: 'demo', wi: 'wi_1' };
+const adapter: Adapter = {
+  available: async () => true,
+  start: async () => ({ async prompt() {}, async abort() {}, async answer() {}, async close() {} }),
+};
+
+function host(t: TestContext) {
+  const state = mkdtempSync(join(tmpdir(), 'session-sharing-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const world = { byDefault: true };
+  const open = () => sessions({ state, workspace: state, adapters: { pi: adapter, claude: adapter }, publicByDefault: () => world.byDefault });
+  const file = (id: string) => join(state, 'sessions', id, 'meta.json');
+  const saved = (id: string) => JSON.parse(readFileSync(file(id), 'utf8'));
+  const save = (id: string, change: object) => writeFileSync(file(id), JSON.stringify({ ...saved(id), ...change }));
+  return { state, world, open, saved, save };
+}
+
+const listed = (service: ReturnType<typeof sessions>) =>
+  Object.fromEntries(service.rows(owner).sessions.map(row => [row.id, row.public === true]));
+
+test('a new session follows its host; one set on its own does not, until it is set back to what the host says', async t => {
+  const { state, world, open, saved } = host(t);
+  let service = open();
+  const [follows, own] = [service.store.create('pi', state).id, service.store.create('pi', state).id];
+  assert.deepEqual(listed(service), { [follows]: true, [own]: true });
+
+  const set = async (id: string, to: boolean) => (await service.patch(owner, { id, public: to })).public === true;
+  assert.equal(await set(own, false), false);
+  assert.deepEqual([saved(follows).public, saved(own).public], ['host', false]);
+  world.byDefault = false;
+  assert.deepEqual(listed(service), { [follows]: false, [own]: false });
+  assert.equal(await set(own, true), true);
+  assert.equal(saved(own).public, true);
+  service = open();
+  assert.deepEqual(listed(service), { [follows]: false, [own]: true });
+  world.byDefault = true;
+  assert.deepEqual(listed(service), { [follows]: true, [own]: true });
+
+  await set(own, false);
+  await set(own, true);
+  assert.equal(saved(own).public, 'host');
+  world.byDefault = false;
+  assert.deepEqual(listed(service), { [follows]: false, [own]: false });
+});
+
+test('a session of an older host stays private, and follows the host once its menu says the same', async t => {
+  const { state, world, open, save } = host(t);
+  let service = open();
+  const { id } = service.store.create('pi', state);
+  save(id, { public: undefined });
+  service = open();
+  assert.deepEqual(listed(service), { [id]: false });
+  service = open();
+  assert.deepEqual(listed(service), { [id]: false });
+
+  await service.patch(owner, { id, public: true });
+  assert.deepEqual(listed(service), { [id]: true });
+  world.byDefault = false;
+  assert.deepEqual(listed(service), { [id]: false });
+});
+
+test('a fork is as public as its source', async t => {
+  const { state, open, save, saved } = host(t);
+  const home = process.env.HOME;
+  process.env.HOME = state;
+  t.after(() => { if (home === undefined) delete process.env.HOME; else process.env.HOME = home; });
+  const project = join(state, '.claude', 'projects', 'fixture');
+  mkdirSync(project, { recursive: true });
+  const transcript = readFileSync(new URL('../src/adapters/fixtures/claude-fork.jsonl', import.meta.url), 'utf8').replaceAll('@CWD@', state);
+  const first = open();
+  const sources = ([['host', 'host'], [true, true], [false, false], [undefined, false]] as const).map(([value, want]) => {
+    const { id } = first.store.create('claude', state);
+    writeFileSync(join(project, `${id}.jsonl`), transcript.replaceAll('@SESSION@', id));
+    first.store.append(id, { role: 'user', content: [{ type: 'text', text: '第一问\n原样' }] }, 'first');
+    save(id, { public: value });
+    return { id, want };
+  });
+  const service = open();
+  for (const { id, want } of sources) {
+    const child = await forkSession(service.store, service.store.sessions.get(id)!, 'first', () => {});
+    assert.equal(saved(child.id).public, want);
+  }
+});
+
+test("a ticket's butler follows the host, and keeps its own setting in the sessions after it", async t => {
+  const { state, world, open, save, saved } = host(t);
+  let service = open();
+  const start = (generation: number) => service.start(owner, { harness: 'pi', cwd: state, butler: { ...ticket, generation },
+    profile: { kind: 'interactive', env: { PF_BUTLER_TOKEN: 'token' } } });
+  assert.equal(service.butlerPublic(ticket), true);
+  const first = await start(1);
+  assert.deepEqual([saved(first.id).public, service.butlerPublic(ticket)], [undefined, true]);
+  world.byDefault = false;
+  assert.equal(service.butlerPublic(ticket), false);
+  await service.patch(owner, { id: first.id, public: true });
+  assert.equal(service.butlerPublic(ticket), true);
+
+  await service.stop(owner, { id: first.id });
+  service.store.update(service.store.sessions.get(first.id)!, { archived: true });
+  const second = await start(2);
+  assert.deepEqual([second.public, service.butlerPublic(ticket), service.butlerPublic({ ...ticket, wi: 'wi_2' })], [true, true, false]);
+  service = open();
+  assert.equal(service.butlerPublic(ticket), true);
+  save(second.id, { public: false });
+  world.byDefault = true;
+  service = open();
+  assert.deepEqual([service.butlerPublic(ticket), service.rows(owner).sessions.length], [false, 0]);
+});
+
+test('a step and a workflow session are never public', async t => {
+  const { state, open } = host(t);
+  const service = open();
+  const step = service.store.stage('pi', state, undefined, undefined, 'step').publish();
+  const workflow = service.store.create('pi', state, undefined, { kind: 'workflow', workflow: { id: 'wf_0123456789abcdef' } });
+  for (const session of [step, workflow]) {
+    assert.equal(service.publicSessions()(session), false);
+    await assert.rejects(service.patch(owner, { id: session.id, public: true }), /步骤会话和工作流会话不能公开。/);
+  }
+});

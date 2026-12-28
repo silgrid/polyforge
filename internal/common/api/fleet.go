@@ -31,6 +31,7 @@ type MachineLiveJob struct {
 	StepStartedAt string   `json:"step_started_at,omitempty"`
 	Throttled     bool     `json:"throttled"`
 	ContextPct    *float64 `json:"context_pct,omitempty"`
+	Public        bool     `json:"public,omitempty"`
 }
 
 const (
