@@ -20,6 +20,7 @@ export * from './users.ts';
 export * from './lane.ts';
 export * from './letter.ts';
 export * from './message-images.ts';
+export * from './message-marks.ts';
 export * from './resources.ts';
 export * from './session-tools.ts';
 export * from './versions.ts';

@@ -127,6 +127,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     builtin: aihub.defaultHub, activity: {
     busy: path => services.sessions.busyHolds(path),
     sessions: path => [...store.sessions.values()].filter(session => inside(session.cwd, path)).length,
+    stop: path => services.sessions.stopInside(path),
   } });
   // An edit copy's session works outside every workspace. The path alone decides: a saved or discarded copy's session stays readable.
   function draftRoot(cwd: string): string | undefined {

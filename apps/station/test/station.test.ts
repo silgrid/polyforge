@@ -2775,7 +2775,7 @@ test('native deregistration refuses an in-use external workspace and leaves a st
   await writeFile(join(project, 'marker'), 'untouched');
   const pf = fakeStation({ root: join(root, 'pf'), cells: { default: {} } });
   t.after(() => pf.close());
-  const pi = fakeAdapter();
+  const pi = fakeAdapter({ exitOnClose: true });
   const { raw } = await serve(t, { ...config, pfCalls: pf.pf, native: {
     local: config.origin, localPreview: new URL('https://station.test:8443'), installRoot: join(root, 'install'),
     release: { version: '0.3.0-rc.5', minClient: '0.3.0-rc.5' },
@@ -2895,6 +2895,57 @@ test('archiving stops what the session runs, its timers too; restoring starts no
   await api.command(id, { type: 'prompt', message: '继续' });
   await answered(2);
   assert.deepEqual([calls.starts.length, calls.prompts.at(-1)], [2, '继续']);
+});
+
+test('deregistering stops a session that only holds timers', { timeout: 20_000 }, async t => {
+  const { config, state, workspace } = await setup(t);
+  const project = join(workspace, 'project');
+  await mkdir(project, { recursive: true });
+  await registeredFolders(state, [project]);
+  const { adapter, calls } = fakeAdapter({ exitOnClose: true });
+  const { api, raw } = await serve(t, config, adapter);
+  await api.authenticate(authorization);
+  const { id } = await api.create('claude', project);
+  const events = await watch(api, id);
+  await events.until('connected');
+  await api.command(id, { type: 'prompt', message: '每 5 分钟看一次时间' });
+  await events.until('agent_settled');
+  const page = await pageStream(raw, await stationCookie(raw));
+  t.after(() => page.close());
+  const timer = async () => {
+    for (;;) {
+      const frame = (await page.frames.next()).value as Event;
+      if (frame.type === 'background' && frame.session === id) return (frame.task as Event).status;
+    }
+  };
+  calls.starts.at(-1)!.onEvent({ type: 'background_task', taskId: 'cron-1', kind: 'cron', label: '看时间', status: 'running', nextAt: 1_798_383_361_177 });
+  assert.equal(await timer(), 'running');
+  assert.deepEqual(await api.deregisterWorkspace(project), { deregistered: true, sessions: 1 });
+  assert.equal(calls.closes, 1);
+  assert.equal(await timer(), 'stopped');
+  await events.close();
+});
+
+test('a workspace with a session that does not stop within 10 s stays registered', { timeout: 30_000 }, async t => {
+  const { config, state, workspace } = await setup(t);
+  const project = join(workspace, 'project');
+  await mkdir(project, { recursive: true });
+  await registeredFolders(state, [project]);
+  // This runtime never reports an exit when closed.
+  const { api, raw } = await serve(t, config, fakeAdapter().adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const { id } = await api.create('pi', project);
+  const events = await watch(api, id);
+  await events.until('connected');
+  await api.command(id, { type: 'prompt', message: '你好' });
+  await events.until('agent_settled');
+  const response = await raw('/api/workspaces/deregister', { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' },
+    body: JSON.stringify({ path: project }) });
+  assert.deepEqual([response.status, (await jsonOf(response)).error], [504, '会话没能在 10 秒内停止，未注销。']);
+  const row = (await jsonOf(await raw('/api/sessions', { headers: { cookie } }))).sessions.find((item: { id: string }) => item.id === id);
+  assert.deepEqual([row.workspace, row.deletedWorkspace], [project, undefined]);
+  await events.close();
 });
 
 test('a session that does not stop within 10 s is not archived', { timeout: 30_000 }, async t => {

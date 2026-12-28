@@ -868,6 +868,12 @@ export function sessions(options: SessionOptions) {
     return terminals ? [...lines, `有 ${terminals} 个终端开在此目录，请先关闭。`] : lines;
   }
 
+  /** Closes every open session in a workspace that is being deregistered: timers alone do not hold it back (busyHolds). */
+  async function stopInside(path: string): Promise<void> {
+    await Promise.all([...store.sessions.values()].filter(session => matchWorkspace([{ path }], session.cwd) !== undefined)
+      .map(session => live.get(session.id)?.stopFor('注销')));
+  }
+
   /** A session the owner has not marked seen since this service began has no `seenAt`: the list reports its latest
    * message time when this service first listed it, so only messages after that read as unread (nothing is written). */
   const seenSince = new Map<string, number>();
@@ -1302,7 +1308,7 @@ export function sessions(options: SessionOptions) {
     tasks: { run: (...args: Parameters<typeof run>) => run(...args).catch(refusal) },
     list: (_principal: Principal): Session[] => Array.from(store.sessions.values())
       .filter(item => item.kind !== 'workflow' || _principal.kind === 'user').map(item => ({ ...item })),
-    busyHolds, rows, ensure, ensureWorkflowSession, workflowSessions, workflowBindings, archiveWorkflowSession,
+    busyHolds, stopInside, rows, ensure, ensureWorkflowSession, workflowSessions, workflowBindings, archiveWorkflowSession,
     busy: sessionBusy, close: (id: string, cause?: string) => close(id, cause), reconsider, promote,
     removeUnused, patch, erase, background, worktrees, command,
     contextUsage: (_principal: Principal, { id }: Ref) => {
