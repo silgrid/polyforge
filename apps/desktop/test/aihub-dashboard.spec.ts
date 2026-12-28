@@ -65,7 +65,7 @@ test('the rail opens AIHub after 工作流; 运行态势 counts what it can and 
   await expect(hub.locator('option')).toHaveText(['default', 'team']);
   await expect(dash(page).locator('.dash-bar').getByText(/^(AIHub|项目)$/)).toHaveCount(0);
   await expect(dash(page).locator('.dash-bar').getByRole('combobox', { name: '项目', exact: true }).locator('option').first()).toHaveText('全部项目');
-  await expect(tabs(page).getByRole('button')).toHaveText(['运行态势', '执行', '执行池', '项目', '模型与 harness']);
+  await expect(tabs(page).getByRole('button')).toHaveText(['运行态势', '执行', '执行池', 'Agent', '项目', '模型与 harness']);
   await expect(dash(page).getByText('以 林 身份（管理员）')).toBeVisible();
   await expect(dash(page).getByRole('group', { name: '视角' }).getByRole('button', { name: '运维视角' })).toHaveAttribute('aria-pressed', 'true');
   await expect(metric(page, '运行中').locator('.dash-metric-value')).toHaveText('112');
@@ -92,7 +92,7 @@ test('the rail opens AIHub after 工作流; 运行态势 counts what it can and 
   await expect(byProject.getByRole('row', { name: /^legacy/ })).toContainText('已停用');
   await expectReadOnly(page);
   await page.screenshot({ path: info.outputPath('aihub-overview.png'), fullPage: true });
-  for (const name of ['执行', '执行池', '项目', '模型与 harness']) {
+  for (const name of ['执行', '执行池', 'Agent', '项目', '模型与 harness']) {
     await tab(page, name).click();
     await expect(tab(page, name)).toHaveAttribute('aria-current', 'page');
     await expect(dash(page).locator('.dash-loading')).toHaveCount(0);

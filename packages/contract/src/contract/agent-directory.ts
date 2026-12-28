@@ -1,3 +1,4 @@
+import type { DashboardGap, DashboardIssue } from '../dashboard.ts';
 import type { AgentEntry } from './gen/api.ts';
 
 export type LocalAgent = {
@@ -8,3 +9,8 @@ export type LocalAgent = {
 };
 
 export type AihubAgents = { agents: AgentEntry[]; next_cursor?: string; me?: string; profile?: string };
+
+export type DashboardAgents = DashboardGap & {
+  profile: string; readAt: string; issue?: DashboardIssue;
+  me?: string; agents: AgentEntry[]; capped?: true;
+};

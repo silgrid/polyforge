@@ -155,6 +155,7 @@ const http = [
     'GET /api/dashboard/project',
     'GET /api/dashboard/machines',
     'GET /api/dashboard/live',
+    'GET /api/dashboard/agents',
     'GET /api/memory',
     'GET /api/memory/{id}',
     'GET /api/agent-rounds',

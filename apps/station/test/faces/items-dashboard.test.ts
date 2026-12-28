@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { serveItems } from './items-fixture.ts';
 import type { AttentionRow, DashboardStatus, Row, RowLive } from '@polyforge/contract';
+import type { api } from '@polyforge/contract/host';
 import { stubScope } from '../data-routes.ts';
 import { builtinLanes, fakeStation, ok, refuse, type FakeReply } from '../station-fake.ts';
 import type { DefaultHub } from '@polyforge/hub/host';
@@ -521,4 +522,58 @@ test('a live view that cannot be read is a gap, not an issue: the rest reads', a
   assert.equal(gap.counts.running, 1);
   assert.equal(gap.counts.throttled, null);
   assert.match(gap.unavailable, /机群实时数据/);
+});
+
+const agent = (n: number, extra: Partial<api.AgentEntry> = {}): api.AgentEntry => ({ address: `agent:${n}`, name: `会话 ${n}`, projects: ['polyforge'],
+  user_id: 'usr_lin', user_name: '林', machine_id: 'm-lin', machine_name: 'lin', harness: 'claude', model: 'opus', last_active_at: ago(n), ...extra });
+
+async function agentFixture(t: TestContext, pages: api.AgentEntry[][], faults: World['faults'] = {}, onPage = () => {}) {
+  const f = await fixture(t, { me, projects: projects(), items: [], faults });
+  f.s.hub('GET', '/api/v1/agents', req => {
+    onPage();
+    const at = Number(req.query.get('after') || 0);
+    return faults.agents ?? ok({ agents: pages[at], ...(at + 1 < pages.length ? { next_cursor: String(at + 1) } : {}) });
+  });
+  const read = async () => (await f.get('/api/dashboard/agents?profile=public')).body;
+  const asked = () => f.hubCalls().filter(call => call.path === '/api/v1/agents').map(call => call.query);
+  return { read, asked };
+}
+const full = (page: number) => Array.from({ length: 200 }, (_, index) => agent(page * 200 + index));
+
+test('agents of an AIHub: every page of three, the latest active first, this host\'s own sessions too', async t => {
+  const f = await agentFixture(t, [full(0), full(1), [agent(400, { address: 'butler:wi_7', name: '', work_item: 'polyforge#7', harness: '', model: '' })]]);
+  const body = await f.read();
+  assert.equal(body.agents.length, 401);
+  assert.deepEqual([body.agents[0], body.agents[400].work_item], [agent(0), 'polyforge#7']);
+  assert.deepEqual(body.agents.map((row: api.AgentEntry) => row.last_active_at), body.agents.map((_: unknown, n: number) => ago(n)));
+  assert.deepEqual([body.me, body.readAt, 'capped' in body, 'issue' in body], ['usr_lin', new Date(now).toISOString(), false, false]);
+  assert.deepEqual(f.asked(), [{ limit: '200' }, { limit: '200', after: '1' }, { limit: '200', after: '2' }], 'no not_machine: this host\'s sessions count');
+});
+
+test('agents of an AIHub: one that moved between two pages is listed once', async t => {
+  const f = await agentFixture(t, [[agent(1), agent(2)], [agent(2), agent(3)]]);
+  assert.deepEqual((await f.read()).agents.map((row: api.AgentEntry) => row.address), ['agent:1', 'agent:2', 'agent:3']);
+});
+
+test('agents of an AIHub: past five pages it stops at 1000 and says it is not all', async t => {
+  const f = await agentFixture(t, Array.from({ length: 6 }, (_, page) => full(page)));
+  const body = await f.read();
+  assert.deepEqual([body.agents.length, body.capped, f.asked().length], [1000, true, 5]);
+});
+
+test('agents of an AIHub: a refusal is answered with its reason', async t => {
+  const locked = await (await agentFixture(t, [], { agents: refuse('CORE-500', 'database is locked') })).read();
+  assert.deepEqual([locked.issue.reason, locked.issue.code, locked.agents], ['unavailable', 'CORE-500', []]);
+  assert.match(locked.issue.error, /^无法读取此 AIHub 的 Agent 名单。（.*CORE-500/);
+  const key = await (await agentFixture(t, [], { agents: refuse('AUTH-401', 'invalid api key') })).read();
+  assert.deepEqual([key.issue.reason, key.issue.code], ['keyRejected', 'AUTH-401']);
+});
+
+test('agents of an AIHub: the pages share one 15 second limit; past it the read failed', async t => {
+  const f = await agentFixture(t, Array.from({ length: 5 }, (_, page) => full(page)), {}, () => t.mock.timers.tick(4000));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { issue, agents } = await f.read();
+  assert.deepEqual([issue.reason, agents], ['unavailable', []]);
+  assert.match(issue.detail, /时限：15 秒/);
+  assert.equal(f.asked().length, 4);
 });

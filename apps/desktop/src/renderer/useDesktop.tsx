@@ -32,7 +32,7 @@ import { useHostConnection } from './useHostConnection.ts';
 import { openInFilesFailure, probeSessionPath, resolveOpenInFiles, targetLine } from '@polyforge/ui/kit/browser';
 import type { FileReveal, FilesWorkspace, OpenInFiles } from '@polyforge/ui/kit/browser';
 import type { SidebarSide } from '@polyforge/ui/kit/components';
-import { draftWith, initialPaneLayout, isSessionTab, isWebTab, listPanes, reducePanes, restorePaneLayout, savePaneLayout, webTab } from '@polyforge/ui/session/model';
+import { addMention, draftWith, initialPaneLayout, isSessionTab, isWebTab, listPanes, reducePanes, restorePaneLayout, savePaneLayout, webTab } from '@polyforge/ui/session/model';
 import { applyDocumentPreferences, terminalPreferences } from '@polyforge/ui/kit/state';
 import { useHighDpi } from '@polyforge/ui/kit/browser';
 import { useClientState } from '@polyforge/ui/kit/state';
@@ -47,7 +47,7 @@ import { onPhone, phoneShell, useBackLayer, usePhone } from '@polyforge/ui/kit/b
 import { toast, useDocumentTheme } from '@polyforge/ui/kit/components';
 import { sendQueue } from '@polyforge/ui/session/model';
 
-export type HandedLetter = Pick<ComposerState, 'letter' | 'letterCount'>;
+export type HandedLetter = Pick<ComposerState, 'letter' | 'letterCount' | 'mentions'>;
 type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add' | 'preview';
 const panelKeys = { conversation: 'conversationPanel', memory: 'memoryPanel', 'work-items': 'workItemsPanel', workflows: 'workflowsPanel',
   aihub: 'dashboardPanel' } as const satisfies
@@ -637,7 +637,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   function openSession(row: Session, pane = layout.selected, text = '', letter?: HandedLetter) {
     setCenterPage('conversation');
     if (connection && (text || letter)) {
-      updateSessionComposer(connection.key, row.id, current => ({ ...current, ...letter, draft: draftWith(current.draft, text) }));
+      updateSessionComposer(connection.key, row.id, current => ({ ...current, ...letter,
+        ...(letter?.mentions && { mentions: letter.mentions.reduce(addMention, current.mentions ?? []) }), draft: draftWith(current.draft, text) }));
       focusNewSession.current = row.id;
     }
     revealInNavigation(row);

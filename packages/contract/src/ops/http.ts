@@ -182,6 +182,7 @@ export const httpOps = [
   op('http', 'GET /api/dashboard/project', login),
   op('http', 'GET /api/dashboard/machines', login),
   op('http', 'GET /api/dashboard/live', login),
+  op('http', 'GET /api/dashboard/agents', login),
   op('http', 'GET /api/memory', login),
   op('http', 'GET /api/memory/{id}', login),
   pageLocal.agents,
