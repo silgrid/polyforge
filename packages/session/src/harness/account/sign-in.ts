@@ -48,7 +48,6 @@ export type SeveralAccounts = {
   unpicked?(signal: AbortSignal): Promise<{ login: boolean; gateway?: Pick<AccountGateway, 'name' | 'manual'> & { ready: boolean } }>;
 };
 
-/** One harness's side: its product name, its accounts, its sign-in and, where it has them, its sign-out and its quota. */
 export type AccountProvider = {
   name: string;
   /** `signal` aborts with the host's shutdown: what runs by then is killed, nothing starts after. `ids`: the ones to read. */
@@ -203,7 +202,6 @@ export class HarnessAccountService {
     return this.accounts();
   }
 
-  /** Refuses what the row of `id` cannot do now, and why. */
   private async permit(action: AccountAbility, id: string): Promise<void> {
     const { accounts, gateway } = await this.accounts();
     const row = [...accounts, gateway].find(row => row?.id === id);

@@ -62,7 +62,7 @@ export class MessageCounts {
     this.reading = false;
   }
 
-  /** Counts the next block of `count`'s file; answers whether that was the last. */
+  /** Answers whether that was the last block. */
   private read(count: Count): boolean {
     let last = false;
     try {

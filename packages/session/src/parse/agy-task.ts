@@ -1,7 +1,7 @@
-// agy-task.ts — the headless stream-json fold for an Antigravity task. Both the controlled `type` frames and agy 1.6's
-// `event` frames with nested init/step_update/result payloads are folded. A step_update's usage is a fresh step count
-// (input + output); a result frame's usage is the accumulated snapshot, used only when no step usage was reported so it
-// is never added twice. The final result is consumed once (a repeated frame is ignored).
+// The headless stream-json fold for an Antigravity task: the controlled `type` frames and agy 1.6's `event` frames with
+// nested init/step_update/result payloads. A step_update's usage is that step's fresh count; a result frame's is the
+// accumulated snapshot, used only when no step usage was reported so it is never added twice. A repeated result is
+// ignored.
 
 import type { Frame } from './claude.ts';
 import { goTrimSpace } from './gojson.ts';
@@ -12,7 +12,7 @@ const isObject = (value: unknown): value is Frame => value !== null && typeof va
 const str = (value: unknown): string => typeof value === 'string' ? value : '';
 const count = (value: unknown): number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 
-/** The usage carried by one step_update/result frame: input + output when either is a positive count; else 0. */
+/** Input + output; total_tokens only when neither is positive. */
 export function agyUsageTotal(holder: unknown): number {
   if (!isObject(holder)) return 0;
   const usage = isObject(holder.usage) ? holder.usage : undefined;
@@ -32,7 +32,6 @@ export function agyEventPayload(record: Frame, type: string): Frame {
   return isObject(nested) ? nested : record;
 }
 
-/** The readable names of denied actions in a result, deduplicated in input order. */
 export function agyDeniedActions(holder: unknown): string[] {
   if (!isObject(holder) || !Array.isArray(holder.denied_actions)) return [];
   const out: string[] = [];
@@ -77,7 +76,6 @@ function stepText(step: Frame): string {
   return out;
 }
 
-/** The agy headless task parser: fresh token total, final text and reported failure. */
 export class AgyTaskParser {
   #tokens = 0;
   #stepUsage = false;
@@ -133,7 +131,6 @@ export class AgyTaskParser {
   }
 }
 
-/** The supervision translator for the agy headless stream (no ACP session decoding is reused). */
 export class AgyTaskTranslator implements Translator {
   readonly #sink: Sink;
 

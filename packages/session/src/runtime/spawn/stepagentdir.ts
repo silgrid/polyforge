@@ -7,21 +7,16 @@ const isNotExist = (error: unknown) => (error as NodeJS.ErrnoException).code ===
 export const StepAgentDirName = 'step-agent';
 
 
-// Go: the minimal-set file names (owner ruling A2).
 const stepAgentAuthFile = 'auth.json';
 const stepAgentModelsFile = 'models.json';
-/** The part of the runtime Config the step agent directory reads. */
 export type StepAgentConfig = Pick<Config, 'harnessRoot' | 'operatorAgentDir' | 'operatorAgentDirExplicit'>;
 
-/** Go: Config.StepAgentDir — <harness-root>/step-agent (never inside a capsule). */
+/** Never inside a capsule. */
 export function stepAgentDir(cfg: Pick<Config, 'harnessRoot'>): string {
   return join(cfg.harnessRoot ?? '', StepAgentDirName);
 }
 
-/**
- * Go: ClaudeConfigDir — the Claude Code config dir of every claude process the station spawns: $HOME/.claude of the
- * station (HOME unset or empty: the account's home from the password database); "" when neither is known.
- */
+/** HOME unset or empty: the account's home from the password database; "" when neither is known. */
 export function claudeConfigDir(): string {
   let home = process.env.HOME ?? '';
   if (home === '') {
@@ -35,17 +30,12 @@ export function claudeConfigDir(): string {
   return join(home, '.claude');
 }
 
-/** Go: OperatorAgentDirDefault — the operator's own agent directory, $HOME/.pi/agent (".pi/agent" without HOME). */
 export function operatorAgentDirDefault(): string {
   const home = process.env.HOME ?? '';
   return home === '' ? join('.pi', 'agent') : join(home, '.pi', 'agent');
 }
 
-/**
- * Go: StepAgentDirError — the loud refusal of the dedicated-directory sync (the spawn or the station start that hit
- * it is refused, never degraded). Message (no code): "runtime: the dedicated step agent directory <dir> could not be
- * synced from the operator agent dir — the spawn is refused rather than run degraded: <cause>".
- */
+/** The spawn or the station start that hit it is refused, never degraded. */
 export class StepAgentDirError extends PfError {
   readonly dir: string;
   readonly err: unknown;
@@ -82,8 +72,7 @@ export async function refreshStepAgentMinimalSet(src: string, dst: string): Prom
     }
   }
 }
-// Go's `os.Stat(p)` triage in refreshStepAgentMinimalSet: present → true, not exist → false, any other failure → the
-// loud refusal naming dst.
+// A missing file is false; any other failure is the loud refusal naming dst.
 async function sourcePresent(p: string, dst: string): Promise<boolean> {
   try {
     await stat(p);
@@ -94,7 +83,7 @@ async function sourcePresent(p: string, dst: string): Promise<boolean> {
   }
 }
 
-/** Go: pruneStepAgentDir — removes everything under dst outside the minimal set (station start only). */
+/** Station start only. */
 export async function pruneStepAgentDir(dst: string): Promise<void> {
   const keepTop = new Set([stepAgentAuthFile, stepAgentModelsFile]);
   try {
@@ -121,21 +110,18 @@ export async function copyStepAgentFile(src: string, dst: string, mode: number):
     throw new StepAgentDirError(dirname(dst), err);
   }
 }
-// Go: warnStepAgentDirNoCredentials — the implicit default source without auth.json (the harness adapter may hold
-// credentials elsewhere).
 function warnStepAgentDirNoCredentials(src: string): void {
   process.stderr.write(`runtime: the operator agent dir ${src} carries no auth.json — the dedicated step agent directory is synced without model service credentials (the harness adapter may hold them elsewhere)\n`);
 }
 
-/** Go: Config.SyncStepAgentDir — the station-start sync: refresh the allowlisted members, then prune. */
 export async function syncStepAgentDir(cfg: StepAgentConfig): Promise<void> {
   await refreshStepAgentDir(cfg);
   await pruneStepAgentDir(stepAgentDir(cfg));
 }
 
 /**
- * Go: Config.refreshStepAgentDir — the per-spawn re-check (no prune): an explicit operator agent dir without a
- * readable auth.json refuses; the implicit default without one warns and carries on.
+ * Runs at each spawn, without a prune: an explicit operator agent dir without a readable auth.json refuses; the implicit
+ * default without one warns and carries on.
  */
 export async function refreshStepAgentDir(cfg: StepAgentConfig): Promise<void> {
   const src = cfg.operatorAgentDir ?? '';
@@ -151,12 +137,9 @@ export async function refreshStepAgentDir(cfg: StepAgentConfig): Promise<void> {
   await refreshStepAgentMinimalSet(src, stepAgentDir(cfg));
 }
 
-/** The variable that points a step/task process's node at its compile cache (G7 plan a). */
 export const EnvNodeCompileCache = 'NODE_COMPILE_CACHE';
-/** The compile cache's fixed directory name under the data dir. */
 export const NodeCompileCacheDirName = 'node-compile-cache';
 
-/** <dataDir>/node-compile-cache: what a step or task process gets as NODE_COMPILE_CACHE (not a secret). */
 export function nodeCompileCacheDir(dataDir: string): string {
   return join(dataDir, NodeCompileCacheDirName);
 }

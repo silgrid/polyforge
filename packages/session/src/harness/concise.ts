@@ -1,8 +1,5 @@
-// concise.ts — the one short output-discipline
-// rule every agent surface carries — each step dispatch (under the prohibited actions) and every
-// task-lane input — rendered from this one source, byte for byte.
+// The one source of the output-discipline rule every agent surface carries, byte for byte the same.
 
-/** Go: conciseRuleText — the rule's own text, the one source. */
 const conciseRuleText =
   '## Output discipline (concise, plain speech)\n\n' +
   '- Lead with the outcome: the first line of a reply states the result or the next action — no preamble, no process retelling, no sign-off.\n' +
@@ -11,7 +8,6 @@ const conciseRuleText =
   "- Keep raw material out of the conversation: full command output, logs and dumps go into a dedicated subdirectory of the workspace's temporary directory; the reply carries counts, differences, short excerpts and the paths to read on.\n" +
   '- Once a report is filed where it belongs, later replies carry conclusions and references only.\n';
 
-/** Go: ConciseRule — the rule, its `## ` heading included, ending in a newline. */
 export function conciseRule(): string {
   return conciseRuleText;
 }

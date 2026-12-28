@@ -1,6 +1,3 @@
-// antigravity.ts — the Antigravity registration: facts, command (`agy acp`), access policy, ACP adapter factory,
-// system-prompt append metadata and default mode.
-
 import { harnessFacts, type HarnessFacts } from '@polyforge/contract';
 import { sessionMarker } from '@polyforge/contract/host';
 import { createAcpAdapter, type AcpCatalogCleanup, type AcpPolicy, type SelectAcp } from '../adapters/acp.ts';
@@ -16,7 +13,7 @@ export const AntigravitySystemPromptAppend = 'Follow the instructions in the pro
 export const antigravityDefaultMode = 'default';
 export const antigravityModes = ['default', 'accept-edits', 'plan'] as const;
 
-/** The public Antigravity facts (task stays off until its tools are verified). */
+/** task stays off until its tools are verified. */
 export const antigravityFacts: HarnessFacts = harnessFacts.antigravity;
 
 export interface AntigravityRegistration {
@@ -56,7 +53,7 @@ export function agyCatalogCleanup({ sessionId, command, cwd, env, accountArgs, t
   });
 }
 
-/** The adapter factory: inject the selected agy command and the vendor ACP policy. `state`: the host's state directory. */
+/** `state`: the host's state directory. */
 export function createAntigravityAdapter(select: SelectAcp, state: string, available?: () => boolean | Promise<boolean>,
   options: { cleanupTimeoutMs?: number } = {}) {
   return createAcpAdapter(select, {
@@ -66,7 +63,6 @@ export function createAntigravityAdapter(select: SelectAcp, state: string, avail
   });
 }
 
-/** One registration assembly for factories and tests. */
 export function createAntigravityRegistration(select: SelectAcp, state: string): AntigravityRegistration {
   return {
     id: antigravityId, command: agyCommand, args: Object.freeze(['acp']), facts: antigravityFacts,

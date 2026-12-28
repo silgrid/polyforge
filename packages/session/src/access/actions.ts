@@ -1,18 +1,16 @@
-// actions.ts — the built-in action classes and the command matcher. A class stands for a versioned list of command globs; `cmd:<glob>` for its one glob. On Claude a glob
-// becomes a Bash(<glob>) rule (Claude matches it itself); on Pi a command is cut into segments and every segment's
-// words, joined by one space, are matched against each glob — `*` any run of characters, everything else literal
-// (match.ts, the import-free matcher this file binds to the segmenter).
-//
-// Pi loads the policy independently; the shared matcher must live with the extension.
+// A class stands for a versioned list of command globs, `cmd:<glob>` for its one glob. On Claude a glob becomes a
+// Bash(<glob>) rule and Claude matches it; on Pi match.ts matches it against each segment's words joined by one space
+// (`*`: any run of characters, everything else literal). Pi loads the policy apart from this package, so the shared
+// matcher lives with the extension.
 import { parseCommandSegments } from '../pi-extensions/policy/guard-rules.ts';
 import { matchWith, segmentsWith } from '../pi-extensions/policy/match.ts';
 import { actionClasses, canonicalActions } from './normalize.ts';
 import type { Action, ActionClass, ActionHit, ExpandedAction } from './types.ts';
 
-/** The action table's version: a change to any list below is a new version (the Pi policy and PF_STEP_ACCESS carry it). */
+/** A change to any list below is a new version: the Pi policy and PF_STEP_ACCESS carry it. */
 export const actionsVersion = 1;
 
-/** Appendix A v1. Soft by nature: an indirect run (a script, bash -c, npx, env) is not seen. */
+/** Soft by nature: an indirect run (a script, bash -c, npx, env) is not seen. */
 export const actionGlobs: Readonly<Record<ActionClass, readonly string[]>> = Object.freeze({
   push: Object.freeze(['git push', 'git push *', 'gh pr create *', 'gh pr merge *', 'gh release create *']),
   destructive: Object.freeze([
@@ -27,23 +25,20 @@ export const actionGlobs: Readonly<Record<ActionClass, readonly string[]>> = Obj
 
 const cmdPrefix = 'cmd:';
 
-/** One action with its globs. */
 export function expandAction(action: Action): ExpandedAction {
   if ((actionClasses as readonly string[]).includes(action)) return { action, globs: actionGlobs[action as ActionClass] };
   return { action, globs: [action.slice(cmdPrefix.length)] };
 }
 
-/** A list of actions with their globs, in the canonical order, each once. */
 export function expandActions(actions: readonly Action[]): ExpandedAction[] {
   return canonicalActions(actions).map(expandAction);
 }
 
-/** The command's segments as the matcher sees them (match.ts segmentsWith over the guard's segmenter). */
 export function commandSegments(command: string): string[] {
   return segmentsWith(parseCommandSegments, command);
 }
 
-/** The actions a command hits: each action once, with the first segment and glob that hit it, in the list's order. */
+/** Each action once, with the first segment and glob that hit it, in the list's order. */
 export function matchCommand(command: string, actions: readonly ExpandedAction[]): ActionHit[] {
   return matchWith(parseCommandSegments, command, actions) as ActionHit[];
 }

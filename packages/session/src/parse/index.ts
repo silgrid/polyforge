@@ -1,7 +1,4 @@
-// The harness stdout parse shared by the station's engine and the workstation (cut-list O3: V's parser is the
-// reference): decodeClaude / decodePi turn one line into one normalized record; the translators fold records into the
-// supervise Sink signals (F11); StreamParser is a task's usage fold; the ClaudeContextUsage fold is the
-// workstation's context_usage source. Everything here is pure: no process, no I/O.
+// The harness stdout parse shared by the station's engine and the workstation. Pure: no process, no I/O.
 
 export {
   type Frame,

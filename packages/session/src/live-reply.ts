@@ -9,16 +9,13 @@ const validIndex = (value: unknown): value is number => typeof value === 'number
 const noText = { type: 'thinking', thinking: '' };
 
 /**
- * The assistant reply streaming in a session, as its events told it: the message its `message_start` carried and the
- * text of each block so far, by content index, kept as a page keeps them (packages/contract/src/wire/client/wire.ts: the start's text
- * blocks, each `text_delta` added to its block, a `text_end` setting it whole; its thinking likewise, from each
- * `thinking_delta`). A watch that joins while it streams gets
- * it as one `message_start` (`start()`), so the page shows the reply whole and goes on with its deltas.
+ * The assistant reply streaming in a session: the message its `message_start` carried and the text and the thinking of
+ * each block so far, by content index, kept as a page keeps them. A watch that joins while it streams gets it as one
+ * `message_start` (`start()`), so the page shows the reply whole and goes on with its deltas.
  */
 export class LiveReply {
   private readonly message: Data;
   private readonly blocks = new Map<number, string>();
-  // Its thinking so far by content index, which the page shows above the text.
   private readonly thoughts = new Map<number, string>();
 
   private constructor(message: Data) {
@@ -34,10 +31,7 @@ export class LiveReply {
     }
   }
 
-  /**
-   * The reply streaming after `event`, given `reply`, the one streaming before it: an assistant `message_start` begins
-   * one; its `message_end`, or the end of the run, ends it; a text delta or end changes its block. Any other event leaves it.
-   */
+  /** The reply streaming after `event`; `reply`: the one before it. */
   static follow(reply: LiveReply | undefined, event: Data): LiveReply | undefined {
     switch (event.type) {
       case 'message_start': {
@@ -62,9 +56,8 @@ export class LiveReply {
   }
 
   /**
-   * The reply's `message_start` as it was — its timestamp, provider and model, by which a page knows the reply and times
-   * its rate, unchanged — with its content the text and the thinking so far, each block at its own index and the places
-   * between holding neither.
+   * The `message_start` as it was — a page knows the reply and times its rate by its timestamp, provider and model — with
+   * each block so far at its own index, the places between holding neither text nor thinking.
    */
   start(): Data {
     const used = [...this.blocks.keys(), ...this.thoughts.keys()];

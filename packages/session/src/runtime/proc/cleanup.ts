@@ -1,9 +1,6 @@
-// cleanup.ts — the env-marker process sweep. One WI's agent tree — the agent itself, its step
-// agents and their command children — is swept by the one layer both callers walk: every process whose
-// environ carries this WI's and this daemon's markers is signalled TERM → bounded wait → KILL, because a
-// surviving orphan keeps writing the capsule next to the re-derived agent (single-writer domain). The scan reads a
-// LIVE process's environ, so the signals need no pid-reuse proof — the tiny window between the read and the
-// signal is the accepted one for terminate().
+// Sweeps a work item's agent tree by its env markers: a surviving orphan would keep writing the capsule next to the
+// re-derived agent. The scan reads a live process's environ, so the signals need no pid-reuse proof; the tiny window
+// between the read and the signal is accepted.
 
 import { performance } from 'node:perf_hooks';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -17,43 +14,38 @@ import { darwinProcesses, darwinStepProcesses, forgetStepProcesses } from './pro
  */
 export const cleanupPollMs = 100;
 
-/** Go's runtime cleanupBound (recover.go:37): the bound of every sweep's bounded waits. */
 export const cleanupBoundMs = 10_000;
 
 /** How many /proc reads one walk keeps in flight. */
 const walkConcurrency = 16;
 
-/** One WI's marked processes: the markers the step environment stamps (stepenv.ts: PF_WI_ID, PF_DAEMON_ID). */
+/** The markers the step environment stamps (stepenv.ts). */
 export interface CleanupTarget {
   wiID?: string;
   /**
-   * The second env-marker half (PF_DAEMON_ID): the sweep kills only processes carrying BOTH this WI's and
-   * this daemon's markers, so a station whose WI moved to another daemon on the same host never reaps that
-   * daemon's live step process.
+   * The sweep kills only processes carrying both this WI's and this daemon's marker, so a station whose WI moved to
+   * another daemon on the same host never reaps that daemon's live step process.
    */
   daemonID?: string;
   stepToken?: string;
 }
 
-/** What the sweep did (cleanup.go:70 CleanupReport, converged). */
 export interface CleanupReport {
   layers: string[];
   survivors: number[];
 }
 
-/** The detail of the error cleanup answers when processes carrying the WI's markers survive the sweep. */
 export const ErrCleanupIncomplete = 'runtime: process cleanup left survivors';
 
-/** Go's (rep, err) pair: err is set exactly when survivors remain. */
+/** `err` is set exactly when survivors remain. */
 export interface CleanupResult {
   report: CleanupReport;
   err: PfError | null;
 }
 
 /**
- * Sweeps every process carrying the target's env markers. A marked process's TERM handler can leave a marked
- * child behind (a child born only after the first scan); one bounded re-sweep collects it
- * before the survivors are judged — only what still refuses to die after it is reported.
+ * A marked process's TERM handler can leave a marked child born only after the first scan; one bounded re-sweep collects
+ * it before the survivors are judged.
  */
 export async function cleanup(target: CleanupTarget, boundMs: number): Promise<CleanupResult> {
   const rep: CleanupReport = { layers: [], survivors: [] };
@@ -78,10 +70,7 @@ export async function cleanup(target: CleanupTarget, boundMs: number): Promise<C
   return { report: rep, err: null };
 }
 
-// ---------------------------------------------------------------------------
-// proc helpers
-
-/** Whether pid has a live (non-zombie) process entry. */
+/** A zombie does not count. */
 async function procExists(pid: number): Promise<boolean> {
   const st = await procStat(pid);
   return st !== null && st.state !== 'Z';
@@ -99,7 +88,7 @@ async function countLive(pids: readonly number[]): Promise<number> {
   return live;
 }
 
-/** Maps fn over items with at most `limit` calls in flight, answers in item order. */
+/** Answers in item order. */
 async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (x: T) => Promise<R>): Promise<R[]> {
   const out = new Array<R>(items.length);
   let next = 0;
@@ -113,12 +102,10 @@ async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (x: T) => 
   return out;
 }
 
-/** One stat read per listed pid, in list order. */
 function statAll(pids: readonly number[]): Promise<(ProcStat | null)[]> {
   return mapLimit(pids, walkConcurrency, procStat);
 }
 
-/** kill(2); true when the signal was delivered. */
 function tryKill(pid: number, sig: NodeJS.Signals): boolean {
   try {
     process.kill(pid, sig);
@@ -128,10 +115,7 @@ function tryKill(pid: number, sig: NodeJS.Signals): boolean {
   }
 }
 
-/**
- * The escalating stop over the marked pids: TERM, a bounded wait, KILL, a bounded wait. The post-KILL wait
- * keeps the survivor judgment from reporting a process that is dying but not yet gone.
- */
+/** The wait after KILL keeps a process that is dying but not yet gone from being reported as a survivor. */
 async function sweepMarked(marked: readonly number[], boundMs: number): Promise<void> {
   for (const pid of marked) tryKill(pid, 'SIGTERM');
   await waitPids(marked, boundMs);
@@ -139,7 +123,7 @@ async function sweepMarked(marked: readonly number[], boundMs: number): Promise<
   await waitPids(marked, boundMs);
 }
 
-/** Waits up to boundMs until none of the pids is alive (a zombie counts as gone). */
+/** A zombie counts as gone. */
 async function waitPids(pids: readonly number[], boundMs: number): Promise<void> {
   const deadline = performance.now() + boundMs;
   for (;;) {
@@ -150,9 +134,8 @@ async function waitPids(pids: readonly number[], boundMs: number): Promise<void>
 }
 
 /**
- * Signals the process group TERM → bounded wait → KILL → wait and proves the group empty (the agent-handle
- * teardown). Rejects when the group refuses to die. A pgid of 1 or below is never signaled (kill(-1) would
- * reach every process of this uid).
+ * Proves the group empty; rejects when it refuses to die. A pgid of 1 or below is never signaled: kill(-1) would reach
+ * every process of this uid.
  */
 export async function killGroup(pgid: number, boundMs: number): Promise<void> {
   if (pgid <= 1) return;
@@ -163,10 +146,7 @@ export async function killGroup(pgid: number, boundMs: number): Promise<void> {
   }
 }
 
-/**
- * Whether NO live member remains in the group. Fails closed: an unreadable process list, or a still-listed pid
- * with an unreadable stat, makes emptiness unprovable.
- */
+/** Fails closed: an unreadable process list, or a still-listed pid with an unreadable stat, makes emptiness unprovable. */
 async function groupEmpty(pgid: number): Promise<boolean> {
   if (process.platform === 'darwin') {
     return darwinProcesses().then(live => live.every(p => p.pgrp !== pgid), () => false);
@@ -189,7 +169,6 @@ async function groupEmpty(pgid: number): Promise<boolean> {
   return true;
 }
 
-/** Polls groupEmpty up to boundMs. */
 async function waitGroupEmpty(pgid: number, boundMs: number): Promise<boolean> {
   const deadline = performance.now() + boundMs;
   for (;;) {
@@ -199,14 +178,9 @@ async function waitGroupEmpty(pgid: number, boundMs: number): Promise<boolean> {
   }
 }
 
-// ---------------------------------------------------------------------------
-// env marker scan
-
 /**
- * The live marked processes (their environments carry BOTH PF_WI_ID=<wi> and PF_DAEMON_ID=<daemonID>).
- * Excludes this process (and pid 1, outside procListAll). Unreadable environments (another uid, an exit
- * race) are skipped: not provably ours. On a Mac also what noteStepProcesses wrote down for the step, and the
- * descendants of all these.
+ * Unreadable environments (another uid, an exit race) are skipped: not provably ours. On a Mac also what
+ * noteStepProcesses wrote down for the step, and the descendants of all these.
  */
 export async function scanEnvMarker(wi: string, daemonID: string, stepToken?: string): Promise<number[]> {
   if (process.platform === 'darwin') {
@@ -236,7 +210,6 @@ export async function scanEnvMarker(wi: string, daemonID: string, stepToken?: st
   return found.filter((pid): pid is number => pid !== null);
 }
 
-/** Whether an environment (one KEY=VALUE token per string) carries both PF_WI_ID=<wi> and PF_DAEMON_ID=<daemonID>. */
 function envHasMarkers(envs: readonly string[], wi: string, daemonID: string): boolean {
   return envs.includes(`PF_WI_ID=${wi}`) && envs.includes(`PF_DAEMON_ID=${daemonID}`);
 }

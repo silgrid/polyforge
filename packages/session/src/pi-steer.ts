@@ -15,14 +15,12 @@ import { procStartTime } from './pi-extensions/common.ts';
 
 /** The longest steer, in UTF-8 bytes (the extension's STEER_MAX_BYTES). */
 export const steerMaxBytes = 8 * 1024;
-/** How long the route waits for the extension's answer. */
 export const steerAnswerMs = 5_000;
 const pollMs = 50;
 const answerLimit = 16 * 1024;
 
 const ended = () => refused(409, '子 Agent 已经结束，插话未送达。');
 
-/** The steer text of a request body `{message}`: trimmed, 1…8 KiB of UTF-8. */
 export function steerMessage(input: Record<string, unknown>): string {
   const message = typeof input.message === 'string' ? input.message.trim() : '';
   if (Object.keys(input).length !== 1 || !message || Buffer.byteLength(message) > steerMaxBytes) {
@@ -41,10 +39,9 @@ async function readAnswer(path: string): Promise<Record<string, unknown> | undef
 }
 
 /**
- * Hands `message` to the running sub-agent `agentId` of Pi session `sessionId` and waits (at most `waitMs`) for the
- * extension to queue it. Refusals (`outcome: 'refused'`) mean the steer was not delivered: the agent ended, is run by
- * another process, or did not take the request in time (withdrawn). A 504 means the extension took it but did not
- * answer: the outcome is unknown.
+ * Waits at most `waitMs` for the extension to queue the steer. A refusal (`outcome: 'refused'`) means it was not
+ * delivered: the agent ended, is run by another process, or did not take the request in time (withdrawn). A 504 means
+ * the extension took it but did not answer: the outcome is unknown.
  */
 export async function steerPiSubagent(sessionId: string, agentId: string, message: string, waitMs = steerAnswerMs):
   Promise<{ disposition: 'queued' }> {

@@ -1,29 +1,23 @@
-// pi.ts — the `pi --mode rpc` framing, what packages/session/src/adapters/pi.ts PiRuntime request/write/read/receive runs on.
-//
-// `pi --mode rpc`: stdin carries one JSON command per line ({"id","type",…}); stdout is the record
-// stream, whose `response` records repeat a command's id and type and say whether pi took it. Every stdout record
-// goes to the sink first (decodePi; a blank line is skipped), then the frames read what is theirs from record.raw:
-// the response to one of their ids.
+// `pi --mode rpc`: one JSON command per line on stdin; a `response` record on stdout repeats a command's id and type
+// and says whether pi took it. Every record reaches the sink before it settles a command.
 
 import { decodePi, type Frame, type PiRecord } from '../parse/index.ts';
 import { attachRecords, stderrLog, type HarnessProcess, type Stdio, type StdioOptions } from './process.ts';
 import { abortText } from './wait.ts';
 
-/** One stdin command: its type, an id (assigned when absent: "1", "2", …) and its own fields. */
+/** An absent id is assigned: "1", "2", … */
 export interface PiCommand {
   type: string;
   id?: string;
   [field: string]: unknown;
 }
 
-/** A command pi refused (success is not true, or the response names another command). */
+/** success is not true, or the response names another command. */
 export class PiCommandError extends Error {
   readonly id: string;
   readonly command: string;
-  /** The response record. */
   readonly response: Frame;
 
-  /** The message is pi's error text (cut at 2000 characters), else "Invalid Pi RPC response" (V). */
   constructor(id: string, command: string, response: Frame) {
     super(typeof response.error === 'string' ? response.error.slice(0, 2000) : 'Invalid Pi RPC response');
     this.name = 'PiCommandError';
@@ -33,32 +27,24 @@ export class PiCommandError extends Error {
   }
 }
 
-/** The frames of a resident pi RPC process. */
 export interface PiFrames extends Stdio {
-  /**
-   * Writes a command nobody awaits (the step's initial prompt, Go `pf-init`): a response refusing it is logged.
-   * Settles once written (the Stdio.writeLine rejections).
-   */
+  /** For a command nobody awaits: a response refusing it is logged. Settles once written. */
   send(command: PiCommand): Promise<void>;
   /**
-   * Writes a command and waits for its response, bounded by signal; resolves the response record when pi took the
-   * command, rejects with PiCommandError when it refused it, and with an Error when the write failed, signal ended
-   * the wait ("runtime: harness command <id> unanswered: <reason>") or the process exited first ("runtime: harness
-   * exited before answering command <id>"). onResponse runs at the response's place in the stream, before any later
-   * record reaches the sink.
+   * Resolves when pi took the command; PiCommandError when it refused. onResponse runs at the response's place in the
+   * stream, before any later record reaches the sink.
    */
   request(signal: AbortSignal, command: PiCommand, onResponse?: (response: Frame) => void): Promise<Frame>;
-  /** Writes one record as it is (an extension_ui_response). */
   write(frame: Frame): Promise<void>;
 }
 
-/** One command in flight: a waiter, or null for a command nobody awaits (its refusal is logged). */
+/** In `pending`, null stands for a command nobody awaits. */
 interface Waiter {
   command: string;
   settle: (response: Frame) => void;
 }
 
-/** Attaches the pi RPC frames to proc; sink receives every non-blank stdout record. */
+/** sink receives every non-blank stdout record. */
 export function attachPi(proc: HarnessProcess, sink: (record: PiRecord, line: string) => void, o: StdioOptions = {}): PiFrames {
   const log = o.log ?? stderrLog;
   const pending = new Map<string, Waiter | null>();
@@ -69,7 +55,6 @@ export function attachPi(proc: HarnessProcess, sink: (record: PiRecord, line: st
     classify(record);
   }, { ...o, log });
 
-  // Go classify (pi half): the response to one of our ids; everything else is the sink's.
   function classify(record: PiRecord): void {
     if (record.type !== 'response') return;
     const id = record.raw.id;

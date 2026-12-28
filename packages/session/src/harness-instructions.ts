@@ -7,15 +7,12 @@ import type { Data } from './errors.ts';
 import { readSmallFile, writeFileAtomic } from '@polyforge/settings';
 import { isCandidateHarness, type CandidateHarness } from '@polyforge/contract';
 
-// 设置 › Harness › AGENTS.md: the global instructions file of each harness, the one its native sessions read at start
-// (and a `claude` or `pi` run in a terminal). Work-item steps and tasks do not read it: Claude runs under
-// --safe-mode and Pi uses its own agent directory through PI_CODING_AGENT_DIR. Hosted sessions do not read it.
-// - Claude Code: ~/.claude/AGENTS.md (the station runs on the default config dir: src.ts drops CLAUDE_CONFIG_DIR).
-//   Claude Code itself reads only ~/.claude/CLAUDE.md, so a save makes that file import AGENTS.md; its own rules stay.
-// - Pi: the first of Pi's own candidates that is a file in ~/.pi/agent (Pi's loadContextFileFromDir reads that one and
-//   no other), else AGENTS.md; editing another would be hidden by it, and creating AGENTS.md beside a CLAUDE.md would
-//   hide the one Pi reads now.
-// The route needs the host login cookie, which a step agent never holds, so a step agent can neither read nor write it.
+// 设置 › Harness › AGENTS.md: the file a harness's native sessions read at start. Work-item steps and tasks do not read
+// it (Claude runs under --safe-mode, Pi on its own PI_CODING_AGENT_DIR), and neither do hosted sessions.
+// - Claude Code itself reads only ~/.claude/CLAUDE.md, so a save makes that file import AGENTS.md; its own rules stay.
+// - Pi reads the first of its candidates that is a file in ~/.pi/agent and no other: editing another would be hidden by
+//   it, and creating AGENTS.md beside a CLAUDE.md would hide the one Pi reads now.
+// The route needs the host login cookie, which a step agent never holds.
 
 export type InstructionsHarness = CandidateHarness;
 /** `file`: the path as the page shows it; `version`: an opaque revision a save must carry; `error`: why it is not editable;
@@ -23,11 +20,9 @@ export type InstructionsHarness = CandidateHarness;
 export type InstructionsSide = { file: string; exists: boolean; content: string; version: string; error?: string; claudeMdRules?: true };
 export type InstructionsRead = Record<InstructionsHarness, InstructionsSide>;
 
-/** Antigravity's global instructions location. */
 export const agyInstructionsLocation = Object.freeze({
   dir: '.gemini', file: 'AGENTS.md', shown: '~/.gemini/AGENTS.md',
 });
-/** Antigravity's global instructions file path. */
 export function agyInstructionsPath(home: string): string {
   return join(home, agyInstructionsLocation.dir, agyInstructionsLocation.file);
 }
@@ -49,7 +44,6 @@ function isFile(path: string): boolean {
   try { return statSync(path).isFile(); } catch { return false; }
 }
 
-/** The file the harness reads (it may not exist yet) and how the page names it. */
 function locate(harness: InstructionsHarness): { path: string; shown: string } {
   if (harness === 'claude') return { path: join(homedir(), '.claude', 'AGENTS.md'), shown: '~/.claude/AGENTS.md' };
   if (harness === 'antigravity') return { path: agyInstructionsPath(homedir()), shown: agyInstructionsLocation.shown };

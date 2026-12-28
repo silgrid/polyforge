@@ -1,20 +1,13 @@
-// claudecontext.ts — what packages/session/src/adapters/claude.ts reportModel/reportUsage/reportContextWindow/
-// reportTotals/receiveContextUsage fold from the stream.
-//
-// What a Claude session's context holds and what it spent, folded from its stdout records: the latest top-level
-// request's input + both cache parts + reply (usedTokens), the window claude reports for the model in use, and the
-// session's running totals (result.modelUsage, total_cost_usd). Pure: the adapter feeds the records, reads the fields
-// and emits its own `context_usage` event.
+// What a Claude session's context holds and what it spent, folded from its stdout records.
 
 import type { Frame } from './claude.ts';
 
-/** The session's running totals (V UsageStats.totals). */
 export interface UsageTotals {
   input: number;
   output: number;
   cacheRead: number;
   cacheWrite: number;
-  /** total_cost_usd when positive. */
+  /** Only when positive. */
   cost?: number;
 }
 
@@ -23,27 +16,21 @@ const record = (value: unknown): Frame => isObject(value) ? value : {};
 const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const usageParts = ['input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens', 'output_tokens'];
 
-/** V @polyforge/contract harness-options.ts label: a printable string of at most 256 characters that is not blank. */
+/** The same rule as the label of @polyforge/contract harness-options.ts. */
 function label(value: unknown): string | undefined {
   return typeof value === 'string' && value.length <= 256 && value.trim() && !/[\u0000-\u001f\u007f]/.test(value) ? value : undefined;
 }
 
-/**
- * The model a record reports (V reportModel): a printable label of at most 256 characters, and never claude's own
- * `<synthetic>` (a reply it made up itself, an API error say); undefined otherwise.
- */
+/** Never claude's own `<synthetic>` (a reply it made up itself, an API error say). */
 export function claudeReportedModel(value: unknown): string | undefined {
   const reported = label(value);
   return reported === undefined || reported === '<synthetic>' ? undefined : reported;
 }
 
-/** The usage fold of one Claude session (V claude.ts:584-631). */
 export class ClaudeContextUsage {
-  /** The latest top-level request's tokens (input + cache creation + cache read + output); undefined until known. */
+  /** The latest top-level request's input, both cache parts and output. */
   usedTokens: number | undefined;
-  /** The context window claude reported for the model in use; undefined until known. */
   contextWindow: number | undefined;
-  /** The session's running totals; undefined until a result reports any. */
   totals: UsageTotals | undefined;
   // The latest top-level request's usage, keyed by its message id: its frames report the output count as it grows.
   #step: { id?: string; parts: Record<string, number> } = { parts: {} };
@@ -55,9 +42,8 @@ export class ClaudeContextUsage {
   }
 
   /**
-   * A request's usage (V reportUsage): a stream_event message_start's / an assistant record's message.usage with
-   * the message (its id keys the request), or a message_delta's usage without one (the grown output count). A report
-   * that counts nothing leaves the context as it was.
+   * With `message` (a message_start's or an assistant record's) its id keys the request; without one (a message_delta)
+   * the usage is the grown output count.
    */
   reportUsage(usage: unknown, message?: unknown): void {
     const parts = record(usage);
@@ -75,7 +61,7 @@ export class ClaudeContextUsage {
     if (counted.length) this.usedTokens = counted.reduce((sum, part) => sum + part, 0);
   }
 
-  /** A result's modelUsage (V reportContextWindow): the window of `model`, or of the only model listed. */
+  /** The window of `model`, or of the only model listed. */
   reportContextWindow(modelUsage: unknown, model: string | undefined): void {
     const models = record(modelUsage);
     const names = Object.keys(models);
@@ -83,7 +69,7 @@ export class ClaudeContextUsage {
     if (count(entry.contextWindow) && entry.contextWindow > 0) this.contextWindow = entry.contextWindow;
   }
 
-  /** A result record's totals (V reportTotals): an errored result reporting zeros keeps the last totals. */
+  /** An errored result reporting zeros keeps the last totals. */
   reportTotals(result: Frame): void {
     const sums = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
     for (const value of Object.values(record(result.modelUsage))) {
@@ -100,7 +86,7 @@ export class ClaudeContextUsage {
     this.totals = { ...sums, ...(priced ? { cost } : {}) };
   }
 
-  /** A get_context_usage reply's apiUsage (V receiveContextUsage): the latest request's final usage. */
+  /** From a get_context_usage reply: the latest request's final usage. */
   reportApiUsage(apiUsage: unknown): void {
     const api = usageParts.map(key => record(apiUsage)[key]).filter(count);
     if (api.length) this.usedTokens = api.reduce((sum, part) => sum + part, 0);

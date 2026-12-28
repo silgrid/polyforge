@@ -1,13 +1,13 @@
-// procinfo_darwin.ts — the reads the cleanup sweep makes on a Mac, which has no /proc: ps(1) lists the processes. macOS
-// hides the environment of its own programs (/bin/sh, /bin/sleep), so the env markers alone miss a step's commands:
-// the step's processes are also written down by descent before it closes (noteStepProcesses).
+// A Mac has no /proc: ps(1) lists the processes. macOS hides the environment of its own programs (/bin/sh, /bin/sleep),
+// so the env markers alone miss a step's commands: the step's processes are also written down by descent before it closes
+// (noteStepProcesses).
 
 import { runFile } from '@polyforge/kernel';
 import { macPs } from '../../pi-extensions/common.ts';
 
 export interface DarwinProcess { pid: number; ppid: number; pgrp: number; state: string }
 
-/** ps(1) without holding up the event loop; rejects when it fails. Tests replace `read`. */
+/** Rejects when ps fails. Tests replace `read`. */
 export const darwinPs = {
   async read(args: string[]): Promise<string> {
     const ran = await runFile('/bin/ps', args, { timeoutMs: 10_000, env: { LC_ALL: 'C' }, maxBuffer: 64 * 1024 * 1024 });
@@ -26,12 +26,11 @@ function parseList(text: string): DarwinProcess[] {
   });
 }
 
-/** Every live (non-zombie) process above pid 1. */
 export async function darwinProcesses(): Promise<DarwinProcess[]> {
   return parseList(await darwinPs.read(listArgs)).filter(p => p.pid > 1 && p.state !== 'Z');
 }
 
-/** The processes whose environment ps shows and which carry every one of `markers` (KEY=VALUE, without spaces). */
+/** Only where ps shows the environment; `markers`: KEY=VALUE without spaces, all of them carried. */
 async function markedPids(markers: readonly string[]): Promise<Set<number>> {
   const found = new Set<number>();
   for (const line of (await darwinPs.read(['-Ax', '-E', '-ww', '-o', 'pid=', '-o', 'command='])).split('\n')) {

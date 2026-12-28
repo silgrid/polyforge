@@ -1,5 +1,4 @@
-// acp.ts — ACP JSON-RPC records for the session adapter and the supervision Sink. The decoder reads the frame
-// layer's messages; the helpers keep tool, usage and prompt-result interpretation vendor-neutral.
+// Reads tools, usage and prompt results out of ACP records, vendor-neutral.
 
 import { sessionCommands, type SessionCommand } from '@polyforge/contract';
 import { decodeAcp, type AcpMessage, type AcpResponse } from '../frame/acp.ts';
@@ -18,7 +17,7 @@ export interface AcpUpdate {
   update: Frame;
 }
 
-/** The session/update carried by one notification, or null for any other frame or a malformed update. */
+/** null for any other frame or a malformed update. */
 export function acpUpdateOf(message: AcpMessage): AcpUpdate | null {
   if (message.kind !== 'notification' || message.method !== 'session/update' || !isObject(message.params)) return null;
   const params = message.params;
@@ -27,7 +26,6 @@ export function acpUpdateOf(message: AcpMessage): AcpUpdate | null {
   return { sessionId: str(params.sessionId), type: str(update.sessionUpdate), update };
 }
 
-/** The text of an ACP content block (a plain string or a text block). */
 export function acpContentText(content: unknown): string {
   if (typeof content === 'string') return content;
   const block = record(content);
@@ -40,7 +38,7 @@ export interface AcpPromptResult {
   error?: string;
 }
 
-/** The result of a session/prompt response: normal end or cancellation is ok; every other reason is a failure. */
+/** A cancellation is ok too; every other reason is a failure. */
 export function acpPromptResult(response: AcpResponse): AcpPromptResult {
   if (response.error) return { ok: false, stopReason: '', error: `ACP session/prompt failed (${response.error.code}): ${response.error.message}` };
   if (!isObject(response.result)) return { ok: false, stopReason: '', error: 'ACP session/prompt returned an invalid result' };
@@ -55,7 +53,7 @@ export interface AcpUsageUpdate {
   size?: number;
 }
 
-/** A usage_update's used and size counts when each is a non-negative safe integer. */
+/** Only the counts that are non-negative safe integers. */
 export function acpUsageUpdate(update: Frame): AcpUsageUpdate | null {
   const used = count(update.used) ? update.used : undefined;
   const size = count(update.size) && update.size > 0 ? update.size : undefined;
@@ -69,7 +67,7 @@ export interface AcpTotals {
   cacheWrite: number;
 }
 
-/** A prompt result's reported turn usage (vendor-neutral field names) when it carries positive counts. */
+/** null without positive counts. */
 export function acpResultUsage(result: unknown): AcpTotals | null {
   if (!isObject(result)) return null;
   const meta = isObject(result._meta) ? result._meta : {};
@@ -87,7 +85,6 @@ export function acpResultUsage(result: unknown): AcpTotals | null {
   return { input, output, cacheRead, cacheWrite };
 }
 
-/** The session's commands from an available_commands_update. */
 export function acpCommands(update: Frame): SessionCommand[] {
   return sessionCommands(update.availableCommands);
 }
@@ -101,7 +98,6 @@ export interface AcpTool {
   kind: string;
 }
 
-/** One tool_call or tool_call_update's identity, inputs and status. */
 export function acpTool(update: Frame): AcpTool {
   const id = str(update.toolCallId);
   const title = str(update.title);
@@ -109,7 +105,7 @@ export function acpTool(update: Frame): AcpTool {
   return { id, name: title || kind || id, args: update.rawInput, status: str(update.status), title, kind };
 }
 
-/** A tool update's content as public result content blocks (ACP content wrappers flattened). */
+/** The ACP content wrappers flattened into public result blocks. */
 export function acpToolContent(update: Frame): unknown[] {
   const content: unknown[] = [];
   if (Array.isArray(update.content)) {
@@ -133,7 +129,6 @@ function argsText(args: unknown): string {
   try { return boundedArgs(JSON.stringify(args)); } catch { return ''; }
 }
 
-/** The ACP supervision translator: notifications and prompt results into the standard Sink signals. */
 export class AcpTranslator implements Translator {
   readonly #sink: Sink;
   readonly #tools = new Map<string, { name: string; ended: boolean }>();

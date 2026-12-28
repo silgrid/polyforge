@@ -1,11 +1,5 @@
-// packages/session/src/access — the unified authorization model's kernel and compilers (design: auth-model §1–§2, §4,
-// appendix A).
-//
-// One authorization point (Access: autonomy × files × network × confirm/deny) for a session, the three-key
-// StepAccess for a workflow step; the presets, the canonical form, the capability matrix and the pure compilers into
-// each harness's arguments. Shared by the workstation (sessions) and the engine (steps). Everything here is pure: no
-// process, no I/O, no entry point (the Pi policy and PF_STEP_ACCESS reach a process as an environment value, never as
-// a route or a socket action).
+// One authorization model for sessions (the workstation) and workflow steps (the engine). Everything here is pure: no
+// process, no I/O.
 
 export type {
   Harness,

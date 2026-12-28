@@ -1,22 +1,13 @@
-// gojson.ts — the Go text and encoding/json behaviors the parse half reproduces. Internal:
-// not exported from packages/session/src/parse.
-//
-//   - goTrimSpace: Go strings/bytes.TrimSpace (unicode.IsSpace; unlike String.prototype.trim it keeps U+FEFF).
-//   - goTruncateBytes: Go's `s[:n]` on a string's UTF-8 bytes, as encoding/json then writes it: a multibyte character
-//     cut in the middle leaves one U+FFFD per remaining byte.
-//   - rawMember / rawElements: the raw JSON text of an object member / of each array element inside an already-valid
-//     JSON text — what Go keeps in a json.RawMessage field (the last of duplicate keys wins, as in Go).
-//   - Go-shape checks: whether Go's json.Unmarshal into a given struct succeeds (a JSON value of the wrong type for a
-//     field fails the whole decode; null always fits).
+// Text and JSON reading with Go's exact semantics: white space, byte cuts, raw members and type checks.
 
 const goSpace = /^[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/g;
 
-/** Go strings.TrimSpace. */
+/** Unlike String.prototype.trim it keeps U+FEFF. */
 export function goTrimSpace(s: string): string {
   return s.replace(goSpace, '');
 }
 
-/** Go `s[:n]` over UTF-8 bytes (s unchanged when it still fits), with a split character's bytes as U+FFFD each. */
+/** Cut at n UTF-8 bytes; a character split by the cut leaves one U+FFFD per remaining byte. */
 export function goTruncateBytes(s: string, n: number): string {
   const bytes = Buffer.from(s, 'utf8');
   if (bytes.length <= n) return s;
@@ -65,7 +56,7 @@ function skipValue(t: string, i: number): number {
   return i;
 }
 
-/** The raw text of member `key` of the JSON object `text` (the last one when duplicated); undefined when absent. */
+/** `text` is valid JSON. The last of duplicate keys wins; undefined when absent. */
 export function rawMember(text: string | undefined, key: string): string | undefined {
   if (text === undefined) return undefined;
   let i = skipWs(text, 0);
@@ -85,7 +76,7 @@ export function rawMember(text: string | undefined, key: string): string | undef
   return found;
 }
 
-/** The raw texts of the elements of the JSON array `text`; undefined when it is not an array. */
+/** undefined when `text` is not an array. */
 export function rawElements(text: string | undefined): string[] | undefined {
   if (text === undefined) return undefined;
   let i = skipWs(text, 0);
@@ -101,26 +92,23 @@ export function rawElements(text: string | undefined): string[] | undefined {
   return out;
 }
 
-// ---- Go-shape checks ----
-
-/** A Go field type, as far as json.Unmarshal's type check goes. */
 export type GoKind =
   | 'string' | 'bool' | 'int' | 'float' | 'raw'
   | { struct: GoShape } | { slice: GoKind } | { map: GoKind };
 
-/** A Go struct: its JSON field names and types (fields not listed are ignored, as Go ignores unknown keys). */
+/** Fields not listed are ignored. */
 export type GoShape = Readonly<Record<string, GoKind>>;
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-/** Whether Go's json.Unmarshal of `value` into a field of `kind` raises no error (null fits every kind). */
+/** null fits every kind. */
 export function goFits(value: unknown, kind: GoKind): boolean {
   if (value === null || kind === 'raw') return true;
   switch (kind) {
     case 'string': return typeof value === 'string';
     case 'bool': return typeof value === 'boolean';
-    // Go int64: an integral number in range (a literal with a fraction or an exponent, 1.0 or 1e3, also fails in Go but
-    // parses to the same JS number: claude and pi never write one).
+    // A literal with a fraction or an exponent (1.0, 1e3) parses to the same JS number and passes: claude and pi never write
+    // one.
     case 'int': return typeof value === 'number' && Number.isInteger(value) && value >= -(2 ** 63) && value < 2 ** 63;
     case 'float': return typeof value === 'number';
   }
@@ -129,7 +117,7 @@ export function goFits(value: unknown, kind: GoKind): boolean {
   return isObject(value) && Object.values(value).every(item => goFits(item, kind.map));
 }
 
-/** Whether Go's json.Unmarshal of `value` into a struct of `shape` raises no error. */
+/** One field of the wrong type fails the whole value. */
 export function goShapeFits(value: unknown, shape: GoShape): boolean {
   if (value === null) return true;
   if (!isObject(value)) return false;
