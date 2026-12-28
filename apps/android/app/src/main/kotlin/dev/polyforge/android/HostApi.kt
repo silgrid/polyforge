@@ -46,7 +46,7 @@ class HostApi(
         class NotPolyforge(status: Int) : Failure("这个地址不是 Polyforge 主机（HTTP $status）。")
         /** 403 without a code: Host not one of the host's addresses, Tailscale account refused, or wrong origin. */
         class Refused(hostSays: String) : Failure(hostSays.ifBlank { "主机拒绝了这个请求。" })
-        class TooOld : Failure("主机版本过旧，不支持手机配对。请把主机更新到 0.3.0-dev.26 或更新版本。")
+        class TooOld : Failure("主机版本过旧，不支持手机配对。请把主机更新到 0.3.0-dev.30 或更新版本。")
         class PairingInvalid : Failure("二维码已失效（超过 5 分钟、已经用过，或已重新生成）。请在主机上重新生成二维码再扫。")
         class OriginMismatch : Failure("这个二维码属于主机的另一个地址，不能用当前地址认领。请用主机给出的地址扫码。")
         class DevicesFull : Failure("主机上的手机已满 32 台。请先在主机「设置 → 对外访问 → 手机」移除一台。")

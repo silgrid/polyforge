@@ -47,7 +47,7 @@ object Previews {
         l.begin(listOf(PageLoad.Step.DOWNLOAD, PageLoad.Step.START))
         l.navigation(1); l.bytes(0); l.document(1)
         t += 30_000; l.bytes(612_000)
-        val o = if (fatal) l.marker(1, PageLoad.Marker(null, "asset-load", "无法加载 https://polyforge.tail1a2b3c.ts.net/app/assets/index-3bpk98iE.js", true, true, false))
+        val o = if (fatal) l.marker(1, PageLoad.Marker(null, "asset-load", "无法加载 https://polyforge.tail1a2b3c.ts.net/app/assets/index-3bpk98iE.js", false))
             else { t += cfg.stallMs; l.tick() }
         (o as? PageLoad.Outcome.Failed)?.let { m.webErrorTitle = it.title; m.webError = it.message }
     }

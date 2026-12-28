@@ -8,7 +8,7 @@ export function androidShim(version: string) {
   const body = /fun shim\(version: String, binary: Boolean = true\): String = """\n([\s\S]*?)\n""".trimIndent\(\)/.exec(kotlin)?.[1];
   if (!body) throw new Error('ShellPolicy.kt: shim template not found');
   const values: Record<string, string> = {
-    OBJECT: 'polyforgeAndroid', CHUNK: '262144', SAVE_FUNCTION: '__polyforgeAndroidSave', binary: 'true', 'JSONObject.quote(version)': JSON.stringify(version),
+    OBJECT: 'polyforgeAndroid', CHUNK: '262144', binary: 'true', 'JSONObject.quote(version)': JSON.stringify(version),
   };
   return body.replace(/\$\{([^}]+)\}|\$([A-Za-z_]+)/g, (_, braced: string | undefined, bare: string | undefined) => {
     const name = braced ?? bare!;

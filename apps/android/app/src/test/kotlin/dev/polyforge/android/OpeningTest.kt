@@ -15,7 +15,7 @@ class OpeningTest {
     private var shell: String? = null
     private var gen = 0
 
-    private val ready = PageLoad.Marker(boot = "ready", fatal = null, message = null, guard = true, root = true, complete = true)
+    private val ready = PageLoad.Marker(boot = "ready", fatal = null, message = null, complete = true)
 
     /** The turn once the login starts, null when the page is kept. */
     private fun tap(host: String, held: Boolean = false): Int? =
