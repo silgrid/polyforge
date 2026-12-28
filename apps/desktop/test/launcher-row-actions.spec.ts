@@ -243,6 +243,8 @@ test('the local interrupted record resumes or cleans with immediate busy feedbac
   await row.getByRole('button', { name: '清理记录' }).click();
   await expect.poll(() => launcherCalls(page)).toContainEqual(['local', 'clean']);
   await expect(page.getByText('已清理中断记录。')).toBeVisible();
+  await expect(page.locator('#status')).not.toHaveClass(/error/);
+  await expect(page.locator('#status')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await emitLocalOp(page, {
     kind: 'install', startedAt: '2026-12-16T00:00:00.000Z', step: 'verify', done: 'failed', code: 'hostop-verify-timeout',
     log: Array.from({ length: 40 }, (_, i) => `line ${i} /Users/fixture/.local/state/polyforge/station/${'x'.repeat(90)}`).join('\n'),

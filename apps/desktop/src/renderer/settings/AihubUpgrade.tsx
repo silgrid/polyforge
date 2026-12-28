@@ -216,8 +216,8 @@ function JobProgress({ job }: { job: AihubUpgradeJob }) {
   const at = phases.indexOf(job.phase);
   return <div className="workstation-dialog-run">
     <div className="workstation-dialog-phases" role="status" aria-label={copy.dialog.phase[job.phase]}>
-      <ol>{phases.map((phase, index) => <li key={phase} data-state={index < at ? 'done' : index === at ? 'current' : undefined}
-        aria-current={index === at ? 'step' : undefined}>{copy.dialog.phase[phase]}</li>)}</ol>
+      <ol className="workstation-dialog-steps">{phases.map((phase, index) => <li key={phase} data-state={index < at ? 'done' : index === at ? 'current' : undefined}
+        aria-current={index === at ? 'step' : undefined}><span aria-hidden="true">{index < at ? '✓' : index + 1}</span>{copy.dialog.phase[phase]}</li>)}</ol>
     </div>
     <p className="workstation-dialog-progress">{job.kind === 'drill' ? copy.dialog.drilling : copy.dialog.running}</p>
     {job.lines.length > 0 && <pre className="workstation-dialog-log" role="log" tabIndex={0}>{job.lines.join('\n')}</pre>}

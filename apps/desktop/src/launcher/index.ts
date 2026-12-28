@@ -76,9 +76,9 @@ function setBusy(value: boolean) {
   updateButtons();
 }
 
-function showStatus(message: string, connecting = false) {
+function showStatus(message: string, connecting = false, failed = !connecting && !!message) {
   status.textContent = message;
-  status.classList.toggle('error', !connecting && !!message);
+  status.classList.toggle('error', failed);
   setBusy(connecting);
 }
 
@@ -336,7 +336,7 @@ importRun.addEventListener('click', async () => {
       if (!result.ok) { importStatus.textContent = copy.importHosts.failed(result.message); return; }
       importOffer.hidden = true;
       await refreshHosts();
-      showStatus(result.notice ?? copy.importHosts.done(result.hosts));
+      showStatus(result.notice ?? copy.importHosts.done(result.hosts), false, false);
     } catch (error) {
       importStatus.textContent = copy.importHosts.failed(error instanceof Error ? error.message : '');
     }
@@ -394,7 +394,7 @@ async function localAction(row: LauncherWorkstation, action: 'install' | 'start'
   await runAction(`local:${action}`, slow, async () => {
     try {
       const result = await window.polyforgeLauncher.localAction(action);
-      showStatus(result.ok ? (action === 'clean' ? copy.localHost.cleanDone : '') : result.message);
+      showStatus(result.ok ? (action === 'clean' ? copy.localHost.cleanDone : '') : result.message, false, !result.ok);
     } catch {
       showStatus(copy.localHost.actionFailed);
     }

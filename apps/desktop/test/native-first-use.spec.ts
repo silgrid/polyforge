@@ -175,6 +175,25 @@ test('a failed check lists each fix, keeps 安装 gray with its reason, and gray
   await expect(dialog.getByRole('button', { name: '安装', exact: true })).toBeDisabled();
 });
 
+test.describe('with the page\'s own styles', () => {
+  test.use({ bypassCSP: true });
+  test('a failed check lines its words, command and 复制 up; the four steps are even dots with a line between, told apart by colour', async ({ page }) => {
+    await fakeLauncher(page, () => ({ nativeSetup: { action: (_id, input) => ({ ok: true, ...(input.action === 'check' && { check: { checks: [
+      { id: 'linux', status: 'pass', message: 'Linux amd64 已支持。' },
+      { id: 'tools', status: 'fail', message: '请安装 curl、tar、sha256sum、setsid、nohup、flock 和 openssl。' }], versions: [], port: 8443 } }) }) } }));
+    const dialog = await openWizard(page);
+    await expect(dialog.getByText('apt-get install -y curl tar coreutils util-linux openssl')).toBeVisible();
+    const tools = dialog.locator('.native-wizard-checks > li').filter({ hasText: 'apt-get' });
+    const starts = await tools.locator(':scope > :nth-child(n + 2)').evaluateAll(parts => parts.map(part => part.getBoundingClientRect().left));
+    expect(starts.length).toBeGreaterThan(1);
+    expect(new Set(starts).size, 'one left edge').toBe(1);
+    const steps = dialog.locator('.workstation-dialog-steps li'), dots = steps.locator(':scope > span');
+    expect(await dots.evaluateAll(marks => marks.map(mark => `${mark.getBoundingClientRect().width}x${mark.getBoundingClientRect().height}`))).toEqual(Array(4).fill('18x18'));
+    expect(new Set(await dots.evaluateAll(marks => marks.map(mark => getComputedStyle(mark).backgroundColor))).size, 'done, at fault and ahead').toBe(3);
+    expect(await steps.evaluateAll(items => items.map(item => parseFloat(getComputedStyle(item, '::after').height) || 0))).toEqual([1, 1, 1, 0]);
+  });
+});
+
 test('a failed install shows the engine line above the auto-opened log, and offers 重试', async ({ page }) => {
   await fakeLauncher(page, (_tools, { version, passed }) => {
     let started = false, polls = 0;

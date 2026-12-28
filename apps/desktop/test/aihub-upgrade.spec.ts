@@ -204,6 +204,10 @@ test('「升级…」: the drill runs by itself, its plan shows, the typed versi
   await expect(upgrade).toContainText('正在演习：只读检查，服务器上什么都不改。');
   await aihubJob(page, { phase: 'check', lines: ['== step 0: preflight =='] });
   await expect(upgrade.getByRole('status', { name: '正在检查' })).toBeVisible();
+  const steps = upgrade.locator('.workstation-dialog-steps li');
+  await expect(steps.filter({ hasText: '检查' })).toHaveAttribute('aria-current', 'step');
+  const done = await steps.locator('nth=0').locator('span').textContent(), ahead = await steps.last().locator('span').textContent();
+  expect([done, ahead]).toEqual(['✓', String(await steps.count())]);
   await expect(upgrade.getByRole('log')).toHaveText('== step 0: preflight ==');
   await aihubJob(page, {
     phase: 'verify', finished: Date.now(),

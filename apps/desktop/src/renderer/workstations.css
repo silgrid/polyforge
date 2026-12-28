@@ -14,7 +14,7 @@
 .workstation-dialog-note { margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .workstation-dialog-tested { margin: 0; color: var(--green); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 
-.workstation-dialog-section { display: grid; gap: 8px; min-width: 0; padding: 9px; border: var(--hair) solid var(--line); border-radius: var(--r8); }
+.workstation-dialog-section { display: grid; gap: 14px; min-width: 0; padding: 12px; border: var(--hair) solid var(--line); border-radius: var(--r8); }
 .workstation-dialog-section h3 { margin: 0; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .workstation-dialog-section h4 { margin: 2px 0 0; color: var(--dim); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .workstation-dialog-auth { display: flex; flex-wrap: wrap; gap: 4px 16px; min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -37,11 +37,17 @@
 .workstation-dialog-outcome, .workstation-dialog-fix { display: grid; gap: 6px; min-width: 0; }
 .workstation-dialog-run { display: grid; gap: 8px; min-width: 0; }
 .workstation-dialog-phases { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.workstation-dialog-phases ol { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; padding: 0; list-style: none; color: var(--muted); }
-.workstation-dialog-phases li::before { content: '○ '; }
-.workstation-dialog-phases [data-state]::before { content: '● '; }
-.workstation-dialog-phases [data-state='done'] { color: var(--dim); }
-.workstation-dialog-phases [data-state='current'] { color: var(--blue); font-weight: var(--pf-ui-medium); }
+.workstation-dialog-steps { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.workstation-dialog-steps li { display: flex; align-items: center; gap: 6px; }
+.workstation-dialog-steps li:not(:last-child)::after { width: 24px; height: 1px; margin-inline-start: 2px; background: var(--line-solid); content: ''; }
+.workstation-dialog-steps li > span { display: grid; flex: none; place-items: center; width: 18px; height: 18px; border-radius: 50%; corner-shape: round;
+  background: var(--hover); color: var(--dim); font-size: 11px; font-variant-numeric: tabular-nums; line-height: 1; }
+.workstation-dialog-steps li[data-state] { color: var(--text); }
+.workstation-dialog-steps li[data-state='current'] { font-weight: var(--pf-ui-medium); }
+.workstation-dialog-steps li[data-state='done'] > span { background: var(--green-bg); color: var(--green); }
+.workstation-dialog-steps li[data-state='current'] > span { background: var(--blue); color: var(--surface); }
+.workstation-dialog-steps li[data-error='true'] { color: var(--red); }
+.workstation-dialog-steps li[data-error='true'] > span { background: var(--red); color: var(--surface); }
 .workstation-dialog-progress { margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .workstation-dialog-log { min-width: 0; height: min(280px, 40dvh); margin: 0; padding: 7px 9px; overflow: auto; border: var(--hair) solid var(--line);
   border-radius: var(--r8); background: var(--sub); font: calc(11px * var(--pf-ui-scale, 1))/1.5 var(--pf-font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
