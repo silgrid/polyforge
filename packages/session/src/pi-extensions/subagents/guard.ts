@@ -7,7 +7,7 @@ import { LineSplitter, groupAlive, sameProcess, spawnGroupLeader } from '../comm
  * child that exits mid-line would leave the guard's report glued to its last line. The guard never reads the stdin the
  * child inherits: closing it is the child's orderly shutdown (Pi's RPC mode exits on EOF). A SIGTERM to the guard, or the
  * host's death, sends SIGTERM to the child so that Pi ends its own tool processes, then SIGKILLs the whole group after a
- * grace period.
+ * grace period. Its report waits 2 seconds at most for the child's pipes to close: a straggler cannot hold it.
  */
 const GUARD_SOURCE = String.raw`
 const fs = require("node:fs");
