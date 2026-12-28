@@ -9,7 +9,7 @@ import { SessionPanel } from '@polyforge/ui/session/pane';
 import { PrepDecision, ReleaseDecision, type ButlerSessionSlots } from '@polyforge/ui/execution';
 import { availableLanes, projectSettings } from '../src/renderer/lanes.ts';
 import type { Connection, Session as ContractSession } from '@polyforge/contract';
-import { useDispatchModels, useJobRunSettings, WorkExecution } from '../src/renderer/pages/work-execution.tsx';
+import { useDispatchModels, WorkExecution } from '../src/renderer/pages/work-execution.tsx';
 import { ToastHost } from '@polyforge/ui/kit/components';
 import { FeedbackContext, installMobileShell } from '@polyforge/ui/kit/browser';
 import { call } from '@polyforge/ui/kit/browser';
@@ -70,7 +70,7 @@ function PaneFixture({ transport, connection }: { transport: ReturnType<typeof w
           onAnswered={() => { butlers.reload(); cards.reload(); }} />} /></div>
       <div className="shell-panel-slot">
         <RunPane connectionKey={connectionKey} open={open} onClose={() => setOpen(false)}
-          catalogs={models?.catalogs} useSettings={target => useJobRunSettings(target, models)} ticketButler={ticketButler}
+          models={models} ticketButler={ticketButler}
           labels={{ stepLabel, workStatus: WorkStatus, candidateLabel }}
           cards={cards} butlers={butlers} renderStep={renderStep}
           onOpenWorkItem={wi => setFocus({ wi })} onOpenTask={task => setFocus({ task: task.id, profile: task.profile })}

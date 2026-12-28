@@ -8,11 +8,11 @@ import { QueueTab } from './QueueTab.tsx';
 import { CardGroup, cardRef, hasConversation } from './RunCards.tsx';
 import { RunFlyout } from './RunFlyout.tsx';
 import { stepCell, TicketConversation } from './TicketConversation.tsx';
-import type { RenderStep, RunSettingsHook, RunTicketButler } from './RunView.tsx';
+import type { RenderStep, RunTicketButler } from './RunView.tsx';
+import type { StepModels } from './StepSettings.tsx';
 import { useInboxRefresh } from './LivePanels.tsx';
 import { readButlers, runAsks, type ButlerRow, type ButlerView } from './butler-client.ts';
 import type { WorkLabels } from './ButlerAsk.tsx';
-import type { SettingsHarnessCatalogs } from '@polyforge/ui/models';
 import { groupRunCards, unreadIn, type CardsRead, type OpenTicketChat, type WaitingLine } from './cards.ts';
 import './jobs-pane.css';
 import './run-pane.css';
@@ -54,9 +54,7 @@ type Props = {
   onOpenWorkItem?: (wi: string) => void;
   onChat?: OpenTicketChat;
   onOpenTask?: (task: { id: string; profile: string; project: string; status: string; goal: string }) => void;
-  catalogs?: SettingsHarnessCatalogs;
-  /** ui/workspace's StepSettings, injected: ui-execution cannot depend on ui-workspace. */
-  useSettings?: RunSettingsHook;
+  models?: StepModels;
   ticketButler?: RunTicketButler;
   closeIcon: ReactNode;
   onOpenAIHubSettings?: () => void;
@@ -65,7 +63,7 @@ type Props = {
   renderStep: RenderStep;
 };
 
-export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, focusRequest, onFocusDone, onOpenWorkItem, onChat, onOpenTask, catalogs, useSettings,
+export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, focusRequest, onFocusDone, onOpenWorkItem, onChat, onOpenTask, models,
   ticketButler, closeIcon, onOpenAIHubSettings, onOpenProjectSettings, labels, renderStep }: Props) {
   const phone = usePhone();
   const panelId = useId();
@@ -270,7 +268,7 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, 
           </section>
           {conversation ? <TicketConversation key={row.key} row={row} asks={runAsks(butlers.view?.rows, row.profile, row.project, [row.wi, row.slug])}
             onAnswered={() => void reread()} onBack={phone ? back : undefined} onOpenWorkItem={onOpenWorkItem} ticketButler={ticketButler}
-            labels={labels} catalogs={catalogs} useSettings={useSettings} renderStep={renderStep} phone={phone} panel={pane}
+            labels={labels} models={models} renderStep={renderStep} phone={phone} panel={pane}
             step={step} onStep={next => { setStep(next); setDetail(undefined); }} />
             : !phone && all.length > 0 && !cards.loading && empty}
         </div>
@@ -283,7 +281,7 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, 
         </section>
       </>}
     </div>
-    {open && detailRow && <RunFlyout row={detailRow} anchor={pane} phone={phone} catalogs={catalogs} onClose={() => setDetail(undefined)}
+    {open && detailRow && <RunFlyout row={detailRow} anchor={pane} phone={phone} catalogs={models?.catalogs} onClose={() => setDetail(undefined)}
       onAnswered={reread} onOpenWorkItem={onOpenWorkItem} onOpenTask={onOpenTask} labels={labels} renderStep={renderStep}
       asks={runAsks(butlers.view?.rows, detailRow.profile, detailRow.project, [detailRow.wi, detailRow.slug])} />}
   </aside>;

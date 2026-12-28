@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import type { CardRow } from '@polyforge/contract';
 import { formatDuration } from '@polyforge/ui/kit/browser';
-import type { SettingsHarnessCatalogs } from '@polyforge/ui/models';
 import { ButlerAsk, type WorkLabels } from './ButlerAsk.tsx';
 import { restartButler, type ButlerPending } from './butler-client.ts';
 import { useRun } from './LivePanels.tsx';
@@ -10,9 +9,11 @@ import { RetryButton } from './RetryButton.tsx';
 import { readRun } from './run-client.ts';
 import { stateIcon, stateText, stepWord } from './run-steps.ts';
 import { cardRef, cardTitle, moveInRow } from './RunCards.tsx';
-import { runEnded, useRunSteps, useTicketWords, type RenderStep, type RunSettingsHook, type RunSnapshot, type RunTicketButler } from './RunView.tsx';
+import { runEnded, useRunSteps, useTicketWords, type RenderStep, type RunSnapshot, type RunTicketButler } from './RunView.tsx';
 import { TicketWordsContext } from '@polyforge/ui/session/pane';
+import { dispatchClient } from './dispatch-client.ts';
 import { StepFlyout } from './StepFlyout.tsx';
+import { StepSettings, useStepSettingsRead, type StepModels } from './StepSettings.tsx';
 import { StoppedElsewhere } from './StoppedElsewhere.tsx';
 import { useAnswers, type Answers } from './useAnswers.ts';
 import { useTicketButler } from './useTicketButler.ts';
@@ -20,7 +21,7 @@ import './run-view.css';
 import './ticket-conversation.css';
 
 type StepParts = {
-  labels: WorkLabels; catalogs?: SettingsHarnessCatalogs; useSettings?: RunSettingsHook;
+  labels: WorkLabels; models?: StepModels;
   renderStep: RenderStep;
   phone: boolean;
   panel: RefObject<HTMLElement | null>;
@@ -32,11 +33,12 @@ const composerOf = (root: HTMLElement | null) => root?.querySelector<HTMLTextAre
 export const stepCell = (root: HTMLElement | null, step: string) =>
   root?.querySelector<HTMLElement>(`.run-conv-steps [data-step="${CSS.escape(step)}"]`);
 
-function Steps({ snapshot, wi, profile, labels, catalogs, useSettings, renderStep, phone, panel, step: shown, onStep }: StepParts & {
+function Steps({ snapshot, wi, profile, labels, models, renderStep, phone, panel, step: shown, onStep }: StepParts & {
   snapshot: RunSnapshot; wi: string; profile: string;
 }) {
   const strip = useRef<HTMLDivElement>(null);
-  const settings = useSettings?.({ wi, profile, readOnly: false });
+  const client = useMemo(() => dispatchClient(wi, profile), [wi, profile]);
+  const settings = useStepSettingsRead(client);
   const view = useRunSteps(snapshot, settings);
   const waitingId = snapshot.run.awaiting === 'owner' ? view.defaultStep : undefined;
   useLayoutEffect(() => {
@@ -60,8 +62,9 @@ function Steps({ snapshot, wi, profile, labels, catalogs, useSettings, renderSte
       </button>;
     })}</div>
     {open && <StepFlyout step={open} run={openRun!} ledger={snapshot.ledger}
-      waiting={open.id === waitingId} labels={labels} catalogs={catalogs} renderStep={renderStep}
-      settings={runEnded(snapshot.run) ? undefined : settings?.render(open.id, openRun === 'session')}
+      waiting={open.id === waitingId} labels={labels} catalogs={models?.catalogs} renderStep={renderStep}
+      settings={runEnded(snapshot.run) ? undefined
+        : <StepSettings client={client} models={models} read={settings} step={open.id} readOnly={false} stepLabel={labels.stepLabel} sessionStep={openRun === 'session'} />}
       anchor={panel} phone={phone} opener={() => stepCell(panel.current, open.id)} onClose={() => onStep(undefined)} />}
   </>;
 }

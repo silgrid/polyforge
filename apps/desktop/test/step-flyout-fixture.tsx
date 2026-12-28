@@ -2,9 +2,8 @@ import { useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { JobDispatchChange, JobDispatchStep } from '@polyforge/contract';
 import { candidateLabel, stepLabel, WorkStatus } from '@polyforge/ui';
-import { runSteps, StepFlyout } from '@polyforge/ui/execution';
+import { runSteps, StepFlyout, StepSettings } from '@polyforge/ui/execution';
 import type { StepFlyoutProps } from '@polyforge/ui/execution';
-import { StepSettings } from '@polyforge/ui/workspace';
 import '../src/renderer/settings-view.css';
 
 // A run sent back once, now in its second review.

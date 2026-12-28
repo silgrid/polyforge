@@ -1,18 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { errorText, parseCandidate } from '@polyforge/contract';
-import type { JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView } from '@polyforge/contract';
+import type { JobDispatchStep, JobDispatchView } from '@polyforge/contract';
 import { useScopedRead, writeRefused } from '@polyforge/ui/kit/browser';
 import { ChainField } from '../models/model-chain.tsx';
 import { candidateName, candidateText } from '@polyforge/ui/models';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/models';
-import './step-settings.css';
-
-/** ui/workitem's dispatchClient is one. */
-export type StepClient = {
-  key: string;
-  view(signal: AbortSignal): Promise<JobDispatchView>;
-  save(step: string, change: JobDispatchChange): Promise<JobDispatchResult>;
-};
+import type { DispatchClient } from './dispatch-client.ts';
 
 export type StepSettingsRead = {
   view?: JobDispatchView;
@@ -22,8 +15,8 @@ export type StepSettingsRead = {
   reload: () => void;
 };
 
-/** Read once by the app layer: StepSettings shows the view, the step statuses take the skip list. */
-export function useStepSettingsRead(client: StepClient, active = true): StepSettingsRead {
+/** Read once per work item: StepSettings shows the view, the step statuses take the skip list. */
+export function useStepSettingsRead(client: DispatchClient, active = true): StepSettingsRead {
   const read = useCallback((signal: AbortSignal) => client.view(signal), [client]);
   const { current, refresh: reload } = useScopedRead(client.key, active, read, errorText);
   const shown = active ? current : undefined;
@@ -42,7 +35,7 @@ export type StepModels = {
 };
 
 /** The sources as pf names them (config compose). */
-export function sourceLabel(source: string | undefined): string | undefined {
+function sourceLabel(source: string | undefined): string | undefined {
   if (source === 'step override') return '这张票单独设的';
   if (source === 'host.default_models') return '来自主机默认链';
   if (source === 'step') return '来自项目配置';
@@ -59,7 +52,7 @@ const readOnlyReason = '手机上的工单页只能看，要改请到「运行�
 /** A change is saved at once with `pf override` and takes effect from the step's next dispatch. */
 function NextRound({ row, posture, models, save, readOnly, onSaved, stepLabel, sessionStep }: {
   row: JobDispatchStep; posture: string; models?: StepModels;
-  save: StepClient['save']; readOnly: boolean; onSaved: () => void; stepLabel: (name: string) => string; sessionStep: boolean;
+  save: DispatchClient['save']; readOnly: boolean; onSaved: () => void; stepLabel: (name: string) => string; sessionStep: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null), panel = useRef<HTMLDivElement>(null);
@@ -184,12 +177,11 @@ function NextRound({ row, posture, models, save, readOnly, onSaved, stepLabel, s
 }
 
 export function StepSettings({ client, models, read, step, readOnly, stepLabel, sessionStep = true }: {
-  client: StepClient; models?: StepModels;
+  client: DispatchClient; models?: StepModels;
   read: StepSettingsRead;
   step?: string;
   /** The 工单 page on a phone. */
   readOnly: boolean;
-  /** ui/workitem's stepLabel, injected: ui-workspace cannot depend on ui-workitem. */
   stepLabel: (name: string) => string;
   /** Tool steps have no model choices, only the skip switch. */
   sessionStep?: boolean;
