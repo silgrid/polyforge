@@ -13,7 +13,7 @@ import { EnvScratchDir, EnvScratchRawDir } from '@polyforge/workspace';
 import {
   EnvCapsule, EnvCell, EnvCellServer, EnvCellTargets, EnvCommitTrailer, EnvContainerEngine, EnvDeployEnv, EnvLaneDir,
   EnvPython, EnvRound, EnvSharedDir, EnvSpawn, EnvStep, EnvStepAccess, EnvToolWindow,
-} from '../../spawn/index.ts';
+} from '../spawn/step-env-names.ts';
 import { EnvStepToken, EnvTaskToken } from '@polyforge/identity';
 import { agyManagedEnv } from '@polyforge/contract';
 import { daemonEnvAllowed, envNameRe } from './env.ts';

@@ -10,7 +10,7 @@ import { allowAll, compilePiSession, sameAccess } from '../access/index.ts';
 import { label, modelRef, piEfforts, sameModel, sessionCommands } from '@polyforge/contract';
 import type { HarnessPicks, RuntimeOptions, SessionCommand } from '@polyforge/contract';
 import { noteStepProcesses } from '../runtime/proc/procinfo_darwin.ts';
-import { classifyExitFacts } from '../task/classify.ts';
+import { classifyExitFacts } from '../exit-cause.ts';
 import { launchEnvironment, piDispatch } from '../driver.ts';
 import { CallProgress } from './call-progress.ts';
 import { compactionNotice, DeliveryRefused, markTurn, markUsageReady, turnErrorNotice } from './types.ts';

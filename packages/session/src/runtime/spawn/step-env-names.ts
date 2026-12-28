@@ -40,4 +40,4 @@ export const EnvDeployEnv = 'PF_DEPLOY_ENV';
 export const EnvCellTargets = 'PF_CELL_TARGETS';
 
 /** Neither a credential nor an entry point: the step guard reads it. Set only when there is something to enforce. */
-export { EnvStepAccess } from '../access/index.ts';
+export { EnvStepAccess } from '../../access/index.ts';

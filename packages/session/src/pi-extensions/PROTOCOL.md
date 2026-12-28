@@ -186,7 +186,7 @@ Pi 在读 stdin 之前跑完 `session_start`，所以两条握手都先于第一
 
 `run_in_background` 不写就是后台；`false` 是前台：这一轮等到它结束。会话和工作流步骤同一条规则。派完就结束这一轮，每个 agent
 结束时的通知（§6）各开新的一轮；没有阻塞等结果的工具。步骤的一轮结束后，还有后台 agent 在跑就不收场：进程留着，中途来的信照常
-开一轮处理，最后一个 agent 结束、它唤醒的那一轮也做完，步骤才收场（`packages/session/index.ts` 的 `finish`）。
+开一轮处理，最后一个 agent 结束、它唤醒的那一轮也做完，步骤才收场（`packages/session/src/service/turns.ts` 的 `finish`）。
 
 ### 5.2 `steer_subagent`
 

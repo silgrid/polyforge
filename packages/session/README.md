@@ -6,6 +6,9 @@ calling the service; the launch profile and environment come from trusted assemb
 not a request. No new network operation is mounted here. Session refusals are
 `PfError` values; the entry point chooses the transport status.
 
+`src/service/turns.ts` holds a turn from its opening to its end and the session processes;
+`pages.ts` (the page's operations) and `workflow-sessions.ts` reach them only through its functions.
+
 - `await start(principal, { harness, cwd, requested?, profile? }, signal?)` returns
   the session including `id` after the adapter starts. A step uses
   `{kind:'step', env, access?, capsuleDir?, secrets?}`. Supply the dispatch
