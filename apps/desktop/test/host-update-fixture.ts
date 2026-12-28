@@ -90,16 +90,16 @@ export async function expectAtRailFoot(page: Page) {
 const outage = async (page: Page, offline: boolean) =>
   expect((await page.request.post('/__fixture/outage', { data: { offline } })).ok()).toBe(true);
 
-export async function followUpdate(page: Page, host: FakeHostUpdate, button: Locator, close: () => Promise<void>, warningLines = 1) {
+export async function followUpdate(page: Page, host: FakeHostUpdate, button: Locator, close: () => Promise<void>) {
   test.setTimeout(90_000);
   const slow = { timeout: 20_000 };
   let loads = 0;
   page.on('load', () => { loads++; });
   await expect(offer(page)).toBeVisible(slow);
   await expect(summary(page)).toHaveText('新版本：0.3.0-rc.6');
-  const warning = offer(page).getByText('更新会重启主机服务，若中断请用电脑恢复', { exact: true });
+  const warning = offer(page).getByText('会重启主机，中断了用电脑恢复', { exact: true });
   await expect(warning).toBeVisible();
-  expect(await warning.evaluate(element => { const range = document.createRange(); range.selectNodeContents(element); return range.getClientRects().length; }), 'the lines of the warning').toBe(warningLines);
+  expect(await warning.evaluate(element => { const range = document.createRange(); range.selectNodeContents(element); return range.getClientRects().length; }), 'the warning is one line').toBe(1);
   await offer(page).getByRole('button', { name: '更新', exact: true }).click();
   await expect(summary(page)).toHaveText('正在下载 45%', slow);
   host.progress = at('stop');

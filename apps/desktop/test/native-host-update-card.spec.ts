@@ -102,7 +102,7 @@ test('the candidate card is compact, shows the version, and leaves no empty stat
   const view = card(page, '主机有新版本');
   await expect(view).toBeVisible();
   await expect(view.locator('h2')).toHaveText('主机可更新');
-  const restart = view.getByText('更新会重启主机服务，若中断请用电脑恢复', { exact: true });
+  const restart = view.getByText('会重启主机，中断了用电脑恢复', { exact: true });
   await expect(restart).toBeVisible();
   await expect(restart).toHaveCSS('color', 'rgb(138, 75, 7)');
   await expect(restart).toHaveCSS('font-size', '11px');
