@@ -48,7 +48,10 @@ const allowedNames: ReadonlySet<string> = new Set(daemonEnvNames);
 
 export { agyManagedEnv, withAgyEnv };
 
-/** For an agy command the station starts itself (login, status, logout, version probe, model catalog). */
+/**
+ * For an agy command the station starts itself (login, status, logout, version probe, model catalog): the station's shared
+ * HOME, without its passwords.
+ */
 export function agyCommandEnv(base: NodeJS.ProcessEnv = process.env,
   additions: Readonly<Record<string, string>> = {}): Record<string, string> {
   return agyCommandEnvFrom(base, additions);

@@ -13,18 +13,12 @@ import type { SubagentModel } from './pi-extensions/subagents/settings.ts';
 import { writeFileAtomic } from '@polyforge/settings';
 
 /**
- * 设置 → Harness → 子代理 → 自定义类型: the custom subagent types both harnesses share, one Markdown file each in
- * `<data root>/agents/` (format and validation: pi-extensions/subagents/agent-files.ts, PROTOCOL.md §10).
- *
- * - Pi reads the directory itself on every Agent call; the host publishes what Pi cannot resolve alone, the host default
- *   chain's Pi model when a type names it (`settings.json` `subagents.default`, subagent-settings.ts).
- * - Claude Code gets them compiled into `<data root>/claude-agents.json`, the `--agents` file of every native Claude
- *   start (adapters/claude-subagents.ts): `{"<name>": {description, prompt, tools, model?, isolation?}}`, only the types
- *   with `claude-tools`; `model: parent` → `inherit`, `model: default` → the host default chain's first usable Claude
- *   model (none: `inherit`).
- *   No Claude type: the file is removed.
- * Both are rewritten whenever the settings are published: at start, on every read of the settings route, after a
- * type or the host default chain was saved.
+ * The custom subagent types both harnesses share, one Markdown file each in `<data root>/agents/`
+ * (pi-extensions/subagents/agent-files.ts, PROTOCOL.md §10). Pi reads the directory itself on every Agent call; the host
+ * publishes only what Pi cannot resolve alone, the host default chain's Pi model. Claude Code gets the types with
+ * `claude-tools` compiled into `<data root>/claude-agents.json`, the `--agents` file of every native Claude start; no such
+ * type, no file. Both are rewritten whenever the settings are published: at start, on every read of the settings route,
+ * after a type or the host default chain was saved.
  */
 
 const PIECE = { pi: 'Pi', claude: 'Claude Code' } as const;
@@ -44,7 +38,6 @@ export function typesNameDefault(listing: TypesListing, harness: 'pi' | 'claude'
 
 export type ClaudeAgent = { description: string; prompt: string; tools: string[]; model?: string; isolation?: 'worktree' };
 
-/** Claude Code's `--agents` value for the valid types with `claude-tools`. */
 export function compileClaudeAgents(listing: TypesListing, chain: () => ClaudeEffective): Record<string, ClaudeAgent> {
   const agents: Record<string, ClaudeAgent> = {};
   for (const { type } of listing.files) {
@@ -61,7 +54,6 @@ export function compileClaudeAgents(listing: TypesListing, chain: () => ClaudeEf
   return agents;
 }
 
-/** Writes (or, with no Claude type, removes) `<data root>/claude-agents.json`; throws what the write throws. */
 export function publishClaudeAgents(dataRoot: string, agents: Record<string, ClaudeAgent>): void {
   const file = claudeAgentsFile(dataRoot);
   if (!Object.keys(agents).length) {
@@ -74,7 +66,6 @@ export function publishClaudeAgents(dataRoot: string, agents: Record<string, Cla
   writeFileAtomic(file, text);
 }
 
-/** How a type's model reads in the page for one harness. */
 function modelSummary(type: AgentType, harness: 'pi' | 'claude', pi: SubagentModel | null, claude: () => ClaudeEffective): string {
   const own = harness === 'pi' ? type.piModel : type.claudeModel;
   if (own) return own;
@@ -85,7 +76,6 @@ function modelSummary(type: AgentType, harness: 'pi' | 'claude', pi: SubagentMod
   return effective.kind === 'chain' ? `主机默认回退链 → ${effective.label}` : '主机默认回退链：没有可用的 Claude Code 模型，沿用父会话的模型';
 }
 
-/** The `types` part of the settings snapshot. */
 export function typesSnapshot(listing: TypesListing, pi: SubagentModel | null, claude: () => ClaudeEffective) {
   return {
     dir: listing.dir,

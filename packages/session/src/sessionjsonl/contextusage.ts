@@ -1,13 +1,6 @@
-// contextusage.ts — the context-window usage a one-shot task's harness stream shows.
-//
-// Counted the way the chat header counts an interactive session of the same harness — pi: the last valid
-// reply's usage plus a chars/4 estimate of every message after it; claude: the last main-chain reply's input +
-// cache creation + cache read + output — folded straight from the stdout records: a pi `message_end` carries
-// the message itself, a claude `assistant` / `system` record is the message's wrapper, and a record that
-// carries no timestamp of its own is stamped with the receive time. Everything else (turn markers, tool
-// events, pi's in-flight message_update) is not part of the conversation's fill. A malformed line is
-// skipped, never an error. The five fields the task card reads (model/tokens/as_of/window/percent) come
-// from contextUsage, unchanged.
+// What a one-shot task's stream fills of the context window, counted the way the chat header counts an interactive
+// session of the same harness. A record without a timestamp of its own is stamped with the receive time. A malformed
+// line is skipped, never an error.
 
 import { type protocol } from '@polyforge/contract/host';
 import { goTrimSpace } from '../parse/gojson.ts';
@@ -17,12 +10,7 @@ import { instantNanos } from '../record-time.ts';
 type GoInt = number | bigint;
 type Obj = Record<string, unknown>;
 
-/**
- * The context-window usage a conversation shows: the tokens the conversation
- * fills, the model and the timestamp of the record the count was taken
- * from. The zero value ({tokens: 0, tokensKnown: false, model: '', at: ''})
- * is "unknown".
- */
+/** The zero value ({tokens: 0, tokensKnown: false, model: '', at: ''}) is "unknown". */
 export interface Context {
   /** the count; meaningful only when tokensKnown */
   tokens: GoInt;
@@ -34,7 +22,6 @@ export interface Context {
   at: string;
 }
 
-/** A model's context window by model id: a Map or a plain object (own keys only). */
 export type Windows = ReadonlyMap<string, GoInt> | { readonly [model: string]: GoInt };
 
 function windowOf(windows: Windows | null | undefined, model: string): bigint {
@@ -44,13 +31,7 @@ function windowOf(windows: Windows | null | undefined, model: string): bigint {
   return Object.hasOwn(o, model) ? BigInt(o[model]!) : 0n;
 }
 
-/**
- * Go's Context.Usage: the context as the wire shape the step and task read
- * faces share (protocol.ContextUsage): the tokens, the model id and the
- * record's timestamp when the count is known, plus the window and the
- * percent the count fills when windows carries the model's window. null when
- * neither tokens nor a model is known.
- */
+/** null when neither tokens nor a model is known; the window and the percent only when `windows` carries the model's. */
 export function contextUsage(c: Context, windows: Windows | null | undefined): protocol.ContextUsage | null {
   const u: protocol.ContextUsage = { model: c.model };
   if (c.tokensKnown) {
@@ -66,92 +47,80 @@ export function contextUsage(c: Context, windows: Windows | null | undefined): p
   return u;
 }
 
-// ---- the value reads ---------------------------------------------------------
-
-/** value when it is a string, else "" (absent, null or another type). */
 function str(v: unknown): string {
   return typeof v === 'string' ? v : '';
 }
 
-/** rec's own member under key (never an inherited one). */
 function own(rec: Obj, key: string): unknown {
   return Object.hasOwn(rec, key) ? rec[key] : undefined;
 }
 
-/** int64(f) of a float64, as amd64's CVTTSD2SI answers it (out of range or NaN: math.MinInt64). */
+/** As amd64's CVTTSD2SI answers: out of range or NaN is math.MinInt64. */
 function int64OfFloat(f: number): bigint {
   if (!Number.isFinite(f) || f >= 2 ** 63 || f < -(2 ** 63)) return -(2n ** 63n);
   return BigInt(Math.trunc(f));
 }
 
-/** int64 two's-complement wrap of an exact integer. */
+/** Two's-complement wrap. */
 function int64(b: bigint): bigint {
   return BigInt.asIntN(64, b);
 }
 
-/** A Go integer as the TS value carries it: a number when it is safe, else the bigint. */
+/** A number when it is safe, else the bigint. */
 function goInt(b: bigint): number | bigint {
   const n = Number(b);
   return Number.isSafeInteger(n) ? n : b;
 }
 
-/**
- * A non-negative token count: rec[key] as an int64 (0 when absent, null,
- * negative, another type or over MaxInt64/2).
- */
+/** 0 when absent, null, negative, another type or over MaxInt64/2. */
 function num(rec: Obj, key: string): bigint {
   const v = own(rec, key);
   if (v === null || typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 4611686018427387904) return 0n;
   return int64OfFloat(v);
 }
 
-/** [f, ok]: rec[key] as a float64 (null = 0). */
+/** null reads as 0; ok is false for anything that is no number. */
 function float(rec: Obj | null, key: string): [number, boolean] {
   const v = rec !== null && Object.hasOwn(rec, key) ? rec[key] : undefined;
   if (v === null) return [0, true];
   return typeof v === 'number' && Number.isFinite(v) ? [v, true] : [0, false];
 }
 
-/** modelID keeps a plain model id (≤128 bytes of [A-Za-z0-9._:/@+-]); anything else is "". */
+/** "" for anything but a plain model id. */
 function modelID(s: string): string {
   if (s === '' || s.length > 128) return '';
   return /^[A-Za-z0-9._:/@+-]+$/.test(s) ? s : '';
 }
 
-/** "<provider>/<model>" when both are present and plain. */
+/** "<provider>/<model>"; "" when either is missing or not plain. */
 function piModel(provider: string, model: string): string {
   if (provider === '' || model === '') return '';
   return modelID(provider + '/' + model);
 }
 
-/** The UTF-16 length of a decoded string (pi's string length). */
 function utf16Len(s: string): number {
   return s.length;
 }
 
-/** The UTF-8 byte length of compact JSON text (every lone surrogate below counts as one byte, as Go's does). */
+/** Of compact JSON text; a lone surrogate counts as one byte. */
 function byteCount(text: string): number {
   return Buffer.byteLength(text) - 2 * (text.match(/[\udc80-\udcff]/gu)?.length ?? 0);
 }
 
-/** json text of a compactly re-marshaled value: what a harness that writes JSON.stringify output carries. */
 function compactJSON(v: unknown): string {
   return v === undefined ? '' : JSON.stringify(v);
 }
 
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-// ---- pi's fold ---------------------------------------------------------------
-
-/** pi's estimate of n characters: ceil(n / 4). */
 function piEstimateChars(chars: number): bigint {
   return BigInt(Math.floor((chars + 3) / 4));
 }
 
-/** pi's estimate for an image block. */
+/** pi's own estimate for an image. */
 const piImageChars = 4800;
 
-/** A string content or the text and image blocks of a block list (UTF-16 code units, as pi counts). */
+/** In UTF-16 code units, as pi counts. */
 function piContentChars(content: unknown): number {
   if (typeof content === 'string') return utf16Len(content);
   if (!Array.isArray(content)) return 0;
@@ -171,7 +140,7 @@ function piContentChars(content: unknown): number {
   return chars;
 }
 
-/** The blocks of a content value: only its block list (a plain string content has none); a non-block element reads as none. */
+/** A plain string content has no blocks; an element that is no object reads as an empty block. */
 function blocks(content: unknown): Obj[] {
   if (!Array.isArray(content)) return [];
   const out: Obj[] = [];
@@ -179,7 +148,7 @@ function blocks(content: unknown): Obj[] {
   return out;
 }
 
-/** pi's chars/4 estimate of one message (estimateTokens). */
+/** The same as pi's estimateTokens. */
 function piEstimate(msg: Obj): bigint {
   let chars = 0;
   switch (str(own(msg, 'role'))) {
@@ -224,7 +193,7 @@ function piEstimate(msg: Obj): bigint {
   return piEstimateChars(chars);
 }
 
-/** A reply's context tokens when its usage is valid. */
+/** Only a valid reply's usage counts. */
 function piUsage(msg: Obj): [bigint, boolean] {
   const stop = str(own(msg, 'stopReason'));
   if (stop === 'aborted' || stop === 'error') return [0n, false];
@@ -235,12 +204,6 @@ function piUsage(msg: Obj): [bigint, boolean] {
   return [tokens, tokens > 0n];
 }
 
-/**
- * pi's count (getContextUsage): the last valid reply's usage — stopReason
- * neither "aborted" nor "error", totalTokens or the sum of its parts above
- * zero — plus a chars/4 estimate of every message after it; the estimate of
- * every message while there is no reply yet.
- */
 class AcpFold {
   tokens = 0n;
   known = false;
@@ -290,6 +253,10 @@ class AgyFold {
   }
 }
 
+/**
+ * As pi's getContextUsage: the last valid reply's usage (stopReason neither "aborted" nor "error", totalTokens or the sum
+ * of its parts above zero) plus a chars/4 estimate of every message after it; without a reply yet, of every message.
+ */
 class PiFold {
   usage = 0n;
   trailing = 0n;
@@ -325,14 +292,10 @@ class PiFold {
   }
 }
 
-// ---- claude's fold -----------------------------------------------------------
-
 /**
- * The chat header's count of a claude session: the last main-chain (not
- * sidechain) reply's input + cache creation + cache read + output (a reply
- * counting zero keeps the previous value); a later compact_boundary replaces
- * it with its compactMetadata.postTokens, or leaves it unknown when it
- * reported none.
+ * As the chat header counts a claude session: the last main-chain reply's input + cache creation + cache read + output (a
+ * reply counting zero keeps the previous value). A later compact_boundary replaces it with its
+ * compactMetadata.postTokens, or leaves it unknown when it reported none.
  */
 class ClaudeFold {
   tokens = 0n;
@@ -380,9 +343,7 @@ class ClaudeFold {
   }
 }
 
-// ---- the fold of one task run's stdout ----------------------------------------
-
-/** Go `t.UTC().Format(time.RFC3339Nano)`: the fraction without trailing zeros, none when it is zero. */
+/** RFC 3339 without trailing zeros in the fraction, and none when it is zero. */
 function rfc3339Nano(t: Date): string {
   const iso = t.toISOString(); // YYYY-MM-DDTHH:MM:SS.mmmZ
   const fraction = iso.slice(20, 23).replace(/0+$/, '');
@@ -390,14 +351,9 @@ function rfc3339Nano(t: Date): string {
 }
 
 /**
- * Folds one task attempt's stdout records into its context usage: one record
- * per line, parsed directly. A pi `message_end` folds the message it carries
- * (stamped with the receive time — the stream's records carry none); a
- * claude `assistant` / `system` record folds its own message or compaction
- * boundary, stamped with its own timestamp when it carries one and the
- * receive time otherwise. Any other line — a turn marker, a tool event, a
- * malformed record — is not consumed and answers null; feed answers the
- * context as it stands after folding the line.
+ * `feed` answers the context after folding the line, or null for a line it does not take (a turn marker, a tool event, a
+ * malformed record). A pi `message_end` is stamped with the receive time; a claude `assistant` / `system` record with its
+ * own timestamp when it carries one.
  */
 export class ContextReader {
   readonly #claude: boolean;
@@ -406,7 +362,6 @@ export class ContextReader {
   #fold: PiFold | ClaudeFold | AcpFold | AgyFold;
   readonly #now: () => Date;
 
-  /** A reader for one stream protocol: "claude", "pi" or "acp"; any other harness is refused. */
   constructor(harness: string, now: () => Date = () => new Date()) {
     if (harness !== 'claude' && harness !== 'pi' && harness !== 'acp' && harness !== 'antigravity') throw new Error(`Unsupported context protocol: ${harness}`);
     this.#claude = harness === 'claude';
@@ -461,7 +416,6 @@ export class ContextReader {
     return this.#fold.context();
   }
 
-  /** What has been folded so far: the zero value when nothing has. */
   context(): Context {
     return this.#fold.context();
   }

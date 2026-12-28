@@ -1,9 +1,5 @@
-// task.ts — the one-shot task agent's pure core: the states, the record and spec shapes (the task-reports document,
-// encoding/json bytes through the descriptors below), the fixed budgets, id minting and the list's bounded prompt
-// and report lines. A task is spawned only by the station's own lane analysis: `pf task spawn` and
-// POST /task/spawn are gone, so is the read-only tool profile with its `read_only_tools` /
-// `synchronous` record keys (omitempty, so a reader rolled back sees false; a record
-// that still carries them reads fine and is written back without them).
+// The task-reports document's shapes and the budgets. A record that still carries the removed `read_only_tools` /
+// `synchronous` keys reads fine and is written back without them.
 
 import { randomBytes } from 'node:crypto';
 import { elapsed } from '../record-time.ts';
@@ -11,7 +7,6 @@ import { goTrimSpace as trimSpace } from '../parse/gojson.ts';
 import { go, protocol, type GoType } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 
-/** A task's lifecycle state: running, or one of the four terminal states (distinct on every surface). */
 export type State = 'running' | 'completed' | 'capped' | 'failed' | 'interrupted';
 
 export const StateRunning = 'running' satisfies State;
@@ -20,57 +15,45 @@ export const StateCapped = 'capped' satisfies State;
 export const StateFailed = 'failed' satisfies State;
 export const StateInterrupted = 'interrupted' satisfies State;
 
-/** Go State.Terminal: whether s is one of the four terminal states. */
 export function terminal(s: string): boolean {
   return s === StateCompleted || s === StateCapped || s === StateFailed || s === StateInterrupted;
 }
 
-/**
- * DefaultLimit: the task lane's concurrency bound per Host when [daemon] max_concurrent_tasks is unset — one
- * shared bound outside the job slots; a spawn beyond it is refused, nothing is queued.
- */
+/** Tasks per Host when [daemon] max_concurrent_tasks is unset, outside the job slots; a spawn beyond it is refused, not queued. */
 export const DefaultLimit = 2;
-/** The budgets a spawn without its own gets (40 minutes; the token default IS the ceiling). */
+/** For a spawn without its own; the token default is the ceiling. */
 export const DefaultMaxDurationMs = 40 * 60_000;
 export const DefaultMaxTokens = 1_000_000;
-/** The code-constant ceilings; a spawn above either is refused naming it. */
+/** A spawn above either is refused naming it. */
 export const MaxDurationMs = 60 * 60_000;
 export const MaxTokens = 1_000_000;
-/** The captured assistant text a report keeps at most (bytes); bytes the cap drops mark the report truncated. */
+/** In bytes; a report the cap cuts is marked truncated. */
 export const ReportCapBytes = 2 << 20;
-/** The report store keeps the newest RetentionMaxEntries and the last RetentionAgeMs; the excess goes oldest-first. */
+/** The excess goes oldest-first. */
 export const RetentionMaxEntries = 50;
 export const RetentionAgeMs = 7 * 24 * 60 * 60_000;
 
-/** Go ValidateDuration: refuses a non-positive wall budget or one above the ceiling (PfError, no code; Go's text). */
 export function validateDuration(ms: number): void {
   if (ms <= 0) throw new PfError('', `--max-duration must be positive (got ${elapsed(BigInt(Math.round(ms * 1e6)))})`);
   if (ms > MaxDurationMs) throw new PfError('', `--max-duration ${elapsed(BigInt(Math.round(ms * 1e6)))} is above the 60m ceiling`);
 }
 
-/** Go ValidateTokens: refuses a non-positive token budget or one above the ceiling (PfError, no code; Go's text). */
 export function validateTokens(n: number): void {
   if (n <= 0) throw new PfError('', `--max-tokens must be positive (got ${n})`);
   if (n > MaxTokens) throw new PfError('', `--max-tokens ${n} is above the ${MaxTokens} ceiling`);
 }
 
-/** The task-id family prefix: `task_` + 16 lowercase hex characters. */
 export const IDPrefix = 'task_';
 
-/** Go NewID: a fresh task id. */
 export function newID(): string {
   return IDPrefix + randomBytes(8).toString('hex');
 }
 
-/** Go ValidID: whether id has the `task_` + 16 lowercase hex shape. */
 export function validID(id: string): boolean {
   return /^task_[0-9a-f]{16}$/.test(id);
 }
 
-/**
- * Go Spec: the facts fixed at spawn — the task-reports document's `spec` object (JSON names, Go's encoding).
- * max_duration_ns is nanoseconds (the JSON name states the unit, as Go's time.Duration encodes).
- */
+/** The task-reports document's `spec`; max_duration_ns is nanoseconds. */
 export interface Spec {
   project: string;
   prompt?: string;
@@ -102,7 +85,6 @@ export const Spec: GoType<Spec> = go.struct('task.Spec', () => [
 /** The task list's reporter of every task whose caller did not resolve to a human member of its project. */
 export const ReporterMachine = 'machine';
 
-/** One candidate the stuck detection ended: the candidate, the rule's cause, the evidence. */
 export interface Attempt {
   candidate?: string;
   cause?: string;
@@ -115,10 +97,9 @@ export const Attempt: GoType<Attempt> = go.struct('task.Attempt', () => [
 ]);
 
 /**
- * Go Task: one task record — the task-reports/<id>.json document and the /task/list and /task/show body. Times are
- * Go time.Time text (RFC 3339, nanoseconds; Go never omits a zero time — `0001-01-01T00:00:00Z`); the durations are
- * nanoseconds. context is the running task's context-window usage: set while it runs, cleared at the terminal
- * transition, never persisted.
+ * The task-reports/<id>.json document and the /task/list and /task/show body. Times are RFC 3339 with nanoseconds, a zero
+ * one `0001-01-01T00:00:00Z`; durations are nanoseconds. `context`: the running task's context-window usage, never
+ * persisted.
  */
 export interface Task {
   id: string;
@@ -153,17 +134,14 @@ export const Task: GoType<Task> = go.struct('task.Task', () => [
   go.field('context', go.ptr(protocol.ContextUsage), 'omitempty'),
 ]);
 
-/** Go Task.Clone: a deep copy, safe to hand out of the manager. */
+/** Safe to hand out of the manager. */
 export function cloneTask(t: Task): Task {
-  // a record is plain JSON-shaped data: a structured clone shares nothing (Go Clone copied the candidates only; the
-  // manager there never mutated the rest in place)
   return structuredClone(t);
 }
 
-/** Bounds promptSummary. */
 export const PromptSummaryRunes = 120;
 
-/** Go PromptSummary: the list's prompt label — the first non-empty trimmed line, ≤120 code points; "" for none. */
+/** The first non-empty trimmed line, at most PromptSummaryRunes code points. */
 export function promptSummary(prompt: string): string {
   for (let line of prompt.split('\n')) {
     line = trimSpace(line);
@@ -175,10 +153,9 @@ export function promptSummary(prompt: string): string {
   return '';
 }
 
-/** Bounds reportTail. */
 export const ReportTailRunes = 200;
 
-/** Go ReportTail: the list's one report line — the last non-empty trimmed line, "…" + its last 199 code points when longer than 200. */
+/** The last non-empty trimmed line; one longer than ReportTailRunes is "…" and its last 199 code points. */
 export function reportTail(report: string): string {
   for (let rest = report; rest !== ''; ) {
     const i = rest.lastIndexOf('\n');

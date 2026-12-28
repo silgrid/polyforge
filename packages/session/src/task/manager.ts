@@ -1,18 +1,9 @@
-// manager.ts — the in-memory task manager of one Cell: the task lane's concurrency bound (the Host's max_concurrent_tasks,
-// shared by every Cell's manager through one Slots; DefaultLimit when unset — outside the job slots), the spawn path
-// (live candidate resolution, the project's workspace, the task's scratch directories, the background run),
-// candidate rotation inside ONE shared wall/token budget — by the step's own walk (supervise/failover.ts, G9FIX): a
-// transient failure retries the same candidate after the backoff, the third in a row moves on, anything else moves on
-// at once, the last candidate keeps backing off — the four terminal states, the truncated-output capture and
-// list/show/cancel. A finished task lives in the store only.
+// The in-memory task manager of one Cell; a finished task lives in the store only. max_concurrent_tasks bounds the tasks
+// of every Cell through one shared Slots, outside the job slots.
 //
-// Shutdown (W72, GATE-3C batch3c/report.md:22): close() is one linearization point. From its call on, spawn
-// rejects (ErrClosed) — a spawn already past its admission when close() began finishes starting and is interrupted
-// with the rest; close() then ends every running task (interrupted) and resolves only after every run's terminal
-// record, prune, Done and OnTerminal (the analysis comment and re-queue) have finished — no write lands after it.
-// Go's wg.Add could follow Close (manager.go Spawn never looked); that race is not ported.
-//
-// Not ported: Wait (its callers, the message analyzer and prompter, are cut — D2), the read-only profile (E-4).
+// close() is one linearization point: from its call on, spawn rejects (ErrClosed); a spawn already past its admission
+// finishes starting and is interrupted with the rest; close() resolves only after every run's terminal record, prune and
+// `done` have finished, so no write lands after it.
 
 import { instantNanos as parseRFC3339Nano } from '../record-time.ts';
 import { cli, formatTime } from '../../../contract/index.ts';
@@ -31,11 +22,7 @@ import {
   type Task,
 } from './task.ts';
 
-/**
- * Go errLimit (errors.Is ErrLimit): a spawn refused at the task lane's bound — names the running count, the bound
- * and its key, keeps `limit` and `nothing is queued` (the words clients match). Retryable: the analysis queue keeps
- * the entry. The route maps it to DAEMON-409 (Go taskErr).
- */
+/** Clients match the words `limit` and `nothing is queued`. Retryable: the analysis queue keeps the entry. */
 export class ErrLimit extends PfError {
   constructor(running: number, max: number) {
     super('', `task spawn refused: ${running} tasks already running (the limit is ${max}, max_concurrent_tasks on this Host): nothing is queued`);
@@ -43,7 +30,6 @@ export class ErrLimit extends PfError {
   }
 }
 
-/** Go ErrNotFound: show/cancel of an unknown id (DAEMON-404 at the route). */
 export class ErrNotFound extends PfError {
   constructor() {
     super('', 'no such task');
@@ -51,7 +37,6 @@ export class ErrNotFound extends PfError {
   }
 }
 
-/** Go ErrNotRunning: cancel of a task that is not running (DAEMON-409 at the route). */
 export class ErrNotRunning extends PfError {
   constructor() {
     super('', 'task is not running');
@@ -59,10 +44,7 @@ export class ErrNotRunning extends PfError {
   }
 }
 
-/**
- * New (W72; Go has none): a spawn after close() began. Retryable like ErrLimit — the analysis entry stays queued
- * and the restarted station replays it.
- */
+/** Retryable like ErrLimit: the analysis entry stays queued and the restarted station replays it. */
 export class ErrClosed extends PfError {
   constructor() {
     super('', 'task spawn refused: the station is shutting down');
@@ -70,19 +52,19 @@ export class ErrClosed extends PfError {
   }
 }
 
-/** Go ErrorCancelled: the error of a task `pf task cancel` ended (the analysis re-queue tells it from a shutdown). */
+/** The analysis re-queue tells a cancel from a shutdown by it. */
 export const ErrorCancelled = 'cancelled by `pf task cancel`';
 
 /**
- * ErrorTransientCapped (G9FIX): the error of a task its wall budget ended while every attempt had failed transiently
- * and no model was answering — an upstream outage, not the work; the analysis re-queue tells it from a plain cap.
+ * The wall budget ended while every attempt had failed transiently and no model was answering: an upstream outage, not
+ * the work. The analysis re-queue tells it from a plain cap.
  */
 export const ErrorTransientCapped = 'the wall budget ran out while every attempt failed with a temporary upstream error (rate limit or unavailable upstream)';
 
 /** The longest evidence a transient attempt keeps (the error text, cut on a code point). */
 const attemptEvidenceRunes = 1000;
 
-/** Go Slots: the Host's one shared task bound (max_concurrent_tasks; DefaultLimit when unset or 0), adjustable live. */
+/** max_concurrent_tasks (DefaultLimit when unset or 0), adjustable live. */
 type SharedSlots = { max(kind: 'task'): number; setMax(kind: 'task', n: number): void;
   tryAcquire(kind: 'task', key: string): boolean; release(kind: 'task', key: string): void };
 
@@ -95,23 +77,20 @@ export class Slots {
   /** 0 = DefaultLimit */
   #max = 0;
 
-  /** Go SetMax: changes the bound (n <= 0 restores the default); running work is never stopped. */
+  /** n <= 0 restores the default; running work is never stopped. */
   setMax(n: number): void {
     this.#max = n < 0 ? 0 : n;
     this.#shared?.setMax('task', this.#max || DefaultLimit);
   }
 
-  /** Go Max: the current bound. */
   max(): number {
     return this.#shared?.max('task') ?? (this.#max || DefaultLimit);
   }
 
-  /** Go Running: how many slots are taken. */
   running(): number {
     return this.#n;
   }
 
-  /** Takes a slot below the bound (the manager's spawn; Go acquire). */
   acquire(): boolean {
     if (this.#n >= this.max()) return false;
     if (this.#shared) {
@@ -123,37 +102,35 @@ export class Slots {
     return true;
   }
 
-  /** Returns a slot (the manager's terminal transition; Go release). */
   release(): void {
     this.#shared?.release('task', this.#keys.pop()!);
     this.#n--;
   }
 }
 
-/** Go Config: the manager's wiring (E6 per Cell; the analysis hooks are E7's). Every hook runs with no manager state held. */
+/** Every hook runs with no manager state held. */
 export interface Config {
   store: Store;
   runner: Runner;
   /** Test-injected harness facts; production uses the closed set from @polyforge/contract. */
   facts?: HarnessFactsTable;
-  /** Go Resolve: the project's task candidates read LIVE (workspace yaml); rejects for an unmapped project or none declared */
+  /** the project's task candidates, read live; rejects for an unmapped project or none declared */
   resolve: (project: string) => Promise<string[]>;
-  /** Go WorkDir: the project's workspace (the harness's cwd); rejects (DAEMON-412) for an unmapped project */
+  /** the harness's cwd; rejects (DAEMON-412) for an unmapped project */
   workDir: (project: string) => Promise<string>;
   now?: (() => Date) | null;
   /** the Host's shared bound; null = this manager's own check against DefaultLimit */
   slots?: Slots | null;
-  /** Go Admit: the spawn-time refusal outside the bound (execution disabled, rotation pending); throws/rejects to refuse */
+  /** the spawn-time refusal outside the bound (execution disabled, rotation pending); throws or rejects to refuse */
   admit?: (() => void | Promise<void>) | null;
-  /** Go Done: returns an admit reservation (a refused spawn after admit, or a finished task) */
+  /** returns an admit reservation: a refused spawn after admit, or a finished task */
   done?: (() => void) | null;
-  /** Go Limits: the stuck-detection bounds of every dispatch, live; null = the documented defaults */
+  /** the stuck-detection bounds of every dispatch, live; null = the documented defaults */
   limits?: (() => Defaults) | null;
   /** waits the transient backoff (ms), ending early when signal aborts; null = the clock (tests inject one) */
   sleep?: ((ms: number, signal: AbortSignal) => Promise<void>) | null;
 }
 
-/** s cut to at most n code points. */
 function taskCandidate(raw: string, facts?: HarnessFactsTable): Candidate {
   const colon = raw.indexOf(':');
   const prefix = colon < 0 ? '' : raw.slice(0, colon).trim();
@@ -170,39 +147,35 @@ function cutRunes(s: string, n: number): string {
   return r.length <= n ? s : r.slice(0, n).join('');
 }
 
-/** What spawn takes: the spec's own facts (0 / absent budgets = the defaults; candidates are resolved live). */
+/** 0 or absent budgets take the defaults; candidates are resolved live. */
 export type SpawnSpec = Omit<Spec, 'candidates' | 'max_duration_ns' | 'max_tokens'> & {
   max_duration_ns?: number;
   max_tokens?: number;
 };
 
-/** Go Summary: the additive `tasks` block of GET /status (cli.TaskSummary). */
+/** The additive `tasks` block of GET /status. */
 export type Summary = cli.TaskSummary;
 export const Summary = cli.TaskSummary;
 
-/** Why a task's signal ended: its wall budget, `pf task cancel`, or the manager's close (Go: the context's cause). */
+/** Why a task's signal ended: its wall budget, `pf task cancel`, or the manager's close. */
 type EndCause = 'deadline' | 'cancel' | 'stop';
 
-/** Go entry: one running task. */
 interface Entry {
   t: Task;
   ctl: AbortController;
   /** set when cancel (not the wall budget) ended the run */
   userCancel: boolean;
-  /** the task's scratch directories the spawn created */
   scratchTask: string;
   scratchRaw: string;
 }
 
-/** Go ErrorStopped: the error of a task the station's shutdown interrupted. */
+/** For a task the station's shutdown interrupted. */
 const ErrorStopped = 'the daemon stopped while the task ran';
 
-/** Go dispatchedPrompt: the prohibited actions, the concise rule, then the task's own prompt under `# Task`. */
 function dispatchedPrompt(prompt: string, dir: string): string {
   return taskProhibitedActions(dir) + '\n' + conciseRule() + '\n# Task\n\n' + prompt;
 }
 
-/** scratchNote: the # Scratch section every dispatched task prompt ends with. */
 function scratchNote(taskDir: string, rawDir: string): string {
   return '\n# Scratch\n\n' +
     "This task's disposable output goes into its own scratch directories, both already created:\n\n" +
@@ -211,15 +184,11 @@ function scratchNote(taskDir: string, rawDir: string): string {
     'Write nothing else into the workspace.\n';
 }
 
-/** Go strings.TrimSpace's emptiness test (unicode.IsSpace). */
 function blank(s: string | undefined): boolean {
   return (s ?? '').replace(/[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/g, '') === '';
 }
 
-/**
- * Go report[:ReportCapBytes] then encoding/json: the first `cap` UTF-8 bytes; a character the cut splits becomes one
- * U+FFFD per byte kept (what Go writes for each invalid byte), never a lone surrogate.
- */
+/** A character the cut splits becomes one U+FFFD per byte kept, never a lone surrogate. */
 function capReport(report: string): { text: string; cut: boolean } {
   const bytes = Buffer.from(report, 'utf8');
   if (bytes.length <= ReportCapBytes) return { text: report, cut: false };
@@ -238,7 +207,6 @@ function capReport(report: string): { text: string; cut: boolean } {
   return { text: bytes.subarray(0, end).toString('utf8') + '\ufffd'.repeat(partial), cut: true };
 }
 
-/** Go Manager: the task manager of one Cell. */
 export class Manager {
   readonly cfg: Config;
   readonly #now: () => Date;
@@ -247,14 +215,13 @@ export class Manager {
   /** set by close(): every later spawn is refused */
   #closed = false;
   #closing: Promise<void> | null = null;
-  /** Go base: its abort ends every running task (close) */
+  /** its abort ends every running task (close) */
   readonly #base = new AbortController();
   /** the spawn calls past the closed check, each until it answered */
   readonly #spawns = new Set<Promise<unknown>>();
   /** every run (and recover) until its terminal write is done */
   readonly #runs = new Set<Promise<void>>();
 
-  /** Go NewManager. */
   constructor(cfg: Config) {
     this.cfg = cfg;
     this.#now = cfg.now ?? (() => new Date());
@@ -267,11 +234,7 @@ export class Manager {
     return p;
   }
 
-  /**
-   * Go Spawn: starts one task and answers it (state running) at once. Rejects: validation and budget refusals
-   * (PfError, no code), resolve/workDir/admit's own errors, ErrLimit at the bound, ErrClosed after close() began, a
-   * broken scratch or a store failure. A refusal leaves no slot, no admission and no record.
-   */
+  /** Answers the task (state running) at once. A refusal leaves no slot, no admission and no record. */
   spawn(spec: SpawnSpec): Promise<Task> {
     if (this.#closed) return Promise.reject(new ErrClosed());
     return this.#track(this.#spawns, this.#spawn(spec));
@@ -358,28 +321,24 @@ export class Manager {
     return cloneTask(t);
   }
 
-  /** Go limit: the bound this manager's own check reads (the shared one, else the default). */
   #limit(): number {
     return this.cfg.slots ? this.cfg.slots.max() : DefaultLimit;
   }
 
-  /** Go refuseLimit: the running count and the bound from the source the check read. */
+  /** The running count and the bound come from the source the check read. */
   #refuseLimit(own: number): ErrLimit {
     const slots = this.cfg.slots;
     return new ErrLimit(slots ? slots.running() : own, this.#limit());
   }
 
-  /** Go done: returns an admit reservation. */
   #done(): void {
     this.cfg.done?.();
   }
 
   /**
-   * Go run: the candidates in order inside the one shared budget, walked by the step's rule (G9FIX,
-   * supervise/failover.ts); ends the task in exactly one terminal state. A candidate the stuck detection ends is
-   * recorded as an Attempt and the walk moves on — its tokens stay spent; a transient failure is recorded too and
-   * retries the same candidate after the backoff, the third in a row on it moving on, the last candidate backing off
-   * until the wall budget ends; any other failure moves on at once (a task has no session to resume).
+   * Walks the candidates in order inside the one shared budget, by the step's rule (supervise/failover.ts). A candidate the
+   * stuck detection ends is recorded as an Attempt and its tokens stay spent; a transient failure is recorded too. Any
+   * other failure moves on at once: a task has no session to resume.
    */
   async #run(e: Entry, dir: string): Promise<void> {
     const t = e.t;
@@ -485,7 +444,7 @@ export class Manager {
     } else if (capped || cause === 'deadline') {
       t.state = StateCapped;
       t.truncated = true;
-      // the wall budget ended an upstream outage, not the work (G9FIX): the analysis re-queue tells it apart
+      // the wall budget ended an upstream outage, not the work: the analysis re-queue tells it apart
       if (!capped && outage) t.error = ErrorTransientCapped;
     } else if (cause !== null) {
       t.state = StateInterrupted;
@@ -519,7 +478,7 @@ export class Manager {
     this.#tasks.delete(t.id);
   }
 
-  /** Go Recover: every stored non-terminal task becomes interrupted (never resumed); once at station start. */
+  /** Once at station start: a stored non-terminal task becomes interrupted, never resumed. */
   recover(): Promise<void> {
     return this.#track(this.#runs, this.#recover());
   }
@@ -538,8 +497,8 @@ export class Manager {
   }
 
   /**
-   * A live entry's answer: a copy whose wall time is the time since its start while it runs (G9: show printed 0s
-   * until the end). The entry itself and the stored record are left alone: #finish writes the final value.
+   * A running task's copy shows the wall time since its start. The entry and the stored record are left alone: #finish
+   * writes the final value.
    */
   #liveCopy(e: Entry): Task {
     const t = cloneTask(e.t);
@@ -551,7 +510,7 @@ export class Manager {
     return t;
   }
 
-  /** Go List: every known task newest first — the stored records overlaid with this manager's running ones. */
+  /** Newest first: the stored records overlaid with this manager's running ones. */
   async list(): Promise<Task[]> {
     const stored = await this.cfg.store.list();
     const live = new Map<string, Task>();
@@ -563,7 +522,6 @@ export class Manager {
       out.push(l ?? t);
     }
     out.push(...live.values());
-    // Go sortNewestFirst: a stable insertion sort on created_at, newest first
     return out.sort((a, b) => {
       const ca = createdNs(a);
       const cb = createdNs(b);
@@ -571,7 +529,7 @@ export class Manager {
     });
   }
 
-  /** Go Show: one task (the live record while it runs, else the store's); ErrNotFound. */
+  /** The live record while the task runs, else the store's. */
   async show(id: string): Promise<Task> {
     const e = this.#tasks.get(id);
     if (e) return this.#liveCopy(e);
@@ -580,7 +538,6 @@ export class Manager {
     return t;
   }
 
-  /** Go Cancel: ends a running task (interrupted, ErrorCancelled); ErrNotFound / ErrNotRunning. */
   async cancel(id: string): Promise<void> {
     const e = this.#tasks.get(id);
     if (!e || e.t.state !== StateRunning) {
@@ -591,7 +548,7 @@ export class Manager {
     e.ctl.abort('cancel' satisfies EndCause);
   }
 
-  /** Go Summarize: the known tasks counted by state, with the bound's live value (a store failure counts nothing, as Go's code). */
+  /** A store failure counts nothing. */
   async summarize(): Promise<Summary> {
     const s: Summary = { running: 0, limit: this.#limit(), completed: 0, capped: 0, failed: 0, interrupted: 0 };
     const all = await this.list().catch(() => [] as Task[]);
@@ -607,10 +564,7 @@ export class Manager {
     return s;
   }
 
-  /**
-   * Go Close (W72 semantics, see the file comment): refuses every later spawn, ends every running task
-   * (interrupted) and resolves after every in-flight spawn, run and terminal write is done. Idempotent.
-   */
+  /** Idempotent; what it waits for is in the file header. */
   close(): Promise<void> {
     this.#closing ??= this.#close();
     return this.#closing;

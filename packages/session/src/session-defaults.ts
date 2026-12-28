@@ -1,7 +1,3 @@
-// session-defaults.ts — the 设置 → 会话 defaults service: each harness's new-session model, effort and permission
-// point, read from and written to the settings package's session-defaults file, projected for the settings page.
-// HttpError became PfError when this moved from the station (placement P7): the route maps by code.
-
 import { candidateHarnesses, harnessFacts, isCandidateHarness as isHarness, providerLabel, sameModel } from '@polyforge/contract';
 import type { Catalog, Harness, HarnessPicks, ModelRef } from '@polyforge/contract';
 import { loadSessionDefaults, saveSessionDefaults } from '@polyforge/settings/service';
@@ -117,7 +113,7 @@ function project(harness: Harness, defaults: Defaults | undefined, { catalog, ac
     effortOptions.push({ value: effort, label: `${effortLabels[effort] ?? effort}（已保存，当前不可用）` });
   }
   if (effortOptions.length) effortOptions.unshift(nativeChoice);
-  // The same preset table as a session's chip (host.ts), for the point a new session of this harness requests.
+  // The same preset table as a session's chip (host.ts).
   const requested = defaults?.access ?? allowAll;
   const refusal = permissionRefusal(requested, access);
   return {
@@ -208,7 +204,7 @@ export function createSessionDefaults({ state, cwd, adapters: given, readPiGatew
     },
     /**
      * `{harness, field: 'model' | 'effort', value}`, or `{harness, access: <point> | null}` for the new-session point
-     * (null: 全部放行). Only the host login cookie reaches the route (station.ts); a step agent holds none.
+     * (null: 全部放行). Only the host login cookie reaches the route; a step agent holds none.
      */
     async write(input: Record<string, unknown>, verify: () => void) {
       const { harness, field, value } = input;

@@ -1,7 +1,3 @@
-// packages/session/src/task — Go: internal/polyforge/task: the one-shot task
-// agent — the record and its budgets (task.ts), the task-reports store (store.ts), the manager (manager.ts) and the
-// streamed harness runner (dispatch.ts). The stream parsers (usage, context) are packages/session/src/parse's (HX1).
-
 export {
   type State,
   StateRunning,

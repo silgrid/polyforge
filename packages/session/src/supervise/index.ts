@@ -1,9 +1,3 @@
-// packages/session/src/supervise — Go: internal/polyforge/supervise: the
-// supervisor's vocabulary (causes, verdicts, step_started), the harness translator seam (Sink,
-// Translator, ExitInfo), the global bounds (Defaults), the per-dispatch Tracker and the judging rules.
-// The harness translators (Go claude.go, pi.go) live in the harness package (HX1).
-// Durations are milliseconds; a Go zero time.Time is undefined (an optional field).
-
 export {
   type Cause,
   CauseHarnessSilent,

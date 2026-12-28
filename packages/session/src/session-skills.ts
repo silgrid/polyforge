@@ -23,9 +23,7 @@ export function skillTargets(home: string, name = 'polyforge'): string[] {
   return [join(home, '.claude', 'skills', name), join(home, '.pi', 'agent', 'skills', name), agySkillTarget(home, name)];
 }
 
-/** Antigravity's user-level skill directory. */
 export const agySkillDirectory = '.agents/skills';
-/** The target path for an Antigravity skill. */
 export function agySkillTarget(home: string, name = 'polyforge'): string {
   return join(home, agySkillDirectory, name);
 }
@@ -77,7 +75,7 @@ async function linkOne(skill: string, target: string, ours: (link: string) => bo
   }
 }
 
-/** Removes TARGET when it is a link this workstation made (`ours`); anything else, or a failure, leaves it as it is. */
+/** Anything but a link this workstation made (`ours`) stays as it is. */
 async function unlinkOurs(target: string, ours: (link: string) => boolean) {
   try {
     if (!(await lstat(target)).isSymbolicLink()) return;
@@ -86,12 +84,10 @@ async function unlinkOurs(target: string, ours: (link: string) => boolean) {
 }
 
 /**
- * Links each bundled skill beside `skill` (this station's copy of the polyforge skill, <release>/station/skills/polyforge)
- * at each target that is missing, dangling or still points at another Bundle release. A skill this release does not ship takes
- * away the links this workstation made for it (into another release, possibly pruned); the operator's own entries stay.
- * A service run from source has no bundled skill and links nothing; the Bundle's links are not of its tree, so it
- * removes nothing either. Run at every station start: a Bundle switch starts the station of the new release, which
- * moves the links to its own copy. Only the links in place are reported.
+ * `skill`: this station's copy of the polyforge skill. A skill this release does not ship takes away the links this
+ * workstation made for it; the operator's own entries stay. A service run from source has no bundled skill: it links
+ * nothing, and removes nothing either, since the Bundle's links are not of its tree. Run at every station start, so a
+ * Bundle switch moves the links to the new release's copy. Only the links in place are reported.
  */
 export async function linkSessionSkills({ skill, home }: { skill: string; home: string }): Promise<SkillLink[]> {
   const station = resolve(skill, '..', '..');
@@ -113,7 +109,7 @@ export async function linkSessionSkills({ skill, home }: { skill: string; home: 
 
 export type SkillProblem = { skill: string; place: string; outcome: 'kept' | 'failed' };
 
-/** 健康检查's row (health-view.ts): the skills, and their directories under `~`, that are not this release's. */
+/** For 健康检查: the skills that are not this release's, with their directories under `~`. */
 export function skillProblems(links: readonly SkillLink[], home: string): SkillProblem[] {
   return links.flatMap(({ target, outcome }) => outcome === 'kept' || outcome === 'failed'
     ? [{ skill: basename(target), place: `~/${relative(home, dirname(target))}`, outcome }] : []);

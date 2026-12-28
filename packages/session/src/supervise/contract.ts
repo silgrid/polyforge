@@ -1,17 +1,7 @@
-// contract.ts — the supervisor's bounds and wake-up vocabulary.
-// The vocabulary the supervisor's judging rules speak: the causes a dispatch
-// is judged dead by, the per-dispatch metadata step_started carries, and the
-// verdict (StepDead) the rules answer. The harness translator folds native
-// records into one Tracker per dispatch, which the supervisor judges.
-//
-// TS shape: Go's Fact / Verdict interfaces are discriminated unions on `kind`
-// (the FactKind / VerdictKind string); durations are milliseconds; a Go zero
-// time.Time is undefined (an optional field).
+// What the judging rules speak: the causes a dispatch is judged dead by, what step_started carries, the verdict.
+// Durations are milliseconds.
 
-/**
- * The supervisor's judgement of why a dispatch is dead (v2-converge 2.3).
- * Open like Go's `type Cause string`: persisted records may carry any value.
- */
+/** Open: a persisted record may carry any value. */
 export type Cause = string;
 
 export const CauseHarnessSilent = 'harness_silent'; // rule 0
@@ -24,19 +14,15 @@ export const CauseStepTimeoutSlowModel = 'step_timeout_slow_model'; // rule 4b
 /** The provider's transient throttle, judged by the driver's exit classification. */
 export const CauseRateLimited = 'rate_limited';
 
-/** How a dispatch ended, as reported by step_ended. */
 export type Outcome = 'result' | 'exited_without_result';
 
-/** The dispatch delivered a result envelope. */
 export const OutcomeResult: Outcome = 'result';
-/** The process is gone (or was killed on a verdict / cancellation) and no usable envelope landed. */
+/** The process is gone (or was killed on a verdict or a cancellation) and no usable result landed. */
 export const OutcomeExitedWithoutResult: Outcome = 'exited_without_result';
 
 /**
- * The per-dispatch judging limits the driver sends with step_started (relaxed
- * values already folded in, 2.4). Absent / 0 = Go's zero value: the rule is
- * disabled (silence, tool, stepTimeout) or the documented default applies
- * (slow-model bounds).
+ * Relaxed values are already folded in. Absent or 0 disables the rule (silence, tool, step timeout) or takes the default
+ * (the slow-model bounds).
  */
 export interface Thresholds {
   /** X: no work-class signal after dispatch (rule 0) and no model output while waiting for the model (rule 2). */
@@ -49,12 +35,11 @@ export interface Thresholds {
   stepTimeoutFloorMs?: number;
   /** The step runtime already spent by earlier dispatches of the same step; T is judged against this + age. */
   priorRuntimeMs?: number;
-  /** Rule 4's single-call bounds; 0 takes the documented default. */
+  /** Rule 4's single-call bounds. */
   slowModelMedianLatencyMs?: number;
   slowModelP90LatencyMs?: number;
 }
 
-/** Announces a dispatch. */
 export interface StepStarted {
   readonly kind: 'step_started';
   step: string;
@@ -67,14 +52,13 @@ export interface StepStarted {
   harnessSession?: string;
   pid?: number;
   transcriptPath?: string;
-  /** Absent = Go's zero time: the tracker's birth stands in. */
+  /** Absent: the tracker's birth stands in. */
   startedAt?: Date;
   thresholds: Thresholds;
   /** The dispatch resumes transcriptPath in place. */
   resumed?: boolean;
 }
 
-/** The dispatch is judged dead. */
 export interface StepDead {
   readonly kind: 'step_dead';
   step: string;
