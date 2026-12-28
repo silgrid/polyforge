@@ -179,14 +179,14 @@ export function HubProjects({ props, projects, profile, connected, navigate, onS
     </div>}
     {all && rest.length > 0 && <ScrollList>{rest.filter(row => row.name.includes(term.trim())).map(line)}</ScrollList>}
     {cell.projects?.length === 0 && <SettingBlock><Empty>还没有项目</Empty></SettingBlock>}
-    {!(cell.builtin && cell.issue?.reason === 'stopped') && <AddRow label="新建项目" groupLabel={`在 ${cellName(cell)} 新建项目`} disabled={!cell.canCreate}
+    <AddRow label="新建项目" groupLabel={`在 ${cellName(cell)} 新建项目`} disabled={!cell.canCreate}
       values={{ name: '', description: '' }} onSave={create}>
       <span ref={form} style={{ position: 'absolute' }} />
       <GroupField name="name" label="项目名" layout="bare" mono maxLength={40} placeholder="项目名，建好后不能改"
         validate={value => newProjectName.test(value) ? undefined : '只能用小写字母、数字、- 和 _，以字母或数字开头，最多 40 个字符。'} />
       <GroupField name="description" label="描述" layout="bare" maxLength={500} placeholder="描述（可空）"
         validate={value => value.length > 500 ? '描述最多 500 个字符。' : undefined} />
-    </AddRow>}
+    </AddRow>
     {!cell.canCreate && block && <SettingBlock><p className="pf-settings-muted" role="note">{block}</p></SettingBlock>}
   </SettingsCard>;
 }

@@ -14,17 +14,15 @@ const workspaceDetail = (page: Page) => settingsPage(page);
 const showBindings = (page: Page) => workspaceDetail(page).getByRole('tab', { name: '项目', exact: true }).click();
 type Trace = { method: string; pathname: string; action?: string }[];
 
-const running = { state: 'running' };
 const builtinSettingsCell = { id: 'default', name: 'default', state: 'serving', identity: 'builtin', server: 'http://localhost:8420/',
   limit: 0, effectiveLimit: 8, workspaces: [] };
 const owner = [{ id: 'usr_owner', name: '张三', type: 'human', admin: true }];
 
 /** A host whose built-in AIHub just started for the first time: no project, `list` its workspaces (none bound). */
 function firstUse({ list = [{ path: '/fixture/work', name: 'work', bindings: [] as unknown[] }], projects = [] as unknown[],
-  hub = running as Record<string, unknown>, extra = {} as Record<string, unknown> } = {}) {
+  extra = {} as Record<string, unknown> } = {}) {
   return {
     settings: { cells: [builtinSettingsCell], canAddCells: true, canWriteCells: true },
-    aihub: { view: hub },
     workspaces: { cells: [{ profile: 'default', state: 'serving', configHash: 'sha-d', builtin: 'unknown' }],
       candidates: { default: projects.map(project => ({ name: (project as { name: string }).name })) },
       known: projects.map(project => (project as { name: string }).name), list, ...extra },
@@ -89,7 +87,6 @@ test('a remote host stays off by default: no built-in row, the placeholder defau
     settings: { cells: [{ ...builtinSettingsCell, state: 'degraded', identity: 'placeholder' },
       { id: 'public', name: 'public', state: 'serving', server: 'https://hub.example.test/', limit: 0, effectiveLimit: 8, workspaces: [] }],
     canAddCells: true, canWriteCells: true },
-    aihub: { view: { supported: true, identity: 'placeholder', enabled: false, state: 'disabled' } },
     workspaces: { cells: [{ profile: 'default', state: 'degraded', configHash: 'sha-d', placeholder: true },
       { profile: 'public', state: 'serving', configHash: 'sha-p' }], candidates: { public: [{ name: 'web' }] },
     list: [{ path: '/fixture/work', name: 'work', bindings: [] }] },
