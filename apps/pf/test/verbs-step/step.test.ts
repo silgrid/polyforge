@@ -84,7 +84,7 @@ test('pf step hub: JSON values compacted and HTML-escaped as Go marshals a RawMe
       assert.equal(seen[2]!.body, '{"args":{"ops":[{"verb":"attrs","value":{"x":"\\u003cb\\u003e"}}]},"verb":"hub.batch"}');
       assert.deepEqual(await runPf(['step', 'hub', 'batch', '@obj.json'], env, { cwd: dir }), {
         code: 1, stdout: '',
-        stderr: 'pf: step hub batch: the ops file is a JSON array of writes ({"verb": "file"|"attrs"|"wrap-attrs", …}): json: cannot unmarshal object into Go value of type []json.RawMessage\n',
+        stderr: 'pf: step hub batch: the ops file is a JSON array of writes ({"verb": "file"|"attrs"|"wrap-attrs", …}): expected an array, got an object\n',
       });
       assert.deepEqual(await runPf(['step', 'hub', 'list'], env), { code: 0, stdout: '{"call":4,"pending":["4.1"],"note":"recorded pending"}\n', stderr: '' });
       assert.equal(seen[3]!.body, '{"args":{"attrs":null,"bundle":"","limit":0,"status":""},"verb":"hub.list"}');

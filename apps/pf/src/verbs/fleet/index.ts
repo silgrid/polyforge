@@ -36,8 +36,7 @@ const fleetVerb: Verb = {
     'alerts config shows the settings; with a flag it writes them (an AIHub\n' +
     'admin only): --group names the group conversation by id or by the name\n' +
     'of a group you are in ("" = no team messages); --machine-lost-minutes\n' +
-    '3-1440 and --rate-limit-minutes 1-120, 0 turns the kind off. An AIHub\n' +
-    'that predates alerts answers 404 and the verb fails naming it.',
+    '3-1440 and --rate-limit-minutes 1-120, 0 turns the kind off.',
   setup() {},
   async run(cli, _fs: FlagSet, args) {
     if (args.length === 0) throw new Error('fleet: expected live or alerts');

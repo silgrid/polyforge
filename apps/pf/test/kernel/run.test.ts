@@ -53,6 +53,19 @@ test('run: a task agent runs its reads only', { timeout: 10_000 }, async () => {
   assert.deepEqual(v, { code: 0, stdout: 'dev\n', stderr: '' });
 });
 
+test('run: a global flag before aihub is refused with the right spelling; its help stays', { timeout: 10_000 }, async () => {
+  for (const argv of [['--json', 'aihub', 'migrate', '--check'], ['--json', 'aihub', '--data-dir', '/x'], ['--profile', 'alpha', 'aihub']]) {
+    assert.deepEqual(await runPf(argv, {}), {
+      code: 1, stdout: '',
+      stderr: 'pf: aihub: put `aihub` first — `pf aihub …`, with no global flag before it; nothing was run (see `pf help aihub`)\n',
+    }, argv.join(' '));
+  }
+  const help = await runPf(['help', 'aihub'], {});
+  assert.equal(help.code, 0);
+  assert.match(help.stdout, /^usage: pf aihub \[--flag value\]/);
+  assert.match(help.stdout, /^ {2}-backup-keep int$/m);
+});
+
 test('run: the version face (--version, version, --json, arity)', { timeout: 10_000 }, async () => {
   assert.deepEqual(await runPf(['--version'], {}), { code: 0, stdout: 'dev\n', stderr: '' });
   assert.deepEqual(await runPf(['--json', '--version'], {}), { code: 0, stdout: versionJSON() + '\n', stderr: '' });

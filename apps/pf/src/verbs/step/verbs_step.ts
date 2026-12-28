@@ -306,8 +306,8 @@ function batchOps(raw: GoRawJSON): GoRawJSON | [] {
   if (text === 'null') return [];
   if (!text.startsWith('[')) {
     const c = text[0];
-    const what = c === '{' ? 'object' : c === '"' ? 'string' : c === 't' || c === 'f' ? 'bool' : 'number';
-    throw new Error(`step hub batch: the ops file is a JSON array of writes ({"verb": "file"|"attrs"|"wrap-attrs", …}): json: cannot unmarshal ${what} into Go value of type []json.RawMessage`);
+    const what = c === '{' ? 'an object' : c === '"' ? 'a string' : c === 't' || c === 'f' ? 'a boolean' : 'a number';
+    throw new Error(`step hub batch: the ops file is a JSON array of writes ({"verb": "file"|"attrs"|"wrap-attrs", …}): expected an array, got ${what}`);
   }
   return raw;
 }

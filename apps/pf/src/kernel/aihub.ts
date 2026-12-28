@@ -1,5 +1,5 @@
-// `pf aihub`: bin/pf hands it to the built-in AIHub binary before any CLI dispatch. What reaches the verb table is only
-// help, so the flags below must stay the same as the binary's own (internal/aihub/main.go DefineFlags and SubcommandFlagSets).
+// `pf aihub`: bin/pf hands it to the built-in AIHub binary before any CLI dispatch. The verb table only serves its help,
+// so the flags below must stay the same as the binary's own (internal/aihub/main.go DefineFlags and SubcommandFlagSets).
 
 import { accessSync, constants, realpathSync } from 'node:fs';
 import { errnoText } from '../transport/uds.ts';
@@ -10,7 +10,7 @@ import type { Verb } from './command.ts';
 const DATA_DIR = '/var/lib/polyforge/aihub';
 const DATA_DIR_USAGE = 'AIHub data directory';
 
-export function defineAihubFlags(fs: FlagSet): void {
+function defineAihubFlags(fs: FlagSet): void {
   fs.string('data-dir', DATA_DIR, DATA_DIR_USAGE);
   fs.string('listen', ':8420', 'HTTP listen address');
   fs.duration('git-janitor-period', 3_600_000, 'bare-repo gc/repack period');
@@ -143,20 +143,21 @@ server did not stop cleanly.
 Flags:
 `;
 
-export function aihubServerUsage(): string {
+function aihubServerUsage(): string {
   return aihubServerUsageText + aihubServerFlagsHelp();
 }
 
-/** Help only: bin/pf forwards `pf aihub` before the verb table is reached. */
+/** Help only: bin/pf forwards `pf aihub` before the verb table is reached, so it runs only behind a global flag. */
 export const aihubVerb: Verb = {
   get usage() {
     return aihubServerUsage();
   },
   setup(fs) {
-    defineAihubFlags(fs);
+    // The arguments are the binary's to judge: any of them reaches the refusal below.
+    fs.parse = () => {};
   },
-  async run(cli) {
-    cli.stdout.write(aihubServerUsage());
+  async run() {
+    throw new Error('aihub: put `aihub` first — `pf aihub …`, with no global flag before it; nothing was run (see `pf help aihub`)');
   },
 };
 

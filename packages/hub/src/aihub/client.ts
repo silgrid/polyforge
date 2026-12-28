@@ -422,7 +422,7 @@ export class AihubClient {
         const why = sig.aborted
           ? signal?.aborted
             ? 'context canceled'
-            : 'context deadline exceeded (Client.Timeout exceeded while awaiting headers)'
+            : 'timed out waiting for the AIHub'
           : (e as Error).message;
         throw new AihubTransportError(`${op(method)} ${JSON.stringify(errURL(url))}: ${why}`, { cause: e });
       }
