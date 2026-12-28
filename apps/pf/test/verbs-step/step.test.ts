@@ -101,7 +101,6 @@ test('step context: the token is the Bearer and no Cell is resolved or named; wi
     const tok = { ...env, PF_STEP_TOKEN: 'pfst_x' };
     const r = await runPf(['step', 'note', 'list'], tok);
     assert.equal(r.code, 0, r.stderr);
-    // a step may read a snapshot (watch is an execution-plane verb): no GET /profiles, no X-PF-Profile, the Bearer
     assert.equal((await runPf(['--json', 'watch', 'wi_1', '--once'], tok)).code, 0);
     assert.deepEqual(seen.map((s) => [s.method, s.path, s.headers.authorization, s.headers['x-pf-profile']]), [
       ['POST', '/step/call', 'Bearer pfst_x', undefined],
@@ -109,7 +108,6 @@ test('step context: the token is the Bearer and no Cell is resolved or named; wi
     ]);
     const n = seen.length;
     const outside = 'pf: step: runs inside a workflow step only (PF_WI_ID and PF_DAEMON_ID are not set): it is a step\'s entry point into the daemon that started it\n';
-    // a token alone is no step: both markers are needed
     assert.deepEqual(await runPf(['step', 'recall', 'q'], { PF_DAEMON_SOCKET: env.PF_DAEMON_SOCKET!, PF_STEP_TOKEN: 'pfst_x' }), { code: 1, stdout: '', stderr: outside });
     assert.deepEqual(await runPf(['step', 'recall', 'q'], { PF_DAEMON_SOCKET: env.PF_DAEMON_SOCKET!, PF_WI_ID: 'wi_st', PF_STEP_TOKEN: 'pfst_x' }), { code: 1, stdout: '', stderr: outside });
     const prof = await runPf(['--profile', 'alpha', 'step', 'recall', 'q'], tok);
@@ -129,7 +127,6 @@ test('step plan --base outside a step plans the checkout in the current director
       git('add', '-A');
       git('commit', '-qm', file);
     }
-    // The declaration is not committed.
     mkdirSync(join(dir, '.polyforge'));
     writeFileSync(join(dir, '.polyforge/verify-scope.conf'), 'stack=npm\nfast_gate=touch ran\nscoped_command=one|touch ran one\nscoped_command=two|touch ran two\nfull_command=touch ran all\n');
     await inStep(() => ({ body: '{}' }), async (step, seen) => {

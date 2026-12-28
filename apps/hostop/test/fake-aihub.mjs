@@ -1,5 +1,3 @@
-// Stands in for the host Bundle's AIHub binary: the verbs of `pf aihub` an install, an upgrade and the supervisor use,
-// over a one-file store. A `migrate-fails` file beside it makes its version need a migration that fails.
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';

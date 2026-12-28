@@ -1,7 +1,3 @@
-// Replays one recorded test's pf runs. A base dir from mkdtemp holds everything the recording's placeholders stand for
-// (normalize.ts). Before each run the test-built dirs are synced to exactly its recorded tree, whatever an earlier run
-// left; each recorded socket gets its own engine; the trees read back afterwards are the run's own writes.
-
 import { spawn } from 'node:child_process';
 import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,29 +9,23 @@ import { applyAfterDelta, applyTreeDelta, checkWrites, readBack, syncTree, treeS
 import { fill, norm, stampsIn, type Layout } from './normalize.ts';
 
 export interface ReplayOptions {
-  /** a shell command the run's argv is appended to (`sh -c '<pf> "$@"'`) */
   pf: string;
   repo: string;
   hostPath: string;
   runTimeoutMs: number;
-  /** keep the base dir, for debugging */
   keep?: boolean;
-  /** default /tmp when present, so that unix socket paths stay short */
+  /** /tmp when present, so that unix socket paths stay short. */
   tmpBase?: string;
 }
 
-/** exec = still run it, so the state it leaves reaches the runs after it. */
 export interface Skip {
   why: string;
   exec: boolean;
 }
 
 export interface TestFacts {
-  /** the whole test cannot be replayed, and why */
   unreplayable?: string;
-  /** by run number; the others still count */
   skipRuns?: ReadonlyMap<number, Skip>;
-  /** undefined = the run can be replayed */
   skipRule?: (run: RunRec) => Skip | undefined;
 }
 
@@ -53,21 +43,16 @@ export interface RunResult {
 
 export type TestStatus = 'pass' | 'fail' | 'unreplayable';
 
-/** In the recording's spelling (record.ts re-records from it). */
 export interface Observed {
   exit: number;
   stdout: string;
   stderr: string;
   after: Map<string, TreeEntry>;
-  /** dirs the replay itself made for the run: not its writes */
   made: string[];
-  /** matched or not */
   requests: SeenRequest[];
-  /** the recorded requests the run never made */
   unmade: ReqRec[];
 }
 
-/** before = the tree the run started from. The answered record stands for the run from then on; undefined keeps the recorded one. */
 export type OnRun = (run: RunRec, result: RunResult, observed: Observed, before: ReadonlyMap<string, TreeEntry>) => RunRec | undefined;
 
 export interface TestResult {
@@ -81,7 +66,6 @@ export interface TestResult {
 
 const RECORDED_CWD = '<repo>/internal/polyforge/cli';
 
-/** A bare command word is looked up on the host PATH, since a run may set PATH itself. */
 export function resolvePf(pf: string, hostPath: string): string {
   const m = /^(\s*)([^\s'"]+)(.*)$/s.exec(pf);
   if (!m || (m[2] as string).includes('/')) return pf;
@@ -91,9 +75,7 @@ export function resolvePf(pf: string, hostPath: string): string {
     try {
       accessSync(p, constants.X_OK);
       return `${m[1]}${p}${m[3]}`;
-    } catch {
-      // next dir
-    }
+    } catch {}
   }
   return pf;
 }
@@ -145,7 +127,6 @@ export async function replayTest(g: GoldenTest, opt: ReplayOptions, facts: TestF
     const pf = resolvePf(opt.pf, opt.hostPath);
     const tree = new Map<string, TreeEntry>();
     for (const run of g.runs) {
-      // every run's delta folds in, a skipped run's too: the next run's tree builds on it
       applyTreeDelta(tree, run);
       const skip = facts.skipRuns?.get(run.run) ?? facts.skipRule?.(run);
       let k = subIndex.get(run.test);
@@ -224,7 +205,6 @@ async function replayRun(
   syncTree(tree, L);
   if (run.cwd !== RECORDED_CWD) {
     runCwd = fill(run.cwd, L);
-    // the recording has only the name of a dir the CLI was told to be in: made here to run in
     if (!existsSync(runCwd)) made.push(run.cwd);
     mkdirSync(runCwd, { recursive: true, mode: 0o700 });
   }
@@ -234,7 +214,6 @@ async function replayRun(
   const fillCwd = (s: string) => fill(s, L).split(fill(RECORDED_CWD, L)).join(cwd);
   const io = { fill: fillCwd, norm: normalize };
   const engines: FakeEngine[] = [];
-  // One engine per recorded socket, and one for every other socket of the tree: the run must not call it unrecorded.
   const bySock = new Map<string, ReqRec[]>(treeSockets(tree).map((s) => [s, []]));
   for (const r of reqs) bySock.set(r.socket, [...(bySock.get(r.socket) ?? []), r]);
   for (const [socket, list] of bySock) {
@@ -286,7 +265,6 @@ interface Exec {
   error?: string;
 }
 
-/** In its own process group, killed whole on timeout; stdin is empty. */
 function execPf(pf: string, argv: string[], env: Record<string, string>, cwd: string, timeoutMs: number): Promise<Exec> {
   return new Promise((resolve) => {
     const child = spawn('/bin/sh', ['-c', `${pf} "$@"`, 'pf', ...argv], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
@@ -302,9 +280,7 @@ function execPf(pf: string, argv: string[], env: Record<string, string>, cwd: st
       timedOut = true;
       try {
         if (child.pid !== undefined) process.kill(-child.pid, 'SIGKILL');
-      } catch {
-        // already gone
-      }
+      } catch {}
     }, timeoutMs);
     child.on('error', (err) => {
       error = err.message;

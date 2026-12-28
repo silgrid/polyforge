@@ -48,7 +48,6 @@ async function fixture(t: TestContext) {
     return response.headers.get('set-cookie')!.split(';')[0];
   }
   const sessionId = (session = 's1') => station.ids.get(session) ?? session;
-  /** Every terminal of these tests runs on an event stream of its own. */
   async function page(cookie: string) {
     const controller = new AbortController();
     const response = await fetch(`${station.origin}/api/stream`, { headers: { cookie }, signal: controller.signal });
@@ -93,11 +92,9 @@ async function fixture(t: TestContext) {
     assert.equal(response.status, 200, response.ok ? '' : await response.text());
     return terminalOn(stream, cookie);
   }
-  /** Once the channel's `ready` arrived: `terminal` is its host id, `received` the bytes so far. */
   async function terminalOn(stream: Awaited<ReturnType<typeof page>>, cookie: string) {
     const outputDecoder = new StringDecoder('utf8');
     let output = '';
-    /** undefined when the stream ended. */
     async function next(): Promise<Record<string, unknown> | undefined> {
       const frame = await stream.next();
       if (!frame) return;
@@ -279,7 +276,6 @@ test('a confirmed update closes every login\'s terminals, so the maintenance lea
   assert.deepEqual(await (await terminals()).json(), { running: 0 });
   const lease = await f.post('/api/workstation/maintenance', { action: 'enter' }, owner);
   assert.equal(lease.status, 200, await lease.text());
-  // Starting and closing a terminal are writes, so the update refuses both; the count still answers.
   assert.equal((await (await f.page(other)).shell(f.opening(null))).status, 409);
   assert.equal((await terminals('DELETE', other)).status, 409);
   assert.deepEqual(await (await terminals()).json(), { running: 0 });
@@ -289,8 +285,6 @@ test('interactive PTY resizes, handles Ctrl-C and starts without service credent
   const f = await fixture(t);
   const owner = await f.login();
   const names = ['PF_STATION_PASSWORD', 'ANTHROPIC_API_KEY', 'CLAUDE_CONFIG_DIR', 'PI_CODING_AGENT_DIR', 'OPENAI_API_KEY', 'SSH_AUTH_SOCK'];
-  // pf's configuration reaches the terminal, so `pf --profile` finds the host's Cells there; so does a root host's
-  // IS_SANDBOX, for Claude Code's root check.
   const pf = { XDG_CONFIG_HOME: `${f.home}/.config-fixture`, POLYFORGE_DATA_DIR: `${f.home}/.pf-data-fixture`, POLYFORGE_CONFIG_DIR: `${f.home}/.pf-config-fixture`,
     PF_DAEMON_SOCKET: '/run/polyforge/fixture.sock', IS_SANDBOX: '1' };
   const original = [...names, ...Object.keys(pf)].map(name => process.env[name]);
@@ -317,15 +311,12 @@ test('interactive PTY resizes, handles Ctrl-C and starts without service credent
   assert.doesNotMatch(environment, /synthetic-fixture-secret/);
   assert.equal(environment.match(/^HOME=([^\r\n]+?)\r?$/m)?.[1], f.home);
   assert.equal(environment.match(/^PATH=([^\r\n]+?)\r?$/m)?.[1], `${f.home}/.local/bin:/usr/local/bin:/usr/bin:/bin`);
-  // Colours: xterm's 24-bit palette is announced; ls and grep get dircolors' colours (the service's rcfile).
   assert.match(environment, /^COLORTERM=truecolor\r?$/m);
   assert.match(environment, /^PF_STATION_SESSION=terminal\r?$/m);
   assert.match(environment, /^LS_COLORS=.+$/m);
   for (const [name, value] of Object.entries(pf)) assert.equal(environment.match(new RegExp(`^${name}=([^\\r\\n]+?)\\r?$`, 'm'))?.[1], value, name);
-  // `pf` in the terminal starts from Node's compile cache: the default Cell's, which the station's step agents use too.
   assert.equal(environment.match(/^NODE_COMPILE_CACHE=([^\r\n]+?)\r?$/m)?.[1], `${f.home}/.pf-data-fixture/cells/default/node-compile-cache`);
-  // Bash prints a builtin's output before it hands the terminal to the next job, so a Ctrl-C sent on that output
-  // can reach Bash instead of sleep. The job prints the marker itself once it owns the terminal.
+  // Bash prints a builtin's output before it hands the terminal to the job, so a Ctrl-C sent on it can reach Bash: the job prints the marker.
   await terminal.input('sh -c \'printf "FORE%s\\n" GROUND; exec sleep 30\'\r');
   await terminal.until(/\r\nFOREGROUND\r\n/);
   await terminal.input('\x03');
@@ -339,8 +330,6 @@ test('interactive PTY resizes, handles Ctrl-C and starts without service credent
 
 test('the terminal reads the owner\'s ~/.bashrc, keeps the service\'s PATH, colours ls and grep, and keeps history in HOME', options, async t => {
   const f = await fixture(t);
-  // The owner's rc moves PATH and sets an alias and a prompt of its own: the alias and the prompt stay, PATH goes back
-  // to the service's value.
   const rc = 'export PATH=/owner-path:$PATH\nalias hello=\'printf "OWNER-%s\\n" ALIAS\'\n';
   await writeFile(join(f.home, '.bashrc'), rc);
   const terminal = await f.open(await f.login());
@@ -369,8 +358,7 @@ async function gone(pid: string) {
   return !existsSync(`/proc/${pid}`);
 }
 
-// $! would be the setsid wrapper, which exits at once; the job reports its own PID from its new session.
-// It prints in the background, so the line may follow the next prompt on the same row.
+// $! would be the setsid wrapper, which exits at once: the job reports its own PID.
 const job = 'setsid sh -c \'printf "JOB=%s\\n" "$$"; exec sleep 60\' &\r';
 
 test('closing the channel stops the terminal and its jobs; the channel is gone', options, async t => {
@@ -401,7 +389,6 @@ test('a dropped stream only detaches; logout, station shutdown and the global ca
   await terminal.input(job);
   const [, pid] = await terminal.until(/JOB=(\d+)\r\n/);
   assert.ok(existsSync(`/proc/${pid}`));
-  // The page went away: its stream closed, the terminal waits for a page to attach it again, and still takes a place.
   terminal.abort();
   await new Promise(resolve => setTimeout(resolve, 300));
   assert.ok(existsSync(`/proc/${pid}`));
@@ -434,7 +421,6 @@ test('a dropped stream leaves the terminal running: a new stream attaches it, ge
   const second = await f.attach(owner, first.terminal, first.received);
   assert.equal(second.terminal, first.terminal);
   assert.equal(second.offset, first.received);
-  // The first stream may have stopped anywhere in the line break and the `ESC[?2004l CR` the shell prints before it.
   await second.until(/(?:^|[\r\n])WHILE_AWAY\r\n/);
   assert.doesNotMatch(second.output, /JOB=\d/);
   await second.input("printf 'BACK_%s\\n' AGAIN\r");
@@ -442,8 +428,6 @@ test('a dropped stream leaves the terminal running: a new stream attaches it, ge
   assert.ok(existsSync(`/proc/${pid}`));
   assert.equal((await first.stream.shell({ type: 'input', data: 'x' })).status, 404);
 
-  // A reloaded page knows the terminal but none of its output: from byte 0 it gets the whole buffer. One page holds a
-  // terminal at a time; the one it moved away from is told and its channel ends.
   const third = await f.attach(owner, first.terminal, 0);
   assert.equal(third.offset, 0);
   await third.until(/JOB=\d+\r\n[\s\S]*BACK_AGAIN\r\n/);
@@ -466,14 +450,10 @@ test('a dropped stream leaves the terminal running: a new stream attaches it, ge
   }
   assert.equal((await probe.shell({ type: 'attach', terminal: third.terminal, since: 0, cwd: '/' })).status, 400);
 
-  // A page attaching again over a stream that only stalled moves the terminal to a new channel of the same stream: the
-  // channel it leaves takes no second place among the stream's four.
   for (const channel of ['t1', 't2', 't3']) assert.equal((await third.stream.shell({ channel, ...f.opening(null) })).status, 200);
   assert.equal((await third.stream.shell({ channel: 'again', type: 'attach', terminal: third.terminal, since: third.received })).status, 200);
   assert.equal((await third.stream.shell({ channel: 'more', type: 'attach', terminal: third.terminal, since: 0 })).status, 200);
 
-  // Closing a terminal the page has let go of (its tab was closed while reconnecting) stops it at once, for its own
-  // login only.
   third.abort();
   await new Promise(resolve => setTimeout(resolve, 200));
   assert.equal((await f.post(`/api/stream/${probe.id}/close`, { channel: 'gone', terminal: third.terminal }, other)).status, 404);
@@ -514,7 +494,6 @@ test('a detached terminal is reaped when no page attached it in time; its replay
   shells.write(id, 'owner', { type: 'input', data: job });
   await until(() => /JOB=\d+\r\n/.test(first.text()), 'job started');
   const pid = /JOB=(\d+)\r\n/.exec(first.text())![1];
-  // 300 kB while no page holds it: the buffer keeps the newest 64 KiB.
   shells.write(id, 'owner', { type: 'input', data: "head -c 300000 /dev/zero | tr '\\0' x; printf '\\nTAIL_%s\\n' END\r" });
   shells.detach(id, first.sink);
   assert.equal(shells.running, 1);

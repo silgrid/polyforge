@@ -21,7 +21,6 @@ test('uninstall accepts only a version, an operation id, a client label and opti
 const version = '0.3.0-rc.5', id = 'op_remove_fixture';
 const argv = ['uninstall', '--op', id, '--from', version, '--client', 'fixture'];
 
-// The process runs as root either way; the faked account decides which layout and home the uninstall uses.
 async function fixture(t, account) {
   const tmp = mkdtempSync(join(tmpdir(), 'hostop-uninstall-'));
   t.after(() => rmSync(tmp, { recursive: true, force: true }));

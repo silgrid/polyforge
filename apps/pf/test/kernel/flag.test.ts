@@ -1,5 +1,3 @@
-// What pf answers to an argv, word for word: the values, the error line, the usage and the words left.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

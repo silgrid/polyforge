@@ -1,6 +1,3 @@
-// On the real Claude Code CLI against a local fake Anthropic endpoint. Opt-in: PF_STEP_CLAUDE_TEST_REAL=1 with a
-// `claude` on PATH (or PF_STEP_CLAUDE_BIN), run inside a network namespace (unshare -n … ip link set lo up) so nothing
-// but the loopback fake is reachable.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -33,9 +30,7 @@ async function station(t: TestContext, answer: (body: Wire & { messages: Wire[] 
   const cap = join(root, 'caps', 'wi_access');
   await mkdir(join(cap, 'repos', 'app'), { recursive: true });
   await mkdir(join(cap, 'artifacts'), { recursive: true });
-  // A side request (no step tools) gets a plain answer.
   const url = await fakeClaudeApi(t, (body) => toolsOf(body).includes('Bash') ? answer(body) : [{ text: 'ok' }]);
-  // The step's credential is the operator's ~/.claude settings env block: here the fake's address.
   await mkdir(join(home, '.claude'), { recursive: true });
   await writeFile(join(home, '.claude', 'settings.json'), JSON.stringify({
     env: { ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: 'sk-ant-fixture-not-a-key', DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1' },
@@ -53,14 +48,13 @@ async function station(t: TestContext, answer: (body: Wire & { messages: Wire[] 
   const svc = sessions({ state: root, workspace: root, publish: (_topic, kind) => { events.push(kind); }, adapters: { pi: createPiAdapter(), claude: {
     ...adapter, start: input => adapter.start({ ...input, onRecord: line => {
       input.onRecord?.(line);
-      try { records.push(JSON.parse(line)); } catch { /* CLI notice */ }
+      try { records.push(JSON.parse(line)); } catch {}
     } }),
   } } });
   return { cap, svc, records, events };
 }
 
 test('Claude CLI: a read-only step\'s Edit under repos/ and a denied git push are permission denials; Read and an artifacts/ Write go through', options, async (t) => {
-  // One action per request of the step's conversation, counted by its tool results.
   const script: Block[] = [];
   const toolResults: Wire[] = [];
   const { cap, svc, records } = await station(t, (body) => {
@@ -100,7 +94,6 @@ type Ask = { body: Wire; results: number; notified: boolean; background: number;
 const agent = (name: string): Block => ({ tool: 'Agent', input: { description: name, prompt: `UNIT ${name}.`, subagent_type: 'general-purpose', run_in_background: true } });
 const command = (line: string): Block => ({ tool: 'Bash', input: { command: line, description: 'check', run_in_background: true } });
 
-/** A build step after its first reply: `step` answers its own conversation, `unit` each of its sub-agents'. */
 async function buildStep(t: TestContext, step: (ask: Ask) => Block[], unit: (ask: Ask, name: string) => Promise<Block[]> = async () => []) {
   let id = '';
   const { cap, svc, events } = await station(t, (body) => {
@@ -141,7 +134,7 @@ test('a step is woken by each background sub-agent and ends after the last', opt
   assert.deepEqual(woken, [[1, 0], [0, 0]]);
   assert.deepEqual([...tools.keys()].sort(), ['fast', 'slow']);
   for (const names of tools.values()) assert.equal(names.includes('Agent'), false);
-  await pause(2500); // past another wake grace
+  await pause(2500);
   assert.equal(ends(), 1);
 });
 

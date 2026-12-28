@@ -26,7 +26,6 @@ async function stateDir(t: TestContext) {
   return root;
 }
 
-/** `native`: a native station's two host origins, the ts.net name (`remote`) and its loopback address (`origin`). */
 async function station(t: TestContext, root: string, { origin = primary, key = password, env = {} as Record<string, string>, native = false } = {}) {
   const read = readConfig({ PF_STATION_PASSWORD: key, PF_STATION_ORIGIN: native ? remote : origin, PF_STATION_STATE: join(root, 'state'),
     PF_STATION_WORKSPACE: join(root, 'work'), PF_STATION_PF: join(root, 'absent-pf'), ...env });
@@ -35,7 +34,6 @@ async function station(t: TestContext, root: string, { origin = primary, key = p
     installRoot: join(root, 'install'), release: { version: '0.3.0', minClient: '0.3.0' } } } : read;
   const { port, close } = await serve(t, config);
   const host = new URL(origin).host;
-  /** An open page event stream: resolves once the host ends it. */
   const stream = (cookie: string) => new Promise<{ status: number; ended: Promise<void> }>((resolve, reject) => {
     const req = request({ host: '127.0.0.1', port, method: 'GET', path: '/api/stream', headers: { host, cookie } }, res => {
       res.resume();
@@ -66,7 +64,6 @@ async function pair(send: Awaited<ReturnType<typeof station>>['send'], cookie: s
   return reply;
 }
 
-/** The phone: no Origin, no Fetch Metadata, as OkHttp sends. */
 const claim = (send: Awaited<ReturnType<typeof station>>['send'], ticket: string, extra: Headers = {}, name = 'Pixel 7', platform = 'android') =>
   send('POST', '/api/devices/claim', extra, { ticket, name, platform });
 const deviceLogin = (send: Awaited<ReturnType<typeof station>>['send'], deviceId: string, credential: string, extra: Headers = {}) =>
@@ -224,7 +221,6 @@ test('a ticket names the primary origin whatever page opened it: a claim on anot
   assert.match(String(phone.headers['set-cookie']), /; Path=\/; Max-Age=43200; Secure$/);
   assert.equal((await send('GET', '/api/devices', { cookie: cookieOf(phone), ...ts })).body.devices[0].origin, remote);
 
-  // The loopback page's ticket names the primary origin too, never the loopback address it was opened on.
   const local = await pair(send, await hostLogin(send));
   assert.equal(local.body.origin, remote);
   assert.equal(local.body.cleartext, false);
@@ -314,7 +310,6 @@ test('cookies are per host: a device of one station on the same IP but another p
   const phone = await claim(a.send, secret);
   assert.equal(phone.status, 200);
   assert.doesNotMatch(String(phone.headers['set-cookie']), /Domain=|Port=/i);
-  // The browser or WebView shares a cookie between ports: B does not take A's.
   assert.equal((await b.send('GET', '/api/sessions', { cookie: cookieOf(phone) })).status, 401);
   assert.equal((await deviceLogin(b.send, phone.body.deviceId, phone.body.credential)).status, 401);
   assert.equal((await a.send('GET', '/api/sessions', { cookie: cookieOf(phone) })).status, 200);
@@ -341,7 +336,6 @@ test('session file v2: a version 1 file is dropped once (every login ends), then
   await mkdir(state, { recursive: true });
   const salt = randomBytes(16);
   const token = randomBytes(32).toString('base64url');
-  // A login as an older auth.ts wrote it: bound to this very key, not expired.
   await writeFile(join(state, 'auth-sessions.json'), JSON.stringify({ version: 1, salt: salt.toString('base64'),
     password: scryptSync(password, salt, 32).toString('base64'),
     sessions: [{ token: createHash('sha256').update(token).digest('hex'), expiresAt: Date.now() + 3600_000 }] }), { mode: 0o600 });
@@ -352,7 +346,6 @@ test('session file v2: a version 1 file is dropped once (every login ends), then
   assert.deepEqual(doc.sessions, []);
 });
 
-/** A native release with a certificate pair under <state>/host/tls, as an installed remote Linux host: https on the wire. */
 async function httpsStation(t: TestContext, root: string) {
   const state = join(root, 'state');
   const key = 'devices-https-fixture-key';
@@ -374,7 +367,6 @@ test('a self-signed https host pins its certificate in the QR code and serves it
   const root = await stateDir(t);
   const { send, key, address } = await httpsStation(t, root);
 
-  // The phone app has no session yet: the certificate route answers before any login, never stored by anything between.
   const ca = await send('GET', '/api/devices/ca');
   assert.equal(ca.status, 200, JSON.stringify(ca.body));
   assert.equal(ca.headers['cache-control'], 'no-store');
@@ -382,7 +374,6 @@ test('a self-signed https host pins its certificate in the QR code and serves it
   const cert = new X509Certificate(ca.body.ca);
   assert.equal(cert.fingerprint256, ca.body.fingerprint);
 
-  // The same certificate as a download: Safari sees the .crt media type and offers the profile installer.
   const file = await send('GET', '/api/devices/ca.crt');
   assert.equal(file.status, 200);
   assert.equal(file.headers['cache-control'], 'no-store');

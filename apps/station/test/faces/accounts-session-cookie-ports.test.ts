@@ -8,10 +8,6 @@ import type { TestContext } from 'node:test';
 import { readConfig } from '@polyforge/settings/host';
 import { jsonApi, serve } from './http-station.ts';
 
-// A browser keeps cookies by host name, not port, so a login at an origin with an explicit port also goes under
-// pi_web_session_<port>, read first; native clients use pi_web_session alone. In a real browser:
-// apps/desktop/test/host-cookie-ports.spec.ts.
-
 const password = 'cookie-ports-fixture';
 const day = 24 * 3600_000;
 const browser = { 'sec-fetch-site': 'same-origin' };
@@ -33,7 +29,6 @@ test('a native login (no Fetch Metadata) at an explicit port gets one pi_web_ses
   const send = await station(t, 'http://127.0.0.1:30143');
   const login = await send('POST', '/api/web-auth', {}, { password });
   assert.equal(login.status, 200);
-  // The Mac app's local-auth.ts takes exactly this one header.
   assert.equal(login.cookies.length, 1);
   assert.match(login.cookies[0], /^pi_web_session=[A-Za-z0-9_-]{43}; HttpOnly; SameSite=Strict; Path=\/; Max-Age=43200$/);
   assert.equal((await send('GET', '/api/web-auth', { cookie: pair(login.cookies[0]) })).body.authenticated, true);
@@ -60,7 +55,6 @@ test('the port\'s cookie is read first: another host\'s pi_web_session at the sa
   assert.equal((await send('GET', '/api/web-auth', { cookie: both })).body.authenticated, true);
   assert.equal((await send('GET', '/api/sessions', { cookie: both })).status, 200);
   assert.equal((await send('GET', '/api/web-auth', { cookie: `pi_web_session_30283=${token}` })).body.authenticated, false);
-  // pi_web_session alone still signs in (an older login, a native client's).
   assert.equal((await send('GET', '/api/web-auth', { cookie: `pi_web_session=${token}` })).body.authenticated, true);
 });
 
@@ -70,7 +64,6 @@ test('a phone browser\'s 30-day web device session renews under both names; one 
   const host = pair((await send('POST', '/api/web-auth', {}, { password })).cookies[0]);
   const ticketUrl = (await send('POST', '/api/devices/pairing', { cookie: host }, {})).body.url as string;
   const ticket = /#v1\.([A-Za-z0-9_-]{43})$/.exec(ticketUrl)![1];
-  // Claimed with pi_web_session alone, for 30 days.
   const claimed = await send('POST', '/api/devices/claim', {}, { ticket, name: 'iPhone · Safari', platform: 'web' });
   assert.equal(claimed.cookies.length, 1);
   const old = pair(claimed.cookies[0]);

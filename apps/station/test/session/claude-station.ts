@@ -1,4 +1,3 @@
-// The production service graph with its pages, on a HOME whose Claude Code or Antigravity keeps several accounts.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import type { TestContext } from 'node:test';

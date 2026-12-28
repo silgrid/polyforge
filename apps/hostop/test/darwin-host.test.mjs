@@ -10,7 +10,6 @@ import { runLifecycle } from '../operations.ts';
 
 const A = '0.3.0-rc.5', B = '0.3.0-rc.6';
 
-// The fake app follows the hold file the way the Mac app's supervisor does; `crashLoop` restarts release B's station every poll.
 function macHost(t, kind, { crashLoop = false } = {}) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'hostop-darwin-')));
   t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -161,7 +160,6 @@ test('a Mac uninstall that deletes the data signs the built-in node out first an
   const layout = accountPaths(account);
   mkdirSync(join(layout.install, 'releases', A), { recursive: true });
   mkdirSync(join(layout.state, 'host'), { recursive: true });
-  // The account's own pf keeps its data and config under the home directory through a data-deleting uninstall.
   const share = join(home, '.local/share/polyforge/cells/default/identity.json');
   mkdirSync(join(share, '..'), { recursive: true });
   writeFileSync(share, 'foreign identity');

@@ -20,12 +20,10 @@ async function fixture(t: TestContext) {
 
 const say = (id: string, role: 'user' | 'assistant', text: string) =>
   `${JSON.stringify({ id, message: { role, content: [{ type: 'text', text }] } })}\n`;
-/** With a tool row between two messages. */
 const talk = (count: number, bytes = 10) => Array.from({ length: count }, (_, n) =>
   say(`m${n}`, n % 2 ? 'assistant' : 'user', 'x'.repeat(bytes))
     + `${JSON.stringify({ id: `t${n}`, tool: { type: 'tool', toolKey: `k${n}`, toolName: 'Bash', args: { command: '{"message":{"role":"user"' } } })}\n`).join('');
 
-/** The first count of a history runs behind the answers. */
 async function counted(store: SessionStore, id: string) {
   const until = Date.now() + 20_000;
   while (Date.now() < until) {
@@ -75,7 +73,6 @@ test('a counted history is not read again while its file stays the same, and the
   assert.equal(bytesRead(t, () => assert.equal(store.messageCount(session), 4_000)), 0);
   const added = say('new-1', 'user', '再来') + say('new-2', 'assistant', '好');
   await appendFile(file, added);
-  // An unfinished append counts once it is whole.
   const [half, rest] = [say('new-3', 'user', '半行').slice(0, 30), say('new-3', 'user', '半行').slice(30)];
   await appendFile(file, half);
   const read = bytesRead(t, () => assert.equal(store.messageCount(session), 4_002));
@@ -86,7 +83,6 @@ test('a counted history is not read again while its file stays the same, and the
 
 test('the first count of a long history runs behind the answers, which leave the count out until it is there', { timeout: 60_000 }, async t => {
   const { store, session, file } = await fixture(t);
-  // One row is longer than any block it is read by.
   await writeFile(file, talk(20_000, 1_000) + say('long', 'user', 'y'.repeat(3_000_000)));
   assert.ok((await stat(file)).size > 20_000_000);
   const short = store.create('pi', '/work');
@@ -95,7 +91,6 @@ test('the first count of a long history runs behind the answers, which leave the
     assert.equal(store.messageCount(session), undefined);
     assert.equal(store.messageCount(short), undefined);
   }), 0);
-  // Between two blocks the host answers others.
   let turns = 0;
   const ticking = setInterval(() => { turns++; }, 1);
   t.after(() => clearInterval(ticking));
@@ -136,7 +131,6 @@ test('a history that could not be read is read again with the next list, one wit
   }) as typeof open);
   syncBuiltinESMExports();
   t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
-  // The first count, then the few new rows of a counted history: each fails once.
   refusals = 1;
   assert.equal(store.messageCount(session), undefined);
   while (!opens) await sleep(5);

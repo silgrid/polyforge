@@ -47,7 +47,6 @@ test('Go TestNextHeartbeatDelay: doubles per failure, capped at 16× base', T, (
   }
 });
 
-/** A test Cell beating every 15 ms against the harness FakeHub; successes counted apart from attempts. */
 function beatingHub(t: Parameters<typeof tempDir>[0]) {
   const tc = testHubContext({ dataDir: tempDir(t), machineID: 'm-test' });
   setHeartbeatEvery(tc.core, 15);
@@ -89,7 +88,7 @@ test('Go TestHeartbeatLoopTicksPayloadAndStops: the loop beats at once and per c
 
   c.ac.abort();
   await c.loop;
-  await sleep(80); // an in-flight tick may still land; after it the count must be frozen
+  await sleep(80);
   const frozen = c.attempts();
   await sleep(60);
   assert.equal(c.attempts(), frozen, 'heartbeat attempts after the stop');
@@ -113,7 +112,6 @@ test('Go TestHeartbeatFailureBackoffAndRecovery: a failing hub never kills the l
   await waitFor('the immediate first heartbeat', 3_000, () => c.successes() >= 1);
   c.setFail(new Error('aihub down'));
   const base = c.successes();
-  // the loop's own log line closes each beat: the hub's counters move before the beat's bookkeeping is done
   const failed = () => c.rt.logs.filter((l) => l.startsWith('daemon: heartbeat failed'));
   await waitFor('failed heartbeat attempts accumulate', 3_000, () => failed().length >= 3);
   assert.equal(c.successes(), base, 'failures do not land in the success ledger');
@@ -180,7 +178,6 @@ test('a missing-machine refusal brings one heartbeat forward without waiting out
   assert.equal(tc.hub.beats.length, attempts + 1, 'only one immediate beat while it is in flight');
   hold.resolve();
   hold = undefined;
-  // the loop records the outcome after the hub's answer, so wait for the record
   await waitFor('the immediate beat succeeds', 1_000, () => heartbeatSnapshot(tc.core).last === 'ok');
   assert.equal(ok, 2);
   const after = tc.hub.beats.length;

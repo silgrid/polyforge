@@ -75,7 +75,6 @@ function fakeAdapter({ available = true, onStart, isNativeBusy, exitOnClose = fa
           message('assistant', [{ type: 'thinking', thinking: 'hidden' }, { type: 'text', text: '收到' }, { type: 'image', data: 'not-in-projection' }]);
           emit({ type: 'agent_settled' });
         },
-        // 'self-started' plays a turn the runtime started by itself, which takes no message (claude.ts).
         async deliver(text) {
           calls.delivered.push(text);
           if (text === 'self-started') throw new DeliveryRefused('claude-self-started', 'Claude started this turn by itself; it takes no message until it ends.');
@@ -102,7 +101,6 @@ async function setup(t: TestContext) {
   const root = await mkdtemp(join(await fs.realpath(tmpdir()), 'pf-station-test-'));
   const cleanups: (() => unknown)[] = [];
   teardowns.set(t, cleanups);
-  // One hook: every fixture closes before the root is deleted, or an unfinished workflow write collides with rm.
   t.after(async () => {
     const errors: unknown[] = [];
     try {
@@ -157,7 +155,6 @@ async function serve(t: TestContext, config: ReturnType<typeof readConfig>, adap
     const req = request(target, { method: options?.method, headers: Object.fromEntries(headers), signal: options?.signal ?? undefined }, res => {
       const responseHeaders = new Headers();
       for (let i = 0; i < res.rawHeaders.length; i += 2) responseHeaders.append(res.rawHeaders[i], res.rawHeaders[i + 1]);
-      // A Response with a body throws for HEAD and 304.
       const body = options?.method === 'HEAD' || res.statusCode === 304 ? null : Readable.toWeb(res) as ReadableStream<Uint8Array>;
       resolve(new Response(body, { status: res.statusCode, headers: responseHeaders }));
     });
@@ -255,7 +252,6 @@ function edit(raw: Awaited<ReturnType<typeof serve>>['raw'], id: string, cookie:
   return postAgent(raw, id, cookie, { type: 'prompt', message, editOf });
 }
 
-/** One message row per [role, content]; returns the row ids. */
 async function seedHistory(state: string, id: string, rows: [string, unknown[]][]) {
   const ids = rows.map((_, index) => `row-${index}`);
   await writeFile(join(state, 'sessions', id, 'history.jsonl'),
@@ -264,9 +260,7 @@ async function seedHistory(state: string, id: string, rows: [string, unknown[]][
 }
 
 const text = (value: string) => [{ type: 'text', text: value }];
-/** The host's words, no HTTP status. */
 const busy = (error: unknown) => error instanceof WriteRefused && error.message === '会话正在处理另一条命令，请稍后再试。';
-/** The active chain of claude-fork.jsonl. */
 const claudeRows: [string, unknown[]][] = [
   ['user', text('第一问\n原样')], ['assistant', text('第一答')], ['user', [{ type: 'image' }]], ['assistant', text('已查看')],
   ['user', text('branch here')],
@@ -357,7 +351,6 @@ test('session permissions take a point or null, word each preset for the harness
   assert.equal(claude.calls.starts.length, 1);
   claude.calls.starts[0].onExit();
   assert.deepEqual(await (await get(restarted.raw, id, newCookie)).json(), pending);
-  // null asks for 全部放行.
   const cleared = await jsonOf(await restarted.raw(path(id), { method: 'POST', headers: {
     cookie: newCookie, origin, 'content-type': 'application/json' }, body: JSON.stringify({ access: null }) }));
   assert.equal(cleared.requested.id, 'allow-all');
@@ -520,7 +513,6 @@ test('Pi forks keep the active native prefix, projected tool history and source 
   const [start, end, pending] = childHistory.tools;
   assert.equal(childHistory.tools.length, 3);
   assert.deepEqual([start, end], sourceHistory.tools.slice(0, 2));
-  // Each record keeps its paging cursor; the UI groups both by the same tool key.
   assert.notEqual(start.entryId, end.entryId);
   assert.equal(start.key, end.key);
   assert.deepEqual([start.result, end.result], ['kept tool output', 'kept tool output']);
@@ -603,7 +595,6 @@ test('a saved settings write drops every session\'s shared catalog, so the next 
   const saved = await raw('/api/settings/session-defaults', { method: 'POST', headers: { cookie, 'content-type': 'application/json' },
     body: JSON.stringify({ harness: 'pi', field: 'effort', value: '' }) });
   assert.equal(saved.status, 200);
-  // The settings service reads catalogs for its own checks too.
   const afterSave = reads;
   const fresh = (await options()).models[0].id;
   assert.equal(reads, afterSave + 1);
@@ -639,7 +630,6 @@ test('从此处编辑 continues a Pi session from before an earlier prompt throu
     assert.equal((await jsonOf(refused)).accepted, false);
   }
   assert.equal(await readFile(native, 'utf8'), transcript);
-  // The native file holds still while its branch moves.
   assert.equal((await resume(raw, id, cookie)).status, 200);
   const stream = await watch(api, id);
   await stream.until('connected');
@@ -680,7 +670,6 @@ test('从此处编辑 of an idle session waits for its runtime still starting; b
   ]);
   const stream = await watch(api, id);
   await stream.until('connected');
-  // The edit waits for a start of the session's own (恢复, the 「/」 palette's), then stops it.
   held = Promise.withResolvers<void>();
   const resumed = resume(raw, id, cookie);
   await eventually(async () => pi.calls.starts.length, starts => starts === 1);
@@ -729,7 +718,6 @@ test('从此处编辑 resumes a Claude session at the prompt\'s parent and cuts 
   assert.equal((await edit(raw, id, cookie, rows[4], 'hold')).status, 200);
   await eventually(() => api.status(id), lease => lease.running);
   assert.deepEqual((await api.history(id)).messages.map(row => row.text), ['第一问\n原样', '第一答', '[图片]', '已查看', 'branch here']);
-  // The timers it reports as it starts are no answer to the prompt.
   claude.calls.starts.at(-1)!.onEvent({ type: 'background_task', taskId: 'cron-1', kind: 'cron', label: '看时间', status: 'running', nextAt: 1_798_383_361_177 });
   claude.calls.starts.at(-1)!.onExit(new Error('fixture exit'));
   await eventually(() => api.status(id), lease => !lease.running);
@@ -1004,7 +992,6 @@ test('maintenance waits for a workspace shell to close', {
   const ready = ((await page.frames.next()).value as Event).event as Event;
   assert.equal(ready.type, 'ready');
   assert.equal((await maintenance(raw, cookie)).status, 409);
-  // A dropped stream only detaches its terminal, so it holds off maintenance until it is closed.
   page.close();
   await delay(200);
   assert.equal((await maintenance(raw, cookie)).status, 409);
@@ -1169,7 +1156,6 @@ test('session files list relative UTF-8 paths and omit unsafe names and non-regu
   await writeFile(join(cwd, folder, name), '\uFEFF你好\r\nhello\t!');
   await writeFile(join(cwd, 'empty.txt'), '');
   await writeFile(join(cwd, 'bad\\name.txt'), 'hidden');
-  // APFS refuses invalid UTF-8 names at creation.
   if (process.platform !== 'darwin') await writeFile(Buffer.concat([Buffer.from(`${cwd}/`), Buffer.from([0xff])]), 'invalid UTF-8 name');
   await symlink(sibling, join(cwd, 'directory-link'));
   await symlink(join(cwd, 'empty.txt'), join(cwd, 'file-link'));
@@ -1488,7 +1474,6 @@ test('a session\'s read names every turn, an earlier page none', { timeout: 10_0
   assert.deepEqual((await api.history(id)).turns, read.turns);
 });
 
-// A phone's typed URL or a bookmark without /app/.
 test('the host root redirects to the page, keeping the query; other paths outside /app and /api stay 404', { timeout: 10_000 }, async t => {
   const { config } = await setup(t);
   const { raw } = await serve(t, config, fakeAdapter().adapter);
@@ -1512,7 +1497,6 @@ test('a message event names its history row, and a user message the page\'s send
   await api.command(id, { type: 'prompt', message: 'hold' }, 'send-prompt-1');
   const prompt = (await stream.until('message_end')).message as Record<string, unknown>;
   assert.equal(prompt.requestId, 'send-prompt-1');
-  // The runtime takes in an earlier steer, or none, before it.
   await api.command(id, { type: 'prompt', message: '顺便看下日志', streamingBehavior: 'steer' }, 'send-steer-1');
   const { onEvent } = calls.starts[0];
   onEvent({ type: 'message_end', message: { role: 'user', content: '别处来的消息' } });
@@ -2094,7 +2078,6 @@ test('resumed native turns use scoped permission requests and can be aborted dur
   assert.equal((await reconnect.next()).isStreaming, true);
   assert.deepEqual(await reconnect.next(), first);
   const aborts = [api.command(id, { type: 'abort' }), api.command(id, { type: 'abort' })];
-  // Only the duplicate returns before the runtime is ready to receive the abort.
   await Promise.race(aborts);
   await assert.rejects(api.command(id, { type: 'prompt', message: 'too early' }), busy);
   gate.resolve();
@@ -2211,7 +2194,6 @@ test('deleting an idle session with a live runtime waits for the runtime to exit
     const runtime = await start(input);
     return { ...runtime, close() {
       look('close');
-      // Claude flushes its transcript on the way out, so the exit comes a moment later.
       setTimeout(() => { look('exit'); input.onExit(); }, 50);
     } };
   };
@@ -2353,7 +2335,6 @@ test('over plain HTTP the login cookie has no Secure flag, and Host and Origin a
   assert.equal((await login(raw, { origin: 'http://evil.test', 'sec-fetch-site': 'cross-site' })).status, 403);
   const res = await login(raw, browser);
   assert.equal(res.status, 200);
-  // Several hosts may share one address, so the port's cookie comes too.
   const [setCookie, portCookie] = res.headers.getSetCookie();
   assert.match(setCookie, /^pi_web_session=[^;]+; HttpOnly; SameSite=Strict; Path=\/; Max-Age=\d+$/);
   assert.equal(portCookie, setCookie.replace(/^pi_web_session=/, 'pi_web_session_30141='));
@@ -2401,7 +2382,6 @@ test('an unused session is deleted with its directory and stream; a used, runnin
   };
   const listed = async () => (await api.list()).sessions.map(row => row.id);
 
-  // A watch does not make a session used.
   const unused = await api.create('pi', workspace);
   const page = await pageStream(raw, cookie);
   t.after(() => page.close());
@@ -2452,14 +2432,11 @@ test('an unused session is deleted with its directory and stream; a used, runnin
 test('a start removes the trash and staging directories a crash left behind and keeps every other entry', { timeout: 10_000 }, async t => {
   const { root, state, workspace } = await setup(t);
   const sessions = join(state, 'sessions');
-  // One store sets everything up: each new store's start would already clean what the test leaves behind.
   const store = new SessionStore(state);
   const kept = store.create('pi', workspace);
-  // remove() crashed after its rename (a session inside the trash) or right after its mkdtemp (an empty trash).
   const gone = store.create('pi', workspace);
   await mkdir(join(sessions, '.removed-abc123'));
   await rename(join(sessions, gone.id), join(sessions, '.removed-abc123', gone.id));
-  // A fork crashed between stage() and publish().
   const forked = store.stage('pi', workspace);
   await writeFile(join(forked.stateDir, 'transcript'), 'half a copy');
   const staged = basename(dirname(forked.stateDir));
@@ -2522,7 +2499,6 @@ test('a Harness switch before the first message deletes the unused session, even
   t.after(() => page.close());
   const shell = await page.post('shell', { channel: 'terminal', type: 'open', session: id, cols: 80, rows: 24 });
   assert.equal(shell.status, 200);
-  // As the page switches the Harness: it starts the session again and deletes the unused one.
   const { id: switched } = await api.create('claude', workspace);
   const removed = await raw(`/api/sessions/${id}`, { method: 'DELETE', headers: { cookie } });
   assert.equal(removed.status, 200);
@@ -2660,14 +2636,12 @@ test('session rows report their last activity as modified: the later of the hist
 
 test('the sidebar renames, archives and restores a session, records what was seen, and deletes one with its native file, a running one stopped first', { timeout: 10_000 }, async t => {
   const { config, root, state, workspace } = await setup(t);
-  // The station reads HOME when it starts.
   const oldHome = process.env.HOME;
   process.env.HOME = join(root, 'home');
   t.after(() => {
     if (oldHome === undefined) delete process.env.HOME;
     else process.env.HOME = oldHome;
   });
-  // A delete waits for the runtime's exit.
   const adapter = fakeAdapter({ exitOnClose: true });
   const first = await serve(t, config, adapter.adapter);
   const { api, raw } = first;
@@ -2692,7 +2666,6 @@ test('the sidebar renames, archives and restores a session, records what was see
   await fs.utimes(file(used.id, 'history.jsonl'), new Date(earlier), new Date(earlier));
   let row = (await rows()).get(used.id)!;
   assert.deepEqual([row.name, row.archived, row.lastMessageAt, row.seenAt], ['你好', false, earlier, earlier]);
-  // The first count runs behind the answers.
   for (const until = Date.now() + 5_000; row.messageCount === undefined && Date.now() < until;) row = (await rows()).get(used.id)!;
   assert.equal(row.messageCount, 2);
 
@@ -2723,7 +2696,6 @@ test('the sidebar renames, archives and restores a session, records what was see
   assert.equal((await jsonOf(await patch(used.id, { public: true }))).public, true);
   assert.equal((await rows()).get(used.id)!.public, true);
 
-  // A running session is archived or deleted after it is stopped, but renamed while it runs.
   await api.updateSession(used.id, { archived: true });
   assert.equal((await rows()).get(used.id)!.archived, true);
   assert.equal((await api.list()).sessions.find(item => item.id === used.id)?.archived, true);
@@ -2942,7 +2914,6 @@ test('a workspace with a session that does not stop within 10 s stays registered
   const project = join(workspace, 'project');
   await mkdir(project, { recursive: true });
   await registeredFolders(state, [project]);
-  // This runtime never reports an exit when closed.
   const { api, raw } = await serve(t, config, fakeAdapter().adapter);
   await api.authenticate(authorization);
   const cookie = await stationCookie(raw);
@@ -2961,7 +2932,6 @@ test('a workspace with a session that does not stop within 10 s stays registered
 
 test('a session that does not stop within 10 s is not archived', { timeout: 30_000 }, async t => {
   const { config, workspace } = await setup(t);
-  // This runtime never reports an exit when closed.
   const { api, raw } = await serve(t, config, fakeAdapter().adapter);
   await api.authenticate(authorization);
   const cookie = await stationCookie(raw);
@@ -2976,7 +2946,6 @@ test('a session that does not stop within 10 s is not archived', { timeout: 30_0
 
 test('deleting a running session whose runtime does not stop within 10 s is refused with the reason, and nothing is deleted', { timeout: 30_000 }, async t => {
   const { config, state, workspace } = await setup(t);
-  // This runtime never reports an exit when closed.
   const { api, raw } = await serve(t, config, fakeAdapter().adapter);
   await api.authenticate(authorization);
   const cookie = await stationCookie(raw);
@@ -3000,7 +2969,6 @@ test('history images: a session serves its own images by name to a logged-in pag
   const cookie = await stationCookie(raw);
   const { id } = await api.create('pi', workspace);
   const other = await api.create('pi', workspace);
-  // A 1×1 PNG and a 2×1 PNG.
   const picture = { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5xkAAAAASUVORK5CYII=' } as const;
   const shot = { mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGM4wcDAwHACAAV/AZEUKhLIAAAAAElFTkSuQmCC' };
   const bytes = (image: { data: string }) => Buffer.from(image.data, 'base64');

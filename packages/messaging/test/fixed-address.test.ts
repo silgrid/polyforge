@@ -120,7 +120,6 @@ test('reply targets stay fixed, ordinary step replies ignore round stamps, and t
   f.current.beta = sesB;
   const received = await beta.send({ to: addressOf(fixedA), text: 'done' });
   assert.equal(received.to, `session:${fixedA}`);
-  // A newer round must not turn an ordinary step reply into a stale-dispatch refusal.
   f.dispatch = { step: 'alpha', round: 5, session: sesA };
   const reply = await beta.reply(sent.id, { text: 'all clear' });
   assert.equal(reply.to, `session:${fixedA}`);
@@ -150,7 +149,6 @@ test('hold, resume, expire and echoes all use the fixed mailbox; ticket end fail
   assert.equal((await owner.status(held.id)).state, 'delivered');
   assert.equal(f.calls.at(-1)?.address, `session:${fixedA}`);
 
-  // Only a formal owner answer expires when its dispatch ends.
   f.dispatch = { step: 'alpha', round: 1, session: sesA };
   const ordinary = await alpha.send({ to: addressOf(fixedB), text: 'stay pending' });
   await f.service.expireDispatch(sesA, 'dispatch-ended', { step: 'alpha', round: 1, session: sesA });
@@ -177,7 +175,6 @@ test('a fixed address that does not exist still delivers only after the member r
   const owner = f.service.local(user);
   const sent = await owner.send({ to: addressOf(fixedC), text: 'hello gamma', scope });
   assert.equal(sent.state, 'pending');
-  // The resolver reports a step without a session; delivery stays pending.
   f.current.alpha = undefined;
   const again = await owner.send({ to: addressOf(fixedA), text: 'no current session', scope });
   assert.equal(again.state, 'pending');

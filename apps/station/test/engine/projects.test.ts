@@ -31,7 +31,6 @@ async function setup(t: TestContext, models: string[], ready = false, butler: { 
     antigravityCatalog?: Catalog | null | (() => Promise<Catalog | null>);
     reply?: (text: string) => string | undefined; failWrite?: (text: string, count: number) => boolean;
     handbook?: () => { text: string } | undefined;
-    /** false: no ticket is open; else wi_t runs a step, so its butler is up without a turn. */
     ticket?: false;
     ownerBox?: string; queue?: () => unknown[]; submitted?: string[] }) {
   const root = mkdtempSync(join(tmpdir(), 'projects-'));
@@ -148,7 +147,6 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   await projects.reconcile();
   const row = projects.rowFor('demo', 'wi_t')!;
   await row?.attach().catch(() => {});
-  /** A workflow event the ticket's butler is woken for. */
   const wake = () => station.bus.publish('run/local/wi_t', 'step.stalled', { wi: 'wi_t', step: 'work' });
   return { row, program: projects.rows.get('demo')!, starts, opened, parked, wake, projects, station, guard, children, prompts, cwd, root, client: c.hub, logs, mapping, settings, turns, tokens, ownerBox };
 }
@@ -1129,7 +1127,6 @@ for (const how of ['is restarted', 'exits'] as const) {
     gate.resolve();
     const sent = await sending;
     assert.equal(sent.state, 'pending');
-    // An exited butler takes it on its return, a restarted one at the minute's recovery.
     if (how === 'is restarted') await station.mailbox.recover();
     await eventually(async () => assert.equal((await user.status(sent.id)).state, 'delivered'), 10_000);
     assert.equal(prompts.filter(text => text.includes('THE LETTER')).length, 1);

@@ -1,6 +1,4 @@
 // carries: packages/settings/src/state-file.ts packages/settings/src/model-connections.ts
-// The host's processes run under umask 022, so the files that hold credentials and the host's state stay private only
-// because their writers give explicit modes. Each writer here runs under 022 whatever the runner's umask.
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

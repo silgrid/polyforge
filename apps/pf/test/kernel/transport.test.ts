@@ -1,6 +1,3 @@
-// The CLI's station socket client: its framing and headers, and the hub package's client vectors replayed through the
-// socket instead of TCP.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer as createHttpServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from 'node:http';
@@ -15,7 +12,6 @@ import { asPfError, PfError } from '@polyforge/kernel';
 import { privateKeyFromSeed } from '@polyforge/hub';
 import { DialError, newProxyClient, udsHubTransport, udsTransport } from '../../src/transport/index.ts';
 import { RequestError, callEngine, parseWireError } from '@polyforge/execution';
-// the hub package's own call runner, so the vectors are replayed exactly as its tests replay them
 import { invoke, type Call } from '../../../../conformance/aihub-invoke.mts';
 
 const dir = mkdtempSync(join(tmpdir(), 'c0-transport-'));
@@ -115,7 +111,6 @@ test('transport: Go’s error texts — dial, envelope, HTTP-<status>', { timeou
   const missing = join(dir, 'nope', 'polyforge.sock');
   await assert.rejects(callEngine(udsTransport({ socket: missing }), 'GET', '/profiles'), (e: unknown) =>
     e instanceof RequestError && e.message === `Get "http://daemon/profiles": dial unix ${missing}: connect: no such file or directory` && (e.cause as Error) instanceof DialError);
-  // what a crashed station leaves behind: a socket file with no listener
   const live = sockPath();
   const dead = sockPath();
   const srv0 = createServer();
@@ -158,7 +153,6 @@ const bodyOf = (b: Buffer): Body => {
   const s = b.toString('utf8');
   return Buffer.from(s).equals(b) ? { text: s } : { b64: b.toString('base64') };
 };
-/** A JSON text by its value (-0 is 0); any other body as it is. */
 const valueOf = (text: string): unknown => {
   try {
     return JSON.parse(text, (_, v) => (v === 0 ? 0 : v));
@@ -166,7 +160,6 @@ const valueOf = (text: string): unknown => {
     return text;
   }
 };
-/** The two headers that follow the body's spelling count as present only. */
 const byValue = (r: { body: Body; headers: Pair[] }) => ({
   ...r, body: r.body?.text === undefined ? r.body : valueOf(r.body.text),
   headers: r.headers.map(([k, v]) => [k, k === 'x-pf-signature' || k === 'content-length' ? '' : v]),
@@ -183,7 +176,6 @@ test('transport: every AIHub client vector, through the station socket, puts the
     ]),
     vectorText,
   );
-  // the vectors name a TCP origin; the socket transport dials the socket whatever the URL says
   const origin = 'http://127.0.0.1:41234';
   const originAlt = 'http://localhost:41234';
   const ph = (s: string) => s.replaceAll(origin, '{{origin}}').replaceAll(originAlt, '{{origin_alt}}').replaceAll('127.0.0.1:41234', '{{host}}').replaceAll('localhost:41234', '{{host_alt}}');
@@ -216,7 +208,6 @@ test('transport: every AIHub client vector, through the station socket, puts the
       const header: Record<string, string[]> = {};
       for (const [k, x] of v.client.header ?? []) (header[k] ??= []).push(x);
       const ts = v.requests.flatMap((r) => r.headers).find(([k]) => k === 'x-pf-timestamp')?.[1];
-      // the vector's nonces in the order the client draws them: a body nonce (the lease verbs) before the signing one
       const nonces = v.requests
         .flatMap((r) => [/"nonce":"([0-9a-f]{32})"/.exec(r.body.text ?? '')?.[1], r.headers.find(([k]) => k === 'x-pf-nonce')?.[1]])
         .filter((x): x is string => x !== undefined);

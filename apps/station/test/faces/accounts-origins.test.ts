@@ -82,7 +82,6 @@ test('login failures count per origin: guessing on the tailnet never locks the l
   assert.equal((await send('POST', '/api/web-auth', local, { password: 'wrong' })).status, 401);
   assert.equal((await send('POST', '/api/web-auth', local, { password })).status, 200);
   assert.equal((await send('POST', '/api/web-auth', phone, { password })).status, 429);
-  // The local page has its own window, which locks after its own 8 failures.
   for (let i = 0; i < 8; i++) await send('POST', '/api/web-auth', local, { password: `guess-${i}` });
   assert.equal((await send('POST', '/api/web-auth', local, { password })).status, 429);
 });
@@ -101,7 +100,6 @@ test('every explicit Origin check compares with the origin the Host matched; cro
       assert.equal(crossed.status, 403, path);
       assert.equal(crossed.body.error, '请求来源不被允许。', path);
     }
-    // Without Origin (a native client) the route's explicit check refuses it.
     const { origin: _, ...bare } = phone;
     assert.equal((await send('POST', path, { ...bare, cookie }, body)).status, 403, path);
     const own = await send('POST', path, { ...phone, cookie }, body);

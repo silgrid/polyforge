@@ -1,5 +1,3 @@
-// The Tracker is driven by the signals recorded in parsed.json, or by those the translators map an inline record to.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Sink } from '../../src/parse/index.ts';
@@ -40,15 +38,14 @@ test('TestClaudeResultReportsContextWindow (Tracker half)', { timeout: 5_000 }, 
   const tr = newTrackerAt(c, { silenceMs: HOUR, toolMs: HOUR, stepTimeoutMs: HOUR });
   assert.equal(tr.snapshot().contextWindows, null);
   tr.contextWindow('claude-model-x', 200000);
-  tr.contextWindow('claude-model-small', 0); // a non-positive report is ignored
+  tr.contextWindow('claude-model-small', 0);
   tr.contextWindow('', 5);
   assert.deepEqual(tr.snapshot().contextWindows, new Map([['claude-model-x', 200000]]));
-  tr.contextWindow('claude-model-x', 1000000); // a later result replaces the value
+  tr.contextWindow('claude-model-x', 1000000);
   assert.deepEqual(tr.snapshot().contextWindows, new Map([['claude-model-x', 1000000]]));
 });
 
 
-/** The negative control: a sub-agent's inner activity is plain life only. */
 function lifeOnly(tr: Tracker): Sink {
   return new Proxy(tr, {
     get(target, prop) {
@@ -77,7 +74,7 @@ for (const [label, fixture, tool, cadence, records] of [
     let inner = 0;
     let last = c.now;
     for (const l of recordedStream(fixture).lines) {
-      if (l.signals.some(signal => signal.startsWith('tool_end'))) break; // the call is judged while it runs
+      if (l.signals.some(signal => signal.startsWith('tool_end'))) break;
       if (l.signals.some(signal => signal.startsWith('tool_active'))) {
         c.advance(cadence);
         last = c.now;
@@ -126,7 +123,7 @@ test('TestParallelSubagentsAreJudgedEachOnItsOwnSilence', { timeout: 5_000 }, ()
     tr.toolActive('a');
     assert.equal(judgeNow(c, tr), null, `at +${5 * (i + 1)}m both are inside Y`);
   }
-  c.advance(5 * MIN); // b silent for 30m, a for 5m
+  c.advance(5 * MIN);
   const v = judgeNow(c, tr);
   assert.equal(v?.cause, CauseToolHung);
   assert.ok(v.evidence.includes('unit u2'), v.evidence);
@@ -152,7 +149,6 @@ test('TestToolActiveMovesOnlyASubagentCall', { timeout: 5_000 }, () => {
   assert.equal(judgeNow(c, tr)?.cause, CauseToolHung);
 });
 
-/** A plain tool and a sub-agent call side by side, as the signals each translator maps the records to. */
 const parallelCalls = [
   {
     name: 'claude',
@@ -183,9 +179,9 @@ const parallelCalls = [
     inner: (s: Sink) => s.toolActive('call_sub'),
     subagentEnds: (s: Sink) => {
       s.toolEnd('call_sub', 'Agent');
-      s.alive(); // message_end (toolResult)
-      s.alive(); // turn_end (toolUse)
-      s.alive(); // turn_start
+      s.alive();
+      s.alive();
+      s.alive();
       s.waitingModel();
     },
   },

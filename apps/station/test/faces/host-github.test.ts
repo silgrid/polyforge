@@ -40,8 +40,7 @@ test('the station serves the GitHub routes to a signed-in page only', async t =>
   assert.equal((await api('/api/settings/github', cookie, { action: 'cancel' })).code, 409);
 });
 
-// PF_STATION_GITHUB_TEST_REAL=1: the real latest gh from github.com into a temporary HOME — the download, the official
-// checksum and the version check; no login.
+// PF_STATION_GITHUB_TEST_REAL=1 downloads the real latest gh.
 test('installs the real latest gh release from GitHub', { skip: process.env.PF_STATION_GITHUB_TEST_REAL !== '1', timeout: 35 * 60_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'pf-github-real-'));
   later(t, () => rm(root, { recursive: true, force: true }));

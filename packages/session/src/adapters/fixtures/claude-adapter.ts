@@ -1,4 +1,3 @@
-// PF_STATION_CLAUDE names the fixture CLI, or a real one by path or by name on PATH.
 import { lookPathSync } from '@polyforge/kernel';
 import { createClaudeAdapter } from '../claude.ts';
 

@@ -1,5 +1,3 @@
-// An embedded git repository must be refused before any commit is created, so that it never enters local history.
-
 import { mkBare, mkCapsule, mustRun, run, setIdentity, tempDir, testOpts, writeDirty } from './helpers.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +9,6 @@ import { ERROR_CODES } from '@polyforge/contract/host';
 import { commitPush, isLocalGitlink } from '../../src/gitops/index.ts';
 import { refuseGitlink } from '../../src/gitops/gitops.ts';
 
-/** A nested repository with one commit: `git add -A` stages it as a mode-160000 entry. */
 function mkEmbedded(capsuleDir: string, name: string): string {
   const dir = path.join(capsuleDir, name);
   fs.mkdirSync(dir, { recursive: true, mode: 0o755 });
@@ -31,7 +28,6 @@ function mkEmbedded(capsuleDir: string, name: string): string {
   return dir;
 }
 
-/** The error itself, not its cause chain. */
 function asAPIError(err: unknown): PfError | null {
   return err instanceof PfError ? err : null;
 }
@@ -63,7 +59,6 @@ test('TestCommitPushRefusesLocalGitlinkNoCommit', { timeout: 120_000 }, async (t
   );
   assert.ok(err.message.includes('git rm --cached'), `refusal must carry the cleanup recipe: ${err.message}`);
 
-  // the embedded repository never entered local history
   let r = run('git', '--git-dir', o.gitDir, 'rev-list', '--count', 'HEAD');
   if (!r.ok) assert.fail(`rev-list: ${r.out}`);
   assert.equal(r.out.trim(), '1', `local history must hold exactly the pre-poison commit, got ${r.out.trim()} commits`);
@@ -71,7 +66,6 @@ test('TestCommitPushRefusesLocalGitlinkNoCommit', { timeout: 120_000 }, async (t
   r = run('git', '--git-dir', o.gitDir, 'ls-files', '--stage');
   assert.ok(!r.out.includes('160000'), `index must not retain the gitlink after the refusal:\n${r.out}`);
 
-  // the documented cleanup unblocks the chain: the same tree is committed as ordinary files
   fs.rmSync(path.join(o.capsuleDir, 'poison', '.git'), { recursive: true, force: true });
   const r2 = await commitPush(null, o, 'observe: execution v2 (cleaned)');
   if (r2.err || !r2.pushed) assert.fail(`commitPush after cleanup: pushed=${r2.pushed} err=${r2.err?.message}`);
@@ -87,7 +81,6 @@ test('TestCommitPushRefusesUnbornEmbeddedRepo', { timeout: 120_000 }, async (t) 
   const bare = mkBare(barePath, true);
   await mkCapsule(o);
 
-  // Without a commit checked out, `git add -A` itself fails: that must be the same typed refusal, not a bare git error.
   const dir = path.join(o.capsuleDir, 'poison2');
   fs.mkdirSync(dir, { recursive: true, mode: 0o755 });
   const ri = run('git', 'init', '-q', '-b', 'main', dir);
@@ -128,7 +121,6 @@ test('TestCommitPushSkipsScratchRepoCopies', { timeout: 120_000 }, async (t) => 
     assert.ok(fs.existsSync(path.join(scratch, p)), `scratch repo must stay untouched: ${p}`);
   }
 
-  // A fresh scratch repo and an outside one in the same commit: only the outside path is refused.
   const late = path.join(o.capsuleDir, 'scratch', 'sessions', 'late');
   fs.mkdirSync(late, { recursive: true, mode: 0o755 });
   const ri = run('git', 'init', '-q', '-b', 'main', late);
@@ -180,7 +172,6 @@ test('TestCommitPushKeepsOversizeFileOutWithScratchCopy', { timeout: 120_000 }, 
 });
 
 test('TestIsLocalGitlinkRejectsLookalikes', { timeout: 10_000 }, () => {
-  // The hub's own hook answers an ordinary push error quoting its stderr: that is not the local refusal.
   const hook = new PfError(ERROR_CODES.ErrGitInternal, 'gitlink (mode 160000) in commit abc is not allowed');
   assert.ok(!isLocalGitlink(hook), 'a server-side hook rejection must not classify as local gitlink');
   const plain = new PfError(ERROR_CODES.ErrGitGitlink, 'some other gitlink context');
@@ -188,8 +179,6 @@ test('TestIsLocalGitlinkRejectsLookalikes', { timeout: 10_000 }, () => {
   assert.ok(!isLocalGitlink(null), 'nil never classifies');
 });
 
-// A gitlink under repos/ means the capsule .gitignore lost its line; the refusal must point there and never tell anyone to
-// delete a task repo's .git, its only history.
 test('TestGitlinkRemedyNeverDeletesATaskRepo', { timeout: 30_000 }, async (t) => {
   const remedy = async (p: string): Promise<string> => (await refuseGitlink(null, tempDir(t), 'x', p)).message;
   const r = await remedy('repos/app');

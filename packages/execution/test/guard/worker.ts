@@ -10,7 +10,6 @@ const lane: LaneSnapshot = { project: 'local', header: { lane: 'restart', steps:
 function cut(name: string) {
   if (mode !== 'crash' || name !== scenario) return;
   process.send!({ cut: name });
-  // Stay on this exact stack until the parent terminates the worker.
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30000);
   throw new Error(`No kill at ${name}`);
 }

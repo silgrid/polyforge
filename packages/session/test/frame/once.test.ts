@@ -1,4 +1,3 @@
-// Judged against the test double's one-shot persona (`fakepi -p --model <m>`).
 import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
@@ -31,7 +30,6 @@ test('a failing run: its exit code and the first bytes of its stderr (Go TestExe
   const exit = await attachOnce(child, 'p', () => {}).exited;
   assert.equal(exit.code, 1);
   assert.match(exit.stderrTail, /^w224 fake summarize dispatch failed: model=will-fail, 1 prompt bytes, exit 1 by plan, pid=\d+$/);
-  // The first 8 KiB are kept, not the last.
   assert.equal(TaskStderrBytes, 8192);
   const noisy = await attachOnce(node(t, `process.stderr.write('H' + 'x'.repeat(20000) + 'T'); process.exit(2)`), '', () => {}).exited;
   assert.equal(noisy.code, 2);
@@ -50,7 +48,6 @@ test('stream-json records reach onLine in order; a harness that stops reading ea
   const exit = await attachOnce(stream, 'report', line => lines.push(line)).exited;
   assert.equal(exit.code, 0);
   assert.deepEqual(lines, ['{"type":"system","subtype":"init"}', '{"type":"result","result":"REPORT"}']);
-  // The prompt is far larger than the pipe, and the process never reads it.
   const early = await attachOnce(node(t, 'process.exit(5)'), 'y'.repeat(1 << 22), () => {}, { log: () => {} }).exited;
   assert.equal(early.code, 5);
 });

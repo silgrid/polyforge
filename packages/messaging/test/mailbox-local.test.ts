@@ -227,7 +227,6 @@ test('unread butler mail keeps ids, consumes after persisting, and reruns withou
   const direct = await f.service.local(user).send({ to: agentA, text: 'already resolved' });
   const ref = { wi: 'wi_1' };
   const ordinary = await stepBox.send(`session:${idA}`, 'butler:red/demo', { text: 'unresolved request', ref });
-  // The generation a letter carries is its sender's: it says nothing about the butler that takes it.
   const otherGen = await f.service.local(stepA).send({ to: 'butler:red/demo', text: 'from another generation', generation: 1, ref });
   const question = await butlerBox.send('butler:red/demo', 'owner', { text: 'confirm?', ref });
   await f.service.for(user, scope).ack('owner', question.id, 'yes');
@@ -581,7 +580,6 @@ test('a butler that comes up takes only the letters of its own ticket', async t 
   assert.deepEqual((await f.service.for({ kind: 'butler' }, scope).inbox(from, { unread: true })).map(row => row.text), ['wi_b']);
 });
 
-/** A state directory whose owner box holds 11 reminders, a letter and a delivery failure. */
 function ownerBox(t: TestContext) {
   const f = fixture(t);
   copyFileSync(join(import.meta.dirname, 'testdata', 'owner-box.jsonl'),
@@ -604,7 +602,6 @@ test('a withdrawn reminder leaves the box for good and keeps its place for a cur
     assert.equal(box.notices('ready-wait:').length, 10);
     assert.ok(!(await ids(box)).includes(second!.id));
     assert.ok(!(await ids(box, { unread: true })).includes(second!.id));
-    // A reader whose cursor is the withdrawn reminder goes on after it instead of reading the whole box again.
     assert.equal((await ids(box, { since: second!.id }))[0], third!.id);
     assert.equal((await ids(box, { since: second!.id })).length, 11);
   }

@@ -8,7 +8,6 @@ const route = (s: Seen): string => `${s.method} ${s.path}`;
 const row = (slug: string, project: string, status: string) =>
   `{"id":"wi_${slug.replace('#', '_')}","slug":"${slug}","seq":1,"project":"${project}","goal":"goal of ${slug}","status":"${status}","priority":"normal","parent_id":null,` +
   `"bundle_name":"develop","created_at":"t","updated_at":"t","closed_at":null,"content_facts":{"acceptance":true,"analysis":true}}`;
-// two projects, neither of them the one the Cell maps
 const page = `{"items":[${row('alpha#3', 'alpha', 'running')},${row('beta#9', 'beta', 'running')}],"total":2,"next_cursor":"CUR2"}`;
 
 test('queue --readable: the --project face — the table with its PROJECT column and the next page\'s cursor', T, async () => {
@@ -24,8 +23,7 @@ test('queue --readable: the --project face — the table with its PROJECT column
     assert.match(lines[3]!, /^alpha#3 +alpha +running +/);
     assert.match(lines[4]!, /^beta#9 +beta +running +/);
     assert.ok(r.stdout.endsWith('\nmore work items: --after CUR2\n'), r.stdout);
-    // one list query; the rest are the station's lane facts for the marks
-    assert.deepEqual(st.seen.map(route).filter((k) => k.includes('/aihub/')), ['GET /aihub/api/v1/work-items?']); // no filter: the client's filterPath sends an empty query
+    assert.deepEqual(st.seen.map(route).filter((k) => k.includes('/aihub/')), ['GET /aihub/api/v1/work-items?']);
   } finally {
     await st.close();
     sc.cleanup();

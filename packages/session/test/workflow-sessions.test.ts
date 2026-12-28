@@ -36,7 +36,7 @@ function adapterOf(control: Control): Adapter {
           input.onEvent({ type: 'agent_settled' });
         },
         async abort() { input.onEvent({ type: 'agent_settled', aborted: true }); },
-        async answer() { /* no dialogs */ },
+        async answer() {},
         async close() { await control.close?.(); },
       };
     },
@@ -51,7 +51,6 @@ async function fixture(t: TestContext, options: {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const workspace = join(root, 'workspace');
   const state = join(root, 'state');
-  // The host's custom workflows are outside every workspace.
   const drafts = join(root, 'data', 'custom-workflows', '_drafts');
   mkdirSync(workspace);
   mkdirSync(state);
@@ -142,7 +141,6 @@ test('ensure rechecks the binding after the harness wait, so a concurrent ensure
   assert.equal(a.sessionId, b.sessionId);
   assert.equal(service.workflowBindings(owner).length, 1);
 
-  // The copy was removed while the harness check waited.
   const gate2 = Promise.withResolvers<void>();
   waits = 0;
   const withGate = await fixture(t, {
@@ -204,7 +202,6 @@ test('ensure returns 503 for an unavailable harness; a supplied binding check is
   await assert.rejects(g.service.ensureWorkflowSession(owner, { id: idB, harness: 'pi' }),
     (error: unknown) => error instanceof PfError && error.httpStatus === 409);
 
-  // The binding turned false while the harness check waited.
   const gate = Promise.withResolvers<void>();
   const answers = [true, false];
   const h = await fixture(t, {
@@ -253,7 +250,6 @@ test('workflow permissions stay locked in the host, fork is refused, and edit-fr
   await assert.rejects(command(service, owner, session, { type: 'fork', entryId: 'row-1' }),
     (error: unknown) => error instanceof PfError && error.httpStatus === 400 && error.detail === '工作流会话不能分叉。');
   assert.equal(service.store.sessions.size, 1);
-  // editOf reaches the edit validation, past the workflow fork refusal.
   await assert.rejects(command(service, owner, session, { type: 'prompt', message: 'edit', editOf: 'bad/id' }),
     (error: unknown) => error instanceof PfError && error.httpStatus === 400 && /Invalid message to edit from/.test(error.detail));
 });
@@ -315,7 +311,6 @@ test('archive rechecks the session after awaiting close, so a turn restarted mea
   const archiving = service.archiveWorkflowSession(owner, { id: idA });
   for (let i = 0; i < 20 && !closing; i++) await new Promise(resolve => setTimeout(resolve, 5));
   assert.ok(closing);
-  // During the close wait.
   const session = service.store.sessions.get(made.sessionId)!;
   await command(service, owner, session, { type: 'resume' });
   const running = service.turn(owner, { id: made.sessionId, text: 'hold' });

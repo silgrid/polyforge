@@ -42,7 +42,6 @@ test('the default Cell\'s identity: the built-in address with a key is builtin, 
   assert.equal(defaultHubIdentity({ apiKey: true, server: 'https://hub.example.test' }), 'foreign');
   assert.equal(defaultHubIdentity({ apiKey: false, server: 'https://hub.example.test/' }), 'foreign');
   assert.equal(defaultHubIdentity({ apiKey: false, server: 'http://localhost:8421' }), 'foreign');
-  // pf did not report the key: no evidence either way.
   assert.equal(defaultHubIdentity({ server: 'http://localhost:8420' }), undefined);
   assert.equal(defaultHubIdentity({}), undefined);
 
@@ -64,7 +63,6 @@ test('the built-in address follows PF_STATION_AIHUB_PORT: the port the host name
     for (const server of ['http://127.0.0.1:8437', 'http://localhost:8437', 'http://[::1]:8437/']) assert.ok(isBuiltinServer(server), server);
     for (const server of ['http://localhost:8420', 'http://localhost:8438', 'http://127.0.0.1:8437/x']) assert.ok(!isBuiltinServer(server), server);
     assert.equal(defaultHubIdentity({ apiKey: true, server: 'http://127.0.0.1:8437' }), 'builtin');
-    // pf's unset default still names 8420: on a host whose built-in AIHub moved, that address is someone else's now.
     assert.equal(defaultHubIdentity({ apiKey: false, server: 'http://localhost:8420' }), 'foreign');
   } finally {
     delete process.env.PF_STATION_AIHUB_PORT;
@@ -149,7 +147,6 @@ test('settings: the default Cell names its identity, and the built-in AIHub\'s k
   const service = createSettingsService({ pf: host.station.pf, cwd: host.workspace, selectPi: () => undefined });
   const verify = () => {};
   const identities = async () => (await service.read(verify)).cells?.map(defaultHub => [defaultHub.id, (defaultHub as { identity?: string }).identity]);
-  // No key, localhost:8420: pf's placeholder. Another Cell has no mark.
   assert.deepEqual(await identities(), [['default', 'placeholder'], ['public', undefined]]);
   await host.writeDefault(config(true));
   assert.deepEqual(await identities(), [['default', 'builtin'], ['public', undefined]]);

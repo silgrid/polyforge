@@ -1,7 +1,3 @@
-// Replays conformance/tables/aihubclient-vectors.json, written by the frozen Go client (conformance/go/aihubcall): the
-// same calls must send the same requests and make the same results of the same canned answers. JSON compares by value,
-// and a signature is checked over the bytes received.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server, type Socket } from 'node:net';
@@ -41,7 +37,6 @@ const bodyOf = (b: Buffer): Body => {
   return Buffer.from(s).equals(b) ? { text: s } : { b64: b.toString('base64') };
 };
 
-/** A JSON text by its value (-0 is 0); any other body as it is. */
 const valueOf = (text: string): unknown => {
   try {
     return JSON.parse(text, (_, v) => (v === 0 ? 0 : v));
@@ -50,7 +45,6 @@ const valueOf = (text: string): unknown => {
   }
 };
 const bodyValue = (b: Body | null) => (b?.text === undefined ? b : valueOf(b.text));
-/** The two headers that follow the body's spelling count as present only. */
 const byValue = (r: Recorded) => ({
   ...r, body: bodyValue(r.body), headers: r.headers.map(([k, v]) => [k, k === 'x-pf-signature' || k === 'content-length' ? '' : v]),
 });
@@ -142,7 +136,7 @@ interface ClientCfg {
 function client(cfg: ClientCfg, origin: string, recorded: Recorded[]): AihubClient {
   const header: Record<string, string[]> = {};
   for (const [k, v] of cfg.header ?? []) (header[k] ??= []).push(v);
-  // the vector's nonces in the order the client draws them: a request's body nonce before its signing nonce
+  // In the order the client draws them: a request's body nonce before its signing nonce.
   const ts = recorded.flatMap((r) => r.headers).find(([k]) => k === 'x-pf-timestamp')?.[1];
   const nonces = recorded.flatMap((r) => [
     /"nonce":"([0-9a-f]{32})"/.exec(r.body.text ?? '')?.[1],
@@ -265,7 +259,6 @@ test('aihub client: the lease journal writes and reads as Go’s', async () => {
         assert.equal(err, op.err, `${what}: error`);
         assert.deepEqual(existsSync(path) ? bodyValue(bodyOf(readFileSync(path))) : null, bodyValue(op.after), `${what}: file`);
         if (existsSync(path) && op.op === 'add' && !op.err) assert.equal(statSync(path).mode & 0o777, 0o600, `${what}: mode`);
-        // Go answers nil for no file and an empty slice for "[]"; no caller reads the difference, so both compare as []
         let entries: string;
         try {
           entries = JSON.stringify((await j.entries()).map(e => ({

@@ -19,7 +19,6 @@ test('Go TestProxyForwardsThroughTheRoutedCell: the named Cell\'s Hub and creden
   const dead = await deadHubURL();
   h.hub('alpha').core.ports.hub = realHub(alphaHub.url, 'alpha-key');
   h.hub('default').core.ports.hub = realHub(dead, 'def-key');
-  // a bearer is an agent's token, so the Router drops the header before the handler
   const leak = { Authorization: 'Bearer client-must-not-leak' };
 
   let r = await h.call('alpha', 'POST', '/aihub/api/v1/projects?x=1', '{"name":"p"}', leak);
@@ -82,7 +81,6 @@ test('Go TestW286ProxyRelaysCompressedListPlain: the Cell\'s client asks for gzi
   assert.ok(!text.includes('"content":') && !text.includes('a ticket body line') && text.includes('"content_facts"') && text.includes('"total":5'), text.slice(0, 400));
   assert.ok(find('/api/v1/work-items/summary').includes('ae=gzip'), find('/api/v1/work-items/summary'));
 
-  // the station answers a client that asks for gzip with the plain body
   const raw = await udsCall(sock, 'GET', '/aihub/api/v1/work-items?project=workbench', { 'Accept-Encoding': 'gzip' });
   assert.equal(raw.status, 200);
   assert.equal(raw.headers['content-encoding'], undefined, JSON.stringify(raw.headers));
@@ -94,7 +92,6 @@ test('Go TestW359ProxySlugKeepsTheHash: a "<project>#<seq>" slug reaches the sam
   const goal = 'w359 repro: address the work item by its slug';
   const wi = { id: 'wi_w359', slug: 'workbench#1', project: 'workbench', goal, status: 'queued' };
   const comments: { on: string; body: string }[] = [];
-  // only the Hub decodes a path segment and resolves an id or a slug
   const hub = await recordingHub(t, (r) => {
     const json = { 'content-type': 'application/json' };
     const path = r.uri.split('?')[0]!;
@@ -130,7 +127,6 @@ test('Go TestW359ProxySlugKeepsTheHash: a "<project>#<seq>" slug reaches the sam
   ]);
 });
 
-/** gate and build are built in, mine is the host's own; gate and mine are exclusive. */
 function c5LaneSet(t: Parameters<typeof tempDir>[0]) {
   const builtin = tempDir(t, 'e5b-lanes-');
   writeLane(builtin, 'gate', true);
@@ -182,8 +178,6 @@ test('a create on a declared exclusive lane gains exclusive; everything else is 
 });
 
 test('none of the five development lanes declares exclusive: true', T, async (t) => {
-  // collect already keeps integrate to one batch per target branch; a per-project exclusive would forbid two branches'
-  // batches side by side
   const shipped = fileURLToPath(new URL('../../../../workflows', import.meta.url));
   const { core } = testHubContext({ dataDir: tempDir(t), workflowsDir: shipped });
   for (const name of ['develop', 'epic', 'integrate', 'release']) {

@@ -79,7 +79,6 @@ test('a ticket names the primary origin: a claim on another address is refused a
   const paired = devices.pair(host, { token, body: {} }, signal);
   assert.equal(paired.origin, primary.origin);
   assert.equal(paired.cleartext, false);
-  // An https primary outside the tailnet without its own certificate says the code carries no pin.
   assert.equal(paired.caMissing, true);
   const body = { ticket: paired.url.split('#v1.')[1], platform: 'android', name: 'Pixel 7' };
   const elsewhere = new URL('http://127.0.0.1:30180');

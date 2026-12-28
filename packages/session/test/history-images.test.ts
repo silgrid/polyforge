@@ -19,7 +19,6 @@ async function stateDir(t: TestContext) {
   return state;
 }
 
-/** All a size reader needs, then noise up to `length` when given. */
 function png(width: number, height: number, length = 0): Buffer {
   const header = Buffer.alloc(33);
   Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(header);
@@ -42,7 +41,6 @@ test('a user message\'s image is kept once under its session by its sha256, with
   const ref = store.saveImage(session.id, raw(bytes));
   const expected = { type: 'image', sha256: sha(bytes), mimeType: 'image/png', size: bytes.length, width: 640, height: 480 } as const;
   assert.deepEqual(ref, expected);
-  // As a steer repeating the picture, or a fork's copy, has them.
   assert.deepEqual(store.saveImage(session.id, raw(bytes)), expected);
   assert.deepEqual(await images(state, session.id), [`${sha(bytes)}.png`]);
   const file = join(state, 'sessions', session.id, 'images', `${sha(bytes)}.png`);
@@ -61,7 +59,6 @@ test('a user message\'s image is kept once under its session by its sha256, with
     { type: 'tool', toolKey: 'c0ffee00-0000-4000-8000-000000000001', toolName: 'read', ended: true, isError: false,
       output: 'Read image file [image/png]\n[图片]', images: [expected] },
   ]);
-  // As an older version wrote it.
   store.append(session.id, { role: 'user', content: [{ type: 'image' }] });
   assert.deepEqual(store.history(session.id, 1).messages, [{ role: 'user', content: [{ type: 'image' }] }]);
 });
@@ -75,7 +72,6 @@ test('an image over 5 MiB, or one past the session\'s 100 MiB, is left out and t
   assert.deepEqual(store.saveImage(session.id, raw(png(10, 10, maxHistoryImageBytes + 1))), { type: 'image', omitted: 'too-large' });
   assert.deepEqual(await images(state, session.id), []);
 
-  // Twenty pictures of exactly 5 MiB fill the session to its limit.
   const kept: Buffer[] = [];
   for (let index = 0; index < maxSessionImageBytes / maxHistoryImageBytes; index++) {
     const bytes = png(100 + index, 100, maxHistoryImageBytes);
@@ -86,7 +82,6 @@ test('an image over 5 MiB, or one past the session\'s 100 MiB, is left out and t
   assert.equal((await images(state, session.id)).length, 20);
   const small = png(1, 1);
   assert.deepEqual(store.saveImage(session.id, raw(small)), { type: 'image', omitted: 'session-limit' });
-  // One the session already holds costs nothing.
   assert.equal((store.saveImage(session.id, raw(kept[3])) as { sha256?: string }).sha256, sha(kept[3]));
   const again = new SessionStore(state);
   assert.deepEqual(again.saveImage(session.id, raw(small)), { type: 'image', omitted: 'session-limit' });
@@ -129,7 +124,6 @@ test('the projection keeps a reference only in its own shape: anything else is t
     { type: 'image', sha256, mimeType: 'image/svg+xml', size: 1 },
     { type: 'image', sha256, mimeType: 'image/png', size: 0 },
     { type: 'image', omitted: 'other' },
-    // Pi's native block.
     { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgo=' },
   ]) assert.deepEqual(project(block), [{ type: 'image' }]);
 });
@@ -158,7 +152,6 @@ test('a fork keeps the rows before its prompt with their images, and its anchor 
   store.appendTool(source.id, { ...tool, ended: true, isError: false, output: '[图片]', images: [toolRef as never] });
   store.append(source.id, { role: 'assistant', content: [{ type: 'text', text: '看过了' }] });
   store.append(source.id, { role: 'user', content: [ref] });
-  // The native prefix (pi-fork.ts, claude-fork.ts) knows images by their marker alone.
   const prefix = [
     { role: 'user' as const, content: [{ type: 'text' as const, text: '看图' }, { type: 'image' as const }] },
     { role: 'assistant' as const, content: [{ type: 'text' as const, text: '看过了' }] },
@@ -169,7 +162,6 @@ test('a fork keeps the rows before its prompt with their images, and its anchor 
     return JSON.stringify(message.content) === JSON.stringify([{ type: 'image' }]);
   });
   assert.deepEqual(anchors, [[{ type: 'image' }]]);
-  // Tool rows included: a rebuilt prefix would have none.
   assert.equal(rows.length, 4);
   const child = store.stage('pi', '/work');
   const forked = child.publish(rows, source.id);
@@ -186,12 +178,10 @@ test('the pixel size reads from each type\'s header, and nothing from a header t
   assert.deepEqual(imageSize(png(7, 9), 'image/png'), { width: 7, height: 9 });
   const gif = Buffer.from('GIF89a\x0c\x00\x22\x00\x00\x00\x00', 'latin1');
   assert.deepEqual(imageSize(gif, 'image/gif'), { width: 12, height: 34 });
-  // SOI, an APP0 segment, then a baseline frame with height 300 and width 500.
   const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x01, 0x2c, 0x01, 0xf4, 0x03]);
   assert.deepEqual(imageSize(jpeg, 'image/jpeg'), { width: 500, height: 300 });
   const riff = (chunk: string, body: number[]) => Buffer.concat([Buffer.from('RIFF\0\0\0\0WEBP', 'latin1'), Buffer.from(chunk, 'latin1'),
     Buffer.alloc(4), Buffer.from(body)]);
-  // VP8X: 24-bit width and height minus one; VP8L: 14 bits each minus one after the signature.
   assert.deepEqual(imageSize(riff('VP8X', [0, 0, 0, 0, 0x1f, 0x03, 0x00, 0xc7, 0x00, 0x00]), 'image/webp'), { width: 800, height: 200 });
   assert.deepEqual(imageSize(riff('VP8L', [0x2f, 0x63, 0xc0, 0x18, 0x00]), 'image/webp'), { width: 100, height: 100 });
   assert.deepEqual(imageSize(riff('VP8 ', [0, 0, 0, 0x9d, 0x01, 0x2a, 0x40, 0x01, 0xf0, 0x00]), 'image/webp'), { width: 320, height: 240 });

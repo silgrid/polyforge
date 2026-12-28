@@ -19,7 +19,6 @@ import { SUBAGENT_TOOLS } from '../subagents/index.ts';
 
 const T = { timeout: 10_000 };
 
-// The extension restates PiPolicyConfig, as it cannot import it at run time: the two must name the same keys.
 const fromHarness = (config: PiPolicyConfig): PolicyConfig => config;
 type SameKeys = [keyof PolicyConfig] extends [keyof PiPolicyConfig] ? [keyof PiPolicyConfig] extends [keyof PolicyConfig] ? true : false : false;
 const sameKeys: SameKeys = true;
@@ -82,7 +81,6 @@ test('a tool the policy does not know is blocked; read-only tools pass; a writin
     assert.equal(blocked(judge(policy, tool, {}, where)), reasons.unknown(tool));
   }
   for (const tool of [...piReadOnlyTools, ...bundleReadOnlyTools]) assert.deepEqual(judge(policy, tool, {}, where), { kind: 'allow' }, tool);
-  // The read-only list never lifts the check on a command or a file tool.
   const lax = { ...policy, readOnlyTools: [...policy.readOnlyTools, 'bash', 'write'], confirm: [], deny: expandActions(['push']) };
   assert.match(blocked(judge(lax, 'bash', { command: 'git push' }, where)), /denied action push/);
   assert.match(blocked(judge(lax, 'write', { path: '/etc/x', content: '' }, where)), /outside/);
@@ -151,10 +149,8 @@ test('files workspace: a write whose real target is outside the cwd is blocked, 
     assert.equal(blocked(judge(policy, 'write', { path, content: '' }, here)), reasons.outside(path), path);
     assert.equal(blocked(judge(policy, 'edit', { path, edits: [] }, here)), reasons.outside(path), path);
   }
-  // Writing through a dangling symlink would create its target wherever it points.
   assert.equal(blocked(judge(policy, 'write', { path: 'dangling.txt', content: '' }, here)), reasons.unresolved('dangling.txt'));
   assert.equal(blocked(judge(policy, 'write', { content: '' }, here)), reasons.input('write', 'path'));
-  // A root reached through a symlink is compared by its real path.
   await symlink(repo, join(root, 'repo-link'));
   const viaLink = policyOf({ files: 'workspace' }, join(root, 'repo-link'));
   assert.equal(judge(viaLink, 'write', { path: 'src/e.ts', content: '' }, { cwd: join(root, 'repo-link'), home }).kind, 'allow');
@@ -195,12 +191,11 @@ test('realTarget: an existing path\'s real path, else the nearest existing ances
   await writeFile(join(root, 'f'), '');
   assert.equal(realTarget(join(root, 'a')), join(root, 'a'));
   assert.equal(realTarget(join(root, 'l', 'x', 'y')), join(root, 'a', 'x', 'y'));
-  assert.equal(realTarget(join(root, 'f', 'x')), undefined); // a file is no directory
+  assert.equal(realTarget(join(root, 'f', 'x')), undefined);
   await symlink(join(root, 'loop'), join(root, 'loop'));
   assert.equal(realTarget(join(root, 'loop')), undefined);
 });
 
-// As this extension matches, on the fixture packages/session/test/access shares.
 test('the shared command fixture: the extension\'s copies hit exactly the fixture\'s classes, and deny blocks exactly those', T, () => {
   const fixture = JSON.parse(readFileSync(new URL('../../../test/fixtures/access-commands.json', import.meta.url), 'utf8')) as {
     actionsVersion: number; cases: { command: string; hits: string[] }[];

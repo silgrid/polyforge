@@ -17,7 +17,6 @@ const settingsOf = (args: string[]) => {
   assert.equal(args.filter(arg => arg === '--settings').length, 1);
   return JSON.parse(args[args.indexOf('--settings') + 1]!);
 };
-/** With subagents on and off, and a step's. */
 const launches = () => {
   const rules = { deny: ['Bash(rm:*)'] };
   const off = { ...NATIVE_CLAUDE_SUBAGENTS, enabled: false };

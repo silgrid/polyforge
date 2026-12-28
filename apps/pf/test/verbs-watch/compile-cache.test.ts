@@ -1,5 +1,3 @@
-// The station sets NODE_COMPILE_CACHE, which must not change what pf answers.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
@@ -26,7 +24,6 @@ test('the bin/pf step verb answers the same with and without NODE_COMPILE_CACHE'
     const cwd = mkdtempSync(join(tmpdir(), 'c6-ncc-cwd-'));
     writeFileSync(join(cwd, 'h.md'), 'body\n');
     const base = { PATH: process.env.PATH!, HOME: cwd, XDG_CONFIG_HOME: join(cwd, 'xdg'), PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm', PF_DAEMON_SOCKET: st.socket, PF_STEP_TOKEN: 'pfst_x' };
-    // async: the fake station answers from this process's event loop
     const pfRun = (env: Record<string, string>): Promise<[number, string, string]> =>
       new Promise((ok) => {
         execFile(process.execPath, [bin, 'step', 'handoff', '--status', 'done', '--body', '@h.md'], { cwd, env, encoding: 'utf8', timeout: 20_000 }, (err, stdout, stderr) => {

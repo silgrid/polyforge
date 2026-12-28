@@ -107,7 +107,6 @@ for (const scenario of cases) {
     assert.equal(existsSync(path) ? snapshot().seq : 0, oldSeq + Number(saved));
     assert.equal(events.length, Number(cut === 'afterEvent'));
     if (seq) {
-      // A stale or incomplete snapshot cannot override the committed prefix.
       writeFileSync(path, '{');
       appendFileSync(join(root, 'w/ledger.jsonl'), Buffer.from([123, 34, 0xe4, 0xb8]));
     }

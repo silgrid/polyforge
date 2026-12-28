@@ -9,7 +9,6 @@ import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { linkSessionSkills, skillProblems, skillTargets } from '../src/session-skills.ts';
 
-/** A Bundle runtime layout and the service account's HOME. */
 async function setup(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'pf-station-skills-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -58,7 +57,6 @@ test('a Bundle switch moves the links to the new release, also when the old one 
   assert.equal(await readlink(claude), second);
   assert.equal(await readlink(pi), second);
   assert.equal(await readlink(agy), second);
-  // The runtime prunes releases it does not keep: a dangling link of this workstation still moves.
   await rm(join(second, '..', '..', '..'), { recursive: true });
   const third = await release('33333333-3333-4333-8333-333333333333');
   assert.deepEqual((await linkSessionSkills({ skill: third, home })).map(link => link.outcome), ['linked', 'linked', 'linked']);
@@ -100,7 +98,6 @@ test("the operator's own entries are never replaced, and the health check gets t
   assert.deepEqual(skillProblems(links, home), ['~/.claude/skills', '~/.pi/agent/skills', '~/.agents/skills']
     .map(place => ({ skill: 'polyforge', place, outcome: 'kept' })));
 
-  // Another file of a release is not the skill directory: the operator's too.
   const web = join(skill, '..', '..', '..', 'web');
   await mkdir(web);
   await rm(pi);
@@ -117,7 +114,6 @@ test('a target the station cannot write is reported, and nothing happens without
   assert.deepEqual(links, [{ target: claude, outcome: 'linked' }, { target: pi, outcome: 'failed' }, { target: agy, outcome: 'linked' }]);
   assert.deepEqual(skillProblems(links, home), [{ skill: 'polyforge', place: '~/.pi/agent/skills', outcome: 'failed' }]);
 
-  // As when run from source: no skills/ next to the service.
   const empty = join(root, 'empty-home');
   await mkdir(empty);
   const source = fileURLToPath(new URL('../skills/polyforge', import.meta.url));
@@ -150,7 +146,6 @@ test('the output-format skill is linked beside the routing skill, moves with a B
   assert.equal(await readlink(piFormat), secondFormat);
   assert.equal(await readlink(agyFormat), secondFormat);
 
-  // A release that stops shipping it takes this workstation's links away, also dangling ones into a pruned release.
   await rm(join(second, '..', '..', '..'), { recursive: true });
   const third = await release('33333333-3333-4333-8333-333333333333');
   assert.deepEqual(await linkSessionSkills({ skill: third, home }), [claude, pi, agy].map(target => ({ target, outcome: 'linked' })));
@@ -280,7 +275,6 @@ test('every skill under skills/ is listed in the runtime, packaging, build, rele
   const archiveLine = devBuild.split('\n').find(line => line.includes('git archive "$commit" workflows')) ?? '';
   assert.deepEqual(values(archiveLine, /skills\/([a-z0-9-]+)/g).sort(), names, 'tools/dev-build.sh host artifact skills');
 
-  // pf.sh and bundle-check.sh loop over it.
   const kitSkills = values(await read('tools/release/lib/common.sh'), /^SKILLS=\(([^)]*)\)/m);
   assert.deepEqual(kitSkills[0]?.split(' ').sort(), names, 'tools/release/lib/common.sh SKILLS');
 

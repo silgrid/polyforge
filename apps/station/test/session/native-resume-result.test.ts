@@ -8,10 +8,6 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { piHome, pis, real, textOf, toolsOf, type Reply, type Wire } from './real-pi.ts';
 
-/**
- * A parent request offers the Agent tool, a child only its profile's tools. `state.agent` is the id of the first
- * background agent.
- */
 async function answer(state: { agent?: string; second?: string }, request: Wire, { say, call }: Reply) {
   const messages = request.messages as Wire[];
   const last = messages[messages.length - 1];
@@ -68,7 +64,6 @@ for (const { bin, version } of pis) {
     const rpc = start(bin);
     await rpc.idle();
 
-    // The result came through the tool, so no notification follows.
     let from = await rpc.prompt('sa2 start');
     const agentId = script.agent!;
     assert.ok(agentId, 'the first agent started');
@@ -112,8 +107,6 @@ for (const { bin, version } of pis) {
       [['user', 'child slow ALPHA'], ['assistant', 'ALPHA noted'], ['user', 'child recall']]);
     assert.deepEqual((childRequest.tools as Wire[]).map(tool => tool.function.name).sort(), ['bash', 'edit', 'find', 'grep', 'ls', 'read', 'write']);
 
-    // The host default chain's model goes before the parent's: the parent is back on station-fixture, the resumed child
-    // runs on station-fixture-2.
     assert.equal((await rpc.request({ type: 'set_model', provider: 'fixture', modelId: 'station-fixture' })).success, true);
     await writeFile(join(data, 'settings.json'), JSON.stringify({ subagents: { limit: 2, model: { model: 'fixture/station-fixture-2' } } }));
     const before = requests.length;
@@ -123,7 +116,6 @@ for (const { bin, version } of pis) {
     assert.deepEqual([...new Set(tiered.map(request => request.model))], ['station-fixture-2']);
     assert.ok(requests.slice(before).some(request => request.model === 'station-fixture' && toolsOf(request).includes('Agent')));
 
-    // A session that loaded the extension before it was turned off.
     await writeFile(join(data, 'settings.json'), JSON.stringify({ subagents: { enabled: false } }));
     from = await rpc.prompt('sa2 resume');
     const [off] = rpc.toolEnds('Agent', from);

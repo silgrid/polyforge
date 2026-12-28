@@ -1,5 +1,3 @@
-// Every git here runs with a temporary HOME and no system config: nothing reads the machine's own ~/.gitconfig.
-
 import { test, afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -59,7 +57,6 @@ test('the doctor reports a host-level git identity row: warn without a default i
   clone(m.home, m.ws.p!, 'app', 'https://github.com/GMISWE/app.git');
   const ok = await doctorJSON(env);
   assert.deepEqual(find(ok.doc, 'git identity'), { status: 'pass', detail: `default identity Owner Name <${noreply}>; 1 repository clone(s) resolve a committer identity` });
-  // warn-only: the verdict never moves the exit code or ok
   assert.deepEqual([bare.code, bare.doc.ok], [ok.code, ok.doc.ok]);
 });
 
@@ -67,13 +64,11 @@ test('a clone whose remote no rule covers warns once git finds no identity for i
   const home = t.dir('gi-home-');
   const ws = t.dir('gi-ws-');
   const other = t.dir('gi-ws2-');
-  // no default email, and git may not guess one (user.useConfigOnly): only the rule's remotes resolve
   writeOwner(home, '[user]\n\tname = Owner Name\n\tuseConfigOnly = true\n' + ownerSample.split('\n').slice(3).join('\n'));
   clone(home, ws, 'app', 'https://github.com/GMISWE/app.git');
   const lost = clone(home, ws, 'lib', 'https://github.com/other/lib.git');
   const elsewhere = clone(home, other, 'tool', 'git@gitlab.example.com:team/tool.git');
   clone(home, other, 'kit', 'git@github.com:GMISWE/kit.git');
-  // every Cell's mapped directories, each judged once
   const r = run({ env: { HOME: home, PATH: process.env.PATH ?? '' }, dirs: new Map([[ws, ['p']], [other, ['q']]]) });
   const [status, detail] = await gitIdentityCheck(r);
   assert.equal(status, 'warn');

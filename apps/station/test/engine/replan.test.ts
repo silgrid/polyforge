@@ -70,7 +70,6 @@ test('a replan releases only its claim and a fresh claim keeps the original deci
   const evidence = await ledger();
   assert.ok(evidence.includes(why));
 
-  // A lost reply leaves the original claim on disk after the hub has closed it.
   await engine.shutdown('test');
   await writeFile(intent, pending, { mode: 0o600 });
   engine = await start();

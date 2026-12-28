@@ -1,6 +1,3 @@
-// Against real git. TestPushAndCloneOverHTTPWithCredential serves git http-backend on 127.0.0.1: run this file inside a
-// network namespace (`unshare -n sh -c 'ip link set lo up && exec …'`).
-
 import {
   bareRefSHA,
   isPointerFile,
@@ -28,7 +25,6 @@ import {
 import { credentialEnv, ErrEmptyHistory, hubEnv, lock, optsEnv } from '../../src/gitops/gitops.ts';
 import { seams } from '../../src/gitops/seams.ts';
 
-/** Along the cause chain. */
 function errorsIs(err: unknown, target: Error): boolean {
   for (let e: unknown = err; e instanceof Error; e = e.cause) {
     if (e === target) return true;
@@ -55,7 +51,6 @@ function alive(pid: number): boolean {
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-/** null when the lock is still held after ms. */
 async function lockWithin(id: string, ms: number): Promise<(() => void) | null> {
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<null>((r) => {
@@ -68,24 +63,19 @@ async function lockWithin(id: string, ms: number): Promise<(() => void) | null> 
   }
 }
 
-/** A pre-receive hook that records its pid and never returns; answers the marker path. */
 function hangingHook(t: TestContext, barePath: string): string {
   const marker = path.join(tempDir(t), 'hook-alive');
   const hook = '#!/bin/sh\necho $$ > ' + marker + '\nexec sleep 300\n';
   fs.writeFileSync(path.join(barePath, 'hooks', 'pre-receive'), hook, { mode: 0o755 });
-  // the sleeper never outlives the test, whatever it asserted
   t.after(() => {
     try {
       const pid = Number.parseInt(fs.readFileSync(marker, 'utf8').trim(), 10);
       if (pid > 0 && alive(pid)) process.kill(pid, 'SIGKILL');
-    } catch {
-      // the hook never ran
-    }
+    } catch {}
   });
   return marker;
 }
 
-/** Waits up to 5 s; a sleeper still alive is killed and fails the test. */
 async function sleeperGone(marker: string, what: string): Promise<void> {
   let raw: string;
   try {
@@ -156,7 +146,6 @@ test('TestCommitPushEndedContextCommitsNothing', { timeout: 60_000 }, async (t) 
   assert.ok(!bare.hasMain(), 'something was pushed under an ended context');
 });
 
-// The hook would refuse such a commit on every push, so it is refused locally, before the first one.
 test('TestCommitPushRefusesAnUnpushedGitlinkCommit', { timeout: 60_000 }, async (t) => {
   setIdentity(t);
   const { o, bare: barePath } = testOpts(t, 'wi_agentlink');
@@ -180,13 +169,11 @@ test('TestCommitPushRetryCarriesTheStandingCommit', { timeout: 60_000 }, async (
   const bare = mkBare(barePath, true);
   await mkCapsule(o);
 
-  // the remote is dead: the commit lands locally, the push fails
   const dead: Opts = { ...o, remoteURL: path.join(tempDir(t), 'nowhere.git') };
   writeDirty(o, 'a.txt', 'a\n');
   const r1 = await commitPush(null, dead, 'first');
   assert.ok(r1.err !== null && !r1.pushed, `push to a dead remote must fail: (${r1.sha}, ${r1.pushed}, ${r1.err})`);
   assert.notEqual(r1.sha, '', 'the local commit must still be reported on push failure');
-  // the next push carries both commits
   writeDirty(o, 'b.txt', 'b\n');
   const r2 = await commitPush(null, o, 'second');
   assert.ok(r2.err === null && r2.pushed, `CommitPush = (${r2.sha}, ${r2.pushed}, ${r2.err})`);
@@ -205,7 +192,6 @@ test('TestCommitPushCleanTreePushesStandingHead', { timeout: 60_000 }, async (t)
   assert.ok(r.err === null && r.pushed, `CommitPush = (${r.sha}, ${r.pushed}, ${r.err})`);
   const pushes = bare.pushesSeen().length;
 
-  // the standing HEAD is pushed again, a no-op at the server, and pushed says what the server holds
   const r2 = await commitPush(null, o, 'wrap: wrapped');
   assert.equal(r2.err, null, `clean tree must not error: ${r2.err}`);
   assert.ok(r2.pushed, "clean tree must report the standing HEAD's push honestly (pushed=true)");
@@ -215,8 +201,6 @@ test('TestCommitPushCleanTreePushesStandingHead', { timeout: 60_000 }, async (t)
   assert.equal(bare.pushesSeen().length, pushes, 'clean tree re-push must be an idempotent no-op');
 });
 
-// The commit landed locally and its push failed: the retry meets a clean tree, and must push the standing HEAD instead of
-// presuming it is on the hub.
 test('TestCommitPushCleanTreeRetryIsHonestAfterFailedPush', { timeout: 60_000 }, async (t) => {
   setIdentity(t);
   const { o, bare: barePath } = testOpts(t, 'wi_cleantree');
@@ -229,26 +213,23 @@ test('TestCommitPushCleanTreeRetryIsHonestAfterFailedPush', { timeout: 60_000 },
   assert.ok(r1.err !== null && !r1.pushed, `push to a dead remote must fail: (${r1.sha}, ${r1.pushed}, ${r1.err})`);
   assert.notEqual(r1.sha, '', 'the local commit must still be reported on push failure');
 
-  // clean tree, remote still dead
   const r2 = await commitPush(null, dead, 'retry on clean tree');
   assert.notEqual(r2.err, null, 'a clean-tree retry against a dead remote must surface the push error');
   assert.ok(!r2.pushed, 'a failed clean-tree retry must not report pushed=true');
   assert.equal(r2.sha, r1.sha, 'clean tree must answer the standing HEAD');
   assert.ok(!bare.hasMain(), 'nothing may have reached the server through the dead remote');
 
-  // clean tree, server back
   const r3 = await commitPush(null, o, 'retry once the server is back');
   assert.ok(r3.err === null && r3.pushed, `clean-tree retry against the live remote = (${r3.sha}, ${r3.pushed}, ${r3.err})`);
   assert.equal(r3.sha, r1.sha, 'the standing HEAD must be the one pushed');
   assert.equal(bare.commits(), 1, 'bare main commits');
 });
 
-// A clean tree without a HEAD hardly happens (materialization always leaves untracked files), but must be typed.
 test('TestCommitPushCleanTreeWithNoHistoryIsTyped', { timeout: 60_000 }, async (t) => {
   setIdentity(t);
   const { o, bare: barePath } = testOpts(t, 'wi_nohist');
   mkBare(barePath, false);
-  await mkCapsule(o); // initialized, unborn branch, empty tree: clean porcelain
+  await mkCapsule(o);
 
   const r = await commitPush(null, o, 'nothing anywhere');
   assert.notEqual(r.err, null, `clean tree with no history must error: (${r.sha}, ${r.pushed})`);
@@ -269,7 +250,6 @@ test('TestAskpassScriptShapeAndCleanup', { timeout: 60_000 }, async (t) => {
     if (kv === 'GIT_TERMINAL_PROMPT=0') prompt = kv;
   }
   assert.ok(script !== '' && prompt !== '', `env additions wrong: ${JSON.stringify(additions)}`);
-  // outside the capsule, in a 0700 dir under the git root
   assert.ok(!script.startsWith(o.capsuleDir), 'the askpass helper must not live inside the capsule');
   assert.equal(path.dirname(script), path.join(path.dirname(o.gitDir), 'askpass'), `askpass helper ${script} is not under the git root's askpass/`);
   assert.equal(fs.statSync(path.dirname(script)).mode & 0o777, 0o700, 'askpass dir must be 0700');
@@ -286,7 +266,6 @@ test('TestAskpassScriptShapeAndCleanup', { timeout: 60_000 }, async (t) => {
   assert.ok(!fs.existsSync(script), 'cleanup must remove the script');
 });
 
-// Two work items share <gitRoot>/askpass: the cleanup of one must never take the directory or the helper of the other.
 test('TestAskpassConcurrentWorkItemsKeepEachOthersHelpers', { timeout: 60_000 }, async (t) => {
   const { o: a } = testOpts(t, 'wi_ask_a');
   const b: typeof a = { ...a, workItemID: 'wi_ask_b', gitDir: path.join(path.dirname(a.gitDir), 'wi_ask_b.git'), username: 'wi_ask_b' };
@@ -310,13 +289,12 @@ test('TestAskpassConcurrentWorkItemsKeepEachOthersHelpers', { timeout: 60_000 },
 
 test('TestCredentialEnvSkipsNonHTTPRemotes', { timeout: 60_000 }, async (t) => {
   const { o, bare: barePath } = testOpts(t, 'wi_local');
-  o.remoteURL = barePath; // no credential is consulted for a local path
+  o.remoteURL = barePath;
   const { additions, cleanup } = await credentialEnv(o);
   t.after(() => cleanup());
   assert.equal(additions.length, 0, `local remote must not build an askpass helper: ${JSON.stringify(additions)}`);
 });
 
-// Without an external git-dir there is no place for the helper: the delivery is refused and nothing is written.
 test('TestCredentialEnvRefusesEmptyGitDir', { timeout: 60_000 }, async (t) => {
   const { o } = testOpts(t, 'wi_fallback');
   o.gitDir = '';
@@ -409,13 +387,11 @@ test('TestPushAndCloneOverHTTPWithCredential', { timeout: 120_000 }, async (t) =
   await assert.rejects(clone(null, noCred), 'clone without a credential must fail against the authed server');
 });
 
-// From an empty remote (AIHub's fresh bare repo) and from one with history.
 test('TestCloneSeparatesGitDirOnMain', { timeout: 60_000 }, async (t) => {
   setIdentity(t);
   for (const withHistory of [false, true]) {
     const { o, bare: barePath } = testOpts(t, 'wi_clone');
     mkBare(barePath, false);
-    // aihub's bare repos answer HEAD -> main
     mustRun('git', '--git-dir', barePath, 'symbolic-ref', 'HEAD', 'refs/heads/main');
     if (withHistory) {
       const { o: seed } = testOpts(t, 'wi_clone_seed');
@@ -437,7 +413,6 @@ test('TestCloneSeparatesGitDirOnMain', { timeout: 60_000 }, async (t) => {
   }
 });
 
-// A hung remote (a pre-receive hook that never returns) must not hold the work item's lock forever.
 test('TestChainPushIsBounded', { timeout: 60_000 }, async (t) => {
   setIdentity(t);
   const { o, bare: barePath } = testOpts(t, 'wi_hang');
@@ -461,7 +436,6 @@ test('TestChainPushIsBounded', { timeout: 60_000 }, async (t) => {
   await sleeperGone(marker, 'the push timeout');
 });
 
-// chainRemoteTimeoutMs stays at its 10-minute default here: the signal alone ends the push.
 test('TestCommitPushContextKillsTheHungPush', { timeout: 60_000 }, async (t) => {
   setIdentity(t);
   const { o, bare: barePath } = testOpts(t, 'wi_ctxhang');
@@ -481,7 +455,6 @@ test('TestCommitPushContextKillsTheHungPush', { timeout: 60_000 }, async (t) => 
   await sleeperGone(marker, 'the ended context');
 });
 
-// An operator's url.*.insteadOf must not reroute the credentialed push.
 test('TestChainPushIgnoresGlobalGitConfig', { timeout: 60_000 }, async (t) => {
   setIdentity(t);
   const { o, bare: barePath } = testOpts(t, 'wi_insteadof');
@@ -517,8 +490,6 @@ test('TestHubEnvBoundsStalledTransfers', { timeout: 10_000 }, async (t) => {
   assert.ok(!env.includes('GIT_HTTP_LOW_SPEED_LIMIT=1\n'), 'an inherited GIT_* value must not survive');
 });
 
-// An atomic write in flight can vanish between status and add, which must not fail the publish. The exclusion lives in the
-// git-dir, not in the tracked .gitignore.
 test('TestCommitPushSkipsInFlightTempFiles', { timeout: 60_000 }, async (t) => {
   setIdentity(t);
   const { o, bare: barePath } = testOpts(t, 'wi_tmp');
@@ -537,8 +508,6 @@ test('TestCommitPushSkipsInFlightTempFiles', { timeout: 60_000 }, async (t) => {
   let raw = '';
   try {
     raw = fs.readFileSync(path.join(o.capsuleDir, '.gitignore'), 'utf8');
-  } catch {
-    // no tracked .gitignore at all
-  }
+  } catch {}
   assert.ok(!raw.includes('.tmp'), 'the tracked .gitignore must not change');
 });

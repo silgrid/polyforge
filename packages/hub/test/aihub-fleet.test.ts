@@ -1,5 +1,3 @@
-// The frozen Go client predates these calls, so no vector covers them: an in-process transport records the exchange.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AihubClient, type HubExchange, type HubTransport } from '../src/aihub/index.ts';
@@ -34,7 +32,6 @@ const LIVE = JSON.stringify({
         {
           wi: 'wi_1', state: 'running', step: 'implement', round: 2, spawn_n: 7, harness: 'claude', model: 'm', effort: 'high',
           step_started_at: '2026-12-05T09:50:00Z', throttled: false, context_pct: 41.2,
-          // an older AIHub's live row still carries a question: the client reads past it
           question: { id: 'q_1', since: '2026-12-05T09:58:00Z', summary: 'which?' }, project: 'alpha', slug: 'alpha#3',
         },
       ],

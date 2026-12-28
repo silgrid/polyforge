@@ -1,5 +1,3 @@
-// Over the station's real socket, with raw HTTP/1.1 requests as the CLI writes them.
-
 import assert from 'node:assert/strict';
 import { connect } from 'node:net';
 import { join } from 'node:path';
@@ -9,7 +7,6 @@ import { DEFAULT_PROFILE } from '@polyforge/contract/host';
 import { fixtureSocket } from '../../../../test/ts/station.mts';
 import { T, World } from './fixtures.ts';
 
-/** Written whole and never half-closed, as the CLI does; chunked answers are decoded. */
 function rawExchange(sock: string, method: string, path: string, body: string, bearer: string | null): Promise<{ status: number; body: string }> {
   const payload = Buffer.from(body);
   const head =

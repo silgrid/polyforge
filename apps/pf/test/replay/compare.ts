@@ -1,14 +1,8 @@
-// How a replayed run's output is judged against the recording: JSON documents semantically (key order, spacing and
-// escapes do not matter; values, types, null and array order do), text lines verbatim after normalization.
-
-/** A JSON document may span several whole lines. */
 export type Segment = { kind: 'json'; value: unknown; line: number } | { kind: 'text'; text: string; line: number };
 
-/** A line opening with { or [ starts a JSON document when it and the lines after it parse as one. */
 export function segment(s: string): Segment[] {
   const out: Segment[] = [];
   const lines = s.split('\n');
-  // the common --json shape: the whole output is one document, possibly pretty-printed
   const lead = s.trimStart()[0];
   if (lead === '{' || lead === '[') {
     const whole = tryParse(s);
@@ -64,7 +58,6 @@ function show(v: unknown): string {
   return s.length > 160 ? s.slice(0, 157) + '...' : s;
 }
 
-/** Both shown around their first difference. */
 export function showStringDiff(want: string, got: string): string {
   let i = 0;
   while (i < want.length && i < got.length && want[i] === got[i]) i++;
@@ -73,7 +66,6 @@ export function showStringDiff(want: string, got: string): string {
   return `first difference at offset ${i}: want "${cut(want)}", got "${cut(got)}"`;
 }
 
-/** null = equal. */
 export function jsonDiff(want: unknown, got: unknown, at = '$'): string | null {
   const kw = kindOf(want);
   const kg = kindOf(got);
@@ -112,7 +104,6 @@ function isEnvelope(v: unknown): v is { code: unknown; detail?: unknown; extra?:
   return v !== null && typeof v === 'object' && !Array.isArray(v) && 'code' in v;
 }
 
-/** null = equal. */
 export function compareStream(name: string, want: string, got: string): string | null {
   if (want === got) return null;
   const ws = segment(want);
@@ -146,7 +137,6 @@ export function compareStream(name: string, want: string, got: string): string |
   return null;
 }
 
-/** JSON semantically when both sides are JSON, else verbatim. */
 export function sameBody(want: string, got: string): boolean {
   if (want === got) return true;
   const w = tryParse(want);
@@ -154,7 +144,6 @@ export function sameBody(want: string, got: string): boolean {
   return w.ok && g.ok && jsonDiff(w.value, g.value) === null;
 }
 
-/** The path verbatim, the query as a multiset of decoded key=value pairs. */
 export function samePath(want: string, got: string): boolean {
   if (want === got) return true;
   const [wp, wq = ''] = splitOnce(want, '?');

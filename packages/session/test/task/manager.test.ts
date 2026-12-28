@@ -49,7 +49,6 @@ test('TestManagerDropsFinishedTasksFromMemory', opts, async (t) => {
   await eventually(() => terms.length === 4, 'four terminal records');
   for (const id of ids) assert.equal((await m.show(id)).state, StateCompleted);
   assert.equal((await m.list()).length, ids.length);
-  // The store is the only home of a finished task.
   await rm(join(m.cfg.store.dir(), ids[0] + '.json'));
   await assert.rejects(m.show(ids[0]!), ErrNotFound);
 });
@@ -79,11 +78,11 @@ test('a running task answers its wall time so far in show and list', opts, async
   let release = () => {};
   const block = new Promise<void>((r) => (release = r));
   const { m } = await newTestManager(t, fakeRunner(async (signal) => {
-    await Promise.race([block, aborted(signal)]); // a failed assertion closes the manager: the run ends with it
+    await Promise.race([block, aborted(signal)]);
     return { report: 'done', tokens: 1 };
   }), ['pi:a/b'], { now: () => new Date(clock) });
   const tk = await m.spawn({ project: 'p', prompt: 'hi' });
-  clock += 95_250; // 1m35.25s later
+  clock += 95_250;
   const shown = await m.show(tk.id);
   assert.equal(shown.state, StateRunning);
   assert.equal(shown.wall_consumed_ns, 95_250_000_000);
@@ -327,7 +326,6 @@ test('TestW72ManagerRotatesCandidateOnStuck', opts, async (t) => {
   assert.deepEqual(done.attempts, [{ candidate: 'pi:a/one', cause: 'harness_silent', evidence: 'no work-class signal within 300ms of dispatch' }]);
   assert.equal(specs.length, 2);
   assert.equal(candidateString(specs[1]!.candidate), 'pi:b/two');
-  // The attempt ordinal is the spawn number.
   assert.deepEqual(specs.map((s) => [s.attempt, s.taskID]), [[1, done.id], [2, done.id]]);
   assert.equal(done.tokens_consumed, 8);
   await eventually(() => terms.length === 1, 'one terminal record');
@@ -448,7 +446,7 @@ test('close() refuses every later spawn, interrupts the running ones and waits f
   const save = m.cfg.store.save;
   m.cfg.store.save = async (tk: Task) => {
     if (tk.state === StateRunning) return save(tk);
-    await sleep(20); // a slow disk: close() must wait for the write
+    await sleep(20);
     await save(tk);
     terminalWrites++;
   };
@@ -461,7 +459,7 @@ test('close() refuses every later spawn, interrupts the running ones and waits f
   assert.equal(done.state, StateInterrupted);
   assert.equal(done.error, 'the daemon stopped while the task ran');
   await assert.rejects(m.spawn({ project: 'p', prompt: 'later' }), ErrClosed);
-  await m.close(); // idempotent
+  await m.close();
 });
 
 test('close() racing spawn 100 times — no task after close, no write after it resolves', { timeout: 120_000 }, async (t) => {
@@ -530,12 +528,9 @@ test('close() racing spawn 100 times — no task after close, no write after it 
     assert.equal((await store.list()).length, before, `run ${i}: a record appeared after close`);
     assert.equal(writesAfterClose, 0, `run ${i}: a write after close() resolved`);
   }
-  // The race is real.
   assert.ok(startedTotal > 0 && refusedEarly > 0, `started ${startedTotal}, refused before commit ${refusedEarly}`);
 });
 
-// A transient failure retries the same candidate after the backoff and the third in a row moves on; any other moves on at
-// once; the last candidate keeps backing off until the wall budget ends.
 const transient = (cause = 'upstream_transient') => new RunFailure('pi failed: exit status 1: 503 Service Temporarily Unavailable', cause);
 
 test('a transient failure retries the same candidate twice, the third in a row moves on', opts, async (t) => {
@@ -592,7 +587,6 @@ test('the last candidate keeps backing off on transient failures until the wall 
 });
 
 test('a wall cap with any non-transient outcome, or one reached while a model answered, is a plain cap', opts, async (t) => {
-  // Tokens flow when the budget ends: real work, not a transient outage.
   const { m } = await newTestManager(t, fakeRunner(async (signal, spec, progress) => {
     if (spec.candidate.model === 'p/glm') return { err: transient() };
     progress?.(5);

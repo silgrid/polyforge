@@ -23,13 +23,10 @@ class FakeHub {
   content = '';
   bundle: string | null = 'develop';
   updatedAt = '2026-12-07T09:00:00Z';
-  /** predecessors that failed or were canceled */
   dead: string[] = [];
   deps: { blocking: string; blocked: string; kind: string }[] = [];
-  /** '' = none */
   held = '';
   notes: { id: string; kind: string; state: string }[] = [];
-  /** op -> error to throw once */
   fail = new Map<string, Error>();
 
   #maybeFail(op: string): void {
@@ -58,7 +55,6 @@ class FakeHub {
       this.bundle = body.bundle_name;
       this.updatedAt = '2026-12-07T09:00:01Z';
     }
-    // as the AIHub settles it: a dead predecessor sends a ticket just made ready to needs_owner
     if (body.transition) this.status = body.transition.to === 'ready' && this.dead.length > 0 ? 'needs_owner' : body.transition.to;
     return null;
   }
@@ -310,7 +306,6 @@ test('a claim whose answer was lost is kept as claiming and the next start confi
   assert.match(h2.logs.join('\n'), /no longer holds it/);
 });
 
-/** The ticket is ready now, the record still claiming. */
 async function lostClaim(t: any, status: string) {
   const w = await setup(t);
   w.hub.status = status;

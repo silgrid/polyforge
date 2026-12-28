@@ -249,7 +249,6 @@ test('ledgers with accept from before the completion check replay: closed runs s
   const shown = (wi: string) => { const { status, awaiting, step, round, rework } = g.get(wi); return [status, awaiting, step, round, rework]; };
   assert.deepEqual(shown('closed'), ['done', null, 'build', 6, 1]);
   assert.deepEqual(shown('waiting'), ['active', 'butler', 'build', 5, 1]);
-  // Both accepts still take a round, so the second session handed off in round 4.
   let run: Run | undefined;
   const rounds = g.ledger('closed').flatMap(entry => { run = project('closed', run, entry); return entry.change.kind === 'step.handed_off' ? [run.round] : []; });
   assert.deepEqual(rounds, [1, 4]);
@@ -374,7 +373,6 @@ test("a step's budget leaves out what it waited for its allowance", async t => {
   const steps = [{ id: 'build', run: 'session', budget: '2s' }];
   await g.open('w', { ...lane, header: { ...lane.header, steps } }, {});
   await g.apply('w', { kind: 'step.started', session: 's', step: 'build' });
-  // It works for 500 ms, waits until 10 s, and has 1.5 s of work left.
   for (let at = 500; at < 10_000; at += 500) { t.mock.timers.tick(500); held += at > 500 ? 500 : 0; await tick(); }
   t.mock.timers.tick(500);
   held += 500;
@@ -392,7 +390,6 @@ test("a step's budget leaves out what it waited for its allowance", async t => {
 
 test('the end of a step keeps what it waited for its allowance', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  // A stopped session's wait is gone.
   let waited = 0;
   const { g, root } = await fixture(t, { heldMs: () => waited, stop: async () => { waited = 0; } });
   const tools = runTools({ root, hub: 'local', guard: g, sessions: { stop() { waited = 0; } } as never });
@@ -403,7 +400,6 @@ test('the end of a step keeps what it waited for its allowance', async t => {
     await g.apply('w', { kind: 'step.started', session, step: 'build' });
   };
   await g.open('w', { ...lane, header: { ...lane.header, steps } }, {});
-  // What it had waited before this dispatch, woken by a letter, is none of the step's.
   await started('s1', 100);
   await g.handoff('w', 's1', async () => {});
   assert.deepEqual(last(), { kind: 'step.handed_off', session: 's1' });

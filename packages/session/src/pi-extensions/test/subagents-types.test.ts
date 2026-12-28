@@ -1,5 +1,4 @@
 // carries: packages/session/src/pi-extensions/subagents/agent-files.ts packages/session/src/pi-extensions/subagents/profiles.ts packages/session/src/pi-extensions/subagents/model-choice.ts packages/session/src/pi-extensions/subagents/runtime.ts packages/session/src/pi-extensions/subagents/index.ts packages/session/src/pi-extensions/subagents/resume.ts packages/session/src/pi-extensions/subagents/settings.ts packages/session/src/pi-extensions/test/fixtures/fake-pi-rpc.mjs
-// The fake Pi RPC peer runs behind the real guard.
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -55,7 +54,6 @@ async function setup(t: Context, registry?: { find?(provider: string, id: string
   });
   await fake.emit('session_start', ctx);
   let calls = 0;
-  // The tool's default is the background.
   const call = (params: Record<string, unknown>) =>
     fake.tools.get('Agent')!.execute(`tool-${++calls}`, { run_in_background: false, ...params }, undefined, undefined, ctx);
   const argvOf = (agentId: string) => JSON.parse(readFileSync(join(root, 'subagents', 'session-1', agentId, 'argv.json'), 'utf8')) as string[];
@@ -77,7 +75,6 @@ test('format: a valid file, the shared keys, unknown keys kept as written, and a
   assert.deepEqual(parseAgentFile('reviewer.md', saved).type, entry.type);
   assert.match(saved, /\ncolor: blue {8}# a key/);
 
-  // Tool names are case-insensitive for Pi.
   const other = parseAgentFile('doc-writer.md', '\uFEFF---\r\nname: "doc-writer"\r\ndescription: >\r\n  Writes docs\r\n  for a module\r\npi-tools:\r\n  - Read\r\n  - write\r\npi-model: \'fixture/station-fixture-2\'\r\npi-thinking: high\r\nisolation: worktree\r\n---\r\nLine one\r\n\r\nLine two\r\n');
   assert.deepEqual(other.errors, []);
   assert.deepEqual(other.type, {
@@ -110,7 +107,6 @@ test('format: every invalid case has a clear error and the file is never a usabl
     ['t1.md', head(['name: t1', 'description: d', 'claude-tools: Read, Task']), /claude-tools 不能包含 Task/],
     ['t1.md', head(['name: t1', 'description: d', 'claude-tools: "Read; rm"']), /无效的工具名/],
     ['t1.md', head([...ok, 'model: sonnet']), /model「sonnet」无效.*pi-model \/ claude-model/],
-    // The error says how to fix it.
     ['t1.md', head([...ok, 'model: tier:strong']), /model「tier:strong」无效：.*inherit、parent、default（主机默认回退链）/],
     ['t1.md', head([...ok, 'pi-model: --evil']), /pi-model「--evil」无效/],
     ['t1.md', head([...ok, 'pi-thinking: huge']), /pi-thinking 只能是/],
@@ -125,7 +121,6 @@ test('format: every invalid case has a clear error and the file is never a usabl
     assert.equal(entry.type, undefined, `${file}: ${text}`);
     assert.match(entry.errors.join(' '), error, `${file}: ${text}`);
   }
-  // The page's validation, per field.
   assert.deepEqual(Object.keys(validateAgent({ name: 'x', description: 'd', prompt: 'p', piTools: ['read'], model: 'nope' }).errors), ['model']);
 });
 
@@ -173,7 +168,6 @@ test('a custom type\'s prompt, tools and model reach the child; the tool descrip
   assert.match(flag(argv, '--append-system-prompt')!, /^You are a subagent:[\s\S]*\n\nYou review code\. Report findings with paths\.$/);
   assert.ok(argv.includes('--no-extensions'));
 
-  // Written after the session started.
   writeType(root, 'scribe.md', '---\nname: scribe\ndescription: Writes\npi-tools: read, write\npi-model: fixture/scribe-model\npi-thinking: low\nmodel: default\n---\nWrite things.\n');
   const scribe = argvOf(detailsOf(await call({ description: 'w', prompt: 'ok', subagent_type: 'scribe' })).agentId);
   assert.deepEqual([flag(scribe, '--tools'), flag(scribe, '--model'), flag(scribe, '--thinking')], ['read,write', 'fixture/scribe-model', 'low']);
@@ -215,13 +209,11 @@ test('a removed model falls back to the parent\'s and the result says so: regist
   assert.match(textOf(gone), /\[The subagent model fixture\/removed \(the host default chain\) is not available in Pi \(it was removed\); this agent runs on the parent session's model \(fixture\/station-fixture\) instead\.\]$/);
   assert.match(detailsOf(gone).modelFallback, /fixture\/removed/);
 
-  // A default chain the host resolved to nothing, and one it has not published.
   writeFileSync(join(root, 'settings.json'), JSON.stringify({ subagents: { default: null } }));
   assert.match(textOf(await call({ description: 'd', prompt: 'ok', subagent_type: 'reviewer' })), /reviewer \(the host default chain\) is not available: the chain has no Pi model/);
   writeFileSync(join(root, 'settings.json'), JSON.stringify({ subagents: {} }));
   assert.match(textOf(await call({ description: 'd', prompt: 'ok', subagent_type: 'reviewer' })), /is not resolved yet/);
 
-  // The registry still lists it, but Pi exits at startup: the same agent starts again on the parent's model.
   known.add('gone/model');
   writeFileSync(join(root, 'settings.json'), JSON.stringify({ subagents: { model: { model: 'gone/model' } } }));
   const retried = await call({ description: 'd', prompt: 'ok' });
@@ -249,6 +241,5 @@ test('model choice and the missing-model pattern (Pi 1.4.0 / 1.7.0 wording)', ()
   assert.equal(registryHas({ getAll: () => [{ id: 'bare' }] }, 'other'), false);
   assert.equal(registryHas({ find: () => { throw new Error('old API'); } }, 'a/b'), true);
   assert.ok(MISSING_MODEL.test('Error: Model "gone/x" not found. Use --list-models to see available models.'));
-  // Pi only warns here and goes on with a custom id.
   assert.equal(MISSING_MODEL.test('Warning: Model "gone" not found for provider "fixture". Using custom model id.'), false);
 });

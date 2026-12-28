@@ -1,6 +1,3 @@
-// A task repo cloned with `git clone --shared` keeps its ancestor objects in another local store. Every object the carrier
-// needs can be pulled in, so the repo is made self-contained and pushed, not refused.
-
 import { bareRefSHA, mkBare, mkTaskCapsule, mustRun, run, setIdentity, taskOpts } from './helpers.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,7 +7,6 @@ import { DirRepos } from '../../src/gitops/layout.ts';
 import { commitPush, type Opts } from '../../src/gitops/index.ts';
 import { EventCarrierPushFailed, taskRefName } from '../../src/gitops/gitops.ts';
 
-/** The task clone owns no objects but the agent's unpushed commit; it reads the rest from the workspace clone next to the capsule. */
 function mkBorrowedTaskRepo(o: Opts, base: string, name: string): { repoDir: string; head: string; workspace: string } {
   const origin = path.join(base, 'origin', name);
   const r = run('git', 'init', '-q', '-b', 'main', origin);
@@ -25,7 +21,6 @@ function mkBorrowedTaskRepo(o: Opts, base: string, name: string): { repoDir: str
   fs.writeFileSync(path.join(repoDir, 'work.txt'), 'agent work\n', { mode: 0o644 });
   mustRun('git', '-C', repoDir, 'add', '-A');
   mustRun('git', '-C', repoDir, 'commit', '-q', '-m', 'repo work');
-  // the precondition: an alternates file and no local pack
   try {
     fs.statSync(path.join(repoDir, '.git', 'objects', 'info', 'alternates'));
   } catch (err) {

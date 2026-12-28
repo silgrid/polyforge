@@ -101,7 +101,6 @@ test('signed-in pages answer only the owner inbox and manage the host\'s workflo
   const { store } = station.services.sessions;
   const [titled, asked, fresh, wrote] = [1, 2, 3, 4].map(() => store.create('pi', workspace));
   store.update(titled!, { title: '改登录页', firstMessage: '帮我改' });
-  // What a host that stopped in the middle of a turn leaves on disk.
   store.update(asked!, { firstMessage: '看看这个报错', inFlight: true });
   const waits = await station.services.mailbox.local({ kind: 'agent', address: `session:${wrote!.id}` })
     .send({ to: 'user:owner@localhost', text: 'from a session' });

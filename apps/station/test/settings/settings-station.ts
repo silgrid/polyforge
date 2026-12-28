@@ -1,9 +1,3 @@
-// A file in `dir` steers a row: `no-daemon`/`denied` fail the registry read; `other-config` names another config
-// directory; `saved-only`: no engine answers (a Cell add applies at the next start); `write-failed`: the reload after a
-// write fails, so its outcome is unknown (a Cell add's file is gone); `slow-reload` takes 6 s, longer than a read's
-// time limit; `pending`: the reload answers `not-running`; `holds-work` refuses a Cell removal; `drains`: a moved Cell
-// still runs a job on its old address.
-// A Cell moved to https://other.example.test is refused as another Hub user's AIHub.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -11,14 +5,12 @@ import { configFile, workspacePlan } from '@polyforge/settings';
 import { fakeStation, ok, prepareServer, refuse } from '../station-fake.ts';
 import type { FakeStation } from '../station-fake.ts';
 
-/** `limit` 0 = unset. */
 export type SettingsState = {
   limit?: number; stepTimeout?: string; stallWindow?: string; tiers?: Record<string, readonly string[]>; workspaces?: Record<string, readonly string[]>;
 };
 
 export type SettingsStation = FakeStation & {
   state(state: SettingsState): void;
-  /** null: as its file says. */
   row(profile: string, row: Record<string, unknown> | null): void;
 };
 
@@ -31,16 +23,13 @@ function hostToml(state: SettingsState): string {
   return `[host]\n${host.join('\n')}`;
 }
 
-/** `configHome` is the XDG_CONFIG_HOME the service itself sees. */
 export function settingsStation(dir: string, configHome: string, initial: SettingsState = { limit: 2, tiers: { default: ['pi:fixture/swift:high'] } }): SettingsStation {
   const knob = (name: string) => existsSync(join(dir, name));
   const write = (state: SettingsState) => s.cell('default', { server: 'https://hub.example.test:443', apiKey: 'fixture-key', host: hostToml(state), maxJobs: state.limit,
     workspaces: state.workspaces });
   const removed = new Map<string, string>();
   const overrides = new Map<string, Record<string, unknown>>();
-  /** A removal of any other name is an unknown profile. */
   const known = new Set<string>();
-  /** A file naming another address is an address change. */
   const served = new Map<string, string>();
   const s = fakeStation({ root: dir, configHome, cells: {}, running: () => !knob('saved-only') });
   write(initial);

@@ -91,8 +91,6 @@ test('a rename never overwrites an entry that took the new name meanwhile', file
   const { cwd, entry } = await setup(t);
   await writeFile(join(cwd, 'mine.txt'), 'mine');
   await mkdir(join(cwd, 'folder'));
-  // The seam of the window between the service's checks and its take of the name: whatever the rename path calls
-  // on the new name, someone else's entry is put there first, then the real call runs.
   const planted = async (to: unknown) => {
     if (String(to).endsWith('/theirs.txt')) await writeFile(join(cwd, 'theirs.txt'), 'someone else');
   };

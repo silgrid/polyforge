@@ -1,4 +1,3 @@
-// Run it in a network namespace: only the fixture hub should be reachable.
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -144,7 +143,6 @@ async function cardItems(t: Parameters<typeof serveItems>[0], w: World) {
 }
 async function dispose(w: World): Promise<void> {
   await w.engine.shutdown('test');
-  // A git the engine left behind may still write its last objects.
   await rm(w.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
 
@@ -220,7 +218,6 @@ test('cards read real status jobs for running and owner-paused workflow runs', T
   const { ws, items: served } = await cardItems(t, w);
   const cards = await served.raw('/api/polyforge/cards');
   assert.equal(cards.status, 200, JSON.stringify(cards.body));
-  // No harness is installed here: the butler of a running ticket stays on its way up.
   assert.deepEqual(cards.body, { cards: [
     { key: 'wi:default:wi_running', wi: 'wi_running', profile: 'default', workspace: ws, project: 'p', slug: 'p#1',
       status: 'butler_starting', group: 'running', step: 'build' },
@@ -300,7 +297,6 @@ test('ready through the proxy without a project checks every mapped project of t
   assert.deepEqual([...refreshed.values()], [1, 1]);
 });
 
-/** `claim` answers the claim door. */
 async function ticketHub(t: Parameters<typeof recordingHub>[0], ids: string[]) {
   const tickets: Record<string, any> = Object.fromEntries(ids.map((id, index) => [id, { id, slug: `p#${index + 1}`, seq: index + 1, project: 'p', project_id: 'p',
     goal: 'g', content: '', status: 'ready', priority: 'normal', milestone: null, labels: null, attrs: null, reporter: '', assignee: null, waiting_on: null,
@@ -618,9 +614,6 @@ async function toldOnce(t: Parameters<typeof recordingHub>[0], prompts: string[]
   await delay(200);
   for (const said of words) assert.deepEqual(prompts.map(text => text.split(said).length - 1), prompts.map((_, i) => i ? 0 : 1), said);
 }
-/**
- * The ticket is stopped, its claim released, and open to be claimed again. The butlers' wake window is cut to nothing.
- */
 async function released(t: Parameters<typeof recordingHub>[0]) {
   const real = globalThis.setTimeout;
   t.mock.method(globalThis, 'setTimeout', ((run: () => void, ms?: number, ...rest: []) => real(run, ms === 1_000 ? 0 : ms, ...rest)) as typeof setTimeout);
@@ -680,7 +673,6 @@ test('a host that stops once the words are kept, before the submission: the old 
 
 test('a host that stops while the old run is being moved away: the ticket starts by itself after the restart, with the words', T, async t => {
   const first = await released(t);
-  // The second file of the real move fails: whatever goes first, the run is still found after the restart.
   const { renameSync } = fs;
   let moved = 0;
   const failing = t.mock.method(fs, 'renameSync', (from: string, to: string) => {

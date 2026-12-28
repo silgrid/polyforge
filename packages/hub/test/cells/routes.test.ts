@@ -58,7 +58,6 @@ test('X-PF-Profile reaches the second Cell; a token routes by claims.cell; unkno
   assert.equal((await h.call('GET', '/jobs/wi_1/overrides', agent('step', 'second'))).text, '"second"\n', 'a step token: its claims.cell');
   assert.equal((await h.call('GET', '/jobs/wi_1/overrides', agent('task', 'second'))).text, '"second"\n', 'a task token: its claims.cell');
 
-  // only the second Cell holds the job
   h.second.rt.jobs = [{ workItem: 'wi_2', project: 'p', state: 'running' }];
   h.second.core.ports.live.setMapping(Plan.build([{ workspace: '/ws/a', projects: ['p'] }]));
   const refused = await h.call('POST', '/config/check', user('second'), { mapping: [] });
@@ -164,7 +163,6 @@ test('O-a: the cell op\'s Host sequence runs in-process — verify-key, then POS
   const hubURL = await keyUserHub(t, { 'k-old': 'usr_1', 'k-new': 'usr_1', 'k-other': 'usr_2' });
   const hostToml = `[hub.default]\nserver = "${hubURL}"\napi_key = "k-old"\n`;
   const h = testHost(t, hostToml);
-  // the default Cell signs with its machine key and verifies through the real client
   const def = testHubContext({ profile: 'default', dataDir: join(h.data, 'cells', 'default'), configPath: h.hostPath, server: hubURL, apiKey: 'k-old', file: configOf(hostToml, h.hostPath), newHub: realHub });
   h.reg.install({ profile: 'default', file: h.hostPath, hub: def.hubRef, invalid: '', removed: false });
   setMachineKey(def.core, await loadOrCreateMachineKey(def.core.dataDir));

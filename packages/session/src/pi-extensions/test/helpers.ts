@@ -8,7 +8,6 @@ export interface FakePi {
   messages: { message: CustomMessage; options?: { deliverAs?: string; triggerTurn?: boolean } }[];
   entries: { customType: string; data: any }[];
   notes: string[];
-  /** The user answers the question cards in turn; undefined dismisses one. */
   cards: { method: string; title: string; options?: string[]; placeholder?: string; signal?: AbortSignal }[];
   answers: (string | undefined)[];
   idle: boolean;

@@ -90,7 +90,6 @@ async function configured(w: ReturnType<typeof world>) {
   await setHostValue(w.c.configDir, 'p', 'dev', 'credentials', 'DEPLOY_TOKEN', TOKEN);
 }
 
-/** What a leak search covers. */
 function allText(dir: string): string {
   let s = '';
   if (!existsSync(dir)) return s;
@@ -110,7 +109,6 @@ test('deploy: the credential reaches the deploy process only; the answer, log, r
     const ans = await deployEnv(w.c, { project: '', env: 'dev', commit: '', wi: 'p#1' });
     assert.equal(ans.record.result, 'ok', JSON.stringify(ans));
     assert.equal(ans.record.commit, w.head);
-    // the process had the credential: its hash, written outside the checkout
     assert.equal(readFileSync(join(w.out, 'token.sha'), 'utf8').trim(), createHash('sha256').update(TOKEN).digest('hex'));
     assert.equal(readFileSync(join(w.out, 'marker.txt'), 'utf8'), 'tree of the commit\n', 'it ran in a checkout of the commit');
     const env = readFileSync(join(w.out, 'env.txt'), 'utf8');
@@ -124,7 +122,6 @@ test('deploy: the credential reaches the deploy process only; the answer, log, r
     assert.ok(!w.logs.join('\n').includes(TOKEN));
     assert.equal(readFileSync(ans.record.log, 'utf8').includes('[masked credential]'), true);
     assert.equal(statSync(ans.record.log).mode & 0o777, 0o600);
-    // no address, value or log path
     const ev = w.hub.attrs[EnvDeployAttr] as Record<string, string>[];
     assert.equal(ev.length, 1);
     assert.deepEqual(Object.keys(ev[0]!).sort(), ['at', 'commit', 'env', 'kind', 'machine', 'result']);

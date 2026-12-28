@@ -104,7 +104,6 @@ test('TestRepoUnitsUnscannableCarriesReason', T, async () => {
   const units = await workspaceRepoUnits(env, ws);
   const bu = unit(units, '.repo/bad');
   assert.notEqual(bu.checked, '', '.git dir only: the probe must not fake clean');
-  // the reason's wording: git [<args>]: <git's stderr>
   assert.match(bu.checked, /^git \[(status --porcelain|worktree list --porcelain)\]: /);
   const gu = unit(units, '.repo/good');
   assert.ok(gu.checked === '' && !gu.dirty && !gu.unpushed, JSON.stringify(gu));
@@ -129,7 +128,6 @@ function reposHub(opts: { known?: Record<string, string[]>; items?: Record<strin
   const items = opts.items ?? {};
   return ({ path }) => {
     if (opts.unreachable) {
-      // what the station answers when the Cell's AIHub is unreachable
       return { status: 503, body: `{"code":"DAEMON-503","detail":"Cell \\"default\\": its AIHub is unreachable: dial tcp 127.0.0.1:59997: connect: connection refused"}` };
     }
     let m = /^\/api\/v1\/work-items\/(.+)$/.exec(path);
@@ -158,7 +156,6 @@ function reposHub(opts: { known?: Record<string, string[]>; items?: Record<strin
   };
 }
 
-/** The station answers no /status (its rows skip) unless live. */
 async function reposDoctor(hub: HubHandler, ws: string, live = false): Promise<{ code: number; doc: DoctorDoc }> {
   const st = await fakeStation(t, { hub, status: live ? () => statusDoc('m-w') : undefined });
   const m = machine(t, st.socket, []);

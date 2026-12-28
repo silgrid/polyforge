@@ -16,7 +16,6 @@ const root = process.getuid?.() === 0;
 async function tree(t: TestContext) {
   const base = await mkdtemp(join(await realpath(tmpdir()), 'pf-file-search-'));
   t.after(async () => {
-    // A test may leave a folder unreadable: make it removable again first.
     await chmod(join(base, 'work', 'project', 'locked'), 0o755).catch(() => {});
     await rm(base, { recursive: true, force: true });
   });
@@ -67,7 +66,6 @@ test('the search stops at its match and scan caps and says the list is cut short
   await put('z/late/config.ts');
   const capped = await searchSessionFiles(workspace, cwd, query('config.ts'), { matches: 4, scanned: 1_000 });
   assert.deepEqual(capped, { path: 'config.ts', truncated: true, matches: ['m0/config.ts', 'm1/config.ts', 'm2/config.ts', 'm3/config.ts'] });
-  // 7 folders at the top, then 6 files in the first level below: the file in z/late lies past 12 entries scanned.
   const scanned = await searchSessionFiles(workspace, cwd, query('late/config.ts'), { matches: 20, scanned: 12 });
   assert.deepEqual(scanned, { path: 'late/config.ts', truncated: true, matches: [] });
   assert.deepEqual((await searchSessionFiles(workspace, cwd, query('late/config.ts'))).matches, ['z/late/config.ts']);
@@ -77,7 +75,6 @@ test('a path of several names is looked up below each folder named like its firs
   const { workspace, cwd, put } = await tree(t);
   await put('.repo/polyforge/apps/desktop/src/renderer/FileView.tsx');
   for (let index = 0; index < 10; index += 1) await put(`capsules/c${index}/repos/x/apps/desktop/src/renderer/FileView.tsx`);
-  // 2 + 1 + 10 entries listed, then .repo/polyforge's apps and its one lookup: the cap ends the walk before capsules/c0.
   const found = await searchSessionFiles(workspace, cwd, query('apps/desktop/src/renderer/FileView.tsx'), { matches: 20, scanned: 15 });
   assert.deepEqual(found, { path: 'apps/desktop/src/renderer/FileView.tsx', truncated: true,
     matches: ['.repo/polyforge/apps/desktop/src/renderer/FileView.tsx'] });
@@ -95,7 +92,6 @@ test('the search leaves out a folder it cannot read and goes on', fileTest, asyn
   await put('open/notes.md');
   await chmod(join(cwd, 'locked'), 0o000);
   const found = await searchSessionFiles(workspace, cwd, query('notes.md'));
-  // root reads any folder; another user's search skips the one it may not open without failing.
   assert.deepEqual(found.matches, root ? ['open/notes.md', 'locked/inner/notes.md'] : ['open/notes.md']);
   assert.equal(found.truncated, false);
 });
@@ -159,7 +155,6 @@ test('the workspace search shares its match cap and its time across the workspac
   assert.equal(capped.truncated, true);
   assert.deepEqual(capped.matches.map(match => `${match.name}:${match.path}`),
     ['osp-wx:m0/config.ts', 'osp-wx:m1/config.ts', 'osp-wx:m2/config.ts', 'gmi-ws:m0/config.ts']);
-  // Out of time before the first workspace: nothing listed, and said so.
   assert.deepEqual(await searchWorkspaces(workspace, places, query('config.ts'), cwd, undefined, -1),
     { path: 'config.ts', matches: [], truncated: true });
 });
@@ -279,8 +274,6 @@ test('the index lists the files below the working directory, shallow ones first,
   await assert.rejects(indexSessionFiles(workspace, cwd, '?path=src'), { httpStatus: 400 });
 });
 
-// The index lists what git does (tracked, and untracked but not ignored); a repository nested untracked inside is
-// listed whole, as git names it.
 test('in a git repository the index leaves out what .gitignore ignores', fileTest, async t => {
   const { base, workspace, cwd, put } = await tree(t);
   const git = (...args: string[]) => execFileSync('git', args, { cwd, env: { PATH: process.env.PATH, HOME: base, GIT_CONFIG_NOSYSTEM: '1' } });

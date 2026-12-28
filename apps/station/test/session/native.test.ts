@@ -8,10 +8,6 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { parseProcStat } from '@polyforge/kernel';
 import { piHome, pis, real, textOf, toolsOf, type Reply, type Wire } from './real-pi.ts';
 
-/**
- * The parent session is the request that offers the Agent tool; a child offers only its profile's tools. A notification
- * reaches the model as a user message.
- */
 async function answer(hung: { closed: boolean }, request: Wire, { res, say, call }: Reply) {
   const messages = request.messages as Wire[];
   const last = messages[messages.length - 1];
@@ -79,7 +75,6 @@ for (const { bin, version } of pis) {
     const running = rpc.entries('polyforge.bg-task', from).find(entry => entry.status === 'running')!;
     assert.equal(running.id, done.id);
     assert.ok(running.wrapperPid > 0 && typeof running.wrapperStart === 'number');
-    // The wake is a run of its own, with no prompt command in between.
     const promptEnd = from + rpc.events.slice(from).findIndex(event => event.type === 'agent_settled');
     const wake = await rpc.until(events => {
       const index = events.slice(promptEnd).findIndex(event => event.type === 'message_end' &&
@@ -91,7 +86,6 @@ for (const { bin, version } of pis) {
     await rpc.until(events => events.slice(wake).find(event => event.type === 'agent_settled'), 'wake run');
     assert.ok(rpc.events.slice(wake).some(event => event.type === 'message_end' && textOf(event.message) === 'noted'));
 
-    // The host's stop checks the wrapper's start time before SIGTERM.
     from = await rpc.prompt('run bg: sleep 30');
     const sleeping = await rpc.until(() => rpc.entries('polyforge.bg-task', from).find(entry => entry.status === 'running'), 'sleep task');
     assert.equal(Number(parseProcStat(readFileSync(`/proc/${sleeping.wrapperPid}/stat`, 'utf8'))?.start), sleeping.wrapperStart);
@@ -127,7 +121,6 @@ for (const { bin, version } of pis) {
     await rpc.until(events => events.slice(from).find(event => event.type === 'tool_execution_update' && event.toolName === 'Agent'), 'hanging agent');
     assert.equal((await hangPrompt).success, true);
     await delay(300);
-    // The abort's response comes once the aborted run settled; idle() then confirms nothing else runs.
     assert.equal((await rpc.request({ type: 'abort' })).success, true);
     await rpc.idle();
     const hangEvents = rpc.events.slice(from);

@@ -17,7 +17,6 @@ const adapter: Adapter = {
 export async function serveWorkspaceShellFixture(root: string, workspace: string, sessions: Map<string, string>, frontend?: Frontend) {
   const config = readConfig({ PF_STATION_PASSWORD: fixturePassword, PF_STATION_ORIGIN: 'http://127.0.0.1',
     PF_STATION_STATE: join(root, 'station-state'), PF_STATION_WORKSPACE: workspace });
-  // A session's directory is a registered workspace: each real folder inside the root is one; the rest stay outside.
   const registered = [...new Set(sessions.values())].filter(cwd => cwd !== config.workspace && contains(config.workspace, cwd) &&
     lstatSync(cwd).isDirectory());
   mkdirSync(config.state, { recursive: true });
@@ -33,7 +32,6 @@ export async function serveWorkspaceShellFixture(root: string, workspace: string
       else frontend(req, res);
     });
   }
-  // The page event streams' connections, for a test that drops them as a network blip would.
   const streams = new Set<ServerResponse>();
   station.server.on('request', (req: IncomingMessage, res: ServerResponse) => {
     if (req.method !== 'GET' || req.url !== '/api/stream') return;

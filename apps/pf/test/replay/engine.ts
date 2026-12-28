@@ -1,37 +1,25 @@
-// The fake host a replayed run talks to on a unix socket. A request is matched by method, target and body against the
-// recorded ones not yet answered, in any order, and each is answered exactly once; its Content-Type and X-PF-* headers
-// must match too. A request nothing matches is answered 599 and is a failure; so is a recorded one the run never made.
-
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { samePath, sameBody } from './compare.ts';
 import type { ReqRec } from './golden.ts';
 
-/** Not in the recording, or added by a transport on its own. */
 const TRANSPORT_HEADERS = new Set(['accept-encoding', 'user-agent', 'content-length', 'connection', 'date', 'host', 'transfer-encoding', 'keep-alive']);
-/** Recorded as <volatile>. */
 const VOLATILE_HEADERS = new Set(['x-pf-signature', 'x-pf-timestamp', 'x-pf-nonce']);
 
 export interface SeenRequest {
   method: string;
   path: string;
   body: string;
-  /** the recorded request it answered, or null when nothing matched */
   seq: number | null;
-  /** in the recording's spelling: canonical keys, volatile values masked */
   headers: Record<string, string>;
-  /** null = alike, or nothing matched */
   headerProblem: string | null;
   status: number;
   response: string;
   responseHeaders: Record<string, string>;
-  /** the recorded spelling of the socket it came in on */
   socket: string;
 }
 
 export interface EngineIO {
-  /** placeholders → the replay's values */
   fill: (s: string) => string;
-  /** a live value → its recorded spelling */
   norm: (s: string) => string;
 }
 
@@ -43,7 +31,6 @@ export class FakeEngine {
   readonly seen: SeenRequest[] = [];
   readonly problems: string[] = [];
 
-  /** socket: the recorded spelling, stamped on what the engine sees. */
   constructor(recorded: readonly ReqRec[], io: EngineIO, socket: string) {
     this.pending = [...recorded].sort((a, b) => a.seq - b.seq);
     this.io = io;
@@ -73,7 +60,6 @@ export class FakeEngine {
     this.servers.push(srv);
   }
 
-  /** Records every recorded request the run never made. */
   async close(): Promise<void> {
     await Promise.all(
       this.servers.map(
@@ -120,7 +106,6 @@ export class FakeEngine {
     res.end(payload);
   }
 
-  /** Only the headers the recording keeps (Content-Type, X-PF-*). */
   private recordedSpelling(req: IncomingMessage): Record<string, string> {
     const out: Record<string, string> = {};
     for (const [k, v] of Object.entries(req.headers)) {
@@ -131,7 +116,6 @@ export class FakeEngine {
     return out;
   }
 
-  /** null = alike. */
   private headerProblem(rec: ReqRec, req: IncomingMessage): string | null {
     const want = new Map<string, string>();
     for (const [k, v] of Object.entries(rec.headers)) want.set(k.toLowerCase(), v);
@@ -153,14 +137,12 @@ export class FakeEngine {
     return diffs.length ? diffs.join('; ') : null;
   }
 
-  /** A hint in the failure text: the closest unanswered recorded request. */
   private nearest(method: string, path: string): string {
     const same = this.pending.find((r) => r.method === method && samePath(r.path, path));
     return same ? ` (recorded body for it: ${clip(same.body)})` : '';
   }
 }
 
-/** x-pf-profile → X-Pf-Profile */
 function canonicalKey(k: string): string {
   return k
     .split('-')

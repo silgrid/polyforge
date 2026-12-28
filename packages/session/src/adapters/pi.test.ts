@@ -20,7 +20,6 @@ async function fixture(t: TestContext) {
   const binary = join(dir, 'pi');
   await copyFile(new URL('./fixtures/pi.mjs', import.meta.url), `${binary}.mjs`);
   await chmod(`${binary}.mjs`, 0o700);
-  // The sessions' NODE_COMPILE_CACHE lies under pf's data dir.
   const old = new Map<string, string | undefined>([['PF_STATION_PI_FIXTURE_ARGS', process.env.PF_STATION_PI_FIXTURE_ARGS]]);
   for (const [key, value] of Object.entries({
     PF_STATION_PI: `${binary}.mjs`, PF_STATION_PASSWORD: 'station-fixture-secret', PI_WEB_PASSWORD: 'web-fixture-secret',
@@ -34,7 +33,6 @@ async function fixture(t: TestContext) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
-    // A Node process still ending may write its compile cache meanwhile (rm retries ENOTEMPTY).
     await rm(dir, { recursive: true, force: true, maxRetries: 5 });
   });
   const cwd = join(dir, 'work');
@@ -126,11 +124,9 @@ test('端口 (PORTS): a native Pi carries its session id in PF_STATION_SESSION f
 
 test('Pi runs on the node PATH finds (the owner\'s), never the station\'s own; its tools see ~/.local/bin first', { timeout: 5_000 }, async t => {
   const { dir, exit, input } = await fixture(t);
-  // As a link to an nvm Node first on PATH would, it marks what it runs.
   const shimmed = join(dir, 'other-node');
   await mkdir(shimmed);
   await writeFile(join(shimmed, 'node'), `#!/bin/sh\nPF_TEST_OWNER_NODE=1 exec ${process.execPath} "$@"\n`, { mode: 0o700 });
-  // A HOME of its own: the runner's ~/.local/bin (first on Pi's PATH) may hold a real node.
   const env = { HOME: join(dir, 'home'), PATH: `${shimmed}:${process.env.PATH}`, XDG_CONFIG_HOME: join(dir, 'pf config') };
   const old = Object.keys(env).map(key => [key, process.env[key]] as const);
   Object.assign(process.env, env);
@@ -151,7 +147,6 @@ test('Pi runs on the node PATH finds (the owner\'s), never the station\'s own; i
   assert.equal(seen.owner, '1');
   const userBin = join(process.env.HOME || homedir(), '.local', 'bin');
   assert.equal(seen.PATH, [userBin, ...process.env.PATH!.split(':').filter(entry => entry && entry !== userBin)].join(':'));
-  // `pf` in the session shares the default Cell's compile cache with the station's step agents.
   assert.equal(seen.NODE_COMPILE_CACHE, join(dir, 'pf data', 'cells', 'default', 'node-compile-cache'));
 });
 
@@ -161,7 +156,6 @@ const nativeArgs = (input: { id: string; stateDir: string }, tools: string, exte
   '--tools', tools, '--append-system-prompt', SESSION_RULES, ...extensions];
 const baseTools = 'read,bash,grep,find,ls,edit,write,ask_question';
 
-/** `startFailed` records what the adapter reports. */
 function checkedExtensions(failed: unknown[] = [], ours = true): PiExtensions {
   return {
     launch: async () => ({ args: extensionArgs, tools: ['bg_run', 'bg_status', 'bg_output', 'bg_stop', 'Agent'] }),
@@ -170,7 +164,6 @@ function checkedExtensions(failed: unknown[] = [], ours = true): PiExtensions {
   };
 }
 
-/** `prelude` runs before the fixture, with `args` and `log` (the fixture's argument log) in scope. */
 async function wrappedFixture(dir: string, prelude: string) {
   const log = join(dir, 'args.jsonl');
   const wrapper = join(dir, 'wrapped-pi.mjs');
@@ -181,7 +174,6 @@ const log = ${JSON.stringify(log)};
 ${prelude}
 await import(${JSON.stringify(new URL('./fixtures/pi.mjs', import.meta.url).href)});
 `, { mode: 0o700 });
-  // fixture() restores both.
   Object.assign(process.env, { PF_STATION_PI: wrapper, PF_STATION_PI_FIXTURE_ARGS: log });
   return async () => (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line).args as string[]);
 }
@@ -215,7 +207,6 @@ test('设置 › Harness › 环境变量: a Pi the host starts carries the owne
 
 test('a native session loads the checked Bundle extensions with -e, allows their tools and keeps their handshakes out of its events', { timeout: 5_000 }, async t => {
   const { dir, events, exit, input } = await fixture(t);
-  // As session_start does, before Pi reads its first command.
   const launches = await wrappedFixture(dir, `if (args.includes('-e')) for (const polyforgeExtension of ['bg-tasks', 'subagents']) {
   process.stdout.write(JSON.stringify({ type: 'extension_ui_request', id: polyforgeExtension, method: 'notify',
     message: JSON.stringify({ polyforgeExtension, protocol: 1, version: '0.3.0' }) }) + '\\n');
@@ -261,7 +252,6 @@ test('the extensions\' entries become background tasks, and an Agent call\'s pro
   later(t, () => runtime.close());
   const shape = (event: Record<string, unknown>) => event.type === 'subagent_update'
     ? `subagent_update:${(event.agent as { status: string }).status}` : String(event.type);
-  // The call's bounded result has lost the details.
   assert.deepEqual(events.map(shape), ['background_task', 'background_task', 'tool_execution_start',
     'tool_execution_update', 'subagent_update:running', 'subagent_update:running', 'tool_execution_end', 'subagent_update:completed',
     'subagent_update:completed', 'tool_execution_end']);
@@ -288,7 +278,6 @@ test('running background commands and sub-agents of the extensions hold the sess
     [[bg('running'), bg('succeeded')], false],
     [[agent('running')], true],
     [[agent('running'), agent('completed')], false],
-    // An interrupted record is an earlier process's.
     [[bg('interrupted', 'task-2'), entry('polyforge.other', { id: 'task-3', status: 'running' })], false],
     [[bg('running'), agent('running'), bg('stopped')], true],
   ] as const) {
@@ -413,7 +402,6 @@ test('a native start that dies loading a Bundle extension starts the same sessio
   assert.equal(failed.length, 1);
   assert.match((failed[0] as Error).message, /^Pi RPC exited \(1\): Error: Failed to load extension "\/bundle\/station\/pi-extensions\/bg-tasks\/index\.ts": boom$/);
 
-  // It may not even know -e. A death that names none of our entries leaves the extensions' state alone.
   const unowned: unknown[] = [];
   const silent = await createPiAdapter(undefined, checkedExtensions(unowned, false)).start(input);
   later(t, () => silent.close());
@@ -523,7 +511,6 @@ test('forwards an applied edit patch, builds a write patch and reports context u
     ['pi-write-1', '@@\n+first\n+second'],
     ['pi-write-2', undefined],
   ]);
-  // Pi omits contextUsage before a model has answered.
   await runtime.prompt('report usage');
   assert.deepEqual(runtime.options!().model, { id: 'pi-routed', provider: 'fixture' });
   const deadline = Date.now() + 2_000;
@@ -544,7 +531,6 @@ test('a reply\'s frames stay small however long it grows: text deltas as Pi send
   const texts = of('text_delta');
   assert.equal(texts.length, 200);
   assert.equal(JSON.stringify(texts.at(-1)).length, JSON.stringify(texts[0]).length);
-  // Written at once: only the start and the end, and no frame carries the arguments.
   const calls = updates.filter(event => String((event.assistantMessageEvent as Record<string, unknown>).type).startsWith('toolcall_'));
   assert.ok(calls.length <= 3, `${calls.length} call frames`);
   assert.deepEqual(calls[0].assistantMessageEvent, { type: 'toolcall_start', contentIndex: 1, id: 'pi-stream-write', toolName: 'write' });
@@ -583,7 +569,6 @@ async function usageReports(t: TestContext, compaction: 'on' | 'off') {
 
 test('the auto-compaction threshold follows the reserve in Pi global settings; project compaction settings leave it out', { timeout: 5_000 }, async t => {
   const { home, input, report } = await usageReports(t, 'on');
-  // Pi's default reserve.
   assert.equal((await report()).autoCompact, 200000 - 16384);
   const settings = join(home, '.pi', 'agent', 'settings.json');
   await mkdir(dirname(settings), { recursive: true });
@@ -604,7 +589,6 @@ test('the auto-compaction threshold follows the reserve in Pi global settings; p
 test('Pi reporting auto-compaction off is reported as off, unless the project has compaction settings of its own', { timeout: 5_000 }, async t => {
   const { input, report } = await usageReports(t, 'off');
   assert.equal((await report()).autoCompact, false);
-  // Project settings may turn it back on.
   await mkdir(join(input.cwd, '.pi'));
   await writeFile(join(input.cwd, '.pi', 'settings.json'), JSON.stringify({ compaction: { reserveTokens: 1000 } }));
   assert.equal(Object.hasOwn(await report(), 'autoCompact'), false);
@@ -775,7 +759,6 @@ test('a compaction refuses a steer or follow-up by its reason, and a stop cancel
     if (Date.now() > deadline) assert.fail(`the compaction did not end: ${events.map(event => event.type).join(', ')}`);
     await setImmediate();
   }
-  // Pi's stop clears its queues first.
   assert.deepEqual(events.map(event => event.type), ['agent_start', 'compaction_start', 'queue_update', 'compaction_end', 'prompt_done']);
   assert.equal(events.at(-1)?.aborted, true);
   await assert.rejects(runtime.deliver!('idle', 'steer'), (error: unknown) => !(error instanceof DeliveryRefused) && /not running/.test(String(error)));
@@ -783,7 +766,6 @@ test('a compaction refuses a steer or follow-up by its reason, and a stop cancel
   assert.equal(await exit, undefined);
 });
 
-// A compaction that ends without a round sends no agent_settled, so compaction_end itself must unlock.
 test("a compaction that ended without a new round leaves the session's options unlocked", { timeout: 5_000 }, async t => {
   const { events, exit, input } = await fixture(t);
   const runtime = await pi.start(input);

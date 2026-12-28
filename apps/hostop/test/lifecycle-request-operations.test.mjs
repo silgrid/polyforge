@@ -19,7 +19,6 @@ test('the versioned request CLI submits only to the same-account operation state
   const script = join(release, 'hostop/hostop.mjs');
   mkdirSync(join(release, 'runtime/bin'), { recursive: true });
   copyFileSync(process.execPath, node, constants.COPYFILE_FICLONE);
-  // Only account discovery is redirected; parser, state API and stdio are the shipped code.
   await buildHostop(script, [{ name: 'fixture-paths', setup(builder) {
       builder.onResolve({ filter: /^\.\/linux\.ts$/ }, () => ({ path: 'fixture', namespace: 'fixture' }));
       builder.onLoad({ filter: /./, namespace: 'fixture' }, () => ({ resolveDir: scratch, contents: `

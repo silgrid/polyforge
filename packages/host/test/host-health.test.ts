@@ -28,7 +28,6 @@ const report = {
 const pageLines = ({ checks, cells }: { checks: unknown[]; cells: unknown }) =>
   [...checks, { cells }].map(line => `${JSON.stringify(line)}\n`).join('');
 
-/** `mode` picks what it does; it keeps its argv and environment names in `dir/seen`. */
 function fakePf(dir: string) {
   const pf = join(dir, 'pf');
   writeFileSync(join(dir, 'report'), pageLines(report));
@@ -111,7 +110,6 @@ test('a check runs pf doctor --page with the station pf\'s environment, keeps th
   assert.equal(started.run?.state, 'running');
   const run = await until(() => health.view(), ended);
   assert.equal(run.state, 'done', JSON.stringify(run));
-  // doctor's exit 1 (a failing row) is a report like any other
   assert.deepEqual(run.doctor, { checks: report.checks,
     harnesses: { pi: { bin: 'pi', found: true, version: '0.70.0' }, claude: { bin: 'claude', found: false } } });
   const [argv, ...names] = fake.seen().trim().split('\n');
@@ -120,7 +118,6 @@ test('a check runs pf doctor --page with the station pf\'s environment, keeps th
     assert.ok(['PATH', 'HOME', 'XDG_CONFIG_HOME', 'PWD', 'SHLVL', '_', 'OLDPWD'].includes(name), name);
   }
   assert.equal(run.umask, /^Umask:\s*([0-7]{4})$/m.exec(readFileSync('/proc/self/status', 'utf8'))?.[1]);
-  // any HTTP answer counts as reachable
   assert.deepEqual(run.origins, [
     { id: 'npm', host: 'registry.npmmirror.com', ok: true },
     { id: 'github', host: 'github.com', ok: false,
@@ -129,7 +126,6 @@ test('a check runs pf doctor --page with the station pf\'s environment, keeps th
   assert.deepEqual(asked.sort(), ['HEAD https://github.com/', 'HEAD https://registry.npmmirror.com/']);
   assert.match(run.startedAt, /^\d{4}-\d\d-\d\dT/);
   assert.equal(typeof run.elapsedMs, 'number');
-  // the origins are probed again only by the next check
   const again = await health.act({ action: 'run' }, verify);
   assert.notEqual(again.run?.id, run.id);
   await until(() => health.view(), ended);
@@ -159,7 +155,6 @@ test('a check keeps the rows\' items', unix, async t => {
   fake.mode('report');
   await health.act({ action: 'run' }, verify);
   const run = await until(() => health.view(), ended);
-  // the Bundle's own rows and items are kept as they came, not checked again
   assert.deepEqual(run.doctor?.checks, [{ name: 'host prerequisites', status: 'fail', detail: 'unmet', cell: 'default', items },
     { name: 'pf build', status: 'pass', detail: 'v', items: [{ name: 7 }] }]);
 });
@@ -195,7 +190,6 @@ test('native health judges the supervisor and services from supervisor.json live
   assert.equal('tailscale' in first, false);
   assert.deepEqual(asked.sort(), ['HEAD https://github.com/', 'HEAD https://registry.npmmirror.com/']);
   assert.deepEqual(calls, []);
-  // without a supervisor its services are judged by their own pid and start time
   writeRecord(stale, owner.pidStart, owner.pidStart);
   assert.deepEqual((await checked()).services, {
     supervisor: { active: 'inactive', enabled: null }, aihub: { active: 'active', enabled: null },
@@ -217,7 +211,6 @@ test('the Mac host\'s own node: probed over its socket and page port, no row whi
   const installRoot = '/fixture-install';
   const cli = `${installRoot}/current/tailscale/tailscale`;
   const calls: [string, string[]][] = [];
-  // without host.json the node is on and the page port is the Mac host's own
   let backend: unknown = { BackendState: 'Running', Self: { DNSName: `${dns}.` }, CertDomains: [dns] };
   let serve: unknown = { TCP: { 443: { HTTPS: true }, 8443: { HTTPS: true } }, Web: Object.fromEntries([443, 8443].map((port, i) =>
     [`${dns}:${port}`, { Handlers: { '/': { Proxy: `http://127.0.0.1:${30143 + i}` } } }])) };

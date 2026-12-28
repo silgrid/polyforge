@@ -1,4 +1,3 @@
-// A station of this process on a free loopback port, for tests that start no agent, and the HTTP client they reach it with.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir } from 'node:fs/promises';
@@ -19,7 +18,6 @@ export type Reply = { status: number; statusMessage: string; headers: IncomingHt
 
 const noAgent: Adapter = { available: async () => true, async start() { throw new Error('No agent in these tests.'); } };
 
-/** One request to 127.0.0.1:`port`, the whole answer read; `secure` takes the host's self-signed certificate as it comes. */
 export function send(port: number, method: string, path: string, headers: OutgoingHttpHeaders, body?: Buffer | string, secure = false): Promise<Reply> {
   return new Promise((resolve, reject) => {
     const options = { host: '127.0.0.1', port, method, path, headers, agent: false as const, rejectUnauthorized: false };
@@ -37,12 +35,11 @@ export function send(port: number, method: string, path: string, headers: Outgoi
   });
 }
 
-/** `send` to `host`'s JSON API: the body goes as JSON, the answer comes parsed ({} when it is not JSON). */
 export const jsonApi = (port: number, host?: string, secure = false) => async (method: string, path: string, headers: OutgoingHttpHeaders = {}, body?: unknown) => {
   const data = body === undefined ? undefined : JSON.stringify(body);
   const reply = await send(port, method, path, { ...(host && { host }), ...(data !== undefined && { 'content-type': 'application/json' }), ...headers }, data, secure);
   let parsed: Record<string, any> = {};
-  try { parsed = JSON.parse(reply.text); } catch { /* a page, a script or nothing */ }
+  try { parsed = JSON.parse(reply.text); } catch {}
   return { ...reply, body: parsed, cookies: reply.headers['set-cookie'] ?? [] };
 };
 
@@ -58,7 +55,6 @@ export async function serve(t: TestContext, config: Config, resourceRoots?: { cg
   return { served, close, port: (served.server.address() as AddressInfo).port };
 }
 
-/** A station whose resource probes read `root`; the result calls its API as a page holding `cookie` does. */
 export async function pageApi(t: TestContext, config: Config, root: string) {
   const { port } = await serve(t, config, { proc: join(root, 'proc'), cgroup: join(root, 'cgroup') });
   const call = jsonApi(port, config.origin.host);
@@ -78,7 +74,6 @@ export async function freePort(): Promise<number> {
 }
 
 const upstreamScript = fileURLToPath(new URL('./preview-upstream.mjs', import.meta.url));
-/** The dev server stand-in, run in `cwd` on `address`; its port once it serves. */
 export async function upstream(t: TestContext, cwd: string, address = '127.0.0.1') {
   await mkdir(cwd, { recursive: true });
   const child = spawn(process.execPath, [upstreamScript, address], { cwd, env: { PATH: process.env.PATH ?? '/usr/bin:/bin' }, stdio: ['ignore', 'pipe', 'pipe'] });

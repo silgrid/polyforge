@@ -13,7 +13,6 @@ const signal = new AbortController().signal;
 const unused = () => assert.fail('unexpected hub call');
 type Asked = Parameters<DraftPorts['ask']>[1] & { session: string; end(error?: Error): void; stops: number };
 
-/** The drafts of a host whose sessions `S` and `T` answer when a test says so, and its team chat over a fake AIHub. */
 function host(t: TestContext, { state, image = unused }: { state?: string; image?: DraftPorts['image'] } = {}) {
   const dir = state ?? mkdtempSync(join(tmpdir(), 'drafts-'));
   if (!state) t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -230,7 +229,6 @@ test('a restarted host keeps every draft; one it was still waiting for is not wr
   const working = start(), written = start({ conversation: 'conv_g' }), queued = start({ conversation: 'conv_q' });
   asked[0]!.entered();
   drafts.write('S', { id: written.id, text: '写好了' });
-  // A killed append leaves half a line.
   appendFileSync(join(dir, 'message-drafts.jsonl'), '{"id":"draft_half');
   const again = host(t, { state: dir });
   assert.deepEqual([working, written, queued].map(row => [again.stateOf(row.id), again.rowOf(row.id).reason]), [

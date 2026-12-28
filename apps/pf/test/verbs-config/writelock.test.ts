@@ -10,7 +10,6 @@ import { configFile, ConfigConflict } from '@polyforge/settings';
 
 const CHILD = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'lockchild.ts');
 
-/** They end before the directory they write in goes. */
 const children: ChildProcess[] = [];
 
 function tmp(t: { after(fn: () => unknown): void }): string {
@@ -25,7 +24,6 @@ function tmp(t: { after(fn: () => unknown): void }): string {
   return d;
 }
 
-/** Resolves once the child printed want. */
 function child(args: string[], want: string): Promise<ChildProcess> {
   const p = spawn(process.execPath, ['--conditions=source', CHILD, ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
   children.push(p);
@@ -106,7 +104,6 @@ test('a live holder is waited for (no takeover), and its release lets the waiter
   const d = tmp(t);
   const file = join(d, 'polyforge', 'config.toml');
   const holder = await child(['hold', file], 'held');
-  // still held after 400 ms: the waiter gives up through its signal, nothing written
   await assert.rejects(withWriteLock(file, () => 'got it', { signal: AbortSignal.timeout(400) }), { name: /AbortError|TimeoutError/ });
   assert.equal(readLockHolder(writeLockDir(file))!.pid, holder.pid, 'a live holder keeps its lock');
   const config = configFile(file);
@@ -161,7 +158,6 @@ test('an ownerless lock dir is waited for while young and taken over past its gr
   utimesSync(lock, old, old);
   assert.equal(await withWriteLock(file, () => 'old'), 'old');
   assert.equal(existsSync(lock), false);
-  // a breaker that died mid-takeover left its marker inside a stale lock
   mkdirSync(join(lock, 'break'), { recursive: true });
   writeFileSync(join(lock, LockOwnerFile), `${2 ** 22 + 19} 5 ${selfHolder().boot}\n`);
   utimesSync(join(lock, 'break'), old, old);

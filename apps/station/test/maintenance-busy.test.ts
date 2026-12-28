@@ -1,5 +1,4 @@
 // carries: apps/station/src/station.ts apps/station/src/maintenance.ts packages/session/src/host.ts packages/host/src/debug-snapshot.ts packages/contract/src/debug.ts
-// A hold that stays set after an error or a cancel puts off every host update until the service restarts.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -20,7 +19,6 @@ const password = 'maintenance-busy-fixture';
 
 type Control = {
   inputs: RuntimeInput[];
-  /** While set, a runtime's start waits for it; `failStart` makes the start throw. */
   startGate?: Promise<void>; failStart?: boolean;
   nativeBusy: boolean;
   failConfigure?: boolean; failDeliver?: boolean; failAbort?: boolean;
@@ -52,7 +50,7 @@ function adapterOf(control: Control): Adapter {
           if (control.failAbort) throw new Error('fixture abort failure');
           if (running) { running = false; input.onEvent({ type: 'agent_settled', aborted: true }); }
         },
-        async answer() { /* no dialogs */ },
+        async answer() {},
         close() { setImmediate(() => input.onExit()); },
       };
     },
@@ -63,7 +61,6 @@ async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'maintenance-busy-test-'));
   const workspace = join(root, 'work');
   await mkdir(workspace);
-  // <workspace>/gone is a registered workspace, so a session may start there (the directory is made per test).
   await mkdir(join(root, 'state'), { mode: 0o700 });
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: 'http://127.0.0.1',
     PF_STATION_STATE: join(root, 'state'), PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf') });
@@ -92,7 +89,6 @@ async function fixture(t: TestContext) {
     return ((await created.json()) as { sessionId: string }).sessionId;
   }
   const agent = (id: string, body: Record<string, unknown>) => post(`/api/agent/${id}`, body, cookie);
-  /** Leaves maintenance again when it was granted. */
   async function enter(): Promise<{ status: number; body: Record<string, unknown> }> {
     const answer = await post('/api/workstation/maintenance', { action: 'enter' }, cookie);
     const body = await answer.json() as Record<string, unknown>;
@@ -173,7 +169,6 @@ test('every session hold lets go on its error and cancel paths', { timeout: 30_0
   f.control.startGate = gate.promise;
   const resumed = f.agent(id, { type: 'resume' });
   await delay(50);
-  // The resume that waits for the start is a write in flight too.
   assert.deepEqual((await f.enter()).body.busy, [{ item: 'writes' }, { item: 'session', sessionId: id, holds: ['starting'] }]);
   gate.resolve();
   f.control.startGate = undefined;

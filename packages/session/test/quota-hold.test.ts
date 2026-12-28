@@ -35,7 +35,6 @@ function host(t: TestContext) {
           butler: { cell: 'c', project: 'p', wi: 'w', generation: 1 } }) });
       return id;
     },
-    /** `over` tells what became of it. */
     turn(id: string, text: string) {
       const turn: { over?: string; done: Promise<void> } = { done: service.turn(user, { id, text })
         .then(() => { turn.over = 'done'; }, error => { turn.over = String((error as { detail?: string }).detail); }) };
@@ -304,7 +303,6 @@ test('a plain 429 ends the step as before', T, async t => {
   assert.match(turn.over!, /429/);
   await h.until('the end', () => h.ended().length === 1);
   assert.deepEqual(h.ended(), ['rate_limited']);
-  // A conversation of the owner's own is theirs to go on with.
   h.limit(asDefault, h.reset);
   const chat = await h.open('chat');
   const said = h.turn(chat, 'hello');

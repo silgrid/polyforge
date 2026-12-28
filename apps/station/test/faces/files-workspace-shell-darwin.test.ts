@@ -57,12 +57,10 @@ test('native shell uses the bundled helper with pinned cwd, allowlisted env and 
     execFileSync('go', ['build', '-o', pty, './cmd/pf-pty'], {
       cwd: fileURLToPath(new URL('../../../..', import.meta.url)), env: { ...process.env, GOWORK: 'off', CGO_ENABLED: '0' },
     });
-    // The target of an intermediate folder symlink is still within the session, but it is not a folder choice.
     await symlink(folder, join(session, 'alias'));
     await mkdir(join(folder, 'inner'));
     assert.throws(() => open(session, 'alias/inner'), status(404));
   } else {
-    // Stand-in checks the spawn contract, not Darwin open flags or terminal ioctls.
     await writeFile(pty, `#!${process.execPath}
 const fs = require('node:fs');
 const [flag, cols, rows, bash, ...args] = process.argv.slice(2);

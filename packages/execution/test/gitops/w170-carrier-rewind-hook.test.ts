@@ -1,5 +1,3 @@
-// Against the production pre-receive hook.
-
 import { bareRefSHA, mkHub, mkTaskCapsule, mkTaskRepoWithWork, mustRun, setIdentity, taskOpts } from './helpers.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,7 +12,6 @@ function w170RealHookHub(o: Opts, base: string): void {
   o.remoteURL = mkHub(path.join(base, 'hubdata'), o.workItemID);
 }
 
-// An amended work commit has the same content under a new SHA: the carrier moves to it and nothing is raised.
 test('TestW170CarrierRewindLandsThroughRealAihubHook', { timeout: 300_000 }, async (t) => {
   setIdentity(t);
   const { o, base } = taskOpts(t, 'wi_w170_hook');
@@ -52,8 +49,6 @@ test('TestW170CarrierRewindLandsThroughRealAihubHook', { timeout: 300_000 }, asy
   assert.equal(events.length, 0, `a successful rewind reconcile raised ${JSON.stringify(events)}, want no events`);
 });
 
-// Unrelated work on the origin commit is not a rewind: the stale carrier's paths are gone, so it is kept and the divergence
-// raised once, not on every publish.
 test('TestW170CarrierForeignRewriteRefusedAndAlertedOnce', { timeout: 300_000 }, async (t) => {
   setIdentity(t);
   const { o, base } = taskOpts(t, 'wi_w170_foreign');

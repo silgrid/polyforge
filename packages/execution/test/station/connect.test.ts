@@ -39,7 +39,6 @@ test('one long poll brings queries and letters: the queries are answered first, 
   });
   const began = Date.now();
   await loop;
-  // Until the letters' half is up a round is short, so the first letters do not wait a whole one out.
   assert.deepEqual(said, ['queries 1000', 'letters 0', 'sync', 'queries,messages 25000', 'answered q_1', 'letters 1',
     'queries,messages 25000', 'letters 1', 'sync', 'queries,messages 25000']);
   assert.deepEqual(logs, ['disk full']);
@@ -65,7 +64,6 @@ test('连不上 AIHub 只写一次日志: one line when the connection is lost, 
   assert.deepEqual(waits, Array(11).fill(1000));
 });
 
-/** One Cell's engine connection over a fake hub client and a temporary data directory. */
 async function connected(t: TestContext, client: object) {
   const root = await mkdtemp(join(tmpdir(), 'connect-wrap-'));
   const dataDir = join(root, 'data');
@@ -115,7 +113,6 @@ async function connected(t: TestContext, client: object) {
     await connection.stop().catch(() => {});
     await rm(root, { recursive: true, force: true });
   });
-  /** Its capsule's git is ready to publish. */
   async function ticket(wi: string) {
     const capsule = join(dataDir, 'capsules', wi);
     await mkdir(join(capsule, 'artifacts'), { recursive: true });
@@ -136,7 +133,6 @@ test('connect marks a no-closing-session run wrapping before its follow-ups, and
     getWorkItemRaw: async () => Buffer.from('{}'),
     async sessionEnd(wi: string, body: { status: string }) {
       calls.push(`sessionEnd ${wi} ${body.status}`);
-      // The hub pauses a running work item only.
       if (body.status === 'paused' && wrapping) throw Error('ILLEGAL_TRANSITION');
       wrapping = body.status === 'wrapping';
     },
@@ -176,7 +172,6 @@ async function until(done: () => boolean, what: string) {
   for (const end = Date.now() + 20_000; !done(); await sleep(10)) assert.ok(Date.now() < end, what);
 }
 
-/** Opens tickets that each have one pushed repository clone, over a hub that can refuse to close them. */
 async function closing(t: TestContext) {
   const closes: string[] = [];
   const summaries: RunSummary[] = [];
@@ -258,7 +253,6 @@ test('a stop that AIHub did not take is sent again by itself until it answers', 
     assert.equal((await end(wi, action, 'env: the test key is missing')).status, status);
   }
   assert.deepEqual(claimed(), ['wi1', 'wi2']);
-  // Back, but not well yet.
   hub.refuse = new AihubError('CORE-503', 'starting');
   await until(() => hub.refused.length === 4, 'AIHub was not told again');
   hub.refuse = undefined;
@@ -272,7 +266,6 @@ test('a stop that AIHub refuses says why and is not sent again', T, async t => {
   await open('wi2');
   hub.refuse = new AihubError('CORE-403', 'the session is not yours');
   await assert.rejects(end('wi1', 'done'), /the session is not yours/);
-  // One that is sent again after the same wait.
   hub.refuse = new AihubTransportError('AIHub is away');
   await end('wi2', 'done');
   await until(() => hub.refused.length > 2, 'AIHub was not told again');
@@ -307,7 +300,6 @@ test('unpushed work keeps the repositories of a done ticket and a failed ticket 
 test('a failed removal neither fails the close nor the start', T, async t => {
   const { connection, written, closes, open, end } = await closing(t);
   const { wi, repos, repo } = await open('wi1');
-  // The clone cannot take the name of a directory that is in use.
   await mkdir(join(repos, '.app.removed', 'busy'), { recursive: true });
   assert.equal((await end(wi, 'done')).status, 'done');
   assert.equal(closes.at(-1), `${wi} done`);
@@ -354,7 +346,6 @@ test("a run's live row counts the starts of its step, not the run's turns", T, a
   assert.equal(guard.get(wi).round, 3);
 });
 
-/** Tickets whose hub status is what this host last told it, over an AIHub that can go away. */
 async function held(t: TestContext) {
   const hub = { status: 'running', clean: false, away: false, calls: [] as string[], onVerify: () => {} };
   const { connection, sent, logs, ticket } = await connected(t, {
@@ -445,7 +436,6 @@ test('a run resumed while AIHub is away takes its session back by itself', T, as
   hub.away = false;
   for (let i = 0; i < 2; i++) await connection.verify();
   assert.deepEqual([hub.status, attached()], ['running', 1]);
-  // Stopped again, it is left alone, also when the owner's pause comes while the check asks AIHub.
   await guard.apply('wi1', stop('owner 暂停'), guard.get('wi1'));
   await connection.verify();
   assert.deepEqual([hub.status, attached()], ['paused', 1]);

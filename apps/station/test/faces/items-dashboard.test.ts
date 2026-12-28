@@ -1,6 +1,4 @@
 // carries: packages/workitem/src/dashboard.ts packages/contract/src/dashboard.ts apps/station/src/assemble.ts packages/hub/src/verbs/fleet/ops.ts
-// The fake AIHub pages its work items as AIHub does: created_at DESC, id DESC, past `after`, at most `limit`, summary
-// rows without the full row's body; `mine=` filters by the key's user and is echoed.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { join } from 'node:path';
@@ -24,7 +22,6 @@ const projects = () => [project('polyforge', [['usr_lin', 'maintainer'], ['usr_o
 
 type Item = Record<string, any>;
 let seq = 0;
-/** Each later one is created later (it lists first). */
 function wi(status: string, extra: Item = {}): Item {
   seq++;
   const project = extra.project ?? 'polyforge';
@@ -32,16 +29,13 @@ function wi(status: string, extra: Item = {}): Item {
     priority: 'normal', bundle_name: 'develop', reporter: 'usr_other', assignee: null, created_at: ago(500_000 - seq),
     updated_at: ago(600), content: '# 正文', labels: [], attrs: {}, comments: [], ...extra };
 }
-/** A summary row as AIHub answers it: no body, but reporter, assignee and the session's machine and start. */
 const summaryOf = ({ content: _c, attrs: _a, labels: _l, comments: _m, project_id: _p, ...kept }: Item) => ({ ...kept, child_count: 0, content_facts: {} });
 const cursorOf = (item: Item) => Buffer.from(`${item.created_at}|${item.id}`).toString('base64url');
 const before = (a: Item, b: Item) => a.created_at !== b.created_at ? a.created_at > b.created_at : a.id > b.id;
 
 type World = {
   me: Item; projects: Item[]; items: Item[]; machines?: Item[]; jobs?: Item[]; watch?: Record<string, Item>;
-  /** An answer replaced: `me`, `projects`, `project`, `item`, `machines`, `list:<status>`, `summary:<status>`. */
   faults?: Record<string, FakeReply>;
-  /** AIHub's live view: each reporting machine with its live summary's jobs. */
   fleet?: Item[];
 };
 
@@ -84,10 +78,7 @@ async function fixture(t: TestContext, world: World,
       next_cursor: rows.length > page.length ? cursorOf(page.at(-1)!) : '', ...(mine ? { mine } : {}) });
   };
   s.hub('GET', '/api/v1/work-items', list(false));
-  // After the item row: the summary path matches its pattern too, and the latest registration wins.
   s.hub('GET', '/api/v1/work-items/summary', list(true));
-  // An admin's unscoped key sees every machine with operator, slots and drain, anyone else only the machines running a
-  // job and of each its id and age.
   s.hub('GET', '/api/v1/fleet/live', req => {
     const faulted = fault('fleet');
     if (faulted) return faulted;
@@ -155,7 +146,6 @@ test('the queue wait is the nearest-rank p50 and p95 of now − updated_at over 
   const f = await fixture(t, { me, projects: projects(), items: [...queued, registered, wi('running')] });
   const { status, body } = await f.get('/api/dashboard?profile=public');
   assert.equal(status, 200);
-  // Nearest rank: ⌈0.5·5⌉ = 3rd (300 s), ⌈0.95·5⌉ = 5th (3600 s).
   assert.deepEqual(body.queueWait, { p50: 300, p95: 3600 });
   assert.equal(body.counts.ready, 5);
   assert.equal(body.byProject.polyforge.ready, 5);
@@ -176,7 +166,6 @@ test('more queued work items than one read holds: no queue wait', async t => {
 test('只看我的 is the AIHub\'s own filter (mine=any) on every status, queued too; the host keeps what it answers', async t => {
   const mine = [wi('running', { reporter: 'usr_lin' }), wi('running', { assignee: 'usr_lin', session_machine: 'm-lin', session_started_at: ago(30) }),
     wi('paused', { reporter: 'usr_lin', updated_at: ago(50) }), wi('parked', { assignee: 'usr_lin', updated_at: ago(70) }),
-    // On a machine I operate, filed and claimed by others (ran): AIHub counts it as mine, the host does not judge.
     wi('running', { reporter: 'usr_wang', assignee: 'usr_ci', session_machine: 'm-mine', session_started_at: ago(10) }),
     wi('ready', { reporter: 'usr_lin', updated_at: ago(90) })];
   const others = [wi('running'), wi('paused', { assignee: 'usr_ci' }), wi('parked', { reporter: 'usr_wang' }), wi('ready'), wi('ready')];
@@ -304,7 +293,6 @@ test('projects carry my role, counts and the workspaces that map them; reads are
   const once = f.hubCalls();
   assert.equal(once.length, new Set(once.map(call => JSON.stringify(call))).size);
   assert.equal(once.filter(call => call.path === '/api/v1/work-items/summary').length, 4);
-  // The lists are kept for 10 s, the projects for 2 min, whoami for 5 min.
   f.advance(9_000);
   await f.get('/api/dashboard?profile=public');
   assert.deepEqual(f.hubCalls(), []);
@@ -409,7 +397,6 @@ test('GET only, listed parameters once each, a known AIHub; no answer names a fo
     '/api/dashboard/active?profile=public&status=wrapped', '/api/dashboard/active?profile=public&status=running&bundle=-x',
     '/api/dashboard/active?profile=public&status=running&cursor=-bad', '/api/dashboard/item?profile=public&wi=nope',
     '/api/dashboard/project?profile=public&project=../x', '/api/dashboard/machines?profile=public&status=running',
-    // running is read whole and paged on the page, so it takes no cursor.
     '/api/dashboard/active?profile=public&status=running&cursor=abc', '/api/dashboard/live?profile=public&machine=-x',
     '/api/dashboard/live?profile=public&status=running']) {
     assert.equal((await f.get(path)).status, 400, path);
@@ -425,7 +412,6 @@ test('GET only, listed parameters once each, a known AIHub; no answer names a fo
   for (const word of ['工作站', '客户端', '宿主机', 'Cell']) assert.equal(texts.includes(word), false, word);
 });
 
-/** For a compile-time check of the union. */
 const statuses: DashboardStatus[] = ['running', 'paused', 'parked', 'ready'];
 void statuses;
 
@@ -519,7 +505,6 @@ test('dev.31 执行 at running: every running work item at once with its live su
   assert.ok(onOld.every((row: Row) => !row.live));
   const calls = f.hubCalls();
   assert.deepEqual(calls.filter(call => call.path === '/api/v1/work-items').map(call => call.query), [{ status: 'running', limit: '200' }]);
-  // The list's step is the live view's: no job is watched for it.
   assert.equal(f.s.seen.some(line => line.includes('/watch')), false);
 });
 

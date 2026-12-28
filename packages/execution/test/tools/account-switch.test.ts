@@ -1,5 +1,4 @@
 // carries: packages/execution/src/tools/start.ts packages/session/src/host.ts packages/session/src/claude-account.ts
-// Another Claude Code account put in use while a ticket's step and its butler wait: both go on in their own session.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { LANE_FORMAT, type LaneHeader } from '@polyforge/contract';
@@ -23,7 +22,6 @@ function host(t: Parameters<typeof claudeAccounts>[0]) {
     publish: (_topic, kind, data) => { if (kind === 'step.ended') ended.push((data as { cause?: string }).cause); } });
   later(t, () => Promise.all([...service.hosts.keys()].map(id => service.close(id))));
   const tools = runTools({ ...w.options, sessions: service, sessionHarness: id => service.store.sessions.get(id)?.harness });
-  /** What each start ran on: session, sign-in, whether it went on with its history. */
   const starts = () => h.starts().map(({ kind, session, signIn, resumed }) => [kind, session, signIn, resumed]);
   return { ...h, ...w, service, tools, failed, ended, starts, idle: (id: string) => h.until('the turn to end', () => !service.busy(id)) };
 }
@@ -43,7 +41,6 @@ test('a step awake or woken again goes on in its session on the account in use; 
   await h.idle(id);
   assert.deepEqual([h.ended.filter(cause => cause !== undefined && cause !== 'ended_without_result'), h.failed], [[], []]);
   assert.deepEqual(await h.tools.wake({ wi: h.wi, step: 'beta', from: 'alpha' }), { state: 'awake', session: id, step: 'beta' });
-  // The capsule goes to sleep and is woken again later.
   await h.tools.close(id);
   await h.service.close(id);
   await h.use(c);

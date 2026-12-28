@@ -210,7 +210,6 @@ test('a merge without heads refuses a head whose last evidence is red', async t 
   const refused = async (what: string) => {
     await assert.rejects(tools.call(owner, '/run/merge', { wi }), /Verified head required/, what);
     assert.equal(f.merges(), 0);
-    // A failed merge gives the lock back.
     await tools.call(owner, '/run/sync', { wi });
   };
   ran(1);

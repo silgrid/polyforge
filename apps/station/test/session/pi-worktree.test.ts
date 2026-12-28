@@ -12,10 +12,6 @@ import { createStation } from '../../src/station.ts';
 import { later } from '../../../../test/fixtures/teardown.ts';
 import { gitIn, workstation } from './isolation-helpers.ts';
 import { createWorktree } from './worktree.ts';
-/**
- * Answers only `--offline --version`: the routes need a Pi session, never a Pi run, so a host without `pi` on its PATH
- * must do too.
- */
 async function stubPi(dir: string): Promise<string> {
   const path = join(dir, 'pi');
   await writeFile(path, '#!/bin/sh\necho 0.0.0-stub\n', { mode: 0o755 });
@@ -181,7 +177,6 @@ test('GET /api/sessions/:id/worktrees lists the kept worktrees; POST …/delete?
   assert.equal(existsSync(other.info!.path), false);
   assert.equal(gitIn(repo, 'branch', '--list', other.info!.branch), '');
 
-  // The folder is no worktree git knows, so its removal is refused.
   const third = await session();
   const stray = await agent(third, 'kept');
   gitIn(repo, 'worktree', 'remove', '--force', stray.info!.path);

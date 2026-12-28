@@ -11,8 +11,6 @@ test('versions compare as numbers, a release after its pre-releases', { timeout:
   }
 });
 
-// SemVer precedence of the dotted versions compareVersions orders; a Polyforge release orders by release-order.mjs
-// instead (newerRelease below).
 const RELEASE_ORDER = ['0.2.9', '0.3.0-dev.9', '0.3.0-dev.10', '0.3.0-dev.31', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.10', '0.3.0',
   '0.3.1-dev.1', '0.3.1-rc.1', '0.3.1', '0.10.0'];
 test('SemVer order: dev.N < rc.N < X.Y.Z (0.3.0-rc.1 sorts above every dev build)', { timeout: 10_000 }, () => {
@@ -43,7 +41,6 @@ test('newerRelease: the release order (X.dev.N before X, the bridge rc.3.1), fal
   for (let i = 0; i < order.length; i++) {
     for (let j = 0; j < order.length; j++) assert.equal(newerRelease(order[i], order[j]), i > j, `${order[i]} ${order[j]}`);
   }
-  // compareVersions (SemVer) puts X.dev.N after X: releases never use it.
   assert.ok(compareVersions('0.3.0-rc.4.dev.1', '0.3.0-rc.4') > 0);
   for (const [a, b] of [['0.3.0-beta.1', '0.2.9'], ['0.3.1', 'v0.3.0'], ['0.3.0-rc.3.2', '0.3.0']]) assert.equal(newerRelease(a, b), false, `${a} ${b}`);
 });

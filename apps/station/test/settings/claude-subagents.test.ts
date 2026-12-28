@@ -50,7 +50,6 @@ test('Claude defaults: on, Claude\'s own limit and model; nothing is written und
       { value: 'native', label: '沿用 Claude 默认' }, { value: 'parent', label: '跟随父会话' },
       { value: 'default', label: '主机默认回退链' }] },
   });
-  // A catalog read starts a probe of the harness, so only the host default chain may cause one.
   assert.deepEqual(reads, { pi: 0, claude: 0 });
   await assert.rejects(readdir(dataRoot), { code: 'ENOENT' });
 });
@@ -104,11 +103,9 @@ test('the host default chain resolves to its first Claude model the catalog list
   await tiers({ default: ['pi:fixture/swift'], strong: ['claude:opus'] });
   assert.deepEqual((await service.read(noop)).harnesses.claude.model.effective,
     { kind: 'fallback', reason: '主机默认回退链里没有 Claude Code 模型，子代理沿用父会话的模型。' });
-  // An older release's tier choice is not converted: it reads as the default.
   await writeFile(join(state, 'subagent-settings.json'), JSON.stringify({ claude: { model: 'tier:strong' } }));
   assert.deepEqual((await service.read(noop)).harnesses.claude.model.effective, { kind: 'native' });
   await assert.rejects(service.write({ harness: 'claude', field: 'model', value: 'tier:strong' }, noop), { httpStatus: 400 });
-  // Without Claude's catalog the first Claude candidate goes.
   await service.write({ harness: 'claude', field: 'model', value: 'default' }, noop);
   const noCatalog = create({ models: null });
   await tiers({ default: ['claude:custom-model-id:low'] });

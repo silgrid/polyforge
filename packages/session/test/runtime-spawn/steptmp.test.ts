@@ -1,5 +1,3 @@
-// A unix socket's path has a length limit, so the step's TMPDIR is a short link to <capsule>/artifacts/downloads/tmp.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -12,7 +10,6 @@ import { cleanup, tempDir } from './helpers.ts';
 const T = { timeout: 30_000 };
 const run = promisify(execFile);
 
-/** Past 100 bytes, as a deep workspace gives one. */
 async function longCapsule(t: Parameters<typeof tempDir>[0]): Promise<string> {
   const capsule = join(await tempDir(t, 'pf-steptmp-'), 'a-workspace-with-a-rather-long-name', 'capsules', 'project-with-a-long-name-12345-abcdef');
   assert.ok(capsule.length > 100, capsule);
@@ -20,7 +17,6 @@ async function longCapsule(t: Parameters<typeof tempDir>[0]): Promise<string> {
   return capsule;
 }
 
-// As a service test does.
 const listenUnder = `
 const { mkdtempSync } = require('node:fs');
 const { join } = require('node:path');

@@ -1,13 +1,9 @@
-// The vectors are shared with AIHub's Go scanner: the same inputs must hit the same first pattern and mask to the same
-// text.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { mask, PATTERNS } from '../src/secretpat/index.ts';
 
-/** null for clean text. */
 function scan(text: string): string | null {
   for (const p of PATTERNS) if (p.re.test(text)) return p.name;
   return null;

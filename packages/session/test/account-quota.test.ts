@@ -16,7 +16,6 @@ const T = { timeout: 30_000 };
 const settle = async () => { for (let i = 0; i < 20; i++) await turn(); };
 const used = (usedPercent: number): QuotaMeter[] => [{ type: 'limit', id: 'week', label: '每周', usedPercent }];
 
-/** `held` keeps a query waiting. */
 async function host(t: TestContext, who: Record<string, number | undefined> = { a: 1, b: 2 }) {
   const root = await mkdtemp(join(tmpdir(), 'pf-account-quota-'));
   later(t, () => rm(root, { recursive: true, force: true }));

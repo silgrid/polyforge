@@ -1,8 +1,3 @@
-// Every in-process pf run of these tests stays off the machine's own config and host. A test file that imports the
-// kernel's run() must be one of RUNNERS, each of which calls assertIsolated (../isolation.ts) after swapping process.env.
-// And run() derives every path from the env it is handed: with the process environment at a sentinel home (a config that
-// does not parse, a listening socket at every default path) a run touches nothing of it.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -21,7 +16,6 @@ const testDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 type Ran = { code: number; stdout: string; stderr: string };
 interface Runner {
-  /** relative to apps/pf/test */
   file: string;
   call(argv: string[]): Promise<Ran>;
 }
@@ -85,7 +79,6 @@ test('the check: the machine\'s home, a socket under it, an unswapped process.en
       const d = isolationDefects(env, name);
       assert.ok(d.some((l) => want.test(l)), `${name}: ${d.join('; ')}`);
     }
-    // process.env still carries another HOME, which os.homedir() would answer
     swap({ ...good, HOME: join(t, 'other') });
     const d = isolationDefects(good, 'unswapped');
     assert.ok(d.some((l) => /process\.env\.HOME=.* differs from the run's/.test(l)), d.join('; '));
@@ -101,7 +94,6 @@ const WATCHED_ASYNC = ['readFile', 'open', 'stat', 'lstat', 'readdir', 'access',
 
 const configPath = (p: string) => /\/\.config(\/|$)|\/\.local\/share(\/|$)|\/polyforge\/config\.toml$|\.sock$/.test(p);
 
-/** hits: the fs paths under one of roots (configOnly: only config paths); seen: every config path at all. */
 function watchFs(roots: { root: string; configOnly: boolean }[]): { hits: string[]; seen: string[]; restore(): void } {
   const hits: string[] = [];
   const seen: string[] = [];
@@ -135,7 +127,6 @@ function watchFs(roots: { root: string; configOnly: boolean }[]): { hits: string
   };
 }
 
-/** Counts the dials; each is closed at once. */
 async function listener(path: string): Promise<{ server: Server; dials: () => number }> {
   let n = 0;
   const server = createServer((c) => {
@@ -146,7 +137,6 @@ async function listener(path: string): Promise<{ server: Server; dials: () => nu
   return { server, dials: () => n };
 }
 
-/** The process environment points at the sentinel home for the runs; nothing of it may be touched. */
 async function underSentinel(argvs: string[][], call: (argv: string[]) => Promise<Ran>): Promise<{ runs: Ran[]; seen: string[] }> {
   const machineHome = resolve(userInfo().homedir);
   const s = fs.realpathSync(tmp('t0fix-iso-sentinel-'));
@@ -181,7 +171,6 @@ test('run() reads the HOME, config and socket of the env it is handed, not of th
   const ws = join(good, 'ws');
   const path = join(good, '.config', 'polyforge', 'config.toml');
   for (const d of [ws, dirname(path)]) fs.mkdirSync(d, { recursive: true });
-  // the workspace as an owner may write it: under ~
   fs.writeFileSync(path, '[hub.blue]\nserver = "http://127.0.0.1:9"\n[workspace."~/ws"]\nname = "test"\n[workspace."~/ws".project.alpha]\nhub = "blue"\n', { mode: 0o600 });
   try {
     const { runs: [list, ...sent] } = await underSentinel([['workflows', 'list'], ['--json', 'watch', '--host'], ['queue', '--project', 'alpha']], async (argv) => {
@@ -203,7 +192,6 @@ test('run() reads the HOME, config and socket of the env it is handed, not of th
 for (const r of RUNNERS) {
   test(`${r.file} runPf: under a sentinel process environment the run touches no sentinel or machine-home config, dials no sentinel socket, and names a temp socket`, T, async () => {
     const { runs: [list, status], seen } = await underSentinel([['workflows', 'list'], ['--json', 'watch', '--host']], r.call);
-    // the watch is not blind: the run read its own config, inside the temp root
     const inTemp = (p: string) => [resolve(tmpdir()), fs.realpathSync(tmpdir())].some((t) => p.startsWith(t + '/'));
     assert.ok(seen.some((p) => p.endsWith('/polyforge/config.toml') && inTemp(p)), `no config read observed: ${seen.join(', ')}`);
     assert.equal(list!.code, 0, list!.stderr);

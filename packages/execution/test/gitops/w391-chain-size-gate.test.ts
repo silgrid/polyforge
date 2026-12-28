@@ -1,5 +1,4 @@
-// One file over the blob limit in the chain would make the hub's hook refuse every later push. The manifest path and the
-// event kind are spelled as literals on purpose: the agents and the watch face read them.
+// The manifest path and the event kind are spelled out on purpose: the agents and the watch face read them.
 
 import { mkHub, mkTaskCapsule, mustRun, setIdentity, taskOpts } from './helpers.ts';
 import { test, type TestContext } from 'node:test';
@@ -19,12 +18,10 @@ interface W391Hub {
   bodies: Record<string, unknown>[];
 }
 
-/** The remote is a bare repo of AIHub's own Manager at its default limits, with the production pre-receive hook. */
 async function w391Hub(t: TestContext, wi: string): Promise<W391Hub> {
   setIdentity(t);
   const { o, base } = taskOpts(t, wi);
   const dir = mkHub(path.join(base, 'hubdata'), wi);
-  // the Manager bakes its default limit into the hook it installs
   const hook = fs.readFileSync(path.join(dir, 'hooks', 'pre-receive'), 'utf8');
   const baked = /MAXBLOB="\$\{GIT_PF_MAX_BLOB:-([0-9]+)\}"/.exec(hook)?.[1];
   assert.equal(Number(baked), MaxBlobBytes, `the hub's chain limit is ${baked}, want the shipped ${MaxBlobBytes}`);
@@ -55,7 +52,6 @@ interface W391Manifest {
   files: { path: string; size: number; sha256: string }[] | null;
 }
 
-/** As the hub holds it. */
 function w391HubManifest(o: Opts): { limit: number; files: { path: string; size: number; sha256: string }[] } {
   const raw = mustRun('git', '--git-dir', o.remoteURL, 'show', 'main:artifacts/oversize.json');
   let m: W391Manifest;
@@ -101,7 +97,6 @@ test('TestW391OversizeFileStaysOutAndThePushLands', { timeout: 300_000 }, async 
   const body = JSON.stringify(bodies[0]);
   assert.ok(body.includes('artifacts/ci-42412860259/trace.zip') && body.includes(w391Digest(big)), `the event must name the file and its sha256: ${body}`);
 
-  // still out, still pushed, no second announcement
   w391Write(o, 'artifacts/next.md', 'next\n');
   {
     const { pushed, err } = await commitPush(null, o, 'observe: execution v2');
@@ -149,13 +144,10 @@ test('TestW391TrackedFileGrowsOutAndComesBack', { timeout: 300_000 }, async (t) 
   let raw = '';
   try {
     raw = fs.readFileSync(infoExcludePath(o), 'utf8');
-  } catch {
-    // an absent file holds no block
-  }
+  } catch {}
   assert.ok(!raw.includes('run.log'), `the exclude block must release the file: ${JSON.stringify(raw)}`);
 });
 
-// A capsule from before the downloads directory was ignored tracks files under it; claim and resume write the new .gitignore.
 test('TestW391DownloadsDirLeavesTheChain', { timeout: 300_000 }, async (t) => {
   const { o, kinds } = await w391Hub(t, 'wi_w391_downloads');
   w391Write(o, '.gitignore', '/repos/\n/artifacts/release-*/\n');
@@ -187,7 +179,6 @@ test('TestW391DownloadsDirLeavesTheChain', { timeout: 300_000 }, async (t) => {
   }
 });
 
-/** Along the cause chain. */
 function asOversizeRefusal(err: unknown): OversizeRefusal | null {
   for (let e: unknown = err; e instanceof Error; e = e.cause) {
     if (e instanceof OversizeRefusal) return e;
@@ -195,7 +186,6 @@ function asOversizeRefusal(err: unknown): OversizeRefusal | null {
   return null;
 }
 
-// A step's own `git commit` in the capsule root bypasses the guard, so the oversize blob is already in the unpushed range.
 test('TestW391SizeRefusalNamesPathAndRange', { timeout: 300_000 }, async (t) => {
   const { o } = await w391Hub(t, 'wi_w391_refusal');
   w391Write(o, 'artifacts/a.md', 'a\n');
@@ -238,8 +228,6 @@ test('TestW391SizeRefusalNamesPathAndRange', { timeout: 300_000 }, async (t) => 
   }
 });
 
-// A `:`-prefixed name is pathspec magic and a `[x]` name a glob: read as pathspecs they would drop a small sibling from the
-// chain while the oversize file stays in the index.
 test('TestW391PathspecMagicNamesStayLiteral', { timeout: 600_000 }, async (t) => {
   for (const c of [
     { name: 'colon', big: ':big', sibling: 'big' },
@@ -260,7 +248,6 @@ test('TestW391PathspecMagicNamesStayLiteral', { timeout: 600_000 }, async (t) =>
         w391Write(o, 'artifacts/round.md', `round ${round}\n`);
         const { pushed, err } = await commitPush(null, o, `v${round}`);
         if (err || !pushed) assert.fail(`v${round}: the chain must keep advancing: pushed=${pushed} err=${err?.message}`);
-        // every pushed commit, not only the last: a later `add -A` would re-add a sibling one commit dropped
         const tree = w391HubTree(o);
         if (tree.has(c.big)) errs.push(`v${round}: ${c.big} (over the limit) reached the hub`);
         if (!tree.has(c.sibling)) errs.push(`v${round}: the small sibling ${c.sibling} left the chain (tree ${JSON.stringify([...tree])})`);
@@ -269,7 +256,6 @@ test('TestW391PathspecMagicNamesStayLiteral', { timeout: 600_000 }, async (t) =>
       if (got !== 'small sibling\n') errs.push(`the small sibling ${c.sibling} must keep its content, hub has ${JSON.stringify(got)}`);
       const m = w391HubManifest(o);
       if (m.files.length !== 1 || m.files[0]!.path !== c.big) errs.push(`manifest = ${JSON.stringify(m)}, want only ${c.big}`);
-      // all of them at once
       assert.deepEqual(errs, []);
     });
   }

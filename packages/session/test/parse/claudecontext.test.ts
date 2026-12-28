@@ -1,5 +1,3 @@
-// src/adapters/claude.test.ts checks the fold through the adapter on its fixture CLI.
-
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ClaudeContextUsage, claudeReportedModel } from '../../src/parse/index.ts';
@@ -14,15 +12,15 @@ test('reportUsage: one request\'s parts by message id; the output count only gro
   assert.equal(u.usedTokens, 5101);
   u.reportUsage({ output_tokens: 50 });
   assert.equal(u.usedTokens, 5150);
-  u.reportUsage({ output_tokens: 10 }); // a later placeholder never shrinks the reply
+  u.reportUsage({ output_tokens: 10 });
   assert.equal(u.usedTokens, 5150);
   u.reportUsage({ input_tokens: 100, cache_creation_input_tokens: 2000, cache_read_input_tokens: 3000, output_tokens: 1 }, { id: 'm1' });
-  assert.equal(u.usedTokens, 5150); // the same request's assistant frame: its placeholder output stays below
+  assert.equal(u.usedTokens, 5150);
   u.reportUsage({ input_tokens: 7, output_tokens: 3 }, { id: 'm2' });
   assert.equal(u.usedTokens, 10);
-  u.reportUsage({ input_tokens: 0, output_tokens: 0 }, { id: 'm3' }); // counts nothing: the context stays
+  u.reportUsage({ input_tokens: 0, output_tokens: 0 }, { id: 'm3' });
   assert.equal(u.usedTokens, 10);
-  u.reportUsage({ input_tokens: 4 }, {}); // no id: a request of its own
+  u.reportUsage({ input_tokens: 4 }, {});
   u.reportUsage({ input_tokens: 6 }, { id: '' });
   assert.equal(u.usedTokens, 6);
   u.reportUsage({ input_tokens: -1, output_tokens: 1.5, cache_read_input_tokens: 2 }, { id: 'm4' });

@@ -1,5 +1,3 @@
-// The doctor runs in-process with process.env swapped for the run, against a fake station on a real unix socket.
-
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { HubHandler } from '../../../../conformance/doctor-station.mts';
 export { fakeStation, type HubHandler, type Seen, type Station, type StationOptions } from '../../../../conformance/doctor-station.mts';
@@ -45,7 +43,6 @@ export async function doctorJSON(env: Record<string, string>, ...args: string[])
   return { ...r, doc };
 }
 
-/** The first with that name; `cell` narrows to one Cell's row. */
 export function find(doc: DoctorDoc, name: string, cell?: string): { status: string; detail: string } {
   const c = doc.checks.find((x) => x.name === name && (cell === undefined || (x.cell ?? '') === cell));
   if (!c) throw new Error(`no check named ${JSON.stringify(name)}${cell !== undefined ? ' for Cell ' + cell : ''} in ${JSON.stringify(doc.checks.map((x) => x.name))}`);
@@ -68,7 +65,6 @@ export function statusDoc(machineID: string, opts: { workflowsDir?: string; step
   });
 }
 
-/** A known project answers 200, another 404; `{}` for every other route. */
 export function readyQueueHub(known: Set<string>, status = 0, body = ''): HubHandler {
   return ({ path }) => {
     if (status !== 0) return { status, body };
@@ -136,7 +132,6 @@ export function writeLane(root: string, name: string, front: string): string {
   return dir;
 }
 
-/** Returns their file. */
 export function settle(m: Machine, settings: object | string): string {
   return writeProjectSettings(m.cfgPath, 'default', 'polyforge', settings);
 }

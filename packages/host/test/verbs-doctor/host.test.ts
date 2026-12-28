@@ -92,7 +92,6 @@ test('TestDoctorAuditToolsCheck', T, () => {
 });
 
 test('TestDoctorAuditToolsRow', T, async () => {
-  // the row reads the invocation's PATH; a missing tool never moves the exit code or ok
   const withPath = (...tools: string[]) => {
     const dir = t.dir();
     for (const tool of tools) writeFileSync(join(dir, tool), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
@@ -179,7 +178,6 @@ test('host prerequisites use declarations in order, keeping the first valid prob
   assert.deepEqual(c.items?.map(i => [i.name, i.detail, i.hint]), [['first', 'ok', 'a|b'], ['last', 'ready', 'hint']]);
 });
 
-/** conf is its .polyforge/verify-scope.conf ("" = none). */
 function hostReqClone(ws: string, name: string, conf: string) {
   const dir = join(ws, '.repo', name);
   mkdirSync(join(dir, '.polyforge'), { recursive: true });
@@ -249,7 +247,6 @@ test('a repository with a manifest and no declared checks is named', T, () => {
   assert.deepEqual(repoChecksCheck({ present: [ws, t.dir()] }),
     ['pass', 'every mapped repository with a manifest declares its checks (.polyforge/verify-scope.conf)']);
   for (const [name, manifest] of [['go', 'go.mod'], ['node', 'package.json'], ['py', 'pyproject.toml'], ['py-old', 'requirements.txt'], ['rs', 'Cargo.toml']] as const) add(name, '.git', manifest);
-  // A workspace whose .repo cannot be listed does not hide the others.
   const unreadable = t.dir();
   writeFileSync(join(unreadable, '.repo'), '');
   const [status, detail, items] = repoChecksCheck({ present: [unreadable, ws] });
@@ -300,7 +297,6 @@ test('TestDoctorHostRequiresOwnConf', T, async () => {
   const ws = join(t.dir(), 'ws');
   hostReqClone(ws, 'self', conf);
   const clone = join(ws, '.repo', 'self');
-  // The files this repo's probes read their pins from.
   for (const rel of ['.nvmrc', '.polyforge/Dockerfile.verify', 'tools/gate/lib/pin.sh']) {
     mkdirSync(join(clone, rel, '..'), { recursive: true });
     writeFileSync(join(clone, rel), readFileSync(join(repoRoot, rel)));

@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
-// Every command is one account's own, on its login alone, but for the status of the configuration as it is.
 const args = process.argv.slice(2);
 const opcode = args.at(-1);
 const own = args[0] === '--settings';

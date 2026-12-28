@@ -1,5 +1,4 @@
 // carries: packages/session/src/pi-extensions/subagents/* packages/session/src/pi-extensions/common.ts
-// The fake Pi RPC peer runs behind the real guard.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -41,7 +40,6 @@ async function setup(t: Context, graceMs = 2_000, extra: { abortWaitMs?: number;
   const updates: ToolResult[] = [];
   const agent = (params: Record<string, unknown>, signal?: AbortSignal) =>
     fake.tools.get('Agent')!.execute('tool-1', params, signal, update => updates.push(update), ctx);
-  /** In the foreground, though the tool's default is the background: most tests read the call's own result. */
   const call = (params: Record<string, unknown>, signal?: AbortSignal) => agent({ run_in_background: false, ...params }, signal);
   const steer = (agentId: string, message: unknown) =>
     fake.tools.get('steer_subagent')!.execute('tool-s', { agent_id: agentId, message }, undefined, undefined, ctx);
@@ -67,7 +65,6 @@ test('the child runs in RPC mode with a clean context: no extensions, skills, pr
   assert.equal(value('--model'), 'p/m');
   assert.equal(value('--thinking'), 'off');
   assert.match(value('--append-system-prompt'), /exploration subagent/);
-  // The prompt goes as an RPC command.
   assert.equal(args.includes('--'), false);
   assert.equal(args.includes('-p'), false);
   assert.equal(args.includes('--no-session'), false);
@@ -95,7 +92,6 @@ test('Agent parameters are checked', () => {
   assert.deepEqual(parseAgentParams({ description: ' d ', prompt: ' p ' }), { description: 'd', prompt: 'p' });
   assert.throws(() => parseAgentParams({ description: '', prompt: 'p' }), /description/);
   assert.throws(() => parseAgentParams({ description: 'd', prompt: '' }), /prompt/);
-  // execute checks a well-formed name against the known types.
   assert.equal(parseAgentParams({ description: 'd', prompt: 'p', subagent_type: 'planner' }).subagent_type, 'planner');
   assert.throws(() => parseAgentParams({ description: 'd', prompt: 'p', subagent_type: 'no such/type' }), /unknown subagent_type "no such\/type"; available: general-purpose, explore/);
   assert.throws(() => parseAgentParams({ description: 'd', prompt: 'p', run_in_background: 'yes' }), /boolean/);
@@ -113,7 +109,6 @@ test('the extension registers Agent, steer_subagent and get_subagent_result and 
   assert.deepEqual([...fake.tools.keys()].sort(), ['Agent', 'get_subagent_result', 'steer_subagent']);
   const schema = fake.tools.get('Agent')!.parameters as any;
   assert.deepEqual(schema.required, ['description', 'prompt']);
-  // No enum: a type added after the session started is accepted too.
   assert.equal(schema.properties.subagent_type.enum, undefined);
   assert.match(fake.tools.get('Agent')!.description, /- general-purpose: [\s\S]*- explore: /);
   const steer = fake.tools.get('steer_subagent')!;
@@ -155,7 +150,6 @@ test('a foreground Agent streams details the host projection accepts and returns
     [['set_steering_mode', 'all'], ['get_state', null], ['prompt', 'ok']]);
   assert.equal(commandsOf(agentDir).at(-1)!.type, 'clear_queue', 'nothing left queued when it settled: it finished');
   assert.deepEqual(JSON.parse(readFileSync(join(agentDir, 'env.json'), 'utf8')), { POLYFORGE_SUBAGENT: '1' });
-  // Its entries put a foreground agent in the running list, where the page can steer it; it wakes nobody.
   assert.deepEqual(fake.entriesOf(SUBAGENT_ENTRY_TYPE).map(entry => [entry.status, entry.background, entry.agentId]),
     [['running', false, details.agentId], ['completed', false, details.agentId]]);
   assert.equal(JSON.parse(readFileSync(join(agentDir, 'agent.json'), 'utf8')).background, false);
@@ -202,7 +196,6 @@ test('Stop (the tool signal) aborts a foreground child (queue taken back first) 
   const started = Date.now();
   controller.abort();
   await assert.rejects(running, /Agent stopped/);
-  // Well inside the 10 s grace: the abort ended it, not the guard.
   assert.ok(Date.now() - started < 3_000, `${Date.now() - started} ms`);
   const types = commandsOf(agentDir).map(command => command.type);
   assert.deepEqual(types.slice(types.indexOf('prompt') + 1), ['clear_queue', 'abort']);
@@ -214,7 +207,6 @@ test('Stop (the tool signal) aborts a foreground child (queue taken back first) 
 });
 
 test('a child that ignores SIGTERM is killed with its group after the grace period', async t => {
-  // Abort wait (300 ms), exit wait (2 s), then SIGTERM and the grace.
   const { call, updates } = await setup(t, 300, { abortWaitMs: 300 });
   const controller = new AbortController();
   const running = call({ description: 'stubborn', prompt: 'stubborn' }, controller.signal);
@@ -234,16 +226,14 @@ test('the guard report survives a busy reader and a child that exits mid-line (n
       command: process.execPath, args: [fakeChild, '--script', prompt],
       cwd: dir, env: process.env, onLine: line => lines.push(line),
     });
-    // The reader stays busy while the child writes and exits, as under load.
     const until = Date.now() + 300;
-    while (Date.now() < until) { /* busy */ }
+    while (Date.now() < until) {}
     return { exit: await child.done, lines };
   };
   const many = await run('many');
   assert.deepEqual(many.exit, { code: 0, signal: null, reason: null });
   const events = many.lines.map(line => JSON.parse(line));
   assert.equal(events.at(-1).message.content[0].text.length, 50 * 1024, 'the last, largest line arrives whole');
-  // It dies with output still queued, or mid-line.
   assert.deepEqual((await run('abrupt')).exit, { code: 0, signal: null, reason: null });
   const partial = await run('partial');
   assert.deepEqual(partial.exit, { code: 0, signal: null, reason: null });
@@ -352,7 +342,6 @@ test('a workflow step\'s Agent calls default to the background too, and its tool
   const session = (await setup(t)).fake;
   const words = (from: typeof fake) => ['Agent', 'get_subagent_result'].map(name => {
     const tool = from.tools.get(name)!;
-    // A step has no custom types to manage.
     return JSON.stringify([tool.description.split('Available subagent_type')[0], tool.promptGuidelines, tool.parameters]);
   });
   assert.deepEqual(words(fake), words(session));
@@ -430,7 +419,6 @@ setInterval(() => {}, 1000);
   await pollUntil(() => !groupAlive(pgid), 'the group to die with its host');
 });
 
-/** For rpc-child.ts alone. */
 function rpcPeer(prompt = 'task') {
   const stdin = new PassThrough();
   const sent: Record<string, any>[] = [];
@@ -548,11 +536,9 @@ test('steer_subagent: two steers during one step arrive together at the next ste
   await agents.settled();
   const notice = fake.messages.at(-1)!.message.content;
   assert.match(notice, /completed: steps/);
-  // Both together (steering mode all), once the first tool ran to its end.
   assert.match(notice, /final; users seen=\["steps 600","STEER-A","STEER-B"\]/);
   const transcript = readFileSync(readdirSessionFile(agentDir), 'utf8');
   assert.ok(transcript.indexOf('STEER-A') > 0);
-  // The model's own steers are not repeated to it in the notification.
   assert.deepEqual(fake.entriesOf(STEER_ENTRY_TYPE).map(entry => [entry.agentId, entry.by, entry.text, entry.disposition]),
     [[agentId, 'model', 'STEER-A', 'queued'], [agentId, 'model', 'STEER-B', 'queued']]);
   assert.doesNotMatch(notice, /The user steered/);
@@ -568,7 +554,6 @@ test('a steer that lands in the final step (Pi would leave it queued) is replaye
   const started = await call({ description: 'late', prompt: 'steps 50 600', run_in_background: true });
   const agentId = (started.details as any).agentId as string;
   const agentDir = join(root, 'subagents', 'session-1', agentId);
-  // During the 600 ms final step.
   await delay(350);
   await steer(agentId, 'STEER-LATE');
   await agents.settled();
@@ -595,7 +580,6 @@ test('steer_subagent errors: invalid message, unknown id, another session, alrea
   const hangId = (hang.details as any).agentId as string;
   await assert.rejects(steer(hangId, 'hi'), /no agent .* was started in this session/);
   await other.steer({ sessionId: 'session-2', agentId: hangId, message: 'fine', by: 'model' });
-  // Another live process runs it.
   const dir = join(root, 'subagents', 'session-1', 'foreign');
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'agent.json'), JSON.stringify({ agentId: 'foreign', sessionId: 'session-1', status: 'running',
@@ -603,7 +587,6 @@ test('steer_subagent errors: invalid message, unknown id, another session, alrea
   await assert.rejects(steer('foreign', 'hi'), /run by another Pi process/);
 });
 
-/** As the host does. */
 async function inboxRequest(agentDir: string, message: unknown): Promise<any> {
   const id = crypto.randomUUID();
   const inbox = join(agentDir, 'inbox');
@@ -628,7 +611,6 @@ test('a steer from the host inbox reaches the agent, is recorded as the user\'s 
   const notice = fake.messages.at(-1)!.message.content;
   assert.match(notice, /users seen=\["steps 500","USER-STEER from the page"\]/);
   assert.match(notice, /The user steered this agent once while it ran \(it followed these instructions too\):\n- USER-STEER from the page$/);
-  // Nobody watches the inbox any more: the host reads agent.json and refuses before writing.
   assert.equal(JSON.parse(readFileSync(join(agentDir, 'agent.json'), 'utf8')).status, 'completed');
 });
 
@@ -641,7 +623,6 @@ test('stale inbox requests (from an earlier run) are answered ended at start; a 
   const result = await running;
   assert.match(result.content[0].text, /users seen=\["steps 500","FG-USER-STEER"\]/);
   assert.match(result.content[0].text, /The user steered this agent once while it ran[^\n]*\n- FG-USER-STEER$/);
-  // A request left before a run starts there belongs to no run.
   const { openInbox } = await import('../subagents/steer.ts');
   const dir = join(root, 'stale-agent');
   mkdirSync(join(dir, 'inbox'), { recursive: true });
@@ -649,7 +630,6 @@ test('stale inbox requests (from an earlier run) are answered ended at start; a 
   writeFileSync(join(dir, 'inbox', `${id}.req.json`), JSON.stringify({ message: 'old' }));
   const inbox = openInbox(dir, async () => ({ disposition: 'queued' }), 60_000);
   assert.equal(JSON.parse(readFileSync(join(dir, 'inbox', `${id}.ack.json`), 'utf8')).error, 'ended');
-  // One that arrives as the run ends, before any scan saw it.
   const late = crypto.randomUUID();
   writeFileSync(join(dir, 'inbox', `${late}.req.json`), JSON.stringify({ message: 'late' }));
   inbox.close();

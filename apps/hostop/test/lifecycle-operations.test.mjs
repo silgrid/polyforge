@@ -107,7 +107,6 @@ test('a new install takes over the record a failed one left stuck, finishes and 
     assert.equal(claimed.status, 'started');
     return runLifecycle(claimed.run, f.platform, { verifyMs: 6_000 });
   };
-  // The store already has the new schema: only an install that keeps it finds it again.
   f.disk.schema = 'new';
   f.platform.authReady = async () => false;
   assert.equal(await install('op_first'), 'failed');
@@ -187,7 +186,6 @@ test('a recovery killed while it stops the failed host is still resumed, never l
   f.platform.authReady = async () => up && f.disk.active;
   const stop = f.platform.stop;
   let stops = 0;
-  // The upgrade's own stop, the rollback's, then the one after the old version failed as well.
   f.platform.stop = async () => { await stop(); if (++stops === 3) f.interrupt(); };
   await assert.rejects(f.exec(), /interrupted/);
   assert.equal(stops, 3);
@@ -332,7 +330,6 @@ test('a failed ensure-admin fails the upgrade and rolls back', async () => {
 
 test('a release directory is named by a release version: SemVer, no leading zeros, at most 64 characters', () => {
   const vectors = JSON.parse(readFileSync(new URL('../../../conformance/tables/release-versions.json', import.meta.url), 'utf8'));
-  // X.dev.N is no SemVer version, so no host package carries it.
   for (const [version] of vectors.ordered) assert.equal(versionName(version), !/^\d+\.\d+\.\d+\.dev\./.test(version), version);
   for (const version of ['00.3.0', '0.03.0', '0.3.00', '0.3.0+build.1', 'v0.3.0', '0.3', '0.3.0\n', `0.3.0-rc.${'1'.repeat(56)}`]) {
     assert.equal(versionName(version), false, version);

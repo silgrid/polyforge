@@ -23,10 +23,8 @@ import { seams } from '../../src/gitops/seams.ts';
 type Events = ReturnType<typeof captureEvents>;
 type Event = ReturnType<Events>[number];
 
-// A capsule whose repos/demo-src has one work commit; head is that commit.
 async function wipEnv(t: TestContext, wi: string): Promise<{ o: Opts; repo: string; head: string }> {
   setIdentity(t);
-  // never the operator's real global config
   const gc = path.join(tempDir(t), 'gitconfig');
   writeT(gc, '');
   setEnv(t, 'GIT_CONFIG_GLOBAL', gc);
@@ -46,7 +44,6 @@ function fieldsOf(s: string): string[] {
   return s.split(/\s+/).filter((f) => f !== '');
 }
 
-// The snapshot must write none of its objects into the agent's store.
 function looseObjects(gitDir: string): number {
   let n = 0;
   for (const e of fs.readdirSync(path.join(gitDir, 'objects'))) {
@@ -54,15 +51,12 @@ function looseObjects(gitDir: string): number {
     let sub: string[] = [];
     try {
       sub = fs.readdirSync(path.join(gitDir, 'objects', e));
-    } catch {
-      // counted as none
-    }
+    } catch {}
     n += sub.length;
   }
   return n;
 }
 
-// Observes every git argv the module builds.
 function gitArgsProbe(t: TestContext, probe: (args: string[]) => void): void {
   const g = seams.git;
   const gt = seams.gitTimedCtx;
@@ -80,7 +74,6 @@ function gitArgsProbe(t: TestContext, probe: (args: string[]) => void): void {
   });
 }
 
-// Fails when there is no WIP ref.
 function wipTree(o: Opts): { wip: string; files: string[] } {
   const r = bareRefSHA(o.remoteURL, taskWIPRefName('demo-src'));
   if (!r.ok) assert.fail('no refs/pf-wip/demo-src');
@@ -98,7 +91,7 @@ function skippedText(evs: Event[]): string {
 test('TestPushTaskWIPSnapshotsUncommittedWork', { timeout: 60_000 }, async (t) => {
   const { o, repo, head } = await wipEnv(t, 'wi_wip1');
   writeT(path.join(repo, 'work.txt'), 'agent work\nmore\n');
-  mustRun('git', '-C', repo, 'add', 'work.txt'); // staged in the agent's index
+  mustRun('git', '-C', repo, 'add', 'work.txt');
   writeT(path.join(repo, 'new.txt'), 'untracked\n');
   writeT(path.join(repo, '.gitignore'), '*.tmp\n');
   writeT(path.join(repo, 'scratch.tmp'), 'ignored\n');
@@ -123,15 +116,12 @@ test('TestPushTaskWIPSnapshotsUncommittedWork', { timeout: 60_000 }, async (t) =
   assert.equal(files.join(' '), want, `WIP tree = ${JSON.stringify(files)}, want ${want} (untracked in, ignored/excluded/deleted out)`);
   const got = mustRun('git', '--git-dir', o.remoteURL, 'show', wip + ':work.txt');
   assert.equal(got, 'agent work\nmore\n', `WIP work.txt = ${JSON.stringify(got)}`);
-  // the agent's repo is untouched: HEAD, index, status, object store
   const h = mustRun('git', '-C', repo, 'rev-parse', 'HEAD').trim();
   assert.equal(h, head, `HEAD moved to ${h}`);
   let indexAfter: Buffer = Buffer.alloc(0);
   try {
     indexAfter = fs.readFileSync(path.join(repo, '.git', 'index'));
-  } catch {
-    // compared as empty
-  }
+  } catch {}
   assert.ok(indexAfter.equals(indexBefore), "the agent's index was rewritten");
   const status = mustRun('git', '-C', repo, 'status', '--porcelain');
   assert.equal(status, statusBefore, `status changed:\n${status}\nwas\n${statusBefore}`);
@@ -153,12 +143,11 @@ test('TestPushTaskWIPCleanTreeAndStaleRef', { timeout: 60_000 }, async (t) => {
   if (w.ok) assert.fail(`a clean close left the stale WIP ref ${w.sha}`);
   writeT(path.join(repo, 'new.txt'), 'y\n');
   await pushTaskWIP(o, true, true);
-  await pushTaskWIP(o, false, true); // wrapped
+  await pushTaskWIP(o, false, true);
   w = bareRefSHA(o.remoteURL, taskWIPRefName('demo-src'));
   if (w.ok) assert.fail(`a wrapped close left the WIP ref ${w.sha}`);
 });
 
-// Nothing the agent-controlled repo config names may run: here a clean filter and an fsmonitor.
 test('TestPushTaskWIPRunsFromATempRepo', { timeout: 60_000 }, async (t) => {
   const { o, repo } = await wipEnv(t, 'wi_wip3');
   const marker = path.join(tempDir(t), 'ran');
@@ -195,7 +184,6 @@ test('TestPushTaskWIPRunsFromATempRepo', { timeout: 60_000 }, async (t) => {
   assert.equal(add.join(' '), wantAdd.join(' '), `WIP add argv = ${JSON.stringify(add)}\nwant ${JSON.stringify(wantAdd)}`);
 });
 
-// An embedded repository without a commit makes a plain `add -A` fail outright; the rest must still be saved.
 test('TestPushTaskWIPSkipsEmbeddedRepos', { timeout: 60_000 }, async (t) => {
   const { o, repo } = await wipEnv(t, 'wi_wip4');
   const events = captureEvents(o);
@@ -215,8 +203,6 @@ test('TestPushTaskWIPSkipsEmbeddedRepos', { timeout: 60_000 }, async (t) => {
   }
 });
 
-// A tracked file over the limit keeps its HEAD content, never turned into a deletion; over the total cap the largest changed
-// files go first.
 test('TestPushTaskWIPBoundsBlobsAndTotal', { timeout: 60_000 }, async (t) => {
   const { o, repo } = await wipEnv(t, 'wi_wip5');
   const events = captureEvents(o);
@@ -228,8 +214,8 @@ test('TestPushTaskWIPBoundsBlobsAndTotal', { timeout: 60_000 }, async (t) => {
   });
   seams.wipBlobCap = 100;
   seams.wipTotalCap = 50;
-  writeT(path.join(repo, 'hello.txt'), 'h'.repeat(200)); // tracked, over the blob cap
-  writeT(path.join(repo, 'huge.bin'), 'u'.repeat(150)); // untracked, over the blob cap
+  writeT(path.join(repo, 'hello.txt'), 'h'.repeat(200));
+  writeT(path.join(repo, 'huge.bin'), 'u'.repeat(150));
   writeT(path.join(repo, 'a.txt'), 'a'.repeat(30));
   writeT(path.join(repo, 'b.txt'), 'b'.repeat(20));
   writeT(path.join(repo, 'c.txt'), 'c'.repeat(10));
@@ -246,7 +232,6 @@ test('TestPushTaskWIPBoundsBlobsAndTotal', { timeout: 60_000 }, async (t) => {
   assert.ok(msg.includes('huge.bin'), `the WIP commit message does not record the left-out paths: ${JSON.stringify(msg)}`);
 });
 
-// The snapshot applies no filter: the raw content of such a file is its smudged form.
 test('TestPushTaskWIPSkipsFilteredFiles', { timeout: 60_000 }, async (t) => {
   const { o, repo } = await wipEnv(t, 'wi_wip6');
   const events = captureEvents(o);
@@ -263,7 +248,6 @@ test('TestPushTaskWIPSkipsFilteredFiles', { timeout: 60_000 }, async (t) => {
   }
 });
 
-// The snapshot's environment drops the operator's and the repo's ignore files, but their rules must still apply.
 test('TestPushTaskWIPHonoursGlobalAndRepoExcludes', { timeout: 60_000 }, async (t) => {
   const { o, repo } = await wipEnv(t, 'wi_wip7');
   const xdg = tempDir(t);
@@ -275,7 +259,6 @@ test('TestPushTaskWIPHonoursGlobalAndRepoExcludes', { timeout: 60_000 }, async (
   await pushTaskWIP(o, true, true);
   let files = wipTree(o).files;
   assert.equal(files.join(' '), 'hello.txt new.txt work.txt', `WIP tree = ${JSON.stringify(files)}, want the XDG-ignored file left out`);
-  // the operator's global core.excludesFile
   const gc = path.join(tempDir(t), 'gitconfig');
   setEnv(t, 'GIT_CONFIG_GLOBAL', gc);
   const global = path.join(tempDir(t), 'global-ignore');
@@ -285,7 +268,6 @@ test('TestPushTaskWIPHonoursGlobalAndRepoExcludes', { timeout: 60_000 }, async (
   await pushTaskWIP(o, true, true);
   files = wipTree(o).files;
   assert.equal(files.join(' '), 'hello.txt new.txt work.txt', `WIP tree = ${JSON.stringify(files)}, want the globally ignored file left out`);
-  // the repo's own core.excludesFile wins over the global one
   const repoIgnore = path.join(tempDir(t), 'repo-ignore');
   writeT(repoIgnore, '*.local\n*.op\n');
   mustRun('git', '-C', repo, 'config', 'core.excludesFile', repoIgnore);
@@ -295,7 +277,6 @@ test('TestPushTaskWIPHonoursGlobalAndRepoExcludes', { timeout: 60_000 }, async (
   assert.equal(files.join(' '), 'hello.txt new.txt work.txt', `WIP tree = ${JSON.stringify(files)}, want the repo-excludesFile ignored file left out`);
 });
 
-// The older WIP ref is only applied on the state it was taken on, so keeping it beats nothing.
 test('TestPushTaskWIPFailureKeepsOlderRef', { timeout: 60_000 }, async (t) => {
   const { o, repo } = await wipEnv(t, 'wi_wip8');
   const events = captureEvents(o);
@@ -304,7 +285,6 @@ test('TestPushTaskWIPFailureKeepsOlderRef', { timeout: 60_000 }, async (t) => {
   const f = bareRefSHA(o.remoteURL, taskWIPRefName('demo-src'));
   if (!f.ok) assert.fail('setup: no first WIP');
   const first = f.sha;
-  // the hub now refuses WIP updates (deletion still allowed)
   const hook =
     '#!/bin/sh\nzero=0000000000000000000000000000000000000000\nwhile read old new ref; do\n  case "$ref" in refs/pf-wip/*) [ "$new" = "$zero" ] || { echo refused >&2; exit 1; } ;; esac\ndone\nexit 0\n';
   fs.writeFileSync(path.join(o.remoteURL, 'hooks', 'pre-receive'), hook, { mode: 0o755 });
@@ -321,8 +301,6 @@ test('TestPushTaskWIPFailureKeepsOlderRef', { timeout: 60_000 }, async (t) => {
   assert.ok(failed, `no carrier_push_failed for the WIP ref: ${JSON.stringify(events())}`);
 });
 
-// A re-claim would restore a merge in progress as plain edits with no MERGE_HEAD, so no snapshot is taken; HEAD is unmoved
-// and the older WIP ref stands.
 test('TestPushTaskWIPSkipsAMergeInProgress', { timeout: 60_000 }, async (t) => {
   const { o, repo, head } = await wipEnv(t, 'wi_wip_merge');
   const events = captureEvents(o);
@@ -356,7 +334,6 @@ test('TestPushTaskWIPSkipsAMergeInProgress', { timeout: 60_000 }, async (t) => {
   }
 });
 
-// Root reads any file whatever its mode, so this needs a non-root user.
 test('TestPushTaskWIPSkipsUnreadableFiles', { timeout: 60_000 }, async (t) => {
   if (process.geteuid?.() === 0) {
     t.skip('root reads mode-000 files: run as a non-root user');
@@ -370,9 +347,7 @@ test('TestPushTaskWIPSkipsUnreadableFiles', { timeout: 60_000 }, async (t) => {
   t.after(() => {
     try {
       fs.chmodSync(path.join(repo, 'locked.out'), 0o644);
-    } catch {
-      // gone with its temp dir
-    }
+    } catch {}
   });
   await pushTaskWIP(o, true, true);
   const { files } = wipTree(o);
@@ -397,7 +372,6 @@ test('TestPushTaskWIPInfoAttributesAndIgnoredEmbedded', { timeout: 60_000 }, asy
   assert.ok(!sk.includes('build'), `an embedded repo under an ignored dir was reported: ${JSON.stringify(sk)}`);
 });
 
-// `git config --file` already defaults to --no-includes; this pins it.
 test('TestEffectiveInfoFileIgnoresRepoIncludes', { timeout: 60_000 }, async (t) => {
   const { repo } = await wipEnv(t, 'wi_wip_inc');
   const xdg = tempDir(t);

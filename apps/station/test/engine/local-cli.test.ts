@@ -143,7 +143,6 @@ test('real station host routes serve the local CLI directory and mailbox without
   assert.match(both.stderr, /--to and --member cannot be used together/);
   const byMember = await json(['msg', 'send', '--member', 'Worker', '--workspace', root, '--text', 'by member']);
   assert.equal((byMember as { to: string }).to, `session:${a.id}`);
-  // An address at AIHub names the same session: whoever is on this host is reached here, whatever connection is named.
   const atHub = await json(['--profile', 'other', 'agent', 'show', '--to', `agent:${a.id}@aihub`]) as unknown as
     { kind: string; member?: { address: string } };
   assert.deepEqual([atHub.kind, atHub.member?.address], ['unique', `agent:${a.id}@localhost`]);
@@ -224,7 +223,6 @@ test('only the chosen session drafts', { timeout: 20_000 }, async t => {
     assert.equal(refused.code, 1);
     assert.match(refused.stderr, why);
   }
-  // The step's token itself, without the CLI's own refusal.
   const claims = { kind: 'step' as const, cell: 'default', project: 'fixture', session: stepSession.id, wi: 'wi_1', step: 'work', round: 1, spawnN: 2 };
   const direct = await router.dispatch({ method: 'POST', path: '/msg/local/draft', body: Buffer.from(JSON.stringify({ id, text: '不该写' })) }, { kind: 'step', claims });
   assert.equal(direct.status, 403);
@@ -274,7 +272,6 @@ test('a member is found by its ticket', { timeout: 20_000 }, async t => {
   }
 });
 
-/** The caller is `usr_me`, the teammate `usr_li`. */
 function aihub(t: TestContext, services: ReturnType<typeof stationServices>, profile = 'default', { agents = [] as Partial<api.AgentEntry>[], more = false, down = false } = {}) {
   const asked: Record<string, string>[] = [], letters: api.AgentLetter[] = [], marks: [string, boolean][] = [];
   t.after(() => services.office.detach(profile));
@@ -317,7 +314,6 @@ test('a session does not speak in a chat', { timeout: 20_000 }, async t => {
   assert.equal(reply.code, 1);
   assert.match(reply.stderr, /聊天由人发/);
   assert.deepEqual(letters, []);
-  // A person in a plain terminal is not a session: the chat's own way is taken, which this station does not serve.
   assert.doesNotMatch((await pf(chat)).stderr, /聊天由人发/);
 });
 
@@ -398,7 +394,6 @@ test('a member who is not on this host is looked for at AIHub', { timeout: 20_00
   assert.equal((await send(['--member', 'butler', '--wi', 'fixture#9'])).code, 0);
   assert.deepEqual(letters.map(letter => letter.to_agent), [`agent:${remote(1)}`, 'butler:wi_9']);
   assert.match((await send(['--member', '两个一样'])).stderr, new RegExp(`CORE-409: .*agent:${remote(3)}@aihub.*agent:${remote(4)}@aihub`));
-  // Only the whole name counts, though AIHub searches by part of it.
   assert.match((await send(['--member', '改登录'])).stderr, /CORE-404: 本机和 AIHub 上都没有找到「改登录」.*没公开.*--to user:/);
   const before = asked.length;
   assert.match((await send(['--member', '改登录页', '--workspace', '/elsewhere'])).stderr, /CORE-404/);

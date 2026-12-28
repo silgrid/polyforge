@@ -1,4 +1,3 @@
-// Against real child processes: each is this test's own (helpers.ts Owned), every marker unique to the run.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -30,8 +29,7 @@ test('closing a dispatch leaves another dispatch of the same ticket running', ()
   assert.equal(await alive(next), true);
 }));
 
-// The TERM handler leaves a marked child behind, born only after the first scan. The fixtures are node processes: a shell's
-// transient children, orphaned when it dies, would race the re-sweep's scan.
+// Node processes, not a shell: a shell's transient children would race the re-sweep's scan.
 const parentJS = `
 const { spawn } = require('node:child_process');
 const { writeFileSync } = require('node:fs');
@@ -55,7 +53,6 @@ test('TestCleanupLayer4ReapsTermSpawnedDescendants', { timeout: 30_000 }, () => 
   const parentPid = parent.pid!;
   assert.equal(await readPid(ready), parentPid);
   assert.ok(await until(async () => (await scanEnvMarker(wi, '')).length === 1), 'parent never marked');
-  // The late child is not born yet.
   assert.deepEqual(await scanEnvMarker(wi, ''), [parentPid]);
 
   const { report, err } = await cleanup({ wiID: wi }, 2_000);

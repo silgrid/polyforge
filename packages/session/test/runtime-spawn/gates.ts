@@ -12,7 +12,6 @@ export interface GateCapsule {
   plans: string;
 }
 
-/** For fakepi, with the plan <plans>/<wi>.json. */
 export async function gateCapsule(t: TestContext, wi: string, plan: object = { actions: [] }): Promise<GateCapsule> {
   const root = await tempDir(t, 'D1c-gate-');
   const dir = await mkdirp(join(root, 'capsules', 'polyforge-286'));
@@ -23,7 +22,6 @@ export async function gateCapsule(t: TestContext, wi: string, plan: object = { a
   return { dir, wi, plans };
 }
 
-/** Symlinks are not followed. */
 export async function filesContaining(root: string, needle: string): Promise<string[]> {
   const hits: string[] = [];
   const walk = async (dir: string): Promise<void> => {
@@ -40,8 +38,6 @@ export async function filesContaining(root: string, needle: string): Promise<str
 export const principal = { kind: 'butler' };
 export async function launchStep(dir: string, wi: string, state: string, daemon: string, harness: Harness = 'pi',
   secrets: string[] = [], access?: StepAccess, record?: (line: string) => void, binary?: string) {
-  // No journal names the step: its pid is found by the markers, as the reap finds it. A previous step of the same work item
-  // may still be dying, so a pid marked before this launch is not this one's.
   const before = new Set(await scanEnvMarker(wi, daemon));
   const select = () => binary ?? join(import.meta.dirname, '../fixtures/session-script.mjs');
   const adapters: Record<Harness, Adapter> = { pi: createPiAdapter(select), claude: createClaudeAdapter(select, state),

@@ -1,4 +1,3 @@
-// The default entry runs both in the page and on the host. Only the host entry may use Node.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';

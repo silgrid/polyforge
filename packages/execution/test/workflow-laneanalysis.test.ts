@@ -1,5 +1,3 @@
-// Every expected value below is counted by hand from the summaries the test builds, not read back from the module.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -20,7 +18,6 @@ const round = (n: number, verdict: Round['verdict'], classes: Round['classes'] =
   round: n, verdict, blocking: Object.values(classes).reduce((a, b) => a + (b ?? 0), 0), non_blocking: 0, classes, acceptance: {},
 });
 
-/** `n` names the ticket demo#n; `ended` is the hour of 2026-12-20 its session ended. */
 function summary(n: number, o: {
   version?: number | null; source?: RunSummary['lane']['source']; hash?: string; capsule?: string; ended?: number;
   status?: RunSummary['outcome']['status']; reason?: string; kind?: RunSummary['outcome']['reason_kind'];
@@ -48,11 +45,6 @@ function summary(n: number, o: {
   };
 }
 
-/**
- * Five tickets on v1: t1 passes first time; t2 is reworked once (bug); t3 twice (bug 2, ac_gap 1); t4 spends its rework
- * budget (parked), is resumed on the same capsule and finishes; t5 has no review and fails on a model outage after two
- * rate limits.
- */
 function lane(): RunSummary[] {
   return [
     summary(1, { steps: [step('build', 1, 'done', 100), step('review', 1, 'done', 50)] }),
@@ -103,10 +95,8 @@ test('the statistics of a lane, counted per ticket', { timeout: 10_000 }, () => 
     { class: 'bug', count: 4, tickets: ['demo#2', 'demo#3', 'demo#4'] },
     { class: 'ac_gap', count: 1, tickets: ['demo#3'] },
   ]);
-  // review fails are the rewinds above; only t5's blocked build is a step failure of its own
   assert.deepEqual(all.step_failures, [{ step: 'build', count: 1, tickets: ['demo#5'] }]);
   assert.deepEqual(all.infra, [{ cause: 'rate_limited', count: 2, tickets: ['demo#5'] }]);
-  // build: 100, 300, 200, 400, 30 → sorted 30 100 200 300 400; median rank 3 = 200, p90 rank 5 = 400
   assert.deepEqual(all.durations.find(d => d.step === 'build'), { step: 'build', n: 5, median_s: 200, p90_s: 400 });
   assert.equal(all.tokens.tickets_known, 4);
   assert.deepEqual(stats.versions, ['v1']);
@@ -138,7 +128,6 @@ test('findings carry their evidence and are numbered in a fixed order', { timeou
     ['F4', 'rewind', 'review→build', 5, ['demo#2', 'demo#3', 'demo#4']],
     ['F5', 'review_class', 'bug', 4, ['demo#2', 'demo#3', 'demo#4']],
   ]);
-  // one ticket is not a pattern for the repeatable kinds: ac_gap (t3 only), rate limits and t5's blocked build (t5 only)
   assert.ok(findings.every(f => f.text.length > 0 && f.text.includes(String(f.count))));
 });
 
@@ -155,14 +144,12 @@ test('sampled cases take one ticket per finding in turn, newest first, at most t
   const rows = lane();
   const findings = laneFindings(laneStats(rows).overall);
   const cases = sampleCases(rows, findings, 3);
-  // F1 → demo#4; F2 → demo#5; F3 → the newest of demo#2, demo#3 not yet taken (demo#3 ended at 03:00)
   assert.deepEqual(cases.map(c => c.ticket), ['demo#4', 'demo#5', 'demo#3']);
   const t4 = cases[0]!;
   assert.deepEqual(t4.outcomes.map(o => o.status), ['parked', 'done']);
   assert.equal(t4.outcomes[0]!.reason, "the lane's rewind budget is spent: 2 of 2");
   assert.deepEqual(t4.review.map(r => r.verdict), ['redo', 'redo', 'merge']);
   assert.equal(t4.rewinds.length, 2);
-  // only the tickets a finding names are cases: demo#1 passed and is never sampled
   assert.deepEqual(sampleCases(rows, findings, 8).map(c => c.ticket), ['demo#4', 'demo#5', 'demo#3', 'demo#2']);
   assert.deepEqual(sampleCases(rows, [], 8), []);
 });
@@ -215,7 +202,6 @@ test('the shipped example reads as one ticket counted by hand', { timeout: 10_00
   assert.deepEqual(all.rework, { '0': 0, '1': 1, '2': 0, '3+': 0, exhausted: 0 });
   assert.deepEqual(all.rewinds, [{ gate: 'review', to_step: 'build', count: 1, tickets: ['demo#12'] }]);
   assert.deepEqual(all.review_classes.map(c => [c.class, c.count]), [['ac_gap', 1], ['bug', 1], ['regression', 1]]);
-  // review's one fail is the rewind it caused; the fixup verdict is not a failure
   assert.deepEqual(all.step_failures, []);
   assert.deepEqual(all.infra, [{ cause: 'rate_limited', count: 1, tickets: ['demo#12'] }]);
   assert.deepEqual(all.tokens.total, { input: 251, cache_read: 5790000, cache_write: 370000, output: 65300 });
@@ -241,7 +227,6 @@ test('the fields and values this module reads are the schema\'s', { timeout: 10_
 });
 
 test('a version\'s rows are those of the tickets counted under it', { timeout: 10_000 }, () => {
-  // demo#6 ran v1, went back to draft and ran again on v2: it counts under v2 only, with both capsules' rows
   const rows = [summary(1), summary(6, { capsule: 'cap_6a' }), summary(6, { capsule: 'cap_6b', version: 2, ended: 8 }), summary(7, { version: 2 })];
   rows[2]!.capsule.first_claim_at = '2026-12-20T07:00:00Z';
   assert.deepEqual(versionRows(rows, 'v2').map(s => s.capsule.id), ['cap_6a', 'cap_6b', 'cap_7']);

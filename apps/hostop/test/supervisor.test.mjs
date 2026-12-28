@@ -90,11 +90,11 @@ if (mode === 'slow-stop') process.on('SIGTERM', () => { setTimeout(() => process
   };
   const cli = (...args) => spawnSync(argv()[0], [argv()[1], ...args], { encoding: 'utf8',
     env: { HOME: account.home, PATH: '/usr/bin:/bin' }, timeout: 5_000 });
-  const f = { root, account, paths, install, state, hostDir, logs, release, port, aihubPort, start, cli }; // fixture
+  const f = { root, account, paths, install, state, hostDir, logs, release, port, aihubPort, start, cli };
   t.after(async () => {
     const record = readSupervisor(hostDir);
     for (const pid of [record?.pid, ...Object.values(record?.services ?? {}).map(entry => entry.pid)]) {
-      if (pid) try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ }
+      if (pid) try { process.kill(pid, 'SIGKILL'); } catch {}
     }
     await sleep(30);
     rmSync(root, { recursive: true, force: true });

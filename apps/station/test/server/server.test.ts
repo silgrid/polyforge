@@ -1,4 +1,3 @@
-// Run it in a network namespace (tools/netns-run.sh).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect } from 'node:net';
@@ -26,7 +25,6 @@ function describe(id: Identity): string {
   return id.kind === 'user' ? `user:${id.profile}` : `${id.kind}:${id.claims.wi}`;
 }
 
-/** Every row answers who it served; GET /big answers `n` bytes; POST /jobs/{wi}/wrap sleeps `ms` first. */
 function router(): Router {
   const r = new Router({ hubs: { resolve: (profile: string) => ({ profile }) } });
   for (const row of STATION_ROUTES) {
@@ -46,7 +44,6 @@ interface Raw {
   body: string;
 }
 
-/** Writes the request (half-close after it when asked), reads to EOF and decodes the framing. */
 function exchange(sock: string, request: string, opts: { halfClose?: boolean } = {}): Promise<Raw> {
   return new Promise((resolve, reject) => {
     const c = connect(sock);
@@ -117,7 +114,6 @@ test('the socket is born 0600 and close removes it', T, async () => {
       const st = await stat(s.socket);
       assert.ok(st.isSocket());
       assert.equal(st.mode & 0o777, 0o600);
-      // The parent is made before the umask narrows, and the umask is the process's own again after.
       const before = (await stat(join(dir, 'before'))).mode & 0o777;
       assert.equal((await stat(join(dir, 'nested'))).mode & 0o777, 0o755 & (before | 0o111));
       await writeFile(join(dir, 'after'), '', { mode: 0o666 });
@@ -150,7 +146,6 @@ test('a kill -9 leaves a stale socket; the next start removes it and serves', T,
       child.stdout!.on('data', (d: Buffer) => (d.toString().includes('ready') ? resolve() : undefined));
       child.once('exit', (code) => reject(new Error(`fixture exited ${code}`)));
     });
-    // The fixture's router serves no row: its 404 proves it serves the socket.
     assert.equal((await exchange(sock, req('GET', '/status'))).status, 404);
     const gone = new Promise((r) => child.once('exit', r));
     child.kill('SIGKILL');
@@ -187,7 +182,6 @@ test('a client that half-closes after its request still gets a slow answer', T, 
   });
 });
 
-/** A caller in a process of its own that sends `request` and then only reads; resolves once `sees` came back ('' = once it sent). */
 async function caller(sock: string, request: string, sees = '') {
   const child = spawn(process.execPath, ['-e', `const c = require('node:net').connect(process.argv[1]);
     c.on('connect', () => c.write(process.argv[2], () => process.stdout.write('sent'))); c.pipe(process.stdout);`, sock, request], { stdio: ['ignore', 'pipe', 'inherit'] });
@@ -211,7 +205,6 @@ async function waitingStation(t: { after(fn: () => Promise<void>): void }, hold 
   });
   const tokens = new TokenRegistry();
   const s = await listenStation({ socket: sock, router: r, tokens });
-  // A step's operations take a step's token.
   const headers: Record<string, string> = path.startsWith('/step/') ? { Authorization: 'Bearer ' + tokens.mint(step) } : {};
   let closed: Promise<void> | undefined;
   const close = () => closed ??= s.close();
@@ -293,7 +286,6 @@ test('the token guard enforces the route matrix over the socket', T, async () =>
     const forged = { Authorization: 'Bearer pfst_' + 'A'.repeat(43) };
     const send = (m: string, p: string, h: Record<string, string> = {}) => exchange(s.socket, req(m, p, h, m === 'POST' ? '{}' : ''));
     assert.deepEqual(JSON.parse((await send('POST', '/jobs/wi_a/claim', { 'X-PF-Profile': 'alpha' })).body), { route: 'cell POST /jobs/{wi}/claim', who: 'user:alpha', cell: 'alpha' });
-    // A step's Cell is the token's, X-PF-Profile ignored.
     assert.deepEqual(JSON.parse((await send('GET', '/jobs/wi_a/watch', { ...stepH, 'X-PF-Profile': 'alpha' })).body), { route: 'cell GET /jobs/{wi}/watch', who: 'step:wi_a', cell: 'default' });
     assert.equal((await send('GET', '/status', stepH)).status, 200);
     assert.equal((await send('POST', '/step/call', stepH)).status, 200);
@@ -309,7 +301,6 @@ test('the token guard enforces the route matrix over the socket', T, async () =>
     assert.equal((await send('GET', '/task/memories/search?q=x', taskH)).status, 200);
     assert.equal((await send('POST', '/step/call', taskH)).status, 403);
     assert.equal((await send('POST', '/task/cancel/t1', taskH)).status, 403);
-    // A forged token never falls back to the user face, not even for a read.
     const f = await send('GET', '/status', forged);
     assert.equal(f.status, 403);
     assert.equal(JSON.parse(f.body).code, 'DAEMON-403');

@@ -43,7 +43,6 @@ test('procStat reads a live process past a command name holding spaces and paren
   }
   const start = procStat(pid)!.start;
   assert.equal(String(procStartTime(pid)), start);
-  // Field 22 counts clock ticks (100 a second on Linux) from boot: a shifted field would not land near now.
   const boot = Number(/^btime (\d+)$/m.exec(readFileSync('/proc/stat', 'utf8'))![1]);
   assert.ok(Math.abs(boot + Number(start) / 100 - Date.now() / 1000) < 30, `start ${start} is no start time`);
 });

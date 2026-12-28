@@ -97,7 +97,6 @@ test('a subagent in its own worktree may write there instead of the parent\'s di
     const text = policyText(access);
     assert.equal(childEnv({ [POLICY_ENV]: text }, worktree)[POLICY_ENV], text, JSON.stringify(access));
   }
-  // Unchanged: the child then refuses to load it.
   assert.equal(childEnv({ [POLICY_ENV]: '{' }, worktree)[POLICY_ENV], '{');
   assert.equal(childEnv({}, worktree)[POLICY_ENV], undefined);
 });

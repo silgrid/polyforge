@@ -37,6 +37,5 @@ test('the kernel entry exposes the same error wrapper and cause lookup', { timeo
   const w = new WrappedError('prefix: ', new RangeError('r'));
   assert.equal(w.message, 'prefix: r');
   assert.ok(asError(w, RangeError));
-  // only WrappedError links count, never a plain cause
   assert.equal(asError(new Error('x', { cause: new RangeError('r') }), RangeError), null);
 });

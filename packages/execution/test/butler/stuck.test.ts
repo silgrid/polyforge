@@ -10,7 +10,6 @@ const wi = 'wi_a', scope = { hub: 'local', project: 'toy' };
 const lane = { project: 'toy', repos: [], header: { lane: 'tiny', steps: [{ id: 'build', run: 'session' }, { id: 'sync', run: 'tool:sync' },
   { id: 'merge', run: 'tool:merge' }] } };
 
-/** On the real guard and the real decide tool. */
 async function setup(t: TestContext, beforeStart?: (x: { guard: Guard; apply: (...changes: Change[]) => Promise<void> }) => Promise<void>) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const root = mkdtempSync(join(tmpdir(), 'stuck-'));
@@ -28,7 +27,6 @@ async function setup(t: TestContext, beforeStart?: (x: { guard: Guard; apply: (.
       return {};
     },
   } as never;
-  /** Another ticket has the landing lock until it is given back. */
   const landingLock = { taken: true, client: {
     async acquireLease() { return landingLock.taken ? { status: 'queued', key: 'r/main' } : { status: 'granted', key: 'r/main', token: 'fixture' }; },
     async renewLease() {}, async releaseLease() {}, async lookupLease() { return { key: 'r/main' }; } } as never };
@@ -45,7 +43,6 @@ async function setup(t: TestContext, beforeStart?: (x: { guard: Guard; apply: (.
   async function flush() { for (let i = 0; i < 3; i++) { await setImmediate(); t.mock.timers.tick(1_000); } await setImmediate(); }
   async function start() { await butler.start(); await flush(); }
   async function restart() { butler.stop(); butler = ticketButler(options); await start(); }
-  /** One minute's check, then whatever turn it woke. */
   async function check() { await butler.checkStuck(); await flush(); }
   const kinds = () => turns.flatMap(turn => turn.events.map(event => event.kind));
   const stuck = () => turns.flatMap(turn => turn.events).filter(event => event.kind === 'run.stuck');
@@ -70,7 +67,6 @@ test('a run without progress wakes its butler once with the reason, then parks w
   const last = x.guard.ledger(wi).at(-1)!.change;
   assert.ok(last.kind === 'decision' && last.action === 'park' && last.why.startsWith('stuck: '));
   assert.deepEqual(x.asked, ['owner: 叫醒过一次，仍没有进展，已停票等你。告诉票管家怎么做，它就接着跑。']);
-  // The owner's answer resumes it, and the count starts over.
   await x.apply({ kind: 'run.resumed' });
   await x.check();
   assert.equal(x.stuck().length, 2);

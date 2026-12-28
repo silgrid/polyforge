@@ -7,7 +7,6 @@ import { world, save, commit } from './world.ts';
 import { plan, type Repo } from '@polyforge/execution';
 
 const header: import('@polyforge/contract').LaneHeader = { format: 1, summary: 'Plan', lane: 'small', steps: [{ id: 'work', run: 'session', brief: 'step.md', owes: ['evidence:plan-light'] }] };
-/** A host that runs outside a container: what the plan asserts must not follow the machine the tests run on. */
 const direct = async () => undefined;
 const conf = `stack=npm
 fast_gate=echo fast
@@ -101,7 +100,6 @@ host=full-1
   assert.equal(out.commands.find(c => c.name === 'full-2')?.argv[0], 'docker');
 });
 
-/** The plan of one container check and one host check, on a host with these mounts of its own. */
 async function mounted(t: import('node:test').TestContext, mounts: (repo: string) => { Source: string; Destination: string }[] | undefined, link = false) {
   const w = world(t, header);
   save(w.remote, '.polyforge/verify-scope.conf', 'stack=none\nfast_gate=echo check\nfull_command=echo host\nhost=full-1\n');

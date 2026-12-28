@@ -29,7 +29,6 @@ test('a stamped handoff wakes the butler; a decision consumes its round once', a
     { status: 'fail', body: '---\ninvalid\n---' },
     { status: 'done', body: '---\nverdict: bogus\n---\ntext' },
   ]) {
-    // A socket request can contain values outside the typed client contract.
     // @ts-expect-error exercise invalid wire data
     await assert.rejects(tools.call(p, '/step/handoff', input), { code: 'DAEMON-400', httpStatus: 400 });
   }

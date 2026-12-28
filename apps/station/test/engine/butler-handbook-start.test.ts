@@ -1,5 +1,4 @@
 // carries: packages/execution/src/butler.ts apps/station/src/production.ts packages/messaging/src/post-office.ts apps/station/src/faces/host.ts
-// The station's own pf refuses until every connection started, and a ticket butler can get its first input before that.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -15,7 +14,6 @@ import { parseEngineArgs } from '../../src/engine/index.ts';
 import { production } from '../../src/production.ts';
 
 const fakePi = new URL('../../../../test/fixtures/butler/fake-pi.mjs', import.meta.url);
-// Records each input; while `hold` exists its turn stays open, so the next letter waits in the mailbox.
 const brain = `import { appendFileSync, existsSync } from 'node:fs';
 const at = process.env.FAKE_BUTLER_CONTROL;
 export const guard = () => {};
@@ -29,7 +27,6 @@ const projects = ['one', 'two', 'three'];
 const tickets = projects.map(project => `wi_${project}`);
 const replaced = /^手册已更新：以下面这份为准，前文里的旧手册作废。/;
 
-/** `claimed` runs while a ticket's claim is answered. */
 async function rig(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'butler-start-'));
   later(t, () => rmSync(root, { recursive: true, force: true }));
@@ -71,7 +68,6 @@ async function rig(t: TestContext) {
   });
   const other = await recordingHub(t, async () => { await sleep(aihub.otherMs); return json({ items: [], machines: [] }); });
   const config = join(root, 'config.toml');
-  // More jobs at once than the tickets here; the default follows the machine's processors.
   writeFileSync(config, `[host]\nmax_jobs = 8
 [hub.default]\nserver = "${hub.url}"\napi_key = "fixture"\n[hub.other]\nserver = "${other.url}"\napi_key = "fixture"
 [workspace."${join(root, 'ws')}"]\nname = "ws"\n${projects.map(project => `project.${project}.hub = "default"\n`).join('')}
@@ -108,7 +104,6 @@ async function rig(t: TestContext) {
   return { start, pages, workspace: join(root, 'ws'), asked: () => hub.seen.map(row => row.uri), inputs: all, aihub, logs, hold };
 }
 
-/** Each ticket's butler was told PROJECT-V1; then the host stopped and the handbook changed. */
 async function stopped(t: TestContext, letters: boolean) {
   const { start, inputs: all, aihub, logs, hold } = await rig(t);
   let seen = 0;
@@ -122,7 +117,6 @@ async function stopped(t: TestContext, letters: boolean) {
     for (const project of projects) {
       const send = (text: string) => first.services.mailbox.local({ kind: 'user' }).send({ to: `butler:default/${project}`, text,
         ref: { wi: `wi_${project}` }, scope: { hub: 'default', project } });
-      // The butler may still be ending its first turn; whichever letter it takes, the last one waits.
       for (let n = 0; n < 2; n++) await send(`letter ${n}`);
       await eventually(async () => assert.equal((await send('waiting letter')).state, 'pending'));
     }

@@ -1,4 +1,3 @@
-// The connection that holds the gate ends with the command, however it ends.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -19,7 +18,6 @@ async function eventually(what: string, holds: () => boolean) {
   assert.fail(what);
 }
 
-/** A station whose held answers go out on `grant`; `open` counts the callers still connected. */
 async function holdingStation(t: { after(fn: () => void): void }, granted = false) {
   const dir = mkdtempSync(join(tmpdir(), 'pf-exclusive-')), socket = join(dir, 's.sock');
   const state = { dir, socket, open: 0, bodies: [] as string[], auth: [] as (string | undefined)[], grant() { granted = true; for (const send of waiting.splice(0)) send(); } };
@@ -41,7 +39,6 @@ async function holdingStation(t: { after(fn: () => void): void }, granted = fals
   return state;
 }
 
-/** In a process of its own, to be signalled. */
 function pf(station: { socket: string; dir: string }, command: string[]) {
   const child = spawn(process.execPath, ['--conditions=source', fileURLToPath(new URL('../verbs-workflows/pf-child.ts', import.meta.url)),
     'ops', 'exclusive', '--', ...command], { stdio: 'ignore', env: { PATH: process.env.PATH, HOME: station.dir, XDG_CONFIG_HOME: station.dir, PF_DAEMON_SOCKET: station.socket } });

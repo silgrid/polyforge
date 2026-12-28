@@ -4,7 +4,6 @@ import { test } from 'node:test';
 import { queueOrder, type QueueKeys } from '../src/contract/queue-order.ts';
 import { cardStatuses, queueSections } from '../src/index.ts';
 
-/** A row by its age (day 1 the oldest), as `p#<n>`. */
 const row = (n: number, day: number, over: Partial<QueueKeys> = {}): QueueKeys =>
   ({ slug: `p#${n}`, status: 'draft', priority: 'normal', createdAt: `2026-12-${String(day).padStart(2, '0')}T00:00:00Z`, after: [], ...over });
 const order = (...rows: QueueKeys[]) => queueOrder(rows, (keys) => keys).map(({ slug }) => Number(slug.slice(2)));
@@ -36,6 +35,5 @@ test('tickets that wait for each other go by age and hold up nobody', () => {
   assert.deepEqual(order(row(1, 3, { priority: 'urgent', after: ['p#2'] }), row(2, 1, { after: ['p#3'] }), row(3, 2, { priority: 'high', after: ['p#1'] })), [2, 3, 1]);
   assert.deepEqual(order(row(1, 1, { after: ['p#1'] }), row(2, 2)), [1, 2]);
   assert.deepEqual(order(row(1, 1, { after: ['p#2'] }), row(2, 4, { after: ['p#3', 'p#5'] }), row(3, 3, { after: ['p#2'] }), row(4, 5), row(5, 6)), [4, 5, 3, 2, 1]);
-  // The same age twice in a circle still ends.
   assert.deepEqual(order(row(1, 1, { after: ['p#2'] }), row(2, 1, { after: ['p#1'] })), [1, 2]);
 });

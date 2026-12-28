@@ -31,7 +31,6 @@ test('a worktree is made beside the workspaces on a new branch from HEAD; the ch
   assert.ok(await registeredWorktree(repo, info.path));
   assert.ok(plausibleWorktree(info, root));
   assert.equal(gitIn(repo, 'status', '--porcelain'), '?? scratch.log');
-  // The short id collides.
   const second = await createWorktree({ cwd: repo, agentId: `${AGENT.slice(0, 8)}-ffff-4fff-8fff-ffffffffffff`, root });
   assert.equal(second.branch, `polyforge/agent-${AGENT.slice(0, 8)}-ffff-4fff-8fff-ffffffffffff`);
   assert.notEqual(second.path, info.path);
@@ -132,10 +131,8 @@ test('the owner removes a kept worktree: its changes go, a branch with commits s
   assert.deepEqual(await removeWorktree(committed), { branchDeleted: false, branchCommits: 1 });
   assert.equal(existsSync(committed.path), false);
   assert.match(gitIn(repo, 'log', '--oneline', '-1', committed.branch), /keep me/);
-  // Its commit keeps the branch.
   assert.deepEqual(await removeWorktree(committed), { branchDeleted: false, branchCommits: 1 });
 
-  // git does not list it.
   const stray = { ...committed, path: join(root, WORKTREES_DIR, 'stray') };
   mkdirSync(stray.path);
   await assert.rejects(removeWorktree(stray), /is not a worktree of/);

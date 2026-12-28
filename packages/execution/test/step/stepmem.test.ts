@@ -11,7 +11,6 @@ function stepFixture(wi: string): Fixture {
   return f;
 }
 
-/** Idempotent by key, or failing while fail is set. */
 class MemHub {
   fail = false;
   posts: Record<string, unknown>[] = [];
@@ -182,7 +181,6 @@ test("remember carries the calling dispatch's writer; a record that cannot prove
   a = await f2.call('remember', wrapBody());
   assert.equal(a.code, 200, a.body);
   assert.equal((mh2.posts[0]!.writer_details as Record<string, unknown>).model, null);
-  // the search takes no writer filter
   const before = f.hub.calls.length;
   a = await f.call('recall', { q: 'x', writer_kind: 'step' });
   assert.equal(a.code, 400, a.body);

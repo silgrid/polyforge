@@ -46,7 +46,6 @@ test('every YAML file of the repository (and every skill and lane Markdown front
     assert.ok(headers.has(`workflows/${lane}/LANE.md`), `missing factory lane: ${lane}`);
   }
   assert.ok(n >= 19, `${n} YAML and frontmatter files read`);
-  // The API schemas are also YAML flow documents. Check their complete trees against the JSON reader.
   const schemas = join(repoRoot, 'conformance/schema/api');
   for (const file of readdirSync(schemas).filter(name => name.endsWith('.schema.json'))) {
     const text = readFileSync(join(schemas, file), 'utf8');

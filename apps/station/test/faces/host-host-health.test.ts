@@ -20,7 +20,6 @@ const report = {
   cells: { default: { harnesses: { pi: { bin: 'pi', found: true, version: '0.70.0' }, claude: { bin: 'claude', found: false } } } },
 };
 
-/** A fake pf in `dir`: `mode` picks what it does; it keeps its argv and environment names in `dir/seen`. */
 function fakePf(dir: string) {
   const pf = join(dir, 'pf');
   writeFileSync(join(dir, 'report'), [...report.checks, { cells: report.cells }].map(line => `${JSON.stringify(line)}\n`).join(''));

@@ -502,7 +502,6 @@ test('a retiring slot exit admits the waiting turn and a late old exit leaves th
   assert.equal(service.hosts.get(id)?.status().running, false);
 });
 
-/** Its listener waits for the session as a queued message does. */
 async function idleSession(t: import('node:test').TestContext, more: Partial<Adapter> = {}) {
   const state = mkdtempSync(join(tmpdir(), 'sessions-idle-'));
   t.after(() => rmSync(state, { recursive: true, force: true }));

@@ -1,5 +1,3 @@
-// taskScratch runs on the engine side, where sync fs is not allowed: it must answer a Promise and make no sync fs call.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

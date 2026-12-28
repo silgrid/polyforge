@@ -20,13 +20,12 @@ const version = '0.3.0-rc.5';
 const minClient = '0.3.0-rc.4';
 const fixtureKey = 'fixture-only-host-key';
 
-// Below the ports the system hands out (32768 up), so no other test's listen(0) takes one before the station does.
 async function ports(): Promise<number> {
   for (let i = 0; i < 20; i++) {
     const port = 20_000 + 2 * Math.floor(Math.random() * 5_000);
     const pair = [port, port + 1].map(at => createServer().listen(at, '127.0.0.1'));
     try { await Promise.all(pair.map(server => once(server, 'listening'))); return port; }
-    catch { /* try another pair */ }
+    catch {}
     finally { for (const server of pair) server.close(); }
   }
   throw new Error('no consecutive loopback ports available');
@@ -178,7 +177,6 @@ test('native station boots from a version tree and keeps host admissions paused 
   assert.deepEqual(cli('pause', '--host'), { paused: true, running: 0, idle: false, busyCells: ['default'] });
   assert.deepEqual(cli('resume', '--host'), { paused: false });
   assert.deepEqual(cli('resume', '--host'), { paused: false });
-  // A session claim reaches its Hub lookup after reopening; it cannot succeed against the fixture's dead Hub.
   const after = await call(socket, '/jobs/wi_fixture/session-claim', 'POST');
   assert.doesNotMatch(after.body, /Host is paused/);
   await end();
@@ -196,7 +194,6 @@ test('native station boots from a version tree and keeps host admissions paused 
 test('a download in flight does not hold the station\'s exit', async t => {
   const { release, env, start } = await nativeHost(t);
   const channel = updateChannel(), bytes = Buffer.alloc(1024 * 1024);
-  // The channel never sends the package's second half.
   const server = createServer((req, res) => {
     if (req.url!.endsWith('.tar')) res.writeHead(200, { 'content-length': bytes.length }).write(bytes.subarray(0, bytes.length / 2));
     else if (req.url!.startsWith('/channels/rc/')) res.end(channel.manifest('rc', '0.3.0-rc.6', bytes));

@@ -10,9 +10,6 @@ import type { TestContext } from 'node:test';
 import { readConfig } from '@polyforge/settings/host';
 import { cookieOf, jsonApi, serve } from './http-station.ts';
 
-// A phone browser gets its 30-day sliding session as an HttpOnly cookie only: the page never sees a credential. Refused
-// over cleartext HTTP outside loopback and the tailnet.
-
 const password = 'devices-web-fixture';
 const tailnet = 'polyforge.tail1234.ts.net';
 const remote = `https://${tailnet}`;
@@ -135,7 +132,6 @@ test('a browser claim over cleartext HTTP is refused (pairing-needs-https) and k
   assert.equal(refused.body.outcome, 'refused');
   assert.match(refused.body.error, /https/);
   assert.equal(refused.headers['set-cookie'], undefined);
-  // Not a guess: nine refusals in a row never reach the failure limit, and the ticket still works for the app.
   for (let i = 0; i < 8; i++) assert.equal((await browserClaim(send, secret, lan)).body.code, 'pairing-needs-https');
   const app = await send('POST', '/api/devices/claim', {}, { ticket: secret, name: 'Pixel 7', platform: 'android' });
   assert.equal(app.status, 200, JSON.stringify(app.body));
@@ -165,7 +161,6 @@ test('the host serves the page\'s service worker at /app/sw.js: script type, no-
   assert.equal(worker.headers['service-worker-allowed'], undefined, 'served inside /app/: its default scope is /app/');
   const version = /const version = '([a-f0-9]{16})';/.exec(worker.text)?.[1];
   assert.ok(version, worker.text.slice(0, 200));
-  // Only the app's own GETs under /app/ are handled; /api, SSE and logins always reach the host.
   assert.match(worker.text, /startsWith\(scope\)/);
   assert.doesNotMatch(worker.text, /['"`]\/api/);
   assert.equal((await send('HEAD', '/app/sw.js')).status, 200);
@@ -181,7 +176,6 @@ test('the host serves the page\'s service worker at /app/sw.js: script type, no-
 
 test('a paired phone never gets a 环境变量 value: its page only says to edit them on a computer', async t => {
   const root = await stateDir(t);
-  // The list also reads Claude's ~/.claude/settings.json: a HOME of the test's own.
   const home = process.env.HOME;
   process.env.HOME = join(root, 'home');
   t.after(() => { if (home === undefined) delete process.env.HOME; else process.env.HOME = home; });

@@ -1,5 +1,3 @@
-// The task list's AGE column needs an injected clock, so the replay skips it; it is judged here.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeStation, noIndex, runPf, Sink } from '../helpers.ts';
@@ -21,7 +19,6 @@ test('task list: AGE is now − created_at truncated to the second, 0s for a zer
     const r = await runPf(['task', 'list'], { PF_DAEMON_SOCKET: st.socket }, { now: () => now });
     assert.equal(r.stderr, '');
     assert.equal(r.code, 0);
-    // 2026-01-01 → 2026-12-04T10:00:00.9: 337 days 10 h → 8098h0m0s
     assert.equal(r.stdout, 'ID                     PROJECT  STATE    AGE\n' +
       '---------------------  -------  -------  ---------\n' +
       'task_0123456789abcdef  p        capped   8098h0m0s\n' +

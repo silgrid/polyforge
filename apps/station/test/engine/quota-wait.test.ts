@@ -1,6 +1,4 @@
 // carries: apps/station/src/services.ts packages/execution/src/station/ticket-mail.ts apps/station/src/station.ts apps/station/src/faces/execution.ts packages/execution/src/station/connect.ts packages/execution/src/station/answers.ts packages/execution/src/station/members.ts packages/execution/src/station/projects.ts packages/execution/src/station/ticket-butler-session.ts packages/session/src/service/turns.ts
-// A ticket on the production host, its steps and its butler on a Claude Code account whose allowance runs out: only the
-// command, the AIHub and the clock are the test's.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -112,7 +110,6 @@ test('a held step and a held butler show when they go on', T, async t => {
   assert.deepEqual(h.waits, [{ step: 'build', until: h.iso }]);
   const waiting = { step: 'build', until: h.iso };
   assert.deepEqual(await h.said(), { status: 'running', card: waiting, show: waiting, page: { build: h.iso } });
-  // Longer than the butler gathers its events.
   await delay(1500);
   assert.equal(h.prompts(h.butler()).length, 1, 'the wait does not wake the butler');
   await h.say(h.butler(), 'how is it going');
@@ -220,7 +217,6 @@ test("a parked ticket's butler does not go on at the reset", T, async t => {
   assert.equal((await h.said()).status, 'paused');
   h.lift();
   h.fire(h.due);
-  // A turn that failed would be sent again after 10 seconds.
   await delay(11_000);
   assert.equal(h.prompts(id).length, 2);
   assert.equal(h.sessions.hosts.has(id), false);

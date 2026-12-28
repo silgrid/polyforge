@@ -16,7 +16,6 @@ const T = { timeout: 30_000 };
 const link = 'https://device.example.test/activate';
 const code = 'WDJB-MJHT';
 
-/** Its sign-in shows a link and a code, and ends when its site says so. */
 function deviceCodeHarness() {
   const state = { signedIn: false, reads: 0, stops: 0, report: undefined as SignInReport | undefined };
   const provider: AccountProvider = {
@@ -134,7 +133,6 @@ test('what every harness shares names none of them', async () => {
   }
 });
 
-/** Prints `lines`, then a second later `late`, and waits for its end. */
 async function claudeLogin(t: TestContext, lines: string[], late = '') {
   const root = await mkdtemp(join(tmpdir(), 'pf-claude-link-'));
   later(t, () => rm(root, { recursive: true, force: true }));
@@ -192,12 +190,10 @@ test('Claude Code\'s own word for its login becomes the credential, and stays th
     const { state, credential, detail } = (await accounts.list('claude')).accounts[0]!;
     assert.deepEqual({ state, ...(credential && { credential }), ...(detail && { detail }) }, { state: 'signed-in', ...expected }, authMethod);
   }
-  // A gateway's token reads as oauth_token too; only a sign-in names whose it is.
   for (const whose of [{ email: 'a@example.com' }, { subscriptionType: 'max' }]) {
     await writeFile(answer, JSON.stringify({ loggedIn: true, authMethod: 'oauth_token', ...whose }));
     assert.equal((await accounts.list('claude')).accounts[0]!.credential, 'login', JSON.stringify(whose));
   }
-  // One email can belong to several organizations.
   await writeFile(answer, JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', email: 'a@example.com', orgName: '研发组' }));
   assert.deepEqual((await accounts.list('claude')).accounts[0], { id: 'default', name: '默认账号', state: 'signed-in', credential: 'login',
     detail: 'claude.ai', organization: '研发组', inUse: true, can: ['rename'] });

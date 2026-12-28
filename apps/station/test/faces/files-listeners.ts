@@ -1,4 +1,3 @@
-// Keep port discovery inside the test workspace even when other services share the machine.
 import fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';

@@ -29,7 +29,6 @@ const startTime = (pid: number) => {
   return Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]);
 };
 
-/** Its worktree is made by the extension's own code. */
 async function isolated(t: TestContext, record: Record<string, unknown> = {}, workspaces?: (root: string) => readonly string[]) {
   const { root, repo, head } = await workstation(t);
   const home = await mkdtemp(join(tmpdir(), 'pf-pi-worktree-home-'));
@@ -70,7 +69,6 @@ test('the state of a kept worktree: where, on which branch, what it holds; a run
   await assert.rejects(removePiSubagentWorktree(sessionId, agentId, root), (error: { httpStatus?: number; message: string }) =>
     error.httpStatus === 409 && /还在运行/.test(error.message));
   assert.ok(existsSync(info.path));
-  // A running record whose process is gone counts as ended.
   write({ status: 'running', childPid: 999_999_999, childStart: 1 });
   assert.equal((await piSubagentWorktree(sessionId, agentId, root)).state, 'kept');
   assert.equal(gitIn(repo, 'status', '--porcelain'), '');
@@ -112,7 +110,6 @@ test('on a Mac a ps that fails removes nothing: only a process that is gone coun
   }
   answer = () => 'garbage';
   await refused('an unreadable row');
-  // ps failed when the agent started, and its pid is alive.
   write({ status: 'running', childPid: 4321, childStart: null });
   answer = () => 'Ss   Thu Dec 24 09:12:33 2026    \n';
   await refused('no recorded start');
@@ -160,7 +157,6 @@ test('a record that names anything but its own worktree under the root is not to
   await refusedNow({ branch: 'main' });
   await refusedNow({ repo: '/etc' });
   await refusedNow(null);
-  // git does not list it.
   const stray = join(root, '.polyforge-worktrees', 'stray');
   await mkdir(stray);
   await refusedNow({ path: stray, cwd: stray }, (error: { httpStatus?: number; message: string }) => error.httpStatus === 409 && /不是|is not a worktree/.test(error.message));

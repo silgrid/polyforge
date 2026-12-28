@@ -1,6 +1,3 @@
-// A git killed in the middle of a commit leaves index.lock behind, and the chain must still publish afterwards. The kill is
-// real: a `git commit` whose pre-commit hook sleeps holds the lock, and its whole process group gets SIGKILL.
-
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
@@ -12,13 +9,11 @@ import { clearIndexLocks, commitPush, type Opts } from '../../src/gitops/index.t
 /** Must equal the module's own bound. */
 const staleLockAgeMs = 10 * 60 * 1000;
 
-/** Answers the lock path. */
 async function killMidCommit(t: TestContext, o: Opts, hooks: string): Promise<string> {
   const marker = path.join(hooks, 'entered');
   fs.mkdirSync(hooks, { recursive: true });
   fs.writeFileSync(path.join(hooks, 'pre-commit'), `#!/bin/sh\n: > ${JSON.stringify(marker)}\nexec sleep 120\n`, { mode: 0o755 });
   const env = { ...process.env, GIT_DIR: o.gitDir, GIT_WORK_TREE: o.capsuleDir };
-  // `commit -a` holds index.lock while the hook runs (GIT_INDEX_FILE=index.lock)
   const child = spawn('git', ['-c', 'core.hooksPath=' + hooks, 'commit', '-a', '-q', '-m', 'step commit, killed'], {
     cwd: o.capsuleDir,
     env,
@@ -52,7 +47,6 @@ test('publishing preserves a fresh index.lock after kill -9 and retries successf
   writeDirty(o, 'execution.json', '{"v":2}\n');
   const lock = await killMidCommit(t, o, path.join(base, 'hooks'));
 
-  // a live git could hold a young lock: it is left alone
   const young = await commitPush(null, o, 'observe: v2');
   assert.ok(young.err, 'a young index.lock fails the publish loudly');
   assert.match(young.err.message, /index\.lock/);

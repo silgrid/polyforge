@@ -10,7 +10,6 @@ import { PfError } from '@polyforge/kernel';
 
 const status = (expected: number) => (error: unknown) => error instanceof PfError && error.httpStatus === expected;
 
-/** The `CLAUDE.md` imports `AGENTS.md`. */
 async function isolated(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'pf-harness-instructions-'));
   const home = join(root, 'home');
@@ -60,13 +59,11 @@ test('Pi edits the one file Pi reads in its agent directory, in Pi\'s own order'
   const fx = await isolated(t);
   await mkdir(fx.piDir, { recursive: true });
   const service = createHarnessInstructions();
-  // Pi reads a lone CLAUDE.md, and a new AGENTS.md would hide it from Pi.
   await writeFile(join(fx.piDir, 'CLAUDE.md'), 'from claude.md');
   assert.deepEqual([service.read().pi.file, service.read().pi.content], ['~/.pi/agent/CLAUDE.md', 'from claude.md']);
   service.write({ harness: 'pi', content: 'edited', version: service.read().pi.version });
   assert.equal(await readFile(join(fx.piDir, 'CLAUDE.md'), 'utf8'), 'edited');
   assert.deepEqual((await readdir(fx.piDir)).sort(), ['CLAUDE.md']);
-  // Pi skips a directory of that name.
   await mkdir(join(fx.piDir, 'AGENTS.md'));
   assert.equal(service.read().pi.file, '~/.pi/agent/CLAUDE.md');
   await rm(join(fx.piDir, 'AGENTS.md'), { recursive: true });
@@ -82,17 +79,14 @@ test('a save carrying a stale version is refused and overwrites nothing; so is o
   const first = service.read();
   service.write({ harness: 'claude', content: 'v1', version: first.claude.version });
   const read = service.read();
-  // After the page read it.
   await writeFile(fx.claudeFile, 'edited elsewhere');
   assert.throws(() => service.write({ harness: 'claude', content: 'from the page', version: read.claude.version }),
     (error: unknown) => status(409)(error) && /别处/.test((error as Error).message));
   assert.equal(await readFile(fx.claudeFile, 'utf8'), 'edited elsewhere');
-  // While the page showed it missing.
   await mkdir(fx.piDir, { recursive: true });
   await writeFile(fx.piFile, 'created elsewhere');
   assert.throws(() => service.write({ harness: 'pi', content: 'x', version: first.pi.version }), status(409));
   assert.equal(await readFile(fx.piFile, 'utf8'), 'created elsewhere');
-  // It changes which file Pi reads.
   const pi = service.read().pi;
   await writeFile(join(fx.piDir, 'AGENTS.override.md'), 'created elsewhere');
   assert.throws(() => service.write({ harness: 'pi', content: 'x', version: pi.version }), status(409));
@@ -123,7 +117,6 @@ test('a Claude Code save makes CLAUDE.md import AGENTS.md once and changes nothi
   const fx = await isolated(t);
   await mkdir(fx.claudeDir, { recursive: true });
   const service = createHarnessInstructions();
-  // Without a CLAUDE.md the save creates it, private.
   saveClaude(service, 'v1');
   assert.equal(await readFile(fx.claudeMd, 'utf8'), '@AGENTS.md\n');
   assert.equal((await stat(fx.claudeMd)).mode & 0o777, 0o600);
@@ -134,7 +127,6 @@ test('a Claude Code save makes CLAUDE.md import AGENTS.md once and changes nothi
     ['规则甲\n\n', '规则甲\n\n@AGENTS.md\n'],
     ['规则甲\r\n\r\n', '规则甲\r\n\r\n@AGENTS.md\n'],
     ['\uFEFF规则甲\n', '\uFEFF规则甲\n\n@AGENTS.md\n'],
-    // Claude Code expands no import inside an HTML block, which only a blank line ends.
     ['<rules>\n- 用中文\n</rules>\n', '<rules>\n- 用中文\n</rules>\n\n@AGENTS.md\n'],
     ['见 @AGENTS.md 的说明\n', '见 @AGENTS.md 的说明\n\n@AGENTS.md\n'],
     ['规则甲\n  @AGENTS.md \r\n规则乙', '规则甲\n  @AGENTS.md \r\n规则乙'],
@@ -219,7 +211,6 @@ test('a CLAUDE.md that cannot take the import fails the save before AGENTS.md ch
   const service = createHarnessInstructions();
   const { version } = service.read().claude;
   const save = () => service.write({ harness: 'claude', content: 'new', version });
-  // The temporary file's name beside this one would be too long, so it reads but cannot be replaced, even by root.
   const unwritable = join(fx.root, 'x'.repeat(255));
   await writeFile(unwritable, '规则甲');
   for (const [reason, arrange] of [
@@ -236,7 +227,6 @@ test('a CLAUDE.md that cannot take the import fails the save before AGENTS.md ch
     await rm(fx.claudeMd, { recursive: true });
   }
   assert.equal(await readFile(unwritable, 'utf8'), '规则甲');
-  // Edited elsewhere between the read and the replacement.
   let checks = 0;
   assert.throws(() => service.write({ harness: 'claude', content: 'new', version }, () => {
     if (++checks === 2) writeFileSync(fx.claudeMd, 'edited elsewhere');
@@ -271,7 +261,6 @@ test('what cannot be edited here is said and left alone; a malformed save is ref
   }
   await assert.rejects(lstat(fx.claudeFile));
   await assert.rejects(lstat(fx.claudeMd));
-  // The page shows why, and nothing overwrites it.
   await writeFile(fx.claudeFile, Buffer.from([0xff, 0xfe, 0x41]));
   const broken = service.read().claude;
   assert.equal(typeof broken.error, 'string');

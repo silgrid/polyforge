@@ -59,7 +59,6 @@ test('member mailbox port maps fixed step and butler addresses to current, woken
   butler = butlerSes2;
   const movedButler = port.resolve!(`session:${fixedButler}`);
   assert.equal(movedButler?.kind === 'butler' && movedButler.target, `session:${butlerSes2}`);
-  // Rework opens a new session for beta, but the fixed address stays the same.
   run = { ...run, step: 'beta', session: sesB2, round: 4 };
   members = { ...members, woken: {} };
   assert.equal(port.fixedStep!(sesB2), `session:${fixedB}`);
@@ -103,7 +102,6 @@ test('the ticket butler opening booking lists every member step and the butler f
   mkdirSync(laneDir, { recursive: true });
   writeFileSync(join(laneDir, 'alpha.md'), '# Review：独立判断，不改实现\n\nBody.\n');
   writeFileSync(join(laneDir, 'beta.md'), 'No heading here.\n');
-  // gamma.md is missing: its duty falls back to the step id.
   const members = guard.members('w');
   const book = ticketAddressBook(guard, root, 'w');
   for (const line of [

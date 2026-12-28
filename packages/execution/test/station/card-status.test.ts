@@ -56,11 +56,9 @@ test('a ticket an earlier host stopped without a question, its claim let go, is 
   assert.deepEqual(state(old, { claimed: false }, { aiStatus: 'parked' }), { status: 'parked', group: 'waiting' });
 });
 test('the host\'s own park is 停票等你 with its question, an ordinary question stays 等你回答', () => {
-  // The host asks its question after this park, so the claim has to stay for the answer.
   const stuck = history(started(), ended('sess_1', 'exit_other'), parked('stuck: 没有进展'));
   assert.deepEqual([state(stuck), state(stuck, {}, { hasQuestion: true })], [{ status: 'stuck', group: 'waiting' }, { status: 'stuck', group: 'waiting' }]);
   assert.deepEqual(state(history(started(), ended(), parked('question: 选哪个')), {}, { hasQuestion: true }), { status: 'awaiting_answer', group: 'waiting' });
-  // Answered, it runs on; a later park by the owner is the last decision.
   assert.equal(state(history(started(), ended(), parked('stuck: 没有进展'), { kind: 'run.resumed' }))?.status, 'running');
   assert.equal(state(history(started(), ended(), parked('stuck: 没有进展'), { kind: 'run.resumed' }, parked('owner 暂停')))?.status, 'paused');
 });

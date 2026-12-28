@@ -38,7 +38,6 @@ async function meHub(t: TestContext, users: Record<string, string>): Promise<str
 }
 
 interface AlphaHub extends TestHubContext {
-  /** the address alpha serves */
   url: string;
   fileOn(server: string, apiKey?: string): void;
 }
@@ -69,7 +68,7 @@ async function refusal(p: Promise<unknown>): Promise<string> {
 
 test('a reload onto another address of the same AIHub and user drains, then switches the idle Cell through a Host restart', T, async (t) => {
   const a = await alphaHub(t);
-  const b = await meHub(t, { 'k-old': 'usr_1' }); // the same AIHub reached another way
+  const b = await meHub(t, { 'k-old': 'usr_1' });
   a.fileOn(b);
   setBusy(a.rt, true);
   const res = await reloadConfig(a.core);
@@ -81,7 +80,7 @@ test('a reload onto another address of the same AIHub and user drains, then swit
   assert.equal((await readEffective(a.core.dataDir))?.pendingServer, b, 'the pending change was not persisted');
   assert.equal(asPfError(drainRefusal(a.core))?.code, 'DAEMON-409', 'a draining Cell must refuse new submits');
 
-  await maybeSwitchConnection(a.core); // busy: no switch
+  await maybeSwitchConnection(a.core);
   assert.equal((await readIdentity(a.core.dataDir))?.server, a.url, 'the identity moved while the Cell held work');
   assert.deepEqual(a.rt.reinstalls ?? [], []);
 
@@ -143,18 +142,15 @@ test('prepare registers a verified address on disk only; a start resumes it only
 
   const dataDir = a.core.dataDir;
   const input = (server: string) => ({ profile: 'alpha', dataDir, server, apiKey: 'k-old', flagAPIKey: '', seed: 'm-alpha', explicit: false });
-  // as after a kill -9: the file written, the reload never came
   const resumed = await assembleHubIdentity(input(b));
   assert.equal(resumed.server, a.url);
   assert.equal(resumed.pendingServer, b);
   assert.equal((await readEffective(dataDir))?.pendingServer, b, 'the resumed change must stay registered');
-  // the identity already moved: the leftover goes
   await writeIdentity(dataDir, { server: b, user: 'usr_1' });
   const switched = await assembleHubIdentity(input(b));
   assert.equal(switched.server, b);
   assert.equal(switched.pendingServer, '');
   assert.equal((await readEffective(dataDir))?.pendingServer, undefined);
-  // registered, the file never written: the leftover goes and the file is judged as usual
   await writeEffective(dataDir, { apiKey: 'k-old', pendingServer: a.url });
   const unwritten = await assembleHubIdentity(input(b));
   assert.equal(unwritten.server, b);

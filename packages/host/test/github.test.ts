@@ -34,7 +34,7 @@ async function fixture(t: TestContext, { timeouts = {} }: { timeouts?: Partial<G
     get busy() { return service.busy; }, close: service.close,
   };
   t.after(async () => { await github.close(); await rm(root, { recursive: true, force: true }); });
-  // the fake gh polls for these files: renamed into place, so it never reads one that exists but is still empty
+  // The fake gh polls for these files: renamed into place, so it never reads an empty one.
   const ctl = async (name: string, value = '') => {
     const aside = join(home, `.fake-gh-${name}.tmp`);
     await writeFile(aside, value);

@@ -238,12 +238,11 @@ test('an owner whose command name holds spaces and parentheses is read past them
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const name = join(dir, 'a) (b c');
   symlinkSync('/usr/bin/sleep', name);
-  // The owner's parent never reaps it, so once killed it stays a zombie.
   const parent = spawn('/bin/sh', ['-c', '"$0" 30 & echo $!; exec /usr/bin/sleep 30', name], { stdio: ['ignore', 'pipe', 'ignore'] });
   t.after(() => parent.kill('SIGKILL'));
   const [line] = await once(parent.stdout.setEncoding('utf8'), 'data');
   const pid = Number(line.trim());
-  t.after(() => { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } });
+  t.after(() => { try { process.kill(pid, 'SIGKILL'); } catch {} });
   const stat = () => readFileSync(`/proc/${pid}/stat`, 'utf8');
   for (let i = 0; !stat().includes('(a) (b c) S '); i++) {
     assert.ok(i < 250, 'the command name never showed');

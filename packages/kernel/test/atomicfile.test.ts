@@ -12,7 +12,6 @@ function tempDir(t: TestContext): string {
   return d;
 }
 
-/** Both run the same cases. */
 type Put = typeof writeHooked | typeof writeAsync;
 
 async function replaces(t: TestContext, put: Put): Promise<void> {
@@ -50,7 +49,6 @@ test('TestWriteFailureLeavesNoTemp (writeAsync): a failed rename removes the tem
 test('TestWriteConcurrentNoCollision: 64 concurrent writers (8 worker threads × 8), no torn content, no leftover', async (t) => {
   const p = path.join(tempDir(t), 'state.json');
   const mod = new URL('../src/atomicfile/index.ts', import.meta.url).href;
-  // node:fs's sync calls block their thread, so the concurrency here is between threads, released together.
   const gate = new Int32Array(new SharedArrayBuffer(4));
   const code = `
     const { workerData, parentPort } = require('node:worker_threads');

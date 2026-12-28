@@ -1,5 +1,3 @@
-// The Go test double test/fakepi (the pi persona, and the fake claude when argv[1] is -p) and small Node stand-ins for the
-// shapes it never produces. Every process a test starts leads its own group and is killed with it when the test ends.
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -11,7 +9,6 @@ export const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
 
 let built: { dir: string; bin: string } | undefined;
 
-/** Built once per test process, removed at exit. */
 export function fakepiBin(): string {
   if (built) return built.bin;
   const dir = spawnSync('mktemp', ['-d', join(tmpdir(), 'hx2-fakepi-XXXXXX')], { encoding: 'utf8' }).stdout.trim();
@@ -36,7 +33,6 @@ export interface Capsule {
 export async function capsule(t: TestContext, plan: object = { actions: [] }): Promise<Capsule> {
   const dir = await mkdtemp(join(tmpdir(), 'hx2-capsule-'));
   const pids: number[] = [];
-  // Its fakes go first: one still writing here makes the removal fail, and a failed hook ends the hooks after it.
   t.after(async () => {
     pids.forEach(killGroup);
     await rm(dir, { recursive: true, force: true, maxRetries: 5 });
@@ -54,7 +50,6 @@ export async function capsule(t: TestContext, plan: object = { actions: [] }): P
   return { dir, wi, home, env, pids };
 }
 
-/** In its own group, killed with it when the test ends. */
 export function start(t: TestContext, bin: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv): ChildProcessWithoutNullStreams {
   const child = spawn(bin, args, { cwd, env, stdio: 'pipe', detached: true });
   t.after(() => killGroup(child.pid));
@@ -65,9 +60,7 @@ export function killGroup(pid: number | undefined): void {
   if (!pid) return;
   try {
     process.kill(-pid, 'SIGKILL');
-  } catch {
-    // already gone
-  }
+  } catch {}
 }
 
 export async function startFake(t: TestContext, c: Capsule, persona: 'pi' | 'claude', round = 1): Promise<ChildProcessWithoutNullStreams> {
@@ -85,7 +78,6 @@ export async function journal(c: Capsule, persona: 'pi' | 'claude'): Promise<Rec
   return text.split('\n').filter(Boolean).map(line => JSON.parse(line) as Record<string, unknown>);
 }
 
-/** `script` runs with `node -e`. */
 export function node(t: TestContext, script: string, env: NodeJS.ProcessEnv = {}): ChildProcessWithoutNullStreams {
   const e = { ...process.env, ...env };
   delete e.NODE_ENV;

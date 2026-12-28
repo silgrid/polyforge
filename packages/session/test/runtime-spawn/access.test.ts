@@ -59,7 +59,6 @@ test('pi step: PF_STEP_ACCESS is the compiled policy; undeclared or nothing to e
     deny: [{ action: 'cmd:git push *', globs: ['git push *'] }],
   });
   assert.equal(isStepEnvPfName('PF_STEP_ACCESS'), true);
-  // The base's PF_* are stripped: only the spawner's addition passes.
   assert.deepEqual(stepEnv({ base: { PF_STEP_ACCESS: 'spoofed' }, additions: {}, secrets: [] }), {});
 });
 

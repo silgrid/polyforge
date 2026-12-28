@@ -1,7 +1,6 @@
 import { contextWork } from '@polyforge/execution';
 import { checkVersionTicket, milestoneAfterCutoff } from '@polyforge/host';
 const workCalls = contextWork({ versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff });
-// The replay feeds every run an empty stdin, so --stdin, `-` and `@file` operands are judged here.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -222,7 +221,6 @@ test('file show --events: asks AIHub for the event history; --json is the body a
       'GET /aihub/api/v1/work-items/wi_abc?include=events',
       'GET /aihub/api/v1/work-items/wi_abc/dependencies',
     ]);
-    // without the flag the request and the face stay as they were
     st.seen.length = 0;
     const plain = await runPf(['--json', 'file', 'show', 'wi_abc'], env);
     assert.equal(plain.code, 1);

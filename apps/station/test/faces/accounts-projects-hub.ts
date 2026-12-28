@@ -1,8 +1,3 @@
-// One world for every Cell: the registry rows (`cells`) and, per Cell, an AIHub (`hubs[<profile>]`), answered as the
-// real one does. A refusal writes nothing.
-// `faults["<profile>/<op>"]` or `faults["<op>"]` replaces one op's answer with `{refuse: code, detail?, extra?}`,
-// `{stderr: text}` (DAEMON-500), `{timeout: true}`, `{garbage: true}` (a body that is no JSON) or `{wait: "<file in
-// dir>"}` (held until the file appears).
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -11,7 +6,6 @@ import type { FakeReply, FakeRequest, FakeStation } from '../station-fake.ts';
 
 type World = Record<string, any>;
 
-/** One AIHub request as a test reads it: its Cell, `<METHOD> <path>[?query]`, and its JSON body. */
 export type HubCall = { profile: string; request: string; body?: any };
 
 export function projectsHub(dir: string, world: World): FakeStation & { world: World; calls(): HubCall[] } {

@@ -144,7 +144,6 @@ test('a claim killed while freezing its lane leaves the ticket ready and without
   const root = await mkdtemp(join(tmpdir(), 'freeze-kill-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const roots = await realLane(root), capsules = join(root, 'capsules');
-  // Only the claim request moves a ticket out of ready and pins it: the killed process must not have sent it.
   const code = `import { laneClaims } from '@polyforge/execution'; import { workflow } from '@polyforge/workflow/host';
     const { roots, root, item } = JSON.parse(process.argv[1]);
     await laneClaims({ root, machineID: 'here', workspace: () => root + '/ws', settings: () => ({}), contentFactsOf: () => ({ acceptance: true, analysis: true }), lanes: workflow(roots).lanes,
@@ -170,7 +169,6 @@ test('a returned ticket is claimed again on the lane frozen in its own directory
   const roots = await realLane(root), capsules = join(root, 'capsules'), lane = join(capsules, item.id, 'lane');
   const { lanes } = workflow(roots);
   const { pin: old } = await lanes.snapshot('demo', lane);
-  // As a ticket claimed before the content library kept every claim: its own directory is the only copy.
   await rm(roots.custom, { recursive: true });
   await writeFile(join(roots.factory, 'demo/work.md'), 'second');
   const claims = laneClaims({ ...options(capsules, {

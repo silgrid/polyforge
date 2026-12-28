@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// A deterministic ACP agent: it never calls a model or an external tool.
 import { appendFileSync, closeSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
@@ -358,7 +357,7 @@ function main() {
         },
       });
       if (config.closeStdin) {
-        setTimeout(() => { try { closeSync(0); } catch { /* closed */ } setInterval(() => {}, 1000); }, 5);
+        setTimeout(() => { try { closeSync(0); } catch {} setInterval(() => {}, 1000); }, 5);
       }
       return;
     }
@@ -367,7 +366,7 @@ function main() {
       sessionId = `acp-fixture-${process.pid}-${++created}`;
       send({ id, result: sessionMeta(sessionId) });
       if (config.closeAfter === 'session/new' || config.closeAfter === 'initialize') {
-        setTimeout(() => { try { closeSync(0); } catch { /* closed */ } setInterval(() => {}, 1000); }, 5);
+        setTimeout(() => { try { closeSync(0); } catch {} setInterval(() => {}, 1000); }, 5);
       }
       return;
     }

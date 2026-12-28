@@ -136,7 +136,7 @@ test('local gitlink refusals back off across run changes and cleanup restores no
   async function advance(ms: number) {
     t.mock.timers.tick(ms);
     const { lane, settings } = a.guard.get(wi);
-    await a.guard.open(wi, lane, settings); // Drain the ticket queue after the timer fires.
+    await a.guard.open(wi, lane, settings);
   }
   async function retry(ms: number, expected: string) {
     const before = a.events.length;
@@ -241,7 +241,6 @@ test('a start clears a half clone, but never the repositories of a run that was 
   assert.deepEqual(readdirSync(repos), [basename(a.repo)]);
   const work = join(a.repo, 'work');
   writeFileSync(work, 'unpublished');
-  // Only the ledger says so: neither the frozen claim nor a recovered guard is there to stop this start.
   rmSync(join(a.dir, 'claim.json'));
   await station('a').start().catch(() => {});
   assert.equal(readFileSync(work, 'utf8'), 'unpublished');

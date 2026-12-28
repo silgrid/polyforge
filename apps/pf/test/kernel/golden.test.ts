@@ -1,6 +1,4 @@
-// The whole CLI through the replay (test/replay) against a bin/pf built from this tree. The recording is this pf's own
-// (test/replay/record.ts re-records it), so every run must pass as recorded; what the replay cannot reproduce is listed in
-// known.ts. PF_G1_GOLDEN_REPORT=<file> writes the counts.
+// Re-record with test/replay/record.ts; PF_G1_GOLDEN_REPORT=<file> writes the counts.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,7 +11,6 @@ import { loadGoldenDir } from '../replay/golden.ts';
 import { GOLDEN_DIR, loadGroups, replaySuite } from '../replay/suite.ts';
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-/** A known.ts entry or rule that silences more than a few runs fails here. */
 const PASS_SHARE = 0.99;
 
 const dir = mkdtempSync(join(tmpdir(), 'pf-g1-'));
@@ -35,7 +32,6 @@ test('every recorded run of the whole cli-unit recording passes as recorded, or 
   }
   if (process.env.PF_G1_GOLDEN_REPORT) writeFileSync(process.env.PF_G1_GOLDEN_REPORT, JSON.stringify(counts, null, 2) + '\n');
   assert.equal(fails.length, 0, `${fails.length} run(s) differ from the recording:\n\n${fails.slice(0, 8).join('\n\n')}`);
-  // A recording that is gone is no gap: the names are listed apart from the files.
   assert.deepEqual(rep.tests.map(t => t.name).sort(), Object.values(loadGroups()).flat().sort());
   assert.equal(counts.runs, loadGoldenDir(GOLDEN_DIR).reduce((n, g) => n + g.runs.length, 0));
   assert.ok(counts.pass >= PASS_SHARE * counts.runs, JSON.stringify(counts));

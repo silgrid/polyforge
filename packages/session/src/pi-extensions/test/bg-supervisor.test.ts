@@ -1,5 +1,4 @@
 // carries: packages/session/src/pi-extensions/bg-tasks/supervisor.ts packages/session/src/pi-extensions/common.ts
-// The wrapper with a real /bin/sh; adapted from an MIT source (../SOURCE.md).
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
@@ -79,7 +78,6 @@ test('the wrapper kills the whole group when its host process is SIGKILLed', asy
   const hostPath = join(dir, 'host.mts');
   const lib = fileURLToPath(new URL('../bg-tasks/supervisor.ts', import.meta.url));
   await mkdir(join(dir, 'task'));
-  // A stand-in for the Pi process.
   await writeFile(hostPath, `import { spawnBgSupervisedTask } from ${JSON.stringify(lib)};
 const task = spawnBgSupervisedTask({ command: 'sleep 300 & sleep 300', cwd: ${JSON.stringify(join(dir, 'task'))}, env: process.env, logPath: ${JSON.stringify(join(dir, 'task', 'log'))} });
 await task.ready;

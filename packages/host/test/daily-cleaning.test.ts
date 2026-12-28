@@ -15,7 +15,6 @@ async function until(done: () => boolean, what: string) {
   for (const end = Date.now() + 20_000; !done(); await delay(10)) assert.ok(Date.now() < end, `not within 20 s: ${what}`);
 }
 
-/** Keeps a line of its arguments per run, then does `act`. */
 async function fakePf(t: TestContext, act: string) {
   const dir = await mkdtemp(join(tmpdir(), 'pf-daily-cleaning-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -29,7 +28,6 @@ test('the host cleans after a start and then once a day', unix, async t => {
   const report = JSON.stringify({ ok: false, checks: [{ name: 'config', status: 'fail', detail: 'no' },
     { name: 'workspace scratch', status: 'pass', detail: 'pruned 2 batch(es)' },
     { name: 'capsule retention', status: 'warn', detail: 'kept 1', cell: 'team' }] });
-  // Exit 1 is a report with a failed check; the second run gives none.
   const fake = await fakePf(t, `[ "$(wc -l < "$D/runs")" -eq 2 ] && { echo 'went wrong' >&2; exit 1; }\necho '${report}'\nexit 1`);
   const logged: string[] = [];
   const cleaning = startDailyCleaning({ ...fake, log: line => logged.push(line), firstMs: 300, everyMs: 50 });

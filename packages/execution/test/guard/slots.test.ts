@@ -80,7 +80,6 @@ for (const kind of ['task', 'heavy'] as const) {
   });
 }
 
-/** A gate whose grants are recorded in order; `take` settles its promise into the record. */
 function gateWorld() {
   const slots = new Slots({ job: 1, task: 1, heavy: 1 });
   const granted: string[] = [];

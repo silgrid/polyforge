@@ -1,5 +1,4 @@
 // carries: packages/host/src/git-identity.ts
-// Every git here runs with a temporary HOME and no system config: nothing touches the machine's own ~/.gitconfig.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync } from 'node:fs';
@@ -25,7 +24,6 @@ const T = { timeout: 60_000 };
 const verify = () => {};
 const noreply = '1234+owner@users.noreply.github.com';
 const company = 'owner@gmicloud.example';
-/** Hand-written, with comments and odd spacing: these must survive a write. */
 const ownerSample = [
   '# my git config',
   '[user]',
@@ -58,7 +56,6 @@ function git(homeDir: string, cwd: string, ...args: string[]): Promise<{ code: n
   });
 }
 
-/** Null when git finds no identity. */
 async function resolvedEmail(root: string, homeDir: string, url: string): Promise<string | null> {
   const repo = await mkdtemp(join(root, 'repo-'));
   assert.equal((await git(homeDir, repo, 'init', '-q')).code, 0);
@@ -106,13 +103,11 @@ test('the owner sample built on this page resolves the company email for GMISWE 
   for (const url of ['https://github.com/other/x', 'https://github.com/GMISWEX/y', 'git@github.com:other/x.git', 'https://gitlab.example.com/GMISWE/x']) {
     assert.equal(await resolvedEmail(h.root, h.home, url), noreply, url);
   }
-  // the include file holds the rule's [user]; only its own sections name it
   const [name] = managed(h.home);
   assert.match(name, /^[0-9a-f]{8}\.gitconfig$/);
   const include = await readFile(join(h.home, '.config/polyforge/git-identity', name), 'utf8');
   assert.match(include, /^# Managed by Polyforge/);
   assert.match(include, new RegExp(`email = ${company}`));
-  // a host-wide rule also covers scp remotes with and without a group
   await identity.act({ action: 'add', remote: 'gitlab.example.com', name: 'GL', email: 'gl@example.com' }, verify);
   for (const url of ['git@gitlab.example.com:repo.git', 'git@gitlab.example.com:a/b.git', 'https://gitlab.example.com/a/b', 'ssh://git@gitlab.example.com/a']) {
     assert.equal(await resolvedEmail(h.root, h.home, url), 'gl@example.com', url);
@@ -141,7 +136,6 @@ test('manual includes stay byte for byte while rules come and go', T, async t =>
   const idTwo = two.rules.find(rule => rule.id !== idOne)!.id;
   const afterTwo = await readFile(h.file, 'utf8');
   assert.ok(afterTwo.startsWith(afterOne));
-  // the company email still resolves through the manual include
   assert.equal(await resolvedEmail(h.root, h.home, 'https://github.com/GMISWE/x'), company);
   assert.equal(await resolvedEmail(h.root, h.home, 'https://gitlab.example.com/team/x'), 'a@example.com');
 

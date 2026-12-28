@@ -1,5 +1,3 @@
-// bin/pf as scripts/build.mjs makes it.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -27,7 +25,6 @@ test('build: one ESM file, the env node shebang, node --check clean, no node:htt
   build(pkg, bin);
   const text = readFileSync(bin, 'utf8');
   assert.ok(text.startsWith('#!/usr/bin/env node\n'), text.slice(0, 60));
-  // the license notice of the bundled npm yaml: ISC asks for it in all copies
   const yamlDir = dirname(createRequire(import.meta.url).resolve('yaml/package.json'));
   const yamlVersion = (JSON.parse(readFileSync(join(yamlDir, 'package.json'), 'utf8')) as { version: string }).version;
   assert.ok(text.startsWith(`#!/usr/bin/env node\n/*! Third-party code in this file: yaml@${yamlVersion} (ISC)\n\n${readFileSync(join(yamlDir, 'LICENSE'), 'utf8').trimEnd()}\n*/\n`), text.slice(0, 200));
@@ -57,7 +54,6 @@ test('build: the version and commit are stamped (TestW136VersionJSONCommitField)
   for (const argv of [['--json', 'version'], ['--json', '--version']]) {
     assert.equal(pf(rel, argv).stdout, '{"version":"v0.2.4","capabilities":["cells-v1","config-host-cell-v1"],"contract":{"min":1,"max":1}}\n');
   }
-  // version loads no config, so a malformed one does not stop it
   writeFileSync(join(dir, 'broken.toml'), 'not valid toml at all');
   assert.equal(pf(rel, ['--config', join(dir, 'broken.toml'), 'version']).status, 0);
 });
@@ -65,11 +61,9 @@ test('build: the version and commit are stamped (TestW136VersionJSONCommitField)
 test('build: a lane’s verb module is bundled and initialized only when its verb runs', { timeout: 60_000 }, () => {
   const copy = join(dir, 'apps', 'pf');
   cpSync(join(pkg, 'src'), join(copy, 'src'), { recursive: true });
-  // only the fake queue module below, not this tree's verbs
   rmSync(join(copy, 'src', 'verbs'), { recursive: true, force: true });
   cpSync(join(pkg, 'scripts'), join(copy, 'scripts'), { recursive: true });
   cpSync(join(pkg, 'package.json'), join(copy, 'package.json'));
-  // scripts/build.mjs reaches the repo's tools/ for the bundled third parties' alias and banner
   mkdirSync(join(dir, 'tools'), { recursive: true });
   cpSync(join(pkg, '..', '..', 'tools', 'third-party.mjs'), join(dir, 'tools', 'third-party.mjs'));
   symlinkSync(join(pkg, '..', '..', 'node_modules'), join(dir, 'node_modules'));
@@ -101,7 +95,6 @@ test('build: `pf aihub …` is the built-in AIHub binary by execve — same pid,
   mkdirSync(dirname(aihub), { recursive: true });
   writeFileSync(aihub, '#!/bin/sh\necho "pid=$$"\necho "argv0=$0"\nfor a in "$@"; do echo "arg=$a"; done\necho "env=$PF_PROBE"\nexit 7\n');
   chmodSync(aihub, 0o755);
-  // through a symlink to bin/pf, as a PATH entry would be: the bundle is found from the real path
   const link = join(dir, 'pf-link');
   symlinkSync(bin, link);
   const r = spawnSync(process.execPath, [link, 'aihub', 'migrate', '--data-dir', '/x y', '--check'], { encoding: 'utf8', env: { ...env, PF_PROBE: 'kept' } });

@@ -1,4 +1,3 @@
-// A station under `dir` with one session in work/project, logged in as its page is.
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -10,7 +9,6 @@ import { cookieOf, send, serve } from './http-station.ts';
 export const password = 'fixture only';
 export const origin = 'https://station.test';
 
-/** `more`: further registered workspaces beside project. `deleted`: the owner deleted project (its folder stays), so the session is read-only history. */
 export async function fileSession(t: TestContext, dir: string, { more = [] as string[], deleted = false } = {}) {
   const workspace = join(dir, 'work'), state = join(dir, 'state'), cwd = join(workspace, 'project');
   const folders = [cwd, ...more.map(name => join(workspace, name))];

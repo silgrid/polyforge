@@ -1,6 +1,4 @@
 // carries: apps/station/src/faces/files.ts packages/files/src/preview.ts apps/station/src/station.ts apps/station/src/src.ts
-// The station as the launcher starts it, with a WebSocket server and the repository's own Vite as dev servers in
-// processes of their own. Hermetic: a fresh HOME, config and data dir, and an AIHub address nothing listens on.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
@@ -23,8 +21,6 @@ const upstreamScript = fileURLToPath(new URL('./preview-upstream.mjs', import.me
 const password = 'fixture preview password';
 const PATH = process.env.PATH ?? '/usr/bin:/bin';
 
-// Ephemeral ports can be reassigned by another test's bind(0) between the probe closing and the child binding;
-// this test picks from below the ephemeral range instead.
 let nextPort = 20000 + (process.pid % 1000) * 10;
 async function freePort(): Promise<number> {
   for (let tries = 0; tries < 1000; tries++) {
@@ -67,8 +63,7 @@ async function start(t: TestContext, args: string[], cwd: string, env: Record<st
 
 test('a WebSocket server and Vite in the host open through the real station\'s /preview/<port>/, hot reload included', T, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'pf-preview-station-'));
-  // last of all, after every process is gone (Vite's dependency optimizer writes under .vite/ until then); the retries
-  // outlast a file a dying process's helper still writes
+  // Last of all: Vite's dependency optimizer writes under .vite/ until its processes are gone.
   later(t, () => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const home = join(dir, 'home');
   const configDir = join(home, '.config', 'polyforge');
@@ -121,7 +116,6 @@ test('a WebSocket server and Vite in the host open through the real station\'s /
   later(t, () => hot.socket.destroy());
   assert.equal(hot.headers['sec-websocket-protocol'], 'vite-hmr');
   assert.deepEqual(JSON.parse(await hot.next()), { type: 'connected' });
-  // Without its token Vite refuses a browser's socket; the refusal reaches the page as Vite answered it.
   const tokenless = await openWebSocket(port, `/preview/${vitePort}/`, { host, cookie, origin, 'sec-websocket-protocol': 'vite-hmr' });
   assert.equal(tokenless.upgraded, false);
 

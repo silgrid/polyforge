@@ -14,7 +14,6 @@ type WorkspaceShell = Parameters<typeof createEventStreams>[0]['shells'];
 
 const events = (kills: number) => `low 0\nhigh 0\nmax 12\noom 3\noom_kill ${kills}\noom_group_kill 0\n`;
 
-/** A /proc and cgroup root naming this service's own cgroup `own` under the root; two roots the tests switch between. */
 async function roots(t: TestContext, self = 'own') {
   const dir = await mkdtemp(join(tmpdir(), 'host-memory-test-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -71,7 +70,6 @@ test('a grown oom_kill count notifies once; the count at start and an unchanged 
 });
 
 test('cgroup v1 or no memory.events: nothing is watched and nothing notifies', async t => {
-  // cgroup v1 keeps the memory controller in its own hierarchy, without a 0:: line to name the service cgroup.
   const v1 = await roots(t);
   await rm(v1.proc, { recursive: true, force: true });
   await mkdir(join(v1.cgroup, 'memory'));

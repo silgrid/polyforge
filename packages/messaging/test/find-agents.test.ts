@@ -107,7 +107,6 @@ test('a step reaches only its own ticket, and still answers whoever writes to it
     const letter = await mailbox.local(sender).send({ to: at(review1), text: 'question', scope: { hub: 'alpha', project: 'demo' } });
     assert.equal((await mine.reply(letter.id, { text: 'answer' })).to, back);
   }
-  // This way in, every ticket's butler signs with the address they all share.
   const shared = await mailbox.for({ kind: 'butler', wi: 'wi_2' }, { hub: 'alpha', project: 'demo' })
     .send('butler:alpha/demo', box(stepSession), { text: 'question', ref: { wi: 'wi_2' } });
   assert.equal((await mine.reply(shared.id, { text: 'answer' })).to, box(lone), 'the answer goes to the butler that asked, not to its own');

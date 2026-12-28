@@ -1,4 +1,3 @@
-// The station as the launcher starts it, hermetic: no process.env inherited, an AIHub address nothing listens on.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -12,10 +11,8 @@ import { cookieOf, freePort, jsonApi } from './faces/http-station.ts';
 
 export const workflows = fileURLToPath(new URL('../../../../workflows', import.meta.url));
 
-/** `toml` gets the workspace root; `args` go beside the usual flags. */
 export async function stationProcess(t: TestContext, toml: (workspace: string) => string, args: string[]) {
   const dir = await mkdtemp(join(tmpdir(), 'station-engine-'));
-  // Last, once the station is gone: it writes under the data dir until then.
   later(t, () => rm(dir, { recursive: true, force: true }));
   const home = join(dir, 'home'), configDir = join(home, '.config', 'polyforge'), workspace = join(dir, 'workspace');
   const data = join(dir, 'data'), state = join(dir, 'state'), sock = join(dir, 'station.sock'), config = join(configDir, 'config.toml');

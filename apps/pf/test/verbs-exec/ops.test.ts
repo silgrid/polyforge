@@ -31,7 +31,6 @@ interface Seen {
 }
 type Reply = { status: number; body: string };
 
-/** Answers from a queue per "METHOD path". */
 function fakeEngine(replies: Record<string, Reply[]>): EngineTransport & { seen: Seen[] } {
   const seen: Seen[] = [];
   return {
@@ -45,7 +44,6 @@ function fakeEngine(replies: Record<string, Reply[]>): EngineTransport & { seen:
   };
 }
 
-/** Answers from a queue per "METHOD /api/v1/…". */
 function fakeHub(replies: Record<string, Reply[]>): { hub: AihubClient; seen: Seen[] } {
   const seen: Seen[] = [];
   const hub = new AihubClient('http://pf-daemon/aihub', '', {
@@ -119,20 +117,17 @@ test('answer op: WAKE_BY_CLAIM — a parked work item held elsewhere is claimed 
   assert.deepEqual(e.seen.map(x => `${x.method} ${x.path}`), ['POST /jobs/wi_abc/answer', 'POST /jobs/wi_abc/claim', 'POST /jobs/wi_abc/answer', 'POST /jobs/wi_abc/answer']);
   assert.equal(e.seen[1]!.body, '{"resume":true,"origin":{"owner":"usr_1"}}');
 
-  // the hub unreachable at the claim: the daemon queues it and the words wait for the step
   const e3 = fakeEngine({ 'POST /jobs/wi_abc/answer': [byClaim], 'POST /jobs/wi_abc/claim': [ok({ deferred: true })] });
   const h3 = fakeHub({ 'GET /api/v1/work-items/wi_abc': [wi, wi], 'POST /api/v1/work-items/wi_abc/resume-parked': [ok({})] });
   const r3 = await answer(ctxOf(e3, h3.hub, 'usr_1'), { wi: 'wi_abc', text: 'go on' });
   assert.deepEqual([r3.raw, r3.continued, r3.unrecorded], [null, 'app#7 continues: the hub is unreachable right now, so its claim is queued in the daemon (retried with backoff)', 'the step does not run yet']);
 
-  // a park whose agent could not start is claimed the same way once the owner fixed the cause
   const cannot = { status: 409, body: '{"code":"DAEMON-409","detail":"cannot start","extra":{"reason":"WAKE_CANNOT_START"}}' };
   const e1 = fakeEngine({ 'POST /jobs/wi_abc/answer': [cannot, ok({ status: 'accepted', kind: 'message', step: 'fix', spawn_n: 2, delivered: true })], 'POST /jobs/wi_abc/claim': [ok({ claimed: true })] });
   const h1 = fakeHub({ 'GET /api/v1/work-items/wi_abc': [wi, wi], 'POST /api/v1/work-items/wi_abc/resume-parked': [ok({ id: 'wi_abc' })] });
   assert.equal((await answer(ctxOf(e1, h1.hub, 'usr_1'), { wi: 'wi_abc', text: 'fixed the models' })).ack.delivered, true);
   assert.deepEqual(e1.seen.map(x => x.path), ['/jobs/wi_abc/answer', '/jobs/wi_abc/claim', '/jobs/wi_abc/answer']);
 
-  // a paused one this machine holds no session of: clean_pause cleared, the holder is elsewhere, the words unrecorded
   const p = ok({ id: 'wi_abc', slug: 'app#7', project: 'app', status: 'paused' });
   const e2 = fakeEngine({ 'POST /jobs/wi_abc/answer': [byClaim], 'GET /status': [ok({})], 'POST /jobs/wi_abc/resume-paused': [{ status: 404, body: '{"code":"DAEMON-404","detail":"no paused session"}' }] });
   const h2 = fakeHub({ 'GET /api/v1/work-items/wi_abc': [p, p], 'PATCH /api/v1/work-items/wi_abc': [ok({})] });

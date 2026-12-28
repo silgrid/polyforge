@@ -101,7 +101,6 @@ test('a sub-agent that outlives its call saves its final state once', async t =>
   emit({ type: 'tool_execution_end', ...agent, isError: false, result: 'Async agent launched' });
   emit({ type: 'subagent_update', ...agent, agent: snapshot('completed', 'Tests passed.') });
   emit({ type: 'subagent_update', ...agent, agent: snapshot('completed', 'Repeated.') });
-  // Within coalesceMs of the last one sent only the latest goes out (host.ts publish).
   assert.equal(updates().length, 1);
   await delay(coalesceMs + 50);
   assert.equal(updates().length, 2);
@@ -147,7 +146,6 @@ test('message time, queue previews and context usage reach history, events, leas
   assert.deepEqual(agentEvent(events.at(-1), id), { type: 'usage', usage: { usedTokens: 1550, contextWindow: 200000 } });
   emit({ type: 'agent_settled' });
 
-  // An idle client polls the lease and does not open the event stream.
   assert.deepEqual(host.status(), { running: false, awaitingInput: false, interrupted: false, contextUsage: { usedTokens: 1550, contextWindow: 200000 } });
   const replayed: Event[] = [];
   host.subscribe(event => replayed.push(event));
@@ -168,7 +166,6 @@ test('usage statistics replace the last report whole and keep their own meta.jso
   emit({ type: 'context_usage', usedTokens: 5150, contextWindow: 200000, stats });
   assert.deepEqual(events.at(-1), { type: 'context_usage', usedTokens: 5150, contextWindow: 200000, stats: kept });
   assert.deepEqual(agentEvent(events.at(-1), id), { type: 'usage', usage: { usedTokens: 5150, contextWindow: 200000, stats: kept } });
-  // An older service checks contextUsage field by field.
   const saved = await meta();
   assert.deepEqual([saved.contextUsage, saved.usageStats], [{ usedTokens: 5150, contextWindow: 200000 }, kept]);
   emit({ type: 'agent_settled' });
@@ -331,7 +328,6 @@ test('a start that fails while its own record cannot be written either ends the 
   const adapter: Adapter = {
     available: async () => true,
     async start() {
-      // Fail asynchronously, but keep worker-pool latency out of the window for observing the failed write.
       await setImmediate();
       rmSync(join(root, 'state', 'sessions', id), { recursive: true });
       throw new Error('fixture refuses startup');
@@ -359,7 +355,6 @@ test('a runtime the system kills says the turn may have run out of memory and ha
   assert.equal(reads, 1);
   assert.deepEqual(notice(killed.events), [{ type: 'notice', text: '会话运行时被系统强制结束（SIGKILL），本轮未完成。可能因为内存不足。' }]);
   assert.equal(killed.events.at(-1)?.type, 'prompt_done');
-  // A wrapper reports its killed child as exit code 137.
   const wrapped = await session(t, onKilled);
   wrapped.exit(new Error('Claude exited (137)'));
   assert.equal(reads, 2);

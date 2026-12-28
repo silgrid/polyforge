@@ -12,7 +12,6 @@ import { readConfig } from '@polyforge/settings/host';
 import { createStation } from '../../src/station.ts';
 import { later } from '../../../../test/fixtures/teardown.ts';
 
-/** A native host's station whose last operation was an update to 0.3.0-rc.6, and a signed-in page's requests to it. */
 async function native(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'pf-host-update-station-'));
   const release = join(root, 'install/releases/0.3.0-rc.6'), state = join(root, 'state'), host = join(state, 'host');

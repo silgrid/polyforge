@@ -165,7 +165,6 @@ test('a workspace bound to two AIHubs lists the agents of one after the other', 
     return { asked, pages: pages.map(({ agents, me, profile }) => [agents.map((row: api.AgentEntry) => row.address), me, profile]) };
   }
   const last = [['agent:c'], 'u_second', 'second'];
-  // The first AIHub's own cursor has a colon.
   assert.deepEqual(await pages({ agents: [agent('agent:a')], next_cursor: 'c:2' }), {
     asked: [['default', 'm-here', undefined], ['default', 'm-here', 'c:2'], ['second', 'm-other', undefined]],
     pages: [[['agent:a'], 'u_default', 'default'], [['agent:b'], 'u_default', 'default'], last],
@@ -194,7 +193,6 @@ test('a local agent\'s row names its session, projects and latest message; butle
     sessions: [{ id: id(1), harness: 'pi', cwd: '/w/a', workspace: '/w/a' },
       { id: id(4), harness: 'pi', cwd: '/w/a', kind: 'butler', butler: { ...ticket, generation: 2 } }],
     mappings: [{ cell: 'default', workspace: '/w/a', projects: ['polyforge', 'web'] }],
-    // The butler's address outlives its sessions.
     executions: [{ ...ticket, status: 'active', step: 'build', round: 1, session: id(5), members: { agents: { build: id(5) }, butler: id(7) } }],
     butlers: [{ ...ticket, generation: 2, session: id(4), state: 'running' }],
   });

@@ -53,7 +53,6 @@ function persistMessage(role, content) {
 const send = event => process.stdout.write(JSON.stringify(event) + '\r\n');
 const released = async name => {
   while (!existsSync(join(process.cwd(), name))) {
-    // Never released: the workstation closed the session.
     if (process.stdin.readableEnded || process.stdin.destroyed) process.exit(0);
     await new Promise(resolve => setTimeout(resolve, 10));
   }
@@ -68,12 +67,9 @@ let thinkingLevel = 'medium';
 let holding = false;
 let browserQueue;
 let steerId;
-// Pi omits contextUsage until a model has answered; the fixture reports it after 'report usage'.
 let contextUsage;
 let sessionTotals;
-// A manual compaction held ('hold') until a stop, which cancels it as Pi does, or until the release marker.
 let compacting;
-// What Pi reports between an abort request and its response, when a turn of 'model error …' is stopped.
 let stopModelError;
 const compaction = process.env.PF_STATION_PI_FIXTURE_COMPACTION;
 for await (const line of lines(process.stdin)) {
@@ -101,13 +97,11 @@ for await (const line of lines(process.stdin)) {
       respond({ levels: model.reasoning ? ['off', 'minimal', 'low', 'medium', 'high', ...(model.thinkingLevelMap ? ['xhigh'] : [])] : ['off'] });
       break;
     case 'set_thinking_level':
-      // Simulate a runtime capability narrower than the offline catalog.
       thinkingLevel = !model.reasoning ? 'off' : command.level === 'xhigh' ? 'high' : command.level;
       respond();
       break;
     case 'prompt': {
       if (command.message === 'handled before native run') {
-        // Both in one stdout write.
         process.stdout.write([
           { id: command.id, type: 'response', command: 'prompt', success: true, data: { disposition: 'handled' } },
           { type: 'agent_start' },
@@ -126,8 +120,6 @@ for await (const line of lines(process.stdin)) {
         break;
       }
       if (command.message === 'stream held') {
-        // As Pi's RPC streams it (updates without the partial message): a thinking block, then text at index 1, held until
-        // `.fixture-release`; a read call follows, and the run holds again until `.fixture-release-2`.
         const usage = { input: 10, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 10, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
         const reply = { role: 'assistant', content: [], api: 'openai-completions', provider: model.provider, model: model.id, usage,
           stopReason: 'stop', timestamp: Date.now() };
@@ -184,10 +176,6 @@ for await (const line of lines(process.stdin)) {
         break;
       }
       if (command.message.startsWith('model error ')) {
-        // As Pi 1.11.0's RPC reports failed provider calls: each try an empty reply with its error, and an auto_retry_start
-        // before each retry, whose wait a stop can end. `end`: 'recover' answers and the next call fails with `later`,
-        // 'wait' waits for one more retry until a stop, 'answering' writes a reply until a stop, else Pi gives up. `text` is
-        // what the failing reply had written.
         const { error, retries = 0, end, text, later } = JSON.parse(command.message.slice('model error '.length));
         const reply = { role: 'assistant', provider: model.provider, model: model.id, timestamp: Date.now() };
         const failed = { ...reply, content: text ? [{ type: 'text', text }] : [], stopReason: 'error', errorMessage: error };
@@ -242,8 +230,6 @@ for await (const line of lines(process.stdin)) {
         break;
       }
       if (command.message === 'tool input stream') {
-        // As Pi 1.7's RPC writes it: no partial message, toolcall_start with the call's id and name, toolcall_end with the
-        // call whole. 10 KB of text in 200 deltas, then 20 KB of arguments in 200 deltas at once.
         const usage = { input: 10, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 10, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
         const reply = { role: 'assistant', content: [], api: 'openai-completions', provider: model.provider, model: model.id, usage,
           stopReason: 'toolUse', timestamp: Date.now() };
@@ -289,7 +275,6 @@ for await (const line of lines(process.stdin)) {
         break;
       }
       if (command.message === 'image sequence') {
-        // As Pi reports them: the bytes inline in each block.
         const read = { toolCallId: 'pi-read-image', toolName: 'read' };
         const content = [{ type: 'text', text: command.message }, ...command.images];
         send({ type: 'agent_start' });
@@ -321,8 +306,6 @@ for await (const line of lines(process.stdin)) {
         respond({ disposition: 'started' });
         break;
       }
-      // One rapid run completes before the acceptance response. Split stdout in
-      // the middle of a UTF-8 character and include a JSON-safe line separator.
       send({ id: 'unmatched', type: 'response', command: 'prompt', success: false });
       send({ type: 'agent_start' });
       persistMessage('user', command.message);
@@ -388,7 +371,6 @@ for await (const line of lines(process.stdin)) {
       }
       respond();
       break;
-    // The prompt template is never offered.
     case 'get_commands':
       respond({ commands: [
         { name: 'review', description: 'Review the working tree', source: 'extension', sourceInfo: { path: '/fixture/review.ts' } },
@@ -396,7 +378,6 @@ for await (const line of lines(process.stdin)) {
         { name: 'skill:polyforge', description: '把自然语言路由到 pf 动词', source: 'skill' },
       ] });
       break;
-    // As Pi reports it. 'refuse' is a session too small, 'hold' runs until a stop or the release marker.
     case 'compact':
       if (process.env.PF_STATION_PI_FIXTURE_ARGS) {
         appendFileSync(process.env.PF_STATION_PI_FIXTURE_ARGS, `${JSON.stringify({ compact: command.customInstructions ?? null })}\n`);

@@ -1,7 +1,3 @@
-// Every gitops test file imports this first: it isolates the process (a scratch HOME whose global git config holds only the
-// test identity, no system config, the XDG dirs and TMPDIR moved, the ambient PF_* variables dropped). Every remote is a
-// local bare repo. Tests may run git synchronously; the code under test never does.
-
 import type { TestContext } from 'node:test';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -45,10 +41,7 @@ const isolatedTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pf'));
   });
 }
 
-/**
- * Runs fn after the test, the last registered first: node:test runs its after hooks in registration order, and a variable
- * set twice in one test must end at its original value.
- */
+/** Last registered first: node:test runs its after hooks in registration order, and a variable set twice must end at its original value. */
 const cleanups = new WeakMap<TestContext, (() => void)[]>();
 export function cleanup(t: TestContext, fn: () => void): void {
   let stack = cleanups.get(t);
@@ -97,12 +90,10 @@ export function setIdentity(t: TestContext): void {
   ] as const) {
     setEnv(t, k, v);
   }
-  // keeps the machine's credential helpers out of the http tests
   setEnv(t, 'GIT_CONFIG_NOSYSTEM', '1');
   setEnv(t, 'HOME', tempDir(t));
 }
 
-/** stdout and stderr together. */
 export function run(...args: string[]): { out: string; ok: boolean } {
   const r = spawnSync(args[0]!, args.slice(1), { encoding: 'utf8', maxBuffer: 1 << 30 });
   return { out: (r.stdout ?? '') + (r.stderr ?? ''), ok: r.status === 0 };
@@ -113,14 +104,12 @@ export function runIn(cwd: string, env: Record<string, string>, ...args: string[
   return { out: (r.stdout ?? '') + (r.stderr ?? ''), ok: r.status === 0 };
 }
 
-/** Throws when the command fails. */
 export function mustRun(...args: string[]): string {
   const r = run(...args);
   if (!r.ok) throw new Error(`${JSON.stringify(args)}: ${r.out}`);
   return r.out;
 }
 
-/** stdout only; throws on a non-zero exit. */
 export function gitOut(...args: string[]): string {
   const r = spawnSync('git', args, { encoding: 'utf8', maxBuffer: 1 << 30 });
   if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
@@ -146,7 +135,6 @@ export function taskOpts(t: TestContext, wi: string): { o: Opts; base: string } 
   return { o, base };
 }
 
-/** The hub-side bare repo, with what its pre-receive hook recorded. */
 export class TestBare {
   readonly dir: string;
   readonly optsFile: string;
@@ -175,14 +163,12 @@ export class TestBare {
 export function mkBare(dir: string, hook: boolean): TestBare {
   mustRun('git', 'init', '--bare', dir);
   mustRun('git', '--git-dir', dir, 'config', 'receive.advertisePushOptions', 'true');
-  // production hubs take the shallow carrier push
   mustRun('git', '--git-dir', dir, 'config', 'receive.shallowUpdate', 'true');
   const b = new TestBare(dir);
   if (hook) writeTestHook(b);
   return b;
 }
 
-/** Records every push's options. */
 export function writeTestHook(b: TestBare): void {
   const script = `#!/bin/sh\necho "$GIT_PUSH_OPTION_COUNT|$GIT_PUSH_OPTION_0" >> ${JSON.stringify(b.optsFile)}\nexit 0\n`;
   const p = path.join(b.dir, 'hooks', 'pre-receive');
@@ -190,7 +176,6 @@ export function writeTestHook(b: TestBare): void {
   fs.writeFileSync(p, script, { mode: 0o755 });
 }
 
-/** Test fixture only: a capsule worktree without a remote. */
 export async function initLocal(o: Opts): Promise<void> {
   const release = await lock(o.workItemID);
   try {
@@ -216,7 +201,6 @@ export async function mkCapsule(o: Opts): Promise<void> {
   if (!isPointerFile(o.capsuleDir)) throw new Error('capsule .git must be a pointer file after externalization');
 }
 
-/** With the .gitignore that materialize writes. */
 export async function mkTaskCapsule(o: Opts): Promise<void> {
   await mkCapsule(o);
   fs.writeFileSync(path.join(o.capsuleDir, '.gitignore'), GitignoreContent, { mode: 0o644 });
@@ -226,7 +210,6 @@ export function writeDirty(o: Opts, name: string, body: string): void {
   fs.writeFileSync(path.join(o.capsuleDir, name), body, { mode: 0o644 });
 }
 
-/** A clone under repos/<name> with one unpushed commit on top; answers its SHA. */
 export function mkTaskRepoWithWork(capsuleDir: string, name: string, originDir: string): string {
   const origin = path.join(originDir, name);
   mustRun('git', 'init', '-q', '-b', 'main', origin);
@@ -263,10 +246,6 @@ const { calls }: { calls: HubVector[] } = JSON.parse(fs.readFileSync(
   new URL('../../../../conformance/tables/d3b-hub-vectors.json', import.meta.url), 'utf8',
 ));
 
-/**
- * The bare repo AIHub's own git Manager makes, with the production pre-receive hook, frozen for this work item and these
- * limits in conformance/tables/d3b-hub-vectors.json. limits overrides the Manager's defaults.
- */
 export function mkHub(data: string, wi: string, limits: { maxBlob?: number; maxTaskBlob?: number } = {}): string {
   const fresh = fs.mkdtempSync(path.join(os.tmpdir(), 'd3b-hub-'));
   try {

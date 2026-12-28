@@ -1,9 +1,7 @@
-// Every caller must read a malformed line as "no such process".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseProcStat, type StatFields } from '../src/proc/index.ts';
 
-/** The other fields hold a kernel's usual values. */
 function line(comm: string, state: string, ppid: string, pgrp: string, start: string): string {
   const mid = ['0', '-1', '4194560', '101', '0', '0', '0', '3', '1', '0', '0', '20', '0', '1', '0'];
   const tail = ['8192', '512', '18446744073709551615', '1', '1', '0', '0', '0', '0', '0', '0', '0', '17', '3', '0', '0'];

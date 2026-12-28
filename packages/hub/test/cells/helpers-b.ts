@@ -17,7 +17,6 @@ export interface HostHubSpec {
   workflowsDir?: string;
 }
 
-/** default comes first. */
 export function cellsHost(t: TestContext, specs: HostHubSpec[]) {
   const h = testHost(t);
   const hubs = new Map<string, TestHubContext>();
@@ -48,7 +47,6 @@ export function cellsHost(t: TestContext, specs: HostHubSpec[]) {
     if (c === undefined) throw new Error(`no test Cell ${profile}`);
     return c;
   };
-  /** profile "" = none. */
   const call = async (profile: string, method: string, path: string, body = '', headers: Record<string, string> = {}) => {
     const id: Identity = { kind: 'user', profile };
     const res = await router.dispatch({ method, path, headers, body: Buffer.from(body) }, id);
@@ -63,7 +61,6 @@ export async function stationSocket(t: TestContext, router: Router): Promise<str
   return sock;
 }
 
-/** The harness builds every Cell with the heartbeat disabled. */
 export function setHeartbeatEvery(core: HubCore, ms: number): void {
   (core as { heartbeatEveryMs: number }).heartbeatEveryMs = ms;
 }

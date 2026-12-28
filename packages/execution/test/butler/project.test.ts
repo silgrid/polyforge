@@ -48,10 +48,8 @@ function setup(t: TestContext) {
     mkdirSync(join(root, wi, 'lane'));
     writeFileSync(join(root, wi, 'lane', 'LANE.md'), `## 硬底线\n${wi} needs xyz`);
   }
-  // What AIHub and the claim journal answer; `open` decides how one start ends.
   const status = new Map<string, string>(), claims = new Map<string, string>();
   const opened: string[] = [], reminded: string[][] = [], changed: string[] = [];
-  // The owner's box: it outlives a restart.
   const box = new Set<string>();
   const world = { paused: false, stopping: false, taking: undefined as string | undefined, open: async (wi: string, _signal?: AbortSignal): Promise<unknown> => open(wi) };
   const starts = () => ticketStarts({ root, log() {}, waitingForSlot: () => false, stopping: () => world.stopping,
@@ -78,7 +76,6 @@ function setup(t: TestContext) {
     await program.start();
     return program;
   }
-  /** A restart of the host: what only memory held is gone. */
   function restart() { options.starts = starts(); return options.starts as ReturnType<typeof starts>; }
   const store = () => options.starts as ReturnType<typeof starts>;
   const submit = (wi: string) => store().submit(wi, { project: 'toy', slug: `toy#${wi}`, at: new Date().toISOString() });
@@ -88,7 +85,6 @@ function setup(t: TestContext) {
     await butler.start();
     return butler;
   }
-  /** A guard over the same files after a restart, for the ticket butlers started from now on. */
   async function recovered() { const guard = ticket.guard = newGuard(); await guard.recover(); return guard; }
   return { root, bus, guard, recovered, notify, open, options, ticket, world, status, claims, opened, reminded, box, changed, start, restart, store, submit, startTicket, turns, errors, reads, set: (...list: typeof rows) => { rows = list; } };
 }
@@ -190,7 +186,6 @@ test('an event that arrives during a failed turn waits the ten seconds with it',
   await tick(t);
   assert.equal(x.turns.length, 1);
   failed('second');
-  // The second event's own window is running when the turn fails.
   await tick(t, 500);
   fail();
   await tick(t, 0);
@@ -303,7 +298,6 @@ test('a claim held or an unreachable hub is no failure: the place and the reason
     assert.deepEqual([waiting!.reason, waiting!.failed], [reason ?? error.message, undefined]);
     b.stop();
   }
-  // The claim's answer was lost after the hub took it: the queue lists the ticket no more, the journal still does.
   x.set();
   x.claims.set('a', 'toy');
   x.world.open = x.open;
@@ -331,7 +325,6 @@ test('a start refused before the claim gives up its place, says why and waits fo
   await b.refresh();
   assert.deepEqual(x.opened, ['a', 'b', 'a']);
   assert.deepEqual(x.store().list().map(row => row.wi), ['b']);
-  // Leaving ready and coming back is a new ticket to an auto_run project.
   x.status.set('b', 'needs_owner');
   x.set();
   await b.refresh();
@@ -411,7 +404,6 @@ test("auto_run leaves the main session's tickets alone", async t => {
   x.options.settings = { auto_run: true };
   const hand = (id: string) => { const r = row(id); return { ...r, item: { ...r.item, bundle_name: 'session' } }; };
   x.set(hand('hand'), hand('switched'), { ...row('dev'), item: { ...row('dev').item, bundle_name: 'develop' } });
-  // Submitted while it had a workflow, then handed to the main session before it started.
   x.submit('switched');
   const b = await x.start();
   await tick(t, 31 * 60_000);
@@ -533,7 +525,6 @@ test('a paused host starts nothing and says so; it goes on by itself, and a stop
 test('a restart starts unclaimed work, not tickets that have a run', async t => {
   const x = setup(t);
   for (const wi of ['idle', 'running', 'old']) await x.open(wi);
-  // A row from an older ledger: nobody accepts any more, so its own butler goes on.
   await x.guard.apply('old', { kind: 'decision', action: 'accept', why: 'ready' }, x.guard.get('old'));
   await x.guard.apply('running', { kind: 'step.started', step: 'probe', session: 'live' });
   x.set(row('idle'), row('running'), row('old'), row('new'));
@@ -786,7 +777,6 @@ test('every ticket butler takes only its own interrupted members after recovery'
     await x.guard.apply(wi, { kind: 'step.started', step: 'probe', session: `p-${wi}` });
     await x.guard.setWoken(wi, 'beta', { session: `s-${wi}`, live: true });
   }
-  // A kill leaves live true; recover reports both interrupted members.
   const guard = await x.recovered();
   const got: string[] = [];
   for (const wi of ['w1', 'w2']) {

@@ -70,7 +70,6 @@ function accountFor(binary: string | undefined, ownerActive: (owner: string) => 
     close: () => accounts.close(),
   };
 }
-/** The only account can be signed out all the same. */
 const entry = (state: AccountEntry['state'], reason?: string): AccountEntry => ({ id: 'default', name: '默认账号', state, ...(reason && { reason }),
   inUse: true, can: ['rename', ...(state === 'signed-in' ? ['sign-out' as const] : [])] });
 const closed: AccountEntry = { id: 'default', state: 'unavailable', reason: '主机未找到可用的 Antigravity。' };

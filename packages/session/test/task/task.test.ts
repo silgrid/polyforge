@@ -31,7 +31,6 @@ test('task duration and token budgets enforce positive values and ceilings', opt
   assert.equal(MaxDurationMs, 60 * 60_000);
   assert.equal(MaxTokens, 1_000_000);
   for (const ms of [1_000, DefaultMaxDurationMs, MaxDurationMs]) assert.equal(throwsText(() => validateDuration(ms)), '', String(ms));
-  // The duration in Go's own String() form.
   assert.equal(throwsText(() => validateDuration(2 * 60 * 60_000)), '--max-duration 2h0m0s is above the 60m ceiling');
   assert.equal(throwsText(() => validateDuration(0)), '--max-duration must be positive (got 0s)');
   assert.equal(throwsText(() => validateDuration(-1_500)), '--max-duration must be positive (got -1.5s)');
@@ -61,7 +60,6 @@ test('TestPromptSummary', opts, () => {
     ['\n\n  look around  \r\nmore', 'look around'],
     ['字'.repeat(130) + '\nnext', '字'.repeat(120)],
     ['a'.repeat(120), 'a'.repeat(120)],
-    // A code point outside the BMP counts once, never split into a lone surrogate.
     ['😀'.repeat(121), '😀'.repeat(120)],
   ];
   for (const [prompt, want] of cases) assert.equal(promptSummary(prompt), want, JSON.stringify(prompt));
@@ -90,7 +88,7 @@ test('TestReportTail', opts, () => {
 });
 
 test('TestJSONDurationFieldsNameTheirUnit', opts, () => {
-  const wall = 7_728_480_045; // 7s 728ms 480µs 45ns
+  const wall = 7_728_480_045;
   const tk: Task = {
     id: 'task_0123456789abcdef',
     spec: { project: 'demo', max_duration_ns: DefaultMaxDurationMs * 1e6, max_tokens: DefaultMaxTokens },
@@ -106,7 +104,6 @@ test('TestJSONDurationFieldsNameTheirUnit', opts, () => {
   const back = decode(Task, raw);
   assert.equal(back.spec.max_duration_ns, 2_400_000_000_000);
   assert.equal(back.wall_consumed_ns, wall);
-  // A zero time is written out: a running record carries ended_at.
   assert.equal(
     raw,
     '{"id":"task_0123456789abcdef","spec":{"project":"demo","max_duration_ns":2400000000000,"max_tokens":1000000},' +

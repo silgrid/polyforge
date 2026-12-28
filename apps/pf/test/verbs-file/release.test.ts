@@ -12,7 +12,6 @@ function wi(over: Partial<WI> & { id: string }): WI {
   };
 }
 
-/** Keeps every write. */
 function hubRoutes(items: WI[], writes: { method: string; path: string; body: unknown }[]): Record<string, Answer | ((s: Seen) => Answer)> {
   const json = (v: unknown, status = 200): Answer => ({ status, body: JSON.stringify(v) });
   const handle = (s: Seen): Answer => {
@@ -73,7 +72,6 @@ test('file release check and confirm: the gate decides, the confirmation binds a
     assert.equal(r.code, 0, r.stderr);
     assert.match(r.stdout, /^已确认发版：polyforge#1/);
     assert.deepEqual(writes, [{ method: 'PATCH', path: '/work-items/wi_1', body: { bundle_name: 'release', transition: { from: 'needs_owner', to: 'ready', note: '维护者确认发版' } } }]);
-    // a ticket still a draft is not confirmed even when the gate would pass
     writes.length = 0;
     items[0] = release('draft');
     r = await runPf(['file', 'release', 'confirm', 'wi_1'], env);

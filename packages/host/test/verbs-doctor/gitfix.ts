@@ -20,7 +20,6 @@ export function git(dir: string, ...args: string[]): string {
   });
 }
 
-/** A clone of a fresh bare remote, pushed: clean until dirtied. */
 export function reposClone(t: Temps, ws: string, name: string, branch: string): string {
   const bare = t.dir('c8-bare-');
   git(bare, 'init', '-q', '--bare', '-b', 'main');

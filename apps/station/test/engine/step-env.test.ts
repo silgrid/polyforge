@@ -1,6 +1,3 @@
-// A step on a native host reaches the host's own engine and configuration, never the account's. stepEnv strips every
-// inherited POLYFORGE_*, so the dispatch itself must carry PF_DAEMON_SOCKET and POLYFORGE_CONFIG_DIR. A stand-in Pi
-// writes what it was handed into the capsule.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -55,8 +52,6 @@ api_key = "fixture"
 name = "ws"
 project.demo.hub = "default"
 `, { mode: 0o600 });
-  // A starting station kills every process on the host that carries its machine id and one of its tickets, so a step
-  // that really runs needs a machine id no other test's station has.
   const launch = parseEngineArgs(['--config', config, '--data-dir', join(root, 'data'), '--workflows-dir', factory,
     '--git-remote-base', remote, '--server', hub.url, '--api-key', 'fixture', '--machine-id', basename(root),
     '--heartbeat-every', '0', '--pi-bin', script]);
@@ -76,7 +71,6 @@ project.demo.hub = "default"
     return doc;
   }
   const queued = await call(`/jobs/${encodeURIComponent(item.slug)}/claim`, {});
-  // A step session's working directory is its capsule.
   const launches = join(queued.capsule_path, 'launches');
   await call('/run/start', { wi: item.slug });
   const ended = Promise.withResolvers<void>();
@@ -86,8 +80,6 @@ project.demo.hub = "default"
   await call('/agent/start', { role: 'step', wi: item.id, step: 'work' });
   const stepSession = [...services.sessions.store.sessions.values()].find(session => session.dispatch === 'step');
   if (stepSession) later(t, () => services.sessions.stop({ kind: 'user' }, { id: stepSession.id }));
-  // The step's end is handled in the background after its session closes; wait for it before the engine and directory go.
-  // The stop above runs after this wait: a session stopped before its own end reports none.
   later(t, async () => {
     let timer: NodeJS.Timeout | undefined;
     try {

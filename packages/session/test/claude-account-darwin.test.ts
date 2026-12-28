@@ -1,6 +1,4 @@
 // carries: packages/session/src/harness/account/*.ts cmd/pf-pty/main_darwin.go
-// The Mac login runs Claude in the Bundle's pf-pty. The stand-in speaks its contract (internal/pty): size and program as
-// arguments, one JSON frame per line on stdin, the program killed once stdin closes, the program's exit its own.
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

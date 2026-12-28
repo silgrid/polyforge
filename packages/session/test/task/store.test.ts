@@ -61,7 +61,6 @@ test('TestStoreListOrderAndEmpty', opts, async (t) => {
   const s = new Store(await tempDir(t));
   assert.deepEqual(await s.list(), []);
   const base = Date.now();
-  // Newest first, so the order is the store's, not the write order's.
   for (const [i, id] of ['task_0000000000000003', 'task_0000000000000002', 'task_0000000000000001'].entries()) {
     await s.save(rec(id, base + (2 - i) * 60_000));
   }

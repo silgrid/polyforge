@@ -1,7 +1,3 @@
-// An owner's own Node under `<dir>`, laid out as nodejs.org's tarball unpacks: bin/node answers `--version` with the
-// release and otherwise runs this test's own Node (PF_TEST_NODE set to the release). npm records its arguments and
-// environment's names in <dir>/npm-args.json and installs a Pi whose command prints its version only when it runs on
-// this Node.
 import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 

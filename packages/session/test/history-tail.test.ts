@@ -26,7 +26,6 @@ const say = (id: string, role: 'user' | 'assistant', text: string, extra: Record
 const call = (id: string, toolKey: string, ended?: { output: string }): Row =>
   ({ id, tool: { type: 'tool', toolKey, toolName: 'Bash', args: { command: `run ${toolKey}` }, ...(ended && { ended: true, isError: false, ...ended }) } });
 
-/** The page cut from every row parsed. */
 function reference(rows: Row[], tail: number, before?: string) {
   const end = before === undefined ? rows.length : rows.findIndex(row => row.id === before);
   const start = Math.max(0, end - tail);
@@ -98,15 +97,12 @@ test('every page reads as when the store parsed every row: outcomes after a page
   for (let n = 0; n < 40; n++) {
     rows.push(say(`u${n}`, 'user', `问题 ${n}`, { at: 1_700_000_000_000 + n, ...(n % 3 ? {} : { requestId: `req-${n}` }) }));
     rows.push(call(`s${n}`, `key-${n}`));
-    // Some calls end beyond the page their start falls in.
     if (n % 4 !== 3) rows.push(call(`e${n}`, `key-${n}`, { output: `结果 ${n}` }));
     if (n % 5 === 0) rows.push({ id: `notice-${n}`, message: { role: 'notice', source: 'background_task', content: [{ type: 'text', text: '后台完成' }] } });
     rows.push(say(`a${n}`, 'assistant', `答复 ${n} ${'长'.repeat(n * 900)}`));
     if (n % 4 === 3 && n > 0) rows.push(call(`late${n}`, `key-${n}`, { output: `迟到的结果 ${n}` }));
   }
-  // A key ended twice shows the later outcome.
   rows.push(call('again', 'key-0', { output: '第二次结果' }));
-  // Its id is not its first key.
   rows.splice(30, 0, { message: { role: 'user', content: [{ type: 'text', text: '键序不同' }] }, id: 'odd-order' } as Row);
   await writeFile(file, rows.map(line).join(''));
 
@@ -142,7 +138,6 @@ test('turns lists every user message and nothing else', async t => {
   const rows: Row[] = [say('u1', 'user', '第一问', { at: 1_700_000_000_000, requestId: 'req-1' }),
     say('a1', 'assistant', '答复里写着 "message":{"role":"user"'),
     call('t1', 'key-1'), call('t2', 'key-1', { output: '{"message":{"role":"user","content":[]}}' }),
-    // Sent while the turn runs.
     say('u2', 'user', '插一句'),
     { id: 'n1', message: { role: 'notice', source: 'background_task', content: [{ type: 'text', text: '"message":{"role":"user"' }] } },
     { id: 'u3', message: { role: 'user', content: [{ type: 'image', sha256: 'a'.repeat(64), mimeType: 'image/png', size: 9 }] } },
@@ -203,15 +198,12 @@ test('a page that begins inside a wake names the notice that woke it; one a mess
   const { store, id, file } = await fixture(t);
   const notice = (row: string, source: string): Row => ({ id: row, message: { role: 'notice', source, content: [{ type: 'text', text: `${source} ${row}` }] } });
   const calls = (name: string, count: number) => Array.from({ length: count }, (_, n) => call(`${name}-${n}`, `key-${name}-${n}`, { output: 'ok' }));
-  // A message that spells a notice's bytes is no notice.
   const rows = [say('u1', 'user', '说起 "message":{"role":"notice" 的话'), ...calls('a', 4), notice('w1', 'subagent'), ...calls('b', 4),
     notice('c1', 'compaction'), ...calls('c', 4), notice('e1', 'error'), ...calls('d', 4), say('u2', 'user', '下一句'), ...calls('e', 4),
     notice('k1', 'account'), ...calls('f', 4)];
   await writeFile(file, rows.map(line).join(''));
   const wakeOf = (before: string | undefined, tail: number) => store.history(id, tail, before).wake?.entryId;
-  // Inside it, past a compaction, on the compaction, past a failure and on the failure.
   assert.deepEqual([wakeOf('b-3', 2), wakeOf('c-3', 2), wakeOf('c-0', 1), wakeOf('d-3', 2), wakeOf('d-0', 1)], Array(5).fill('w1'));
-  // Page starts: the notice, the first round, a later one, its message, before and at the account notice, the whole session.
   assert.deepEqual([wakeOf('b-0', 1), wakeOf('a-3', 2), wakeOf('e-3', 2), wakeOf('e-0', 1), wakeOf(undefined, 2), wakeOf(undefined, 5), wakeOf(undefined, 200)],
     Array(7).fill(undefined));
   assert.deepEqual(store.history(id, 1, 'b-3').wake, { entryId: 'w1', message: rows.find(row => row.id === 'w1')!.message });

@@ -110,7 +110,6 @@ test('a ticket whose test command waits for the gate says so on its card', T, as
   gate.release('step');
 });
 
-/** Another ticket has the landing lock until `lock.taken` is false. */
 async function queueing(t: Parameters<typeof station>[0] & Parameters<typeof recordingHub>[0]) {
   const lock = { taken: true }, asked = new Set<string>(), withdrawn: string[] = [];
   const hub = await recordingHub(t, ({ uri, body }) => {

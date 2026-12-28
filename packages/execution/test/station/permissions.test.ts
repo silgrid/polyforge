@@ -36,11 +36,9 @@ test('tool routes enforce the role matrix and wrong-ticket scope without rejecti
     await assert.rejects(x.call('/agent/start', { role: 'step', wi: 'wi_b', step: 'work' }), /Wrong work item/);
     await assert.rejects(x.call('/run/decide', { wi: 'wi_b', action: 'done', why: 'x', expect: { step: '', round: 0 } }), /Wrong work item/);
     assert.deepEqual(await x.call('/run/decide', { wi: 'wi_a', action: 'done', why: 'x', expect: { step: '', round: 0 } }), { ok: true });
-    // a request that names no ticket is not one for the wrong ticket
     assert.deepEqual(await x.call('/run/landings', { project: 'p' }), { ok: true });
     assert.deepEqual((x.calls.at(-1)?.principal as { wi?: string }).wi, 'wi_a');
   }
-  // Admission is called for /agent/start.
   {
     const x = setup(user);
     assert.deepEqual(await x.call('/agent/start', { role: 'step', wi: 'wi_b', step: 'work' }), { ok: true });

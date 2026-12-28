@@ -1,6 +1,4 @@
 // carries: packages/host/src/debug-snapshot.ts apps/station/src/event-stream.ts packages/session/src/host.ts packages/files/src/workspace-shell.ts apps/station/src/station.ts packages/contract/src/debug.ts
-// Reading the snapshot changes nothing: no session host made, no adapter or pf called (of a runtime only its in-memory
-// options()), no file written, no frame sent, no timer.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
@@ -37,9 +35,7 @@ function counted<T extends object>(target: T, calls: Map<string, number>, prefix
   });
 }
 
-// The turns held by a prompt `hold …`, by session: the test speaks for their runtime.
 const held = new Map<string, (event: Record<string, unknown>) => void>();
-// While set, a runtime's start waits for it.
 let startGate: Promise<void> | undefined;
 
 function adapterOf(calls: Map<string, number>): Adapter {
@@ -56,12 +52,11 @@ function adapterOf(calls: Map<string, number>): Adapter {
           input.onEvent({ type: 'message_end', message: { role: 'user', content: text } });
           input.onEvent({ type: 'message_start', message: { role: 'assistant', content: [], provider: canary, model: canary, timestamp: 1 } });
           if (text.startsWith('hold')) { held.set(input.id, event => input.onEvent(event)); return; }
-          // The kernel's OOM killer, as the adapters word it.
           if (text === 'die') { input.onExit(new Error('pi exited (SIGKILL)')); return; }
           input.onEvent({ type: 'agent_settled' });
         },
         async abort() { input.onEvent({ type: 'agent_settled', aborted: true }); },
-        async answer() { /* no dialogs */ },
+        async answer() {},
         close() { held.delete(input.id); },
       };
       return counted(runtime, calls, 'runtime');
@@ -71,7 +66,6 @@ function adapterOf(calls: Map<string, number>): Adapter {
 
 async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'debug-snapshot-test-'));
-  // The workstation root carries the canary: every session's cwd is under it.
   const workspace = join(root, `${canary}-workspace`);
   await mkdir(workspace);
   const state = join(root, 'state');
@@ -168,14 +162,12 @@ test('reading the snapshot 20 times changes nothing: no host made, no adapter or
   const mine = await page(cookie);
   await mine.watch(used);
   const other = await page(cookie);
-  // The prompt's settle and the watch's catch-up land before the files are read.
   await delay(200);
 
   const before = await tree(state);
   const auth = await readFile(join(state, 'auth-sessions.json'));
   const first = (await snapshot(cookie, `?stream=${mine.id}`)).value;
   calls.clear();
-  // Every timer the service's own code would start while answering (Node's and fetch's own are not the service's).
   const started: string[] = [];
   const originals = { setTimeout: globalThis.setTimeout, setInterval: globalThis.setInterval };
   for (const name of ['setTimeout', 'setInterval'] as const) {
@@ -331,7 +323,6 @@ test('a session row says where its runtime and turn stand, by state, from the ho
   assert.equal(current.starts, 1);
 });
 
-/** A response the event streams write to: it takes everything, or holds `backlog` bytes unsent. */
 function fakeResponse() {
   const closers: (() => void)[] = [];
   return {

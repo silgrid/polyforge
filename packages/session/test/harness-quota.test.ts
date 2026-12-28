@@ -18,10 +18,8 @@ const start = Date.parse('2026-12-25T08:00:00.000Z');
 const at = (minutes: number) => new Date(start + minutes * minute).toISOString();
 const used = (usedPercent: number): QuotaMeter[] => [{ type: 'limit', id: 'week', label: '每周', usedPercent }];
 
-/** What was started has run as far as it goes without the clock. */
 const settle = async () => { for (let i = 0; i < 20; i++) await turn(); };
 
-/** `answer` is one query; the queries are counted by account. */
 function fixtureHarness(answer: QuotaSource['read'] = async () => used(10), interval: QuotaInterval = 60) {
   const state = { queried: [] as string[], report: undefined as SignInReport | undefined,
     accounts: [{ id: 'default', state: 'signed-in', credential: 'login' }] as AccountEntry[], answer };
@@ -35,7 +33,6 @@ function fixtureHarness(answer: QuotaSource['read'] = async () => used(10), inte
   return { state, provider };
 }
 
-/** Its hosts, one after the other, share one state file. */
 async function clock(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'pf-harness-quota-'));
   later(t, () => rm(root, { recursive: true, force: true }));
@@ -44,7 +41,6 @@ async function clock(t: TestContext) {
   return {
     file,
     async pass(minutes: number) {
-      // A minute at a time: what one tick starts sets the next timer from its own end.
       for (let left = minutes * minute; left > 0; left -= minute) {
         t.mock.timers.tick(Math.min(left, minute));
         await settle();
@@ -313,7 +309,6 @@ test('a finished sign-in and a sign-out drop the figures, in the file too, and a
   assert.doesNotMatch(await readFile(file, 'utf8'), /usedPercent/);
   await refresh();
   assert.equal(state.queried.length, 2);
-  // Whatever the state read after it says.
   provider.signOut = async () => { state.accounts = [{ id: 'default', state: 'unknown' }]; };
   await accounts.act('fixture', 'owner', { action: 'sign-out' });
   assert.deepEqual(read().accounts, {});
@@ -429,7 +424,6 @@ test('after a shutdown the next query by itself never comes', T, async t => {
   assert.equal(shown(last)?.status, 'ok');
   await close();
   await pass(180);
-  // One that came would find the accounts closed, and mark the figures out of date.
   assert.deepEqual(read(), last);
   assert.equal(state.queried.length, 1);
 });

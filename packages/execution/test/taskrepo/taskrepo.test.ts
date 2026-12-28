@@ -1,5 +1,3 @@
-// Each allowed git launch in the engine and its domain packages must occur exactly once.
-
 import { setEnv, tempDir } from '../gitops/helpers.ts';
 import { test } from 'node:test';
 import ts from 'typescript';
@@ -77,7 +75,6 @@ test('TestGitIsHardened', { timeout: 60_000, skip: gitMissing && 'git not instal
   run('config', 'diff.external', extDiff.script);
   const sshCmd = planted('ssh');
   run('config', 'core.sshCommand', sshCmd.script);
-  // the ssh git's own default names: on PATH, failing at once, no network
   const fakeBin = tempDir(t);
   fs.writeFileSync(path.join(fakeBin, 'ssh'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   setEnv(t, 'PATH', fakeBin + path.delimiter + (process.env.PATH ?? ''));
@@ -100,7 +97,6 @@ test('TestGitIsHardened', { timeout: 60_000, skip: gitMissing && 'git not instal
   if (fs.existsSync(extDiff.marker)) errs.push('a repo-local external diff ran');
   await git(dir, 'ls-remote', 'ssh://example.invalid/x').catch(() => '');
   if (fs.existsSync(sshCmd.marker)) errs.push('a repo-local ssh command ran');
-  // all of them at once
   assert.deepEqual(errs, []);
   let failing: unknown = null;
   try {
@@ -114,7 +110,6 @@ test('TestGitIsHardened', { timeout: 60_000, skip: gitMissing && 'git not instal
   );
 });
 
-// Only taskrepo.command pins the programs a repository's configuration can name.
 const gitStartsAllowed = new Set([
   'packages/execution/src/taskrepo/taskrepo.ts run',
 ]);
@@ -139,7 +134,6 @@ test('TestEveryGitCallGoesThroughCommand', { timeout: 60_000 }, () => {
     for (const e of ents) {
       const p = path.join(dir, e.name);
       if (e.isDirectory()) {
-        // Pi loads interactive extensions separately; they do not operate on engine task repos.
         if (p === path.join(repoRoot, 'packages/session/src/pi-extensions')) continue;
         if (e.name !== 'testdata' && e.name !== 'node_modules') walk(p);
       } else if (/\.(ts|mts|mjs|js)$/.test(e.name) && !/\.test\.[mc]?[tj]s$/.test(e.name)) {
@@ -156,7 +150,6 @@ test('TestEveryGitCallGoesThroughCommand', { timeout: 60_000 }, () => {
   for (const file of files) {
     const rel = path.relative(repoRoot, file).split(path.sep).join('/');
     const src = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
-    // the local names a child_process start goes by
     const named = new Map<string, string>();
     const namespaces = new Set<string>();
     const gitConsts = new Set<string>();

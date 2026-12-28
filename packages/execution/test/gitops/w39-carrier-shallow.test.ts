@@ -1,8 +1,3 @@
-// The carrier push is cut at the upstream commits the work item's line rests on, never at one of its own commits nor just at
-// the hub's old tip, so an upstream-only asset over the hub's limit cannot block a push. The restored clone must stay
-// non-shallow and keep origin/<default> as an ancestor of the restored head: the delivery's ancestry check, merges from
-// the default branch and the review's merge-base diff depend on it.
-
 import { bareRefSHA, mkBare, mkHub, mkTaskCapsule, mustRun, run, setIdentity, taskOpts, tempDir } from './helpers.ts';
 import { w39MoveUpstream, w39Origin } from './w39-helpers.ts';
 import { test, type TestContext } from 'node:test';
@@ -14,7 +9,6 @@ import { commitPush, fetchTaskRef, type Opts } from '../../src/gitops/index.ts';
 import { taskRefName } from '../../src/gitops/gitops.ts';
 
 
-/** The upstream-only asset: added, then deleted by the next upstream commit. */
 function w39ShallowAssetBlob(origin: string, p: string): string {
   return mustRun('git', '-C', origin, 'rev-parse', 'HEAD^:' + p).trim();
 }
@@ -61,7 +55,6 @@ test('TestCarrierShallowKeepsOwnCommitsDropsUpstream', { timeout: 120_000 }, asy
   mustRun('git', '-C', origin, 'commit', '-q', '-m', 'upstream: delete the asset');
   const upstreamHead = mustRun('git', '-C', origin, 'rev-parse', 'HEAD').trim();
 
-  // the claim-time clone plus the work item's two own commits
   const repoDir = path.join(o.capsuleDir, DirRepos, 'app');
   mustRun('git', 'clone', '-q', origin, repoDir);
   fs.writeFileSync(path.join(repoDir, 'work1.txt'), 'one\n', { mode: 0o644 });
@@ -78,7 +71,6 @@ test('TestCarrierShallowKeepsOwnCommitsDropsUpstream', { timeout: 120_000 }, asy
   }
   const carried = bareRefSHA(o.remoteURL, taskRefName('app'));
   assert.ok(carried.ok && carried.sha === workHead, `carrier = ${JSON.stringify(carried.sha)} (${carried.ok}), want the WI head ${workHead}`);
-  // the boundary commit is the claim base; both work commits sit above it
   const n = mustRun('git', '--git-dir', o.remoteURL, 'rev-list', '--count', workHead).trim();
   assert.equal(n, '3', `the carrier reaches ${n} commits, want the 2 WI commits + the boundary commit`);
   const roots = w39ShallowRoots(o.remoteURL);
@@ -97,7 +89,6 @@ test('TestCarrierShallowKeepsOwnCommitsDropsUpstream', { timeout: 120_000 }, asy
   w39AssertRestoredAncestry(fresh, restored.sha);
 });
 
-// Sizes from the field: a 21 MB upstream-only asset against a hub whose carrier blob limit is 16 MiB.
 test('TestW39UpstreamOversizeAssetBlocksCarrierPush', { timeout: 300_000 }, async (t) => {
   setIdentity(t);
   const { o, base } = taskOpts(t, 'wi_w39_oversize');
@@ -118,7 +109,6 @@ test('TestW39UpstreamOversizeAssetBlocksCarrierPush', { timeout: 300_000 }, asyn
   await w39AssertCarrier(t, o, origin, w39ShallowAssetBlob(origin, 'streamlit_app.mp4'), head, 'first push');
 });
 
-// The hub's carrier limit is below the upstream-only asset, so a cut that missed a merge parent would fail the push.
 test('TestCarrierShallowMergesMovedUpstream', { timeout: 300_000 }, async (t) => {
   setIdentity(t);
   const { o, base } = taskOpts(t, 'wi_shallow_merge');
@@ -136,7 +126,6 @@ test('TestCarrierShallowMergesMovedUpstream', { timeout: 300_000 }, async (t) =>
   mustRun('git', '-C', repoDir, 'add', '-A');
   mustRun('git', '-C', repoDir, 'commit', '-q', '-m', 'WI: work one');
 
-  // the first carrier push already has an upstream merge parent
   w39MoveUpstream(origin, 0);
   mustRun('git', '-C', repoDir, 'fetch', '-q', 'origin');
   mustRun('git', '-C', repoDir, 'merge', '-q', '--no-edit', 'origin/main');
@@ -148,7 +137,6 @@ test('TestCarrierShallowMergesMovedUpstream', { timeout: 300_000 }, async (t) =>
   }
   await w39AssertCarrier(t, o, origin, assetBlob, firstHead, 'first push after a merge');
 
-  // the update push must cut at the new merge parent too
   w39MoveUpstream(origin, 1);
   mustRun('git', '-C', repoDir, 'fetch', '-q', 'origin');
   mustRun('git', '-C', repoDir, 'merge', '-q', '--no-edit', 'origin/main');
@@ -161,9 +149,6 @@ test('TestCarrierShallowMergesMovedUpstream', { timeout: 300_000 }, async (t) =>
   await w39AssertCarrier(t, o, origin, assetBlob, secondHead, 'update after a merge');
 });
 
-// After a delivery the work item's own feature branch is on origin at HEAD. The cut must not treat that branch as upstream:
-// the head itself would become the shallow root, the hub would refuse the update as non-fast-forward, and a re-claim would
-// lose every later commit.
 test('TestCarrierShallowDeliveredMergeLands', { timeout: 300_000 }, async (t) => {
   setIdentity(t);
   const { o, base } = taskOpts(t, 'wi_shallow_deliver');
@@ -192,7 +177,6 @@ test('TestCarrierShallowDeliveredMergeLands', { timeout: 300_000 }, async (t) =>
     assert.ok(carried.ok && carried.sha === wn, `carrier before deliver = ${JSON.stringify(carried.sha)} (${carried.ok}), want the WI head ${wn}`);
   }
 
-  // the delivery: upstream moves, the work item merges it, and its feature branch is pushed to origin
   w39MoveUpstream(origin, 0);
   const upstreamNew = mustRun('git', '-C', origin, 'rev-parse', 'HEAD').trim();
   mustRun('git', '-C', repoDir, 'fetch', '-q', 'origin');
@@ -201,7 +185,6 @@ test('TestCarrierShallowDeliveredMergeLands', { timeout: 300_000 }, async (t) =>
   const branch = 'polyforge/' + path.basename(o.capsuleDir);
   mustRun('git', '-C', repoDir, 'update-ref', 'refs/remotes/origin/' + branch, m);
 
-  // the cut is the merge parent and the claim base; the merge itself is no root
   {
     const { err } = await commitPush(null, o, 'boundary');
     if (err) assert.fail(`carrier push after the delivered merge: ${err.message}`);
@@ -215,7 +198,6 @@ test('TestCarrierShallowDeliveredMergeLands', { timeout: 300_000 }, async (t) =>
   }
   await w39AssertDeliveredCarrier(t, o, origin, assetBlob, m, claimBase, upstreamNew, 'after the delivered merge');
 
-  // every later carrier push must stay fast-forwardable
   fs.writeFileSync(path.join(repoDir, 'work2.txt'), 'two\n', { mode: 0o644 });
   mustRun('git', '-C', repoDir, 'add', '-A');
   mustRun('git', '-C', repoDir, 'commit', '-q', '-m', 'WI: work two');
@@ -231,7 +213,6 @@ test('TestCarrierShallowDeliveredMergeLands', { timeout: 300_000 }, async (t) =>
   await w39AssertDeliveredCarrier(t, o, origin, assetBlob, f, claimBase, upstreamNew, 'after F');
 });
 
-/** The shallow roots must be exactly the claim base and the new upstream head. */
 async function w39AssertDeliveredCarrier(
   t: TestContext,
   o: Opts,
@@ -261,7 +242,6 @@ async function w39AssertDeliveredCarrier(
   w39AssertRestoredAncestry(fresh, restored.sha);
 }
 
-/** No commit of the work item may be a shallow root. */
 async function w39AssertCarrier(t: TestContext, o: Opts, origin: string, assetBlob: string, head: string, phase: string): Promise<void> {
   const carried = bareRefSHA(o.remoteURL, taskRefName('app'));
   assert.ok(carried.ok && carried.sha === head, `${phase}: carrier = ${JSON.stringify(carried.sha)} (${carried.ok}), want the WI head ${head}`);

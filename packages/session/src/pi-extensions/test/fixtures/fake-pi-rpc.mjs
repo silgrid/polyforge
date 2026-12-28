@@ -1,8 +1,3 @@
-// A stand-in for `pi --mode rpc`: it records its argv, environment and commands in its --session-dir and runs a script
-// chosen by the prompt text. As in Pi, queued steers arrive together at the next step boundary, one queued during the
-// final step stays queued after agent_settled, and closing stdin is the orderly exit.
-//
-// `--script <name>` instead prints a fixed event sequence and exits (guard tests): `many`, `abrupt`, `partial`.
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -46,13 +41,11 @@ function rpc() {
   writeFileSync(join(sessionDir, 'argv.json'), JSON.stringify(argv));
   writeFileSync(join(sessionDir, 'env.json'), JSON.stringify({ POLYFORGE_SUBAGENT: process.env.POLYFORGE_SUBAGENT ?? null }));
   writeFileSync(join(sessionDir, 'pid'), String(process.pid));
-  // `--model gone/…` fails as Pi does for a model it cannot resolve.
   appendFileSync(join(sessionDir, 'argv.log'), `${JSON.stringify(argv)}\n`);
   if (option('--model')?.startsWith('gone/')) {
     process.stderr.write(`Error: Model "${option('--model')}" not found. Use --list-models to see available models.\n`);
     process.exit(1);
   }
-  // Like Pi's --session-id: an existing session of that id is opened and continued.
   const existing = readdirSync(sessionDir).find(name => name.endsWith(`_${id}.jsonl`));
   const sessionFile = join(sessionDir, existing ?? `${new Date().toISOString().replace(/[:.]/g, '-')}_${id}.jsonl`);
   const record = value => appendFileSync(sessionFile, `${JSON.stringify(value)}\n`);
@@ -77,14 +70,12 @@ function rpc() {
     record({ type: 'message', message: { role: 'assistant', content: [{ type: 'text', text }], timestamp: Date.now() } });
     out(assistantEvent(text, extra));
   };
-  /** What is queued arrives now: all of it, or one in one-at-a-time mode. */
   const boundary = () => {
     if (!queue.length) return;
     const take = steeringMode === 'all' ? queue.splice(0) : queue.splice(0, 1);
     out({ type: 'queue_update', steering: [...queue], followUp: [] });
     for (const text of take) user(text);
   };
-  /** Forever when `ms` is undefined, unless aborted. */
   const tool = async (callId, name, args, ms) => {
     out({ type: 'tool_execution_start', toolCallId: callId, toolName: name, args });
     const until = ms === undefined ? Infinity : Date.now() + ms;
@@ -104,12 +95,10 @@ function rpc() {
     out({ type: 'agent_start' });
     user(message);
     if (prompts > 1) {
-      // The extension replays what stayed queued.
       assistant(`followed up: ${message}`);
       return settle();
     }
     if (message.startsWith('sa2:')) return sa2(message);
-    // The script is the prompt's last line: an isolated or input_files prompt starts with the extension's text.
     const sa4Line = /(?:^|\n)sa4:(\S+)(?: ([^\n]*))?\s*$/.exec(message);
     if (sa4Line) return sa4(sa4Line[1], sa4Line[2] ?? '');
     if (message === 'ok' || message === 'slow') {
@@ -128,7 +117,6 @@ function rpc() {
       process.exit(3);
     }
     if (message === 'crash') {
-      // As an out-of-memory kill would leave it.
       out({ type: 'tool_execution_start', toolCallId: 't1', toolName: 'bash', args: { command: 'sleep 1' } });
       await sleep(100);
       process.stderr.write('child crashed\n');
@@ -152,7 +140,6 @@ function rpc() {
       return settle();
     }
     if (message.startsWith('steps')) {
-      // Two tools of <ms>, a boundary after each, then the final answer listing every user message seen.
       const ms = Number(message.split(' ')[1] || 400);
       await tool('s1', 'bash', { command: 'step one' }, ms);
       if (aborted) { assistant('', { stopReason: 'aborted' }); return settle(); }
@@ -168,10 +155,6 @@ function rpc() {
     return settle();
   }
 
-  /**
-   * They run in the child's cwd. `sa4:write <file> <text>` writes the file; `sa4:look` answers `cwd=<cwd>` and changes
-   * nothing; `sa4:hold <ms>` runs a tool that long.
-   */
   async function sa4(name, rest) {
     if (name === 'write') {
       const [file, ...words] = rest.split(' ');
@@ -190,7 +173,6 @@ function rpc() {
     return settle();
   }
 
-  /** `sa2:history[ …]` answers with every user message of the session file; `sa2:wait <ms>` runs a tool that long. */
   async function sa2(message) {
     if (message.startsWith('sa2:history')) {
       await tool('h1', 'read', { path: 'history.txt' }, 10);

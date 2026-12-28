@@ -1,6 +1,3 @@
-// Opt-in: PF_STATION_PI_TEST_REAL=1; PF_PI_EXTENSIONS_TEST_BINS lists the executables to run (comma-separated; default
-// PF_STATION_PI or `pi`). HOME is a fresh directory and the model a local OpenAI-compatible server: no account, no real
-// key.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
@@ -28,7 +25,7 @@ export const versionOf = (bin: string) => execFileSync(bin, ['--version'], { enc
 export const pis = (process.env.PF_PI_EXTENSIONS_TEST_BINS || process.env.PF_STATION_PI || 'pi').split(',').map(bin => bin.trim()).filter(Boolean)
   .map(bin => {
     let version = 'unknown';
-    if (real) try { version = versionOf(bin); } catch { /* reported by the test */ }
+    if (real) try { version = versionOf(bin); } catch {}
     return { bin, version };
   });
 
@@ -47,7 +44,6 @@ export async function until<T>(find: () => T | undefined, what = 'a Pi event', m
   }
 }
 
-/** One model request's answer, streamed: `say` and `call` are whole ones, `chunk` and `done` build another. `n` counts requests from 0. */
 export interface Reply {
   n: number;
   res: ServerResponse;
@@ -59,10 +55,6 @@ export interface Reply {
 }
 type Answer = (request: Wire, reply: Reply) => unknown;
 
-/**
- * A fresh HOME whose Pi account runs on the model `answer` plays. `start` launches Pi as the host does
- * (adapters/pi.ts).
- */
 export async function piHome(t: TestContext, answer: Answer, options: { root?: string; cwd?: string; models?: Wire[]; settings?: Wire } = {}) {
   const root = options.root ?? await mkdtemp(join(tmpdir(), 'station-pi-'));
   if (!options.root) later(t, () => rm(root, { recursive: true, force: true, maxRetries: 5 }));
@@ -116,7 +108,6 @@ export function processEnv(t: TestContext, env: Record<string, string>) {
   }
 }
 
-/** `background` adds the background-command extension to the sub-agent one. */
 export class Rpc {
   readonly id = randomUUID();
   readonly events: Wire[] = [];
@@ -149,10 +140,6 @@ export class Rpc {
     this.child.stdin.write(`${JSON.stringify({ ...command, id })}\n`);
     return this.until(events => events.slice(from).find(event => event.type === 'response' && event.id === id), `response to ${command.type}`);
   }
-  /**
-   * Pi writes a response after every event it emitted before it, so once get_state says idle the settled run's last
-   * events are already in `events`: a step that starts after idle() never mistakes them for its own.
-   */
   async idle(): Promise<void> {
     for (const deadline = Date.now() + 30_000; ; await delay(50)) {
       const state = await this.request({ type: 'get_state' });
@@ -161,7 +148,6 @@ export class Rpc {
       if (Date.now() > deadline) throw new Error(`Pi did not become idle: ${JSON.stringify(state.data)}`);
     }
   }
-  /** Returns where the events of the run it starts begin. */
   async prompt(message: string): Promise<number> {
     await this.idle();
     const from = this.events.length;

@@ -35,7 +35,6 @@ test('run: inside a step every data/management verb, doctor, and --profile are r
   assert.deepEqual(j, { code: 1, stdout: '', stderr: envelopeLine({ code: 'DAEMON-403', detail: stepRefused('queue') }) });
   const p = await runPf(['--profile', 'alpha', 'version'], STEP);
   assert.deepEqual(p, { code: 1, stdout: '', stderr: 'pf: DAEMON-403: --profile alpha refused inside a workflow step or task: an agent acts only within its owning Cell, which the daemon resolves from its own records\n' });
-  // one marker alone is not a step
   const one = await runPf(['workflows', 'list'], { PF_WI_ID: 'wi_st', PF_DAEMON_ID: '' });
   assert.notEqual(one.stderr.includes('refused inside a workflow step'), true);
 });

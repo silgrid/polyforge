@@ -7,7 +7,6 @@ import { engineDownText, engineRetryMs } from '@polyforge/execution';
 import { stationProcess } from './station-process.ts';
 
 const T = { timeout: 120_000 };
-// Words no page may use.
 const banned = /工作站|客户端|宿主机|Cell/;
 
 test('the engine retries after 30 s, doubling to 5 min; the page sentence names no Cell', () => {
@@ -46,7 +45,6 @@ test('an engine refused by a gone workspace: pages up, Settings says why and unb
   assert.equal(bind.status, 200, bind.text);
   assert.doesNotMatch(await readFile(config, 'utf8'), /project\.demo|hub = /);
 
-  // Right after that write, without a restart by hand.
   const status = await until(() => socketGet('/status').catch(() => undefined), 20_000);
   assert.equal(status.status, 200, status.body);
   const after = await get('/api/settings');

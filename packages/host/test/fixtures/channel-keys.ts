@@ -1,7 +1,6 @@
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import type { Channel } from '../../src/channel.ts';
 
-/** The published key's private half never leaves the release machine, so tests sign with a throwaway one. */
 export function testChannel(name = 'test'): { channel: Channel; envelope(payload: object | Buffer, keyName?: string): Buffer } {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const der = publicKey.export({ type: 'spki', format: 'der' });

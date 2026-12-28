@@ -10,14 +10,12 @@ afterEach(async () => {
   await t.cleanup();
 });
 const T = { timeout: 60_000 };
-// built at run time, so no secret-shaped literal sits in this file
 const token = 'ghp_' + 'Zz9'.repeat(12);
 
 function decl(run: string, extra: Record<string, unknown> = {}): string {
   return JSON.stringify({ format: 'pf-env/1', kind: 'personal', deploy: { run, timeout_minutes: 5 }, vars: [], credentials: [], ...extra });
 }
 
-/** The files go under .polyforge/envs/. */
 function clone(ws: string, name: string, envs: Record<string, string>): void {
   const dir = join(ws, '.repo', name);
   mkdirSync(join(dir, '.git'), { recursive: true });

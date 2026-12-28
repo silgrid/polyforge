@@ -5,7 +5,6 @@ import { configFile } from '@polyforge/settings';
 import { loadOrCreateMachineKey, setMachineKey, writeIdentity, type ProxyRequest } from '../../src/cells/index.ts';
 import { configOf, keyUserHub, realHub, tempDir, testHubContext, type FakeRuntime, type TestHubContext, type TestHubOptions } from './harness.ts';
 
-/** One in-flight submit that is no job yet. */
 export function setBusy(rt: FakeRuntime, on: boolean): void {
   rt.queued = on ? 1 : 0;
   rt.idle = !on;
@@ -15,9 +14,6 @@ export interface ConnectedHub extends TestHubContext {
   url: string;
 }
 
-/**
- * Candidate keys are verified through the real AIHub client. users defaults to {k-old, k-new: usr_1; k-other: usr_2}.
- */
 export async function connectedHub(
   t: TestContext,
   o: Partial<TestHubOptions> & { users?: Record<string, string>; onBeat?: (key: string) => void; record?: string } = {},
@@ -40,12 +36,9 @@ export async function connectedHub(
   return { ...tc, url };
 }
 
-/** A Cell whose reload reads its file from disk. */
 export interface FileHub extends TestHubContext {
-  /** mapped to project "proj" */
   ws: string;
   path: string;
-  /** writes base + extra */
   write: (extra: string) => void;
 }
 
@@ -66,7 +59,6 @@ export function proxyGet(path = '/api/v1/projects'): ProxyRequest {
   return { method: 'GET', escapedPath: path, path, rawQuery: '', contentType: '', body: new Uint8Array(), signal: new AbortController().signal };
 }
 
-/** key → "status/class". */
 export function statusOf(resp: { outcomes?: { key: string; class?: string; status: string }[] | null }): Record<string, string> {
   const out: Record<string, string> = {};
   for (const o of resp.outcomes ?? []) out[o.key] = `${o.status}/${o.class ?? ''}`;

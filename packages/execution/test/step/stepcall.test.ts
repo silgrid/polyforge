@@ -44,7 +44,6 @@ test('TestStepCallRecordedBeforeItRuns: a failed call is on the ledger; an unrec
   assert.equal(lines[2]!.verb, 'no-such-verb');
   assert.equal(lines[3]!.outcome, 'refused');
   assert.equal(lines[3]!.code, 'DAEMON-400');
-  // the ledger cannot be written: nothing runs
   renameSync(join(f.capDir, 'step-calls.jsonl'), join(f.capDir, 'step-calls.jsonl') + '.bak');
   mkdirSync(join(f.capDir, 'step-calls.jsonl'));
   const before = f.hub.calls.length;
@@ -96,7 +95,7 @@ test('TestStepHubReadsProxyWritesStayPending: reads proxied and scoped, writes o
     ['hub.attrs', { target: 'key:K1', name: 'note', value: 'owner cleared', per_owner: '2099-11-11T10:00:00Z' }],
     ['hub.batch', { ops: [
       { verb: 'file', key: 'K2', lane: 'develop', goal: 'g2', content },
-      { verb: 'file', key: 'K1', lane: 'develop', goal: 'again', content }, // the same ticket
+      { verb: 'file', key: 'K1', lane: 'develop', goal: 'again', content },
       { verb: 'attrs', target: 'key:K2', name: 'integration', value: { state: 'merged' } },
     ] }],
   ];
@@ -222,7 +221,6 @@ test('the owner pauses while a deploy runs and the deploy still ends', { timeout
   const [call, result, ...more] = f.ledger();
   assert.deepEqual([call!.kind, call!.verb, call!.step, call!.round, more], ['call', 'env.deploy', 'build', 1, []]);
   assert.deepEqual([result!.kind, result!.call, result!.verb, result!.step, result!.round, result!.outcome], ['result', call!.seq, 'env.deploy', 'build', 1, 'ok']);
-  // The step it ran for is over, so no further call of it is served.
   assert.equal((await f.call('env.deploy', { env: 'dev' })).code, 403);
   assert.equal(f.ledger().length, 2);
 });

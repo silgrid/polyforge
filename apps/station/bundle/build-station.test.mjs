@@ -35,8 +35,6 @@ test('a service module\'s import.meta.url names its station/ place, import.meta.
   assert.deepEqual(answer, { asset: pathToFileURL(join(out, 'assets/worker.py')).href, nested: false, main: true, version: 'v0.3.0-dev.29', commit: 'abc123' });
 });
 
-// The version is stamped into @polyforge/host's version module, which pf's kernel/version.ts re-exports, so both report
-// the same.
 test('the stamp reaches the version module the station\'s /status reads', { timeout: 60_000 }, async t => {
   const kernel = fileURLToPath(new URL('../../pf/src/kernel/version.ts', import.meta.url));
   const status = readFileSync(fileURLToPath(new URL('../src/engine/status.ts', import.meta.url)), 'utf8');
@@ -74,8 +72,6 @@ test('the real station builds: station.mjs loads under node with nothing but nod
   for (const file of Object.keys(STATION_ENTRIES)) assert.ok(readFileSync(join(out, file), 'utf8').startsWith(head), `${file} opens with npm yaml's license notice`);
 });
 
-// The release's bundle-check rebuilds a Bundle and compares it byte for byte, so the station's bytes must not depend on
-// where the build runs.
 test('the real station is the same bytes from any working directory and names no build path', { timeout: 180_000 }, async t => {
   const tmp = await mkdtemp(join(tmpdir(), 'pf-station-build-cwd-'));
   t.after(() => rm(tmp, { recursive: true, force: true }));

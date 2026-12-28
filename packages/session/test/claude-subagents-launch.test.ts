@@ -63,7 +63,6 @@ test('a native Claude start passes the published subagent settings; without them
     runtime.close();
     assert.equal(await exit, undefined);
     const args = (await launches()).at(-1)!.args as string[];
-    // claude.test.ts compares the last eight arguments: the subagent options come before them.
     assert.deepEqual(args.slice(-8, -2), ['--permission-mode', 'bypassPermissions', '--permission-prompts', 'host', '--permission-prompt-tool', 'stdio']);
     return args;
   }

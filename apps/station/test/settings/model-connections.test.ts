@@ -67,7 +67,6 @@ async function isolated(t: TestContext, runtime?: 'pi' | 'claude') {
   setEnv(env);
   t.after(async () => { setEnv(old); await rm(root, { recursive: true, force: true }); });
   await Promise.all([cwd, state, piDir, claudeDir].map(path => mkdir(path, { recursive: true, mode: 0o700 })));
-  // Each answers its version check (`pi --offline --version`, `claude --version`) from a file a test may rewrite.
   for (const [path, versionFile, version] of [[piBin, piVersion, '1.4.0'], [claudeBin, versions, '2.1.326 (Claude Code)']]) {
     await writeFile(versionFile, version);
     await writeFile(path, `#!/usr/bin/env node\nif(process.argv.at(-1)!=='--version') process.exit(7);\n` +
@@ -375,7 +374,6 @@ test('one set-models write reads pf once however many models it removes, and a r
   const [saved] = (await service.write({ ...draft, models: [{ id: chatModel }, ...removed.map(id => ({ id }))] })).connections;
   const set = { action: 'set-models', ...ref(saved), remove: removed };
 
-  // The 13th model is the one in use: the twelve before it pass, and still nothing is written.
   station.state({ limit: 2, tiers: { default: [`pi:${saved.id}/fixture/m12:high`] } });
   const before = await readFile(fx.models, 'utf8');
   await assert.rejects(service.write(set), failure(409, '模型「fixture/m12」仍被引用：主机默认回退链。请先改用其他模型。'));
@@ -475,7 +473,6 @@ test('Pi models can be disabled and enabled again without losing metadata, excep
   await assert.rejects(service.write({ ...toggle, ...ref(restored), modelId: chatModel, enabled: false }), status(409));
   await writeFile(join(fx.state, 'session-defaults.json'), '{');
   await assert.rejects(service.write({ ...toggle, ...ref(restored), modelId: chatModel, enabled: false }), status(409));
-  // Adding a disabled model enables it again with its saved parameters, not the list's.
   const [readded] = (await service.write({ action: 'set-models', ...ref(restored), add: [{ id: peerId, contextTokens: 8_000 }] })).connections;
   assert.deepEqual(readded.models, [modelRow(chatModel), { ...modelRow(peerId), reasoning: true, efforts: piDefaultEfforts }]);
   assert.equal(JSON.parse(await readFile(fx.models, 'utf8')).providers[saved.id].polyforgeConnection.disabledModels, undefined);
@@ -559,7 +556,6 @@ test('a check reads the model list with the saved key as each protocol sends it 
     { path: '/v1/models', authorization: `Bearer ${key}`, apiKey: undefined, version: undefined },
     { path: '/v1/models', authorization: `Bearer ${key}`, apiKey: undefined, version: undefined },
     { path: '/v1/models', authorization: undefined, apiKey: key, version: '2023-06-01' },
-    // Claude Code sends ANTHROPIC_AUTH_TOKEN as a Bearer token.
     { path: '/claude/v1/models', authorization: `Bearer ${key}`, apiKey: undefined, version: '2023-06-01' },
   ]);
   secretBlind(service.read());
@@ -611,7 +607,6 @@ test('a probe lists a new gateway once and its key handle stands in for the key 
   gateway.reply({ status: 401 });
   await assert.rejects(service.probe(probe), failure(502, '网关拒绝了 API Key（HTTP 401）。'));
   gateway.reply({ body: { data: [] } });
-  // The host keeps the newest 32 handles for 15 minutes.
   const oldest = (await service.probe(probe)).keyRef;
   for (let index = 0; index < 32; index++) await service.probe(probe);
   await assert.rejects(service.write({ ...add, keyRef: oldest }), failure(400, renewKey));
@@ -722,7 +717,6 @@ test('a connection write needs the oldest supported Pi or Claude Code release; a
   const auth = join(fx.piDir, 'auth.json');
   const oldPi = failure(409, '保存连接需要 Pi 1.x（不低于 1.4.0）。');
   const oldClaude = failure(409, '保存网关需要 Claude Code 2.x（不低于 2.1.326）。');
-  // One patch below each minimum (harnesses.ts minimumHarnessVersions).
   await writeFile(fx.piVersion, '1.3.9');
   await writeFile(fx.versions, '2.1.325 (Claude Code)');
   await assert.rejects(service.write(piGateway), oldPi);
@@ -734,7 +728,6 @@ test('a connection write needs the oldest supported Pi or Claude Code release; a
   const [pi] = (await service.write(piGateway)).connections;
   const [, claude] = (await service.write(claudeGateway)).connections;
   assert.deepEqual([pi.harness, claude.harness], ['pi', 'claude']);
-  // A removal writes nothing of the harness's own, so an older release still allows it.
   await writeFile(fx.piVersion, '1.3.9');
   await writeFile(fx.versions, '2.1.325 (Claude Code)');
   await assert.rejects(service.write({ action: 'test', ...ref(pi) }), oldPi);
@@ -816,7 +809,6 @@ test('editing a connection whose native config changed: Pi asks for the fix in P
   const gateway = await fakeGateway(t);
   const service = createModelConnections({ ...fx, localFixtureOrigin: gateway.origin });
   const [saved] = (await service.write({ ...authDraft, address: `${gateway.origin}/v1` })).connections;
-  // The key typed in the app cannot undo a header set in Pi's own config.
   const native = JSON.parse(await readFile(fx.models, 'utf8'));
   native.providers[saved.id].headers = { 'x-team': 'set in Pi' };
   await writeFile(fx.models, JSON.stringify(native));
@@ -916,7 +908,6 @@ test('public HTTP and HTTPS gateways retain their scheme, path and custom port i
   const [mismatched] = service.read().connections;
   assert.equal(mismatched.address, edit.address);
   assert.equal(mismatched.status.tone, 'amber');
-  // A connection out of step with Pi's config is never checked: its key may belong elsewhere.
   await assert.rejects(service.write({ action: 'test', id: original.id, version: mismatched.version }), status(409));
   await assert.rejects(service.probe(ref(mismatched)), status(409));
 });
@@ -999,7 +990,6 @@ test('station requires login for model writes and probes and serves the updated 
   assert.deepEqual(await (await fetch(url, { headers: { cookie: session } })).json(), updatedProjection);
   secretBlind(updatedProjection);
 
-  // A station has no loopback gateway to reach.
   const models = new URL('/api/settings/connections/models', config.origin);
   const probe = { protocol: 'openai-completions', address: 'http://127.0.0.1:9/v1', apiKey: draft.apiKey };
   assert.equal((await post(probe, undefined, models)).status, 401);

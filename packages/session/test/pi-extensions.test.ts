@@ -11,11 +11,9 @@ test('launches both extensions with -e and their tools, less the owner turned of
   const extensions = createPiExtensions({ root });
   const expected = { args: ['-e', `${root}/bg-tasks/index.ts`, '-e', `${root}/subagents/index.ts`],
     tools: ['bg_run', 'bg_status', 'bg_output', 'bg_stop', 'Agent', 'steer_subagent', 'get_subagent_result'] };
-  // The launch itself is the check.
   assert.deepEqual(await extensions.status('pi'), { state: 'pending' });
   assert.deepEqual(await extensions.launch('pi'), expected);
   assert.deepEqual(await extensions.status('pi'), { state: 'enabled' });
-  // The owner's toggle is read at each launch.
   const off = createPiExtensions({ root, disabled: () => ['subagents'] });
   assert.deepEqual(await off.launch('pi'),
     { args: ['-e', `${root}/bg-tasks/index.ts`], tools: ['bg_run', 'bg_status', 'bg_output', 'bg_stop'] });
@@ -26,7 +24,6 @@ test('a start that dies loading one of the extensions turns them off for that Pi
   const extensions = createPiExtensions({ root });
   assert.ok(await extensions.launch('pi'));
   const entry = `${root}/subagents/index.ts`;
-  // The operator's own extension failing is not ours to turn off; neither is any other exit.
   assert.equal(await extensions.startFailed('pi', new Error('Pi RPC exited (1): Error: Failed to load extension "/home/op/.pi/agent/extensions/x.ts": boom')), false);
   assert.equal(await extensions.startFailed('pi', new Error('Pi RPC startup timed out')), false);
   assert.deepEqual(await extensions.status('pi'), { state: 'enabled' });

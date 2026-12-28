@@ -9,7 +9,6 @@ const questions = [
   { question: 'Pick several?', multiSelect: true, options: [{ label: 'X' }, { label: 'Y' }] },
   { question: 'Custom choice?', options: [{ label: 'Z' }] },
 ];
-// As for Claude Code's AskUserQuestion with the same questions (adapters/claude.test.ts).
 const cards = [
   { method: 'select', title: 'Choice: Pick one?', options: ['A — Alpha', '其他…'] },
   { method: 'input', title: 'Pick several?\nX\nY', placeholder: '可选多项，用逗号分隔' },
@@ -17,7 +16,6 @@ const cards = [
   { method: 'input', title: 'Custom choice?', placeholder: '输入你的回答' },
 ];
 
-/** `undefined` dismisses a card. */
 async function ask(...answers: (string | undefined)[]) {
   const fake = fakePi();
   fake.answers = answers;

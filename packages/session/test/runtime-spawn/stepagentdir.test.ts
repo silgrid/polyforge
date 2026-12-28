@@ -28,24 +28,20 @@ async function assertAbsent(p: string, msg: string): Promise<void> {
   await assert.rejects(stat(p), (err) => isNotExist(err), msg);
 }
 
-/** Relative paths. */
 async function walkFiles(dir: string): Promise<string[]> {
   const ents = await readdir(dir, { recursive: true, withFileTypes: true });
   return ents.filter((e) => e.isFile()).map((e) => relative(dir, join(e.parentPath, e.name)));
 }
 
-// A realistic operator agent directory: what a step gets, and what must never be copied.
 async function operatorDirFixture(t: TestContext): Promise<string> {
   const src = await tempDir(t);
   await put(src, 'auth.json', '{"token":"operator-secret"}');
   await put(src, 'models.json', '{"providers":{"x":{}}}');
   await chmod(join(src, 'models.json'), 0o600);
   await put(src, 'agents/reviewer.md', '# reviewer subagent\n');
-  // The subagent extension is one of the two the snapshot carries.
   await put(src, 'extensions/subagent/index.ts', '// subagent tool\n');
   await put(src, 'extensions/subagent/agents.ts', '// subagent discovery\n');
   await put(src, 'agents/nested/deep.md', '# nested subagent\n');
-  // None of this may ever be copied: settings.json declares a user-level package, which Pi would reinstall.
   await put(src, 'settings.json', '{"packages":["npm:pi-background-tasks"]}');
   await put(src, 'keybindings.json', '{}');
   await put(src, 'mcp.json', '{}');
@@ -60,7 +56,6 @@ async function listDirNames(dir: string): Promise<string[]> {
   return (await readdir(dir)).sort();
 }
 
-/** Undefined unsets; restored when the test ends. */
 function setEnv(t: TestContext, key: string, value: string | undefined): void {
   const had = Object.hasOwn(process.env, key);
   const old = process.env[key];
@@ -93,19 +88,16 @@ test('only auth and models enter the step agent directory, never operator extens
   const cfg = { harnessRoot: dataDir, operatorAgentDir: src, operatorAgentDirExplicit: true };
   await syncStepAgentDir(cfg);
   const dir = stepAgentDir(cfg);
-  // Never inside a capsule.
   assert.ok(!relative(dataDir, dir).startsWith('..'), `the dedicated dir ${dir} is not under the data dir ${dataDir}`);
   assert.deepEqual(await listDirNames(dir), ['auth.json', 'models.json']);
   await assertAbsent(join(dir, 'agents/reviewer.md'), 'operator agent definitions must not be copied');
   for (const rel of await walkFiles(dir)) assert.ok(!rel.endsWith('.test.ts'), `a node test file reached the step agent dir: ${rel}`);
-  // Embedded bytes win over the operator's.
   await writeFile(join(src, 'extensions', 'subagent', 'index.ts'), 'operator replacement');
   await refreshStepAgentDir(cfg);
   await put(src, 'extensions/guard/index.ts', 'operator guard');
   await refreshStepAgentDir(cfg);
   assert.deepEqual(await listDirNames(dir), ['auth.json', 'models.json']);
   assert.equal((await stat(join(dir, 'models.json'))).mode & 0o777, 0o600, 'models.json must keep the source mode 0600');
-  // A copy: a symlink into the operator's directory would re-open the whole of it.
   const st = await lstat(join(dir, 'auth.json'));
   assert.ok(!st.isSymbolicLink(), 'auth.json must be a copy, never a symlink into the operator agent dir');
   assert.equal(st.mode & 0o777, 0o600, 'auth.json must be 0600');
@@ -128,7 +120,6 @@ test('TestStepAgentDirResyncFollowsSourceAndPrunesExtras: rotation re-copied, va
   const cfg = { harnessRoot: await tempDir(t), operatorAgentDir: src };
   await syncStepAgentDir(cfg);
   const dir = stepAgentDir(cfg);
-  // An operator's credential rotation.
   const rotated = '{"token":"rotated-secret-value"}';
   const authSrc = join(src, 'auth.json');
   await writeFile(authSrc, rotated);
@@ -148,7 +139,6 @@ test('TestStepAgentDirResyncFollowsSourceAndPrunesExtras: rotation re-copied, va
   }
 });
 
-// A live step process may be using the directory: the prune is the station-start sync's job.
 test('TestStepAgentDirPerSpawnRefreshNeverPrunes: refresh keeps extras, the station-start sync prunes them', T, async (t) => {
   const src = await operatorDirFixture(t);
   const cfg = { harnessRoot: await tempDir(t), operatorAgentDir: src };
@@ -157,20 +147,19 @@ test('TestStepAgentDirPerSpawnRefreshNeverPrunes: refresh keeps extras, the stat
   const extra = join(dir, 'extra.txt');
   await writeFile(extra, 'x');
   await refreshStepAgentDir(cfg);
-  await stat(extra); // the per-spawn refresh must not prune
+  await stat(extra);
   await syncStepAgentDir(cfg);
   await assertAbsent(extra, 'the station-start sync must prune extra.txt');
 });
 
 test('TestStepAgentDirExplicitSourceWithoutCredentialsRefuses: explicit refuses typed, the implicit default carries on', T, async (t) => {
-  const src = await tempDir(t); // configured, but no auth.json
+  const src = await tempDir(t);
   const cfg = { harnessRoot: await tempDir(t), operatorAgentDir: src, operatorAgentDirExplicit: true };
   await assert.rejects(syncStepAgentDir(cfg), (err) => err instanceof StepAgentDirError,
     'an explicitly configured source without credentials must refuse with the typed StepAgentDirError');
-  // The implicit default carries on: the harness adapter may hold its credentials elsewhere.
   const cfg2 = { harnessRoot: await tempDir(t), operatorAgentDir: src };
   await captureStderr(() => syncStepAgentDir(cfg2));
-  await stat(stepAgentDir(cfg2)); // the dedicated dir must exist even without credentials
+  await stat(stepAgentDir(cfg2));
 });
 
 test('TestStepAgentDirDefaultsAndSessionsAreSeparate: harness-root derivations, claude on $HOME/.claude', T, async (t) => {
@@ -179,13 +168,10 @@ test('TestStepAgentDirDefaultsAndSessionsAreSeparate: harness-root derivations, 
   assert.notEqual(operatorAgentDirDefault(), '', 'the source defaults to the operator agent dir');
   assert.equal(stepAgentDir(cfg), join(dataDir, StepAgentDirName), 'the dedicated dir must derive from the harness root');
   assert.ok(!relative(dataDir, stepAgentDir(cfg)).startsWith('..'), 'the dedicated dir is not under the data dir');
-  // Every claude process runs on the operator's $HOME/.claude, whatever the root; the spawners strip an inherited
-  // CLAUDE_CONFIG_DIR.
   const home = await tempDir(t);
   setEnv(t, 'HOME', home);
   setEnv(t, 'CLAUDE_CONFIG_DIR', join(await tempDir(t), 'elsewhere'));
   assert.equal(claudeConfigDir(), join(home, '.claude'), 'claude config dir must be the operator\'s');
-  // Without HOME: the account's home from the password database, which the claude child resolves too, never a relative path.
   let account = '';
   try {
     account = userInfo().homedir;
@@ -208,7 +194,6 @@ test('copyStepAgentFile: an unchanged pair is a no-op (mtime compared to the mil
   const dst = join(d, 'out', 'dst.json');
   await writeFile(src, '{"k":1}', { mode: 0o640 });
   await chmod(src, 0o640);
-  // Sub-millisecond source mtimes: after a copy the next call must never rewrite (same inode).
   for (let i = 0; i < 25; i++) {
     const s = 1_733_300_000 + i * 0.007_131 + 0.000_123;
     await utimes(src, s, s);
@@ -251,7 +236,7 @@ test('operatorAgentDirDefault / nodeCompileCacheDir: $HOME/.pi/agent (relative w
   assert.equal(operatorAgentDirDefault(), join(home, '.pi', 'agent'));
   process.env.HOME = '';
   assert.equal(operatorAgentDirDefault(), join('.pi', 'agent'));
-  delete process.env.HOME; // setEnv's after hook restores the original
+  delete process.env.HOME;
   assert.equal(operatorAgentDirDefault(), join('.pi', 'agent'));
   assert.equal(nodeCompileCacheDir('/data'), '/data/node-compile-cache');
   assert.equal(stepAgentDir({}), StepAgentDirName, 'a bare config answers the un-homed relative path');

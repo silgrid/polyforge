@@ -7,8 +7,8 @@ const T = { timeout: 10_000 };
 const GiB = 1024;
 
 test('the job cap follows CPUs and memory, at least 1', T, () => {
-  assert.equal(defaultMaxConcurrentJobs({ cpus: 22, memoryMiB: 60_256 }), 20); // CPU-bound: 22 − 2
-  assert.equal(defaultMaxConcurrentJobs({ cpus: 7, memoryMiB: 11 * GiB }), 4); // memory-bound: ⌊11 / 2.5⌋
+  assert.equal(defaultMaxConcurrentJobs({ cpus: 22, memoryMiB: 60_256 }), 20);
+  assert.equal(defaultMaxConcurrentJobs({ cpus: 7, memoryMiB: 11 * GiB }), 4);
   assert.equal(defaultMaxConcurrentJobs({ cpus: 64, memoryMiB: 16 * GiB }), 6);
   assert.equal(defaultMaxConcurrentJobs({ cpus: 2, memoryMiB: 1 * GiB }), 1);
   assert.equal(defaultMaxConcurrentJobs({ cpus: 1, memoryMiB: 64 * GiB }), 1);

@@ -1,4 +1,3 @@
-// Controlled fixtures only: no real agy and no account.
 import assert from 'node:assert/strict';
 import { access, chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -143,18 +142,15 @@ test('access policy: network off refused for session and default Step; explicit 
   const guard = presets.guard;
   assert.equal(agyToolClass({ kind: 'execute' }), 'execute');
   assert.equal(agyPermission(ctx(normalize({ autonomy: 'ask' }), { kind: 'read', rawInput: { path: '/outside' } })), 'allow');
-  // full is not blanket allow.
   assert.equal(agyPermission(ctx(guard, { kind: 'edit', rawInput: { path: '../outside.ts' } })), 'deny');
   assert.equal(agyPermission(ctx(guard, { kind: 'edit', rawInput: { path: 'src/a.ts' } })), 'allow');
   assert.equal(agyPermission(ctx(normalize({ files: 'read-only' }), { kind: 'write', rawInput: { path: 'a.ts' } })), 'deny');
   assert.equal(agyPermission(ctx(guard, { kind: 'execute', rawInput: { command: 'git push origin main' } })), 'confirm');
   assert.equal(agyPermission(ctx(normalize({ deny: ['push'] }), { kind: 'execute', rawInput: { command: 'cd app && git push' } })), 'deny');
-  // unattended cannot approve
   assert.equal(agyPermission(ctx(normalize({ autonomy: 'edits' }), { kind: 'execute', rawInput: { command: 'make' } })), 'confirm');
   assert.equal(agyPermission(ctx(normalize({ autonomy: 'edits' }), { kind: 'execute', rawInput: { command: 'make' } }, { unattended: true })), 'deny');
   assert.equal(agyPermission(ctx(guard, { kind: 'mystery' }, { unattended: true })), 'deny');
   assert.equal(agyPermission(ctx(guard, { kind: 'search_web' }, { access: normalize({ network: 'off' }) })), 'deny');
-  // In a step a confirm joins deny: no human approves.
   const step = { kind: 'step' as const, step: { network: 'open' as const, files: 'workspace' as const, deny: ['push' as const] }, cwd: '/caps', unattended: true };
   assert.equal(agyPermission({ ...ctx(guard, { kind: 'execute', rawInput: { command: 'git push' } }), ...step }), 'deny');
   assert.equal(agyPermission({ ...ctx(guard, { kind: 'edit', rawInput: { path: '/escape' } }), ...step }), 'deny');
@@ -241,7 +237,6 @@ test('ACP adapter enforces policy at start and permission request: off refused e
   await seeded.runtime.close();
   await assert.rejects(launch({ access: normalize({ network: 'off' }) }), /network/);
 
-  // The fixture's permission request is unattended: rejected.
   await assert.rejects(launch({
     stateDir: join(root, 'state-off'),
     dispatch: { kind: 'step', env: {}, capsuleDir: cwd },
@@ -667,7 +662,6 @@ echo '{"type":"result","status":"failed","errors":["upstream down"]}'
   const fail = await agyRunner(failed, facts).run(new AbortController().signal, spec(work));
   assert.match(fail.err?.message ?? '', /upstream down/);
 
-  // By default a task is off; injected facts admit it.
   const off = await agyRunner(ok).run(new AbortController().signal, spec(work));
   assert.match(off.err?.message ?? '', /does not support task/);
   const data = await tmp(t); const ws = await tmp(t);

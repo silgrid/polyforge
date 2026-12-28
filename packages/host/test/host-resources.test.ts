@@ -32,7 +32,6 @@ docker0: 7000 7 0 0 0 0 0 0 7000 7 0 0 0 0 0 0
 br-0f1e2d: 7000 7 0 0 0 0 0 0 7000 7 0 0 0 0 0 0
 `;
 
-/** id, parent, device, root, mount point, options, separator, type, source. */
 const mount = (device: string, point: string, type: string) =>
   `1 0 ${device} / ${point.replaceAll(' ', '\\040')} rw,relatime - ${type} src rw\n`;
 
@@ -65,10 +64,8 @@ test('a Linux remote host: its own cgroup limits, the used and cached memory, it
   assert.deepEqual(read.cpu, { limitCores: 2.8, limitSource: 'cgroup', usageUsec: 123456789, throttledUsec: 4500, throttledPeriods: 3 });
   assert.deepEqual(read.memory, { limitBytes: 8589934592, limitSource: 'cgroup', currentBytes: 3221225472, anonBytes: 1073741824,
     kernelBytes: 104857600, fileBytes: 2147483648, oomKills: 2 });
-  // loopback, veth and the nested engine's bridges are left out: they count the same bytes again
   assert.deepEqual(read.network, { rxBytes: 1300, txBytes: 2400, interfaces: ['eth0', 'tailscale0'] });
   assert.deepEqual(read.io, { readBytes: 1030, writeBytes: 2040 });
-  // the overlay root, then /data with its device's other mount point; no pseudo file system, no /etc file, no tmpfs
   assert.deepEqual(read.disks.map(disk => [disk.mount, disk.also, disk.fs, 'unreadable' in disk]),
     [[root, [], 'overlay', false], [data, [pi], 'ext4', false], [join(root, 'gone'), [], 'ext4', true]]);
   for (const disk of read.disks) {
@@ -93,7 +90,6 @@ test("a Mac's host (Kiri): no limit on the container, so the virtual machine's c
     'self/mountinfo': mount('0:40', root, 'overlay') });
   const read = await readHostResources({ cgroup: join(root, 'cgroup'), proc: join(root, 'proc') });
   assert.deepEqual(read.cpu, { limitCores: 4, limitSource: 'kernel', usageUsec: 5, throttledUsec: null, throttledPeriods: null });
-  // an older kernel without memory.stat's `kernel`: its parts summed
   assert.deepEqual(read.memory, { limitBytes: 8131468 * 1024, limitSource: 'kernel', currentBytes: 1048576, anonBytes: 524288,
     kernelBytes: 16384, fileBytes: 262144, oomKills: 0 });
   assert.deepEqual(read.io, { readBytes: 0, writeBytes: 0 });
@@ -101,7 +97,6 @@ test("a Mac's host (Kiri): no limit on the container, so the virtual machine's c
   await rm(join(root, 'cgroup', 'cpuset.cpus.effective'));
   await files(join(root, 'proc'), { 'cpuinfo': 'processor\t: 0\nmodel name\t: x\n\nprocessor\t: 1\n\nprocessor\t: 2\n' });
   assert.deepEqual((await readHostResources({ cgroup: join(root, 'cgroup'), proc: join(root, 'proc') })).cpu.limitCores, 3);
-  // a quota above the cores it may run on is those cores
   await files(join(root, 'cgroup'), { 'cpu.max': '800000 100000\n', 'cpuset.cpus.effective': '0,2\n' });
   assert.deepEqual((await readHostResources({ cgroup: join(root, 'cgroup'), proc: join(root, 'proc') })).cpu,
     { limitCores: 2, limitSource: 'cgroup', usageUsec: 5, throttledUsec: null, throttledPeriods: null });
@@ -158,7 +153,6 @@ test('a statfs that never returns: unreadable after its timeout, and not asked a
   assert.ok(Date.now() - started < 2_000, 'the read waits for the timeout only');
   assert.deepEqual(first.disks, [{ mount: stuck, also: [], fs: 'nfs4', unreadable: true },
     { mount: fine, also: [], fs: 'ext4', totalBytes: 409600, usedBytes: 245760, availableBytes: 122880 }]);
-  // the first statfs still runs: unreadable at once, no second call for that mount point
   const again = Date.now();
   const second = await readHostResources(roots);
   assert.ok(Date.now() - again < 90, 'no new wait for a mount point whose statfs still runs');

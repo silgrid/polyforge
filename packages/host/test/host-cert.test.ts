@@ -64,11 +64,10 @@ test('ensureHostCert signs the pair the first time: both files 0600, SAN by IP a
   const view = new X509Certificate(first.pem);
   assert.equal(view.subjectAltName, 'IP Address:192.0.2.10, DNS:localhost, IP Address:127.0.0.1');
   assert.equal(view.subject, 'CN=192.0.2.10');
-  // Safari only trusts a certificate valid for at most 825 days with serverAuth, CA and these key usages.
   assert.equal((Date.parse(view.validTo) - Date.parse(view.validFrom)) / 86_400_000, 800);
-  // Node 24 has no x509.extensions: its keyUsage getter names the EKU OIDs, so openssl reads the other two extensions.
+  // Node 24 has no x509.extensions: its keyUsage getter names the EKU OIDs, so openssl reads the other two.
   assert.ok(view.ca);
-  assert.deepEqual(view.keyUsage, ['1.3.6.1.5.5.7.3.1']); // id-kp-serverAuth
+  assert.deepEqual(view.keyUsage, ['1.3.6.1.5.5.7.3.1']);
   const ext = (name: string) => execFileSync('openssl', ['x509', '-in', cert, '-noout', '-ext', name], { encoding: 'utf8' });
   assert.match(ext('keyUsage'), /X509v3 Key Usage: critical\s+Digital Signature, Key Encipherment, Certificate Sign/);
   assert.match(ext('basicConstraints'), /X509v3 Basic Constraints: critical\s+CA:TRUE/);
@@ -136,7 +135,7 @@ test('ensureHostCert leaves no pair and no scratch behind when openssl fails', a
   assert.equal(file, 'openssl');
   assert.deepEqual(argv.slice(0, 8), ['req', '-x509', '-newkey', 'rsa:2048', '-sha256', '-days', '800', '-nodes']);
   assert.equal(argv[8], '-keyout');
-  assert.match(argv[9]!, /\.gen-[^/]*\/server\.key$/); // a scratch name beside the pair, never the pair itself
+  assert.match(argv[9]!, /\.gen-[^/]*\/server\.key$/);
   assert.equal(argv[10], '-out');
   assert.match(argv[11]!, /\.gen-[^/]*\/server\.crt$/);
   assert.deepEqual(argv.slice(12), [

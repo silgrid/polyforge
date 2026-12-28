@@ -16,7 +16,6 @@ const steps: LaneHeader['steps'] = [
 ];
 type Row = Partial<Evidence> & { sha?: string };
 
-/** Its wrap report is registered unless a test takes it away. */
 async function claimed(t: TestContext, done?: LaneHeader['done'], settings = {}) {
   const item: { attrs: Record<string, unknown> } = { attrs: { wrap_report: { summary: 'ok' } } };
   const w = world(t, { format: 1, lane: 'demo', summary: 'example', ...(done && { done }), steps }, { workItem: async () => item });
@@ -43,7 +42,6 @@ async function claimed(t: TestContext, done?: LaneHeader['done'], settings = {})
   }
   const close = (more = {}) => w.tools.call({ kind: 'butler', wi }, '/run/decide', { wi, action: 'done', why: '交付完成', expect: guard.get(wi), ...more });
   const state = () => JSON.stringify([readFileSync(join(dir, 'ledger.jsonl'), 'utf8'), guard.get(wi), w.calls, w.events]);
-  /** Asserts the refusal's exact text and that nothing moved. */
   async function refused(lines: string[], more = {}) {
     const before = state();
     const count = lines.filter(line => line.startsWith('- 缺 ')).length;
@@ -87,7 +85,6 @@ test('plan evidence: every command of the current plan ran and its last run pass
   await w.round('prove', { ...plan, argv: FAST, sha: OLD, exit: 1 }, { ...plan, argv: FAST });
   await w.refused(['- 缺 evidence:plan-light：make full 没跑（仓 r）', wrapped]);
   await w.start('prove');
-  // A unit does not make two plan commands the same check, and a command outside the plan does not count.
   w.ran({ ...plan, argv: FULL, unit: 'x' });
   w.ran({ ...plan, argv: ['sh', '-c', 'make other'], unit: 'x', exit: 1 });
   const red = w.ran({ ...plan, argv: FULL, exit: 2 });
@@ -110,18 +107,15 @@ test('other evidence: the last run of each check in the last round decides', asy
   const red = (id: string, name: string) => missing(`${name} 没通过（仓 r，退出码 1，证据 ${id}）`);
   const w = await claimed(t, [{ evidence: 'suite' }]);
   await w.refused(missing('步骤 prove 最后一轮没有跑过'));
-  // Another step's runs, and runs on another commit, prove nothing.
   await w.round('build', {});
   await w.refused(missing('步骤 prove 最后一轮没有跑过'));
   await w.round('prove', { sha: OLD });
   await w.refused(missing(`最后一次跑在 3f2a91c，现在是 ${w.head().slice(0, 7)}`));
-  // Green, then red.
   await w.start('prove');
   w.ran({});
   let bad = w.ran({ exit: 1 });
   await w.hand();
   await w.refused(red(bad, 'npm test'));
-  // Another unit, or a command without one, stays red.
   await w.start('prove');
   bad = w.ran({ unit: 'a', argv: ['npm', 'run\n a'], exit: 1 });
   w.ran({ unit: 'b', argv: ['npm', 'run', 'a'] });
@@ -133,10 +127,8 @@ test('other evidence: the last run of each check in the last round decides', asy
   w.ran({});
   await w.hand();
   await w.refused(red(bad, 'npm tset'));
-  // A command that must fail and passed is red.
   await w.round('prove', { expect: 'fail' });
   await assert.rejects(w.close(), /npm test 没通过（仓 r，退出码 0，/);
-  // The next round runs a different command; red then green, a unit's replacement, an expected failure and an old red all pass.
   await w.round('prove', { sha: OLD, unit: 'z', exit: 1 }, { exit: 1 }, {}, { unit: 'a', argv: ['npm', 'tset'], exit: 1 },
     { unit: 'a', argv: ['npm', 'run', 'a'] }, { argv: ['npm', 'run', 'red'], expect: 'fail', exit: 1 });
   await w.closed(['- 有 evidence:suite', wrapped]);
@@ -153,7 +145,6 @@ test('a handoff field counts from the last done handoff, and a redo verdict does
   await w.start('judge'); await w.hand('---\nverdict: redo\n---\nagain');
   await w.refused(missing('评审结论是 redo'));
   await w.start('judge'); await w.hand('---\nverdict: merge\n---\nok');
-  // A later sync changes the commit; the verdict stands.
   w.change();
   await w.closed(['- 有 handoff:verdict', wrapped]);
 });
@@ -180,7 +171,6 @@ test('the merged head was proven on this ticket; repositories that did not merge
   await w.refused([...missing, wrapped]);
   await w.start('prove'); w.ran({ exit: 1 }); await w.hand('red', 'fail');
   await w.refused([...missing, wrapped]);
-  // The gate later runs on another commit; the merged one keeps its own proof.
   await w.round('prove', {});
   w.change();
   await w.closed([wrapped, '- 有 merge:r']);
@@ -199,7 +189,6 @@ test('a done handoff at the merged head is proof, and a publish-only run needs n
 test('a step mail wakes while the plan is worked out still refuses', async t => {
   const w = await claimed(t, [{ evidence: 'plan-light' }]);
   const ledger = w.guard.ledger.bind(w.guard);
-  // The check reads the ledger right before it starts on the plan.
   w.guard.ledger = wi => { w.guard.ledger = ledger; setImmediate(() => w.guard.setWoken(w.wi, 'judge', { session: 'peer' })); return ledger(wi); };
   await assert.rejects(w.close(), { code: 'DAEMON-409', detail: ['完成检查没过，缺 1 项', '- 缺 idle：步骤 judge 还醒着', '- 有 evidence:plan-light：当前计划里没有要跑的命令', wrapped].join('\n') });
   assert.equal(w.guard.get(w.wi).status, 'active');
@@ -261,7 +250,6 @@ test('an owner reply on this ticket lets the lane items and an unproven merge th
   assert.deepEqual([change.why, change.perOwner], ['交付完成（所有者放行：handoff:verdict、merge:r）', 'mine']);
 });
 
-/** The owner's wrap over a hub that records what is written to the ticket, and how the run stood then. */
 async function ownerWorld(t: TestContext) {
   const w = await claimed(t, [{ file: 'artifacts/report.md' }]);
   const written: unknown[] = [];

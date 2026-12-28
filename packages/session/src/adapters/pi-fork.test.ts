@@ -24,7 +24,6 @@ function setup(t: TestContext, entries = records) {
   const destination = { id: randomUUID(), stateDir: mkdir('destination') };
   const sourceFile = join(source.stateDir, `2026-11-29T14-00-00-000Z_${source.id}.jsonl`);
   const header = { type: 'session', version: 3, id: source.id, timestamp, cwd };
-  // No trailing newline: Pi's SessionManager.open would append one.
   const original = Buffer.from([JSON.stringify(header), ...entries].join('\n'));
   writeFileSync(sourceFile, original);
   return { root, mkdir, source, destination, sourceFile, original, header };
@@ -236,7 +235,6 @@ test('native Pi CLI resumes both prefix and header-only forks by workstation UUI
     const resumed = entries.data.entries as { id: string; type: string; parentId: string | null }[];
     assert.deepEqual(resumed.slice(0, expectedIds.length).map(entry => entry.id), expectedIds);
     let leaf: string | null = expectedIds.at(-1) ?? null;
-    // Pi can append missing model/thinking settings during startup, before prompting.
     for (const entry of resumed.slice(expectedIds.length)) {
       assert.ok(entry.type === 'model_change' || entry.type === 'thinking_level_change');
       assert.equal(entry.parentId, leaf);
