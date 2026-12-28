@@ -1,27 +1,6 @@
-/** Takes the parameters of Claude Code's AskUserQuestion; its cards and answers must read as the host's (adapters/claude.ts). */
+/** Takes the parameters of Claude Code's AskUserQuestion; the host shows both with the same card. */
 
-import type { PiApi, PiContext } from '../common.ts';
-
-interface Question {
-  question: string;
-  header?: string;
-  options: { label: string; description?: string }[];
-  multiSelect?: boolean;
-}
-
-const other = '其他…';
-
-async function ask(question: Question, ui: PiContext['ui'], signal: AbortSignal | undefined): Promise<string | undefined> {
-  const title = question.header ? `${question.header}: ${question.question}` : question.question;
-  const options = new Map(question.options.map(({ label, description }) => [description ? `${label} — ${description}` : label, label]));
-  if (question.multiSelect) {
-    const typed = await ui.input([title, ...options.keys()].join('\n'), '可选多项，用逗号分隔', { signal });
-    return typed?.split(/[,，]/).map(item => item.trim()).filter(Boolean).join(', ');
-  }
-  const picked = await ui.select(title, [...options.keys(), other], { signal });
-  if (picked === other) return (await ui.input(title, '输入你的回答', { signal }))?.trim();
-  return picked && options.get(picked);
-}
+import type { PiApi } from '../common.ts';
 
 export function registerAskQuestion(pi: PiApi): void {
   if (process.env.PF_ACTOR === 'butler') return;
@@ -36,12 +15,12 @@ export function registerAskQuestion(pi: PiApi): void {
       type: 'object',
       properties: {
         questions: {
-          type: 'array', minItems: 1, description: 'The questions, asked one after the other.',
+          type: 'array', minItems: 1, description: 'The questions, shown together on one card.',
           items: {
             type: 'object',
             properties: {
               question: { type: 'string', description: 'The whole question.' },
-              header: { type: 'string', description: 'A very short label shown before the question.' },
+              header: { type: 'string', description: "A very short label for the question's tab." },
               options: {
                 type: 'array', minItems: 1, description: 'The answers to choose from.',
                 items: {
@@ -63,16 +42,12 @@ export function registerAskQuestion(pi: PiApi): void {
       additionalProperties: false,
     },
     async execute(_id, params, signal, _onUpdate, ctx) {
-      const lines: string[] = [];
-      for (const question of params.questions as Question[]) {
-        const answer = await ask(question, ctx.ui, signal);
-        if (answer === undefined) {
-          lines.push(`The user did not answer "${question.question}".`);
-          break;
-        }
-        lines.push(`"${question.question}" = "${answer}"`);
-      }
-      return { content: [{ type: 'text', text: lines.join('\n') }] };
+      const questions = params.questions as { question: string }[];
+      // The host turns this one input into a card (piQuestions in ../../pi-extensions.ts).
+      const reply = await ctx.ui.input('', JSON.stringify({ polyforgeQuestions: questions }), { signal });
+      const answers = reply === undefined ? undefined : JSON.parse(reply) as string[];
+      return { content: [{ type: 'text', text: answers
+        ? questions.map(({ question }, index) => `"${question}" = "${answers[index]}"`).join('\n') : 'The user did not answer.' }] };
     },
   }));
 }

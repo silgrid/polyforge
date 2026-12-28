@@ -11,34 +11,16 @@
 .session-view .session-running > li[data-kind='agent'] { --session-kind: var(--session-agent); }
 .session-view .session-running > li:is([data-kind='bash'], [data-kind='monitor'], [data-kind='cron']) { --session-kind: var(--session-task); }
 
-.session-view .session-running > li[data-kind] button {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--session-kind) 6%, var(--sub));
-}
-
-.session-view .session-running > li[data-kind] button:not(:disabled):hover {
-  background: color-mix(in srgb, var(--session-kind) 13%, var(--sub));
-}
-
-.session-view .session-running > li[data-kind] :is(.session-icon, .session-running-state) {
+.session-view .session-running > li[data-kind] .session-icon {
   color: var(--session-kind);
+}
+
+.session-view .session-running > li[data-waiting] .session-icon {
+  color: color-mix(in srgb, var(--session-kind) 60%, var(--muted));
 }
 
 .session-view .session-running > li[data-kind='cron'] .session-running-state {
   animation: none;
-}
-
-.session-view .session-running > li[data-waiting] button {
-  background: color-mix(in srgb, var(--session-kind) 3%, var(--sub));
-}
-
-.session-view .session-running > li[data-waiting] :is(.session-icon, .session-running-state) {
-  color: color-mix(in srgb, var(--session-kind) 60%, var(--muted));
-}
-
-.session-view .session-running > li[data-kind] .session-running-kind {
-  background: color-mix(in srgb, var(--session-kind) 14%, transparent);
-  color: var(--session-kind);
 }
 
 .session-transcript-frame {
@@ -59,8 +41,8 @@
   margin-inline: auto;
   padding: 0;
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--session-kind) 35%, var(--line));
-  border-radius: var(--r8);
+  border: var(--hair) solid var(--line);
+  border-radius: var(--r16);
   --hover: var(--glass-hover);
   --muted: var(--glass-muted);
   background: var(--glass);
@@ -89,7 +71,7 @@
 }
 
 .session-running-detail-resize:focus-visible {
-  outline: 2px solid var(--session-kind);
+  outline: 2px solid var(--blue);
   outline-offset: -2px;
 }
 
@@ -122,8 +104,8 @@
   gap: 4px;
   padding: 0 6px;
   border-radius: var(--r6);
-  background: color-mix(in srgb, var(--session-kind) 14%, transparent);
-  color: var(--session-kind);
+  background: var(--hover);
+  color: var(--dim);
   font-size: calc(11px * var(--pf-ui-scale, 1));
   font-weight: var(--pf-ui-medium);
   line-height: 18px;
@@ -134,6 +116,7 @@ code.session-running-detail-kind {
 }
 
 .session-running-detail-kind .session-icon {
+  color: var(--session-kind);
   width: 12px;
   height: 12px;
 }
@@ -173,7 +156,6 @@ code.session-running-detail-kind {
 }
 
 .session-running-detail-status[data-status='running'] {
-  color: var(--session-kind);
   animation: session-running-pulse 1.5s ease-in-out infinite;
 }
 
@@ -317,13 +299,8 @@ code.session-running-detail-kind {
 
 .session-running-detail[data-phone] .session-running-detail-action {
   border-color: transparent;
-  background: color-mix(in srgb, var(--blue) 8%, transparent);
-  color: var(--blue);
-}
-
-.session-running-detail[data-phone] .session-running-detail-action[data-action='stop'] {
-  background: color-mix(in srgb, var(--amber) 8%, transparent);
-  color: var(--amber);
+  background: var(--hover);
+  color: var(--dim);
 }
 
 .session-running-detail-confirm {
@@ -435,7 +412,7 @@ code.session-running-detail-kind {
   gap: 4px;
   min-width: 0;
   padding-inline-start: 10px;
-  border-inline-start: 2px solid color-mix(in srgb, var(--session-kind) 25%, transparent);
+  border-inline-start: 2px solid var(--line);
 }
 
 .session-running-detail-steps > .session-link {
@@ -472,7 +449,7 @@ code.session-running-detail-kind {
   flex: none;
   gap: 4px;
   padding: 6px 8px 8px;
-  border-block-start: 1px solid color-mix(in srgb, var(--session-kind) 20%, var(--line));
+  border-block-start: var(--hair) solid var(--line);
 }
 
 .session-running-steer .session-composer-box {
@@ -545,7 +522,6 @@ code.session-running-detail-kind {
   font-variant-numeric: tabular-nums;
 }
 
-.session-running-detail-waiting li[data-status='running'] .session-running-detail-waiting-state { color: var(--session-kind); }
 .session-running-detail-waiting li[data-status='completed'] .session-running-detail-waiting-state { color: var(--green); }
 .session-running-detail-waiting li[data-status='failed'] .session-running-detail-waiting-state { color: var(--red); }
 
@@ -568,6 +544,10 @@ code.session-running-detail-kind {
   backdrop-filter: var(--glass-blur);
   color: var(--text);
   box-shadow: var(--desktop-menu-shadow);
+}
+
+.session-running-popover {
+  border-radius: var(--r16);
 }
 
 @media (max-width: 700px), (any-pointer: coarse) {

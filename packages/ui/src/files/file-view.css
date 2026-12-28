@@ -15,8 +15,8 @@
 .file-view-modes button, .file-view-insert, .file-view-download { min-height: 22px; padding: 0 7px; border: 0; border-radius: var(--r6); background: transparent; font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .file-view-modes button { color: var(--muted); }
 .file-view-modes button[aria-pressed='true'] { color: var(--text); background: var(--surface); box-shadow: 0 0 0 var(--hair) var(--line); }
-.file-view-insert, .file-view-download { flex: none; color: var(--blue); }
-.file-view-download:disabled { color: var(--muted); }
+.file-view-insert, .file-view-download { flex: none; color: var(--muted); }
+:is(.file-view-insert, .file-view-download):hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .file-view-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .file-view-note { margin: 0; padding: 8px 10px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .file-view-note[role='alert'] { color: var(--red); }
@@ -38,8 +38,7 @@
   z-index: 1;
   inset-inline-start: 0;
   padding-inline: 8px 8px;
-  border-inline-end: var(--hair) solid var(--line);
-  background: var(--sub);
+  background: var(--surface);
   color: var(--muted);
   text-align: end;
   user-select: none;

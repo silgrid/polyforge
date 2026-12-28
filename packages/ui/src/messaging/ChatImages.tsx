@@ -3,6 +3,8 @@ import { errorText, type ImageAttachment } from '@polyforge/contract';
 import { checkImageLimits, shrinkImage, type PreparedImage } from '../kit/image-attachments.ts';
 import { ImageZoom } from '../kit/ImageZoom.tsx';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
+import { usePhone } from '../kit/mobile-shell.ts';
+import { CloseIcon } from '../kit/ui/icons.tsx';
 import { Button, ConfirmDialog, ErrorDetail, toast, useClosed } from '../kit/ui/index.ts';
 import { at, request, type Message, type MessageImage, type Params } from './team-request.ts';
 
@@ -90,6 +92,7 @@ export function MessageImages({ message, params, onDeleted }: { message: Message
     [...buttons].find(button => place!.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING)?.focus({ preventScroll: true });
   }, [message]);
   const { images = [] } = message;
+  const phone = usePhone();
   const address = (id: string) => at(`/api/team-message-images/${encodeURIComponent(message.id)}/${encodeURIComponent(id)}`, params);
 
   async function remove(id: string) {
@@ -112,7 +115,7 @@ export function MessageImages({ message, params, onDeleted }: { message: Message
     {images.map((image, index) => image.deleted ? <p key={image.id} className="team-messages-image-note">图片已删除</p>
       : <div key={image.id} className="team-messages-image">
         <Picture src={address(image.id)} image={image} label={`图片 ${index + 1}`} />
-        {onDeleted && <Button size="small" aria-label={`删除图片 ${index + 1}`} onClick={() => setRemoval({ id: image.id })}>删除</Button>}
+        {onDeleted && <Button size="small" aria-label={`删除图片 ${index + 1}`} onClick={() => setRemoval({ id: image.id })}>{phone ? <CloseIcon /> : '删除'}</Button>}
       </div>)}
     {removal && <ConfirmDialog title="删除这张图片？" danger busy={removal.busy} message={<>
       <p>图片会从 AIHub 上删掉，不能找回；消息里的文字留着。</p>

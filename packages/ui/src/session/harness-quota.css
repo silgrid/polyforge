@@ -27,6 +27,11 @@
 .pf-settings .pf-quota-interval .pf-quota-note { flex-basis: 100%; }
 .pf-settings .pf-quota-interval > .pf-set-row-control { flex: none; }
 .pf-quota-interval .pf-inline-segments { flex-wrap: nowrap; white-space: nowrap; }
+.pf-settings[data-phone] .pf-settings-account[data-row] > .pf-settings-harness-line :is(.pf-settings-grow, .pf-settings-harness-connection-name) { display: contents; }
+.pf-settings[data-phone] .pf-settings-account[data-row] > .pf-settings-harness-line { justify-content: start; gap: 6px 8px; }
+.pf-settings[data-phone] .pf-settings-account[data-row] > .pf-settings-harness-line :is(.pf-account-name, .pf-settings-harness-connection-name > strong) { flex: 1 0 100%; }
+.pf-settings[data-phone] .pf-settings-account[data-row] > .pf-settings-harness-line > .pf-settings-actions { margin-inline-start: auto; }
+.pf-settings[data-phone] .pf-settings-account[data-row] > .pf-settings-harness-line .pf-settings-grow > p { flex: 1 0 100%; order: 1; }
 @container (max-width: 480px) {
   .pf-settings-account[data-quota] > .pf-settings-harness-line > .pf-settings-grow { flex-basis: 170px; }
   .pf-settings-account[data-row] > .pf-settings-harness-line > .pf-settings-grow { flex-basis: 100px; }

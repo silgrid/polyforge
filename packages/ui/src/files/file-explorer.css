@@ -13,7 +13,8 @@
 .file-ide-tree > .file-explorer-body { flex: 1; }
 .shell-resize.file-ide-divider { position: absolute; z-index: 2; inset: 0 -3px 0 auto; width: 6px; }
 .file-ide-main { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
-.file-ide-main > .file-explorer-panel > .shell-panel-empty .file-type-icon { width: 16px; height: 16px; }
+.file-explorer-panel > .desktop-empty { margin-block-start: min(15dvh, 128px); }
+.desktop-empty-icon .file-type-icon { width: 16px; height: 16px; }
 @media (pointer: coarse) { .file-ide-tree-head .shell-icon-button { width: 34px; min-height: 34px; } }
 .file-explorer-panel { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .file-explorer-panel > .file-view { flex: 1; }
@@ -46,7 +47,7 @@
 .file-explorer-row .file-type-icon { width: 14px; height: 14px; color: var(--muted); }
 .file-explorer-row > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-explorer-item:is(:hover, :has(:focus-visible), [data-menu]) { background: var(--nav-hover); }
-.file-explorer-item:has(> .file-explorer-row[aria-current='true']) { background: var(--nav-active); box-shadow: inset 2px 0 0 var(--blue); }
+.file-explorer-item:has(> .file-explorer-row[aria-current='true']) { background: var(--nav-active); }
 .file-explorer-item > .shell-button.file-explorer-row:hover:not(:disabled) { background: transparent; }
 .file-explorer-item > :is(.file-explorer-download, .file-explorer-more):hover:not(:disabled) { background: var(--nav-hover-layer); }
 .file-explorer-note {
@@ -58,12 +59,16 @@
   overflow-wrap: anywhere;
 }
 .file-explorer-note[role='alert'] { color: var(--red); }
-.file-explorer-item { display: flex; align-items: center; min-width: 0; border-radius: var(--r6); }
+.file-explorer-item { position: relative; display: flex; align-items: center; min-width: 0; border-radius: var(--r6); }
 .file-explorer-item > .file-explorer-row { flex: 1 1 auto; min-width: 0; }
-.shell-button:is(.file-explorer-download, .file-explorer-more) { flex: none; width: 24px; height: 24px; min-height: 0; border-radius: var(--r6); opacity: 0; }
-.file-explorer-item:is(:hover, :focus-within, [data-menu]) > :is(.file-explorer-download, .file-explorer-more),
-.file-explorer-download[aria-busy='true'] { opacity: 1; }
-@media (any-pointer: coarse) { .shell-button:is(.file-explorer-download, .file-explorer-more) { opacity: 1; } }
+.shell-button:is(.file-explorer-download, .file-explorer-more) { flex: none; width: 24px; height: 24px; min-height: 0; border-radius: var(--r6); }
+@media (min-width: 701px) and (hover: hover) and (pointer: fine) {
+  .shell-button:is(.file-explorer-download, .file-explorer-more) { position: absolute; inset: 0 0 0 auto; }
+  .shell-button.file-explorer-download { inset-inline-end: 24px; }
+  .file-explorer-item:not(:hover, :focus-within, [data-menu], :has(> [aria-current='true'])) > :is(.file-explorer-download:not([aria-busy='true']), .file-explorer-more) { opacity: 0; }
+  .file-explorer-item:is(:hover, :focus-within, [data-menu], :has(> [aria-current='true'])) > .shell-button.file-explorer-row { padding-inline-end: 28px; }
+  .file-explorer-item:is(:hover, :focus-within, [data-menu], :has(> [aria-current='true'])):has(> .file-explorer-download) > .shell-button.file-explorer-row { padding-inline-end: 52px; }
+}
 :is(.file-explorer-download, .file-explorer-more) .shell-icon { width: 14px; height: 14px; }
 .file-explorer-body > .file-explorer-tree { min-height: 100%; }
 .file-explorer-name { flex: 1; min-width: 0; padding: 1px 2px; }
@@ -108,8 +113,8 @@
 .file-explorer-download-failure > .shell-icon-button { flex: none; width: 24px; min-height: 24px; border-radius: var(--r6); }
 @media (max-width: 700px) {
   .shell-button.file-explorer-row, .app-shell[data-compact] .shell-button.file-explorer-row { height: 36px; line-height: 36px; }
-  .shell-button.file-explorer-download { width: 36px; height: 36px; opacity: 1; }
+  .shell-button.file-explorer-download { width: 36px; height: 36px; }
 }
 .shell-files-panel[data-phone] .shell-button.file-explorer-row { height: 40px; line-height: 40px; font-size: calc(14px * var(--pf-ui-scale, 1)); }
-.shell-files-panel[data-phone] .shell-button.file-explorer-download { width: 44px; height: 40px; opacity: 1; }
+.shell-files-panel[data-phone] .shell-button.file-explorer-download { width: 44px; height: 40px; }
 .shell-files-panel[data-phone] .file-explorer-download-failure > .shell-icon-button { width: 44px; min-height: 44px; margin-block: -10px; }

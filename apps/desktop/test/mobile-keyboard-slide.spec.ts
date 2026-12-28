@@ -372,7 +372,7 @@ test('团队消息 slides the same, without the navigation bar\'s strip over the
   smooth(touched, true);
   together(touched);
   expect(touched.rest.under).toBeLessThanOrEqual(1);
-  await panel.getByRole('button', { name: '← 消息列表' }).click();
+  await panel.getByRole('button', { name: '返回列表' }).click();
   await say(page, 0);
   await atRest(page);
   await panel.getByRole('button', { name: /^周遥/ }).click();

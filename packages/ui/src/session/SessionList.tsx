@@ -18,6 +18,7 @@ import { HistoryImageSession } from './HistoryImages.tsx';
 import { noSteering, SessionRunningDetail } from './SessionRunningDetail.tsx';
 import { WorktreeActionsContext } from './SubagentWorktree.tsx';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
+import { EmptyState } from '../kit/ui/index.ts';
 import type { useSessionPane } from './useSessionPane.tsx';
 
 export function SessionList({ state, end }: { state: ReturnType<typeof useSessionPane>; end?: ReactNode }) {
@@ -100,7 +101,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
             : !messages.length && !streaming && !history.wake && !history.notices?.some(notice => notice.source !== 'compaction' && notice.source !== 'error')
               && (history.tools.length || history.hasMore
                 ? <p className="history-note">暂无文本消息</p>
-                : <p className="session-empty-note">开启一段新对话。</p>)}
+                : <EmptyState className="session-empty-note" icon={<SessionIcon name="prompt" />}>开启一段新对话。</EmptyState>)}
           <AgentDetailContext.Provider value={openAgent}>
           <WorktreeActionsContext.Provider value={state.record ? undefined : worktreeActions}>
           <MessageLocks.Provider value={messageLocks}>

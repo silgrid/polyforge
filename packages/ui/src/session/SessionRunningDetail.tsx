@@ -479,7 +479,7 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
         <span className="session-running-detail-status" data-status={task.status}>{agentLabel[task.status]}</span>
         <span className="session-running-detail-time">{elapsed(task.startedAt, endedAt ?? now)}</span>
         {(jump || running && !agent && !readOnly) && <span className="session-running-detail-actions">
-          {running && !agent && !readOnly && <button type="button" className="session-running-detail-action" data-action="stop" title="停止任务"
+          {running && !agent && !readOnly && <button type="button" className="session-running-detail-action" title="停止任务"
             disabled={stop !== 'idle' || confirming} onClick={() => { setStopError(''); setConfirming(true); }}>
             <SessionIcon name="stop" />停止</button>}
           {jump && <button type="button" className="session-running-detail-action" title="定位到卡片" onClick={() => onOpenCard?.(jump)}>

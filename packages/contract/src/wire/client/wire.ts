@@ -1,6 +1,6 @@
 import { backgroundId, contextUsage, messageImageTypes, subagentWorktree, waitingTaskLimit } from '../../index.ts';
 import type { BackgroundTask, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, WaitingTask } from '../../index.ts';
-import type { Dialog, Event, HistoryImage, HistoryNotice, HistoryTool, Message, ToolDetail } from './contract.ts';
+import type { AskedQuestion, Dialog, Event, HistoryImage, HistoryNotice, HistoryTool, Message, ToolDetail } from './contract.ts';
 import type { BackgroundOutput, BackgroundTranscript, TranscriptRow } from './contract.ts';
 import type { SubagentWorktreeState, WorktreeChanges } from './contract.ts';
 
@@ -118,6 +118,22 @@ export function validRequestId(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= 512 && !/[\u0000-\u001f]/.test(value);
 }
 
+/** The questions as AskUserQuestion takes them; undefined when a card cannot show them. */
+export function askedQuestions(value: unknown): AskedQuestion[] | undefined {
+  if (!Array.isArray(value) || !value.length) return;
+  const text = (item: unknown): item is string => typeof item === 'string' && item !== '';
+  const questions = value.map(raw => {
+    const { question, header, options, multiSelect } = record(raw);
+    return { question, ...(text(header) && { header }), ...(multiSelect === true && { multiSelect }),
+      options: (Array.isArray(options) ? options : []).map(option => {
+        const { label, description } = record(option);
+        return { label, ...(text(description) && { description }) };
+      }) };
+  });
+  return questions.every(({ question, options }) => text(question) && options.length > 0 && options.every(option => text(option.label)))
+    ? questions as AskedQuestion[] : undefined;
+}
+
 function dialogRequest(event: Record<string, unknown>): Dialog | undefined {
   if (!validRequestId(event.id) || typeof event.title !== 'string') return;
   if (event.expiresAt !== undefined && (typeof event.expiresAt !== 'number' || !Number.isFinite(event.expiresAt))) return;
@@ -134,6 +150,10 @@ function dialogRequest(event: Record<string, unknown>): Dialog | undefined {
       return;
     case 'input': return { ...base, method: 'input', placeholder: typeof event.placeholder === 'string' ? event.placeholder : undefined };
     case 'editor': return { ...base, method: 'editor', prefill: typeof event.prefill === 'string' ? event.prefill : undefined };
+    case 'questions': {
+      const questions = askedQuestions(event.questions);
+      return questions && { ...base, method: 'questions', questions };
+    }
   }
 }
 

@@ -313,6 +313,7 @@ export async function checkEditedDraft(page: Page, request: APIRequestContext) {
   await Promise.all([page.waitForRequest(isPrompt), page.getByRole('button', { name: '发送', exact: true }).click()]);
   await release(page, request);
   await expect(message).toHaveValue('');
+  await page.getByRole('article').filter({ hasText: asked }).hover();
   await page.getByRole('article').filter({ hasText: asked }).getByRole('group', { name: '消息操作' })
     .getByRole('button', { name: '从此处编辑' }).click();
   await expect(message).toHaveValue(asked);

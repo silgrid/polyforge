@@ -110,7 +110,7 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   const select = { id: 'seed-pi', dialog: { id: 'pi-select', method: 'select', title: '选择发布渠道', options: ['dev', 'dev2', 'stable'] } };
   expect((await request.post('/__fixture/dialog', { data: select })).ok()).toBe(true);
   const choice = page.getByRole('button', { name: 'dev2', exact: true });
-  await expectFinger(choice, button);
+  await expectFinger(choice, { box: 38 });
   await shot(page, info, '05-answer');
   await choice.click();
   await expect(page.getByText('选择发布渠道')).toHaveCount(0);

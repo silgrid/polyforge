@@ -1,4 +1,4 @@
-import { object as record } from '@polyforge/contract';
+import { askedQuestions, object as record } from '@polyforge/contract';
 import { basename, join } from 'node:path';
 import type { Frame } from './parse/index.ts';
 import { polyforgeDataRoot } from './pi-extensions/common.ts';
@@ -65,6 +65,16 @@ function notified(event: Frame): Frame | undefined {
   } catch {
     return;
   }
+}
+
+/** Pi's dialogs carry only text: `ask_question` puts its questions into an input's placeholder and reads the answers back as JSON. */
+export function piQuestions(event: Frame): Frame {
+  if (event.type !== 'extension_ui_request' || event.method !== 'input' || typeof event.placeholder !== 'string' ||
+      !event.placeholder.startsWith('{"polyforgeQuestions":')) return event;
+  const { placeholder, ...request } = event;
+  let questions;
+  try { questions = askedQuestions(JSON.parse(placeholder).polyforgeQuestions); } catch {}
+  return { ...request, method: 'questions', questions };
 }
 
 export function piBackgroundAgent(event: Frame): Value | undefined {

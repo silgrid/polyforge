@@ -149,9 +149,9 @@
   width: 100%;
   min-height: 24px;
   padding: 2px 7px;
-  border: var(--hair) solid var(--line);
+  border: 0;
   border-radius: var(--r8);
-  background: var(--sub);
+  background: transparent;
   color: var(--text);
   font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 18px;
@@ -194,7 +194,7 @@
 
 .session-running-state {
   flex: none;
-  color: var(--blue);
+  color: var(--muted);
   font-size: calc(11px * var(--pf-ui-scale, 1));
   font-weight: var(--pf-ui-medium);
   animation: session-running-pulse 1.5s ease-in-out infinite;

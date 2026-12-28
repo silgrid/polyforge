@@ -35,6 +35,7 @@ export async function refusedEditSaysWhy(page: Page, request: APIRequestContext)
   await page.route(/\/api\/agent\/seed-pi$/, route => route.request().postDataJSON()?.editOf === undefined ? route.fallback()
     : route.fulfill({ status: 409, json: { error: why, accepted: false, reason: 'background-work' } }));
   await open(page, request);
+  await thread(page).getByRole('article').filter({ hasText: '历史提问' }).hover();
   await editButton(page).click();
   await page.getByRole('textbox', { name: '消息', exact: true }).fill('改过的提问');
   await page.getByRole('button', { name: '发送', exact: true }).click();
