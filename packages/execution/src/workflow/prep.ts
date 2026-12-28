@@ -2,16 +2,13 @@ import { trimSpace } from '../request.ts';
 import type { LaneHeader } from '@polyforge/contract';
 import type { ChangeScope } from '../../../contract/index.ts';
 
-/** Whether path lies inside a declared path (the path itself, or anything under it). */
+/** The declared path itself, or anything under it. */
 function under(path: string, declared: string): boolean {
   const d = declared.replace(/\/+$/, '');
   return path === d || path.startsWith(d + '/');
 }
 
-/**
- * LaneFitProblems: why the expected change does not fit a lane's fits ([] = it fits). confPaths answers a repository's
- * paths declared under the conf key (null = the repository is not here to read: it is not judged).
- */
+/** [] = it fits. confPaths answers null when the repository is not here to read: it is not judged. */
 export function laneFitProblems(fits: LaneHeader['fits'], paths: ChangeScope['paths'], confPaths: (repo: string, key: string) => string[] | null): string[] {
   if (!fits) return [];
   const key = fits.conf_paths;
@@ -19,7 +16,7 @@ export function laneFitProblems(fits: LaneHeader['fits'], paths: ChangeScope['pa
     .map(p => `${p.repo}:${p.path} 不在仓库 ${p.repo} 用 ${key} 声明的路径里`);
 }
 
-/** ConfDeclared: the values a verify-scope conf text declares under key (one per line; comments and blanks skipped). */
+/** One value per line; comments and blanks are skipped. */
 export function confDeclared(conf: string, key: string): string[] {
   const out: string[] = [];
   for (const line of conf.split('\n')) {
@@ -36,7 +33,6 @@ export function confDeclared(conf: string, key: string): string[] {
 /** Every replan block's reason opens with it: the runtime closes such a blocked workflow to draft, not parked. */
 export const ReplanReasonPrefix = 'replan: ';
 
-/** Whether a blocked workflow's reason is a replan. */
 export function isReplanBlock(reason: string | null | undefined): boolean {
   return (reason ?? '').startsWith(ReplanReasonPrefix);
 }

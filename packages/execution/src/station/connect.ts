@@ -33,17 +33,16 @@ const active = (run: Run) => run.status === 'active';
 const unmapped = (project: string) => `Project ${project} is not mapped on this machine`;
 const ALIGNMENT_INTERVAL_MS = 60_000;
 
-/** The station's process inputs the engine connection reads (apps/station's EngineOptions satisfies this shape). */
+/** apps/station's EngineOptions satisfies this. */
 export interface EngineInputs {
-  /** the station's environment a step and a task inherit (D1b whitelist) */
+  /** the station's environment; a step and a task inherit only the allowlist of it */
   env: Readonly<Record<string, string | undefined>>;
-  /** the owner's Pi variables a pi step and task carry (设置 › Harness › 环境变量); null = none */
+  /** the owner's Pi variables a pi step and task carry; null = none */
   piEnv?: (() => Readonly<Record<string, string>>) | null;
-  /** the clock */
   now?: () => Date;
 }
 
-/** What the station's services give one Cell's engine connection (apps/station/src/services.ts satisfies this shape). */
+/** apps/station/src/services.ts satisfies this. */
 export interface StationWiring {
   bus: Bus;
   sessions: Sessions;
@@ -58,7 +57,7 @@ export interface StationWiring {
   disabled(cwd: string): boolean;
   workspaceState?(cwd: string): 'active' | 'disabled' | 'deleted';
   available(harness: Harness, use?: HarnessUse): Promise<boolean>;
-  /** The harness's reported model catalog, when its adapter can probe one (null: unavailable right now). */
+  /** null: unavailable right now. */
   catalog?(harness: Harness, cwd: string): Promise<Catalog | null>;
   office?: Pick<PostOffice, 'attach' | 'detach' | 'faces' | 'starting' | 'receive' | 'sync'>;
   threshold(): number;
@@ -117,7 +116,6 @@ export function memberMailboxPort(options: {
     resolve: scan,
   };
 }
-/** The directory contribution for one open run: every member step and its ticket butler by fixed address. */
 export function directoryMembers(members: Members): DirectoryMemberFile | undefined {
   if (!Object.keys(members.agents).length && !members.butler) return undefined;
   return {
@@ -127,7 +125,6 @@ export function directoryMembers(members: Members): DirectoryMemberFile | undefi
   };
 }
 
-/** One guard run as a directory execution row, including its fixed member addresses. */
 export function directoryExecution(run: Run, cell: string, workspacePath: string | undefined,
   members: Members): DirectoryExecution {
   const memberFile = directoryMembers(members);
@@ -144,7 +141,7 @@ export function cleanupEndedTicket(mailbox: Pick<ReturnType<typeof createMailbox
   void mailbox.expireTicket({ hub, project: event.lane.project }, event.wi).catch(error => log(errorText(error)));
 }
 
-/** The project of a fixed member address or a woken session recorded in a ticket member file. */
+/** id: a fixed member address, or a woken session recorded in a ticket's member file. */
 export function projectOfMember(guard: Pick<Guard, 'list' | 'members'>, id: string): string | undefined {
   for (const run of guard.list()) {
     const members = guard.members(run.wi);

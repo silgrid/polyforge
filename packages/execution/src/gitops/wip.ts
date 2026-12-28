@@ -1,24 +1,10 @@
-// wip.ts — the uncommitted-work lane of the task-repo carrier. The
-// carrier ref refs/pf-task/<name> records a task repo's HEAD only, so at the
-// close points where the step process is already gone (stopOp's seal,
-// pause, bounded-fail, graceful shutdown) pushTaskWIP snapshots a dirty task
-// repo as ONE WIP commit whose single parent is HEAD and pushes it to
-// refs/pf-wip/<name>; the claim-time restore applies it via fetchTaskWIP.
+// refs/pf-task/<name> records a task repo's HEAD only. Where the step process is already gone, a dirty repo's uncommitted
+// work is pushed as one commit on HEAD to refs/pf-wip/<name>; the next claim applies it.
 //
-// Snapshot method: a daemon-owned temporary bare repo (the pf-carrier-* repo
-// the carrier push uses) borrowing the task repo's objects through
-// objects/info/alternates, pointed at the task repo as --work-tree, with a
-// temporary index file: read-tree HEAD, one pass deciding what is left out
-// (planWIP), add -A --ignore-errors, write-tree, commit-tree -p HEAD.
-// Nothing of the agent's repo is written and its config is never loaded as
-// configuration. The snapshot stores RAW working-tree bytes, so files whose
-// attributes name the lfs or git-crypt filter are left out.
-//
-// Left out and reported (commit message + task_wip_skipped): embedded
-// repositories, untracked files over the blob limit or above the total cap,
-// tracked files over the blob limit and lfs/git-crypt files (kept at HEAD via
-// skip-worktree), files git cannot read. A repo with a merge in progress
-// takes no snapshot at all and keeps the hub's older WIP ref.
+// The snapshot is made from a daemon-owned temporary bare repo that borrows the task repo's objects, with the task repo as
+// --work-tree and a temporary index: nothing of the agent's repo is written and its config never takes effect. It stores
+// raw working-tree bytes, so files an lfs or git-crypt filter would change are left out, as are embedded repositories and
+// files over the size caps; what is left out is reported.
 
 import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
@@ -45,18 +31,16 @@ import {
 import { escapeIgnore } from './oversize.ts';
 import { errorText } from '@polyforge/kernel';
 
-/** The scratch ref namespace carrying each task repo's uncommitted work across a re-claim. */
 export const TaskWIPNamespace = 'refs/pf-wip/';
 
-/** Answers the WIP ref for one task repo. */
 export function taskWIPRefName(repo: string): string {
   return TaskWIPNamespace + repo;
 }
 
-/** The event the claim-time restore raises when a WIP ref exists but is not applied. */
+/** Raised when the claim finds a WIP ref but does not apply it. */
 export const EventTaskWIPNotApplied = 'task_wip_not_applied';
 
-/** wipIdentity is the author/committer of every WIP commit (the temp repo has no config to take one from). */
+/** The temporary repo has no config to take an identity from. */
 const wipIdentity = [
   'GIT_AUTHOR_NAME=polyforge-daemon',
   'GIT_AUTHOR_EMAIL=polyforge-daemon@localhost',
@@ -64,14 +48,11 @@ const wipIdentity = [
   'GIT_COMMITTER_EMAIL=polyforge-daemon@localhost',
 ];
 
-/** The event the snapshot raises when it left paths of a task repo's uncommitted work out. */
 export const EventTaskWIPSkipped = 'task_wip_skipped';
 
-/** wipMergeInProgress is the skipped detail of a repo whose merge is in progress. */
 const wipMergeInProgress =
   'the whole snapshot: a merge is in progress (MERGE_HEAD) — a re-claim cannot restore one, so the work branch comes back at HEAD (the hub\'s older WIP ref, if any, stands)';
 
-/** mergeInProgress reports whether the task repo name has a merge in progress (its own .git holds MERGE_HEAD). */
 async function mergeInProgress(reposDir: string, name: string): Promise<boolean> {
   try {
     await fsp.lstat(path.join(reposDir, name, '.git', 'MERGE_HEAD'));
@@ -81,16 +62,11 @@ async function mergeInProgress(reposDir: string, name: string): Promise<boolean>
   }
 }
 
-/** wipSkippedFilters are the clean/smudge filters whose files the snapshot leaves out. */
 const wipSkippedFilters = new Set(['lfs', 'git-crypt']);
 
 /**
- * Runs the WIP lane at a close point where the step process has already
- * exited: mirrors every task-repo HEAD to its carrier ref, then per task
- * repo snapshots (keep, dirty) and force-pushes the WIP commit, or deletes
- * the hub's WIP ref (clean, or keep=false). A failed keep snapshot leaves the
- * hub's older WIP ref alone. Best-effort-loud; never rejects. Takes the
- * per-WI lock.
+ * Only where the step process has exited. keep = false, or a clean repo, deletes the hub's WIP ref; a failed snapshot
+ * leaves the older one alone. Never rejects.
  */
 export async function pushTaskWIP(o: Opts, keep: boolean, chainOK: boolean): Promise<void> {
   if (o.remoteURL === '') return;
@@ -116,8 +92,7 @@ export async function pushTaskWIP(o: Opts, keep: boolean, chainOK: boolean): Pro
       for (const s of srcs) {
         const ref = taskWIPRefName(s.name);
         if (keep && (await mergeInProgress(reposDir, s.name))) {
-          // a merge in progress cannot be carried; its HEAD is unmoved, so
-          // the hub's WIP ref, if any, predates the merge and stays
+          // it cannot be carried; HEAD has not moved, so the hub's WIP ref, if any, predates the merge and stays
           process.stderr.write(`gitops: ${o.workItemID}: repo ${s.name}: a merge is in progress (MERGE_HEAD): no WIP snapshot, the hub's WIP ref, if any, predates the merge\n`);
           o.eventSink?.(EventTaskWIPSkipped, { repo: s.name, ref, skipped: eventDetail(wipMergeInProgress) });
           continue;
@@ -150,13 +125,7 @@ export async function pushTaskWIP(o: Opts, keep: boolean, chainOK: boolean): Pro
   }
 }
 
-/**
- * pushTaskWIPRepo snapshots the working tree of one task repo into a WIP
- * commit (parent s.sha) inside a temporary repo and force-pushes it to the
- * repo's WIP ref. wip "" with no error = the (kept part of the) working tree
- * matches HEAD: nothing to save, nothing pushed. skipped names the paths
- * left out ("path (reason)"), on every return.
- */
+/** wip "" without an error = nothing to save. skipped names the paths left out ("path (reason)") on every return. */
 async function pushTaskWIPRepo(
   o: Opts,
   env: string[],
@@ -175,7 +144,7 @@ async function pushTaskWIPRepo(
     const gitw: GitW = (timeoutMs, ...args) => gitT(timeoutMs, wenv, dir, ...flags, ...args);
     const rt = await gitw(seams.carrierCheckTimeoutMs, 'read-tree', s.sha);
     if (rt.err) return { wip: '', skipped: [], out: rt.out, err: rt.err };
-    // The ignore and attribute sources the carrier env drops, as data.
+    // The ignore and attribute sources carrierEnv drops, read as data.
     try {
       await writeWIPInfo(tmp, 'attributes', await wipAttributes(o, dir, tmp));
     } catch (err) {
@@ -187,7 +156,7 @@ async function pushTaskWIPRepo(
     } catch (err) {
       return { wip: '', skipped: [], out: '', err: asError(err) };
     }
-    // The one pass that decides what is left out, before anything is hashed.
+    // What is left out is decided before anything is hashed.
     const plan = await planWIP(gitw, dir, s.sha);
     skipped = plan.skipped;
     if (plan.err) return { wip: '', skipped, out: plan.out, err: plan.err };
@@ -202,8 +171,8 @@ async function pushTaskWIPRepo(
       const u = await gitw(seams.carrierCheckTimeoutMs, 'update-index', '--skip-worktree', '--', ...plan.pin.slice(i, i + 200));
       if (u.err) return { wip: '', skipped, out: u.out, err: u.err };
     }
-    // add -A hashes every changed or untracked, not-ignored file (the push
-    // bound); --ignore-errors: exit 1 is a partial snapshot, not a lost one.
+    // This hashes every changed or untracked file, hence the push timeout; exit 1 under --ignore-errors is a partial
+    // snapshot, not a lost one.
     const add = await gitw(seams.carrierPushTimeoutMs, 'add', '-A', '--ignore-errors');
     if (add.err) {
       if (exitCode(add.err) !== 1) return { wip: '', skipped, out: add.out, err: add.err };
@@ -244,13 +213,7 @@ interface WIPFile {
   untracked: boolean;
 }
 
-/**
- * planWIP is the snapshot's one pass over the task repo before `add -A`:
- * HEAD's entries with their blob sizes, the untracked not-ignored paths,
- * their sizes (lstat) and filter attributes (check-attr). It answers the
- * extra exclude lines (untracked paths left out), the tracked paths to keep
- * at HEAD (skip-worktree) and the left-out paths with their reasons.
- */
+/** exclude: the untracked paths left out; pin: the tracked ones to keep at HEAD (skip-worktree); skipped: both, with their reasons. */
 async function planWIP(
   gitw: GitW,
   dir: string,
@@ -325,7 +288,7 @@ async function planWIP(
     }
   }
   if (total > seams.wipTotalCap) {
-    changed.sort((a, b) => b.size - a.size); // stable, as sort.SliceStable
+    changed.sort((a, b) => b.size - a.size);
     for (const f of changed) {
       if (total <= seams.wipTotalCap) break;
       leave(f, true, `${f.size} bytes, left out to keep the snapshot under ${seams.wipTotalCap} bytes; not read`);
@@ -335,7 +298,7 @@ async function planWIP(
   return { exclude, pin, skipped, out: '', err: null };
 }
 
-/** unindexedPaths answers the paths a `git add --ignore-errors` reported it could not index, each marked as left out; one generic entry when none parse. */
+/** Each marked as left out; one generic entry when none parse. */
 export function unindexedPaths(msg: string): string[] {
   const out: string[] = [];
   const marker = "unable to index file '";
@@ -353,10 +316,10 @@ export function unindexedPaths(msg: string): string[] {
   return out;
 }
 
-/** wipExcludeMax bounds each ignore/attribute source the snapshot copies. */
+/** Bounds each ignore or attribute source the snapshot copies. */
 const wipExcludeMax = 1 << 20;
 
-/** wipIgnores answers the ignore sources the carrier env would otherwise drop, as one exclude file. */
+/** The ignore sources carrierEnv drops, as one exclude file. */
 async function wipIgnores(o: Opts, dir: string, tmp: string): Promise<string> {
   return (
     (await readIgnoreSource(await effectiveInfoFile(dir, tmp, 'core.excludesFile', 'ignore'), true)) + '\n' +
@@ -364,7 +327,7 @@ async function wipIgnores(o: Opts, dir: string, tmp: string): Promise<string> {
   );
 }
 
-/** wipAttributes is wipIgnores for attributes (read only to leave filtered files out). */
+/** Read only to leave filtered files out. */
 async function wipAttributes(o: Opts, dir: string, tmp: string): Promise<string> {
   return (
     (await readIgnoreSource(await effectiveInfoFile(dir, tmp, 'core.attributesFile', 'attributes'), true)) + '\n' +
@@ -372,21 +335,17 @@ async function wipAttributes(o: Opts, dir: string, tmp: string): Promise<string>
   );
 }
 
-/** writeWIPInfo writes the temporary repo's info/<name>. */
 async function writeWIPInfo(tmp: string, name: string, content: string): Promise<void> {
   await fsp.mkdir(path.join(tmp, 'info'), { recursive: true, mode: 0o700 });
   await fsp.writeFile(path.join(tmp, 'info', name), content, { mode: 0o600 });
 }
 
 /**
- * effectiveInfoFile answers the file git would use for key in the task repo:
- * the repo config's value (read as a file, no includes), else the operator's
- * global value, else $XDG_CONFIG_HOME/git/<xdgName>. Relative values are
- * taken against the work tree.
+ * The file git would use for key in the task repo: the repo config's value (read as a file, no includes), else the
+ * operator's global value, else $XDG_CONFIG_HOME/git/<xdgName>. Relative values are taken against the work tree.
  */
 export async function effectiveInfoFile(dir: string, tmp: string, key: string, xdgName: string): Promise<string> {
-  // the daemon's own environment minus GIT_* — except the operator's
-  // GIT_CONFIG_GLOBAL, which names the global config to read
+  // all GIT_* but the operator's GIT_CONFIG_GLOBAL, which names the global config to read
   const plain: string[] = [];
   for (const [k, v] of Object.entries(process.env)) {
     if (v === undefined) continue;
@@ -414,7 +373,7 @@ export async function effectiveInfoFile(dir: string, tmp: string, key: string, x
   return v;
 }
 
-/** regularFile reports whether p is a regular file (no symlink). */
+/** A symlink is none. */
 async function regularFile(p: string): Promise<boolean> {
   try {
     return (await fsp.lstat(p)).isFile();
@@ -423,12 +382,7 @@ async function regularFile(p: string): Promise<boolean> {
   }
 }
 
-/**
- * readIgnoreSource reads one ignore/attribute file as data: a regular file
- * (when follow, the path may be a symlink to one; otherwise never through a
- * symlink), opened non-blocking and read through a limit of wipExcludeMax
- * bytes; "" otherwise (or when larger).
- */
+/** As data: a regular file (through a symlink only with follow), opened non-blocking; "" otherwise, or over wipExcludeMax. */
 async function readIgnoreSource(p: string, follow: boolean): Promise<string> {
   if (p === '') return '';
   let flags = fs.constants.O_RDONLY | fs.constants.O_NONBLOCK;
@@ -458,11 +412,7 @@ async function readIgnoreSource(p: string, follow: boolean): Promise<string> {
   }
 }
 
-/**
- * dropWIPRef deletes ref on the hub (a push of the empty source from an
- * empty temporary repo). A ref the hub does not hold is the normal case and
- * stays quiet; any other failure is logged.
- */
+/** A ref the hub does not hold is the normal case and stays quiet; any other failure is logged. */
 async function dropWIPRef(o: Opts, env: string[], ref: string, credAdditions: readonly string[]): Promise<void> {
   const t = await carrierTempRepo(o, env, '');
   try {
@@ -481,7 +431,7 @@ async function dropWIPRef(o: Opts, env: string[], ref: string, credAdditions: re
   }
 }
 
-/** Fetches refs/pf-wip/<name> into the task worktree at dir and answers the WIP commit SHA; "" when the hub holds none. */
+/** Into the task worktree at dir; "" when the hub holds none. */
 export function fetchTaskWIP(signal: AbortSignal | null, o: Opts, dir: string, name: string): Promise<string> {
   return fetchCarrierRef(signal, o, dir, taskWIPRefName(name));
 }

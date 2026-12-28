@@ -1,7 +1,3 @@
-// exec.ts — the git runner (CEnv, gitError,
-// exitCode, runGit, runGitCtx) and the module's error helpers.
-// Internal to the gitops module.
-
 import { WrappedError, environ } from '@polyforge/kernel';
 import { command, ctxError, ExitError, isDeadline } from '../taskrepo/taskrepo.ts';
 
@@ -14,7 +10,7 @@ function timeoutLabel(ms: number): string {
 
 export { ctxError, environ, isDeadline };
 
-/** Answers env (null = the process environment) pinned to the C locale: LC_ALL=C and no LANGUAGE. */
+/** env null = the process environment. Pinned to the C locale, since git's output is parsed. */
 export function cEnv(env: readonly string[] | null): string[] {
   const src = env ?? environ();
   const out: string[] = [];
@@ -26,7 +22,7 @@ export function cEnv(env: readonly string[] | null): string[] {
   return out;
 }
 
-/** The failure of one git invocation: the formatted message, git's stdout, and the run error as cause (for exit-code checks). */
+/** The formatted message, git's stdout, and the run error as cause (for exit-code checks). */
 export class GitError extends Error {
   readonly stdout: string;
   constructor(msg: string, stdout: string, cause: Error) {
@@ -36,13 +32,13 @@ export class GitError extends Error {
   }
 }
 
-/** One git run's answer, Go-style: its stdout (also on failure) and its error. */
+/** out is filled on failure too. */
 export interface GitResult {
   out: string;
   err: GitError | null;
 }
 
-/** Answers err's git exit code along its cause chain (-1 when it is not an exit error). */
+/** Looks along the cause chain; -1 when it is not an exit error. */
 export function exitCode(err: unknown): number {
   for (let e: unknown = err; e instanceof Error; e = e.cause) {
     if (e instanceof ExitError) return e.exitCode;
@@ -50,21 +46,18 @@ export function exitCode(err: unknown): number {
   return -1;
 }
 
-/** wrapError is Go's fmt.Errorf("<prefix>%w", err): the message carries err's, the cause is err. */
 export function wrapError(prefix: string, err: Error): Error {
   return new WrappedError(prefix, err);
 }
 
-/** runGit runs git once; timeoutMs 0 = unbounded. */
+/** timeoutMs 0 = unbounded. */
 export function runGit(timeoutMs: number, env: readonly string[] | null, dir: string, ...args: string[]): Promise<GitResult> {
   return runGitCtx(null, timeoutMs, env, dir, ...args);
 }
 
 /**
- * runGitCtx is runGit under a caller signal as well: when either the signal
- * or the timeout ends, the whole git process group is killed (git spawns
- * remote helpers and pack-objects), so a hung remote cannot hold the per-WI
- * lock forever.
+ * When either the signal or the timeout ends, the whole git process group is killed (git spawns remote helpers and
+ * pack-objects), so a hung remote cannot hold the work item's lock forever.
  */
 export async function runGitCtx(
   signal: AbortSignal | null,

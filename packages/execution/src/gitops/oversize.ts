@@ -1,18 +1,8 @@
-// oversize.ts — the capsule chain's blob-size guard. The hub's pre-receive hook refuses
-// every chain push that carries a blob over capsule.MaxBlobBytes, so one such
-// file committed into the chain blocks every later push of the work item.
-//
-//   - Before every chain commit (commitPush) a file over the limit is left
-//     out: an untracked one through a daemon-owned block of the capsule
-//     git-dir's info/exclude (never the tracked .gitignore), a tracked one by
-//     dropping it from the index. Each is listed with path, size and sha256
-//     in the tracked manifest capsule.OversizeManifest and announced once in
-//     an EventChainOversizeLeftOut event. The working-tree pass runs before
-//     `git add -A` (a multi-GB file is never hashed). Tracked files under
-//     capsule.DirDownloads leave the index the same way.
-//   - A push the hook still refuses for size answers an OversizeRefusal
-//     naming each refused blob's path, the commit that records it and the
-//     unpushed range.
+// The hub's pre-receive hook refuses a push that carries a blob over MaxBlobBytes, so one such file in the chain blocks
+// every later push of the work item. Before every commit a file over the limit is left out: an untracked one through a
+// daemon-owned block of the git-dir's info/exclude (never the tracked .gitignore), a tracked one by dropping it from the
+// index. It is listed in the tracked manifest and announced once. This runs before `git add -A`, so a multi-GB file is
+// never hashed.
 
 import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
@@ -26,10 +16,9 @@ import { compareNames, manifestTime, missing } from '../repo-files.ts';
 import { seams } from './seams.ts';
 import { optsEnv, pushedRef, type Opts } from './gitops.ts';
 
-/** The event raised when a chain commit leaves files out for their size (body: files, limit, manifest). */
+/** Body: files, limit, manifest. */
 export const EventChainOversizeLeftOut = 'chain_oversize_left_out';
 
-/** One file left out of the capsule chain for its size (JSON field names, Go order). */
 export interface OversizeFile {
   path: string;
   size: number;
@@ -39,13 +28,13 @@ export interface OversizeFile {
   modified: string;
 }
 
-/** oversizeManifest is capsule.OversizeManifest: the files the chain currently leaves out for their size. */
+/** The files the chain currently leaves out for their size. */
 interface OversizeManifestDoc {
   limit: number;
   files: OversizeFile[] | null;
 }
 
-/** One blob a chain push was refused for, resolved against the unpushed range. */
+/** Resolved against the unpushed range. */
 export interface RefusedBlob {
   /** "" when no commit of the range names it */
   path: string;
@@ -61,22 +50,20 @@ export const RefusedBlob: GoType<RefusedBlob> = go.struct('gitops.RefusedBlob', 
   go.field('commit', go.string, 'omitempty'),
 ]);
 
-/** oversizeFile builds an OversizeFile in Go's field order, sha256 present only when non-empty (omitempty). */
 function oversizeFile(p: string, size: number, sha256: string, modified: string): OversizeFile {
   return sha256 !== '' ? { path: p, size, sha256, modified } : { path: p, size, modified };
 }
 
-/** The daemon-owned block of info/exclude: one anchored literal pattern per left-out path between the two marker lines. */
+/** Between the two marker lines: one anchored literal pattern per left-out path. */
 export const oversizeBlockBegin = '# pf-oversize:begin (daemon-owned: files over the capsule chain\'s blob limit, rebuilt before every commit)';
 export const oversizeBlockEnd = '# pf-oversize:end';
 
-/** infoExcludePath answers the capsule git-dir's info/exclude. */
 export function infoExcludePath(o: Opts): string {
   const gitDir = o.gitDir !== '' ? o.gitDir : path.join(o.capsuleDir, '.git');
   return path.join(gitDir, 'info', 'exclude');
 }
 
-/** readOversizeBlock answers info/exclude's lines outside the oversize block and the paths the block holds. */
+/** info/exclude's lines outside the block, and the paths the block holds. */
 export async function readOversizeBlock(p: string): Promise<{ outside: string[]; held: string[] }> {
   let raw = '';
   try {
@@ -102,7 +89,7 @@ export async function readOversizeBlock(p: string): Promise<{ outside: string[];
   return { outside, held };
 }
 
-/** escapeIgnore escapes a literal path for a gitignore pattern. */
+/** Escapes a literal path for a gitignore pattern. */
 export function escapeIgnore(p: string): string {
   let b = '';
   for (const r of p) {
@@ -112,7 +99,6 @@ export function escapeIgnore(p: string): string {
   return b;
 }
 
-/** unescapeIgnore inverts escapeIgnore. */
 export function unescapeIgnore(p: string): string {
   let b = '';
   let esc = false;
@@ -128,10 +114,8 @@ export function unescapeIgnore(p: string): string {
 }
 
 /**
- * writeOversizeBlock rewrites info/exclude with the block holding paths (no
- * block when there are none); nothing is written when it already reads so.
- * A path holding a line break cannot be written as a pattern: it stays out
- * of the block, and the staged-tree check keeps it out of the commit.
+ * Nothing is written when the file already reads so. A path holding a line break cannot be written as a pattern: it stays
+ * out of the block, and the staged-tree check keeps it out of the commit.
  */
 export async function writeOversizeBlock(p: string, outside: readonly string[], paths: readonly string[]): Promise<void> {
   const lines = [...outside];
@@ -154,7 +138,7 @@ export async function writeOversizeBlock(p: string, outside: readonly string[], 
   await writeAsync(p, Buffer.from(want, 'utf8'), 0o644);
 }
 
-/** readOversizeManifest answers the manifest's entries by path (none when absent or unreadable) and whether the file exists. */
+/** prior is empty when the manifest is absent or unreadable. */
 async function readOversizeManifest(capsuleDir: string): Promise<{ prior: Map<string, OversizeFile>; exists: boolean }> {
   let raw: string;
   try {
@@ -185,7 +169,7 @@ async function readOversizeManifest(capsuleDir: string): Promise<{ prior: Map<st
   return { prior: out, exists: true };
 }
 
-/** fileSHA256 answers the hex sha256 of a regular file ("" when it cannot be read). */
+/** "" when the file cannot be read. */
 async function fileSHA256(p: string): Promise<string> {
   const h = createHash('sha256');
   try {
@@ -196,22 +180,15 @@ async function fileSHA256(p: string): Promise<string> {
   return h.digest('hex');
 }
 
-/** underDownloads reports whether a capsule-relative path lies in the raw downloads directory. */
 function underDownloads(p: string): boolean {
   return p.startsWith(DirDownloads + '/');
 }
 
 /**
- * leaveOutOversize is the guard's pass over the capsule, run under the
- * per-WI lock before a commit: the index's paths, the untracked not-ignored
- * ones and those the oversize block holds are measured (lstat; only regular
- * files count), and every one over capsule.MaxBlobBytes — plus each of
- * forced, whatever its size reads now — is left out: the block is rewritten
- * to exactly that set, the ones in the index leave it with every tracked
- * path under capsule.DirDownloads, and the manifest is rewritten when it
- * changed. Answers the entries the previous manifest did not list with the
- * same size and sha256. Every path goes to git as a literal path
- * (--literal-pathspecs).
+ * Run under the lock, before a commit. Measures the index's paths, the untracked not-ignored ones and those the block
+ * holds; every one over MaxBlobBytes, and each of forced whatever its size, is left out, as is every tracked path under
+ * the downloads directory. Answers the entries the previous manifest did not list with the same size and sha256. Paths
+ * go to git with --literal-pathspecs.
  */
 export async function leaveOutOversize(o: Opts, env: readonly string[] | null, forced: readonly string[]): Promise<OversizeFile[]> {
   const dir = o.capsuleDir;
@@ -261,8 +238,7 @@ export async function leaveOutOversize(o: Opts, env: readonly string[] | null, f
     leftPaths.push(p);
     if (inIndex.has(p)) untrack.push(p);
   }
-  // the block before the index: a path that leaves the index is already
-  // excluded when `add -A` runs
+  // the block before the index: a path that leaves the index is already excluded when `add -A` runs
   await writeOversizeBlock(exclude, outside, leftPaths);
   for (let i = 0; i < untrack.length; i += 200) {
     const r = await seams.git(env, dir, '--literal-pathspecs', 'rm', '--cached', '-q', '--ignore-unmatch', '--', ...untrack.slice(i, i + 200));
@@ -290,17 +266,12 @@ export async function leaveOutOversize(o: Opts, env: readonly string[] | null, f
   return fresh;
 }
 
-/** announceOversize raises one EventChainOversizeLeftOut for files (none when files is empty or no sink is bound). */
 export function announceOversize(o: Opts, files: readonly OversizeFile[]): void {
   if (files.length === 0 || !o.eventSink) return;
   o.eventSink(EventChainOversizeLeftOut, { files: [...files], limit: MaxBlobBytes, manifest: OversizeManifest });
 }
 
-/**
- * A chain push the hub refused for its blob size limit, resolved to the
- * refused blobs' paths and commits and the unpushed range. Its cause is the
- * push's own error, so every classifier of push errors reads it unchanged.
- */
+/** Its cause is the push's own error, so every classifier of push errors reads it unchanged. */
 export class OversizeRefusal extends Error {
   readonly limit: number;
   /** `<pushed>..<head>`, or `<head>` when nothing of the chain was pushed yet */
@@ -317,7 +288,6 @@ export class OversizeRefusal extends Error {
     this.push = push;
   }
 
-  /** The refusal in one sentence, naming every path and the range. */
   summary(): string {
     return refusalSummary(this.limit, this.range, this.blobs);
   }
@@ -344,11 +314,7 @@ function refusalText(limit: number, range: string, blobs: readonly RefusedBlob[]
 const blobLimitRe = /blob exceeds the ([0-9]+)-byte limit: /;
 const refusedBlobRe = /\b([0-9a-f]{40}(?:[0-9a-f]{24})?) \(([0-9]+) bytes\)/g;
 
-/**
- * diagnoseOversize answers perr resolved into an OversizeRefusal when the
- * hub refused the chain push for its blob limit (perr unchanged otherwise):
- * each refused blob is looked up in the unpushed range.
- */
+/** perr unchanged unless the hub refused the push for its blob limit. */
 export async function diagnoseOversize(o: Opts, perr: Error): Promise<Error> {
   const msg = errorText(perr);
   const loc = blobLimitRe.exec(msg);

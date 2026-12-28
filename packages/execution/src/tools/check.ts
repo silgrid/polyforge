@@ -18,7 +18,7 @@ export const hasFile = (dir: string, name: string) => existsSync(join(dir, name)
 /** A plan command and an evidence row are the same check when directory and command both match. */
 export const checkKey = ({ cwd, argv }: Pick<Evidence, 'cwd' | 'argv'>) => JSON.stringify([cwd, argv]);
 
-/** What the plan evidence `label` asks for right now; undefined when the label is not a plan tier. */
+/** Undefined when the label is not a plan tier. */
 export async function planFor(run: Run, dir: string, step: string, label: string): Promise<{ commands: PlanCommand[]; deferred: unknown[] } | undefined> {
   const tier = /^plan-(fast|light|full)$/.exec(label)?.[1] as 'fast' | 'light' | 'full' | undefined;
   return tier && plan(frozenLane(run.lane).repos, dir, { tier }, auditEnabled(run, step));

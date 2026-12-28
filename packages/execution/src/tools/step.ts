@@ -24,7 +24,6 @@ export function activeStep(options: ToolOptions, principal: ToolPrincipal): Run 
   return view.round === 0 ? { ...run, step: view.step, round: 0, session } : run;
 }
 
-/** The step-call service: verifies the calling dispatch, keeps the call to its own project, and serves the verb. */
 export function stepServices(options: ToolOptions) {
   return async (p: ToolPrincipal, { verb, args = {} }: { verb: string; args?: Args }, signal?: AbortSignal) => {
     const active = activeStep(options, p);

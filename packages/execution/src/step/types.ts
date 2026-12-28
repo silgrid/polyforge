@@ -6,7 +6,7 @@ export interface StepJob {
   model: string;
   project: string;
   step: string;
-  /** the dispatch's spawn ordinal (Go attempt = the spawn journal's spawn_n) */
+  /** the dispatch's spawn ordinal */
   attempt: number;
   capsuleDir: string;
   session?: string;

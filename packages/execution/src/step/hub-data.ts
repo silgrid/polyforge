@@ -33,9 +33,8 @@ export function rawFields(raw: Uint8Array): Map<string, GoRawJSON> | null {
 }
 
 /**
- * An AIHub without the note or ledger routes answers the router's 404, and an unreachable one no answer: both are
- * said as such (the second worth a retry), not as a bare not-found or an internal error. predates is the 404's
- * whole sentence; again names what a re-sent call of the kind is ("the same note is stored once").
+ * Says that the AIHub lacks the routes (the router's 404) or did not answer (worth a retry), not a bare not-found or an
+ * internal error. predates is the 404's whole sentence; again says what a re-sent call is ("the same note is stored once").
  */
 export function stepHubRefusal(predates: string, again: string, err: unknown): never {
   if (err instanceof AihubError && err.code === 'HTTP-404') {

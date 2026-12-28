@@ -67,7 +67,6 @@ async function serve(sc: StepCall, verb: string, args: GoRawJSON): Promise<Engin
   }
 }
 
-/** Serves one recorded call and records how it ended. */
 async function answered(sc: StepCall): Promise<unknown> {
   const { call } = sc;
   let outcome = 'failed', code: string | undefined, error: string | undefined;
