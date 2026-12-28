@@ -4,7 +4,7 @@ import { ackLetter, changeSettings, jobTicket, readArtifact, readLetters, remote
   transcript, type Connection, type MailContext } from '@polyforge/execution';
 import { PfError } from '@polyforge/kernel';
 import type { LocalAddress, Project } from '@polyforge/messaging';
-import { localAction, type LocalServices } from '@polyforge/messaging/station';
+import { localAction, type LocalServices } from '@polyforge/messaging/host';
 import { paramsView } from '@polyforge/workspace';
 import { pollEvents } from '../events.ts';
 import { formalParty, stationLocalContext, stationSessionID } from '../local.ts';
