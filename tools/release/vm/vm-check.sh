@@ -112,7 +112,7 @@ for cmd in 'status; id' 'promote ../etc --dry-run' 'prune prod --dry-run' 'purge
 done
 check "$DL_HOST /channels/ no listing" test "$(status_of "https://$DL_HOST/channels/")" = 404
 npointers=0
-for ch in release rc; do
+for ch in release rc dev; do
   for rel in $(jq -r --arg c "$ch" '.channels[$c].pointers // {} | keys[]' <<<"$sjson" 2>/dev/null); do
     npointers=$((npointers + 1))
     tmp=$(mktemp)
@@ -125,7 +125,7 @@ for ch in release rc; do
     rm -f "$tmp"
   done
 done
-[ "$npointers" -gt 0 ] || pass "no live release/rc pointers yet (nothing to verify)"
+[ "$npointers" -gt 0 ] || pass "no live pointers yet (nothing to verify)"
 # /channels/<ch>/<series>/latest answers 302 (no-cache) to exactly the file the signed live pointer names; its bytes on the VM and its
 # size over https are the pointer's, and the VM's alias file agrees. No live pointer: 404. mac/latest.dmg likewise for the pointer's
 # `dmg` (VM alias latest/<ch>/mac.dmg).
@@ -162,7 +162,7 @@ alias_ok() {   # alias_ok CH SERIES [dmg]: the live pointer exists
   echo "$url/$name -> $file ($sha)"
 }
 if resolves_here "$DL_HOST"; then
-  for ch in release rc; do
+  for ch in release rc dev; do
     for series in mac android linux-client/linux-amd64; do
       if jq -e --arg c "$ch" --arg r "dl/channels/$ch/$series/manifest.json" '.channels[$c].pointers[$r]' <<<"$sjson" >/dev/null 2>&1; then
         if msg=$(alias_ok "$ch" "$series"); then pass "latest alias: $msg"; else fail "latest alias $ch/$series: $msg"; fi

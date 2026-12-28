@@ -303,13 +303,14 @@ EOF
 total=${#PLAN[@]}
 i=0 started_plan=0
 failed_checks=()   # --keep-going: "step rc log" of the checks that failed so far
-resume_hint() {   # STEP [KEEP-GOING]: how to continue this mode's run after fixing a failure
-  local extra=''
+resume_hint() {   # STEP [KEEP-GOING]: the command that continues this mode's run from STEP
+  local extra='' channel=''
+  [[ $MODE != site ]] || channel=" --channel $DIST_CHANNEL"
   [[ -z ${2:-} ]] || extra=' --keep-going'
   if [[ $MODE == dev-publish ]]; then
-    printf '修好后续跑：%s/dev-release.sh dev-publish --from %s --resume %s%s' "$KIT" "$FROM" "$1" "$extra"
+    printf '%s/dev-release.sh dev-publish --from %s --resume %s%s' "$KIT" "$FROM" "$1" "$extra"
   else
-    printf '修好后续跑：%s/dev-release.sh %s --version %s --resume %s%s' "$KIT" "$MODE" "$VERSION" "$1" "$extra"
+    printf '%s/dev-release.sh %s%s --version %s --resume %s%s' "$KIT" "$MODE" "$channel" "$VERSION" "$1" "$extra"
   fi
 }
 keep_going_stop() {   # the checks that failed, all at once; the run stops here
@@ -325,7 +326,7 @@ keep_going_stop() {   # the checks that failed, all at once; the run stops here
     bash "$LIB/steps/handoff.sh" --partial > "$L/steps/handoff-partial.log" 2>&1 || true
     say "handoff（未完成）：$W/handoff.md"
   fi
-  say "$(resume_hint "$first" keep-going)"
+  say "修好后续跑：$(resume_hint "$first" keep-going)"
   exit 1
 }
 for step in "${PLAN[@]}"; do
@@ -371,7 +372,7 @@ for step in "${PLAN[@]}"; do
     elif [[ $MODE == dev-publish ]]; then :
     else bash "$LIB/steps/handoff.sh" --partial > "$L/steps/handoff-partial.log" 2>&1 || true; fi
     [[ $MODE == dev-publish ]] || say "handoff（未完成）：$W/handoff.md"
-    say "$(resume_hint "$step")"
+    say "修好后续跑：$(resume_hint "$step")"
     exit "$rc"
   fi
   say 'ok'
@@ -382,7 +383,7 @@ for step in "${PLAN[@]}"; do
   fi
   if [[ $MODE == site && $step == "$UNTIL" ]]; then
     site_handoff "停在 $step"
-    say "按 --until 停在 $step 之后。继续：$KIT/dev-release.sh site --resume ${PLAN[i]:-<无>}"
+    say "按 --until 停在 $step 之后。继续：$(resume_hint "${PLAN[i]:-<无>}")"
     exit 0
   fi
   if [[ $step == "$UNTIL" ]] && (( REHEARSAL )); then
@@ -394,7 +395,7 @@ for step in "${PLAN[@]}"; do
       bash "$LIB/steps/handoff.sh" --partial > "$L/steps/handoff-partial.log" 2>&1 || true
       say "handoff（未完成，停在 $step）：$W/handoff.md"
     fi
-    say "按 --until 停在 $step 之后。继续：$KIT/dev-release.sh $MODE --version $VERSION --resume ${PLAN[i]:-<无>}"
+    say "按 --until 停在 $step 之后。继续：$(resume_hint "${PLAN[i]:-<无>}")"
     exit 0
   fi
 done
