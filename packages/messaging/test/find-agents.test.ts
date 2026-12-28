@@ -96,7 +96,7 @@ test('a step reaches only its own ticket, and still answers whoever writes to it
       : address === box(butler2) ? { kind: 'butler', wi: 'wi_2', target: box(lone) } : undefined,
   };
   const mailbox = createMailbox({ state, bus: { publish() {}, snapshotOf() {} }, projectOf: () => ({ hub: 'alpha', project: 'demo' }),
-    async deliver() {}, admitMail: () => ({ outcome: 'accepted' }), members,
+    admitMail: () => ({ outcome: 'accepted' }), members,
     butlerTicket: value => value === id(lone) ? 'wi_2' : undefined, resolveButler: (_scope, wi) => wi === 'wi_2' ? box(lone) : box(butler1) });
   const mine = mailbox.local({ kind: 'step', address: at(review1) });
   for (const [sender, back] of [

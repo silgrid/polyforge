@@ -42,7 +42,7 @@ function setup(t: Parameters<typeof world>[0]) {
     await w.tools.call(butler(w.wi),'/agent/start',{role: 'step', wi:w.wi,step});
     await w.tools.call(w.worker,'/step/handoff',{status:'done',body:'complete'});
   };
-  const park = (reason = why) => w.tools.call(butler(w.wi),'/run/decide',{wi:w.wi,action:'park',why:reason,expect:w.guard.get(w.wi)});
+  const park = (reason = why) => w.tools.call(butler(w.wi),'/run/decide',{wi:w.wi,action:'park',why:reason,question:'Replan?',expect:w.guard.get(w.wi)});
   return {...w,state,closed,restart,read,step,park};
 }
 

@@ -1,8 +1,10 @@
 // The AIHub's side of these words is api/notes.go; conformance/tables/run-notes.json holds them, and the Go and TS
 // tests compare both sides with it.
 
-export const KINDS = ['decision', 'question', 'notice', 'out_of_scope', 'risk'] as const;
-export type Kind = (typeof KINDS)[number];
+import { noteKinds, type NoteKind } from '../wire/client/contract.ts';
+
+export const KINDS = noteKinds;
+export type Kind = NoteKind;
 
 export const MARKS = ['handled', 'follow_up', 'dropped'] as const;
 export type Mark = (typeof MARKS)[number];

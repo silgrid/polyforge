@@ -1,8 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { candidateString, contextUsage as readContextUsage, isCandidateParts, object as record,
-  emptyLocalCardFacts, deriveCardStatus, deriveWorkItemState, displayStatusReads, sessionLane, workedBySession, workItemDisplayStatuses,
-  type Blocker, type CardRow, type CardsTruncated, type CardStatusFacts, type ContextUsage, type LocalCardFacts, type PrepAction, type Service, type SubmitReply, type SubmitStage,
+  emptyLocalCardFacts, deriveCardStatus, deriveWorkItemState, displayStatusReads, noteKinds, sessionLane, terminalWorkItemStatuses, validWorkItem, workedBySession, workItemDisplayStatuses,
+  type Blocker, type CardRow, type CardsTruncated, type CardStatusFacts, type ContextUsage, type LocalCardFacts, type NoteKind, type PrepAction, type Service, type SubmitReply, type SubmitStage,
   type WorkItemDisplayStatus } from '@polyforge/contract';
 import { count } from '@polyforge/hub/host';
 import { cellOutOfScope, cellsOf, isProfile, isProject, mapLimited, noPairs, pairOutOfScope, scopePairs, scopeUnavailable,
@@ -43,7 +43,6 @@ export type WorkInput = { verify: Verify } & (
   | { kind: 'work-items' | 'override' | 'prep'; body: Data }
 );
 
-const workItemId = /^wi_[A-Za-z0-9]{1,64}$/;
 const taskId = /^task_[0-9a-f]{16}$/;
 const tokenName = /^[A-Za-z0-9_.-]{1,128}$/;
 const timeStamp = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/;
@@ -68,8 +67,7 @@ type QueueView = string;
 const aihubStatuses: readonly string[] = [...unfinished, ...finished];
 const displayStatusValues = workItemDisplayStatuses.map(status => status.value as WorkItemDisplayStatus);
 const displayStatusSet = new Set<string>(displayStatusValues);
-const terminalDisplayStatuses = new Set<WorkItemDisplayStatus>(['done', 'canceled', 'failed']);
-const activeDisplayStatuses = displayStatusValues.filter(status => !terminalDisplayStatuses.has(status));
+const activeDisplayStatuses = displayStatusValues.filter(status => !terminalWorkItemStatuses.includes(status));
 /** Undefined for an invalid view. */
 function viewDisplays(view: string): readonly WorkItemDisplayStatus[] | undefined {
   if (view === 'active') return activeDisplayStatuses;
@@ -102,7 +100,6 @@ const commentLimit = 200;
 const commentCap = 64 * 1024;
 // AIHub keeps at most 200 notes per work item.
 const noteTextCap = 8 * 1024;
-const noteKinds = new Set(['decision', 'question', 'notice', 'out_of_scope', 'risk']);
 const noteStates = new Set(['open', 'handled', 'follow_up', 'dropped']);
 const notesUnavailable = '无法读取此工单的运行记录';
 const eventLimit = 40;
@@ -198,7 +195,7 @@ export function workNotes(value: unknown) {
     const id = line(raw?.id, Infinity);
     const notedAt = moment(raw?.noted_at);
     const title = line(raw?.title, Infinity);
-    if (!id || !notedAt || !title || !noteKinds.has(raw?.kind as string) || !noteStates.has(raw?.state as string)) return [];
+    if (!id || !notedAt || !title || !noteKinds.includes(raw?.kind as NoteKind) || !noteStates.has(raw?.state as string)) return [];
     const text = (key: string) => cappedText(raw?.[key], noteTextCap) || undefined;
     const round = Number.isSafeInteger(raw?.round) && (raw?.round as number) > 0 ? raw?.round as number : undefined;
     const optional = { body: text('body'), evidence: text('evidence'), step: line(raw?.step, Infinity), round, markReason: text('mark_reason') };
@@ -364,7 +361,7 @@ function decodeCursor(value: string, view: QueueView, pairs: readonly Scoped[]):
     const pair = pairs.find(candidate => candidate.profile === profile && candidate.project === project);
     const key = JSON.stringify([profile, project, status]);
     if (!pair || typeof status !== 'string' || !statuses.includes(status) || seen.has(key) ||
-        (after !== '' && !matches(after, pfCursor)) || (entry.length === 6 && (!timestamp(createdAt) || !matches(id, workItemId)))) {
+        (after !== '' && !matches(after, pfCursor)) || (entry.length === 6 && (!timestamp(createdAt) || !validWorkItem(id)))) {
       throw refused(400, cursorRefused);
     }
     seen.add(key);
@@ -588,7 +585,7 @@ async function closeChecked({ hub }: OpContext, wi: string) {
 
 /** A wi_ ID or a slug; undefined for anything else. */
 function workRef(value: string): string | undefined {
-  return matches(value, workItemId) || slugProject(value) ? value : undefined;
+  return validWorkItem(value) || slugProject(value) ? value : undefined;
 }
 
 function pairName({ profile, project }: Readonly<{ profile: string; project: string }>): string {
@@ -863,7 +860,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
       const row = record(value);
       const project = line(row?.project, 128);
       const slug = line(row?.slug, 512);
-      if (!row || !matches(row.work_item_id, workItemId) || !project || !isProject(project) || !cell.projects.includes(project) ||
+      if (!row || !validWorkItem(row.work_item_id) || !project || !isProject(project) || !cell.projects.includes(project) ||
           (row.profile !== undefined && row.profile !== cell.profile) || !slug || slugProject(slug) !== project ||
           (row.waiting_for_slot !== undefined && typeof row.waiting_for_slot !== 'boolean') || seen.has(row.work_item_id)) continue;
       seen.add(row.work_item_id);
@@ -872,7 +869,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     return { jobs: projectRows(ops.jobs, value => {
       const job = record(value);
       const project = slugProject(job?.slug);
-      if (!job || !matches(job.work_item_id, workItemId) || !project || !cell.projects.includes(project) ||
+      if (!job || !validWorkItem(job.work_item_id) || !project || !cell.projects.includes(project) ||
           (job.profile !== undefined && job.profile !== cell.profile)) return;
       const status = line(job.status, 64);
       const model = line(job.candidate, 256);
@@ -921,7 +918,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
       read: Boolean(queue?.tickets), ...(closed ? { closed } : {}), ...(queue?.unread ? { unread: queue.unread } : {}),
       ...(listed ? { listed } : {}), ...(run && !run.returnedToDraft ? { ran: true } : {}) } : undefined;
     const runFacts = run && { status: run.status, awaiting: run.awaiting, returnedToDraft: run.returnedToDraft, claimed: run.claimed,
-      ownerPaused: run.ownerPaused, ...(run.stuck ? { stuck: true } : {}), ...(run.parkWhy ? { parkWhy: run.parkWhy } : {}), ...(run.unmappedReason ? { unmappedReason: run.unmappedReason } : {}),
+      ownerPaused: run.ownerPaused, ...(run.stuck ? { stuck: true } : {}), ...(run.unmappedReason ? { unmappedReason: run.unmappedReason } : {}),
       ...(run.failWhy ? { failWhy: run.failWhy } : {}), ...(run.reworkWhy ? { reworkWhy: run.reworkWhy } : {}),
       ...(run.finishReason ? { finishReason: run.finishReason } : {}), ...(run.gated ? { gated: true } : {}), ...(run.quota ? { quota: run.quota } : {}), ...(run.butler ? { butler: run.butler } : {}) };
     return {
@@ -1284,7 +1281,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
   async function write(kind: string, input: Data, verify: Verify) {
     if (kind === 'prep') {
       const { wi, action, approve } = input;
-      if (Object.keys(input).some(key => !['wi', 'profile', 'workspace', 'action', 'approve'].includes(key)) || !matches(wi, workItemId) ||
+      if (Object.keys(input).some(key => !['wi', 'profile', 'workspace', 'action', 'approve'].includes(key)) || !validWorkItem(wi) ||
           (action !== 'confirm' && action !== 'submit' && action !== 'close') || (approve !== undefined && typeof approve !== 'boolean')) {
         throw refused(400, '工单 ID 或操作无效。');
       }
@@ -1292,7 +1289,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     }
     if (kind === 'override') {
       if (Object.keys(input).some(key => !['wi', 'profile', 'workspace', 'step', 'action', 'models'].includes(key)) ||
-          !matches(input.wi, workItemId)) {
+          !validWorkItem(input.wi)) {
         throw refused(400, '派发设置参数无效。');
       }
       const change = overrideChange(input);
@@ -1333,7 +1330,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     const wi = query.get('wi');
     // A team message names a work item by its slug (`<project>#<seq>`, URL-encoded).
     const ref = kind === 'work-items' && id ? workRef(id) : id;
-    if ((id && !(kind === 'tasks' ? matches(id, taskId) : ref)) || (single && !id && !matches(wi, workItemId))) {
+    if ((id && !(kind === 'tasks' ? matches(id, taskId) : ref)) || (single && !id && !validWorkItem(wi))) {
       throw refused(400, '工单或任务 ID 无效。');
     }
     const selection = kind === 'transcript' ? transcriptSelection(query) : {};

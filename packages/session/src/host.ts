@@ -779,7 +779,7 @@ export class SessionHost {
       if (slot.runtime && slot.runtime.account !== this.adapter.account?.().key) slot = await this.onAccountInUse(slot, slot.runtime, turn);
       const runtime = slot.runtime ?? await (slot.starting ?? this.start(slot, stateDir));
       const ahead = preface && await preface();
-      if (this.slot !== slot || this.turn !== turn) throw failure(409, 'Session is not running.', { accepted: false, reason: 'not-running' });
+      if (this.slot !== slot || this.turn !== turn) throw failure(409, 'Session is not running.', { accepted: false, reason: 'session-stopped' });
       if (ahead) {
         text = `${ahead}\n\n${text}`;
         if (this.sends[0]) this.sends[0].text = text;
@@ -805,8 +805,8 @@ export class SessionHost {
       const detail = turn.started ? 'Runtime could not complete the prompt.'
         : (error instanceof PfError ? error : startFailure()).detail;
       const rejection = turn.started ? failure(502, detail)
-        : error instanceof PfError ? failure(error.httpStatus, detail, error.httpStatus < 500 ? { accepted: false } : undefined)
-          : failure(502, detail);
+        : !(error instanceof PfError) ? failure(502, detail)
+          : error.httpStatus < 500 ? error : failure(error.httpStatus, detail);
       if (this.turn === turn) {
         if (turn.started) this.interrupt(slot, detail);
         else {
@@ -838,7 +838,7 @@ export class SessionHost {
     this.slot = undefined;
     this.endBackground();
     await this.closeRuntime(runtime);
-    if (this.closed || this.turn !== turn) throw failure(409, 'Session is not running.', { accepted: false, reason: 'not-running' });
+    if (this.closed || this.turn !== turn) throw failure(409, 'Session is not running.', { accepted: false, reason: 'session-stopped' });
     note(`已改用「${this.adapter.account!().name}」`);
     return this.slot ?? {};
   }

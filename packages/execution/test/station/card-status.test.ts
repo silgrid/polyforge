@@ -47,11 +47,13 @@ test('a resumed run that starts a step again is running, not still parked', () =
   const h = history(started(), ended(), parked('engine: exit 1'), { kind: 'run.resumed' }, started('sess_2'));
   assert.deepEqual(state(h), { status: 'running', group: 'running' });
 });
-test('engine, environment and unmapped parks are 出错搁置 with their reason', () => {
-  assert.deepEqual([state(history(started(), ended(), parked('engine: exit 1'))), state(history(started(), ended(), parked('env: missing token'))),
-    state(history(started(), ended(), parked('step failed')), { projectMapped: false })],
-  [{ status: 'parked', group: 'waiting', reason: 'engine: exit 1' }, { status: 'parked', group: 'waiting', reason: 'env: missing token' },
-    { status: 'parked', group: 'waiting', reason: '项目 p 在这台机器上没有对应的工作空间' }]);
+test('an unmapped park is 出错搁置 with its reason', () => {
+  assert.deepEqual(state(history(started(), ended(), parked('step failed')), { projectMapped: false }),
+    { status: 'parked', group: 'waiting', reason: '项目 p 在这台机器上没有对应的工作空间' });
+});
+test('a ticket an earlier host stopped without a question, its claim let go, is still 出错搁置', () => {
+  const old = history(started(), ended('sess_1', 'exit_other'), Object.assign(parked('engine: exit 1'), { asked: true }));
+  assert.deepEqual(state(old, { claimed: false }, { aiStatus: 'parked' }), { status: 'parked', group: 'waiting' });
 });
 test('the host\'s own park is 停票等你 with its question, an ordinary question stays 等你回答', () => {
   // The host asks its question after this park, so the claim has to stay for the answer.

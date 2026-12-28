@@ -21,7 +21,7 @@ test('mailbox delivery, owner reads and acknowledgements share the page event bu
   const state = await mkdtemp(join(tmpdir(), 'mail-reach-'));
   t.after(() => rm(state, { recursive: true, force: true }));
   const bus = createBus();
-  const service = createMailbox({ state, bus, projectOf: () => scope, deliver: async () => assert.fail('unexpected delivery') });
+  const service = createMailbox({ state, bus, projectOf: () => scope, admitMail: async () => assert.fail('unexpected delivery') });
   const face = scenario({ bus, mailbox: { service, scope } });
   for (const row of face.operations) assert.deepEqual(OPS.find(op => op.face === row.face && op.method === row.method && op.path === row.path), row);
   const to = butlerAddress(scope);

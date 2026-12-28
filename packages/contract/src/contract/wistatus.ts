@@ -1,6 +1,8 @@
 // The TS side of conformance/tables/wi-status.json; test/wi-status.test.ts holds the two equal. The engine's own
 // verdict words (a close's stop_reason, a capsule's workflow_status) are another vocabulary.
 
+import { terminalWorkItemStatuses } from '../wi-status.ts';
+
 export const StatusDraft = 'draft';
 export const StatusNeedsOwner = 'needs_owner';
 export const StatusReady = 'ready';
@@ -20,7 +22,7 @@ export type Status = (typeof Statuses)[number];
 /** The statuses a live session holds. */
 export const HeldStatuses: readonly string[] = [StatusRunning, StatusPaused, StatusWrapping];
 /** The work item is read-only. */
-export const TerminalStatuses: readonly string[] = [StatusDone, StatusCanceled, StatusFailed];
+export const TerminalStatuses = terminalWorkItemStatuses;
 /** The lane may still be bound or changed. */
 export const PrepStatuses: readonly string[] = [StatusDraft, StatusNeedsOwner, StatusReady];
 

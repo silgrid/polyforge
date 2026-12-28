@@ -1,13 +1,13 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cloneRepo, gitStderr, runGit } from '../taskrepo/index.ts';
 import { agyStepRefusal, cleanupDispatch, conciseRule, STEP_WORKSPACE_RULES_ENV, type Dispatch, type Harness, type Start, type StepAccess } from '@polyforge/session/service';
-import { candidatePicksOf, harnessFacts, modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
+import { candidatePicksOf, harnessFacts, mailWait, modelRef, readCandidate, reasonCode, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import type { FrozenSettings } from '@polyforge/workspace';
 import type { Mailbox, MailDispatch, MailPrincipal, Message, Project as MailScope } from '@polyforge/messaging';
 import type { workflow } from '@polyforge/workflow';
-import { errorText, PfError, write } from '@polyforge/kernel';
+import { errorText, PfError, write, writeFileAtomic } from '@polyforge/kernel';
 import { capsuleDir, memberSteps, returnedToDraft, type Guard, type Run } from '../guard/index.ts';
 import { ticketAddressBook } from '../addressbook.ts';
 import { CapsuleJSON } from '../gitops/layout.ts';
@@ -257,8 +257,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
           if (!previous || replan) freezeText(dir, claim);
           if (!previous) writeFileSync(join(dir, CapsuleJSON), JSON.stringify({ work_item_id: wi, project: claim.project,
             bundle_name: claim.lane, created_at: new Date().toISOString(), repos: Object.fromEntries(scene.repos.map(r => [r.name, r.base])) }));
-          writeFileSync(file + '.tmp', JSON.stringify(frozen), { flush: true });
-          renameSync(file + '.tmp', file);
+          writeFileAtomic(file, JSON.stringify(frozen));
           if (!previous) await options.pin(wi, pin);
         } finally { await checkout?.cleanup(); }
       }
@@ -387,8 +386,11 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
   }
   const deferred = (result: unknown) => result !== null && typeof result === 'object' &&
     (result as { accepted?: unknown }).accepted === false && (result as { deferred?: unknown }).deferred === true;
-  const transient = (error: unknown) => /session-busy|steer|not ready|turn-|lifecycle|closing|compact|self-started/i.test(
-    `${error instanceof Error ? error.message : String(error)} ${(error as { detail?: string }).detail ?? ''} ${(error as { extra?: { text?: string } }).extra?.text ?? ''}`);
+  /** A letter fails on `steer-unsupported`; what a dispatch has to say goes once the turn ends. */
+  const transient = (error: unknown) => {
+    const reason = reasonCode(error), wait = mailWait(reason);
+    return wait === 'notice' || wait === 'later' || reason === 'steer-unsupported';
+  };
   async function deliverOrWait(entry: Entry, p: ToolPrincipal, payload: { id: string; text: string; dispatch?: string },
     signal: AbortSignal | undefined, onOk: () => Promise<unknown> | void, onFail?: (error: unknown) => void): Promise<'sent' | 'waiting'> {
     const fail = onFail ?? (() => { void ended(payload.id, 'delivery failed').catch(() => {}); });

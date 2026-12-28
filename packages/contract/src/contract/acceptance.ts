@@ -2,6 +2,7 @@
 // its carrier (`<criterion> — carried by <step id>`). The regexps spell out [\t
 // \f\r ] and the letter cases, because JS's `\s` and `i` flag match more.
 
+import { sectionSpan } from './analysis-section.ts';
 import { ListItemRe } from './prep-report.ts';
 import { trimRightASCII } from '@polyforge/kernel';
 import { trimSpace } from '../whitespace.ts';
@@ -11,10 +12,6 @@ const acceptanceHeadingRe = /^##[\t\n\f\r ]+(?:[aA][cC][cC][eE][pP][tT][aA][nN][
 const checkboxRe = /^\[[ xX]\][\t\n\f\r ]*/;
 const acTokenRe = /^[*_`]*[aA][cC]([0-9]+)\b/;
 const carrierRe = /\b[cC][aA][rR][rR][iI][eE][dD][\t\n\f\r ]+[bB][yY][\t\n\f\r ]+`?([a-z][a-z0-9-]{0,39})\b`?/;
-
-export function isAcceptanceHeading(line: string): boolean {
-  return acceptanceHeadingRe.test(trimSpace(line));
-}
 
 /** `carrier`: '' = none; `text`: without its checkbox. */
 export interface AcceptanceCriterion {
@@ -42,12 +39,13 @@ export function acceptanceCriteria(doc: string): { items: AcceptanceCriterion[] 
 
 function acceptanceList(doc: string, whole: boolean): { items: AcceptanceCriterion[] | null; found: boolean } {
   let items: AcceptanceCriterion[] | null = null;
-  let inSection = whole;
-  let found = whole;
+  const lines = doc.split('\n');
+  const span = whole ? { start: -1, end: lines.length } : sectionSpan(lines, acceptanceHeadingRe);
+  if (span === null) return { items, found: false };
   let fenced = false;
   let cont = false;
   let k = 0;
-  for (const line of doc.split('\n')) {
+  for (const line of lines.slice(span.start + 1, span.end)) {
     const trimmed = trimSpace(line);
     if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
       fenced = !fenced;
@@ -55,15 +53,6 @@ function acceptanceList(doc: string, whole: boolean): { items: AcceptanceCriteri
       continue;
     }
     if (fenced) continue;
-    if (!whole) {
-      if (isAcceptanceHeading(trimmed) && !found) {
-        inSection = true;
-        found = true;
-        continue;
-      }
-      if (inSection && (trimmed.startsWith('# ') || trimmed.startsWith('## '))) inSection = false;
-    }
-    if (!inSection) continue;
     const m = ListItemRe.exec(trimRightASCII(line, ' \t\r'));
     if (m === null) {
       if (trimmed === '') {
@@ -86,7 +75,7 @@ function acceptanceList(doc: string, whole: boolean): { items: AcceptanceCriteri
     }
     (items ??= []).push({ id, text, carrier: '' });
   }
-  return { items, found };
+  return { items, found: true };
 }
 
 export function hasAcceptance(content: string): boolean {

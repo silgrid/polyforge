@@ -4,8 +4,8 @@ import { claudeStepEnv } from '@polyforge/contract/host';
 import { claudeBashTimeoutEnv, readClaudeSettingsEnv, claudeConfigDir, nodeCompileCacheDir,
   refreshStepAgentDir, stepAgentDir } from './src/runtime/spawn/index.ts';
 import { existsSync, unlinkSync } from 'node:fs';
-import { failure as refused, PfError } from '@polyforge/kernel';
-import { backgroundId, harnessFacts, matchWorkspace, object, type BackgroundTask, type WorkflowSessionView } from '@polyforge/contract';
+import { failure as refused, GoRawJSON, PfError } from '@polyforge/kernel';
+import { backgroundId, harnessFacts, matchWorkspace, object, reasonCode, type BackgroundTask, type WorkflowSessionView } from '@polyforge/contract';
 import { authorizedCwd } from '@polyforge/settings/service';
 import { SessionHost } from './src/host.ts';
 import { SessionStore, isHarness, maxSessionTitle, validId, validTitle, validWorkflowKey, type Harness, type Session, type SessionInitialOptions } from './src/store.ts';
@@ -399,14 +399,7 @@ export function sessions(options: SessionOptions) {
     return refused(409, result.detail ?? result.reason, { accepted: false, reason: result.reason });
   }
   function admissionDetail(error: unknown): { reason: string; detail: string; status: number } {
-    if (error instanceof PfError) {
-      let reason: string | undefined;
-      try {
-        const parsed = error.extra ? JSON.parse(error.extra.text) as Record<string, unknown> : undefined;
-        if (typeof parsed?.reason === 'string') reason = parsed.reason;
-      } catch { /* no structured reason */ }
-      return { reason: reason ?? 'refused', detail: error.detail, status: error.httpStatus };
-    }
+    if (error instanceof PfError) return { reason: reasonCode(error) ?? 'refused', detail: error.detail, status: error.httpStatus };
     return { reason: 'refused', detail: error instanceof Error ? error.message : String(error), status: 500 };
   }
   function session(id: string) {
@@ -416,7 +409,7 @@ export function sessions(options: SessionOptions) {
   }
   function active(id: string) {
     const host = live.get(id);
-    if (!host) throw new PfError('', 'Session is not running.');
+    if (!host) throw new PfError('', 'Session is not running.', new GoRawJSON('{"reason":"session-stopped"}'));
     return host;
   }
   function stop(_principal: Principal, { id }: Ref): Promise<void> {

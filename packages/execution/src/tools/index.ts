@@ -43,7 +43,7 @@ export type ToolInputs = {
   '/run/show': Ticket;
   '/run/check': Ticket & { step: string };
   '/run/evidence': Ticket & { step?: string; label?: string; head?: string };
-  '/run/decide': Ticket & Omit<Decision, 'kind' | 'released' | 'asked'> & { expect: Expect; question?: string };
+  '/run/decide': Ticket & Omit<Decision, 'kind' | 'released'> & { expect: Expect; question?: string };
   '/run/stop': Ticket;
   '/run/sync': Ticket & { continue?: boolean };
   '/run/publish': Ticket;
@@ -89,7 +89,7 @@ export function runTools(options: ToolOptions) {
       if (latest) decision.evidence = [latest.id];
     }
     try {
-      const run = await guard.apply(wi, { ...decision, kind: 'decision', ...(question !== undefined && { asked: true }) }, expect);
+      const run = await guard.apply(wi, { ...decision, kind: 'decision' }, expect);
       // The park and its question are one operation: exactly one owner message per recorded park.
       if (question !== undefined) {
         if (!options.mailbox) throw new Error('Mailbox service unavailable');
@@ -139,6 +139,7 @@ export function runTools(options: ToolOptions) {
     },
     '/run/decide': async (input: ToolInputs['/run/decide']) => {
       if (input.action === 'accept') throw new Error('Unknown decision');
+      if (input.action === 'park' && !input.question) throw new PfError(ERROR_CODES.ErrDaemonBadInput, '停票要带上问题（question）：写明要所有者答什么');
       if (input.action !== 'done') return decide(input);
       const { why, checks } = await checkDone(options, input);
       return { ...await decide({ ...input, why }), checks };

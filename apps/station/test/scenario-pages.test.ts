@@ -22,7 +22,7 @@ test('signed-in pages answer only the owner inbox and manage the host\'s workflo
   const root = await mkdtemp(join(tmpdir(), 'scenario-pages-'));
   const scope = { hub: 'local', project: 'sample' };
   const bus = createBus();
-  const service = createMailbox({ state: root, bus, projectOf: () => scope, deliver: async () => assert.fail('unexpected delivery') });
+  const service = createMailbox({ state: root, bus, projectOf: () => scope, admitMail: async () => assert.fail('unexpected delivery') });
   const workspace = join(root, 'workspace');
   const factory = join(root, 'factory');
   await mkdir(workspace);

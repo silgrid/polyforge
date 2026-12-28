@@ -194,7 +194,8 @@ export type TaskRow = {
  * Why the host could not read (part of) a list: `reason` is its one line, `detail` what 「复制详情」 copies after it, masked.
  */
 export type ListFailure = { reason: string; detail?: string };
-export type NoteKind = 'decision' | 'question' | 'notice' | 'out_of_scope' | 'risk';
+export const noteKinds = ['decision', 'question', 'notice', 'out_of_scope', 'risk'] as const;
+export type NoteKind = (typeof noteKinds)[number];
 type JobEvent = { at: string; kind: string; step?: string };
 export type JobDetail = {
   wi: string;

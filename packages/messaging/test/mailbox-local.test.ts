@@ -25,12 +25,10 @@ function fixture(t: TestContext, extra: Partial<MailboxPorts> = {}) {
     () => ({ outcome: 'accepted' });
   let echoed = false;
   let validate: MailboxPorts['validateReply'];
-  let delivery = 0;
   const start = () => createMailbox({
     state,
     bus: { publish(topic, kind, data) { events.push({ topic, kind, data }); }, snapshotOf() {} },
     projectOf: () => scope,
-    async deliver() { delivery++; },
     admitMail(input) { calls.push({ address: input.address, id: input.message.id }); return admit(input); },
     echoed() { return echoed; },
     validateReply: input => validate?.(input),
@@ -41,7 +39,6 @@ function fixture(t: TestContext, extra: Partial<MailboxPorts> = {}) {
     set admit(fn: typeof admit) { admit = fn; },
     set echoed(value: boolean) { echoed = value; },
     set validate(fn: MailboxPorts['validateReply']) { validate = fn; },
-    deliveries: () => delivery,
   };
 }
 
@@ -165,7 +162,7 @@ test('restart recovers each crash stage, checking a valid echo before re-admitti
   assert.equal(sent.state, 'pending');
   let admits = 0;
   const restarted = createMailbox({
-    state: f.state, bus: { publish() {}, snapshotOf() {} }, projectOf: () => scope, async deliver() {},
+    state: f.state, bus: { publish() {}, snapshotOf() {} }, projectOf: () => scope,
     admitMail() { admits++; return { outcome: 'accepted' }; }, echoed: () => false,
   });
   await restarted.resume(idA);
@@ -173,7 +170,7 @@ test('restart recovers each crash stage, checking a valid echo before re-admitti
   assert.equal((await restarted.local(user).status(sent.id)).state, 'pending');
   let checked = 0;
   const afterEcho = createMailbox({
-    state: f.state, bus: { publish() {}, snapshotOf() {} }, projectOf: () => scope, async deliver() {},
+    state: f.state, bus: { publish() {}, snapshotOf() {} }, projectOf: () => scope,
     admitMail() { admits++; return { outcome: 'accepted' }; }, echoed: () => { checked++; return true; },
   });
   await afterEcho.resume(idA);
@@ -317,7 +314,7 @@ test('failure notice recovery is idempotent across failed, marker-only and notic
         if ((crash === 'status' && kind === 'msg.status' && (data as { state?: string }).state === 'failed') ||
             (crash === 'notice' && isNotice)) throw new Error('crash injected');
       }, snapshotOf() {} },
-      projectOf: () => scope, async deliver() {}, admitMail: () => ({ outcome: 'failed', reason: 'refused' }),
+      projectOf: () => scope, admitMail: () => ({ outcome: 'failed', reason: 'refused' }),
       ...(notify ? { notifyFailure: () => notify() } : {}),
     });
   const noticesIn = async (service: ReturnType<typeof createMailbox>) =>
@@ -433,11 +430,11 @@ test('a letter from another host that finally fails leaves the owner one durable
   const state = mkdtempSync(join(tmpdir(), 'mail-aihub-notice-'));
   t.after(() => rmSync(state, { recursive: true, force: true }));
   const bus = { publish() {}, snapshotOf() {} };
-  const first = createMailbox({ state, bus, projectOf: () => scope, async deliver() {},
+  const first = createMailbox({ state, bus, projectOf: () => scope,
     admitMail: () => ({ outcome: 'deferred', reason: 'offline', wait: false }) });
   assert.equal(first.accept({ id: 'msg_peer', from: `agent:${idB}@aihub`, to: `session:${idA}`, text: 'hello', at: new Date().toISOString(),
     source: 'agent', aihub: 'red' }), true);
-  const after = createMailbox({ state, bus, projectOf: () => scope, async deliver() {},
+  const after = createMailbox({ state, bus, projectOf: () => scope,
     admitMail: () => ({ outcome: 'failed', reason: 'refused by policy' }) });
   await after.recover();
   const notices = (await after.local(user).inbox()).filter(row => row.notice === true);
@@ -446,7 +443,7 @@ test('a letter from another host that finally fails leaves the owner one durable
   assert.match(notices[0]?.text ?? '', /没能送进会话/);
   await after.recover();
   assert.equal((await after.local(user).inbox()).filter(row => row.notice === true).length, 1);
-  const restarted = createMailbox({ state, bus, projectOf: () => scope, async deliver() {}, admitMail: () => ({ outcome: 'deferred' }) });
+  const restarted = createMailbox({ state, bus, projectOf: () => scope, admitMail: () => ({ outcome: 'deferred' }) });
   await restarted.recover();
   assert.equal((await restarted.local(user).inbox()).filter(row => row.notice === true).length, 1);
 });

@@ -24,7 +24,7 @@ import { inboxLoop } from './watch.ts';
 import { revalidation } from './revalidate.ts';
 import { projectDrivers } from './projects.ts';
 import { openParkDoor } from '../verbs/answer.ts';
-import { localRunFacts, ownerPaused, parkNote } from './card-facts.ts';
+import { localRunFacts, ownerPaused } from './card-facts.ts';
 import { claimHeld, refusalReason, ticketStarts } from './starts.ts';
 import { laneSessionPort } from '../workflow/lane-session.ts';
 
@@ -350,8 +350,8 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   /** Nothing waits for it, and no close fails with it: the next start takes what is left. */
   const dropClones = (wi: string) => void dropRepos(capsuleDir(root, wi), log).catch(error => log(`${wi}: repos/ not removed: ${errorText(error)}`));
   /** Statistics: a summary that cannot be written holds back no stop. */
-  const summarizeStop = (run: Run, status: 'parked' | 'failed', reason: string) => completeRun(client, machine, root, run, guard.ledger(run.wi),
-    { status, reason: reason.slice(0, 1000), reason_kind: status === 'parked' ? 'parked' : 'other' })
+  const summarizeFailure = (run: Run, reason: string) => completeRun(client, machine, root, run, guard.ledger(run.wi),
+    { status: 'failed', reason: reason.slice(0, 1000), reason_kind: 'other' })
     .catch(error => log(`Run summary of ${run.wi}: ${errorText(error)}`));
   async function progress(run: Run, draftReason?: string) {
     const id = claims.sessionID(run.wi);
@@ -371,13 +371,8 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
         .catch(error => log(`Current step of ${run.wi}: ${errorText(error)}`));
     } else if (run.status === 'needs_owner') {
       const clean = ownerPaused(guard, run);
-      const note = !clean && parkNote(guard, run);
       if (!clean && !c.plan().projects().includes(run.lane.project)) {
         await client.sessionEnd(run.wi, { session_id: id, status: 'parked', note: unmapped(run.lane.project) });
-      } else if (note && !(await mailbox.questions({ hub, project: run.lane.project }, run.wi)).length) {
-        await summarizeStop(run, 'parked', note);
-        await client.sessionEnd(run.wi, { session_id: id, status: 'parked', note });
-        claims.forget(run.wi);
       } else {
         // The hub never pauses a work item once its wrap report started: it stays wrapping while a person answers.
         const { status } = await verifyHolder(run.wi, id, clean);
@@ -393,7 +388,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
           await completeRun(client, machine, root, run, guard.ledger(run.wi));
         } else {
           const last = guard.ledger(run.wi).at(-1)!.change;
-          await summarizeStop(run, 'failed', last.kind === 'decision' ? last.why : '');
+          await summarizeFailure(run, last.kind === 'decision' ? last.why : '');
         }
         await client.sessionEnd(run.wi, { session_id: id, status, clean_pause: false });
         await claims.forget(run.wi);

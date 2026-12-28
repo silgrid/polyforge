@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { createDirectory, createMailbox, type MailAdmitResult, type MailboxPorts, type MemberMailboxPort, type Message } from '@polyforge/messaging';
+import { admitTo } from './admit.ts';
 
 const scope = { hub: 'red', project: 'demo' };
 const ws = '/srv/work/alpha';
@@ -73,7 +74,6 @@ function fixture(t: TestContext, extra: Partial<MailboxPorts> = {}) {
   };
   const start = (over: Partial<MailboxPorts> = {}) => createMailbox({
     state, bus: { publish() {}, snapshotOf() {} }, projectOf: () => scope, members: port, dispatchOf: () => dispatch,
-    async deliver() { throw new Error('admitMail expected'); },
     admitMail(input) { calls.push({ address: input.address, id: input.message.id }); return admit(); },
     echoed(input) { echoes.push(input.address); return false; },
     ...extra, ...over,
@@ -330,10 +330,7 @@ test('ticket end fails what its members and its butler never got, and reads the 
 
 test('resume delivers pending mail without changing the stored message', async t => {
   const delivered: string[] = [];
-  const f = fixture(t, {
-    admitMail: undefined,
-    deliver: async input => { delivered.push(input.text); },
-  });
+  const f = fixture(t, { admitMail: admitTo(({ text }) => { delivered.push(text); }) });
   await f.service.hold(sesA);
   const owner = f.service.local(user);
   const sent = await owner.send({ to: addressOf(fixedA), text: 'body text', scope });
@@ -362,15 +359,6 @@ test('failure notices for a fixed ticket butler go to its current session box', 
   const currentBox = f.service.local({ kind: 'butler', address: `session:${butlerSes}` as const });
   const notices = (await currentBox.inbox()).filter(message => message.notice === true && message.text.includes(sent.id));
   assert.equal(notices.length, 1);
-});
-
-test('an unstarted fixed member without admitMail stays pending as later delivery', async t => {
-  const delivered: string[] = [];
-  const f = fixture(t, { admitMail: undefined, deliver: async input => { delivered.push(input.text); } });
-  const owner = f.service.local(user);
-  const sent = await owner.send({ to: addressOf(fixedB), text: 'wait for beta', scope });
-  assert.equal(sent.state, 'pending');
-  assert.deepEqual(delivered, []);
 });
 
 test('ingest converts a concrete step session recipient to its fixed mailbox', async t => {

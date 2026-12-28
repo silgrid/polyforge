@@ -1,5 +1,5 @@
-import { PfError } from '@polyforge/kernel';
-import { OwnerLocalAddress, parseAddress } from '@polyforge/contract';
+import { errorText, PfError } from '@polyforge/kernel';
+import { mailWait, OwnerLocalAddress, parseAddress, reasonCode } from '@polyforge/contract';
 import type { protocol } from '@polyforge/contract/host';
 import { butlerAddress, formalOwner, localAddress, mailStorageAddress, sameDispatch, sameProject, sessionIDOf } from './model.ts';
 import type {
@@ -36,8 +36,7 @@ export interface MailboxPorts {
   projectOf(session: string): Project | undefined;
   /** Undefined for a session this host does not have (any more). */
   agent?(session: string): { name?: string; gone?: boolean } | undefined;
-  deliver(input: { id: string; text: string; sendId: string }): Promise<'queued' | void>;
-  admitMail?(input: { address: LocalAddress; message: Message; onBoundary?: () => void }): Promise<MailAdmitResult> | MailAdmitResult;
+  admitMail(input: { address: LocalAddress; message: Message; onBoundary?: () => void }): Promise<MailAdmitResult> | MailAdmitResult;
   echoed?(input: { address: LocalAddress; message: Message }): Promise<boolean> | boolean;
   validateReply?(input: { actor: LocalAddress; original: Message; target: LocalAddress }): Promise<void> | void;
   notifyFailure?(input: { message: Message; notice: Message }): Promise<void> | void;
@@ -113,7 +112,7 @@ function targetAddress(value: string): LocalAddress {
   return storage;
 }
 
-export function createMailbox({ state, bus, projectOf, deliver, agent, admitMail, echoed, validateReply, notifyFailure,
+export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed, validateReply, notifyFailure,
   available, dispatchOf, resolveButler, butlerTicket, ticketOpen = () => true, ticketClaimed = () => true, ticketSlug, formalRoute, recordFormal, formalState, formalUndelivered, members }: MailboxPorts) {
   const fixedStep = (session: string) => members?.fixedStep?.(session);
   const memberOf = (address: LocalAddress) => members?.resolve?.(address);
@@ -324,21 +323,9 @@ export function createMailbox({ state, bus, projectOf, deliver, agent, admitMail
     claimed.add(message.id);
     let result: MailAdmitResult;
     try {
-      if (admitMail) result = await admitMail({ address, message, onBoundary });
-      else {
-        const id = concreteId(address);
-        if (!id && memberOf(address)) result = { outcome: 'deferred', reason: 'member-not-started', wait: false };
-        else if (!id) result = { outcome: 'failed', reason: 'not-a-session' };
-        else {
-          const out = await deliver({ id, text: message.text, sendId: message.id });
-          result = out === 'queued' ? { outcome: 'accepted', queued: true } : { outcome: 'accepted' };
-        }
-      }
+      result = await admitMail({ address, message, onBoundary });
     } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      const extra = error instanceof PfError ? error.extra?.text ?? '' : '';
-      result = /not running|session-busy|lifecycle|换代|steer-not-ready|self-started|turn-|compacting/i.test(`${detail} ${extra}`)
-        ? { outcome: 'deferred', reason: detail } : { outcome: 'failed', reason: detail };
+      result = { outcome: mailWait(reasonCode(error)) ? 'deferred' : 'failed', reason: errorText(error) };
     }
     if (result.outcome === 'failed') return fail(address, message, result.reason ?? 'delivery-failed');
     if (result.outcome === 'accepted') {
@@ -913,7 +900,7 @@ export function createMailbox({ state, bus, projectOf, deliver, agent, admitMail
   /** Letters its members never got go back to their senders as failed, and its open questions need no answer. */
   async function expireTicket(scope: Project, wi: string, reason = 'ticket-ended') {
     const box = butlerAddress(scope);
-    for (const { address } of store.pending()) {
+    for (const address of new Set(store.pending().map(letter => letter.address))) {
       await serialized(address, async () => {
         for (const message of store.inbox(address)) {
           if (message.notice) continue;

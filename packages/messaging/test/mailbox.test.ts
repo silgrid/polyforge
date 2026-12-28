@@ -3,7 +3,9 @@ import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { failure } from '@polyforge/kernel';
 import { butlerAddress, createMailbox, type Message } from '@polyforge/messaging';
+import { admitTo } from './admit.ts';
 
 const scope = { hub: 'red', project: 'demo' };
 const other = { hub: 'blue', project: 'demo' };
@@ -27,11 +29,11 @@ function fixture(t: TestContext) {
         snapshotOf(prefix, read) { sources.set(prefix, read); },
       },
       projectOf: id => id === 'other' ? other : scope,
-      async deliver({ id, text, sendId }) {
-        if (offline.has(id)) throw new Error('Session is not running.');
+      admitMail: admitTo(({ id, text, sendId }) => {
+        if (offline.has(id)) throw failure(409, 'Session is not running.', { reason: 'session-stopped' });
         deliveries.push(`${id}:${text}`);
         service.sessionRow(id, userFrame(sendId));
-      },
+      }),
     });
     return service;
   };
@@ -47,7 +49,7 @@ test('busy owner mail keeps its author and waits for the matching user echo, not
   const { state } = fixture(t);
   const calls: string[] = [];
   const start = () => createMailbox({ state, bus: { publish() {}, snapshotOf() {} }, projectOf: () => scope,
-    async deliver({ sendId }) { calls.push(sendId); return 'queued' as const; },
+    admitMail: admitTo(({ sendId }) => { calls.push(sendId); return 'queued'; }),
   });
   const service = start();
   const live = { ...run, session: 'task', status: 'active' };
@@ -213,4 +215,15 @@ test('butler may address its own sessions and other butlers but cannot read thei
   await assert.rejects(agent.send(me, 'session:other', body), { code: 'AUTH-403' });
   await assert.rejects(agent.inbox(peer), { code: 'AUTH-403' });
   await assert.rejects(agent.inbox('owner'), { code: 'AUTH-403' });
+});
+
+test('only the reason code of a failed admission keeps a letter waiting, never its words', async t => {
+  const { state } = fixture(t);
+  for (const [error, expected] of [
+    [failure(409, 'busy', { reason: 'turn-busy' }), 'pending'], [failure(409, 'busy', { reason: 'session-stopped' }), 'pending'],
+    [new Error('session-busy: Session is not running.'), 'failed'], [failure(409, 'turn-busy', { reason: 'not-running' }), 'failed'],
+  ] as const) {
+    const service = createMailbox({ state, bus: { publish() {}, snapshotOf() {} }, projectOf: () => scope, admitMail() { throw error; } });
+    assert.equal((await service.local(user).send({ to: 'session:task', text: 'hello' })).state, expected, error.message);
+  }
 });

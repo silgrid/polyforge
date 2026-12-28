@@ -14,6 +14,7 @@ import { readConfig } from '@polyforge/settings/service';
 import { recordingHub } from '../../../../test/ts/hub.mts';
 import { parseEngineArgs } from '../../src/engine/index.ts';
 import { production } from '../../src/production.ts';
+import { letGo } from './let-go.ts';
 import { eventually } from '../../../../test/fixtures/teardown.ts';
 
 // 14.4–23.2 s over 22 full-suite rounds, 3.3 s alone: 20 s times out under load.
@@ -126,12 +127,11 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   await t.waitFor(() => assert.equal(engineHub.guard.get(item.id).status, 'active'), { timeout: 20_000 });
   const run = await call('/run/show', { wi: item.id });
   const expect = { step: run.step, round: run.round };
-  const parked = await call('/run/decide', { wi: item.id, expect, action: 'park', why: 'owner choice' });
+  const parked = await call('/run/decide', { wi: item.id, expect, action: 'park', why: 'owner choice', question: 'next?' });
   assert.equal(parked.run.status, 'needs_owner');
   assert.match(await comment.promise, /ledgerSeq=2/);
   const scope = { hub: 'default', project: 'demo' }, address = butlerAddress(scope);
   const mail = station.services.mailbox.for({ kind: 'butler' }, scope);
-  await mail.send(address, 'owner', { ref: { wi: item.id }, text: 'next?' });
   await call('/jobs/demo%231/answer', { answer_text: 'try again', other: true }, 400);
   for (const answered_by of [undefined, ' ', 42]) await call('/jobs/demo%231/answer', { answer_text: 'try again', answered_by }, 400);
   const answer = await call('/jobs/demo%231/answer', { answer_text: 'try again', answered_by: 'usr_root' });
@@ -187,9 +187,17 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   assert.equal((await call('/run/show', { wi: item.id })).status, 'active');
   assert.equal(hub.seen.filter(r => r.uri.endsWith('/session-attach')).length, 4);
 
-  const decide = (why: string) => {
+  const park = (why: string, question: string) => {
     const { step, round } = station.services.hub('default').guard.get(item.id);
-    return call('/run/decide', { wi: item.id, action: 'park', why, expect: { step, round } });
+    return call('/run/decide', { wi: item.id, action: 'park', why, question, expect: { step, round } });
+  };
+  /** Stopped by an earlier host: no question, and the claim let go. */
+  const stopped = async (why: string) => {
+    const decided = await park(why, 'repaired?');
+    const [asked] = await station.services.mailbox.questions(scope, item.id);
+    await station.services.mailbox.for({ kind: 'user' }, scope).ack('owner', asked!.id);
+    await letGo(station.services.hub('default') as Connection, item.id);
+    return decided;
   };
   const live = () => station.services.hub('default').activityRows().map(row => row.wi);
   const dir = queued.capsule_path;
@@ -200,7 +208,7 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   const head = git('-C', repo, 'rev-parse', 'HEAD');
   await writeFile(join(repo, 'tracked'), 'uncommitted');
   await writeFile(join(repo, 'untracked'), 'new');
-  const before = await decide('env: repair the build cache');
+  const before = await stopped('env: repair the build cache');
   assert.equal(item.status, 'parked');
   assert.deepEqual(live(), []);
   assert.equal(git('--git-dir', bare, 'rev-parse', 'refs/pf-task/present'), head);
@@ -253,7 +261,7 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
     await route(req as never, res as never, new URL('https://host.test/api/inbox/ack'), { token: 't', verify() {}, origin: new URL('https://host.test') });
     return answer;
   };
-  for (const stop of [() => call('/jobs/wi_local/pause', {}), () => decide('env: repair it again')]) {
+  for (const stop of [() => call('/jobs/wi_local/pause', {}), () => stopped('env: repair it again')]) {
     await stop();
     assert.equal((await call('/run/show', { wi: item.id })).status, 'needs_owner');
     const { status, body } = await page(item.id, '放行');
@@ -262,7 +270,7 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
     await started();
     assert.equal((await call('/run/show', { wi: item.id })).status, 'active');
   }
-  for (const stop of [() => call('/jobs/wi_local/pause', {}), () => decide('env: and again')]) {
+  for (const stop of [() => call('/jobs/wi_local/pause', {}), () => stopped('env: and again')]) {
     await stop();
     const ask = await box.send(address, 'owner', { ref: { wi: item.id }, text: '接着做吗？' });
     const { status, body } = await page(ask.id, '接着做');
@@ -278,7 +286,7 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   const early = await page(item.id, '再说一句');
   assert.deepEqual([early.status, early.body], [409, { error: '这张票没在等你，没有发出' }]);
   assert.equal((await page('wi_unknown', '放行')).status, 404);
-  await decide('env: the hub is down');
+  await stopped('env: the hub is down');
   failClaim = true;
   assert.equal((await page(item.id, '再来')).status, 200, 'the words are kept whether or not the start succeeds');
   await t.waitFor(() => assert.throws(() => (station.services.hub('default') as Connection).guard.get(item.id), /not open/), { timeout: 20_000 });
@@ -302,8 +310,7 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   item.status = 'ready';
   await call('/run/start', { wi: item.id });
 
-  await box.send(address, 'owner', { ref: { wi: item.id }, text: 'next?' });
-  await decide('question: waiting for a reply');
+  await park('question: waiting for a reply', 'next?');
   assert.equal(item.status, 'paused');
   await call('/jobs/wi_local/cancel', {}, 409);
   assert.deepEqual(live(), [item.id]);

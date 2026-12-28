@@ -54,10 +54,9 @@ test('the scoped session gets frozen lane paths on workflow events without handb
   const { id } = await service.start(principal, { harness: 'pi', cwd: workspace, profile: { kind: 'step', env: {} } });
   t.after(() => service.stop(principal, { id }));
   const mailbox = createMailbox({ state: workspace, bus, projectOf: () => scope,
-    async deliver(input) {
-      const result = await service.deliver(principal, input);
-      return result === 'queued' || (typeof result === 'object' && result.accepted === false && result.deferred)
-        ? 'queued' as const : undefined;
+    async admitMail({ address, message }) {
+      const result = await service.deliver(principal, { id: address.slice('session:'.length), text: message.text, sendId: message.id });
+      return { outcome: 'accepted', queued: result === 'queued' || result.accepted === false };
     } });
   const box = mailbox.for({ kind: 'butler' }, scope);
   const comments: { body: string }[] = [];

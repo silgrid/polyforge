@@ -19,8 +19,6 @@ export type Decision = {
   evidence?: string[];
   perOwner?: string;
   released?: true;
-  /** The park puts a question to the owner. */
-  asked?: true;
 };
 export type StepStarted = { kind: 'step.started'; step: string; session: string; model?: string };
 export type StepEnded = {

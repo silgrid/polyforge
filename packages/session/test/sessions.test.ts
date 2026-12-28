@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { setImmediate as tick } from 'node:timers/promises';
-import { harnessFacts } from '@polyforge/contract';
+import { harnessFacts, reasonCode } from '@polyforge/contract';
 import { PfError } from '@polyforge/kernel';
 import { sessions, type Adapter, type RuntimeInput } from '@polyforge/session/service';
 
@@ -576,4 +576,22 @@ test('a message queued while an earlier one is edited waits behind the edited on
   await edit;
   await until(4);
   assert.deepEqual(prompts.slice(2), ['edited', 'behind']);
+});
+
+test('an input whose session stops under it is refused as session-stopped; one to a session with no process as not-running', async t => {
+  const state = mkdtempSync(join(tmpdir(), 'sessions-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const adapter: Adapter = { available: async () => true, async start() { return { async prompt() {}, async abort() {}, close() {} }; } };
+  const service = sessions({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const preparing = Promise.withResolvers<void>(), gate = Promise.withResolvers<undefined>();
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state, lifecycle: { prepare() { preparing.resolve(); return gate.promise; } } });
+  const admitted = service.admit({ id, text: 'hello' });
+  assert.ok(!(admitted instanceof Promise) && admitted.outcome === 'accepted');
+  await preparing.promise;
+  await service.stop(principal, { id });
+  gate.resolve(undefined);
+  await assert.rejects(admitted.turn.submitted, error => reasonCode(error) === 'session-stopped');
+  await assert.rejects(service.deliver(principal, { id, text: 'later' }), error => reasonCode(error) === 'session-stopped');
+  const refused = service.admit({ id, text: 'later' });
+  assert.ok(!(refused instanceof Promise) && refused.outcome === 'refused' && refused.reason === 'not-running');
 });
