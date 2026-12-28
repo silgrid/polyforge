@@ -8,7 +8,7 @@ import type { MessageDraft } from '@polyforge/contract/host';
 import type { AgentIndex, AgentNotice, AgentParty, AgentRound, AgentRoundGroup, AgentRoundLetter } from '@polyforge/contract';
 import { goToSettings } from './settings-nav.ts';
 import { screenshot } from './chat-pictures.ts';
-import { pickScope, scopeButton, scopeChoices } from './scope-picker.ts';
+import { expectScopeWorkspace, pickScope, scopeButton, scopeChoices } from './scope-picker.ts';
 import { viteHarness } from './vite-harness.ts';
 import { fontSize, screens } from './screens.ts';
 
@@ -805,6 +805,24 @@ test('one UI state for the page: the panel follows a workspace picked on the wor
   await pickScope(page.locator('.shell-center'), '全部项目', { workspace: 'other' });
   await expect(scopeButton(panel(page), 'AIHub')).toHaveText('lab');
   expect(reads, 'the views read no state of their own').toBe(signedIn);
+});
+
+test('with words not sent the panel stays on its AIHub when a workspace is picked, and follows the next pick', async ({ page }) => {
+  workspaceIndex.workspaces.push({ path: other, name: 'other', bindings: [{ profile: 'lab', projects: ['lab'] }] });
+  await signIn(page, { origin });
+  await rail(page).getByRole('button', { name: '工单入口', exact: true }).click();
+  await toggle(page).click();
+  await openRow(page, '周遥');
+  await reply(page, '周遥').fill('写了一半的话');
+  await pickScope(page.locator('.shell-center'), '全部项目', { workspace: 'other' });
+  await expectScopeWorkspace(page.locator('.shell-center'), 'other');
+  await expect(scopeButton(panel(page), 'AIHub')).toHaveText('public');
+  await expect(reply(page, '周遥')).toHaveValue('写了一半的话');
+  await reply(page, '周遥').fill('');
+  await expect(scopeButton(panel(page), 'AIHub')).toHaveText('public');
+  await pickScope(page.locator('.shell-center'), '全部项目', { workspace: 'fixture' });
+  await pickScope(page.locator('.shell-center'), '全部项目', { workspace: 'other' });
+  await expect(scopeButton(panel(page), 'AIHub')).toHaveText('lab');
 });
 
 test('the panel reads one AIHub; another one is read on its own', async ({ page }) => {

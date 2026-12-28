@@ -183,13 +183,15 @@ function CreateGroup({ params, contacts, onClose, onCreated, onUnknown }: {
  * Until the owner picks one it is the first of the session's workspace, then of the one last picked in a data view (as
  * useScope chooses a workspace), then the first there is.
  */
-function useHub(session: DataScope | undefined, workspaces: ScopeWorkspaces): Scope {
+function useHub(session: DataScope | undefined, workspaces: ScopeWorkspaces, unsent: boolean): Scope {
   const range = useScope(undefined, 'cell', workspaces);
   const { state: { dataWorkspace }, settled } = usePageState();
   const [picked, setPicked] = useState<string>();
   const at = (path?: string) => range.workspaces.find(row => row.path === path);
   const home = (at(session?.workspace) ?? at(dataWorkspace))?.bindings.find(binding => binding.projects.length)?.profile;
-  const option = range.options.find(row => row.key === picked) ?? range.options.find(row => row.profile === home) ?? range.option;
+  const [followed, setFollowed] = useState({ home, hub: home });
+  const option = range.options.find(row => row.key === picked) ?? range.options.find(row => row.profile === followed.hub) ?? range.option;
+  if (home !== followed.home) setFollowed({ home, hub: unsent ? option?.profile : home });
   const profile = option?.profile;
   // Renewed with every index read, as useScope's own.
   const params = useMemo(() => ({ ...profile && { profile } }), [range.params, profile]);
@@ -203,7 +205,8 @@ function useHub(session: DataScope | undefined, workspaces: ScopeWorkspaces): Sc
  */
 export function TeamMessages({ scope, workspaces, onOpenSession, onTakeRound, ...props }: Props) {
   const { open, blocked, icon: Icon, onClose, onUnread, contactsWidth } = props;
-  const range = useHub(scope, workspaces);
+  const [unsent, setUnsent] = useState(false);
+  const range = useHub(scope, workspaces, unsent);
   const { status } = range;
   const ready = !blocked && status.kind === 'ready';
   const [refreshSlot, setRefreshSlot] = useState<HTMLDivElement | null>(null);
@@ -261,7 +264,7 @@ export function TeamMessages({ scope, workspaces, onOpenSession, onTakeRound, ..
       <div className="team-messages-body" hidden={tab !== 'team'}>
         {/* One inbox per AIHub: a refreshed scope keeps drafts and the open conversation. */}
         {status.kind === 'ready' ? <TeamInbox key={range.option?.profile} params={range.params} refreshSlot={refreshSlot} {...props} list={list} drafts={drafts} onOpenSession={onOpenSession}
-          open={open && tab === 'team'} onUnread={setTeamUnread} onContactsWidth={width => props.onContactsWidth(clampWidth(width))} />
+          open={open && tab === 'team'} onUnread={setTeamUnread} onUnsent={setUnsent} onContactsWidth={width => props.onContactsWidth(clampWidth(width))} />
           : status.kind === 'loading' ? <p className="team-messages-note" role="status">正在读取工作空间…</p>
             : status.kind === 'error' ? <div className="team-messages-note"><ErrorDetail detail={status.detail}>{status.message}</ErrorDetail>
               <button type="button" className="shell-button team-messages-link" onClick={range.retry}>重试</button></div>
@@ -275,9 +278,9 @@ export function TeamMessages({ scope, workspaces, onOpenSession, onTakeRound, ..
   </aside>;
 }
 
-function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSession, onOpenWorkItem, list: { width, min, max }, onContactsWidth,
+function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk, onOpenSession, onOpenWorkItem, list: { width, min, max }, onContactsWidth,
   drafts: { drafts: replies, error: repliesError, aside, put, leave } }: Omit<Props, 'scope' | 'blocked' | 'workspaces' | 'contactsWidth' | 'onTakeRound'> &
-  { params: Params; refreshSlot: HTMLElement | null; list: ListWidth; drafts: MessageDrafts }) {
+  { params: Params; refreshSlot: HTMLElement | null; list: ListWidth; drafts: MessageDrafts; onUnsent: (unsent: boolean) => void }) {
   const [listing, setListing] = useState<Listing>();
   // A contact keeps its draft/attempt key when the workstation first assigns it a conversation ID.
   const [bindings, setBindings] = useState(() => new Map<string, string>());
@@ -291,7 +294,12 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
   const held = useRef(new Map<string, { fill: { id: string; text: string }; texts: Set<string> }>());
   const chatImages = useChatImages();
   const picker = useRef<HTMLButtonElement>(null);
-  useUnsentDraft('团队消息', [...drafts].some(([key, text]) => text.trim() && filled.get(key)?.text !== text) || [...chatImages.pending.values()].some(held => held.length));
+  const unsent = [...drafts].some(([key, text]) => text.trim() && filled.get(key)?.text !== text) || [...chatImages.pending.values()].some(held => held.length);
+  useUnsentDraft('团队消息', unsent);
+  useEffect(() => {
+    onUnsent(unsent);
+    return () => onUnsent(false);
+  }, [unsent]);
   const [attempts, setAttempts] = useState(() => new Map<string, Attempt>());
   const [histories, setHistories] = useState(() => new Map<string, Message[]>());
   const [confirmed, setConfirmed] = useState(() => new Map<string, Message[]>());

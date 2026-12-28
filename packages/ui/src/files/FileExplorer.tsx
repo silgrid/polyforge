@@ -104,7 +104,7 @@ function useListing(sessionId: string, path: string, revision: number) {
 
 /** 'root': the session directory itself (the tree's empty space). */
 type MenuTarget = Entry | { name: string; path: ''; kind: 'root' };
-type MenuAt = { target: MenuTarget; x: number; y: number; origin: HTMLElement | null };
+type MenuAt = { target: MenuTarget; x: number; y: number; origin: HTMLElement | null; opener?: HTMLElement };
 type Editing = { mode: 'create'; parent: string; kind: EntryKind } | { mode: 'rename'; path: string };
 
 type TreeProps = {
@@ -119,7 +119,7 @@ type TreeProps = {
   onDownload: (path: string) => void;
   /** A row the entry (open-in-files.ts) asked to show, cleared once scrolled to. */
   reveal: RefObject<string | undefined>;
-  onMenu: (at: MenuAt) => void;
+  onMenu: (at?: MenuAt) => void;
   menuPath?: string;
   focus: RefObject<string | undefined>;
   editing?: Editing;
@@ -147,7 +147,7 @@ function MoreButton({ entry, onMenu, open }: { entry: Entry; onMenu: TreeProps['
   return <button type="button" className="shell-button shell-icon-button file-explorer-more" aria-label={`${entry.name} 的操作`}
     title="操作" aria-haspopup="menu" aria-expanded={open} onClick={event => {
       const box = event.currentTarget.getBoundingClientRect();
-      onMenu({ target: entry, x: box.right, y: box.bottom + 2, origin: event.currentTarget });
+      onMenu(open ? undefined : { target: entry, x: box.right, y: box.bottom + 2, origin: event.currentTarget, opener: event.currentTarget });
     }}><MoreIcon /></button>;
 }
 
@@ -645,7 +645,7 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
       </>}>
       <p className="desktop-dialog-message">{closing.path} 有未保存的改动。不保存就关闭会丢掉这些改动。</p>
     </Dialog>}
-    {menu && <ContextMenu className="file-explorer-menu" at={menu} items={menuItems(menu.target)} label={menu.target.kind === 'root' ? '文件夹操作' : `${menu.target.name} 的操作`}
+    {menu && <ContextMenu className="file-explorer-menu" at={menu} opener={menu.opener} items={menuItems(menu.target)} label={menu.target.kind === 'root' ? '文件夹操作' : `${menu.target.name} 的操作`}
       onClose={focus => {
         if (focus) menu.origin?.focus({ preventScroll: true });
         setMenu(undefined);

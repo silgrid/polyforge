@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Ref } from 'react';
 import type { ClientWorkstation, WorkstationChange, WorkstationStatus } from '../../shared/client-app-bridge.ts';
 import { LOCAL_ORIGIN } from '../../shared/local-workstation-bridge.ts';
@@ -161,7 +161,7 @@ function HostDetail({ row, hosts, askKey }: { row: ClientWorkstation; hosts: Cli
   const app = clientApp();
   const remote = remoteInstallBridge();
   const native = app?.nativeRemote;
-  const ssh = remote ? nativeSetupSsh(remote) : undefined;
+  const ssh = useMemo(() => remote && nativeSetupSsh(remote), [remote]);
   const removing = useConfirmAction();
   const edit = useRef<HTMLDivElement>(null);
   useEffect(() => {
