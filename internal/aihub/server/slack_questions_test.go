@@ -244,6 +244,15 @@ func TestSlackQuestionReplaced(t *testing.T) {
 	}
 	h.asks(t)
 	h.hears(t, "U1", "已在 Polyforge 里处理", 5)
+
+	h.asks(t, old)
+	h.presses(t, h.lastPost(t), 0)
+	h.replies(t, h.takesAnswer(t, "A"), &api.Error{Code: "CORE-404", Detail: "The ticket has asked something else since"})
+	h.hears(t, "U1", "这次没有送到", 8)
+	h.asks(t, next)
+	if got := h.said("U1"); len(got) != 10 || !strings.HasSuffix(got[8], "\n已经不用回答") {
+		t.Fatalf("the refused answer's question: %q", got)
+	}
 }
 
 func TestSlackQuestionOtherPerson(t *testing.T) {

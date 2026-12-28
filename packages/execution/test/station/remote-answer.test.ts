@@ -135,6 +135,20 @@ test('an unknown question id is refused', T, async t => {
   assert.deepEqual([connection.guard.get('wi1').status, await letters()], ['needs_owner', []]);
 });
 
+test('a remote answer to an earlier question is refused once the ticket asks another', T, async t => {
+  const { connection, mailbox, claims, open, park, letters, remote } = await asking(t);
+  for (const [wi, released] of [['wi1', false], ['wi2', true]] as const) {
+    await open(wi);
+    const { id } = await park(wi, 'A or B?');
+    if (released) connection.claims.forget(wi);
+    const later = await mailbox.for({ kind: 'butler' }, scope).send(butlerAddress(scope), 'owner', { text: 'is the disk clean?', ref: { wi } });
+    assert.match(await remote(id, 'A') ?? '', /something else since/);
+    assert.deepEqual([connection.guard.get(wi).status, connection.questions().map(row => row.id)], ['needs_owner', [later.id]]);
+    assert.equal(await remote(later.id, 'yes'), undefined);
+  }
+  assert.deepEqual([claims, await letters()], [['wi2'], ['yes', 'yes']]);
+});
+
 test('a ticket id is no question id', T, async t => {
   const { connection, claims, open, letters, remote } = await asking(t);
   await open('wi1');

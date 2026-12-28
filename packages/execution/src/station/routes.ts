@@ -91,8 +91,11 @@ export async function answerOwnerLetter(services: EngineServices, scope: { hub: 
 /** AIHub names a question by its id alone. */
 export async function answerQuestion(services: EngineServices, hub: string, id: string, text: string): Promise<unknown> {
   const mail = services.mailbox.ownerInbox().find(row => row.id === id && row.hub === hub);
-  if (!mail?.project) throw new PfError('CORE-404', `Unknown question ${id}`);
-  return answerOwnerLetter(services, { hub, project: mail.project }, mail, text);
+  if (!mail?.project || !mail.ref?.wi) throw new PfError('CORE-404', `Unknown question ${id}`);
+  const scope = { hub, project: mail.project };
+  const newest = (await services.mailbox.questions(scope, mail.ref.wi)).at(-1);
+  if (!mail.read && newest?.id !== id) throw new PfError('CORE-409', 'The ticket has asked something else since');
+  return answerOwnerLetter(services, scope, mail, text);
 }
 
 const invalidAckText = (text: unknown) => typeof text !== 'string' || !text.trim() || text.includes('\0');
