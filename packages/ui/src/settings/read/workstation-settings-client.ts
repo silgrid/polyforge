@@ -35,9 +35,6 @@ async function bundleVersion(signal: AbortSignal): Promise<string | undefined> {
 async function readSettings(signal: AbortSignal): Promise<SettingsSnapshot> {
   const [row, version] = await Promise.all([request('/api/settings', signal), bundleVersion(signal)]);
   const lists = ['harnessDefaults', 'cells', 'tiers'] as const;
-  for (const field of lists) {
-    if (row[field] !== undefined && !Array.isArray(row[field])) throw new Error('主机返回了无效的设置列表。');
-  }
   if (!lists.some(field => Object.hasOwn(row, field)) && !row.harnessCatalogs && !row.piAuthorizations && !row.issues && !row.version) {
     throw new Error('主机未返回设置数据。');
   }

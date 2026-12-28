@@ -1,30 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { errorText } from '@polyforge/contract';
 import { listMachines, setPrimary } from './users-client.ts';
 import type { Machines } from './users-client.ts';
-import { useReadAgain } from '../kit/after-outage.ts';
-import { connectionLost } from '../kit/host-login.ts';
+import { useScopedRead } from '../kit/after-outage.ts';
 import { InlineSelect } from '../kit/settings/inline.tsx';
 import { Button, Empty, useSettingsAction } from '../kit/settings/ui.tsx';
 import { ErrorDetail } from '../kit/ui/index.ts';
 import { Advanced, SettingBlock, SettingRow } from '@polyforge/ui/kit/components';
 
 export function useList<T>(profile: string, read: (profile: string, signal: AbortSignal) => Promise<T>) {
-  const [data, setData] = useState<T>();
-  const [error, setError] = useState<string>();
-  const [revision, update] = useState(0);
-  const reload = () => update(n => n + 1);
-  const lost = useReadAgain(reload);
-  useEffect(() => {
-    const request = new AbortController();
-    setError(undefined);
-    setData(undefined);
-    read(profile, request.signal).then(value => {
-      if (!request.signal.aborted) setData(value);
-    }, reason => { if (!request.signal.aborted) connectionLost(reason) ? lost() : setError(errorText(reason)); });
-    return () => request.abort();
-  }, [profile, read, revision, lost]);
-  return { data, reload, error };
+  const list = useCallback((signal: AbortSignal) => read(profile, signal), [profile, read]);
+  const { current, loading, refresh: reload } = useScopedRead(profile, true, list, errorText);
+  return { reload, ...!loading && { data: current?.data, error: current?.failure } };
 }
 
 const machineLabel = (data: Machines, id: string) => data.current?.id === id ? `${id}（本机 · ${data.current.hostname}）` : id;

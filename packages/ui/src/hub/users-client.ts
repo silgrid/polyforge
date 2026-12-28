@@ -28,13 +28,11 @@ export type Machines = {
 
 export async function listKeys(profile: string, signal: AbortSignal) {
   const body = await hostJson(`${api}/list?${new URLSearchParams({ profile, view: 'keys' })}`, { signal });
-  if (!Array.isArray(body.keys)) throw new Error('无法读取 API 密钥列表。');
   return body.keys as KeyInfo[];
 }
 
 export async function listMachines(profile: string, signal: AbortSignal) {
   const body = await hostJson(`${api}/list?${new URLSearchParams({ profile, view: 'machines' })}`, { signal });
-  if (!Array.isArray(body.machines)) throw new Error('无法读取主机列表。');
   return body as Machines;
 }
 

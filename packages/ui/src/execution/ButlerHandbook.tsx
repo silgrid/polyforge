@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { errorText } from '@polyforge/contract';
-import { connectionLost, dateMinute, useReadAgain } from '@polyforge/ui/kit/browser';
+import { dateMinute, useScopedRead } from '@polyforge/ui/kit/browser';
 import { readHandbook, restoreHandbook, saveHandbook, type Handbook, type HandbookPart } from './butler-client.ts';
 import { Button, SettingBlock, useUnsavedText } from '@polyforge/ui/kit/components';
 import { Under } from '../kit/settings/rows.tsx';
@@ -17,19 +17,11 @@ const isProjectBook = (part: Part): part is 'ticketMemory' => part === 'ticketMe
  */
 export function ButlerHandbook({ cell, project }: { cell: string; project: string }) {
   const [part, setPart] = useState<Part>('ticketMemory');
-  const [read, setRead] = useState<{ value?: Handbook; error?: string }>();
+  const read = useCallback((signal: AbortSignal) => readHandbook(cell, project, signal), [cell, project]);
+  const { current, wrote } = useScopedRead(JSON.stringify([cell, project]), true, read, errorText);
   const [drafts, setDrafts] = useState<Partial<Record<Part, string>>>({});
   const [state, setState] = useState<{ busy?: true; note?: string; error?: string }>({});
-  const [again, setAgain] = useState(0);
-  const lost = useReadAgain(() => setAgain(value => value + 1));
-  useEffect(() => {
-    const controller = new AbortController();
-    void readHandbook(cell, project, controller.signal).then(
-      value => { if (!controller.signal.aborted) setRead({ value }); },
-      error => { if (!controller.signal.aborted) connectionLost(error) ? lost() : setRead({ error: errorText(error) }); });
-    return () => controller.abort();
-  }, [cell, project, again, lost]);
-  const value = read?.value;
+  const value = current?.data;
   const text = drafts[part] ?? value?.[part].text ?? '';
   const unsaved = (item: Part) => value !== undefined && drafts[item] !== undefined && drafts[item] !== value[item].text;
   useUnsavedText(parts.filter(unsaved).map(item => labels[item]).join('、'));
@@ -42,7 +34,7 @@ export function ButlerHandbook({ cell, project }: { cell: string; project: strin
     setState({ busy: true });
     try {
       const next = await run();
-      setRead({ value: next });
+      wrote(() => next);
       setDrafts(current => ({ ...current, [part]: undefined }));
       setState({ note });
     } catch (error) { setState({ error: errorText(error) }); }
@@ -56,7 +48,7 @@ export function ButlerHandbook({ cell, project }: { cell: string; project: strin
         <input type="radio" name="handbook-part" checked={part === item} onChange={() => { setPart(item); setState({}); }} />
         <span>{labels[item]}</span></label>)}
     </div>
-    {!read ? <p role="status">正在读取手册…</p> : read.error !== undefined ? <p className="pf-settings-error" role="alert">无法读取手册：{read.error}</p>
+    {!current ? <p role="status">正在读取手册…</p> : current.failure !== undefined ? <p className="pf-settings-error" role="alert">无法读取手册：{current.failure}</p>
       : <textarea className="butler-handbook-text" aria-label={labels[part]} value={text} rows={12}
         onChange={event => { const next = event.target.value; setDrafts(current => ({ ...current, [part]: next })); setState({}); }} />}
     <div className="butler-handbook-foot">

@@ -1,18 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
-import { isEditableConnection } from '../../kit/settings/connection-types.ts';
+import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useScopedRead } from '../../kit/after-outage.ts';
 import type { ConnectionDraft, ConnectionEdit, ConnectionRef, EditableConnection, GatewayModel, ModelProbe, ModelProbeResult,
   SetModelsInput } from '../../kit/settings/connection-types.ts';
 import type { SettingsViewProps } from '../../kit/settings/types.ts';
 import { HostError, hostJson } from '../../kit/host-login.ts';
 
 async function readConnections(signal: AbortSignal, body?: Record<string, unknown>): Promise<EditableConnection[]> {
-  const result = await hostJson('/api/settings/connections', { signal, ...(body ? { method: 'POST', body } : {}) });
-  if (!Array.isArray(result.connections)) throw new Error('主机未返回连接列表。');
-  const rows = result.connections;
-  if (!rows.every(row => row && typeof row.id === 'string' && typeof row.name === 'string' && isEditableConnection(row))) {
-    throw new Error('主机返回了无效的连接列表。');
-  }
-  return rows as EditableConnection[];
+  return (await hostJson('/api/settings/connections', { signal, ...(body ? { method: 'POST', body } : {}) })).connections as EditableConnection[];
 }
 
 function gatewayModel(value: unknown): value is GatewayModel {
@@ -30,12 +24,13 @@ async function probeModels(signal: AbortSignal, input: ModelProbe): Promise<Mode
   return { models: result.models, ...(typeof result.keyRef === 'string' ? { keyRef: result.keyRef } : {}) };
 }
 
-type Load = { scope: string; rows?: EditableConnection[]; error?: string };
+const readRows = (signal: AbortSignal) => readConnections(signal);
+const readFailed = (failure: unknown) => failure instanceof Error ? failure.message : '当前无法读取模型连接。';
 
 export function useWorkstationConnections(scope: string | undefined, active: boolean) {
-  const [load, setLoad] = useState<Load>();
-  const [revision, setRevision] = useState(0);
-  const epoch = useRef(0);
+  const { current, refresh, wrote } = useScopedRead(scope, active, readRows, readFailed);
+  const rows = current?.data;
+  const writes = useRef(0);
   const connectionScope = useRef<AbortController>(undefined);
   const written = useRef<EditableConnection[]>([]);
   const turn = useRef<Promise<void>>(Promise.resolve());
@@ -46,40 +41,23 @@ export function useWorkstationConnections(scope: string | undefined, active: boo
     connectionScope.current = controller;
     return () => controller.abort();
   }, [scope]);
-  useEffect(() => {
-    if (!scope || !active || !connectionScope.current) return;
-    const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, connectionScope.current.signal]);
-    const before = epoch.current;
-    readConnections(signal).then(rows => {
-      if (signal.aborted || before !== epoch.current) return;
-      for (const row of rows) replaced.current.delete(row.version);
-      setLoad({ scope, rows });
-    }, failure => {
-      if (!signal.aborted && before === epoch.current) setLoad(previous => ({
-        scope, rows: previous?.scope === scope ? previous.rows : undefined,
-        error: failure instanceof Error ? failure.message : '当前无法读取模型连接。',
-      }));
-    });
-    return () => controller.abort();
-  }, [scope, active, revision]);
-  const current = scope && load?.scope === scope ? load : undefined;
+  useLayoutEffect(() => { for (const row of rows ?? []) replaced.current.delete(row.version); }, [rows]);
   async function update(input: Record<string, unknown>) {
     const signal = connectionScope.current?.signal;
     if (!scope || !signal || signal.aborted) throw new Error('当前主机已切换。');
-    const before = ++epoch.current;
+    const before = ++writes.current;
     let rows: EditableConnection[];
     try {
       rows = await readConnections(signal, input);
     } catch (failure) {
       // Changed meanwhile: read again, so the next write names the current version. Only then: a read that fails too (offline)
       // would leave the page nothing to edit.
-      if (failure instanceof HostError && failure.status === 409) setRevision(value => value + 1);
+      if (failure instanceof HostError && failure.status === 409) refresh();
       throw failure;
     }
     if (signal.aborted) throw new Error('当前主机已切换。');
     written.current = rows;
-    if (before === epoch.current) setLoad({ scope, rows });
+    wrote(before === writes.current ? () => rows : undefined);
   }
   /** Goes out after the page's change before it, on the version that one left: only someone else's change refuses it. */
   function inTurn(input: ConnectionRef, action: string) {
@@ -97,7 +75,7 @@ export function useWorkstationConnections(scope: string | undefined, active: boo
     turn.current = write.catch(() => undefined);
     return write;
   }
-  const canEdit = Boolean(scope && active && current?.rows && !current.error);
+  const canEdit = Boolean(scope && active && rows && !current.failure);
   const onAddConnection: SettingsViewProps['onAddConnection'] = canEdit ? (draft: ConnectionDraft) => update({ ...draft, action: 'add' }) : undefined;
   const onEditConnection: SettingsViewProps['onEditConnection'] = canEdit ? (edit: ConnectionEdit) => update({ ...edit, action: 'edit' }) : undefined;
   const onTestConnection: SettingsViewProps['onTestConnection'] = canEdit ? (ref: ConnectionRef) => update({ ...ref, action: 'test' }) : undefined;
@@ -115,7 +93,6 @@ export function useWorkstationConnections(scope: string | undefined, active: boo
     inTurn(input, 'set-model-enabled') : undefined;
   // The key travels once in the request body. Errors never include it.
   const onSetProviderKey: SettingsViewProps['onSetProviderKey'] = canEdit ? input => update({ ...input, action: 'set-provider-key' }) : undefined;
-  return { rows: current?.rows, error: current?.error, onAddConnection, onEditConnection, onRemoveConnection, onTestConnection, onSetModels, onProbeModels,
-    onSetModelMetadata, onSetModelEnabled, onSetProviderKey,
-    refresh: () => setRevision(value => value + 1) };
+  return { rows, error: current?.failure, onAddConnection, onEditConnection, onRemoveConnection, onTestConnection, onSetModels, onProbeModels,
+    onSetModelMetadata, onSetModelEnabled, onSetProviderKey, refresh };
 }
