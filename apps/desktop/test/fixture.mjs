@@ -7,6 +7,8 @@ import { newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem
 import { LiveReply } from '@polyforge/session';
 import { createButler } from './butler-fixture.mjs';
 
+export const placeId = path => `workspace-${createHash('sha256').update(path).digest('hex').slice(0, 32)}`;
+
 const password = 'fixture-secret';
 const user = text => ({ role: 'user', content: [{ type: 'text', text }] });
 const assistant = text => ({ role: 'assistant', content: [{ type: 'text', text }] });
@@ -24,7 +26,7 @@ function fixtureWorkspaces(options = {}) {
       : Object.entries(options.protected).map(([path, reason]) => ({ path, reason }));
   return {
     aliases: options.aliases ?? {},
-    list: structuredClone(options.list ?? [{ path: '/fixture/work', name: 'work', bindings: [] }]),
+    list: structuredClone(options.list ?? [{ path: '/fixture/work', name: 'work', bindings: [] }]).map(item => ({ id: placeId(item.path), ...item })),
     unregistered: structuredClone(options.unregistered ?? []),
     cells: structuredClone(options.cells ?? [{ profile: 'default', state: 'serving', configHash: 'sha-1' }]),
     unavailable: options.unavailable,
@@ -796,7 +798,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         if (registered(real)) return json(response, { error: '目录已登记。' }, 409);
         const bindings = spaces.unregistered.filter(row => row.path === real).map(({ profile, projects }) => ({ profile, projects }));
         spaces.unregistered = spaces.unregistered.filter(row => row.path !== real);
-        const workspace = { path: real, name: real.split('/').at(-1), bindings };
+        const workspace = { id: placeId(real), path: real, name: real.split('/').at(-1), bindings };
         spaces.list.push(workspace);
         spaces.deleted = spaces.deleted.filter(row => row.path !== real);
         return json(response, { workspace });

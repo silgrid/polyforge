@@ -26,11 +26,12 @@ type Channel = { unsubscribe: () => void } | { session: string; unsubscribe: () 
 type Stream = { token: string; res: ServerResponse; channels: Map<string, Channel>; openedAt: number; lastWriteAt: number };
 export type StreamsDebug = Omit<DebugStreams, 'max' | 'heartbeatMs' | 'maxQueuedBytes'> & { watched: string[] };
 
-export function createEventStreams({ bus, active, device, session, host, shells, backgrounds }: {
+export function createEventStreams({ bus, active, device, session, place, host, shells, backgrounds }: {
   bus?: Bus;
   active(token: string): boolean;
   device?(token: string): boolean;
   session(id: string): Session | undefined;
+  place(id: string): { cwd: string } | undefined;
   host(session: Session): SessionHost | undefined;
   shells: WorkspaceShell;
   backgrounds(): { session: string; task: BackgroundTask }[];
@@ -149,9 +150,9 @@ export function createEventStreams({ bus, active, device, session, host, shells,
       throw new HttpError(400, attach ? 'Expected channel, terminal and since.' : 'Expected channel, cols, rows and an optional session and its folder.');
     }
     if (stream.channels.has(name)) throw new HttpError(409, 'The channel is already open.');
-    const target = typeof body.session === 'string' ? session(body.session) : undefined;
+    const target = typeof body.session === 'string' ? place(body.session) : undefined;
     if (typeof body.session === 'string' && !target) throw new HttpError(404, 'Session not found.');
-    refuseDeviceWorkflow(token, target);
+    if (typeof body.session === 'string') refuseDeviceWorkflow(token, session(body.session));
     if ([...stream.channels.values()].filter(channel => 'terminal' in channel && !(attach && channel.terminal === body.terminal)).length >=
         maxStreamTerminals) {
       throw new HttpError(429, `每个页面最多运行 ${maxStreamTerminals} 个终端。`);

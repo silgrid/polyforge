@@ -6,15 +6,16 @@ import type { Server } from 'node:http';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { workspacePlaceId } from '@polyforge/files';
 import { createWww, serveFrame } from '../../station/src/faces/files.ts';
 import { fakeAndroidApp, pressBack } from './fake-bridges.ts';
 import { fileHost } from './file-host-fixture.ts';
+// @ts-expect-error The existing workstation fixture is JavaScript.
+import { placeId } from './fixture.mjs';
 import { signIn } from './page-fixture.ts';
 
 const shots = process.env.PF_FILELINK_SHOTS;
 const places = () => [['work', 'work'], ['gmi-ws', 'gmi-ws'], ['alpha', 'alpha']].map(([folder, name]) =>
-  ({ id: workspacePlaceId(join(host.root, folder)), name, path: join(host.root, folder) }));
+  ({ id: placeId(join(host.root, folder)), name, path: join(host.root, folder) }));
 const host = fileHost({ places });
 
 const reply = [

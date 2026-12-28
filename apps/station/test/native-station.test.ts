@@ -146,8 +146,8 @@ test('native station boots from a version tree and keeps host admissions paused 
   const key = { 'idempotency-key': 'register-fixture' };
   const reg = await workspaceWrite('register', { cookie, origin: base, ...key });
   assert.equal(reg.status, 200, `registration: ${reg.status}`);
-  assert.deepEqual(await reg.json(), { workspace: { path: project, name: 'external-project', bindings: [] } });
   const id = `workspace-${createHash('sha256').update(project).digest('hex').slice(0, 32)}`;
+  assert.deepEqual(await reg.json(), { workspace: { id, path: project, name: 'external-project', bindings: [] } });
   const files = () => fetch(`${base}/api/sessions/${id}/file-download?path=marker.txt`, { headers: { cookie } });
   const download = await files();
   assert.equal(download.status, 200);

@@ -63,8 +63,12 @@ function bindings(projects: Projects = {}): Binding[] {
   return Array.from(groups, ([profile, projects]) => ({ profile, projects }));
 }
 
+export function workspacePlaceId(path: string): string {
+  return `workspace-${createHash('sha256').update(path).digest('hex').slice(0, 32)}`;
+}
+
 function workspace(path: string, section: WorkspaceSection): Workspace {
-  return { path, name: section.name, bindings: bindings(section.project), ...(section.disabled && { disabled: true }) };
+  return { id: workspacePlaceId(path), path, name: section.name, bindings: bindings(section.project), ...(section.disabled && { disabled: true }) };
 }
 
 function bindingHash(hub: string, versions: string[]) {

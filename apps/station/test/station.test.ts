@@ -23,6 +23,7 @@ import {
 import { readConfig } from '@polyforge/settings/host';
 import { createStation } from '../src/station.ts';
 import { maxUploadBytes } from '@polyforge/files';
+import { workspacePlaceId } from '@polyforge/workspace';
 import { versionJSON } from '@polyforge/host';
 import { settingsStation } from './settings/settings-station.ts';
 import { fakeStation } from './station-fake.ts';
@@ -2519,6 +2520,33 @@ test('a Harness switch before the first message deletes the unused session, even
   }
 });
 
+test('a registered workspace is listed with its place id, which opens its files and a terminal below it without any session', {
+  timeout: 10_000,
+  skip: process.platform !== 'linux' || !existsSync('/usr/bin/python3') || !existsSync('/bin/bash'),
+}, async t => {
+  const { config, workspace } = await setup(t);
+  const { raw } = await serve(t, config, fakeAdapter().adapter);
+  const cookie = await stationCookie(raw);
+  const [{ id, path }] = (await jsonOf(await raw('/api/workspaces', { headers: { cookie } }))).workspaces;
+  assert.equal(path, join(workspace, 'project'));
+  await mkdir(path, { recursive: true });
+  const made = await raw(`/api/sessions/${id}/file-entry`, { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' },
+    body: JSON.stringify({ parent: '', name: 'docs', kind: 'directory' }) });
+  assert.equal(made.status, 201);
+  const page = await pageStream(raw, cookie);
+  t.after(() => page.close());
+  assert.equal((await page.post('shell', { channel: 'terminal', type: 'open', session: id, path: 'docs', cols: 80, rows: 24 })).status, 200);
+  assert.equal((await page.post('shell', { channel: 'terminal', type: 'input', data: 'pwd\r' })).status, 200);
+  let output = '';
+  while (!output.replace(/\x1b\[\?2004[hl]/g, '').includes(`${path}/docs\r\n`)) {
+    const { value, done } = await page.frames.next();
+    assert.equal(done, false, `The stream ended after ${JSON.stringify(output)}`);
+    const event = (value as Event).event as Event | undefined;
+    if (event?.type === 'output') output += Buffer.from(event.data as string, 'base64').toString();
+  }
+  assert.equal((await page.post('watch', { channel: 'watch', session: id })).status, 404);
+});
+
 test('workspace routes sit behind login, refuse writes during maintenance and report pf as unavailable without an engine', { timeout: 10_000 }, async t => {
   const { config, workspace } = await setup(t);
   const { raw } = await serve(t, config, fakeAdapter().adapter);
@@ -2527,7 +2555,7 @@ test('workspace routes sit behind login, refuse writes during maintenance and re
   const index = await jsonOf(await raw('/api/workspaces', { headers: { cookie } }));
   assert.equal(index.root, workspace);
   assert.equal(index.hostRoot, null);
-  assert.deepEqual(index.workspaces, [{ path: join(workspace, 'project'), name: 'project', bindings: [] }]);
+  assert.deepEqual(index.workspaces, [{ id: workspacePlaceId(join(workspace, 'project')), path: join(workspace, 'project'), name: 'project', bindings: [] }]);
   assert.match(index.unavailable, /DAEMON-410: the station engine is not running/);
   await expectMaintenance(await maintenance(raw, cookie, 'enter', { origin }), true);
   await mkdir(join(workspace, 'next'));

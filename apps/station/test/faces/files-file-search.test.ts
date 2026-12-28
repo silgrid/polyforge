@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { indexSessionFiles, searchSessionFiles, searchWorkspaces, workspacePlaceId } from '@polyforge/files';
+import { indexSessionFiles, searchSessionFiles, searchWorkspaces } from '@polyforge/files';
+import { workspacePlaceId } from '@polyforge/workspace';
 import type { WorkspacePlace } from '@polyforge/files';
 import { fileSession, origin } from './files-session.ts';
 

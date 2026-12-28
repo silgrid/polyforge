@@ -8,7 +8,7 @@ const row = (id: string, fields: Partial<Session> = {}): Session => ({
   id, title: id, cwd: '/w/a', harness: 'pi', archived: false, workspace: '/w/a', general: false, lastMessageAt: 1, ...fields,
 });
 const workspaces: Workspace[] = [
-  { path: '/w/a', name: 'A', bindings: [] }, { path: '/w/off', name: 'Off', bindings: [], disabled: true },
+  { id: 'workspace-a', path: '/w/a', name: 'A', bindings: [] }, { id: 'workspace-off', path: '/w/off', name: 'Off', bindings: [], disabled: true },
 ];
 const group = (sessions: Session[], { rules = [], term = '', inUse = [] }: { rules?: string[]; term?: string; inUse?: string[] } = {}) =>
   groupSessions({ sessions, workspaces, filter: { rules, showFiltered: false, days: 0 }, inUse: new Set(inUse), term });
