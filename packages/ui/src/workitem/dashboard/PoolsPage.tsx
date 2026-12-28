@@ -1,5 +1,4 @@
 import type { DashboardMachine, DashboardMachines } from '@polyforge/contract';
-import { laterText } from './model.ts';
 import { formatDuration } from '../../kit/format.ts';
 import { HostError } from '@polyforge/ui/kit/browser';
 import { GapNote, Loading, ReadError, SettingsJump } from './parts.tsx';
@@ -24,14 +23,11 @@ function heartbeat(machine: DashboardMachine) {
 export function PoolsPage({ profile, onMachine, token }: { profile: string; onMachine: (machine: string) => void; token: number }) {
   const read = usePolledRead(dashboardPaths.machines(profile), readDashboard, refreshMs.machines, token);
   const answer = read.value as DashboardMachines | undefined;
-  const note = <p className="dash-banner" data-tone="note">还没有执行池：按池分组、主机与 runner 的区分、harness 版本与能力标签
-    {` ${laterText({ since: 'v0.4 M3', why: '要能力卡' })}`}。</p>;
-  if (!answer) return <div className="dash-pools">{note}{read.error
+  if (!answer) return <div className="dash-pools">{read.error
     ? <ReadError error={read.error} retry={read.refresh} what="无法读取机器列表" /> : <Loading what="机器列表" />}</div>;
-  if (answer.issue) return <div className="dash-pools">{note}
+  if (answer.issue) return <div className="dash-pools">
     <ReadError error={new HostError(answer.issue.error, { detail: answer.issue.detail })} retry={read.refresh} /></div>;
   return <div className="dash-pools">
-    {note}
     <GapNote gap={answer} retry={read.refresh} />
     {read.error && <ReadError error={read.error} retry={read.refresh} what="刷新失败" />}
     {answer.admin ? <>

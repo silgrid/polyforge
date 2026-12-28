@@ -51,7 +51,7 @@ export function AgentsPage({ profile, project, now, token, view, onView, onWrite
     </div>
     <div className="dash-toolbar">
       <div className="pf-inline-segments dash-status-tabs" role="group" aria-label="范围">{range('近 24 小时', recent, false)}{range('全部', open, true)}</div>
-      <select aria-label="分组" value={grouping} onChange={event => onView({ ...view, grouping: event.target.value as Grouping })}>
+      <select className="list-filter-select" aria-label="分组" value={grouping} onChange={event => onView({ ...view, grouping: event.target.value as Grouping })}>
         {groupings.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
       </select>
     </div>
