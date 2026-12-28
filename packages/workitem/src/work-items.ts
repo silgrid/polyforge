@@ -19,10 +19,12 @@ import { noWorkspace, submitTicket, type LaneRequires } from './verbs/submit/ops
 type OpContext = Parameters<typeof fileCreate>[0];
 type CliContext = { requiresAcceptance: LaneRequires };
 type CreateInput = { project: string; goal: string; bundle?: string; content: string };
-/** `onReady`: a submit's ticket is ready, so a later refusal is the claim's. `onClosed`: a close's ticket is done, by this close or before it. */
+/**
+ * `onReady`: the ticket is ready, so a later refusal is the claim's. `onClosed`: the ticket is done, by this close or
+ * before it.
+ */
 type PrepInput = { wi: string; action: PrepAction; approve?: boolean; onReady?(): void; onClosed?(project: string): void };
 export interface WorkSource extends WorkReads {
-  /** One Cell's local runs, manual claims, submitted tickets and questions. */
   localCards?(at: ReadAt): Promise<LocalCardFacts> | LocalCardFacts;
   tasks(at: ReadAt): Promise<unknown>;
   task(at: ReadAt, id: string): Promise<unknown>;
@@ -50,31 +52,25 @@ const bundleName = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const controls = /[\x00-\x1f\x7f-\x9f]/;
 const textControls = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/;
 const readTimeout = 10_000;
-// `pf task list` moves a whole list, and a work-item page still crosses the AIHub's link: on a slow link (about 90 KB/s
-// measured) even a modest answer takes seconds. pf's daemon gives up on the AIHub after 60 s (aihubclient's
-// http.Client), so these reads wait 65 s: long enough for pf to report its own error (DAEMON-503 … while reading body)
-// instead of being cut off first. Every other read keeps readTimeout.
+// On a slow link (about 90 KB/s measured) even a modest list takes seconds. pf's daemon gives up on the AIHub after 60
+// s, so these reads wait longer: pf reports its own error instead of being cut off first.
 const listTimeout = 65_000;
 /**
- * How long a Cell's `pf ops status` read in flight is shared: the page asks several lists and views at once, and each
- * of them reads the Cell's jobs. A request that arrives while a read started within this window runs shares it; a read
- * that settled is never reused, so a job claimed after it shows at the next request (the jobs panel reads once on open).
+ * One page asks several lists at once and each reads the Cell's jobs, so a read in flight is shared this long after it
+ * started. A settled read is never reused: a job claimed after it shows at the next request.
  */
 const jobsShare = 5_000;
-/** The work-item statuses of the AIHub (pf-core's wistatus): the unfinished ones first. */
+/** The unfinished ones first. */
 const unfinished = wistatus.Statuses.filter(s => !wistatus.isTerminal(s));
 const finished = wistatus.Statuses.filter(s => wistatus.isTerminal(s));
-/**
- * The `status` of a work-item list: `active` (the default: every unfinished display status), `all`, or one or more
- * display statuses, comma-separated, each once.
- */
+/** `active` (the default: every unfinished display status), `all`, or display statuses, comma-separated, each once. */
 type QueueView = string;
 const aihubStatuses: readonly string[] = [...unfinished, ...finished];
 const displayStatusValues = workItemDisplayStatuses.map(status => status.value as WorkItemDisplayStatus);
 const displayStatusSet = new Set<string>(displayStatusValues);
 const terminalDisplayStatuses = new Set<WorkItemDisplayStatus>(['done', 'canceled', 'failed']);
 const activeDisplayStatuses = displayStatusValues.filter(status => !terminalDisplayStatuses.has(status));
-/** The display statuses a view selects; undefined for an invalid view. `all` selects every display status. */
+/** Undefined for an invalid view. */
 function viewDisplays(view: string): readonly WorkItemDisplayStatus[] | undefined {
   if (view === 'active') return activeDisplayStatuses;
   if (view === 'all') return displayStatusValues;
@@ -82,35 +78,29 @@ function viewDisplays(view: string): readonly WorkItemDisplayStatus[] | undefine
   return statuses.every(status => displayStatusSet.has(status)) && new Set(statuses).size === statuses.length
     ? statuses as WorkItemDisplayStatus[] : undefined;
 }
-/**
- * The AIHub statuses a view reads, one paged `pf queue` list each (the summary list, or the full list for
- * `needs_owner`), merged into one order (pagedList); `''` is every status.
- */
+/** One paged list is read per status and merged into one order; `''` is every status. */
 function viewReads(view: string, displays: readonly WorkItemDisplayStatus[]): { statuses: readonly string[]; all: boolean } {
   if (view === 'all') return { statuses: [''], all: true };
   const wanted = new Set(displays.flatMap(status => displayStatusReads[status]));
   return { statuses: aihubStatuses.filter(status => wanted.has(status)), all: false };
 }
-/**
- * One page of a work-item list: at most this many rows, the latest by creation first (`pf queue --limit`, the AIHub's
- * created_at DESC, id DESC). Each list a view merges is read this many at a time.
- */
+/** Rows of a page, and rows of each list a page merges read at a time. */
 const pageSize = 50;
-/** pf pages one list read may take per request while skipping rows an earlier page already showed. */
+/** pf pages one list may take per request while skipping rows an earlier page already showed. */
 const pageReads = 3;
-/** pf queue's largest --limit: one page of the short lists read whole (the cards' goals). */
+/** pf queue's largest --limit. */
 const wideLimit = 200;
-/** pf's next_cursor (base64url; never a leading dash, so it cannot read as a flag) and this host's own. */
+/** pf's cursor is base64url and never starts with a dash, so it cannot read as a flag. The other is this host's own. */
 const pfCursor = /^[A-Za-z0-9_][A-Za-z0-9_=-]{0,511}$/;
 const listCursor = /^[A-Za-z0-9_-]{1,16384}$/;
 const cursorRefused = '翻页位置无效，请刷新列表。';
 const writeTimeout = 60_000;
 const bodyCap = 256 * 1024;
 const contentCap = 128 * 1024;
-// The comments a detail carries: the latest this many, each body at most this long.
+// The latest this many, each body at most this long.
 const commentLimit = 200;
 const commentCap = 64 * 1024;
-// The run notes a detail carries: AIHub keeps at most 200 per work item; each text at most this long.
+// AIHub keeps at most 200 notes per work item.
 const noteTextCap = 8 * 1024;
 const noteKinds = new Set(['decision', 'question', 'notice', 'out_of_scope', 'risk']);
 const noteStates = new Set(['open', 'handled', 'follow_up', 'dropped']);
@@ -118,7 +108,7 @@ const notesUnavailable = '无法读取此工单的运行记录';
 const eventLimit = 40;
 const watchedJobs = 16;
 const pairConcurrency = 4;
-// internal/common/protocol/transcript.go and pf watch --transcript's flag ranges.
+// As pf watch --transcript bounds its flags.
 const transcriptMaxLimit = 1000;
 const transcriptMaxSelector = 2 ** 31;
 const transcriptMaxAfter = 2n ** 62n;
@@ -135,23 +125,22 @@ const createUnknown = '无法确认工单是否已创建，请刷新核对，勿
 const transcriptUnavailable = '无法读取步骤记录。';
 const transcriptNoCapsule = '本机无此工单的步骤记录';
 
-/** Where one pf call runs: its Cell, named by --profile, in a workspace directory of that Cell. */
+/** `cwd` is a workspace directory of that Cell. */
 type Target = Readonly<{ profile: string; cwd: string }>;
-/** One (Cell, project) to read, with the directory its pf calls run in. */
 type Scoped = Target & Readonly<{ project: string }>;
 type Verify = () => void;
-/** One pf call's outcome here: the answer's JSON, or pf's refusal. */
+/** The answer's JSON, or pf's refusal. */
 type Run = unknown;
-/** Which steps a transcript page reads; absent values are not sent. */
+/** Absent values are not sent. */
 type TranscriptSelection = { step?: string; round?: string; spawn?: string; after?: string; limit?: string };
-/** One override write: exactly one action. */
+/** Exactly one action. */
 type OverrideAction = { skip: true } | { unskip: true } | { clearModels: true } | { models: string };
 
 function decoded(result: Run): Data | undefined {
   return result instanceof PfRefusal ? undefined : record(result);
 }
 
-/** pf refused (nothing was written, for a write). */
+/** For a write: nothing was written. */
 function declined(result: Run): result is PfRefusal {
   return result instanceof PfRefusal && result.declined;
 }
@@ -164,15 +153,14 @@ function timestamp(value: unknown): string | undefined {
   return matches(value, timeStamp) && Number.isFinite(Date.parse(value)) ? value : undefined;
 }
 
-// Go marshals an unset time.Time as year 1; the AIHub's typed rows need no format re-check beyond that.
+// Go marshals an unset time.Time as year 1.
 export function moment(value: unknown): string | undefined {
   return typeof value === 'string' && Number.isFinite(Date.parse(value)) && !value.startsWith('0001-') ? value : undefined;
 }
 
 /**
- * A work item's comments as `pf file show` carries the AIHub's thread (api.Comment: id, author, body, reply_to,
- * created_at), in time order: the latest `commentLimit`, each body capped. One the page cannot show — no id or time, a
- * body that is no text — is left out; none at all is undefined.
+ * In time order: the latest `commentLimit`, each body capped. One without an id, a time or a text body is left out;
+ * none at all is undefined.
  */
 export function workComments(value: unknown) {
   if (!Array.isArray(value)) return;
@@ -189,9 +177,8 @@ export function workComments(value: unknown) {
 }
 
 /**
- * A work item's run notes as `pf file note list <wi>` carries them (api.RunNote), oldest first: what the page shows of
- * each — its kind and state, the agent's text, where it was noted and the wrap's mark. One the
- * page cannot show (no id or time, an unknown kind or state, a title that is no text) is left out; none is undefined.
+ * Oldest first. A note without an id, a time or a title, or of an unknown kind or state, is left out; none at all is
+ * undefined.
  */
 export function workNotes(value: unknown) {
   if (!Array.isArray(value)) return;
@@ -211,16 +198,15 @@ export function workNotes(value: unknown) {
 }
 
 /**
- * pf's protocol.ContextUsage ({tokens, window, percent, model, as_of}) in the page's one shape of context use
- * (@polyforge/contract ContextUsage): the count, the window and the model. The percent follows from the two; the
- * timestamp is not shown. An unknown value stays absent.
+ * pf's {tokens, window, percent, model, as_of} in the page's shape. The percent follows from the first two; an unknown
+ * value stays absent.
  */
 function contextUsage(value: unknown): ContextUsage | undefined {
   const raw = record(value);
   return raw && readContextUsage({ usedTokens: raw.tokens, contextWindow: raw.window, stats: { model: raw.model } });
 }
 
-/** A write pf refused before anything was written (a typed 4xx refusal or the op's own check), as the route answers it. */
+/** Only when nothing was written: a typed 4xx refusal, or the op's own check. */
 function writeRefusal(result: Run, verb: string): PfError | undefined {
   if (!declined(result)) return;
   const refusedEarly = result.code ? /^(?:DAEMON|CORE)-4\d\d$/.test(result.code) : result.detail.startsWith(`${verb}: `);
@@ -232,12 +218,12 @@ function writeFailure(result: PfRefusal, message: string) {
   return failure(pfStatus(result), message, { ...(result.code ? { code: result.code } : {}), ok: false, outcome: result.declined ? 'refused' : 'unknown' });
 }
 
-/** pf's own refusal wording, one line, for a call the owner must be able to act on: pf answered a refusal (no time-out). */
+/** One line for the owner to act on; undefined for a time-out, which is no refusal. */
 function pfMessage(result: Run): string | undefined {
   return result instanceof PfRefusal && !result.timedOut ? result.reason() || undefined : undefined;
 }
 
-/** A well-formed text cut to at most `maxBytes` of UTF-8 on a code point boundary. */
+/** At most `maxBytes` of UTF-8, cut on a code point boundary. */
 export function cappedText(value: unknown, maxBytes: number): string | undefined {
   if (typeof value !== 'string' || !value.isWellFormed() || textControls.test(value)) return;
   return utf8Prefix(value, maxBytes);
@@ -247,7 +233,7 @@ function slugInProject(value: unknown, project: string): value is string {
   return typeof value === 'string' && value.startsWith(`${project}#`) && /^[0-9]{1,19}$/.test(value.slice(project.length + 1));
 }
 
-/** The project a work-item slug ("<project>#<seq>") names. */
+/** From "<project>#<seq>". */
 export function slugProject(value: unknown): string | undefined {
   if (typeof value !== 'string') return;
   const project = value.slice(0, value.lastIndexOf('#'));
@@ -257,7 +243,7 @@ export function slugProject(value: unknown): string | undefined {
 export function workRow(value: unknown, pair: Readonly<{ profile: string; project: string }>) {
   const row = record(value);
   if (!row || row.project !== pair.project) return;
-  // The AIHub's typed rows carry their id, slug and status; only the text itself is checked, no shapes re-validated.
+  // The AIHub's typed rows carry their id, slug and status; only the text itself is checked.
   const id = line(row.id, Infinity);
   const slug = line(row.slug, Infinity);
   const status = line(row.status, Infinity);
@@ -265,22 +251,22 @@ export function workRow(value: unknown, pair: Readonly<{ profile: string; projec
   const bundle = line(row.bundle_name, Infinity);
   const updatedAt = moment(row.updated_at);
   const createdAt = moment(row.created_at);
-  // A summary row's child_count: a work item with children is an epic (a needs_owner full-list row sends none). An
-  // AIHub before the field sends none.
+  // A work item with children is an epic. A needs_owner row of the full list, or an AIHub without the field, sends
+  // none.
   const children = count(row.child_count);
-  // Who started it (human, ai, schedule:<name>); an AIHub before the field sends none.
+  // human, ai, schedule:<name>; an AIHub without the field sends none.
   const source = line(row.source, Infinity);
-  // a confirm the AIHub refuses without a maintainer's approval: the one rule pf and the station apply
+  // the one rule pf and the station apply to a confirm
   const attrs = row.attrs as Data | undefined;
   const approval = wistatus.approvalNeeded(source ?? '', attrs);
-  // a milestone's version ticket: its confirmation is a maintainer's release confirmation
+  // a version ticket's confirmation is a maintainer's release confirmation
   const version = line((attrs?.release as Data | undefined)?.milestone, Infinity);
-  // the three plain-language lines only on a ticket waiting on a person; the content itself never rides a list row
+  // only on a ticket waiting on a person; the content itself never goes into a list row
   const brief = status === wistatus.StatusNeedsOwner && typeof row.content === 'string' ? briefOf(row.content) ?? undefined : undefined;
-  // the plan review, off any row that carries the body: a draft's detail, or a ticket waiting on a person
+  // off any row that carries the body: a draft's detail, or a ticket waiting on a person
   const review = (status === wistatus.StatusDraft || status === wistatus.StatusNeedsOwner) && typeof row.content === 'string'
     ? ticketReviewOf(row.content) : null;
-  // 「前置被搁置」: a dependency blocker parked for a person (the work item waits on it, nothing runs it meanwhile)
+  // a predecessor parked for a person: nothing runs it meanwhile
   const blockers = waitingFor(row.waiting_for);
   const parked = parkedPredecessors(blockers).slice(0, 20).map(w => w.slug);
   return { id, slug, project: pair.project, profile: pair.profile,
@@ -292,7 +278,7 @@ export function workRow(value: unknown, pair: Readonly<{ profile: string; projec
 }
 type WorkRow = NonNullable<ReturnType<typeof workRow>>;
 
-/** A row the cards read: also its priority, the unfinished tickets it waits for and the slugs it shows after. */
+/** Also its priority, the unfinished tickets it waits for and the ones it runs after. */
 function cardWorkRow(value: unknown, pair: Scoped) {
   const item = workRow(value, pair), row = record(value);
   if (!item || !row) return;
@@ -303,17 +289,17 @@ function cardWorkRow(value: unknown, pair: Scoped) {
 }
 type CardWorkRow = NonNullable<ReturnType<typeof cardWorkRow>>;
 
-/** A row of a paged list: its creation time is its place in the AIHub's order. */
+/** Its creation time is its place in the AIHub's order. */
 type ListedRow = WorkRow & { createdAt: string };
-/** A list row's place: [created_at, id]. */
+/** [created_at, id]. */
 export type Place = readonly [string, string];
 const placeOf = (row: ListedRow): Place => [row.createdAt, row.id];
-/** Whether a lists before b: the AIHub's created_at DESC, id DESC, both compared as strings. */
+/** The AIHub's created_at DESC, id DESC, both compared as strings. */
 export function precedes(a: Place, b: Place): boolean {
   return a[0] !== b[0] ? a[0] > b[0] : a[1] > b[1];
 }
 
-/** A row's `waiting_for` as parsed: at most 50 blockers, each {slug, status, via?} with both slug and status usable. */
+/** At most 50, each with a usable slug and status. */
 export function waitingFor(rows: unknown): { slug: string; status: string; via?: string }[] {
   return Array.isArray(rows) ? rows.slice(0, 50).flatMap(entry => {
     const w = entry as Data | undefined;
@@ -325,16 +311,16 @@ export function waitingFor(rows: unknown): { slug: string; status: string; via?:
 }
 
 /**
- * One list a paged view merges: a (Cell, project)'s work items in one status ('' every status), read from pf's cursor
- * `after` ('' its start) past the row `last` an earlier page showed.
+ * A (Cell, project)'s work items in one status ('' every status), read from pf's cursor `after` ('' its start) past
+ * `last`, the row an earlier page showed last.
  */
 type List = Readonly<{ pair: Scoped; status: string; after: string; last?: Place }>;
-/** A row in hand: the pf cursor its page was read from, that page's next cursor, and whether it is the page's last row. */
+/** `from`: the pf cursor its page was read from; `next`: that page's next cursor. */
 type Buffered = Readonly<{ row: ListedRow; from: string; next: string; endsPage: boolean }>;
 
 /**
- * Where a list stands once a page showed `shown` of its rows in hand: undefined when it is read to its end. `skip`: the
- * row shown last that the pages read did not pass yet (they held only rows before it).
+ * Where a list stands once a page showed `shown` of its rows: undefined when it is read to its end. `skip`: the row
+ * shown last, when the pages read held only rows before it.
  */
 function advanced(list: List, rows: readonly Buffered[], shown: number, end: string, skip: Place | undefined): List | undefined {
   const { pair, status } = list;
@@ -344,16 +330,13 @@ function advanced(list: List, rows: readonly Buffered[], shown: number, end: str
   return last.next ? { pair, status, after: last.next } : undefined;
 }
 
-/**
- * The host's list cursor: the view and each list not yet read to its end, as deflated base64url JSON (the global view
- * may hold many lists; the query must stay well under Node's 16 KiB of request head).
- */
+/** Deflated: the global view may hold many lists, and the query must stay well under Node's 16 KiB of request head. */
 function encodeCursor(view: QueueView, lists: readonly List[]): string {
   return deflateRawSync(JSON.stringify({ v: 1, view, lists: lists.map(({ pair, status, after, last }) =>
     [pair.profile, pair.project, status, after, ...(last ?? [])]) })).toString('base64url');
 }
 
-/** A cursor this host issued for `view`, every list of it within `pairs`; anything else is refused. */
+/** Only a cursor for this `view` whose lists all lie within `pairs`; anything else is refused. */
 function decodeCursor(value: string, view: QueueView, pairs: readonly Scoped[]): List[] {
   let doc: Data | undefined;
   try {
@@ -378,7 +361,7 @@ function decodeCursor(value: string, view: QueueView, pairs: readonly Scoped[]):
   });
 }
 
-/** A task of one of the Cell's projects in scope; a task of any other project is dropped. */
+/** A task of a project out of scope is dropped. */
 function taskRow(value: unknown, cell: Cell) {
   const row = record(value);
   const spec = record(row?.spec);
@@ -416,7 +399,6 @@ function watchedExecution(raw: Data | undefined, id: string, slug: string) {
   return { execution, workflowStatus };
 }
 
-/** The running-job face of one watch snapshot: where it is. */
 export function jobState(raw: Data | undefined, id: string, slug: string) {
   const watched = watchedExecution(raw, id, slug);
   if (!watched) return;
@@ -439,7 +421,7 @@ export function watchStatus(raw: Data | undefined, item: NonNullable<ReturnType<
     const status = line(row?.status, 64);
     const startedAt = timestamp(row?.started_at);
     return status ? [{ name, status, ...(startedAt ? { startedAt } : {}) }] : [];
-  // By start, unstarted last ('~' after every digit: compared by code unit, not by locale, which sorts it first).
+  // '~' sorts after every digit by code unit, so the unstarted ones come last; by locale it would sort first.
   }).sort((a, b) => byCodeUnit(a.startedAt ?? '~', b.startedAt ?? '~') || a.name.localeCompare(b.name)).slice(0, 200);
   const currentStep = line(execution.current_step);
   const updatedAt = timestamp(execution.updated_at);
@@ -465,10 +447,8 @@ export function watchStatus(raw: Data | undefined, item: NonNullable<ReturnType<
 }
 
 /**
- * Why a well-formed `pf watch <wi> --once` answer carries no steps to show, in the owner's words: the daemon holds no job
- * or capsule of the work item (`known: false`; the AIHub status says why), it was claimed but its driver wrote no step
- * yet, or the machine running it did not answer (a lock-only relay). undefined for an answer of another
- * shape: the caller reports that as a failure.
+ * Why an answer has no steps to show: this host holds no job or capsule of the ticket, its driver wrote no step yet, or
+ * the machine running it did not answer. Undefined for an answer of another shape, which is a failure.
  */
 export function watchNote(raw: Data | undefined, item: WorkRow): string | undefined {
   if (raw?.work_item !== item.id || typeof raw.known !== 'boolean') return;
@@ -489,7 +469,7 @@ export function watchNote(raw: Data | undefined, item: WorkRow): string | undefi
   }
 }
 
-/** pf's refusals of a watch that mean the steps are on a machine this one cannot read them from (progresslookup.go). */
+/** The refusals that mean the steps are on a machine this one cannot read them from. */
 export const watchElsewhere = new Map([
   ['CORE-410', '执行此工单的机器已从 AIHub 注销，看不到它的执行步骤'],
   ['CORE-501', '执行此工单的机器不支持跨机查看，本机看不到它的执行步骤'],
@@ -511,7 +491,7 @@ function overrideRow(value: unknown) {
     ...(reason ? { modelOverrideReason: reason } : {}), ...(row.pending === true ? { pending: true } : {}) };
 }
 
-/** The owner's per-step change as a pf override: one action, every value pinned to the grammar. */
+/** Exactly one action. */
 function overrideChange(input: Data): { step: string; action: OverrideAction } {
   const { step, action, models } = input;
   if (!matches(step, stepId)) throw refused(400, '步骤名称无效。');
@@ -528,7 +508,7 @@ function overrideChange(input: Data): { step: string; action: OverrideAction } {
   return { step, action: { models: chain.join(',') } };
 }
 
-/** The login check once pf ran a write: a session that ended meanwhile cannot tell whether pf wrote. */
+/** After a write: a session that ended meanwhile cannot tell whether pf wrote. */
 function verifyWritten(verify: Verify) {
   try { verify(); } catch (error) {
     if (!(error instanceof PfError)) throw error;
@@ -536,7 +516,7 @@ function verifyWritten(verify: Verify) {
   }
 }
 
-/** The override op's input: the view of `wi`, or one step's change. */
+/** Without `change`, the view of `wi`. */
 function overrideInput(wi: string, change?: { step: string; action: OverrideAction }) {
   const a = change?.action;
   return { wi, step: change?.step ?? '', models: a && 'models' in a ? a.models : '', clearModels: !!a && 'clearModels' in a,
@@ -544,8 +524,7 @@ function overrideInput(wi: string, change?: { step: string; action: OverrideActi
 }
 
 /**
- * `pf file create` in process: placed in the routed Cell's mapping, filed, and moved to ready when its lane requires no
- * acceptance. Answers the created work item's JSON.
+ * As `pf file create`: a lane that requires no acceptance moves the ticket on to ready. Answers the work item's JSON.
  */
 export async function createWork(ctx: OpContext, cli: CliContext, input: CreateInput) {
   const { project, goal, bundle, content } = input;
@@ -558,7 +537,7 @@ export async function createWork(ctx: OpContext, cli: CliContext, input: CreateI
   return created;
 }
 
-/** A person's decision on a ticket: `submit` confirms and submits it; `confirm` readies it, or a version ticket's release. */
+/** `submit` confirms and submits it; `confirm` readies it, or confirms a version ticket's release. */
 export async function prepareWork(ctx: OpContext, cli: CliContext, { wi, action, approve, onReady, onClosed }: PrepInput) {
   if (action === 'submit') {
     const { raw } = await submitTicket(ctx, { wi, approve, onReady, laneRequires: (...lane) => cli.requiresAcceptance(...lane) });
@@ -574,10 +553,10 @@ export async function prepareWork(ctx: OpContext, cli: CliContext, { wi, action,
 }
 
 /**
- * Closes a ticket that reads as `awaiting_check` as done; the AIHub decides who may. One without a workflow that is
- * done already answers as closed: the first close's answer may have been lost. The AIHub's close itself refuses a ticket
- * with a workflow, a session or open children and one that ended; it does not look at `waiting_on`, so a mark cleared
- * between the read and the close does not stop it. Answers the ticket's project.
+ * Closes a ticket that waits for its owner's check. One without a workflow that is done already answers as closed: the
+ * first close's answer may have been lost. The AIHub refuses a ticket with a workflow, a session or open children, but
+ * does not look at `waiting_on`: a mark cleared between the read and the close does not stop it. Answers the ticket's
+ * project.
  */
 async function closeChecked({ hub }: OpContext, wi: string) {
   const changed = '这张票已经变了，不再等你核对，没有关；刷新后再看';
@@ -597,7 +576,7 @@ async function closeChecked({ hub }: OpContext, wi: string) {
   return project;
 }
 
-/** A work item's name in a request path: its wi_ ID or its slug; undefined for anything else. */
+/** A wi_ ID or a slug; undefined for anything else. */
 function workRef(value: string): string | undefined {
   return matches(value, workItemId) || slugProject(value) ? value : undefined;
 }
@@ -607,15 +586,15 @@ function pairName({ profile, project }: Readonly<{ profile: string; project: str
 }
 
 /**
- * One work item looked up by findWork: found in scope (`item`, `value` pf's record), `foreign` (its project lies outside
- * the scope), `unavailable` (pf did not answer usably, `failure` why), or none of these: no such work item.
+ * `foreign`: its project lies outside the scope; `unavailable`: pf did not answer usably. None of these: no such work
+ * item.
  */
 type Found = { item: WorkRow; value: Data; foreign?: never; unavailable?: never; failure?: never }
   | { foreign: true; item?: never; value?: never; unavailable?: never; failure?: never }
   | { unavailable: true; failure: ReadFailure; item?: never; value?: never; foreign?: never }
   | { item?: never; value?: never; foreign?: never; unavailable?: never; failure?: never };
 
-/** The (Cell, project) pairs once each: one workspace of a pair is enough to run its pf calls in. */
+/** One workspace of a pair is enough to run its pf calls in. */
 function distinctPairs(pairs: readonly Pair[]): Scoped[] {
   const seen = new Map<string, Scoped>();
   for (const { workspace, profile, project } of pairs) {
@@ -631,13 +610,12 @@ function selectorParam(value: string | null, max: number): string | undefined {
   return value;
 }
 
-/** A transcript text field: well-formed, capped by bytes on a code point boundary. */
+/** Cut on a code point boundary. */
 function transcriptText(value: unknown): string | undefined {
   if (typeof value !== 'string' || !value.isWellFormed()) return;
   return utf8Prefix(value, transcriptFieldCap);
 }
 
-/** One `pf watch <wi> --transcript --json` answer, its fields kept by name and checked by shape. */
 function transcriptPage(raw: Data | undefined, wi: string) {
   const selection = record(raw?.selection);
   const total = count(raw?.total);
@@ -687,18 +665,14 @@ function transcriptPage(raw: Data | undefined, wi: string) {
 }
 
 /**
- * The work-item API over the request's workspace scope. Lists merge every
- * (Cell, project) pair of the scope (or the one the query names); a single
- * item names its Cell and is refused when its project lies outside the scope.
+ * Lists merge every (Cell, project) pair of the scope, or the one the query names; a single item names its Cell and is
+ * refused when its project lies outside the scope.
  */
 export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope,
-  /**
-   * `listTimeoutMs`: the time limit of the queue and task-list reads (listTimeout); `jobsShareMs`: how long a Cell's ops
-   * status read in flight is shared (jobsShare; 0 = never). Tests change them.
-   */
+  /** `jobsShareMs` 0 = never shared. Tests change them. */
   { listTimeoutMs = listTimeout, jobsShareMs = jobsShare }: { listTimeoutMs?: number; jobsShareMs?: number } = {}): Service<WorkInput, Data> {
   const overriding = new Set<string>();
-  /** The Cells with a file create in flight: one at a time per Cell. */
+  /** One create at a time per Cell. */
   const creating = new Set<string>();
   /** Read cancellation drops queued work; a write already admitted must run to completion. */
   const reading = new AsyncLocalStorage<AbortSignal>();
@@ -707,10 +681,8 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
   const watch = (target: Target, wi: string) => source.watch(at(target), wi);
 
   /**
-   * One page of a pair's list: its rows in one status ('' every status), from pf's cursor `after` ('' the start), and
-   * the cursor of the page after it ('' none). Every status reads the summary list except `needs_owner`, whose rows
-   * read the full list for the brief lines. A pf or an AIHub that predates the summary list fails the read; it is
-   * never read whole instead.
+   * `needs_owner` rows read the full list, for the brief lines; every other status reads the summary list. An AIHub or
+   * pf without the summary list fails the read: it is never read whole instead.
    */
   async function summaryPage(pair: Scoped, status: string, limit: number, after: string, verify: Verify, briefs = true) {
     const result = await source.queue(at(pair, listTimeoutMs), {
@@ -718,7 +690,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     });
     verify();
     const raw = decoded(result);
-    // Hub's Go slice can be null for an empty result, accompanied by total 0.
+    // The AIHub's Go slice can be null for an empty result, with total 0.
     const items = raw?.items === null && raw.total === 0 ? [] : raw?.items;
     const next = raw?.next_cursor;
     if (Array.isArray(items) && (next === '' || matches(next, pfCursor))) {
@@ -729,9 +701,8 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
   }
 
   /**
-   * A list's next rows not yet shown: pf pages from its cursor (past the row an earlier page showed last) until
-   * `pageSize` rows are in hand, the list ends or `pageReads` pages were read. `end` is the cursor after the last page
-   * read, '' at the list's end.
+   * Reads on until `pageSize` rows are in hand, the list ends or `pageReads` pages were read. `end` is the cursor after
+   * the last page read, '' at the list's end.
    */
   async function readList(list: List, verify: Verify): Promise<{ rows: Buffered[]; end: string; skip?: Place } | { failure: ReadFailure }> {
     const rows: Buffered[] = [];
@@ -742,8 +713,8 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
       if (page.failure) return { failure: page.failure };
       let listed = projectRows(page.items, value => workRow(value, list.pair)).filter((row): row is ListedRow => row.createdAt !== undefined);
       if (skip) {
-        // The rows up to the last one shown: by its position in pf's page, or by the order itself once it left the
-        // list. Rows that entered the list before it can push it past this page: then the skip goes on to the next.
+        // By its position in pf's page, or by the order itself once it left the list. Rows that entered the list before
+        // it can push it past this page: then the skip goes on to the next.
         const shown = skip;
         const at = listed.findIndex(row => row.id === shown[1]);
         listed = at >= 0 ? listed.slice(at + 1) : listed.filter(row => precedes(shown, placeOf(row)));
@@ -757,9 +728,8 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
   }
 
   /**
-   * One page of a paged view: every list read past its cursor, merged in the AIHub's order. A list with more pages bounds
-   * the page at its last row in hand (its unread rows all come after it), so the rows shown are in their final order.
-   * `next`: the lists not yet read to their end, each from where this page stopped; a list whose read failed is dropped
+   * A list with more pages bounds the page at its last row in hand, since its unread rows all come after it: the rows
+   * shown are in their final order. `next`: the lists not yet read to their end. A list whose read failed is dropped
    * and named in `failures`.
    */
   async function pagedList(lists: readonly List[], verify: Verify) {
@@ -804,16 +774,12 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     return { items, next, failures, read: live.length > 0 };
   }
 
-  /**
-   * One work item read through its Cell by its wi_ ID or its slug (pf file show takes either); foreign when its project
-   * lies outside the Cell's projects in scope.
-   */
+  /** By its wi_ ID or its slug. */
   async function findWork(cell: Cell, ref: string, verify: Verify): Promise<Found> {
     const result = await source.show(at(cell), ref);
     verify();
     if (declined(result) && result.code === 'CORE-404') return {};
     const value = decoded(result);
-    // `failure`: why it could not be read, for a reader that reports it (the watch).
     const unreadable = (shape: string) => ({ unavailable: true as const,
       failure: readFailure(cell.profile, '读取工单', 'file show', cell, readTimeout, result, shape) });
     if (!value || (value.id !== ref && value.slug !== ref)) return unreadable('此工单的记录（id 或 slug）');
@@ -825,9 +791,8 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
   }
 
   /**
-   * One work item's execution as `pf watch <wi> --once` reports it, its project checked first (findWork): `{ status }`
-   * with its steps; `{ status: null, note }` when there are none to show here and why (watchNote, a machine the steps
-   * cannot be read from); `{ status: null, error, reason, detail }` when pf could not be read, with pf's own cause.
+   * `{ status }` with its steps; `{ status: null, note }` when there are none to show here; `{ status: null, error, …
+   * }` when pf could not be read.
    */
   async function watchRead(cell: Cell, wi: string, verify: Verify) {
     const found = await findWork(cell, wi, verify);
@@ -843,20 +808,18 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     const raw = decoded(result);
     const status = watchStatus(raw, item);
     if (status) return { status };
-    // CORE-410 / CORE-501 are server-class codes: pf answers them as its refusal of a watch it cannot relay
+    // CORE-410 and CORE-501 are server-class codes: pf answers them as its refusal of a watch it cannot relay
     const note = watchNote(raw, item) ?? (result instanceof PfRefusal && result.code ? watchElsewhere.get(result.code) : undefined);
     if (note) return { status: null, note: result instanceof PfRefusal ? `${note}（${result.code}）。` : note };
     return failed(readFailure(cell.profile, '读取执行步骤', 'watch', cell, readTimeout, result, '可读的执行快照（work_item、known 与 execution）'));
   }
 
-  /** Each Cell's ops status read in flight; `signal` is the end of the request that started it. */
+  /** `signal`: the end of the request that started the read. */
   const opsReads = new Map<string, { at: number; read: Promise<Run>; signal: AbortSignal | undefined }>();
 
   /**
-   * The Cell's `pf ops status`: a request that arrives while one started within jobsShareMs runs shares it, whatever
-   * its projects in scope; once settled — answer or refusal — it is dropped, so no request ever gets a job list from
-   * before it arrived and was read. The read carries the end of the request that started it (requestAborted): when
-   * that request ended while the read waited for a slot, a request still waiting reads again.
+   * Dropped once settled, so no request gets a job list read before it arrived. The read carries the end of the request
+   * that started it: when that request ended while the read waited for a slot, a request still waiting reads again.
    */
   async function opsStatusOf(cell: Cell): Promise<Run> {
     const mine = reading.getStore();
@@ -877,7 +840,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     }
   }
 
-  /** The Cell's daemon jobs in its projects in scope, as one `pf ops status` lists them, or why they could not be read. */
+  /** Only the jobs of its projects in scope. */
   async function daemonJobs(cell: Cell, verify: Verify) {
     const result = await opsStatusOf(cell);
     verify();
@@ -909,7 +872,6 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     }).slice(0, 200), submitted };
   }
 
-  /** The Cell's daemon jobs in scope, each with its current step. */
   async function activeJobs(cell: Cell, verify: Verify) {
     const daemon = await daemonJobs(cell, verify);
     if (!daemon.jobs) return daemon;
@@ -932,8 +894,9 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
   }
 
   /**
-   * The current step of a ticket a session of this host works by hand, whatever its workflow and any earlier run of it here;
-   * a paused one has none. */
+   * Of a ticket a session of this host works by hand, whatever its workflow and any earlier run here; a paused one has
+   * none.
+   */
   const heldStep = (wi: string, project: string, facts: LocalCardFacts) =>
     facts.manual.some(row => row.wi === wi && row.project === project && row.state !== 'paused') ? { currentStep: sessionLane } : {};
 
@@ -1080,7 +1043,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     return { cards: [...out.filter(card => card.group !== 'queue'), ...queue], failures: [...failures.values()], ...(truncated.length ? { truncated } : {}) };
   }
 
-  /** The cards build in flight is shared within jobsShareMs, so a panel and the top bar do not read twice. */
+  /** Shared within jobsShareMs, so a panel and the top bar do not read twice. */
   const cardsReads = new Map<string, { at: number; read: Promise<Data>; signal: AbortSignal | undefined }>();
   async function cardsShared(selected: Pair[], verify: Verify): Promise<Data> {
     const key = distinctPairs(selected).map(pair => `${pair.profile}\n${pair.project}\n${pair.cwd}`).sort().join('|');
@@ -1102,10 +1065,8 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
   }
 
   /**
-   * One page of every pair's work items in the view, the latest by creation first, each with the current step of the
-   * job its Cell's daemon runs. `cursor`: a previous page's
-   * `nextCursor`, absent for the first page. `nextCursor` is absent once every list is read to its end. A list whose
-   * read failed is named in `unavailable` and left out of the pages after; when every read failed there is no page.
+   * The latest by creation first. `nextCursor` is absent once every list is read to its end. A list whose read failed
+   * is named in `unavailable` and left out of the pages after; when every read failed there is no page.
    */
   async function listing(selected: Pair[], view: QueueView, cursor: string | null, verify: Verify) {
     const pairs = distinctPairs(selected);
@@ -1139,7 +1100,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
       ...(failed.length ? { unavailable: `无法读取 ${failed.join('、')} 的工单。` } : {}), ...report };
   }
 
-  /** Every Cell's task list (`pf task list` takes no status or limit: the whole list), or why it could not be read. */
+  /** `pf task list` takes no status or limit, so this is the whole list. */
   async function tasks(cells: Cell[], verify: Verify) {
     const lists = await mapLimited(cells, pairConcurrency, async cell => {
       const result = await source.tasks(at(cell, listTimeoutMs));
@@ -1172,7 +1133,6 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     return { view: { wi, posture, steps: view.steps.slice(0, 200).flatMap(row => overrideRow(row) ?? []) } };
   }
 
-  /** The write preflight of prep and override: the item exists and its project is in scope. */
   async function writable(cell: Cell, wi: string, verify: Verify) {
     const { item, unavailable, foreign } = await findWork(cell, wi, verify);
     if (unavailable) throw refused(503, workUnavailable);
@@ -1202,10 +1162,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     } finally { overriding.delete(wi); }
   }
 
-  /**
-   * One `pf file create`: the title as --goal, the goal text (what to deliver and how to accept it) as the body.
-   * A lane makes it an execution ticket the daemon can claim; without one it is only registered.
-   */
+  /** A lane makes it an execution ticket the daemon can claim; without one it is only registered. */
   async function create(pair: Scoped, input: Data, verify: Verify) {
     const { goal, content, bundle } = input as CreateInput;
     if (creating.has(pair.profile)) throw refused(409, '已有工单正在创建，请稍候。');
@@ -1222,7 +1179,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     } finally { creating.delete(pair.profile); }
   }
 
-  /** `pf watch <wi> --transcript`: the item's project is checked first. */
+  /** The item's project is checked first. */
   async function transcript(cell: Cell, wi: string, selection: TranscriptSelection, verify: Verify) {
     const { item, unavailable, foreign } = await findWork(cell, wi, verify);
     if (unavailable) throw failure(503, transcriptUnavailable);
@@ -1241,10 +1198,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     return { transcript: page };
   }
 
-  /**
-   * The run detail (run-view.ts): the work item, its watch snapshot and its lane. A lane that does not read leaves the
-   * capsule's declared steps; a host without the execution answers 404.
-   */
+  /** A lane that does not read leaves the capsule's declared steps; a host without the execution answers 404. */
   async function runRead(cell: Cell, wi: string, verify: Verify) {
     const { item, unavailable, foreign } = await findWork(cell, wi, verify);
     if (foreign) throw failure(403, workOutOfScope);
@@ -1258,7 +1212,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     return { run: view };
   }
 
-  /** The transcript selection pf reads; a conflict or an out-of-range value is refused before any pf call. */
+  /** A conflict or an out-of-range value is refused before any pf call. */
   function transcriptSelection(query: URLSearchParams): TranscriptSelection {
     const step = query.get('step');
     const round = selectorParam(query.get('round'), transcriptMaxSelector);
@@ -1278,7 +1232,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
       ...(after !== null ? { after } : {}), ...(limit !== null ? { limit } : {}) };
   }
 
-  /** The Cell a single-item request names; refused when the Cell has no pair in scope. */
+  /** Refused when the Cell has no pair in scope. */
   async function cellFor(profile: unknown, workspace: string | undefined, verify: Verify): Promise<Cell> {
     if (!isProfile(profile)) throw refused(400, 'AIHub 名称无效。');
     const pairs = await scopePairs(scope, workspace);
@@ -1290,9 +1244,8 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
   }
 
   /**
-   * A person's decision on a work item waiting on them, or the close of one they checked; approve is the maintainer's
-   * approval of an AI-started ticket (the AIHub decides who may give it). A refused submit says whether the ticket was
-   * ready by then.
+   * approve is the maintainer's approval of an AI-started ticket; the AIHub decides who may give it. A refused submit
+   * says whether the ticket was ready by then.
    */
   async function prep(input: Data, { wi, action, approve }: PrepInput, verify: Verify) {
     let cell: Cell;
@@ -1368,7 +1321,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     const cursor = query.get('cursor');
     if (cursor !== null && !listCursor.test(cursor)) throw refused(400, cursorRefused);
     const wi = query.get('wi');
-    // A work item is named by its wi_ ID or, e.g. from a team message, by its slug (`<project>#<seq>`, URL-encoded).
+    // A team message names a work item by its slug (`<project>#<seq>`, URL-encoded).
     const ref = kind === 'work-items' && id ? workRef(id) : id;
     if ((id && !(kind === 'tasks' ? matches(id, taskId) : ref)) || (single && !id && !matches(wi, workItemId))) {
       throw refused(400, '工单或任务 ID 无效。');
@@ -1403,8 +1356,8 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
         if (foreign) throw failure(403, workOutOfScope);
         if (!item) throw failure(unavailable ? 503 : 404, unavailable ? workUnavailable : workMissing);
         const content = cappedText(value?.content, bodyCap);
-        // Host login cookie only, as every route here: a step agent never holds one, so it cannot read these comments
-        // through the host (its own AIHub reads go through the station).
+        // Behind the host login cookie: a step agent never holds one, so it cannot read these comments through the
+        // host.
         const comments = workComments(value?.comments);
         // Read only once the project is known to be in scope; a failure leaves the detail whole and says why.
         const read = await source.notes(at(cell), item.id);
@@ -1430,7 +1383,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
         return { cards: null, error: scopeUnavailable, failures: [] };
       }
       const empty = { [kind === 'tasks' ? 'tasks' : 'items']: [] };
-      // `unconfigured`: the scope was read and no workspace links an AIHub · 项目 yet, an empty state rather than a failure.
+      // `unconfigured`: no workspace links an AIHub · 项目 yet: an empty state, not a failure.
       return { ...empty, pairs: pairs ?? [], unavailable: pairs ? noPairs : scopeUnavailable, ...(pairs ? { unconfigured: true } : {}) };
     }
     const selected = pairs.filter(pair => (profile === null || pair.profile === profile) && (project === null || pair.project === project));

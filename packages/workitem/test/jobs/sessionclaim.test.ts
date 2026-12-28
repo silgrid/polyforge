@@ -1,6 +1,3 @@
-// sessionclaim: a work item a session works by hand — taken to running through the hub's claim, held by this host
-// with no lane run, paused and resumed in place, wrapped through wrapping to done; what a crash leaves half done is
-// finished by the next start. The hub is a fake that records every call.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
@@ -29,7 +26,7 @@ class FakeHub {
   /** predecessors that failed or were canceled */
   dead: string[] = [];
   deps: { blocking: string; blocked: string; kind: string }[] = [];
-  /** the hash the hub holds the session under ('' = none) */
+  /** '' = none */
   held = '';
   notes: { id: string; kind: string; state: string }[] = [];
   /** op -> error to throw once */
@@ -313,7 +310,7 @@ test('a claim whose answer was lost is kept as claiming and the next start confi
   assert.match(h2.logs.join('\n'), /no longer holds it/);
 });
 
-/** A claim that never reached AIHub, its answer lost: the ticket is ready now, the record still claiming. */
+/** The ticket is ready now, the record still claiming. */
 async function lostClaim(t: any, status: string) {
   const w = await setup(t);
   w.hub.status = status;

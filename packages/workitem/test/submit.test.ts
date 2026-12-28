@@ -1,5 +1,4 @@
-// One whole submit: what refuses it before the ticket moves, the move to ready, the claim. The page and `pf submit`
-// run this same function; a refusal before the move has written nothing.
+// The page and `pf submit` run this same function; a refusal before the move has written nothing.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ERROR_CODES } from '@polyforge/contract/host';
@@ -44,7 +43,7 @@ function world(over: Record<string, unknown> = {}, refuse: { edge?: Error; move?
     onReady: () => { calls.push(['ready']); }, ...input });
   return { wi: row, calls, submit, ctx };
 }
-/** What the page says for a refusal: whole Chinese sentences with no command in them. */
+/** Whole Chinese sentences with no command in them. */
 async function onPage(run: Promise<unknown>): Promise<string | undefined> {
   const said = pageWords(await run.then(() => assert.fail('not refused'), error => error));
   assert.doesNotMatch(said ?? '', /pf |--/);

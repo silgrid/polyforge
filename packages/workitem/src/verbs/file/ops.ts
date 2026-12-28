@@ -10,29 +10,27 @@ export function displayName(slug: string | undefined | null, id: string | undefi
   return slug || id || '';
 }
 
-/** The work-item states that end a work item. */
 const terminal = new Set(wistatus.TerminalStatuses);
 
-/** A server body as RawJSON (an empty answer is an empty body). */
+/** An empty answer is an empty body. */
 function raw(b: Buffer | null): RawJSON {
   return b ?? Buffer.alloc(0);
 }
 
-/** A body's text. */
 function text(b: Uint8Array): string {
   return Buffer.from(b.buffer, b.byteOffset, b.byteLength).toString('utf8');
 }
 
-/** A refusal with the page's own words beside it: its message names pf commands, which a page cannot run. */
+/** The refusal names pf commands, which a page cannot run, so it carries the page's own words too. */
 export const worded = <E extends Error>(error: E, page: string): E => Object.assign(error, { page });
 
-/** The page's words for a refusal, its own or those of the one it wraps; undefined when it has none. */
+/** The refusal's own or those of the one it wraps; undefined when it has none. */
 export function pageWords(error: unknown): string | undefined {
   if (!(error instanceof Error)) return undefined;
   return 'page' in error ? String(error.page) : pageWords(error.cause);
 }
 
-/** Go errorReason: a typed refusal's machine-readable sub-reason (extra.reason; "" when none or unreadable). */
+/** The refusal's extra.reason; "" when none or unreadable. */
 export function errorReason(ae: PfError): string {
   if (ae.extra === undefined || ae.extra.text.length === 0) return '';
   try {
@@ -42,11 +40,7 @@ export function errorReason(ae: PfError): string {
   }
 }
 
-/**
- * Go reasonErr: a write refusal (DEPENDENCY_CYCLE, CHILD_RUNNING,
- * IMMUTABLE …) with the server's reason in front of its detail, which the
- * plain envelope line would otherwise drop; any other error as it is.
- */
+/** Puts the server's reason (DEPENDENCY_CYCLE, IMMUTABLE …) in front of the detail: the envelope line would drop it. */
 export function reasonErr(err: unknown): unknown {
   const ae = asPfError(err);
   if (ae === null) return err;
@@ -54,20 +48,15 @@ export function reasonErr(err: unknown): unknown {
   return reason !== '' ? new PfError(ae.code, reason + ': ' + ae.detail, ae.extra) : err;
 }
 
-/** int64 Seq as decoded (number or bigint), for comparing. */
+/** number or bigint, for comparing. */
 function seqOf(w: api.WorkItem): bigint {
   const s = w.seq as number | bigint | undefined;
   return typeof s === 'bigint' ? s : BigInt(Math.trunc(s ?? 0));
 }
 
 /**
- * Go openOnBundleRefusal: err, the create's failure, except AIHub's
- * CORE-409 OPEN_ON_BUNDLE (the work item was filed exclusive and another of
- * the project's work items on the lane is unfinished): that refusal keeps
- * its code and extra and names the open work item and its status — one
- * still in preparation that no machine ever claimed says when it was filed and how
- * to run or drop it. When the open one cannot be read back, AIHub's own
- * refusal stands.
+ * For AIHub's CORE-409 OPEN_ON_BUNDLE: names the open work item and its status, and how to run or drop one no machine
+ * ever claimed. AIHub's own refusal stands when the open one cannot be read; any other error is answered as it is.
  */
 export async function openOnBundleRefusal(hub: AihubClient, req: CreateWorkItemRequest, err: unknown): Promise<unknown> {
   const ae = asPfError(err);
@@ -92,23 +81,19 @@ export async function openOnBundleRefusal(hub: AihubClient, req: CreateWorkItemR
   return new PfError(ae.code, msg, ae.extra);
 }
 
-/** fileCreate's input: the create body as the CLI built it (flags or --stdin, project placed, attrs built). */
 export interface FileCreateInput {
   req: CreateWorkItemRequest;
-  /** keep the milestone past its version's cutoff (the caller has judged the cutoff itself, or overrides it) */
+  /** the caller has judged the cutoff itself, or overrides it */
   afterCutoff?: boolean;
 }
 
-/**
- * The milestone a create or an edit files a work item into, past the version's cutoff: the version's next milestone
- * (null: none). A version ticket itself is never moved.
- */
+/** Past the version's cutoff: the version's next milestone (null: none). A version ticket itself is never moved. */
 export async function cutoffMilestone(ctx: WorkContext, project: string, milestone: string, attrs: Record<string, unknown> | null | undefined, afterCutoff: boolean): Promise<{ milestone: string | null; redirected: boolean; cutoff_at: string }> {
   if (releasePlanOf(attrs ?? null).plan !== null) return { milestone, redirected: false, cutoff_at: '' };
   return ctx.cutoff(ctx.hub, project, milestone, Date.now(), afterCutoff);
 }
 
-/** Files one work item (POST /work-items); an exclusive lane's OPEN_ON_BUNDLE refusal names the open work item. */
+/** An exclusive lane's OPEN_ON_BUNDLE refusal names the open work item. */
 export const fileCreate: Op<FileCreateInput, RawJSON> = async (ctx, { req, afterCutoff }) => {
   if (req.milestone && req.project) {
     const d = await cutoffMilestone(ctx, req.project, req.milestone, req.attrs, afterCutoff ?? false);
@@ -124,8 +109,9 @@ export const fileCreate: Op<FileCreateInput, RawJSON> = async (ctx, { req, after
 };
 
 /**
- * A draft just bound to a lane that requires no acceptance has no plan to review: it moves to ready. On any other lane
- * it waits for its review. Answers why the move failed ('' = moved, or nothing to move); the ticket stays draft then.
+ * A draft just bound to a lane that requires no acceptance has no plan to review, so it moves to ready; on any other
+ * lane it waits for its review. Answers why the move failed ('' = moved, or nothing to move); the ticket stays draft
+ * then.
  */
 export const fileReadyExempt: Op<{ ref: string; status?: string; requiresAcceptance: () => Promise<boolean> }, string> = async (ctx, { ref, status, requiresAcceptance }) => {
   if (await requiresAcceptance()) return '';
@@ -140,36 +126,32 @@ export const fileReadyExempt: Op<{ ref: string; status?: string; requiresAccepta
   }
 };
 
-/** fileShow's input: deps = also read the dependency view (the human face shows it; --json does not); events = AIHub's event history in attrs.events. */
+/** deps: also read the dependency view. events: AIHub's event history, in attrs.events. */
 export interface FileShowInput {
   ref: string;
   deps: boolean;
   events?: boolean;
 }
-/** The work item's body, and its dependency view when asked (null otherwise). */
+/** deps is null unless asked for. */
 export interface FileShowResult {
   wi: RawJSON;
   deps: RawJSON | null;
 }
 
-/** Reads one work item by id or slug (its waiting_for included), then its dependency view when asked. */
 export const fileShow: Op<FileShowInput, FileShowResult> = async (ctx, { ref, deps, events }) => {
   const wi = raw(await ctx.hub.getWorkItemRaw(ref, events === true));
   return { wi, deps: deps ? raw(await ctx.hub.dependenciesRaw(ref)) : null };
 };
 
-/** fileEdit's input: the PATCH body, only the fields the caller gives (null clears milestone, waiting_on, bundle_name, parent_id). */
+/** body holds only the fields the caller gives; null clears milestone, waiting_on, bundle_name, parent_id. */
 export interface FileEditInput {
   ref: string;
   body: Record<string, unknown>;
-  /** keep a milestone moved into past its version's cutoff (see FileCreateInput) */
+  /** as FileCreateInput.afterCutoff */
   afterCutoff?: boolean;
 }
 
-/**
- * PATCHes one work item's whitelisted fields; the refusal is AIHub's as it is (the CLI's human face adds the reason).
- * A lane bound to a draft is a fresh one's: the CLI runs fileReadyExempt after.
- */
+/** The refusal is AIHub's as it is. A lane bound to a draft needs fileReadyExempt after. */
 export const fileEdit: Op<FileEditInput, RawJSON> = async (ctx, { ref, body, afterCutoff }) => {
   if (typeof body.milestone === 'string' && body.milestone !== '' && !afterCutoff) {
     const wi = await ctx.hub.getWorkItem(ref);
@@ -181,32 +163,31 @@ export const fileEdit: Op<FileEditInput, RawJSON> = async (ctx, { ref, body, aft
   return raw(await ctx.hub.patchWorkItem(ref, body));
 };
 
-/** fileComment's input. */
 export interface FileCommentInput {
   ref: string;
   req: api.AddCommentRequest;
 }
 
-/** Appends one comment (there is no edit and no delete). */
+/** There is no edit and no delete. */
 export const fileComment: Op<FileCommentInput, RawJSON> = async (ctx, { ref, req }) => raw(await ctx.hub.addComment(ref, req));
 
-/** A dependency edge (blocking, blocked, kind): for blocks, blocking blocks blocked. */
+/** For kind blocks, blocking blocks blocked. */
 export interface FileDepEdge {
   blocking: string;
   blocked: string;
   kind: string;
 }
 
-/** Adds the edge; answers blocked's dependency view. */
+/** Answers blocked's dependency view. */
 export const fileDepAdd: Op<FileDepEdge, RawJSON> = async (ctx, { blocking, blocked, kind }) => raw(await ctx.hub.addDependency(blocking, blocked, kind));
 
-/** Removes the edge; answers blocked's dependency view. */
+/** Answers blocked's dependency view. */
 export const fileDepRm: Op<FileDepEdge, RawJSON> = async (ctx, { blocking, blocked, kind }) => raw(await ctx.hub.removeDependency(blocking, blocked, kind));
 
-/** One work item's two-sided dependency view. */
+/** Both sides. */
 export const fileDepList: Op<{ ref: string }, RawJSON> = async (ctx, { ref }) => raw(await ctx.hub.dependenciesRaw(ref));
 
-/** Why a person's decision on an AI-started ticket is refused without the maintainer's approval flag; '' when it needs none. */
+/** For an AI-started ticket without a maintainer's approval; '' when it needs none. */
 export function approvalMissing(wi: api.WorkItem, approve: boolean): string {
   const source = wi.source ?? '';
   if (approve || !wistatus.approvalNeeded(source, wi.attrs as Record<string, unknown> | null | undefined)) return '';
@@ -215,7 +196,7 @@ export function approvalMissing(wi: api.WorkItem, approve: boolean): string {
 }
 
 /**
- * The predecessors of a ticket that failed or were canceled: they never finish, so it is never claimed. Read off its
+ * Predecessors that failed or were canceled never finish, so the ticket would never be claimed. Read off its
  * dependencies: AIHub fills `waiting_for` for a ready ticket only.
  */
 export async function deadPredecessors(hub: Pick<AihubClient, 'dependenciesRaw'>, id: string): Promise<{ slug: string; status: string }[]> {
@@ -225,10 +206,9 @@ export async function deadPredecessors(hub: Pick<AihubClient, 'dependenciesRaw'>
 }
 
 /**
- * Moves a ticket in preparation to ready: first the blocks edges item 4's 依赖 line names, then the move, fenced by the
- * ticket as it was read. A refused edge throws before the move; the edges already written stay, and running it again
- * writes them again to no effect. A dead predecessor refuses it too: AIHub would answer the move as done and send the
- * ticket to needs_owner in the same write.
+ * First the blocks edges the analysis's 依赖 line names, then the move, fenced by the ticket as it was read. A refused
+ * edge throws before the move; edges already written stay, and writing them again has no effect. A dead predecessor
+ * refuses the move: AIHub would answer it as done and send the ticket to needs_owner in the same write.
  */
 export async function moveToReady(hub: Pick<AihubClient, 'addDependency' | 'dependenciesRaw' | 'patchWorkItem'>, wi: api.WorkItem, approve: boolean, note?: string): Promise<RawJSON> {
   for (const blocking of afterDependenciesOf(wi.content ?? '', wi.project ?? '')) {
@@ -267,9 +247,8 @@ export async function moveToReady(hub: Pick<AihubClient, 'addDependency' | 'depe
 const changedMeanwhile = (ae: PfError): boolean => ae.code === ERROR_CODES.ErrCoreConflict && ['STATUS_CHANGED', 'CONTENT_STALE'].includes(errorReason(ae));
 
 /**
- * `pf file analysis confirm`: the person confirms a ticket waiting on them, which moves needs_owner → ready and is not
- * submitted. A draft is refused: no review has passed it yet. Nothing is written on a refusal, save the edges before a
- * refused one.
+ * Moves needs_owner → ready without submitting. A draft is refused: no review has passed it yet. On a refusal nothing
+ * is written, save the edges before a refused one.
  */
 export const fileAnalysisConfirm: Op<{ ref: string; approve?: boolean }, RawJSON> = async (ctx, { ref, approve }) => {
   const wi = await ctx.hub.getWorkItem(ref);
@@ -294,5 +273,4 @@ export const fileAnalysisConfirm: Op<{ ref: string; approve?: boolean }, RawJSON
   }
 };
 
-/** The command that hands a ticket's plan review in. */
 export const reviewCommand = (name: string): string => `pf file review ${name} --content @<conclusion>`;
