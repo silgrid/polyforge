@@ -14,9 +14,7 @@ package test
 
 import (
 	"encoding/json"
-	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -24,26 +22,6 @@ import (
 
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
-
-// w426Pf runs the real pf CLI against inst and d's socket and answers its
-// stdout, stderr and exit code (never failing on a non-zero exit).
-func w426Pf(t *testing.T, inst *v1Install, d *v1Daemon, args ...string) (string, string, int) {
-	t.Helper()
-	cmd := exec.Command(inst.pfPath, append([]string{"--config", hermeticConfigPath(t)}, args...)...)
-	cmd.Env = append(os.Environ(), "PF_SERVER="+inst.url, "PF_API_KEY="+inst.adminKey, "PF_USER_ID=usr_root", "PF_DAEMON_SOCKET="+d.sock)
-	v1BusinessCmd(t, cmd)
-	var stdout, stderr strings.Builder
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	code := 0
-	if err := cmd.Run(); err != nil {
-		var ee *exec.ExitError
-		if !errors.As(err, &ee) {
-			t.Fatalf("pf %v: %v", args, err)
-		}
-		code = ee.ExitCode()
-	}
-	return stdout.String(), stderr.String(), code
-}
 
 // w426NewWI files one execution ticket on bundle (no plan: it is never run
 // on a daemon that lacks the bundle).
@@ -136,7 +114,7 @@ func TestTerminalWorkItemOnRemovedBundleStillDisplays(t *testing.T) {
 		if row == nil || row["bundle_name"] != c.bundle || row["status"] != c.status {
 			t.Errorf("the JSON queue does not list %s with bundle %q and status %q: %v", c.wi, c.bundle, c.status, row)
 		}
-		stdout, stderr, code := w426Pf(t, inst, d2, "watch", c.wi, "--once")
+		stdout, stderr, code := runPf(t, pfCommand(t, inst, inst.adminKey, d2.sock, "watch", c.wi, "--once"))
 		if c.bundle == "develop" {
 			controlWatch = code
 		}
@@ -148,7 +126,7 @@ func TestTerminalWorkItemOnRemovedBundleStillDisplays(t *testing.T) {
 		}
 	}
 	for _, c := range cases[1:] {
-		if _, _, code := w426Pf(t, inst, d2, "watch", c.wi, "--once"); code != controlWatch {
+		if _, _, code := runPf(t, pfCommand(t, inst, inst.adminKey, d2.sock, "watch", c.wi, "--once")); code != controlWatch {
 			t.Errorf("pf watch %s --once (canceled on %s) exits %d, the installed-bundle control %d: a removed bundle must display like any other", c.wi, c.bundle, code, controlWatch)
 		}
 	}
@@ -160,7 +138,7 @@ func TestTerminalWorkItemOnRemovedBundleStillDisplays(t *testing.T) {
 	queued := w426NewWI(t, inst, "w426: queued on a removed lane", "feature-full")
 	vehicleReady := w426NewWI(t, inst, "w426: queued on the removed vehicle lane", vehicleLane)
 	for _, tc := range []struct{ wi, lane string }{{queued, "feature-full"}, {vehicleReady, vehicleLane}} {
-		stdout, stderr, code := w426Pf(t, inst, d2, "submit", tc.wi)
+		stdout, stderr, code := runPf(t, pfCommand(t, inst, inst.adminKey, d2.sock, "submit", tc.wi))
 		combined := stdout + stderr
 		if code == 0 || !strings.Contains(combined, "WFC-123 the work item's lane "+tc.lane+" is not in this daemon's lane set") || !strings.Contains(combined, "pf file edit") || !strings.Contains(combined, "re-bind") {
 			t.Errorf("submit of a work item on a removed bundle %s: exit %d, want a refusal naming the bundle and the re-bind command:\nstdout %s\nstderr %s", tc.lane, code, stdout, stderr)
@@ -186,7 +164,7 @@ func TestTerminalWorkItemOnRemovedBundleStillDisplays(t *testing.T) {
 			t.Errorf("missing-lane rows for %s and %s: %+v", queued, vehicleReady, missing.Rows)
 		}
 	}
-	if out, _, code := w426Pf(t, inst, d2, "queue", "--project", v1Project); code != 0 || !strings.Contains(out, "WFC-123: ") || !strings.Contains(out, wiSlug(t, inst, queued)+" (lane feature-full)") {
+	if out, _, code := runPf(t, pfCommand(t, inst, inst.adminKey, d2.sock, "queue", "--project", v1Project)); code != 0 || !strings.Contains(out, "WFC-123: ") || !strings.Contains(out, wiSlug(t, inst, queued)+" (lane feature-full)") {
 		t.Fatalf("pf queue does not list the item on the missing lane under its table: exit %d\n%s", code, out)
 	}
 }

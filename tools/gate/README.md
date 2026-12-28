@@ -30,9 +30,9 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 |---|---|---|
 | prep | 根 `npm ci`、构建 pf / aihub / fakepi | 每次 |
 | Q | 快检：[模块边界与测试名](../archlint/README.md)检查器自测、knob-audit、发布工具脚本语法与扫描器自测、comment-lint-all（全树 `-all-check`，判失败）、文档钉值、已发布 SQL 目录冻结（`lib/sql-frozen.sh`，调用发布工具的 `sql_frozen`）、`git diff --check`、门禁自己的测试 | 每次 |
-| G0 | `make build vet fmt xrefs`、Go 单元包（`make test` 的单元命令）、fragments-composed（拼好升级说明后，只重跑会读它的测试） | 整棵树相同 |
+| G0 | `make build vet fmt xrefs`、AIHub 数据升级失败能退回（`testsql`：带 `aihub_testsql` 编译标记，只有这一项编译它）、Go 单元包（`make test` 的单元命令）、fragments-composed（拼好升级说明后，只重跑会读它的测试） | 整棵树相同 |
 | AU | govulncheck 版本对钉值、`tools/audit-deps` 依赖审计（要联网，结果随公告变） | 每次 |
-| G2 | pi 不低于钉值、`test/e2e-parallel.sh`（netns，开发入口；崩溃集归 G3、正式入口集归 G6、文档几条归 Q.docs-pins，这里跳过）、要联网的两例另跑 | 整棵树相同 |
+| G2 | pi 不低于钉值、真 Pi 的会话测试（`real-pi`：netns，模型是本地假服务）、`test/e2e-parallel.sh`（netns，开发入口；崩溃集归 G3、正式入口集归 G6、文档几条归 Q.docs-pins，这里跳过）、要联网的两例另跑 | 整棵树相同 |
 | G3 | 守卫崩溃矩阵、十一个 SIGKILL 双重启、正式入口 kill -9 集（名单见 `lib/e2e.sh`）：名单分六路并行，每路独立 workspace、日志与耗时缓存，分片跨门禁沿用 G2.e2e 记下的耗时均衡（无记录则轮发）；跑到的个数必须等于名单（G6.entry 同一接法） | 去掉 docs、tools/release、apps/android |
 | G5 | 原生主机恢复矩阵（`host-native`，跑 `apps/hostop/test/`） | 每次 |
 | G6 | 正式入口黑盒（名单见 `lib/e2e.sh`） | 同 G3 |

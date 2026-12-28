@@ -4,7 +4,7 @@ import type { Browser, Page } from '@playwright/test';
 import { json, signIn, tlsFixture } from './page-fixture.ts';
 import { pickSettings, settingsTab } from './settings-nav.ts';
 import { feedbackPages } from '../../station/src/faces/host.ts';
-import { signedIn } from '../../station/test/faces/host-pages.ts';
+import { signedIn } from '../../station/test/faces/accounts-page.ts';
 import type { FeedbackOps } from '@polyforge/host/station';
 import { pfHttpError } from '../../station/src/http.ts';
 import { PfRefusal } from '@polyforge/contract/host';

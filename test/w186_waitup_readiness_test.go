@@ -49,12 +49,7 @@ func TestWaitUpRequiresServedFace(t *testing.T) {
 		<-served
 	})
 
-	d := &v1Daemon{
-		t:          t,
-		sock:       sock,
-		waitedExit: make(chan error, 1),
-		logPath:    filepath.Join(t.TempDir(), "daemon.log"),
-	}
+	d := &v1Daemon{hostProc: hostProc{t: t, sock: sock, exit: make(chan error, 1), logPath: filepath.Join(t.TempDir(), "daemon.log")}}
 	done := make(chan struct{})
 	go func() {
 		d.waitUp()

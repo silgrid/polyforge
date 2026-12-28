@@ -117,7 +117,7 @@ func (h *butlerHost) start(t *testing.T) {
 		h.origin = fmt.Sprintf("http://127.0.0.1:%d", port)
 		h.d.extraEnv = append(h.d.extraEnv, fmt.Sprintf("PF_STATION_PORT=%d", port), "PF_STATION_ORIGIN="+h.origin)
 		h.d.launch()
-		answered, exited, err := awaitAnsweredFace(h.d.sock, time.Now().Add(20*time.Second), h.d.waitedExit)
+		answered, exited, err := awaitAnsweredFace(h.d.sock, time.Now().Add(20*time.Second), h.d.exit)
 		if answered {
 			h.d.up = true
 			break
@@ -690,18 +690,8 @@ func pfAs(t *testing.T, d *v1Daemon, args ...string) (int, string, string) {
 	cmd := exec.Command(d.inst.pfPath, append([]string{"--config", d.configPath()}, args...)...)
 	cmd.Env = append(append(os.Environ(), "PF_USER_ID=usr_root"), underTest.cliEnv(d.sock)...)
 	cmd.Dir = d.workspace
-	v1BusinessCmd(t, cmd)
-	var stdout, stderr strings.Builder
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	code := 0
-	if err := cmd.Run(); err != nil {
-		ee, ok := err.(*exec.ExitError)
-		if !ok {
-			t.Fatalf("pf %v: %v", args, err)
-		}
-		code = ee.ExitCode()
-	}
-	return code, stdout.String(), stderr.String()
+	stdout, stderr, code := runPf(t, cmd)
+	return code, stdout, stderr
 }
 
 func TestButlerSourceSparesOnlyBatchAndFixes(t *testing.T) {

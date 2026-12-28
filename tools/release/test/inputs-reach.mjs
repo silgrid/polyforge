@@ -25,7 +25,7 @@ const checks = {
   'service-test': ['apps/station', ['apps/station/test/*.test.ts']],
   'bundle-test': ['apps', ['apps/station/bundle/*.test.mjs']],
   'segfetch-test': ['apps', ['apps/site/test/segfetch.test.sh']],
-  'site-test': ['apps', ['apps/site/test/build.test.mjs', 'apps/site/test/install-mac.test.sh']],
+  'site-test': ['apps', ['apps/site/test/build.test.mjs', 'apps/site/test/install-mac.test.sh', 'apps/site/test/smoke.mjs']],
 };
 // a bash [[ == ]] glob: * spans /, ? one character
 const pattern = glob => new RegExp(`^${glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`);

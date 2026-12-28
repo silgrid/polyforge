@@ -72,18 +72,7 @@ func w079Pf(t *testing.T, inst *v1Install, e w079Env, args ...string) (string, i
 		cmd.Dir = e.cwd
 	}
 	cmd.Env = env
-	var out strings.Builder
-	v1BusinessCmd(t, cmd)
-	cmd.Stdout, cmd.Stderr = &out, &out
-	code := 0
-	if err := cmd.Run(); err != nil {
-		ee, ok := err.(*exec.ExitError)
-		if !ok {
-			t.Fatalf("pf %v (cwd %s): %v", argv, e.cwd, err)
-		}
-		code = ee.ExitCode()
-	}
-	return out.String(), code
+	return runPfMixed(t, cmd)
 }
 
 // w079PfWant asserts one w079 CLI run's exit code and answers the
@@ -473,7 +462,7 @@ func w079Rework(t *testing.T, fix []string) {
 		w079FixModels(t, cfg, fix)
 	}
 	inst.fakepiPath = pi
-	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg), func(d *w113Daemon) { d.fakepi = pi })
+	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg), w113DOptArgs("--pi-bin", pi))
 	d.start()
 	t.Cleanup(func() {
 		if b, err := os.ReadFile(filepath.Join(ws, "rework-errors.log")); err == nil {

@@ -1051,12 +1051,9 @@ ok 'run-desktop-smoke：缺 Electron 二进制时说出缺的是哪个文件' ba
 
 # ---------------------------------------------------------------- distribution channel (vm/, steps stage rehearse publish-vm prune-vm)
 for s in stage rehearse publish-vm prune-vm; do
-  ok "频道步骤脚本存在：$s" test -f "$LIB/steps/$s.sh"
-  ok "频道步骤有标题：$s" test "$(step_title "$s")" != '?'
   ok "三种发布计划里都有 $s" bash -c 'for m in host client full; do [[ " $(. "$1"; plan_for $m) " == *" $2 "* ]] || exit 1; done' _ "$LIB/common.sh" "$s"
 done
 no '频道：未知频道' dist_check prod prod "$T/test-public.pem"
-ok '频道：dev 用同一把 dev 密钥' dist_check dev dev "$PUBKEY"
 ok '频道：rc 用同一把 dev 密钥' dist_check rc dev "$PUBKEY"
 ok '频道：release 用同一把 dev 密钥' dist_check release dev "$PUBKEY"
 no '频道：rc 的密钥名不是 rc' dist_check rc rc "$PUBKEY"

@@ -115,10 +115,10 @@ verify_item() {
     # The service runs its .ts files with Node 24's type stripping; its tsc (the root install's typescript and
     # @types/node) also rejects what stripping cannot run (erasableSyntaxOnly).
     # Both import @polyforge/* and the client's src/ (shared contract, wire, migration copy); the tests read workflows/.
-    service-typecheck) inputs test/fixtures/teardown.ts test/fixtures/project-settings.ts test/fixtures/update-channel.ts test/fixtures/claude-accounts.mts test/fixtures/agy-accounts.mts test/ts/hub.mts test/ts/path.mts 'apps/station/*' 'packages/*' 'apps/pf/*' 'apps/desktop/src/*' tsconfig.base.json &&
+    service-typecheck) inputs test/fixtures/teardown.ts test/fixtures/project-settings.ts test/fixtures/update-channel.ts test/fixtures/agy-package.ts test/fixtures/claude-accounts.mts test/fixtures/agy-accounts.mts test/ts/hub.mts test/ts/path.mts 'apps/station/*' 'packages/*' 'apps/pf/*' 'apps/desktop/src/*' tsconfig.base.json &&
       sub service-typecheck "$apps/station" npm run typecheck ;;
     # the adapter tests replay the repo's recorded transcripts (test/fixtures/transcripts/); claude-accounts.mts and agy-accounts.mts each start their -cli.mjs
-    service-test) inputs test/fixtures/teardown.ts test/fixtures/project-settings.ts test/fixtures/update-channel.ts test/fixtures/claude-accounts.mts test/fixtures/claude-accounts-cli.mjs \
+    service-test) inputs test/fixtures/teardown.ts test/fixtures/project-settings.ts test/fixtures/update-channel.ts test/fixtures/agy-package.ts test/fixtures/claude-accounts.mts test/fixtures/claude-accounts-cli.mjs \
         test/fixtures/agy-accounts.mts test/fixtures/agy-accounts-cli.mjs 'apps/station/*' 'packages/*' 'apps/pf/*' 'apps/desktop/src/*' 'workflows/*' 'skills/*' \
         test/ts/hub.mts test/ts/path.mts 'test/fixtures/transcripts/*' 'test/fixtures/butler/*' conformance/tables/candidate-vectors.json tools/unit-env.mjs &&
       sub service-test "$apps/station" npm test ;;
@@ -136,11 +136,12 @@ verify_item() {
     # build.mjs inlines site/segfetch.sh, verifies with the release kit's lib/envelope.mjs (packages/contract/src reads the
     # envelope) and admits versions by the shared release order; its test reads the shared vectors, the brand
     # master (the page accent), docs/ headings the page links to, and the VM stage and Caddy site-publishing rules.
+    # smoke.mjs opens the built pages in the client's Playwright.
     site-test) inputs 'apps/site/*' tools/release/lib/envelope.mjs 'packages/contract/src/*' conformance/tables/release-versions.json \
-        'apps/brand/*' 'docs/*' \
+        apps/desktop/package.json 'apps/brand/*' 'docs/*' \
         tools/release/vm/lib/stage.mjs tools/release/vm/files/Caddyfile.tmpl "${GATE_STATION[@]}" "${GATE_NETNS[@]}" \
         --not "${SITE_SEGFETCH_TESTS[@]}" &&
-      sub site-test "$apps" "${netns[@]}" bash -c 'node --test site/test/build.test.mjs && site/test/install-mac.test.sh' ;;
+      sub site-test "$apps" "${netns[@]}" bash -c 'node --test site/test/build.test.mjs && site/test/install-mac.test.sh && SITE_CADDYFILE=../tools/release/vm/files/Caddyfile.tmpl node site/test/smoke.mjs' ;;
     *) echo "未知的核心验证子项：$name（${VERIFY_ITEMS[*]}）" >&2; return 2 ;;
   esac
 }

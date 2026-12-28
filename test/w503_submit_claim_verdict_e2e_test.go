@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -95,33 +94,6 @@ func TestSubmitClaimLineOnlyAfterTheClaim(t *testing.T) {
 	assertSubmitClaim(t, d, wiH, time.Now().Add(90*time.Second))
 }
 
-// w503PfRun runs the real pf against d's socket and answers its stdout,
-// stderr and exit code — pfExit keeps stdout only, and a refusal is
-// printed on stderr.
-func w503PfRun(t *testing.T, d *v1Daemon, args ...string) (string, string, int) {
-	t.Helper()
-	u := d.inst
-	cmd := exec.Command(u.pfPath, append([]string{"--config", hermeticConfigPath(t)}, args...)...)
-	cmd.Env = append(os.Environ(),
-		"PF_SERVER="+u.url,
-		"PF_API_KEY="+u.adminKey,
-		"PF_USER_ID=usr_root",
-		"PF_DAEMON_SOCKET="+d.sock,
-	)
-	v1BusinessCmd(t, cmd)
-	var stdout, stderr strings.Builder
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	code := 0
-	if err := cmd.Run(); err != nil {
-		ee, ok := err.(*exec.ExitError)
-		if !ok {
-			t.Fatalf("pf %v: %v", args, err)
-		}
-		code = ee.ExitCode()
-	}
-	return stdout.String(), stderr.String(), code
-}
-
 // submitBlocked submits a work item whose blocker is not done and checks the
 // answer: accepted, exit 0, the `queued:` line naming the blocker.
 func submitBlocked(t *testing.T, d *v1Daemon) (blocker, wi string) {
@@ -134,7 +106,7 @@ func submitBlocked(t *testing.T, d *v1Daemon) (blocker, wi string) {
 	if _, err := inst.client.AddDependency(blocker, wi, "blocks"); err != nil {
 		t.Fatalf("add blocks edge %s -> %s: %v", blocker, wi, err)
 	}
-	stdout, stderr, code := w503PfRun(t, d, "submit", wi)
+	stdout, stderr, code := runPf(t, pfCommand(t, d.inst, d.inst.adminKey, d.sock, "submit", wi))
 	if code != 0 {
 		t.Fatalf("submit behind a blocker exits %d (stdout %q, stderr %q)", code, stdout, stderr)
 	}

@@ -30,6 +30,7 @@ item	Q	diff-check	cmd	host	git diff --check "$GATE_BASE"
 item	Q	gate-selftest	cmd	host	node --test 'tools/gate/test/*.test.mjs'
 group	G0	tree	always
 item	G0	make-fast	cmd	host	make build vet fmt xrefs
+item	G0	testsql	cmd	host	GOWORK=off go test -count=1 -tags aihub_testsql -run '^TestAihubTestSQLRollback$' ./internal/aihub
 item	G0	go-units	cmd	host	GOWORK=off go test $(GOWORK=off go list ./... | grep -v '/test$') -count=1
 item	G0	fragments-composed	cmd	host	GOWORK=off go run ./tools/fragments composed "GOWORK=off go test -count=1 ./internal/contracttest ./internal/docfrag && GOWORK=off go test -count=1 ./internal/aihub/core -run '^TestDocsQuoteTheWindowSQL$' && GOWORK=off go test -count=1 ./test -run '^(TestUpgradeFragments.*|TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion|TestDocSetUpgrade.*)$'"
 group	AU	never	always
@@ -37,6 +38,7 @@ item	AU	govulncheck-pin	cmd	host	bash tools/gate/lib/pin.sh govulncheck
 item	AU	audit	cmd	host	sh tools/audit-deps --go --npm '.' --npm-prod-level moderate
 group	G2	tree	always
 item	G2	pi-pin	cmd	host	bash tools/gate/lib/pin.sh pi
+item	G2	real-pi	cmd	netns	export PF_STATION_PI_TEST_REAL=1 PF_STATION_PI="$(command -v pi)"; set -- "$GATE_NODE" --conditions=source --import=./tools/unit-env.mjs --test; "$@" apps/station/test/session/native*.test.ts apps/station/test/session/pi*.native.test.ts && "$@" --test-name-pattern='(real|native) Pi CLI' apps/station/test/settings/model-connections.test.ts packages/session/src/adapters/pi-fork.test.ts
 item	G2	e2e	cmd	netns	bash tools/gate/lib/e2e.sh dev
 item	G2	e2e-network	cmd	host	bash tools/gate/lib/e2e.sh network
 group	G3	tree-except:^(docs|tools/release|apps/android)/	always

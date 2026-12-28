@@ -66,18 +66,7 @@ func w123Run(t *testing.T, inst *v1Install, cfg string, extraEnv []string, args 
 	env = append(env, "PF_SERVER="+inst.url, "PF_API_KEY="+inst.adminKey, "PF_USER_ID=usr_root")
 	env = append(env, extraEnv...)
 	cmd.Env = env
-	var out strings.Builder
-	v1BusinessCmd(t, cmd)
-	cmd.Stdout, cmd.Stderr = &out, &out
-	code := 0
-	if err := cmd.Run(); err != nil {
-		ee, ok := err.(*exec.ExitError)
-		if !ok {
-			t.Fatalf("pf %v: %v", args, err)
-		}
-		code = ee.ExitCode()
-	}
-	return out.String(), code
+	return runPfMixed(t, cmd)
 }
 
 // w123Browse runs `pf --json recall` and decodes the passthrough page.

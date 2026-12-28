@@ -222,7 +222,7 @@ func TestRotDrainKill9RejectedKeyKeepsTheParkedJob(t *testing.T) { // suite: kil
 	r := newRotdrainRig(t, before, after)
 	_, k2 := rotdrainKey(t, r.alpha, "rotdrain-k2")
 	r.bind(t, k2) // the rotation applies and persists before the answer, so the crash lands after it
-	w348Kill9(t, r.h)
+	r.h.crash()
 	if _, err := r.alpha.client.RevokeApiKey(r.k1ID); err != nil {
 		t.Fatalf("revoke the old key: %v", err)
 	}
@@ -242,7 +242,7 @@ func TestRotDrainKill9ReplacedStoreConverges(t *testing.T) { // suite: kill9
 	r.replaceStore(t)
 	_, k2 := rotdrainKey(t, r.alpha, "rotdrain-k2")
 	r.bind(t, k2)
-	w348Kill9(t, r.h) // wherever the rotation was: pending, switched, checking, or done
+	r.h.crash() // wherever the rotation was: pending, switched, checking, or done
 	r.relaunch(t)
 	r.waitSwitched(t, k2, 30*time.Second)
 	r.waitReleased(t, 30*time.Second)

@@ -592,33 +592,14 @@ func (u *v1Install) pf(t *testing.T, args ...string) string {
 
 func (u *v1Install) pfExit(t *testing.T, wantExit int, sock string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command(u.pfPath, append([]string{"--config", hermeticConfigPath(t)}, args...)...)
-	cmd.Env = append(os.Environ(),
-		"PF_SERVER="+u.url,
-		"PF_API_KEY="+u.adminKey,
-		"PF_USER_ID=usr_root",
-	)
-	if sock != "" {
-		cmd.Env = append(cmd.Env, underTest.cliEnv(sock)...)
-	}
-	v1BusinessCmd(t, cmd)
-	var stdout, stderr strings.Builder
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	code := 0
-	if err := cmd.Run(); err != nil {
-		ee, ok := err.(*exec.ExitError)
-		if !ok {
-			t.Fatalf("pf %v: %v", args, err)
-		}
-		code = ee.ExitCode()
-	}
+	stdout, stderr, code := runPf(t, pfCommand(t, u, u.adminKey, sock, args...))
 	if wantExit < 0 && code != 0 {
-		t.Fatalf("pf %v: exit %d (stdout %q stderr %q)", args, code, stdout.String(), stderr.String())
+		t.Fatalf("pf %v: exit %d (stdout %q stderr %q)", args, code, stdout, stderr)
 	}
 	if wantExit >= 0 && code != wantExit {
-		t.Fatalf("pf %v: exit %d, want %d (stdout %q stderr %q)", args, code, wantExit, stdout.String(), stderr.String())
+		t.Fatalf("pf %v: exit %d, want %d (stdout %q stderr %q)", args, code, wantExit, stdout, stderr)
 	}
-	return stdout.String()
+	return stdout
 }
 
 // vehicleLane is the fixture lane the suite's lane-independent scenarios
@@ -849,13 +830,9 @@ func strPtr(s string) *string { return &s }
 
 // v1Daemon is one `pf daemon` OS process.
 type v1Daemon struct {
-	t          *testing.T
+	hostProc
 	inst       *v1Install
-	cmd        *exec.Cmd
 	launchedAt time.Time // just before cmd.Start: this process's events come after it
-	logPath    string
-	sock       string
-	dataDir    string
 	workspace  string
 	machineID  string
 	apiKey     string // optional dedicated aihub key (optAPIKey); "" = bootstrap admin key
@@ -867,7 +844,6 @@ type v1Daemon struct {
 	// up: the engine answered a status read since this launch (waitUp);
 	// every state read goes through the pf CLI (engine_host_test.go).
 	up             bool
-	waitedExit     chan error
 	serverURL      string
 	autoStart      bool
 	entry          engineHost // the station this daemon runs instead of the run's underTest (optEntry)
@@ -1024,13 +1000,10 @@ func newV1Daemon(t *testing.T, inst *v1Install, opts ...daemonOpt) *v1Daemon {
 	dataDir := t.TempDir()
 	workspace := t.TempDir()
 	d := &v1Daemon{
-		t:         t,
+		hostProc:  hostProc{t: t, sock: sock, dataDir: dataDir, logPath: filepath.Join(t.TempDir(), "daemon.log")},
 		inst:      inst,
-		sock:      sock,
-		dataDir:   dataDir,
 		workspace: workspace,
 		machineID: "m-e2e",
-		logPath:   filepath.Join(t.TempDir(), "daemon.log"),
 	}
 	for _, o := range opts {
 		o(d)
@@ -1052,33 +1025,14 @@ func (d *v1Daemon) launch() {
 	// no engine selection exists — the daemon argv carries
 	// no engine flag because the driver IS the engine; the lane
 	// hatch and its guard are retired with the lane they gated.
-	logf, err := os.Create(d.logPath)
-	if err != nil {
-		d.t.Fatal(err)
-	}
-	args := []string{
-		"--socket", d.sock,
-		"--machine-id", d.machineID,
-		"--data-dir", d.dataDir,
-		"--workflows-dir", d.inst.workflowsPath(),
-		"--pi-bin", d.inst.fakepiPath,
-		// never the host's real claude (a test opts in with its own --claude-bin)
-		"--claude-bin", "/nonexistent/claude-test-guard",
-		"--config", d.configPath(),
-	}
+	args := d.flags(d.inst.fakepiPath, d.inst.workflowsPath(), "--machine-id", d.machineID, "--config", d.configPath())
 	// A held API request must not block Git traffic to the install.
 	if d.serverURL != "" {
 		args = append(args, "--git-remote-base", d.inst.url+"/git")
 	}
 	args = append(args, d.extraArgs...)
 	cmd := d.host().command(d.inst.pfPath, args)
-	cmd.Env = append(os.Environ(),
-		"FAKEPI_PLANS="+d.inst.planDir,
-		"GIT_AUTHOR_NAME=pf-e2e",
-		"GIT_AUTHOR_EMAIL=pf-e2e@invalid",
-		"GIT_COMMITTER_NAME=pf-e2e",
-		"GIT_COMMITTER_EMAIL=pf-e2e@invalid",
-	)
+	cmd.Env = append(append(os.Environ(), "FAKEPI_PLANS="+d.inst.planDir), hostGitIdentity...)
 	for _, kv := range d.extraEnv {
 		if strings.HasPrefix(kv, "__PFV1_MODE__=") {
 			continue
@@ -1086,24 +1040,15 @@ func (d *v1Daemon) launch() {
 		cmd.Env = append(cmd.Env, kv)
 	}
 	cmd.Dir = d.dataDir
-	cmd.Stdout, cmd.Stderr = logf, logf
-	ownGroup(cmd)
 	d.launchedAt = time.Now()
-	d.host().prepare(cmd)
-	if err := cmd.Start(); err != nil {
-		d.t.Fatal(err)
-	}
-	d.cmd = cmd
+	d.spawn(d.host(), cmd)
 	if d.inst != nil {
 		d.inst.dmu.Lock()
 		d.inst.daemons = append(d.inst.daemons, d)
 		d.inst.dmu.Unlock()
 	}
-	d.waitedExit = make(chan error, 1)
-	go func() { d.waitedExit <- cmd.Wait() }()
 	t := d.t
 	t.Cleanup(func() {
-		_ = logf.Close()
 		if t.Failed() {
 			t.Logf("daemon log tail (%s):\n%s", d.logPath, d.logTail())
 			t.Logf("daemon events tail:\n%s", eventsTail(v1CellStateDir(d.dataDir)))
@@ -1119,14 +1064,7 @@ func (d *v1Daemon) launch() {
 // which happens only after recovery finished.
 func (d *v1Daemon) waitUp() {
 	d.t.Helper()
-	answered, exited, werr := awaitAnsweredFace(d.sock, time.Now().Add(20*time.Second), d.waitedExit)
-	switch {
-	case exited:
-		d.cmd = nil // self-exited: the cleanup stop() must no-op
-		d.t.Fatalf("daemon exited during startup: %v (log tail: %s)", werr, d.logTail())
-	case !answered:
-		d.t.Fatalf("daemon UDS never answered on %s (log tail: %s)", d.sock, d.logTail())
-	}
+	d.awaitUp(20 * time.Second)
 	d.up = true
 }
 
@@ -1152,53 +1090,6 @@ func awaitAnsweredFace(sock string, deadline time.Time, exit <-chan error) (answ
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
-}
-
-// logTail returns the last ~4KB of the daemon log for failure messages.
-func (d *v1Daemon) logTail() string {
-	raw, err := os.ReadFile(d.logPath)
-	if err != nil {
-		return fmt.Sprintf("(unreadable log: %v)", err)
-	}
-	if len(raw) > 4096 {
-		raw = raw[len(raw)-4096:]
-	}
-	return string(raw)
-}
-
-// stop terminates the daemon process: SIGTERM first (the graceful path
-// when the process is mid-run), group SIGKILL fallback, then a group kill
-// for any straggler left in the daemon's process group. Idempotent.
-func (d *v1Daemon) stop() {
-	if d.cmd == nil || d.cmd.Process == nil {
-		return
-	}
-	_ = d.cmd.Process.Signal(syscall.SIGTERM)
-	select {
-	case <-d.waitedExit:
-	case <-time.After(10 * time.Second):
-		killGroup(d.cmd)
-		<-d.waitedExit
-	}
-	killGroup(d.cmd)
-	d.cmd = nil
-}
-
-// crash kills the daemon process hard (SIGKILL) — the crash-restart
-// scenarios need the agents to survive.
-func (d *v1Daemon) crash() {
-	d.t.Helper()
-	if d.cmd == nil || d.cmd.Process == nil {
-		d.t.Fatal("crash: daemon not running")
-	}
-	// a push the daemon's monitor had in flight is a git child that
-	// outlives the SIGKILL and keeps writing the WI's bare repo: collect
-	// those children first and let them drain after the kill
-	gits := gitDescendants(d.cmd.Process.Pid)
-	_ = d.cmd.Process.Kill()
-	<-d.waitedExit
-	d.cmd = nil
-	waitPIDsGone(gits, 10*time.Second)
 }
 
 // gitDescendants lists the live git processes below pid (any depth).
@@ -1267,7 +1158,7 @@ func (d *v1Daemon) exitedWithin(bound time.Duration) bool {
 		return true // already collected (e.g. by a previous call)
 	}
 	select {
-	case <-d.waitedExit:
+	case <-d.exit:
 		d.cmd = nil
 		return true
 	case <-time.After(bound):
@@ -1915,9 +1806,9 @@ func writePlanExtra(t *testing.T, inst *v1Install, wi string, actions, resume []
 func restartSameDaemon(t *testing.T, d *v1Daemon, logName string) *v1Daemon {
 	t.Helper()
 	d2 := &v1Daemon{
-		t: t, inst: d.inst, sock: d.sock, dataDir: d.dataDir, workspace: d.workspace,
+		hostProc: hostProc{t: t, sock: d.sock, dataDir: d.dataDir, logPath: filepath.Join(t.TempDir(), logName)},
+		inst:     d.inst, workspace: d.workspace,
 		machineID: d.machineID, extraArgs: d.extraArgs, extraEnv: d.extraEnv, config: d.config, serverURL: d.serverURL,
-		logPath: filepath.Join(t.TempDir(), logName),
 	}
 	if d.sessionFixture {
 		d2.sessionFixture = true
@@ -2173,17 +2064,7 @@ func v1FilePf(t *testing.T, inst *v1Install, sock string, args ...string) (out, 
 	cmd := exec.Command(inst.pfPath, append([]string{"--config", hermeticConfigPath(t)}, args...)...)
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + home, "PF_SERVER=" + inst.url,
 		"PF_API_KEY=" + inst.adminKey, "PF_USER_ID=usr_root", "PF_DAEMON_SOCKET=" + sock}
-	v1BusinessCmd(t, cmd)
-	var o, e strings.Builder
-	cmd.Stdout, cmd.Stderr = &o, &e
-	if err := cmd.Run(); err != nil {
-		ee, ok := err.(*exec.ExitError)
-		if !ok {
-			t.Fatalf("pf %v: %v", args, err)
-		}
-		code = ee.ExitCode()
-	}
-	return o.String(), e.String(), code
+	return runPf(t, cmd)
 }
 
 // plan ends first with a completed review.

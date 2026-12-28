@@ -2,8 +2,7 @@
 // (conformance/tables/c0-flag-vectors.json, written by
 // conformance/go/c0xval): every vector's argv through Parse and through
 // cli.go's parseCommandArgs gives the same error text, output, rest,
-// values and visited set; PrintDefaults is byte-identical. (Its quote and
-// durations vectors pin pf-core gostd: pf-core test/gostd-vectors.test.ts.)
+// values and visited set; PrintDefaults is byte-identical.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

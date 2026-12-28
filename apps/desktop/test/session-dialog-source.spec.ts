@@ -1,5 +1,5 @@
 // carries: packages/ui/src/session/SessionDialog.tsx, packages/ui/src/session/session-view.css, packages/contract/src/wire/client/wire.ts
-// An approval names who asks, on a desktop (dialog-source.ts); mobile-dialog-source.spec.ts runs the same on a phone.
+// An approval names who asks, on a desktop (dialog-source.ts).
 import { test } from '@playwright/test';
 import { approvalNamesItsSource } from './dialog-source.ts';
 

@@ -5,8 +5,7 @@
 // machine signature — the vector's own clock and nonces are replayed)
 // and make the same results of the same canned answers. Also: the lease
 // journal, and the transport behaviors a vector cannot carry (the 32 MiB
-// bound, the timeout, a refused connection). (Its url, values and durations
-// vectors pin pf-core gostd: test/gostd-vectors.test.ts.)
+// bound, the timeout, a refused connection).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

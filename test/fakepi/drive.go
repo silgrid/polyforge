@@ -161,8 +161,7 @@ type plan struct {
 	// accordingly (test/v1_s17_recovery_budget_test.go does, and asserts
 	// it).
 	FailSpawnFresh bool `json:"fail_spawn_fresh"`
-	// ByStep scripts the dispatches by step instead of by spawn ordinal
-	// (the simulate parity runs, test/pf286_simulate_parity_test.go): the
+	// ByStep scripts the dispatches by step instead of by spawn ordinal: the
 	// Kth dispatch of step S runs ByStep[S][K-1], K counted from the
 	// capsule's spawn journal (its entries naming S, up to this one), so
 	// the script presumes nothing about the order the driver dispatches

@@ -37,7 +37,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -100,6 +99,7 @@ type w113Env struct {
 	json   bool   // --json global flag before the verb
 	noConn bool   // omit PF_SERVER/PF_API_KEY/PF_USER_ID
 	extra  []string
+	stdin  string
 }
 
 // w113IdentityHome answers a scratch HOME whose ~/.gitconfig names a
@@ -158,18 +158,8 @@ func w113Pf(t *testing.T, inst *v1Install, e w113Env, args ...string) (string, i
 	argv = append(argv, args...)
 	cmd := exec.Command(pfPath, argv...)
 	cmd.Env = env
-	var out strings.Builder
-	v1BusinessCmd(t, cmd)
-	cmd.Stdout, cmd.Stderr = &out, &out
-	code := 0
-	if err := cmd.Run(); err != nil {
-		ee, ok := err.(*exec.ExitError)
-		if !ok {
-			t.Fatalf("pf %v: %v", argv, err)
-		}
-		code = ee.ExitCode()
-	}
-	return out.String(), code
+	cmd.Stdin = strings.NewReader(e.stdin)
+	return runPfMixed(t, cmd)
 }
 
 // w113PfWant asserts one w113 CLI run's exit code and returns the
@@ -195,12 +185,7 @@ func w113PfWant(t *testing.T, inst *v1Install, wantExit int, e w113Env, args ...
 // --workflows-dir, --pi-bin and (optionally) --config. The aihub
 // server comes from the config file the spec makes the shared source.
 type w113Daemon struct {
-	t         *testing.T
-	pfPath    string
-	fakepi    string
-	root      string
-	sock      string
-	dataDir   string
+	hostProc
 	cwd       string
 	workspace string
 	machineID string
@@ -210,10 +195,8 @@ type w113Daemon struct {
 	planDir   string // FAKEPI_PLANS ("" = none; refusal paths never spawn)
 	extraArgs []string
 	extraEnv  []string
-	cmd       *exec.Cmd
-	logPath   string
-	logFile   *os.File
-	waitExit  chan error
+	entry     engineHost // the station this daemon runs instead of the run's underTest
+	noClaude  bool       // pass no --claude-bin: a flag would override the config's
 }
 
 type w113DOpt func(*w113Daemon)
@@ -233,15 +216,11 @@ func w113DOptArgs(a ...string) w113DOpt {
 func w113NewDaemon(t *testing.T, inst *v1Install, opts ...w113DOpt) *w113Daemon {
 	t.Helper()
 	d := &w113Daemon{
-		t:         t,
-		pfPath:    filepath.Join(v1Bins(t), "pf"),
-		fakepi:    filepath.Join(v1Bins(t), "fakepi"),
-		root:      v1Root(t),
-		sock:      filepath.Join(shortTmp(t, "w113sock"), "d.sock"),
-		dataDir:   t.TempDir(),
+		hostProc: hostProc{t: t, sock: filepath.Join(shortTmp(t, "w113sock"), "d.sock"), dataDir: t.TempDir(),
+			logPath: filepath.Join(t.TempDir(), "w113daemon.log")},
 		machineID: "m-w113",
 		home:      t.TempDir(),
-		logPath:   filepath.Join(t.TempDir(), "w113daemon.log"),
+		entry:     underTest,
 	}
 	if inst != nil {
 		d.planDir = inst.planDir
@@ -271,148 +250,44 @@ func (d *w113Daemon) start() {
 	}
 }
 
-// processEnv is the daemon process's whole environment: its own HOME
-// and XDG root, the fakepi watchdog's pid, a git identity, the run's
+// processEnv is the daemon process's whole environment: hostEnv, the run's
 // hermetic git config, the fakepi plans and the test's extra entries.
 func (d *w113Daemon) processEnv() []string {
-	env := []string{
-		"PATH=" + os.Getenv("PATH"),
-		"HOME=" + d.home,
-		"XDG_CONFIG_HOME=" + d.xdg,
-		// the fakepi orphan watchdog's pid (see proc_hygiene_test.go)
-		fakepiTestPIDEnv + "=" + os.Getenv(fakepiTestPIDEnv),
-		"GIT_AUTHOR_NAME=pf-e2e",
-		"GIT_AUTHOR_EMAIL=pf-e2e@invalid",
-		"GIT_COMMITTER_NAME=pf-e2e",
-		"GIT_COMMITTER_EMAIL=pf-e2e@invalid",
+	env := hostEnv(d.home, d.xdg,
 		// the run's hermetic git config (testenv): it carries the
 		// insteadOf lines that rewrite the harness's forge-shaped project
 		// repo URLs (leaseableProjectRepos) back to their local bare
 		// repositories — without it the daemon's claim clone dials
 		// https://forge.invalid
-		"GIT_CONFIG_GLOBAL=" + os.Getenv("GIT_CONFIG_GLOBAL"),
-		"GIT_CONFIG_NOSYSTEM=1",
-	}
+		"GIT_CONFIG_GLOBAL="+os.Getenv("GIT_CONFIG_GLOBAL"),
+		"GIT_CONFIG_NOSYSTEM=1")
 	if d.planDir != "" {
 		env = append(env, "FAKEPI_PLANS="+d.planDir)
 	}
 	return append(env, d.extraEnv...)
 }
 
-// boot launches the daemon process and waits up to bound for EITHER its
-// UDS face to answer (served=true; the process keeps running under the
-// registered cleanup) or the process to exit (served=false, with the
-// combined log output and exit code). A daemon that neither serves nor
-// exits inside the bound fails the test.
+// boot launches the daemon and waits up to bound for it to serve or to fail
+// its start (awaitStarted).
 func (d *w113Daemon) boot(bound time.Duration) (served bool, output string, code int) {
 	d.t.Helper()
-	logf, err := os.Create(d.logPath)
-	if err != nil {
-		d.t.Fatal(err)
-	}
-	d.logFile = logf
-	args := []string{
-		"--socket", d.sock,
-		"--machine-id", d.machineID,
-		"--data-dir", d.dataDir,
-		"--workflows-dir", strippedWorkflowsDir(d.t, filepath.Join(d.root, "workflows")),
-		"--pi-bin", d.fakepi,
-		// never the host's real claude; a test opts in through extraArgs
-		// (a later --claude-bin wins)
-		"--claude-bin", "/nonexistent/claude-test-guard",
-		// retries paced in milliseconds, not minutes (a later flag wins)
+	args := d.flags(filepath.Join(v1Bins(d.t), "fakepi"), strippedWorkflowsDir(d.t, filepath.Join(v1Root(d.t), "workflows")), "--machine-id", d.machineID)
+	if d.noClaude {
+		i := slices.Index(args, "--claude-bin")
+		args = slices.Delete(args, i, i+2)
 	}
 	if d.config != "" {
 		args = append(args, "--config", d.config)
 	}
 	args = append(args, d.extraArgs...)
-	cmd := underTest.command(d.pfPath, args)
+	cmd := d.entry.command(filepath.Join(v1Bins(d.t), "pf"), args)
 	cmd.Env = d.processEnv()
 	cmd.Dir = d.cwd
-	// The release entry's /usr/bin/env assignment takes precedence over cmd.Env.
 	if d.workspace != "" {
-		for i, arg := range cmd.Args {
-			if strings.HasPrefix(arg, "PF_STATION_WORKSPACE=") {
-				cmd.Args[i] = "PF_STATION_WORKSPACE=" + d.workspace
-			}
-		}
+		setStationWorkspace(cmd, d.workspace)
 	}
-	cmd.Stdout, cmd.Stderr = logf, logf
-	ownGroup(cmd)
-	underTest.prepare(cmd)
-	if err := cmd.Start(); err != nil {
-		d.t.Fatal(err)
-	}
-	d.cmd = cmd
-	d.waitExit = make(chan error, 1)
-	go func() { d.waitExit <- cmd.Wait() }()
-
-	// Readiness is an answered request, not a bare dial (awaitStart).
-	answered, exited, degraded, werr := awaitStart(d.sock, d.logPath, time.Now().Add(bound), d.waitExit)
-	switch {
-	case answered:
-		return true, d.logTail(), 0
-	case degraded: // the release entry's refused start (A-F2-1): verified alive and serving its pages, then stopped
-		out := d.logTail()
-		d.stop()
-		return false, out, exitDegraded
-	case exited:
-		d.cmd = nil
-		c := -1
-		if ee, ok := werr.(*exec.ExitError); ok {
-			c = ee.ExitCode()
-		}
-		return false, d.logTail(), c
-	}
-	d.stop()
-	d.t.Fatalf("w113 daemon neither served nor exited within %v (log tail: %s)", bound, d.logTail())
-	return false, "", 0
-}
-
-// logTail returns the last ~4KB of the daemon log.
-func (d *w113Daemon) logTail() string {
-	raw, err := os.ReadFile(d.logPath)
-	if err != nil {
-		return fmt.Sprintf("(unreadable log: %v)", err)
-	}
-	if len(raw) > 4096 {
-		raw = raw[len(raw)-4096:]
-	}
-	return string(raw)
-}
-
-// stop terminates the daemon (SIGTERM, group SIGKILL fallback, then a
-// group kill for stragglers). Idempotent.
-func (d *w113Daemon) stop() {
-	if d.logFile != nil {
-		_ = d.logFile.Close()
-	}
-	if d.cmd == nil || d.cmd.Process == nil {
-		return
-	}
-	_ = d.cmd.Process.Signal(syscall.SIGTERM)
-	select {
-	case <-d.waitExit:
-	case <-time.After(10 * time.Second):
-		killGroup(d.cmd)
-		<-d.waitExit
-	}
-	killGroup(d.cmd)
-	d.cmd = nil
-}
-
-// crash kills the daemon hard (the crash-restart lever).
-func (d *w113Daemon) crash() {
-	d.t.Helper()
-	if d.cmd == nil || d.cmd.Process == nil {
-		d.t.Fatal("w113 crash: daemon not running")
-	}
-	// drain a push the daemon had in flight (see v1Daemon.crash)
-	gits := gitDescendants(d.cmd.Process.Pid)
-	_ = d.cmd.Process.Kill()
-	<-d.waitExit
-	d.cmd = nil
-	waitPIDsGone(gits, 10*time.Second)
+	d.spawn(d.entry, cmd)
+	return d.awaitStarted(bound)
 }
 
 // socketExists reports whether the UDS socket file is on disk.

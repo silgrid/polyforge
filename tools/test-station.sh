@@ -84,7 +84,7 @@ segfetch() {
   suite segfetch "${netns[@]}" bash -c 'site/test/segfetch.test.sh'
 }
 after() {
-  suite site "${netns[@]}" bash -c 'node --test site/test/build.test.mjs && site/test/install-mac.test.sh'
+  suite site "${netns[@]}" bash -c 'node --test site/test/build.test.mjs && site/test/install-mac.test.sh && SITE_CADDYFILE=../tools/release/vm/files/Caddyfile.tmpl node site/test/smoke.mjs'
 }
 # the lanes run in the background and this script waits: a signal is handled at once, not after the suite running
 if (( together )); then

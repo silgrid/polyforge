@@ -151,24 +151,14 @@ func dPf(t *testing.T, d *v1Daemon, wantExit int, args ...string) string {
 	cmd := exec.Command(d.inst.pfPath, append([]string{"--config", d.configPath()}, args...)...)
 	cmd.Env = append(os.Environ(), "PF_SERVER="+d.inst.url, "PF_API_KEY="+d.inst.adminKey,
 		"PF_USER_ID=usr_root", "PF_DAEMON_SOCKET="+d.sock)
-	v1BusinessCmd(t, cmd)
-	var stdout, stderr strings.Builder
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	code := 0
-	if err := cmd.Run(); err != nil {
-		ee, ok := err.(*exec.ExitError)
-		if !ok {
-			t.Fatalf("pf %v: %v", args, err)
-		}
-		code = ee.ExitCode()
-	}
+	stdout, stderr, code := runPf(t, cmd)
 	if wantExit < 0 && code != 0 {
-		t.Fatalf("pf %v: exit %d (stdout %q stderr %q)", args, code, stdout.String(), stderr.String())
+		t.Fatalf("pf %v: exit %d (stdout %q stderr %q)", args, code, stdout, stderr)
 	}
 	if wantExit >= 0 && code != wantExit {
-		t.Fatalf("pf %v: exit %d, want %d (stdout %q stderr %q)", args, code, wantExit, stdout.String(), stderr.String())
+		t.Fatalf("pf %v: exit %d, want %d (stdout %q stderr %q)", args, code, wantExit, stdout, stderr)
 	}
-	return stdout.String()
+	return stdout
 }
 
 // showInstalled reads a built-in workflow of the host package.

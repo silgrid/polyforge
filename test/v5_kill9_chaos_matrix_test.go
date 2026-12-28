@@ -2,7 +2,6 @@ package test
 
 import (
 	"errors"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"syscall"
@@ -23,7 +22,7 @@ func (d *v1Daemon) waitCrashed(bound time.Duration) {
 	d.t.Helper()
 	var err error
 	select {
-	case err = <-d.waitedExit:
+	case err = <-d.exit:
 	case <-time.After(bound):
 		d.t.Fatalf("the daemon never reached its crash point (log tail: %s)", d.logTail())
 	}
@@ -42,9 +41,8 @@ func (d *v1Daemon) waitCrashed(bound time.Duration) {
 // one is armed on the result.
 func (d *v1Daemon) restarted(extraArgs ...string) *v1Daemon {
 	d2 := &v1Daemon{
-		t: d.t, inst: d.inst, sock: d.sock, dataDir: d.dataDir, workspace: d.workspace,
-		machineID: d.machineID, extraArgs: extraArgs,
-		logPath: filepath.Join(d.t.TempDir(), "daemon-restarted.log"),
+		hostProc: hostProc{t: d.t, sock: d.sock, dataDir: d.dataDir, logPath: filepath.Join(d.t.TempDir(), "daemon-restarted.log")},
+		inst:     d.inst, workspace: d.workspace, machineID: d.machineID, extraArgs: extraArgs,
 	}
 	d.t.Cleanup(func() { d2.stop() })
 	return d2
@@ -53,9 +51,7 @@ func (d *v1Daemon) restarted(extraArgs ...string) *v1Daemon {
 // pfAnyExit runs the pf CLI against d whatever its exit (the daemon may
 // die while answering).
 func (d *v1Daemon) pfAnyExit(args ...string) {
-	cmd := exec.Command(d.inst.pfPath, append([]string{"--config", hermeticConfigPath(d.t)}, args...)...)
-	cmd.Env = append(os.Environ(), "PF_SERVER="+d.inst.url, "PF_API_KEY="+d.inst.adminKey,
-		"PF_USER_ID=usr_root", "PF_DAEMON_SOCKET="+d.sock)
+	cmd := pfCommand(d.t, d.inst, d.inst.adminKey, d.sock, args...)
 	v1BusinessCmd(d.t, cmd)
 	_ = cmd.Run()
 }

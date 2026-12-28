@@ -9,7 +9,7 @@ import { expectFits, signIn, tlsFixture } from './page-fixture.ts';
 import { goToSettings, settingsTabs } from './settings-nav.ts';
 import { createGitIdentity } from '@polyforge/host/station';
 import { identityPages } from '../../station/src/faces/host.ts';
-import { signedIn } from '../../station/test/faces/host-pages.ts';
+import { signedIn } from '../../station/test/faces/accounts-page.ts';
 
 // 设置 › 主机 › Git 与 GitHub › 提交身份 against the real route (packages/host/src/git-identity.ts) and a real git, its HOME a temporary
 // directory: nothing reads or writes the machine's own ~/.gitconfig.

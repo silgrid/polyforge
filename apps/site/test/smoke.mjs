@@ -185,7 +185,9 @@ try {
             return { ids: cards.map(c => c.id), soon: cards.filter(c => c.classList.contains('platform-soon')).map(c => {
               const h = c.querySelector('h4'), tag = h.querySelector('.soon'), r = c.getBoundingClientRect();
               return { id: c.id, heading: h.textContent.replace(/\s+/g, ' ').trim(), tagVisible: !!tag && tag.checkVisibility(), interactive: c.querySelectorAll('a, button, details, input').length,
-                dashed: getComputedStyle(c).borderTopStyle, headColour: getComputedStyle(h).color, height: Math.round(r.height) };
+                dashed: getComputedStyle(c).borderTopStyle, headColour: getComputedStyle(h).color,
+                // The grid stretches the card to its row; what it holds stays short.
+                height: Math.round(c.lastElementChild.getBoundingClientRect().bottom - r.top) };
             }), fg: getComputedStyle(document.body).color,
             hint: [...document.querySelectorAll('#rc .hosts-note')].map(e => e.checkVisibility() && e.textContent),
             hostSteps: /新建 Docker 主机|添加远程主机/.test(document.getElementById('download').textContent),

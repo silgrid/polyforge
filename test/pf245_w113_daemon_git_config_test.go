@@ -30,7 +30,7 @@ func TestDaemonGitSeesLeaseableURLs(t *testing.T) {
 	}
 	got := leaseableProjectRepos(t, []api.ProjectRepo{{Name: "demo", URL: "file://" + bare}})
 	home := t.TempDir()
-	d := &w113Daemon{t: t, home: home, xdg: filepath.Join(home, ".config")}
+	d := &w113Daemon{home: home, xdg: filepath.Join(home, ".config")}
 	if err := os.MkdirAll(d.xdg, 0o755); err != nil {
 		t.Fatal(err)
 	}

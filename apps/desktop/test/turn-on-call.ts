@@ -1,5 +1,5 @@
 // carries: packages/ui/src/session/session-turns.ts, packages/ui/src/session/SessionTools.tsx
-// Shared by session-turn-fold.spec.ts (desktop) and mobile-session-turn-fold.spec.ts (phones): a turn that stopped on a
+// For session-turn-fold.spec.ts: a turn that stopped on a
 // call, as pi-web lays it out (findFinalAssistantIndex) — its last reply with text is the answer, the process before it
 // folds, the calls after it show under the answer — read back and again after a reload.
 import { expect } from '@playwright/test';

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -21,42 +20,8 @@ import (
 // The input can be a task's stdin. Never inherit a connection or an agent identity.
 func w3PF(t *testing.T, inst *v1Install, e w113Env, stdin string, args ...string) (string, int) {
 	t.Helper()
-	pfPath := filepath.Join(v1Bins(t), "pf")
-	if inst != nil && inst.pfPath != "" {
-		pfPath = inst.pfPath
-	}
-	if e.home == "" {
-		e.home = t.TempDir()
-	}
-	xdg := filepath.Join(e.home, ".config")
-	if err := os.MkdirAll(xdg, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + e.home, "XDG_CONFIG_HOME=" + xdg}
-	if e.socket != "" {
-		env = append(env, "PF_DAEMON_SOCKET="+e.socket)
-	}
-	env = append(env, e.extra...)
-	argv := make([]string, 0, len(args)+4)
-	if e.config != "" {
-		argv = append(argv, "--config", e.config)
-	}
-	if e.json {
-		argv = append(argv, "--json")
-	}
-	argv = append(argv, args...)
-	cmd := exec.Command(pfPath, argv...)
-	cmd.Env = env
-	cmd.Stdin = strings.NewReader(stdin)
-	v1BusinessCmd(t, cmd)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		if ee, ok := err.(*exec.ExitError); ok {
-			return string(out), ee.ExitCode()
-		}
-		t.Fatal(err)
-	}
-	return string(out), 0
+	e.stdin, e.noConn = stdin, true
+	return w113Pf(t, inst, e, args...)
 }
 
 func w3ConfigPath(t *testing.T, dir, server, apiKey string, ws []w113WS) string {

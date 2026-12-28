@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
-	"strings"
 	"testing"
 
 	_ "modernc.org/sqlite"
@@ -86,18 +85,7 @@ func w149Pf(t *testing.T, d *v1Daemon, args ...string) (string, int) {
 		"PF_DAEMON_SOCKET="+d.sock,
 		"PF_USER_ID=usr_root",
 	)
-	var out strings.Builder
-	v1BusinessCmd(t, cmd)
-	cmd.Stdout, cmd.Stderr = &out, &out
-	code := 0
-	if err := cmd.Run(); err != nil {
-		ee, ok := err.(*exec.ExitError)
-		if !ok {
-			t.Fatalf("pf %v: %v (output %q)", args, err, out.String())
-		}
-		code = ee.ExitCode()
-	}
-	return out.String(), code
+	return runPfMixed(t, cmd)
 }
 
 // TestBlockedCLIWrapFailKeepsWorkItem covers "CLI blocked branch
