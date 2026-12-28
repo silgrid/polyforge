@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-view.css
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/composer-state.ts, packages/ui/src/session/reading-position.ts, packages/ui/src/session/session-panel-props.ts, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-view.css
 // The rail is only as wide as the current turn's dot, so a finger reaches a marker over the transcript's right gutter
 // too; the messages, tool cards and code blocks stay clear of it (turn-rail.ts).
 import { expect, test } from '@playwright/test';

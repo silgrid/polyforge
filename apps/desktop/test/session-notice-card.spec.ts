@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/notice-card.ts, packages/ui/src/session/session-view.css, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx
+// carries: packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/notice-card.ts, packages/ui/src/session/session-view.css, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/composer-state.ts, packages/ui/src/session/reading-position.ts, packages/ui/src/session/session-panel-props.ts, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { fold, open, routeHistory, thread } from './session-quiet.ts';

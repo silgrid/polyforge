@@ -1,17 +1,15 @@
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
-import type { ReactNode } from 'react';
 import type { BackgroundTask, ContextUsage, ModelRef } from '@polyforge/contract';
 import { hostBackground, onHostBackground } from '../kit/background-store.ts';
 import { connectionSnapshot, subscribeConnection } from '../kit/connection-status.ts';
 import { AnswerLost, CommandOutcomeUnknown, errorText, harnessFacts, harnessLabel, HostRefused, HostUnavailable, runtimeCapability, TurnRefused } from '@polyforge/contract';
-import type { Answer, Connection, DeliveryMode, EventPacket, History, ImageAttachment, Lease, Message, ReplyStamp, Session, Transport } from '@polyforge/contract';
+import type { Answer, DeliveryMode, EventPacket, History, ImageAttachment, Lease, Message, ReplyStamp } from '@polyforge/contract';
 import { connectionLink } from '../kit/connection-status.ts';
 import type { ConnectionLink } from '../kit/connection-status.ts';
 import { randomUuid } from '@polyforge/contract';
 import { usePullRefresh, usePullUpRefresh } from '../kit/pull-refresh.ts';
 import { connectionLost, onLoginRenewed } from '../kit/host-login.ts';
 import { checkAttachmentLimits, prepareAttachments } from './SessionAttachments.tsx';
-import type { ComposerAttachment } from './SessionAttachments.tsx';
 import { useFileLinks } from '../kit/FileLinks.tsx';
 import { pastedFiles } from '../kit/image-attachments.ts';
 import type { OpenDialog } from './SessionDialog.tsx';
@@ -29,16 +27,14 @@ import { useSessionPermissions } from './SessionPermissions.tsx';
 import { emptyToolRuns, reduceToolRuns } from './tool-runs.ts';
 import type { MessageLook } from './SessionTools.tsx';
 import type { ToolRun } from './tool-runs.ts';
-import type { Steering } from './SessionRunningDetail.tsx';
 import type { WorktreeActions } from './SubagentWorktree.tsx';
 import { modelDisplay } from '../kit/model-label.ts';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
-import type { HarnessChoice } from '../kit/model-controls.tsx';
 import { useSessionOptions } from '../kit/useSessionOptions.ts';
-import { sentAttachments, uploadSessionFile } from '../kit/session-upload.ts';
-import { sessionPlace } from '../kit/session-place.ts';
+import { uploadSessionFile } from '../kit/session-upload.ts';
+import { sessionPlace } from './session-place.ts';
 import { useComposerMenus } from './ComposerMenus.tsx';
-import { addMention, mentionBlock } from './session-mentions.ts';
+import { addMention } from './session-mentions.ts';
 import type { SessionMention } from './session-mentions.ts';
 import { builtinDraft, paletteCommands } from './slash-commands.ts';
 import type { BuiltinCommand } from './slash-commands.ts';
@@ -53,6 +49,12 @@ import { call } from '../kit/transport.ts';
 import { toast } from '../kit/ui/index.ts';
 import { FeedbackContext } from '../kit/feedback/context.ts';
 import { reportPrompt, reportSaysNone } from './session-report.ts';
+import { composeMessage, messageLimit } from './composer-state.ts';
+import type { ComposerState } from './composer-state.ts';
+import { readingPositions, readPosition } from './reading-position.ts';
+import type { ReadingPosition } from './reading-position.ts';
+import type { GoTo, PanelProps } from './session-panel-props.ts';
+
 const idle: Lease = { running: false, awaiting: false };
 const watched = (lease: Lease) => lease.running || lease.awaiting || Boolean(lease.background);
 const empty: History = { messages: [], tools: [], entryIds: [], hasMore: false };
@@ -69,12 +71,8 @@ const noTasks: readonly BackgroundTask[] = [];
 const foldedRowHeight = 48;
 /** Away this long (a phone asleep, the app in the background), a watch that looks connected is watched again on return. */
 const wakeAfterMs = 20_000;
-export const messageKey = (message: Message, index: number) => message.entryId !== undefined ? `entry-${message.entryId}` : `index-${index}`;
-export const emptyQueue = { steeringCount: 0, followUpCount: 0, steering: [] as string[], followUp: [] as string[] };
-
-export const forkUnknownText = '新会话结果未知，请刷新会话列表核对。';
-/** `entryId`: the history row it starts before. */
-export type ForkAttempt = { phase: 'submitting' | 'unknown'; entryId: string };
+const messageKey = (message: Message, index: number) => message.entryId !== undefined ? `entry-${message.entryId}` : `index-${index}`;
+const emptyQueue = { steeringCount: 0, followUpCount: 0, steering: [] as string[], followUp: [] as string[] };
 
 /**
  * The read is the truth for what came before it started (`arrived` at or before `seen`): a message it leaves out lies
@@ -88,27 +86,6 @@ function remainingMessages(history: Pick<History, 'entryIds'>, live: Message[], 
   return left.length === live.length ? live : left;
 }
 
-/** Its text is appended only when the message is sent. `truncated`: cut to fit the prompt limit. */
-export type MemoryReference = { id: string; title: string; text: string; truncated?: true };
-
-export type ComposerState = {
-  draft: string;
-  attachments: ComposerAttachment[];
-  references: MemoryReference[];
-  /** The sessions chosen with 「@」. */
-  mentions?: SessionMention[];
-  attaching?: boolean;
-  /** It stands at the end of the conversation until the host shows it (pending-send.ts). */
-  pending?: PendingSend;
-  /** The user stopped the last turn; the runtime stays released until 恢复 or the next turn. */
-  paused?: boolean;
-  /** The history row id of the user message the next send replaces, with everything after it. */
-  editing?: string;
-  /** By task: closing a sub-agent's detail loses none of its 插话 box. */
-  steering?: Readonly<Record<string, Steering>>;
-};
-export const emptyComposer: ComposerState = { draft: '', attachments: [], references: [] };
-
 /**
  * The request IDs whose echo this page saw: a lost answer for one of them does not queue it again. Page-wide, as the send
  * queue is: a send outlives its view (a tab switch).
@@ -118,111 +95,6 @@ const echoed = new Set<string>();
 type SummaryAsked = { requestId: string; armed: boolean; started: boolean; answer: string; resolve: (value: string | undefined) => void };
 /** The session's state changed between the read a send was based on and the send. */
 class StateChanged extends Error {}
-
-const messageLimit = 100_000; // In UTF-16 units: the workstation's prompt limit.
-const truncationNote = '\n[记忆正文已截断]';
-const referenceBlock = ({ title, text }: Pick<MemoryReference, 'title' | 'text'>) => `［引用记忆］${title}\n${text}`;
-
-/** Parts are separated by blank lines; a file is a line `@path`, a memory a block `［引用记忆］<title>\n<text>`. */
-export function composeMessage(draft: string, attachments: readonly ComposerAttachment[], references: readonly MemoryReference[],
-  mentions: readonly SessionMention[] = []) {
-  const files = attachments.flatMap(item => item.kind === 'file' ? [`@${item.path}`] : []);
-  const extra = [files.join('\n'), mentionBlock(mentions), ...references.map(referenceBlock)].filter(Boolean);
-  if (!extra.length) return draft;
-  return [draft.trimEnd(), ...extra].filter(part => part.trim()).join('\n\n');
-}
-
-/**
- * A session holds at most one reference: attaching another replaces it, attaching the same detaches it. A text that
- * does not fit the prompt limit is truncated and marked; with no room left at all the composer is returned unchanged,
- * and MemoryView reports the memory as not attached.
- */
-export function toggleReference(composer: ComposerState, memory: Pick<MemoryReference, 'id' | 'title' | 'text'>): ComposerState {
-  if (composer.references.some(item => item.id === memory.id)) return { ...composer, references: [] };
-  const normalize = (value: string) => value.replace(/\r\n?/g, '\n').replaceAll('\0', '�');
-  const title = normalize(memory.title).replace(/\s+/g, ' ').trim() || '未命名记忆';
-  const text = normalize(memory.text);
-  const used = composeMessage(composer.draft, composer.attachments, [], composer.mentions).length;
-  const space = messageLimit - used - referenceBlock({ title, text: '' }).length - 2;
-  if (space <= truncationNote.length) return composer;
-  const reference: MemoryReference = text.length <= space ? { id: memory.id, title, text }
-    : { id: memory.id, title, text: `${text.slice(0, space - truncationNote.length).replace(/[\uD800-\uDBFF]$/, '')}${truncationNote}`, truncated: true };
-  return { ...composer, references: [reference] };
-}
-
-export type SessionLocation = { project?: string; workstation: string };
-
-// Reading positions survive the remount that a tab switch causes.
-type ReadingPosition = { follow: boolean; top: number; anchor?: { key: string; offset: number } };
-export const readingPositions = new Map<string, ReadingPosition>();
-
-/** A tool call that ended in this page's stream (SessionPanel's `onToolEnd`). */
-export type ToolEnd = { toolCallId: string; toolName: string; isError: boolean; output?: string };
-
-/** The conversation page shows it as SessionView; another page embeds it by session id. */
-export type SessionPanelProps = {
-  transport: Transport;
-  connection: Connection;
-  /** Looked up in `connection.list` unless `session` is given. */
-  sessionId: string;
-  /** For a session the host's list does not carry (yet). */
-  session?: Session;
-  /** Without it the panel keeps its own. */
-  composer?: ComposerState;
-  updateComposer?: (update: (current: ComposerState) => ComposerState) => void;
-  /** 'main' on the conversation page; else a named region inside the host's page (default). */
-  landmark?: 'main' | 'region';
-  label?: string;
-  /** The state and 总结 stay without it. */
-  showLocation?: boolean;
-  /** A turn ended (finished, stopped or failed). */
-  onSettled?: () => void;
-  /** The session started or stopped running, or waiting for an answer: App reads the list at once. */
-  onActivity?: () => void;
-  /** Live calls only, not the history's. */
-  onToolEnd?: (tool: ToolEnd) => void;
-  /** `entryId`: the user message's history row. */
-  onFork?: (entryId: string) => Promise<void>;
-  fork?: ForkAttempt;
-  onForgetFork?: () => void;
-  /** 'modifier' sends with Ctrl/⌘+Enter and leaves Enter for new lines. */
-  sendKey?: 'enter' | 'modifier';
-  showThinking?: boolean;
-  location?: SessionLocation;
-  /** Offered in the composer until the session has its first message. */
-  harnessChoice?: HarnessChoice;
-  onManageConnections?: () => void;
-  /** Without it the palette offers no /new. */
-  onNewSession?: () => void;
-  /**
-   * A deleted workspace's session (pass it archived). `onContinue` starts a new session with a draft that carries this
-   * one's gist.
-   */
-  readOnly?: { workspace: string; removedWorkspaceLabel: string; onContinue?: (draft: string) => void };
-  /**
-   * A Step session is opened by id even when the session list leaves it out; only the read-only transport actions
-   * (history, status, watch) address it.
-   */
-  record?: boolean;
-  /** In record mode too; absent leaves no DOM. */
-  beforeComposer?: ReactNode;
-  /**
-   * What the composer sends is a formal answer, not a message to the session: words only. A failure keeps the words in
-   * the composer with its reason, which goes once the failure's `until` settles, if it has one.
-   */
-  onAnswer?: (text: string) => Promise<void>;
-  placeholder?: string;
-  /** The system, other AIs and the owner write to this session, and each input says who. */
-  ticketInputs?: boolean;
-  /** `turn`: the run's, that gave the step its round; without one, the latest. Another object goes again. */
-  goTo?: GoTo;
-};
-export type GoTo = { turn?: number };
-
-export type PanelProps = Omit<SessionPanelProps, 'sessionId' | 'session' | 'composer' | 'updateComposer'> & {
-  session: Session; composer: ComposerState; updateComposer: (update: (current: ComposerState) => ComposerState) => void;
-};
-
 
 export function useSessionPane({ transport, session, connection, onSettled, onActivity, onToolEnd, composer, updateComposer, onFork, fork, onForgetFork,
   sendKey = 'enter', showThinking = true, location, harnessChoice, onManageConnections, onNewSession, readOnly, record = false, landmark = 'region',
@@ -1963,35 +1835,4 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     addAttachments, stop, canRefresh, refreshHistory, answer, state, needsConfirmation, summaryRefusal, summarize, forkPhase, showStop,
     stopDisabled, stopButton, elsewhere, place, unstarted, actions, composerOpen, composerForm, menus, textarea,
     removeReference, removeMention, showThinking, landmark, record };
-}
-
-export function readPosition(el: HTMLElement, follow: boolean): ReadingPosition {
-  if (follow) return { follow, top: el.scrollTop };
-  const top = el.getBoundingClientRect().top;
-  const items = el.querySelectorAll<HTMLElement>('[data-message-key^="entry-"]');
-  // Only messages with a history entry: another is keyed by its index, which a return to the session does not find.
-  let low = 0;
-  let high = items.length;
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    if (items[middle].getBoundingClientRect().bottom <= top) low = middle + 1;
-    else high = middle;
-  }
-  const item = items[low];
-  return { follow, top: el.scrollTop, anchor: item ? { key: item.dataset.messageKey!, offset: item.getBoundingClientRect().top - top } : undefined };
-}
-
-export function excerpt(text: string, limit: number) {
-  const characters = Array.from(text.trim().replace(/\s+/g, ' '));
-  return characters.length > limit ? `${characters.slice(0, limit - 1).join('')}…` : characters.join('');
-}
-
-export function continuation(session: Session, workspace: string, removedWorkspaceLabel: string, messages: readonly Message[]): string {
-  const first = messages.find(message => message.role === 'user' && message.text.trim());
-  const latest = messages.findLast(message => message.role === 'user' && message.text.trim());
-  const reply = messages.findLast(message => message.role === 'assistant' && message.text.trim());
-  return [`继续之前的会话「${session.title}」（工作空间「${workspace}」${removedWorkspaceLabel}，原会话只读）。要点：`,
-    ...first ? [`起始请求：${excerpt(sentAttachments(first.text).text, 400)}`] : [],
-    ...latest && latest !== first ? [`最新请求：${excerpt(sentAttachments(latest.text).text, 400)}`] : [],
-    ...reply ? [`最近回复：${excerpt(reply.text, 800)}`] : [], ''].join('\n');
 }

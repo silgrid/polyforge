@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/session-turns.ts, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/contract/src/wire/client/wire.ts
+// carries: packages/ui/src/session/session-turns.ts, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/composer-state.ts, packages/ui/src/session/reading-position.ts, packages/ui/src/session/session-panel-props.ts, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/contract/src/wire/client/wire.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { emit, emitRow, endedLabel, endedOrder, endTurn, fold, hostReplay, joinLastRound, lastRound, open, openedWakeOrder, order, replay,

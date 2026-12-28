@@ -12,7 +12,7 @@ import { WorktreeActionsContext } from './SubagentWorktree.tsx';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
 import type { useSessionPane } from './useSessionPane.tsx';
 
-import { readingPositions, readPosition } from './useSessionPane.tsx';
+import { readingPositions, readPosition } from './reading-position.ts';
 
 /** `end`: what the host page adds after the last message; it scrolls with the transcript. */
 export function SessionList({ state, end }: { state: ReturnType<typeof useSessionPane>; end?: ReactNode }) {

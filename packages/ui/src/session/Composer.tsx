@@ -12,7 +12,8 @@ import { SendQueueList } from './SendQueueList.tsx';
 import type { useSessionPane } from './useSessionPane.tsx';
 
 import type { Message, History } from '@polyforge/contract';
-import { type SessionLocation, continuation, forkUnknownText, excerpt } from './useSessionPane.tsx';
+import { continuation, excerpt } from './composer-state.ts';
+import { type SessionLocation, forkUnknownText } from './session-panel-props.ts';
 import { sentAttachments } from '../kit/session-upload.ts';
 
 export function Composer({ state: pane }: { state: ReturnType<typeof useSessionPane> }) {
