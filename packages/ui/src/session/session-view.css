@@ -188,8 +188,6 @@
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
-  border-inline-start: var(--hair) solid var(--line);
-  background: var(--sub);
 }
 
 .session-turn-rail ol {
@@ -2247,8 +2245,8 @@
 
   .session-turn-rail ol {
     height: 100%;
-    margin-inline-start: calc(-1px - var(--session-gutter));
-    padding-inline-start: calc(1px + var(--session-gutter));
+    margin-inline-start: calc(-1 * var(--session-gutter));
+    padding-inline-start: var(--session-gutter);
     overflow: auto;
     overscroll-behavior: contain;
     scrollbar-width: none;
@@ -2263,7 +2261,7 @@
   .session-turn-rail button::before {
     position: absolute;
     inset-block: 0;
-    inset-inline: calc(-1px - var(--session-gutter)) 0;
+    inset-inline: calc(-1 * var(--session-gutter)) 0;
     content: '';
   }
 

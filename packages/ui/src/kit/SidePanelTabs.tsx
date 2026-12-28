@@ -43,10 +43,11 @@ export function SidePanelTabs({ label, tabs, active, panelId, onSelect, onClose,
     const tab = bar?.querySelector<HTMLElement>('[data-active="true"]');
     if (!bar || !tab || !bar.clientWidth) return;
     // The strip alone: scrollIntoView would move the page around it.
-    const pinned = tab.dataset.pinned ? 0 : bar.querySelector<HTMLElement>('[data-pinned="true"]')?.offsetWidth ?? 0;
     const rect = tab.getBoundingClientRect();
     const viewport = bar.getBoundingClientRect();
-    if (rect.left < viewport.left + pinned) bar.scrollLeft += rect.left - viewport.left - pinned;
+    const pinned = tab.dataset.pinned ? null : bar.querySelector('[data-pinned="true"]');
+    const left = pinned?.getBoundingClientRect().right ?? viewport.left;
+    if (rect.left < left) bar.scrollLeft += rect.left - left;
     else if (rect.right > viewport.right) bar.scrollLeft += rect.right - viewport.right;
   }, [active, tabs.length]);
 

@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { openThread, thread } from './actions-chips.ts';
 import { checkRailReach, checkTurnRail, longThread, rail, railLook } from './turn-rail.ts';
 
-test('browser: the turn rail is as wide as the current dot, its dots one size smaller, centred and named', async ({ page, request }) => {
+test('browser: the turn rail is a pixel wider than the current dot, its dots one size smaller, centred and named', async ({ page, request }) => {
   await openThread(page, request);
   await checkTurnRail(page, railLook.phone, ['第一问', '第二问'], true);
 });

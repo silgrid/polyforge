@@ -3,7 +3,7 @@
 .file-ide-tree { position: relative; display: flex; flex: none; flex-direction: column; min-width: 0; min-height: 0;
   border-inline-end: var(--hair) solid var(--line); }
 .file-ide-tree-head { display: flex; flex: none; align-items: center; gap: 4px; height: var(--shell-tabs-height);
-  padding-inline: 10px 4px; border-bottom: var(--hair) solid var(--line); background: var(--sub); user-select: none; }
+  padding-inline: 10px 4px; border-bottom: var(--hair) solid var(--line); background: var(--surface); user-select: none; }
 .file-ide-tree-title { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .file-ide-tree-title > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-ide-tree-title .file-type-icon { flex: none; width: 14px; height: 14px; color: var(--muted); }

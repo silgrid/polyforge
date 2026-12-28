@@ -298,34 +298,25 @@ test('the pane minimum width is typed as a number in its range, and the saved va
   await expect.poll(widths).toEqual([700, 700, 700]);
 });
 
-async function railGrey(page: Page) {
+async function railColours(page: Page) {
   const rails = page.getByRole('navigation', { name: '会话轮次' });
   await expect(rails).toHaveCount(2);
-  const runs: number[] = [];
+  const rows: string[][] = [];
   for (const rail of await rails.all()) {
     const box = (await rail.boundingBox())!;
-    const x = Math.max(0, Math.floor(box.x) - 24);
-    const clip = { x, y: Math.round(box.y + box.height / 2), width: Math.min(page.viewportSize()!.width - x, Math.ceil(box.width) + 48), height: 1 };
+    const x = Math.floor(box.x) - 24;
+    const clip = { x, y: Math.round(box.y + box.height / 2), width: Math.floor(box.x + box.width) - x, height: 1 };
     const png = (await page.screenshot({ clip, animations: 'disabled' })).toString('base64');
-    const grey = await rail.evaluate(node => getComputedStyle(node).backgroundColor);
-    runs.push(await page.evaluate(async ({ png, grey, centre }) => {
+    rows.push(await page.evaluate(async png => {
       const bytes = Uint8Array.from(atob(png), char => char.charCodeAt(0));
       const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
-      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-      const context = canvas.getContext('2d')!;
+      const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
       context.drawImage(bitmap, 0, 0);
-      const row = context.getImageData(0, 0, bitmap.width, 1).data;
-      const [r, g, b] = grey.match(/\d+/g)!.map(Number);
-      const isGrey = (index: number) => index >= 0 && index < bitmap.width
-        && Math.abs(row[index * 4] - r) <= 1 && Math.abs(row[index * 4 + 1] - g) <= 1 && Math.abs(row[index * 4 + 2] - b) <= 1;
-      let start = Math.round(centre);
-      let end = start;
-      while (isGrey(start - 1)) start--;
-      while (isGrey(end + 1)) end++;
-      return isGrey(Math.round(centre)) ? end - start + 1 : 0;
-    }, { png, grey, centre: box.x + box.width / 2 - x }));
+      const { data } = context.getImageData(0, 0, bitmap.width, 1);
+      return [...new Set(Array.from({ length: bitmap.width }, (_, at) => `rgb(${data.slice(at * 4, at * 4 + 3).join(', ')})`))];
+    }, png));
   }
-  return runs;
+  return rows;
 }
 
 const dotHits = (pane: Locator) => pane.locator('.session-turn-rail button[aria-current]').evaluate(marker => {
@@ -335,7 +326,7 @@ const dotHits = (pane: Locator) => pane.locator('.session-turn-rail button[aria-
   return [centre, right].map(x => document.elementFromPoint(x, box.y + box.height / 2) === marker);
 });
 
-test('split panes are one line apart, and the turn rails beside it show the same grey and take their clicks', async ({ page }, testInfo) => {
+test('split panes are one line apart, and the turn rails beside it stand on the page\'s own ground and take their clicks', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const left = panes(page).nth(0);
   const right = panes(page).nth(1);
@@ -369,9 +360,8 @@ test('split panes are one line apart, and the turn rails beside it show the same
   }
   for (const scheme of ['light', 'dark'] as const) {
     await theme(scheme);
-    const [first, last] = await railGrey(page);
-    expect(first).toBeGreaterThan(0);
-    expect(Math.abs(first - last), `${scheme}: first pane's rail ${first} px of grey, last pane's ${last} px`).toBeLessThanOrEqual(1);
+    const ground = await token('--surface');
+    expect(await railColours(page), scheme).toEqual([[ground], [ground]]);
     const content = await colour(left.locator('.session-view'));
     expect(await colour(right.locator('.session-view'))).toBe(content);
     expect(await colour(columns)).toBe(await token('--line-solid'));
