@@ -6,8 +6,8 @@ import { hubRows, readRegistry, whoamiOf } from '@polyforge/hub/host';
 import { issue, preview } from '@polyforge/host';
 import { resolveHost } from '@polyforge/settings';
 import { createFeedback, createGitIdentity, debug, resources, type createGitHub, type createHostHealth,
-  type DebugSources, type FeedbackOps, type HostUpdate, type startResourceSampler } from '@polyforge/host/station';
-import { createAlerts, createTeam, type TeamHub, type TeamPorts } from '@polyforge/messaging/station';
+  type DebugSources, type FeedbackOps, type HostUpdate, type startResourceSampler } from '@polyforge/host/host';
+import { createAlerts, createTeam, type TeamHub, type TeamPorts } from '@polyforge/messaging/host';
 import { cellOutOfScope, cellsOf, isProfile, scopePairs, scopeUnavailable, workspaceParam, type WorkspaceScope } from '@polyforge/workspace';
 import { join } from 'node:path';
 import { maxWorkspaceShells } from '@polyforge/files';

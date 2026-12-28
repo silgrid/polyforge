@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
-import { readConfig } from '@polyforge/settings/service';
+import { readConfig } from '@polyforge/settings/host';
 import { forgetFolder, registeredFolders } from '../fixtures/workspaces.ts';
 import { cookieOf, send, serve } from './http-station.ts';
 

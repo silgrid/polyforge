@@ -9,12 +9,12 @@ import test, { type TestContext } from 'node:test';
 import { topics } from '@polyforge/events';
 import { candidatePicks, reasonCode, socket } from '@polyforge/contract';
 import { Guard, memberMailboxPort, productionSteps, runTools } from '@polyforge/execution';
-import { createAcpAdapter, DeliveryRefused, type Adapter, type TurnLimits } from '@polyforge/session/service';
+import { createAcpAdapter, DeliveryRefused, type Adapter, type TurnLimits } from '@polyforge/session/host';
 import { failure, PfError } from '@polyforge/kernel';
 import { owner, stationServices } from '../../src/services.ts';
 import { wiredServices } from './wired.ts';
 import { executionRoutes } from '../../src/engine/routes.ts';
-import { localAction } from '@polyforge/messaging/station';
+import { localAction } from '@polyforge/messaging/host';
 import { stationLocalContext } from '../../src/local.ts';
 
 type Harness = 'pi' | 'claude' | 'antigravity';

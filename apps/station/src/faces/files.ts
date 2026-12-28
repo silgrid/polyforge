@@ -10,7 +10,7 @@ import {
   WorkspaceShell as Terminal, createPreview as previewService, createWww as staticFiles, files as service,
   contentType, frame, maxEditBytes, previewPort, type PreviewOptions, type Verdict,
 } from '@polyforge/files';
-import { nodeCompileCacheEnv } from '@polyforge/session/service';
+import { nodeCompileCacheEnv } from '@polyforge/session/host';
 import { HttpError, json, readBody, readJson, requestAborted } from '../http.ts';
 import type { PageBindings, PageCall, PageHandler } from './page.ts';
 

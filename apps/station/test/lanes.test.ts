@@ -4,8 +4,8 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { formatLane } from '@polyforge/workflow';
-import { readConfig } from '@polyforge/settings/service';
+import { formatLane } from '@polyforge/workflow/host';
+import { readConfig } from '@polyforge/settings/host';
 import { createStation } from '../src/station.ts';
 import { registeredFolders } from './fixtures/workspaces.ts';
 

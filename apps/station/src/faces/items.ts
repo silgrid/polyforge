@@ -4,7 +4,7 @@ import { readRegistry, readWhoami, type DefaultHub } from '@polyforge/hub/host';
 import { createMemoryService, type MemorySource } from '@polyforge/memory/host';
 import { fileNoteList, fileShow, queue } from '@polyforge/workitem';
 import { createDashboardService, createWork, createWorkItemsService, prepareWork,
-  type ReadAt, type WorkInput, type WorkReads, type WorkSource } from '@polyforge/workitem/service';
+  type ReadAt, type WorkInput, type WorkReads, type WorkSource } from '@polyforge/workitem/host';
 import type { WorkspaceScope } from '@polyforge/workspace';
 import { emptyLocalCardFacts, type LocalCardFacts, type PrepAction } from '@polyforge/contract';
 import type { WorkContext } from '@polyforge/contract/host';

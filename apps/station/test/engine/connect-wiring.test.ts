@@ -6,7 +6,7 @@ import test from 'node:test';
 import { topics } from '@polyforge/events';
 import { TokenRegistry } from '@polyforge/identity';
 import { connect } from '@polyforge/execution';
-import { createClaudeAdapter, createPiAdapter, TaskSlots, type Adapter } from '@polyforge/session/service';
+import { createClaudeAdapter, createPiAdapter, TaskSlots, type Adapter } from '@polyforge/session/host';
 import { claudeAccounts } from '../../../../test/fixtures/claude-accounts.mts';
 import { later } from '../../../../test/fixtures/teardown.ts';
 import { owner, stationServices } from '../../src/services.ts';

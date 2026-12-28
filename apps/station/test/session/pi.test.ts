@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { sse } from '@polyforge/contract';
-import { createPiAdapter } from '@polyforge/session/service';
+import { createPiAdapter } from '@polyforge/session/host';
 import { createStation } from '../../src/station.ts';
 import { later } from '../../../../test/fixtures/teardown.ts';
 const pi = createPiAdapter();

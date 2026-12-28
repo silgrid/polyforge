@@ -1,6 +1,6 @@
 import { laneOps, ownerInbox, OwnerLocalAddress, type Operation, type RunMembers } from '@polyforge/contract';
 import { ensureLaneSession, listLaneSessions, ownerReply } from '@polyforge/execution';
-import { LaneError, type workflow } from '@polyforge/workflow';
+import { LaneError, type workflow } from '@polyforge/workflow/host';
 import { pageKey } from './http.ts';
 import { HttpError, json, readJson, refused, writeError, type Data } from '../http.ts';
 import type { StationServices } from '../services.ts';

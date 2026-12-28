@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { createClaudeAdapter, createPiAdapter } from '@polyforge/session/service';
-import { readConfig } from '@polyforge/settings/service';
+import { createClaudeAdapter, createPiAdapter } from '@polyforge/session/host';
+import { readConfig } from '@polyforge/settings/host';
 import { createStation } from '../../src/station.ts';
 
 /** A HOME of the test's own: the files are `<home>/.claude/AGENTS.md` (with the `CLAUDE.md` that imports it) and `<home>/.pi/agent/<name>`. */

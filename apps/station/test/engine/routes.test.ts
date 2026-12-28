@@ -30,7 +30,7 @@ import type { Identity } from '@polyforge/contract/host';
 import { configFile, type ConfigFile } from '@polyforge/settings';
 import { emptyLocalCardFacts } from '@polyforge/contract';
 import { butlerAddress } from '@polyforge/messaging';
-import { workflow } from '@polyforge/workflow';
+import { workflow } from '@polyforge/workflow/host';
 import { letGo } from './let-go.ts';
 import { eventually } from '../../../../test/fixtures/teardown.ts';
 

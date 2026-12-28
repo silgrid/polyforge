@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { claudeSignInEnv } from '@polyforge/contract/host';
-import type { Sessions } from '@polyforge/session/service';
+import type { Sessions } from '@polyforge/session/host';
 import { claudeAccounts, gateway, type ClaudeRow } from '../../../../test/fixtures/claude-accounts.mts';
 import { later } from '../../../../test/fixtures/teardown.ts';
 import { defaultLaunch } from '../../src/engine/index.ts';

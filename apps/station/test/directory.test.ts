@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import type { Adapter } from '@polyforge/session/service';
+import type { Adapter } from '@polyforge/session/host';
 import { owner, stationServices } from '../src/services.ts';
 
 test('station assembles a local directory without a Hub connection', async t => {

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
-import { createAcpAdapter } from '@polyforge/session/service';
+import { createAcpAdapter } from '@polyforge/session/host';
 import { Guard, ownerAnswers, runTools } from '@polyforge/execution';
 import { owner } from '../../src/services.ts';
 import { wiredServices } from './wired.ts';

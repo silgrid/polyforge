@@ -11,7 +11,7 @@ import {
   createPiAdapter, listPiForkAnchors, rewindPiSession, createPiExtensions, policyReasons as reasons,
   normalizeAccess as normalize, presets, piBackgroundOutput, stopPiBackground, projectNotice, subagentProjection,
   SESSION_RULES, type PiExtensionStatus, type ImageAttachment, type Runtime,
-} from '@polyforge/session/service';
+} from '@polyforge/session/host';
 import { pi } from './adapters.ts';
 import { extensionsRoot, piHome, processEnv, real, textOf, toolsOf, until, versionOf, type Reply, type Wire } from './real-pi.ts';
 

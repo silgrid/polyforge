@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { createContext, Script } from 'node:vm';
-import { readConfig } from '@polyforge/settings/service';
+import { readConfig } from '@polyforge/settings/host';
 import { createOrigins } from '@polyforge/identity/host';
 import { frame } from '@polyforge/files';
 import { later } from '../../../../test/fixtures/teardown.ts';

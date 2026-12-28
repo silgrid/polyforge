@@ -7,7 +7,7 @@ import { test, type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { PfRefusal, type api } from '@polyforge/contract/host';
 import { createDirectory, type DirectoryInput } from '@polyforge/messaging';
-import type { Adapter } from '@polyforge/session/service';
+import type { Adapter } from '@polyforge/session/host';
 import type { Pair } from '@polyforge/workspace';
 import { localPages, type AgentSearch, type LocalPagePorts } from '../../src/faces/local.ts';
 import { owner, stationServices } from '../../src/services.ts';

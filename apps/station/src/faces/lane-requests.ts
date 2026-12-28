@@ -1,5 +1,5 @@
 import { laneOps, type CandidateHarness, type LaneOpenCopyInput, type Operation } from '@polyforge/contract';
-import { LaneError, type LaneErrorCode, type workflow } from '@polyforge/workflow';
+import { LaneError, type LaneErrorCode, type workflow } from '@polyforge/workflow/host';
 
 export class LaneRequestError extends Error {
   constructor(message: string) {

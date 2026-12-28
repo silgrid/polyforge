@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Catalog } from '@polyforge/contract';
-import { resolvePiModel } from '@polyforge/settings/service';
-import { claudeSettings } from '@polyforge/session/service';
+import { resolvePiModel } from '@polyforge/settings/host';
+import { claudeSettings } from '@polyforge/session/host';
 const { claudeCandidate, resolveClaudeModel } = claudeSettings;
 
 const catalog: Catalog = { models: [

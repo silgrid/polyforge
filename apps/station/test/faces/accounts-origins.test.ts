@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { readConfig } from '@polyforge/settings/service';
+import { readConfig } from '@polyforge/settings/host';
 import { createOrigins } from '../../src/faces/accounts.ts';
 import { cookieOf, jsonApi, serve } from './http-station.ts';
 import { layoutBlock, LayoutClose, LayoutOpen, ManagedClose, ManagedOpen } from '@polyforge/workspace';

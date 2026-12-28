@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { isDeepStrictEqual as sameAccess } from 'node:util';
 import { harnessFacts, type Catalog, type HarnessPicks } from '@polyforge/contract';
-import { createSessionDefaults } from '@polyforge/session/service';
+import { createSessionDefaults } from '@polyforge/session/host';
 
 const allowAll = { autonomy: 'full', files: 'any', network: 'open', confirm: [], deny: [] };
 const presets = {

@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { readConfig } from '@polyforge/settings/service';
+import { readConfig } from '@polyforge/settings/host';
 import { pageApi } from './http-station.ts';
-import type { createGitIdentity } from '@polyforge/host/station';
+import type { createGitIdentity } from '@polyforge/host/host';
 
 type GitIdentityStatus = Awaited<ReturnType<ReturnType<typeof createGitIdentity>['read']>>;
 const T = { timeout: 60_000 };

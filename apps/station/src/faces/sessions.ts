@@ -2,7 +2,7 @@ import {
   indexSessionFiles, maxSessionCommandBytes, maxUploadBytes, readImages, readSessionFiles, searchSessionFiles, searchWorkspaces, storeUpload,
   type WorkspacePlace,
 } from '@polyforge/files';
-import { postedAccess, validId, type Session, type Sessions } from '@polyforge/session/service';
+import { postedAccess, validId, type Session, type Sessions } from '@polyforge/session/host';
 import type { createEventStreams } from '../event-stream.ts';
 import { compressedJson, HttpError, json, readBody, readJson, refused } from '../http.ts';
 import type { createWorkspaces } from './accounts.ts';

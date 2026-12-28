@@ -1,5 +1,5 @@
 import { laneOps, op, ownerInbox, pageLocal, socket, type Operation, type Principal } from '@polyforge/contract';
-import { LaneError, workflow, type LaneRoots } from '@polyforge/workflow';
+import { LaneError, workflow, type LaneRoots } from '@polyforge/workflow/host';
 import { json, readJson, requestAborted } from '../http.ts';
 import { pageKey } from './http.ts';
 import type { PageBindings } from './page.ts';
@@ -9,7 +9,7 @@ import { PfError, failure } from '@polyforge/kernel';
 import type { Bus } from '@polyforge/events';
 import { butlerAddress, createDirectory, localAddress, type Content, type LocalAddress,
   type MailPrincipal, type Project, type createMailbox } from '@polyforge/messaging';
-import { localAction, localFilter, localList } from '@polyforge/messaging/station';
+import { localAction, localFilter, localList } from '@polyforge/messaging/host';
 import { scenarioLocalContext } from '../local.ts';
 import { pollEvents } from '../events.ts';
 

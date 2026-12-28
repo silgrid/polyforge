@@ -1,6 +1,6 @@
 import { topics, type Bus, type Cursor, type Message } from '@polyforge/events';
 import type { Guard, Slots } from '@polyforge/execution';
-import type { Sessions } from '@polyforge/session/service';
+import type { Sessions } from '@polyforge/session/host';
 import { HttpError, record } from './http.ts';
 
 /** Event kinds published on mailbox/<address>; msg.status carries delivery state changes, msg.done a round's mark. */
