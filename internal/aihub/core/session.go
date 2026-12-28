@@ -83,7 +83,6 @@ type WIView struct {
 
 // WaitingBlocker's Via is "child" for a child of a bundle-bound parent, empty
 // for a `blocks` edge.
-// `blocks` dependency edge.
 type WaitingBlocker = api.WaitingBlocker
 
 // waitingForBatch derives the waiting_for lists of many work items in one

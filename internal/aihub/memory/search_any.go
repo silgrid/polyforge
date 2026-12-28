@@ -29,7 +29,7 @@ const (
 	// At most max(floor, perHit×limit) candidates are examined, in bm25 order.
 	// An OR of many terms can match a large share of the table, and every
 	// candidate costs an entry load.
-	// paging to the end: its candidate set is the exact match set.)
+	// The AND mode pages to the end: its candidates are the exact matches.
 	anyCandidateFloor   = 100
 	anyCandidatesPerHit = 10
 )
@@ -62,7 +62,6 @@ var anyStopwords = func() map[string]bool {
 // 对 将 一 等 are left out on purpose: they carry real terms (上下文, 下载中, 对账,
 // 一致性, 等待). cjkFunctionWords are filler words whose runes are not particles
 // alone (进 in 进程 is content; 进行 is filler).
-// content; 进行 is filler). See cjkParticleMask.
 var cjkParticles = func() map[rune]bool {
 	m := map[rune]bool{}
 	for _, r := range "的了是在和与及或为把被从到也都就而这那之其" {

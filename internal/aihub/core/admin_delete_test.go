@@ -10,7 +10,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// keeper, doomed the delete target) plus the admin-delete manager.
 func deleteEnv(t *testing.T) *testEnv {
 	t.Helper()
 	env := newEnv(t)

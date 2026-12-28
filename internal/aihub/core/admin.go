@@ -364,7 +364,6 @@ func commitProof(proof HeartbeatProof) error {
 // The server runs it before verifying a signature the caller may not even
 // hold, so a machine_id collision is AUTH-403 signed or not. A row with no
 // operator is open to a claim, and an absent row is a registration.
-// absent row is a registration.
 func (m *AdminManager) HeartbeatCallerCheck(machineID, callerID string) error {
 	var operator string
 	err := m.db.QueryRow(`SELECT COALESCE(operator_id,'') FROM machines WHERE id=?1`, machineID).Scan(&operator)

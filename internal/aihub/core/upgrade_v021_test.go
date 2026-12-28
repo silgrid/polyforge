@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// keeps the first public shape either way.
 const w30SQLVer = "v0.2.1"
 
 // w30V020ShapeDB answers a populated database in the first public release's

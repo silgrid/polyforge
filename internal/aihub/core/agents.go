@@ -73,6 +73,7 @@ func (m *AdminManager) ReportAgents(machineID, operatorID string, req api.Agents
 		if err != nil {
 			return nil, Fail(api.ErrCoreBadInput, "", "agent %s: last_active_at %q is not RFC3339", a.ID, a.LastActiveAt)
 		}
+		// UTC, as the column sorts and pages as text.
 		active[i] = at.UTC().Format(time.RFC3339Nano)
 	}
 	tx, err := m.db.Begin()

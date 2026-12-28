@@ -1,7 +1,6 @@
 // Package core is the AIHub persistent layer: a SQLite store with a single
 // writer (WAL), the work items and their sessions, the ready queue, messaging
 // and administration.
-// git IS the revision chain; aihub serves one bare repo per WI.
 package core
 
 import (

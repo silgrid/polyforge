@@ -7,7 +7,6 @@ import (
 	"testing"
 )
 
-// fixture keeps its pre-window shape either way.
 const w107SQLVer = "v0.2.3"
 
 // w107V022ShapeDB answers a populated database in the shape before v0.2.3, with

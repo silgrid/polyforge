@@ -1520,8 +1520,8 @@ type ListFilters struct {
 	// non-nil EMPTY set = nothing readable.
 	ReadableProjects []string
 	// Mine (api.Mine*) narrows the page to what Me reported, is assigned, or
-	// runs on a machine Me operates.
-	// of the three; "" = no narrowing, anything else CORE-400 (CheckMine).
+	// runs on a machine Me operates; MineAny: any of the three, "" = no
+	// narrowing.
 	Mine string
 	Me   string
 }

@@ -10,7 +10,6 @@ import (
 	"testing"
 )
 
-// keeps its fixture below its own release.
 const w174SQLVer = "v0.2.4"
 
 // w174BackupTable's name is upgrade.sql's.
