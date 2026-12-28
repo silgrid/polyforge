@@ -228,7 +228,7 @@ These are internal station methods, not step operations.
 ## The post office
 
 `createPostOffice({state, mailbox, log, agents, butler})` (`post-office.ts`, exported by
-`@polyforge/messaging/station`) carries letters to and from other hosts through AIHub.
+`@polyforge/messaging/host`) carries letters to and from other hosts through AIHub.
 `attach(profile, line)` adds one AIHub connection and `detach(profile)` takes it away.
 Only an AIHub whose heartbeat answers `machine_face_version` 2 or more carries letters;
 the version is read every time, so an upgraded one serves without a restart, and the
@@ -274,7 +274,7 @@ replies keep their original message link without marking it read.
 ## Drafts for the chat
 
 `createDrafts({state, log, session, image, ask, changed})` (`drafts.ts`, exported by
-`@polyforge/messaging/station`) keeps the replies sessions of this host write for the owner's
+`@polyforge/messaging/host`) keeps the replies sessions of this host write for the owner's
 chats in `message-drafts.jsonl`: one line when a chat is handed over, a short one per change.
 `start` stores the draft and has the station write the question into the session as its owner's
 message, the draft id being its request id; a busy session takes it once its reply ends.

@@ -1024,7 +1024,7 @@ ln -s ../../../node_modules/electron "$RD/src/apps/desktop/node_modules/electron
 echo '{}' > "$RD/src/apps/desktop/package.json"
 echo '{}' > "$RD/src/tsconfig.base.json"
 # Relative imports from the main process and the native helpers must resolve in the build tree.
-desktop_sources=(packages/contract/src/index.ts packages/kernel/index.ts apps/hostop/state/platform.ts apps/station/bundle/native-layout.mjs)
+desktop_sources=(packages/contract/src/index.ts packages/kernel/src/index.ts apps/hostop/state/platform.ts apps/station/bundle/native-layout.mjs)
 for file in "${desktop_sources[@]}"; do
   mkdir -p "$RD/src/${file%/*}"
   echo "$file" > "$RD/src/$file"

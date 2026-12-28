@@ -8,7 +8,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "exports": {
-    ".": "./index.ts",
+    ".": "./src/index.ts",
     "./host": "./index.ts",
     "./model": "./src/model/index.ts"
   },

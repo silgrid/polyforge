@@ -130,6 +130,10 @@ the working map for placing code. The exact dependency edges are
 apps → UI components → kit and domain models → domain services → kernel /
 contract / events. Only apps assemble packages, and a UI domain depends
 on `ui/src/kit`, `ui/src/models`, the contract and its own domain's model.
+Another package is imported by one of three names: `@polyforge/<package>/model`
+in a screen, `@polyforge/<package>/host` for what only host code may load, and
+`@polyforge/<package>` for the rest, which a page takes only from `contract`
+and `events`.
 
 The twelve domains under `packages/`, one line each:
 
