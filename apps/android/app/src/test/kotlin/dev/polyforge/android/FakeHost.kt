@@ -12,8 +12,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Answers the pairing and device API as specified; only what the shell sends is modelled. `legacy`: a host without the
- * device API (401 before any route). provenance-ok: the parameter's own name
+ * Answers the pairing and device API as specified; only what the shell sends is modelled.
+ * `legacy`: a host without the device API (401 before any route). provenance-ok: the parameter's own name
  * `name`: the name its origin carries, `localhost` for a second host the phone tells apart from one at 127.0.0.1.
  */
 class FakeHost(val password: String = "host-key", val legacy: Boolean = false, val name: String = "127.0.0.1") : AutoCloseable {

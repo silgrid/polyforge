@@ -132,7 +132,7 @@ class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
         when {
             m.fatal != null -> fail("主机页面无法启动", "页面报告启动失败（代码 ${m.fatal}）：${(m.message ?: "").take(300)}", stop = false)
             m.boot == "ready" -> ready()
-            !m.guard && m.root && m.complete -> ready() // dev.26: no boot guard, its load event is all there is
+            !m.guard && m.root && m.complete -> ready() // no boot guard: the load event is all there is
             m.complete && loadedAt == null -> { loadedAt = now(); step(Step.START); progress(); record("loaded") }
         }
         return outcome
