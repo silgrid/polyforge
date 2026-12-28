@@ -75,7 +75,7 @@ async function connected(t: TestContext, client: object) {
   await writeFile(join(configDir, 'config.toml'), `[workspace."${root}"]\nname = "ws"\nproject.demo.hub = "default"\n`, { mode: 0o600 });
   const bus = createBus();
   const sessions = {
-    store: { history: () => ({ messages: [] }), sessions: new Map() },
+    store: { history: () => ({ messages: [] }), sessions: new Map() }, butlerPublic: () => false,
     deadlineCause: () => undefined, quotaUntil: () => undefined, heldMs: () => 0,
     progress: () => undefined,
     start: async () => { throw Error('no sessions in this fixture'); },

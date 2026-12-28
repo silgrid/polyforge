@@ -424,9 +424,13 @@ Without an AIHub the tab still shows this host's own rounds. A paired phone
 shows the rounds over AIHub only. Letters between a ticket's steps are on the
 ticket, not here.
 
-Teammates find a session of yours in their address book only after you turn on
-「公开给队友」 in its 「⋯」 menu in the sidebar; a letter that has its address
-arrives either way. Scripts reach the same directory and mailboxes through
+Teammates find your new sessions and your ticket butlers in their address book:
+the name, project, host, model and last activity, never the conversation. A
+session you have not named shows no name to them; its first words are yours
+alone. 「会话公开给队友」 in Settings › 主机 › 此主机 turns this off for the
+host; 「公开给队友」 in the 「⋯」 menu of a session in the sidebar, or of a
+ticket's conversation, sets one apart. A letter that has the address arrives
+either way. Scripts reach the same directory and mailboxes through
 `pf agent self|list|show` and `pf msg send|reply|done|inbox --agent|status` (see
 the `pf msg` command reference).
 

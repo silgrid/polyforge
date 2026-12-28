@@ -373,9 +373,12 @@ host is still setting that ticket up goes to AIHub and from there back here, whe
 for the butler. Each connection attaches to the office, and leaves it, with its Cell:
 
 - **Who is where.** The host reports the ordinary, unarchived sessions whose workspace has a
-  project of that AIHub (id, projects, name, harness, model, last activity, whether its owner made it
-  public), once its sessions are read and again when they change. A ticket's butler is not
-  reported: AIHub knows which host holds the ticket.
+  project of that AIHub (id, projects, name, harness, model, last activity, whether it is
+  public), once its sessions are read and again when they, or the host's own setting, change.
+  Sessions and ticket butlers are public as that setting says (`session-sharing.json` in the
+  host's state; public without it), except the ones set on their own. A ticket's butler is not
+  reported here: AIHub knows which host holds the ticket, and that host's heartbeat says, for
+  each ticket it runs, whether the butler is public.
 - **Out.** A letter gets its id for good and is written to `post-office/<profile>.jsonl`
   before AIHub hears of it. While AIHub does not answer, fails or asks to wait it stays there
   and is sent again under that id; any other refusal ends it, and the writer is told why.

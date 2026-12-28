@@ -59,8 +59,8 @@ pf msg contacts
   exclusive. When none fits, or several do, `show` exits 1, with `--json` too (which still
   prints the answer).
 - `pf agent list` joins this host's agents with those of other hosts that AIHub knows
-  (yours, and the ones teammates made public), the last active first, and says whose each is
-  and on which host. AIHub knows no workspace or state, so `--workspace` and `--state` leave
+  (yours, and the public ones of teammates), the last active first, and says whose each is
+  and on which host. A teammate's ticket butler that is not public shows only with `--wi`. AIHub knows no workspace or state, so `--workspace` and `--state` leave
   its agents out; `--all` adds this host's archived sessions. A last line says when an AIHub
   has more than its first page (50) or did not answer. When the workspace is bound to several
   AIHubs, a last column names the row's: the one to give `--profile`.
