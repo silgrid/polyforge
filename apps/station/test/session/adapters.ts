@@ -1,4 +1,5 @@
-import { createClaudeAdapter, createHarnesses, createPiAdapter, type Access } from '@polyforge/session/service';
+import { createHarnesses } from '@polyforge/host/station';
+import { createClaudeAdapter, createPiAdapter, type Access } from '@polyforge/session/service';
 
 const harnesses = createHarnesses({ workspace: '/nonexistent-test-workspace' });
 export const claude = createClaudeAdapter(() => harnesses.executable('claude'), '/nonexistent-test-state');

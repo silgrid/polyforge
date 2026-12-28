@@ -4,7 +4,7 @@ import { topics } from '@polyforge/events';
 import type { HubEngine } from '@polyforge/hub/host';
 import type { TokenRegistry } from '@polyforge/identity';
 import { errorText } from '@polyforge/kernel';
-import { createHarnesses, piCatalog } from '@polyforge/session';
+import { piCatalog } from '@polyforge/session';
 import type { SessionLifecycle } from '@polyforge/session/service';
 import type { ProjectSettings } from '@polyforge/settings';
 import { readPi } from '@polyforge/settings/service';
@@ -77,7 +77,7 @@ export function ticketButlerSession({ c, station, guard, tokens, root, handbook,
       const pick = candidatePicks(candidate);
       if (!pick || !await station.available(pick.harness, 'butler').catch(() => false)) continue;
       if (pick.harness === 'pi') {
-        if (catalog === undefined) catalog = piCatalog(await readPi(cwd, createHarnesses({ workspace: cwd }).executable('pi')));
+        if (catalog === undefined) catalog = piCatalog(await readPi(cwd, station.piExecutable()));
         const model = pick.requested.model!;
         if (catalog && !catalog.models.some(m => m.id === model.id && (!model.provider || m.provider === model.provider))) continue;
       }

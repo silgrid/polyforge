@@ -22,10 +22,6 @@ export type { StepAccess, Access } from './src/access/index.ts';
 export { createPiAdapter } from './src/adapters/pi.ts';
 export { createClaudeAdapter } from './src/adapters/claude.ts';
 export { createAcpAdapter } from './src/adapters/acp.ts';
-export { createHarnesses, savedRegistry, minimumHarnessVersions, minimumAgyVersion } from './src/harnesses.ts';
-export type {
-  AgyInstaller, AgyInstallInput, AgyInstallResult, AntigravityRow, AntigravitySource,
-} from './src/harnesses.ts';
 export { nodeCompileCacheEnv } from './src/compile-cache.ts';
 export { DeliveryRefused } from './src/adapters/types.ts';
 export {
@@ -38,7 +34,7 @@ export {
 export { type Defaults as TaskDefaults } from './src/supervise/index.ts';
 export { EnvCellTargets } from './src/runtime/spawn/step-env-names.ts';
 export { stepEnvVars, reapOrphans } from './src/runtime/proc/index.ts';
-export { claudeConfigDir, stepAgentDir, syncStepAgentDir } from './src/runtime/spawn/stepagentdir.ts';
+export { stepAgentDir, syncStepAgentDir } from './src/runtime/spawn/stepagentdir.ts';
 export type { TurnLimits } from './src/service/watch.ts';
 export { parseCandidate, conciseRule, taskProhibitedActions } from './src/harness/index.ts';
 export { createHarnessRegistry, resolveHarness, useRefusal } from './src/harness/registry.ts';

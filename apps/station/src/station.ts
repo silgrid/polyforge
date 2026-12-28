@@ -7,16 +7,15 @@ import { dirname, join, relative, sep } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { matchWorkspace, nameProviders, workflowIdPattern } from '@polyforge/contract';
-import { createGitHub, createHostHealth, createHostUpdate, startDailyCleaning, startResourceSampler, watchHostMemory, type DebugSources } from '@polyforge/host/station';
+import { createGitHub, createHarnesses, createHostHealth, createHostUpdate, minimumHarnessVersions, savedRegistry, startDailyCleaning, startResourceSampler, watchHostMemory, type DebugSources } from '@polyforge/host/station';
 import { hostTlsPaths } from '@polyforge/host';
 import type { Adapter } from '@polyforge/session/service';
 import { authorize } from '@polyforge/identity';
 import { accountProviders, createHarnessAccounts, createHarnessQuota, createAntigravityAdapter } from '@polyforge/session/service';
 import { createClientState, type Config, createHarnessEnv, createModelConnections } from '@polyforge/settings/service';
 import { createSettingsService } from './settings/settings-service.ts';
-import { createPiAdapter, createClaudeAdapter, createSessionDefaults, createSubagentSettings, minimumHarnessVersions } from '@polyforge/session/service';
+import { createPiAdapter, createClaudeAdapter, createSessionDefaults, createSubagentSettings } from '@polyforge/session/service';
 import { workspacePlaceId, type WorkspacePlace, hostPorts, isPreviewTarget, isFilesPath } from '@polyforge/files';
-import { createHarnesses } from '@polyforge/session/service';
 import { stationServices } from './services.ts';
 import { offlinePf, pfEnv, withRegistry } from './assemble.ts';
 import { configFile, defaultConfigPath } from '@polyforge/settings';
@@ -156,7 +155,6 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
   const health = createHostHealth({ state, pf: config.pf, env: pfEnv(), harnessNode: () => harnesses.nodeView(),
     skills: async () => skillProblems(await sessionSkills, home),
     async origins() {
-      const { savedRegistry } = await import('@polyforge/session/service');
       return [{ id: 'npm', url: savedRegistry(state) }, { id: 'github', url: 'https://github.com/' }];
     },
     roots,
@@ -205,7 +203,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     ...(launch?.piBin && { pi: createPiAdapter(() => launch.piBin) }),
     ...(launch?.claudeBin && { claude: createClaudeAdapter(() => launch.claudeBin, state) }),
   };
-  const services = stationServices({ state, workspace, adapters, stepAdapters,
+  const services = stationServices({ state, workspace, adapters, stepAdapters, piExecutable: () => executable('pi'),
     workflowCopyDir: id => laneCopyCwd(custom, id),
     limits: { stallWindowMs: launch?.stallWindowMs || undefined, stepTimeoutMs: launch?.stepTimeoutMs || undefined },
     workspaceFor(session) {

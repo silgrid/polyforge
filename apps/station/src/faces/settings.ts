@@ -1,5 +1,6 @@
+import type { createHarnesses } from '@polyforge/host/station';
 import { authorize } from '@polyforge/identity';
-import { isHarness, maxInstructionsRequestBytes, type Adapter, type createHarnesses, type createHarnessInstructions,
+import { isHarness, maxInstructionsRequestBytes, type Adapter, type createHarnessInstructions,
   type createSessionDefaults, type createSubagentSettings, type Harness } from '@polyforge/session/service';
 import { maxClientStateRequestBytes, maxHarnessEnvRequestBytes, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes,
   type createClientState, type createHarnessEnv, type createModelConnections } from '@polyforge/settings/service';

@@ -8,7 +8,7 @@ import { firstAccount, gatewayAccount, object } from '@polyforge/contract';
 import { claudeLoginOnly } from '@polyforge/contract/host';
 import { claudeGateway } from '@polyforge/settings/service';
 import { savedAccounts } from './harness/account/saved.ts';
-import { claudeConfigDir } from './runtime/spawn/stepagentdir.ts';
+import { claudeConfigDir } from '@polyforge/settings/service';
 
 const sharedDirs = ['projects', 'skills', 'plugins', 'agents', 'commands', 'rules', 'agent-memory', 'output-styles', 'workflows',
   'tasks', 'file-history', 'plans'];

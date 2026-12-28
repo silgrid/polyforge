@@ -14,9 +14,10 @@ import { claudeAccount, withClaudeSettings } from '../claude-account.ts';
 import { launchEnvironment } from '../driver.ts';
 import { recordPage, type Row } from '../model/index.ts';
 import {
-  EnvNodeCompileCache, claudeIsolationArgs, claudeToolArgs, readClaudeSettingsEnv, startHarness,
+  EnvNodeCompileCache, claudeIsolationArgs, claudeToolArgs, startHarness,
   withEnv, type Derivation, type HarnessCmd,
 } from '../runtime/spawn/index.ts';
+import { readClaudeSettingsEnv } from '@polyforge/settings/service';
 import { contextUsage, ContextReader } from '../sessionjsonl/index.ts';
 import { Tracker, fillDefaults, judgeTask, silenceFor, type Cause, type Defaults, type StepDead } from '../supervise/index.ts';
 import { EnvTaskToken, type TokenIssuer } from '@polyforge/identity';

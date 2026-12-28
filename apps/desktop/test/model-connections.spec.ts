@@ -15,7 +15,7 @@ import {
   createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes,
 } from '@polyforge/settings/service';
 import { createSettingsService } from '../../station/src/settings/settings-service.ts';
-import { createHarnesses } from '@polyforge/session';
+import { createHarnesses } from '@polyforge/host/station';
 import { offlinePf, withRegistry } from '../../station/src/assemble.ts';
 
 const route = '/api/settings/connections';

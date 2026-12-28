@@ -100,7 +100,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
       PF_STATION_PASSWORD: 'fixture', PF_STATION_ORIGIN: 'https://host.test', PF_STATION_STATE: join(root, 'station-state'),
       PF_STATION_WORKSPACE: cwd, PF_STATION_PF: join(root, 'absent-pf'),
     }), adapters }), served.services)
-    : stationServices({ state: root, workspace: cwd, adapters,
+    : stationServices({ state: root, workspace: cwd, adapters, piExecutable: () => bin,
       ...(extra?.facts ? { facts: extra.facts } : {}) }, undefined, line => logs.push(line));
   const guard = new Guard({ root, hub: 'local', bus: station.bus, slots: station.slots, stepTimeoutMs: 60_000,
     async stop() {}, pendingwrites: { async enqueue() {} } });
@@ -519,6 +519,11 @@ test('createStation assembled services skip a candidate whose facts deny butler 
   const { row } = await setup(t, ['pi:local/small', 'claude:local/small'], false, { auto_run: false },
     { claudeAvailable: true, viaCreateStation: true });
   assert.equal(row.view().harness, 'claude');
+});
+
+test('a ticket butler of a created station passes over a model the workspace\'s Pi does not list', async t => {
+  const { row } = await setup(t, ['pi:other/small', 'pi:local/small'], false, { auto_run: false }, { viaCreateStation: true });
+  assert.equal(row.view().model, 'local/small');
 });
 
 for (const echoUser of [false, true]) {
