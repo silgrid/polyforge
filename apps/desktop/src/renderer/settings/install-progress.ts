@@ -1,11 +1,22 @@
 // Pure functions, so the settings' unit tests drive them.
 import { NATIVE_CHECK_ORDER } from '../../shared/native-remote-bridge.ts';
-import type { NativeBusyOp, NativeCheck, NativeCheckMode, NativeCheckStatus, NativePrepareProgress, NativePrepareStep } from '../../shared/native-remote.ts';
+import type { NativeBusyOp, NativeCheck, NativeCheckMode, NativeCheckStatus, NativePrepareProgress, NativePrepareStep, NativeProgress } from '../../shared/native-remote.ts';
+export type Outcome = 'committed' | 'rolled-back' | 'failed';
+export function outcomeOf(progress: Pick<NativeProgress, 'status'> | null): Outcome | undefined {
+  return progress && ['committed', 'rolled-back', 'failed'].includes(progress.status) ? progress.status as Outcome : undefined;
+}
+
+/** `onBusy`: whether another client's operation is polled too. */
+export function pollsItself(progress: Pick<NativeProgress, 'status' | 'busy'>, onBusy: 'follow' | 'wait'): boolean {
+  if (outcomeOf(progress) || progress.status === 'stuck') return false;
+  return progress.busy ? onBusy === 'follow' : progress.status !== 'blocked';
+}
+
 /** 0 连接 1 检查 2 安装 3 完成。 */
 export function installStageOf(input: {
   connected: boolean;
   events: readonly { step: string; ev: string }[];
-  done?: 'committed' | 'rolled-back' | 'failed';
+  done?: Outcome;
 }): 0 | 1 | 2 | 3 {
   if (!input.connected) return 0;
   if (input.done === 'committed') return 3;
@@ -175,7 +186,7 @@ export type InstallStepRow = { step: string; state: 'done' | 'current' | 'fail';
 /** The last attempt only: an earlier attempt's failure must not outlive a resume. Each step appears once, in the order first
  * reached; a terminal outcome leaves no row running. */
 export function installStepRows(events: readonly { step: string; ev: string; code?: string; t?: string; attempt?: number }[],
-  done?: 'committed' | 'rolled-back' | 'failed'): InstallStepRow[] {
+  done?: Outcome): InstallStepRow[] {
   const attempt = events.at(-1)?.attempt;
   const latest = attempt === undefined ? events : events.filter(event => event.attempt === attempt);
   const rows = new Map<string, InstallStepRow>();
@@ -198,7 +209,7 @@ export function installStepRows(events: readonly { step: string; ev: string; cod
 }
 
 /** The finished share of the steps that have appeared; a committed operation fills it whatever rows remain. */
-export function installBarOf(rows: readonly InstallStepRow[], done?: 'committed' | 'rolled-back' | 'failed'): number {
+export function installBarOf(rows: readonly InstallStepRow[], done?: Outcome): number {
   if (!rows.length) return 0;
   if (done === 'committed') return 1;
   return Math.max(0, Math.min(1, rows.filter(row => row.state === 'done').length / rows.length));
