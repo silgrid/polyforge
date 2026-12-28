@@ -75,8 +75,8 @@ input {
   user-select: text;
 }
 input::placeholder { color: var(--muted); opacity: 1; }
-:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
-input:focus-visible { outline-offset: -1px; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+:is(input:not([type='checkbox'], [type='radio']), select):focus-visible { border-color: var(--blue); outline-color: color-mix(in srgb, var(--blue) 25%, transparent); outline-offset: 0; }
 
 .button,
 .host,
@@ -199,7 +199,7 @@ input:focus-visible { outline-offset: -1px; }
 .host-button[data-busy='true'] { color: transparent; }
 .host-button[data-busy='true']::before { margin: auto; }
 .host-hint { grid-area: hint; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-.badge { grid-area: badge; padding: 1px 6px; border-radius: var(--r6); background: var(--sub); color: var(--dim); font-size: 11px; }
+.badge { grid-area: badge; padding: 1px 7px; border-radius: var(--r6); background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--dim); font-size: 11px; line-height: 17px; }
 .badge.unfinished { background: var(--amber-bg); color: var(--amber); }
 .badge.offline, .badge.host-mismatch { background: var(--red-bg); color: var(--red); }
 .host-tools { grid-area: badge; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; position: relative; z-index: 1; }
