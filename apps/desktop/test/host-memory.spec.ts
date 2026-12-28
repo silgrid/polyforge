@@ -1,11 +1,11 @@
-// carries: packages/ui/src/host/HostMemoryNotice.tsx, apps/desktop/src/renderer/App.tsx, packages/ui/src/kit/browser/page-stream.ts, packages/ui/src/kit/workstation-copy.ts
+// carries: packages/ui/src/host/HostMemoryNotice.tsx, apps/desktop/src/renderer/App.tsx, packages/ui/src/kit/browser/page-stream.ts, packages/ui/src/kit/settings/terms.ts
 import { expect, test } from '@playwright/test';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { HOST_OOM } from '@polyforge/ui/kit/state';
 import { signIn } from './page-fixture.ts';
 
 // Broadcast on every open page stream after an OOM kill in the host's cgroup (packages/host/src/host-memory.ts).
 
-const text = WORKSTATION_COPY.resources.oom;
+const text = HOST_OOM;
 
 test('a host-memory frame on the page stream shows one toast per OOM kill count', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);

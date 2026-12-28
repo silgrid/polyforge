@@ -7,7 +7,7 @@ import type { NativeRemoteBridge, NativeSetupSsh } from '../../shared/native-rem
 import { settleRemote } from '../client-workstations.ts';
 import { copyText, formatDuration, relativeTime, useNow } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, PageTabs } from '@polyforge/ui/kit/components';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../../shared/workstation-copy.ts';
 import { SshLoginPanel } from './SshLoginPanel.tsx';
 import type { SshConnected } from './SshLoginPanel.tsx';
 import './native-wizard.css';

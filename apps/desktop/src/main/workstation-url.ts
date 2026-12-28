@@ -1,7 +1,7 @@
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { tailscaleLoginHost } from '../shared/client-app-bridge.ts';
 import { parseOrigin } from '../shared/workstation-install.ts';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 
 /** Never this Mac's own host. Plain HTTP carries the key and the login cookie in clear text: allowed for LAN and VPN hosts. */
 export function workstationOrigin(address: unknown): string {

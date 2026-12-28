@@ -1,4 +1,4 @@
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import type { MessageBoxOptions, MessageBoxReturnValue } from 'electron';
 import type { NativeDesktop } from './remote-install-native.ts';
 

@@ -1,5 +1,6 @@
 import { version } from '../../package.json';
-import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { TERM } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import { copyText, createAction, dateMinute, formatBytes, formatDuration } from '@polyforge/ui/kit/browser';
 import { QUIT_LAUNCHER_SEARCH } from './bridge.ts';
 import type { Launcher, LauncherWorkstation, LocalOpView, QuitView } from './bridge.ts';

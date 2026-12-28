@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { AuthNetworkError, authFailure, failureStatus, networkErrorKind, probe, signIn, tlsReachable } from '../src/main/remote-auth.ts';
 import type { AuthRequest } from '../src/main/remote-auth.ts';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
 import { selfSigned } from './self-signed.ts';
 
 const { fail } = WORKSTATION_COPY;

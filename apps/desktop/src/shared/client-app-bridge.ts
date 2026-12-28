@@ -1,4 +1,4 @@
-import type { MobileAccessBridge, PageBridge, SshFailureCode, WorkstationOfflineReason, WorkstationStatus } from '@polyforge/ui/kit/browser';
+import type { MobileAccessBridge, PageBridge } from '@polyforge/ui/kit/browser';
 // The Electron client exposes this bridge to the host page it shows; a browser tab has none.
 import type { AihubCheck, AihubUpgradeInput, AihubUpgradeJob } from './aihub-upgrade.ts';
 export type { AppHost, AppHostSwitchResult, PhoneHostBridge } from '@polyforge/ui/kit/browser';
@@ -9,6 +9,10 @@ export const tailscaleLoginHost = 'login.tailscale.com';
 
 /** 'local' is this Mac's own host; a remote one is 'r-' and 16 lowercase hex digits, kept when its address changes. */
 export type WorkstationId = string;
+
+export type WorkstationStatus = 'online' | 'offline' | 'host-mismatch' | 'unchecked';
+/** An unreachable host needs the row's port and the one after it (the preview port) let through the firewall. */
+export type WorkstationOfflineReason = 'unreachable' | 'cert-untrusted' | 'cert-mismatch' | 'incompatible' | 'auth-expired' | 'https-required' | 'disconnected';
 
 /** A row never carries the key. */
 export type ClientWorkstation = {
@@ -98,6 +102,14 @@ export type SshTarget = { host: string; port: number; user: string };
 export type SshHostKey = { algorithm: string; fingerprint: string };
 /** The password is used for this one login, then dropped; it is never saved or logged. */
 export type SshAuth = { method: 'key' } | { method: 'password'; password: string };
+
+export type SshFailureCode =
+  | 'invalid' | 'busy' | 'not-found' | 'unreachable' | 'timeout'
+  | 'host-unknown' | 'host-changed'
+  | 'auth-rejected' | 'password-not-allowed' | 'key-not-accepted'
+  | 'not-root' | 'disconnected' | 'cancelled' | 'remote-failed' | 'install-failed'
+  /** A shared AIHub's upgrade did not become healthy; the AIHub runs its previous version again. */
+  | 'rolled-back';
 
 export type SshFailure = {
   ok: false;

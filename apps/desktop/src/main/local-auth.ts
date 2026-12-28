@@ -1,6 +1,6 @@
 import { request } from 'node:http';
 import type { Session } from 'electron';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import type { WorkstationResult } from '../shared/client-app-bridge.ts';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 

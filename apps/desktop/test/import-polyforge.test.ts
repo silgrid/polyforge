@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { DEV_PRODUCT_NAME } from '../scripts/client-identity.mjs';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
 import { DEV_CLIENT_NAME, IMPORT_MARKER, importFromPolyforge, importOffer, skipImport } from '../src/main/import-polyforge.ts';
 
 type Ctx = { after(fn: () => void): void };

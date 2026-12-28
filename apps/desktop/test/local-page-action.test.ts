@@ -3,7 +3,7 @@
 // host page.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
 import { CLIENT_WORKSTATIONS } from '../src/shared/client-app-bridge.ts';
 import { mainFunction, mainSource, mainStatement } from './main-source.ts';
 

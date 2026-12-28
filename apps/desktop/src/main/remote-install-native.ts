@@ -6,7 +6,7 @@ import { deletedReason, NATIVE_MIN_HOST, NativeClientError, nativeBusyOf, trimHo
 import type { NativeAdoptedOp, NativeAihubKind, NativeDeps, NativeIntent, NativeOp, NativeRequestAction, NativeRequestTarget, NativeStart, OrdinaryNativeAccount } from '../shared/native-remote.ts';
 import { isRecord } from '@polyforge/contract';
 import { newHostOpId, type HostOpState } from '@polyforge/host';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import { prepareHostOpRelease } from './hostop-artifact.ts';
 import { stationLogExcerptText } from './darwin-host.ts';
 import type { NativeHostCandidate, NativeHostSelection } from './native-host-catalogue.ts';

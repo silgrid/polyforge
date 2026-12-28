@@ -7,7 +7,8 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { CLIENT_REMOTE_INSTALL } from '../src/shared/client-app-bridge.ts';
 import { LOCAL_ORIGIN } from '../src/shared/local-workstation-bridge.ts';
-import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { TERM } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
 import {
   authorizedKeyCommand, draftIssue, hostKeyCheckCommand, issueFailure, keyIssue,
   nameIssue, parseAddress, parseOrigin, parseRemoteMarker, parseSshTarget, remoteIssueFailure, ROOT_AUTHORIZED_KEYS,

@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Ref } from 'react';
-import type { WorkstationStatus } from '@polyforge/ui/kit/browser';
-import type { ClientWorkstation, WorkstationChange } from '../../shared/client-app-bridge.ts';
+import type { ClientWorkstation, WorkstationChange, WorkstationStatus } from '../../shared/client-app-bridge.ts';
 import { LOCAL_ORIGIN } from '../../shared/local-workstation-bridge.ts';
-import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { WORKSTATION_COPY } from '../../shared/workstation-copy.ts';
 import { keyIssue, nameIssue, parseOrigin } from '../../shared/workstation-install.ts';
 import { clientApp, nativeSetupSsh, remoteInstallBridge, settle, useClientWorkstations } from '../client-workstations.ts';
 import type { ClientHosts } from '../client-workstations.ts';
