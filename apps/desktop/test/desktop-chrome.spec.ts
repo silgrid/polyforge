@@ -167,6 +167,8 @@ test('a focus ring in the sidebar\'s list is not clipped at the list\'s edges', 
   await toggle.focus();
   await page.keyboard.press('Tab');
   await page.keyboard.press('Shift+Tab');
+  // 新建会话 waits for the harnesses to be read; a disabled button takes no focus.
+  await expect(list.locator('button:visible:disabled')).toHaveCount(0);
   const targets = list.locator('button:visible, summary:visible');
   const count = await targets.count();
   expect(count).toBeGreaterThan(3);

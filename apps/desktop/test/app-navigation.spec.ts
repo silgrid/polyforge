@@ -189,6 +189,8 @@ test('sidebar plus opens a tab directly in the selected pane and preserves navig
   });
   const generalRows = rail(page).locator('.shell-general-rows');
 
+  // Disabled until the harnesses are read, when click() does nothing.
+  await expect(projectAdd).toBeEnabled();
   await projectAdd.evaluate(button => {
     (button as HTMLButtonElement).click();
     (button as HTMLButtonElement).click();
@@ -367,10 +369,14 @@ test('the chat font size slider steps by keyboard, sizes the conversation as it 
   await expect(shown).toHaveText('12 px');
   await expect(slider).toHaveAttribute('aria-valuetext', '12 px');
   await expect.poll(bodySize).toBe('12px');
+  // 「正在保存」 and 「已保存」 stand beside the slider while they show, and are not equally wide.
+  const mark = slider.locator('xpath=..').locator('.pf-inline-status');
+  await expect(mark).toHaveCount(0);
   const at12 = (await slider.boundingBox())!.x;
   await page.keyboard.press('End');
   await expect(shown).toHaveText('24 px');
   await expect.poll(bodySize).toBe('24px');
+  await expect(mark).toHaveCount(0);
   expect((await slider.boundingBox())!.x).toBe(at12);
   await page.keyboard.press('ArrowLeft');
   await expect(slider).toHaveValue('23');
@@ -799,6 +805,7 @@ test('a new tab takes its workspace from the context and starts general outside 
   page.on('request', request => { if (new URL(request.url()).pathname === '/api/agent/new') requests.push(request.postDataJSON()); });
   const plus = () => selected(page).getByRole('button', { name: '新建标签', exact: true });
 
+  await expect(rail(page).getByRole('button', { name: '在 alpha 新建会话', exact: true })).toBeVisible();
   await rail(page).getByRole('button', { name: '未知会话', exact: false }).click();
   await plus().click();
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
@@ -820,6 +827,21 @@ test('a new tab takes its workspace from the context and starts general outside 
     { type: 'ensure_session', cwd: '/fixture', harness: 'pi' },
     { type: 'ensure_session', cwd: '/fixture/alpha', harness: 'pi' },
   ]);
+});
+
+test('a session made before the workspaces are read keeps its group open once they are', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { workspaces: { list: [{ path: '/fixture/alpha', name: 'alpha', bindings: [] },
+    { path: '/fixture/work', name: 'work', bindings: [] }] } } })).ok()).toBe(true);
+  const read = Promise.withResolvers<void>();
+  await page.route('**/api/workspaces', async route => { await read.promise; await route.fallback(); });
+  await signIn(page);
+  await rail(page).getByRole('button', { name: '未知会话', exact: false }).click();
+  await selected(page).getByRole('button', { name: '新建标签', exact: true }).click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
+  read.resolve();
+  await expect(rail(page).getByRole('button', { name: '在 alpha 新建会话', exact: true })).toBeVisible();
+  await expect(project(page, '/fixture/work')).toHaveAttribute('aria-expanded', 'true');
+  await expect(rail(page).getByRole('button', { name: '新会话 Pi', exact: true })).toHaveAttribute('aria-current', 'true');
 });
 
 test('before its first message a new tab switches Harness in the composer, deletes the left session, and the first message uses it', async ({ page, request }) => {

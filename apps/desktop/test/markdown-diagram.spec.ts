@@ -257,6 +257,10 @@ test('a mermaid fence becomes a picture in the theme\'s colours; a broken one st
   await expect(failure.locator('pre')).toHaveText('graph TD\n  A -->\n');
   await expect((await cardHead(failure, 'mermaid')).getByRole('button')).toHaveText(['复制']);
 
+  // The reader scrolls up: a thread following its end has no room left for the head once the shorter code shows.
+  const thread = page.locator('.session-thread');
+  await thread.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  await thread.evaluate(element => { element.scrollTop = 0; });
   await checkCard(diagrams.first(), 'mermaid', flow);
 
   // mermaid draws its own colours, so a theme change has to redraw it.

@@ -225,13 +225,18 @@ test('单步设置: 只显示选中步骤，四条 override 写入与原格式�
   await verification.getByRole('button', { name: '选择模型', exact: true }).click();
   await page.getByRole('option', { name: /Opus 5\.5/ }).click();
   await expect(verification.getByRole('status')).toHaveText('已保存，下一次派发起生效');
-  await verification.getByRole('button', { name: '选择 Effort', exact: true }).click();
+  // The settings are read again after each save, and the row they name is another one.
+  await expect(verification.getByRole('button', { name: '选择模型', exact: true })).toContainText('Opus 5.5');
+  const effort = verification.getByRole('button', { name: '选择 Effort', exact: true });
+  await effort.click();
   await page.getByRole('option', { name: '高', exact: true }).click();
+  await expect(effort).toHaveText('Effort 高');
   await verification.getByRole('button', { name: '添加备用模型', exact: true }).click();
   await page.getByRole('group', { name: '添加备用模型', exact: true }).getByRole('checkbox', { name: /^GLM 5\.3/ }).check();
   await page.keyboard.press('Enter');
   await expect(verification).toContainText('备用');
   await verification.getByRole('switch', { name: '跳过 验证' }).check();
+  await expect(verification.getByRole('status')).toHaveText('已设为跳过');
   const saved = (await (await page.request.get('/__fixture/butler')).json() as Record<string, unknown>[])
     .filter(write => write.wi === 'wi_run473');
   expect(saved.map(({ step, action, models }) => ({ step, action, models }))).toEqual([
@@ -1242,6 +1247,25 @@ test('步骤会话: 派活只写步骤、轮次和票的标题，点开看全文
   await expect(dispatch.getByRole('button', { name: '收起' })).toHaveAttribute('aria-expanded', 'true');
   await expect(dispatch.locator('pre')).toHaveText(brief);
   await expect(from(popover, '你').locator('.session-message-text')).toHaveText('按建议：跑一遍');
+});
+
+test('打开的步骤会话在票管家会话读到之后还开着，展开的也还展开', async ({ page }) => {
+  await routeWorkItem(page);
+  await resetHost(page);
+  await routeHistory(page, 'step-review', [{ role: 'user', text: `wi_run473 · build@1\n\n主机派发的说明原文\n\n${addresses}` }]);
+  const answer = Promise.withResolvers<void>();
+  await page.route('**/api/butler?wi=*', async route => { await answer.promise; await route.fallback(); });
+  await connect(page);
+  const detail = await openWorkItem(page);
+  await detail.getByRole('button', { name: /正在运行的步骤/ }).click();
+  const popover = page.locator('.run-step-popover:visible');
+  await from(popover, '系统 · 派发任务').getByRole('button', { name: '看全文' }).click();
+  answer.resolve();
+  await expect(detail.locator('.ticket-butler-session .run-running-row')).toBeVisible();
+  await expect(popover.getByRole('button', { name: '收起' })).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+  await expect(popover).toHaveCount(0);
+  await expect(detail).toBeVisible();
 });
 
 test('票管家会话: 地址簿不在读到的那一页里，步骤的来信照样写步骤名；步骤会话的回复写实际的 Harness', async ({ page }) => {
