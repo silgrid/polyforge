@@ -364,6 +364,57 @@ func TestAgentMailAccess(t *testing.T) {
 	})
 }
 
+func TestDeactivatedProjectSharesNobody(t *testing.T) {
+	e, a, b := mailPeople(t)
+	a.reports(t, "sa")
+	b.reports(t, "sb")
+	first := a.writes(t, "agent:sa", "agent:sb", "while active")
+	sides := []struct {
+		me, other mailHost
+		from, to  string
+	}{{a, b, "agent:sa", "agent:sb"}, {b, a, "agent:sb", "agent:sa"}}
+	letters := func() (n int) {
+		if err := e.db.QueryRow(`SELECT COUNT(*) FROM messages`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	if _, err := e.admin.DeactivateProject("alpha"); err != nil {
+		t.Fatal(err)
+	}
+	before := letters()
+	for _, s := range sides {
+		if got := s.me.contacts(t, "alpha", ""); len(got) != 0 {
+			t.Fatalf("%s has the contacts %v", s.from, got)
+		}
+		if got := s.me.directory(t, ""); got != s.from {
+			t.Fatalf("%s finds %q", s.from, got)
+		}
+		for _, to := range []string{s.other.user, s.to, first.ID} {
+			s.me.refused(t, api.ErrAuthForbidden, "POST", letterPath, letterTo(s.from, to, "x"))
+		}
+	}
+	if n := letters(); n != before {
+		t.Fatalf("the refused letters left %d messages, want %d", n, before)
+	}
+
+	if _, err := e.admin.RestoreProject("alpha"); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range sides {
+		if got := s.me.contacts(t, "alpha", ""); got[s.other.user] == nil {
+			t.Fatalf("after the restore %s has the contacts %v", s.from, got)
+		}
+		if got := s.me.directory(t, ""); got != "agent:sa agent:sb" {
+			t.Fatalf("after the restore %s finds %q", s.from, got)
+		}
+		for _, to := range []string{s.other.user, s.to, first.ID} {
+			s.me.writes(t, s.from, to, "x")
+		}
+	}
+}
+
 func (h mailHost) polls(t *testing.T, wait time.Duration) (api.MachineInbox, time.Duration) {
 	t.Helper()
 	var in api.MachineInbox

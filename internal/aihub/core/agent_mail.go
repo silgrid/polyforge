@@ -210,10 +210,15 @@ func receiverTx(tx *sql.Tx, senderID, agent string) (string, error) {
 	return person, nil
 }
 
+func colleaguesSQL(a, b string) string {
+	return `EXISTS (SELECT 1 FROM project_members x JOIN project_members y ON y.project_id=x.project_id
+		JOIN projects sp ON sp.id=x.project_id AND sp.status='active'
+		WHERE x.user_id=` + a + ` AND y.user_id=` + b + `)`
+}
+
 func colleaguesTx(tx *sql.Tx, a, b string) error {
 	var shared bool
-	err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM project_members x JOIN project_members y ON y.project_id=x.project_id
-		WHERE x.user_id=?1 AND y.user_id=?2)`, a, b).Scan(&shared)
+	err := tx.QueryRow(`SELECT `+colleaguesSQL("?1", "?2"), a, b).Scan(&shared)
 	if err == nil && !shared {
 		err = Fail(api.ErrAuthForbidden, "", "you and %s share no project", b)
 	}

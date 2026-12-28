@@ -197,10 +197,11 @@ members only, an admin who is not one included.
   leave too: the group then takes no new members and nobody can delete it.
 - `group delete <conversation>`: only the creator; the group and its messages go for good, for
   every member. A direct conversation is neither left nor deleted.
-- `contacts`: the people the caller can message — the human co-members of every project the
-  routed Cell's `[workspace.*]` mapping names, read at call time, one read per project (15 s
-  each, no retry). A project the caller cannot read contributes nothing; no mapping is an empty
-  answer. A user id is one Hub's: the same id in two Cells is two people.
+- `contacts`: the people a letter reaches — of the human members of every project the routed
+  Cell's `[workspace.*]` mapping names, those who share an active project with you, whichever
+  it is. Read at call time, one read per project (15 s each, no retry). A project the caller
+  cannot read contributes nothing; no mapping is an empty answer. A user id is one Hub's: the
+  same id in two Cells is two people.
 - `--json` is the server's or the daemon's payload; for `contacts`
   `{"contacts":[{"id","display_name"}]}`.
 
@@ -239,7 +240,7 @@ everyone who can see it.
 | `CORE-409` 「没有绑 AIHub 的项目」 | this workspace is bound to no AIHub project, or only to the host's own AIHub: it cannot write to other hosts | Bind the project in Settings › Workspaces, or write to the person another way. |
 | `CORE-409` 「用 --profile 写明」 | several AIHubs may have the reader | Name one with `--profile` (`pf agent list` shows the row's). |
 | `CORE-409` | a letter to a ticket butler whose ticket has ended or is not running | Write to the person instead, or again once the ticket runs. |
-| `AUTH-403` | a letter to someone you share no project with; a step writing outside its ticket; a ticket butler answering a letter that is not its own | Nothing was sent: relay the reason. |
+| `AUTH-403` | a letter to someone you share no active project with; a step writing outside its ticket; a ticket butler answering a letter that is not its own | Nothing was sent: relay the reason. |
 | `CORE-409` 「连不上 AIHub」 / 「没有答复」 | AIHub was asked for a name or a mark and did not answer within ten seconds | Try again later; what is on this host still works. |
 | `CORE-429` | per-sender flood cap | Wait for the window to roll over before sending again (a letter goes out by itself). |
 | `AUTH-403` | `ack` of a conversation you are not a member of (admins included — an admin cannot acknowledge for someone else) | Only its members can acknowledge it — ask a member. An admin can still read a direct conversation through `list --conversation` / `show` (never a group it is not in); reading never moves anyone's read cursor. |
