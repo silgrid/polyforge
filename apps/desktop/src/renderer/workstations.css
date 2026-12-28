@@ -41,7 +41,7 @@
 .workstation-dialog-steps li { display: flex; align-items: center; gap: 6px; }
 .workstation-dialog-steps li:not(:last-child)::after { width: 24px; height: 1px; margin-inline-start: 2px; background: var(--line-solid); content: ''; }
 .workstation-dialog-steps li > span { display: grid; flex: none; place-items: center; width: 18px; height: 18px; border-radius: 50%; corner-shape: round;
-  background: var(--hover); color: var(--dim); font-size: 11px; font-variant-numeric: tabular-nums; line-height: 1; }
+  background: var(--hover); color: var(--dim); font-size: calc(11px * var(--pf-ui-scale, 1)); font-variant-numeric: tabular-nums; line-height: 1; }
 .workstation-dialog-steps li[data-state] { color: var(--text); }
 .workstation-dialog-steps li[data-state='current'] { font-weight: var(--pf-ui-medium); }
 .workstation-dialog-steps li[data-state='done'] > span { background: var(--green-bg); color: var(--green); }
