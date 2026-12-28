@@ -184,7 +184,8 @@ it back. `mailbox/rounds-since` keeps when this host began to keep rounds: one w
 letter is older counts as done unless a row says otherwise.
 
 `createAgentIndex` (`../agent-index.ts`) is the page's one list of these rounds and of
-the owner's rounds at the AIHubs, in the groups `pending`, `away`, `local` and `done`.
+the owner's rounds at the AIHubs, or at one of them alone, in the groups `pending`, `away`,
+`local` and `done`.
 
 `migrateSession(scope, sessionId, wi)` moves the unread pending mail of a ticket's
 replaced butler session to its present butler, or to the logical box while none is up.

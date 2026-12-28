@@ -955,6 +955,32 @@ test('a round whose reading session is gone comes back to its owner under that n
   await assert.rejects(index.letters('nothing'), refused('CORE-404', /找不到/));
 });
 
+test('the agent index of one AIHub counts and lists its rounds alone, and asks no other', async t => {
+  const { hub: red, one, two, turn } = pair(t), blue = new FakeAihub();
+  blue.machines.set('m-one', 'usr_1').set('m-two', 'usr_2');
+  blue.projects.set('demo', ['usr_1', 'usr_2']);
+  for (const [host, machine] of [[one, 'm-one'], [two, 'm-two']] as const) {
+    host.office.attach('blue', blue.line(machine));
+    await poll(host, blue, machine, 'blue');
+  }
+  await turn();
+  for (const [hub, count] of [[red, 1], [blue, 3]] as const) {
+    for (let n = 0; n < count; n++) {
+      await hub.line('m-one').client.sendAgentLetter({ id: `msg_${n}`, from_agent: `agent:${A}`, to_user: 'usr_2', text: `问 ${n}` });
+      await hub.line('m-two').client.sendAgentLetter({ id: `his_${n}`, from_agent: `agent:${B}`, to_user: 'usr_1', text: `来信 ${n}` });
+    }
+  }
+  await one.mailbox.local(agent(A)).send({ to: 'user:owner@localhost', text: '本机的' });
+  const index = indexOf(one), counts = ({ groups }: Awaited<ReturnType<typeof index.list>>) =>
+    Object.entries(groups).map(([group, { total, rows }]) => [group, total, rows.length]);
+  assert.deepEqual(counts(await index.list({ ...all, away: 2 }, true)), [['pending', 5, 5], ['away', 4, 2], ['local', 0, 0], ['done', 0, 0]]);
+  red.offline = true;
+  const { groups, notices, missing, hubs } = await index.list({ ...all, away: 2 }, true, 'blue');
+  assert.deepEqual(counts({ groups, notices, missing, hubs }), [['pending', 3, 3], ['away', 3, 2], ['done', 0, 0]]);
+  assert.ok(Object.values(groups).every(({ rows }) => rows.every(row => row.profile === 'blue')));
+  assert.deepEqual([notices, missing, hubs], [[], [], [{ profile: 'blue', total: { pending: 3, away: 3, done: 0 } }]]);
+});
+
 test('the owner\'s rounds are read past one page of the AIHub', async t => {
   const { hub, one, turn } = pair(t);
   await turn();

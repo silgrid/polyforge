@@ -13,7 +13,7 @@ import { WorkRefs } from '../kit/SafeSessionMarkdown.tsx';
 import { Button, toast, useClosed } from '../kit/ui/index.ts';
 import { endDraft } from './message-drafts.ts';
 import { asksOwner, openable, partyName, roundParties, roundStates, shortName, type TakenRound } from './agent-round.ts';
-import { withLastRounds } from './last-rounds.ts';
+import { roundsAt, withLastRounds } from './last-rounds.ts';
 import { ListRow, timeLabel, WorkItemLink } from './parts.tsx';
 import { useStreamEnd } from './stream-end.ts';
 import { roundKey, useTakenRounds } from './taken-rounds.ts';
@@ -45,12 +45,26 @@ function storeFolds(folded: ReadonlySet<AgentRoundGroup>) {
   try { globalThis.localStorage?.setItem(foldKey, [...folded].join(' ')); } catch { /* storage denied: this page only */ }
 }
 
+function withMoved(index: AgentIndex, row: Pick<AgentRound, 'id' | 'profile'>, done: boolean): AgentIndex {
+  const change: Partial<Groups> = {};
+  const groups = Object.fromEntries(Object.entries(index.groups).map(([group, { total, rows }]) => {
+    const left = rows.filter(other => roundKey(other) !== roundKey(row));
+    const more = change[group as AgentRoundGroup] = left.length - rows.length + Number(done && group === 'done');
+    return [group, { total: total + more, rows: left }];
+  }));
+  // The AIHub's own part goes along, for a next read that AIHub does not answer.
+  return { ...index, groups, hubs: index.hubs.map(hub => hub.profile !== row.profile ? hub
+    : { ...hub, total: Object.fromEntries(agentRoundGroups.map(group => [group, (hub.total[group] ?? 0) + (change[group] ?? 0)])) }) };
+}
+
 /**
  * A closed tab asks for the counts alone and a folded group for its count, so the unread count shows on a closed panel
  * too. `drafted`: when a draft for the owner's chats last changed, which reads the rounds at once.
  */
 export function useAgentRounds(enabled: boolean, open: boolean, sessionName: (id: string) => string | undefined, drafted?: string) {
   const [data, setData] = useState<AgentIndex>();
+  /** The AIHub whose rounds alone show; what is unread and what sessions were given go by `data` all the same. */
+  const [part, setPart] = useState<{ hub: string; index: AgentIndex }>();
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(enabled);
   const [refresh, setRefresh] = useState(0);
@@ -65,18 +79,26 @@ export function useAgentRounds(enabled: boolean, open: boolean, sessionName: (id
   taken.useSettled(data);
   const answered = useRef<string>(undefined);
   const lost = useReadAgain(() => setRefresh(value => value + 1));
-  const wanted = (group: AgentRoundGroup) => group === 'pending' && taken.any ? Math.max(shown.pending, takenRows)
-    : !open || (!watching && (folded.has(group) || (unfinished && group === 'done'))) ? 0 : shown[group];
-  const query = new URLSearchParams(agentRoundGroups.map(group => [group, String(wanted(group))])).toString();
+  const connected = [...new Set([...data?.hubs ?? [], ...data?.missing ?? []].map(({ profile }) => profile))].sort();
+  /** None to pick from with a single one. */
+  const hubs = connected.length > 1 ? connected : [];
+  const hub = hubs.find(profile => profile === part?.hub);
+  const listed = (group: AgentRoundGroup) => !open || (!watching && (folded.has(group) || (unfinished && group === 'done'))) ? 0 : shown[group];
+  const wanted = (group: AgentRoundGroup) => group === 'pending' && (taken.any || hub) ? Math.max(shown.pending, takenRows) : hub ? 0 : listed(group);
+  const queryOf = (count: typeof wanted) => new URLSearchParams(agentRoundGroups.map(group => [group, String(count(group))])).toString();
+  const query = queryOf(wanted), partQuery = open && hub && `${queryOf(listed)}&${new URLSearchParams({ profile: hub })}`;
+  const asked = `${refresh} ${query} ${partQuery}`;
   usePoll(async signal => {
     // A failed repeat keeps what is shown; a read the owner asked for says what went wrong.
-    const first = answered.current !== `${refresh} ${query}`;
+    const first = answered.current !== asked;
     if (first) { setLoading(true); setError(undefined); }
     try {
-      const next = await hostJson(`${endpoint}?${query}`, { signal, timeoutMs: 30_000 }) as AgentIndex;
+      const read = (query: string) => hostJson(`${endpoint}?${query}`, { signal, timeoutMs: 30_000 }) as Promise<AgentIndex>;
+      const [next, own] = await Promise.all([read(query), partQuery ? read(partQuery) : undefined]);
       if (signal.aborted) return;
-      // A closed tab keeps its rows for when it shows again.
-      setData(before => withLastRounds(next, before, group => open || wanted(group) ? wanted(group) : undefined));
+      // A closed tab keeps its rows for when it shows again, as the whole list does while one AIHub's shows.
+      setData(before => withLastRounds(next, before, group => (open && !hub) || wanted(group) ? wanted(group) : undefined));
+      if (own) setPart(before => before && { ...before, index: withLastRounds(own, before.index, listed) });
       setAnswers(value => value + 1);
       setError(undefined);
     } catch (caught) {
@@ -85,12 +107,14 @@ export function useAgentRounds(enabled: boolean, open: boolean, sessionName: (id
       if (first) setError(errorText(caught));
     }
     if (signal.aborted) return;
-    answered.current = `${refresh} ${query}`;
+    answered.current = asked;
     setLoading(false);
-  }, enabled ? 15_000 : undefined, [enabled, refresh, query, drafted], enabled);
+  }, enabled ? 15_000 : undefined, [enabled, refresh, query, partQuery, drafted], enabled);
 
-  return { data, error, loading, shown, folded, unfinished, setUnfinished, setWatching, answers, taken,
+  return { data: hub ? part!.index : data, hubs, hub, error, loading, shown, folded, unfinished, setUnfinished, setWatching, answers, taken,
     unread: (data?.groups.pending?.total ?? 0) - (data?.groups.pending?.rows.filter(row => taken.by(row)).length ?? 0) + (data?.notices.filter(notice => !notice.read).length ?? 0),
+    /** '': every AIHub's. */
+    pick: (profile: string) => setPart(profile ? { hub: profile, index: roundsAt(data!, profile) } : undefined),
     reload: () => setRefresh(value => value + 1),
     more: (group: AgentRoundGroup, rows: number) => setShown(current => ({ ...current, [group]: Math.min(maxRows, rows + steps[group]) })),
     fold(group: AgentRoundGroup) {
@@ -100,18 +124,10 @@ export function useAgentRounds(enabled: boolean, open: boolean, sessionName: (id
       storeFolds(next);
     },
     /** A round marked, or taken back, leaves its group before the next read. */
-    moved: (row: Pick<AgentRound, 'id' | 'profile'>, done: boolean) => setData(current => {
-      if (!current) return current;
-      const change: Partial<Groups> = {};
-      const groups = Object.fromEntries(Object.entries(current.groups).map(([group, { total, rows }]) => {
-        const left = rows.filter(other => roundKey(other) !== roundKey(row));
-        const more = change[group as AgentRoundGroup] = left.length - rows.length + Number(done && group === 'done');
-        return [group, { total: total + more, rows: left }];
-      }));
-      // The AIHub's own part goes along, for a next read that AIHub does not answer.
-      return { ...current, groups, hubs: current.hubs.map(hub => hub.profile !== row.profile ? hub
-        : { ...hub, total: Object.fromEntries(agentRoundGroups.map(group => [group, (hub.total[group] ?? 0) + (change[group] ?? 0)])) }) };
-    }),
+    moved(row: Pick<AgentRound, 'id' | 'profile'>, done: boolean) {
+      setData(current => current && withMoved(current, row, done));
+      setPart(current => current && { ...current, index: withMoved(current.index, row, done) });
+    },
     read: (ids: string[]) => setData(current => current && ({ ...current,
       notices: current.notices.map(notice => ids.includes(notice.id) ? { ...notice, read: true } : notice) })),
   };
@@ -194,11 +210,11 @@ function useLetters(round: OpenRound | undefined) {
 const reminders = 'reminders';
 
 /** There is nothing to write in: what is to be said is said in a session. */
-export function AgentRounds({ open, rounds, listWidth, onOpenWorkItem, onOpenSession, onTake }: {
-  open: boolean; rounds: Rounds; listWidth: number; onOpenWorkItem?: (id: string) => void;
+export function AgentRounds({ open, rounds, hubName, listWidth, onOpenWorkItem, onOpenSession, onTake }: {
+  open: boolean; rounds: Rounds; hubName: (profile: string) => string; listWidth: number; onOpenWorkItem?: (id: string) => void;
   onOpenSession: (id: string) => void; onTake: (taken: TakenRound, anchor: HTMLElement) => void;
 }) {
-  const { data, error, loading, shown, unfinished } = rounds;
+  const { data, hubs, hub, error, loading, shown, unfinished } = rounds;
   const notices = data?.notices ?? [], cards = reminderCards(notices);
   const [chosen, setChosen] = useState<OpenRound | typeof reminders>();
   const [marking, setMarking] = useState(false);
@@ -216,6 +232,9 @@ export function AgentRounds({ open, rounds, listWidth, onOpenWorkItem, onOpenSes
     if (listed || !open || !rows || rows.length < total!) return;
     setChosen(current => current && current !== reminders && !data!.missing.some(({ profile }) => profile === current.profile) ? { ...current, state: undefined } : current);
   }, [rounds.answers]);
+  useEffect(() => {
+    if (hub) setChosen(current => current && current !== reminders && current.profile === hub ? current : undefined);
+  }, [hub]);
   const round = chosen === reminders ? undefined : listed ?? chosen;
   useEffect(() => rounds.setWatching(Boolean(round)), [Boolean(round)]);
   const taken = round && rounds.taken.by(round);
@@ -274,7 +293,9 @@ export function AgentRounds({ open, rounds, listWidth, onOpenWorkItem, onOpenSes
     className="shell-button team-messages-row" aria-pressed={round !== undefined && roundKey(row) === roundKey(round)}
     title={plainTitle(row.title)} onClick={() => choose(row)}>
     <strong>{plainTitle(row.title)}</strong><time dateTime={row.lastAt} title={row.lastAt}>{timeLabel(row.lastAt, true)}</time>
-    <span className="agent-round-line"><small>{roundParties(row)}</small><RoundState state={row.state} taken={rounds.taken.by(row)} /></span></button>);
+    <span className="agent-round-line"><small>{roundParties(row)}</small>
+      {!hub && hubs.length > 0 && row.profile && <span className="agent-round-hub" title={hubName(row.profile)}>{hubName(row.profile)}</span>}
+      <RoundState state={row.state} taken={rounds.taken.by(row)} /></span></button>);
   const end = (group: AgentRoundGroup) => {
     const { total, rows: { length } } = data!.groups[group]!;
     if (length >= Math.min(total, maxRows)) return null;

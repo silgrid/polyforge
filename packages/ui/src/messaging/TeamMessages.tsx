@@ -4,6 +4,8 @@ import { createPortal } from 'react-dom';
 import { CommandOutcomeUnknown, errorText } from '@polyforge/contract';
 import { isCount, randomUuid } from '@polyforge/contract';
 import type { MessageDraft } from '@polyforge/contract/host';
+import { cellLabel } from '../kit/aihub-label.ts';
+import { ChoiceSelect } from '../kit/CheckboxSelect.tsx';
 import { ScopePicker, useScope } from '../kit/ScopePicker.tsx';
 import type { DataScope, Scope, ScopeWorkspaces } from '../kit/ScopePicker.tsx';
 import { useClientState } from '../kit/client-state.ts';
@@ -216,6 +218,8 @@ export function TeamMessages({ scope, workspaces, onOpenSession, onTakeRound, ..
   const [teamUnread, setTeamUnread] = useState(0);
   const drafts = useMessageDrafts(!blocked && props.onAsk !== undefined);
   const agents = useAgentRounds(!blocked, open && tab === 'agent', props.sessionName, drafts.drafts[0]?.changedAt);
+  useEffect(() => { if (!open) agents.pick(''); }, [open]);
+  const hubName = (profile: string) => cellLabel(workspaces.index?.cells, profile);
   useEffect(() => { if (!ready) setTeamUnread(0); }, [ready]);
   const unread = blocked ? 0 : teamUnread + agents.unread;
   useEffect(() => { onUnread(unread); }, [onUnread, unread]);
@@ -248,6 +252,11 @@ export function TeamMessages({ scope, workspaces, onOpenSession, onTakeRound, ..
           aria-description={unreadText(count)} onClick={() => setTab(key)}>{label}{count > 0 && <Unread count={count} />}</button>)}
       </div>
       {ready && tab === 'team' && <ScopePicker scope={range} className="team-messages-scope" />}
+      {!blocked && tab === 'agent' && agents.hubs.length > 0 && <div className="scope-picker team-messages-scope">
+        <ChoiceSelect className="scope-picker-select" label="AIHub" value={agents.hub ?? ''} onChange={agents.pick}
+          summary={agents.hub ? hubName(agents.hub) : '全部'} title={agents.hub ? hubName(agents.hub) : '全部 AIHub'}
+          groups={[{ key: '', choices: [{ value: '', label: '全部' }, ...agents.hubs.map(profile => ({ value: profile, label: hubName(profile) }))] }]} />
+      </div>}
       <div ref={setRefreshSlot} className="team-messages-refresh">
         {blocked ? null : tab === 'agent' ? <RefreshButton icon={Icon} label="刷新 Agent" disabled={agents.loading} onRefresh={agents.reload} />
           : !ready && <RefreshButton icon={Icon} label="刷新团队消息" disabled={status.kind === 'loading'} onRefresh={range.retry} />}
@@ -266,7 +275,7 @@ export function TeamMessages({ scope, workspaces, onOpenSession, onTakeRound, ..
               : <p className="team-messages-note" role="status">{status.message}</p>}
       </div>
       <div className="team-messages-body" hidden={tab !== 'agent'}>
-        <AgentRounds open={open && tab === 'agent'} rounds={agents} listWidth={agentWidth} onOpenWorkItem={props.onOpenWorkItem}
+        <AgentRounds open={open && tab === 'agent'} rounds={agents} hubName={hubName} listWidth={agentWidth} onOpenWorkItem={props.onOpenWorkItem}
           onOpenSession={onOpenSession} onTake={onTakeRound} />
       </div>
     </>}

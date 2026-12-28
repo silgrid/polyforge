@@ -23,8 +23,8 @@ const you: AgentParty = { mine: true };
 const draftStates: Record<DraftState, AgentRoundState> = { working: 'working', written: 'drafted', unwritten: 'unwritten', sent: 'sent', done: 'done' };
 
 /**
- * In one list: the rounds of this host's mailboxes, the replies its sessions draft and the rounds at the AIHubs. `own`
- * false leaves out what is only on this host.
+ * In one list: the rounds of this host's mailboxes, the replies its sessions draft and the rounds at the AIHubs. `owner`
+ * false leaves out what is only on this host, as naming one AIHub does.
  */
 export function createAgentIndex({ mailbox, office, drafts, session, ticket }: AgentIndexPorts) {
   /** Of a round nobody took yet: from the other side to the owner, naming the session that was to read. */
@@ -75,8 +75,9 @@ export function createAgentIndex({ mailbox, office, drafts, session, ticket }: A
   const nameOf = (address: string) => address.startsWith('session:') ? session(address.slice('session:'.length))?.name : undefined;
 
   return {
-    async list(wanted: RoundsWanted, own: boolean): Promise<AgentIndex> {
-      const there = await office.roundsThere({ pending: wanted.pending, open: wanted.away, done: wanted.done });
+    async list(wanted: RoundsWanted, owner: boolean, profile?: string): Promise<AgentIndex> {
+      const own = owner && profile === undefined;
+      const there = await office.roundsThere({ pending: wanted.pending, open: wanted.away, done: wanted.done }, profile);
       const here = own ? mailbox.rounds() : [], written = own ? drafts.list() : [];
       const group = (state: RoundFilter, count: number, hubs = there, box = here, asked = written) => {
         const local = box.filter(row => state === 'open' ? row.state !== 'pending' && row.state !== 'done' : row.state === state);
