@@ -1,6 +1,5 @@
 // carries: packages/ui/src/execution/**, apps/desktop/test/run-world.ts, apps/desktop/test/butler-fixture.mjs
-// A step or ticket butler whose allowance is used up: who waits and until when on the card, in the step row, the step's
-// flyout and the work page, on a desktop and on a phone, and nothing of it once it goes on.
+// A step or ticket butler whose allowance is used up; nothing of the wait stays once it goes on.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { broadcast, cardOf, conversation, openPane, pane, routeHistory, stepCell, stepFlyout, tool, world } from './run-world.ts';
@@ -85,7 +84,7 @@ for (const { device, phone, use } of [
     await build.click();
     await expect(box.locator('.step-flyout-state')).toHaveText('等额度');
     await expect(facts).toHaveText('预计 16:05 恢复后自动继续 · 用时 20 分钟 · 06:00 开始 · 最多 60 分钟');
-    // The page stands open, unread, for another hour: no more was worked.
+    // Another hour of waiting: no more was worked.
     await page.clock.setFixedTime('2026-12-23T15:20:00');
     await page.waitForTimeout(1_500);
     await expect(facts).toContainText('用时 20 分钟');

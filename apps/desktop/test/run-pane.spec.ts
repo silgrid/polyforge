@@ -1,7 +1,5 @@
 // carries: packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunCards.tsx, packages/ui/src/execution/QueueTab.tsx, packages/ui/src/execution/TicketConversation.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/useSessionPane.tsx, apps/desktop/test/run-world.ts, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/execution/run-client.ts, packages/ui/src/execution/**, packages/ui/src/workspace/StepSettings.tsx, packages/ui/src/execution/butler-client.ts, packages/ui/src/execution/run-pane.css, packages/ui/src/kit/model-controls.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/test/butler-fixture.mjs, packages/ui/src/workitem/WorkItemParts.tsx
-// 运行态 on a desktop: the top bar's count of what waits for the owner, the cards of the running tickets, which one's
-// conversation stands under them, a filter per project, and 「队列」 with the tickets that have not run. The fake host answers
-// the butler and run routes (test/butler-fixture.mjs); run-world.ts builds tickets in any state.
+// The fake host answers the butler and run routes (test/butler-fixture.mjs); run-world.ts builds tickets in any state.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
@@ -193,7 +191,7 @@ test('队列页签：六种状态分四段，照主机的顺序，各有自己�
   const buttons = (ref: string) => queueCard(page, ref).locator('.desktop-button');
   await expect(queueCard(page, 'polyforge#610')).toHaveText(/没跑起来.*主机已暂停/);
   await expect(buttons('polyforge#610')).toHaveText(['重试']);
-  // The reason names one of the two it waits for.
+  // It waits for two tickets; the reason names one.
   await expect(queueCard(page, 'polyforge#611').locator('p')).toHaveText(['前置票还没完成：polyforge#610', '等 polyforge#612 完成']);
   await expect(queueCard(page, 'sandbox#90').locator('p')).toHaveText(['正在开跑']);
   await expect(buttons('polyforge#611')).toHaveCount(0);
@@ -222,7 +220,6 @@ test('队列页签：六种状态分四段，照主机的顺序，各有自己�
   await expect(filter.getByRole('button', { name: /^sandbox/ })).toHaveAttribute('aria-pressed', 'true');
 });
 
-/** Drags the right panel's edge until the panel is `width` wide. */
 async function panelWidth(page: Page, width: number) {
   const handle = page.getByRole('separator', { name: '调整右栏宽度', exact: true }), box = (await handle.boundingBox())!;
   const x = box.x + box.width / 2, y = box.y + box.height / 2, now = Number(await handle.getAttribute('aria-valuenow'));
@@ -532,7 +529,7 @@ test('被拒的原因随票走：票后来变了，或者关掉面板，就不�
     await read;
   };
   await refuse();
-  // Nothing changed, another project is looked at: it stays.
+  // Nothing changed, so looking at another project does not move it.
   const filter = region(page).getByRole('group', { name: '按项目筛选卡片' });
   await filter.getByRole('button', { name: /^sandbox/ }).click();
   await filter.getByRole('button', { name: /^全部/ }).click();
@@ -733,7 +730,7 @@ test('面板关着时也订阅三类事件，其余变化每 60 秒定时重读�
   });
   expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
   await signIn(page);
-  // At this width the panel opens on its own; close it, the top bar keeps counting.
+  // At this width the panel opens on its own; closed, the top bar keeps counting.
   if (await tool(page).getAttribute('aria-expanded') === 'true') await tool(page).click();
   await expect(page.getByRole('complementary', { name: '运行态', exact: true })).toBeHidden();
   await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText('1');

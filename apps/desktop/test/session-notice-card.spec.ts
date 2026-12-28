@@ -4,9 +4,8 @@ import type { Page } from '@playwright/test';
 import { fold, open, routeHistory, thread } from './session-quiet.ts';
 import type { Row } from './session-quiet.ts';
 
-// A notice of background work that ended is a one-line card in the tool cards' look: what the work was (its call's
-// description), how it ended and how long it took, 「定位」 to its call's card; open, the whole command. Words no rule
-// reads stay one line until opened.
+// A notice of background work that ended is a one-line card; 「定位」 goes to its call's card. Words no rule reads stay one
+// line until opened.
 
 const command = 'cd /workspace/scratch; umask 022; export PATH=$HOME/.local/bin:$PATH; bash tools/post-merge.sh pm-b8 apps/desktop > logs/pm.txt 2>&1; echo "pm=$?"';
 const key = '00000000-0000-4000-8000-000000000384';
@@ -29,7 +28,7 @@ async function show(page: Page, texts: [string, string][]) {
   await routeHistory(page, 'seed-claude', () => rows(texts));
   await open(page, /^Claude 历史/);
   await expect(thread(page).getByText('检查都过了。')).toBeVisible();
-  // The turn ended: its rounds fold; open, the notice is among them.
+  // The turn ended, so its rounds fold; the notice is among them.
   await fold(page).click();
 }
 
@@ -40,14 +39,14 @@ test('a background command\'s end is a one-line card: its description, its state
   await expect(row.locator('.session-notice-title')).toHaveText('后台任务：合入后检查（pm-b8）');
   await expect(row.locator('.session-notice-state')).toHaveText('已完成');
   await expect(row.locator('.session-notice-time')).toHaveText('8 分 36 秒');
-  // One line, as a tool card's head; the command is not shown until opened.
+  // As high as a tool card's head; the command is not shown until opened.
   expect((await row.boundingBox())!.height).toBeLessThan(44);
   await expect(row.getByLabel('命令')).toHaveCount(0);
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await expect(row.getByLabel('命令')).toHaveText(command);
   await expect(row.getByRole('button', { name: '复制', exact: true })).toHaveAttribute('title', '复制命令');
-  // 定位: the card of the call that started it opens and takes the focus.
+  // 定位 opens the card of the call that started it and moves the focus there.
   await row.getByRole('button', { name: '定位' }).click();
   const card = thread(page).locator(`details[data-tool-key="${key}"]`);
   await expect(card).toHaveAttribute('open', '');

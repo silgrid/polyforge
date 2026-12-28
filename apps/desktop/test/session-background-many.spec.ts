@@ -4,10 +4,9 @@ import type { ChildProcess } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
-// Six idle sessions with background work open at once — four panes and two more tabs — against a real host service
-// (test/conn-host-server.mjs): the page watches only the four shown, yet the host reports every session's background
-// work to the page's one stream, so each one's status follows at once: the panes' 「后台 N」, and for all six the
-// tab's and the sidebar row's mark. The session list is frozen after its first read, so no poll can be what updates them.
+// A real host service (test/conn-host-server.mjs). The page watches only the four sessions shown, yet the host reports
+// every session's background work to the page's one stream. The session list is frozen after its first read, so no poll
+// can be what updates the marks.
 
 const port = Number(process.env.CLIENT_FIXTURE_PORT || 31866) + 3;
 const base = `http://127.0.0.1:${port}`;
@@ -81,7 +80,6 @@ test('six idle sessions with background work: every one\'s tab and sidebar mark,
     await expect(marked(tab(page, name)), `${name}'s tab`).toHaveCount(1);
   }
 
-  // Each change shows within 2 s, panes or not.
   const soon = { timeout: 2_000 };
   await control(page, 'background', { id: ids[4], task: task(5, 'completed') });
   await expect(marked(row(page, names[4]))).toHaveCount(0, soon);
@@ -109,7 +107,7 @@ test('an idle session with only a timer: listed, kept over a reload, never marke
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密钥').fill('conn-fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
-  // The open tab, once the host keeps it: the reload opens it again.
+  // The reload opens the tab again only once the host keeps it.
   const kept = page.waitForResponse(response => response.url().endsWith('/api/client-state') && response.request().method() === 'PATCH'
     && response.ok() && Boolean(response.request().postData()?.includes(id)));
   await row(page, '定时会话').click();
@@ -170,7 +168,7 @@ test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   for (const harness of ['pi', 'claude']) test(harness === 'pi' ? '刷新页面 asks about words typed for a running sub-agent, and no more once it ended'
     : '刷新页面 asks about words typed for a Claude sub-agent, also once it ended: the main session still passes them on', async ({ page }) => {
-    // The host here runs Pi alone: the page reads its session as Claude's.
+    // The host here runs Pi alone, so the page is told this session is Claude's.
     if (harness === 'claude') await page.route(url => url.pathname === '/api/sessions', async route => {
       const response = await route.fetch();
       await route.fulfill({ response, body: (await response.text()).replaceAll('"harness":"pi"', '"harness":"claude"') });

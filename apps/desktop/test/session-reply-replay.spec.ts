@@ -4,9 +4,8 @@ import type { ChildProcess } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
-// The page against a real host service (test/conn-host-server.mjs): a reply that streams on while the page shows another
-// session is whole when the page comes back — the host's new watch sends it so far — and its rate goes on from its first
-// tick instead of starting over. The page's clock is held, so each 300 ms tick runs when the test says.
+// A real host service (test/conn-host-server.mjs). The host's new watch sends the reply so far, and its rate must go on
+// from its first tick instead of starting over. The page's clock is held, so each 300 ms tick runs when the test says.
 
 const port = Number(process.env.CLIENT_FIXTURE_PORT || 31866) + 8;
 const base = `http://127.0.0.1:${port}`;
@@ -32,7 +31,7 @@ async function control(page: Page, path: string, data: Record<string, unknown> =
 const hostLog = async (page: Page) => (await (await page.request.get(`${base}/__conn/log`)).json()) as { method: string; url: string; session?: string }[];
 
 async function open(page: Page, name: string) {
-  // A row reads its name, then when and with which Harness (「刚刚 · pi」).
+  // A row's name goes on with when and which Harness (「刚刚 · pi」).
   await page.getByRole('button', { name: new RegExp(`^${name}`) }).first().click();
   const pane = page.locator('.conversation-pane[data-selected="true"]');
   await expect(pane.getByRole('textbox', { name: '消息', exact: true })).toBeVisible();
@@ -42,7 +41,7 @@ const thread = (pane: Locator) => pane.getByRole('region', { name: '会话历史
 const streamingRow = (pane: Locator) => thread(pane).locator('article[data-streaming]');
 const rate = (pane: Locator) => thread(pane).locator('.session-turn-head').last().locator('.session-stream-rate');
 const tps = (pane: Locator) => rate(pane).locator('.session-stream-tps');
-/** pi-web's rate as the badge shows it. */
+/** The rate as the badge shows it. */
 const shown = (tokens: number, seconds: number) => `${(tokens / seconds).toFixed(1)} t/s`;
 
 test('switched away and back while a reply streams, the page shows it whole and its rate goes on', async ({ page }) => {
@@ -70,12 +69,12 @@ test('switched away and back while a reply streams, the page shows it whole and 
   await page.clock.runFor(900);
   await expect(tps(pane)).toHaveText(shown(100, 0.9));
 
-  // To the other session: the page stops watching this one, which streams on without it.
+  // The page stops watching this session, which streams on without it.
   const before = (await hostLog(page)).length;
   pane = await open(page, '重放乙');
   await expect(streamingRow(pane)).toHaveCount(0);
   await control(page, 'emit', { id, text: 'y'.repeat(40) });
-  // Back: a new watch, whose start brings the reply so far, the part streamed while away included.
+  // The new watch's start brings the reply so far, the part streamed while away included.
   pane = await open(page, '重放甲');
   await expect(streamingRow(pane)).toHaveText(`流式${'x'.repeat(400)}${'y'.repeat(40)}`);
   await expect(rate(pane)).toContainText('112');
@@ -94,16 +93,16 @@ test('switched away and back while a reply streams, the page shows it whole and 
     return streamingRow(pane).textContent();
   }).toBe(`流式${'x'.repeat(400)}${'y'.repeat(40)}尾`);
 
-  // The reply ends: it reads once, as the answer.
+  // It reads once, as the answer.
   await control(page, 'settle', { id });
   await expect(streamingRow(pane)).toHaveCount(0);
   await expect(thread(pane).getByText(`流式${'x'.repeat(400)}${'y'.repeat(40)}尾`, { exact: true })).toHaveCount(1);
   await expect(thread(pane).locator('.session-stream-rate')).toHaveCount(0);
 });
 
-// A refresh watches again (SessionView.tsx rewatch: the watch may look connected and be dead, as on a phone back from
-// sleep): on this host, which keeps the session's journal, the new watch catches up from where the old one stood, so the
-// reply shows whole and goes on, nothing streamed twice.
+// A refresh watches again, as a watch may look connected and be dead on a phone back from sleep (SessionView.tsx
+// rewatch). This host keeps the session's journal, so the new watch catches up from where the old one stood and nothing
+// streams twice.
 test('a pull past the history\'s top while a reply streams watches again and keeps the reply whole', async ({ page }) => {
   test.setTimeout(90_000);
   const { id } = await control(page, 'session', { name: '重连丙' }) as { id: string };

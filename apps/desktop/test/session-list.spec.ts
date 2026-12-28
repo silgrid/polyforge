@@ -1,7 +1,5 @@
 // carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/SessionRows.tsx, packages/ui/src/kit/session-time.ts, apps/desktop/src/renderer/app-shell.css, packages/ui/src/kit/settings/inline.tsx, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts, packages/ui/src/session/list/index.ts, packages/ui/src/workspace/workspace-read.ts
-// The sidebar's session list after pi-web's: each row's latest message time, a spinner while it runs, a green dot for
-// messages not seen yet (kept on the host, cleared by viewing the session), and its 「⋯」 menu — rename in place (Enter
-// saves, Esc and leaving cancel), archive to the 已归档 list and restore, delete for good behind a confirmation.
+// The host keeps how far each session was seen; viewing a session clears its green dot.
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page, Request } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
@@ -22,7 +20,9 @@ const sessionPatches = (page: Page) => {
   return seen;
 };
 
-/** `backgrounds`: what the page's stream says each session holds, nothing by default; undefined: the page is not told. */
+/**
+ * `backgrounds`: what the page's stream says each session holds, nothing by default; undefined: the page is not told.
+ */
 async function start(page: Page, request: APIRequestContext, options: Record<string, unknown> = {}) {
   expect((await request.post('/__fixture/reset', { data: { backgrounds: [], ...options } })).ok()).toBe(true);
   const told = page.waitForResponse(response => new URL(response.url()).pathname === '/api/stream');
@@ -30,7 +30,7 @@ async function start(page: Page, request: APIRequestContext, options: Record<str
   await told;
 }
 
-/** Opens a row's 「⋯」 (shown on hover) and picks `choice`. */
+/** The 「⋯」 shows on hover. */
 async function menu(page: Page, title: string, choice?: string) {
   const summary = page.locator(`summary[aria-label="${title} 会话菜单"]`);
   await rail(page).locator('.shell-session-item').filter({ has: summary }).hover();
@@ -51,7 +51,7 @@ test('a row shows under its title the time of its latest message, relative and e
   await expect(time).toHaveText('5分钟前');
   await expect(time).toHaveAttribute('title', /^最新消息：\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
   await expect(item(page, 'Pi 历史 Pi').locator('.shell-session-meta')).toHaveText('5分钟前 · 128 条 · pi');
-  // Its tooltip and what a screen reader hears of the row say it whole.
+  // The tooltip and what a screen reader hears of the row say it whole.
   await expect(item(page, 'Pi 历史 Pi').locator('.shell-session-meta')).toHaveAttribute('title', '5分钟前 · 128 条消息 · pi');
   await expect(row(page, 'Pi 历史 Pi')).toHaveAccessibleDescription('5分钟前 · 128 条消息 · pi');
   await expect(item(page, 'Claude 历史 Claude Code').locator('.shell-session-meta')).toHaveText('3天前 · 12345 条 · Claude Code');
@@ -63,7 +63,6 @@ test('a row shows under its title the time of its latest message, relative and e
     expect(height).toBeLessThan(1.6);
     expect(right).toBeLessThanOrEqual(end);
   }
-  // The page keeps nothing in the browser.
   expect(await page.evaluate(() => [Object.keys(localStorage), Object.keys(sessionStorage)])).toEqual([[], []]);
 });
 
@@ -82,7 +81,6 @@ test('rename happens in place: Enter saves, Esc and focus leaving cancel, and an
   await expect(renameField(page)).toHaveCount(0);
   await expect(row(page, '发布检查 Pi')).toBeFocused();
   expect(patches).toEqual([{ path: '/api/sessions/seed-pi', body: { name: '发布检查' } }]);
-  // The open tab follows the new name.
   await expect(selected(page).getByRole('tab', { name: /发布检查/ })).toBeVisible();
 
   await menu(page, '发布检查', '重命名');
@@ -108,7 +106,7 @@ test('rename happens in place: Enter saves, Esc and focus leaving cancel, and an
   await expect(row(page, '历史提问 Pi')).toBeVisible();
   expect(patches.at(-1)).toEqual({ path: '/api/sessions/seed-pi', body: { name: '' } });
 
-  // The host keeps the name: a reload lists it.
+  // The host keeps the name.
   await menu(page, '历史提问', '重命名');
   await renameField(page).fill('留到明天');
   await renameField(page).press('Enter');
@@ -125,7 +123,7 @@ test('archive moves a session to the 已归档 list at the bottom; there it open
   expect(patches).toEqual([{ path: '/api/sessions/seed-pi', body: { archived: true } }]);
   const toggle = rail(page).getByRole('button', { name: '已归档 1', exact: true });
   await expect(toggle).toBeVisible();
-  // Kept on the host: still archived after a reload.
+  // Kept on the host.
   await page.reload();
   await toggle.click();
   const archive = rail(page).getByRole('region', { name: '已归档的会话' });
@@ -144,7 +142,7 @@ test('archive moves a session to the 已归档 list at the bottom; there it open
   await expect(row(page, 'Pi 历史 Pi')).toBeVisible();
   await expect(selected(page).getByRole('textbox', { name: '消息' })).toBeVisible();
 
-  // 返回 leaves the list without restoring anything.
+  // 返回 restores nothing.
   await menu(page, 'Claude 历史', '归档');
   await rail(page).getByRole('button', { name: '已归档 1', exact: true }).click();
   await rail(page).getByRole('button', { name: '返回', exact: true }).click();
@@ -225,12 +223,12 @@ test('a delete that finishes after its confirmation closed (Esc, owner 12-03) re
   await expect(confirm.getByRole('button', { name: '正在删除…', exact: true })).toBeDisabled();
   await page.keyboard.press('Escape');
   await expect(confirm).toHaveCount(0);
-  // Another session's confirmation, opened while the first delete still runs, is not closed by it.
+  // Opened while the first delete still runs, this confirmation is not closed by it.
   await menu(page, 'Claude 历史', '删除');
   await expect(confirm).toContainText('删除会话「Claude 历史」？');
   gate.resolve();
   await expect(row(page, 'Pi 历史 Pi')).toHaveCount(0);
-  // Its dialog was gone when it ended: a toast tells (dev.30 CU8 (c)).
+  // The first delete's dialog was gone when it ended, so a toast tells.
   await expect(page.locator('.desktop-toast')).toHaveText('已删除。');
   await expect(confirm).toContainText('删除会话「Claude 历史」？');
   await expect(confirm.getByRole('button', { name: '删除', exact: true })).toBeEnabled();
@@ -257,7 +255,6 @@ test('a running session shows a spinner before its title and can be renamed, arc
   await expect(options.getByRole('menuitem', { name: '重命名', exact: true })).toBeEnabled();
   await page.keyboard.press('Escape');
 
-  // The run ends with a reply nobody has seen: a green dot, and the time line moves to it and counts it.
   expect((await request.post('/__fixture/release', { data: { id: 'seed-claude' } })).ok()).toBe(true);
   await page.clock.runFor(5_000);
   await expect(claude.locator('[data-activity="unread"]')).toBeVisible({ timeout: 12_000 });
@@ -265,7 +262,7 @@ test('a running session shows a spinner before its title and can be renamed, arc
   await expect(claude.locator('.shell-session-meta')).toHaveText('刚刚 · 3 条 · Claude Code');
   expect(patches).toEqual([]);
 
-  // Viewing it clears the dot; the host keeps how far it was seen, so a reload shows none either.
+  // The host keeps how far it was seen, so a reload shows no dot either.
   await row(page, 'Claude 历史 Claude Code').click();
   await expect(claude.locator('[data-activity]')).toHaveCount(0);
   await expect.poll(() => patches.length).toBe(1);
@@ -276,7 +273,6 @@ test('a running session shows a spinner before its title and can be renamed, arc
   await expect(item(page, 'Claude 历史 Claude Code').locator('[data-activity]')).toHaveCount(0);
   await expect(item(page, 'Claude 历史 Claude Code').locator('.shell-session-meta')).toContainText('3 条');
 
-  // A session in view gets no dot: its new messages are seen as they arrive.
   await row(page, 'Pi 历史 Pi').click();
   expect((await request.post('/__fixture/emit', { data: { id: 'seed-pi', event: { type: 'agent_start' } } })).ok()).toBe(true);
   await page.clock.runFor(5_000);
@@ -300,11 +296,11 @@ test('every group lists the latest message first, the 已归档 list too; a new 
   const titles = (scope: string) => rail(page).locator(`${scope} .shell-session-title`);
   await expect(titles('.shell-workspace .shell-directory-rows')).toHaveText(['未知会话', 'Claude 历史', 'Pi 历史']);
   await expect(titles('.shell-general-rows')).toHaveText(['闲聊乙', '闲聊甲']);
-  // A reply to the oldest one puts it first once the sidebar reads the list again.
+  // Once the sidebar reads the list again.
   expect((await request.post('/__fixture/emit', { data: { id: 'seed-pi', event: { type: 'agent_start' } } })).ok()).toBe(true);
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
   await expect(titles('.shell-workspace .shell-directory-rows')).toHaveText(['Pi 历史', '未知会话', 'Claude 历史'], { timeout: 12_000 });
-  // A new session (no message yet: its creation time) is the newest.
+  // Without a message its creation time counts: it is the newest.
   await rail(page).getByRole('button', { name: '新建对话', exact: true }).click();
   await expect(titles('.shell-general-rows')).toHaveText(['新对话', '闲聊乙', '闲聊甲']);
   await rail(page).getByRole('button', { name: '已归档 2', exact: true }).click();
@@ -367,7 +363,7 @@ test('archiving a running session says what it stops first; confirming archives 
   await expect(confirm).toContainText('归档「Pi 历史」会停掉：正在跑的这一轮、待答的提问。');
   expect(patches.filter(patch => 'archived' in (patch.body as object))).toEqual([]);
 
-  // What the host refuses is said in the dialog, and the session stays listed.
+  // The refusal is said in the dialog, and the session stays listed.
   const refused = '会话没能在 10 秒内停止，未归档。';
   await page.route('**/api/sessions/seed-pi', route => route.request().method() === 'PATCH'
     ? route.fulfill({ status: 409, json: { error: refused, ok: false, outcome: 'refused' } }) : route.fallback());
@@ -415,7 +411,7 @@ const state = (page: Page) => selected(page).locator('.session-state');
 const composer = (page: Page) => page.getByRole('textbox', { name: '消息', exact: true });
 const bar = (page: Page) => page.locator('.connection-bar');
 const lease = /\/api\/agent\/seed-pi\/lease$/;
-/** Another device deletes the session: this page only learns of it from what the host answers next. */
+/** This page only learns of it from what the host answers next. */
 const deleteElsewhere = async (page: Page) => expect((await page.request.post('/api/sessions/seed-pi/delete', { data: {},
   headers: { origin: new URL(page.url()).origin } })).status()).toBe(200);
 async function openPi(page: Page, request: APIRequestContext, running: boolean) {
@@ -427,7 +423,7 @@ async function openPi(page: Page, request: APIRequestContext, running: boolean) 
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(state(page)).toHaveText('运行中');
 }
-/** The page's clock forward by `ms`, in steps its requests are answered between. */
+/** In steps, so that the page's requests are answered in between. */
 async function pass(page: Page, ms: number, step = 3_000) {
   for (let left = ms; left > 0; left -= step) {
     await page.clock.runFor(Math.min(step, left));
@@ -481,7 +477,6 @@ for (const [when, running, wait] of [['idle', false, 0], ['running', true, 0], [
     const undelivered = page.getByText(/未送达：.*Session not found/);
     await expect(undelivered).toHaveCount(1, { timeout: 5_000 });
     if (wait) {
-      // Sent again there, it is refused again.
       await page.getByRole('button', { name: '重试', exact: true }).click();
       await expect(undelivered).toHaveCount(0);
       await expect(undelivered).toHaveCount(1, { timeout: 5_000 });

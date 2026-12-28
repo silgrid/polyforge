@@ -1,6 +1,5 @@
 // carries: packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/workitem/labels.tsx, packages/ui/src/workitem/dashboard/*, packages/ui/src/execution/PrepReady.tsx, packages/ui/src/execution/QueueTab.tsx, packages/contract/src/session-lane.ts
-// A ticket the main session works by hand, on the work page, in the 运行态 panel and on the AIHub page: its workflow reads
-// 「主会话」, no page starts it, and once the session holds it 「会话在做」 stands where a workflow's step would.
+// A ticket the main session works by hand: no page starts it, and 「会话在做」 stands where a workflow's step would.
 import { expect, test } from '@playwright/test';
 import type { Browser, Page } from '@playwright/test';
 import { dashState, routeDashboard } from './aihub-dashboard-fixture.ts';
@@ -46,7 +45,6 @@ async function open(page: Page) {
   await openPane(page, { analyses: [], runs: {}, cards, rows: [{ cell: 'default', project: 'polyforge', pending: [] }] });
 }
 
-/** The panel's cards, then the list and each ticket's detail. */
 async function walk(page: Page, size: string, phone: boolean) {
   await open(page);
   await toRunning(page);
@@ -116,7 +114,7 @@ test('主会话的票在 412 宽的手机上一样', ({ browser, baseURL }) => o
 test('AIHub 页上主会话的票：列表、按工作流筛选和分组、详情都写「主会话」，筛选发的仍是 session', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const state = dashState();
-  // The longest running one: it stands on the first page.
+  // The longest running one stands on the first page.
   state.rows.running[0] = { ...state.rows.running[0]!, id: 'wi_h712', slug: 'polyforge#712', goal: '安装说明补一句', bundle: 'session', live: undefined,
     startedAt: '2026-12-01T00:00:00Z' };
   const requests = await routeDashboard(page, state);

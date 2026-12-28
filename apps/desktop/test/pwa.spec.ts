@@ -2,17 +2,16 @@
 import { expect, test } from '@playwright/test';
 import type { Page, Request, TestInfo } from '@playwright/test';
 
-// A phone browser signs in with the pairing QR code and installs the host page (PWA lane, dev.27), against a stand-in
-// for POST /api/devices/claim (packages/identity/src/devices.ts and its tests own the rules): the landing page claims for
-// a "web" device on 登录此浏览器 and opens the page, which shows 「添加到主屏幕」 for Safari's share sheet or Chrome's
-// install prompt; on an iPhone it can instead copy the link for the Home Screen app; the installed app opened without a
-// login offers the pairing link or the host key.
+// Against a stand-in for POST /api/devices/claim: packages/identity/src/devices.ts and its tests own the rules. An
+// iPhone's Home Screen app has a login of its own, so it can be given the pairing link or the host key.
 
 const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1';
 const android = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36';
 const ticket = 'Ab3_-'.repeat(9).slice(0, 43);
 const phone = (userAgent: string, width = 390) => ({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, userAgent });
-/** The fixture's own login cookie (fixture.mjs), as the host's claim sets its session cookie (30 days for a browser). */
+/**
+ * The fixture's own login cookie (fixture.mjs), as the host's claim sets its session cookie (30 days for a browser).
+ */
 const sessionCookie = 'pi_web_session=fixture.token; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000';
 
 type Claim = { status?: number; body?: Record<string, unknown> };
@@ -33,7 +32,7 @@ async function serveClaim(page: Page, reply: Claim = {}) {
 async function landing(page: Page, hash = `#v1.${ticket}`) {
   expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
   await page.context().clearCookies();
-  // A fresh document each time (from /pair, another /pair#… would only change the hash).
+  // A fresh document each time: from /pair, another /pair#… would only change the hash.
   await page.goto('about:blank');
   const html = await (await page.request.get('/')).text();
   const api: string[] = [];
@@ -44,7 +43,6 @@ async function landing(page: Page, hash = `#v1.${ticket}`) {
   return api;
 }
 
-/** Light and dark, at the viewport's width; full page. */
 async function shoot(page: Page, testInfo: TestInfo, name: string) {
   const width = page.viewportSize()!.width;
   for (const scheme of ['light', 'dark'] as const) {
@@ -54,7 +52,6 @@ async function shoot(page: Page, testInfo: TestInfo, name: string) {
   await page.emulateMedia({ colorScheme: 'light' });
 }
 
-/** Nothing sticks out sideways at a phone's width. */
 async function expectFits(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
 }
@@ -86,7 +83,7 @@ test.describe('iPhone Safari at 390', () => {
     await shoot(page, testInfo, 'guide-iphone');
     await guide.getByRole('button', { name: '知道了' }).click();
     await expect(guide).toHaveCount(0);
-    // Once: a reload shows the page alone.
+    // Only once: a reload shows the page alone.
     await page.reload();
     await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
     await expect(page.getByRole('dialog', { name: '已登录。添加到主屏幕' })).toHaveCount(0);
@@ -135,13 +132,13 @@ test.describe('Android Chrome', () => {
   test('after signing in the guide names Chrome\'s menu, and offers 安装 Polyforge once Chrome offers its install prompt', async ({ page }, testInfo) => {
     await serveClaim(page);
     await landing(page);
-    // No iPhone Home Screen detour on Android.
+    // The Home Screen detour is the iPhone's.
     await expect(page.getByRole('group', { name: '在主屏幕 App 里用' })).toHaveCount(0);
     await page.getByRole('button', { name: '登录此浏览器' }).click();
     const guide = page.getByRole('dialog', { name: '已登录。添加到主屏幕' });
     await expect(guide).toContainText('点 Chrome 右上角的菜单 ⋮');
     await shoot(page, testInfo, 'guide-android-menu');
-    // Chrome's beforeinstallprompt: kept by the page, its prompt behind the guide's button.
+    // The page keeps Chrome's beforeinstallprompt; its prompt is behind the guide's button.
     await page.evaluate(() => {
       const event = new Event('beforeinstallprompt', { cancelable: true }) as Event & Record<string, unknown>;
       event.prompt = async () => { (window as unknown as Record<string, boolean>).prompted = true; };
@@ -186,7 +183,7 @@ test.describe('the installed web app', () => {
     await page.getByRole('button', { name: '登录', exact: true }).click();
     await expect(page.getByRole('alert')).toHaveText(/^这是另一个地址（https:\/\/other\.tail1234\.ts\.net）的配对链接/);
     expect(claims).toEqual([]);
-    // 粘贴 reads the clipboard (what PairLanding's 复制配对链接 or the host's 复制链接 put there).
+    // What PairLanding's 复制配对链接 or the host's 复制链接 put on the clipboard.
     await page.evaluate(text => navigator.clipboard.writeText(text), `${origin}/app/pair#v1.${ticket}`);
     await page.getByRole('button', { name: '粘贴', exact: true }).click();
     await expect(field).toHaveValue(`${origin}/app/pair#v1.${ticket}`);

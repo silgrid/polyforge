@@ -1,6 +1,4 @@
 // carries: packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/TicketInput.tsx, packages/ui/src/kit/model-controls.tsx, packages/ui/src/session/session-view.css, packages/ui/src/kit/model-controls.css
-// On the desktop (owner 2026-12-04, actions-chips.ts): a message's actions show on hover or keyboard focus, as before;
-// the composer's Harness, model and Effort pickers carry no chevron.
 import { expect, test } from '@playwright/test';
 import type { Locator } from '@playwright/test';
 import { body, buttons, checkPicker, expectKeyboardReach, expectShown, expectTimes, layout, message, openButler, openNewSession, openThread, shot } from './actions-chips.ts';
@@ -53,7 +51,7 @@ test('at 1280px the Harness, model and Effort pickers are text without a chevron
   const click = (chip: Locator) => chip.click();
   await checkPicker(page, '选择模型', desktop, click);
   await checkPicker(page, '选择 Effort', desktop, click);
-  // 权限档 keeps its shield before the text and has no chevron either.
+  // 权限档 keeps its shield, but has no chevron either.
   await expect(page.locator('.session-composer-bar .session-permission svg')).toHaveCount(1);
   await openNewSession(page);
   await checkPicker(page, '选择 Harness', desktop, click);

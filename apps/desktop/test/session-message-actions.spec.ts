@@ -4,8 +4,6 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 import { fontSize, fontWeight, screens } from './screens.ts';
 
-// pi-web's message actions (MessageView): 复制 · 从此处编辑 · 新会话 · time under a prompt, always shown as the design
-// draws them; 复制 · time under a reply, shown on hover.
 const forkPost = /\/api\/agent\/seed-pi$/;
 const receipt = { success: true, sessionId: 'forked-pi', harness: 'pi', cwd: '/fixture/fork' };
 const sourceRow = (page: Page) => page.getByRole('button', { name: 'Pi 历史 Pi', exact: true });
@@ -42,7 +40,7 @@ test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
 });
 
-// On a 普通屏, the design's values through ./screens.ts (it shows them at 13/12).
+// The design's values go through ./screens.ts: a 普通屏 shows them at 13/12.
 test.describe(`on a ${screens[0].name}`, () => {
   const [screen] = screens;
   test.use({ deviceScaleFactor: screen.deviceScaleFactor });
@@ -66,15 +64,14 @@ test.describe(`on a ${screens[0].name}`, () => {
     await expect(asked.getByRole('button', { name: '新会话' })).toHaveAttribute('title', '新会话，从此处创建独立副本');
     // The buttons come before the time, which stays visible.
     expect(await asked.evaluate(group => [...group.children].map(child => child.tagName))).toEqual(['BUTTON', 'BUTTON', 'BUTTON', 'TIME']);
-    // The first turn's earlier reply folds into its process; opened, a reply only copies, and only the last reply of a
-    // turn shows its time.
+    // The first turn's earlier reply folds into its process; only the last reply of a turn shows its time.
     await expect(prompt(page, '先查一下')).toHaveCount(0);
     await thread(page).getByRole('button', { name: /^过程详情：\s*1 条消息 · 耗时 2 分 0 秒$/ }).click();
     await expect(actions(page, '先查一下').getByRole('button')).toHaveText(['复制']);
     await expect(actions(page, '先查一下').locator('time')).toHaveCount(0);
     await expect(actions(page, '查完了').locator('time')).toHaveCount(1);
     const opacity = (text: string) => actions(page, text).getByRole('button', { name: '复制' }).evaluate(button => getComputedStyle(button).opacity);
-    // pi-web (owner 2026-12-03): every message's actions show on hover or focus, the time stays.
+    // The actions show on hover or focus; the time always.
     await page.mouse.move(1, 1);
     for (const text of ['第二问', '查完了', '先查一下']) await expect.poll(() => opacity(text)).toBe('0');
     await prompt(page, '第二问').hover();
@@ -85,12 +82,11 @@ test.describe(`on a ${screens[0].name}`, () => {
     await expect.poll(() => opacity('先查一下')).toBe('1');
     await expect(actions(page, '第二问').locator('time')).toBeVisible();
     expect(await actions(page, '第二问').locator('time').evaluate(time => getComputedStyle(time).opacity)).toBe('1');
-    // pi-web's action buttons: 11px/400.
+    // 11 px at 400.
     expect(await actions(page, '第二问').getByRole('button', { name: '复制' }).evaluate(button => {
       const style = getComputedStyle(button);
       return [style.fontSize, style.fontWeight];
     })).toEqual([fontSize(screen, 11), fontWeight(screen, 400, 11)]);
-    // 复制 turns into 已复制 for a moment.
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await actions(page, '第二问').getByRole('button', { name: '复制' }).click();
     await expect(actions(page, '第二问').getByRole('button', { name: '已复制' })).toBeVisible();
@@ -186,7 +182,7 @@ test('a refused edit puts the history back; 改后重发 brings back the draft a
   await actions(page, '历史提问').getByRole('button', { name: '从此处编辑' }).click();
   await composer(page).fill('改过的提问');
   await page.getByRole('button', { name: '发送', exact: true }).click();
-  // The refusal is the sent message's, under it at the end of the conversation.
+  // The refusal stands under the sent message at the end of the conversation.
   const sent = thread(page).locator('article[data-pending]').filter({ hasText: '改过的提问' });
   await expect(sent.getByRole('alert')).toContainText('请用「新会话」');
   await expect(thread(page).getByText('Pi 历史回答', { exact: true })).toBeVisible();
@@ -209,8 +205,7 @@ test('only an idle writable session offers 从此处编辑 and 新会话', async
   await expect(actions(page, '历史提问').getByRole('button', { name: '从此处编辑' })).toBeDisabled();
   await expect(actions(page, '历史提问').getByRole('button', { name: '新会话' })).toBeDisabled();
   await expect(actions(page, '历史提问').getByRole('button', { name: '复制' })).toBeEnabled();
-  // The status row keeps the state for a screen reader, then 总结 and 反馈; with no background work it has no 后台
-  // button, and it has no branch or refresh button.
+  // The state is for a screen reader; 后台 shows only with background work, and there is no branch or refresh button.
   const meta = page.locator('.session-meta');
   await expect(meta.getByRole('button')).toHaveText(['总结', '反馈']);
   await expect(meta.locator('.session-state')).toHaveText('等待权限或输入');

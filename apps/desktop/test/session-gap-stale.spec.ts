@@ -4,10 +4,9 @@ import type { ChildProcess } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-// The page against a real host service behind a proxy that takes the network away (test/conn-host-server.mjs): a reply
-// that was streaming when the connection dropped, then ended while the page was away, with more than the host keeps
-// since, comes back as a turn still running with no reply being written. The half reply the page showed goes as soon
-// as the history read holds the whole one: it never waits for the turn's next reply, and the reply shows once.
+// A real host service behind a proxy that takes the network away (test/conn-host-server.mjs). The reply ends while the
+// page is away, with more since than the host keeps: the turn comes back as still running with no reply being written.
+// The half reply must go as soon as the history read holds the whole one, not wait for the turn's next reply.
 
 const port = Number(process.env.CLIENT_FIXTURE_PORT || 31866) + 2;
 const base = `http://127.0.0.1:${port}`;
@@ -56,13 +55,12 @@ test('a gap the host cannot fill while the turn runs a tool drops the stale half
   const before = (await hostLog(page)).length;
   await control(page, 'network', { offline: false });
 
-  // The watch could not catch up: the page reads the history, which holds the whole reply.
+  // The watch could not catch up, so the page reads the history, which holds the whole reply.
   await expect.poll(async () => (await hostLog(page)).slice(before).some(row => row.method === 'GET' && row.url.startsWith(`/api/sessions/${id}`)),
     { timeout: 30_000 }).toBe(true);
   await expect(pane.getByText('甲乙半截写完', { exact: true })).toHaveCount(1, { timeout: 15_000 });
   await expect(pane.locator('[data-streaming]')).toHaveCount(0, { timeout: 5_000 });
   await expect(pane.getByText('甲乙半截', { exact: true })).toHaveCount(0);
-  // The turn still runs its call.
   await expect(pane.getByRole('button', { name: '停止', exact: true })).toBeVisible();
 });
 

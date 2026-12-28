@@ -3,12 +3,9 @@ import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page, Request } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 
-// One list of what the user sent and the session has not taken in yet, above the composer, in the order sent. A message
-// the idle session can take goes at once, at the end of the conversation, with no list. A steer the host took waits there,
-// its row saying nothing and offering nothing, until the runtime echoes it; a message for after the turn (Claude's own
-// turn, an 排队 of Claude's or Pi's — the page holds it) waits there saying nothing either; each goes once, in order, and
-// leaves the list when the conversation shows it. A reload keeps the list; a row not sent yet can be taken back — 撤销 —
-// or put back into the composer — 编辑; one on its way cannot.
+// What the user sent and the session has not taken in yet waits above the composer, in the order sent, and leaves the
+// list when the conversation shows it. The page holds a message for after the turn; a steer waits until the runtime
+// echoes it. Only a row not sent yet can be taken back (撤销) or edited (编辑). A reload keeps the list.
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
 const composer = (page: Page) => page.getByRole('textbox', { name: '消息', exact: true });
 const state = (page: Page) => page.locator('.session-state');
@@ -20,7 +17,7 @@ const post = async (request: APIRequestContext, path: string, data: object) =>
   expect((await request.post(path, { data })).ok()).toBe(true);
 const release = (request: APIRequestContext, id = 'seed-claude') => post(request, '/__fixture/release', { id });
 
-/** What the page posts to session `id`: each message's text, how it went and its request ID, in order. */
+/** Each message's text, how it went and its request ID, in order. */
 function watchSends(page: Page, id: string) {
   const seen: { text: string; as: string; requestId: string }[] = [];
   page.on('request', (sent: Request) => {
@@ -159,8 +156,8 @@ test('Pi: once an 排队 is on its way 撤销 and 编辑 can no longer take it; 
   await release(request, 'seed-pi');
   await expect(state(page)).toHaveText('空闲');
 
-  // 撤销 pressed as the turn ends, five times: each message either goes once (and stays in the conversation) or not at
-  // all (and nothing of it is left).
+  // 撤销 races the turn's end, hence five times: each message either goes once and stays in the conversation, or not at
+  // all.
   for (let n = 1; n <= 5; n++) {
     const text = `第 ${n} 次赛跑`;
     await composer(page).fill('Pi 跑一轮');
@@ -196,7 +193,7 @@ test('in Claude\'s own turn a steer and a follow-up both wait for its end, then 
   await expect(page.getByRole('alert')).toHaveCount(0);
 
   await release(request);
-  // The first goes as the next prompt, at the end of the conversation; the follow-up waits for that turn's end.
+  // The first goes as the next prompt; the follow-up waits for that turn's end.
   await expect(state(page)).toHaveText('运行中');
   await expect(copies(page, '第一条引导')).toHaveCount(1);
   await expect(row(page, '第二条后续')).toHaveAttribute('data-state', 'held');
@@ -312,8 +309,8 @@ test('a steer taken while another tab was shown, its row off the page read, leav
   await post(request, '/__fixture/reset', { lagEcho: true });
   await open(page, /^Claude 历史/, 'Claude 历史回答');
   let away = false;
-  // The read's page holds the newest row only; its turns name every user message. Before the tab changes neither shows the
-  // steer, or the page would hear of it there.
+  // The read's page holds the newest row only; its turns name every user message. Before the tab changes neither shows
+  // the steer, or the page would hear of it there.
   await page.route(/\/api\/sessions\/seed-claude\?/, async route => {
     const response = await route.fetch();
     const body = await response.json();
