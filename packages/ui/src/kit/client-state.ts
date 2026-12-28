@@ -7,8 +7,6 @@ import { isThemeChoice } from './ui/theme.ts';
 import type { ThemeChoice } from './ui/theme.ts';
 import { pageFetch } from './requests/page-fetch.ts';
 import type { DashboardLens } from '@polyforge/contract';
-import { isDashboardLens, isDashboardTab } from './dashboard/model.ts';
-import type { DashboardTab } from './dashboard/model.ts';
 
 export type { ThemeChoice };
 
@@ -25,6 +23,11 @@ export const maxFileTabs = 10;
 const maxFileTabSessions = 16;
 const maxFileTabBytes = 32 * 1024;
 const maxFileTabPath = 4_096;
+
+export type DashboardTab = 'overview' | 'active' | 'pools' | 'projects' | 'models';
+export const isDashboardTab = (value: unknown): value is DashboardTab =>
+  value === 'overview' || value === 'active' || value === 'pools' || value === 'projects' || value === 'models';
+export const isDashboardLens = (value: unknown): value is DashboardLens => value === 'ops' || value === 'mine';
 
 export type SidePanelChoice = 'jobs' | 'messages' | 'files' | 'shell' | 'debug' | 'closed';
 export type FileTabs = { paths: readonly string[]; active: string };

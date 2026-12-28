@@ -1,7 +1,7 @@
 // What this page knows about its own connections to its host, for the 调试 panel (host/debug/;
 // apps/desktop/README.md「调试面板」). Bookkeeping only: it is assigned on paths the transport already runs; nothing here
-// starts a timer, sends a request or changes how a request or a stream goes, and every function catches its own
-// failure. The panel reads it once a second (readPageDebug), only while it is open.
+// starts a timer, sends a request or changes how a request or a stream goes. The panel reads it once a second
+// (readPageDebug), only while it is open.
 
 /** 'failed': no answer (the network). 'aborted': its caller let go. */
 export type RequestOutcome = 'done' | 'failed' | 'timeout' | 'aborted';
@@ -37,25 +37,21 @@ export function fetchEnd(signal: AbortSignal | null | undefined): RequestOutcome
 }
 
 /** The ticket ends it (noteRequestEnd). */
-export function noteRequestStart(method: string, path: string): Ticket | undefined {
-  try {
-    const ticket = { method: method.toUpperCase().slice(0, 8), route: routeOf(path), startedAt: Date.now() };
-    inFlight.add(ticket);
-    return ticket;
-  } catch { return undefined; }
+export function noteRequestStart(method: string, path: string): Ticket {
+  const ticket = { method: method.toUpperCase().slice(0, 8), route: routeOf(path), startedAt: Date.now() };
+  inFlight.add(ticket);
+  return ticket;
 }
 
 /** A ticket ends once. */
-export function noteRequestEnd(ticket: Ticket | undefined, outcome: RequestOutcome) {
-  try {
-    if (!ticket || !inFlight.delete(ticket)) return;
-    if (outcome === 'done') {
-      totals.done++;
-      samples.push(Math.max(0, Date.now() - ticket.startedAt));
-      if (samples.length > requestSampleCount) samples.shift();
-    } else if (outcome === 'failed') totals.failed++;
-    else if (outcome === 'timeout') totals.timedOut++;
-  } catch { /* the request goes on unrecorded */ }
+export function noteRequestEnd(ticket: Ticket, outcome: RequestOutcome) {
+  if (!inFlight.delete(ticket)) return;
+  if (outcome === 'done') {
+    totals.done++;
+    samples.push(Math.max(0, Date.now() - ticket.startedAt));
+    if (samples.length > requestSampleCount) samples.shift();
+  } else if (outcome === 'failed') totals.failed++;
+  else if (outcome === 'timeout') totals.timedOut++;
 }
 
 /** `send` with every attempt recorded up to its answer's headers; what it answers or throws is unchanged. */
@@ -98,30 +94,26 @@ const maxOutages = 20;
 
 /** `sources`: the links down. */
 export function noteConnection(down: boolean, sources: readonly string[], at = Date.now()) {
-  try {
-    const open = outages.at(-1)?.ms === null ? outages.at(-1) : undefined;
-    if (down && !open) {
-      outages.push({ at, ms: null, sources: [...sources] });
-      if (outages.length > maxOutages) outages.shift();
-    } else if (down && open) {
-      for (const source of sources) if (!open.sources.includes(source)) open.sources.push(source);
-    } else if (open) open.ms = Math.max(0, at - open.at);
-  } catch { /* unrecorded */ }
+  const open = outages.at(-1)?.ms === null ? outages.at(-1) : undefined;
+  if (down && !open) {
+    outages.push({ at, ms: null, sources: [...sources] });
+    if (outages.length > maxOutages) outages.shift();
+  } else if (down && open) {
+    for (const source of sources) if (!open.sources.includes(source)) open.sources.push(source);
+  } else if (open) open.ms = Math.max(0, at - open.at);
 }
 
 export function notePageStream(current: { debug(): PageStreamDebug }) {
-  try { stream = new WeakRef(current); } catch { /* unrecorded */ }
+  stream = new WeakRef(current);
 }
 
 export function noteStreamEnd(reason: StreamEnd) {
-  try {
-    lastEnd = { reason, at: Date.now() };
-    streamEnds[reason]++;
-  } catch { /* unrecorded */ }
+  lastEnd = { reason, at: Date.now() };
+  streamEnds[reason]++;
 }
 
 export function noteWorkstation(current: { debug(): WorkstationDebug | undefined }) {
-  try { workstation = new WeakRef(current); } catch { /* unrecorded */ }
+  workstation = new WeakRef(current);
 }
 
 // Undefined under Node: the host service's tests import the transport.
@@ -161,11 +153,6 @@ export type PageDebug = {
   visibility: { hidden: boolean; trackingSince: number | null; lastHiddenAt: number | null; hiddenCount: number };
 };
 
-function attempt<T>(read: () => T, fallback: T): T {
-  try { return read(); } catch { return fallback; }
-}
-
-/** A part that cannot be read is empty. */
 export function readPageDebug(): PageDebug {
   return {
     at: Date.now(),
@@ -173,11 +160,11 @@ export function readPageDebug(): PageDebug {
       inFlight: [...inFlight].map(({ method, route, startedAt }) => ({ method, route, startedAt })),
       ...totals, samples: [...samples],
     },
-    stream: attempt(() => stream?.deref()?.debug() ?? null, null),
+    stream: stream?.deref()?.debug() ?? null,
     lastEnd: lastEnd ? { ...lastEnd } : null,
     streamEnds: { ...streamEnds },
     outages: outages.map(outage => ({ ...outage, sources: [...outage.sources] })),
-    workstation: attempt(() => workstation?.deref()?.debug() ?? null, null),
+    workstation: workstation?.deref()?.debug() ?? null,
     visibility: { hidden: pageDocument()?.visibilityState === 'hidden', ...visibility },
   };
 }

@@ -77,8 +77,7 @@ function countLoginStreams(next: { stream: PageStream; mine: number } | undefine
     return;
   }
   counted = next;
-  // A listener's failure never ends the stream.
-  for (const listener of loginStreamsListeners) try { listener(); } catch { /* not told */ }
+  for (const listener of loginStreamsListeners) listener();
 }
 
 /**

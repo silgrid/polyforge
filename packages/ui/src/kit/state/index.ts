@@ -1,5 +1,4 @@
 export * from '../client-state.ts';
-export * from '../dashboard/model.ts';
 export * from '../model-label.ts';
 export { pageName } from '../preview-link.ts';
 export * from '../qr.ts';

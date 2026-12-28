@@ -70,33 +70,6 @@ test("a page transport request is in flight until its answer's headers, then cou
   api.close();
 });
 
-test('bookkeeping that throws changes nothing: the request answers and the stream delivers', { timeout: 10_000 }, async t => {
-  // The request's bookkeeping fails: the request answers as before.
-  const api = new PageTransport('http://host.test', true, (async () => Response.json({ sessions: [] })) as typeof fetch);
-  t.mock.method(Date, 'now', () => { throw new Error('clock gone'); });
-  const response = await (api as unknown as { request(path: string, method: string, body: unknown, deadline: () => AbortSignal): Promise<Response> })
-    .request('/api/sessions', 'GET', undefined, () => new AbortController().signal);
-  t.mock.restoreAll();
-  assert.equal(response.status, 200);
-  api.close();
-  // The stream's and the Workstation's registration fail: both work as before.
-  const OriginalWeakRef = globalThis.WeakRef;
-  globalThis.WeakRef = class { constructor() { throw new Error('no WeakRef'); } } as unknown as WeakRefConstructor;
-  let made: ReturnType<typeof pageStream>;
-  try {
-    made = pageStream();
-    new Workstation(() => { throw new Error('no host'); }, () => undefined).close();
-  } finally { globalThis.WeakRef = OriginalWeakRef; }
-  const { feed, stream } = made;
-  const seen: unknown[] = [];
-  feed({ type: 'stream', id: streamId });
-  await stream.open('watch', 'channel-1', { session: 's' }, { event: value => { seen.push(value); }, lost: () => undefined });
-  feed({ channel: 'channel-1', event: { type: 'agent_start' } });
-  await tick();
-  assert.deepEqual(seen, [{ type: 'agent_start' }]);
-  stream.end();
-});
-
 /** `feed` sends a frame, `close` ends the body as the host would, `fail` fails the open. */
 function pageStream(open?: (signal: AbortSignal) => Promise<ReadableStream<Uint8Array>>) {
   let push!: ReadableStreamDefaultController<Uint8Array>;

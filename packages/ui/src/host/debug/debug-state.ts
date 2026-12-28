@@ -14,6 +14,8 @@ const occupiedMs = 1_000;
 const stuckMs = 25_000;
 /** Two heartbeats missed: one short of the watchdog that ends the stream. */
 const silentMs = (wiring: DebugWiring) => 2 * wiring.hostHeartbeatMs;
+export const freshness = (ageMs: number, wiring: DebugWiring) =>
+  ({ fill: Math.min(1, ageMs / wiring.idleTimeoutMs), late: ageMs >= silentMs(wiring) });
 const backlogBytes = 1024 * 1024;
 const nearCap = 56;
 const slowStartMs = 30_000;

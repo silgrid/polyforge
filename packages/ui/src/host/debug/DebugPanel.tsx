@@ -17,7 +17,7 @@ import { usePoll } from '@polyforge/ui/kit/browser';
 import { Button } from '@polyforge/ui/kit/components';
 import { HostResources } from './HostResources.tsx';
 import {
-  ago, copyJson, debugIssues, debugPollMs, debugPollTimeoutMs, debugTickMs, debugVerdict, emptyServerReading, hostNow, loopbackHost,
+  ago, copyJson, debugIssues, debugPollMs, debugPollTimeoutMs, debugTickMs, debugVerdict, emptyServerReading, freshness, hostNow, loopbackHost,
   pollAnswered, pollCancelled, pollFailed, pollStarted, poolCount, roundTrips, routeLabel, sourceLabels, streamChannels,
   streamState,
 } from './debug-state.ts';
@@ -251,7 +251,7 @@ function StreamSection({ input }: { input: DebugInput }) {
   const silent = live && live.lastFrameAt !== null ? now - live.lastFrameAt : null;
   return <Section title="事件流">
     <Row label="状态" tone={state === 'retrying' ? 'error' : state === 'connected' ? 'ok' : undefined}>{stateText}</Row>
-    {live && live.openedAt !== null && <Row label="时间" sub={silent !== null ? <Freshness ageMs={silent} /> : undefined}>
+    {live && live.openedAt !== null && <Row label="时间" sub={silent !== null ? <Freshness ageMs={silent} wiring={wiring} /> : undefined}>
       {joinParts([`打开于 ${ago(now - live.openedAt)}`, silent !== null && `上次收到数据 ${ago(silent)}`])}</Row>}
     {live && <Row label="帧">{`数据帧 ${live.frames} · 心跳 ${live.heartbeats}`}</Row>}
     {live && <Row label="频道">{`会话 ${live.watches}/${streamChannels.watches} · 终端 ${live.terminals}/${streamChannels.terminals}`}</Row>}
@@ -280,11 +280,10 @@ function StreamSection({ input }: { input: DebugInput }) {
   </Section>;
 }
 
-/** Since the last frame: a full bar is 30 s, with a mark at each 10 s. */
-function Freshness({ ageMs }: { ageMs: number }) {
-  const fraction = Math.min(1, ageMs / 30_000);
-  return <span className="debug-fresh" data-tone={ageMs >= 20_000 ? 'warning' : undefined} aria-hidden="true">
-    <span style={{ width: `${fraction * 100}%` }} />
+function Freshness({ ageMs, wiring }: { ageMs: number; wiring: DebugWiring }) {
+  const { fill, late } = freshness(ageMs, wiring);
+  return <span className="debug-fresh" data-tone={late ? 'warning' : undefined} aria-hidden="true">
+    <span style={{ width: `${fill * 100}%` }} />
   </span>;
 }
 
