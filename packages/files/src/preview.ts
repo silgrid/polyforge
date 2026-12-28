@@ -3,8 +3,7 @@ import { sessionMarker } from '@polyforge/contract/host';
 import { readdir, readFile, readlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, relative, sep } from 'node:path';
-import { failure, runFile } from '@polyforge/kernel';
-import { contains } from './access.ts';
+import { contains, failure, runFile } from '@polyforge/kernel';
 
 /**
  * The host's own services: its ingress, the built-in AIHub (PF_STATION_AIHUB_PORT, set by the host's launcher; the

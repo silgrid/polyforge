@@ -84,9 +84,7 @@ export function workspaces(file: ConfigFile) {
     resolve(cwd: string) {
       const dir = resolvePath(cwd);
       for (const [path, ws] of Object.entries(file.routing().workspace)) {
-        if (ws.disabled || !matchWorkspace([{ path: resolvePath(path) }], dir)) continue;
-        const selected = read(path).value;
-        if (selected && !selected.disabled) return entry(path, selected);
+        if (!ws.disabled && matchWorkspace([{ path: resolvePath(path) }], dir)) return entry(path, ws);
       }
     },
   };

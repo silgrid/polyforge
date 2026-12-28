@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { maxWorkspaceShells } from '@polyforge/files';
 import { heartbeatMs, maxBufferedBytes, maxStreams } from '../event-stream.ts';
 import { HttpError, pfHttpError, queryKeys, readJson, requestAborted, verifyRefusal, writeError } from '../http.ts';
+import { httpErrorOf } from './http.ts';
 import type { LocalPagePorts } from './local.ts';
 import { page, type PageBindings, type PageCall, type PageHandler } from './page.ts';
 
@@ -143,9 +144,7 @@ export function feedbackPages(cwd: string, scope: WorkspaceScope, ops: FeedbackO
     });
     return async call => {
       try { await handle(call); } catch (error) {
-        if (error instanceof PfError) throw writeError(new HttpError(error.httpStatus, error.detail,
-          error.extra ? JSON.parse(error.extra.text) : {}));
-        throw writeError(error);
+        throw writeError(error instanceof PfError ? httpErrorOf(error) : error);
       }
     };
   }
