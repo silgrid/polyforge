@@ -1019,7 +1019,10 @@ ipcMain.handle(LOCAL_HOST.action, async (event, action: unknown): Promise<Workst
   if (!darwinLocal) return notFound();
   return localHostAction(action, darwinLocal);
 });
-/** The launcher shows in the asking page's place, and its local row has the progress, the failure and 重试. */
+/**
+ * The launcher shows in the asking page's place, and its local row has the progress, the failure and 重试. Only the shown
+ * page may ask, so a second click finds the window switched and starts nothing.
+ */
 async function localActionFromPage(action: unknown): Promise<WorkstationResult> {
   if (!darwinLocal || (action !== 'install' && action !== 'start')) return notFound();
   const tell = (message: string, busy = false) => { if (onLauncherPage()) launcher!.webContents.send(STATUS, message, busy); };
