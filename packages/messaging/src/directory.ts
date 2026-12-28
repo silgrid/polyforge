@@ -355,7 +355,7 @@ function uniqueByAddress(members: readonly Member[]): MemberResolution {
 
 export type AddressBookEntry = { member: string; address: string; duty: string };
 
-/** A step brief's first heading, or the step id when the brief starts without one. */
+/** The step id when the brief starts without a heading. */
 export function stepDuty(text: string, fallback: string): string {
   const line = text.split(/\r?\n/u).map(row => row.trim()).find(row => row !== '');
   if (!line) return fallback;

@@ -19,7 +19,7 @@ const user = { kind: 'user' as const };
 type Session = { title?: string; projects?: string[]; public?: boolean; archived?: boolean; at?: string };
 type Host = ReturnType<typeof host>;
 
-/** One host: its sessions, mailboxes and post office; a session takes in every letter at once. */
+/** A session takes in every letter at once. */
 function host(t: TestContext, options: { sessions?: Record<string, Session>; state?: string; noMembers?: boolean; answerMs?: number } = {}) {
   const state = options.state ?? mkdtempSync(join(tmpdir(), 'post-office-'));
   if (!options.state) t.after(() => rmSync(state, { recursive: true, force: true }));
@@ -67,12 +67,10 @@ function host(t: TestContext, options: { sessions?: Record<string, Session>; sta
     texts: (session: string) => got.filter(row => row.session === session).map(row => row.message.text),
     owner: () => mailbox.local(user).inbox() };
 }
-/** One turn of a host's long poll. */
 async function poll(on: Host, hub: FakeAihub, machine: string, profile = 'red') {
   if (on.office.faces(profile) === 'queries,messages') await on.office.receive(profile, hub.inbox(machine));
   await on.office.sync(profile);
 }
-/** Two people of one project, a host each. */
 function pair(t: TestContext) {
   const hub = new FakeAihub();
   hub.machines.set('m-one', 'usr_1').set('m-two', 'usr_2');
@@ -221,7 +219,6 @@ test('a letter given back waits for the network, a restart and an AIHub new enou
   await poll(again, hub, 'm-one');
   assert.deepEqual(gone(), []);
   again.clock.ready = true;
-  // AIHub hears it, its answer is lost.
   hub.loseReceipt = true;
   await poll(again, hub, 'm-one');
   assert.deepEqual([gone().length, answer.delivered_at], [1, undefined]);
@@ -679,7 +676,6 @@ test('when the reading session is gone the letter waits for the owner and names 
   await one.office.reply(agent(A), first.id, { text: '好的' });
   assert.deepEqual([one.texts(A), one.texts(C)], [['在看', '我接着看'], ['好的']]);
   assert.equal(one.mailbox.rounds().length, 1);
-  // One written to an archived session waits the same way.
   one.sessions.set(X, { title: '归档的', archived: true });
   const archived = await one.mailbox.local(agent(A)).send({ to: `agent:${X}@localhost`, text: '给归档的' });
   assert.deepEqual([archived.to, (await one.owner()).at(-1)!.was?.name], ['user:owner@localhost', '归档的']);
@@ -698,7 +694,6 @@ test('an archived session leaves its owner the question it had not answered and 
   assert.deepEqual(states(), ['waiting', 'answered', 'answered']);
   archive(A, true);
   assert.deepEqual(states(), ['waiting', 'answered', 'pending']);
-  // Both sides are the owner's: either one's makes it theirs.
   archive(B, true);
   assert.deepEqual(states(), ['pending', 'answered', 'pending']);
   archive(A, false);
@@ -767,7 +762,6 @@ test("a ticket being set up here has no butler to write to yet: a letter goes ov
   two.tickets.set('wi_1', 'open');
   await two.mailbox.migrate({ hub: 'red', project: 'demo' }, { session: BUTLER }, 'wi_1');
   assert.deepEqual([two.texts(BUTLER), waiting()], [['同一台主机写的', '别处写的'], []]);
-  // An AIHub that carries no letters cannot bring it back.
   const old = host(t, { sessions: { [A]: {} } });
   old.tickets.set('wi_1', 'claimed');
   old.office.attach('red', hub.line('m-one', () => 1));
@@ -790,7 +784,6 @@ test("a finished ticket's butler takes no letter, here or elsewhere; a running o
   await two.office.reply({ kind: 'butler', address: `session:${BUTLER}` }, sent.id, { text: '在评审' });
   await turn();
   assert.deepEqual([one.texts(A), one.got[0]!.message.from], [['在评审'], 'butler:wi_1@aihub']);
-  // A ticket butler answers its own letters only.
   const other = await one.office.send(agent(A), { to: `agent:${B}@aihub`, text: '给会话的' });
   await turn();
   await assert.rejects(two.office.reply({ kind: 'butler', address: `session:${BUTLER}` }, other.id, { text: '我来答' }), { code: 'AUTH-403' });
@@ -877,13 +870,11 @@ test('the agent index puts each round in one group, says who wrote whom, and cou
   assert.deepEqual(view.groups.local!.rows[0]!.from, { mine: true, agent: 'session', name: '排查 401', session: A });
   assert.deepEqual(view.groups.away!.rows[1]!.to, { mine: false, person: '名字-usr_2', agent: 'session', name: '乙的会话' });
 
-  // The other person sees who has not been answered, and what waits for them.
   const other = await theirs.list(all, true);
   assert.deepEqual(lines('pending', other), [['换新密钥', 'pending', '另一个', undefined, 'red']]);
   assert.deepEqual([other.groups.pending!.rows[0]!.from.person, other.groups.pending!.rows[0]!.to, other.groups.pending!.rows[0]!.lastId], ['名字-usr_1', { mine: true }, person.id]);
   assert.deepEqual(lines('away', other).map(row => row[1]), ['working']);
 
-  // Done and back, here and at the AIHub; as many rows as asked for, the counts whole.
   const [here, there] = [view.groups.local!.rows[1]!, view.groups.away!.rows[1]!];
   await mine.done(here.id, true);
   await mine.done(there.id, true, there.profile);
@@ -891,7 +882,6 @@ test('the agent index puts each round in one group, says who wrote whom, and cou
   const after = await mine.list({ pending: 0, away: 1, local: 0, done: 1 }, true);
   assert.deepEqual(Object.values(after.groups).map(group => [group.total, group.rows.length]), [[1, 0], [1, 1], [1, 0], [2, 1]]);
   assert.equal(after.groups.done!.rows[0]!.title, '能跑通吗');
-  // Which of them are the AIHub's.
   assert.deepEqual(after.hubs, [{ profile: 'red', total: { pending: 0, away: 1, done: 1 } }]);
   await mine.done(there.id, false, there.profile);
   assert.equal((await mine.list(all, true)).groups.away!.total, 2);
@@ -951,7 +941,6 @@ test('a round whose reading session is gone comes back to its owner under that n
   assert.deepEqual([round.title, round.gone, round.from.name, round.to], ['连接超时', '乙的会话', '排查 401', { mine: true }]);
   assert.deepEqual((await index.letters(round.id, 'red')).map(({ text, from }) => [text, from.mine, from.name]),
     [['连接超时', false, '排查 401'], ['在看', true, '乙的会话'], ['要不要调大', false, '排查 401']]);
-  // The same on one host.
   const kept = await two.mailbox.local(agent(X)).send({ to: 'user:owner@localhost', text: '本机的' });
   const both = (await index.list(all, true)).groups.pending!.rows, here = both[0]!;
   assert.deepEqual(both.map(row => row.title), ['本机的', '连接超时'], 'the latest first, wherever it is kept');

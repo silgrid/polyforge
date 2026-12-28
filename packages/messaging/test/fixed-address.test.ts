@@ -99,7 +99,6 @@ test('sending to an unstarted fixed step stores pending mail without CORE-404; i
   const pending = (await f.service.local(sender).inbox()).find(message => message.id === sent.id);
   assert.equal(pending?.toDispatch, undefined, 'step-to-step ordinary mail is not bound to a dispatch round');
 
-  // Restart: the queue is still in the fixed mailbox, still pending.
   f.current.beta = sesB;
   f.admit = () => ({ outcome: 'accepted', queued: true });
   const restarted = f.start();
@@ -151,7 +150,7 @@ test('hold, resume, expire and echoes all use the fixed mailbox; ticket end fail
   assert.equal((await owner.status(held.id)).state, 'delivered');
   assert.equal(f.calls.at(-1)?.address, `session:${fixedA}`);
 
-  // Ordinary step mail is not expired by a dispatch ending; formal owner answers still are.
+  // Only a formal owner answer expires when its dispatch ends.
   f.dispatch = { step: 'alpha', round: 1, session: sesA };
   const ordinary = await alpha.send({ to: addressOf(fixedB), text: 'stay pending' });
   await f.service.expireDispatch(sesA, 'dispatch-ended', { step: 'alpha', round: 1, session: sesA });
@@ -162,7 +161,6 @@ test('hold, resume, expire and echoes all use the fixed mailbox; ticket end fail
   await f.service.expireDispatch(sesA, 'dispatch-ended', { step: 'alpha', round: 1, session: sesA });
   assert.equal((await alpha.status(formal.id)).state, 'failed');
 
-  // Ticket end fails pending mail for its members and leaves a failure notice in the fixed sender inbox.
   const pending = await alpha.send({ to: addressOf(fixedB), text: 'after ticket closes', workItem: 'wi_1' });
   await f.service.expireTicket(scope, 'wi_1');
   assert.equal((await alpha.status(pending.id)).state, 'failed');
@@ -179,7 +177,7 @@ test('a fixed address that does not exist still delivers only after the member r
   const owner = f.service.local(user);
   const sent = await owner.send({ to: addressOf(fixedC), text: 'hello gamma', scope });
   assert.equal(sent.state, 'pending');
-  // Without a current alpha session the resolver reports a step with no session; delivery stays pending.
+  // The resolver reports a step without a session; delivery stays pending.
   f.current.alpha = undefined;
   const again = await owner.send({ to: addressOf(fixedA), text: 'no current session', scope });
   assert.equal(again.state, 'pending');
