@@ -26,6 +26,7 @@ type Server struct {
 	WIs      *core.WIManager
 	Sessions *core.SessionManager
 	Admin    *core.AdminManager
+	Messages *core.MessageManager
 	Mems     *memory.Store
 	Git      *git.Manager
 	DataDir  string
@@ -62,6 +63,7 @@ func New(db *core.DB, dataDir string, gitMgr *git.Manager) *Server {
 		WIs:          core.NewWIManager(db),
 		Sessions:     core.NewSessionManager(db),
 		Admin:        core.NewAdminManager(db),
+		Messages:     core.NewMessageManager(db),
 		Mems:         memory.NewStore(db),
 		Git:          gitMgr,
 		DataDir:      dataDir,
@@ -77,7 +79,7 @@ func New(db *core.DB, dataDir string, gitMgr *git.Manager) *Server {
 		live:         newLiveTable(),
 	}
 	s.WIs.SetLeases(s.Leases)
-	s.Admin.DataDir = dataDir
+	s.Messages.DataDir = dataDir
 	s.routes()
 	return s
 }

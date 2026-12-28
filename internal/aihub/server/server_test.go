@@ -24,13 +24,14 @@ import (
 )
 
 type srvEnv struct {
-	adminID string
-	srv     *Server
-	ts      *httptest.Server
-	db      *core.DB
-	dataDir string
-	admin   *core.AdminManager
-	key     string // admin api key plaintext
+	adminID  string
+	srv      *Server
+	ts       *httptest.Server
+	db       *core.DB
+	dataDir  string
+	admin    *core.AdminManager
+	messages *core.MessageManager
+	key      string // admin api key plaintext
 }
 
 func newSrvEnv(t *testing.T) *srvEnv {
@@ -69,7 +70,7 @@ func newSrvEnvWithDB(t *testing.T, dataDir string, db *core.DB) *srvEnv {
 	srv := New(db, dataDir, gitMgr)
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
-	return &srvEnv{srv: srv, ts: ts, db: db, dataDir: dataDir, admin: admin, key: issued.Plain, adminID: u.ID}
+	return &srvEnv{srv: srv, ts: ts, db: db, dataDir: dataDir, admin: admin, messages: core.NewMessageManager(db), key: issued.Plain, adminID: u.ID}
 }
 
 // do also takes a create and a close through the extra steps a real client makes.

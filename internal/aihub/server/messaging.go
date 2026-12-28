@@ -35,7 +35,7 @@ func (s *Server) hSendMessage(w http.ResponseWriter, r *http.Request, idn *ident
 	if err := decodeBodyWithin(r, sendBodyMax, &req); err != nil {
 		return err
 	}
-	msg, err := s.Admin.Send(idn.UserID, req)
+	msg, err := s.Messages.Send(idn.UserID, req)
 	if err != nil {
 		return err
 	}
@@ -43,7 +43,7 @@ func (s *Server) hSendMessage(w http.ResponseWriter, r *http.Request, idn *ident
 }
 
 func (s *Server) hListConversations(w http.ResponseWriter, r *http.Request, idn *identity) error {
-	list, err := s.Admin.ListConversations(idn.UserID, idn.Role == "admin")
+	list, err := s.Messages.ListConversations(idn.UserID, idn.Role == "admin")
 	if err != nil {
 		return err
 	}
@@ -55,7 +55,7 @@ func (s *Server) hListMessages(w http.ResponseWriter, r *http.Request, idn *iden
 	after, _ := strconv.ParseInt(q.Get("after"), 10, 64)
 	before, _ := strconv.ParseInt(q.Get("before"), 10, 64)
 	limit, _ := strconv.Atoi(q.Get("limit"))
-	page, err := s.Admin.Page(idn.UserID, r.PathValue("id"), idn.Role == "admin", after, before, limit)
+	page, err := s.Messages.Page(idn.UserID, r.PathValue("id"), idn.Role == "admin", after, before, limit)
 	if err != nil {
 		return err
 	}
@@ -63,7 +63,7 @@ func (s *Server) hListMessages(w http.ResponseWriter, r *http.Request, idn *iden
 }
 
 func (s *Server) hGetMessage(w http.ResponseWriter, r *http.Request, idn *identity) error {
-	msg, err := s.Admin.Get(idn.UserID, r.PathValue("id"), idn.Role == "admin")
+	msg, err := s.Messages.Get(idn.UserID, r.PathValue("id"), idn.Role == "admin")
 	if err != nil {
 		return err
 	}
@@ -71,7 +71,7 @@ func (s *Server) hGetMessage(w http.ResponseWriter, r *http.Request, idn *identi
 }
 
 func (s *Server) hGetMessageImage(w http.ResponseWriter, r *http.Request, idn *identity) error {
-	img, data, err := s.Admin.ReadImage(idn.UserID, r.PathValue("id"), r.PathValue("image"), idn.Role == "admin")
+	img, data, err := s.Messages.ReadImage(idn.UserID, r.PathValue("id"), r.PathValue("image"), idn.Role == "admin")
 	if err != nil {
 		return err
 	}
@@ -82,7 +82,7 @@ func (s *Server) hGetMessageImage(w http.ResponseWriter, r *http.Request, idn *i
 }
 
 func (s *Server) hDeleteMessageImage(w http.ResponseWriter, r *http.Request, idn *identity) error {
-	if err := s.Admin.DeleteImage(idn.UserID, r.PathValue("id"), r.PathValue("image"), idn.Role == "admin"); err != nil {
+	if err := s.Messages.DeleteImage(idn.UserID, r.PathValue("id"), r.PathValue("image"), idn.Role == "admin"); err != nil {
 		return err
 	}
 	return reply(w, http.StatusOK, map[string]any{"ok": true})
@@ -93,7 +93,7 @@ func (s *Server) hAckMessage(w http.ResponseWriter, r *http.Request, idn *identi
 	if err := decodeBodyStrict(r, &req); err != nil {
 		return err
 	}
-	if err := s.Admin.Acknowledge(idn.UserID, req); err != nil {
+	if err := s.Messages.Acknowledge(idn.UserID, req); err != nil {
 		return err
 	}
 	return reply(w, http.StatusOK, map[string]any{"ok": true})
@@ -104,7 +104,7 @@ func (s *Server) hCreateGroup(w http.ResponseWriter, r *http.Request, idn *ident
 	if err := decodeBodyStrict(r, &req); err != nil {
 		return err
 	}
-	conv, err := s.Admin.CreateGroup(idn.UserID, req)
+	conv, err := s.Messages.CreateGroup(idn.UserID, req)
 	if err != nil {
 		return err
 	}
@@ -112,7 +112,7 @@ func (s *Server) hCreateGroup(w http.ResponseWriter, r *http.Request, idn *ident
 }
 
 func (s *Server) hGetConversation(w http.ResponseWriter, r *http.Request, idn *identity) error {
-	conv, err := s.Admin.Conversation(idn.UserID, r.PathValue("id"), idn.Role == "admin")
+	conv, err := s.Messages.Conversation(idn.UserID, r.PathValue("id"), idn.Role == "admin")
 	if err != nil {
 		return err
 	}
@@ -124,7 +124,7 @@ func (s *Server) hAddGroupMembers(w http.ResponseWriter, r *http.Request, idn *i
 	if err := decodeBodyStrict(r, &req); err != nil {
 		return err
 	}
-	conv, err := s.Admin.AddGroupMembers(idn.UserID, r.PathValue("id"), req)
+	conv, err := s.Messages.AddGroupMembers(idn.UserID, r.PathValue("id"), req)
 	if err != nil {
 		return err
 	}
@@ -132,21 +132,21 @@ func (s *Server) hAddGroupMembers(w http.ResponseWriter, r *http.Request, idn *i
 }
 
 func (s *Server) hRemoveGroupMember(w http.ResponseWriter, r *http.Request, idn *identity) error {
-	if err := s.Admin.RemoveGroupMember(idn.UserID, r.PathValue("id"), r.PathValue("user")); err != nil {
+	if err := s.Messages.RemoveGroupMember(idn.UserID, r.PathValue("id"), r.PathValue("user")); err != nil {
 		return err
 	}
 	return reply(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) hLeaveGroup(w http.ResponseWriter, r *http.Request, idn *identity) error {
-	if err := s.Admin.LeaveGroup(idn.UserID, r.PathValue("id")); err != nil {
+	if err := s.Messages.LeaveGroup(idn.UserID, r.PathValue("id")); err != nil {
 		return err
 	}
 	return reply(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) hDeleteGroup(w http.ResponseWriter, r *http.Request, idn *identity) error {
-	if err := s.Admin.DeleteGroup(idn.UserID, r.PathValue("id")); err != nil {
+	if err := s.Messages.DeleteGroup(idn.UserID, r.PathValue("id")); err != nil {
 		return err
 	}
 	return reply(w, http.StatusOK, map[string]any{"ok": true})

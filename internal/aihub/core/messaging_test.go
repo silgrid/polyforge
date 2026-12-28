@@ -15,26 +15,26 @@ func TestMessagingDirectHistorySecretAndFlood(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := env.Admin.Send(env.UserID, api.SendMessage{To: u2.ID, Text: "first"})
+	first, err := env.Messages.Send(env.UserID, api.SendMessage{To: u2.ID, Text: "first"})
 	if err != nil {
 		t.Fatalf("first send: %v", err)
 	}
-	second, err := env.Admin.Send(env.UserID, api.SendMessage{To: u2.ID, Text: "second"})
+	second, err := env.Messages.Send(env.UserID, api.SendMessage{To: u2.ID, Text: "second"})
 	if err != nil || second.ConversationID != first.ConversationID {
 		t.Fatalf("second send reused conversation? %+v %v", second, err)
 	}
 	before := countOf(t, env, "SELECT COUNT(*) FROM conversations")
-	if _, err := env.Admin.Send(env.UserID, api.SendMessage{To: u2.ID, Text: "key pf_k1_ABCDEFGHIJKLMNOP"}); !IsCode(err, api.ErrCoreSecret) {
+	if _, err := env.Messages.Send(env.UserID, api.SendMessage{To: u2.ID, Text: "key pf_k1_ABCDEFGHIJKLMNOP"}); !IsCode(err, api.ErrCoreSecret) {
 		t.Fatalf("secret not refused: %v", err)
 	}
 	if got := countOf(t, env, "SELECT COUNT(*) FROM conversations"); got != before {
 		t.Fatalf("secret created a conversation: %d -> %d", before, got)
 	}
-	page, err := env.Admin.Page(u2.ID, first.ConversationID, false, 0, 0, 10)
+	page, err := env.Messages.Page(u2.ID, first.ConversationID, false, 0, 0, 10)
 	if err != nil || len(page.Messages) != 2 {
 		t.Fatalf("member page: %+v %v", page, err)
 	}
-	after, _ := env.Admin.Page(u2.ID, first.ConversationID, false, first.Seq, 0, 10)
+	after, _ := env.Messages.Page(u2.ID, first.ConversationID, false, first.Seq, 0, 10)
 	if len(after.Messages) != 1 || after.Messages[0].Text != "second" {
 		t.Fatalf("after cursor: %+v", after.Messages)
 	}
@@ -42,10 +42,10 @@ func TestMessagingDirectHistorySecretAndFlood(t *testing.T) {
 	if err := env.DB.QueryRow(`SELECT COUNT(*) FROM messages`).Scan(&ref); err != nil || ref != 2 {
 		t.Fatalf("stored messages = %d err=%v", ref, err)
 	}
-	if err := env.Admin.Acknowledge(u2.ID, api.AckMessage{ConversationID: first.ConversationID, Seq: second.Seq}); err != nil {
+	if err := env.Messages.Acknowledge(u2.ID, api.AckMessage{ConversationID: first.ConversationID, Seq: second.Seq}); err != nil {
 		t.Fatal(err)
 	}
-	if err := env.Admin.Acknowledge(u2.ID, api.AckMessage{ConversationID: first.ConversationID, Seq: first.Seq}); err != nil {
+	if err := env.Messages.Acknowledge(u2.ID, api.AckMessage{ConversationID: first.ConversationID, Seq: first.Seq}); err != nil {
 		t.Fatal(err)
 	}
 	var cursor, delivered int64
@@ -66,13 +66,13 @@ func TestMessagingFloodIsARollingWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < sendCap; i++ {
-		if _, err := env.Admin.Send(env.UserID, api.SendMessage{To: u2.ID, Text: fmt.Sprintf("m-%d", i)}); err != nil {
+		if _, err := env.Messages.Send(env.UserID, api.SendMessage{To: u2.ID, Text: fmt.Sprintf("m-%d", i)}); err != nil {
 			t.Fatalf("send %d within the cap: %v", i, err)
 		}
 	}
 	before := countOf(t, env, "SELECT COUNT(*) FROM messages")
 	for i := 0; i < 2; i++ {
-		if _, err := env.Admin.Send(env.UserID, api.SendMessage{To: u2.ID, Text: "excess"}); !IsCode(err, api.ErrCoreTooMany) {
+		if _, err := env.Messages.Send(env.UserID, api.SendMessage{To: u2.ID, Text: "excess"}); !IsCode(err, api.ErrCoreTooMany) {
 			t.Fatalf("excess send %d must be CORE-429, got %v", i, err)
 		}
 		if got := countOf(t, env, "SELECT COUNT(*) FROM messages"); got != before {
@@ -90,7 +90,7 @@ func TestMessagingBackwardPagingReturnsThePageJustBelowTheCursor(t *testing.T) {
 	seqs := make([]int64, 0, 25)
 	var conv string
 	for i := 0; i < 25; i++ {
-		msg, err := env.Admin.Send(env.UserID, api.SendMessage{To: u2.ID, Text: fmt.Sprintf("back-%02d", i)})
+		msg, err := env.Messages.Send(env.UserID, api.SendMessage{To: u2.ID, Text: fmt.Sprintf("back-%02d", i)})
 		if err != nil {
 			t.Fatalf("send %d: %v", i, err)
 		}
@@ -98,7 +98,7 @@ func TestMessagingBackwardPagingReturnsThePageJustBelowTheCursor(t *testing.T) {
 		conv = msg.ConversationID
 	}
 	cursor := seqs[20]
-	page, err := env.Admin.Page(env.UserID, conv, false, 0, cursor, 5)
+	page, err := env.Messages.Page(env.UserID, conv, false, 0, cursor, 5)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,21 +121,21 @@ func TestMessagingUnreadFollowsTheReadCursor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	own, err := env.Admin.Send(env.UserID, api.SendMessage{To: u2.ID, Text: "own"})
+	own, err := env.Messages.Send(env.UserID, api.SendMessage{To: u2.ID, Text: "own"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	peerA, err := env.Admin.Send(u2.ID, api.SendMessage{To: env.UserID, Text: "peer-a"})
+	peerA, err := env.Messages.Send(u2.ID, api.SendMessage{To: env.UserID, Text: "peer-a"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.Admin.Send(u2.ID, api.SendMessage{To: env.UserID, Text: "peer-b"}); err != nil {
+	if _, err := env.Messages.Send(u2.ID, api.SendMessage{To: env.UserID, Text: "peer-b"}); err != nil {
 		t.Fatal(err)
 	}
 	conv := own.ConversationID
 	unreadOf := func(uid string) int {
 		t.Helper()
-		list, err := env.Admin.ListConversations(uid, false)
+		list, err := env.Messages.ListConversations(uid, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -153,16 +153,16 @@ func TestMessagingUnreadFollowsTheReadCursor(t *testing.T) {
 	if got := unreadOf(u2.ID); got != 1 {
 		t.Fatalf("peer unread = %d, want 1 (only the caller's own message)", got)
 	}
-	if err := env.Admin.Acknowledge(env.UserID, api.AckMessage{ConversationID: conv, Seq: peerA.Seq}); err != nil {
+	if err := env.Messages.Acknowledge(env.UserID, api.AckMessage{ConversationID: conv, Seq: peerA.Seq}); err != nil {
 		t.Fatal(err)
 	}
 	if got := unreadOf(env.UserID); got != 1 {
 		t.Fatalf("unread after acking peer-a = %d, want 1", got)
 	}
-	if err := env.Admin.Acknowledge(env.UserID, api.AckMessage{ConversationID: conv, Seq: peerA.Seq}); err != nil {
+	if err := env.Messages.Acknowledge(env.UserID, api.AckMessage{ConversationID: conv, Seq: peerA.Seq}); err != nil {
 		t.Fatalf("repeated ack must succeed: %v", err)
 	}
-	if err := env.Admin.Acknowledge(env.UserID, api.AckMessage{ConversationID: conv, Seq: own.Seq}); err != nil {
+	if err := env.Messages.Acknowledge(env.UserID, api.AckMessage{ConversationID: conv, Seq: own.Seq}); err != nil {
 		t.Fatalf("backward ack must succeed: %v", err)
 	}
 	if got := unreadOf(env.UserID); got != 1 {
@@ -180,18 +180,18 @@ func TestMessagingAckBoundsAndAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	msg, err := env.Admin.Send(u2.ID, api.SendMessage{To: u3.ID, Text: "private"})
+	msg, err := env.Messages.Send(u2.ID, api.SendMessage{To: u3.ID, Text: "private"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := env.Admin.Acknowledge(env.UserID, api.AckMessage{ConversationID: msg.ConversationID, Seq: msg.Seq}); !IsCode(err, api.ErrAuthForbidden) {
+	if err := env.Messages.Acknowledge(env.UserID, api.AckMessage{ConversationID: msg.ConversationID, Seq: msg.Seq}); !IsCode(err, api.ErrAuthForbidden) {
 		t.Fatalf("admin non-member ack = %v, want AUTH-403", err)
 	}
-	if err := env.Admin.Acknowledge(u2.ID, api.AckMessage{ConversationID: "conv_nope", Seq: 1}); !IsCode(err, api.ErrCoreNotFound) {
+	if err := env.Messages.Acknowledge(u2.ID, api.AckMessage{ConversationID: "conv_nope", Seq: 1}); !IsCode(err, api.ErrCoreNotFound) {
 		t.Fatalf("unknown conversation ack = %v, want CORE-404", err)
 	}
 	for _, seq := range []int64{0, -3, msg.Seq + 1000} {
-		if err := env.Admin.Acknowledge(u2.ID, api.AckMessage{ConversationID: msg.ConversationID, Seq: seq}); !IsCode(err, api.ErrCoreBadInput) {
+		if err := env.Messages.Acknowledge(u2.ID, api.AckMessage{ConversationID: msg.ConversationID, Seq: seq}); !IsCode(err, api.ErrCoreBadInput) {
 			t.Fatalf("ack seq %d = %v, want CORE-400", seq, err)
 		}
 	}
@@ -203,7 +203,7 @@ func TestMessagingAckBoundsAndAccess(t *testing.T) {
 	if read != 0 {
 		t.Fatalf("a refused ack wrote read_seq %d", read)
 	}
-	if err := env.Admin.Acknowledge(u2.ID, api.AckMessage{ConversationID: msg.ConversationID, Seq: msg.Seq}); err != nil {
+	if err := env.Messages.Acknowledge(u2.ID, api.AckMessage{ConversationID: msg.ConversationID, Seq: msg.Seq}); err != nil {
 		t.Fatalf("member ack: %v", err)
 	}
 }
@@ -218,10 +218,10 @@ func TestMessagingListKeepsTheAdminWideListing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.Admin.Send(u2.ID, api.SendMessage{To: u3.ID, Text: "not the admin's"}); err != nil {
+	if _, err := env.Messages.Send(u2.ID, api.SendMessage{To: u3.ID, Text: "not the admin's"}); err != nil {
 		t.Fatal(err)
 	}
-	adminList, err := env.Admin.ListConversations(env.UserID, true)
+	adminList, err := env.Messages.ListConversations(env.UserID, true)
 	if err != nil || len(adminList) != 1 {
 		t.Fatalf("admin-wide list: %+v %v", adminList, err)
 	}
@@ -234,24 +234,24 @@ func TestMessagingListKeepsTheAdminWideListing(t *testing.T) {
 		adminList[0].MemberNames[u3.ID] != "member-u3" {
 		t.Fatalf("admin row member_names = %+v", adminList[0].MemberNames)
 	}
-	if list, err := env.Admin.ListConversations(env.UserID, false); err != nil || len(list) != 0 {
+	if list, err := env.Messages.ListConversations(env.UserID, false); err != nil || len(list) != 0 {
 		t.Fatalf("member list includes a conversation it is not in: %+v %v", list, err)
 	}
-	if list, err := env.Admin.ListConversations(u2.ID, false); err != nil || len(list) != 1 {
+	if list, err := env.Messages.ListConversations(u2.ID, false); err != nil || len(list) != 1 {
 		t.Fatalf("member list: %+v %v", list, err)
 	}
-	own, err := env.Admin.Send(env.UserID, api.SendMessage{To: u2.ID, Text: "mine"})
+	own, err := env.Messages.Send(env.UserID, api.SendMessage{To: u2.ID, Text: "mine"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	list, err := env.Admin.ListConversations(env.UserID, false)
+	list, err := env.Messages.ListConversations(env.UserID, false)
 	if err != nil || len(list) != 1 {
 		t.Fatalf("admin member list: %+v %v", list, err)
 	}
 	if list[0].Kind != api.ConversationKindDirect || len(list[0].Members) != 2 {
 		t.Fatalf("conversation wire = %+v", list[0])
 	}
-	page, err := env.Admin.Page(env.UserID, own.ConversationID, false, 0, 0, 10)
+	page, err := env.Messages.Page(env.UserID, own.ConversationID, false, 0, 0, 10)
 	if err != nil || len(page.Messages) != 1 {
 		t.Fatalf("page: %+v %v", page, err)
 	}
@@ -275,7 +275,7 @@ func TestMessagingMemberNamesMatchMembersExactly(t *testing.T) {
 	if _, err := env.DB.Exec(`UPDATE users SET display_name='' WHERE id=?1`, u2.ID); err != nil {
 		t.Fatal(err)
 	}
-	conv, err := env.Admin.Send(u2.ID, api.SendMessage{To: u3.ID, Text: "names"})
+	conv, err := env.Messages.Send(u2.ID, api.SendMessage{To: u3.ID, Text: "names"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,12 +306,12 @@ func TestMessagingMemberNamesMatchMembersExactly(t *testing.T) {
 			}
 		}
 	}
-	adminList, err := env.Admin.ListConversations(env.UserID, true)
+	adminList, err := env.Messages.ListConversations(env.UserID, true)
 	if err != nil || len(adminList) != 1 {
 		t.Fatalf("admin list: %+v %v", adminList, err)
 	}
 	checkKeysEqualMembers("admin row", adminList[0])
-	memberList, err := env.Admin.ListConversations(u2.ID, false)
+	memberList, err := env.Messages.ListConversations(u2.ID, false)
 	if err != nil || len(memberList) != 1 {
 		t.Fatalf("member list: %+v %v", memberList, err)
 	}
@@ -335,7 +335,7 @@ func TestMessagingMemberNamesMatchMembersExactly(t *testing.T) {
 		t.Fatalf("non-member leaks into the wire: %s", wire)
 	}
 
-	other, err := env.Admin.ListConversations(outsider.ID, false)
+	other, err := env.Messages.ListConversations(outsider.ID, false)
 	if err != nil || len(other) != 0 {
 		t.Fatalf("outsider list: %+v %v", other, err)
 	}

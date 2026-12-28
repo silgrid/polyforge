@@ -9,13 +9,14 @@ import (
 )
 
 type testEnv struct {
-	DB      *DB
-	Admin   *AdminManager
-	WIs     *WIManager
-	Owners  *OwnerManager
-	UserID  string
-	UserIDB string // second (writer) user id
-	Project string // project id
+	DB       *DB
+	Admin    *AdminManager
+	Messages *MessageManager
+	WIs      *WIManager
+	Owners   *OwnerManager
+	UserID   string
+	UserIDB  string // second (writer) user id
+	Project  string // project id
 }
 
 func newEnv(t *testing.T) *testEnv {
@@ -31,10 +32,11 @@ func newEnvAt(t *testing.T, dataDir string) *testEnv {
 	}
 	t.Cleanup(func() { db.Close() })
 	env := &testEnv{
-		DB:     db,
-		Admin:  NewAdminManager(db),
-		WIs:    NewWIManager(db),
-		Owners: NewOwnerManager(db),
+		DB:       db,
+		Admin:    NewAdminManager(db),
+		Messages: NewMessageManager(db),
+		WIs:      NewWIManager(db),
+		Owners:   NewOwnerManager(db),
 	}
 	u, err := env.Admin.CreateUser("root", "root@example.com", "admin", "human")
 	if err != nil {

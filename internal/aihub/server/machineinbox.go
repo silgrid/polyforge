@@ -288,7 +288,7 @@ func (s *Server) hMachineInbox(w http.ResponseWriter, r *http.Request, idn *iden
 		// fail after it.
 		if wantMail {
 			var err error
-			if inbox.Messages, inbox.Undelivered, err = s.Admin.MachineMail(m.MachineID, m.OperatorID); err != nil {
+			if inbox.Messages, inbox.Undelivered, err = s.Messages.MachineMail(m.MachineID, m.OperatorID); err != nil {
 				return err
 			}
 		}

@@ -171,7 +171,7 @@ func TestUpgradeV025GroupConversations(t *testing.T) {
 	}
 
 	env := newEnvAt(t, dataDir)
-	list, err := env.Admin.ListConversations("u-alice", false)
+	list, err := env.Messages.ListConversations("u-alice", false)
 	if err != nil || len(list) != 2 {
 		t.Fatalf("alice's upgraded list: %+v %v", list, err)
 	}
@@ -181,32 +181,32 @@ func TestUpgradeV025GroupConversations(t *testing.T) {
 	if list[1].ID != "conv_ac" || list[1].Unread != 1 {
 		t.Fatalf("upgraded direct row = %+v, want conv_ac with carol's one unread message", list[1])
 	}
-	again, err := env.Admin.Send("u-alice", api.SendMessage{To: "u-bob", Text: "after the window"})
+	again, err := env.Messages.Send("u-alice", api.SendMessage{To: "u-bob", Text: "after the window"})
 	if err != nil || again.ConversationID != "conv_ab" {
 		t.Fatalf("post-upgrade direct send: %+v %v, want conv_ab reused", again, err)
 	}
-	group, err := env.Admin.CreateGroup("u-alice", api.CreateGroup{Name: "window", Members: []string{"u-bob", "u-carol"}})
+	group, err := env.Messages.CreateGroup("u-alice", api.CreateGroup{Name: "window", Members: []string{"u-bob", "u-carol"}})
 	if err != nil {
 		t.Fatalf("post-upgrade group create: %v", err)
 	}
-	if _, err := env.Admin.Send("u-bob", api.SendMessage{ConversationID: group.ID, Text: "group hello"}); err != nil {
+	if _, err := env.Messages.Send("u-bob", api.SendMessage{ConversationID: group.ID, Text: "group hello"}); err != nil {
 		t.Fatalf("post-upgrade group send: %v", err)
 	}
 	// The rebuilt table under foreign_keys ON.
-	gone, err := env.Admin.CreateGroup("u-alice", api.CreateGroup{Name: "gone", Members: []string{"u-carol"}})
+	gone, err := env.Messages.CreateGroup("u-alice", api.CreateGroup{Name: "gone", Members: []string{"u-carol"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.Admin.Send("u-carol", api.SendMessage{ConversationID: gone.ID, Text: "soon gone"}); err != nil {
+	if _, err := env.Messages.Send("u-carol", api.SendMessage{ConversationID: gone.ID, Text: "soon gone"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.Admin.AddGroupMembers("u-alice", gone.ID, api.AddMembers{Members: []string{"u-bob"}}); err != nil {
+	if _, err := env.Messages.AddGroupMembers("u-alice", gone.ID, api.AddMembers{Members: []string{"u-bob"}}); err != nil {
 		t.Fatalf("post-upgrade group add: %v", err)
 	}
-	if err := env.Admin.LeaveGroup("u-carol", gone.ID); err != nil {
+	if err := env.Messages.LeaveGroup("u-carol", gone.ID); err != nil {
 		t.Fatalf("post-upgrade group leave: %v", err)
 	}
-	if err := env.Admin.DeleteGroup("u-alice", gone.ID); err != nil {
+	if err := env.Messages.DeleteGroup("u-alice", gone.ID); err != nil {
 		t.Fatalf("post-upgrade group delete: %v", err)
 	}
 	v030FKClean(t, env.DB.DB)

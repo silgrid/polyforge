@@ -421,18 +421,18 @@ func TestAihubRestore(t *testing.T) {
 func TestSnapshotChatImagesAreLinkedAndReadAfterARestore(t *testing.T) {
 	dir := initStore(t)
 	addUsers(t, dir, "chat", 2)
-	open := func() (*core.AdminManager, func()) {
+	open := func() (*core.MessageManager, *core.AdminManager, func()) {
 		db, err := core.Open(dir)
 		if err != nil {
 			t.Fatal(err)
 		}
-		m := core.NewAdminManager(db)
+		m := core.NewMessageManager(db)
 		m.DataDir = dir
-		return m, func() { db.Close() }
+		return m, core.NewAdminManager(db), func() { db.Close() }
 	}
 	png := []byte("\x89PNG\r\n\x1a\na screenshot")
-	m, done := open()
-	users, _, err := m.ListUsers()
+	m, admin, done := open()
+	users, _, err := admin.ListUsers()
 	if err != nil || len(users) != 3 {
 		t.Fatalf("users: %d %v", len(users), err)
 	}
@@ -458,7 +458,7 @@ func TestSnapshotChatImagesAreLinkedAndReadAfterARestore(t *testing.T) {
 		t.Fatal("a half-written image must be a copy")
 	}
 
-	m, done = open()
+	m, _, done = open()
 	if err := m.DeleteImage(from, sent.ID, id, false); err != nil {
 		t.Fatal(err)
 	}
@@ -469,7 +469,7 @@ func TestSnapshotChatImagesAreLinkedAndReadAfterARestore(t *testing.T) {
 	if !sameFile(t, filepath.Join(dir, image), filepath.Join(snap, image)) {
 		t.Fatal("the restored image must be a hard link of the snapshot's file")
 	}
-	m, done = open()
+	m, _, done = open()
 	defer done()
 	if _, got, err := m.ReadImage(users[2].ID, sent.ID, id, false); err != nil || !bytes.Equal(got, png) {
 		t.Fatalf("the image after the restore: %q %v", got, err)

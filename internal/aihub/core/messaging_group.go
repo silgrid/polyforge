@@ -66,7 +66,7 @@ func joinGroupTx(tx *sql.Tx, convID string, users []string, now string) error {
 
 // CreateGroup creates a group of the caller, its creator, and the listed human
 // users.
-func (m *AdminManager) CreateGroup(callerID string, req api.CreateGroup) (*api.Conversation, error) {
+func (m *MessageManager) CreateGroup(callerID string, req api.CreateGroup) (*api.Conversation, error) {
 	if strings.TrimSpace(callerID) == "" {
 		return nil, Fail(api.ErrAuthUnauthorized, "", "caller required")
 	}
@@ -121,7 +121,7 @@ func (m *AdminManager) CreateGroup(callerID string, req api.CreateGroup) (*api.C
 
 // AddGroupMembers: only the group's creator adds, checked before the listed ids.
 // A listed user already in the group is skipped.
-func (m *AdminManager) AddGroupMembers(callerID, convID string, req api.AddMembers) (*api.Conversation, error) {
+func (m *MessageManager) AddGroupMembers(callerID, convID string, req api.AddMembers) (*api.Conversation, error) {
 	if len(req.Members) == 0 {
 		return nil, Fail(api.ErrCoreBadInput, "", "members is required")
 	}
@@ -169,7 +169,7 @@ func (m *AdminManager) AddGroupMembers(callerID, convID string, req api.AddMembe
 
 // RemoveGroupMember: only the group's creator removes; the member's messages
 // stay.
-func (m *AdminManager) RemoveGroupMember(callerID, convID, userID string) error {
+func (m *MessageManager) RemoveGroupMember(callerID, convID, userID string) error {
 	tx, err := m.db.Begin()
 	if err != nil {
 		return err
@@ -192,7 +192,7 @@ func (m *AdminManager) RemoveGroupMember(callerID, convID, userID string) error 
 
 // LeaveGroup removes the caller from a group; its messages stay. The creator
 // may leave too; the group then takes no new members and nobody deletes it.
-func (m *AdminManager) LeaveGroup(callerID, convID string) error {
+func (m *MessageManager) LeaveGroup(callerID, convID string) error {
 	tx, err := m.db.Begin()
 	if err != nil {
 		return err
@@ -217,7 +217,7 @@ func (m *AdminManager) LeaveGroup(callerID, convID string) error {
 
 // DeleteGroup deletes one group conversation for good; only its creator may.
 // The files of its images go once that is committed.
-func (m *AdminManager) DeleteGroup(callerID, convID string) error {
+func (m *MessageManager) DeleteGroup(callerID, convID string) error {
 	tx, err := m.db.Begin()
 	if err != nil {
 		return err

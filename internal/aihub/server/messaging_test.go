@@ -55,7 +55,7 @@ func TestMessagingAckRoute(t *testing.T) {
 	if read != sent.Seq {
 		t.Fatalf("alice read cursor after ack = %d, want %d", read, sent.Seq)
 	}
-	if list, err := e.admin.ListConversations(alice.ID, false); err != nil || len(list) != 1 || list[0].Unread != 0 {
+	if list, err := e.messages.ListConversations(alice.ID, false); err != nil || len(list) != 1 || list[0].Unread != 0 {
 		t.Fatalf("ack did not clear unread: %+v %v", list, err)
 	}
 }

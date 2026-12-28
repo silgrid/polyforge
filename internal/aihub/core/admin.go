@@ -25,14 +25,6 @@ import (
 type AdminManager struct {
 	db *DB
 
-	// flood is the anti-flood window (60 messages per sender per rolling
-	// 60 s). In memory: a restart resetting it is accepted.
-	floodMu sync.Mutex
-	flood   map[string][]time.Time
-
-	// DataDir holds chat-images/, the files of the messages' images.
-	DataDir string
-
 	// BackupKeep is how many snapshots Backup leaves in backups/, the one just
 	// written always among them. Zero: DefaultBackupKeep.
 	BackupKeep int
@@ -42,7 +34,7 @@ type AdminManager struct {
 const DefaultBackupKeep = 3
 
 func NewAdminManager(db *DB) *AdminManager {
-	return &AdminManager{db: db, flood: map[string][]time.Time{}}
+	return &AdminManager{db: db}
 }
 
 // CreateUser requires an email for a human and generates one for a machine.

@@ -423,7 +423,7 @@ func TestAgentMailReachesOnlyItsHost(t *testing.T) {
 	// wakes the host for what waited.
 	lost := a.writes(t, "agent:sa", "agent:sb", "lost")
 	told := poll(long, a)
-	if n, err := e.admin.ExpireMail(time.Now().Add(8 * 24 * time.Hour)); err != nil || n != 1 {
+	if n, err := e.messages.ExpireMail(time.Now().Add(8 * 24 * time.Hour)); err != nil || n != 1 {
 		t.Fatalf("the sweep gave up %d (%v)", n, err)
 	}
 	e.srv.pending.signal()

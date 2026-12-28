@@ -374,7 +374,7 @@ func TestAgentMailExpiry(t *testing.T) {
 	unclaimed := a.writes(t, "agent:sa", b.user, "unclaimed")
 	expire := func(at time.Time, want int64) {
 		t.Helper()
-		if n, err := e.admin.ExpireMail(at); err != nil || n != want {
+		if n, err := e.messages.ExpireMail(at); err != nil || n != want {
 			t.Fatalf("a sweep gave up %d letters (%v), want %d", n, err, want)
 		}
 	}
@@ -435,7 +435,7 @@ func TestLateReceiptUndoesTheSweep(t *testing.T) {
 		"answered": func(id string) { b.writes(t, "agent:sb2", id, "answer") },
 	} {
 		m := a.writes(t, "agent:sa", "agent:sb", name)
-		if n, err := e.admin.ExpireMail(time.Now().Add(8 * 24 * time.Hour)); err != nil || n != 1 {
+		if n, err := e.messages.ExpireMail(time.Now().Add(8 * 24 * time.Hour)); err != nil || n != 1 {
 			t.Fatalf("the sweep gave up %d (%v)", n, err)
 		}
 		arrives(m.ID)
@@ -467,7 +467,7 @@ func TestSecondTakeoverStartsTheWaitAgain(t *testing.T) {
 		in   time.Duration
 		want int64
 	}{{0, 0}, {4 * day, 0}, {6 * day, 1}} {
-		if n, err := e.admin.ExpireMail(now.Add(c.in)); err != nil || n != c.want {
+		if n, err := e.messages.ExpireMail(now.Add(c.in)); err != nil || n != c.want {
 			t.Fatalf("%s on, the sweep gave up %d (%v), want %d", c.in, n, err, c.want)
 		}
 	}
@@ -491,7 +491,7 @@ func TestLateLetterKeepsTheTakeoversWait(t *testing.T) {
 		in   time.Duration
 		want int64
 	}{{0, 0}, {4 * day, 0}, {6 * day, 1}} {
-		if n, err := e.admin.ExpireMail(now.Add(c.in)); err != nil || n != c.want {
+		if n, err := e.messages.ExpireMail(now.Add(c.in)); err != nil || n != c.want {
 			t.Fatalf("%s on, the sweep gave up %d (%v), want %d", c.in, n, err, c.want)
 		}
 	}
@@ -823,7 +823,7 @@ func TestClosedSessionLeavesWhatNobodyDealtWith(t *testing.T) {
 	a.wantState(t, lost.conv, api.RoundPending)
 	groups(a, 1, 2)
 	// What waits for a person does not age.
-	if n, err := e.admin.ExpireMail(time.Now().Add(30 * 24 * time.Hour)); err != nil || n != 0 {
+	if n, err := e.messages.ExpireMail(time.Now().Add(30 * 24 * time.Hour)); err != nil || n != 0 {
 		t.Fatalf("the sweep gave up %d (%v)", n, err)
 	}
 	// Opened again, the session gets the one it missed; closed once more, it

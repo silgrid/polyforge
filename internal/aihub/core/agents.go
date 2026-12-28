@@ -63,7 +63,7 @@ func sharedProjectsSQL(projects, a, b string) string {
 // missing from the report is closed, one registered on another machine of the
 // same operator moves here, and one on another person's machine is refused
 // without failing the rest.
-func (m *AdminManager) ReportAgents(machineID, operatorID string, req api.AgentsReport) (*api.AgentsReported, error) {
+func (m *MessageManager) ReportAgents(machineID, operatorID string, req api.AgentsReport) (*api.AgentsReported, error) {
 	active := make([]string, len(req.Agents))
 	for i, a := range req.Agents {
 		if strings.TrimSpace(a.ID) == "" {
@@ -135,7 +135,7 @@ type AgentFilter struct {
 	After      string // the previous page's NextCursor
 }
 
-func (m *AdminManager) ListAgents(userID string, f AgentFilter) (*api.AgentsList, error) {
+func (m *MessageManager) ListAgents(userID string, f AgentFilter) (*api.AgentsList, error) {
 	limit := pageSize(f.Limit)
 	at, address, ok := strings.Cut(f.After, ",")
 	if f.After != "" && !ok {

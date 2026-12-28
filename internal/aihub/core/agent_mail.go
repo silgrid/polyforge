@@ -32,7 +32,7 @@ func roundPersonSQL(agent, person string) string {
 		WHERE ` + agent + ` LIKE 'butler:%' AND pw.id=substr(` + agent + `,8) AND pw.status IN ('running','wrapping')), ` + person + `)`
 }
 
-func (m *AdminManager) inRound(userID, convID string) (bool, error) {
+func (m *MessageManager) inRound(userID, convID string) (bool, error) {
 	var in bool
 	err := m.db.QueryRow(`SELECT ?1 IN (`+roundPersonSQL("c.from_agent", "c.created_by")+`, `+roundPersonSQL("c.to_agent", "c.to_user")+`)
 		FROM conversations c WHERE c.id=?2 AND c.kind='agent'`, userID, convID).Scan(&in)
@@ -45,7 +45,7 @@ func (m *AdminManager) inRound(userID, convID string) (bool, error) {
 // SendLetter stores one letter of an agent on machineID (api.AgentLetter has
 // the rules). A letter whose id is already stored is answered before every
 // other check, so a host's retry succeeds whatever has changed since.
-func (m *AdminManager) SendLetter(machineID, operatorID string, req api.AgentLetter) (*api.Message, error) {
+func (m *MessageManager) SendLetter(machineID, operatorID string, req api.AgentLetter) (*api.Message, error) {
 	if !letterIDRe.MatchString(req.ID) {
 		return nil, Fail(api.ErrCoreBadInput, "", "id must be msg_ and at most 64 of [A-Za-z0-9_-] (got %q)", req.ID)
 	}
@@ -96,7 +96,7 @@ func (m *AdminManager) SendLetter(machineID, operatorID string, req api.AgentLet
 	return m.letter(operatorID, req.ID)
 }
 
-func (m *AdminManager) letter(senderID, id string) (*api.Message, error) {
+func (m *MessageManager) letter(senderID, id string) (*api.Message, error) {
 	msg, err := scanMessage(m.db.QueryRow(messageSQL+` WHERE msg.id=?2`, senderID, id))
 	if err != nil {
 		return nil, err
@@ -104,7 +104,7 @@ func (m *AdminManager) letter(senderID, id string) (*api.Message, error) {
 	return &msg, nil
 }
 
-func (m *AdminManager) LetterRetryAfter(agent string, now time.Time) int {
+func (m *MessageManager) LetterRetryAfter(agent string, now time.Time) int {
 	m.floodMu.Lock()
 	defer m.floodMu.Unlock()
 	if sent := m.flood[agent]; len(sent) >= sendCap {
@@ -346,7 +346,7 @@ const letterToSQL = `(CASE WHEN msg.from_start=1 THEN c.to_agent ELSE c.from_age
 // MachineMail answers machineID's inbox, oldest first: the letters for its
 // agents, and those its agents sent that were given up, until the machine
 // reports them. A letter whose side has no agent to take it is in no inbox.
-func (m *AdminManager) MachineMail(machineID, operatorID string) (letters, undelivered []api.AgentMail, err error) {
+func (m *MessageManager) MachineMail(machineID, operatorID string) (letters, undelivered []api.AgentMail, err error) {
 	letters, err = m.mail(` WHERE l.undelivered_at IS NULL AND `+agentHostSQL("l.to_agent")+`=?2 ORDER BY l.seq LIMIT ?3`, operatorID, machineID, mailPage)
 	if err != nil {
 		return nil, nil, err
@@ -355,7 +355,7 @@ func (m *AdminManager) MachineMail(machineID, operatorID string) (letters, undel
 	return letters, undelivered, err
 }
 
-func (m *AdminManager) mail(where string, args ...any) ([]api.AgentMail, error) {
+func (m *MessageManager) mail(where string, args ...any) ([]api.AgentMail, error) {
 	rows, err := m.db.Query(mailSQL+where, args...)
 	if err != nil {
 		return nil, err
@@ -377,7 +377,7 @@ func (m *AdminManager) mail(where string, args ...any) ([]api.AgentMail, error) 
 // ReceiveMail records what machineID reports of its inbox. A receipt that is
 // out of date (the letter or the session has moved on) changes nothing and is
 // no error; a malformed one refuses them all.
-func (m *AdminManager) ReceiveMail(machineID, operatorID string, req api.MailReceipts) error {
+func (m *MessageManager) ReceiveMail(machineID, operatorID string, req api.MailReceipts) error {
 	for i, r := range req.Receipts {
 		switch {
 		case r.ID == "" || r.Agent == "":
@@ -454,7 +454,7 @@ func agentGoneTx(tx *sql.Tx, machineID string, r api.MailReceipt, now string) er
 // pick, so its wait starts at the first letter of the unbroken run the agent
 // now acting wrote for the side, or at its last one when a closed session's
 // late letter ended the run.
-func (m *AdminManager) ExpireMail(now time.Time) (int64, error) {
+func (m *MessageManager) ExpireMail(now time.Time) (int64, error) {
 	res, err := m.db.Exec(`UPDATE messages AS msg SET undelivered_at=?1
 		WHERE msg.from_agent IS NOT NULL AND msg.delivered_at IS NULL AND msg.bounced_at IS NULL AND msg.undelivered_at IS NULL
 			AND msg.created_at<?2
@@ -493,7 +493,7 @@ var roundsSQL = `WITH sides AS (
 		WHERE ?1 IN (s.from_person, s.to_person)
 	) `
 
-func (m *AdminManager) ListRounds(callerID, state string, before int64, limit int) (*api.AgentConversationsList, error) {
+func (m *MessageManager) ListRounds(callerID, state string, before int64, limit int) (*api.AgentConversationsList, error) {
 	switch state {
 	case "", api.RoundPending, "open", api.RoundDone:
 	default:
@@ -551,7 +551,7 @@ func roundTitle(text string) string {
 
 // MarkRound: either of the round's two people may; with agent set the caller is
 // that agent on machineID, which must be the one acting for the starting side.
-func (m *AdminManager) MarkRound(callerID, machineID, agent, convID string, done bool) error {
+func (m *MessageManager) MarkRound(callerID, machineID, agent, convID string, done bool) error {
 	tx, err := m.db.Begin()
 	if err != nil {
 		return err

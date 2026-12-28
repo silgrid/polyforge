@@ -298,11 +298,11 @@ func TestV0318GoExecutorAndTheOldHistory(t *testing.T) {
 	if got := v0318Rows(t, env.DB.DB); got != before {
 		t.Fatalf("rows after the Go executor:\n%s\nwant\n%s", got, before)
 	}
-	list, err := env.Admin.ListConversations("u-bob", false)
+	list, err := env.Messages.ListConversations("u-bob", false)
 	if err != nil || len(list) != 2 || list[1].ID != "conv_g" || list[1].Name != "team" || list[1].Unread != 1 || list[1].LastSeq != 5 {
 		t.Fatalf("bob's upgraded list: %+v %v", list, err)
 	}
-	if m, err := env.Admin.Send("u-bob", api.SendMessage{ConversationID: "conv_g", Text: "after the window", ReplyTo: "msg_5"}); err != nil || m.Seq != 6 {
+	if m, err := env.Messages.Send("u-bob", api.SendMessage{ConversationID: "conv_g", Text: "after the window", ReplyTo: "msg_5"}); err != nil || m.Seq != 6 {
 		t.Fatalf("a send to the upgraded group: %+v %v", m, err)
 	}
 	change, err := NewAlertManager(env.DB).Clear("u-alice", "alr_1", api.AlertClear{Message: "over"})
