@@ -97,3 +97,17 @@ for (const height of [800, 700]) test(`over the keyboard the tabs, the field and
     await keyboard(0);
   }
 });
+
+test('a phone on its side still reaches the field and the button over the keyboard @phone-390-only', async ({ page, request }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await openPhoneApp(page);
+  await startTurn(page);
+  await ask(page, request, one);
+  await other(page).tap();
+  await page.evaluate(() => (window as unknown as { polyforgeAndroid: { onmessage(event: { data: string }): void } }).polyforgeAndroid
+    .onmessage({ data: JSON.stringify({ t: 'keyboard', height: 200 }) }));
+  for (const target of [own(page), send(page)]) await expect.poll(() => target.evaluate(node => {
+    const { left, top, width, height, bottom } = node.getBoundingClientRect();
+    return bottom <= innerHeight - 200 && node.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+  }), `${target}`).toBe(true);
+});

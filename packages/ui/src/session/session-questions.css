@@ -1,6 +1,6 @@
 /* Room for a whole card, with the composer still in view below it. */
 .session-dock:has(.session-dialog) { max-height: 75dvh; }
-.session-notices:has(> .session-dialog) { max-height: min(75dvh - 160px, 100dvh - var(--pf-keyboard-inset, 0px) - 240px); scroll-padding-block: 44px; }
+.session-notices:has(> .session-dialog) { max-height: max(100px, min(75dvh - 160px, 100dvh - var(--pf-keyboard-inset, 0px) - 240px)); scroll-padding-block: 44px; }
 
 .session-questions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
 .session-question-tabs { display: flex; gap: 2px; margin-inline-start: -4px; overflow-x: auto; scrollbar-width: none; }
