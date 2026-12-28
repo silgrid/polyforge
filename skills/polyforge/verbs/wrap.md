@@ -13,7 +13,8 @@ closed: fix the cause and run it again, nothing is registered twice. The one
 exception is AIHub refusing its own close: the run is closed on this host then,
 and its card says 「关票失败：…」 with the reason. An AIHub that cannot be
 reached is no error: the command succeeds, and the host tells AIHub again every
-5 seconds until it answers, with 「关票失败：…」 on the card meanwhile. A step that is only awake to talk to another is stopped by the wrap; a
+5 seconds until it answers, with 「推送失败：…」 or 「关票失败：…」 on the card
+meanwhile. A step that is only awake to talk to another is stopped by the wrap; a
 step or tool the run is on still refuses it. When nobody
 wrote a wrap summary it registers 「所有者直接关票，没有写收尾摘要。」 and
 closes all the same.

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import type { Connection } from '@polyforge/contract';
 import { browserTransport } from '../src/renderer/browser-transport.ts';
 import { call } from '@polyforge/ui/kit/browser';
+import { FeedbackContext } from '@polyforge/ui/kit/browser';
 import { SessionPanel } from '@polyforge/ui/session/pane';
 import { StepFlyoutFixture } from './step-flyout-fixture.tsx';
 import { WorkflowEditor } from '../src/renderer/workflow-editor.tsx';
@@ -49,9 +50,11 @@ function Fixture() {
   return <main aria-label="工作流编辑" style={{ display: 'grid', gridTemplateColumns: '420px minmax(0, 1fr)', height: '100dvh' }}
     onKeyDown={event => { if (event.key === 'Escape') setEvents(list => [...list, 'escape']); }}>
     <div className="fixture-chat-cell" style={{ display: 'grid', gridTemplateRows: 'minmax(0, 1fr)', minHeight: 0, overflow: 'hidden' }}>
-      {connection && <SessionPanel transport={transport} connection={connection} sessionId={sessionId} label={sessionLabel}
-        record={query.get('record') === '1'} beforeComposer={beforeComposer}
-        transcriptEnd={asked && <div className="fixture-end" style={{ height: 160 }}>末尾插槽</div>} {...callbacks} />}
+      <FeedbackContext.Provider value={() => undefined}>
+        {connection && <SessionPanel transport={transport} connection={connection} sessionId={sessionId} label={sessionLabel}
+          record={query.get('record') === '1'} beforeComposer={beforeComposer}
+          transcriptEnd={asked && <div className="fixture-end" style={{ height: 160 }}>末尾插槽</div>} {...callbacks} />}
+      </FeedbackContext.Provider>
     </div>
     <aside aria-label="宿主">
       <button type="button" onClick={() => setSessionId('seed-claude')}>换到 Claude 会话</button>

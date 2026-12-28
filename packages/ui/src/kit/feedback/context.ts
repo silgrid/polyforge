@@ -9,8 +9,8 @@ export type FeedbackSeed = {
   workspace?: string;
   /** an error card's code and words */
   errorCode?: string; errorText?: string;
-  /** a session's recent conversation, offered unticked */
-  chat?: () => string;
+  /** a session's summary of its Polyforge problem: words to fill in, '' when it found none, undefined when it did not come */
+  summary?: Promise<string | undefined>;
 };
 
 /** Opens the feedback dialog; undefined where no dialog is mounted (a spec of a lone component). */

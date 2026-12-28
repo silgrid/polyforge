@@ -193,6 +193,9 @@ type plan struct {
 	// ProjectNotes: the butler persona hands an owner's reply to a step that already runs again. Only for a step that is
 	// held: one that ends meanwhile would be dispatched a second time.
 	ProjectNotes bool `json:"project_notes,omitempty"`
+	// ParkAsksNothing: the butler persona parks without a question, which gives the ticket's claim up; a park with one keeps
+	// it. pf always asks, so this one goes to the station itself.
+	ParkAsksNothing bool `json:"park_asks_nothing,omitempty"`
 
 	SessionTurn  bool         `json:"session_turn,omitempty"`
 	ProjectSteps []string     `json:"project_steps,omitempty"`

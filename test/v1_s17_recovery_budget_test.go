@@ -35,6 +35,7 @@ func TestRecoveryBudgetBoundedFail(t *testing.T) { // suite: kill9
 		}
 		return false
 	})
+	held := inst.sessionOf(t, wi).Fingerprint
 	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
 		t.Fatalf("kill -9 %d: %v", pid, err)
 	}
@@ -48,21 +49,19 @@ func TestRecoveryBudgetBoundedFail(t *testing.T) { // suite: kill9
 		t.Fatalf("expected a new process to die at birth: type=%v mode=%v pid=%v", retry["type"], retry["mode"], retry["pid"])
 	}
 	t.Logf("resume birth: round=%v resumed=%v mode=%v", retry["spawn_n"], retry["resume"], retry["mode"])
-	inst.waitWIStatus(t, wi, "parked", time.Until(deadline))
+	// Its butler asks the owner, so the ticket stays claimed here.
+	inst.waitWIStatus(t, wi, "paused", time.Until(deadline))
 	item, err := inst.client.GetWorkItem(wi)
 	if err != nil {
 		t.Fatalf("get work item: %v", err)
 	}
-	if item.WaitingOn == nil || *item.WaitingOn != "owner" {
-		t.Fatalf("blocked work item waiting_on = %v, want owner", item.WaitingOn)
-	}
 	if item.ClosedAt != nil {
-		t.Fatalf("blocked work item must not be closed, got closed_at %q", *item.ClosedAt)
+		t.Fatalf("paused work item must not be closed, got closed_at %q", *item.ClosedAt)
 	}
-	if sess := inst.sessionOf(t, wi); sess.Fingerprint != "" {
-		t.Fatalf("blocked work item still names session %q", sess.Fingerprint)
+	if sess := inst.sessionOf(t, wi); held == "" || sess.Fingerprint != held {
+		t.Fatalf("paused work item names session %q, want %q", sess.Fingerprint, held)
 	}
-	refuseClaim(t, inst, wi, "NOT_CLAIMABLE")
+	refuseClaim(t, inst, wi, "ALREADY_HELD")
 	waitUntil(t, 30*time.Second, "bounded-failed job never left live set", func() bool {
 		for _, j := range d.status(t).Jobs {
 			if j.WorkItemID == wi {
