@@ -46,6 +46,15 @@
     "public_key": {
       "type": "string"
     },
+    "questions": {
+      "items": {
+        "$ref": "MachineQuestion.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
     "role": {
       "type": "string"
     },
@@ -55,7 +64,8 @@
   },
   "required": [
     "live_wi_ids",
-    "machine_id"
+    "machine_id",
+    "questions"
   ],
   "title": "github.com/silgrid/polyforge/internal/common/api.MachineHeartbeat",
   "type": "object"

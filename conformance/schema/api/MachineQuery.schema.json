@@ -2,6 +2,9 @@
   "$id": "https://polyforge.invalid/conformance/schema/api/MachineQuery.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
+    "answer": {
+      "type": "string"
+    },
     "artifact_path": {
       "type": "string"
     },
@@ -9,6 +12,9 @@
       "type": "string"
     },
     "kind": {
+      "type": "string"
+    },
+    "question_id": {
       "type": "string"
     },
     "work_item": {

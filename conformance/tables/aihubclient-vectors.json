@@ -5368,7 +5368,7 @@
       ],
       [
        "content-length",
-       "170"
+       "187"
       ],
       [
        "content-type",
@@ -5384,7 +5384,7 @@
       ],
       [
        "x-pf-nonce",
-       "bffc769a1153902db3afefe1b6c733f9"
+       "29707f8812ab1c93251bb9ca085cdd2c"
       ],
       [
        "x-pf-profile",
@@ -5392,15 +5392,15 @@
       ],
       [
        "x-pf-signature",
-       "08fdc3a8b746cf5bbfd8c763cc3da8f5bf80a435047c28cde5a9a1e7deeb6d6794ba2e60387e4dc6b0ff25555f0062e75a689fefb5960132e3a4232d8f44f005"
+       "d16aac70d4b7f7cb6b4870a73b205f328a52afb3d98abb85526020de80e3348c0b8677129aa71d92e12b1726c64f06513c9fa561ef96ba67ca41c9c9e54d8f06"
       ],
       [
        "x-pf-timestamp",
-       "1798244606"
+       "1798466455"
       ]
      ],
      "body": {
-      "text": "{\"machine_id\":\"mach-1\",\"runtime_version\":\"0.3.0-dev.29\",\"live_wi_ids\":[],\"public_key\":\"cGs=\",\"role\":\"interactive\",\"capability\":{\"methods\":[\"progress_query\"],\"version\":0}}"
+      "text": "{\"machine_id\":\"mach-1\",\"runtime_version\":\"0.3.0-dev.29\",\"live_wi_ids\":[],\"public_key\":\"cGs=\",\"role\":\"interactive\",\"capability\":{\"methods\":[\"progress_query\"],\"version\":0},\"questions\":null}"
      }
     }
    ],
@@ -5464,7 +5464,7 @@
       ],
       [
        "content-length",
-       "42"
+       "59"
       ],
       [
        "content-type",
@@ -5480,7 +5480,7 @@
       ],
       [
        "x-pf-nonce",
-       "97884e43245881c8a592c0c503bb84d0"
+       "668bd6defccfae6a6130e0dc77026eed"
       ],
       [
        "x-pf-profile",
@@ -5488,15 +5488,15 @@
       ],
       [
        "x-pf-signature",
-       "782e8204bcd34e87eb533c9f1a5f0d3a25951744ad4a5b4525d8e1281e5cad14e477948adf842b2d2f344f055f85985f7375476053ebc2a823d0ac820cf19e00"
+       "d4adb07b60d08b35b297de2cc8e998d25ca9e451519993f5eef53e205247bc76a6e4614554517bc0085dbb63093df7180c7826f382710a8b208911db9d85f301"
       ],
       [
        "x-pf-timestamp",
-       "1798244606"
+       "1798466455"
       ]
      ],
      "body": {
-      "text": "{\"machine_id\":\"mach-1\",\"live_wi_ids\":null}"
+      "text": "{\"machine_id\":\"mach-1\",\"live_wi_ids\":null,\"questions\":null}"
      }
     }
    ],
@@ -5588,7 +5588,7 @@
       ],
       [
        "x-pf-nonce",
-       "5c825d582519bc14dcd792541cd2223b"
+       "f71acc8aad2c7a7dd8f49979889b60d0"
       ],
       [
        "x-pf-profile",
@@ -5596,11 +5596,11 @@
       ],
       [
        "x-pf-signature",
-       "85c605849255ab66a6de26e271c6741597c9794f069d66e22588ee27d2badd88187fe0c3691e34dde0bcde89feca1882c5996a13fdd129fc2440c7672a97be0e"
+       "1f650b11d1390accaa8bc0c1d7f3ce037d340f371f4ae957cdfb0122593a20d8f0286390911e53bf64bb7486e761d035a185237a4e07c993f607f3a4ce3ecc09"
       ],
       [
        "x-pf-timestamp",
-       "1798244606"
+       "1798466455"
       ]
      ],
      "body": {
@@ -5686,7 +5686,7 @@
       ],
       [
        "x-pf-nonce",
-       "32748b7c1205ab8a2220f1f8ff85472a"
+       "86c198ee43d2a542710533c82f80c28c"
       ],
       [
        "x-pf-profile",
@@ -5694,11 +5694,11 @@
       ],
       [
        "x-pf-signature",
-       "2a314b38ad737bf1a544723276223fabdb2dcbccc46947a21a5e8e308c341a768ca01273ad6ac51bece4b45e4e82d41bb315091f17052f890f53fbec2fedbe09"
+       "7e01a732d2db083a06491f96f380231a9bfd182db75ed8bcae8bb3d3c9e38b0614efb975710d4cb0948e723d98de333e6cb408e60797252a0080f6272c044400"
       ],
       [
        "x-pf-timestamp",
-       "1798244606"
+       "1798466455"
       ]
      ],
      "body": {
@@ -5784,7 +5784,7 @@
       ],
       [
        "x-pf-nonce",
-       "ee67a097b8c05acef72fceb0409dc007"
+       "f2d78e779353388379652146160f7342"
       ],
       [
        "x-pf-profile",
@@ -5792,11 +5792,11 @@
       ],
       [
        "x-pf-signature",
-       "de0dca4f27fa714d090039680af48ff8b669e98148ec5afffd5cbf790263f3e45da4760ddf671400e9a5cb1abb11d9cb12f6787b6aef560a3a5b8cee2d602c0b"
+       "167d44fa3d7dea8b459e73ad141a8e779345543d9a7d1b711411c97fe6bffcfc9d85455e78e240083a75ad0a08bd3280da92b90f0058bbc63cbac3ba98077c00"
       ],
       [
        "x-pf-timestamp",
-       "1798244606"
+       "1798466455"
       ]
      ],
      "body": {
@@ -5871,7 +5871,7 @@
       ],
       [
        "x-pf-nonce",
-       "80d64afa6b7495143d54bcdacd24d08c"
+       "cca46ccc89bc84dc500a17ed8fd2bf4d"
       ],
       [
        "x-pf-profile",
@@ -5879,11 +5879,11 @@
       ],
       [
        "x-pf-signature",
-       "b19cfeb6746330b65f6109737aa82bb542521b505aae7bec5251862b0f6a72be184e7aadb56272e913f15bc05b2d661dfc4dedf22ba078dbb72b7c347fb29f0d"
+       "a5266c79b5602fba34ddb57be217944d168dca7963132ffc8ef4b86ea72838abf68c0c7d473e913d2edf55774017616414084c9b22e113bbf66946932c8ebc0b"
       ],
       [
        "x-pf-timestamp",
-       "1798244606"
+       "1798466455"
       ]
      ],
      "body": {
@@ -5958,7 +5958,7 @@
       ],
       [
        "x-pf-nonce",
-       "3621e3d87f4189f037b1655517d9dc41"
+       "2f687ddcdf4e5b9b001d0bc2ba9c2e8d"
       ],
       [
        "x-pf-profile",
@@ -5966,11 +5966,11 @@
       ],
       [
        "x-pf-signature",
-       "dfeaf46c87dce0bd2e823906ff56e5f928459b2a10654f42c196074d56302484c0be4638eef1e63f9fce0f9977a2166c1acfa9a66aac07bd87584445f8984300"
+       "912b52f5e152ca4597a41c699f831682447ef65652d34870ea7b595acc69de6f2e4bb4c97638ee6903531f56a393ffc0149d06d65c83ba8c862c039f2f35840f"
       ],
       [
        "x-pf-timestamp",
-       "1798244606"
+       "1798466455"
       ]
      ],
      "body": {
@@ -6045,7 +6045,7 @@
       ],
       [
        "x-pf-nonce",
-       "6a012df9389813fb33fc23f9e60f4ee1"
+       "97333941ff31f5ab6d5e165d8dacb789"
       ],
       [
        "x-pf-profile",
@@ -6053,11 +6053,11 @@
       ],
       [
        "x-pf-signature",
-       "a75be9a8d170076ecbc6c2265840bb76603ce2fffdb5297942c474600ee5e2576b43003b585390886a4658832cc505e37dc372dcaa56e5dfd224e7978cf8f402"
+       "766572263a444124321fae05526f5e7bd00cad4dfb6c22cce4c2e8f3684dc87ad0bb801b61fc9877ebc1af5cadb7464d9fcfe465df5399adfacac3dc3cec7505"
       ],
       [
        "x-pf-timestamp",
-       "1798244606"
+       "1798466455"
       ]
      ],
      "body": {
@@ -6132,7 +6132,7 @@
       ],
       [
        "x-pf-nonce",
-       "ba81039e14a0942fe84e31b701b94c47"
+       "ed79000d5c1a4344692fd94f7c9ee507"
       ],
       [
        "x-pf-profile",
@@ -6140,11 +6140,11 @@
       ],
       [
        "x-pf-signature",
-       "93150ee4dc95ee6130222f516dda7c17d58dce02f94bc0d0b3d15b1ec630a8e66e94af51eec3809a903a229d0cce97e693e29d2c333b35be4cfe67c6acc7f40e"
+       "6002ad4e25e0e8a9e78d9feb1ec904cf8b52e1f32a047a711f603fa10e366c0eaafa56ceb2cfa809a561d10b05c0b1e9678e88c4c71a8c29978d9cfe2147b60e"
       ],
       [
        "x-pf-timestamp",
-       "1798244606"
+       "1798466455"
       ]
      ],
      "body": {
@@ -6228,7 +6228,7 @@
       ],
       [
        "x-pf-nonce",
-       "1706f7b5f1db1b8686524bfbb614e282"
+       "c8e29ca0fa12f405fb75bcaf0210bb21"
       ],
       [
        "x-pf-profile",
@@ -6236,11 +6236,11 @@
       ],
       [
        "x-pf-signature",
-       "e9a1b3a44c7e7c18f2c15d29994891ceca83e1a856193f2a92c47289209cac633531dc582a52e53204572416bf0481af1d4691105dc2e88b7ef275f9681f9d0e"
+       "c198ac7705800f243d274431c7066fb64afe1c9d4eacb7778c602ecfc232e18c4c01628155eb0d44f6a9db55692ed3a0c7c60adc2853ba76dfad139c2355ed02"
       ],
       [
        "x-pf-timestamp",
-       "1798244606"
+       "1798466455"
       ]
      ],
      "body": {
@@ -6321,7 +6321,7 @@
       ],
       [
        "x-pf-nonce",
-       "208ad7708ee6d240adea32b335ee57ed"
+       "7f41acefada6fc59a7d78ab2725bf0e0"
       ],
       [
        "x-pf-profile",
@@ -6329,11 +6329,11 @@
       ],
       [
        "x-pf-signature",
-       "7eed0421229680cf796bb12d8acb014602eade3d4a194c2534bce3148c4034e27e9c9d730c3557b38172d65c1a7a5f70802922e6d889a4b0024b21309d274b0d"
+       "6007771eb8f29527099c394e7662cc6e0315cfb09d003eee99c622b5daf1231611f1fba48740de9af04c664b9ff78d23275e3133cde7dbd73531e79f6f02ee07"
       ],
       [
        "x-pf-timestamp",
-       "1798244606"
+       "1798466455"
       ]
      ],
      "body": {
@@ -6416,7 +6416,7 @@
       ],
       [
        "x-pf-nonce",
-       "a2099b6dbb694ea26505b444f9573f60"
+       "342b372db1fe1b986a27cc945874ea91"
       ],
       [
        "x-pf-profile",
@@ -6424,11 +6424,11 @@
       ],
       [
        "x-pf-signature",
-       "8d1a1ec7fe6697a7c0a929872d273b322df699d0c302b4bb4d0fa6e793b80ec6a66d8754bf50b5ac654b250826f41d4870612695d1601d058b55c705a070a306"
+       "e226ce8d763658e9207210c771134d7837ebffaca3a6d247b9e88b6f0a85f600c867bb2ccb74368f26c9028a66d41e30056ad61a0864e58ca2d59f152509ce05"
       ],
       [
        "x-pf-timestamp",
-       "1798244606"
+       "1798466455"
       ]
      ],
      "body": {
@@ -6517,7 +6517,7 @@
       ],
       [
        "x-pf-nonce",
-       "2a2ef8714ea32500b93305995b054e89"
+       "6843cf0a7f3c4060da5b7d65d74c37da"
       ],
       [
        "x-pf-profile",
@@ -6525,15 +6525,15 @@
       ],
       [
        "x-pf-signature",
-       "111a7b27f00de965e403861240b0d50f5d5cf249212b4ea4dcc21632dba49924a6979b906e83568fc2c491c4dee3cf402354f9fbd1cbc45fc045babe8b94c00a"
+       "aafc3b4a33d16e4415a7af12132c465dcbca1a5e3e67ec70d0409ec6c0d2a557e412720e400764920ad0fddebc3e7c45917e53af00f0ff9bff610091fea9430d"
       ],
       [
        "x-pf-timestamp",
-       "1798244606"
+       "1798466455"
       ]
      ],
      "body": {
-      "text": "{\"repo\":\"polyforge\",\"branch\":\"main\",\"request_id\":\"req_1\",\"work_item\":\"wi_1\",\"nonce\":\"b22b698c6f916c84e9c746bf8068812d\"}"
+      "text": "{\"repo\":\"polyforge\",\"branch\":\"main\",\"request_id\":\"req_1\",\"work_item\":\"wi_1\",\"nonce\":\"c440015424c72b521682507be5e38dc1\"}"
      }
     }
    ],
@@ -6617,7 +6617,7 @@
       ],
       [
        "x-pf-nonce",
-       "ab63fde08a9be0dd3c13da99ba75755c"
+       "bb523321c0bec3421855a2e0f4511c0f"
       ],
       [
        "x-pf-profile",
@@ -6625,15 +6625,15 @@
       ],
       [
        "x-pf-signature",
-       "e46f6af9109b11e38301de349fb3af74c2f708315b1b4411bfa86a86c552302adc84574270e7f6e17ca32179f525c1bd8a0db4d4b902413da39551898b3efb0f"
+       "a57551703df16039a1fa74e0e38d4d933e0f07c8fc2463e78e5d99a21f0677389ea69f0893629d42234b1ac83f91d2804f0742154fa0df01c8ce80a374ee3107"
       ],
       [
        "x-pf-timestamp",
-       "1798244606"
+       "1798466455"
       ]
      ],
      "body": {
-      "text": "{\"key\":\"k\",\"request_id\":\"req_1\",\"work_item\":\"wi_1\",\"token\":\"tok\",\"nonce\":\"e5023934ada96bec8382bd985ba52447\"}"
+      "text": "{\"key\":\"k\",\"request_id\":\"req_1\",\"work_item\":\"wi_1\",\"token\":\"tok\",\"nonce\":\"30577ee3c1a2bc444c687430685ae341\"}"
      }
     }
    ],
@@ -6716,7 +6716,7 @@
       ],
       [
        "x-pf-nonce",
-       "7b429f4336df49428aecba6af2759502"
+       "acfa3769896f25e1a5df6437e352b491"
       ],
       [
        "x-pf-profile",
@@ -6724,15 +6724,15 @@
       ],
       [
        "x-pf-signature",
-       "3d50fc63437a361b5d628c302bc277d8dc55044fced3d22c7baf75e5cb7b57e42986886685bb23d28438782625df6d44f803773f380793216985a2c652f6d401"
+       "0b33ea5184a7f8532e7417d6448617141ae32149696dff03cd0a6382c3fedf1399e1a4bbe3aa3e9774621661d51737579d104cee41b754cc544bd78d4d690d0d"
       ],
       [
        "x-pf-timestamp",
-       "1798244606"
+       "1798466455"
       ]
      ],
      "body": {
-      "text": "{\"key\":\"k\",\"request_id\":\"req_1\",\"work_item\":\"wi_1\",\"nonce\":\"9eacc7fb830d7e49da062dcecdd34089\"}"
+      "text": "{\"key\":\"k\",\"request_id\":\"req_1\",\"work_item\":\"wi_1\",\"nonce\":\"143b7d08c19c08b5b6ef3fede6109c46\"}"
      }
     }
    ],
@@ -6803,7 +6803,7 @@
       ],
       [
        "x-pf-nonce",
-       "f4bbe55affb2763ef7ad3f9def1ff2d7"
+       "953a7335c2bfd1d60c8906969aa6524b"
       ],
       [
        "x-pf-profile",
@@ -6811,11 +6811,11 @@
       ],
       [
        "x-pf-signature",
-       "3e48b6c4e7f562d5e924d8a89defb5b31d92a7663e697cb8abe3114a6df1e51fe7b8375a9e93dc1e39fb365881dd85f74865ba1154048ec8faf8c6b401430c0e"
+       "a4969c0bc4bc04b2a504b1adad4ef9b4d7d1ff2e9b42421c0adb8a7bd5c99c4a37281b25f367db0185e5bb4127bfa2daecd093dcca41e275059e21be37dfac02"
       ],
       [
        "x-pf-timestamp",
-       "1798244606"
+       "1798466455"
       ]
      ],
      "body": {

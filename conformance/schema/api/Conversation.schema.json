@@ -38,6 +38,9 @@
     "name": {
       "type": "string"
     },
+    "slack": {
+      "type": "string"
+    },
     "unread": {
       "type": "integer"
     }

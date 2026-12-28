@@ -1,0 +1,28 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/SlackStatus.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "bound": {
+      "type": "boolean"
+    },
+    "connected": {
+      "type": "boolean"
+    },
+    "online": {
+      "type": "boolean"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "workspace": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "bound",
+    "connected",
+    "online"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.SlackStatus",
+  "type": "object"
+}

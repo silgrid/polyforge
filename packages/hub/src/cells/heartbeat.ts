@@ -145,6 +145,7 @@ export function heartbeatRequest(core: HubCore, withFace: boolean): api.MachineH
     runtime_version: typeof __PF_VERSION__ === 'string' && __PF_VERSION__ ? __PF_VERSION__ : 'dev',
     mode: core.ports.heartbeatMode(),
     live_wi_ids: liveWIIDs(core.ports.jobs()),
+    questions: null,
     public_key: core.machineKey?.publicKeyB64 ?? '',
     launcher: core.launcher,
   };

@@ -738,6 +738,59 @@ func TestDeployV0319ChatImagesSQL(t *testing.T) {
 	})
 }
 
+func TestDeployV0320SlackSQL(t *testing.T) {
+	world := func(t *testing.T) *deployWorld {
+		return newChatWorld(t, "v0.3.19", "v0.3.20", realSQLOf(t, "v0.3.18", "upgrade.sql")+realSQLOf(t, "v0.3.19", "upgrade.sql"))
+	}
+	t.Run("good deploy", func(t *testing.T) {
+		d := world(t)
+		before := chatRows(t, d.dbPath())
+		out, err := d.run("", "v0.3.20", "--confirm", "v0.3.20")
+		if err != nil {
+			t.Fatalf("deploy failed: %v\n%s", err, out)
+		}
+		for _, want := range []string{
+			"upgrade SQL v0.3.20: not yet applied (probe: 1) - runs in the window",
+			"upgrade SQL:    applied v0.3.20", "deployed=v0.3.20 previous=v0.3.19",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("output lacks %q\n%s", want, out)
+			}
+		}
+		if cols := dbTableCols(t, d.dbPath(), "slack_questions"); !hasCol(cols, "question_id") {
+			t.Errorf("slack_questions columns after the deploy: %v", cols)
+		}
+		if cols := dbTableCols(t, d.dbPath(), "conversation_members"); !hasCol(cols, "slack_seq") || !hasCol(cols, "slack_off") {
+			t.Errorf("conversation_members columns after the deploy: %v", cols)
+		}
+		if got := chatRows(t, d.dbPath()); got != before {
+			t.Errorf("chat rows after the deploy:\n%s\nwant\n%s", got, before)
+		}
+	})
+	t.Run("post-swap failure rolls it back and a retry applies it", func(t *testing.T) {
+		d := world(t)
+		before, env := chatRows(t, d.dbPath()), d.env
+		d.env = append(append([]string{}, env...), "FAKE_BAD_IMG=polyforge/aihub:v0.3.20")
+		out, err := d.run("", "v0.3.20", "--confirm", "v0.3.20")
+		if exitCode(err) != 10 || !strings.Contains(out, "schema: rolled back by the rollback.sql of v0.3.20") {
+			t.Fatalf("want exit 10 and a schema rollback line, got %v\n%s", err, out)
+		}
+		if cols := dbTableCols(t, d.dbPath(), "slack_users"); len(cols) != 0 {
+			t.Errorf("the rollback left slack_users: %v", cols)
+		}
+		if cols := dbTableCols(t, d.dbPath(), "conversation_members"); hasCol(cols, "slack_seq") {
+			t.Errorf("the rollback left slack_seq: %v", cols)
+		}
+		if got := chatRows(t, d.dbPath()); got != before {
+			t.Errorf("chat rows after the rollback:\n%s\nwant\n%s", got, before)
+		}
+		d.env = env
+		if out, err = d.run("", "v0.3.20", "--confirm", "v0.3.20"); err != nil || !strings.Contains(out, "upgrade SQL:    applied v0.3.20") {
+			t.Fatalf("the retry: %v\n%s", err, out)
+		}
+	})
+}
+
 // The newest dir the v0.3.0-rc.1 tag shipped: a later dir in the tree would be taken as the scenarios' own schema.
 const rc1SQLThrough = "v0.3.1"
 
