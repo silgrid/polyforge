@@ -17,7 +17,7 @@ export function useFixtureWorkspaces(connected = true): ScopeWorkspaces & { chan
 
 export function FixturePageState({ children }: { children: ReactNode }) {
   const [state, store] = useClientState();
-  const [known, setKnown] = useState(false);
-  useEffect(() => { void store.load().finally(() => setKnown(true)); }, [store]);
-  return createElement(PageStateContext.Provider, { value: { state, store, known } }, children);
+  const [settled, setSettled] = useState(false);
+  useEffect(() => { void store.load().finally(() => setSettled(true)); }, [store]);
+  return createElement(PageStateContext.Provider, { value: { state, store, settled } }, children);
 }

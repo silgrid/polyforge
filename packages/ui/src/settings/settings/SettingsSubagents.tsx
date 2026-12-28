@@ -23,24 +23,15 @@ import { useReadAgain } from '../../kit/after-outage.ts';
  */
 
 type Effective =
-  | { kind: 'parent' }
-  | { kind: 'chain'; model: string; label: string; thinking?: string }
+  | { kind: 'native' } | { kind: 'parent' }
+  | { kind: 'chain'; model: string; label: string; thinking?: string; effort?: string }
   | { kind: 'fallback'; reason: string };
-type PiSubagents = {
+type Subagents = {
   enabled: boolean;
-  limit: { value: number; min: number; max: number; default: number };
+  limit: { value: number | null; min: number; max: number; default?: number; native?: number };
   model: { value: string; options: SettingsChoice[]; effective: Effective; chainIssue?: string };
 };
-type ClaudeEffective =
-  | { kind: 'native' } | { kind: 'parent' }
-  | { kind: 'chain'; model: string; label: string; effort?: string }
-  | { kind: 'fallback'; reason: string };
-type ClaudeSubagents = {
-  enabled: boolean;
-  limit: { value: number | null; min: number; max: number; native: number };
-  model: { value: string; options: SettingsChoice[]; effective: ClaudeEffective; chainIssue?: string };
-};
-export type SubagentSnapshot = { issue?: string; harnesses: { pi: PiSubagents; claude: ClaudeSubagents }; types?: SubagentTypes };
+export type SubagentSnapshot = { issue?: string; harnesses: { pi: Subagents; claude: Subagents }; types?: SubagentTypes };
 type Field = 'enabled' | 'limit' | 'model';
 
 const path = '/api/settings/subagents';
@@ -117,8 +108,7 @@ export function HarnessSubagents({ props, harness, active, onOpenDefaultChain }:
           </SettingBlock>}
           {snapshot?.issue && <SettingBlock><p className="pf-settings-muted" role="note">{snapshot.issue}</p></SettingBlock>}
           {snapshot && (blocked ? <SettingBlock><Empty>{blocked}</Empty></SettingBlock>
-            : harness === 'pi' ? <PiSubagentsSection values={snapshot.harnesses.pi} save={save} onOpenDefaultChain={onOpenDefaultChain} />
-            : <ClaudeSubagentsSection values={snapshot.harnesses.claude} save={save} onOpenDefaultChain={onOpenDefaultChain} />)}
+            : <SubagentsSection harness={harness === 'pi' ? 'pi' : 'claude'} snapshot={snapshot} save={save} onOpenDefaultChain={onOpenDefaultChain} />)}
         </>}
     </SettingsSection>
     {snapshot?.types && !blocked && <SettingsSection id="types" title="可用类型"
@@ -136,84 +126,56 @@ const chainLink = (kind: string, onOpen?: () => void) => onOpen && (kind === 'ch
 const useNames = () => usePhone() ? { phone: true, enabled: '启用子代理', limit: '子代理数量', model: '子代理模型' }
   : { phone: false, enabled: '启用', limit: '同时跑几个', model: '模型' };
 
-function modelDescription({ effective, chainIssue }: PiSubagents['model']): string {
-  const issue = chainIssue ? ` ${chainIssue}` : '';
-  if (effective.kind === 'parent') return `子代理用父会话当前的模型和思考档位。${issue}`;
-  if (effective.kind === 'fallback') return `${effective.reason}${issue}`;
-  const thinking = effective.thinking ? `，思考 ${effortLabel(effective.thinking)}` : '';
-  return `实际：${effective.label}${thinking}（主机默认回退链首个可用 Pi 模型）。`;
+const words = {
+  pi: {
+    enabled: '关闭后新会话没有 Agent 工具，运行中的会话不再派新子代理。',
+    limit: ({ min, max, default: own }: Subagents['limit']) => `每个会话同时运行的上限，${min}–${max}，默认 ${own}；每个约 110 MB。`,
+    refusal: '。', usual: 'parent', native: '', parent: '子代理用父会话当前的模型和思考档位。',
+    effort: '思考', chain: '（主机默认回退链首个可用 Pi 模型）。',
+  },
+  claude: {
+    enabled: '关闭后新会话不能派子代理；运行中的会话重开后生效。',
+    limit: ({ min, max, native }: Subagents['limit']) =>
+      `每个会话同时运行的上限，${min}–${max}；留空用默认 ${native}。子代理不能再派子代理。超出数量上限时，Claude 拒绝新的子代理；改动对之后启动的会话生效。`,
+    refusal: '，或留空沿用 Claude 默认值。', usual: 'native', native: '按 Claude 规则：调用指定 > 类型定义 > 父会话。',
+    parent: '所有子代理用父会话的模型，忽略调用和类型里的指定。',
+    effort: '思考档位', chain: '；忽略调用和类型里的指定。',
+  },
+} as const;
+
+function modelDescription({ effective, chainIssue }: Subagents['model'], text: typeof words[keyof typeof words]): string {
+  if (effective.kind === 'chain') {
+    const effort = effective.thinking ?? effective.effort;
+    return `实际：${effective.label}${effort ? `，${text.effort} ${effortLabel(effort)}` : ''}${text.chain}`;
+  }
+  return `${effective.kind === 'fallback' ? effective.reason : text[effective.kind]}${chainIssue ? ` ${chainIssue}` : ''}`;
 }
 
-function PiSubagentsSection({ values, save, onOpenDefaultChain }: {
-  values: PiSubagents; save?: (field: Field, value: string) => Promise<void>; onOpenDefaultChain?: () => void;
+function SubagentsSection({ harness, snapshot, save, onOpenDefaultChain }: {
+  harness: keyof typeof words; snapshot: SubagentSnapshot; save?: (field: Field, value: string) => Promise<void>; onOpenDefaultChain?: () => void;
 }) {
   const names = useNames();
-  const link = chainLink(values.model.effective.kind, onOpenDefaultChain);
-  const saved = (field: Field) => save && ((value: string) => save(field, value));
-  const { value: limit, min, max, default: fallback } = values.limit;
-  const saveLimit = saved('limit');
-  const saveEnabled = saved('enabled');
-  const saveModel = saved('model');
+  const text = words[harness];
+  const { enabled, limit, model } = snapshot.harnesses[harness];
+  const link = chainLink(model.effective.kind, onOpenDefaultChain);
+  const shown = String(limit.value ?? '');
   return <>
-    <SettingRow label={names.enabled} help={names.phone && '关闭后新会话没有 Agent 工具，运行中的会话不再派新子代理。'}>
-      <InlineSwitch layout="bare" label={names.enabled} checked={values.enabled}
-        onChange={saveEnabled && (checked => saveEnabled(String(checked)))} />
+    <SettingRow label={names.enabled} help={names.phone && text.enabled}>
+      <InlineSwitch layout="bare" label={names.enabled} checked={enabled} onChange={save && (checked => save('enabled', String(checked)))} />
     </SettingRow>
-    <SettingRow label={names.limit} help={names.phone && `每个会话同时运行的上限，${min}–${max}，默认 ${fallback}；每个约 110 MB。`}>
-      <InlineField layout="bare" label={names.limit} value={String(limit)} inputMode="numeric" maxLength={3}
-        validate={next => /^\d+$/.test(next) && Number(next) >= min && Number(next) <= max ? undefined : `子代理数量须为 ${min}–${max} 之间的整数。`}
-        onSave={saveLimit && (async next => {
-          if (Number(next) === limit) return;
-          await saveLimit(String(Number(next)));
+    <SettingRow label={names.limit} help={names.phone && text.limit(limit)}>
+      <InlineField layout="bare" label={names.limit} value={shown} inputMode="numeric" maxLength={3}
+        placeholder={limit.native === undefined ? undefined : names.phone ? `默认（${limit.native}）` : `默认 ${limit.native}`}
+        validate={next => (limit.native !== undefined && !next.trim()) || (/^\d+$/.test(next.trim()) && Number(next) >= limit.min && Number(next) <= limit.max)
+          ? undefined : `子代理数量须为 ${limit.min}–${limit.max} 之间的整数${text.refusal}`}
+        onSave={save && (async next => {
+          const value = next.trim() && String(Number(next));
+          if (value !== shown) await save('limit', value);
         })} />
     </SettingRow>
     <SettingRow label={names.model}>
-      <InlineSelect layout="bare" label={names.model} value={values.model.value} options={values.model.options} onChange={saveModel} />
-      {(names.phone || values.model.effective.kind !== 'parent' || values.model.chainIssue) && <span className="pf-set-value" data-effective={values.model.effective.kind}>{modelDescription(values.model)}</span>}
-      {!names.phone && link}
-    </SettingRow>
-    {names.phone && link && <SettingBlock>{link}</SettingBlock>}
-  </>;
-}
-
-function claudeModelDescription({ effective, chainIssue }: ClaudeSubagents['model']): string {
-  const issue = chainIssue ? ` ${chainIssue}` : '';
-  if (effective.kind === 'native') return `按 Claude 规则：调用指定 > 类型定义 > 父会话。${issue}`;
-  if (effective.kind === 'parent') return `所有子代理用父会话的模型，忽略调用和类型里的指定。${issue}`;
-  if (effective.kind === 'fallback') return `${effective.reason}${issue}`;
-  const effort = effective.effort ? `，思考档位 ${effortLabel(effective.effort)}` : '';
-  return `实际：${effective.label}${effort}；忽略调用和类型里的指定。`;
-}
-
-function ClaudeSubagentsSection({ values, save, onOpenDefaultChain }: {
-  values: ClaudeSubagents; save?: (field: Field, value: string) => Promise<void>; onOpenDefaultChain?: () => void;
-}) {
-  const names = useNames();
-  const link = chainLink(values.model.effective.kind, onOpenDefaultChain);
-  const saved = (field: Field) => save && ((value: string) => save(field, value));
-  const { value: limit, min, max, native } = values.limit;
-  const saveLimit = saved('limit');
-  const saveEnabled = saved('enabled');
-  const saveModel = saved('model');
-  const refusal = `子代理数量须为 ${min}–${max} 之间的整数，或留空沿用 Claude 默认值。`;
-  return <>
-    <SettingRow label={names.enabled} help={names.phone && '关闭后新会话不能派子代理；运行中的会话重开后生效。'}>
-      <InlineSwitch layout="bare" label={names.enabled} checked={values.enabled}
-        onChange={saveEnabled && (checked => saveEnabled(String(checked)))} />
-    </SettingRow>
-    <SettingRow label={names.limit}
-      help={names.phone && `每个会话同时运行的上限，${min}–${max}；留空用默认 ${native}。子代理不能再派子代理。超出数量上限时，Claude 拒绝新的子代理；改动对之后启动的会话生效。`}>
-      <InlineField layout="bare" label={names.limit} value={limit === null ? '' : String(limit)} inputMode="numeric" maxLength={3} placeholder={names.phone ? `默认（${native}）` : `默认 ${native}`}
-        validate={next => next.trim() === '' || (/^\d+$/.test(next.trim()) && Number(next) >= min && Number(next) <= max) ? undefined : refusal}
-        onSave={saveLimit && (async next => {
-          const value = next.trim() === '' ? '' : String(Number(next));
-          if (value === (limit === null ? '' : String(limit))) return;
-          await saveLimit(value);
-        })} />
-    </SettingRow>
-    <SettingRow label={names.model}>
-      <InlineSelect layout="bare" label={names.model} value={values.model.value} options={values.model.options} onChange={saveModel} />
-      {(names.phone || values.model.effective.kind !== 'native' || values.model.chainIssue) && <span className="pf-set-value" data-effective={values.model.effective.kind}>{claudeModelDescription(values.model)}</span>}
+      <InlineSelect layout="bare" label={names.model} value={model.value} options={model.options} onChange={save && (value => save('model', value))} />
+      {(names.phone || model.effective.kind !== text.usual || model.chainIssue) && <span className="pf-set-value" data-effective={model.effective.kind}>{modelDescription(model, text)}</span>}
       {!names.phone && link}
     </SettingRow>
     {names.phone && link && <SettingBlock>{link}</SettingBlock>}

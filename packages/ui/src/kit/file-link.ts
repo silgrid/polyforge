@@ -1,15 +1,10 @@
 // Which of a reply's links and inline code name a file, and how a click finds it in any registered workspace of the
 // host. Plain text is never scanned for paths, and nothing here asks the host while a reply renders: a path is found on
 // its click.
-import { sessionRelativePath } from './open-in-files.ts';
+import { resolveNames, sessionRelativePath, targetLine, validName, validPathLength } from './open-in-files.ts';
 import type { FilesWorkspace, OpenInFilesRequest, OpenInFilesResult } from './open-in-files.ts';
 
 export type FileLinkTarget = { path: string; line?: number; column?: number };
-
-// The host's limits on a path (packages/files/src/files.ts).
-const maxPathBytes = 4_096;
-const maxNameBytes = 255;
-const bytes = (text: string) => new TextEncoder().encode(text).byteLength;
 
 /** Files without an extension that a reply names by name alone. */
 const namedFiles = new Set(['Makefile', 'GNUmakefile', 'Dockerfile', 'Containerfile', 'Caddyfile', 'Justfile', 'Procfile',
@@ -27,33 +22,26 @@ const fileExtensions = new Set(`rs go ts tsx js jsx mjs cjs mts cts py pyi rb ja
 
 /** With a letter in it: `a.ts`, not `v1.2` or `e.g.`. */
 const extension = (name: string) => /^.+\.([A-Za-z0-9_+-]*[A-Za-z][A-Za-z0-9_+-]*)$/.exec(name)?.[1];
-const positive = (value: string | undefined) => {
-  const number = value === undefined ? undefined : Number(value);
-  return number !== undefined && Number.isSafeInteger(number) && number > 0 ? number : undefined;
-};
 
 /** Suffixes: `:line`, `:line:col`, `:line-end`, `#Lline`, `#LlineCcol` or `#Lline-Lend`. */
 function splitLine(text: string): FileLinkTarget {
   const match = /^(.+?)(?::([1-9]\d*)(?::([1-9]\d*)|-\d+)?|#L([1-9]\d*)(?:C([1-9]\d*))?(?:-L?\d+(?:C\d+)?)?)$/.exec(text);
   if (!match) return { path: text };
-  const line = positive(match[2] ?? match[4]);
-  const column = positive(match[3] ?? match[5]);
+  const line = targetLine(Number(match[2] ?? match[4]));
+  const column = targetLine(Number(match[3] ?? match[5]));
   return { path: match[1], ...line && { line }, ...column && { column } };
 }
 
-/**
- * Leading `./` and `../` are allowed, an empty, `.` or `..` name after them is not; no backslash, colon or control
- * character, within the host's lengths. `path` has no line suffix.
- */
+/** Leading `./` and `../` are allowed, an empty, `.` or `..` name after them is not; no colon. `path` has no line suffix. */
 function pathShaped(path: string, folder = false): boolean {
-  if (!path || bytes(path) > maxPathBytes || /[\\:\p{Cc}]/u.test(path)) return false;
+  if (!path || !validPathLength(path) || path.includes(':')) return false;
   const names = (path.startsWith('/') ? path.slice(1) : path).split('/');
   if (folder && names.length > 1 && names.at(-1) === '') names.pop();
   let leading = !path.startsWith('/');
   return names.every(name => {
     if (leading && (name === '.' || name === '..')) return true;
     leading = false;
-    return name !== '' && name !== '.' && name !== '..' && bytes(name) <= maxNameBytes;
+    return validName(name) && name !== '.' && name !== '..';
   }) && !['.', '..'].includes(names.at(-1)!);
 }
 
@@ -137,13 +125,7 @@ export function fileLinkName({ path, line }: FileLinkTarget): string {
 /** The path's names after its leading `./` and `../`; none for a folder. */
 export function searchSuffix(path: string): string | undefined {
   if (path.endsWith('/')) return;
-  const names: string[] = [];
-  for (const name of path.split('/')) {
-    if (!name || name === '.') continue;
-    if (name === '..') names.pop();
-    else names.push(name);
-  }
-  return names.length ? names.join('/') : undefined;
+  return resolveNames(path.split('/'), true)?.join('/') || undefined;
 }
 
 /** `cwd`: the files panel's root; `root`: its workspace's. */

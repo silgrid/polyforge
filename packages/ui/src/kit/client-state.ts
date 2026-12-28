@@ -298,7 +298,6 @@ export class ClientStateStore {
   }
 }
 
-/** For the shell alone: everything it renders reads its one state with usePageState. */
 export function useClientState() {
   const [store] = useState(() => new ClientStateStore());
   const state = useSyncExternalStore(store.subscribe, store.snapshot);
@@ -316,7 +315,6 @@ export function useClientState() {
   return [state, store] as const;
 }
 
-/** `known`: the first read has ended, with the host's values or without. */
-type PageState = { state: ClientState; store: ClientStateStore; known: boolean };
+type PageState = { state: ClientState; store: ClientStateStore; settled: boolean };
 export const PageStateContext = createContext<PageState | undefined>(undefined);
 export const usePageState = () => useContext(PageStateContext)!;

@@ -221,9 +221,7 @@ function ItemDetail({ section, row, workspace, onList, onRead, onOpenRunning, ca
   const phone = usePhone();
   const path = `${api}/${section}/${encodeURIComponent(row.id)}?${new URLSearchParams({ profile: row.profile, ...(workspace ? { workspace } : {}) })}`;
   const { read, retry } = useRead(path, readDetail);
-  // The topic calls as it is subscribed too, which the first read covers.
-  const told = useRef(false);
-  useTopic(section === 'tasks' ? undefined : topics.wi(row.profile, row.project), () => { if (told.current) retry(); told.current = true; });
+  useTopic(section === 'tasks' ? undefined : topics.wi(row.profile, row.project), retry, [], false);
   const item = read?.value ?? row;
   useEffect(() => { if (read?.value) onRead(read.value); }, [read?.value]);
   const session = useSessionOpening(onFileInSession, '在会话里聊',

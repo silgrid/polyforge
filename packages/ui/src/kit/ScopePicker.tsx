@@ -85,14 +85,14 @@ export function useScope(scope: DataScope | undefined, mode: ScopeMode, { index,
   const global = scope === undefined;
   const basis = scope?.workspace;
   // The global view keeps no choice.
-  const { state: { dataWorkspace }, store, known } = usePageState();
+  const { state: { dataWorkspace }, store, settled } = usePageState();
   const [picked, setPicked] = useState<{ basis?: string; path: string }>();
   const [chosen, setChosen] = useState<{ workspace?: string; key: string }>();
 
   // A disabled workspace (停用) is hidden from every picker until it is enabled again.
   const workspaces = index?.workspaces.filter(row => !row.disabled) ?? [];
   const registered = (path: unknown) => typeof path === 'string' && workspaces.some(row => row.path === path) ? path : undefined;
-  const remembered = known ? registered(dataWorkspace) ?? workspaces[0]?.path : undefined;
+  const remembered = settled ? registered(dataWorkspace) ?? workspaces[0]?.path : undefined;
   const path = global ? undefined
     : (picked?.basis === basis ? registered(picked?.path) : undefined) ?? registered(basis) ?? remembered;
   const workspace = workspaces.find(row => row.path === path);

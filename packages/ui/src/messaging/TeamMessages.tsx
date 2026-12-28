@@ -183,7 +183,7 @@ function CreateGroup({ params, contacts, onClose, onCreated, onUnknown }: {
  */
 function useHub(session: DataScope | undefined, workspaces: ScopeWorkspaces): Scope {
   const range = useScope(undefined, 'cell', workspaces);
-  const { state: { dataWorkspace }, known } = usePageState();
+  const { state: { dataWorkspace }, settled } = usePageState();
   const [picked, setPicked] = useState<string>();
   const at = (path?: string) => range.workspaces.find(row => row.path === path);
   const home = (at(session?.workspace) ?? at(dataWorkspace))?.bindings.find(binding => binding.projects.length)?.profile;
@@ -191,7 +191,7 @@ function useHub(session: DataScope | undefined, workspaces: ScopeWorkspaces): Sc
   const profile = option?.profile;
   // Renewed with every index read, as useScope's own.
   const params = useMemo(() => ({ ...profile && { profile } }), [range.params, profile]);
-  const waits = range.status.kind === 'ready' && !home && !known;
+  const waits = range.status.kind === 'ready' && !home && !settled;
   return { ...range, ...waits && { status: { kind: 'loading' } }, option, params: params as Scope['params'], selectOption: setPicked };
 }
 

@@ -2,10 +2,10 @@ import { useRef } from 'react';
 import type { HostConfig, HubSection, Patch, Snapshot, Version } from '@polyforge/settings';
 import { InlineField } from '../kit/settings/inline.tsx';
 import { SettingRow } from '../kit/settings/layout.tsx';
-import { lines, number } from '../kit/settings/field.tsx';
 
 export type Edit<T> = (patch: Patch<T>, version: Version) => Promise<unknown>;
 
+const lines = (value: string) => value.split('\n').map(s => s.trim()).filter(Boolean);
 const text = (value: object) => JSON.stringify(Object.entries(value).filter(([, item]) => item !== null).sort());
 
 /** The fields' key: a save of theirs keeps them, so the focus and the ✓ stay; a change from elsewhere starts them afresh, dropping a draft typed over the old values. */
@@ -45,7 +45,7 @@ export function HostEditor({ snapshot, update, extraOnly }: {
         <InlineField label={label} layout="bare" multiline={kind === 'list'} inputMode={kind === 'number' ? 'numeric' : undefined}
           placeholder={kind === 'list' ? '每行一项' : '默认'} value={Array.isArray(value) ? value.join('\n') : String(value ?? '')}
           onSave={update && (async s => {
-            const patch = { [name]: !s.trim() ? null : kind === 'number' ? number(s) : kind === 'list' ? lines(s) : s.trim() };
+            const patch = { [name]: !s.trim() ? null : kind === 'number' ? Number(s) : kind === 'list' ? lines(s) : s.trim() };
             saving(patch);
             await update(patch, { cas: snapshot.cas });
           })} />

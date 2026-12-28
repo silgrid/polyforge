@@ -26,14 +26,8 @@ export function useTicketButler(cell: string, project: string, wi: string, ticke
     }
   }, [cell, project, wi]);
   useEffect(() => { void reload(); return () => controller.current?.abort(); }, [reload]);
-  const seenTopics = useRef(new Set<string>());
-  const refreshOn = (topic: string) => () => {
-    if (!seenTopics.current.has(topic)) { seenTopics.current.add(topic); return; }
-    return reload();
-  };
-  const runTopic = topics.run(cell, wi), butlerTopic = topics.butler(cell, project);
-  useTopic(runTopic, refreshOn(runTopic));
-  useTopic(butlerTopic, refreshOn(butlerTopic));
+  useTopic(topics.run(cell, wi), reload, [], false);
+  useTopic(topics.butler(cell, project), reload, [], false);
   const running = read?.value?.running;
   const ended = read?.value?.ended;
   const target = running ?? ended;
