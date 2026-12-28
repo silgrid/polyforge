@@ -2,13 +2,6 @@ package core
 
 // carries: deploy/sql/<sqlVer0318>/upgrade.sql, deploy/sql/<sqlVer0318>/probe.sql, deploy/sql/<sqlVer0318>/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/upgrade_v0318_test.go
 
-// upgrade_v0318_test.go — the agent mail window SQL (deploy/sql, sqlVer0318)
-// on a POPULATED database of the schema before it: direct and group history,
-// read cursors and an alert whose messages go to a group. Pinned: a script
-// that fails half way leaves nothing; every row survives and the upgraded
-// shape is the Core DDL's; a rollback takes exactly the agent rounds and
-// restores the shape before it; the round trip and a second run.
-
 import (
 	"database/sql"
 	"os"
@@ -20,8 +13,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// v0318Fixture answers a populated database of the shape before the window
-// (foreign_keys OFF, the runner's connection).
 func v0318Fixture(t *testing.T) (string, *sql.DB) {
 	t.Helper()
 	dataDir, raw := v030Fixture(t)
@@ -61,8 +52,8 @@ func indexOfSQLVer(t *testing.T, ver string) int {
 	return -1
 }
 
-// v0318Tables are the tables whose rows the window must keep, each with the
-// columns it has on both sides of it.
+// v0318Tables are the tables whose rows the upgrade must keep, each with the
+// columns it has before and after.
 var v0318Tables = map[string]string{
 	"conversations":        `SELECT id, kind, hex(direct_key), name, created_by, created_at FROM conversations WHERE kind<>'agent' ORDER BY id`,
 	"conversation_members": `SELECT conversation_id, user_id, delivered_seq, read_seq, joined_at FROM conversation_members ORDER BY 1, 2`,
@@ -112,8 +103,8 @@ var (
 	sqlPunctRe   = regexp.MustCompile(`\s*([(),])\s*`)
 )
 
-// v0318Shape answers the definition of the window's tables and of every
-// index on them, whitespace, comments and the quotes a RENAME adds removed.
+// v0318Shape answers the definition of the version's tables and their indexes,
+// whitespace, comments and the quotes a RENAME adds removed.
 func v0318Shape(t *testing.T, db *sql.DB) string {
 	t.Helper()
 	rows, err := db.Query(`SELECT name, sql FROM sqlite_master
@@ -137,7 +128,6 @@ func v0318Shape(t *testing.T, db *sql.DB) string {
 	return strings.Join(out, "\n")
 }
 
-// v0318Round writes one agent round with a letter from each side, raw.
 func v0318Round(t *testing.T, db *sql.DB) {
 	t.Helper()
 	for _, stmt := range []string{
@@ -225,8 +215,8 @@ func TestV0318ProbeUpgradeRollbackRoundTrip(t *testing.T) {
 	}
 }
 
-// shapeWithout drops one object's line: conversation_members got its
-// cursors by ALTER TABLE in an earlier window, in another column order.
+// shapeWithout drops one object's line: conversation_members got its cursors by
+// ALTER TABLE in an earlier version, in another column order.
 func shapeWithout(shape, name string) string {
 	var out []string
 	for _, l := range strings.Split(shape, "\n") {
@@ -237,8 +227,6 @@ func shapeWithout(shape, name string) string {
 	return strings.Join(out, "\n")
 }
 
-// Both scripts are one transaction each: stopped after any of its
-// statements, the store is as it was before.
 func TestV0318StoppedHalfWayChangesNothing(t *testing.T) {
 	_, raw := v0318Fixture(t)
 	halfWay := func(name string) {
@@ -281,9 +269,7 @@ func TestV0318StoppedHalfWayChangesNothing(t *testing.T) {
 	}
 }
 
-// The Go executor (pf aihub migrate's) applies the version once, also on a
-// store whose agents table a binary's Core DDL already added, and the
-// current code reads the old history on it.
+// One of the stores already has the agents table: a binary's Core DDL adds it.
 func TestV0318GoExecutorAndTheOldHistory(t *testing.T) {
 	dataDir, raw := v0318Fixture(t)
 	before := v0318Rows(t, raw)
@@ -325,8 +311,6 @@ func TestV0318GoExecutorAndTheOldHistory(t *testing.T) {
 	}
 }
 
-// A host's inbox reads the letters still waiting in their order through the
-// partial index, not by walking every message.
 func TestV0318WaitingLettersReadThroughTheirIndex(t *testing.T) {
 	env := newEnv(t)
 	rows, err := env.DB.Query(`EXPLAIN QUERY PLAN SELECT msg.id FROM messages msg JOIN conversations c ON c.id=msg.conversation_id
@@ -349,8 +333,6 @@ func TestV0318WaitingLettersReadThroughTheirIndex(t *testing.T) {
 	}
 }
 
-// TestV0318ChecksKeepTheKindsApart: a round names both people and nothing of
-// a chat's; a chat carries nothing of a round's.
 func TestV0318ChecksKeepTheKindsApart(t *testing.T) {
 	env := newEnv(t)
 	insert := func(cols, vals string) error {

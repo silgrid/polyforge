@@ -1,14 +1,5 @@
 package core
 
-// w174_create_attrs_boundary_test.go: the create
-// boundary accepts one new-write shape only — a top-level attrs key
-// that carries a dot is CORE-400 with a detail showing the nested path
-// it names (every reader — the list filter's json_extract, WriteAttr's
-// `if` — walks dot paths, so a flat dotted key is a value no query
-// reaches; the old flat rows move with the attrs-path migration).
-// Authored red on the create that stored flat dotted keys — the defect
-// a queue filter built on them never matched.
-
 import (
 	"strings"
 	"testing"
@@ -16,16 +7,9 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// TestCreateRefusesTopLevelDottedAttrKeys: a create's attrs accept
-// one shape — the nested path a dotted key names; the flat key is
-// refused with the nested form spelled out, deterministically (the
-// lexicographically first dotted key named), and nested paths and plain
-// keys stay.
 func TestCreateRefusesTopLevelDottedAttrKeys(t *testing.T) {
 	env := newEnv(t)
 
-	// the flat dotted key the old CLI wrote is refused, with the nested
-	// write spelled out in the detail (Q3 B: CORE-400 + the nested form).
 	_, err := env.WIs.Create(CreateRequest{
 		Project: "alpha", Goal: "flat split marker", Reporter: env.UserID,
 		Attrs: map[string]any{"split.origin": "wi_O"},
@@ -38,7 +22,6 @@ func TestCreateRefusesTopLevelDottedAttrKeys(t *testing.T) {
 		t.Fatalf("the refusal must name the key and the nested form it names: %v", err)
 	}
 
-	// deterministic: several dotted keys name the first one sorted.
 	_, err = env.WIs.Create(CreateRequest{
 		Project: "alpha", Goal: "several flat keys", Reporter: env.UserID,
 		Attrs: map[string]any{"split.unit": "u", "split.origin": "o", "deploy.env": "prod"},
@@ -47,8 +30,6 @@ func TestCreateRefusesTopLevelDottedAttrKeys(t *testing.T) {
 		t.Fatalf("the refusal is not deterministic on the first sorted key: %v", err)
 	}
 
-	// the nested path a dotted key names is the accepted shape, and a
-	// deep path and a plain key keep working.
 	for _, attrs := range []map[string]any{
 		{"split": map[string]any{"origin": "wi_O", "unit": "bg-ui"}},
 		{"split": map[string]any{"origin": map[string]any{"deep": true}}},

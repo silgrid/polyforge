@@ -2,12 +2,6 @@ package core
 
 // carries: deploy/sql/<sqlVer0315>/upgrade.sql, deploy/sql/<sqlVer0315>/probe.sql, deploy/sql/<sqlVer0315>/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/upgrade_v0315_test.go
 
-// upgrade_v0315_test.go — the butler
-// source window SQL (deploy/sql, sqlVer0315) on a POPULATED database at
-// the schema before it: the probe's
-// run-once answers, the rows kept byte for byte, the CHECK being the Core
-// DDL's, the rollback's documented loss and the round trip.
-
 import (
 	"database/sql"
 	"os"
@@ -135,8 +129,6 @@ func TestV0315ProbeUpgradeRollbackRoundTrip(t *testing.T) {
 	}
 }
 
-// The Go executor (pf aihub migrate's) applies the version as one
-// transaction and skips it once applied.
 func TestV0315GoExecutor(t *testing.T) {
 	dataDir, raw := v0315Fixture(t)
 	before := v0315Rows(t, raw)

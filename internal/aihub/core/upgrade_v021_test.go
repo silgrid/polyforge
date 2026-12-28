@@ -1,36 +1,15 @@
 package core
 
-// upgrade_v021_test.go — the project
-// deactivation status column's window SQL (deploy/sql, w30SQLVer). The
-// fixture is a real
-// database of the FIRST PUBLIC SHAPE: the preW149DDL with
-// every earlier deploy/sql version applied explicitly (the loop breaks
-// BEFORE this window's upgrade), populated with projects, work items
-// and memberships the migration must not touch. Pinned: the probe's
-// run-once answers (nonzero on the first public shape, 0 after the
-// upgrade,
-// nonzero again after the rollback), that the upgrade adds
-// projects.status and leaves EVERY pre-existing row 'active' with no
-// row lost or rewritten (AC1), that the current code's project paths
-// FAIL on the un-migrated first public shape and succeed on the migrated one,
-// and that the rollback restores the first public binary's write shape.
-
 import (
 	"database/sql"
 	"testing"
 )
 
-// w30SQLVer is the release directory carrying the window SQL.
-// It deliberately breaks the fixture loop before its own upgrade: at the
-// red commit sqlVers does not know it yet, and once it does the fixture
 // keeps the first public shape either way.
 const w30SQLVer = "v0.2.1"
 
 // w30V020ShapeDB answers a populated database in the first public release's
-// shape (data dir + raw handle): the preW149DDL, every deploy/sql
-// version before this window applied (so the messaging cursors are split and
-// machines.user_id is gone), and the rows the migration must preserve —
-// two projects, their work items and memberships — seeded through raw SQL.
+// shape: every deploy/sql version before v0.2.1 applied.
 func w30V020ShapeDB(t *testing.T) (string, *sql.DB) {
 	t.Helper()
 	dataDir, raw := oldSchemaDB(t, true)
@@ -43,8 +22,6 @@ func w30V020ShapeDB(t *testing.T) (string, *sql.DB) {
 	if rawColumnExists(t, raw, "projects", "status") {
 		t.Fatal("fixture: the v0.2.0 shape must not carry projects.status")
 	}
-	// A second project with a member and a work item: the rows the
-	// migration must leave byte-for-byte (beyond the new column).
 	now := Now()
 	for _, stmt := range []string{
 		`INSERT INTO projects(id,name,description,repos,created_at,updated_at)
@@ -61,9 +38,6 @@ func w30V020ShapeDB(t *testing.T) (string, *sql.DB) {
 	return dataDir, raw
 }
 
-// w30ProbeValue executes this window's probe.sql final statement and
-// answers its scalar: 0 = already applied (skip), nonzero = apply — the
-// deploy.sh contract, the same one probeValue pins for sqlVer.
 func w30ProbeValue(t *testing.T, db *sql.DB) int {
 	t.Helper()
 	stmts := upgradeStatements(loadSQLFileOf(t, w30SQLVer, "probe.sql"))
@@ -77,8 +51,6 @@ func w30ProbeValue(t *testing.T, db *sql.DB) int {
 	return v
 }
 
-// w30Counts answers the preservation evidence: per-table row counts and
-// the projects' identity tuples, the values the migration must not move.
 func w30Counts(t *testing.T, db *sql.DB) (map[string]int, string) {
 	t.Helper()
 	out := map[string]int{}
@@ -109,22 +81,15 @@ func w30Counts(t *testing.T, db *sql.DB) (map[string]int, string) {
 	return out, ids
 }
 
-// TestUpgradeV021ProjectsStatus — AC1: the probe decides the run-once;
-// the upgrade adds projects.status with every existing row 'active' and
-// loses nothing; the current code needs the SQL (its project paths fail
-// on the un-migrated shape) and works on the migrated one; the rollback
-// restores the first public binary's write shape and the probe's apply answer.
 func TestUpgradeV021ProjectsStatus(t *testing.T) {
 	dataDir, raw := w30V020ShapeDB(t)
 
-	// The probe: apply on the first public shape.
 	if v := w30ProbeValue(t, raw); v == 0 {
 		t.Fatal("probe answers 0 (already applied) on a v0.2.0-shape database")
 	}
 	beforeCounts, beforeProjects := w30Counts(t, raw)
 
-	// The current code on the UN-migrated shape: the project read must
-	// fail (no auto migration is the contract; the SQL is mandatory).
+	// The un-migrated shape: Open never migrates, so the SQL is mandatory.
 	if err := raw.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +110,6 @@ func TestUpgradeV021ProjectsStatus(t *testing.T) {
 	defer raw.Close()
 	raw.SetMaxOpenConns(1)
 
-	// The upgrade: status lands, every existing row 'active', nothing lost.
 	applySQLText(t, raw, loadSQLFileOf(t, w30SQLVer, "upgrade.sql"))
 	if !rawColumnExists(t, raw, "projects", "status") {
 		t.Fatal("upgrade did not add projects.status")
@@ -166,8 +130,7 @@ func TestUpgradeV021ProjectsStatus(t *testing.T) {
 	if afterProjects != beforeProjects {
 		t.Errorf("projects identity changed across the upgrade:\nbefore:\n%safter:\n%s", beforeProjects, afterProjects)
 	}
-	// The probe: skip after the upgrade (the run-once guard), and the
-	// upgrade SQL itself is not re-runnable — a duplicate column fails.
+	// The upgrade SQL is not re-runnable: only the probe guards a re-deploy.
 	if v := w30ProbeValue(t, raw); v != 0 {
 		t.Fatalf("probe answers %d (apply) after the upgrade — a re-deploy would run the SQL twice", v)
 	}
@@ -175,8 +138,6 @@ func TestUpgradeV021ProjectsStatus(t *testing.T) {
 		t.Fatal("re-adding the column must fail — the probe, not the SQL, carries the run-once guarantee")
 	}
 
-	// The current code on the migrated shape: reads and writes work and
-	// every project answers status 'active'.
 	applyUpgradesAfter(t, raw, sqlVer021)
 	if err := raw.Close(); err != nil {
 		t.Fatal(err)
@@ -204,9 +165,7 @@ func TestUpgradeV021ProjectsStatus(t *testing.T) {
 		t.Fatalf("post-upgrade CreateProject().Status = %q, want active", created.Status)
 	}
 
-	// The rollback: the first public shape back, the probe allows a retry, and
-	// the old binary's write shape (no status column, no default needed)
-	// works again.
+	// The old binary's write shape has no status column.
 	raw2, err := sql.Open("sqlite", "file:"+dataDir+"/aihub.db")
 	if err != nil {
 		t.Fatal(err)

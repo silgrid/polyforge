@@ -1,21 +1,9 @@
 package core
 
-// workstation_init_test.go: the
-// combined identity transaction's behaviour (`pf aihub init`). One function,
-// TestWorkstationInit: the four facts land together (user, key, project,
-// membership), a retry never duplicates the user or the project, the
-// same-named key is revoked and reissued, and the issued plaintext is
-// exactly the unrevoked key row of the daily user — never the bootstrap
-// admin's (usr_root does not exist in an init-initialized store).
-
 import (
 	"testing"
 )
 
-// wsInitReq is the request shape every subtest starts from: the
-// workstation's fixed business constants (the values the local init
-// entry passes; the derivation is the ticket's Q3 — a daily user, a
-// writer, the local project, a fixed key name).
 var wsInitReq = WorkstationInitRequest{
 	Email:       "workstation@polyforge.local",
 	DisplayName: "workstation",
@@ -24,7 +12,6 @@ var wsInitReq = WorkstationInitRequest{
 	KeyName:     "workstation-first-boot",
 }
 
-// wsInitDB opens one fresh core at dir.
 func wsInitDB(t *testing.T, dir string) *DB {
 	t.Helper()
 	db, err := Open(dir)
@@ -35,14 +22,12 @@ func wsInitDB(t *testing.T, dir string) *DB {
 	return db
 }
 
-// wsInitRow is one api_keys read.
 type wsInitRow struct {
 	id      string
 	userID  string
 	revoked *string
 }
 
-// wsInitKeys reads the daily user's key rows, newest first.
 func wsInitKeys(t *testing.T, db *DB, userID string) []wsInitRow {
 	t.Helper()
 	rows, err := db.Query(`SELECT id, user_id, revoked_at FROM api_keys WHERE user_id=?1 ORDER BY created_at DESC`, userID)
@@ -72,9 +57,6 @@ func TestWorkstationInit(t *testing.T) {
 		if err != nil {
 			t.Fatalf("WorkstationInit on an empty store must succeed: %v", err)
 		}
-		// the user: found by the fixed email, a human writer (the
-		// ticket's 普通用户 — CreateUser's own rules, applied by the
-		// transaction)
 		u, err := m.GetUser(res.UserID)
 		if err != nil {
 			t.Fatalf("the created user must be readable: %v", err)
@@ -85,8 +67,6 @@ func TestWorkstationInit(t *testing.T) {
 		if !res.UserCreated {
 			t.Fatal("on an empty store the user must be created (UserCreated)")
 		}
-		// the project: found by name, active, and the user is its
-		// maintainer (the ticket's 维护者)
 		p, err := m.GetProject(res.ProjectID)
 		if err != nil {
 			t.Fatalf("the created project must be readable: %v", err)
@@ -102,9 +82,7 @@ func TestWorkstationInit(t *testing.T) {
 			res.ProjectID, res.UserID).Scan(&role); err != nil || role != "maintainer" {
 			t.Fatalf("the membership = (%s, %v), want maintainer", role, err)
 		}
-		// the key: the returned plaintext is exactly one unrevoked key
-		// row of the daily user (Sha256Hex is the store's own digest,
-		// the same one the HTTP auth path checks)
+		// Sha256Hex is the digest the HTTP auth path checks too.
 		var n int
 		if err := db.QueryRow(`SELECT COUNT(*) FROM api_keys WHERE user_id=?1 AND key_hash=?2 AND revoked_at IS NULL AND name=?3`,
 			res.UserID, Sha256Hex(res.PlainKey), wsInitReq.KeyName).Scan(&n); err != nil || n != 1 {
@@ -132,8 +110,6 @@ func TestWorkstationInit(t *testing.T) {
 		if second.ProjectID != first.ProjectID || second.ProjectCreated {
 			t.Fatalf("retry must find the same project (got %s created=%v, first %s)", second.ProjectID, second.ProjectCreated, first.ProjectID)
 		}
-		// the fixed-name discipline (Q2): the first key is revoked, the
-		// second is fresh, and both belong to the one user
 		keys := wsInitKeys(t, db, first.UserID)
 		if len(keys) != 2 {
 			t.Fatalf("after a retry the user must carry exactly the two same-named keys (want 2 rows, got %d)", len(keys))
@@ -167,8 +143,6 @@ func TestWorkstationInit(t *testing.T) {
 		if res.PlainKey == "" {
 			t.Fatal("the result must carry the plaintext exactly once")
 		}
-		// an empty store's only key belongs to the daily user: the
-		// bootstrap admin's key shape (usr_root) cannot exist here
 		var foreign int
 		if err := db.QueryRow(`SELECT COUNT(*) FROM api_keys WHERE user_id<>?1`, res.UserID).Scan(&foreign); err != nil || foreign != 0 {
 			t.Fatalf("a fresh store after WorkstationInit must carry keys of the daily user only (found %d foreign: %v)", foreign, err)
@@ -222,10 +196,6 @@ func TestWorkstationInit(t *testing.T) {
 			t.Fatalf("projects = %d (%v), want 1 — the transaction must not duplicate a same-named project", n, err)
 		}
 	})
-	// The role and the project
-	// are the caller's — an admin with no project creates exactly the
-	// user and its key, no project and no membership, and a retry finds
-	// the same user by its email.
 	t.Run("an admin with no project: no project, no membership, the same user on a retry", func(t *testing.T) {
 		db := wsInitDB(t, t.TempDir())
 		m := NewAdminManager(db)
@@ -247,8 +217,8 @@ func TestWorkstationInit(t *testing.T) {
 		if projects+members != 0 {
 			t.Fatalf("no project was named: projects=%d members=%d, want none", projects, members)
 		}
-		// a retry with another display name finds the same user by its
-		// email and keeps the stored name (the email is the identity)
+		// The email is the identity: another display name finds the same user
+		// and keeps the stored name.
 		req.DisplayName = "Renamed"
 		second, err := m.WorkstationInit(req)
 		if err != nil {
@@ -299,7 +269,6 @@ func TestWorkstationInitEnsureAdmin(t *testing.T) {
 		if users != 1 || projects != projectsBefore || members != membersBefore {
 			t.Fatalf("users=%d projects=%d members=%d, want 1, %d, %d", users, projects, members, projectsBefore, membersBefore)
 		}
-		// Repeating it is a no-op with the same result.
 		found, err = m.EnsureRole(wsInitReq.Email, "admin")
 		if err != nil || !found {
 			t.Fatalf("repeated EnsureRole: found=%v err=%v", found, err)

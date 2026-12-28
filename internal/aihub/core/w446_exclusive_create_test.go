@@ -1,13 +1,5 @@
 package core
 
-// w446_exclusive_create_test.go (AC2, AC3): an exclusive
-// create is refused while another work item of the same project on the
-// same bundle is unfinished — atomically, inside the create transaction,
-// so two creators racing never both commit — and writes nothing when
-// refused; a non-exclusive create, another project and another bundle
-// are unaffected, and a finished (wrapped, failed or canceled) work item
-// does not count.
-
 import (
 	"strings"
 	"sync"
@@ -64,7 +56,7 @@ func TestExclusiveWorkItemCreate(t *testing.T) {
 	}
 
 	// The non-exclusive fix ticket above is also unfinished on the bundle:
-	// finish it so only the batch under test holds the rule.
+	// finish it so only the batch under test counts.
 	open, _, err := env.WIs.List(ListFilters{Project: "p"})
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +69,6 @@ func TestExclusiveWorkItemCreate(t *testing.T) {
 		}
 	}
 
-	// canceled, wrapped and failed each release the rule.
 	if _, err := env.WIs.Cancel(first.ID, env.UserID, api.CancelRequest{}); err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +95,6 @@ func TestExclusiveWorkItemCreate(t *testing.T) {
 		second = next
 	}
 
-	// Racing creators: exactly one commits.
 	if _, err := env.Admin.CreateProject(CreateProjectRequest{Name: "r"}, env.UserID); err != nil {
 		t.Fatal(err)
 	}
