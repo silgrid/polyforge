@@ -105,6 +105,7 @@ test('the candidate card is compact, shows the version, and leaves no empty stat
   const restart = view.getByText('更新会重启主机服务，若中断请用电脑恢复', { exact: true });
   await expect(restart).toBeVisible();
   await expect(restart).toHaveCSS('color', 'rgb(138, 75, 7)');
+  await expect(restart).toHaveCSS('font-size', '11px');
   const version = view.locator('.native-host-update-summary');
   await expect(version).toHaveText('新版本：0.3.0-rc.6');
   await expect(view).not.toContainText('频道');

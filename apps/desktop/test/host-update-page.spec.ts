@@ -11,7 +11,7 @@ test.use({ viewport: { width: 1440, height: 900 } });
 test('the page offers the new version, follows the update through the host\'s restart and refreshes once', async ({ page }) => {
   const host = await fakeHostUpdate(page, { candidate });
   await openHostPage(page);
-  await followUpdate(page, host, unfold(page), () => page.getByRole('button', { name: '收起侧栏', exact: true }).click());
+  await followUpdate(page, host, unfold(page), () => page.getByRole('button', { name: '收起侧栏', exact: true }).click(), 2);
 });
 
 test('an interrupted update shows when the page is opened, each time', async ({ page }) => {

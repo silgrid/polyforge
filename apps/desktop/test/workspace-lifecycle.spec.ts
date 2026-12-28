@@ -48,9 +48,11 @@ test('workspaces register an existing host path and only deregister its real pat
   const add = page.getByRole('dialog', { name: '添加工作空间' });
   const input = add.getByLabel('目录路径');
   const go = add.getByRole('button', { name: '转到', exact: true });
-  const currentFix = add.getByRole('option').filter({ has: page.locator('.workspace-add-dir-name', { hasText: /^\.$/ }) })
-    .getByRole('button', { name: '固定', exact: true });
-  await expect(currentFix).toBeVisible();
+  const current = add.getByRole('option').filter({ has: page.locator('.workspace-add-dir-name', { hasText: /^\.$/ }) });
+  const currentFix = current.getByRole('button', { name: '固定', exact: true });
+  await current.hover();
+  await expect(current.getByRole('button', { name: '新增', exact: true })).toBeVisible();
+  await expect(currentFix).toHaveCount(0);
   await input.fill('relative/dir');
   await go.click();
   await expect(add.getByRole('alert')).toHaveText('请输入以 / 开头的完整目录路径，不要加引号或末尾斜杠。');
@@ -60,6 +62,7 @@ test('workspaces register an existing host path and only deregister its real pat
   await input.fill(alias);
   await go.click();
   await expect(input).toHaveValue(path);
+  await current.hover();
   await currentFix.click();
   await expect(add.getByText(path, { exact: true })).toBeVisible();
   await add.getByRole('button', { name: '完成' }).click();

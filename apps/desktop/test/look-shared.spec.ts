@@ -26,7 +26,7 @@ const collect = (page: Page) => page.evaluate(() => {
     const frame = [style.borderRadius, style.borderWidth, ...style.borderWidth === '0px' ? [] : [style.borderColor]];
     const filled = style.backgroundColor !== clear;
     const text = node.childElementCount ? '' : node.textContent!.trim();
-    if (text && filled && parseFloat(style.fontSize) <= 12 && !/^[\d+]+$/.test(text)
+    if (text && filled && parseFloat(style.fontSize) <= 12 && !/^[\d+✓]+$/.test(text)
       && !node.matches('button, a, label, select, option, summary, textarea, code, kbd, th, td, p, [role="tab"]') && !node.closest('code, pre, .lane-graph, svg')) {
       add('tag', node, '', height, style.borderRadius, style.borderWidth, style.padding, style.fontSize, style.lineHeight, style.fontWeight);
       add('tag colour', node, style.color, style.backgroundColor);
