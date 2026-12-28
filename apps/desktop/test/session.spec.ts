@@ -162,7 +162,7 @@ test.describe('composer facts', () => {
       await meter.click();
       await expect(detail.locator('.session-context-subtitle')).toHaveText('Claude Code · claude-sonnet-4-5');
       await expect(detail.getByText('距自动压缩还剩 161,850 tokens')).toBeVisible();
-      // Claude's order and Chinese names; an unknown id keeps Claude's name. Free space and the compaction buffer are
+      // Claude's order, with Chinese names; an unknown id keeps Claude's name. Free space and the compaction buffer are
       // the bar's; deferred tool definitions take no room.
       const breakdown = detail.getByRole('region', { name: '上下文构成（估算）' });
       await expect(breakdown.getByRole('listitem')).toHaveText(['系统提示7,1053.6%', '系统工具11,3175.7%', '记忆文件1,7930.9%', '技能1,9621%', 'Later kind4000.2%']);

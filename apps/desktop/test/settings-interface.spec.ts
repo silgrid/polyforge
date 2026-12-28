@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 import { signIn as enter } from './page-fixture.ts';
 import { expectSettingsPage, goToSettings } from './settings-nav.ts';
 
-// A choice of a few short options is segments, a font size a slider. No page needs a word of help, and none says a
+// A choice of a few short options is segments, an interface font size a slider. No page needs a word of help, and none says a
 // banned word.
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
