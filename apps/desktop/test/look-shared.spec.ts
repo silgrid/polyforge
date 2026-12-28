@@ -192,6 +192,20 @@ test('one look on every page: a page being read turns a small spinner, slower un
   await expect(spinner).toHaveCSS('animation-duration', '2.4s');
 });
 
+test('one look on every page: a select in a dialog is as high as the input beside it, on a phone too', async ({ page }) => {
+  await openLookApp(page, 'light', { hub: 'team' });
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await openWorkItems(page);
+    await page.locator('.work-create-open').click();
+    const dialog = page.getByRole('dialog');
+    const heights = (field: string) => dialog.locator(field).evaluateAll(nodes => [...new Set(nodes.map(node => node.getBoundingClientRect().height))]);
+    await expect(dialog.locator('select').first()).toBeVisible();
+    expect(await heights('select'), String(width)).toEqual(await heights('input:not([type]), input[type="text"]'));
+    await dialog.getByRole('button', { name: '关闭' }).click();
+  }
+});
+
 const lists: Record<string, [open: (page: Page) => Promise<unknown>, rows: string]> = {
   '工单': [page => openWorkItems(page), '.work-list li > button'],
   '任务': [page => openWorkItems(page, '任务'), '.work-list li > button'],

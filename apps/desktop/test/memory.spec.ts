@@ -125,6 +125,13 @@ test('authenticated memory columns, labels, search and pagination leave split dr
   await expect(memoryDetail(page).getByText(rows[1].text)).toBeVisible();
   await search.fill('不匹配的内容');
   await expect(memoryList(page).getByText('没有匹配的记忆', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /^记忆类型：/ }).click();
+  const types = page.getByRole('group', { name: '记忆类型', exact: true });
+  for (const dot of await types.getByRole('radio').all()) await expect(dot).toHaveCSS('opacity', '0');
+  await expect(types.locator('label:has(svg)')).toHaveText('全部类型');
+  const [picked, tick] = await Promise.all([types.locator('label:has(svg)').boundingBox(), types.locator('svg').boundingBox()]);
+  expect(picked!.x + picked!.width - tick!.x - tick!.width).toBeCloseTo(8, 0);
+  await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: '返回会话' })).toHaveCount(0);
   await back(page, 'Claude 历史');
   await expect(selected(page)).toHaveAttribute('data-session', 'seed-claude');

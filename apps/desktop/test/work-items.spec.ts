@@ -694,6 +694,7 @@ test('工单行标题前显示类型（普通不标），类型下拉在状态�
   await expect(list(page)).toContainText('核对附件交付');
   await pickStatuses(page, ['已完成']);
   await expect(list(page)).toContainText('没有匹配的工单');
+  await expect(list(page).locator('.list-end')).toHaveCount(0);
   await pickChoice(select, '工单类型', '发布');
   await expect(rows).toHaveCount(1);
   await expect(rows.first().locator('.work-type')).toHaveText('发布');
