@@ -48,7 +48,7 @@ export function production(config: Config, launch: EngineLaunch | undefined, opt
     config.factoryWorkflows = resolve(opts.cwd, launch.workflowsDir || 'workflows');
     config.customWorkflows = customWorkflowsDir(hostDataDir(launch, opts));
   }
-  const pages = createStation(config, adapters, harnesses, createBus(), undefined, undefined, { launch, log: opts.log, env: opts.env });
+  const pages = createStation({ config, adapters, harnesses, bus: createBus(), runtime: { launch, log: opts.log, env: opts.env } });
   function schedule(delay: number) {
     if (!launch || current || closing) return;
     clearTimeout(retry);

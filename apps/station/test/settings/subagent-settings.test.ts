@@ -142,7 +142,7 @@ test('the station serves /api/settings/subagents behind the session login', asyn
   const pi = { ...idleAdapter, available: async () => true, catalog: async () => catalog };
   const config = readConfig({ PF_STATION_PASSWORD: 'fixture only', PF_STATION_ORIGIN: 'http://127.0.0.1',
     PF_STATION_STATE: state, PF_STATION_WORKSPACE: workspace, PF_STATION_PF: pf });
-  const station = createStation({ ...config, pfCalls: pfStation.pf }, { pi, claude: idleAdapter });
+  const station = createStation({ config: { ...config, pfCalls: pfStation.pf }, adapters: { pi, claude: idleAdapter } });
   t.after(async () => {
     await station.close();
     if (home === undefined) delete process.env.HOME;

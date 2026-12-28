@@ -32,7 +32,7 @@ test('signed-in pages answer only the owner inbox and manage the host\'s workflo
   const adapter = { available: async () => false, start: async () => { throw new Error('unexpected session'); } };
   const config = readConfig({ PF_STATION_PASSWORD: 'fixture', PF_STATION_ORIGIN: 'http://127.0.0.1',
     PF_STATION_STATE: join(root, 'state'), PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'missing') });
-  const station = createStation(config, { pi: adapter, claude: adapter }, undefined, bus, { cgroup: root, proc: root }, face);
+  const station = createStation({ config, adapters: { pi: adapter, claude: adapter }, bus, resourceRoots: { cgroup: root, proc: root }, face });
   t.after(async () => { await station.close(); await rm(root, { recursive: true, force: true }); });
   await new Promise<void>(resolve => station.server.listen(0, '127.0.0.1', resolve));
   const address = station.server.address();

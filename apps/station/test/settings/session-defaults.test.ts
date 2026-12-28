@@ -72,10 +72,10 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   let managedModel: CatalogModel | undefined;
   async function serve() {
     const stationConfig = config();
-    const station = createStation(stationConfig, { pi: { ...pi, async catalog(cwd) {
+    const station = createStation({ config: stationConfig, adapters: { pi: { ...pi, async catalog(cwd) {
       const catalog = await pi.catalog?.(cwd);
       return catalog && managedModel ? { models: [...catalog.models, managedModel], defaultModel: managedModel } : catalog ?? null;
-    } }, claude });
+    } }, claude } });
     stations.push(station);
     station.server.listen(0, '127.0.0.1');
     await once(station.server, 'listening');

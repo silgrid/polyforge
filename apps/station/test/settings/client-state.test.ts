@@ -27,7 +27,7 @@ async function directories(t: TestContext) {
 
 async function serve(t: TestContext, { workspace, state }: { workspace: string; state: string }) {
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: 'http://127.0.0.1', PF_STATION_STATE: state, PF_STATION_WORKSPACE: workspace });
-  const station = createStation(config, { pi: idleAdapter, claude: idleAdapter });
+  const station = createStation({ config, adapters: { pi: idleAdapter, claude: idleAdapter } });
   station.server.listen(0, '127.0.0.1');
   await once(station.server, 'listening');
   let closed = false;

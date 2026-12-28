@@ -6,25 +6,16 @@ import { homedir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { harnessFacts, isCandidateHarness, matchWorkspace, nameProviders, workflowIdPattern } from '@polyforge/contract';
-import type { DebugHolds, MaintenanceHold } from '@polyforge/contract';
+import { matchWorkspace, nameProviders, workflowIdPattern } from '@polyforge/contract';
 import { createGitHub, createHostHealth, createHostUpdate, startDailyCleaning, startResourceSampler, watchHostMemory, type DebugSources } from '@polyforge/host/station';
 import { hostTlsPaths } from '@polyforge/host';
 import type { Adapter } from '@polyforge/session/service';
 import { authorize } from '@polyforge/identity';
-import { accountProviders, createHarnessAccounts, createHarnessQuota, maxSignInRequestBytes, createAntigravityAdapter } from '@polyforge/session/service';
-import {
-  createClientState, maxClientStateRequestBytes, authorizedCwd, type Config, createHarnessEnv, maxHarnessEnvRequestBytes,
-  createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes,
-} from '@polyforge/settings/service';
+import { accountProviders, createHarnessAccounts, createHarnessQuota, createAntigravityAdapter } from '@polyforge/session/service';
+import { createClientState, type Config, createHarnessEnv, createModelConnections } from '@polyforge/settings/service';
 import { createSettingsService } from './settings/settings-service.ts';
 import { createPiAdapter, createClaudeAdapter, createSessionDefaults, createSubagentSettings, minimumHarnessVersions } from '@polyforge/session/service';
-import {
-  readSessionFiles, indexSessionFiles, searchSessionFiles, searchWorkspaces, workspacePlaceId, type WorkspacePlace, maxSessionCommandBytes, readImages,
-  hostPorts, isPreviewTarget, isFilesPath,
-  maxUploadBytes, storeUpload,
-} from '@polyforge/files';
-import { sessionImageRoute } from './faces/history-images.ts';
+import { workspacePlaceId, type WorkspacePlace, hostPorts, isPreviewTarget, isFilesPath } from '@polyforge/files';
 import { createHarnesses } from '@polyforge/session/service';
 import { stationServices } from './services.ts';
 import { offlinePf, pfEnv, withRegistry } from './assemble.ts';
@@ -34,18 +25,17 @@ import { refreshNotes, registeredWorkspacePaths } from '@polyforge/workspace';
 import type { EngineLaunch, EngineOptions } from './engine/index.ts';
 import { createHostAihub } from '@polyforge/hub/host';
 import { emptyLocalCardFacts } from '@polyforge/contract';
-import { errorText, PfError } from '@polyforge/kernel';
-import { compressedJson, HttpError, json, readBody, readJson, refused, requestAborted } from './http.ts';
+import { errorText } from '@polyforge/kernel';
+import { HttpError, json, readJson } from './http.ts';
 import type { Data } from './http.ts';
-import { createHarnessInstructions, maxInstructionsRequestBytes } from '@polyforge/session/service';
-import { postedAccess } from '@polyforge/session/service';
+import { createHarnessInstructions } from '@polyforge/session/service';
 import { createRequestIds } from './request-ids.ts';
 import { linkSessionSkills, skillProblems } from '@polyforge/session/service';
 import { polyforgeDataRoot } from '@polyforge/session/service';
 import type { Bus } from '@polyforge/events';
 import { createEventStreams } from './event-stream.ts';
 import { serveApp } from './static.ts';
-import { isHarness, validId } from '@polyforge/session/service';
+import { validId } from '@polyforge/session/service';
 import type { Harness, Session } from '@polyforge/session/service';
 import { executionPages } from './faces/execution.ts';
 import { butlerPf, laneCopyCwd, laneSessionPort } from '@polyforge/execution';
@@ -61,24 +51,17 @@ import { files, createPreview, rawReply, serveFrame, createWww, WorkspaceShell }
 import { items } from './faces/items.ts';
 import { mountedPages, pageFailure, pageKey, selectPage } from './faces/http.ts';
 import type { scenario } from './faces/scenario.ts';
-import { respond, type PageCall, type PageBindings } from './faces/page.ts';
+import type { PageCall, PageBindings } from './faces/page.ts';
+import { harnessAccountPages } from './faces/harness-accounts.ts';
+import { removedSession, sessionPages } from './faces/sessions.ts';
+import { settingsPages } from './faces/settings.ts';
+import { createMaintenance, writeRoute } from './maintenance.ts';
 
-const maintenanceLeaseMs = 60_000;
 // Shown by clients as they are.
 const loginRequired = '主机登录已失效，请重新登录。';
 const shuttingDown = '主机正在关闭，请稍后再试。';
 /** Fetch Metadata destinations that embed the answer in another page. */
 const embedded = new Set(['iframe', 'frame', 'object', 'embed', 'fencedframe']);
-
-/** A maintenance hold in the refusal's own words: `containers`, `session <id> (turn+runtimeBusy)`. */
-const holdName = (hold: MaintenanceHold) => hold.item === 'session' ? `session ${hold.sessionId} (${hold.holds.join('+')})` : hold.item;
-
-/** A route for the 调试 panel: its first two segments after /api/, any other than a plain word read as `:id`. */
-function writeRoute(path: string): string {
-  const [, api, ...rest] = path.split('/');
-  if (api !== 'api') return 'other';
-  return ['/api', ...rest.slice(0, 2).map(part => /^[a-z][a-z0-9-]{0,31}$/.test(part) ? part : ':id')].join('/');
-}
 
 /** Passed to readConfig, as settings imports no host package. */
 export function hostTlsProbe(state: string): { cert: string; key: string; found: 0 | 1 | 2 } {
@@ -103,9 +86,15 @@ export function workspaceRootsOf(file: ReturnType<typeof configFile>): () => rea
   return () => registeredWorkspacePaths(file);
 }
 
-export function createStation(config: Config, nativeAdapters: Partial<Record<Harness, Adapter>> & { pi: Adapter; claude: Adapter }, providedHarnesses?: ReturnType<typeof createHarnesses>,
-  bus?: Bus, resourceRoots?: { cgroup: string; proc: string }, extra?: ReturnType<typeof scenario>,
-  runtime?: { launch?: EngineLaunch; log: EngineOptions['log']; env?: NodeJS.ProcessEnv }) {
+export function createStation({ config, adapters: nativeAdapters, harnesses: providedHarnesses, bus, resourceRoots, face, runtime }: {
+  config: Config;
+  adapters: Partial<Record<Harness, Adapter>> & { pi: Adapter; claude: Adapter };
+  harnesses?: ReturnType<typeof createHarnesses>;
+  bus?: Bus;
+  resourceRoots?: { cgroup: string; proc: string };
+  face?: ReturnType<typeof scenario>;
+  runtime?: { launch?: EngineLaunch; log: EngineOptions['log']; env?: NodeJS.ProcessEnv };
+}) {
   const startedAt = Date.now();
   const { state, workspace, web } = config;
   const factory = config.factoryWorkflows ?? 'workflows';
@@ -144,7 +133,6 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   }
   const readRoot = (cwd: string) => directoryRoot(cwd, true);
   const writeRoot = (cwd: string) => directoryRoot(cwd);
-  const removedSession = '工作空间已注销，此会话只读：可以查看、复制，或另起新会话继续。';
   const fileReadOnly = (cwd: string) => workspaces.deletedAt(cwd) ? removedSession : undefined;
   const darwinPty = config.native ? join(dirname(config.pf), 'pf-pty') : undefined;
   const accountsOf = accountProviders(executable, state, darwinPty);
@@ -257,45 +245,6 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     workspaceShell.revokeInactive();
     if (eventsToo) events.revokeInactive();
   }
-  /**
-   * Settled before the request's body is read, a command runs or a sign-in is looked up: an account only the owner may
-   * touch gives a paired phone nothing, not even whether there is such a sign-in.
-   */
-  function accountHarness({ params: { harness }, principal }: PageCall): Harness {
-    const account = isCandidateHarness(harness) && harnessFacts[harness].account;
-    if (!account) throw new HttpError(404, '此 Harness 没有账户。');
-    if (account.ownerOnly && principal.kind === 'device') {
-      throw new HttpError(403, `配对设备不能查看或操作 ${harnessFacts[harness].displayName} 账户。`);
-    }
-    return harness;
-  }
-  async function accountList(call: PageCall) {
-    const list = await harnessAccounts.list(accountHarness(call));
-    authorizeRequest(call.token);
-    return json(call.res, 200, list);
-  }
-  function signInStatus(call: PageCall) {
-    const signIn = harnessAccounts.signIn(accountHarness(call), call.token, call.url.searchParams.get('id'));
-    return json(call.res, 200, signIn.state === 'done' ? catalogsChanged(signIn) : signIn);
-  }
-  async function signInAction(call: PageCall) {
-    const harness = accountHarness(call);
-    const body = await readJson(call.req, maxSignInRequestBytes);
-    authorizeRequest(call.token);
-    const accounts = catalogsChanged(await harnessAccounts.act(harness, call.token, body));
-    if (body.action === 'enable') services.sessions.retryQuota();
-    return json(call.res, 200, accounts);
-  }
-  async function quotaAction(call: PageCall) {
-    const harness = accountHarness(call);
-    const body = await readJson(call.req, maxSignInRequestBytes);
-    // A new interval is a write like any other; a query, which can take half a minute, holds off no maintenance.
-    if (body.action === undefined) call.admitWrite();
-    authorizeRequest(call.token);
-    const quota = await harnessQuota.act(harness, body);
-    authorizeRequest(call.token);
-    return json(call.res, 200, quota);
-  }
   services.disabled = path => workspaces.disabledAt(path);
   services.handbook = butlerPf(pf).handbook;
   // Mapping, model and Harness changes all arrive as writes: each one lets the butlers line up with them again.
@@ -340,101 +289,23 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     return token && `${token}\0${req.method} ${req.url}\0${id}`;
   }
   let closing = false;
-  // Admitted and not answered yet: they hold off maintenance.
-  const writes = new Set<{ route: string; since: number }>();
-  let maintenance: { owner: string; expiresAt: number } | undefined;
-
-  /** Read synchronously by the 调试 panel and maintenance. */
-  function hostHolds(): DebugHolds {
-    let oldest: { route: string; since: number } | null = null;
-    for (const write of writes) if (!oldest || write.since < oldest.since) oldest = write;
-    return {
-      writes: { count: writes.size, oldest: oldest && { ...oldest } },
-      harnesses: harnesses.busy, terminals: workspaceShell.busy, accounts: harnessAccounts.busy, github: github.busy,
-    };
-  }
-
-  /** Only the session hosts already made. */
-  function maintenanceHolds(): MaintenanceHold[] {
-    const { writes: inFlight, ...flags } = hostHolds();
-    const held: MaintenanceHold[] = inFlight.count ? [{ item: 'writes' }] : [];
-    for (const [item, on] of Object.entries(flags) as [Exclude<MaintenanceHold['item'], 'session' | 'writes'>, boolean][]) {
-      if (on) held.push({ item });
-    }
-    for (const [sessionId, host] of hosts) {
-      const holds = host.holds();
-      if (holds.length) held.push({ item: 'session', sessionId, holds });
-    }
-    return held;
-  }
+  const { writes, held, hostHolds, currentMaintenance, maintenancePage } = createMaintenance({
+    harnesses, workspaceShell, harnessAccounts, github, hosts, authorizeRequest });
 
   // For the 调试 panel: reading changes nothing. The lease is compared, never dropped (currentMaintenance would), and
   // only the hosts already made are listed (hostFor would make one).
   const debugSources: DebugSources = {
     startedAt,
-    maintenance: () => maintenance !== undefined && performance.now() < maintenance.expiresAt,
+    maintenance: held,
     holds: hostHolds,
     streams: (token, self) => events.debug(token, self),
     terminals: () => ({ running: workspaceShell.running, detached: workspaceShell.detached }),
     sessions: () => [...hosts.values()].map(host => host.debug()),
   };
 
-  function currentMaintenance() {
-    if (maintenance && performance.now() >= maintenance.expiresAt) maintenance = undefined;
-    return maintenance;
-  }
-
-  async function changeMaintenance(req: IncomingMessage, res: ServerResponse, url: URL, token: string, origin: URL) {
-    if (req.headers.origin !== origin.origin) throw new HttpError(403, 'Workstation Origin required.');
-    if (url.search) throw new HttpError(400, 'Maintenance does not accept query parameters.');
-    const input = await readJson(req, 256);
-    if (Object.keys(input).length !== 1 || (input.action !== 'enter' && input.action !== 'leave')) {
-      throw new HttpError(400, 'Expected maintenance action enter or leave.');
-    }
-    authorizeRequest(token);
-    const lease = currentMaintenance();
-    if (lease && lease.owner !== token) throw new HttpError(409, 'Workstation maintenance is already in progress.');
-    if (input.action === 'leave') {
-      maintenance = undefined;
-      return json(res, 200, { maintenance: false });
-    }
-    // From the holds read to the lease taken nothing awaits, so no write is admitted in between.
-    if (!lease) {
-      const busy = maintenanceHolds();
-      if (busy.length) throw new HttpError(409, `Workstation is busy: ${busy.map(holdName).join(', ')}.`, { busy });
-    }
-    maintenance = { owner: token, expiresAt: performance.now() + maintenanceLeaseMs };
-    return json(res, 200, { maintenance: true });
-  }
-
   function authorizeRequest(token: string): void {
     if (!auth.active(token)) throw new HttpError(401, loginRequired, { accepted: false });
     if (closing) throw new HttpError(503, shuttingDown, { accepted: false });
-  }
-
-  function removeSession(call: PageCall): void {
-    if (call.url.search) throw refused(400, '删除会话不接受查询参数。');
-    json(call.res, 200, services.sessions.removeUnused(call.principal, { id: call.params.id }));
-  }
-
-  async function changeSession(call: PageCall): Promise<void> {
-    const { req, url, token } = call;
-    if (url.search) throw refused(400, '会话设置不接受查询参数。');
-    const input = await readJson(req, 2048).catch((error: unknown) => {
-      throw error instanceof HttpError ? refused(error.status, error.message) : error;
-    });
-    try { authorizeRequest(token); } catch (error) {
-      throw error instanceof HttpError ? new HttpError(error.status, error.message, { ...error.extra, ok: false, outcome: 'refused' }) : error;
-    }
-    json(call.res, 200, await services.sessions.patch(call.principal, { ...input, id: call.params.id }));
-  }
-
-  async function deleteWithHistory(call: PageCall): Promise<void> {
-    const { url } = call;
-    // The owner chose to remove the session's kept sub-agent worktrees with it.
-    const removeWorktrees = url.search === '?worktrees=remove';
-    if (url.search && !removeWorktrees) throw refused(400, '删除会话不接受查询参数。');
-    json(call.res, 200, await services.sessions.erase(call.principal, { id: call.params.id, removeWorktrees }));
   }
 
   /** What every request, and every preview upgrade, passes before any route. */
@@ -470,7 +341,6 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     if (!sameOrigin(req, origin) && !sameSite) return 403;
   }
 
-  const image = sessionImageRoute((id, name) => store.imagePath(id, name));
   const previewPages: PageBindings = {
     'GET /frame/': previewOrigin,
     'HEAD /frame/': previewOrigin,
@@ -488,8 +358,10 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   }
   const rounds = createAgentIndex({ mailbox: services.mailbox, office: services.office, drafts: services.drafts, session: services.sessionNamed,
     ticket: wi => [...services.hubs.keys()].map(profile => ticketSlug(profile, wi)).find(slug => slug !== undefined) });
+  const sessionFace = sessionPages({ sessions: services.sessions, events, workspaces, workspacePlaces, filePlace, readRoot, writeRoot, readHost });
+  const accountFace = harnessAccountPages({ harnessAccounts, harnessQuota, sessions: services.sessions, catalogsChanged });
   const pages: PageBindings = {
-    ...executionPages(services, { lanes, custom, settled }), ...extra?.pages,
+    ...executionPages(services, { lanes, custom, settled }), ...face?.pages,
     'GET /': redirect,
     'HEAD /': redirect,
     'GET /app': app,
@@ -516,212 +388,17 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     ...createLaneAnalysis({ pf, scope: workspaces.scope }),
     ...butlerPages(services, state, handbook),
     ...projectSettingsPages(services, pf.configPath || defaultConfigPath()),
-    'GET /api/sessions/{id}/images/{name}': image,
-    'HEAD /api/sessions/{id}/images/{name}': image,
-    'GET /api/stream': streamOpen,
+    ...sessionFace.pages,
     'POST /api/workstation/maintenance': maintenancePage,
-    'GET /api/sessions': listSessions,
-    'GET /api/sessions/{id}': history,
-    'GET /api/sessions/{id}/context': history,
-    'DELETE /api/sessions/{id}': removeSession,
-    'PATCH /api/sessions/{id}': changeSession,
-    'POST /api/sessions/{id}/delete': deleteWithHistory,
-    'POST /api/agent/new': newAgent,
-    'POST /api/agent/{id}': agent,
-    'POST /api/agent/{id}/lease': agent,
-    'POST /api/stream/{id}/watch': streamAction,
-    'POST /api/stream/{id}/shell': streamAction,
-    'POST /api/stream/{id}/close': streamAction,
-    'GET /api/sessions/{id}/permissions': permissions,
-    'POST /api/sessions/{id}/permissions': permissions,
-    'GET /api/sessions/{id}/background/{task}/output': background,
-    'GET /api/sessions/{id}/background/{task}/transcript': background,
-    'POST /api/sessions/{id}/background/{task}/stop': background,
-    'POST /api/sessions/{id}/background/{task}/detach': background,
-    'POST /api/sessions/{id}/background/{task}/steer': background,
-    'GET /api/sessions/{id}/background/{task}/worktree': background,
-    'POST /api/sessions/{id}/background/{task}/worktree': background,
-    'GET /api/sessions/{id}/files': browse,
-    'GET /api/sessions/{id}/file-preview': browse,
-    'GET /api/sessions/{id}/file-image': browse,
-    'GET /api/sessions/{id}/file-search': browse,
-    'GET /api/sessions/{id}/file-index': browse,
-    'GET /api/sessions/{id}/workspace-search': browse,
-    'POST /api/sessions/{id}/uploads': upload,
-    'GET /api/sessions/{id}/worktrees': worktrees,
-    'GET /api/harnesses': harnessList,
-    'POST /api/harnesses': harnessList,
-    'GET /api/settings/connections': connections,
-    'POST /api/settings/connections': connections,
-    'POST /api/settings/connections/models': models,
-    'POST /api/settings/harness-env': environment,
-    'GET /api/settings/harness-env': environment,
-    'GET /api/settings/harness-instructions': instructions,
-    'POST /api/settings/harness-instructions': instructions,
-    'GET /api/settings/subagents': subagents,
-    'POST /api/settings/subagents': subagents,
-    'POST /api/settings/subagents/types': types,
-    'GET /api/settings/session-defaults': defaults,
-    'POST /api/settings/session-defaults': defaults,
-    'GET /api/settings': settingsPage,
-    'POST /api/settings/config': settingsPage,
-    'GET /api/client-state': statePage,
-    'PATCH /api/client-state': statePage,
+    ...settingsPages({ harnesses, pi: allAdapters.pi, modelConnections, harnessEnv, harnessInstructions, subagentSettings, sessionDefaults,
+      settings, clientState, native: !!config.native, catalogsChanged }),
     'GET /api/workstation/terminals': terminals,
     'DELETE /api/workstation/terminals': terminals,
-    'GET /api/settings/accounts/{harness}': accountList,
-    'GET /api/settings/accounts/{harness}/sign-in': signInStatus,
-    'POST /api/settings/accounts/{harness}/sign-in': signInAction,
-    'GET /api/settings/accounts/{harness}/quota': call => json(call.res, 200, harnessQuota.read(accountHarness(call))),
-    'POST /api/settings/accounts/{harness}/quota': quotaAction,
+    ...accountFace.pages,
     'GET /api/web-auth': webAuth,
     'POST /api/web-auth': webAuth,
     'DELETE /api/web-auth': webAuth,
   };
-
-  async function maintenancePage({ req, res, url, token, origin }: PageCall) {
-    return changeMaintenance(req, res, url, token, origin);
-  }
-
-  async function streamAction({ req, res, url, token, params, operation }: PageCall) {
-    return events.handle(req, res, url, token, params.id, operation.path.split('/').at(-1)!);
-  }
-
-  async function harnessList(call: PageCall) {
-    const { req, res, token } = call;
-    const method = call.operation.method;
-    let requested: Harness | undefined;
-    const input = method === 'POST' ? await readJson(req, 1024) : undefined;
-    if (input && Object.hasOwn(input, 'registry')) {
-      // `{registry}` alone chooses the npm registry later installs and updates use.
-      if (Object.keys(input).length !== 1) throw new HttpError(400, 'Expected only the registry.');
-      const refused = await harnesses.setRegistry(input.registry, () => authorizeRequest(token));
-      if (refused) throw new HttpError(400, refused);
-    } else if (input) {
-      const { harness, action } = input;
-      const count = Object.keys(input).length;
-      const updating = count === 2 && action === 'update';
-      if (!isHarness(harness) || (count !== 1 && !updating)) {
-        throw new HttpError(400, 'Expected a supported harness and optional update action.');
-      }
-      requested = harness;
-      if (harness === 'antigravity' && call.principal.kind === 'device') {
-        throw new HttpError(403, '配对设备不能安装或更新 Antigravity。');
-      }
-      const verify = () => authorizeRequest(token);
-      if (updating) await harnesses.update(harness, verify);
-      else await harnesses.initialize(harness, verify);
-    }
-    const snapshot = await harnesses.snapshot();
-    authorizeRequest(token);
-    const installing = requested && snapshot.harnesses.some(row => row.id === requested && row.state === 'installing');
-    // The Harness page reads this again on entering it and on focus, so the extensions' line follows the first native
-    // Pi session without a page reload.
-    const piExtensions = await allAdapters.pi.extensionStatus?.();
-    return json(res, installing ? 202 : 200, { ...snapshot, ...(piExtensions && { piExtensions }) });
-  }
-
-  async function connections(call: PageCall) {
-    const { req, res, url, token } = call;
-    const method = call.operation.method;
-    if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
-    const verify = () => authorizeRequest(token);
-    if (method === 'GET') return json(res, 200, modelConnections.read(verify));
-    const body = await readJson(req, maxModelConnectionsRequestBytes);
-    verify();
-    return json(res, 200, catalogsChanged(await modelConnections.write(body, verify)));
-  }
-
-  async function models(call: PageCall) {
-    const { req, res, url, token } = call;
-    if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
-    const verify = () => authorizeRequest(token);
-    const body = await readJson(req, maxModelProbeRequestBytes);
-    verify();
-    return json(res, 200, await modelConnections.probe(body, verify));
-  }
-
-  async function environment(call: PageCall) {
-    const { req, res, url, token, operation } = call;
-    const method = call.operation.method;
-    if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
-    const verify = () => authorizeRequest(token);
-    if (method === 'GET') return json(res, 200, harnessEnv.read(verify));
-    const body = await readJson(req, maxHarnessEnvRequestBytes);
-    verify();
-    // A paired phone (its app or its browser) never gets a value: its page only says to edit them on a computer.
-    if (body.action === 'reveal' && !authorize(call.principal, selectPage('http', 'POST', url.pathname, !!config.native, true)!.operation)) throw new HttpError(403, '环境变量的值请在电脑上查看。');
-    return json(res, 200, harnessEnv.write(body, verify));
-  }
-
-  async function instructions(call: PageCall) {
-    const { req, res, url, token, operation } = call;
-    const method = call.operation.method;
-    if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
-    const verify = () => authorizeRequest(token);
-    const body = method === 'POST' ? await readJson(req, maxInstructionsRequestBytes) : undefined;
-    verify();
-    // A paired phone (its app or its browser) neither reads nor writes them: its page says to edit them on a computer.
-    return json(res, 200, body ? harnessInstructions.write(body, verify) : harnessInstructions.read(verify));
-  }
-
-  async function subagents(call: PageCall) {
-    const { req, res, url, token } = call;
-    const method = call.operation.method;
-    if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
-    const verify = () => authorizeRequest(token);
-    if (method === 'GET') return json(res, 200, await subagentSettings.read(verify));
-    const body = await readJson(req, 4096);
-    verify();
-    return json(res, 200, await subagentSettings.write(body, verify));
-  }
-
-  async function types(call: PageCall) {
-    const { req, res, url, token } = call;
-    if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
-    const verify = () => authorizeRequest(token);
-    const body = await readJson(req, 64 * 1024);
-    verify();
-    return json(res, 200, await subagentSettings.writeType(body, verify));
-  }
-
-  async function defaults(call: PageCall) {
-    const { req, res, url, token } = call;
-    const method = call.operation.method;
-    if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
-    const verify = () => authorizeRequest(token);
-    if (method === 'GET') return json(res, 200, await sessionDefaults.read(verify));
-    const body = await readJson(req, 4096);
-    verify();
-    return json(res, 200, catalogsChanged(await sessionDefaults.write(body, verify)));
-  }
-
-  async function settingsPage(call: PageCall) {
-    const { req, res, url, origin, token } = call;
-    const method = call.operation.method;
-    const verify = () => authorizeRequest(token);
-    if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
-    if (method === 'GET') return json(res, 200, await settings.read(verify));
-    const input = await readJson(req, 24 * 1024);
-    if ((input.kind === 'cell-add' || input.kind === 'cell-rotate-key' || input.kind === 'cell-server' || input.kind === 'cell-remove') && req.headers.origin !== origin.origin) {
-      throw new HttpError(403, 'Workstation Origin required.');
-    }
-    verify();
-    const written = await settings.write(input, verify, requestAborted(res));
-    // Published subagents can inherit the host model chain.
-    if (input.kind === 'tier') void subagentSettings.refresh();
-    return json(res, 200, written);
-  }
-
-  async function statePage(call: PageCall) {
-    const { req, res, url, token } = call;
-    const method = call.operation.method;
-    if (url.search) throw new HttpError(400, 'Client state does not accept query parameters.');
-    if (method === 'GET') return json(res, 200, clientState.read());
-    const patch = await readJson(req, maxClientStateRequestBytes);
-    authorizeRequest(token);
-    return json(res, 200, clientState.write(patch));
-  }
 
   async function terminals(call: PageCall) {
     const { res, url } = call;
@@ -732,7 +409,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   }
 
   async function webAuth(call: PageCall) {
-    const { req, res, origin, token } = call;
+    const { req, res, origin } = call;
     const method = call.operation.method;
     if (method === 'GET') {
       const token = auth.authenticated(req);
@@ -758,162 +435,6 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     if (!auth.login(req, res, password, origin)) throw new HttpError(401, 'Incorrect workstation password.');
     revokeInactive(false);
     return json(res, 200, { ok: true });
-  }
-
-  async function streamOpen(call: PageCall) {
-    const { res, url, token } = call;
-    if (url.search) throw new HttpError(400, 'The event stream does not accept query parameters.');
-    authorizeRequest(token);
-    return events.open(res, token);
-  }
-
-  async function listSessions(call: PageCall) {
-    return json(call.res, 200, services.sessions.rows(call.principal));
-  }
-
-  async function newAgent(call: PageCall) {
-    const { req, res, token } = call;
-    const input = await readJson(req);
-    if (input.type !== 'ensure_session') throw new HttpError(400, 'Expected ensure_session and a supported harness.');
-    authorizeRequest(token);
-    return json(res, 200, await services.sessions.ensure(call.principal, input));
-  }
-
-  async function permissions(call: PageCall) {
-    const { req, res, token, params } = call;
-    const method = call.operation.method;
-    const session = store.sessions.get(params.id);
-    if (!session) throw new HttpError(404, 'Session not found.');
-    if (method === 'POST' && session.kind === 'workflow') {
-      throw refused(409, '工作流会话的权限已锁定，不能更改。', { accepted: false, reason: 'workflow-permissions-locked' });
-    }
-    const host = hostFor(session);
-    if (method === 'GET') {
-      authorizeRequest(token);
-      return json(res, 200, await host.permissions(() => authorizeRequest(token)));
-    }
-    // {access: <point> | null}: the host login cookie only (authorizeRequest), which a step agent does not hold.
-    const access = postedAccess(await readJson(req, 4096), ['access']);
-    return json(res, 200, await host.configurePermissions(access, () => authorizeRequest(token)));
-  }
-
-  async function background(call: PageCall) {
-    const { req, res, url, token, params, operation } = call;
-    const method = call.operation.method;
-    const { id, task: taskId } = params;
-    const part = operation.path.split('/').at(-1)!;
-    const session = store.sessions.get(id);
-    if (!session) throw new HttpError(404, 'Session not found.');
-    // Each branch has its own query and method rules, and reads its body only after the checks that precede it.
-    if (session.harness === 'claude' && (part === 'output' || part === 'transcript' || part === 'stop' || part === 'detach')) {
-      if ((part === 'detach' || part === 'stop') && url.search) {
-        throw new HttpError(400, part === 'detach' ? 'Moving a sub-agent to the background does not accept query parameters.'
-          : 'Stopping a background task does not accept query parameters.');
-      }
-    } else {
-      if (part === 'worktree' && url.search) throw new HttpError(400, 'The worktree route does not accept query parameters.');
-      if (part === 'steer' && url.search) throw new HttpError(400, 'Steering a sub-agent does not accept query parameters.');
-      if (part === 'stop' && url.search) throw new HttpError(400, 'Stopping a background task does not accept query parameters.');
-    }
-    const verify = () => authorizeRequest(token);
-    const body = async () => readJson(req, part === 'steer' ? 64 * 1024 : 256);
-    const result = await services.sessions.background(call.principal, {
-      session, task: taskId, part, method, tail: url.searchParams.get('tail') ?? undefined,
-      maxBytes: url.searchParams.get('maxBytes') ?? undefined, before: url.searchParams.get('before') ?? undefined,
-      ...(method === 'POST' && { body }), verify,
-    });
-    return json(res, 200, result);
-  }
-
-  async function browse(call: PageCall) {
-    const { res, url, token, params, operation } = call;
-    const route = operation.path.split('/').at(-1) as 'files' | 'file-preview' | 'file-image' | 'file-search' | 'file-index' | 'workspace-search';
-    // Its link, its directory searched already, its own workspace first.
-    const session = route === 'workspace-search' ? store.sessions.get(params.id) : filePlace(params.id);
-    if (!session) throw new HttpError(404, 'Session not found.');
-    const own = (place: WorkspacePlace) => Number(place.path === workspaces.workspaceOf(session.cwd));
-    // file-search: a reply's file link not found where it says; workspace-search: nor anywhere in the session's
-    // directory; file-index: the files the composer's 「@」 menu filters.
-    const root = readRoot(session.cwd);
-    const result = route === 'file-search' ? await searchSessionFiles(root, session.cwd, url.search)
-      : route === 'file-index' ? await indexSessionFiles(root, session.cwd, url.search)
-      : route === 'workspace-search' ? await searchWorkspaces(writeRoot,
-        workspacePlaces().sort((a, b) => own(b) - own(a)), url.search, session.cwd)
-      : await readSessionFiles(root, session.cwd, url.search, route, Boolean(workspaces.deletedAt(session.cwd)));
-    authorizeRequest(token);
-    return json(res, 200, result);
-  }
-
-  async function upload(call: PageCall) {
-    const { req, res, url, token, params } = call;
-    try {
-      const session = store.sessions.get(params.id);
-      if (!session) throw new HttpError(404, 'Session not found.');
-      if (workspaces.deletedAt(session.cwd)) throw new HttpError(409, removedSession);
-      hostFor(session).authorizeCommand();
-      const type = req.headers['content-type']?.split(';', 1)[0].trim().toLowerCase();
-      if (type !== 'application/octet-stream') throw new HttpError(415, 'Expected application/octet-stream.');
-      const names = url.searchParams.getAll('name');
-      if (names.length !== 1) throw new HttpError(400, 'Expected one attachment filename.');
-      const verify = () => authorizeRequest(token);
-      const body = await readBody(req, maxUploadBytes, 'Attachment exceeds 10 MiB.', verify);
-      verify();
-      const savedPath = await storeUpload(writeRoot(session.cwd), session.cwd, names[0], body, () => {
-        verify();
-        if (workspaces.deletedAt(session.cwd)) throw new HttpError(409, removedSession);
-      });
-      return json(res, 200, { path: savedPath });
-    } catch (error) {
-      if (!req.complete && !res.destroyed) res.setHeader('connection', 'close');
-      throw error;
-    }
-  }
-
-  async function worktrees(call: PageCall) {
-    const { res, url, token, params } = call;
-    if (url.search) throw new HttpError(400, 'The worktrees route does not accept query parameters.');
-    const session = store.sessions.get(params.id);
-    if (!session) throw new HttpError(404, 'Session not found.');
-    return json(res, 200, await services.sessions.worktrees(call.principal, { session }, () => authorizeRequest(token)));
-  }
-
-  async function history(call: PageCall) {
-    const { req, res, url, params, operation } = call;
-    const id = params.id;
-    const contextRoute = operation.path.endsWith('/context');
-    if (!store.sessions.has(id)) throw new HttpError(404, 'Session not found.');
-    const before = contextRoute ? url.searchParams.get('before') : undefined;
-    const from = contextRoute ? url.searchParams.get('from') ?? undefined : undefined;
-    const tail = Number(url.searchParams.get('tail') ?? '50');
-    if ((contextRoute && !validId(before)) || (from !== undefined && !validId(from)) || !Number.isInteger(tail) || tail < 1 || tail > 200) throw new HttpError(400, 'Invalid history page.');
-    return compressedJson(req, res, 200, { sessionId: id, before, context: store.history(id, tail, before ?? undefined, from),
-      ...(contextRoute ? {} : { turns: store.turns(id) }) });
-  }
-
-  async function agent(call: PageCall) {
-    const { req, res, token, params, operation } = call;
-    const id = params.id;
-    const action = operation.path.endsWith('/lease') ? '/lease' : '';
-    const session = store.sessions.get(id);
-    if (!session) throw new HttpError(404, 'Session not found.', { accepted: false });
-    if (action === '/lease') {
-      const host = readHost(session);
-      if (!host) throw new HttpError(409, 'Session is not running.', { code: 'not-running' });
-      return json(res, 200, { success: true, ...host.status() });
-    }
-    const input = await readJson(req, maxSessionCommandBytes).catch((error: unknown) => {
-      if (error instanceof HttpError) throw new HttpError(error.status, error.status === 413 ? '消息太大，请减少图片后再发。' : error.message, { accepted: false });
-      throw error;
-    });
-    authorizeRequest(token);
-    // The composer's attachments and the page's request ID are the route's own inputs.
-    const images = readImages(input.images);
-    const header = req.headers['idempotency-key'];
-    const sendId = typeof header === 'string' && validId(header) ? header : undefined;
-    return json(res, 200, await services.sessions.command(call.principal, {
-      session, input, images, ...(sendId && { sendId }),
-      verify: () => authorizeRequest(token), admitWrite: call.admitWrite,
-    }));
   }
 
   function redirect({ res, url }: PageCall) {
@@ -992,8 +513,8 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     };
     if (!api || operation.allow.includes('none') || handler === maintenancePage) return run();
     try {
-      if (method !== 'GET' && method !== 'HEAD' && handler !== agent && handler !== quotaAction &&
-          !(handler === streamAction && !path.endsWith('/shell'))) admitWrite();
+      if (method !== 'GET' && method !== 'HEAD' && handler !== sessionFace.agent && handler !== accountFace.quotaAction &&
+          !(handler === sessionFace.streamAction && !path.endsWith('/shell'))) admitWrite();
       await run();
     } finally {
       if (writing) {

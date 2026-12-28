@@ -129,7 +129,7 @@ async function setup(t: TestContext) {
 
 async function serve(t: TestContext, config: ReturnType<typeof readConfig>, adapter: Adapter, claude = adapter) {
   const cleanups = teardowns.get(t)!;
-  const station = createStation(config, { pi: adapter, claude });
+  const station = createStation({ config, adapters: { pi: adapter, claude } });
   station.server.listen(0, '127.0.0.1');
   cleanups.push(() => station.close());
   await once(station.server, 'listening');

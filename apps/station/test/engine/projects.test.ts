@@ -96,10 +96,10 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
         typeof antigravityCatalog === 'function' ? await antigravityCatalog() : antigravityCatalog } : {}) } };
   let served: ReturnType<typeof createStation> | undefined;
   const station = extra?.viaCreateStation
-    ? (served = createStation(readConfig({
+    ? (served = createStation({ config: readConfig({
       PF_STATION_PASSWORD: 'fixture', PF_STATION_ORIGIN: 'https://host.test', PF_STATION_STATE: join(root, 'station-state'),
       PF_STATION_WORKSPACE: cwd, PF_STATION_PF: join(root, 'absent-pf'),
-    }), adapters), served.services)
+    }), adapters }), served.services)
     : stationServices({ state: root, workspace: cwd, adapters,
       ...(extra?.facts ? { facts: extra.facts } : {}) }, undefined, line => logs.push(line));
   const guard = new Guard({ root, hub: 'local', bus: station.bus, slots: station.slots, stepTimeoutMs: 60_000,

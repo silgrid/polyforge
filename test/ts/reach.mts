@@ -42,8 +42,8 @@ hub = "default"
   const stationConfig = readConfig({ PF_STATION_PASSWORD: 'fixture', PF_STATION_ORIGIN: 'https://fixture.test',
     PF_STATION_WORKSPACE: workspace, PF_STATION_STATE: join(root, 'state'), PF_STATION_PF: join(root, 'pf') });
   stationConfig.factoryWorkflows = workflows;
-  const station = createStation(stationConfig,
-    { pi: adapter, claude: adapter }, undefined, bus, { cgroup: root, proc: root });
+  const station = createStation({ config: stationConfig,
+    adapters: { pi: adapter, claude: adapter }, bus, resourceRoots: { cgroup: root, proc: root } });
   try {
     const socket = engine.router.routes().map(row => socketOperation(row.method, row.path));
     const production = [...socket, ...station.operations].map(row => {

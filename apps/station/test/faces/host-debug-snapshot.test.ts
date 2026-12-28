@@ -80,8 +80,8 @@ async function fixture(t: TestContext) {
   const calls = new Map<string, number>();
   config.pfCalls = counted<Pf>(offlinePf(), calls, 'pf');
   const adapter = adapterOf(calls);
-  const station = createStation(config, { pi: adapter, claude: adapter }, undefined, undefined,
-    { proc: join(root, 'proc'), cgroup: join(root, 'cgroup') });
+  const station = createStation({ config, adapters: { pi: adapter, claude: adapter },
+    resourceRoots: { proc: join(root, 'proc'), cgroup: join(root, 'cgroup') } });
   await new Promise<void>(resolve => station.server.listen(0, '127.0.0.1', resolve));
   const address = station.server.address();
   assert.ok(address && typeof address === 'object');

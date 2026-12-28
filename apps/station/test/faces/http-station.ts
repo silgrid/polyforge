@@ -49,7 +49,7 @@ export const jsonApi = (port: number, host?: string, secure = false) => async (m
 export const cookieOf = (reply: { headers: IncomingHttpHeaders }) => String(reply.headers['set-cookie']).split(';', 1)[0];
 
 export async function serve(t: TestContext, config: Config, resourceRoots?: { cgroup: string; proc: string }) {
-  const served = createStation(config, { pi: noAgent, claude: noAgent }, undefined, undefined, resourceRoots);
+  const served = createStation({ config, adapters: { pi: noAgent, claude: noAgent }, resourceRoots });
   served.server.listen(0, '127.0.0.1');
   let closing: Promise<void> | undefined;
   const close = () => closing ??= served.close();

@@ -960,7 +960,7 @@ test('station requires login for model writes and probes and serves the updated 
   const password = 'synthetic workstation password';
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: 'http://127.0.0.1',
     PF_STATION_STATE: fx.state, PF_STATION_WORKSPACE: fx.cwd });
-  const station = createStation(config, { pi, claude: createClaudeAdapter(() => fx.executable('claude'), fx.state) });
+  const station = createStation({ config, adapters: { pi, claude: createClaudeAdapter(() => fx.executable('claude'), fx.state) } });
   station.server.listen(0, '127.0.0.1');
   t.after(() => station.close());
   await once(station.server, 'listening');

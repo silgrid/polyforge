@@ -44,8 +44,8 @@ test('GET and POST /api/sessions/:id/background/:agentId/worktree: auth, method,
   const pi = await stubPi(dir);
   const origin = new URL('http://127.0.0.1');
   const password = 'fixture-password';
-  const station = createStation({ password, origin, state, workspace: root, host: origin.hostname, port: 0, pf: '/nonexistent/pf' },
-    { pi: createPiAdapter(() => pi, noExtensions), claude: { available: async () => true, start: async () => { throw new Error('Not used'); } } });
+  const station = createStation({ config: { password, origin, state, workspace: root, host: origin.hostname, port: 0, pf: '/nonexistent/pf' },
+    adapters: { pi: createPiAdapter(() => pi, noExtensions), claude: { available: async () => true, start: async () => { throw new Error('Not used'); } } } });
   later(t, () => station.close());
   station.server.listen(0, origin.hostname);
   await once(station.server, 'listening');
@@ -123,8 +123,8 @@ test('GET /api/sessions/:id/worktrees lists the kept worktrees; POST …/delete?
   const pi = await stubPi(dir);
   const origin = new URL('http://127.0.0.1');
   const password = 'fixture-password';
-  const station = createStation({ password, origin, state, workspace: root, host: origin.hostname, port: 0, pf: '/nonexistent/pf' },
-    { pi: createPiAdapter(() => pi, noExtensions), claude: { available: async () => true, start: async () => { throw new Error('Not used'); } } });
+  const station = createStation({ config: { password, origin, state, workspace: root, host: origin.hostname, port: 0, pf: '/nonexistent/pf' },
+    adapters: { pi: createPiAdapter(() => pi, noExtensions), claude: { available: async () => true, start: async () => { throw new Error('Not used'); } } } });
   later(t, () => station.close());
   station.server.listen(0, origin.hostname);
   await once(station.server, 'listening');

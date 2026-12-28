@@ -71,7 +71,7 @@ async function fixture(t: TestContext) {
   const control: Control = { inputs: [], nativeBusy: false };
   const adapter = adapterOf(control);
   config.pfCalls = await registeredFolders(config.state, [join(workspace, 'gone')]);
-  const station = createStation(config, { pi: adapter, claude: adapter });
+  const station = createStation({ config, adapters: { pi: adapter, claude: adapter } });
   await new Promise<void>(resolve => station.server.listen(0, '127.0.0.1', resolve));
   const address = station.server.address();
   assert.ok(address && typeof address === 'object');

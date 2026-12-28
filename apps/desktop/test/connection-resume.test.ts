@@ -91,7 +91,7 @@ async function fixture(t: TestContext) {
   // The page reaches the station through the proxy: the station's origin is the proxy's.
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: `http://127.0.0.1:${proxy.port}`,
     PF_STATION_STATE: join(root, 'state'), PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf') });
-  const station = createStation(config, { pi: adapter, claude: adapter });
+  const station = createStation({ config, adapters: { pi: adapter, claude: adapter } });
   await new Promise<void>(resolve => station.server.listen(0, '127.0.0.1', resolve));
   stationPort = (station.server.address() as { port: number }).port;
   const origin = `http://127.0.0.1:${proxy.port}`;
