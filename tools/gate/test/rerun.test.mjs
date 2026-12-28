@@ -1,5 +1,4 @@
-// rerun.test.mjs: a red test of a gate run is rerun alone 20 times: passed every time it is flaky, which an ordinary gate
-// lets through and a release gate never does. The whole gate.sh runs here on a small repository with a fake harness.
+// The whole gate.sh runs here on a small repository with a fake harness.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -12,7 +11,6 @@ const read = (file) => readFileSync(file, 'utf8');
 const text = (...lines) => `${lines.join('\n')}\n`;
 const repo = join(gateDir, '..', '..');
 
-// The ends of real red logs, as each runner prints them.
 const browserLog = text(
   '[1489/1489] [desktop-ui-workitem] › test/work-items.spec.ts:3286:1 › 已结束的票只读显示最新一代归档票管家会话',
   '  2 failed',
@@ -115,8 +113,8 @@ function gate(t, { item = ['G2', 'e2e', 'netns'], first = acceptanceLog, limit }
     ['group', 'prep', 'never', 'always'].join('\t'), ['item', 'prep', 'npm', 'cmd', 'host', 'true'].join('\t'),
     ['group', item[0], 'tree', 'always'].join('\t'), ['item', item[0], item[1], 'cmd', item[2], 'sh test/e2e-parallel.sh'].join('\t'),
     'queue\tbefore\tprep', `lane\tone\t${item[0]}`));
-  // run N of the harness is red when STATE/red has the line N; the whole package's red run prints STATE/first; a rerun
-  // hangs when STATE/hang exists; every run first does what STATE/leave says
+  // STATE/red lists the red runs by number; the whole package's red run prints STATE/first; a rerun hangs when STATE/hang
+  // exists; every run first does what STATE/leave says
   put(join(root, 'test/e2e-parallel.sh'), `n=$(($(cat "$STATE/n" 2>/dev/null || echo 0) + 1)); echo "$n" > "$STATE/n"
 [ ! -e "$STATE/leave" ] || sh "$STATE/leave"
 if [ -n "\${E2E_RUN:-}" ] && [ -e "$STATE/hang" ]; then sleep 600 & echo $! > "$STATE/hang"; wait; fi
@@ -278,7 +276,6 @@ test('a flaky group is reused as flaky by an ordinary gate and never by a releas
   assert.equal(g.verify('--release').status, 0);
 });
 
-/** rerun.mjs itself on ITEM, whose log is the red run's OUTPUT, in ROOT. */
 function rerun(t, root, item, output, env = {}) {
   const out = tempDir(t);
   writeFileSync(join(out, 'log'), output);
@@ -287,7 +284,7 @@ function rerun(t, root, item, output, env = {}) {
   return { code: r.status, log: r.stdout + r.stderr, tests: existsSync(join(out, 'tests')) ? read(join(out, 'tests')) : null };
 }
 
-/** A workspace with TESTS in its one test file, run once; ran(NAME) in them counts NAME's runs. */
+/** ran(NAME) in the tests counts NAME's runs. */
 function workspace(t, tests) {
   const root = tempDir(t), ws = join(root, 'packages/demo');
   mkdirSync(join(ws, 'test'), { recursive: true });

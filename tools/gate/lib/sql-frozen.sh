@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
-# sql-frozen.sh [REPO [STATE_DIR]]: the local gate's Q.sql-frozen item. Sources
-# the release kit's common.sh for REPO and STATE_DIR and calls sql_frozen on
-# HEAD against shipped_revs; the optional arguments override the repository
-# and the release state directory (tests pass throwaway ones). Without a
-# release config, as in a work item's verification container, the shipped
-# revisions are the tags alone; one PF_RELEASE_CONFIG names must exist.
+# sql-frozen.sh [REPO [STATE_DIR]]: sql_frozen on HEAD against shipped_revs; the tests pass a throwaway repository and state.
+# Without a release config (a work item's verification container) the shipped revisions are the tags alone; one that
+# PF_RELEASE_CONFIG names must exist.
 set -uo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 lib=$here/../../release/lib

@@ -1,30 +1,24 @@
 # shellcheck shell=bash
-# lib/groups.sh: tools/gate/groups.tsv read, plan, run and merge. Sourced by gate.sh after the release kit's
-# common.sh (REPO, say, utc). The format is groups.tsv's own header.
+# tools/gate/groups.tsv read, planned, run and merged. Sourced by gate.sh after the release kit's common.sh.
 GATE_TABLE=${GATE_TABLE:-$GATE/groups.tsv}
 
 declare -gA GATE_SELECTED=() GATE_REUSE_FROM=() GATE_DONE=() GATE_GROUP_FP=()
 declare -ga GATE_JOBS=()
 
-# gate_groups: the group names, in the table's order.
 gate_groups() { awk -F '\t' '$1 == "group" { print $2 }' "$GATE_TABLE"; }
-# gate_group_field GROUP reuse|when: the group row's field.
 gate_group_field() {
   awk -F '\t' -v g="$1" -v f="$2" '$1 == "group" && $2 == g { print (f == "reuse" ? $3 : $4) }' "$GATE_TABLE"
 }
-# gate_due GROUP RELEASE BASE: whether GROUP enters a gate round by itself (gate.sh --groups selects regardless):
-# always, or a release group with --release. A manual group (SC) never does.
+# Whether GROUP enters a round by itself; gate.sh --groups selects regardless.
 gate_due() {
   local when
   when=$(gate_group_field "$1" when)
   [[ $when == always || ($2 == 1 && $when == release) ]]
 }
 
-# gate_group_rows GROUP: the group's own rows (its definition, part of its fingerprint).
+# GROUP's definition, part of its fingerprint.
 gate_group_rows() { awk -F '\t' -v g="$1" '($1 == "group" || $1 == "item") && $2 == g' "$GATE_TABLE"; }
 
-# gate_plan_validate [TABLE]: every group and item is named exactly once by the queue and lane rows, as a group or
-# as group.item; unknown members, missing entries and duplicates are errors.
 gate_plan_validate() {
   local table=${1:-$GATE_TABLE}
   awk -F '\t' '
@@ -84,8 +78,7 @@ gate_plan_validate() {
   ' "$table"
 }
 
-# gate_group_fingerprint GROUP TOOLS: sha256 of the group's rows, the tracked tree but the paths its reuse policy
-# leaves out (tree-except:<ERE>), and the toolchain and environment lines TOOLS.
+# The group's rows, the tracked tree but the paths its reuse policy leaves out, and the toolchain and environment lines TOOLS.
 gate_group_fingerprint() {
   local g=$1 policy skip='^$'
   policy=$(gate_group_field "$g" reuse)
@@ -95,8 +88,7 @@ gate_group_fingerprint() {
     printf '%s\n' "$2"; } | sha256sum | cut -d ' ' -f1
 }
 
-# gate_isolate ISOLATION CMD...: CMD with the release signing key unreadable (a private mount namespace binds
-# /dev/null over it: a test never reads the key, the signature is gate.sh's last step); netns also leaves only lo.
+# /dev/null is bound over the release signing key: a test never reads it, and gate.sh signs as its last step.
 gate_isolate() {
   local iso=$1
   shift
@@ -107,9 +99,7 @@ gate_isolate() {
     gate "$KEY" "$iso" "$@"
 }
 
-# gate_run_item GROUP NAME KIND ISOLATION COMMAND: one item from the repository root, its output in GATE_OUT/G.N.log
-# (never a pipe). An items row's command writes its own lines "name rc log from" into $GATE_ITEMS; each becomes
-# GROUP.name. The item's lines go to GATE_OUT/results/GROUP.NAME, merged into codes.tsv by gate_merge_results.
+# The output goes to a log, never a pipe. An items row's command writes its own lines "name rc log from" into $GATE_ITEMS.
 gate_run_item() {
   local g=$1 name=$2 kind=$3 iso=$4 cmd=$5 log=$GATE_OUT/$1.$2.log rc=0
   local items='' res=$GATE_OUT/results/$1.$2
@@ -127,8 +117,7 @@ gate_run_item() {
   say "  $g.$name $rc"
 }
 
-# gate_merge_results: append results to GATE_OUT/codes.tsv in the table's item order. A reused group's whole staged
-# file goes in once; a selected group's missing or empty item result becomes a failed item.
+# codes.tsv in the table's item order. A selected group's missing or empty item result becomes a failed item.
 gate_merge_results() {
   local _t g name kind iso cmd res
   local -A reused=()
@@ -150,8 +139,7 @@ gate_merge_results() {
   done < <(awk -F '\t' '$1 == "item"' "$GATE_TABLE")
 }
 
-# gate_reuse_stage GROUP RECORD: stage GROUP's whole set of item lines of RECORD, in record order, as one file. A flaky
-# item stays flaky: under the record's name a later release gate would take it for a pass.
+# A flaky item stays flaky: under the record's name a later release gate would take it for a pass.
 gate_reuse_stage() {
   local g=$1 rec=$2
   mkdir -p "$GATE_OUT/results"
@@ -165,7 +153,6 @@ gate_group_header() {
   if mkdir "$GATE_OUT/results/.header.$1" 2> /dev/null; then say "$1："; fi
 }
 
-# gate_run_member MEMBER: run a plan member (GROUP or GROUP.ITEM) when it is selected and not reused or already run.
 gate_run_member() {
   local m=$1 g n _t _g name kind iso cmd
   if [[ $m == *.* ]]; then
@@ -195,7 +182,6 @@ gate_run_lane() {
   for m in $members; do gate_run_member "$m"; done
 }
 
-# gate_run_job CMD...: run a bash function in the background and wait, tracking its pid for gate_stop.
 gate_run_job() {
   GATE_JOBS=()
   "$@" &
@@ -205,8 +191,8 @@ gate_run_job() {
   GATE_JOBS=()
 }
 
-# gate_run_plan: the queue rows first, in table and member order, serially; then every lane as its own background
-# bash function (not an external command, whose children would inherit ignored SIGINT), members serially in order.
+# The queue rows serially, then every lane in parallel. A lane is a bash function, not an external command, whose children would
+# inherit an ignored SIGINT.
 gate_run_plan() {
   local _t name members pid
   gate_run_job gate_run_queue
@@ -222,14 +208,13 @@ gate_run_plan() {
   GATE_JOBS=()
 }
 
-# gate_tree PID: PID and every process under it.
 gate_tree() {
   local child
   for child in $(pgrep -P "$1" 2> /dev/null); do gate_tree "$child"; done
   echo "$1"
 }
 
-# gate_stop RC: end every job's process tree (TERM, then KILL) without signalling this process's own group.
+# TERM, then KILL, without signalling this process's own group.
 gate_stop() {
   local rc=${1:-1} pid pids=()
   trap '' INT TERM
@@ -246,7 +231,6 @@ gate_stop() {
   exit "$rc"
 }
 
-# gate_group_lines_write: the selected groups' record lines, one per non-prep group in table order.
 gate_group_lines_write() {
   local g
   for g in $(gate_groups); do
@@ -260,7 +244,6 @@ gate_group_lines_write() {
   done
 }
 
-# gate_run_group GROUP: every item of GROUP, in the table's order.
 gate_run_group() {
   local g=$1 _t _g name kind iso cmd
   gate_group_header "$g"

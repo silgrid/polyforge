@@ -1,5 +1,5 @@
-// select.mjs: which test cases a change adds or edits — the cases a changed line lies in. A file whose changed lines
-// lie in none of its cases (a shared helper, an import) counts with every case it has.
+// Which test cases a change adds or edits: those a changed line lies in. A file whose changed lines lie in none of its cases (a
+// shared helper, an import) counts with every case it has.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path/posix';
@@ -15,8 +15,7 @@ const kinds = [
 ];
 const kindOf = path => kinds.find(([, re]) => re.test(path))?.[0];
 
-// changedLines: per file of base..HEAD (a deleted one aside), the path it had and its hunks: the old side's first line
-// and line count, the new side's.
+// Per file of base..HEAD but the deleted ones: the path it had, and its hunks [old first line, old count, new first line, new count].
 export function changedLines(root, base) {
   const files = new Map();
   const lines = git(root, 'diff', '-U0', '--no-color', '--no-ext-diff', '-M', '--diff-filter=AMR', base, 'HEAD').split('\n');
@@ -37,8 +36,8 @@ export function changedLines(root, base) {
 
 const literal = text => text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
 
-// scriptTests: the test(...) calls of a Node or Playwright file outside every other one, by line; pattern matches the
-// name node --test gives it (its describes' titles before its own), what a title computes matching anything.
+// The outermost test(...) calls of a Node or Playwright file; pattern matches the name node --test gives it (its describes'
+// titles before its own), what a title computes matching anything.
 export function scriptTests(ts, path, text) {
   const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest);
   const line = pos => source.getLineAndCharacterOfPosition(pos).line + 1;
@@ -80,8 +79,7 @@ export function goTests(text) {
 
 const overlaps = (tests, first, last) => tests.filter(t => t.line <= last && t.end >= first);
 
-// select: [{ kind, path, tests }] of the change base..HEAD in the checkout root; ts is TypeScript's module, asked for
-// only when a Node or Playwright file changed.
+// ts is TypeScript's module, loaded only when a Node or Playwright file changed.
 export async function select(root, base, ts = () => import('typescript').then(m => m.default)) {
   const chosen = [];
   for (const [path, { old, hunks }] of changedLines(root, base)) {
@@ -112,7 +110,7 @@ export async function select(root, base, ts = () => import('typescript').then(m 
   return chosen;
 }
 
-// moduleDir: the directory of the go.mod a Go file belongs to; the root's is '.'
+// The directory of the go.mod the file belongs to; the root's is '.'
 function moduleDir(root, path) {
   let dir = dirname(path);
   while (dir !== '.' && !existsSync(join(root, dir, 'go.mod'))) dir = dirname(dir);

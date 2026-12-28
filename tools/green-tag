@@ -8,9 +8,7 @@ REMOTE="${GREEN_TAG_REMOTE:-origin}"
 die() { echo "green-tag: $*" >&2; exit 2; }
 usage() { sed -n '/^# Usage:/s/^# //p' "$0" >&2; exit 2; }
 
-# remote_green: "<name> <tag object> <commit>" per annotated green tag on the
-# remote (a lightweight tag of that name is no marker); non-zero when the
-# remote cannot be read.
+# A lightweight tag of that name is no marker. Non-zero when the remote cannot be read.
 remote_green() {
   _ls=$(git ls-remote --tags "$REMOTE" 'refs/tags/green/*' 2>"$WORK/ls.err") || return 1
   printf '%s\n' "$_ls" | awk '
@@ -24,10 +22,8 @@ remote_green() {
 }
 newest_first() { sort -t- -k1,1r -k2,2nr; }
 
-# tag_fields <name> <tag object> <commit>: prints "<commit> <gate_id>
-# <runner> <runner_version> <plan_digest> <verified_at>" from the tag's
-# message; non-zero (the reason on stderr) when the tag is not a
-# well-formed marker for <commit>.
+# Prints "<commit> <gate_id> <runner> <runner_version> <plan_digest> <verified_at>"; non-zero when the tag is not a well-formed
+# marker for <commit>.
 tag_fields() {
   if ! git cat-file -e "$2" 2>/dev/null; then
     git fetch --quiet --no-tags "$REMOTE" "refs/tags/$1" >/dev/null 2>&1 || { echo "$1: cannot fetch the tag from $REMOTE" >&2; return 1; }

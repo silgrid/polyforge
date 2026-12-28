@@ -1,8 +1,6 @@
-// rerun.mjs ITEM LOG TESTS: a red gate item again, only its red tests. Reads their names from the item's log and runs
-// each alone, 20 times in a row, the way the item ran it; a Node test's whole file then runs once more. Exit 0: every
-// one passed every time, and TESTS holds their
-// names, one a line; 1: one was red again, or the log does not account for every test of the item (then nothing is
-// rerun: what never ran cannot be called passed). Run in the repository root by gate_rerun_failed (lib/rerun.sh).
+// rerun.mjs ITEM LOG TESTS: each red test of ITEM alone, 20 times in a row, the way the item ran it; a Node test's whole file then
+// runs once more. Exit 0: every one passed every time, their names in TESTS. Exit 1: one was red again, or the log does not
+// account for every test of the item: what never ran cannot be called passed.
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
@@ -28,7 +26,7 @@ export function browserReds(text) {
   return reds.length === Number(head.trim().split(' ')[0]) ? reds : null;
 }
 
-/** The red tests of a `node --test` log of RUNS runs joined by &&; null when a run of them has no summary. */
+/** `text`: a `node --test` log of RUNS runs joined by &&; null when a run of them has no summary. */
 export function nodeReds(text, runs = 1) {
   if ((text.match(/^ℹ tests \d+$/gm) ?? []).length !== runs) return null;
   const at = text.lastIndexOf('\n✖ failing tests:\n');
@@ -43,7 +41,7 @@ export function nodeReds(text, runs = 1) {
   return reds.length > 0 ? reds : null;
 }
 
-/** The red tests of the acceptance harness's outputs (test/e2e-parallel.sh), each of which must hold its verdict. */
+/** Each output must hold its verdict. */
 export function acceptanceReds(texts) {
   const reds = [];
   for (const text of texts) {
@@ -58,7 +56,7 @@ export function acceptanceReds(texts) {
   return reds.length > 0 ? reds : null;
 }
 
-/** The red tests of a `go test PACKAGE...` log; null when a package did not build or stopped before its last test. */
+/** null when a package did not build or stopped before its last test. */
 export function goReds(text) {
   if (/^panic: /m.test(text)) return null;
   const reds = [];
@@ -78,11 +76,10 @@ export function goReds(text) {
   return reds.length > 0 ? reds : null;
 }
 
-/** The commands that rerun REDS, one for the reds with the same ARGV: { names, argv, runs, passed(output), ...how }. */
 const commands = (reds, argv, passed, how) => [...Map.groupBy(reds, (red) => argv(red).join('\0')).values()]
   .map((group) => ({ names: group.map(({ name }) => name).join('、'), argv: argv(group[0]), runs: TIMES, passed: (out) => passed(out, group), ...how }));
 
-/** ITEM's red tests and the commands that rerun them the way ITEM ran them: { reds, reruns }; null as above. */
+/** null as above. */
 function plan(item, log) {
   const { GATE_OUT } = process.env;
   const text = readFileSync(log, 'utf8');

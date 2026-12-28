@@ -1,12 +1,9 @@
 #!/usr/bin/env node
-// ci-verify.mjs: pf CI's one job (.github/workflows/pf-ci.yml gate-verify). It reads the commit's comments through the
-// GitHub REST API, takes the newest signed gate result whose signature verifies with the pinned key and which is that
-// commit's, and passes when every group the base's groups.tsv lists is in it and every item is 0. The gate host posts
-// the result only after the push (a comment needs a commit GitHub has), so the job waits for one: it asks every
-// --poll seconds for at most --wait seconds, and red is the answer when none came (tools/gate/post.sh re-runs a failed
-// job when it posts later). Results that do not verify (unsigned, changed text, another commit's) are skipped and named.
+// pf CI's gate-verify job: the commit's newest signed gate result that verifies with the pinned key and is that commit's must
+// hold every group of the base's groups.tsv, every item 0. The gate host posts only after the push, so the job waits. Results
+// that do not verify are skipped and named.
 //   node ci-verify.mjs --repo OWNER/NAME --commit SHA [--api URL] [--public-key PEM] [--groups TSV] [--wait S] [--poll S] < TOKEN
-// The token (the workflow's read-only GITHUB_TOKEN) comes on stdin, never argv. Exit 0 pass, 1 red, 2 usage.
+// The token comes on stdin, never argv. Exit 0 pass, 1 red, 2 usage.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,7 +38,6 @@ async function comments(o, token) {
   return out;
 }
 
-/** One look: { verdict: 'pass' | 'fail' | 'none', lines }. */
 export async function look(o, token, publicKey, required) {
   const lines = [];
   const all = (await comments(o, token)).flatMap((c) => resultsIn(c.body ?? '').map((text) => ({ text, url: c.html_url ?? '' })));

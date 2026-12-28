@@ -41,7 +41,6 @@ func cli(t *testing.T, args ...string) (int, string) {
 	return rc, out.String()
 }
 
-// world: a checkout with five specs, each reaching the page another way.
 func world(t *testing.T) string {
 	dir := t.TempDir()
 	write(t, dir, "package.json", `{"workspaces": ["apps/desktop", "packages/*"]}`)
@@ -76,9 +75,6 @@ func world(t *testing.T) string {
 
 func specs(out string) string { return strings.Join(strings.Fields(out), " ") }
 
-// TestSelectsBySpecImportCarriesAndName: a changed component selects the
-// specs whose imports reach it and the specs that name it; a declared
-// carries: glob selects; the app's own entry does not drag every spec in.
 func TestSelectsBySpecImportCarriesAndName(t *testing.T) {
 	dir := world(t)
 	p := "apps/desktop/test/"
@@ -110,9 +106,6 @@ func TestSelectsBySpecImportCarriesAndName(t *testing.T) {
 	}
 }
 
-// TestBaseDiffAndRunWithNothingSelected: -base reads git diff <rev> HEAD;
-// -run with nothing selected runs nothing and passes; a bad flag mix is a
-// usage error.
 func TestBaseDiffAndRunWithNothingSelected(t *testing.T) {
 	dir := world(t)
 	write(t, dir, "packages/contract/src/index.ts", "export const x = 2;\n")
@@ -139,9 +132,6 @@ func TestBaseDiffAndRunWithNothingSelected(t *testing.T) {
 	}
 }
 
-// TestRealRepositoryRendererComponent: in this repository a renderer
-// component's change selects the specs that import or declare it, and a
-// host service file selects a spec whose fixture server imports it.
 func TestRealRepositoryRendererComponent(t *testing.T) {
 	root, err := filepath.Abs("../..")
 	if err != nil {
