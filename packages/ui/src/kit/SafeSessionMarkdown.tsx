@@ -6,7 +6,7 @@ import remarkGfm from 'remark-gfm';
 import type { Element, ElementContent } from 'hast';
 import { remarkAsWritten } from './as-written.ts';
 import { CopyButton } from './CopyButton.tsx';
-import { FileLinkButton, FileLinkIcon, useFileLinkOpen } from './FileLinks.tsx';
+import { FileLinkButton, FileLinkIcon, FileLinkProvider, useFileLinkOpen } from './FileLinks.tsx';
 import { fileLinkFromCode, fileLinkFromHref, fileLinkFromWebUrl } from './file-link.ts';
 import { useHighlightedCode } from './code-highlight.ts';
 import { sessionFileDownloadUrl } from './file-download.ts';
@@ -183,6 +183,7 @@ export const SafeSessionMarkdown = memo(function SafeSessionMarkdown({ text, str
   asWritten?: boolean;
   sessionId?: string;
 }) {
+  const links = useFileLinkOpen();
   const refs = useContext(WorkRefs);
   const on = refs !== undefined;
   const { project, named } = refs ?? {};
@@ -192,11 +193,11 @@ export const SafeSessionMarkdown = memo(function SafeSessionMarkdown({ text, str
   }, [on, project, named, asWritten]);
   if (text.length > MAX_MARKDOWN_CHARS) return <RawMessage text={text} />;
   return <MarkdownBoundary key={streaming ? null : text} text={text}>
-    <ImageSession.Provider value={sessionId}><Previews.Provider value={!asWritten}>
+    <ImageSession.Provider value={sessionId}><Previews.Provider value={!asWritten}><FileLinkProvider value={asWritten ? undefined : links}>
       <div className="session-markdown">
         <ReactMarkdown components={streaming ? streamingComponents : settledComponents} remarkPlugins={plugins}
           urlTransform={urlTransform}>{text}</ReactMarkdown>
       </div>
-    </Previews.Provider></ImageSession.Provider>
+    </FileLinkProvider></Previews.Provider></ImageSession.Provider>
   </MarkdownBoundary>;
 });
