@@ -13,6 +13,7 @@ const state = (page: Page) => page.locator('.session-state');
 const list = (page: Page) => page.getByRole('region', { name: '待发送', exact: true });
 const row = (page: Page, text: string) => list(page).getByRole('listitem').filter({ hasText: text });
 const copies = (page: Page, text: string) => thread(page).getByRole('article').filter({ hasText: text });
+const undelivered = (page: Page) => page.getByText(/未送达|发送结果未知/);
 const press = (page: Page, name: '发送' | '引导' | '排队') => page.getByRole('button', { name, exact: true }).click();
 const post = async (request: APIRequestContext, path: string, data: object = {}) =>
   expect((await request.post(`/__fixture/${path}`, { data })).ok()).toBe(true);
@@ -62,6 +63,12 @@ async function send(page: Page, text: string, how: '发送' | '引导' | '排队
   await composer(page).fill(text);
   await press(page, how);
 }
+/** The host is gone, its event stream with it, until the outage ends. */
+async function disconnect(page: Page, request: APIRequestContext) {
+  await post(request, 'outage', { offline: true });
+  await post(request, 'drop', { id: 'seed-pi' });
+  await expect(page.locator('.connection-bar')).toBeVisible();
+}
 /** The host refuses every message until the returned call. */
 async function refuseSends(page: Page) {
   let refuse = true;
@@ -72,6 +79,23 @@ async function refuseSends(page: Page) {
 
 test.describe.configure({ timeout: 90_000 });
 test.beforeEach(({ request }) => post(request, 'reset'));
+
+test('a message to the idle session cut off by a closed page goes again by itself, with its request ID', async ({ page, context }) => {
+  await open(page);
+  const first = watchSends(page);
+  await page.route(command, route => { if (prompt(route) !== '还在路上') return route.fallback(); });
+  await send(page, '还在路上');
+  await expect.poll(() => first.length).toBe(1);
+  // A killed app leaves the queue as it was stored; a reload would first tell the page its request was cut off.
+  const stored = await page.evaluate(() => localStorage.getItem('polyforge.sendQueue.v2'));
+  const again = await context.newPage();
+  await again.addInitScript(value => { if (value) localStorage.setItem('polyforge.sendQueue.v2', value); }, stored);
+  const second = watchSends(again);
+  await again.goto('/');
+  await expect.poll(() => second).toEqual(first);
+  await expect(copies(again, '还在路上')).toHaveCount(1);
+  await expect(undelivered(again)).toHaveCount(0);
+});
 
 test('重试 of a refused message goes before the one that waited behind it', async ({ page, request }) => {
   await open(page);
@@ -96,6 +120,26 @@ test('重试 of a refused message goes before the one that waited behind it', as
   expect(sends[1]!.requestId).not.toBe(sends[0]!.requestId);
 });
 
+test('重试 while the connection is down: once it is back the message goes first, the one that waited after it', async ({ page, request }) => {
+  await open(page);
+  const accept = await refuseSends(page);
+  await send(page, '第一条');
+  await expect(copies(page, '第一条').getByRole('alert')).toContainText('先不收。');
+  await send(page, '第二条');
+  await expect(row(page, '第二条')).toContainText('等前一条处理');
+  await disconnect(page, request);
+  accept();
+  const sends = watchSends(page);
+  await copies(page, '第一条').getByRole('button', { name: '重试', exact: true }).click();
+  await expect(list(page).getByRole('listitem')).toHaveText([/第一条.*离线/, /第二条.*离线/]);
+  expect(sends).toEqual([]);
+  await post(request, 'outage', { offline: false });
+  await expect.poll(() => order(sends)).toEqual([['第一条', 'prompt']]);
+  await expect(state(page)).toHaveText('运行中');
+  await release(request);
+  await expect.poll(() => order(sends)).toEqual([['第一条', 'prompt'], ['第二条', 'prompt']]);
+});
+
 test('重试 while a turn started elsewhere runs goes into that turn', async ({ page, request }) => {
   await open(page);
   const sends = watchSends(page);
@@ -109,9 +153,13 @@ test('重试 while a turn started elsewhere runs goes into that turn', async ({ 
   await expect.poll(() => order(sends)).toEqual([['没收下的', 'prompt'], ['没收下的', 'steer']]);
 });
 
-for (const how of ['发送'] as const) {
+for (const how of ['发送', '引导'] as const) {
   test(`${how}: an outcome that cannot be read, the tab left meanwhile, says so on the way back and is not sent again`, async ({ page }) => {
     await open(page);
+    if (how === '引导') {
+      await send(page, '先跑一轮');
+      await expect(state(page)).toHaveText('运行中');
+    }
     const sends = watchSends(page);
     const { promise: left, resolve: answer } = Promise.withResolvers<void>();
     await page.route(command, async route => {
@@ -125,7 +173,8 @@ for (const how of ['发送'] as const) {
     answer();
     await page.waitForTimeout(1_500);
     await page.getByRole('tab', { name: 'Pi 历史', exact: true }).click();
-    await expect(copies(page, '读不出结果').getByRole('alert')).toContainText('发送结果未知');
+    const where = how === '发送' ? copies(page, '读不出结果') : row(page, '读不出结果');
+    await expect(where.getByRole('alert')).toContainText('发送结果未知');
     await page.waitForTimeout(3_000);
     expect(sends).toHaveLength(1);
   });
@@ -187,4 +236,31 @@ test('a message sent before the session said whether it runs stands at the end o
   answer();
   await expect(state(page)).toHaveText('运行中');
   await expect(copies(page, '状态还没读到')).toHaveCount(1);
+});
+
+test('a message refused as the event stream goes waits in the 待发送 list, and goes once the connection is back', async ({ page, request }) => {
+  await open(page);
+  const sends = watchSends(page);
+  const { promise: gone, resolve: refuse } = Promise.withResolvers<void>();
+  let held = true;
+  await page.route(command, async route => {
+    if (prompt(route) === undefined || !held) return route.fallback();
+    held = false;
+    await gone;
+    return route.fulfill({ status: 409, json: { error: '没有打开的事件流。', accepted: false } });
+  });
+  await send(page, '断流时发的');
+  await expect.poll(() => sends.length).toBe(1);
+  await disconnect(page, request);
+  refuse();
+  await expect(row(page, '断流时发的')).toHaveAttribute('data-state', 'held');
+  await expect(copies(page, '断流时发的')).toHaveCount(0);
+  await post(request, 'outage', { offline: false });
+  await expect(state(page)).toHaveText('运行中');
+  await expect(copies(page, '断流时发的')).toHaveCount(1);
+  await expect(list(page)).toHaveCount(0);
+  await release(request);
+  await expect(state(page)).toHaveText('空闲');
+  await expect(undelivered(page)).toHaveCount(0);
+  expect(sends).toEqual([sends[0], sends[0]]);
 });

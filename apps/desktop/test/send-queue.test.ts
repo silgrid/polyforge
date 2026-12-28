@@ -108,3 +108,15 @@ test('what the composer held goes with its message: removed with it, moved to it
   queue.remove('a', 'r-2');
   assert.equal(queue.draft('r-2'), undefined);
 });
+
+test('a message that goes at once is marked so until it waits again or leaves; a reload forgets the mark', { timeout: 5_000 }, () => {
+  const storage = memoryStorage();
+  const queue = createSendQueue(storage, () => undefined);
+  for (const id of ['r-1', 'r-2']) queue.add(message('a', id), false, undefined, true);
+  queue.update('a', 'r-1', { state: 'sending' });
+  assert.equal(queue.direct('r-1'), true);
+  assert.equal(createSendQueue(storage, () => undefined).direct('r-1'), false);
+  queue.update('a', 'r-1', { state: 'held' });
+  queue.remove('a', 'r-2');
+  assert.deepEqual([queue.direct('r-1'), queue.direct('r-2')], [false, false]);
+});

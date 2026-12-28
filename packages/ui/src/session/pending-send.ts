@@ -28,6 +28,8 @@ export type PendingSend = {
   checked?: true;
   error?: string;
   restore: PendingDraft;
+  /** The 待发送 list never shows it (send-queue.ts). */
+  direct?: true;
 };
 
 /** As far as the queue keeps it. */
