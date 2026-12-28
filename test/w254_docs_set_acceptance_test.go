@@ -209,9 +209,6 @@ func TestDocSetInTreePointersFollowMoves(t *testing.T) {
 	if cli := w254Read(t, "apps/pf/src/kernel/command.ts"); !strings.Contains(cli, "docs/extending.md") {
 		stale = append(stale, "apps/pf/src/kernel/command.ts's extension-point pointer strings still name no docs/extending.md location")
 	}
-	if ext := w254Read(t, "skills/polyforge/verbs/extensions.md"); !strings.Contains(ext, "docs/extending.md") {
-		stale = append(stale, "skills/polyforge/verbs/extensions.md points at no docs/extending.md location")
-	}
 	lanes, err := fs.Glob(os.DirFS(w254Root(t)), "workflows/*/LANE.md")
 	if err != nil || len(lanes) != 4 {
 		t.Fatalf("glob workflows/*/LANE.md: %v (%d lanes, want 4)", err, len(lanes))

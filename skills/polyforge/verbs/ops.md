@@ -32,8 +32,9 @@ line, in a file you write, or in the conversation — tell the owner to run
 `pf ops envs credential set <env> <NAME>` themselves (it prompts without
 echo). A deploy refused for missing values names them; ask the owner for
 those values (variables) or to set them (credentials). Only a `personal`
-environment deploys by hand: a `shared` one is the integrate lane's, a
-`production` one the release lane's.
+environment deploys by hand: a `shared` one deploys only from a workflow
+step that runs `pf step env deploy` (no built-in lane has one), a
+`production` one from neither.
 
 The daemon is the station's engine: the host's own supervisor (on Linux) or the Mac app
 starts the station, restarts it when it exits and stops it — no `pf` verb and no

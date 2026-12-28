@@ -55,7 +55,7 @@ export const submitVerb: Verb = {
     }
     const bundle = str(fs, 'adopt-capsule');
     if (flagOn(fs, 'session')) {
-      if (bundle !== '' || models !== null) throw new Error('submit: --session takes no --adopt-capsule or --models: no lane runs a session claim');
+      if (bundle !== '' || models !== null || fs.changed('priority')) throw new Error('submit: --session takes no --adopt-capsule, --models or --priority: no lane runs a session claim');
       return submitSession(cli, id, flagOn(fs, 'allow-no-acceptance'), flagOn(fs, 'approve'));
     }
     if (bundle !== '') return submitAdopt(cli, id, bundle, str(fs, 'priority'), models);

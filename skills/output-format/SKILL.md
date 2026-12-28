@@ -3,7 +3,7 @@ name: output-format
 description: "Apply to every owner-facing reply in a polyforge session. Owner-facing output discipline for a polyforge session's three surfaces: the session face (what the agent says back to the owner), the envelope face (the question card of a decision only the owner can take), and the panel face (the session agent restating a work item's status). Every rule is derived from five cognitive facts about attention and action; each surface carries a Bad/Good pair, and the skill ends with a pre-send first/last-line check and a whole-session persistence clause. It is independent of the polyforge routing skill and never touches it."
 license: PolyForm-Noncommercial-1.0.0
 compatibility:
-  harnesses: [pi, claude]
+  harnesses: [pi, claude, antigravity]
 ---
 
 # output-format skill
@@ -108,7 +108,7 @@ The interactive conversation: every reply, including status answers and error re
 ```
 下一步: 建票并提交 — 建议 develop 车道（默认开发车道）。
 理由: 升级依赖会改代码和锁文件，integrate 车道不适用。
-执行 1: pf file create --project polyforge --bundle develop --goal "升级 X 库"
+执行 1: pf file create --project demo --bundle develop --goal "升级 X 库"
 执行 2: pf submit <上一步打印的 wi_…>
 ```
 
@@ -139,7 +139,7 @@ The interactive conversation: every reply, including status answers and error re
 Two kinds of incoming signal reach the session, and they carry different attention.
 
 - A **decision line** is the highest-attention signal: a human decision — a step's
-  park on a question (`pf step handoff --status blocked --park question`), a gate to pass,
+  park on a question (`pf step handoff --status ask`), a gate to pass,
   or a failed / blocked / completed workflow. Surface it immediately and **verbatim** —
   never soften, summarize or defer it. A step's question reaches the owner as the question
   card in its park, the envelope face below.
@@ -154,7 +154,7 @@ routing skill's message fragment; this skill owns only the attention grade above
 ## Envelope face (a question card)
 
 When a step or the session genuinely needs the owner's decision, the decision must be on
-the table — in a step's `--park question` hand-off body, or the session's own question.
+the table — in a step's `--status ask` hand-off body, or the session's own question.
 This face invents no new shape: it is the four-column table a question card already
 requires.
 
@@ -183,13 +183,13 @@ requires.
 ```
 | 问题 | 推荐选项 | 理由 | 重点关注程度 |
 |---|---|---|---|
-| 1. 新 skill 随 release 分发的方式？ | 进 package.json + install.sh 通用符号链接 | 两个 harness 各自独立加载，未来 skill 零改动 | ★★★ |
-| 2. 是否改 routing skill 正文？ | 不改，独立小 skill | 防止稀释路由职能 | ★ |
+| 1. 导出文件用什么格式？ | CSV | 表格软件都能直接打开，不加新依赖 | ★★★ |
+| 2. 是否顺手改旧的导出按钮？ | 不改，另开一张票 | 不在这张票的范围里 | ★ |
 | 3. 是否与既有裁定冲突地改默认车道？ | 不改 | 方向性裁定，需你拍板 | ★★★★★ |
 
 预期效果：全部按推荐 → 进入 spec；只有第 3 行是方向性选择。
 
-注意事项：第 1 行依赖第 2 行的结论；第 2 行是例行确认，可直接批量通过。
+注意事项：三行互不依赖；第 2 行是例行确认，可直接批量通过。
 ```
 
 A genuine question card stays a question — that is the only place a conditional may
@@ -212,7 +212,7 @@ whenever it restates or relays a work item's status to the owner: it uses the th
 **Good** (one line, three beats):
 
 ```
-当前: 写文本契约测试（w32-contract） / 下一步: 跑快检查并提交 / 需要人: 无 — 等 review 唤醒
+当前: 写导出接口的测试（build） / 下一步: 跑快检查并提交 / 需要人: 无 — 等 review 唤醒
 ```
 
 ## Pre-send check

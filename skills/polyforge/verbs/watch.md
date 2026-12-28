@@ -32,22 +32,21 @@ pf watch <id> --transcript [--step <id>] [--round N] [--spawn N] [--after N] [--
                                      # one step agent's conversation, from the capsule on this machine
 ```
 
-`--once` is the pull, headed `work item:  polyforge#140 (wi_…)` (the slug,
-the id beside it): status, in the work item state words `pf queue` shows
-(`running`, `needs input`, `done`, `failed`, `parked`, `canceled`, `paused`,
-or `queued/preparing` for a work item the daemon has not registered yet;
-the `workflow:` line shows the reported outcome, e.g.
-`completed` or `blocked`), the current step with its status and — only while
-the step runs in a running workflow — how long it has run (`build
-(in_progress, running 4m12s)`; a done step or one a blocked workflow parks
-shows its status alone: `merge (done)`), the age of
-the last work signal when known, the pending question's id and text, the
+`--once` is the pull, headed `work item:  demo#7 (wi_…)` (the slug,
+the id beside it): the run's status (`active` while it goes on,
+`needs_owner` while it waits for a person, then `done` or `fail`;
+`queued/preparing` for a work item this host has no run of — not started
+yet, or running elsewhere with nothing to read; the `workflow:` line repeats
+it), the current step with its status and, while the step runs, how long it
+has run (`build (running 4m12s)`), the
 latest events, and last the run notes its steps recorded (`notes:` — how many,
-how many pending, one line each: id, kind, state, title; nothing when there
+one line each: id, kind, state, title; nothing when there
 are none; `notes: unavailable (<reason>)` when its AIHub cannot answer, exit
-still 0). `--json` is the daemon's raw watch snapshot, without the notes
-(`pf file note list <wi> --json` reads them). The station projects the current step, round and counted rework from
-the run ledger. Use `pf watch --events` to follow topics; resume with
+still 0). It carries no question: `pf run show <id>` does. `--json` is the
+daemon's raw watch snapshot, without the notes
+(`pf file note list <wi> --json` reads them), its events with their bodies: the
+reason of a park is in the `decision` event. The station projects the current
+step from the run ledger. Use `pf watch --events` to follow topics; resume with
 `--since EPOCH:SEQ` or fetch a fresh snapshot if history is unavailable.
 
 A ticket waiting for the server landing lock (polyforge#245 epic 3/3) adds
@@ -79,35 +78,31 @@ numbered `seq`; a page is `--limit` entries (default 200) above
 `--after`, each text or tool input cut to `--max-chars` (default 4000)
 and marked `truncated`. A running step shows what its harness has
 written so far: repeat with `--after <next_after>` for what follows.
-`--json` is the daemon's answer (docs/reference/commands.md has its
-shape). Quote what it shows as the agent's record, not as a decision:
+`--json` is the daemon's answer. Quote what it shows as the agent's record, not as a decision:
 the snapshot (`--once`) stays the authority on the work item's state.
 
-## What needs the human: `pf watch --host`, then `pf watch <wi> --once`
+## What needs the human: `pf queue`, then `pf run show <wi>`
 
-There is no machine-level feed of decisions. "What needs me?" is one
-`pf watch --host` (the jobs this machine runs; a job asking a question shows
-the question's id under QUESTION), then one `pf watch <wi> --once` for each
-work item it shows waiting — the snapshot carries the status, the pending
-question's id and text and the latest events. A work item that stopped
-(parked, failed) is listed by `pf queue` with that status
-(`verbs/queue.md`). Show each question verbatim; never answer it yourself (`verbs/answer.md`
-takes only the human's own words). A `carrier_push_failed` event means the
-work item's commits in that task repo could not be saved to aihub, so a
-`pf answer` after a block may lose them; the git error (or the refusal
-reason) is in the same events. A background task's terminal is no decision
+There is no machine-level feed of decisions, and `pf watch --host` does not
+list a work item that waits for an answer. "What needs me?" is one `pf queue`
+(`verbs/queue.md`): `paused` waits for an answer or was paused by its owner,
+`parked` stopped and waits for `pf answer`, `needs_owner` waits for the
+owner's 「可以跑」, `failed` ended. For a `paused` one run `pf run show <wi>` on
+the host that holds it: `questions` carries each open question's id and text.
+Show each question verbatim; never answer it yourself (`verbs/answer.md`
+takes only the human's own words). A background task's terminal is no decision
 to act on: `pf task list` shows it and `pf task show <id>` has the full
 report — present it to the owner and let the owner decide.
 
 `pf watch --host` and `pf watch <id> --once` name the work item by its
-slug (`polyforge#140`); the id stands in only when no slug is known. Quote a
-slug when you pass it back (`pf watch 'polyforge#140' --once`) — `#` is a zsh
+slug (`demo#7`); the id stands in only when no slug is known. Quote a
+slug when you pass it back (`pf watch 'demo#7' --once`) — `#` is a zsh
 glob character.
 
 When a snapshot presents a work item as done, read its
 delivered follow-ups before presenting the completion: run the Present step in
 `verbs/followup.md` for it. Work closed by hand runs Ingest first (the PR body's
-follow-up section or the capsule's `artifacts/delivery.md`; if neither is
+follow-up section or the capsule's `artifacts/wrap.md`; if neither is
 reachable, say so and ask — never assume the list is empty). The snapshot carries no count and no list,
 so this lookup is the session's own step, not a fact the daemon already
 checked.

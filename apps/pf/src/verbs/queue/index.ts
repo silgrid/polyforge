@@ -241,7 +241,6 @@ const recallVerb: Verb = {
     '       pf recall --project P [--after CURSOR] [--sort updated|created] [--type T] [--tags a,b] [--limit N] [--writer-kind session|step]',
   setup(fs) {
     fs.string('project', '', 'project name (required; a bound Cell validates it against its [workspace] mapping, an unbound Cell leaves it to aihub)');
-    fs.string('q', '', 'query text (alternative to the positional argument); none = browse mode');
     fs.string('type', '', 'memory type filter: exact (experience.debug), prefix (experience.*), or * (all types)');
     fs.string('tags', '', 'comma-separated tags');
     fs.int('limit', 20, 'max results / browse page size (1..200; default 20)');
@@ -252,10 +251,9 @@ const recallVerb: Verb = {
     fs.string('writer-kind', '', 'writer filter: session or step (memories the daemon stamped as a session or a step dispatch)');
   },
   async run(cli, fs, args) {
-    const q = str(fs, 'q') !== '' ? str(fs, 'q') : args.join(' ');
     const project = str(fs, 'project');
     const input = {
-      project, q, any: bool(fs, 'any'), type: str(fs, 'type'), tags: str(fs, 'tags'), limit: int(fs, 'limit'),
+      project, q: args.join(' '), any: bool(fs, 'any'), type: str(fs, 'type'), tags: str(fs, 'tags'), limit: int(fs, 'limit'),
       after: str(fs, 'after'), sort: str(fs, 'sort'), writerKind: str(fs, 'writer-kind'),
     };
     // local checks ahead of any config resolution or wire call

@@ -15,10 +15,7 @@ exits 2.
 Delivery has no verb (`verbs/ship.md`). Use `pf workflows` to list,
 inspect or validate a lane (`verbs/workflow.md`). Use the Workflows page
 to create, clone or edit a copy, discard unsaved copies or delete a custom lane. The newcomer mainline is the
-Polyforge Mac app: `docs/getting-started.md` — the
-app, its local host and built-in AIHub, a Linux remote host added by the
-app's wizard, a workspace bound to an AIHub project, and what a work item
-is (running one is the user guide's); a host's setup and upgrade are the
-app's (`docs/install.md`). The daily-use guide is
-`docs/user-guide.md` — the flow, the core concepts, memory and the
-recovery moves.
+Polyforge Mac app: it brings a local host with its built-in AIHub, adds a
+Linux remote host with its wizard, binds a workspace to an AIHub project and
+sets up and upgrades hosts. Daily use — filing, submitting, watching,
+answering, memory — is what the fragments beside this one describe.

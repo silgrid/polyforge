@@ -56,8 +56,8 @@ Third-party comparisons are separate.
 A release is a work item on the [release lane](../../workflows/release/LANE.md).
 Delivery lanes (`develop`, `epic`, `integrate`) never release or deploy. A release is its
 milestone's version ticket (`pf file release`, docs/reference/commands.md):
-the host files it and judges its gate, and a project maintainer's `pf file
-release confirm <id>` binds it to the release bundle and makes it ready —
+a person files it, `pf file release check <id>` judges its gate, and a
+project maintainer's `pf file release confirm <id>` binds it to the release bundle and makes it ready —
 nothing else binds that bundle (or ask the routing skill: "release" /
 "deploy" / "发版"). If the goal names a bump (`major`, `minor`, `patch`) it
 is passed verbatim to the repo's procedure; otherwise the repo default

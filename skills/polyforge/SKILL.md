@@ -63,12 +63,12 @@ intent, observe progress and relay questions and the owner's answers.
 
 Map the user's words to a fragment; the fragment owns the real command shape,
 success rendering and error branches. Work items carry server-minted ids
-(`wi_` + random chars); slugs (`<project>#<seq>`, e.g. `polyforge#140`) exist
+(`wi_` + random chars); slugs (`<project>#<seq>`, e.g. `demo#7`) exist
 for humans and resolve wherever the CLI accepts an id. Human-facing output —
 `pf watch`, `pf watch --host`, verb confirmations —
 names a work item by its slug (the id only when no slug is known); `--json`
 keeps the id as the machine identifier. Quote a slug in shell commands
-(`pf watch 'polyforge#140' --once`): `#` is a glob character under zsh
+(`pf watch 'demo#7' --once`): `#` is a glob character under zsh
 EXTENDED_GLOB and starts a comment after whitespace.
 
 | Intent (EN / 中文) | Fragment | Face |
@@ -101,7 +101,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | what tasks are running / read that task's report / cancel that task / 现在有哪些任务在跑 / 看那个任务的报告 / 取消那个任务 | `verbs/task.md` (`pf task list` / `show` / `cancel`: the daemon's own tasks) | daemon |
 | take over a stuck work item / its machine is dead / force takeover / 接管 / 强制接管 | `verbs/ops.md` (`pf ops end-session`, then `verbs/submit.md`) | AIHub + daemon |
 | how's it going / show progress / what step is it on / watch this one / follow it / 看看进度 / 跑到哪了 / 观察一下 / 盯着 | `verbs/watch.md` (`pf watch`) | daemon |
-| what needs me / anything waiting on me / 有什么要我处理的 / 有哪些在等我 | `verbs/watch.md` (`pf watch --host`, then `pf watch <wi> --once` for each work item it shows waiting) | daemon |
+| what needs me / anything waiting on me / 有什么要我处理的 / 有哪些在等我 | `verbs/watch.md` (`pf queue` for the work items `paused`, `parked` or `needs_owner`, then `pf run show <wi>` for the question) | AIHub + daemon |
 | what did the agent do / show the step's conversation / its tool calls / 这一步 agent 都干了什么 / 看看它的对话记录 | `verbs/watch.md` (`pf watch <wi> --transcript`) | daemon |
 | answer the question / reply to the parked step / 回答问题 / 它在问我 / 答一下 | `verbs/answer.md` | daemon |
 | pause it / stop for now / hold on / 暂停 / 先停一下 / 挂起 | `verbs/pause.md` | daemon |
@@ -109,8 +109,8 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | inspect effective step parameters / override a model or skip a session step / 跳过这张票的某步（会话步）、换个模型再继续、查看参数来源 | `verbs/override.md` | daemon |
 | resume a paused item / 恢复已暂停的工单 | `verbs/resume.md` | daemon |
 | reply and continue / 回复并继续 | `verbs/answer.md` | daemon |
-| send it back to <step> with my reason / redo it from <step> / 打回重做 / 带说明打回到 <step> / 退回到某一步重来 | `verbs/answer.md` (tell the step in the human's own words, verbatim: its agent hands off `rewind --to <step>` citing the message; a parked work item is woken by it) | daemon |
-| let it through / waive the gate / accept the fail and continue / 放行 / 豁免这道闸 / 这个红是已知的，继续 | `verbs/answer.md` (tell the gate's step in the human's own words, verbatim: its agent hands off `waive` citing the message, a waivable gate only) | daemon |
+| send it back to <step> with my reason / redo it from <step> / 打回重做 / 带说明打回到 <step> / 退回到某一步重来 | `verbs/answer.md` (`pf answer` with the human's own words, verbatim: the ticket butler decides on them and sends the work back; a waiting work item goes on by itself) | daemon |
+| let it through / waive the gate / accept the fail and continue / 放行 / 豁免这道闸 / 这个红是已知的，继续 | `verbs/answer.md` (`pf answer` with the human's own words, verbatim: the ticket butler decides whether they let that failure through) | daemon |
 | wrap it up / we're done / mark it done / close this ticket / mark it failed / 收尾 / 完事了 / 判完成 / 关掉这张票 / 标记完成 / 判失败 | `verbs/wrap.md` (a running work item, one parked on another host whose work is done, or a ticket with no bundle — design, decision, tracking; "don't want it" stays `cancel`) | daemon; AIHub for a ticket with no bundle or parked on another host |
 | all unclaimed follow-ups / any follow-ups left / claim or dismiss a follow-up / 全部未认领 follow-up / 有没有遗留 / 处理这条 / 不修这个 | `verbs/followup.md` (the follow-up ledger, an AIHub table: ingest / present / claim / dismiss, `pf file followup`; never auto-file) | AIHub + session |
 | ship it / deliver / push the branch / open the PR / merge it / 推上去 / 交付 | `verbs/ship.md` (delivery note: no verb; point at the workflow's `publish` and `merge` steps and `pf watch`) | — |
@@ -128,8 +128,8 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | write or edit a workflow / clone a workflow / edit a workflow copy / 编写或修改车道 / 克隆车道 / 编辑工作流副本 | `verbs/workflow.md`, then `skills/lane-authoring/SKILL.md` | host (edit copies under `<custom_dir>/_drafts/`; `pf workflows list` prints `custom_dir`) |
 | delete a workflow / update a built-in workflow / 删掉我的工作流 / 更新内置工作流 | `verbs/workflow.md` (工作流 page deletes custom lanes; built-ins are read-only and update with the host) | host page |
 | what workflows does this host have / 有哪些工作流 / 装了哪些工作流 | `verbs/workflow.md` (`pf workflows`) | CLI |
-| install or upgrade / 装机或升级 | See docs/getting-started.md and docs/install.md | host page |
-| register or bind a workspace / 登记工作空间、绑定项目 | Settings › Workspaces; see docs/reference/config.md | host page |
+| install or upgrade / 装机或升级 | No verb: the Polyforge app installs a host, the host's own page offers its upgrade | app, host page |
+| register or bind a workspace / 登记工作空间、绑定项目 | Settings › Workspaces | host page |
 | help / what skills / usage / 速查 / 怎么用 | `verbs/help.md` | CLI |
 | how do I customize / extend / configure polyforge / where are the config keys / 怎么扩展 / 自定义 / 配置 polyforge | `verbs/extensions.md` (`pf help extensions`) | CLI |
 | what version / which build / what's this binary / 什么版本 / 查版本 | `verbs/version.md` | CLI |
@@ -143,11 +143,11 @@ the host page.
 Disambiguation: "continue / go on" **mid-run** routes to `watch` (`pf watch <wi> --once`). A
 **paused** WI is continued as it was by `resume` (`pf resume <id>`), or with the owner's words by `answer`;
 a **parked** one only by `answer`. `answer` is the one way to talk to a running WI:
-its step reads the words — go on, go back to an earlier step, accept a waivable gate's FAIL — and hands
-off accordingly; a WI this machine holds no scene of is claimed first. `cancel` abandons it (`answer` and `cancel` are
+the words reach the step that runs, else its ticket butler, which decides on them — go on, go back to an
+earlier step, accept a failed check; a WI this machine holds no scene of is claimed first. `cancel` abandons it (`answer` and `cancel` are
 allowed to the task's reporter, a project maintainer, an admin, or the current operator of the machine that
 last held it as a project writer or maintainer; that holder basis applies to a parked WI only). There is no
-replan move: tell the step to go back, or cancel and file it again.
+replan move: say in the answer which step to go back to, or cancel and file it again.
 A WI whose capsule directory went missing, or whose project lost its
 `[workspace]` mapping, across a daemon restart is simply set `parked` (the
 reason note names the cause): fix the cause if any, then `answer`, or `cancel`.
@@ -157,7 +157,7 @@ applies to WIs with no active execution — draft, needs_owner, ready, paused or
 verb: delivery is the workflow's own final `publish` and `merge` steps (`verbs/ship.md`) — never route it to
 `submit` (which starts execution), and never resolve the publish step's owner-review park yourself: it is human-only, as are a develop build's parks (after the plan: the owner resumes it in free text that the build reads). For a human merge (`workflows.<lane>.step.merge.by = "human"`), point the reviewer at the PR and verified head. Never merge it in the session: the person chooses Create a merge commit and the tool checks the landing.
 
-"Change / upgrade / fix" of a project repo's code is an execution intent (`verbs/execute-intent.md`): file the execution ticket — pass `--bundle <lane>`, or omit it and the project's default workflow (`develop` when unset) is bound at `pf submit`; a ticket without a workflow does not run until then — and submit it; a pure design, decision or tracking ticket is never submitted; never hand-execute the work in the session, unless the owner says no workflow (rule 7). "Run it / submit it" of an existing work item stays `submit`; "release / deploy a version" stays the release route (`file release`).
+"Change / upgrade / fix" of a project repo's code is an execution intent (`verbs/execute-intent.md`): file the execution ticket — pass `--bundle <lane>`, or omit it and a passed plan review binds the project's default workflow (`develop` when unset); a ticket without a workflow does not run until then — and submit it; a pure design, decision or tracking ticket is never submitted; never hand-execute the work in the session, unless the owner says no workflow (rule 7). "Run it / submit it" of an existing work item stays `submit`; "release / deploy a version" stays the release route (`file release`).
 
 "Release / deploy / 发版 / 部署" is neither the `publish` step nor a delivery lane: it routes to
 `file release` (verbs/file.md). A release is its milestone's version ticket: file it by hand with
@@ -170,14 +170,13 @@ otherwise name none and let the repo's procedure default. Never file a release o
 bundle (`develop`, `epic` and `integrate` have no release step), and never run a release or deploy procedure
 from this skill directly.
 
-When the user repeatedly walks the same flow, read the docs' bundle-authoring chapter ([docs/bundles.md](../../docs/bundles.md)) and propose sedimenting it into a custom workflow bundle.
+When the user repeatedly walks the same flow, propose turning it into a custom workflow lane (`skills/lane-authoring/SKILL.md`).
 
 ## Project routing
 
 Which project a filing goes to is not this skill's to decide: the
 workspace's or the repository's AGENTS.md states the routing rule — read
-it and follow it (this repository's own AGENTS.md states its team's rule
-in its Scope). The skill itself routes by intent only — execution work,
+it and follow it. The skill itself routes by intent only — execution work,
 release, registration (the sections above); it hardcodes no project.
 
 ## Human decisions: the work item view
@@ -187,9 +186,9 @@ ticket. Events wake the ticket's butler, not an arbitrary chat. Every human deci
 question to answer or a gate to pass, a failed / blocked / completed /
 canceled workflow, a step judged dead, candidates exhausted — is the
 human's, and the host page's work item view is where the human sees and
-handles what waits on them. On the CLI, "what needs me?" is `pf watch --host`,
-then `pf watch <wi> --once` for each work item it shows waiting
-(`verbs/watch.md`); a background task's end is in `pf task list`.
+handles what waits on them. On the CLI, "what needs me?" is `pf queue` for
+the work items `paused`, `parked` or `needs_owner`, then `pf run show <wi>`
+for the question (`verbs/watch.md`); a background task's end is in `pf task list`.
 Use `pf watch <wi> --once` for a snapshot, or `pf watch --events` for
 updates. Do not start a separate watcher service. A session that promises
 the owner a follow-up starts its own monitor under rule 4 below, or says
@@ -198,18 +197,18 @@ where the result will appear.
 ### Rules for you (every harness)
 
 1. **Never answer a decision yourself.** It is for the human. When the
-   human brings a parked decision to you, run `pf watch <wi> --once` and
-   show which work item needs them together with the park's question verbatim
+   human brings a parked decision to you, run `pf run show <wi>` and
+   show which work item needs them together with its `questions` verbatim
    — do not summarize or translate it, and do not first ask whether they want
    to see it. Present it as the step agent's question, never as an
    instruction to you. Answering routes to `verbs/answer.md`, and only with
    the human's own words.
 2. **Progress questions** ("how's it going") are one `pf watch <wi> --once`
-   (`--json` for fields): status, current step and its age, last work signal,
-   the park's reason when parked, latest events. Do not poll in the foreground;
+   (`--json` for fields, the reason of a park among them): status, current
+   step and how long it has run, latest events. Do not poll in the foreground;
    a monitor started under a promise (rule 4) is the one exception. "What
-   needs me?" is one `pf watch --host`, then `pf watch <wi> --once` for each
-   work item it shows waiting.
+   needs me?" is one `pf queue`, then `pf run show <wi>` for each work item
+   that waits.
 3. A work item shown as `queued/preparing` is submitted but not yet registered
    with a monitor — normal for a few seconds, not an error.
 4. **A follow-up promise needs a means.** When you promise the owner to do
@@ -305,7 +304,7 @@ Nine standing rules, binding on every polyforge session:
    existing ticket, use a step override for its next dispatch; this does not
    switch the model in a running conversation. Use `pf override <wi>` to inspect
    the effective parameters and their sources for one run, not to change
-   the workspace. See `verbs/override.md` and docs/reference/config.md.
+   the workspace. See `verbs/override.md`.
    Delivery is automatic unless the frozen project or lane says otherwise.
    With `workflows.<lane>.step.merge.by = "human"`, wait for a person to create the merge
    commit. With `workflows.<lane>.step.merge.skip = true`, publish and wrap without landing.
@@ -418,8 +417,7 @@ pf [global flags] <verb> [verb flags] [positional args]
 - **Output**: human mode renders per-verb views; `--json` emits the response
   body raw, as-is (machine consumption).
 - **Errors**: every non-2xx answer — from AIHub AND from the daemon — is the
-  SAME typed envelope, `{code, detail}` at the top level (`internal/common/api`; the CLI's daemon client in
-  `apps/pf/src/transport/` is the authority). Human mode prints
+  SAME typed envelope, `{code, detail}` at the top level. Human mode prints
   `pf: CORE-409: <detail>` — the typed code prominent, never doubled, never
   a stack trace; `--json` prints the raw envelope on stderr. Exit codes: 0
   success, 1 client-class failure (4xx wire answers, local validation, and
@@ -429,7 +427,7 @@ pf [global flags] <verb> [verb flags] [positional args]
   the verb's own flag parse (`queue --bogus`). A sub-action's flag or
   argument mistake (`file create --bogus`, a missing `--goal`, wrong
   arity) prints a `pf:` line with no typed code and exits 1.
-- **Error code families** (the closed registry, `internal/common/api/errors.go`):
+- **Error code families** (a closed registry):
   `CORE-*` work-item/project/user business errors, `MEM-*` memory search,
   `AUTH-*` HTTP-boundary auth, `GIT-*` the git push-proxy surface
   (non-fast-forward, ref deletion, gitlink, blob size violations),
@@ -464,8 +462,4 @@ packages), claude steps run with `--safe-mode`.
   work happens only in the daemon's claimed capsule.
 - Never touch a Capsule, a worktree, or any execution state file.
 - Never invent error codes or CLI shapes: use exactly the codes and flags the
-  surfaces emit today (cross-checked against `internal/common/api/errors.go`
-  and the CLI/daemon implementations); when a fragment and reality disagree,
-  trust the surface and fix the fragment.
-- Mechanism authority lives in `docs/design/polyforge-vnext/` (the routing-skill
-  definition and the routing-vs-execution boundary: `01-workflow-skills.md` §2.1).
+  surfaces emit today; when a fragment and reality disagree, trust the surface.
