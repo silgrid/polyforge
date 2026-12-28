@@ -81,8 +81,7 @@ function restoreEnv(keys: string[]) {
   };
 }
 
-// 30 s: 6–8 s as a rule, but it starts real processes and servers throughout, and on a host at load 30 it runs past 15
-// s.
+// 30 s: usually 6–8 s, but it starts real processes and servers throughout and runs past 15 s on a host at load 30.
 test('HTTP installs and updates both harnesses under ~/.local, keeps working versions, and resumes sessions after restart', {
   skip: process.platform !== 'linux' || !['x64', 'arm64'].includes(process.arch), timeout: 30_000,
 }, async t => {

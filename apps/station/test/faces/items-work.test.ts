@@ -1099,7 +1099,7 @@ test('creating a work item names its workspace Pair, passes the title as one fla
 
   await f.replies({ 'file create': onExit('CORE-400', 'bundle "nope" is not a lane of project polyforge') });
   const refusedCreate = await make({ goal: 'g', content: '交付说明', bundle: 'nope', ...pair });
-  // pf's refusal at its code's status (U4)
+  // pf's refusal at its code's status
   assert.equal(refusedCreate.status, 400);
   assert.equal(refusedCreate.body.error, 'CORE-400: bundle "nope" is not a lane of project polyforge');
   await f.replies({ 'file create': { exit: 2, stderr: '{"code":"CORE-500","detail":"internal"}\n' } });
