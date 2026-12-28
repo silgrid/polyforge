@@ -1716,6 +1716,11 @@ command returns without waiting for the start. The ticket goes in line: its card
 says what it waits for, or why it did not start (「没跑起来」 with 「重试」), and
 once it runs its butler reads the words in its first prompt.
 
+A ticket parked on another host has no run here to keep the words: the first
+answer only brings the ticket here, and the words are sent once more when it
+runs. A host without its workflow (`DAEMON-414`) and a body without acceptance
+or analysis (`DAEMON-400`) are refused before AIHub changes anything.
+
 Use `pf resume <wi>` to continue a paused ticket without sending new
 instructions. Use `pf cancel <wi>` only with owner consent. `pf wrap <wi>`
 closes a live run as done without the completion check, and its decision says

@@ -493,7 +493,12 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   async function answerMore(wi: string, text: string, by: string) {
     const project = starts.list().find(row => row.wi === wi)?.project ?? '';
     const first = keptAnswers(wi, project)[0]?.ref;
-    if (!first) throw new PfError('DAEMON-409', `No step agent to wake for ${wi}`, new GoRawJSON(JSON.stringify({ reason: 'WAKE_BY_CLAIM' })));
+    if (!first) {
+      const item = await client.getWorkItem(wi);
+      // Refused here, a ticket parked elsewhere stays parked: after the hub made it ready only a cancel would be left.
+      if (item.status === 'parked') await claims.prepare(item);
+      throw new PfError('DAEMON-409', `No step agent to wake for ${wi}`, new GoRawJSON(JSON.stringify({ reason: 'WAKE_BY_CLAIM' })));
+    }
     return mailbox.answer({ hub, project }, { wi, step: first.step ?? '', round: 0, lane: { project }, status: 'needs_owner' }, text, by, true);
   }
   /** What must be opened before the owner's words can wake a run: its released claim (`parked`), or the owner's own pause (`paused`). */

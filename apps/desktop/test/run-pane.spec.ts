@@ -758,17 +758,42 @@ test('面板关着时也订阅三类事件，其余变化每 60 秒定时重读�
 });
 
 
-test('没有本机运行记录的出错搁置卡说明情况并可打开工单', async ({ page }) => {
+test('别的主机停下的票写明主机、时间、原因原文和接下来怎么说，没记原因的也写明；可打开工单', async ({ page }) => {
+  const stoppedAt = new Date(new Date().getFullYear(), 11, 5, 14, 20).toISOString();
+  const note = 'workflow blocked: step build failed; blocked reason: step failed 3 times\nsee /var/log/polyforge/a-very-long-path-that-has-to-wrap-inside-the-panel/build.log';
+  const parked = { profile: 'default', workspace: '/fixture/work', project: 'polyforge', status: 'parked', group: 'waiting' };
   await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { cards: [
-    { key: 'wi:default:wi_far9', wi: 'wi_far9', profile: 'default', workspace: '/fixture/work', project: 'polyforge',
-      slug: 'polyforge#491', goal: '别处搁置的票', status: 'parked', group: 'waiting', reason: '项目映射已去掉' },
+    { ...parked, key: 'wi:default:wi_far9', wi: 'wi_far9', slug: 'polyforge#491', goal: '别处搁置的票' },
+    { ...parked, key: 'wi:default:wi_far8', wi: 'wi_far8', slug: 'polyforge#492', goal: '没记原因的票' },
   ], failures: [] } }));
-  await page.route('**/api/polyforge/runs/wi_far9?*', route => route.fulfill({ status: 404, json: { error: 'Run not open: wi_far9' } }));
+  await page.route('**/api/polyforge/runs/wi_far*', route => route.fulfill({ status: 404, json: { error: 'Run not open: wi_far' } }));
+  const reads: string[] = [];
+  await page.route('**/api/polyforge/work-items/wi_far*', route => {
+    const { pathname, search } = new URL(route.request().url());
+    reads.push(pathname + search);
+    const { slug, stopped } = pathname.endsWith('wi_far9') ? { slug: 'polyforge#491', stopped: { at: stoppedAt, machine: 'build-host-2', note } }
+      : { slug: 'polyforge#492', stopped: { at: stoppedAt } };
+    return route.fulfill({ json: { item: { id: pathname.split('/').at(-1), slug, project: 'polyforge', profile: 'default', status: 'parked', stopped } } });
+  });
   const butler = { rows: [{ cell: 'default', project: 'polyforge', pending: [] }], cards: [], analyses: [] };
-  await openPane(page, butler, 1);
+  await openPane(page, butler, 2);
+  await cardOf(page, 'polyforge#491').click();
   const detail = conversation(page);
-  await expect(detail.getByText('本机没有此工单的运行记录，没有可读的执行步骤。', { exact: true })).toBeVisible();
+  await expect(detail.getByText('这张票 12-05 14:20 在主机 build-host-2 上停下，本机没有它的执行步骤。', { exact: true })).toBeVisible();
+  await expect(detail.getByText('停下的原因（原文）：', { exact: true })).toBeVisible();
+  const reason = detail.locator('.run-stopped-note');
+  expect(await reason.innerText()).toBe(note);
+  expect(await reason.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
+  await expect(detail.getByText('要接着做，在会话里说「接着跑 polyforge#491」，由这台主机领过来；不做了，就说「取消 polyforge#491」。', { exact: true })).toBeVisible();
   await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
+  await themes(page, 'stopped-elsewhere');
+  await cardOf(page, 'polyforge#492').click();
+  await expect(detail.getByText('这张票 12-05 14:20 停下，本机没有它的执行步骤。', { exact: true })).toBeVisible();
+  await expect(detail.getByText('没有记下原因。', { exact: true })).toBeVisible();
+  await expect(detail.getByText(/停下的原因/)).toHaveCount(0);
+  await expect(detail.getByText(/「接着跑 polyforge#492」/)).toBeVisible();
+  await themes(page, 'stopped-elsewhere-no-reason');
+  expect([...new Set(reads)]).toEqual(['/api/polyforge/work-items/wi_far9?profile=default', '/api/polyforge/work-items/wi_far8?profile=default']);
 });
 
 test('the attention count sits at the top right of the 运行态 button, the running count at the bottom right', async ({ page }) => {

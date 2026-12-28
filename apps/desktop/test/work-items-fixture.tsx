@@ -64,7 +64,7 @@ function PaneFixture({ transport, connection }: { transport: ReturnType<typeof w
     <div className="shell-main">
       <div className="shell-center"><WorkItemsView scope={scope} workspaces={workspaces} focusRequest={focus} onFocusDone={() => setFocus(undefined)}
         decide={decide} lanes={availableLanes} projectSettings={projectSettings} catalogs={models?.catalogs}
-        runView={(item, workspace) => <WorkExecution item={{ id: item.id, profile: item.profile, project: item.project, workspace }}
+        runView={(item, workspace) => <WorkExecution item={{ id: item.id, profile: item.profile, project: item.project, status: item.status, workspace }}
           models={models} phone={false} renderStep={renderStep} ticketButler={ticketButler}
           asks={runAsks(butlers.view?.rows, item.profile, item.project, [item.id, item.slug])}
           onAnswered={() => { butlers.reload(); cards.reload(); }} />} /></div>

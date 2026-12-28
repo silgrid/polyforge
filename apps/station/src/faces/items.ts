@@ -45,7 +45,7 @@ export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() =
     settled(pf.hub(op, { profile, cwd }, run, { timeoutMs, signal }));
   const reads: WorkReads = {
     queue: (at, input) => call('queue', at, async ctx => jsonOf(await queue(ctx, input))),
-    show: (at, ref) => call('file show', at, async ctx => jsonOf((await fileShow(ctx, { ref, deps: false })).wi)),
+    show: (at, ref, events) => call('file show', at, async ctx => jsonOf((await fileShow(ctx, { ref, deps: false, events })).wi)),
     status: at => call('ops status', at, async ctx => jsonOf(await opsStatus(ctx))),
     watch: (at, wi) => call('watch', at, async ctx => wire(protocol.WatchSnapshot, await watchOnce(ctx, { wi, after: 0 }))),
   };

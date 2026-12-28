@@ -41,7 +41,7 @@ export function useJobRunSettings(target: RunSettingsTarget & { workspace?: stri
 
 /** A work item this host holds no run of says so instead of the run. */
 export function WorkExecution({ item, models, phone, asks, onAnswered, renderStep, ticketButler }: {
-  item: { id: string; profile: string; project: string; goal?: string; workspace?: string; currentStep?: string };
+  item: { id: string; profile: string; project: string; status: string; goal?: string; workspace?: string; currentStep?: string };
   models?: StepModels;
   phone: boolean;
   asks?: readonly ButlerPending[];
@@ -53,5 +53,5 @@ export function WorkExecution({ item, models, phone, asks, onAnswered, renderSte
   return <LiveRun hub={item.profile} wi={item.id} project={item.project} title={item.goal} read={read} renderStep={renderStep}
     labels={workLabels} catalogs={models?.catalogs} phone={phone} asks={asks} onAnswered={onAnswered}
     useSettings={target => useJobRunSettings({ ...target, workspace: item.workspace }, models)}
-    ticketButler={ticketButler} />;
+    ticketButler={ticketButler} parked={item.status === 'parked'} />;
 }

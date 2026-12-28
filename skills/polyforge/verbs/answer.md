@@ -39,11 +39,20 @@ line and answers without waiting for the start. Do not send the words again when
 it has not started yet; the card shows the reason, and after 「没跑起来」 a retry
 (or `pf submit <id>`) starts it with the words kept.
 
+A ticket parked on another host is the exception: the first `pf answer` only
+brings it here, and the words are not kept. Send them once more when it runs.
+
 ## Failure branches
 
 If there is no live holder, inspect the work item's state and the machine
 before retrying. A rejected answer is not permission to claim elsewhere.
 On a lost-work warning, show the reason and consequences. Only after the
 owner expressly accepts that loss repeat with `--accept-lost-work`. Do not
-infer that consent from a normal reply. For an unavailable host, see
-`verbs/ops.md` and `verbs/doctor.md`.
+infer that consent from a normal reply.
+
+A ticket parked on another host stays as it was when this host refuses it:
+`DAEMON-400` (no acceptance or analysis) — complete its body and answer again;
+`DAEMON-414` (its workflow is not on this host) — it can only be canceled or
+filed again.
+
+For an unavailable host, see `verbs/ops.md` and `verbs/doctor.md`.
