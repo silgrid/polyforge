@@ -25,7 +25,7 @@ func (m *SlackManager) Notices(userID string) ([]SlackNotice, int64, error) {
 	if from >= upTo {
 		return nil, 0, nil
 	}
-	rows, err := m.db.Query(`SELECT e.id, w.id, COALESCE(json_extract(e.payload,'$.to'), json_extract(e.payload,'$.status')),
+	rows, err := m.db.Query(`SELECT e.id, COALESCE(json_extract(e.payload,'$.to'), json_extract(e.payload,'$.status')),
 			`+slackTitleSQL+`, w.reporter, COALESCE(w.assignee,''), w.attrs,
 			COALESCE((SELECT json_extract(r.summary,'$.outcome.reason') FROM run_summaries r WHERE r.work_item_id=w.id
 				AND r.outcome='failed' AND r.session_fingerprint=json_extract(e.payload,'$.session_fingerprint')),'')
@@ -39,51 +39,31 @@ func (m *SlackManager) Notices(userID string) ([]SlackNotice, int64, error) {
 		return nil, 0, err
 	}
 	defer rows.Close()
-	type event struct {
-		SlackNotice
-		wi, executor string
-	}
-	var events []event
+	var out []SlackNotice
 	for rows.Next() {
-		var e event
+		var n SlackNotice
 		var reporter, assignee, attrsText, reason string
-		if err := rows.Scan(&e.EventID, &e.wi, &e.Outcome, &e.Title, &reporter, &assignee, &attrsText, &reason); err != nil {
+		if err := rows.Scan(&n.EventID, &n.Outcome, &n.Title, &reporter, &assignee, &attrsText, &reason); err != nil {
 			return nil, 0, err
 		}
 		attrs := map[string]any{}
 		_ = json.Unmarshal([]byte(attrsText), &attrs)
-		e.executor = executorOf(reporter, &assignee, attrs)
-		switch e.Outcome {
+		// A claim makes the machine's operator the assignee, so this is also who ran it.
+		if executorOf(reporter, &assignee, attrs) != userID {
+			continue
+		}
+		switch n.Outcome {
 		case api.StatusDone:
-			e.Detail = conclusionOf(attrsText)
+			n.Detail = conclusionOf(attrsText)
 		case api.StatusFailed:
-			e.Detail = reason
+			n.Detail = reason
 		}
-		if _, e.Secret = secretpat.Scan(e.Detail); e.Secret {
-			e.Detail = ""
+		if _, n.Secret = secretpat.Scan(n.Detail); n.Secret {
+			n.Detail = ""
 		}
-		events = append(events, e)
+		out = append(out, n)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, err
-	}
-	var out []SlackNotice
-	for _, e := range events {
-		who := e.executor
-		if e.Outcome != api.StatusNeedsOwner {
-			_, operator, err := (&WIManager{db: m.db}).HolderMachine(e.wi)
-			if err != nil {
-				return nil, 0, err
-			}
-			if operator != "" {
-				who = operator
-			}
-		}
-		if who == userID {
-			out = append(out, e.SlackNotice)
-		}
-	}
-	return out, upTo, nil
+	return out, upTo, rows.Err()
 }
 
 // Told records that p knows of everything up to eventID.

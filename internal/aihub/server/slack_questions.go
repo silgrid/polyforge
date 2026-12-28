@@ -39,8 +39,11 @@ func (s *Server) sendSlackQuestions(ctx context.Context, client *slack.Client, w
 	for _, q := range due {
 		if q.State == core.QuestionGone {
 			closing := "已在 Polyforge 里处理"
-			if q.Answer != "" {
+			switch {
+			case q.Answer != "":
 				closing = slackAnswered(q.Answer) + "，票接着跑"
+			case q.Replaced:
+				closing = "已经不用回答"
 			}
 			closeSlackQuestion(ctx, client, who.DM, q, closing)
 			if err := s.Slack.DeleteQuestion(q.ID); err != nil {
@@ -149,6 +152,8 @@ func (s *Server) takeSlackAnswer(ctx context.Context, client *slack.Client, who 
 		return false, ""
 	case q.State == core.QuestionNotice || q.State == core.QuestionRefused:
 		return true, slackElsewhere
+	case m.Files:
+		return true, "没有送到：图片和文件请在 Polyforge 里发"
 	case s.keepSlackAnswer(ctx, client, who, *q, m.Text):
 		return true, ""
 	}

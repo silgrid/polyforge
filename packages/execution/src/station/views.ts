@@ -25,13 +25,14 @@ export function ticketViews({ c, station, guard, claims, manual, starts, project
     });
   }
   function questions(): api.MachineQuestion[] {
-    return mailbox.ownerInbox({ unread: true }).flatMap(mail => {
+    const newest = new Map(mailbox.ownerInbox({ unread: true }).flatMap(mail => {
       const wi = mail.hub === hub && mail.source !== 'system' && !mail.notice ? mail.ref?.wi : undefined;
       const run = wi && guard.list().find(row => row.wi === wi);
       if (!run || run.awaiting !== 'owner' || ownerPaused(guard, run)) return [];
       const options = (mail.options ?? []).toSorted((a, b) => Number(b.recommended ?? false) - Number(a.recommended ?? false));
-      return [{ id: mail.id, work_item: run.wi, text: mail.text, options: options.map(({ label }) => label) }];
-    });
+      return [[run.wi, { id: mail.id, work_item: run.wi, text: mail.text, options: options.map(({ label }) => label) }] as const];
+    }));
+    return [...newest.values()];
   }
   function statusJobs(): cli.StatusJob[] {
     const jobs = activityRows().flatMap(job => {

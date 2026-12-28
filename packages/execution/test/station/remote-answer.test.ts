@@ -75,7 +75,6 @@ test('only a question the ticket stops on is reported', T, async t => {
   await mailbox.local({ kind: 'agent', address: 'agent:00000000-0000-4000-8000-000000000001@localhost' }).send({ to: 'user:owner@localhost', text: 'a step writes', ref: { wi: 'wi1' }, scope });
   await mailbox.for({ kind: 'butler' }, scope).send(butlerAddress(scope), 'owner', { text: 'while it runs', ref: { wi: 'wi1' } });
   assert.deepEqual(asked(), []);
-  await mailbox.for({ kind: 'user' }, scope).ack('owner', mailbox.ownerInbox()[0]!.id);
   const question = await park('wi1', 'A or B?', [{ id: 'b', label: 'B' }, { id: 'a', label: 'A', recommended: true }]);
   assert.deepEqual(connection.questions(), [{ id: question.id, work_item: 'wi1', text: 'A or B?', options: ['A', 'B'] }]);
   await mailbox.ingest({ ...question, id: 'elsewhere', hub: 'other' });

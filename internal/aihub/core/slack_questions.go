@@ -16,18 +16,21 @@ const (
 	QuestionGone    = "gone"
 )
 
-// SlackQuestion is a question a machine reported and its private message TS, "" before it is sent.
+// SlackQuestion is a question a machine reported and its private message TS, "" before it is sent. Replaced says that
+// its work item has asked a later one.
 type SlackQuestion struct {
 	ID                                                                        int64
 	UserID, MachineID, QuestionID, WorkItemID, Title, Text, TS, Answer, State string
 	Options                                                                   []string
+	Replaced                                                                  bool
 }
 
 const slackTitleSQL = `p.name || '#' || w.seq || ' ' || w.goal`
 
 func (m *SlackManager) questions(where string, args ...any) ([]SlackQuestion, error) {
 	rows, err := m.db.Query(`SELECT q.id, q.user_id, q.machine_id, q.question_id, q.work_item_id, COALESCE(`+slackTitleSQL+`,''),
-			q.text, q.ts, q.answer, q.state, q.options
+			q.text, q.ts, q.answer, q.state, q.options, EXISTS (SELECT 1 FROM slack_questions n
+				WHERE n.machine_id=q.machine_id AND n.work_item_id=q.work_item_id AND n.id>q.id)
 		FROM slack_questions q LEFT JOIN work_items w ON w.id=q.work_item_id LEFT JOIN projects p ON p.id=w.project_id
 		WHERE `+where+` ORDER BY q.id`, args...)
 	if err != nil {
@@ -39,7 +42,7 @@ func (m *SlackManager) questions(where string, args ...any) ([]SlackQuestion, er
 		var q SlackQuestion
 		var options string
 		if err := rows.Scan(&q.ID, &q.UserID, &q.MachineID, &q.QuestionID, &q.WorkItemID, &q.Title,
-			&q.Text, &q.TS, &q.Answer, &q.State, &options); err != nil {
+			&q.Text, &q.TS, &q.Answer, &q.State, &options, &q.Replaced); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(options), &q.Options); err != nil {

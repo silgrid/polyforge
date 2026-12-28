@@ -218,6 +218,34 @@ func TestSlackQuestionAnswer(t *testing.T) {
 	h.hears(t, "U1", "这条已经处理过了", 10)
 }
 
+func TestSlackQuestionFiles(t *testing.T) {
+	h := newQuestionHost(t)
+	h.asks(t, h.question(t, "A"))
+	asked := h.lastPost(t)
+	for i, text := range []string{"看图", ""} {
+		h.fake.Type("U1", text, map[string]any{"thread_ts": asked.TS, "subtype": "file_share", "files": []any{map[string]string{"id": "F1"}}})
+		h.hears(t, "U1", "没有送到：图片和文件请在 Polyforge 里发", 3+i)
+	}
+	h.presses(t, asked, 0)
+	h.takesAnswer(t, "A")
+}
+
+func TestSlackQuestionReplaced(t *testing.T) {
+	h := newQuestionHost(t)
+	old := h.question(t, "A")
+	h.asks(t, old)
+	first := h.lastPost(t)
+	next := old
+	next.ID, next.Text = "q2", "磁盘清好了吗？"
+	h.asks(t, next)
+	h.hears(t, "U1", "磁盘清好了吗？", 4)
+	if closed := h.fake.Posts()[2]; closed.TS != first.TS || !strings.HasSuffix(closed.Text, "\n已经不用回答") || len(questionButtons(t, closed)) != 0 {
+		t.Fatalf("the earlier question: %+v", closed)
+	}
+	h.asks(t)
+	h.hears(t, "U1", "已在 Polyforge 里处理", 5)
+}
+
 func TestSlackQuestionOtherPerson(t *testing.T) {
 	h := newQuestionHost(t)
 	h.questionHost(t, "li", "U2")
