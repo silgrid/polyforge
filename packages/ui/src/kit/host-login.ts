@@ -9,6 +9,7 @@ import { CommandOutcomeUnknown, errorText, HostUnavailable, HttpError, TimedOut,
 import { hostUnavailableText, untouched } from './http-outcome.ts';
 import type { Method } from './http-outcome.ts';
 import { trackedFetch } from './page-debug.ts';
+import type { PhoneAppBridge } from './page-bridge.ts';
 import { pageFetch } from './requests/page-fetch.ts';
 import { isRecord, randomUuid, record, type CallRequest } from '@polyforge/contract';
 
@@ -57,9 +58,11 @@ export type LoginRenewal = {
   standDown(): void;
 };
 
+type SignInAgain = (options: { reload: false }) => Promise<{ ok: true } | { ok: false; message: string }>;
+
 type Deps = {
   /** window.polyforgeClient, of any version of the Mac app or a phone app; a browser has none. */
-  app(): { platform?: unknown; reauth?: unknown; workstations?: { signInAgain?: unknown } } | undefined;
+  app(): Pick<Partial<PhoneAppBridge>, 'platform' | 'reauth'> & { workstations?: { signInAgain?: SignInAgain } } | undefined;
   /** POST /api/web-auth. */
   signIn(key: string, signal: AbortSignal): Promise<void>;
   now(): number;
@@ -71,9 +74,6 @@ export function onLoginRenewed(listener: () => void) {
   renewals.add(listener);
   return () => { renewals.delete(listener); };
 }
-
-type SignInAgain = (options: { reload: false }) => Promise<unknown>;
-type Reauth = () => Promise<boolean>;
 
 export function loginRenewal({ app, signIn, now }: Deps): LoginRenewal {
   const listeners = new Set<() => void>();
@@ -126,12 +126,10 @@ export function loginRenewal({ app, signIn, now }: Deps): LoginRenewal {
       if (now() - renewedAt < freshMs) return Promise.resolve();
       const bridge = app();
       const workstations = bridge?.workstations;
-      const shell = typeof bridge?.reauth === 'function' ? (bridge.reauth as Reauth).bind(bridge)
-        : typeof workstations?.signInAgain === 'function' ? () => (workstations.signInAgain as SignInAgain).call(workstations, { reload: false })
-          : undefined;
+      const shell = bridge?.reauth?.bind(bridge) ?? workstations?.signInAgain?.bind(workstations, { reload: false });
       if (shell) {
         if (appFailure && now() - appFailure.at < appRetryMs) return Promise.reject(new Error(appFailure.message));
-        pending ??= viaApp(shell, typeof bridge?.reauth === 'function' ? () => renewalText.shellFailed : macReason)
+        pending ??= viaApp(shell, bridge?.reauth ? () => renewalText.shellFailed : macReason)
           .finally(() => { pending = undefined; });
         return pending;
       }

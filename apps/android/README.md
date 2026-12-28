@@ -16,12 +16,12 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
   padded by the keyboard on every frame, and the bar's height as far as the keyboard leaves it. The WebView itself
   never sees the keyboard's inset nor the bar's (`WebShell`): from M139 on it would shrink its visual viewport by the
   one, from M144 on hand the page the other as its safe area, once more.
-- **Saving, sharing, the clipboard (dev.30 M-BRIDGE, owner Q3)**: the bridge's `saveFile` / `share` stream a file to
+- **Saving, the clipboard (dev.30 M-BRIDGE, owner Q3)**: the bridge's `saveFile` streams a file to
   the shell as a header, ArrayBuffer messages (≤ 256 KiB) and an end (`Transfers`, `SavePolicy.kt`); a host route
   (the active origin's `/api/` only) is read by the page itself, with its own login and way to the host, so the shell
   never sends the page's cookie. `Saves.kt` writes MediaStore Downloads (Android 10+, no permission; 8–9: the public
   Download directory with WRITE_EXTERNAL_STORAGE, asked on the first save) and shows 「已存到「下载」 · <name>」 with
-  「打开」 (ACTION_VIEW); a share goes through the FileProvider (`cache/shared/`) or as text. `readClipboard` reads
+  「打开」 (ACTION_VIEW; on Android 8–9 through the FileProvider). `readClipboard` reads
   ClipboardManager only within 1.5 s of a touch on the page (`ClipboardGate`). An `<a download>` that reaches the
   DownloadListener is not saved: the shell says so, and names the WebView when that is too old for `saveFile`.
 - **Embedded Tailscale (S9, A20 = go)**: the default 「Tailscale 连接方式」 (「使用手机上的 Tailscale App」 is the fallback).
@@ -112,8 +112,6 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
   it signs itself with). Not covered: a pinned host the embedded node would carry (its fetch verifies the system's
   roots: `Failure.PinnedViaEmbedded`, use the phone's Tailscale app), and a typed address (「手动填写」 has no pin:
   no trust on first use).
-- **S0 spike screen** (`app/src/s0`, `S0Activity` + self-check): debug build types only, opened from 设置 → S0 自检 or
-  by `s0/run-s0.sh`.
 
 | Shell file (`app/src/main/kotlin/dev/polyforge/android/`) | What |
 |---|---|
@@ -143,7 +141,6 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
 | `build-aar.sh` | `gomobile bind` → `build/tsbridge/tsbridge.aar`, reproducible (sources staged at a fixed path; byte-identical across checkouts and caches), `-tags ts_omit_logtail`, 16 KB alignment gate (readelf), arm64-v8a + x86_64, `-javapkg dev.polyforge`; writes `build/tsbridge/licenses-go.json`. |
 | `app/` | The shell. Build types: `debug` (arm64-v8a, phone, Tailscale control) and `redroid` (x86_64, trusts a test CA given with `-Ppf.testCa=`; never shipped). |
 | `s0/redroid.sh` | Local test device: Redroid Android 15 + Headscale 0.29.8 + test hosts on one Docker network (`up` / `status` / `down`). |
-| `s0/run-s0.sh` | S0 end to end on Redroid: build, fresh install, login via Headscale, self-check, background/foreground cycle, TLS-mismatch refusal, screenshots. |
 
 ## Toolchain
 
@@ -232,8 +229,8 @@ APK (owner's phone) carries none; `SecurityGateTest` and `check_apk_hooks.py` fa
 `PF_E2E_FWD_PREFIX` names the tailnet forwarder containers of `run_e2e_ts.py` and the scripts built on it (default
 the lab's prefix).
 
-A second Redroid lab beside the default one (a lane of its own) takes its own names and addresses: `s0/redroid.sh` and
-`s0/run-s0.sh` read `REDROID_PREFIX` (default `pf286-d26-redroid`; every container, the network and the /data volume),
+A second Redroid lab beside the default one (a lane of its own) takes its own names and addresses: `s0/redroid.sh`
+reads `REDROID_PREFIX` (default `pf286-d26-redroid`; every container, the network and the /data volume),
 `REDROID_NET` (the /24 as `a.b.c`, default `172.31.226`), `ADB_PORT` and `WORK`; the e2e scripts read the same lab from
 `PF_REDROID_PREFIX`, `PF_REDROID_NET` and `ADB_PORT`, plus `PF_E2E_CDP_PORT` (DevTools forward, default 9333),
 `PF_REDROID_NET2` and `PF_E2E_VALSRV_PORT` (`run_e2e_reconnect.py`'s second network and probe stub, defaults
@@ -250,17 +247,9 @@ PF_REDROID_PREFIX=pf286-lane-redroid PF_REDROID_NET=172.31.236 ADB_PORT=15565 PF
 env "${L[@]}" PURGE=1 s0/redroid.sh down
 ```
 
-## S0 on Redroid
+## The Redroid lab
 
 ```sh
 WORK=~/.cache/pf286-s0 HEADSCALE=<headscale_0.29.8_linux_amd64> s0/redroid.sh up   # loads binder_linux (permanent until host reboot), starts the containers
-WORK=~/.cache/pf286-s0 s0/run-s0.sh          # exit 0 = both self-checks without "fail" and TLS mismatch refused
 WORK=~/.cache/pf286-s0 s0/redroid.sh down    # PURGE=1 also drops the Redroid /data volume
 ```
-
-## Self-check JSON
-
-`Self-check` in the app runs the S0 checks (`SelfCheck.kt`) and `Copy JSON` copies `pf-s0-selfcheck/1` JSON: device,
-WebView version/features, libgojni.so ELF alignment, node state and timings, proxy checks (407/403 from a raw socket,
-WebView `onReceivedHttpAuthRequest`), page loads through the node and direct, background restart timing, memory. No
-proxy credential, login link or cookie value is included (URLs in logs are cut to scheme://host).

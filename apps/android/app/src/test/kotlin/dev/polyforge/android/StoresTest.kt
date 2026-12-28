@@ -33,7 +33,6 @@ class StoresTest {
         File(dir, "cred-aa11.enc").renameTo(File(dir, "cred-bb22.enc"))
         assertNull(s.load("bb22"))
         assertFalse("an unreadable file is deleted", File(dir, "cred-bb22.enc").exists())
-        assertNotNull(s.lastError)
     }
 
     @Test fun lostKeyOrCorruptFileReadsAsAbsent() {

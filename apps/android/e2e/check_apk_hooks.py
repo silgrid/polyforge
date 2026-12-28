@@ -64,8 +64,6 @@ comps = components(a.owner)
 exported = sorted(c["name"] for c in comps if c["exported"] and not c["permission"])
 check("owner APK: only the launcher is exported without a permission", exported == ["dev.polyforge.android.MainActivity"],
       str(exported) + " protected: " + str(sorted(f'{c["name"]}({c["permission"]})' for c in comps if c["exported"] and c["permission"])))
-s0 = [c for c in comps if c["name"].endswith(".S0Activity")]
-check("owner APK: S0Activity not exported", all(c["exported"] is False for c in s0), str(s0))
 check("owner APK: no TestHookActivity", not any(c["name"].endswith(".TestHookActivity") for c in comps))
 blob = dex(a.owner)
 found = [s.decode() for s in HOOK_STRINGS if s in blob]

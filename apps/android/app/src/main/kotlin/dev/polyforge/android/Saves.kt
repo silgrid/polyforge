@@ -1,9 +1,7 @@
 package dev.polyforge.android
 
 import android.Manifest
-import android.content.ClipData
 import android.content.ContentValues
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
 import android.net.Uri
@@ -19,11 +17,9 @@ import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStream
-import java.util.UUID
 import java.util.concurrent.Executors
 
 /**
@@ -38,18 +34,14 @@ class Saves(private val activity: ComponentActivity, private val ui: Ui) {
         fun saveFailed(message: String)
         /** Android 8–9: 「下载」 needs WRITE_EXTERNAL_STORAGE; the page was told to try again. */
         fun askStoragePermission()
-        /** `intent`: ACTION_SEND, already wrapped in a chooser. */
-        fun share(intent: Intent)
     }
 
     private class Saved(val uri: Uri, val name: String, val mime: String)
-    private class Shared(val uri: Uri, val mime: String)
 
     private val io get() = IO
     private val main = Handler(Looper.getMainLooper())
     private val resolver get() = activity.contentResolver
     private val authority = activity.packageName + ".files"
-    private val sharedDir = File(activity.cacheDir, "shared")
     /** I/O thread only, as Transfers. */
     private val replies = HashMap<Int, (JSONObject) -> Unit>()
     private val transfers = Transfers(::open)
@@ -77,14 +69,8 @@ class Saves(private val activity: ComponentActivity, private val ui: Ui) {
                 }
                 is Transfers.Outcome.Done -> {
                     Log.i(TAG, "transfer ${o.begin.kind} done, ${o.size} bytes")
-                    when (val r = o.result) {
-                        is Saved -> ui.saved(r.name, r.uri, r.mime)
-                        is Shared -> ui.share(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(r.mime)
-                            .putExtra(Intent.EXTRA_STREAM, r.uri).also { it.clipData = ClipData.newRawUri("", r.uri) }
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null))
-                        is String -> ui.share(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
-                            .putExtra(Intent.EXTRA_TEXT, r), null))
-                    }
+                    val r = o.result as Saved
+                    ui.saved(r.name, r.uri, r.mime)
                     reply?.invoke(ok)
                 }
             }
@@ -94,16 +80,7 @@ class Saves(private val activity: ComponentActivity, private val ui: Ui) {
     private fun open(b: Bridge.Message.Begin): Transfers.Sink {
         val name = SaveNames.clean(b.name, b.mime)
         val mime = mimeOf(name)
-        return when (b.kind) {
-            Bridge.Kind.SHARE_TEXT -> TextSink()
-            Bridge.Kind.SHARE_FILE -> {
-                // A shared file stays while the target app may still read it; the next share removes those over an hour old.
-                sharedDir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 3_600_000 }?.forEach { it.deleteRecursively() }
-                val file = File(File(sharedDir, UUID.randomUUID().toString()).apply { mkdirs() }, name)
-                FileSink(file) { Shared(FileProvider.getUriForFile(activity, authority, file), mime) }
-            }
-            Bridge.Kind.SAVE -> if (Build.VERSION.SDK_INT >= 29) downloadSink(name, mime) else legacyDownloadSink(name, mime)
-        }
+        return if (Build.VERSION.SDK_INT >= 29) downloadSink(name, mime) else legacyDownloadSink(name, mime)
     }
 
     /** By the name's extension: what MediaStore keeps without renaming, and what 「打开」 asks an app for. */
@@ -169,20 +146,8 @@ class Saves(private val activity: ComponentActivity, private val ui: Ui) {
         override fun removed() { file.delete() }
     }
 
-    /** At most MAX_TEXT bytes: an Intent extra crosses the binder. */
-    private class TextSink : Transfers.Sink {
-        private val out = ByteArrayOutputStream()
-        override fun write(bytes: ByteArray) {
-            if (out.size() + bytes.size > MAX_TEXT) throw Transfers.Refused("文字太长，无法分享。")
-            out.write(bytes)
-        }
-        override fun finish(): Any = out.toString(Charsets.UTF_8.name())
-        override fun abandon() = out.reset()
-    }
-
     companion object {
         const val TAG = "PF-SHELL"
-        const val MAX_TEXT = 256 * 1024
         /** One I/O thread for the process (an activity recreated keeps it). */
         private val IO = Executors.newSingleThreadExecutor { r -> Thread(r, "pf-saves").apply { isDaemon = true } }
     }

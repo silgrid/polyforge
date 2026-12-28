@@ -35,9 +35,6 @@ data class DeviceCredential(val deviceId: String, val credential: String) {
 class CredentialStore(private val dir: File, private val box: SecretBox, private val pkg: String) {
     private val idRe = Regex("^[a-z0-9]{1,32}$")
 
-    @Volatile var lastError: String? = null
-        private set
-
     private fun file(hostId: String): File {
         require(idRe.matches(hostId)) { "bad host id" }
         return File(dir, "cred-$hostId.enc")
@@ -59,8 +56,7 @@ class CredentialStore(private val dir: File, private val box: SecretBox, private
             val doc = JSONObject(String(box.open(aad(hostId), f.readBytes())))
             if (doc.optInt("v") != 1) throw GeneralSecurityException("version")
             DeviceCredential(doc.getString("deviceId"), doc.getString("credential"))
-        } catch (e: Exception) {
-            lastError = "credential of $hostId unreadable (${e.javaClass.simpleName}): deleted"
+        } catch (_: Exception) {
             f.delete()
             null
         }

@@ -5,7 +5,7 @@
 ## 1. 规则
 
 - **真机只做覆盖安装。** Android 用 `adb install -r` 或在手机上直接打开 APK 安装；Mac 用 `install-mac.sh`。不经 owner 同意，不 `pm clear`、不卸载、不导出或拷贝凭据（设备凭据、Keystore、Cookie、主机密钥、Tailscale 节点状态）。
-- **会清数据的测试只在一次性环境里跑**，包括仪器测试、S0 自检的破坏性步骤、撤销凭据、重置配对：用 Redroid 容器 `pf286-*-redroid*`、模拟器，或数据可以丢弃的测试主机。owner 正在用的主机不能拿来做这些测试，例如 `pf-station-f9cd172c5b61d1a3128ca1ce-station-1`。
+- **会清数据的测试只在一次性环境里跑**，包括仪器测试、撤销凭据、重置配对：用 Redroid 容器 `pf286-*-redroid*`、模拟器，或数据可以丢弃的测试主机。owner 正在用的主机不能拿来做这些测试，例如 `pf-station-f9cd172c5b61d1a3128ca1ce-station-1`。
 - **正式签名的 APK 与 debug 签名不同**，第一次从 debug 换到正式签名时必须先卸载，这一步会丢失手机上的配对，需要先告诉 owner。
 - 回传材料里不放密码、主机密钥、Token、登录链接或配对码。诊断内容本身已经去掉这些，但截图里也可能拍到，发之前看一眼。
 

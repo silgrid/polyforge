@@ -55,8 +55,8 @@ import { themeSourceCache } from './theme-source-cache.ts';
 import {
   isThemeSource, isWindowCanvas, WINDOW_FULL_SCREEN, WINDOW_FULL_SCREEN_CHANGED, WINDOW_GLASS_RAIL, WINDOW_THEME_SOURCE, windowBackground,
   windowChrome, windowOptions,
-} from './window-chrome.ts';
-import type { ThemeSource } from './window-chrome.ts';
+} from '../shared/window-chrome.ts';
+import type { ThemeSource } from '../shared/window-chrome.ts';
 import { createPreviewWindows, oncePerSecond } from './preview-windows.ts';
 import { allowsAppNavigation, allowsPermission, isExternalWebPage, isPageBlob, isPreviewPage, isTailscaleLoginPage, isWebTabFrame, previewExit, workstationOrigin } from './workstation-url.ts';
 

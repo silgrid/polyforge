@@ -7,12 +7,12 @@ import java.io.File
 
 /**
  * A gate over the sources (e2e/check_apk_hooks.py checks the built APKs): the debug APK must not contain test hooks other
- * apps can reach, the test CA trust, or an exported self-check screen. Hook code lives only in src/redroid.
+ * apps can reach or the test CA trust. Hook code lives only in src/redroid.
  */
 class SecurityGateTest {
     private val app = File(System.getProperty("user.dir")!!).let { if (File(it, "src/main").isDirectory) it else File(it, "app") }
     private fun files(set: String) = File(app, "src/$set").walkTopDown().filter { it.isFile && (it.extension == "kt" || it.extension == "xml") }.toList()
-    private val ownerSets = listOf("main", "debug", "s0", "release")
+    private val ownerSets = listOf("main", "debug", "release")
     private val extraRead = Regex("""(get(String|Int|Boolean|Long)Extra|hasExtra)\("pf\.""")
 
     @Test fun noTestHookInOwnerBuilds() {
@@ -36,9 +36,6 @@ class SecurityGateTest {
 
     @Test fun onlyTheLauncherIsExported() {
         assertEquals(listOf(".MainActivity"), exported(File(app, "src/main/AndroidManifest.xml")))
-        assertEquals("debug manifest exports nothing (S0Activity not exported)", emptyList<String>(), exported(File(app, "src/debug/AndroidManifest.xml")))
         assertEquals("redroid manifest exports nothing (hooks started as root)", emptyList<String>(), exported(File(app, "src/redroid/AndroidManifest.xml")))
-        val s0 = component.findAll(File(app, "src/debug/AndroidManifest.xml").readText()).single { it.value.contains(".S0Activity") }
-        assertTrue(s0.value.contains("android:exported=\"false\""))
     }
 }

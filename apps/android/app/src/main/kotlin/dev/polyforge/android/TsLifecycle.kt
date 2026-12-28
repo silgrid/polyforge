@@ -14,12 +14,8 @@ import androidx.lifecycle.ProcessLifecycleOwner
 object TsLifecycle {
     @Volatile var backgroundAt = 0L
     @Volatile var closedByBackground = false
-    @Volatile var foregroundAt = 0L
     @Volatile var inForeground = false; private set
-    /** The last background → foreground restart, for the self-check. */
-    @Volatile var lastCycle: Map<String, Any?>? = null
-    @Volatile var pendingPageMeasure = false
-    /** Debug builds (E2E, self-check): seconds instead of the setting; 0 = use the setting. */
+    /** The redroid build's E2E: seconds instead of the setting; 0 = use the setting. */
     @Volatile var closeAfterSec = 0
     /** null = never (keep-alive service running). Set by PolyforgeApp. */
     @Volatile var closeAfterMs: () -> Long? = { BackgroundPolicy.DEFAULT_MINUTES * 60_000L }
@@ -64,12 +60,9 @@ object TsLifecycle {
             override fun onStart(owner: LifecycleOwner) {
                 inForeground = true
                 main.removeCallbacks(closeLater)
-                foregroundAt = SystemClock.elapsedRealtime()
-                if (backgroundAt > 0) trace("app to foreground after ${(foregroundAt - backgroundAt) / 1000} s")
+                if (backgroundAt > 0) trace("app to foreground after ${(SystemClock.elapsedRealtime() - backgroundAt) / 1000} s")
                 if (closedByBackground) {
                     closedByBackground = false
-                    lastCycle = mapOf("backgroundMs" to foregroundAt - backgroundAt, "restartedNode" to true)
-                    pendingPageMeasure = true
                     restart?.invoke()
                 }
             }

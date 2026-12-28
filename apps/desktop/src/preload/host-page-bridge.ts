@@ -8,7 +8,7 @@ import type { MobileAccessBridge } from '@polyforge/ui/kit/browser';
 import type {
   ClientAppBridge, ClientAppUpdate, ClientUpdateChannel, ClientWorkstation, ClientWorkstations, RemoteInstall,
 } from '../shared/client-app-bridge.ts';
-import { exposedWindowChrome, themeSourceSetter } from '../main/window-chrome.ts';
+import { exposedWindowChrome, themeSourceSetter } from '../shared/window-chrome.ts';
 import { LINUX_SANDBOX_IPC } from '../shared/linux-sandbox.ts';
 import { NATIVE_REMOTE_IPC } from '../shared/native-remote-bridge.ts';
 import type { NativeRemoteProgress } from '../shared/native-remote.ts';

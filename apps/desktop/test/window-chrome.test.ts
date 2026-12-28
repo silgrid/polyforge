@@ -7,7 +7,7 @@ import {
   exposedWindowChrome, isThemeSource, isWindowCanvas, themeSourceSetter, TRAFFIC_LIGHT_POSITION, TRAFFIC_LIGHT_ROW_HEIGHT,
   WINDOW_FULL_SCREEN, WINDOW_FULL_SCREEN_CHANGED, WINDOW_GLASS_RAIL, WINDOW_THEME_SOURCE, windowBackground, windowChrome,
   windowOptions,
-} from '../src/main/window-chrome.ts';
+} from '../src/shared/window-chrome.ts';
 
 // Records what the preload sends and lets the test play the main process.
 function fakeIpc(fullScreen: unknown = false) {

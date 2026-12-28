@@ -2,7 +2,6 @@
 //   debug   – arm64-v8a, for a phone (debug-signed).
 //   redroid – x86_64, for the local Redroid test device; trusts the throwaway test CA given by -Ppf.testCa=<pem>
 //             (NSC debug-overrides, generated into build/, never checked in).
-// Both also carry the self-check screen (src/s0, S0Activity).
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -59,8 +58,7 @@ android {
     }
 
     sourceSets {
-        getByName("debug") { kotlin.directories.add("src/s0/kotlin") }
-        getByName("redroid") { res.directories.add(genRedroidRes.path); kotlin.directories.add("src/s0/kotlin") }
+        getByName("redroid") { res.directories.add(genRedroidRes.path) }
     }
 
     packaging {

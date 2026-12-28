@@ -430,6 +430,16 @@ func minTime(a, b time.Time) time.Time {
 	return b
 }
 
+func ProxyStatsJSON() string {
+	mu.Lock()
+	p := proxy
+	mu.Unlock()
+	if p == nil {
+		return "{}"
+	}
+	return p.StatsJSON()
+}
+
 func ProxyEventsJSON() string {
 	mu.Lock()
 	p := proxy

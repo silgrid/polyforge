@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/save-file.ts, packages/ui/src/kit/ImageZoom.tsx, packages/ui/src/kit/MarkdownDiagram.tsx, apps/desktop/src/shared/client-app-bridge.ts, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt
+// carries: packages/ui/src/kit/save-file.ts, packages/ui/src/kit/ImageZoom.tsx, packages/ui/src/kit/MarkdownDiagram.tsx, packages/ui/src/kit/page-bridge.ts, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt
 // In a browser a file goes to the browser's downloads, with a phone app that offers saveFile to the app. The Android
 // app's own shim is read from its source, as the app injects it, over a fake native side: a header, ArrayBuffer chunks
 // and an end; a host route is read by the page itself, and only the host's /api/.
@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
-import type { ClientAppBridge } from '../src/shared/client-app-bridge.ts';
+import type { PhoneAppBridge } from '@polyforge/ui/kit/browser';
 import { androidShim } from './android-shim.ts';
 import { routeReply, tiledPng } from './image-zoom-fixture.ts';
 
@@ -60,7 +60,7 @@ declare global {
   }
 }
 /** The phone apps' file members as the shims install them. */
-type AppWindow = { polyforgeClient: Required<Pick<ClientAppBridge, 'saveFile' | 'share' | 'readClipboard' | 'listHosts' | 'switchHost' | 'openHostList'>> };
+type AppWindow = { polyforgeClient: Required<PhoneAppBridge> };
 
 test('with an app that saves files the SVG and the image go to the app, its failure in the page\'s words', async ({ page }) => {
   await page.addInitScript(() => {
@@ -180,10 +180,6 @@ test('the Android app\'s shim streams a file as a header, ArrayBuffer chunks and
     expect(refused[2]).toMatchObject({ status: 404, message: '主机拒绝了下载（HTTP 404）。' });
     expect(await transfers(page)).toEqual([]);
 
-    expect(await page.evaluate(() => (window as unknown as AppWindow).polyforgeClient.share({ text: '你好，世界' }))).toEqual({ ok: true });
-    const shared = await transfers(page);
-    expect(shared[0]).toMatchObject({ t: 'share', text: true, mime: 'text/plain' });
-    expect(joined(shared).toString('utf8')).toBe('你好，世界');
     expect(await page.evaluate(() => (window as unknown as AppWindow).polyforgeClient.readClipboard())).toEqual({ text: '剪贴板里的字', truncated: false });
     expect((await native(page)).at(-1)).toMatchObject({ t: 'call', method: 'clipboard' });
     await page.evaluate(() => { window.__native.length = 0; });

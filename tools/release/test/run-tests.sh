@@ -1381,7 +1381,7 @@ N: android=http://schemas.android.com/apk/res/android (line=2)
         A: http://schemas.android.com/apk/res/android:name(0x01010003)="dev.polyforge.android.MainActivity" (Raw: "dev.polyforge.android.MainActivity")
         A: http://schemas.android.com/apk/res/android:exported(0x01010010)=true
       E: activity (line=30)
-        A: http://schemas.android.com/apk/res/android:name(0x01010003)="dev.polyforge.android.S0Activity" (Raw: "dev.polyforge.android.S0Activity")
+        A: http://schemas.android.com/apk/res/android:name(0x01010003)="dev.polyforge.android.PreviewActivity" (Raw: "dev.polyforge.android.PreviewActivity")
         A: http://schemas.android.com/apk/res/android:exported(0x01010010)=false
 XML
   ;;
@@ -1392,14 +1392,14 @@ printf '#!/bin/sh\necho "Signer #1 certificate DN: CN=Android Debug, O=Android, 
 chmod +x "$KA/bt/aapt2" "$KA/bt/apksigner"
 printf 'dex\n' > "$KA/apk/classes.dex"; printf 'so' > "$KA/apk/lib/arm64-v8a/libx.so"
 (cd "$KA/apk" && python3 -I -m zipfile -c "$KA/app.apk" classes.dex lib)
-printf '%s\n' "S0Activity	android-component	debug	run-as	android/app/src/s0/S0Activity.kt	the S0 screen" \
-  "url	android-extra	debug	run-as	android/app/src/s0/S0Activity.kt	S0Activity extra" \
+printf '%s\n' "PreviewActivity	android-component	debug	run-as	android/app/src/main/PreviewActivity.kt	the preview screen" \
+  "url	android-extra	debug	run-as	android/app/src/main/PreviewActivity.kt	PreviewActivity extra" \
   "GoneActivity	android-component	debug	run-as	android/app/src/gone/GoneActivity.kt	not in this build" > "$KA/knobs.tsv"
 KAO=$(ANDROID_BUILD_TOOLS=$KA/bt python3 -I "$LIB/knob-audit.py" apk --registry "$KA/knobs.tsv" "$KA/app.apk" 2>&1)
 ok 'knob-audit apk：清单里有但未导出的组件报「在包里、未导出」，不再报「不在包里」' bash -c '
-  [[ $1 == *"PASS apk: S0Activity（debug）在包里，未导出（exported=false）：其他 App 不能经 intent 触发"* && $1 != *"S0Activity（debug）不在包里"* ]]' _ "$KAO"
+  [[ $1 == *"PASS apk: PreviewActivity（debug）在包里，未导出（exported=false）：其他 App 不能经 intent 触发"* && $1 != *"PreviewActivity（debug）不在包里"* ]]' _ "$KAO"
 ok 'knob-audit apk：未导出组件读的裸 extra 报「在包里，只经未导出的组件」' bash -c '
-  [[ $1 == *"PASS apk: url（debug）在包里，只经未导出的组件 S0Activity 读取：其他 App 不能经 intent 触发"* ]]' _ "$KAO"
+  [[ $1 == *"PASS apk: url（debug）在包里，只经未导出的组件 PreviewActivity 读取：其他 App 不能经 intent 触发"* ]]' _ "$KAO"
 ok 'knob-audit apk：清单里没有的组件仍报「不在包里」' bash -c '[[ $1 == *"PASS apk: GoneActivity（debug）不在包里"* ]]' _ "$KAO"
 
 # The cases that only read the repository's files are repo-checks.sh's: a work item runs them before its merge.

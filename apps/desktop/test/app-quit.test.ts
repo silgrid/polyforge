@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { MenuItemConstructorOptions } from 'electron';
 import { applicationMenu } from '../src/main/app-menu.ts';
-import { closeAction, QUIT_PATIENCE_MS, quitFlow } from '../src/main/app-quit.ts';
+import { QUIT_PATIENCE_MS, quitFlow } from '../src/main/app-quit.ts';
 import type { HostMode } from '../src/main/app-quit.ts';
 import type { QuitView } from '../src/launcher/bridge.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
@@ -20,8 +20,6 @@ function harness(options: { local?: boolean; remote?: boolean; mode?: () => Host
   let rejectStop!: (error: Error) => void;
   const stop = new Promise<void>((ok, fail) => { resolveStop = ok; rejectStop = fail; });
   const calls = { begin: 0, quit: 0, exit: 0, hide: 0 };
-  // Whether each begin kept this Mac's host running.
-  const kept: boolean[] = [];
   const forced: string[] = [];
   const views: QuitView[] = [];
   let now = 0;
@@ -56,10 +54,9 @@ function harness(options: { local?: boolean; remote?: boolean; mode?: () => Host
   };
   const flow = quitFlow({
     mode: options.mode ?? (() => 'foreground'),
-    begin(keep) {
+    begin() {
       calls.begin++;
-      kept.push(keep);
-      return { stop: local && !keep ? stop : undefined, remote: options.remote ?? false };
+      return { stop: local ? stop : undefined, remote: options.remote ?? false };
     },
     hide: () => { calls.hide++; },
     show: view => views.push(view),
@@ -88,7 +85,7 @@ function harness(options: { local?: boolean; remote?: boolean; mode?: () => Host
     for (const tick of [...tickers]) tick();
   };
   return {
-    flow, app, calls, kept, views, state, closeWindow, role, advance, tickers, forced,
+    flow, app, calls, views, state, closeWindow, role, advance, tickers, forced,
     resolveStop: () => resolveStop(), rejectStop: (error: Error) => rejectStop(error),
   };
 }
@@ -104,7 +101,6 @@ test('the red button, ⌘W and ⌘Q are one quit: this Mac\'s host stops once be
     trigger(h);
     assert.equal(h.calls.begin, 1, name);
     assert.deepEqual(h.views, [{ phase: 'stopping', seconds: 0, remote: false }], name);
-    assert.equal(h.flow.quitting, true, name);
     assert.deepEqual(h.state, { ended: false, windowOpen: true }, name);
     h.advance(1_000);
     h.advance(1_000);
@@ -116,8 +112,6 @@ test('the red button, ⌘W and ⌘Q are one quit: this Mac\'s host stops once be
     assert.equal(h.calls.exit, 0, name);
     assert.equal(h.tickers.size, 0, `${name}: the ticker stops`);
   }
-  assert.equal(closeAction('foreground'), 'quit');
-  assert.equal(closeAction('background'), 'hide');
 });
 
 test('closing or quitting again while the host stops keeps the box and stops nothing twice', { timeout: 10_000 }, async () => {
@@ -198,33 +192,24 @@ test('a remote host is never stopped: with only remote pages the app quits at on
   assert.equal(copy.force, '强制退出');
 });
 
-// In the background mode only the menu bar's 「停止本机并退出」 stops the host.
-test('background mode: closing the window only hides the app, the host runs on; ⌘Q quits without stopping it', { timeout: 10_000 }, async () => {
+test('background mode: closing the window only hides the app, the host runs on', { timeout: 10_000 }, async () => {
   for (const close of ['red button', '⌘W'] as const) {
     const h = harness({ mode: () => 'background' });
     if (close === 'red button') h.closeWindow();
     else h.role('close')();
     assert.equal(h.calls.hide, 1, close);
     assert.deepEqual(h.state, { ended: false, windowOpen: false }, close);
-    assert.deepEqual([h.calls.begin, h.calls.quit, h.views.length, h.flow.quitting], [0, 0, 0, false], close);
+    assert.deepEqual([h.calls.begin, h.calls.quit, h.views.length], [0, 0, 0], close);
   }
-  const h = harness({ mode: () => 'background' });
-  h.role('quit')();
-  assert.deepEqual(h.kept, [true]);
-  assert.deepEqual(h.views, []);
-  assert.deepEqual(h.state, { ended: true, windowOpen: false });
-  assert.equal(h.calls.hide, 0);
 });
 
-test('background mode: 停止本机并退出 stops the host behind 「正在保存本机现场…」 and then quits, from the menu bar or the window', { timeout: 10_000 }, async () => {
+test('background mode: ⌘Q stops the host behind 「正在保存本机现场…」 and then quits, with the window open or closed', { timeout: 10_000 }, async () => {
   for (const windowOpen of [false, true]) {
     const h = harness({ mode: () => 'background' });
     if (!windowOpen) h.closeWindow();
-    h.flow.stopAndQuit();
-    assert.deepEqual(h.kept, [false]);
+    h.role('quit')();
     assert.deepEqual(h.views, [{ phase: 'stopping', seconds: 0, remote: false }]);
     assert.equal(h.state.ended, false);
-    h.flow.stopAndQuit();
     h.role('quit')();
     assert.equal(h.calls.begin, 1);
     h.resolveStop();
@@ -232,11 +217,11 @@ test('background mode: 停止本机并退出 stops the host behind 「正在保�
     assert.equal(h.state.ended, true);
   }
   const failed = harness({ mode: () => 'background' });
-  failed.flow.stopAndQuit();
+  failed.role('quit')();
   failed.rejectStop(new Error('无法停止本机，请检查本地运行环境。'));
   await settle();
   assert.equal(failed.views.at(-1)?.phase, 'failed');
-  failed.flow.stopAndQuit();
+  failed.role('quit')();
   assert.equal(failed.state.ended, true);
 });
 
@@ -249,7 +234,6 @@ test('the mode that applies is read at each close: a host that is not running (o
   h.state.windowOpen = true;
   mode = 'foreground';
   h.closeWindow();
-  assert.deepEqual(h.kept, [false]);
   assert.deepEqual(h.views, [{ phase: 'stopping', seconds: 0, remote: false }]);
   h.resolveStop();
   await settle();

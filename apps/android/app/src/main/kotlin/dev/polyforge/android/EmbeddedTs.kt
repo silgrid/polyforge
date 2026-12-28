@@ -211,14 +211,13 @@ object EmbeddedTs {
 
     /**
      * Bytes received through the proxy's CONNECT tunnels (live while a tunnel is open): only an https tailnet host has them,
-     * null for any other. Call off the main thread (StatusJSON asks the node).
+     * null for any other.
      */
     fun tunnelBytes(origin: String): Long? {
         if (!carries(origin) || !TsNode.started || !origin.startsWith("https://")) return null
         val t = Targets.parse(origin) ?: return null
         return try {
-            val proxy = JSONObject(Tsbridge.statusJSON()).optJSONObject("proxy") ?: return null
-            proxy.optJSONObject("targets")?.optJSONObject(t.hostPort)?.optLong("bytesDown") ?: 0L
+            JSONObject(Tsbridge.proxyStatsJSON()).optJSONObject("targets")?.optJSONObject(t.hostPort)?.optLong("bytesDown") ?: 0L
         } catch (_: Exception) { null }
     }
 

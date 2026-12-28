@@ -26,7 +26,7 @@ class StateCryptoTest {
         for (f in tmp.root.resolve("tsstate").listFiles()!!) {
             val raw = String(f.readBytes(), Charsets.ISO_8859_1)
             assertFalse("${f.name} holds plaintext", raw.contains("privkey") || raw.contains("ControlURL"))
-            assertTrue("S0 file names kept", Regex("^s-[A-Za-z0-9_-]+\\.enc$").matches(f.name))
+            assertTrue("file names kept", Regex("^s-[A-Za-z0-9_-]+\\.enc$").matches(f.name))
         }
         assertNotNull(tmp.root.resolve("tsstate/s-X21hY2hpbmVrZXk.enc").takeIf { it.exists() }) // base64url("_machinekey")
         assertEquals(0, s.read("absent").size)
@@ -40,7 +40,6 @@ class StateCryptoTest {
         a.copyTo(File(dir, "s-cHJvZmlsZS1i.enc")) // base64url("profile-b")
         assertEquals("AAD binds the key id", 0, s.read("profile-b").size)
         assertFalse(File(dir, "s-cHJvZmlsZS1i.enc").exists())
-        assertTrue(s.lastError!!.startsWith("decrypt"))
         assertArrayEquals(secret, s.read("profile-a"))
     }
 

@@ -119,10 +119,6 @@ class ShellPolicyTest {
     @Test fun transferMessages() {
         assertEquals(Bridge.Message.Begin(4, Bridge.Kind.SAVE, "a.svg", "image/svg+xml"),
             Bridge.parse("""{"t":"save","name":"a.svg","mime":"image/svg+xml","id":4}"""))
-        assertEquals(Bridge.Message.Begin(6, Bridge.Kind.SHARE_FILE, "a.png", "image/png"),
-            Bridge.parse("""{"t":"share","name":"a.png","mime":"image/png","id":6}"""))
-        assertEquals(Bridge.Message.Begin(7, Bridge.Kind.SHARE_TEXT, "", "text/plain"),
-            Bridge.parse("""{"t":"share","text":true,"name":"","mime":"text/plain","id":7}"""))
         assertNull("a name is required", Bridge.parse("""{"t":"save","mime":"","id":4}"""))
         assertNull("a string name", Bridge.parse("""{"t":"save","name":3,"mime":"","id":4}"""))
         assertNull("an id is required", Bridge.parse("""{"t":"save","name":"","mime":""}"""))
@@ -161,10 +157,10 @@ class ShellPolicyTest {
         assertTrue(js.contains("platform: 'android'"))
         assertTrue("version is a JSON string", js.contains("\"0.3.0-dev.26\\\"<\\/script>\""))
         for (member in listOf("onBack(listener)", "reauth()", "setThemeSource(theme, canvas)", "onConnection(listener)", "retryConnection()",
-            "m.t === 'connection'", "t: 'retry'", "window.top !== window", "saveFile(source, name, mime)", "share(input)",
+            "m.t === 'connection'", "t: 'retry'", "window.top !== window", "saveFile(source, name, mime)",
             "readClipboard()", "listHosts()", "switchHost(host)", "openHostList()", "onBottomInset(listener)", "m.t === 'inset'", "t: 'edge'", "onKeyboard(listener)", "m.t === 'keyboard'", "t: 'keyboard'", "const binary = true", "u.pathname.startsWith('/api/')")) assertTrue(member, js.contains(member))
         assertTrue("the shim's JavaScript has no Kotlin template left", !Regex("""\$[A-Za-z{]""").containsMatchIn(js))
-        assertTrue("without ArrayBuffer messages no saveFile or share", Bridge.shim("1", binary = false).contains("const binary = false"))
+        assertTrue("without ArrayBuffer messages no saveFile", Bridge.shim("1", binary = false).contains("const binary = false"))
         assertTrue("no credential crosses the bridge", !js.contains("credential") && !js.contains("cookie"))
     }
 

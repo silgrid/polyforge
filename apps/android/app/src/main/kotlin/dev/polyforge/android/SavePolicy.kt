@@ -2,12 +2,12 @@ package dev.polyforge.android
 
 import org.json.JSONObject
 
-/** The rules behind saveFile, share and readClipboard, pure for the JVM tests; Saves.kt is the Android half. */
+/** The rules behind saveFile and readClipboard, pure for the JVM tests; Saves.kt is the Android half. */
 object SaveNames {
     /** Characters, the extension included. */
     const val MAX = 120
     private val compound = Regex("""\.tar\.(gz|xz|bz2|zst)$""", RegexOption.IGNORE_CASE)
-    /** Control characters and what file systems or the share targets refuse; a slash never reaches here (cut before). */
+    /** Control characters and what file systems refuse; a slash never reaches here (cut before). */
     private val bad = Regex("""[\u0000-\u001f\u007f<>:"|?*\\]""")
     private val extensions = mapOf(
         "text/plain" to "txt", "text/markdown" to "md", "text/csv" to "csv", "text/html" to "html", "application/json" to "json",
@@ -55,7 +55,7 @@ object SaveNames {
 /** The clipboard is read only within WINDOW_MS of the user's last touch on the page (the tap on 「粘贴」 that made it ask). */
 object ClipboardGate {
     const val WINDOW_MS = 1_500L
-    /** As the contract's CLIPBOARD_MAX_CHARS (desktop/src/shared/client-app-bridge.ts). */
+    /** As the contract says (packages/ui/src/kit/page-bridge.ts readClipboard). */
     const val MAX_CHARS = 262_144
 
     /** Both on one clock (SystemClock.uptimeMillis, MotionEvent.eventTime); 0 = no touch yet. */

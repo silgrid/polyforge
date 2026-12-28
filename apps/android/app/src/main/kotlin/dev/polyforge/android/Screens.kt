@@ -166,7 +166,6 @@ interface Actions {
     fun cleartextAccepted(origin: String, key: String)
     fun retryWeb()
     fun dismissDialog()
-    fun openS0()
     fun openWebViewUpdate()
     fun tsLogin()
     fun tsAdmin()
@@ -575,10 +574,6 @@ fun SettingsScreen(m: UiModel, a: Actions, settings: AppSettings, webViewVersion
                 SettingRow("开源许可", icon = Symbols.Description, onClick = a::licenses) { PfIcon(Symbols.ChevronRight, p.muted) }
                 RowDivider(52.dp)
                 SettingRow("复制诊断", "连接记录和网络状态，不含凭据、Cookie 和登录链接", icon = Symbols.ContentCopy, onClick = a::copyDiagnostics)
-                if (BuildConfig.DEBUG) {
-                    RowDivider(52.dp)
-                    SettingRow("S0 自检", "内置 Tailscale 可行性测试（调试版）", icon = Symbols.Sync, onClick = a::openS0) { PfIcon(Symbols.ChevronRight, p.muted) }
-                }
             }
         }
     }
