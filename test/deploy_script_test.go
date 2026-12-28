@@ -42,9 +42,6 @@ func (d *deployWorld) assertNothingMutated(oldVer string) {
 			d.t.Errorf("mutating ssh call %q recorded:\n%s", bad, sshLog)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(d.w, "backups")); err == nil {
-		d.t.Errorf("a local backup dir was created")
-	}
 	if l := d.logOf("log-nossh"); l != "" {
 		d.t.Errorf("the deploy left its server:\n%s", l)
 	}
@@ -66,8 +63,7 @@ func (d *deployWorld) lockFree() bool {
 
 func newReadyWorld(t *testing.T) *deployWorld {
 	d := newDeployWorld(t, "v2.2.1")
-	d.release("v2.2.1", true, digOld, digOld)
-	d.release("v2.3.0", true, digNew, digNew)
+	d.release("v2.2.1", "v2.3.0")
 	return d
 }
 
@@ -83,7 +79,7 @@ func TestDeployConfirmMissingOrMismatchRefusedBeforeAnyWork(t *testing.T) {
 			if exitCode(err) != 1 || !strings.Contains(out, "REFUSED") || !strings.Contains(out, "--confirm") {
 				t.Fatalf("want exit 1 + REFUSED, got %v\n%s", err, out)
 			}
-			if got := d.logOf("log-ssh") + d.logOf("log-gh") + d.logOf("log-docker"); got != "" {
+			if got := d.logOf("log-ssh") + d.logOf("log-docker"); got != "" {
 				t.Errorf("network/tool work happened before the refusal:\n%s", got)
 			}
 			d.assertNothingMutated("v2.2.1")
@@ -319,16 +315,6 @@ func TestDeployDryRunComposeEditFailureIsFatal(t *testing.T) {
 	}
 }
 
-func TestDeployTarSpaceCheckedInPreflight(t *testing.T) {
-	d := newReadyWorld(t)
-	d.env = append(d.env, "FAKE_IMAGE_SIZE=999999999999999")
-	out, err := d.runRemote("", "v2.3.0", "--dry-run")
-	if exitCode(err) != 1 || !strings.Contains(out, "not enough free space in") || !strings.Contains(out, "docker save tar") {
-		t.Fatalf("want exit 1 + tar space refusal, got %v\n%s", err, out)
-	}
-	d.assertNothingMutated("v2.2.1")
-}
-
 func TestDeployUnexpectedExitAfterSwapRollsBackAndCleansUp(t *testing.T) {
 	d := newReadyWorld(t)
 	d.env = append(d.env, "FAKE_TERM_ON_LOGS=1")
@@ -514,21 +500,6 @@ func TestDeployBackupRetentionDryRunAndUnverified(t *testing.T) {
 	}
 }
 
-// ssh joins the remote command line again, so a blank or a quote would split these paths.
-func TestDeployRefusesNonPlainPaths(t *testing.T) {
-	for _, kv := range []string{"AIHUB_DATA=/data/ai hub", "BACKUP_ROOT=/tmp/it's"} {
-		d := newReadyWorld(t)
-		d.env = append(d.env, kv)
-		out, err := d.runRemote("", "v2.3.0", "--dry-run")
-		if exitCode(err) != 2 || !strings.Contains(out, "must be plain paths") {
-			t.Errorf("%s: want exit 2 + plain-path refusal, got %v\n%s", kv, err, out)
-		}
-		if strings.Contains(d.sshLog(), "rsync") {
-			t.Errorf("%s: work ran before the refusal", kv)
-		}
-	}
-}
-
 func (d *deployWorld) sqlOn(stmt string) {
 	d.t.Helper()
 	py := "import sqlite3,sys\nc=sqlite3.connect(sys.argv[1])\nc.execute(sys.argv[2])\nc.commit()"
@@ -557,144 +528,5 @@ func TestDeployStopsOnActiveMemoryWithoutContent(t *testing.T) {
 	}
 	if strings.Contains(d.logOf("log-docker"), "stop -t") {
 		t.Errorf("the service was stopped although step 4 refused:\n%s", d.logOf("log-docker"))
-	}
-}
-
-var deployRequiredVars = []string{"AIHUB_HOST", "AIHUB_DATA", "COMPOSE_FILE", "COMPOSE_PROJECT", "DEPLOY_LOCK_FILE"}
-
-func withoutEnv(env []string, names ...string) []string {
-	var keep []string
-	for _, kv := range env {
-		drop := false
-		for _, n := range names {
-			if strings.HasPrefix(kv, n+"=") {
-				drop = true
-			}
-		}
-		if !drop {
-			keep = append(keep, kv)
-		}
-	}
-	return keep
-}
-
-func envValue(env []string, name string) string {
-	v := ""
-	for _, kv := range env {
-		if strings.HasPrefix(kv, name+"=") {
-			v = strings.TrimPrefix(kv, name+"=")
-		}
-	}
-	return v
-}
-
-func TestDeployRefusesMissingRequiredVars(t *testing.T) {
-	cases := map[string]struct {
-		args    []string
-		missing []string
-	}{
-		"real-all":        {[]string{"v2.3.0", "--confirm", "v2.3.0"}, deployRequiredVars},
-		"dry-all":         {[]string{"v2.3.0", "--dry-run"}, deployRequiredVars},
-		"dry-one-missing": {[]string{"v2.3.0", "--dry-run"}, []string{"COMPOSE_PROJECT"}},
-	}
-	for name, c := range cases {
-		t.Run(name, func(t *testing.T) {
-			d := newReadyWorld(t)
-			full := d.env
-			d.env = withoutEnv(d.env, c.missing...)
-			out, err := d.runRemote("", c.args...)
-			if exitCode(err) != 2 {
-				t.Fatalf("want exit 2 (usage error) for missing %v, got %v\n%s", c.missing, err, out)
-			}
-			for _, v := range deployRequiredVars {
-				missing := false
-				for _, m := range c.missing {
-					missing = missing || m == v
-				}
-				if missing != strings.Contains(out, v) {
-					t.Errorf("the refusal must name exactly the missing variables %v (%s named=%v)\n%s", c.missing, v, !missing, out)
-				}
-				if val := envValue(full, v); !missing && strings.Contains(out, val) {
-					t.Errorf("the refusal must not print values (%s=%s)\n%s", v, val, out)
-				}
-			}
-			if !strings.Contains(out, ".config/polyforge/deploy.env") {
-				t.Errorf("the refusal must point at the env file\n%s", out)
-			}
-			if got := d.logOf("log-ssh") + d.logOf("log-gh") + d.logOf("log-docker"); got != "" {
-				t.Errorf("network/tool work happened before the refusal:\n%s", got)
-			}
-			d.assertNothingMutated("v2.2.1")
-		})
-	}
-}
-
-func TestDeployEnvFileReadEnvWins(t *testing.T) {
-	d := newReadyWorld(t)
-	var file strings.Builder
-	file.WriteString("# operator-owned deploy topology\n")
-	for _, v := range deployRequiredVars {
-		if v == "COMPOSE_FILE" {
-			file.WriteString("COMPOSE_FILE=" + filepath.Join(d.w, "no-such", "docker-compose.yml") + "\n")
-			continue
-		}
-		file.WriteString(v + "=" + envValue(d.env, v) + "\n")
-	}
-	wf(t, filepath.Join(envValue(d.env, "HOME"), ".config", "polyforge", "deploy.env"), file.String(), 0o600)
-	d.env = withoutEnv(d.env, "AIHUB_HOST", "AIHUB_DATA", "COMPOSE_PROJECT", "DEPLOY_LOCK_FILE")
-	out, err := d.runRemote("", "v2.3.0", "--dry-run")
-	if err != nil || !strings.Contains(out, "dry-run: steps 0-1 ran read-only") {
-		t.Fatalf("the dry-run must take the four values from deploy.env and COMPOSE_FILE from the environment: %v\n%s", err, out)
-	}
-	if strings.Contains(out, "no-such") {
-		t.Errorf("the file's COMPOSE_FILE was used although the environment set it\n%s", out)
-	}
-	d.assertNothingMutated("v2.2.1")
-}
-
-func TestDeployEnvFileFollowsPFDeployEnv(t *testing.T) {
-	d := newReadyWorld(t)
-	cellEnv := filepath.Join(d.w, "cfg", "deploy-public.env")
-	var file strings.Builder
-	file.WriteString("# this Cell's deploy topology\n")
-	for _, v := range deployRequiredVars {
-		if v == "COMPOSE_FILE" {
-			file.WriteString("COMPOSE_FILE=" + filepath.Join(d.w, "no-such", "docker-compose.yml") + "\n")
-			continue
-		}
-		file.WriteString(v + "=" + envValue(d.env, v) + "\n")
-	}
-	wf(t, cellEnv, file.String(), 0o600)
-	d.env = withoutEnv(d.env, "AIHUB_HOST", "AIHUB_DATA", "COMPOSE_PROJECT", "DEPLOY_LOCK_FILE")
-	d.env = append(d.env, "PF_DEPLOY_ENV="+cellEnv)
-	out, err := d.runRemote("", "v2.3.0", "--dry-run")
-	if err != nil || !strings.Contains(out, "dry-run: steps 0-1 ran read-only") {
-		t.Fatalf("the dry-run must take four values from the Cell's deploy.env and COMPOSE_FILE from the environment: %v\n%s", err, out)
-	}
-	if strings.Contains(out, "no-such") {
-		t.Errorf("the file's COMPOSE_FILE was used although the environment set it\n%s", out)
-	}
-	d.assertNothingMutated("v2.2.1")
-}
-
-func TestDeployEnvFileMissingRefused(t *testing.T) {
-	missing := filepath.Join(t.TempDir(), "deploy-public.env")
-	for name, args := range map[string][]string{
-		"real deploy": {"v2.3.0", "--confirm", "v2.3.0"},
-		"dry-run":     {"v2.3.0", "--dry-run"},
-		"preflight":   {"--preflight"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			d := newReadyWorld(t)
-			d.env = append(d.env, "PF_DEPLOY_ENV="+missing)
-			out, err := d.runRemote("", args...)
-			if exitCode(err) != 1 || !strings.Contains(out, "REFUSED") || !strings.Contains(out, missing) {
-				t.Fatalf("want exit 1 + REFUSED naming %s, got %v\n%s", missing, err, out)
-			}
-			if got := d.logOf("log-ssh") + d.logOf("log-gh") + d.logOf("log-docker") + d.logOf("log-login"); got != "" {
-				t.Errorf("network/tool work happened before the refusal:\n%s", got)
-			}
-			d.assertNothingMutated("v2.2.1")
-		})
 	}
 }

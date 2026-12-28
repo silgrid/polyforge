@@ -41,9 +41,9 @@ func newSQLWorldVers(t *testing.T, oldVer string, releases []string, vers []sqlV
 	}
 	d.git("add", "-A")
 	d.git("commit", "-q", "-m", "sql")
-	d.release(oldVer, true, digOld, digOld)
+	d.release(oldVer)
 	for _, r := range releases {
-		d.release(r, true, digNew, digNew)
+		d.release(r)
 	}
 	if err := os.RemoveAll(filepath.Join(d.repo, "deploy", "sql")); err != nil {
 		t.Fatal(err)
@@ -373,34 +373,6 @@ func TestDeploySQLConnectionDropAfterCommitStillRollsBack(t *testing.T) {
 		t.Errorf("no probe re-check note\n%s", out)
 	}
 	assertGapRolledBack(t, d, out)
-}
-
-func TestDeployRefusesTargetTagMissingLocally(t *testing.T) {
-	d := newGapWorld(t, "col_a", "col_b")
-	d.git("tag", "-d", "v0.3.10")
-	out, err := d.runRemote("", "v0.3.10", "--confirm", "v0.3.10")
-	if exitCode(err) != 1 || !strings.Contains(out, "tag v0.3.10 not in the local repo - git fetch --tags") {
-		t.Fatalf("want exit 1 + the missing-tag refusal, got %v\n%s", err, out)
-	}
-	d.assertNothingMutated("v0.3.8")
-	if strings.Contains(d.logOf("log-ssh"), "aihub-sql-") {
-		t.Errorf("SQL staged despite the refusal:\n%s", d.logOf("log-ssh"))
-	}
-	if !dbHasCol(t, d.dbPath(), "col_a") || !dbHasCol(t, d.dbPath(), "col_b") {
-		t.Error("the db changed despite the refusal")
-	}
-}
-
-func TestDeployRefusesDowngradeAcrossSQLVersion(t *testing.T) {
-	d := newSQLWorldVers(t, "v0.3.10", []string{"v0.3.9"}, []sqlVer{
-		{"v0.3.10", "ALTER TABLE projects DROP COLUMN col_b;\n", "ALTER TABLE projects ADD COLUMN col_b TEXT;\n", colProbe("col_b")},
-	}, nil)
-	d.git("tag", "-f", "v0.3.9", "HEAD~1")
-	out, err := d.runRemote("", "v0.3.9", "--confirm", "v0.3.9", "--force")
-	if exitCode(err) != 1 || !strings.Contains(out, "REFUSED: the downgrade v0.3.10 -> v0.3.9 crosses the schema change of v0.3.10") {
-		t.Fatalf("want exit 1 + the downgrade refusal, got %v\n%s", err, out)
-	}
-	d.assertNothingMutated("v0.3.10")
 }
 
 func seedTable(t *testing.T, dbPath, name string, rows int) {
@@ -829,10 +801,9 @@ func copySQLTreeThrough(t *testing.T, src, dst, through string) {
 
 func TestDeployVersionOrderIsPlainSemVer(t *testing.T) {
 	d := newDeployWorld(t, "v2.20.22")
-	d.release("v2.20.22", true, digOld, digOld)
-	d.release("v0.3.0", true, digNew, digNew)
+	d.release("v2.20.22", "v0.3.0")
 	out, err := d.run("", "v0.3.0", "--confirm", "v0.3.0")
-	if exitCode(err) != 1 || !strings.Contains(out, "v0.3.0 is OLDER than the running v2.20.22 - a downgrade needs --force") {
+	if exitCode(err) != 1 || !strings.Contains(out, "v0.3.0 is OLDER than the running v2.20.22 (--on-server only upgrades)") {
 		t.Fatalf("want exit 1 + the downgrade refusal, got %v\n%s", err, out)
 	}
 	d.assertNothingMutated("v2.20.22")

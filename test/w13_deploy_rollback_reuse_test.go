@@ -9,18 +9,17 @@ import (
 	"testing"
 )
 
-func TestReuseRunningImageWhenNoGHCR(t *testing.T) {
+func TestReuseRunningImageForTheRollback(t *testing.T) {
 	const old = "v0.3.0-candidate.40c886f0"
 	d := newDeployWorld(t, old)
-	d.release(old, false, "", "")
-	d.release("v0.3.0", true, digNew, digNew)
+	d.release(old, "v0.3.0")
 	out, err := d.run("", "v0.3.0", "--confirm", "v0.3.0")
 	if err != nil {
-		t.Fatalf("deploy of v0.3.0 over a running %s without a GHCR image failed:\n%v\n%s", old, err, out)
+		t.Fatalf("deploy of v0.3.0 over a running %s failed:\n%v\n%s", old, err, out)
 	}
 	for _, want := range []string{
 		"deployed=v0.3.0 previous=" + old,
-		"rollback image: " + old + " has no GHCR image",
+		"rollback image: the running container's image sha256:old" + old + " reports " + old,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q\n%s", want, out)
@@ -49,8 +48,7 @@ func TestReuseRunningImageWhenNoGHCR(t *testing.T) {
 func TestReuseNeedsNoLocalOldTag(t *testing.T) {
 	const old = "v2.2.0"
 	d := newDeployWorld(t, old)
-	d.release(old, false, "", "")
-	d.release("v2.3.0", true, digNew, digNew)
+	d.release(old, "v2.3.0")
 	d.git("tag", "-d", old)
 	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
 	if err != nil {
@@ -77,8 +75,7 @@ func TestExistingRollbackImagePrintsBothIDs(t *testing.T) {
 	const old = "v2.2.1"
 	const exid = "sha256:alreadyexistingrollbackimageid000000000000000000000"
 	d := newDeployWorld(t, old)
-	d.release(old, false, "", "")
-	d.release("v2.3.0", true, digNew, digNew)
+	d.release(old, "v2.3.0")
 	wf(t, filepath.Join(d.w, "dk-server", "img", "polyforge_aihub_"+old), exid+"\n"+old+"\n\naihub\n", 0o644)
 	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
 	if err != nil {
@@ -104,12 +101,11 @@ func TestExistingRollbackImagePrintsBothIDs(t *testing.T) {
 func TestMismatchedRunningImageIsNeverTagged(t *testing.T) {
 	const old = "v0.3.0-candidate.40c886f0"
 	d := newDeployWorld(t, old)
-	d.release(old, false, "", "")
-	d.release("v0.3.0", true, digNew, digNew)
+	d.release(old, "v0.3.0")
 	d.env = append(d.env, "FAKE_RUNIMG_VER=v9.9.9")
 	out, err := d.run("", "v0.3.0", "--confirm", "v0.3.0")
 	if exitCode(err) != 1 {
-		t.Fatalf("a running image that does not verify, with no GHCR image, must refuse (exit 1), got %v\n%s", err, out)
+		t.Fatalf("a running image that does not verify must refuse (exit 1), got %v\n%s", err, out)
 	}
 	for _, want := range []string{"FAILED at step 0", "no rollback image for " + old, "does not verify as " + old} {
 		if !strings.Contains(out, want) {

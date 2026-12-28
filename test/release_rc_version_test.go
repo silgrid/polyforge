@@ -100,14 +100,14 @@ func sign(n int) int {
 
 func TestDeployRcTargetCoreSQLIsAProbedCandidate(t *testing.T) {
 	d := newDeployWorld(t, "v0.3.0-dev.30")
-	d.release("v0.3.0-dev.30", true, digNew, digNew)
+	d.release("v0.3.0-dev.30")
 	dir := filepath.Join(d.repo, "deploy", "sql", "v0.3.0")
 	wf(t, filepath.Join(dir, "upgrade.sql"), testUpgradeSQL, 0o644)
 	wf(t, filepath.Join(dir, "rollback.sql"), testRollbackSQL, 0o644)
 	wf(t, filepath.Join(dir, "probe.sql"), testProbeSQL, 0o644)
 	d.git("add", "-A")
 	d.git("commit", "-q", "-m", "sql v0.3.0")
-	d.release("v0.3.0-rc.1", true, digNew, digNew)
+	d.release("v0.3.0-rc.1")
 	if err := os.RemoveAll(filepath.Join(d.repo, "deploy", "sql")); err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestDeployDevelopmentBuildOrder(t *testing.T) {
 	const dev = "v0.3.0-rc.4.dev.1"
 	t.Run("over the previous rc", func(t *testing.T) {
 		d := newDeployWorld(t, "v0.3.0-rc.3")
-		d.release("v0.3.0-rc.3", true, digOld, digOld)
+		d.release("v0.3.0-rc.3")
 		for _, v := range []string{"v0.3.0", "v0.3.13"} {
 			dir := filepath.Join(d.repo, "deploy", "sql", v)
 			wf(t, filepath.Join(dir, "upgrade.sql"), testUpgradeSQL, 0o644)
@@ -131,7 +131,7 @@ func TestDeployDevelopmentBuildOrder(t *testing.T) {
 		}
 		d.git("add", "-A")
 		d.git("commit", "-q", "-m", "sql")
-		d.release(dev, true, digNew, digNew)
+		d.release(dev)
 		out, err := d.run("", dev, "--dry-run")
 		if err != nil || strings.Contains(out, "OLDER") ||
 			!strings.Contains(out, "upgrade SQL candidates (dry-run - the probes run at deploy time): v0.3.0 v0.3.13") {
@@ -140,8 +140,7 @@ func TestDeployDevelopmentBuildOrder(t *testing.T) {
 	})
 	t.Run("below its anchor", func(t *testing.T) {
 		d := newDeployWorld(t, "v0.3.0-rc.4")
-		d.release("v0.3.0-rc.4", true, digOld, digOld)
-		d.release(dev, true, digNew, digNew)
+		d.release("v0.3.0-rc.4", dev)
 		out, err := d.run("", dev, "--dry-run")
 		if exitCode(err) != 1 || !strings.Contains(out, dev+" is OLDER than the running v0.3.0-rc.4") {
 			t.Fatalf("a development build over its anchor is a downgrade: %v\n%s", err, out)
@@ -149,8 +148,7 @@ func TestDeployDevelopmentBuildOrder(t *testing.T) {
 	})
 	t.Run("its anchor over it", func(t *testing.T) {
 		d := newDeployWorld(t, dev)
-		d.release(dev, true, digOld, digOld)
-		d.release("v0.3.0-rc.4", true, digNew, digNew)
+		d.release(dev, "v0.3.0-rc.4")
 		out, err := d.run("", "v0.3.0-rc.4", "--dry-run")
 		if err != nil || strings.Contains(out, "OLDER") {
 			t.Fatalf("the anchor over its development build is an upgrade: %v\n%s", err, out)
@@ -162,7 +160,7 @@ func TestDeployDateFormDevBuildOrder(t *testing.T) {
 	const target = "v0.3.0-dev.20261217.1"
 	t.Run("over the rc with its tree's sql dirs", func(t *testing.T) {
 		d := newDeployWorld(t, "v0.3.0-rc.5")
-		d.release("v0.3.0-rc.5", true, digOld, digOld)
+		d.release("v0.3.0-rc.5")
 		for _, v := range []string{"v0.3.0", "v0.3.18"} {
 			dir := filepath.Join(d.repo, "deploy", "sql", v)
 			wf(t, filepath.Join(dir, "upgrade.sql"), testUpgradeSQL, 0o644)
@@ -171,7 +169,7 @@ func TestDeployDateFormDevBuildOrder(t *testing.T) {
 		}
 		d.git("add", "-A")
 		d.git("commit", "-q", "-m", "sql")
-		d.release(target, true, digNew, digNew)
+		d.release(target)
 		out, err := d.run("", target, "--dry-run")
 		if err != nil || strings.Contains(out, "OLDER") ||
 			!strings.Contains(out, "upgrade SQL candidates (dry-run - the probes run at deploy time): v0.3.0 v0.3.18") {
@@ -181,8 +179,7 @@ func TestDeployDateFormDevBuildOrder(t *testing.T) {
 	for _, old := range []string{"v0.3.0.dev.1", "v0.3.0"} {
 		t.Run("below "+old, func(t *testing.T) {
 			d := newDeployWorld(t, old)
-			d.release(old, true, digOld, digOld)
-			d.release(target, true, digNew, digNew)
+			d.release(old, target)
 			out, err := d.run("", target, "--dry-run")
 			if exitCode(err) != 1 || !strings.Contains(out, target+" is OLDER than the running "+old) {
 				t.Fatalf("a date-form development target over %s is a downgrade: %v\n%s", old, err, out)

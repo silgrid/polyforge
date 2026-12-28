@@ -82,9 +82,7 @@ func newMultiDeltaWorld(t *testing.T) *deployWorld {
 	}
 	d.git("add", "-A")
 	d.git("commit", "-q", "-m", "multi-sql")
-	d.release("v2.2.1", true, digOld, digOld)
-	d.release("v2.3.0", true, digNew, digNew)
-	d.release("v2.3.1", true, digNew, digNew)
+	d.release("v2.2.1", "v2.3.0", "v2.3.1")
 	if err := os.RemoveAll(filepath.Join(d.repo, "deploy", "sql")); err != nil {
 		t.Fatal(err)
 	}

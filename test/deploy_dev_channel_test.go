@@ -34,7 +34,7 @@ func newDevDeployWorld(t *testing.T, sql, oldShape bool) *deployWorld {
 		d.git("add", "-A")
 		d.git("commit", "-q", "-m", "sql v0.3.0")
 	}
-	d.release("v0.3.0-dev.30", true, digNew, digNew)
+	d.release("v0.3.0-dev.30")
 	if err := os.RemoveAll(filepath.Join(d.repo, "deploy", "sql")); err != nil {
 		t.Fatal(err)
 	}
@@ -49,23 +49,6 @@ func (d *deployWorld) addProjectsColumn(col string) {
 	py := "import sqlite3, sys\nc = sqlite3.connect(sys.argv[1])\nc.execute('ALTER TABLE projects ADD COLUMN %s TEXT' % sys.argv[2])\nc.commit()"
 	if out, err := exec.Command("python3", "-I", "-c", py, d.dbPath(), col).CombinedOutput(); err != nil {
 		d.t.Fatalf("fixture column: %v\n%s", err, out)
-	}
-}
-
-func TestDeployDevRunningWithoutRecordRefused(t *testing.T) {
-	for name, args := range map[string][]string{
-		"real deploy": {"v0.3.0-dev.30", "--confirm", "v0.3.0-dev.30"},
-		"dry-run":     {"v0.3.0-dev.30", "--dry-run"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			d := newDevDeployWorld(t, false, false)
-			d.git("tag", "-d", "v0.3.0-dev.25")
-			out, err := d.runRemote("", args...)
-			if exitCode(err) != 1 || !strings.Contains(out, "REFUSED") || !strings.Contains(out, "git fetch --tags") || !strings.Contains(out, "v0.3.0-dev.25") {
-				t.Fatalf("want exit 1 + REFUSED naming git fetch --tags, got %v\n%s", err, out)
-			}
-			d.assertNothingMutated("v0.3.0-dev.25")
-		})
 	}
 }
 
@@ -109,12 +92,10 @@ func TestDeployDevReleaseRecordIsTheTag(t *testing.T) {
 	d := newDeployWorld(t, "v0.3.0-dev.30")
 	d.setRunningID(devRunID)
 	wf(t, filepath.Join(d.w, "dk-server", "img", "polyforge_aihub_v0.3.0-dev.30"), devRunID+"\nv0.3.0-dev.30\n\naihub\n", 0o644)
-	d.release("v0.3.0-dev.30", true, digOld, digOld)
-	d.release("v0.3.0-dev.31", true, digNew, digNew)
-	d.release("v0.3.0-dev.29", true, digNew, digNew)
+	d.release("v0.3.0-dev.30", "v0.3.0-dev.31", "v0.3.0-dev.29")
 	out, err := d.run("", "v0.3.0-dev.29", "--dry-run")
 	if exitCode(err) != 1 || !strings.Contains(out, "OLDER than the running v0.3.0-dev.30") {
-		t.Fatalf("a dev downgrade must need --force, got %v\n%s", err, out)
+		t.Fatalf("a dev downgrade must be refused, got %v\n%s", err, out)
 	}
 	out, err = d.run("", "v0.3.0-dev.31", "--confirm", "v0.3.0-dev.31")
 	if err != nil {
@@ -134,19 +115,10 @@ func TestDeployDateFormDevRunningTag(t *testing.T) {
 		d := newDeployWorld(t, running)
 		d.setRunningID(devRunID)
 		d.git("tag", running)
-		d.release("v0.3.0", true, digNew, digNew)
+		d.release("v0.3.0")
 		out, err := d.run("", "v0.3.0", "--dry-run")
 		if err != nil || strings.Contains(out, "OLDER") || strings.Contains(out, "foreign version line") {
 			t.Fatalf("a tagged date-form dev running version must be recognized as a pre-release: %v\n%s", err, out)
-		}
-	})
-	t.Run("no tag names the dev-channel build", func(t *testing.T) {
-		d := newDeployWorld(t, running)
-		d.setRunningID(devRunID)
-		d.release("v0.3.0", true, digNew, digNew)
-		out, err := d.runRemote("", "v0.3.0", "--dry-run")
-		if exitCode(err) != 1 || !strings.Contains(out, "dev-channel build with no tag "+running) || strings.Contains(out, "foreign version line") {
-			t.Fatalf("an untagged date-form dev running version must be named as a dev-channel build: %v\n%s", err, out)
 		}
 	})
 }

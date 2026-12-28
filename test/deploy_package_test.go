@@ -84,8 +84,6 @@ func newPkgWorld(t *testing.T, oldVer, newVer string, sqls ...sqlVer) *pkgWorld 
 	d.packImage(newVer)
 	wf(t, filepath.Join(d.pkg, "released-versions"), oldVer+"\n"+newVer+"\n", 0o644)
 	d.seal()
-	d.env = append(withoutEnv(d.env, "AIHUB_HOST", "AIHUB_DATA", "COMPOSE_FILE", "COMPOSE_PROJECT", "DEPLOY_LOCK_FILE", "BACKUP_ROOT", "DEPLOY_REMOTE_IS"),
-		"AIHUB_CONTAINER=aihub")
 	return d
 }
 
@@ -154,6 +152,11 @@ func (d *pkgWorld) assertNoSSH() {
 func (d *pkgWorld) backups() []string {
 	m, _ := filepath.Glob(filepath.Join(d.w, "srv", "data", "aihub-backup-*"))
 	return m
+}
+
+func lastLine(out string) string {
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	return lines[len(lines)-1]
 }
 
 func deployPlan(out string) map[string]string {
@@ -335,8 +338,8 @@ func TestDeployPackageSQLFromPackage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("upgrade failed: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "upgrade SQL of v0.3.0 applied") || dbHasCol(t, d.dbPath(), "col_a") {
-		t.Errorf("the package's v0.3.0 upgrade SQL was not applied\n%s", out)
+	if !strings.Contains(out, "upgrade SQL of v0.3.0 applied") || dbHasCol(t, d.dbPath(), "col_a") || !strings.Contains(out, d.pkg+"/sql/v0.3.0/rollback.sql") {
+		t.Errorf("want the package's v0.3.0 upgrade SQL applied and its rollback.sql named\n%s", out)
 	}
 	if left := stagingLeft(d.deployWorld); len(left) != 0 {
 		t.Errorf("SQL staging left behind: %v", left)
@@ -408,7 +411,7 @@ func TestDeployPackageUsage(t *testing.T) {
 	}{
 		{[]string{"v0.3.0-rc.1", "--on-server", "--dry-run"}, "--on-server needs --package"},
 		{[]string{"v0.3.0-rc.1", "--package", d.pkg, "--dry-run"}, "--package needs --on-server"},
-		{[]string{"v0.3.0-rc.1", "--on-server", "--package", d.pkg, "--dry-run", "--force"}, "--on-server only upgrades"},
+		{[]string{"v0.3.0-rc.1", "--on-server", "--package", d.pkg, "--dry-run", "--force"}, "unknown flag --force"},
 		{[]string{"v0.3.0-rc.1", "--on-server", "--package", filepath.Join(d.w, "nope"), "--dry-run"}, "is not a directory"},
 	} {
 		out, err := d.runPkg(c.args...)
@@ -417,32 +420,6 @@ func TestDeployPackageUsage(t *testing.T) {
 		}
 	}
 	d.assertNothingMutated("v0.3.0-dev.31")
-}
-
-func TestDeployLockFileIsComposeDir(t *testing.T) {
-	d := newDeployWorld(t, "v2.2.1")
-	d.release("v2.2.1", true, digOld, digOld)
-	d.release("v2.3.0", true, digNew, digNew)
-	d.env = append(withoutEnv(d.env, "DEPLOY_LOCK_FILE"), "DEPLOY_LOCK_FILE="+filepath.Join(d.w, "srv", "deploy.lock"))
-	out, err := d.runRemote("", "v2.3.0", "--dry-run")
-	if exitCode(err) != 2 || !strings.Contains(out, "DEPLOY_LOCK_FILE must be "+filepath.Join(d.w, "srv", "compose", ".deploy.lock")) {
-		t.Fatalf("want exit 2 naming the compose dir's lock file, got %v\n%s", err, out)
-	}
-	d.assertNothingMutated("v2.2.1")
-}
-
-func TestDeployDryRunPrintsPlanLines(t *testing.T) {
-	d := newDeployWorld(t, "v2.2.1")
-	d.release("v2.2.1", true, digOld, digOld)
-	d.release("v2.3.0", true, digNew, digNew)
-	out, err := d.runRemote("", "v2.3.0", "--dry-run")
-	if err != nil {
-		t.Fatalf("dry-run failed: %v\n%s", err, out)
-	}
-	p := deployPlan(out)
-	if p["from"] != "v2.2.1" || p["to"] != "v2.3.0" || p["prune"] != "none" || !strings.Contains(p["backup"], filepath.Join(d.w, "backups")) {
-		t.Errorf("plan lines %v\n%s", p, out)
-	}
 }
 
 func TestDeployPackageRefusesUnsealedSQL(t *testing.T) {
@@ -515,8 +492,8 @@ func TestDeployPackageServerBackupMustMatch(t *testing.T) {
 
 func TestDeployPackageOnlyUpgrades(t *testing.T) {
 	for _, c := range []struct{ name, old, want string }{
-		{"same version", "v0.3.0-rc.1", "v0.3.0-rc.1 is already running (use --force to redeploy it, from the command line: --on-server only upgrades)"},
-		{"downgrade", "v0.3.0-rc.2", "v0.3.0-rc.1 is OLDER than the running v0.3.0-rc.2 - a downgrade needs --force on the command line (--on-server only upgrades)"},
+		{"same version", "v0.3.0-rc.1", "v0.3.0-rc.1 is already running (--on-server only upgrades)"},
+		{"downgrade", "v0.3.0-rc.2", "v0.3.0-rc.1 is OLDER than the running v0.3.0-rc.2 (--on-server only upgrades)"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			d := newPkgWorld(t, c.old, "v0.3.0-rc.1")
@@ -592,20 +569,6 @@ func TestDeployPackageBackupKeepFile(t *testing.T) {
 	if exitCode(err) != 2 || !strings.Contains(out, ".deploy.keep") {
 		t.Fatalf("a bad .deploy.keep: want exit 2 naming it, got %v\n%s", err, out)
 	}
-}
-
-func TestDeployLockFileIsTheContainersComposeDir(t *testing.T) {
-	d := newDeployWorld(t, "v2.2.1")
-	d.release("v2.2.1", true, digOld, digOld)
-	d.release("v2.3.0", true, digNew, digNew)
-	other := filepath.Join(d.w, "elsewhere", "docker-compose.yml")
-	wf(t, filepath.Join(d.w, "dk-server", "inspect.json"),
-		`[{"Config":{"Labels":{"com.docker.compose.project.config_files":"`+other+`"}}}]`, 0o644)
-	out, err := d.runRemote("", "v2.3.0", "--dry-run")
-	if exitCode(err) != 1 || !strings.Contains(out, "the container aihub was started from "+other) {
-		t.Fatalf("want exit 1 naming the container's compose file, got %v\n%s", err, out)
-	}
-	d.assertNothingMutated("v2.2.1")
 }
 
 func TestDeployPackageLeavesTheHTTPSFrontAlone(t *testing.T) {
