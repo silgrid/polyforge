@@ -405,6 +405,20 @@ does a letter that never reached the session; an answer the session had already 
 and its round stays answered. The rounds within one host follow the same rule. The details are in
 [the mailbox README](../packages/messaging/src/mailbox/README.md).
 
+## A ticket's question in Slack
+
+A host's heartbeat lists the questions its tickets wait on for their owner: `null` while the host
+is still starting, `[]` for none. AIHub keeps those of an operator who bound Slack and is a member of the project
+(`slack_questions`), sends each once, and closes its message when it is no longer listed. A heartbeat
+only writes the store; the sending task talks to Slack. The pressed option, or the line written
+under the message, is kept in the same row and passed on as the query `answer` over the host's long
+poll, again at each heartbeat until the question is gone or the host refuses the answer. The host answers through
+the function its own page uses (`answerOwnerLetter`), and only a question it can find. A step
+agent reaches none of this: it holds no aihub key and no machine key.
+
+How a ticket ended, and a passed plan review, are read from `wi_events` after `slack_users.event_id`, which starts
+at the moment of binding. No message carries a button that starts a ticket.
+
 ## Station mailbox switch
 
 Station owns one `createMailbox` instance with banked admission: ordinary stopped

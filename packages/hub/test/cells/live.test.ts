@@ -85,6 +85,19 @@ test('a job\'s state or step change sends one early beat carrying it; a field ou
   assert.equal(c.hub.beats.length, n, 'a change outside the key sends no early beat');
 });
 
+test('a question asked or answered brings the next heartbeat forward; a host still starting says nothing of them', T, async (t) => {
+  const c = liveHub(t, 60_000, 30, 5);
+  const sent = () => c.hub.beats.map((beat) => beat.questions);
+  c.start();
+  await waitFor('the first beat', 3_000, () => c.hub.beats.length >= 1);
+  const asked = [{ id: 'q1', work_item: 'wi_a', text: 'A or B?', options: ['A', 'B'] }];
+  c.rt.questions = asked;
+  await waitFor('the beat with the question', 3_000, () => c.hub.beats.length >= 2);
+  c.rt.questions = [];
+  await waitFor('the beat once it is answered', 3_000, () => c.hub.beats.length >= 3);
+  assert.deepEqual(sent(), [null, asked, []]);
+});
+
 test('a harness reported after the running step brings the next heartbeat forward', T, async (t) => {
   const c = liveHub(t, 60_000, 30, 5);
   const running = job('wi_a', 'running', 'fix');

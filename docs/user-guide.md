@@ -140,7 +140,13 @@ The order the system actually runs:
    them, the ticket butler's conversation of the one you choose; it opens on the
    first ticket that waits for you. Pick an option of the question there, or type
    your answer. On the command line, `pf answer <id> --text "<your words>"`
-   delivers your reply to the active step or the ticket butler. A request for
+   delivers your reply to the active step or the ticket butler. Once your AIHub
+   is connected to Slack and your account is bound
+   ([Connect a team's Slack](install.md#connect-a-teams-slack)), the question
+   also reaches you there within seconds: press an option or reply under it, and
+   the ticket goes on. A host that is off takes the answer when it is back. Slack
+   also tells you when a ticket of yours is done, failed or waits for you to let
+   it run; that last word is given in Polyforge only. A request for
    owner-review is a decision for you, not permission to waive every subsequent
    failure.
 4. **Watch.** In the same panel, choose a step to read its session and to change

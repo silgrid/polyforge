@@ -642,6 +642,20 @@ test('an answer to a released ticket is kept when its claim is refused: after a 
   await toldOnce(t, prompts, '磁盘清好了');
 });
 
+test('an answer from Slack to a released ticket starts it with the words, once however often AIHub sends it', T, async t => {
+  const { w, c, opened, prompts } = await released(t);
+  const box = butlerAddress({ hub: 'default', project: 'p' });
+  const { id } = await w.services.mailbox.for({ kind: 'butler' }, { hub: 'default', project: 'p' }).send(box, 'owner', { text: '磁盘清好了吗？', ref: { wi: 'wi_stop' } });
+  assert.deepEqual(c.questions(), [{ id, work_item: 'wi_stop', text: '磁盘清好了吗？', options: [] }]);
+  await w.services.answerQuestion('default', id, '磁盘清好了');
+  await w.services.answerQuestion('default', id, '磁盘清好了');
+  await opened('wi_stop');
+  await toldOnce(t, prompts, '磁盘清好了');
+  await w.services.answerQuestion('default', id, '磁盘清好了');
+  await assert.rejects(w.services.answerQuestion('default', id, '还没有'), /already acknowledged/);
+  assert.deepEqual(c.questions(), []);
+});
+
 test('an answer to a released ticket does not wait for a slot: its ticket is in line at once', T, async t => {
   const { w, c, card, opened, prompts } = await released(t);
   const { slots } = w.services, max = slots.max('job');
