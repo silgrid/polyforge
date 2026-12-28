@@ -3,7 +3,7 @@ import type { api, RouteRequest } from '@polyforge/contract/host';
 import type { Bus } from '@polyforge/events';
 import { PfError } from '@polyforge/kernel';
 import type { Message, createMailbox } from '@polyforge/messaging';
-import type { Sessions } from '@polyforge/session/service';
+import type { Sessions } from '@polyforge/session/host';
 import type { Guard, runTools, ToolInputs, ToolPrincipal } from '../index.ts';
 import { ownerPaused } from './card-facts.ts';
 import type { Connection } from './connect.ts';

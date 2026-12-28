@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { sessions, type Adapter } from '@polyforge/session/service';
+import { sessions, type Adapter } from '@polyforge/session/host';
 import { freezeSettings, type FrozenSettings } from '@polyforge/workspace';
 import { runTools } from '@polyforge/execution';
 import { world } from './world.ts';

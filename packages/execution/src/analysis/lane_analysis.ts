@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { writeAsync } from '@polyforge/kernel';
 import { AihubError } from '@polyforge/hub';
 import { ERROR_CODES } from '@polyforge/contract/host';
-import { conciseRule, taskProhibitedActions, ErrNotFound, StateCapped, StateCompleted, StateRunning, type TaskRecord as Task } from '@polyforge/session/service';
+import { conciseRule, taskProhibitedActions, ErrNotFound, StateCapped, StateCompleted, StateRunning, type TaskRecord as Task } from '@polyforge/session/host';
 import { checkSuggestions, laneFindings, laneStats, laneVerdict, sampleCases, versionRows, type Finding, type LaneStats, type LaneStatsBlock, type RunSummary, type SampledCase, type Suggestion } from './lane-stats.ts';
 import type { EngineResponse } from '@polyforge/contract/host';
 import { answerError, answerJSON, type RouteRequest } from '@polyforge/contract/host';

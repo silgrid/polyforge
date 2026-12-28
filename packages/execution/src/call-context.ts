@@ -7,7 +7,7 @@ import { socket as routes } from '@polyforge/contract';
 import { cli, decode, ERROR_CODES, projectOfRef, protocol } from '@polyforge/contract/host';
 import type { api, EngineTransport, WorkContext } from '@polyforge/contract/host';
 import type { AihubClient } from '@polyforge/hub';
-import type { LaneRoots } from '@polyforge/workflow';
+import type { LaneRoots } from '@polyforge/workflow/host';
 import { PfError, WrappedError } from '@polyforge/kernel';
 import {
   AmbiguousCwdError, configFile, defaultConfigPath, DefaultProfile, matchCwd,
@@ -189,7 +189,7 @@ export class CallContext<Init extends CallInit = CallInit> {
 
   /** A lane requires acceptance unless it says none; one this host cannot read does. */
   async requiresAcceptance(_project: string, bundle: string, pin: api.LanePin | null): Promise<boolean> {
-    const { laneOf, requiresAcceptance } = await import('@polyforge/workflow');
+    const { laneOf, requiresAcceptance } = await import('@polyforge/workflow/host');
     const { lanePin } = await import('./station/laneclaim.ts');
     let bound;
     try {

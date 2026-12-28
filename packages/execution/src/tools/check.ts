@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { LaneStep } from '@polyforge/contract';
-import { oweKey } from '@polyforge/workflow';
+import { oweKey } from '@polyforge/workflow/host';
 import type { Run } from '../guard/index.ts';
 import { plan, type PlanCommand } from './plan.ts';
 import { auditEnabled, frozenLane, heads } from './snapshot.ts';

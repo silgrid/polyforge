@@ -1,9 +1,9 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { asPfError, errorText } from '@polyforge/kernel';
-import { reapOrphans } from '@polyforge/session/service';
+import { reapOrphans } from '@polyforge/session/host';
 import type { ProjectSettings } from '@polyforge/settings';
-import type { workflow } from '@polyforge/workflow';
+import type { workflow } from '@polyforge/workflow/host';
 import { capsuleDir, gitops, quarantineCapsule, type Snapshot } from '../index.ts';
 import type { ticketAnswers } from './answers.ts';
 import { ownerPaused } from './card-facts.ts';

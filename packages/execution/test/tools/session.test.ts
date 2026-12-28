@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { world, save, commit } from './world.ts';
 import { failure } from '@polyforge/kernel';
-import { formatLane } from '@polyforge/workflow';
+import { formatLane } from '@polyforge/workflow/host';
 import { LANE_FORMAT, type LaneHeader, type LanePin } from '@polyforge/contract';
 
 const header: LaneHeader = { format: LANE_FORMAT, summary: 'Test', lane: 'demo', params: { x: 'lane' }, steps: [{ id: 'work', run: 'session', brief: 'step.md', owes: ['file:artifacts/a', 'evidence:red', 'handoff:result'] }] };

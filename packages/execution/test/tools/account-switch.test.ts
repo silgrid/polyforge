@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { LANE_FORMAT, type LaneHeader } from '@polyforge/contract';
-import { createClaudeAdapter, createPiAdapter, sessions } from '@polyforge/session/service';
+import { createClaudeAdapter, createPiAdapter, sessions } from '@polyforge/session/host';
 import { runTools } from '../../src/index.ts';
 import { claudeAccounts } from '../../../../test/fixtures/claude-accounts.mts';
 import { later } from '../../../../test/fixtures/teardown.ts';

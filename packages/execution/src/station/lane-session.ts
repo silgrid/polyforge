@@ -1,6 +1,6 @@
 import type { CandidateHarness, WorkflowSessionView } from '@polyforge/contract';
-import type { Sessions } from '@polyforge/session/service';
-import { laneCopyDir, laneCopyExists, reconcileLanes, withLaneWrite, type LaneSessionPort } from '@polyforge/workflow';
+import type { Sessions } from '@polyforge/session/host';
+import { laneCopyDir, laneCopyExists, reconcileLanes, withLaneWrite, type LaneSessionPort } from '@polyforge/workflow/host';
 
 const owner = { kind: 'user' } as const;
 
