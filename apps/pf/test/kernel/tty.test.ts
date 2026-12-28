@@ -1,6 +1,4 @@
-// tty.test.ts — stdin as Go's CLI reads it: io.ReadAll of fd 0 across
-// several writes, readOneLine's "\r\n" trim, termiosOK false on a pipe.
-// (readSecretLine needs a real terminal; it is not exercised here.)
+// readSecretLine needs a real terminal and is not exercised here.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

@@ -1,5 +1,4 @@
-// suite.ts — replays the whole cli-unit recording (or a selection) and builds the report
-// (CR). Used by run.ts (the command line) and test/kernel/golden.test.ts.
+// Replays the whole recording, or a selection, and builds the report.
 
 import { readFileSync } from 'node:fs';
 import { cpus } from 'node:os';
@@ -10,7 +9,6 @@ import { factsFor } from './known.ts';
 import { replayTest, type ReplayOptions, type TestResult, type TestFacts } from './replay.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-/** The module root: apps/pf/test/replay → four levels up. */
 export const REPO_ROOT = resolve(HERE, '..', '..', '..', '..');
 export const GOLDEN_DIR = join(REPO_ROOT, 'conformance', 'golden', 'cli-unit');
 
@@ -18,19 +16,17 @@ export interface SuiteOptions extends Omit<ReplayOptions, 'repo' | 'hostPath'> {
   golden?: string;
   repo?: string;
   hostPath?: string;
-  /** Test names to replay (empty = all). */
+  /** empty = all */
   only?: readonly string[];
-  /** A pattern test names must match. */
   match?: RegExp;
-  /** Go test files (groups.json keys, e.g. verbs_memory) whose tests to replay. */
+  /** groups.json keys, e.g. verbs_memory */
   groups?: readonly string[];
-  /** Replay known-unreplayable tests and runs too. */
+  /** also the tests and runs known.ts skips */
   all?: boolean;
-  /** Tests replayed at once. */
+  /** tests replayed at once */
   jobs?: number;
-  /** Called as each test finishes. */
   onResult?: (r: TestResult) => void;
-  /** Facts override (tests; default known.ts). */
+  /** default known.ts */
   facts?: (name: string) => TestFacts;
 }
 
@@ -43,22 +39,20 @@ export interface Report {
   tests: TestResult[];
 }
 
-/** The recorded tests by the Go test file that ran them (cli/<group>_test.go), frozen with the recording. */
+/** Frozen with the recording. */
 export function loadGroups(): Record<string, string[]> {
   return JSON.parse(readFileSync(join(HERE, 'groups.json'), 'utf8')) as Record<string, string[]>;
 }
 
-/** The group (Go test file stem) of each test. */
 export function groupOf(groups: Record<string, string[]>): Map<string, string> {
   const m = new Map<string, string>();
   for (const [g, names] of Object.entries(groups)) for (const n of names) m.set(n, g);
   return m;
 }
 
-/** A selection error (bad --only / --group): usage, not a crash. */
+/** A bad --only or --group is a usage error, not a crash. */
 export class SelectionError extends Error {}
 
-/** Selects the recorded tests to replay. */
 export function selectTests(all: GoldenTest[], opt: Pick<SuiteOptions, 'only' | 'match' | 'groups'>): GoldenTest[] {
   let sel = all;
   if (opt.groups && opt.groups.length > 0) {
@@ -81,7 +75,7 @@ export function selectTests(all: GoldenTest[], opt: Pick<SuiteOptions, 'only' | 
   return sel;
 }
 
-/** The latest recording among the selection: the newest <Test>.meta.json's describe, else the manifest's. */
+/** The newest <Test>.meta.json's describe, else the manifest's. */
 function recordedAtOf(golden: string, tests: GoldenTest[]): string {
   let at = '';
   let describe = '';
@@ -102,7 +96,6 @@ function recordedAtOf(golden: string, tests: GoldenTest[]): string {
   }
 }
 
-/** Replays the selection and answers the report. */
 export async function replaySuite(opt: SuiteOptions): Promise<Report> {
   const golden = opt.golden ?? GOLDEN_DIR;
   const tests = selectTests(loadGoldenDir(golden), opt);
@@ -148,7 +141,7 @@ export async function replaySuite(opt: SuiteOptions): Promise<Report> {
   };
 }
 
-/** One test's failure, readable (the first problems of each failing run). */
+/** The first problems of each failing run. */
 export function describeFailure(r: TestResult, perRun = 3): string {
   const lines = [`FAIL ${r.name}`];
   for (const run of r.runs) {

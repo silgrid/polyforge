@@ -1,9 +1,5 @@
-// transport.test.ts — the CLI's station socket client (F6): framing
-// (Content-Length, chunked, close), no half-close (an answer written late
-// still arrives, A1 S1), the stamped headers (X-Pf-Profile, Bearer,
-// Connection: close), Go's error texts (dial, wire envelope, HTTP-<status>),
-// DAEMON-410 on the /aihub face, and every B3 AIHub client vector replayed
-// through the socket transport instead of TCP.
+// The CLI's station socket client: its framing and headers, and the hub package's client vectors replayed through the
+// socket instead of TCP.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,7 +15,7 @@ import { asPfError, PfError } from '@polyforge/kernel';
 import { privateKeyFromSeed } from '@polyforge/hub';
 import { DialError, newProxyClient, udsHubTransport, udsTransport } from '../../src/transport/index.ts';
 import { RequestError, callEngine, parseWireError } from '@polyforge/execution';
-// read-only: B3's language-neutral call runner, so the vectors are replayed exactly as pf-core's own test replays them
+// the hub package's own call runner, so the vectors are replayed exactly as its tests replay them
 import { invoke, type Call } from '../../../../conformance/aihub-invoke.mts';
 
 const dir = mkdtempSync(join(tmpdir(), 'c0-transport-'));
@@ -27,7 +23,6 @@ test.after(() => rmSync(dir, { recursive: true, force: true }));
 let n = 0;
 const sockPath = () => join(dir, `s${++n}.sock`);
 
-/** A node:http server on a unix socket (the station's own server shape). */
 async function httpOn(handler: (req: IncomingMessage, res: ServerResponse) => void): Promise<{ sock: string; close: () => Promise<void> }> {
   const sock = sockPath();
   const srv: HttpServer = createHttpServer(handler);
@@ -35,7 +30,6 @@ async function httpOn(handler: (req: IncomingMessage, res: ServerResponse) => vo
   return { sock, close: () => new Promise((res) => srv.close(() => res())) };
 }
 
-/** A raw server: answers each connection with handler(head, sock). */
 async function rawOn(handler: (head: string, sock: Socket, body: Buffer) => void): Promise<{ sock: string; close: () => Promise<void> }> {
   const sock = sockPath();
   const socks = new Set<Socket>();
@@ -121,7 +115,7 @@ test('transport: Go’s error texts — dial, envelope, HTTP-<status>', { timeou
   const missing = join(dir, 'nope', 'polyforge.sock');
   await assert.rejects(callEngine(udsTransport({ socket: missing }), 'GET', '/profiles'), (e: unknown) =>
     e instanceof RequestError && e.message === `Get "http://daemon/profiles": dial unix ${missing}: connect: no such file or directory` && (e.cause as Error) instanceof DialError);
-  // a socket file with no listener (a crashed station's leftover): connection refused
+  // what a crashed station leaves behind: a socket file with no listener
   const live = sockPath();
   const dead = sockPath();
   const srv0 = createServer();
@@ -154,8 +148,6 @@ test('transport: a refusal is answered before any dial; the /aihub face maps a d
   await assert.rejects(newProxyClient(missing, '', { refusal }).me(), (e: unknown) => asPfError(e) === refusal);
 });
 
-// ---- B3's vectors through the socket ----------------------------------------
-
 type Pair = [string, string];
 interface Body {
   text?: string;
@@ -177,7 +169,7 @@ test('transport: every AIHub client vector, through the station socket, puts the
     ]),
     vectorText,
   );
-  // the vectors name a TCP origin; the socket transport dials the socket whatever the URL says (as Go's DaemonClient does)
+  // the vectors name a TCP origin; the socket transport dials the socket whatever the URL says
   const origin = 'http://127.0.0.1:41234';
   const originAlt = 'http://localhost:41234';
   const ph = (s: string) => s.replaceAll(origin, '{{origin}}').replaceAll(originAlt, '{{origin_alt}}').replaceAll('127.0.0.1:41234', '{{host}}').replaceAll('localhost:41234', '{{host_alt}}');

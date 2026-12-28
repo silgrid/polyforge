@@ -1,8 +1,4 @@
-// render.test.ts — the C5 renderers and the runs the replay cannot judge
-// `pf task list`'s AGE column against an
-// injected clock (TestTaskListAndShowRender run 1, skipped by the replay as
-// clock-dependent), the conditional `pf watch --host` columns, fmt's %.1f tie
-// rule, time.RFC3339 and the task show durations.
+// The task list's AGE column needs an injected clock, so the replay skips it; it is judged here.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

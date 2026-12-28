@@ -1,8 +1,3 @@
-// step.test.ts — `pf step` beyond the goldens: ask is no subcommand,
-// memory show's two faces, the hub writes' JSON as Go marshals it,
-// and the step context: the token rides as the Bearer, no Cell is resolved
-// or named, and outside a step nothing is sent.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -15,7 +10,6 @@ import { fakeStation, runPf, type Answer, type Seen } from '../helpers.ts';
 
 const T = { timeout: 15_000 };
 
-/** A step's env against a fake station answering /step/call by handler; the station's requests. */
 async function inStep(handler: (verb: string, args: Record<string, unknown>, req: Seen) => Answer, fn: (env: Record<string, string>, seen: Seen[]) => Promise<void>): Promise<void> {
   const st = await fakeStation((req) => {
     const call = JSON.parse(req.body || '{}') as { verb?: string; args?: Record<string, unknown> };
@@ -115,7 +109,7 @@ test('step context: the token is the Bearer and no Cell is resolved or named; wi
     ]);
     const n = seen.length;
     const outside = 'pf: step: runs inside a workflow step only (PF_WI_ID and PF_DAEMON_ID are not set): it is a step\'s entry point into the daemon that started it\n';
-    // a token alone is no step (Go: step mode is both markers)
+    // a token alone is no step: both markers are needed
     assert.deepEqual(await runPf(['step', 'recall', 'q'], { PF_DAEMON_SOCKET: env.PF_DAEMON_SOCKET!, PF_STEP_TOKEN: 'pfst_x' }), { code: 1, stdout: '', stderr: outside });
     assert.deepEqual(await runPf(['step', 'recall', 'q'], { PF_DAEMON_SOCKET: env.PF_DAEMON_SOCKET!, PF_WI_ID: 'wi_st', PF_STEP_TOKEN: 'pfst_x' }), { code: 1, stdout: '', stderr: outside });
     const prof = await runPf(['--profile', 'alpha', 'step', 'recall', 'q'], tok);

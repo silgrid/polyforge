@@ -1,5 +1,4 @@
-// `pf ops exclusive -- <command>`: the command starts once the station's answer comes, its exit is the caller's, and
-// the connection that holds the gate ends with it, however it ends. `pf ops status` prints who holds and who waits.
+// The connection that holds the gate ends with the command, however it ends.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -42,7 +41,7 @@ async function holdingStation(t: { after(fn: () => void): void }, granted = fals
   return state;
 }
 
-/** pf in a process of its own, to be signalled. */
+/** In a process of its own, to be signalled. */
 function pf(station: { socket: string; dir: string }, command: string[]) {
   const child = spawn(process.execPath, ['--conditions=source', fileURLToPath(new URL('../verbs-workflows/pf-child.ts', import.meta.url)),
     'ops', 'exclusive', '--', ...command], { stdio: 'ignore', env: { PATH: process.env.PATH, HOME: station.dir, XDG_CONFIG_HOME: station.dir, PF_DAEMON_SOCKET: station.socket } });

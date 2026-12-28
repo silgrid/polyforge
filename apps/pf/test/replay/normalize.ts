@@ -1,40 +1,34 @@
-// normalize.ts — the two directions between a recording and a replay.
-//
-// fill(): a recorded value (argv, env, a config file, a fake's response) with its placeholders swapped for the
-//   replay's real values — <tmp>/<NNN> is the run's t.TempDir, <tmp> the private TMPDIR, /tmp/pf-test-home-<n>
-//   the process home testenv.Main made, /tmp/<prefix>-<n> a random dir a test made, <repo> the module root,
-//   <PATH> the host PATH, 127.0.0.1:<port> a closed loopback port, <now> the replay's clock.
-// norm(): what a pf run printed or sent, normalized the way the Go recorder normalized it (record_test.go
-//   recNorm, mirrored rule by rule and in its order), so it compares to the recording verbatim.
+// The two directions between a recording and a replay. fill() swaps a recorded value's placeholders for real values:
+//   <tmp>/<NNN> a temp dir of the test, <tmp> the private TMPDIR, /tmp/pf-test-home-<n> the process home,
+//   /tmp/<prefix>-<n> a random dir a test made, <repo> the module root, <PATH> the host PATH,
+//   127.0.0.1:<port> a closed loopback port, <now> the replay's clock.
+// norm() spells what a run printed or sent as the recording does, so the two compare verbatim.
 
-/** The replay's real values behind the recording's placeholders. */
 export interface Layout {
-  /** The host PATH (<PATH>). */
+  /** <PATH> */
   hostPath: string;
-  /** The module root (<repo>). */
+  /** <repo> */
   repo: string;
-  /** The run's private TMPDIR (<tmp>). */
+  /** <tmp> */
   tmpRoot: string;
-  /** Where <tmp>/<NNN> lives: <nnnRoot>/<NNN> (a direct child of tmpRoot, as a t.TempDir's parent is). */
+  /** <tmp>/<NNN> is <nnnRoot>/<NNN>, a direct child of tmpRoot */
   nnnRoot: string;
-  /** testenv.Main's process home (/tmp/pf-test-home-<n>). */
+  /** /tmp/pf-test-home-<n> */
   procHome: string;
-  /** Random /tmp/<prefix><digits> dirs a test made, by prefix (/tmp/<prefix>-<n>); filled on demand. */
+  /** /tmp/<prefix>-<n> by prefix, filled on demand */
   randDirs: Map<string, string>;
-  /** Makes the dir standing for /tmp/<prefix>-<n>. */
   makeRandDir: (prefix: string) => string;
-  /** The stamp <now> stands for. */
+  /** <now> */
   nowISO: string;
-  /** The replay's clock (a stamp within two days of it is <now>). */
+  /** a stamp within two days of it is <now> */
   now: Date;
 }
 
-/** The port a recorded 127.0.0.1:<port> becomes: nothing listens on it, a dial is refused. */
+/** What a recorded 127.0.0.1:<port> becomes: nothing listens on it. */
 export const DEAD_PORT = '1';
 
 const PH_PROC_HOME = '/tmp/pf-test-home-<n>';
 
-/** Swaps a recorded value's placeholders for the replay's values. */
 export function fill(s: string, L: Layout): string {
   if (!s.includes('<')) return s;
   s = s.split(PH_PROC_HOME).join(L.procHome);
@@ -56,7 +50,7 @@ export function fill(s: string, L: Layout): string {
   return s;
 }
 
-// The recorder's patterns (record_test.go), JS spelling. Go's \s is [\t\n\f\r ].
+// Go's \s is narrower than JavaScript's: [\t\n\f\r ].
 const recTmpSuffix = /<tmp>\/[^/\t\n\f\r "'\\]+\/(\d{3})/g;
 const recPort = /127\.0\.0\.1:\d+/g;
 const recTmpRand = /\/tmp\/([A-Za-z][A-Za-z_-]*?)-?\d{4,}/g;
@@ -67,7 +61,7 @@ export const recStamp = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\
 
 const stampParts = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:(Z)|([+-])(\d{2}):(\d{2}))$/;
 
-/** Parses an RFC 3339 stamp the way Go's time.Parse(time.RFC3339Nano) accepts it; null = not a valid time. */
+/** Accepts what Go's RFC 3339 parser accepts; null = not a valid time. */
 export function parseStamp(m: string): Date | null {
   const p = stampParts.exec(m);
   if (!p) return null;
@@ -84,15 +78,11 @@ export function parseStamp(m: string): Date | null {
 
 const TWO_DAYS_MS = 48 * 3600 * 1000;
 
-/**
- * Normalizes what a run printed or sent (recNorm, rule for rule). keep = stamps that are a fixture's literal
- * values (they appear in the recording's inputs): they stay even when they happen to fall within two days.
- */
+/** keep = stamps that are a fixture's literal values (they appear in the recording's inputs): they stay even within two days of now. */
 export function norm(s: string, L: Layout, keep: ReadonlySet<string> = new Set()): string {
   if (L.hostPath !== '') s = s.split(L.hostPath).join('<PATH>');
   if (L.repo !== '' && L.repo !== '/') s = s.split(L.repo).join('<repo>');
-  // the recording's own random dirs are siblings of its TMPDIR; here they live under the replay's base dir,
-  // so they go back to their placeholder before the TMPDIR does
+  // these live under the replay's base dir, so they go back to their placeholders before the TMPDIR does
   s = s.split(L.procHome).join(PH_PROC_HOME);
   for (const [prefix, dir] of L.randDirs) s = s.split(dir).join(`/tmp/${prefix}-<n>`);
   s = s.split(L.tmpRoot).join('<tmp>');
@@ -111,7 +101,6 @@ export function norm(s: string, L: Layout, keep: ReadonlySet<string> = new Set()
   return s;
 }
 
-/** The literal stamps in recorded inputs (fixtures' fixed times). */
 export function stampsIn(values: Iterable<string>, into: Set<string> = new Set()): Set<string> {
   for (const v of values) for (const m of v.matchAll(recStamp)) into.add(m[0]);
   return into;

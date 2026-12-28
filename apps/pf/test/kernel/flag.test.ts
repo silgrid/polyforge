@@ -1,8 +1,4 @@
-// flag.test.ts — the TS FlagSet against Go's flag package
-// (conformance/tables/c0-flag-vectors.json, written by
-// conformance/go/c0xval): every vector's argv through Parse and through
-// cli.go's parseCommandArgs gives the same error text, output, rest,
-// values and visited set; PrintDefaults is byte-identical.
+// The vectors were recorded from Go's flag package (conformance/go/c0xval), whose behaviour pf keeps.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

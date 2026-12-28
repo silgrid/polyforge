@@ -22,7 +22,7 @@ export class Sink {
   }
 }
 
-/** One pf run in process. env is the whole environment over a fresh home; process.env is swapped for the run because the settings read it. */
+/** env is the whole environment over a fresh home; process.env is swapped for the run because the settings read it. */
 export async function runPf(argv: string[], env: Record<string, string>, opts: { stdin?: string | Buffer; cwd?: string; now?: () => Date } = {}): Promise<{ code: number; stdout: string; stderr: string }> {
   const root = mkdtempSync(join(tmpdir(), 'pf-run-'));
   const home = join(root, 'home');
@@ -61,12 +61,11 @@ type Handler = (req: Seen) => Answer | Promise<Answer>;
 
 export interface FakeStation {
   socket: string;
-  /** every request, in arrival order */
   seen: Seen[];
   close(): Promise<void>;
 }
 
-/** A fake host. It answers with a function, or from a table of "METHOD /path" (404 for the rest). */
+/** Answers by a function, or from a table of "METHOD /path" (404 for the rest). */
 export async function fakeStation(answers: Handler | Record<string, Answer | Handler>): Promise<FakeStation> {
   const dir = mkdtempSync(join(tmpdir(), 'pf-st-'));
   const socket = join(dir, 'polyforge.sock');
@@ -109,7 +108,6 @@ export async function scratch() {
   return { dir, ws, file, env: { XDG_CONFIG_HOME: xdg }, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
-/** A develop workflow under root; answers root. */
 export function writeDevelopLane(root: string): string {
   const steps = ['build', 'review', 'sync', 'verification', 'publish', 'merge'];
   const lane = join(root, 'develop');

@@ -1,4 +1,3 @@
-// `pf file review`: the conclusion or the owner's words go to the host as given; what the host answers is said.
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';

@@ -10,7 +10,7 @@ import { configFile, ConfigConflict } from '@polyforge/settings';
 
 const CHILD = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'lockchild.ts');
 
-/** The running test's children: they end before the directory they write in goes. */
+/** They end before the directory they write in goes. */
 const children: ChildProcess[] = [];
 
 function tmp(t: { after(fn: () => unknown): void }): string {
@@ -25,7 +25,7 @@ function tmp(t: { after(fn: () => unknown): void }): string {
   return d;
 }
 
-/** Starts a lockchild and resolves once it printed want (its stdout so far). */
+/** Resolves once the child printed want. */
 function child(args: string[], want: string): Promise<ChildProcess> {
   const p = spawn(process.execPath, ['--conditions=source', CHILD, ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
   children.push(p);

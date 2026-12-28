@@ -1,10 +1,7 @@
 import { contextWork } from '@polyforge/execution';
 import { checkVersionTicket, milestoneAfterCutoff } from '@polyforge/host';
 const workCalls = contextWork({ versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff });
-// ops.test.ts — the ops of verbs/queue called directly, as the station does:
-// queue, queueItems, recall, memoryShow over
-// a fake Cell AIHub and a fake station face, no CLI and no socket. The CLI
-// faces of the same ops are judged by golden.test.ts (the Go goldens).
+// The ops called directly, as the station does: no CLI and no socket.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,7 +13,7 @@ import { queueItems } from '../../src/verbs/queue/index.ts';
 import { decodeMemoryMeta, memoryJSONWithContent, readMemory, recall } from '@polyforge/memory';
 import { queue } from '@polyforge/workitem';
 
-/** memory show's read: the metadata (verbatim), the body and the header's decode (pf-direct and the verb compose it). */
+/** Composed as the verb composes it. */
 async function memoryShow(ctx: OpContext, input: { id: string }) {
   const { meta, body } = await readMemory(ctx, input.id);
   return { meta, body, view: decodeMemoryMeta(meta) };
@@ -24,7 +21,7 @@ async function memoryShow(ctx: OpContext, input: { id: string }) {
 
 type Answer = { status?: number; body: string; type?: string };
 
-/** An OpContext over canned answers: hub answers by "METHOD path?query", engine likewise; every request is recorded. */
+/** hub and engine answer by "METHOD path?query"; every request is recorded. */
 function fakeCtx(hub: Record<string, Answer>, engine: Record<string, Answer> = {}, task = '') {
   const hubSeen: string[] = [];
   const engineSeen: string[] = [];
@@ -98,7 +95,7 @@ test('queueItems: every mapped project, a deactivated one skipped, rows marked t
   assert.equal(items[0]!.analysis_missing, false);
 });
 
-// --mine: AIHub filters the list by the key's user and echoes the value it applied
+// AIHub filters the list by the key's user and echoes the value it applied
 const minePage = (mine: string) => page.slice(0, -1) + `,"mine":"${mine}"}`;
 
 test('queue --mine: each of any, reported, assigned and ran goes to AIHub as ?mine=, the echoed page byte for byte', { timeout: 10_000 }, async () => {
@@ -143,7 +140,7 @@ test('memoryShow: metadata verbatim, the body, the header decode; --json adds on
   });
   const shown = await memoryShow(ctx, { id: 'mem_1' });
   assert.deepEqual(hubSeen, ['GET /api/v1/memories/mem_1', 'GET /api/v1/memories/mem_1?format=content']);
-  assert.equal(shown.meta?.toString(), meta.trimEnd()); // the JSON value, as Go's json.RawMessage holds it
+  assert.equal(shown.meta?.toString(), meta.trimEnd()); // without the trailing newline
   assert.equal(shown.body.toString(), 'a<b\n');
   assert.equal(shown.view.writer_kind, 'step');
   assert.equal(memoryJSONWithContent(shown.meta, shown.body).toString(), meta.trimEnd().slice(0, -1) + ',"content":"a\\u003cb\\n"}');
@@ -153,7 +150,6 @@ test('memoryShow: metadata verbatim, the body, the header decode; --json adds on
   assert.equal(viaTask.view.id, 'mem_1');
 });
 
-/** A mapping plan from {workspace: projects}. */
 function planOf(ws: Record<string, string[]>): Plan {
   return Plan.build(Object.entries(ws).map(([workspace, projects]) => ({ workspace, projects })));
 }

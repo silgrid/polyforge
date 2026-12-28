@@ -1,6 +1,3 @@
-// `pf file note list` against a fake station: the list follows every page into one document (--json keeps every
-// note's stamps), groups by work item for people, and refuses mixed filters before the wire; nothing concludes a note.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { noIndex, runPf, scratch, fakeStation } from '../helpers.ts';

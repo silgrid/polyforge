@@ -1,6 +1,3 @@
-// envs.test.ts — `pf ops envs` over a fake EngineTransport: each action's request, a credential read from stdin and
-// never taken from argv, a deploy that did not pass exiting 1 after printing its outcome, and a missing value named.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { CliContext } from '../../src/kernel/context.ts';

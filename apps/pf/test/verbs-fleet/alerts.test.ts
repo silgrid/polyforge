@@ -1,8 +1,3 @@
-// alerts.test.ts — `pf fleet alerts` in-process against a fake station: the list (open, --all) through the station's
-// /aihub proxy, AIHub's answer as is under --json; `alerts config` reads the settings and, with a flag, writes only
-// what was set (a group by name resolved among the caller's groups, "" stops the messages); an AIHub without the
-// routes is named; refused inside a workflow step, nothing sent.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { noIndex, runPf, scratch, fakeStation, type Seen } from '../helpers.ts';
