@@ -1,5 +1,4 @@
 import type { AihubClient } from '@polyforge/hub';
-import type { StepDeployAnswer, StepDeployRequest } from '../envs/index.ts';
 export interface StepJob {
   wi: string;
   slug: string;
@@ -20,7 +19,6 @@ export type StepHub = Pick<
 
 export interface StepHubContext {
   hub: StepHub;
-  envDeploy?(req: StepDeployRequest): Promise<StepDeployAnswer>;
   message?(id: string, project: string): Promise<{from: string; at: string; text: string; ref?: {wi?: string; step?: string}; by?: string; source?: string;
     hub?: string; project?: string; workItem?: string; step?: string; dispatch?: {step?: string; round?: number; session?: string}; generation?: number} | undefined>;
 }

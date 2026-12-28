@@ -1,6 +1,6 @@
 import type { api } from '@polyforge/contract/host';
 import type { Writer } from '../../kernel/flag.ts';
-import { orDash, printTable, truncate } from '../../render/index.ts';
+import { orDash, printTable } from '../../render/index.ts';
 
 export function shortAge(seconds: number): string {
   const s = Math.max(Math.floor(seconds), 0);
@@ -67,28 +67,4 @@ export function renderFleetLive(w: Writer, live: api.FleetLive, now: Date): void
     ['WORK ITEM', 'PROJECT', 'MACHINE', 'STATE', 'STEP', 'MODEL', 'STEP AGE', 'NOTE'],
     jobs.map(({ m, j }) => [orDash(j.slug || j.wi), orDash(j.project), m.machine_id, j.state, stepHub(j), modelCell(j), stepAge(j, now), noteCell(j, m)]),
   );
-}
-
-const kindNames: Record<string, string> = { machine_lost: '主机失联', rate_limit: '模型限流' };
-
-export function renderAlerts(w: Writer, list: api.AlertsList, all: boolean): void {
-  const alerts = list.alerts ?? [];
-  if (alerts.length === 0) {
-    w.write(all ? 'no alert in the last 30 days\n' : 'no open alert\n');
-    return;
-  }
-  printTable(
-    w,
-    ['KIND', 'SUBJECT', 'OPENED', 'CLEARED', 'DETAIL'],
-    alerts.map((a) => [kindNames[a.kind] ?? a.kind, a.subject, a.opened_at, orDash(a.cleared_at ?? ''), truncate(a.detail, 100)]),
-  );
-}
-
-export function renderAlertSettings(w: Writer, s: api.AlertSettings): void {
-  const minutes = (n: number): string => (n > 0 ? `${n} minutes` : 'off');
-  const group = s.group_id === '' ? 'none (no team messages)' : s.group_name ? `${s.group_name} (${s.group_id})` : `${s.group_id} (not readable: deleted, or you are not in it)`;
-  w.write(`group:        ${group}\n`);
-  w.write(`machine lost: ${minutes(s.machine_lost_minutes)}\n`);
-  w.write(`rate limit:   ${minutes(s.rate_limit_minutes)}\n`);
-  w.write(`updated:      ${s.updated_at ? `${s.updated_at} by ${s.updated_by}` : 'never (the defaults)'}\n`);
 }

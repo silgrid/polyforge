@@ -96,7 +96,7 @@ loaded by Pi/Claude steps or tasks; Antigravity's shared HOME exposes
 an unreadable or over-limit workspace rules file fails visibly instead of
 being ignored.
 A step can use `pf step recall`, `pf step remember`, `pf step memory`,
-`pf step note`, `pf step followup`, `pf step env deploy` and the granted
+`pf step note`, `pf step followup` and the granted
 hub operations in its own scope. Send a question to the ticket butler,
 not to an arbitrary session. A step cannot make a run decision. The harness's concise output rule applies
 to step, analysis and task inputs; do not override it in a lane.
@@ -188,7 +188,7 @@ The woken session's `PF_ROUND` is `0` and its credential proves the session and 
 guard reads the formal round from the ledger. While not formally dispatched a step may
 read, run checks, reply to mail, create its own checkout and write its own `artifacts/`
 records, but does not change the code under review or commit. It cannot hand off, record
-hub writes (`pf step remember`, `pf step hub` writes, `env.deploy`, `followup.add`); those
+hub writes (`pf step remember`, `pf step hub` writes, `followup.add`); those
 are refused with 「还没轮到 <step>，当前是 <current>；先用 pf msg send 说」. Evidence run while
 woken is recorded at round 0 and becomes valid for the formal round only when it is still at
 the current heads after promotion. Owner mail and other tickets' mail

@@ -1,7 +1,7 @@
 import { gitStderr, runGit } from '../taskrepo/index.ts';
 import { existsSync, readFileSync, writeFileSync, rmSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
-import { secretShape } from '@polyforge/contract/host';
+import { PATTERNS } from '@polyforge/kernel';
 import type { Run, Tool } from '../guard/index.ts';
 import { declarations, matches } from './scope.ts';
 import { frozenLane, type Repo } from './snapshot.ts';
@@ -110,6 +110,14 @@ async function sync(repo: Repo, cont: boolean, rules?: string, signal?: AbortSig
   return { name, head: result, base: state.base, status: 'merged' };
 }
 
+// Without this, every image pinned by digest would read as a hex64 secret.
+const digestRe = /sha256:[0-9a-fA-F]{64}(?![0-9A-Za-z_])/g;
+
+function secretShape(text: string): string {
+  const t = text.replace(digestRe, 'sha256:');
+  for (const p of PATTERNS) if (p.re.test(t)) return p.name;
+  return '';
+}
 async function scan(repo: Repo, base: string, head: string) {
   const patch = await git(repo, 'log', '--no-ext-diff', '-p', '--format=%B', `${base}..${head}`);
   const name = secretShape(patch);

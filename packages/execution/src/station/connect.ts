@@ -85,7 +85,7 @@ export function taskCandidates(project: string, defaultModels: readonly string[]
 
 export type Connection = ReturnType<typeof connect>;
 export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegistry, taskSlots: TaskSlots,
-  opts: EngineInputs, envDeploy: Parameters<typeof productionSteps>[0]['envDeploy']) {
+  opts: EngineInputs) {
   const { cfg, hub: client, profile: hub } = c;
   const { bus, sessions, slots, mailbox, log } = station;
   const root = join(cfg.dataDir, 'capsules');
@@ -224,7 +224,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       starts.cancel(wi);
       claims.forget(wi);
     },
-    stepServices: productionSteps({ root, guard, hub: client, message: (id, project) => mailbox.ownerMessage({ hub, project }, id), envDeploy }),
+    stepServices: productionSteps({ root, guard, hub: client, message: (id, project) => mailbox.ownerMessage({ hub, project }, id) }),
     questions: wi => mailbox.questions({ hub, project: guard.get(wi).lane.project }, wi),
     dispatch(wi, step) {
       const token = mintStepToken(tokens, { cell: hub, wi, step, spawnN: guard.get(wi).seq, project: guard.get(wi).lane.project });

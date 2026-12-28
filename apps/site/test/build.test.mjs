@@ -54,6 +54,15 @@ test('builds every page with values from the envelope', () => {
   rmSync(dir, { recursive: true });
 });
 
+test('the home page shows the steps of the develop lane', () => {
+  const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
+  const steps = [...read('../../../workflows/develop/LANE.md').matchAll(/^  - id: (\S+)$/gm)].map(m => m[1]);
+  assert.ok(steps.length > 0);
+  const [wide, tall] = read('../src/workflow.html').split('<svg ').slice(1);
+  for (const svg of [wide, tall]) assert.deepEqual([...svg.matchAll(/class="wf-node-s"[^>]*>([a-z-]+)</g)].map(m => m[1]), steps);
+  assert.deepEqual([...read('../src/index.html').matchAll(/<span class="st"><\/span>([^<]+)</g)].map(m => m[1]), steps);
+});
+
 test('refuses envelopes that do not verify or do not describe a mac app', () => {
   rejects(/signature does not verify/, {}, { envelopeText: JSON.stringify({ ...JSON.parse(envelope(key, macPayload())), signature: Buffer.alloc(64).toString('base64') }) });
   rejects(/signature does not verify/, {}, { key: makeKey(), envelopeOptions: { keyId: key.keyId } });

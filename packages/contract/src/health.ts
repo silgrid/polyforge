@@ -26,7 +26,6 @@ export const healthChecks = {
     { name: 'audit tools', scope: 'host', need: 0 },
     { name: 'host prerequisites', scope: 'cell', need: 1, title: '项目要求的主机工具', group: 'workspace',
       fix: { fail: '有项目要求的工具在此主机上没装好，各项目给的安装提示见原文。', warn: '有项目的主机要求读不出来，见原文。' } },
-    { name: 'environment declarations', scope: 'cell', need: 1 },
     { name: 'repository checks', scope: 'cell', need: 1, title: '项目的检查', group: 'workspace' },
     { name: 'git identity', scope: 'host', need: 0, title: 'Git 身份', group: 'host', fix: { warn: '提交用的 Git 身份没有配好。' }, action: 'identity' },
     { name: 'server reach', scope: 'cell', need: 0, title: '连得上 AIHub', group: 'host', fix: { fail: '连不上 AIHub，见原文。' }, action: 'connections' },
