@@ -9,7 +9,8 @@ work, and leaves work items' own pauses alone.
 exit 0 and `idle: false` mean the host is paused but still busy; wait and repeat.
 What it waits for is the current step, not the whole work item: a step or tool
 that runs, a step answering its mail, the ticket butler's round, a claim being
-made, a background task, a work item a session works by hand. A work item
+made, a background task, a work item a session works by hand; a step or a
+butler that waits for its subscription's quota counts too. A work item
 between two steps, queued or paused does not keep it busy; after the resume it
 goes on by itself. Native startup with
 an outstanding host operation starts paused, except for a readdress: queued
