@@ -136,12 +136,12 @@ export async function routeHistory(page: Page, session: string, messages: { role
       messages: messages.map(({ text, ...message }) => ({ ...message, content: [{ type: 'text', text }] })) } } });
   });
 }
-/** In the three themes; `name` in parts. */
-export async function shot(page: Page, ...name: string[]) {
+/** In the three themes. */
+export async function shot(page: Page, name: string) {
   if (process.env.CLIENT_SHOTS !== '1') return;
   for (const [theme, scheme] of [['浅色', 'light'], ['深色', 'dark'], ['雾青', 'mist']] as const) {
     await page.evaluate(value => document.documentElement.setAttribute('data-theme', value), scheme);
-    await page.screenshot({ path: test.info().outputPath(`${name.join('-')}-${theme}.png`), animations: 'disabled' });
+    await page.screenshot({ path: test.info().outputPath(`${name}-${theme}.png`), animations: 'disabled' });
   }
 }
 

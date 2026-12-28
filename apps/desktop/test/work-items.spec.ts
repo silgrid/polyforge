@@ -1062,7 +1062,7 @@ test('等你确认的工单显示三句说明和审查结论，没有回答框�
   await expect(row.locator('.work-status')).toHaveText('运行中');
 });
 
-for (const [queuedReason, words] of [['本机已有 3 张票在跑', '本机已有 3 张票在跑'], ['starting on this host', '正在开跑']] as const) {
+for (const [queuedReason, words] of [['本机已有 3 张票在跑', '本机已有 3 张票在跑'], ['starting on this host', '正在开跑'], ['waiting for a free execution slot', '等空位']] as const) {
   test(`提交后在排队时写明在等什么（${queuedReason}）`, async ({ page }) => {
     await mock(page, { prep: 'human', queuedReason });
     await openTicket(page);

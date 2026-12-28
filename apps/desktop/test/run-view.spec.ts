@@ -466,7 +466,7 @@ const bodyRow = (ticketRow?: unknown, ended?: unknown[]) => ({ rows: [{ cell: 'd
 
 test('票管家会话在开始时出现，票结束后转为只读归档', async ({ page }) => {
   await routeWorkItem(page);
-  await resetHost(page, true, { sessions: [{ id: 'ticket-archive', harness: 'claude', name: '票管家已归档。', cwd: '/fixture/work' }] });
+  await resetHost(page, true, { sessions: [{ id: 'ticket-archive', harness: 'claude', name: '票管家的会话', cwd: '/fixture/work' }] });
   let phase: 'none' | 'taking' | 'ended' = 'none';
   await page.route(/\/api\/butler\?.*wi=/, route => route.fulfill({ json: bodyRow(
     phase === 'taking' ? ticket() : undefined,
@@ -483,6 +483,7 @@ test('票管家会话在开始时出现，票结束后转为只读归档', async
   await expect(ticketButler(page)).toContainText('已归档');
   await expect(ticketButler(page).getByRole('region', { name: '票管家记录', exact: true })).toBeVisible();
   await expect(ticketButler(page).getByLabel('消息', { exact: true })).toHaveCount(0);
+  await expect(ticketButler(page).getByRole('button', { name: '重启票管家', exact: true })).toHaveCount(0);
 });
 
 test('票管家重启被拒时保留会话并单独显示主机原因', async ({ page }) => {
@@ -588,7 +589,7 @@ test('步骤设置随正在运行或当前步骤变化重读', async ({ page }) 
 
 test('票结束后收起已打开详情的票管家输入框：run 主题的 ticket.removed 事件触发重读，详情保持打开', async ({ page }) => {
   await routeWorkItem(page);
-  await resetHost(page, true, { sessions: [{ id: 'ticket-archive', harness: 'claude', name: '票管家已归档。', cwd: '/fixture/work' }] });
+  await resetHost(page, true, { sessions: [{ id: 'ticket-archive', harness: 'claude', name: '票管家的会话', cwd: '/fixture/work' }] });
   let ended = false;
   await page.route(/\/api\/butler\?.*wi=wi_run473/, route => route.fulfill({ json: ended
     ? bodyRow(undefined, [{ wi: 'wi_run473', sessionId: 'ticket-archive', harness: 'claude', cwd: '/fixture/work' }])

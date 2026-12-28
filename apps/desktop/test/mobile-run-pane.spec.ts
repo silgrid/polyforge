@@ -105,7 +105,7 @@ test('点卡片进整页对话，步骤条在顶部；「‹」回到卡片页�
   await longHistory(page, 'butler-wi_a');
   const narrow = page.viewportSize()!.width === 360;
   await openPane(page, world({ wi: 'wi_a', waiting: true, pending: [question] }, { wi: 'wi_b', slug: 'sandbox#600', goal: '备份提醒' }));
-  if (narrow) await shot(page, 'RUN_SHOTS', 'phone-1-cards');
+  if (narrow) await shot(page, 'phone-1-cards');
   await expect(cardOf(page, 'polyforge#500')).not.toHaveAttribute('aria-pressed');
   await cardOf(page, 'polyforge#500').tap();
   const back = conversation(page).getByRole('button', { name: '返回卡片列表' });
@@ -117,7 +117,7 @@ test('点卡片进整页对话，步骤条在顶部；「‹」回到卡片页�
   expect(page0!.height).toBeGreaterThanOrEqual(panel!.height - 1);
   expect(cell!.y + cell!.height).toBeLessThan(panel!.y + 170);
   await expect(ask(conversation(page), /冒烟测试/)).toBeInViewport();
-  if (narrow) await shot(page, 'RUN_SHOTS', 'phone-2-conversation');
+  if (narrow) await shot(page, 'phone-2-conversation');
   for (const target of [back, ...await conversation(page).locator('.run-conv-tools button, .butler-ask button').all()]) await expectFinger(target, button);
   for (const cell of await conversation(page).locator('.run-conv-steps button').all()) expect((await cell.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   expect(await composer(page).evaluate(box => parseFloat(getComputedStyle(box).fontSize))).toBeGreaterThanOrEqual(16);
@@ -161,13 +161,13 @@ test('步骤浮框占满屏，能改这一步的模型；关掉后焦点回到�
   expect((await writes(page)).map(({ wi, step, action, models }) => ({ wi, step, action, models }))).toEqual([
     { wi: 'wi_a', step: 'review', action: 'models', models: [{ harness: 'claude', model: 'claude-opus-5-5' }] }]);
   expect(await missed(box)).toEqual([]);
-  if (width === 360) await shot(page, 'RUN_SHOTS', 'phone-4-step-settings');
+  if (width === 360) await shot(page, 'phone-4-step-settings');
   await box.getByRole('button', { name: '关闭步骤浮框' }).tap();
   await expect(box).toHaveCount(0);
   await expect(stepCell(page, '审查')).toBeFocused();
   await stepCell(page, '构建').tap();
   await expect(box).toContainText('正在写 syncFactory 的测试。');
-  if (width === 360) await shot(page, 'RUN_SHOTS', 'phone-3-step');
+  if (width === 360) await shot(page, 'phone-3-step');
 });
 
 test('手机上审单元时审查也亮着，点开是它的会话', async ({ page }) => {
@@ -185,13 +185,13 @@ test('手机上审单元时审查也亮着，点开是它的会话', async ({ pa
   expect(text.x + text.width).toBeLessThanOrEqual(cell.x + cell.width);
   expect(text.height).toBeLessThan(24);
   const { width, height } = page.viewportSize()!;
-  if (width === 412) await shot(page, 'WOKEN_SHOTS', 'phone-1-strip');
+  if (width === 412) await shot(page, 'phone-1-strip');
   await review.tap();
   const box = stepFlyout(page), full = (await box.boundingBox())!;
   expect([full.x, full.y, full.width >= width - 1, full.height >= height - 1]).toEqual([0, 0, true, true]);
   await expect(box).toHaveAccessibleName('审查');
   await expect(box.getByRole('region', { name: '步骤记录', exact: true })).toContainText('正在写 syncFactory 的测试。');
-  if (width === 412) await shot(page, 'WOKEN_SHOTS', 'phone-2-flyout');
+  if (width === 412) await shot(page, 'phone-2-flyout');
 });
 
 test('正在看的票结束了：回到卡片页，写它已结束 @phone-390-only', async ({ page }) => {
@@ -206,7 +206,7 @@ test('正在看的票结束了：回到卡片页，写它已结束 @phone-390-on
   await expect(conversation(page)).toHaveCount(0);
   await expect(pane(page).getByRole('status').filter({ hasText: 'polyforge#500 已结束，可在工单页看记录' })).toBeVisible();
   await expect(cardOf(page, 'sandbox#600')).toBeVisible();
-  await shot(page, 'RUN_SHOTS', 'phone-5-ended');
+  await shot(page, 'phone-5-ended');
   await cardOf(page, 'sandbox#600').tap();
   await conversation(page).getByRole('button', { name: '返回卡片列表' }).tap();
   await expect(pane(page).getByText('已结束，可在工单页看记录')).toHaveCount(0);
@@ -247,7 +247,7 @@ test('队列：开聊把话填进会话，确认只提交一次；按钮高 32�
   // What waits offers no 「开跑」; the ready ticket nothing holds does.
   await expect(queueCard(page, 'polyforge#611').locator('.desktop-button')).toHaveCount(0);
   await expect(queueCard(page, 'polyforge#612').locator('.desktop-button')).toHaveText(['开跑']);
-  if (width === 360) await shot(page, 'QUEUE_SHOTS', 'phone-1-states');
+  if (width === 360) await shot(page, 'phone-1-states');
   await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 409,
     json: { ok: false, outcome: 'refused', stage: 'before_ready', error: 'polyforge#633 的验收缺 AC2 的命令' } }), { times: 1 });
   const card = queueCard(page, 'polyforge#633'), confirm = card.getByRole('button', { name: '确认并开跑' });
@@ -261,7 +261,7 @@ test('队列：开聊把话填进会话，确认只提交一次；按钮高 32�
   await confirm.tap();
   await expect(card.getByRole('alert')).toHaveText('没有开跑：polyforge#633 的验收缺 AC2 的命令');
   await card.evaluate(node => node.scrollIntoView({ block: 'center' }));
-  if (width === 360) await shot(page, 'QUEUE_SHOTS', 'phone-3-refused');
+  if (width === 360) await shot(page, 'phone-3-refused');
   await confirm.tap();
   await expect(card).toContainText('正在开跑');
   expect(await writes(page)).toEqual([{ prep: { wi: 'wi_ask', profile: 'default', workspace: '/fixture/work', action: 'submit', approve: true } }]);
@@ -283,5 +283,5 @@ test('队列是空的 @phone-390-only', async ({ page }) => {
   await expectFinger(go, button);
   await go.tap();
   await expect(pane(page).getByText('没有还没开跑的工单')).toBeVisible();
-  await shot(page, 'QUEUE_SHOTS', 'phone-2-empty');
+  await shot(page, 'phone-2-empty');
 });
