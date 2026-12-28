@@ -1,5 +1,3 @@
-// pimodels.test.ts — the Cell's pi models.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';

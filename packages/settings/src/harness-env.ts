@@ -9,25 +9,19 @@ import { PfError } from '@polyforge/kernel';
 import { configObject, markerKey, readNative, writePrivate } from './model-connections.ts';
 import type { NativeFile } from './model-connections.ts';
 
-// 设置 › Harness › 环境变量: the variables every process of one harness the host starts carries, for the
-// whole host (every workspace shares the station's HOME).
-// - Claude Code: the `env` block of its own ~/.claude/settings.json, which Claude Code applies over its process
-//   environment — the sessions, the steps (claudespawn.ts reads the same file) and a `claude` run in a terminal alike.
-//   A write patches the one entry it names; every other key and entry (the owner's own, the gateway's pair that
-//   model-connections.ts writes) stays as it is. The gateway's pair and the sign-in variables belong to 授权状态.
-// - Pi: Pi has no file-level variables (its settings.json has no env block), so they live in the host state
-//   (`<state>/harness-env.json`, 0600, `{"pi": {NAME: value}}`) and the host adds them when it starts a Pi: a session
-//   (adapters/pi.ts), a step or a task (the engine's piEnv). A `pi` run in a terminal does not get them.
-// A read lists every name and the value of each plain one; a value whose name looks like a secret (secretLikeName)
-// leaves the host only on an explicit `reveal`, and a managed one never. The route needs the host login
-// cookie, which a step agent never holds, so a step agent can neither read the list nor change it; the values
-// themselves reach every session and step of the harness, as the page says.
+// The variables of every process of one harness the host starts, for the whole host: every workspace shares the
+// station's HOME.
+// Claude Code: the `env` block of its own ~/.claude/settings.json, which it applies over its process environment, in a
+// terminal too. A write patches the one entry it names. The gateway's pair and the sign-in variables belong to 授权状态.
+// Pi has no file-level variables, so they live in `<state>/harness-env.json` (0600, `{"pi": {NAME: value}}`) and the
+// host adds them to each Pi it starts; a `pi` run in a terminal does not get them.
+// A value whose name looks like a secret leaves the host only on an explicit `reveal`, a managed one never.
 
 export type EnvHarness = CandidateHarness;
 /**
- * `gateway`: 授权状态's gateway pair; `signin`: a Claude sign-in variable the owner wrote by hand (授权状态 leaves that
- * file to the owner too), never revealed, set or deleted here; `reserved`: a name polyforge sets, which a hand edit may
- * have put there — it may be deleted, never set. `value`: only on a row neither managed nor named like a secret.
+ * `gateway`: 授权状态's pair. `signin`: a Claude sign-in variable the owner wrote by hand, never revealed, set or deleted
+ * here. `reserved`: a name polyforge sets, which a hand edit put there; it may be deleted, never set. `value`: only on
+ * a row neither managed nor named like a secret.
  */
 export type HarnessEnvRow = { name: string; managed?: 'gateway' | 'signin' | 'reserved'; value?: string };
 export type HarnessEnvSide = { version: string; rows: HarnessEnvRow[]; error?: string };
@@ -40,7 +34,7 @@ const maxValueBytes = 8 * 1024;
 const namePattern = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 const actions = new Map([['set', ['harness', 'name', 'value', 'version']], ['delete', ['harness', 'name', 'version']],
   ['reveal', ['harness', 'name']]]);
-// The names the host sets for its own work on every harness process it starts.
+// The host sets these for its own work on every harness process it starts.
 const hostNames = new Set(['PATH', 'HOME', 'PWD', 'NODE_COMPILE_CACHE', 'CLAUDE_CONFIG_DIR', 'PI_CODING_AGENT_DIR']);
 const hostPrefixes = ['PF_', 'POLYFORGE_'];
 // Claude: the switches every Claude step carries (its settings.json env block would win over them), and the sign-in
@@ -55,7 +49,6 @@ const invalid = (message: string) => new PfError('HTTP-400', message);
 const changed = () => new PfError('HTTP-409', '环境变量已变更，请刷新后重试。');
 const isHarness = (value: unknown): value is EnvHarness => isCandidateHarness(value);
 
-/** Why `name` cannot be set for `harness` here; undefined when it can. */
 export function refusedName(harness: EnvHarness, name: string): string | undefined {
   if (harness === 'claude' && claudeSignIn.has(name)) return `${name} 是认证变量，请在「授权状态」或直接在 ~/.claude/settings.json 里管理。`;
   if (hostNames.has(name) || hostPrefixes.some(prefix => name.startsWith(prefix)) ||
@@ -68,7 +61,7 @@ export function refusedName(harness: EnvHarness, name: string): string | undefin
 const claudePath = () => join(homedir(), '.claude', 'settings.json');
 const piPath = (state: string) => join(state, fileName);
 
-/** The string map at `key` of a file; a member that is not a string makes the whole file unsupported. */
+/** A member that is not a string makes the whole file unsupported. */
 function variables(file: NativeFile, key: string): Record<string, string> {
   const block = configObject(file.value, key);
   if (Object.values(block).some(value => typeof value !== 'string')) throw new PfError('HTTP-409', '原生配置结构不受支持。');
@@ -102,10 +95,7 @@ function rowsOf(harness: EnvHarness, side: Side): HarnessEnvRow[] {
   });
 }
 
-/**
- * The Pi variables the host adds to every Pi it starts; a name refused here never goes,
- * and a missing or unreadable file gives none (the page shows why).
- */
+/** A name refused here never goes to a Pi. A missing or unreadable file gives none; the page shows why. */
 export function piVariables(state: string): Record<string, string> {
   try {
     const { vars } = load('pi', state);
@@ -129,7 +119,7 @@ export function createHarnessEnv({ state }: { state: string }) {
     return { claude: side('claude'), pi: side('pi') };
   }
 
-  /** One entry set, deleted or revealed; a set or delete answers the read after it, a reveal `{value}`. */
+  /** A set or delete answers the read after it, a reveal `{value}`. */
   function write(input: Data, verify: () => void = () => {}): HarnessEnvRead | { value: string } {
     verify();
     const { action, harness, name, value, version } = input;
@@ -147,8 +137,7 @@ export function createHarnessEnv({ state }: { state: string }) {
       return { value: current.vars[name]! };
     }
     const refusal = refusedName(harness, name);
-    // A reserved name a hand edit put there may still be taken out; it is never set. A sign-in stays the owner's to
-    // edit in the file (the page offers no button for it).
+    // A reserved name a hand edit put there may still be taken out. A sign-in is the owner's to edit in the file.
     if (refusal && (action === 'set' || managed === 'gateway' || managed === 'signin' || claudeSignIn.has(name))) throw invalid(refusal);
     if (action === 'set' && (typeof value !== 'string' || value.includes('\0') || Buffer.byteLength(value) > maxValueBytes)) {
       throw invalid('变量值不能包含空字符，最长 8 KiB。');

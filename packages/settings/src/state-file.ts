@@ -2,9 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { closeSync, fstatSync, openSync, readFileSync, renameSync } from 'node:fs';
 import type { BigIntStats } from 'node:fs';
 
-// The small files the service keeps its state in: each is read whole and replaced whole.
-
-/** What `readSmallFile` found at a path; the caller decides what each outcome means for its file. */
+/** The caller decides what each outcome means for its file. */
 export type SmallFile =
   | { kind: 'missing' } // ENOENT
   | { kind: 'unopenable' } // any other open failure
@@ -14,8 +12,8 @@ export type SmallFile =
   | { kind: 'file'; bytes: Buffer; stat: BigIntStats; changed: boolean };
 
 /**
- * Reads the regular file at `path` if it holds at most `maxBytes`; the path is one of the service's own state files.
- * Never throws. `stat` is taken before the read; `changed` says its size, mtime or ctime moved while reading.
+ * `path` is one of the service's own state files. Never throws. `changed`: its size, mtime or ctime moved while
+ * reading.
  */
 export function readSmallFile(path: string, maxBytes: number): SmallFile {
   let fd: number;
@@ -33,10 +31,9 @@ export function readSmallFile(path: string, maxBytes: number): SmallFile {
   finally { closeSync(fd); }
 }
 
-// The replacement is the kernel's atomic write, whose options (tempName, mode, beforeRename) the state file writers use.
 export { writeFileAtomic } from '@polyforge/kernel';
 
-/** Moves a damaged file aside as `<path>.damaged-<at>-<8 hex>`, keeping its bytes for inspection; throws what the rename throws. */
+/** As `<path>.damaged-<at>-<8 hex>`, its bytes kept for inspection; throws what the rename throws. */
 export function moveAside(path: string, at = Date.now()): void {
   renameSync(path, `${path}.damaged-${at}-${randomUUID().slice(0, 8)}`);
 }

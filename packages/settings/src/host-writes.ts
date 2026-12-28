@@ -1,7 +1,5 @@
-// host-writes.ts — the host config sections' write business the settings page drives (placement P7, from the
-// station's settings service): the default fallback chain (tiers), the run capacity and the step timeouts, each a
-// locked CAS write with its validation, followed by the caller's reload of every profile. Refusals are PfError
-// (`HTTP-<status>`); the station's route maps them by code.
+// Each write is a locked CAS write with its validation, followed by the caller's reload of every profile. The station's
+// route maps a refusal's code to its answer.
 
 import { readCandidate } from '@polyforge/contract';
 import { durationNanos, PfError } from '@polyforge/kernel';
@@ -11,7 +9,6 @@ type Data = Record<string, unknown>;
 
 export const capacityKeys = ['max_jobs', 'max_tasks', 'heavy_slots'] as const;
 
-/** A one-line JSON string of at most `max` runes, no control characters; undefined for anything else. */
 export function text(value: unknown, max = 256): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= max && value.isWellFormed() && !/[\x00-\x1f\x7f]/.test(value);
 }
@@ -45,17 +42,14 @@ export function sameDuration(a: string | null, b: string | null) {
   return a === null || b === null ? a === b : durationNanos(a) === durationNanos(b);
 }
 
-/** The page's conflict: the section changed since it was read. */
 export function conflict(message = '配置已变化，请刷新后重试。'): never {
   throw new PfError('HTTP-409', message);
 }
 
-/** The page's invalid-input refusal. */
 export function invalid(message = '配置字段或值无效。'): never {
   throw new PfError('HTTP-400', message);
 }
 
-/** A locked section write: the CAS conflict, an unwritable file and a schema field path each their refusal. */
 export async function save<T>(operation: () => Promise<T>) {
   try { return await operation(); }
   catch (error) {
@@ -69,21 +63,16 @@ export async function save<T>(operation: () => Promise<T>) {
   }
 }
 
-/** The host section with its CAS; a read that fails or a caller not yet configured refuses 503. */
 export function readHost(file: ConfigFile) {
   try { return file.read('host'); }
   catch { throw new PfError('HTTP-503', '无法读取主机配置。'); }
 }
 
-/** The outcome of one reload answer, by its key. */
 export function outcome(doc: Data | undefined, key: string) {
   if (Array.isArray(doc?.outcomes)) return doc.outcomes.map((row: unknown) => row && typeof row === 'object' && !Array.isArray(row) ? row as Data : undefined).find(row => row?.key === key);
 }
 
-/**
- * The host writes the settings page drives. `reload` re-reads a profile's configuration in the engine and answers its
- * receipt; the station passes its in-process pf call.
- */
+/** `reload` re-reads a profile's configuration in the engine and answers its receipt. */
 export function hostWrites(file: ConfigFile, reload: (profile: string) => Promise<Data | undefined>) {
   const profiles = () => new Set(['default', ...Object.keys(file.read().hub)]);
 
@@ -98,7 +87,7 @@ export function hostWrites(file: ConfigFile, reload: (profile: string) => Promis
   }
 
   return {
-    /** `{kind: tier | host-capacity | host-timeout, …}` — the chain, the capacity keys, the two timeouts. */
+    /** `{kind: tier | host-capacity | host-timeout, …}` */
     async writeHost(input: Data) {
       const { kind, key, value, expected, candidates } = input;
       const { value: host, cas } = readHost(file);
@@ -130,7 +119,7 @@ export function hostWrites(file: ConfigFile, reload: (profile: string) => Promis
       if (!sameDuration(after[key] ?? null, value)) conflict();
       return { kind: 'host-timeout', key, value } as const;
     },
-    /** `{kind: host, patch, cas}` — any host field the three writes above do not own. */
+    /** `{kind: host, patch, cas}`: any host field the three writes above do not own. */
     async editHost(input: Data) {
       const { kind, cas, patch } = input;
       const keys = Object.keys(patch ?? {});
