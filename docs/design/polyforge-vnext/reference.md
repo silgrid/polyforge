@@ -255,7 +255,7 @@ health route. All paths under `/api/v1` except `/git/`.
 | DELETE | `/work-items/{id}/dependencies/{blocking}/{kind}` | writer | physical delete |
 | POST | `/work-items/{id}/comments` | key + writer | append one comment (`{body, reply_to}`); append-only — no edit and no delete route; `reply_to` must name a comment on the SAME work item, else `CORE-404` and nothing is written |
 | GET | `/projects/{project}/ready-queue` | key + read | §2.2; `?view=items` (polyforge#295) answers the executable segment alone, slimmed, the view echoed; another value `CORE-400`. Reach: no step agent (no key; the station's `/aihub` proxy refuses step and task agents) |
-| POST | `/machines/heartbeat` | key + machine signature; the operator's Bearer; first registration and a legacy-row claim also need any project membership or a global admin | §4.3; body adds `public_key`, `launcher`, `role`, `force`, `capability` and (polyforge#286 dev.31) the optional `live` summary; answer adds `operator_id`, `machine_face_version`, negotiated `role`, `multi_machine`, `superseded`, `superseded_by`, `interactive_refused` (#57) and `telemetry_version` (`1`: this AIHub keeps the live summary, §4.3) |
+| POST | `/machines/heartbeat` | key + machine signature; the operator's Bearer | §4.3; body adds `public_key`, `launcher`, `role`, `force`, `capability` and (polyforge#286 dev.31) the optional `live` summary; answer adds `operator_id`, `machine_face_version`, negotiated `role`, `multi_machine`, `superseded`, `superseded_by`, `interactive_refused` (#57) and `telemetry_version` (`1`: this AIHub keeps the live summary, §4.3) |
 | GET | `/fleet/live` | key; jobs filtered by the caller's readable project set (`readableProjects`, the work-item list's) | polyforge#286 dev.31, the fleet's live view (`server/fleet.go`): the machines whose last heartbeat `live` summary the in-memory table keeps (§4.3), in id order, each `{machine_id, received_at, as_of, age_seconds, stale, jobs}`; a job (the station's row plus the work item's `project` and `slug`) is listed only when its work item is on this AIHub and readable, then narrowed by `project` (name or id), `mine` (as `GET /work-items`, `ran` = the machine that reported the job is one the caller operates; echoed as `mine`; another value `CORE-400`) and `machine` (one id). `admin_view: true` only for a global admin's unscoped key: every kept machine, idle ones too (only those with a matching job under `project`/`mine`), with `operator_id`, `slots`, `drain` and `capabilities` (the capability ids the machine's checks found, polyforge#352); every other key — a member's, a project-scoped one, an admin's scoped one — sees only the machines running a job it may read and of each nothing but its id and the summary's age. Answer `{as_of, mine?, stale_after_seconds: 120, drop_after_seconds, admin_view, machines}`. Reach: no step agent (no key; the station's `/aihub` proxy refuses step and task agents) |
 | GET | `/machines` | admin | §4.3; rows also project `public_key`, `launcher`, `role`, `operator_id` (never `user_id`) |
 | POST | `/machines/{id}/rekey` | admin | rebind `public_key` (no key history) |
@@ -351,10 +351,8 @@ table; `POST /machines/{id}/rekey` (admin) overwrites the binding.
 `HeartbeatAuthorized`):
 
 - A first registration — and the claim of a legacy row whose `operator_id`
-  is NULL — needs a `public_key` in the body and a signature by it, and
-  passes the registration gate: any `project_members` row (viewer, writer or
-  maintainer, no role filter) or a global admin. A key outside every project
-  is `AUTH-403` and writes nothing.
+  is NULL — needs a `public_key` in the body and a signature by it. The
+  caller need not be in a project.
 - A refresh needs the row operator's Bearer plus a signature by the row's
   bound key, using the machine face's existing scheme
   (`internal/common/machinesign`: `METHOD\nPATH\nsha256hex(body)\nTS\nMACHINE_ID\nNONCE`
@@ -403,9 +401,7 @@ table; `POST /machines/{id}/rekey` (admin) overwrites the binding.
   (`200`, `registered=false`), another operator's loser gets the unnamed
   `AUTH-403` collision, a residual concurrent registration `INSERT` maps to
   `CORE-409` as a backstop (never `CORE-500`), and no path rebinds
-  `operator_id` or `public_key`. The registration gate is evaluated before
-  the transaction and enforced by value inside it, only on the two
-  registration acts.
+  `operator_id` or `public_key`.
 - An UNSIGNED heartbeat is refused: from the row's operator it is
   `AUTH-401` (whatever `runtime_version` it claims or the row stores) and
   writes nothing; from anyone else it is the `AUTH-403` collision. The

@@ -166,31 +166,12 @@ func TestMachinesFaceAuth(t *testing.T) {
 	}
 }
 
-func TestHeartbeatRegistrationGate(t *testing.T) {
+func TestHeartbeatRegistersWithoutAProject(t *testing.T) {
 	e := newSrvEnv(t)
 
-	_, outsiderKey := memberUser(t, e, "w57-outsider", "")
-	var usersBefore int
-	if err := e.db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&usersBefore); err != nil {
-		t.Fatalf("count users: %v", err)
-	}
-	pub, priv := machineKey(t)
-	code, body := e.doSigned(t, "POST", hbPath, outsiderKey, "m-outsider", priv, 0, map[string]any{
-		"machine_id": "m-outsider", "public_key": pub, "live_wi_ids": []string{},
-	})
-	if code != http.StatusForbidden || errCodeOf(body) != api.ErrAuthForbidden {
-		t.Fatalf("non-member registration = %d %s, want 403 AUTH-403", code, body)
-	}
-	var n int
-	if err := e.db.QueryRow(`SELECT COUNT(*) FROM machines WHERE id='m-outsider'`).Scan(&n); err != nil || n != 0 {
-		t.Fatalf("refused registration left a machines row: n=%d err=%v", n, err)
-	}
-	var usersAfter int
-	if err := e.db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&usersAfter); err != nil || usersAfter != usersBefore {
-		t.Fatalf("refused registration minted %d users row(s)", usersAfter-usersBefore)
-	}
-
-	for _, role := range []string{"viewer", "writer", "maintainer"} {
+	var outsiderID, outsiderKey string
+	var outsiderPriv ed25519.PrivateKey
+	for _, role := range []string{"", "viewer", "writer", "maintainer"} {
 		opID, opKey := memberUser(t, e, "w57-role-"+role, role)
 		pub, priv := machineKey(t)
 		machine := "m-gate-" + role
@@ -198,22 +179,26 @@ func TestHeartbeatRegistrationGate(t *testing.T) {
 			"machine_id": machine, "public_key": pub, "live_wi_ids": []string{},
 		})
 		if code != http.StatusOK {
-			t.Fatalf("%s registration = %d %s, want 200", role, code, body)
+			t.Fatalf("%q registration = %d %s, want 200", role, code, body)
 		}
 		var hb struct {
 			Registered bool   `json:"registered"`
 			OperatorID string `json:"operator_id"`
 		}
 		if err := json.Unmarshal(body, &hb); err != nil || !hb.Registered || hb.OperatorID != opID {
-			t.Fatalf("%s registration answer: %s", role, body)
+			t.Fatalf("%q registration answer: %s", role, body)
 		}
 		if strings.Contains(string(body), `"user_id"`) {
-			t.Fatalf("%s registration still reports user_id: %s", role, body)
+			t.Fatalf("%q registration still reports user_id: %s", role, body)
 		}
 		if got := e.machineRow(t, machine, "operator_id"); got != opID {
-			t.Fatalf("%s machine operator_id = %q, want %q", role, got, opID)
+			t.Fatalf("%q machine operator_id = %q, want %q", role, got, opID)
+		}
+		if role == "" {
+			outsiderID, outsiderKey, outsiderPriv = opID, opKey, priv
 		}
 	}
+	var n int
 	if err := e.db.QueryRow(`SELECT COUNT(*) FROM users WHERE email LIKE '%@machines.local'`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("a registration minted a machine user: n=%d err=%v", n, err)
 	}
@@ -224,6 +209,59 @@ func TestHeartbeatRegistrationGate(t *testing.T) {
 		"machine_id": "m-admin-out", "live_wi_ids": []string{"wi-admin"},
 	}); code != http.StatusOK {
 		t.Fatalf("admin refresh = %d %s", code, body)
+	}
+
+	if code, body := e.doSigned(t, "GET", "/api/v1/machines/inbox?faces=queries&wait=1ms", outsiderKey, "m-gate-", outsiderPriv, 0, nil); code != http.StatusOK {
+		t.Fatalf("inbox without a project = %d %s", code, body)
+	}
+	if code, body := e.doSigned(t, "PUT", "/api/v1/machines/agents", outsiderKey, "m-gate-", outsiderPriv, 0, map[string]any{
+		"agents": []map[string]any{{"id": "ses-out", "projects": []string{}, "last_active_at": "2030-01-01T00:00:00Z"}},
+	}); code != http.StatusOK {
+		t.Fatalf("session report without a project = %d %s", code, body)
+	}
+	if code, body := e.do(t, "GET", "/api/v1/projects", outsiderKey, nil, nil); code != http.StatusOK || !strings.Contains(string(body), `"items":[]`) {
+		t.Fatalf("project list without a project = %d %s, want no items", code, body)
+	}
+
+	if _, err := e.db.Exec(`INSERT INTO machines(id, last_heartbeat_at, role)
+		VALUES ('m-ownerless',?1,'runner')`, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+		t.Fatalf("seed an ownerless machine: %v", err)
+	}
+	pub, priv := machineKey(t)
+	_, wrongPriv := machineKey(t)
+	beat := func(machine string, priv ed25519.PrivateKey) (int, []byte) {
+		return e.doSigned(t, "POST", hbPath, outsiderKey, machine, priv, 0, map[string]any{
+			"machine_id": machine, "public_key": pub, "live_wi_ids": []string{"wi-out"},
+		})
+	}
+	for name, key := range map[string]ed25519.PrivateKey{"unsigned": nil, "signed by another key": wrongPriv} {
+		for _, machine := range []string{"m-ownerless", "m-new"} {
+			if code, body := beat(machine, key); code != http.StatusUnauthorized || errCodeOf(body) != api.ErrAuthUnauthorized {
+				t.Fatalf("%s beat for %s = %d %s, want 401", name, machine, code, body)
+			}
+		}
+	}
+	for _, column := range []string{"operator_id", "public_key", "live_wi_ids"} {
+		if got := e.machineRow(t, "m-ownerless", column); got != "" {
+			t.Fatalf("a refused claim wrote %s = %q", column, got)
+		}
+	}
+	if err := e.db.QueryRow(`SELECT COUNT(*) FROM machines WHERE id='m-new'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("a refused registration left a machines row: n=%d err=%v", n, err)
+	}
+	live := e.machineRow(t, "m-admin-out", "live_wi_ids")
+	if code, body := beat("m-admin-out", priv); code != http.StatusForbidden || errCodeOf(body) != api.ErrAuthForbidden {
+		t.Fatalf("beat for another person's machine = %d %s, want 403", code, body)
+	}
+	if op, key, got := e.machineRow(t, "m-admin-out", "operator_id"), e.machineRow(t, "m-admin-out", "public_key"), e.machineRow(t, "m-admin-out", "live_wi_ids"); op != e.adminID || key != pubAdmin || got != live {
+		t.Fatalf("a refused beat wrote: operator %q key %q live %q", op, key, got)
+	}
+
+	if code, body := beat("m-ownerless", priv); code != http.StatusOK {
+		t.Fatalf("claim without a project = %d %s, want 200", code, body)
+	}
+	if got := e.machineRow(t, "m-ownerless", "operator_id"); got != outsiderID {
+		t.Fatalf("claimed machine operator_id = %q, want %q", got, outsiderID)
 	}
 }
 

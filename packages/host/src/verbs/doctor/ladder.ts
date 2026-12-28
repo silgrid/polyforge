@@ -6,7 +6,7 @@ import {
   configFile, defaultConfigPath, DefaultProfile, resolveHost, resolvePath, validateWorkspaceRoot, workspacePlan,
   type ConfigDocument, type Plan,
 } from '@polyforge/settings';
-import { cli, decode, ERROR_CODES } from '@polyforge/contract/host';
+import { cli, decode, ERROR_CODES, jsonOf } from '@polyforge/contract/host';
 import { asPfError, diagnosticString, errorText } from '@polyforge/kernel';
 import { capsuleRetentionCheck } from './gitdirs.ts';
 import { commandPathCheck } from './commandpath.ts';
@@ -82,6 +82,7 @@ export interface DoctorRun {
   sockOK: boolean;
   reachMsg: string;
   sockMsg: string;
+  noProjects: boolean;
   status: Status;
   /** set by the aihub projects row */
   auth: DoctorCheck;
@@ -189,6 +190,7 @@ export function reloadCheck(r: DoctorRun): Row {
 /** A Cell without a mapping only warns: its reads are served, it executes no work item. */
 export function mappingCheck(r: DoctorRun): Row {
   if (r.cfg.mapping.isEmpty()) {
+    if (r.noProjects) return ['pass', 'no project on the AIHub yet'];
     return [
       'warn',
       'unbound: no [workspace] mapping in this Cell — its reads are served, it executes no work item (its execution plane is closed); bind a project in Settings › Workspaces to open it',
@@ -251,7 +253,8 @@ export async function probeServerReach(r: DoctorRun): Promise<[boolean, string]>
   const name = r.profile === '' ? DefaultProfile : r.profile;
   if (!r.sockOK) return [false, `the daemon does not answer — the Hub-dependent checks go through it (${startStation})`];
   try {
-    await proxyClient(r, 5_000).listProjects(false);
+    const list = jsonOf(await proxyClient(r, 5_000).listProjects(false)) as { items?: unknown[] } | undefined;
+    r.noProjects = list?.items?.length === 0;
     return [true, `the ${name} Cell's aihub answered through the daemon`];
   } catch (err) {
     const ae = asPfError(err);
@@ -377,7 +380,7 @@ export async function runDoctorChecks(ports: DoctorPorts, prune: PruneFlags, pag
         cell, profile: cell === DefaultProfile ? '' : cell, hubPath: path,
         cfg: { mapping, daemonSocket, document }, ...splitPresent(mapping),
         prune: prune.scratch, pruneRepos: prune.repos, pruneCapsules: prune.capsules, pruneRebuildables: prune.rebuildables,
-        reachOK: false, sockOK: false, reachMsg: '', sockMsg: '', status: zeroStatus(),
+        reachOK: false, sockOK: false, reachMsg: '', sockMsg: '', noProjects: false, status: zeroStatus(),
         auth: { name: '', status: '', detail: '' }, dirs, firstCell, env, ports,
       });
     }

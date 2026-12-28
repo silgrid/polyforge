@@ -140,8 +140,12 @@ function HubPage({ props, target, navigate, projects, select, revision, onRefres
   </ObjectPage>;
   const readOnly = writable ? undefined : readOnlyReason(connected, cell);
   const at = { cell: builtin ? builtinRowId : cell.id };
-  const troubles = builtin ? [] : [cell.executionDisabled && `工单不会跑：${cell.executionDisabledReason ? executionReasons[cell.executionDisabledReason] : '已禁用'}。`,
-    cell.heartbeat === 'error' && '心跳异常。'].filter(Boolean);
+  const hasProjects = Boolean(projects.list.data?.cells.find(item => item.profile === profile)?.projects?.length);
+  const troubles = builtin ? [] : [
+    cell.executionDisabled && (cell.executionDisabledReason !== 'no-workspace' || hasProjects)
+      && `工单不会跑：${cell.executionDisabledReason ? executionReasons[cell.executionDisabledReason] : '已禁用'}。`,
+    cell.heartbeat === 'error' && '心跳异常。',
+  ].filter(Boolean);
   return <ObjectPage title={builtin ? builtinName : cell.name ?? cell.id} badge={hubState(cell)} actions={refresh} tabs={tabs} tab={tab} onTab={setTab}>
     {hub.reason && <p className="pf-settings-muted" role="note">{hub.reason}</p>}
     {troubles.length > 0 && <p className="pf-settings-error pf-aihub-trouble" role="note">{troubles.join('')}</p>}

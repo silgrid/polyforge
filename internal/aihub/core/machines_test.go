@@ -20,7 +20,7 @@ func unsignedProof(callerID string) HeartbeatProof { return HeartbeatProof{Calle
 func registerMachine(t *testing.T, env *testEnv, machineID, operatorID, keyB64 string) *HeartbeatResult {
 	t.Helper()
 	res, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: machineID, PublicKey: keyB64},
-		signedProof(operatorID, keyB64), nil)
+		signedProof(operatorID, keyB64))
 	if err != nil {
 		t.Fatalf("register %s: %v", machineID, err)
 	}
@@ -60,7 +60,7 @@ func TestHeartbeatRegistersOnceThenRefreshes(t *testing.T) {
 	}
 
 	h2, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-reg", RuntimeVersion: "v2.20.8"},
-		signedProof(env.UserID, "pk-reg"), nil)
+		signedProof(env.UserID, "pk-reg"))
 	if err != nil {
 		t.Fatalf("second heartbeat: %v", err)
 	}
@@ -83,7 +83,7 @@ func TestHeartbeatRegistersOnceThenRefreshes(t *testing.T) {
 		t.Fatalf("backdate: %v", err)
 	}
 	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-reg"},
-		signedProof(env.UserID, "pk-reg"), nil); err != nil {
+		signedProof(env.UserID, "pk-reg")); err != nil {
 		t.Fatalf("refresh heartbeat: %v", err)
 	}
 	var at string
@@ -105,7 +105,7 @@ func TestHeartbeatLivenessProjectionKeepVsReplace(t *testing.T) {
 	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{
 		MachineID: "m-live", PublicKey: "pk-live", Mode: "interactive", Role: "interactive",
 		LiveWIIDs: []string{"wi_b", "wi_a"}, RuntimeVersion: "v1.5",
-	}, proof, nil); err != nil {
+	}, proof); err != nil {
 		t.Fatalf("register: %v", err)
 	}
 	ms, err := env.Admin.Machines()
@@ -120,7 +120,7 @@ func TestHeartbeatLivenessProjectionKeepVsReplace(t *testing.T) {
 	}
 
 	// Empty mode / nil live_wi_ids KEEP the stored values.
-	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-live"}, proof, nil); err != nil {
+	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-live"}, proof); err != nil {
 		t.Fatalf("keep heartbeat: %v", err)
 	}
 	ms, _ = env.Admin.Machines()
@@ -129,7 +129,7 @@ func TestHeartbeatLivenessProjectionKeepVsReplace(t *testing.T) {
 	}
 
 	// Empty (non-nil) live_wi_ids REPLACE with nothing held live.
-	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-live", LiveWIIDs: []string{}}, proof, nil); err != nil {
+	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-live", LiveWIIDs: []string{}}, proof); err != nil {
 		t.Fatalf("replace heartbeat: %v", err)
 	}
 	ms, _ = env.Admin.Machines()
@@ -158,12 +158,12 @@ func TestHeartbeatLivenessProjectionKeepVsReplace(t *testing.T) {
 		t.Fatalf("the supersession stamp is not read back: %+v", ms[0])
 	}
 
-	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-live", Mode: "drain"}, proof, nil); err != nil {
+	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-live", Mode: "drain"}, proof); err != nil {
 		t.Fatalf("mode replace: %v", err)
 	}
 	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{
 		MachineID: "m-two", PublicKey: "pk-two", Mode: "batch",
-	}, signedProof(env.UserID, "pk-two"), nil); err != nil {
+	}, signedProof(env.UserID, "pk-two")); err != nil {
 		t.Fatalf("second machine: %v", err)
 	}
 	ms, _ = env.Admin.Machines()
@@ -180,7 +180,7 @@ func TestHeartbeatLivenessProjectionKeepVsReplace(t *testing.T) {
 
 func TestHeartbeatBadInput(t *testing.T) {
 	env := newEnv(t)
-	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "  "}, signedProof(env.UserID, "pk"), nil); !IsCode(err, "CORE-400") {
+	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "  "}, signedProof(env.UserID, "pk")); !IsCode(err, "CORE-400") {
 		t.Fatalf("blank machine_id must be CORE-400: %v", err)
 	}
 }
@@ -192,7 +192,7 @@ func TestHeartbeatOnlyTheOperatorHasEffect(t *testing.T) {
 
 	_, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{
 		MachineID: "m-op", Role: "interactive", Force: true, Launcher: "claude",
-	}, signedProof(op2, "pk-B"), nil)
+	}, signedProof(op2, "pk-B"))
 	if !IsCode(err, api.ErrAuthForbidden) {
 		t.Fatalf("non-operator beat must be AUTH-403, got %v", err)
 	}
@@ -204,7 +204,7 @@ func TestHeartbeatOnlyTheOperatorHasEffect(t *testing.T) {
 	}
 
 	_, err = env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-op", PublicKey: "pk-B"},
-		signedProof(op1, "pk-B"), nil)
+		signedProof(op1, "pk-B"))
 	if !IsCode(err, api.ErrAuthForbidden) {
 		t.Fatalf("operator rebind must be AUTH-403, got %v", err)
 	}
@@ -214,7 +214,7 @@ func TestHeartbeatOnlyTheOperatorHasEffect(t *testing.T) {
 
 	res, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{
 		MachineID: "m-op", Role: "interactive", Launcher: "claude",
-	}, signedProof(op1, "pk-A"), nil)
+	}, signedProof(op1, "pk-A"))
 	if err != nil || res.Role != "interactive" {
 		t.Fatalf("operator role move: %+v %v", res, err)
 	}
@@ -228,7 +228,7 @@ func TestHeartbeatNullKeyRowBindsOnlyTheSigningKey(t *testing.T) {
 	seedMachineRow(t, env, "m-legacy", env.UserID, "")
 
 	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-legacy", PublicKey: "pk-1"},
-		unsignedProof(env.UserID), nil); !IsCode(err, api.ErrAuthUnauthorized) {
+		unsignedProof(env.UserID)); !IsCode(err, api.ErrAuthUnauthorized) {
 		t.Fatalf("unsigned bind must be AUTH-401, got %v", err)
 	}
 	if got := machineField(t, env, "m-legacy", "public_key"); got != "" {
@@ -236,7 +236,7 @@ func TestHeartbeatNullKeyRowBindsOnlyTheSigningKey(t *testing.T) {
 	}
 
 	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-legacy", PublicKey: "pk-1"},
-		signedProof(env.UserID, "pk-2"), nil); !IsCode(err, api.ErrAuthUnauthorized) {
+		signedProof(env.UserID, "pk-2")); !IsCode(err, api.ErrAuthUnauthorized) {
 		t.Fatalf("bind signed by another key must be AUTH-401, got %v", err)
 	}
 	if got := machineField(t, env, "m-legacy", "public_key"); got != "" {
@@ -244,7 +244,7 @@ func TestHeartbeatNullKeyRowBindsOnlyTheSigningKey(t *testing.T) {
 	}
 
 	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-legacy", PublicKey: "pk-1"},
-		signedProof(env.UserID, "pk-1"), nil); err != nil {
+		signedProof(env.UserID, "pk-1")); err != nil {
 		t.Fatalf("signed bind: %v", err)
 	}
 	if got := machineField(t, env, "m-legacy", "public_key"); got != "pk-1" {
@@ -252,34 +252,25 @@ func TestHeartbeatNullKeyRowBindsOnlyTheSigningKey(t *testing.T) {
 	}
 }
 
-func TestHeartbeatNullOperatorRowNeedsGateAndSignature(t *testing.T) {
+func TestHeartbeatNullOperatorRowNeedsSignature(t *testing.T) {
 	env := newEnv(t)
 	seedMachineRow(t, env, "m-claim", "", "")
 
-	refused := Fail(api.ErrAuthForbidden, "", "outside every project")
-	for _, c := range []struct {
-		name string
-		prf  HeartbeatProof
-		gate error
-	}{
-		{"unsigned, eligible", unsignedProof(env.UserID), nil},
-		{"signed, outside every project", signedProof(env.UserID, "pk-c"), refused},
-	} {
-		if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-claim", PublicKey: "pk-c"}, c.prf, c.gate); err == nil {
-			t.Errorf("%s: the claim was accepted", c.name)
-		}
-		if got := machineField(t, env, "m-claim", "operator_id"); got != "" {
-			t.Fatalf("%s: operator_id = %q, want NULL", c.name, got)
-		}
-		if got := machineField(t, env, "m-claim", "public_key"); got != "" {
-			t.Fatalf("%s: public_key = %q, want NULL", c.name, got)
-		}
+	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-claim", PublicKey: "pk-c"},
+		unsignedProof(env.UserID)); err == nil {
+		t.Error("the unsigned claim was accepted")
+	}
+	if got := machineField(t, env, "m-claim", "operator_id"); got != "" {
+		t.Fatalf("operator_id = %q, want NULL", got)
+	}
+	if got := machineField(t, env, "m-claim", "public_key"); got != "" {
+		t.Fatalf("public_key = %q, want NULL", got)
 	}
 
 	res, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-claim", PublicKey: "pk-c"},
-		signedProof(env.UserID, "pk-c"), nil)
+		signedProof(env.UserID, "pk-c"))
 	if err != nil {
-		t.Fatalf("eligible signed claim: %v", err)
+		t.Fatalf("signed claim: %v", err)
 	}
 	if res.OperatorID != env.UserID {
 		t.Fatalf("claim answer operator_id = %q, want %q", res.OperatorID, env.UserID)
@@ -292,33 +283,15 @@ func TestHeartbeatNullOperatorRowNeedsGateAndSignature(t *testing.T) {
 	}
 }
 
-func TestHeartbeatRefreshIgnoresTheGate(t *testing.T) {
-	env := newEnv(t)
-	registerMachine(t, env, "m-refresh", env.UserID, "pk-r")
-	gate := Fail(api.ErrAuthForbidden, "", "must not gate a refresh")
-	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-refresh"},
-		signedProof(env.UserID, "pk-r"), gate); err != nil {
-		t.Fatalf("refresh must ignore the registration gate: %v", err)
-	}
-	seedMachineRow(t, env, "m-claim-g", "", "")
-	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-claim-g", PublicKey: "pk-g"},
-		signedProof(env.UserID, "pk-g"), gate); !IsCode(err, api.ErrAuthForbidden) {
-		t.Fatalf("claim must answer the gate refusal: %v", err)
-	}
-	if got := machineField(t, env, "m-claim-g", "operator_id"); got != "" {
-		t.Fatalf("a gate-refused claim wrote operator_id %q", got)
-	}
-}
-
 func TestHeartbeatSequentialLostClaimAnd409Backstop(t *testing.T) {
 	env := newEnv(t)
 	seedMachineRow(t, env, "m-seq-claim", "", "")
 	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-seq-claim", PublicKey: "pk-1"},
-		signedProof(env.UserID, "pk-1"), nil); err != nil {
+		signedProof(env.UserID, "pk-1")); err != nil {
 		t.Fatalf("first claim: %v", err)
 	}
 	_, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-seq-claim", PublicKey: "pk-2"},
-		signedProof(env.UserIDB, "pk-2"), nil)
+		signedProof(env.UserIDB, "pk-2"))
 	if !IsCode(err, api.ErrAuthForbidden) {
 		t.Fatalf("lost claim = %v, want the collision 403", err)
 	}

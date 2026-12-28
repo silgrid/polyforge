@@ -19,6 +19,7 @@ const cell = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: i
 const placeholder = cell('default', { state: 'degraded', identity: 'placeholder', server: 'http://localhost:8420/' });
 const builtinCell = (state = 'serving') => cell('default', { state, identity: 'builtin', server: 'http://localhost:8420/' });
 const publicCell = cell('public', { server: 'https://hub.example.test/' });
+const teamHub = (projects: unknown[]) => ({ profile: 'team', state: 'serving', server: 'https://team.example.test', me: 'usr_me', projects });
 
 async function open(page: Page, options: Record<string, unknown>, which: 'AIHub' | '项目' | '工作空间' = 'AIHub') {
   expect((await page.request.post('/__fixture/reset', { data: options })).ok()).toBe(true);
@@ -166,7 +167,7 @@ for (const [name, extra, value] of [
 ] as const) {
   test(`an AIHub's trouble shows on its page: ${name}`, async ({ page }) => {
     await open(page, { settings: { cells: [builtinCell(), cell('team', { server: 'https://team.example.test/', ...extra })], canAddCells: true,
-      canWriteCells: true } });
+      canWriteCells: true }, projects: { cells: [teamHub([{ name: 'web', members: [['usr_me', 'writer']] }])] } });
     await aihubRows(page).filter({ hasText: 'team' }).click();
     const trouble = detail(page).locator('.pf-aihub-trouble');
     for (const name of ['连接', '高级', '项目']) {
@@ -175,6 +176,19 @@ for (const [name, extra, value] of [
     }
   });
 }
+
+test('no project yet: nothing in red', async ({ page }, testInfo) => {
+  await open(page, { settings: { cells: [builtinCell(), cell('team', { server: 'https://team.example.test/', heartbeat: 'ok',
+    executionDisabled: true, executionDisabledReason: 'no-workspace' })], canAddCells: true, canWriteCells: true }, projects: { cells: [teamHub([])] } });
+  await aihubRows(page).filter({ hasText: 'team' }).click();
+  await settingsTab(page, '项目').click();
+  await expect(detail(page).getByText('还没有项目', { exact: true })).toBeVisible();
+  for (const name of ['连接', '高级', '项目']) {
+    await settingsTab(page, name).click();
+    await expect(detail(page).locator('.pf-settings-error')).toHaveCount(0);
+  }
+  await shoot(page, testInfo, 'no-project');
+});
 
 test('a default Cell pointed at another AIHub is listed as it was, with no built-in row', async ({ page }, testInfo) => {
   await open(page, { settings: { cells: [cell('default', { server: 'https://other.example.test/' })], canAddCells: true, canWriteCells: true } });

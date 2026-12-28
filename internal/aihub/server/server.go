@@ -1249,25 +1249,6 @@ func (s *Server) hReadyQueue(w http.ResponseWriter, r *http.Request, idn *identi
 // defaultMachinesStaleAfter is five missed heartbeats (60s each).
 const defaultMachinesStaleAfter = 5 * time.Minute
 
-// authorizeMachineRegistration gates the heartbeat's two registration acts: a
-// machine_id with no row, and the claim of a row without an operator. A member of
-// any project, whatever the role, or a global admin may. A refresh is not gated by
-// membership.
-func (s *Server) authorizeMachineRegistration(idn *identity) error {
-	if idn.Role == "admin" {
-		return nil
-	}
-	var member int
-	if err := s.DB.QueryRow(`SELECT 1 FROM project_members WHERE user_id=?1 LIMIT 1`,
-		idn.UserID).Scan(&member); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	if member == 1 {
-		return nil
-	}
-	return core.Fail(api.ErrAuthForbidden, "", "machine registration requires a project membership or a global admin")
-}
-
 // hHeartbeat reads the body once: the bytes the signature covers are the bytes sent.
 // The caller must be the machine's operator, and an unsigned beat is refused.
 func (s *Server) hHeartbeat(w http.ResponseWriter, r *http.Request, idn *identity) error {
@@ -1297,10 +1278,7 @@ func (s *Server) hHeartbeat(w http.ResponseWriter, r *http.Request, idn *identit
 			return err
 		}
 	}
-	// Evaluated here, by value: inside the core's heartbeat transaction the store's
-	// single connection is held, so the membership query could never run.
-	gate := s.authorizeMachineRegistration(idn)
-	res, err := s.Admin.HeartbeatAuthorized(req, proof, gate)
+	res, err := s.Admin.HeartbeatAuthorized(req, proof)
 	if err != nil {
 		return err
 	}
