@@ -1079,17 +1079,20 @@ test('票管家在没看着时换代：再点开那张票，没发出的字搬�
   await cardOf(page, 'polyforge#500').click();
   await composer(page).fill('打了一半');
   await cardOf(page, 'docs#700').click();
+  await expect(composer(page)).toBeEnabled();
   await expect(composer(page)).toHaveValue('');
   await butlerIs(page, state, { generation: 2, sessionId: 'butler-wi_b' });
   await cardOf(page, 'polyforge#500').click();
   await expect(composer(page)).toHaveValue('打了一半');
   await tool(page).click();
   await expect(pane(page)).toBeHidden();
-  await butlerIs(page, state, { generation: 3, sessionId: 'butler-wi_c' });
+  // A session of its own: docs#700's is 'butler-wi_c'.
+  await butlerIs(page, state, { generation: 3, sessionId: 'butler-wi_a-3' });
   await tool(page).click();
   await cardOf(page, 'polyforge#500').click();
   await expect(composer(page)).toHaveValue('打了一半');
   await cardOf(page, 'docs#700').click();
+  await expect(composer(page)).toBeEnabled();
   await expect(composer(page)).toHaveValue('');
 });
 
