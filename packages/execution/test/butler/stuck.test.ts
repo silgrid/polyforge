@@ -17,14 +17,14 @@ async function setup(t: TestContext, beforeStart?: (x: { guard: Guard; apply: (.
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const turns: ButlerTurn[] = [], asked: string[] = [], errors: unknown[] = [];
   const heard = new Set(['host']), listeners = new Map<(message: unknown) => void, readonly string[]>();
+  const publish = (topic: string, kind: string, data: unknown) => {
+    if (heard.has(topic)) for (const [on, subscribed] of [...listeners]) if (subscribed.includes(topic)) on({ topic, kind, data, at: '', epoch: 'test', seq: 1 });
+    return {};
+  };
   const bus = {
-    subscribe: (subscribed: readonly string[], _since: unknown, on: (message: unknown) => void) => {
+    publish, subscribe: (subscribed: readonly string[], _since: unknown, on: (message: unknown) => void) => {
       listeners.set(on, subscribed);
       return () => { listeners.delete(on); };
-    },
-    publish: (topic: string, kind: string, data: unknown) => {
-      if (heard.has(topic)) for (const [on, subscribed] of [...listeners]) if (subscribed.includes(topic)) on({ topic, kind, data, at: '', epoch: 'test', seq: 1 });
-      return {};
     },
   } as never;
   const landingLock = { taken: true, client: {
@@ -49,7 +49,7 @@ async function setup(t: TestContext, beforeStart?: (x: { guard: Guard; apply: (.
   const apply = async (...changes: Change[]) => { for (const change of changes) await guard.apply(wi, change, change.kind === 'decision' ? guard.get(wi) : undefined); };
   await beforeStart?.({ guard, apply });
   await start();
-  return { guard, tools, heard, landingLock, options, turns, asked, errors, kinds, stuck, check, restart, flush, apply, butler: () => butler };
+  return { guard, tools, heard, publish, landingLock, options, turns, asked, errors, kinds, stuck, check, restart, flush, apply, butler: () => butler };
 }
 const started = (session: string): Change => ({ kind: 'step.started', step: 'build', session });
 const ended = (session: string): Change => ({ kind: 'step.ended', session, cause: 'exit_other' });
@@ -171,7 +171,7 @@ test('a hand-off on a paused host wakes the butler once, when the host goes on; 
   await x.flush();
   x.turns.length = 0;
   x.guard.slots.pause();
-  x.options.bus.publish(runTopic, 'step.stalled', { wi, step: 'build' });
+  x.publish(runTopic, 'step.stalled', { wi, step: 'build' });
   await x.flush();
   assert.deepEqual(x.kinds(), ['step.stalled']);
   await x.apply({ kind: 'step.handed_off', session: 's1' });
