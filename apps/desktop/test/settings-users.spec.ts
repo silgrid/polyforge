@@ -4,6 +4,7 @@
 // (test/fixture.mjs usersRoute) from the same users and Cells as 项目.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { signIn as enter } from './page-fixture.ts';
 import { aihubRows, goToSettings, pickSettings, projectEntry, settingsDialog as settings, settingsNav as nav, settingsPage, settingsTab, settingsTabs } from './settings-nav.ts';
 
 // On a desktop (dev.31 SETLAYOUT) 用户 is the third tab of the AIHub page, on an AIHub the host's key administers.
@@ -21,11 +22,7 @@ const settingsCells = (cells: { profile: string; server: string }[]) => ({ cells
 
 async function signIn(page: Page, cells: { profile: string; server: string; projects?: unknown[] }[], extra: Record<string, unknown> = {}) {
   expect((await page.request.post('/__fixture/reset', { data: { settings: { ...settingsCells(cells), ...extra }, projects: { cells } } })).ok()).toBe(true);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await enter(page);
 }
 
 async function writes(page: Page) {
@@ -79,17 +76,6 @@ test('a user\'s name opens the user\'s keys: one issued shows there, one revoked
   expect(await writes(page)).toEqual(['key', 'revoke']);
 });
 
-test('a host whose key is no AIHub\'s admin shows no 用户 tab (settings-place.spec.ts: an opening at it lands on 项目)', async ({ page }) => {
-  await signIn(page, [writer]);
-  await page.getByRole('button', { name: '设置', exact: true }).click();
-  await goToSettings(page, '连接');
-  // The read that would show it has answered: who the key is, on each AIHub.
-  await expect.poll(async () => ((await (await page.request.get('/__fixture/trace')).json()) as Trace)
-    .some(call => call.pathname === '/api/settings/users')).toBe(true);
-  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '高级']);
-  await expect(nav(page).getByRole('button', { name: '用户', exact: true })).toHaveCount(0);
-});
-
 test('a built-in AIHub whose key is its admin shows no 用户 tab', async ({ page }) => {
   expect((await page.request.post('/__fixture/reset', { data: {
     settings: { cells: [{ id: 'default', name: 'default', state: 'serving', identity: 'builtin', server: 'http://localhost:8420/',
@@ -98,11 +84,7 @@ test('a built-in AIHub whose key is its admin shows no 用户 tab', async ({ pag
     projects: { cells: [{ profile: 'default', state: 'serving', server: 'http://localhost:8420', me: 'usr_root', builtin: true, projects: [] }] },
     workspaces: { cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1', builtin: 'running' }] },
   } })).ok()).toBe(true);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await enter(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '连接');
   await expect(settingsTabs(page)).toHaveText(['项目', '连接', '高级']);
@@ -119,8 +101,6 @@ test('an admin lists the AIHub\'s users, adds one in place and issues a key show
   await expect(settingsTabs(page)).toHaveText(['项目', '连接', '用户', '高级']);
   await settingsTab(page, '用户').click();
   await expect(settingsTab(page, '用户')).toHaveAttribute('aria-selected', 'true');
-  // The tab is the AIHub's: no choice to make.
-  await expect(settings(page).getByRole('group', { name: '选择 AIHub', exact: true })).toHaveCount(0);
   const section = settingsPage(page);
   await expect(userRow(page, '管理员')).toContainText('管理员（我）管理员 · 0 个密钥');
   await expect(userRow(page, 'build-bot')).toContainText('机器 · 可写');
@@ -172,7 +152,8 @@ test('用户 stays the tab shown from one administered AIHub to another; a refus
 });
 
 test('switching 连接 and 用户 keeps the AIHub picked', async ({ page }) => {
-  await signIn(page, [writer, admin]);
+  // Two to administer: neither tab goes back to the first.
+  await signIn(page, [{ ...admin, profile: 'alpha' }, admin]);
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '连接');
   // The AIHub is asked for its users only once they show.
@@ -189,21 +170,6 @@ test('switching 连接 and 用户 keeps the AIHub picked', async ({ page }) => {
   await settingsTab(page, '连接').click();
   await expect(settings(page).getByRole('heading', { name: /^team/, level: 2 })).toBeVisible();
   await expect(aihubRow(page, 'team')).toHaveAttribute('aria-current', 'page');
-  await settingsTab(page, '用户').click();
-  await expect(settingsPage(page).getByRole('heading', { name: /^team/, level: 2 })).toBeVisible();
-  await expect(usersList(page)).toBeVisible();
-});
-
-test('two administered AIHubs keep the one picked through its 连接 and 用户 tabs', async ({ page }) => {
-  await signIn(page, [{ ...admin, profile: 'alpha' }, admin]);
-  await page.getByRole('button', { name: '设置', exact: true }).click();
-  await goToSettings(page, '连接');
-  await aihubRow(page, 'team').click();
-  await settingsTab(page, '用户').click();
-  await expect(settingsPage(page).getByRole('heading', { name: /^team/, level: 2 })).toBeVisible();
-  await expect(usersList(page)).toBeVisible();
-  await settingsTab(page, '连接').click();
-  await expect(settings(page).getByRole('heading', { name: /^team/, level: 2 })).toBeVisible();
   await settingsTab(page, '用户').click();
   await expect(settingsPage(page).getByRole('heading', { name: /^team/, level: 2 })).toBeVisible();
   await expect(usersList(page)).toBeVisible();

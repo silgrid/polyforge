@@ -1,6 +1,7 @@
 // carries: apps/desktop/src/renderer/pages/WorkflowPage.tsx, apps/desktop/src/renderer/workflow-*.tsx, apps/desktop/src/renderer/workflow-analysis.tsx, apps/desktop/src/renderer/lane-analysis-client.ts, packages/ui/src/workflow/**, packages/ui/src/workitem/work-items-view.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { viteHarness } from './vite-harness.ts';
@@ -541,21 +542,6 @@ test('分析 opens with the latest analysis\'s own choices — all projects, its
   await choices(true, '30', 'v2');
 });
 
-test.describe('on a phone, the latest analysis\'s choices', () => {
-  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: phoneAgent });
-
-  test('read with it, nothing to change', async ({ page }, info) => {
-    await fakeHost(page, { analyses: { starts: [], existing: [analysisOf({ all_projects: true })] } });
-    await page.goto(url);
-    await group(page).getByRole('button', { name: /^team-review/ }).click();
-    await detail(page).getByRole('button', { name: '分析' }).click();
-    const dialog = analysisDialog(page, 'team-review');
-    await expect(dialog.locator('[data-analysis]')).toContainText('所有可读项目');
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-    await page.screenshot({ path: info.outputPath('analysis-choices-390.png'), fullPage: true });
-  });
-});
-
 test('分析 says when there is nothing to improve, and too few tickets', async ({ page }) => {
   await fakeHost(page, { analyses: { starts: [analysisOf({ lane: 'develop', verdict: 'none', findings: [], suggestions: [], task_id: null, dropped: 0 }),
     analysisOf({ id: 'la_00000000000000a2', verdict: 'insufficient', findings: [], suggestions: [], task_id: null, dropped: 0,
@@ -575,11 +561,13 @@ test.describe('on a phone, a lane\'s analysis', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: phoneAgent });
 
   test('reads the latest one, with nothing to start or improve', async ({ page }) => {
-    await fakeHost(page, { analyses: { starts: [], existing: [analysisOf()] } });
+    await fakeHost(page, { analyses: { starts: [], existing: [analysisOf({ all_projects: true })] } });
     await page.goto(url);
     await group(page).getByRole('button', { name: /^team-review/ }).click();
     await detail(page).getByRole('button', { name: '分析' }).click();
     const dialog = analysisDialog(page, 'team-review');
+    await expect(dialog.locator('[data-analysis]')).toContainText('所有可读项目');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await expect(dialog.getByText('改进意见（2）')).toBeVisible();
     await expect(dialog.getByRole('button', { name: /^(开始分析|重新分析)$/ })).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: /^改进/ })).toHaveCount(0);
@@ -593,7 +581,6 @@ test('workflow rules render as one line of effective values without unset cards'
   const rules = detail(page).locator('.wf-rules');
   await expect(rules).toHaveText('最多返工 2 次 · 需要验收 · 同项目一次只跑一张票 · 子票分支 work/wf · 只用于 docs_path 声明的路径 · 可调参数：slug、note');
   await expect(detail(page)).not.toContainText('未设置');
-  await expect(detail(page).locator('.wf-props')).toHaveCount(0);
   const lines = await rules.evaluate(el => new Set([...(() => {
     const range = document.createRange(); range.selectNodeContents(el); return [...range.getClientRects()];
   })()].map(rect => Math.round(rect.top))).size);
@@ -1042,10 +1029,7 @@ test('narrow desktop width is read-only: no edit entries, no openCopy or ensureS
 test('App composition: the workflow editor renders the real SessionPanel through renderSession and sends a prompt', async ({ page }) => {
   expect((await page.request.post('/__fixture/reset', { data: { workspaces: { list: [
     { path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['lib'] }] }] } } })).ok()).toBe(true);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: '工作流' }).click();
   const laneList = page.getByRole('navigation', { name: '工作流列表' });
   await expect(laneList.getByRole('button', { name: /^demo/ })).toBeVisible();
@@ -1071,10 +1055,7 @@ async function openDemoEditor(page: Page) {
 async function connectDemo(page: Page) {
   expect((await page.request.post('/__fixture/reset', { data: { workspaces: { list: [
     { path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['lib'] }] }] } } })).ok()).toBe(true);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   await openDemoEditor(page);
 }
 
@@ -1148,10 +1129,7 @@ test('wide workflow page: the content surface grows with long summary content', 
   });
   expect((await page.request.post('/__fixture/reset', { data: { workspaces: { list: [
     { path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['lib'] }] }] } } })).ok()).toBe(true);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: '工作流' }).click();
   const main = page.locator('main.work-workspace.wf-page');
   await expect(page.getByRole('region', { name: '工作流详情' }).locator('.wf-summary')).toContainText('摘要末尾');

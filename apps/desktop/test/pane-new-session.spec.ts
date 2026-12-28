@@ -4,6 +4,7 @@
 // in this pane; with one it starts there at once; with none it leads to 设置 › 工作空间.
 import { expect, test } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 import { expectSettingsPage, settingsDialog } from './settings-nav.ts';
 
 const two = { list: [
@@ -11,14 +12,6 @@ const two = { list: [
   { path: '/fixture/shop', name: 'shop', bindings: [{ profile: 'default', projects: ['polyforge', 'docs'] }] },
   { path: '/fixture/paused', name: 'paused', bindings: [], disabled: true },
 ] };
-
-async function signIn(page: Page) {
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-}
 
 /** Pi 历史 on the left, an empty pane on the right, selected. */
 async function splitEmpty(page: Page) {

@@ -1,6 +1,7 @@
 // carries: packages/ui/src/kit/SidePanelTabs.tsx, packages/ui/src/kit/side-panel-tabs.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, packages/ui/src/session/session-panes.css, packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/jobs-pane.css, packages/ui/src/files/WorkspaceShell.tsx, packages/ui/src/files/workspace-shell.css, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/file-explorer.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { signIn as enter } from './page-fixture.ts';
 import { routeFiles } from './file-explorer-fixture.ts';
 
 const tool = (page: Page, name: string) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name, exact: true });
@@ -14,10 +15,7 @@ const headers = {
 const labels = { jobs: '运行态', files: '文件', messages: '团队消息', shell: '终端' } as const;
 
 async function signIn(page: Page) {
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await enter(page);
   await rail(page).getByRole('button', { name: 'Pi 历史' }).click();
   await expect(page.locator('.conversation-pane[data-session="seed-pi"]')).toBeVisible();
 }

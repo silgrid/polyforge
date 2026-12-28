@@ -1,5 +1,6 @@
 // carries: packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/workitem/src/work-items.ts, packages/ui/src/execution/**
 import { expect, test } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 
 const tasks = [
   { id: 'task_0000000000000042', goal: '分析 polyforge#42：修复登录超时' },
@@ -14,10 +15,7 @@ test.describe.configure({ timeout: 60_000 });
 test('the running task cards and flyout use the titles projected by the host', async ({ page }) => {
   expect((await page.request.post('/__fixture/reset', { data: { butler: { rows: [], cards: [], analyses: [] } } })).ok()).toBe(true);
   await page.route(url => url.pathname === '/api/polyforge/cards', route => route.fulfill({ json: { cards: tasks, failures: [] } }));
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   const toggle = page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行态', exact: true });
   await expect(toggle).toBeEnabled();
   if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();

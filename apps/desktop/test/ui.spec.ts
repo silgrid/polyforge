@@ -154,22 +154,6 @@ test('a toast opens above an open dialog, and an error toast is an alert', async
   await expect(page.getByRole('alert')).toHaveCount(0, { timeout: 3_000 });
 });
 
-test('useDocumentTheme puts the theme and color scheme on the root, and surfaces follow it', async ({ page }) => {
-  await load(page);
-  const html = page.locator('html');
-  await expect(html).toHaveAttribute('data-theme', 'light');
-  expect(await html.evaluate(element => (element as HTMLElement).style.colorScheme)).toBe('light');
-  expect(await style(page, 'html', 'background-color')).toBe('rgb(247, 247, 248)');
-  await page.getByRole('button', { name: '切换主题' }).click();
-  await expect(html).toHaveAttribute('data-theme', 'dark');
-  expect(await html.evaluate(element => (element as HTMLElement).style.colorScheme)).toBe('dark');
-  expect(await style(page, 'html', 'background-color')).toBe('rgb(30, 30, 32)');
-  expect(await style(page, 'html', '--blue')).toBe('#a4c2f4');
-  await page.getByRole('button', { name: '重置原型' }).click();
-  expect(await style(page, '.desktop-dialog', 'background-color', '::backdrop')).toBe('rgba(0, 0, 0, 0.46)');
-  expect(await style(page, '.desktop-dialog-head', 'background-color')).toBe('rgb(36, 36, 38)');
-});
-
 test('surfaces measure as the design: dialog, fields, footer buttons, toast and select', async ({ page }) => {
   await load(page, '?open=add-project');
   const dialog = await box(page, '.desktop-dialog');

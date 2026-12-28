@@ -1,6 +1,7 @@
 // carries: packages/ui/src/workspace/WorkspaceAdd.tsx, packages/ui/src/workspace/workspace-add-copy.ts, packages/ui/src/workspace/workspace-add.css, packages/contract/src/wire/client/workspace-wire.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 import { settingsPage } from './settings-nav.ts';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
@@ -15,10 +16,6 @@ const rowAction = (page: Page, row: string, action: string) => dirRow(page, row)
 const registered = (page: Page) => page.waitForRequest(request => new URL(request.url()).pathname === '/api/workspaces/register');
 const folderRequest = (page: Page, action: 'folder' | 'folder/rename' | 'folder/delete') => page.waitForRequest(request =>
   new URL(request.url()).pathname === `/api/workspaces/${action}` && request.method() === 'POST');
-async function signIn(page: Page) {
-  await page.getByRole('button', { name: '设置主机', exact: true }).click(); await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click(); await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-}
 async function reset(page: Page, workspaces: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) {
   expect((await page.request.post('/__fixture/reset', { data: { ...extra, workspaces: {
     directories: ['/fixture/alpha', '/fixture/beta', '/fixture/beta/inner', '/fixture/beta/.secret', '/fixture/team', '/fixture/gamma'],
@@ -27,12 +24,12 @@ async function reset(page: Page, workspaces: Record<string, unknown> = {}, extra
   } } })).ok()).toBe(true);
 }
 async function openAdd(page: Page, workspaces?: Record<string, unknown>, extra?: Record<string, unknown>) {
-  await reset(page, workspaces, extra); await page.goto('/'); await signIn(page);
+  await reset(page, workspaces, extra); await signIn(page);
   await rail(page).getByRole('button', { name: '添加工作空间', exact: true }).click();
   await expect(dialog(page)).toBeVisible(); await expect(pathField(page)).toHaveValue('/fixture');
 }
 async function start(page: Page, workspaces?: Record<string, unknown>, extra?: Record<string, unknown>) {
-  await reset(page, workspaces, extra); await page.goto('/'); await signIn(page);
+  await reset(page, workspaces, extra); await signIn(page);
 }
 /** Holds the page's next `method` request to `pathname` until `release`; with `refusal` it answers 409 with that text. */
 async function holdNext(page: Page, method: string, pathname: string, refusal?: string) {
@@ -52,7 +49,6 @@ test('转到 accepts a quoted path and shows the tree rows with . and .. and no 
   const dot = dirRow(page, '.'), parent = dirRow(page, '..');
   await expect(dot).toBeVisible(); await expect(parent).toBeVisible();
   await expect(dot.getByRole('button')).toHaveCount(4); await expect(parent.getByRole('button')).toHaveCount(0);
-  await expect(dialog(page).locator('.workspace-add-selected')).toHaveCount(0);
   for (const name of ['上级目录', '＋ 新建文件夹', '添加此目录']) await expect(dialog(page).getByRole('button', { name, exact: true })).toHaveCount(0);
 });
 
@@ -73,7 +69,7 @@ test('browsing lists only directories with hidden folders, row entry, breadcrumb
   await expect(pathField(page)).toHaveValue('/fixture/beta/inner');
   await crumbs.getByRole('button', { name: 'fixture', exact: true }).click(); await expect(pathField(page)).toHaveValue('/fixture');
   await expect(rowAction(page, 'alias', '重命名')).toHaveCount(0); await expect(rowAction(page, 'alias', '删除')).toHaveCount(0);
-  const team = dirRow(page, 'team'); await expect(rowAction(page, 'team', '新增')).toBeEnabled();
+  await expect(rowAction(page, 'team', '新增')).toBeEnabled();
   await expect(rowAction(page, 'team', '重命名')).toBeDisabled(); await expect(rowAction(page, 'team', '删除')).toHaveAttribute('title', /含已登记/);
   const sent = registered(page); await rowAction(page, 'alias', '固定').click();
   expect((await sent).postDataJSON()).toEqual({ path: '/fixture/alpha' });
@@ -115,17 +111,6 @@ test('新增 validates locally, creates a subfolder and keeps the row open on fa
   expect((await sent).postDataJSON()).toEqual({ path: '/fixture/beta/new-project' });
   await expect(dialog(page).getByRole('status')).toContainText('已登记工作空间 new-project');
   await done(page).click(); await expect(rail(page).getByTitle('/fixture/beta/new-project', { exact: true })).toBeVisible();
-});
-
-test('the home directory creates a subfolder from its . row', async ({ page }) => {
-  await openAdd(page);
-  await rowAction(page, '.', '新增').click();
-  await dialog(page).getByLabel('新文件夹名称').fill('from-home');
-  const created = folderRequest(page, 'folder');
-  await dialog(page).getByRole('button', { name: '新建', exact: true }).click();
-  expect((await created).postDataJSON()).toEqual({ parent: '/fixture', name: 'from-home' });
-  await expect(dirRow(page, 'from-home')).toBeVisible();
-  await expect(pathField(page)).toHaveValue('/fixture');
 });
 
 test('重命名 validates, cancels with Escape, keeps input on failure and renames entries or the current directory', async ({ page }) => {

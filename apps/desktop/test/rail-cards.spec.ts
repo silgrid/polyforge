@@ -4,6 +4,7 @@
 // flyout holds the same items.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const pages = ['工单入口', '记忆', '工作流', 'AIHub'];
@@ -15,14 +16,6 @@ test.beforeEach(async ({ request }) => {
     workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }, { path: '/fixture/alpha', name: 'alpha', bindings: [] }] },
   } })).ok()).toBe(true);
 });
-
-async function signIn(page: Page) {
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-}
 
 async function savedState(page: Page) {
   const response = await page.request.get('/api/client-state');

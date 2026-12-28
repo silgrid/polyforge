@@ -46,10 +46,11 @@ test('fakepi round trip: prompt → turn → settle; the process stays resident 
 });
 
 test('a bare prompt mid-run is refused with pi\'s words (Go TestPiSendMessageMidRunQueued)', T, async t => {
-  const c = await capsule(t, { actions: [{ do: 'envelope', id: 'build', park: true }] });
+  const c = await capsule(t, { session_turn: true, actions: [{ do: 'envelope', id: 'build', park: true }] });
   const child = await startFake(t, c, 'pi');
   const seen = recorder();
   const pi = attachPi(child, seen.sink);
+  await pi.send({ id: 'pf-init', type: 'prompt', message: 'begin the step' });
   await until('the parked run never opened', () => types(seen.records).includes('agent_start'), 10_000);
   const refused = await pi.request(AbortSignal.timeout(5000), { id: 'bare', type: 'prompt', message: 'hello' }).then(() => null, (err: unknown) => err);
   assert.ok(refused instanceof PiCommandError);

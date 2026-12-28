@@ -1,6 +1,7 @@
 // carries: apps/desktop/src/renderer/**, apps/desktop/src/shared/**
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 import { fontSize, fontWeight, screens } from './screens.ts';
 
 // pi-web's message actions (MessageView): 复制 · 从此处编辑 · 新会话 · time under a prompt, always shown as the design
@@ -17,11 +18,7 @@ type Trace = { pathname: string; type?: string; editOf?: string; entryId?: strin
 const trace = async (request: APIRequestContext): Promise<Trace> => (await request.get('/__fixture/trace')).json();
 
 async function connect(page: Page) {
-  await page.goto('/');
-  await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: '主机设置' });
-  await settings.getByLabel('主机密钥').fill('fixture-secret');
-  await settings.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   await expect(sourceRow(page)).toBeVisible();
 }
 

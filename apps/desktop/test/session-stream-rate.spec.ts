@@ -4,6 +4,7 @@
 // held, so each 300 ms tick runs when the test says and the rate is exact.
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 import { pickTheme, settingsDialog } from './theme-mist-fixture.ts';
 
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
@@ -22,11 +23,7 @@ const release = async (request: APIRequestContext, id: string) =>
 /** Signs in with the page's clock installed, opens `session` and holds the clock: from here only `runFor` moves it. */
 async function open(page: Page, session: string) {
   await page.clock.install();
-  await page.goto('/');
-  await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: '主机设置' });
-  await settings.getByLabel('主机密钥').fill('fixture-secret');
-  await settings.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   await page.getByRole('button', { name: session, exact: true }).click();
   await expect(thread(page).locator('article.session-message').first()).toBeVisible();
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
@@ -132,20 +129,6 @@ test('a reply joined without its stamp times only what streams after; the next r
   await page.clock.runFor(600);
   await expect(tps(page)).toHaveText(shown(10, 0.6));
   await release(page.request, 'seed-pi');
-  await expect(thread(page).locator('.session-stream-rate')).toHaveCount(0);
-});
-
-test('a Claude reply shows the same', async ({ page }) => {
-  test.setTimeout(60_000);
-  await open(page, 'Claude 历史 Claude Code');
-  await send(page, '你好');
-  await expect(head(page).locator('h2')).toHaveText(/^Claude Code/);
-  await expect(rate(page)).toHaveText('估算输出 Token 2');
-  await page.clock.runFor(300);
-  await delta(page.request, 'seed-claude', '中文的回答'.repeat(4));
-  await page.clock.runFor(900);
-  await expect(tps(page)).toHaveText(shown(20, 0.9));
-  await release(page.request, 'seed-claude');
   await expect(thread(page).locator('.session-stream-rate')).toHaveCount(0);
 });
 

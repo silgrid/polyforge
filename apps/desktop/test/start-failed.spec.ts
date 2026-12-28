@@ -20,7 +20,7 @@ async function openFailed(page: Page, first: typeof row = {}) {
   return { detail, box: detail.getByRole('group', { name: '没跑起来' }), set: (more: typeof row) => { item = { ...row, ...more }; } };
 }
 const shot = async (page: Page, name: string) => {
-  if (process.env.START_FAILED_SHOTS) await page.screenshot({ path: `${process.env.START_FAILED_SHOTS}/${name}.png`, animations: 'disabled' });
+  await page.screenshot({ path: test.info().outputPath(`${name}.png`), animations: 'disabled' });
 };
 test.use({ viewport: { width: 1440, height: 900 } });
 

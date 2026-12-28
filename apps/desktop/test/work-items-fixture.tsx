@@ -86,7 +86,7 @@ function Fixture() {
   const [view, setView] = useState(query.get('view') === 'memory' ? 'memory' : 'work');
   const [opened, setOpened] = useState('');
   // The shell's workspaces; 「主机有变化」 moves them as a change on the host would: the page reads its list again.
-  const workspaces = useFixtureWorkspaces(!query.get('blocked'));
+  const workspaces = useFixtureWorkspaces();
   // The session 「在会话里建」 or 「在会话里聊」 asked for, the way App's newSession gets it.
   const [session, setSession] = useState('');
   // What a 「反馈」 of the page asked the dialog for, the way App's FeedbackProvider is asked.
@@ -108,7 +108,7 @@ function Fixture() {
     </div>
     <header className="shell-topbar"><span>本机</span></header>
     <div className="shell-main"><div className="shell-center">
-      {view === 'work' && <WorkItemsView onOpenRunning={setOpened} blocked={query.get('blocked') ?? undefined} scope={scope}
+      {view === 'work' && <WorkItemsView onOpenRunning={setOpened} scope={scope}
         connectionAction={{ label: '设置 Polyforge', run: () => setOpened('settings') }} decide={decide} lanes={availableLanes} projectSettings={projectSettings}
         workspaces={workspaces} onFileInSession={query.get('chat') === 'none' ? undefined : (cwd, draft) => setSession(JSON.stringify([cwd, draft]))} />}
       {view === 'memory' && <MemoryView icon={Icon} target="当前会话" scope={scope} workspaces={workspaces} sessionWorkspace={scope.workspace}

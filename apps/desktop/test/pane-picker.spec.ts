@@ -5,19 +5,12 @@
 // rows; the latest used come first, a deleted workspace's history after the rest.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 
 const longName = '把 rc.2 的窗格选择弹框改成每行固定结构，标题最多两行，下面一行小字写工作空间、Harness 和状态，桌面与手机都要能看清，弹框加宽以后，一行能放下四十来个字，这个名字还要再长一些，两行才放不下，末尾用省略号收住';
 const firstMessage = '请帮我把 /home/me/project/apps/desktop/src/renderer/App.tsx 里的'
   + '**窗格空状态**改一下。悬停时列出工作空间，点击后在当前窗格新建会话并打开，同时修好长标题重叠的问题，桌面和手机都要';
 const hour = 3_600_000;
-
-async function signIn(page: Page) {
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-}
 
 async function openPicker(page: Page) {
   const left = page.locator('.conversation-pane').first();

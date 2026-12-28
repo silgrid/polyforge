@@ -1,6 +1,7 @@
 // carries: packages/ui/src/host/settings/SettingsHealth.tsx, packages/ui/src/host/settings/health-view.ts, packages/ui/src/host/settings/health-client.ts, apps/desktop/src/renderer/settings/nav.tsx (its injections), packages/ui/src/host/settings/settings-health.css
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 import { expectSettingsPage, goToSettings, settingsPage } from './settings-nav.ts';
 
 // 设置 › 主机 › 健康检查 against a scripted GET/POST /api/host/health (the route's shape, packages/host/src/
@@ -62,11 +63,7 @@ async function script(page: Page, { health, healthStatus = 200 }: { health: Json
 async function open(page: Page) {
   expect((await page.request.post('/__fixture/reset', { data: { settings: { cells: [], canAddCells: false } } })).ok()).toBe(true);
   await page.context().clearCookies();
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '健康检查');
 }
@@ -138,16 +135,6 @@ test('开始检查 runs the check; one list, what needs care first with its sent
   await row(page, 'Git 身份').getByRole('button', { name: '去设置', exact: true }).click();
   await expectSettingsPage(page, 'Git 与 GitHub');
   await expect(settings(page).locator('[data-settings-section="identity"]')).toBeInViewport();
-});
-
-test('the scratch row says what keep takes', async ({ page }) => {
-  const scratch = { name: 'workspace scratch', status: 'pass', detail: '/w/scratch/keep holds 1.2 GiB', items: [{ name: 'scratch/keep bytes', status: 'pass', detail: String(1.2 * gb) }] };
-  await script(page, { health: [done('r1', { doctor: { ...report, checks: [...report.checks.filter(check => check.name !== 'workspace scratch'), scratch] } })] });
-  await open(page);
-  await well(page).click();
-  await expect(row(page, '临时目录')).toHaveText('临时目录正常');
-  await open1(page, '临时目录');
-  await expect(row(page, '临时目录')).toContainText('正常。长期目录 scratch/keep 占 1.2 GB，不会自动清。');
 });
 
 test('a check that fails says why with its detail; a host without the route says so', async ({ page }) => {

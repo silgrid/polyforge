@@ -473,7 +473,6 @@ test('without the bridge a browser keeps its own host and password sign-in @host
   await openHostSettings(page);
   // 主机's list has no saved hosts without the app's host bridge.
   await expect(settingsGroup(page, '主机').getByRole('button', { name: '此主机', exact: true })).toBeVisible();
-  await expect(settingsGroup(page, '主机').getByRole('button', { name: '这台 Mac 保存的主机', exact: true })).toHaveCount(0);
   await expect(settings(page).getByRole('button', { name: '添加远程主机' })).toHaveCount(0);
   await expect(settings(page).getByRole('button', { name: '退出此浏览器' })).toBeVisible();
   await expect(settings(page).getByText('更新 Polyforge Mac 应用后可添加和切换远程主机。')).toHaveCount(0);

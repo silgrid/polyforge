@@ -4,6 +4,7 @@
 // saves, Esc and leaving cancel), archive to the 已归档 list and restore, delete for good behind a confirmation.
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page, Request } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
@@ -24,12 +25,8 @@ const sessionPatches = (page: Page) => {
 /** `backgrounds`: what the page's stream says each session holds, nothing by default; undefined: the page is not told. */
 async function start(page: Page, request: APIRequestContext, options: Record<string, unknown> = {}) {
   expect((await request.post('/__fixture/reset', { data: { backgrounds: [], ...options } })).ok()).toBe(true);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
   const told = page.waitForResponse(response => new URL(response.url()).pathname === '/api/stream');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   await told;
 }
 

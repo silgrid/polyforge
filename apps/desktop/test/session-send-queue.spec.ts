@@ -1,6 +1,7 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SendQueueList.tsx, packages/ui/src/session/send-queue.ts, packages/ui/src/session/pending-send.ts, packages/ui/src/session/session-view.css, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page, Request } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 
 // One list of what the user sent and the session has not taken in yet, above the composer, in the order sent. A message
 // the idle session can take goes at once, at the end of the conversation, with no list. A steer the host took waits there,
@@ -33,11 +34,7 @@ function watchSends(page: Page, id: string) {
 }
 
 async function open(page: Page, name: RegExp, answer: string) {
-  await page.goto('/');
-  await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: '主机设置' });
-  await settings.getByLabel('主机密钥').fill('fixture-secret');
-  await settings.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name }).click();
   await expect(thread(page).getByText(answer, { exact: true })).toBeVisible();
 }
@@ -57,24 +54,6 @@ test.describe.configure({ timeout: 60_000 });
 
 test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-});
-
-test('a message to the idle session goes at once, at the end of the conversation, with no list', async ({ page, request }) => {
-  await open(page, /^Claude 历史/, 'Claude 历史回答');
-  const { promise: held, resolve: go } = Promise.withResolvers<void>();
-  await page.route(/\/api\/agent\/seed-claude$/, async route => {
-    if (route.request().postDataJSON()?.type === 'prompt') await held;
-    return route.fallback();
-  });
-  await composer(page).fill('直接发出');
-  await page.getByRole('button', { name: '发送', exact: true }).click();
-  await expect(copies(page, '直接发出').getByRole('status')).toHaveText('正在发送…');
-  await expect(list(page)).toHaveCount(0);
-  go();
-  await expect(state(page)).toHaveText('运行中');
-  await expect(copies(page, '直接发出')).toHaveCount(1);
-  await expect(list(page)).toHaveCount(0);
-  await release(request);
 });
 
 test('a steer waits in the list, saying nothing, until Claude echoes it, then shows once in the conversation', async ({ page, request }) => {

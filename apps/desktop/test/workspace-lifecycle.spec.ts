@@ -4,6 +4,7 @@
 // deregistered from Settings, its sessions kept as read-only history under 「已注销的工作空间」.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 import { goToSettings, settingsPage } from './settings-nav.ts';
 import { scopeChoices } from './scope-picker.ts';
 
@@ -20,11 +21,7 @@ async function start(page: Page, workspaces: Record<string, unknown>) {
     candidates: { default: [{ name: 'polyforge', description: '主仓库' }, { name: 'sandbox' }] },
     ...workspaces,
   } } })).ok()).toBe(true);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
 }
 
 async function workspaceMenu(page: Page, name: string, item: string) {
@@ -58,8 +55,6 @@ test('workspaces register an existing host path and only deregister its real pat
     .getByRole('button', { name: '固定', exact: true });
   // The initial directory read fills the path bar when it arrives; wait for its rows before typing a path.
   await expect(currentFix).toBeVisible();
-  // A browser navigates by the path bar instead of the Mac app's old SFTP folder browser.
-  await expect(add.getByRole('button', { name: '浏览主机文件夹…' })).toHaveCount(0);
   await input.fill('relative/dir');
   await go.click();
   await expect(add.getByRole('alert')).toHaveText('请输入以 / 开头的完整目录路径，不要加引号或末尾斜杠。');

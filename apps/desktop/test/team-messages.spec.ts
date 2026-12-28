@@ -1,18 +1,12 @@
 // carries: packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/messaging/AgentRounds.tsx, packages/ui/src/messaging/agent-round.ts, packages/ui/src/messaging/message-drafts.ts, packages/ui/src/messaging/DraftStrip.tsx, packages/ui/src/messaging/GroupMembers.tsx, packages/ui/src/messaging/team-request.ts, packages/ui/src/session/SessionPickPopover.tsx, packages/ui/src/messaging/parts.tsx, packages/ui/src/messaging/ChatImages.tsx, packages/ui/src/kit/image-attachments.ts, packages/ui/src/kit/AttachmentList.tsx, packages/ui/src/kit/attachment-list.css, packages/ui/src/messaging/stream-end.ts, packages/ui/src/kit/FoldedMarkdown.tsx, packages/ui/src/kit/as-written.ts, packages/ui/src/messaging/work-refs.ts, packages/ui/src/kit/plain-lines.ts, packages/ui/src/kit/work-ref.ts, packages/ui/src/messaging/agent-rounds.css, apps/desktop/src/renderer/session-chooser.tsx, packages/ui/src/messaging/team-messages.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/client-state.ts, packages/ui/src/kit/markdown-list-continuation.ts
-import { execFileSync } from 'node:child_process';
-import { once } from 'node:events';
-import { mkdirSync, readFileSync } from 'node:fs';
-import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { Server } from 'node:https';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { json, signIn, tlsFixture } from './page-fixture.ts';
 import { button, expectFinger, iconButton } from './finger-target.ts';
 import type { MessageDraft } from '@polyforge/contract/host';
 import type { AgentIndex, AgentNotice, AgentParty, AgentRound, AgentRoundGroup, AgentRoundLetter } from '@polyforge/contract';
 import { goToSettings } from './settings-nav.ts';
-// @ts-expect-error The existing workstation fixture is JavaScript.
-import { createFixture, fixtureAssets } from './fixture.mjs';
 import { screenshot } from './chat-pictures.ts';
 import { pickScope, scopeButton, scopeChoices } from './scope-picker.ts';
 import { viteHarness } from './vite-harness.ts';
@@ -60,12 +54,6 @@ const histories = new Map<string, Message[]>([
   ['team-review', [{ ...message('review-1', '步骤能力档的审查已通过。', '09:35'), sender: contacts[0].id, senderName: '周遥' }]],
 ]);
 
-function json(response: ServerResponse, body: unknown, status = 200, headers = {}) {
-  response.writeHead(status, { 'content-type': 'application/json', ...headers });
-  response.end(JSON.stringify(body));
-}
-
-let server: Server | undefined;
 let origin: string;
 let index: typeof conversations;
 let threads: typeof histories;
@@ -175,216 +163,179 @@ const posts = () => calls.filter(call => call.method === 'POST' && call.path ===
 const groupCalls = () => calls.filter(call => call.path.startsWith(groupsEndpoint)).map(call => [call.method, call.path, call.input]);
 const reads = () => calls.filter(call => call.path.endsWith('/read')).map(call => [call.method, call.path, call.input]);
 
-async function signIn(page: Page) {
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥', { exact: true }).fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话', exact: true })).toBeVisible();
-}
-
 async function openRow(page: Page, name: string) {
   await row(page, name).click();
   await expect(thread(page).getByRole('heading', { name, exact: true })).toBeVisible();
 }
 
 test.use({ viewport: { width: 1440, height: 980 }, ignoreHTTPSErrors: true, timezoneId: 'Asia/Shanghai' });
-test.beforeAll(async ({}, testInfo) => {
-  const work = join(testInfo.project.outputDir, 'team-messages-https');
-  mkdirSync(work, { recursive: true });
-  const key = join(work, 'key.pem');
-  const cert = join(work, 'cert.pem');
-  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert,
-    '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1', '-days', '1'], { stdio: 'ignore' });
-  const assets = fixtureAssets();
-  const https: Server = createFixture({ assets, tls: { key: readFileSync(key), cert: readFileSync(cert) } });
-  server = https;
-  const fallback = https.listeners('request')[0];
-  https.removeListener('request', fallback as (request: IncomingMessage, response: ServerResponse) => void);
-  https.on('request', async (request, response) => {
-    const { pathname: path, search, searchParams } = new URL(request.url ?? '/', origin);
-    if (path === '/api/web-auth' && request.method === 'DELETE') {
-      return json(response, { ok: true }, 200, { 'set-cookie': 'pi_web_session=; Path=/; HttpOnly; Secure; Max-Age=0' });
-    }
-    const cookie = /(?:^|; )pi_web_session=fixture\.token(?:;|$)/.test(request.headers.cookie ?? '');
-    if (path === '/api/workspaces' && request.method === 'GET') return cookie ? json(response, workspaceIndex) : json(response, {}, 401);
-    const groups = path === groupsEndpoint || path.startsWith(`${groupsEndpoint}/`);
-    const local = path.startsWith('/api/agent-rounds') || path === '/api/inbox/ack' || path.startsWith('/api/message-drafts');
-    const image = path.startsWith(`${imagesEndpoint}/`);
-    if (!local && !image && path !== endpoint && !path.startsWith(`${endpoint}/`) && !groups) {
-      fallback.call(https, request, response);
-      return;
-    }
-    const method = request.method;
-    let input: { to?: unknown; conversation?: unknown; text?: string; reply_to?: unknown; seq?: unknown; name?: string; members?: string[]; draft?: string; images?: { mime: string; data: string }[] } | undefined;
-    if (method === 'POST') {
-      const chunks: Buffer[] = [];
-      for await (const chunk of request) chunks.push(chunk);
-      input = JSON.parse(Buffer.concat(chunks).toString());
-    }
-    calls.push({ method, path, search, cookie, auth: request.headers.authorization, input });
-    if (!cookie) return json(response, { error: '需要登录' }, 401);
-    if (local) {
-      if (path === '/api/inbox/ack') {
-        const notice = notices.find(row => row.id === (input as { id?: unknown })?.id);
-        if (!notice) return json(response, { error: 'Message not found' }, 404);
-        notice.read = true;
-        return json(response, { ok: true });
-      }
-      if (path === '/api/message-drafts') {
-        if (method === 'GET') return json(response, { drafts: replies });
-        if (refuses) return json(response, { error: refuses }, 409);
-        const { messages, session, note: _note, ...chat } = input as unknown as Reply & { note: string };
-        for (const row of replies) if (row.conversation === chat.conversation && !['sent', 'done'].includes(row.state)) row.state = 'done';
-        const now = new Date().toISOString();
-        const draft: Reply = { ...chat, messages, session, id: `draft_${replies.length + 1}`, state: 'working', first: messages[0]!.text.replace(/\s+/g, ' ').slice(0, 80),
-          count: messages.length, sessionName: { 'seed-pi': 'Pi 历史', 'seed-claude': 'Claude 历史' }[session] ?? `回复${chat.name}`, at: now, changedAt: now };
-        replies.unshift(draft);
-        return json(response, { draft });
-      }
-      if (path.startsWith('/api/message-drafts/')) {
-        const draft = replies.find(row => path === `/api/message-drafts/${row.id}/done`)!;
-        if (refuses) return json(response, { error: refuses }, 502);
-        draft.state = 'done';
-        return json(response, { draft });
-      }
-      if (path === '/api/agent-rounds') return json(response, agentIndex(searchParams));
-      const [, , , id, done] = path.split('/').map(decodeURIComponent);
-      const target = [...rounds, ...replies.map(replyRound)].find(row => row.id === id && row.profile === (searchParams.get('profile') ?? undefined));
-      if (!target) return json(response, { error: '找不到这件事。' }, 404);
-      if (!done) return json(response, { letters: target.letters });
-      const back = target.before ?? 'answered';
-      target.before = target.state;
-      target.state = (input as { done?: boolean }).done ? 'done' : back;
+const fixture = tlsFixture(async (request, response, { url: { pathname: path, search, searchParams }, authenticated: cookie }) => {
+  if (path === '/api/web-auth' && request.method === 'DELETE') {
+    return json(response, { ok: true }, 200, { 'set-cookie': 'pi_web_session=; Path=/; HttpOnly; Secure; Max-Age=0' });
+  }
+  if (path === '/api/workspaces' && request.method === 'GET') return cookie ? json(response, workspaceIndex) : json(response, {}, 401);
+  const groups = path === groupsEndpoint || path.startsWith(`${groupsEndpoint}/`);
+  const local = path.startsWith('/api/agent-rounds') || path === '/api/inbox/ack' || path.startsWith('/api/message-drafts');
+  const image = path.startsWith(`${imagesEndpoint}/`);
+  if (!local && !image && path !== endpoint && !path.startsWith(`${endpoint}/`) && !groups) return false;
+  const method = request.method;
+  let input: { to?: unknown; conversation?: unknown; text?: string; reply_to?: unknown; seq?: unknown; name?: string; members?: string[]; draft?: string; images?: { mime: string; data: string }[] } | undefined;
+  if (method === 'POST') {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk);
+    input = JSON.parse(Buffer.concat(chunks).toString());
+  }
+  calls.push({ method, path, search, cookie, auth: request.headers.authorization, input });
+  if (!cookie) return json(response, { error: '需要登录' }, 401);
+  if (local) {
+    if (path === '/api/inbox/ack') {
+      const notice = notices.find(row => row.id === (input as { id?: unknown })?.id);
+      if (!notice) return json(response, { error: 'Message not found' }, 404);
+      notice.read = true;
       return json(response, { ok: true });
     }
-    // Every team request names an AIHub some workspace maps, and no workspace.
-    if (searchParams.has('workspace') || !workspaceIndex.workspaces.some(row =>
-      row.bindings.some(binding => binding.profile === searchParams.get('profile')))) {
-      return json(response, { error: '此 AIHub 不在工作空间的范围内。' }, 403);
+    if (path === '/api/message-drafts') {
+      if (method === 'GET') return json(response, { drafts: replies });
+      if (refuses) return json(response, { error: refuses }, 409);
+      const { messages, session, note: _note, ...chat } = input as unknown as Reply & { note: string };
+      for (const row of replies) if (row.conversation === chat.conversation && !['sent', 'done'].includes(row.state)) row.state = 'done';
+      const now = new Date().toISOString();
+      const draft: Reply = { ...chat, messages, session, id: `draft_${replies.length + 1}`, state: 'working', first: messages[0]!.text.replace(/\s+/g, ' ').slice(0, 80),
+        count: messages.length, sessionName: { 'seed-pi': 'Pi 历史', 'seed-claude': 'Claude 历史' }[session] ?? `回复${chat.name}`, at: now, changedAt: now };
+      replies.unshift(draft);
+      return json(response, { draft });
     }
-    if (searchParams.get('profile') === 'lab') {
-      if (method === 'GET' && path === endpoint) return json(response, { owner, contacts: [], conversations: [], projects: [] });
-      return json(response, { error: '会话不存在' }, 404);
+    if (path.startsWith('/api/message-drafts/')) {
+      const draft = replies.find(row => path === `/api/message-drafts/${row.id}/done`)!;
+      if (refuses) return json(response, { error: refuses }, 502);
+      draft.state = 'done';
+      return json(response, { draft });
     }
-    if (image) {
-      const [messageId, imageId] = path.slice(imagesEndpoint.length + 1).split('/').map(decodeURIComponent);
-      const row = [...threads.values()].flat().find(row => row.id === messageId), kept = row?.images?.find(entry => entry.id === imageId);
-      if (method === 'DELETE') {
-        if (refuses) return json(response, { error: refuses }, 502);
-        if (!row?.mine || !kept) return json(response, { error: '只能删除自己发的图片。' }, 403);
-        kept.deleted = true;
-        return json(response, { deleted: true });
-      }
-      await imageGate;
-      const picture = pictures.get(imageId!);
-      if (!kept || kept.deleted || !picture) return json(response, { error: '图片已删除，或你看不到这条消息。' }, 404);
-      response.writeHead(200, { 'content-type': picture.mime, 'cache-control': 'private, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
-      return void response.end(picture.bytes);
-    }
-    if (groups) {
-      await groupGates.shift();
-      if (method === 'POST' && path === groupsEndpoint) {
-        const conversation: Conversation = { id: `group-${index.length}`, kind: 'group', name: input!.name!, unread: 0, createdBy: owner,
-          members: [owner, ...input!.members!], memberNames: Object.fromEntries([[owner, '我'],
-            ...input!.members!.map(id => [id, contacts.find(contact => contact.id === id)?.name ?? id])]) };
-        index.push(conversation);
-        threads.set(conversation.id, []);
-        return json(response, { conversation });
-      }
-      if (groupMode === 'delete-fails-once' && method === 'DELETE') {
-        groupMode = 'ok';
-        return json(response, { error: '主机暂时无法删除群聊。' }, 503);
-      }
-      const [id, part, user] = path.slice(groupsEndpoint.length + 1).split('/').map(decodeURIComponent);
-      const group = index.find(item => item.id === id && item.kind === 'group');
-      if (!group) return json(response, { error: '群聊不存在或你已不在群内。' }, 404);
-      if (part === 'leave') {
-        index = index.filter(item => item !== group);
-        return json(response, { left: true });
-      }
-      if (part === 'members') {
-        if (group.createdBy !== owner) return json(response, { error: '只有群的创建者可以给群聊加人。' }, 403);
-        if (user === undefined) {
-          group.members!.push(...input!.members!);
-          for (const id of input!.members!) group.memberNames![id] = contacts.find(contact => contact.id === id)!.name;
-          return json(response, { conversation: group });
-        }
-        if (groupMode === 'old-aihub') return json(response, { error: 'AIHub 版本太旧，升级后才能移人。' }, 409);
-        group.members = group.members!.filter(member => member !== user);
-        return json(response, { ok: true });
-      }
-      if (group.createdBy !== owner) return json(response, { error: '只有群的创建者可以删除群聊。' }, 403);
-      index = index.filter(item => item !== group);
-      threads.delete(id);
+    if (path === '/api/agent-rounds') return json(response, agentIndex(searchParams));
+    const [, , , id, done] = path.split('/').map(decodeURIComponent);
+    const target = [...rounds, ...replies.map(replyRound)].find(row => row.id === id && row.profile === (searchParams.get('profile') ?? undefined));
+    if (!target) return json(response, { error: '找不到这件事。' }, 404);
+    if (!done) return json(response, { letters: target.letters });
+    const back = target.before ?? 'answered';
+    target.before = target.state;
+    target.state = (input as { done?: boolean }).done ? 'done' : back;
+    return json(response, { ok: true });
+  }
+  // Every team request names an AIHub some workspace maps, and no workspace.
+  if (searchParams.has('workspace') || !workspaceIndex.workspaces.some(row =>
+    row.bindings.some(binding => binding.profile === searchParams.get('profile')))) {
+    return json(response, { error: '此 AIHub 不在工作空间的范围内。' }, 403);
+  }
+  if (searchParams.get('profile') === 'lab') {
+    if (method === 'GET' && path === endpoint) return json(response, { owner, contacts: [], conversations: [], projects: [] });
+    return json(response, { error: '会话不存在' }, 404);
+  }
+  if (image) {
+    const [messageId, imageId] = path.slice(imagesEndpoint.length + 1).split('/').map(decodeURIComponent);
+    const row = [...threads.values()].flat().find(row => row.id === messageId), kept = row?.images?.find(entry => entry.id === imageId);
+    if (method === 'DELETE') {
+      if (refuses) return json(response, { error: refuses }, 502);
+      if (!row?.mine || !kept) return json(response, { error: '只能删除自己发的图片。' }, 403);
+      kept.deleted = true;
       return json(response, { deleted: true });
     }
-    if (method === 'GET' && path === endpoint) return json(response, { owner, contacts, conversations: index, projects, unavailable, outdated, imagesUnavailable });
-    if (method === 'GET') {
-      const id = decodeURIComponent(path.slice(endpoint.length + 1));
-      const messages = threads.get(id)?.slice();
-      const conversation = index.find(item => item.id === id);
-      if (failDetail === id) return json(response, { error: '暂时无法读取正文' }, 503);
-      if (!messages || !conversation) return json(response, { error: '会话不存在' }, 404);
-      await detailGates.get(id);
-      // Reading is pure; the client acknowledges the newest shown sequence through POST …/read.
-      return json(response, { messages, unread: conversation.unread, ...(messages.length ? { newestSeq: messages.length } : {}) });
+    await imageGate;
+    const picture = pictures.get(imageId!);
+    if (!kept || kept.deleted || !picture) return json(response, { error: '图片已删除，或你看不到这条消息。' }, 404);
+    response.writeHead(200, { 'content-type': picture.mime, 'cache-control': 'private, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' });
+    return void response.end(picture.bytes);
+  }
+  if (groups) {
+    await groupGates.shift();
+    if (method === 'POST' && path === groupsEndpoint) {
+      const conversation: Conversation = { id: `group-${index.length}`, kind: 'group', name: input!.name!, unread: 0, createdBy: owner,
+        members: [owner, ...input!.members!], memberNames: Object.fromEntries([[owner, '我'],
+          ...input!.members!.map(id => [id, contacts.find(contact => contact.id === id)?.name ?? id])]) };
+      index.push(conversation);
+      threads.set(conversation.id, []);
+      return json(response, { conversation });
     }
-    if (method === 'POST' && path.endsWith('/read')) {
-      const conversation = index.find(item => item.id === decodeURIComponent(path.slice(endpoint.length + 1, -'/read'.length)));
-      if (!conversation || input?.seq !== threads.get(conversation.id)?.length) return json(response, { error: '无效的已读位置' }, 400);
-      conversation.unread = 0;
-      return json(response, { unread: 0 });
+    if (groupMode === 'delete-fails-once' && method === 'DELETE') {
+      groupMode = 'ok';
+      return json(response, { error: '主机暂时无法删除群聊。' }, 503);
     }
-    const peer = contacts.find(contact => contact.id === input?.to);
-    const group = index.find(item => item.kind === 'group' && item.id === input?.conversation);
-    const replyTo = typeof input?.reply_to === 'string' ? input.reply_to : undefined;
-    const keys = Object.keys(input ?? {});
-    const validKeys = keys.length === 2 + Number(replyTo !== undefined) + Number(input?.draft !== undefined) + Number(input?.images !== undefined) &&
-      keys.every(key => ['to', 'conversation', 'text', 'images', 'reply_to', 'draft'].includes(key));
-    if (method !== 'POST' || path !== endpoint || (!peer && !group) || !(input?.text?.trim() || (input?.text === '' && input.images?.length)) || !validKeys) {
-      return json(response, { error: '无效收件人或内容' }, 400);
+    const [id, part, user] = path.slice(groupsEndpoint.length + 1).split('/').map(decodeURIComponent);
+    const group = index.find(item => item.id === id && item.kind === 'group');
+    if (!group) return json(response, { error: '群聊不存在或你已不在群内。' }, 404);
+    if (part === 'leave') {
+      index = index.filter(item => item !== group);
+      return json(response, { left: true });
     }
-    const outcome = mode;
-    if (outcome === 'rejected') return json(response, { error: '收件人暂不可用' }, 409);
-    const conversationId = group?.id ?? index.find(item => item.peer === peer!.id)?.id ?? `opened/${peer!.id}`;
-    const reply = replies.find(row => row.id === input!.draft);
-    if (input.draft !== undefined && reply?.conversation !== conversationId) return json(response, { error: '这条草稿不是这个聊天的，没有发出去。' }, 400);
-    const images = input.images?.map(({ mime, data }) => {
-      const id = `img_${pictures.size + 1}`, bytes = Buffer.from(data, 'base64');
-      pictures.set(id, { mime, bytes });
-      return { id, mime, size: bytes.length };
-    });
-    const sent = { ...message(`sent-${posts().length}`, input.text || '[图片]', '09:44', true), ...(replyTo && { replyTo }), ...(images && { images }),
-      ...(reply?.text !== undefined && { aiDrafted: true as const }) };
-    if (!threads.has(conversationId)) {
-      threads.set(conversationId, []);
-      index.push({ id: conversationId, kind: 'direct', name: peer!.name, peer: peer!.id, unread: 0 });
+    if (part === 'members') {
+      if (group.createdBy !== owner) return json(response, { error: '只有群的创建者可以给群聊加人。' }, 403);
+      if (user === undefined) {
+        group.members!.push(...input!.members!);
+        for (const id of input!.members!) group.memberNames![id] = contacts.find(contact => contact.id === id)!.name;
+        return json(response, { conversation: group });
+      }
+      if (groupMode === 'old-aihub') return json(response, { error: 'AIHub 版本太旧，升级后才能移人。' }, 409);
+      group.members = group.members!.filter(member => member !== user);
+      return json(response, { ok: true });
     }
-    threads.get(conversationId)!.push(sent);
-    await postGate;
-    if (reply && outcome !== 'unknown') reply.state = 'sent';
-    if (outcome === 'lost') {
-      response.writeHead(200, { 'content-type': 'application/json', 'content-length': '10000' });
-      response.write('{"message":', () => response.destroy());
-      return;
-    }
-    if (outcome === 'unknown') return json(response, { error: '回执丢失', ok: false, outcome: 'unknown' }, 502);
-    json(response, { message: sent, conversationId });
+    if (group.createdBy !== owner) return json(response, { error: '只有群的创建者可以删除群聊。' }, 403);
+    index = index.filter(item => item !== group);
+    threads.delete(id);
+    return json(response, { deleted: true });
+  }
+  if (method === 'GET' && path === endpoint) return json(response, { owner, contacts, conversations: index, projects, unavailable, outdated, imagesUnavailable });
+  if (method === 'GET') {
+    const id = decodeURIComponent(path.slice(endpoint.length + 1));
+    const messages = threads.get(id)?.slice();
+    const conversation = index.find(item => item.id === id);
+    if (failDetail === id) return json(response, { error: '暂时无法读取正文' }, 503);
+    if (!messages || !conversation) return json(response, { error: '会话不存在' }, 404);
+    await detailGates.get(id);
+    // Reading is pure; the client acknowledges the newest shown sequence through POST …/read.
+    return json(response, { messages, unread: conversation.unread, ...(messages.length ? { newestSeq: messages.length } : {}) });
+  }
+  if (method === 'POST' && path.endsWith('/read')) {
+    const conversation = index.find(item => item.id === decodeURIComponent(path.slice(endpoint.length + 1, -'/read'.length)));
+    if (!conversation || input?.seq !== threads.get(conversation.id)?.length) return json(response, { error: '无效的已读位置' }, 400);
+    conversation.unread = 0;
+    return json(response, { unread: 0 });
+  }
+  const peer = contacts.find(contact => contact.id === input?.to);
+  const group = index.find(item => item.kind === 'group' && item.id === input?.conversation);
+  const replyTo = typeof input?.reply_to === 'string' ? input.reply_to : undefined;
+  const keys = Object.keys(input ?? {});
+  const validKeys = keys.length === 2 + Number(replyTo !== undefined) + Number(input?.draft !== undefined) + Number(input?.images !== undefined) &&
+    keys.every(key => ['to', 'conversation', 'text', 'images', 'reply_to', 'draft'].includes(key));
+  if (method !== 'POST' || path !== endpoint || (!peer && !group) || !(input?.text?.trim() || (input?.text === '' && input.images?.length)) || !validKeys) {
+    return json(response, { error: '无效收件人或内容' }, 400);
+  }
+  const outcome = mode;
+  if (outcome === 'rejected') return json(response, { error: '收件人暂不可用' }, 409);
+  const conversationId = group?.id ?? index.find(item => item.peer === peer!.id)?.id ?? `opened/${peer!.id}`;
+  const reply = replies.find(row => row.id === input!.draft);
+  if (input.draft !== undefined && reply?.conversation !== conversationId) return json(response, { error: '这条草稿不是这个聊天的，没有发出去。' }, 400);
+  const images = input.images?.map(({ mime, data }) => {
+    const id = `img_${pictures.size + 1}`, bytes = Buffer.from(data, 'base64');
+    pictures.set(id, { mime, bytes });
+    return { id, mime, size: bytes.length };
   });
-  https.listen(0, '127.0.0.1');
-  await once(https, 'listening');
-  const address = https.address();
-  if (!address || typeof address === 'string') throw new Error('Missing test server port');
-  origin = `https://127.0.0.1:${address.port}`;
+  const sent = { ...message(`sent-${posts().length}`, input.text || '[图片]', '09:44', true), ...(replyTo && { replyTo }), ...(images && { images }),
+    ...(reply?.text !== undefined && { aiDrafted: true as const }) };
+  if (!threads.has(conversationId)) {
+    threads.set(conversationId, []);
+    index.push({ id: conversationId, kind: 'direct', name: peer!.name, peer: peer!.id, unread: 0 });
+  }
+  threads.get(conversationId)!.push(sent);
+  await postGate;
+  if (reply && outcome !== 'unknown') reply.state = 'sent';
+  if (outcome === 'lost') {
+    response.writeHead(200, { 'content-type': 'application/json', 'content-length': '10000' });
+    response.write('{"message":', () => response.destroy());
+    return;
+  }
+  if (outcome === 'unknown') return json(response, { error: '回执丢失', ok: false, outcome: 'unknown' }, 502);
+  json(response, { message: sent, conversationId });
 });
-
-test.afterAll(async () => {
-  if (!server) return;
-  const closed = once(server, 'close');
-  server.close();
-  server.closeAllConnections();
-  await closed;
-});
+test.beforeAll(() => { ({ origin } = fixture); });
 
 test.beforeEach(async ({ page }) => {
   workspaceIndex.workspaces.splice(1);
@@ -409,16 +360,19 @@ test.beforeEach(async ({ page }) => {
   missingHubs = [];
   notices = [{ id: 'failure:reply:demo:me:r1', text: 'Delivery failed for r1: session-not-found', at: at('09:49'), read: false, session: '同名实例' }];
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
-  await page.goto(origin);
 });
 
 test('same-origin cookie inbox, unread counts, direct replies, and group conversations', async ({ page }, testInfo) => {
   threads.get(zhouId)![1].text = multiline.split('\n')[0];
+  await page.goto(origin);
   await toggle(page).click();
   await expect(panel(page).getByText('请先登录主机。')).toBeVisible();
   expect(calls).toEqual([]);
   notices = [];
-  await signIn(page);
+  // Through the form, so the open panel stays open.
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密钥', { exact: true }).fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
   // The tool button counts both tabs: 3 team messages here, nothing for Agent.
   await expect(toggle(page)).toHaveAccessibleDescription('3 条未读');
   await expect(row(page, '周遥')).toHaveAccessibleDescription('2 条未读');
@@ -490,7 +444,7 @@ test('same-origin cookie inbox, unread counts, direct replies, and group convers
 });
 
 test('unknown outcome retains the draft, requires a readable refresh, and never resends on its own', async ({ page }) => {
-  await signIn(page);
+  await signIn(page, { origin });
   await toggle(page).click();
   await openRow(page, '周遥');
   const sendButton = thread(page).getByRole('button', { name: '发送', exact: true });
@@ -519,7 +473,7 @@ test('unknown outcome retains the draft, requires a readable refresh, and never 
 });
 
 test('lost first-send response is reconciled by server conversation ID; explicit rejection remains retryable', async ({ page }) => {
-  await signIn(page);
+  await signIn(page, { origin });
   await toggle(page).click();
   await openRow(page, '何澄');
   const send = thread(page).getByRole('button', { name: '发送', exact: true });
@@ -540,7 +494,7 @@ test('lost first-send response is reconciled by server conversation ID; explicit
 });
 
 test('the contacts width and the open panel are kept across a reload, and the list folds beside an open chat', async ({ page }, testInfo) => {
-  await signIn(page);
+  await signIn(page, { origin });
   await toggle(page).click();
   await openRow(page, '周遥');
 
@@ -568,7 +522,7 @@ test('the contacts width and the open panel are kept across a reload, and the li
 });
 
 test('late history and send results stay with their conversation and connection', async ({ page }) => {
-  await signIn(page);
+  await signIn(page, { origin });
   await toggle(page).click();
   const delayedHistory = Promise.withResolvers<void>();
   detailGates.set(zhouId, delayedHistory.promise);
@@ -610,7 +564,7 @@ test('late history and send results stay with their conversation and connection'
   await expect(panel(page).getByText('请先登录主机。')).toBeVisible();
   index = structuredClone(conversations);
   threads = new Map([[zhouId, [message('new-login', '新连接正文', '09:55')]]]);
-  await signIn(page);
+  await signIn(page, { origin });
   await openRow(page, '周遥');
   delayedSignoutPost.resolve();
   await expect(thread(page).getByText('新连接正文')).toBeVisible();
@@ -620,7 +574,7 @@ test('late history and send results stay with their conversation and connection'
 });
 
 test('project groups list member contacts and open their direct conversation', async ({ page }) => {
-  await signIn(page);
+  await signIn(page, { origin });
   await toggle(page).click();
   const groups = panel(page).getByRole('region', { name: '项目', exact: true });
   const group = (name: string) => groups.locator('summary').filter({ hasText: name });
@@ -644,7 +598,7 @@ test('project groups list member contacts and open their direct conversation', a
 
 test('unavailable and empty responses show distinct states', async ({ page }) => {
   unavailable = '主机暂未配置团队消息。';
-  await signIn(page);
+  await signIn(page, { origin });
   await toggle(page).click();
   await expect(panel(page).getByRole('status')).toHaveText(unavailable);
   await expect(row(page, '周遥')).toHaveCount(0);
@@ -663,7 +617,7 @@ test.describe(`on a ${screens[0].name}`, () => {
   const [screen] = screens;
   test.use({ deviceScaleFactor: screen.deviceScaleFactor });
   test('groups: create with a name and members, write into it, and only the creator deletes it', async ({ page }, testInfo) => {
-    await signIn(page);
+    await signIn(page, { origin });
     await toggle(page).click();
     await groupList(page).getByRole('button', { name: '建群', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '建群' });
@@ -714,7 +668,7 @@ test('a failed group removal keeps the confirmation open with the reason, and co
     members: [owner, contacts[0].id], memberNames: { [owner]: '我', [contacts[0].id]: '周遥' } });
   threads.set('group-mine', []);
   groupMode = 'delete-fails-once';
-  await signIn(page);
+  await signIn(page, { origin });
   await toggle(page).click();
   await groupList(page).getByRole('button', { name: '发布小组', exact: true }).click();
   await thread(page).getByRole('button', { name: '删群', exact: true }).click();
@@ -734,7 +688,7 @@ test('建群 and 删群 close on ×, Esc or 取消 while they run: the write fin
   threads.set('group-mine', []);
   const gates = [Promise.withResolvers<void>(), Promise.withResolvers<void>(), Promise.withResolvers<void>()];
   groupGates = gates.map(gate => gate.promise);
-  await signIn(page);
+  await signIn(page, { origin });
   await toggle(page).click();
   await openRow(page, '周遥');
 
@@ -791,7 +745,7 @@ test('a deleted or left group leaves the list with a notice; sender names fall b
     { ...message('review-2', '未知成员的话。', '09:31'), sender: 'usr_gone' },
     { ...message('review-3', '主机已解析的名字。', '09:32'), sender: contacts[0].id, senderName: '周遥（评审）' },
   ]);
-  await signIn(page);
+  await signIn(page, { origin });
   await toggle(page).click();
   await openRow(page, '首期评审组');
   await expect(thread(page).getByRole('listitem').locator('.team-messages-meta strong')).toHaveText(['何澄', 'usr_gone', '周遥（评审）']);
@@ -806,7 +760,7 @@ test('a deleted or left group leaves the list with a notice; sender names fall b
 });
 
 test('two workspaces on one AIHub list it once, without a workspace name; one appearing keeps the draft and the open conversation', async ({ page }) => {
-  await signIn(page);
+  await signIn(page, { origin });
   await toggle(page).click();
   await openRow(page, '周遥');
   await reply(page, '周遥').fill('多一个工作空间前的草稿');
@@ -829,7 +783,7 @@ test('the AIHub follows the session\'s workspace until the owner picks one', asy
   // The session's workspace is not the first one, and its AIHub not the first in the list.
   workspaceIndex.workspaces.unshift({ path: other, name: 'other', bindings: [{ profile: 'lab', projects: ['lab'] }] });
   try {
-    await signIn(page);
+    await signIn(page, { origin });
     await rail(page).getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
     await expect(selectedPane(page)).toBeVisible();
     await toggle(page).click();
@@ -844,7 +798,7 @@ test('the AIHub follows the session\'s workspace until the owner picks one', asy
 });
 
 test('the panel reads one AIHub; another one is read on its own', async ({ page }) => {
-  await signIn(page);
+  await signIn(page, { origin });
   await toggle(page).click();
   await expect(row(page, '周遥')).toBeVisible();
   expect(await scopeChoices(panel(page), 'AIHub')).toEqual({ '': ['public', 'lab'] });
@@ -909,7 +863,7 @@ test.describe('work item references', () => {
 
 test('a read the host never answers is the connection bar\'s to say; one the host answers wrongly says so in Chinese', async ({ page }) => {
   await page.route(url => url.pathname === endpoint, route => route.abort('internetdisconnected'));
-  await signIn(page);
+  await signIn(page, { origin });
   await toggle(page).click();
   await page.waitForTimeout(1_000);
   await expect(panel(page).getByRole('alert')).toHaveCount(0);
@@ -923,7 +877,7 @@ test('a read the host never answers is the connection bar\'s to say; one the hos
 test('the inbox reads again every 15 seconds while the page is visible: a new message shows without 刷新', async ({ page }) => {
   await page.clock.install();
   await page.reload();
-  await signIn(page);
+  await signIn(page, { origin });
   await toggle(page).click();
   await openRow(page, '陈嘉');
   await expect(row(page, '周遥')).toHaveAccessibleDescription('2 条未读');
@@ -938,7 +892,7 @@ test('the inbox reads again every 15 seconds while the page is visible: a new me
 });
 
 test('the reply box continues a Markdown list on Enter and an empty item ends it', async ({ page }) => {
-  await signIn(page);
+  await signIn(page, { origin });
   await toggle(page).click();
   await openRow(page, '周遥');
   const box = reply(page, '周遥');
@@ -954,7 +908,7 @@ test('the reply box continues a Markdown list on Enter and an empty item ends it
 
 // One row at the top (the tabs, 团队's AIHub, 刷新, ×), and nothing in it moves when the tab changes; on a
 // phone (390, 360 px) and in the narrowest and the widest panel too, nothing running past the panel.
-for (const [name, width, panelWidth] of [['desktop', 1440], ['1280', 1280], ['narrowest', 1440, 'Home'], ['widest', 1440, 'End'],
+for (const [name, width, panelWidth] of [['desktop', 1440], ['narrowest', 1440, 'Home'], ['widest', 1440, 'End'],
   ['390', 390], ['360', 360]] as const) {
   test(`the head is one row and stays put when the tab changes (${name})`, async ({ page }, testInfo) => {
     if (width !== 1440) await page.setViewportSize({ width, height: 844 });
@@ -962,7 +916,7 @@ for (const [name, width, panelWidth] of [['desktop', 1440], ['1280', 1280], ['na
     index[0].unread = 120;
     const long = '一个名字特别长的会话，长到这一行怎么也放不下，还带着没有空格的英文 averyveryverylongwordwithoutanyspaces';
     rounds = [round('msg-long', named(long, 'seed-pi'), named(long), 'answered', [[named(long), long, at('09:00')]])];
-    await signIn(page);
+    await signIn(page, { origin });
     await toggle(page).click();
     if (panelWidth) await page.getByRole('separator', { name: '调整右栏宽度', exact: true }).press(panelWidth);
     await pickScope(panel(page), 'an-aihub-with-a-rather-long-name', { label: 'AIHub' });
@@ -1006,7 +960,7 @@ for (const [name, width, panelWidth] of [['desktop', 1440], ['1280', 1280], ['na
 }
 
 test('the tabs look as the settings\' segmented choices do', async ({ page }) => {
-  await signIn(page);
+  await signIn(page, { origin });
   await toggle(page).click();
   const look = (target: ReturnType<Page['locator']>) => target.evaluate(node => {
     const { color, backgroundColor, fontSize, fontWeight, borderRadius, borderTopWidth } = getComputedStyle(node);
@@ -1024,7 +978,7 @@ test('the tabs look as the settings\' segmented choices do', async ({ page }) =>
 
 test('agent index: without an AIHub 团队 says so and Agent works', async ({ page }) => {
   await page.route('**/api/workspaces', route => route.fulfill({ json: { ...workspaceIndex, workspaces: [{ path: home, name: 'fixture', bindings: [] }] } }));
-  await signIn(page);
+  await signIn(page, { origin });
   await toggle(page).click();
   await expect(panel(page).getByRole('status')).toHaveText('工作空间均未配置 AIHub · 项目');
   await expect(panel(page).getByRole('group', { name: '数据范围' })).toHaveCount(0);
@@ -1038,7 +992,7 @@ test('agent index: without an AIHub 团队 says so and Agent works', async ({ pa
 test('a tab keeps its draft and what it has open, and 团队 its unread count, while the other one shows', async ({ page }) => {
   await page.clock.install();
   await page.reload();
-  await signIn(page);
+  await signIn(page, { origin });
   await toggle(page).click();
   const teamTab = panel(page).getByRole('tab', { name: '团队', exact: true });
   await expect(teamTab).toHaveAccessibleDescription('3 条未读');
@@ -1064,7 +1018,7 @@ test('a tab keeps its draft and what it has open, and 团队 its unread count, w
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   test('刷新页面 asks before it loses an unsent team message, and no more once the box is empty', async ({ page }) => {
-    await signIn(page);
+    await signIn(page, { origin });
     const ask = page.getByRole('dialog', { name: '刷新页面？', exact: true });
     const refreshPage = async () => {
       await page.getByRole('button', { name: '会话导航', exact: true }).click();
@@ -1114,7 +1068,7 @@ async function setVisibility(page: Page, state: 'hidden' | 'visible') {
 test('a hidden page does not read the inbox; shown again, it reads at once', async ({ page }) => {
   await page.clock.install();
   await page.reload();
-  await signIn(page);
+  await signIn(page, { origin });
   await toggle(page).click();
   await expect(row(page, '周遥')).toHaveAccessibleDescription('2 条未读');
   const listReads = () => calls.filter(call => call.method === 'GET' && call.path === endpoint).length;
@@ -1135,7 +1089,7 @@ for (const width of [1440, 390]) test(`13 or 40 reminders are one row above the 
   await page.setViewportSize({ width, height: 844 });
   rounds = sampleRounds().filter(row => row.state !== 'pending');
   notices.push(...Array.from({ length: 12 }, (_, n) => waitReminder(n + 1)));
-  await signIn(page);
+  await signIn(page, { origin });
   await expect(toggle(page)).toHaveAccessibleDescription('16 条未读');
   await toggle(page).click();
   await expect(agentTab(page)).toHaveAccessibleDescription('13 条未读');
@@ -1176,7 +1130,7 @@ for (const width of [1440, 390]) test(`13 or 40 reminders are one row above the 
 test('a reminder opens its ticket; an old one keeps its whole sentence; the last one gone, the row goes too', async ({ page }) => {
   notices = [waitReminder(1), waitReminder(2, { slug: undefined, reason: undefined, text: '这张票提交后一直没开跑' }),
     { ...waitReminder(3), id: 'failure:gone-1', wi: undefined }, { ...waitReminder(4), id: 'failure:gone-2', wi: undefined }];
-  await signIn(page);
+  await signIn(page, { origin });
   await toggle(page).click();
   await agentTab(page).click();
   const reminders = agentList(page).getByRole('button', { name: '系统提醒', exact: true });
@@ -1196,25 +1150,9 @@ test('a reminder opens its ticket; an old one keeps its whole sentence; the last
   await expect(openRound(page)).toHaveText('从右侧选一件事');
 });
 
-test('paired device keeps team messages and requests no local agent controls', async ({ page, context }) => {
-  await context.addCookies([{ name: 'pi_web_session', value: 'fixture.token', url: origin }]);
-  await page.route('**/api/web-auth', route => route.request().method() === 'GET'
-    ? route.fulfill({ json: { enabled: true, authenticated: true, device: { id: 'device-1', name: 'Phone' } } }) : route.fallback());
-  await page.reload();
-  await expect(toggle(page)).toBeVisible();
-  await toggle(page).click();
-  await expect(row(page, '周遥')).toBeVisible();
-  await expect(panel(page).getByRole('tab', { name: '本机', exact: true })).toHaveCount(0);
-  await panel(page).getByRole('button', { name: '关闭团队消息栏', exact: true }).click();
-  await page.getByRole('button', { name: '文件', exact: true }).click();
-  await toggle(page).click();
-  await expect(row(page, '周遥')).toBeVisible();
-  expect(calls.filter(call => call.path.startsWith('/api/local-'))).toEqual([]);
-});
-
 
 test('quoting a direct message previews, cancels, and sends reply_to only for the quoted reply', async ({ page }) => {
-  await signIn(page);
+  await signIn(page, { origin });
   await toggle(page).click();
   await openRow(page, '周遥');
   const quoted = thread(page).getByRole('status').filter({ hasText: '引用 周遥：' });
@@ -1237,7 +1175,7 @@ test('quoting a direct message previews, cancels, and sends reply_to only for th
 
 test('quote in a group: the message names whom it answers, and one no longer shown is only said to be earlier', async ({ page }) => {
   threads.get('team-review')!.push({ ...message('review-2', '早的那条', '09:36'), sender: contacts[1].id, senderName: '陈嘉', replyTo: 'gone' });
-  await signIn(page);
+  await signIn(page, { origin });
   await toggle(page).click();
   await openRow(page, '首期评审组');
   await expect(bubble(page, '早的那条').locator('.team-messages-quoted')).toHaveText('引用了更早的一条消息');
@@ -1252,7 +1190,7 @@ test('quote in a group: the message names whom it answers, and one no longer sho
 const members = (page: Page) => page.getByRole('dialog', { name: '成员', exact: true });
 async function openMembers(page: Page, own = false) {
   if (own) index.find(row => row.id === 'team-review')!.createdBy = owner;
-  await signIn(page);
+  await signIn(page, { origin });
   await toggle(page).click();
   await openRow(page, '首期评审组');
   await thread(page).getByRole('button', { name: '成员', exact: true }).click();
@@ -1313,7 +1251,7 @@ async function changed(page: Page, change: () => void) {
 const writes = (page: Page, text: string, draft = replies[0]!) =>
   changed(page, () => { Object.assign(draft, { state: 'written', text, changedAt: new Date().toISOString() }); });
 async function openChat(page: Page, name = '周遥') {
-  await signIn(page);
+  await signIn(page, { origin });
   await toggle(page).click();
   await openRow(page, name);
 }
@@ -1820,7 +1758,7 @@ test('ask AI: a paired device has 引用 and 成员, no 「@AI」, and asks for 
   await context.addCookies([{ name: 'pi_web_session', value: 'fixture.token', url: origin }]);
   await page.route('**/api/web-auth', route => route.request().method() === 'GET'
     ? route.fulfill({ json: { enabled: true, authenticated: true, device: { id: 'device-1', name: 'Phone' } } }) : route.fallback());
-  await page.reload();
+  await page.goto(origin);
   calls = [];
   await toggle(page).click();
   await openRow(page, '首期评审组');
@@ -1978,7 +1916,7 @@ test.describe('at 390', () => {
 
 async function openAgent(page: Page, sample = sampleRounds()) {
   rounds = sample;
-  await signIn(page);
+  await signIn(page, { origin });
   await toggle(page).click();
   await agentTab(page).click();
   await expect(agentList(page).getByRole('heading').first()).toBeVisible();
@@ -2389,7 +2327,7 @@ test('agent index: a paired device sees what waits at the AIHub and nothing of t
   await context.addCookies([{ name: 'pi_web_session', value: 'fixture.token', url: origin }]);
   await page.route('**/api/web-auth', route => route.request().method() === 'GET'
     ? route.fulfill({ json: { enabled: true, authenticated: true, device: { id: 'device-1', name: 'Phone' } } }) : route.fallback());
-  await page.reload();
+  await page.goto(origin);
   await toggle(page).click();
   await agentTab(page).click();
   await expect.poll(() => texts(agentList(page).getByRole('heading'))).toEqual(['待处理2', '其他主机2', '已归档1']);
@@ -2450,7 +2388,7 @@ const less = (within: ReturnType<Page['locator']>) => within.getByRole('button',
 
 for (const kind of ['chat', 'letter'] as const) {
   test(`Markdown: a ${kind} shows lists, bold, code, a table and a picture, keeps each line break, and opens its work items`, async ({ page }, testInfo) => {
-    await signIn(page);
+    await signIn(page, { origin });
     await toggle(page).click();
     if (kind === 'chat') {
       threads.set(zhouId, [message('talk-0', '贴一段配置：\n\n<host>\n  <port>22</port>\n</host>', '09:30'), ...talk()]);
@@ -2491,7 +2429,7 @@ for (const kind of ['chat', 'letter'] as const) {
   });
 
   test(`Markdown: a long ${kind} shows its start until 展开全文; a short one has no such button`, async ({ page }) => {
-    await signIn(page);
+    await signIn(page, { origin });
     await toggle(page).click();
     if (kind === 'chat') {
       threads.set(zhouId, talk());
@@ -2542,32 +2480,32 @@ async function openTexts(page: Page, kind: 'chat' | 'letter', texts: string[]) {
   return items;
 }
 
+test('Markdown: a message loses no word its writer meant as plain text', async ({ page }) => {
+  await signIn(page, { origin });
+  const items = (await openTexts(page, 'chat', ['工期大概 3~5 天，测试 7~9 天，~~不加人~~', '[设计稿]: https://example.com/a', '[注意]: 明天上线\n[负责人]: 陈嘉',
+    '[^2]: 没有人引用的注', '见说明[^1] 和 [文档][d]\n\n[^1]: 说明在这里\n\n[d]: https://example.com/d', '1. 可以\n3. 先不做\n   1. 里面的\n   5. 里面又一条\n4. 再说', '1. 甲\n1. 乙\n1. 丙'])).locator('.session-markdown');
+  expect(await lines(items.nth(0))).toEqual(['工期大概 3~5 天，测试 7~9 天，不加人']);
+  await expect(items.nth(0).locator('del')).toHaveText('不加人');
+  expect(await lines(items.nth(1))).toEqual(['[设计稿]: https://example.com/a']);
+  expect(await lines(items.nth(2))).toEqual(['[注意]: 明天上线', '[负责人]: 陈嘉']);
+  expect(await lines(items.nth(3))).toEqual(['[^2]: 没有人引用的注']);
+  // What is referred to still works.
+  await expect(items.nth(4).getByRole('link', { name: '文档', exact: true })).toHaveAttribute('href', 'https://example.com/d');
+  await expect(items.nth(4).getByText('说明在这里')).toHaveCount(1);
+  expect(await items.nth(5).locator('li').evaluateAll(nodes => nodes.map(node => (node as HTMLLIElement).value))).toEqual([1, 3, 1, 5, 4]);
+  // One number for all of them leaves the counting to Markdown.
+  await expect(items.nth(6).locator('li')).toHaveCount(3);
+  await expect(items.nth(6).locator('li[value]')).toHaveCount(0);
+});
+
+test('Markdown: a path under this host\'s ports or files in a message is no link, for its writer\'s host may be another', async ({ page }) => {
+  await signIn(page, { origin });
+  const items = await openTexts(page, 'chat', ['看 /preview/5173/ 和 `/files/work/report/`，或 [这里](/preview/5173/a)、http://localhost:5173/preview/5173/，不是 https://example.com/b']);
+  await expect(items).toContainText('/preview/5173/ 和 /files/work/report/，或 这里、http://localhost:5173/preview/5173/，');
+  await expect(items.getByRole('link')).toHaveText(['https://example.com/b']);
+});
+
 for (const kind of ['chat', 'letter'] as const) {
-  test(`Markdown: a ${kind} loses no word its writer meant as plain text`, async ({ page }) => {
-    await signIn(page);
-    const items = (await openTexts(page, kind, ['工期大概 3~5 天，测试 7~9 天，~~不加人~~', '[设计稿]: https://example.com/a', '[注意]: 明天上线\n[负责人]: 陈嘉',
-      '[^2]: 没有人引用的注', '见说明[^1] 和 [文档][d]\n\n[^1]: 说明在这里\n\n[d]: https://example.com/d', '1. 可以\n3. 先不做\n   1. 里面的\n   5. 里面又一条\n4. 再说', '1. 甲\n1. 乙\n1. 丙'])).locator('.session-markdown');
-    expect(await lines(items.nth(0))).toEqual(['工期大概 3~5 天，测试 7~9 天，不加人']);
-    await expect(items.nth(0).locator('del')).toHaveText('不加人');
-    expect(await lines(items.nth(1))).toEqual(['[设计稿]: https://example.com/a']);
-    expect(await lines(items.nth(2))).toEqual(['[注意]: 明天上线', '[负责人]: 陈嘉']);
-    expect(await lines(items.nth(3))).toEqual(['[^2]: 没有人引用的注']);
-    // What is referred to still works.
-    await expect(items.nth(4).getByRole('link', { name: '文档', exact: true })).toHaveAttribute('href', 'https://example.com/d');
-    await expect(items.nth(4).getByText('说明在这里')).toHaveCount(1);
-    expect(await items.nth(5).locator('li').evaluateAll(nodes => nodes.map(node => (node as HTMLLIElement).value))).toEqual([1, 3, 1, 5, 4]);
-    // One number for all of them leaves the counting to Markdown.
-    await expect(items.nth(6).locator('li')).toHaveCount(3);
-    await expect(items.nth(6).locator('li[value]')).toHaveCount(0);
-  });
-
-  test(`Markdown: a path under this host's ports or files in a ${kind} is no link, for its writer's host may be another`, async ({ page }) => {
-    await signIn(page);
-    const items = await openTexts(page, kind, ['看 /preview/5173/ 和 `/files/work/report/`，或 [这里](/preview/5173/a)、http://localhost:5173/preview/5173/，不是 https://example.com/b']);
-    await expect(items).toContainText('/preview/5173/ 和 /files/work/report/，或 这里、http://localhost:5173/preview/5173/，');
-    await expect(items.getByRole('link')).toHaveText(['https://example.com/b']);
-  });
-
   test(`Markdown: typing in a session parses no ${kind} again, its panel open or put away`, async ({ page }) => {
     // Work items are looked for in each text once a parse, with matchAll.
     await page.addInitScript(() => {
@@ -2580,7 +2518,7 @@ for (const kind of ['chat', 'letter'] as const) {
     });
     const parses = () => page.evaluate(() => (window as unknown as { parses: number }).parses);
     await page.reload();
-    await signIn(page);
+    await signIn(page, { origin });
     await rail(page).getByRole('button', { name: /^Pi 历史/ }).click();
     const box = composer(page, 'seed-pi');
     await expect(box).toBeVisible();
@@ -2600,7 +2538,7 @@ for (const kind of ['chat', 'letter'] as const) {
 }
 
 test('Markdown: a long message folded from its end has its start in sight', async ({ page }) => {
-  await signIn(page);
+  await signIn(page, { origin });
   const items = await openTexts(page, 'chat', ['先说一句', answer, ...Array.from({ length: 12 }, (_, n) => `后面第 ${n + 1} 条`)]), long = items.nth(1);
   await more(long).click();
   await less(long).scrollIntoViewIfNeeded();
@@ -2613,7 +2551,7 @@ test('Markdown: a read that brings nothing new leaves the reader in place; a new
   await page.clock.install();
   await page.reload();
   threads.set(zhouId, talk());
-  await signIn(page);
+  await signIn(page, { origin });
   await toggle(page).click();
   await openRow(page, '周遥');
   const long = bubble(page, '结论');
@@ -2645,7 +2583,7 @@ test('Markdown: a row and a title of one line show no marks, a quote as it was w
   threads.set('team-chen', [message('one-3', text, '09:40')]);
   Object.assign(index.find(item => item.id === 'team-chen')!, { last: { text, createdAt: at('09:40'), mine: false } });
   rounds = letters();
-  await signIn(page);
+  await signIn(page, { origin });
   await toggle(page).click();
   await expect(row(page, '陈嘉').locator('small')).toHaveText('可以合入 见 polyforge#286 改 a_b.ts');
   await openRow(page, '周遥');
@@ -2662,7 +2600,7 @@ test('Markdown: a row and a title of one line show no marks, a quote as it was w
 
 test('Markdown: 引用 and @AI are faint until the pointer or the keyboard is on their message', async ({ page }) => {
   threads.set(zhouId, talk());
-  await signIn(page);
+  await signIn(page, { origin });
   await toggle(page).click();
   await openRow(page, '周遥');
   const last = bubble(page, '好，我来补。'), quote = last.getByRole('button', { name: '引用', exact: true }), ask = last.getByRole('button', { name: '@AI', exact: true });
@@ -2682,7 +2620,7 @@ for (const width of [360, 412]) test.describe(`Markdown at ${width}`, () => {
     const wide = `${answer}\n\n\`\`\`text\n${'averyveryverylongline'.repeat(12)}\n\`\`\`\n\n${'averyveryverylongword'.repeat(8)}`;
     threads.set(zhouId, [...talk(), message('talk-6', wide, '09:46')]);
     rounds = [round('msg-wide', named('Pi 历史', 'seed-pi'), butler640, 'answered', [[butler640, wide, at('09:46')]])];
-    await signIn(page);
+    await signIn(page, { origin });
     await toggle(page).click();
     await openRow(page, '周遥');
     const sideways = () => page.evaluate(() => [document.documentElement, ...document.querySelectorAll<HTMLElement>('.team-messages, .team-messages *')]

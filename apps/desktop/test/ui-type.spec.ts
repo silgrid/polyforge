@@ -7,6 +7,7 @@
 // with the titles set to 700 to tell them apart. The pull-to-refresh note (pull-refresh.css) only shows under a finger, so on a phone's 高清屏.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 import { goToSettings, pickSettings } from './settings-nav.ts';
 import { openLookSession, scrollThread } from './session-look-fixture.ts';
 
@@ -40,7 +41,6 @@ test.use({ viewport: { width: 1440, height: 980 } });
 test('on a 普通屏 small interface text takes the regular weight, its titles 500, none is over 500 or under 11px', async ({ page, request }) => {
   test.setTimeout(120_000);
   expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack', clientState: { uiFontSizeStandard: '12' } } })).ok()).toBe(true);
-  await page.goto('/');
   // Chromium's emulated device scale alone does not re-evaluate media queries (a real move between screens does), so
   // each switch nudges the window's height by a pixel and back.
   const cdp = await page.context().newCDPSession(page);
@@ -73,10 +73,7 @@ test('on a 普通屏 small interface text takes the regular weight, its titles 5
     }
   };
 
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   const rail = page.getByRole('complementary', { name: '会话导航' });
   await check('shell');
   await rail.getByRole('button', { name: 'Pi 历史', exact: false }).click();
@@ -130,11 +127,7 @@ test('the interface and the conversation use the system font first, code the bun
 // as tall as 「初始化」 beside it, both the design's 30px × 13/12.
 test('on a 普通屏 at 13 px the npm registry select and 「初始化」 are one height, 30px scaled', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { harnesses: {} } })).ok()).toBe(true);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await pickSettings(page, 'Harness', 'Pi');
   const pi = page.locator('[data-harness="pi"]').getByRole('region', { name: '安装状态', exact: true });

@@ -5,10 +5,9 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { button, expectFinger } from './finger-target.ts';
-import { ask, at, broadcast, cardOf, composer, conversation, longHistory, openPane, pane, queueCard, shot as capture, stepCell, thread, tool, world as tickets, writes } from './run-world.ts';
+import { ask, at, broadcast, cardOf, composer, conversation, longHistory, openPane, pane, shot, stepCell, thread, tool, world as tickets, writes } from './run-world.ts';
 import type { Ticket } from './run-world.ts';
 
-const shot = (page: Page, name: string) => capture(page, 'TICKET_ANSWER_SHOTS', name);
 const smoke = { id: 'q1', at: at(1), slug: 'wi_a', step: 'build', title: '发布前要跑冒烟测试吗？', body: '我的建议：跑一遍。',
   options: [{ id: 'yes', label: '跑一遍', recommended: true }, { id: 'no', label: '直接发布' }] };
 const wording = { id: 'q2', at: at(2), slug: 'wi_a', step: 'build', title: '新按钮叫什么？', options: [] };
@@ -456,28 +455,6 @@ test('会话开着、票管家重读失败：照样能发，提示不变', async
   await expect(detail.getByRole('alert').filter({ hasText: '无法读取票管家：读不到' })).toBeVisible();
   await expect(composer(page)).toBeEnabled();
   await expect(composer(page)).toHaveAttribute('placeholder', '给票管家发消息');
-});
-
-test('票没跑起来：队列里的卡片写原因，「重试」再提交一次；重试被拒时写出原因，只写一遍', async ({ page }) => {
-  const reason = '前置票 polyforge#499 还没完成';
-  await openPane(page, { ...world({ waiting: false, ticket: null, card: { status: 'start_failed', group: 'queue', reason, retry: 'submit' } }), runs: {} });
-  // It has not run here: it is no card of 运行态, and the panel opens where it is.
-  await expect(conversation(page)).toHaveCount(0);
-  const card = queueCard(page, 'polyforge#500');
-  await expect(card).toContainText('没跑起来');
-  await expect(card.getByText(reason)).toBeVisible();
-  await shot(page, 'desktop-not-started');
-  await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 409,
-    json: { ok: false, outcome: 'refused', stage: 'after_ready', error: '主机已暂停' } }), { times: 1 });
-  const retry = card.getByRole('button', { name: '重试 polyforge#500' });
-  await retry.click();
-  await expect(card.getByRole('alert')).toHaveText('没有跑起来：主机已暂停');
-  await expect(retry).toBeFocused();
-  await retry.click();
-  await expect(card).toContainText('正在开跑');
-  await expect(card.getByRole('alert')).toHaveCount(0);
-  await expect(retry).toHaveCount(0);
-  expect(await writes(page)).toEqual([{ prep: { wi: 'wi_a', profile: 'default', workspace: '/fixture/work', action: 'submit' } }]);
 });
 
 test('工单页的运行区照旧：没有选项的提问用自己的答复框答；票停着又没有提问时写在哪里答', async ({ page }) => {

@@ -1,5 +1,6 @@
-import { expect } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 
 // The 运行态 panel on the fake host (butler-fixture.mjs): tickets in any state, one a project, and what they are asked.
 export const tool = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行态', exact: true });
@@ -102,11 +103,7 @@ export async function openPane(page: Page, butler: Record<string, unknown>, cell
     const body = request.postDataJSON() as { type?: string; message?: string };
     if (['prompt', 'steer', 'follow_up'].includes(body.type ?? '')) prompts.push(body.message ?? '');
   });
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   if (await tool(page).getAttribute('aria-expanded') !== 'true') await tool(page).click();
   await expect(pane(page)).toBeVisible();
   return prompts;
@@ -139,13 +136,12 @@ export async function routeHistory(page: Page, session: string, messages: { role
       messages: messages.map(({ text, ...message }) => ({ ...message, content: [{ type: 'text', text }] })) } } });
   });
 }
-/** In the three themes, where `env` names a directory. */
-export async function shot(page: Page, env: string, name: string) {
-  const dir = process.env[env];
-  if (!dir) return;
+/** In the three themes; `name` in parts. */
+export async function shot(page: Page, ...name: string[]) {
+  if (process.env.CLIENT_SHOTS !== '1') return;
   for (const [theme, scheme] of [['浅色', 'light'], ['深色', 'dark'], ['雾青', 'mist']] as const) {
     await page.evaluate(value => document.documentElement.setAttribute('data-theme', value), scheme);
-    await page.screenshot({ path: `${dir}/${name}-${theme}.png`, animations: 'disabled' });
+    await page.screenshot({ path: test.info().outputPath(`${name.join('-')}-${theme}.png`), animations: 'disabled' });
   }
 }
 

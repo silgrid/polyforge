@@ -1,7 +1,8 @@
 // carries: packages/ui/src/session/SubagentWorktree.tsx, packages/ui/src/session/subagent-worktree.css, packages/ui/src/session/SessionRunningDetail.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/contract/src/wire/client/contract.ts, packages/contract/src/wire/client/wire.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
-import { runningButton, runningCount, runningList } from './running-popover.ts';
+import { signIn } from './page-fixture.ts';
+import { runningList } from './running-popover.ts';
 
 // SA4: a Pi sub-agent started with `isolation: "worktree"` — its worktree (branch, path, state, what it holds) in the
 // detail drawer and on its card, and 「移除 worktree」 once it ended and kept one. The fixture plays the host's
@@ -26,11 +27,7 @@ async function seed(request: APIRequestContext, data: object) {
 }
 
 async function openRunning(page: Page) {
-  await page.goto('/');
-  await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: '主机设置' });
-  await settings.getByLabel('主机密钥').fill('fixture-secret');
-  await settings.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
   await page.getByLabel('消息', { exact: true }).fill('隔离着改一下');
   await page.getByRole('button', { name: '发送', exact: true }).click();
@@ -109,11 +106,7 @@ test('deleting a session lists its kept worktrees and removes them only when ask
     }
   };
   await seedKept();
-  await page.goto('/');
-  await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: '主机设置' });
-  await settings.getByLabel('主机密钥').fill('fixture-secret');
-  await settings.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   const rail = page.getByRole('complementary', { name: '会话导航' });
   const openDelete = async () => {
     const summary = rail.locator('summary[aria-label="Pi 历史 会话菜单"]');
@@ -161,11 +154,7 @@ test('deleting a session lists its kept worktrees and removes them only when ask
 test('deleting a session without kept worktrees, or leaving them, asks as before', async ({ page, request }) => {
   await seed(request, { task: { taskId: agentId, kind: 'agent', label: '隔离', status: 'completed', toolKey: key(20), detail: 'transcript' },
     worktree: { agentId, path, branch, base, state: 'kept', changes } });
-  await page.goto('/');
-  await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: '主机设置' });
-  await settings.getByLabel('主机密钥').fill('fixture-secret');
-  await settings.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   const rail = page.getByRole('complementary', { name: '会话导航' });
   const deletes: string[] = [];
   page.on('request', item => { if (item.method() === 'POST' && /\/api\/sessions\/[^/]+\/delete/.test(item.url())) deletes.push(new URL(item.url()).pathname + new URL(item.url()).search); });

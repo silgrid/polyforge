@@ -10,8 +10,6 @@ import type { Page } from '@playwright/test';
 
 const port = Number(process.env.CLIENT_FIXTURE_PORT || 31866) + 16;
 const base = `http://127.0.0.1:${port}`;
-/** A directory for the marks' screenshots (review only). */
-const shots = process.env.TAB_ACTIVITY_SHOTS;
 let server: ChildProcess | undefined;
 
 test.describe.configure({ mode: 'serial' });
@@ -91,12 +89,12 @@ test('a running, waiting and finished session shows the same mark in its sidebar
   // It runs: a spinner before the title, in the row and in the tab, the title still the tab's whole name.
   await send(page, 'hold 第一轮');
   await marks(page, '活动甲', 'running');
-  if (shots) await page.locator('.pane-tabbar').first().screenshot({ path: `${shots}/desktop-1280-running.png` });
+  await page.locator('.pane-tabbar').first().screenshot({ path: test.info().outputPath('desktop-1280-running.png') });
 
   // It asks the owner: amber, waiting before running.
   await control(page, 'ask', { id });
   await marks(page, '活动甲', 'awaiting');
-  if (shots) await page.locator('.pane-tabbar').first().screenshot({ path: `${shots}/desktop-1280-awaiting.png` });
+  await page.locator('.pane-tabbar').first().screenshot({ path: test.info().outputPath('desktop-1280-awaiting.png') });
 
   // Another tab is shown, then the run ends with a reply nobody has seen: a green dot in both places.
   await row(page, '活动乙').click();
@@ -105,7 +103,7 @@ test('a running, waiting and finished session shows the same mark in its sidebar
   await control(page, 'settle', { id });
   await marks(page, '活动甲', 'unread');
   await marks(page, '活动乙', undefined);
-  if (shots) await page.screenshot({ path: `${shots}/desktop-1280-unread.png` });
+  await page.screenshot({ path: test.info().outputPath('desktop-1280-unread.png') });
 
   // Back on its tab: seen, the dot goes from both, and stays gone after a reload (the host keeps how far it was seen).
   await tab(page, '活动甲').click();

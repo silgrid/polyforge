@@ -1,12 +1,14 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/pending-send.ts, packages/ui/src/session/session-view.css
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page, Route } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 
 // A sent message shows at once: the composer empties on 发送 and the message stands at the end of the
 // conversation with its state under it — 正在发送… until the host confirms it, gone once the Harness echoes it (never
 // twice). A refused or lost one keeps its text in place with the reason, 重试 and 改后重发.
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
 const message = (page: Page, text: string) => thread(page).getByRole('article').filter({ hasText: text });
+const queue = (page: Page) => page.getByRole('region', { name: '待发送', exact: true });
 const composer = (page: Page) => page.getByRole('textbox', { name: '消息', exact: true });
 const sendButton = (page: Page) => page.getByRole('button', { name: '发送', exact: true });
 const isPrompt = (route: Route) => route.request().method() === 'POST' && route.request().postDataJSON()?.type === 'prompt';
@@ -16,11 +18,7 @@ async function prompts(request: APIRequestContext) {
 }
 
 async function openPi(page: Page) {
-  await page.goto('/');
-  await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: '主机设置' });
-  await settings.getByLabel('主机密钥').fill('fixture-secret');
-  await settings.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
   await expect(thread(page).getByText('Pi 历史回答', { exact: true })).toBeVisible();
 }
@@ -52,6 +50,8 @@ test('发送 empties the composer at once and shows the message with 正在发�
   const sent = message(page, '先看一下配置');
   await expect(sent).toHaveCount(1);
   await expect(sent.getByRole('status')).toHaveText('正在发送…');
+  // An idle session: it goes at once, so it is in no send queue.
+  await expect(queue(page)).toHaveCount(0);
   // The state is the message's, not the session's.
   await expect(page.locator('.session-state')).not.toHaveText('正在发送…');
   // The next message can be written meanwhile, and sent: it waits in the send queue for this one.
@@ -63,6 +63,7 @@ test('发送 empties the composer at once and shows the message with 正在发�
   await expect(page.locator('[data-streaming]')).toContainText('流式');
   await expect(sent).toHaveCount(1);
   await expect(sent.getByRole('status')).toHaveCount(0);
+  await expect(queue(page)).toHaveCount(0);
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).toHaveText('空闲');
   // Read back with the history: still once; the second message is still being written.
@@ -240,11 +241,7 @@ test('a message queued before a reload shows at once and the next one queues beh
   // The host's history and status reads fail, as a phone's link that drops right after it connects.
   await page.route(/\/api\/sessions\/seed-pi\?/, route => route.abort());
   await page.route(/\/api\/agent\/seed-pi\/lease$/, route => route.abort());
-  await page.goto('/');
-  await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: '主机设置' });
-  await settings.getByLabel('主机密钥').fill('fixture-secret');
-  await settings.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
   // The queue the page kept over the reload.
   const rows = page.getByRole('region', { name: '待发送', exact: true }).getByRole('listitem');

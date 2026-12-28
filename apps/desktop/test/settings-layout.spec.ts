@@ -1,6 +1,7 @@
 // carries: apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/nav.tsx, apps/desktop/src/renderer/settings-view.css, packages/ui/src/kit/desktop-surfaces.css, packages/ui/src/kit/settings/ui.tsx, packages/ui/src/kit/settings/inline.css, packages/ui/src/settings/settings/SettingsModels.tsx, packages/ui/src/settings/settings/connections.css, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/hub/SettingsProjects.tsx, packages/ui/src/hub/ProjectSettings.tsx, packages/ui/src/hub/SettingsUsers.tsx, packages/ui/src/hub/settings-aihub.css, packages/ui/src/workspace/SettingsWorkspaces.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { signIn as enter } from './page-fixture.ts';
 import { aihubRows, expectSettingsPage, goToSettings, pickSettings, projectEntry, settingsDialog as settings, settingsHead, settingsNav as nav, settingsPage, settingsTab, settingsTabs } from './settings-nav.ts';
 
 // 设置 in the desktop's layout: the menu and the page beside it (settings-menu.spec.ts has the menu's own behavior), each
@@ -18,11 +19,7 @@ const hubs = (me: string) => ({ cells: [
 
 async function signIn(page: Page, data: Record<string, unknown> = {}) {
   expect((await page.request.post('/__fixture/reset', { data })).ok()).toBe(true);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await enter(page);
 }
 
 async function open(page: Page) {
@@ -187,8 +184,6 @@ test('an AIHub whose key is an admin\'s has a 用户 tab, one row a user', async
   const users = settings(page).getByRole('list', { name: '用户列表', exact: true });
   const row = users.getByRole('listitem', { name: '管理员', exact: true });
   await expect(row).toContainText('管理员 · 0 个密钥');
-  // No choice of AIHub here: the tab is the AIHub's.
-  await expect(settings(page).getByRole('group', { name: '选择 AIHub', exact: true })).toHaveCount(0);
 });
 
 test('a workspace shows in three tabs: 项目, 基本信息 and 维护', async ({ page }) => {

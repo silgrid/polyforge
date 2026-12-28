@@ -12,7 +12,6 @@
 // there and in the Android app, whose back button closes it. The fixture stands
 // in for the host: GET /api/preview/ports (and the preview origin it names), a page under /preview/<port>/ and, for a
 // port in previewDown, the host's 502 page; a server of this spec on the slot's port + 19 is the preview origin.
-// Screenshots go to PF_PREVIEW_SHOTS when it is set.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, get } from 'node:http';
 import type { Server } from 'node:http';
@@ -20,6 +19,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Frame, FrameLocator, Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 import { createWww, serveFrame } from '../../station/src/faces/files.ts';
 import { imageBox, tiledPng } from './image-zoom-fixture.ts';
 import { dragTab } from './session-tabs.ts';
@@ -94,12 +94,7 @@ test.afterAll(async () => {
   rmSync(dirname(workspace), { recursive: true, force: true });
 });
 
-const shots = process.env.PF_PREVIEW_SHOTS;
-async function shoot(page: Page, name: string) {
-  if (!shots) return;
-  mkdirSync(shots, { recursive: true });
-  await page.screenshot({ path: join(shots, `${name}.png`) });
-}
+const shoot = (page: Page, name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`) });
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史', exact: true });
@@ -107,14 +102,6 @@ const thread = (page: Page) => page.getByRole('region', { name: '会话历史', 
 async function reset(request: APIRequestContext, previewPorts: unknown[], previewDown: number[] = [], previewDenied: number[] = [],
   previewOrigin: string | null = preview) {
   expect((await request.post('/__fixture/reset', { data: { previewPorts, previewDown, previewDenied, previewOrigin } })).ok()).toBe(true);
-}
-
-async function signIn(page: Page) {
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
 }
 
 /** 「端口」 at the rail's foot, between 「设置」 and 「反馈问题」, an icon with the count on it: the desktop's popover. */

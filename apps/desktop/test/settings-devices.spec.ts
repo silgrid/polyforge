@@ -1,6 +1,7 @@
 // carries: apps/desktop/src/renderer/settings/SettingsDevices.tsx, packages/ui/src/settings/settings/devices-client.ts, apps/desktop/src/renderer/settings/android-app.ts, apps/desktop/src/renderer/settings/settings-devices.css, apps/desktop/src/renderer/PairLanding.tsx, apps/desktop/src/renderer/pair-landing.css, apps/desktop/src/renderer/main.tsx, apps/desktop/src/renderer/SettingsView.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Route, TestInfo } from '@playwright/test';
+import { expectFits, signIn } from './page-fixture.ts';
 import { goToSettings } from './settings-nav.ts';
 import { qrPath } from '@polyforge/ui/settings/read';
 
@@ -74,11 +75,7 @@ async function open(page: Page, state: Partial<Devices> = {}): Promise<Devices> 
   ] } }));
   await page.route('**/api/settings/connections', route => route.fulfill({ json: { connections: [] } }));
   await serveDevices(page, devices);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '对外访问');
   await expect(block(page)).toBeVisible();
@@ -86,27 +83,12 @@ async function open(page: Page, state: Partial<Devices> = {}): Promise<Devices> 
   return devices;
 }
 
+/** The smallest window the settings spec checks. */
+const small = { width: 1280, height: 800 };
+
 async function expectQr(qr: Locator, value: string) {
   await expect(qr).toBeVisible();
   await expect(qr.locator('path')).toHaveAttribute('d', qrPath(value).path);
-}
-
-/** Nothing in the settings content sticks out sideways, at the smallest window the settings spec checks. */
-async function expectFits(page: Page, name: string) {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  const fit = await settings(page).evaluate(dialog => {
-    const content = dialog.querySelector('.pf-settings-content')!;
-    const bounds = content.getBoundingClientRect();
-    return {
-      content: content.scrollWidth - content.clientWidth,
-      sticking: [...content.querySelectorAll('*')].filter(element => {
-        const rect = element.getBoundingClientRect();
-        return rect.width > 1 && (rect.right > bounds.right + 1 || rect.left < bounds.left - 1);
-      }).map(element => `${element.tagName.toLowerCase()}.${element.getAttribute('class') ?? ''}`),
-    };
-  });
-  expect(fit, name).toEqual({ content: 0, sticking: [] });
-  await page.setViewportSize({ width: 1280, height: 900 });
 }
 
 async function shoot(page: Page, testInfo: TestInfo, name: string) {
@@ -152,7 +134,7 @@ test('添加手机 shows the one-time QR code with its countdown and the clearte
   // The countdown moves.
   const first = await panel(page).getByRole('timer').textContent();
   await expect(panel(page).getByRole('timer')).not.toHaveText(first!, { timeout: 3000 });
-  await expectFits(page, 'pairing');
+  await expectFits(page, 'pairing', small);
   await shoot(page, testInfo, 'pairing-cleartext');
 
   await panel(page).getByRole('button', { name: '重新生成' }).click();
@@ -208,7 +190,7 @@ test('a page opened on this computer\'s own address says a phone cannot open it 
 test('移除 asks first, then removes the phone; cancelling keeps it @host30', async ({ page }, testInfo) => {
   const devices = await open(page, { devices: [row('0011223344556677', 'Galaxy S24'), row('8899aabbccddeeff', 'Pixel 7', { origin: lan })] });
   await expect(phones(page)).toHaveCount(2);
-  await expectFits(page, 'list');
+  await expectFits(page, 'list', small);
   await shoot(page, testInfo, 'list');
   await phoneRow(page, 'Pixel 7').getByRole('button', { name: '移除 Pixel 7', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: '移除「Pixel 7」？' });
@@ -235,7 +217,7 @@ test('an iPhone (platform ios) is listed as iPhone next to the Android phones, a
   await phoneRow(page, 'Pixel 7').getByRole('button', { name: /^Pixel 7/ }).click();
   await expect(phoneRow(page, 'Pixel 7')).toContainText(/Android · 添加于/);
   await expect(iphone.locator('.pf-set-under')).toHaveCount(0);
-  await expectFits(page, 'list-ios');
+  await expectFits(page, 'list-ios', small);
   await shoot(page, testInfo, 'list-ios');
   await iphone.getByRole('button', { name: '移除 iPhone 16', exact: true }).click();
   await page.getByRole('dialog', { name: '移除「iPhone 16」？' }).getByRole('button', { name: '移除' }).click();
@@ -260,7 +242,7 @@ test('two ways in (the Android app; any phone browser with the Tailscale app, fo
   await panel(page).getByRole('button', { name: '复制配对链接' }).click();
   await expect(panel(page).getByRole('status')).toHaveText('已复制配对链接：5 分钟内在手机主屏幕 App 里粘贴。');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(devices.urls[0]);
-  await expectFits(page, 'two-ways');
+  await expectFits(page, 'two-ways', small);
   // The block from its top, in the settings dialog as the owner sees it.
   await block(page).evaluate(element => element.scrollIntoView({ block: 'start' }));
   for (const scheme of ['light', 'dark'] as const) {

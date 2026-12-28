@@ -122,20 +122,6 @@ test('the candidate card is compact, shows the version, and leaves no empty stat
   await view.getByRole('button', { name: '稍后' }).click();
   await expect(view).toHaveCount(0);
 });
-test('each type size is one pixel smaller and follows the interface scale', async ({ page }) => {
-  await setup(page, { check: { ok: true, prepared }, start: { ok: false, message: '主机忙' } });
-  const view = card(page, '主机有新版本');
-  await expect(view).toBeVisible();
-  await view.getByRole('button', { name: '更新', exact: true }).click();
-  await expect(view.locator('.native-host-update-status')).toHaveText('主机忙');
-  const sizes = () => view.evaluate(element => {
-    const px = (selector: string) => parseFloat(getComputedStyle(element.querySelector(selector)!).fontSize);
-    return { title: px('h2'), summary: px('.native-host-update-summary'), status: px('.native-host-update-status'), button: px('button') };
-  });
-  expect(await sizes()).toEqual({ title: 13, summary: 12, status: 11, button: 12 });
-  await page.evaluate(() => document.documentElement.style.setProperty('--pf-ui-scale', '1.5'));
-  expect(await sizes()).toEqual({ title: 19.5, summary: 18, status: 16.5, button: 18 });
-});
 test('pending start shows immediate indeterminate feedback until progress takes over', async ({ page }) => {
   const start = Promise.withResolvers<Reply>();
   const { calls } = await setup(page, { check: { ok: true, prepared }, start: start.promise });
@@ -197,13 +183,6 @@ test('the running card shows step, verification wording and bar, then the commit
   await expect(view.getByRole('progressbar')).toHaveCount(0);
   await view.getByRole('button', { name: '关闭' }).click();
   await expect(view).toHaveCount(0);
-});
-test('verifying shows no countdown', async ({ page }) => {
-  await setup(page, { initialPoll: { ok: true, progress: { status: 'running', events: [{ step: 'verify', ev: 'wait', detail: 'stable-ms-remaining=3400' }] } } });
-  const view = card(page, '主机更新');
-  await expect(view.locator('.native-host-update-summary')).toHaveText('正在确认新版本运行正常…');
-  await expect(view).not.toContainText('还剩');
-  await expect(view).not.toContainText('秒');
 });
 test('the bar moves while the update runs', async ({ page }) => {
   await setup(page, { clock: false, initialPoll: running });

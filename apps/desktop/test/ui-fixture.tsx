@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Button, ConfirmDialog, Dialog, Field, toast, ToastHost, useDocumentTheme } from '@polyforge/ui/kit/components';
 import '../src/renderer/style.css';
 import '@polyforge/ui/kit/components';
 
-// The shared desktop components on their own. `?theme=dark` starts dark; `?open=add-project|confirm|toast` opens one at load.
+// The shared desktop components on their own. `?theme=dark` starts dark; `?open=add-project|confirm` opens one at load.
 // Every close a dialog reports is appended to window.uiEvents, so a test can count them.
 const params = new URLSearchParams(location.search);
 const events: string[] = [];
@@ -15,11 +15,10 @@ function Fixture() {
   const [theme, setTheme] = useState<'light' | 'dark'>(params.get('theme') === 'dark' ? 'dark' : 'light');
   const initial = params.get('open');
   const [open, setOpen] = useState<Open>(initial === 'add-project' || initial === 'confirm' ? initial : undefined);
-  const [danger, setDanger] = useState(params.has('danger'));
+  const [danger, setDanger] = useState(false);
   const [busy, setBusy] = useState(false);
   const [slow, setSlow] = useState(false);
   useDocumentTheme(theme);
-  useEffect(() => { if (initial === 'toast') toast('消息已复制'); }, [initial]);
   const close = (reason: string) => { events.push(reason); setOpen(undefined); };
 
   const row = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 } as const;

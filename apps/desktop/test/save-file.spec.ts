@@ -8,6 +8,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 import type { ClientAppBridge } from '../src/shared/client-app-bridge.ts';
 import { androidShim } from './android-shim.ts';
 import { routeReply, tiledPng } from './image-zoom-fixture.ts';
@@ -21,11 +22,7 @@ const reply = ['```svg', svg, '```', '', '![图表](data:image/png;base64,' + ph
 /** Opens the Pi history session showing `reply` (an SVG fence and an image; big.bin among its files). */
 async function openReply(page: Page) {
   await routeReply(page, reply, { 'big.bin': big });
-  await page.goto('/');
-  await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: '主机设置' });
-  await settings.getByLabel('主机密钥').fill('fixture-secret');
-  await settings.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   const session = page.getByRole('button', { name: 'Pi 历史 Pi', exact: true });
   const navigation = page.getByRole('button', { name: '会话导航', exact: true });
   await expect(session.or(navigation).first()).toBeVisible();

@@ -2,6 +2,8 @@
 // What the 雾青 specs share (theme-mist.spec.ts desktop, mobile-theme-mist.spec.ts phone): the mapped tokens and the steps.
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
+export { signIn };
 
 /** pi-web's mist variables as this page's tokens. */
 export const mistTokens = {
@@ -48,14 +50,6 @@ export async function appBridge(page: Page) {
   });
 }
 export const themeSources = (page: Page) => page.evaluate(() => (window as unknown as { themeSources: string[] }).themeSources);
-
-export async function signIn(page: Page) {
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-}
 
 /**
  * Opens 设置 (on a phone through the session navigation, then 外观 from its list of pages) and picks `label` among the

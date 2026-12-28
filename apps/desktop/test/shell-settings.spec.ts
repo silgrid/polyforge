@@ -1,5 +1,6 @@
 // carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/* apps/desktop/src/renderer/SettingsView.tsx packages/ui/src/settings/SettingsInterface.tsx packages/ui/src/files/WorkspaceShell.tsx packages/ui/src/kit/shell-preferences.ts apps/desktop/src/renderer/index.html
 import { expect, test } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 import { goToSettings } from './settings-nav.ts';
 
 // The built page as a host serves it, under index.html's CSP: the Shell panel's terminal (the fixture's fake one) and
@@ -18,16 +19,7 @@ test('the built page draws the terminal\'s cursor under its CSP, and 设置 → 
   });
   const saved = () => Object.assign({}, ...patches);
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/');
-  const login = page.getByRole('button', { name: '设置主机', exact: true });
-  await expect.poll(() => login.evaluate(button => {
-    const { x, y, width, height } = button.getBoundingClientRect();
-    return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
-  })).toBe(true);
-  await login.click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
 
   await page.getByRole('button', { name: '终端', exact: true }).click();
   const shell = page.getByRole('complementary', { name: '终端', exact: true });

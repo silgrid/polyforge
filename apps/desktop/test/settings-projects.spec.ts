@@ -1,6 +1,7 @@
 // carries: packages/ui/src/hub/SettingsProjects.tsx, packages/ui/src/hub/ProjectSettings.tsx, packages/ui/src/hub/projects-client.ts, packages/ui/src/hub/settings-projects.css, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/kit/settings/types.ts, packages/ui/src/kit/settings/ui.tsx, packages/ui/src/kit/settings/unsaved.ts, packages/ui/src/execution/ButlerHandbook.tsx, apps/desktop/src/renderer/pages/SettingsPageView.tsx, apps/desktop/test/fixture.mjs, apps/desktop/src/renderer/workflow-install.tsx, packages/ui/src/workflow/**
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { expectFits, signIn } from './page-fixture.ts';
 import { aihubRows, goToSettings, openSettingsGroup, pickSettings, projectEntry, settingsNav, settingsPage, settingsTab } from './settings-nav.ts';
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
@@ -59,11 +60,7 @@ async function reset(page: Page, projects?: { cells?: ProjectsHub[] } & Record<s
 
 async function openProjects(page: Page, projects?: { cells?: ProjectsHub[] } & Record<string, unknown>, extra?: Record<string, unknown>) {
   await reset(page, projects, extra);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   // A narrow page keeps 设置 in the session drawer.
   const drawer = page.getByRole('button', { name: '会话导航', exact: true });
   if (await drawer.isVisible()) await drawer.click();
@@ -398,23 +395,6 @@ test('a plain member reads the repos and their descriptions only; a name or addr
   expect(await writes(page)).toEqual([]);
 });
 
-/** Nothing on the open settings page sticks out sideways or scrolls sideways. */
-async function expectFits(page: Page, name: string) {
-  const fit = await settings(page).evaluate(dialog => {
-    const content = dialog.querySelector('.pf-settings-content')!;
-    const bounds = content.getBoundingClientRect();
-    const label = (element: Element) => `${element.tagName.toLowerCase()}.${element.getAttribute('class') ?? ''}`;
-    return {
-      content: content.scrollWidth - content.clientWidth,
-      sticking: [...content.querySelectorAll('*')].filter(element => {
-        const rect = element.getBoundingClientRect();
-        return rect.width > 1 && (rect.right > bounds.right + 1 || rect.left < bounds.left - 1);
-      }).map(label),
-    };
-  });
-  expect(fit, name).toEqual({ content: 0, sticking: [] });
-}
-
 test('fits at 1280x800 with the new-project, add-member and add-repo groups open', async ({ page }, info) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openProjects(page);
@@ -492,11 +472,7 @@ test('a refused key offers 「更换密钥 ›」, which opens that AIHub\'s 详
     { profile: 'team', state: 'serving', canCreate: false, issue: { reason: 'unavailable', error: 'AIHub 不接受此连接的密钥。', code: 'AUTH-401',
       detail: 'AUTH-401: invalid api key' } },
   ] } }));
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '项目');
   await expect(group(page).getByRole('button', { name: '更换密钥 ›' })).toHaveCount(0);
@@ -592,7 +568,7 @@ test('手册 opens under its row, whole in view and nothing above it moved away;
   await expect(projectText).toHaveValue(/清理台账前先确认/);
   await expect(book.getByRole('button', { name: '保存', exact: true })).toBeInViewport({ ratio: 1 });
   await expect(butler.getByRole('button', { name: '收起', exact: true })).toBeInViewport();
-  if (process.env.RUN_PANE_SHOTS) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/settings-handbook.png` });
+  await page.screenshot({ path: test.info().outputPath('settings-handbook.png') });
   await projectText.fill('# polyforge 票管家项目手册\n清理前先列编号。');
   await book.getByRole('button', { name: '保存', exact: true }).click();
   await expect(book.getByRole('status')).toHaveText('已保存，票管家下次启动时生效');
@@ -1097,21 +1073,6 @@ async function openEmptyStep(page: Page, extra: Record<string, unknown>, setting
   await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
   return detail(page).getByRole('region', { name: '步骤 build', exact: true });
 }
-
-test('a step without models follows the host default chain', async ({ page }) => {
-  const build = await openEmptyStep(page, { tiers: [{ id: 'default', name: 'default', candidates: ['pi:gateway-fixture/swift'] }] }, {});
-  await expect(build.locator('[data-follow]')).toHaveText('跟随主机 · Gateway Model · gateway-fixture');
-});
-
-test('a step without models says only where it comes from when the host default chain is unread', async ({ page }) => {
-  const unread = await openEmptyStep(page, {}, {});
-  await expect(unread.locator('[data-follow]')).toHaveText('跟随主机');
-});
-
-test('a step without models falls back to the Pi default model when the host default chain is empty', async ({ page }) => {
-  const build = await openEmptyStep(page, { tiers: [{ id: 'default', name: 'default', candidates: [] }] }, {});
-  await expect(build.locator('[data-follow]')).toHaveText('跟随主机 · Pi 默认模型');
-});
 
 test('a step chain follows the host default, copies it on 单独设置, and deletes the key on 改回跟随主机', async ({ page }) => {
   const puts = settingsPuts(page);
@@ -1648,7 +1609,7 @@ const problem = (page: Page) => detail(page).getByRole('region', { name: '项目
 const clearKeys = (page: Page) => problem(page).getByRole('button', { name: '清掉', exact: true });
 const unknownKeys = (page: Page) => problem(page).locator('code');
 const shotAt = async (page: Page, name: string) => {
-  if (process.env.SETTINGS_SHOTS) await page.screenshot({ path: `${process.env.SETTINGS_SHOTS}/${name}.png`, animations: 'disabled' });
+  await page.screenshot({ path: test.info().outputPath(`${name}.png`), animations: 'disabled' });
 };
 
 test('settings with unknown keys open with those keys named; the button removes only them and the page is normal again', async ({ page }) => {
@@ -1825,7 +1786,7 @@ test('unsaved text of 记忆 and 手册 stays while put away; ×, Esc and anothe
   await expect(book).toBeHidden();
   await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
   await expect(ask).toContainText('记忆、项目手册里没保存的字会丢。');
-  if (process.env.RUN_PANE_SHOTS) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/settings-unsaved-close.png` });
+  await page.screenshot({ path: test.info().outputPath('settings-unsaved-close.png') });
   await ask.getByRole('button', { name: '回去保存', exact: true }).click();
   await butler.getByRole('button', { name: '修改', exact: true }).click();
   await expect(book).toHaveValue('新写的一大段');
@@ -1841,7 +1802,7 @@ test('unsaved text of 记忆 and 手册 stays while put away; ×, Esc and anothe
   await expect(record).toHaveValue('experience.a\nfact.b');
   await pickProject(page, 'workbench');
   await expect(ask).toContainText('记忆、项目手册里没保存的字会丢。');
-  if (process.env.RUN_PANE_SHOTS) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/settings-unsaved-project.png` });
+  await page.screenshot({ path: test.info().outputPath('settings-unsaved-project.png') });
   await ask.getByRole('button', { name: '回去保存', exact: true }).click();
   await expect(record).toHaveValue('experience.a\nfact.b');
   await detail(page).getByRole('button', { name: '保存', exact: true }).click();

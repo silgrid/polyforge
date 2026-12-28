@@ -1,6 +1,7 @@
 // carries: packages/ui/src/settings/settings/HarnessEnv.tsx packages/ui/src/settings/settings/SettingsModels.tsx packages/settings/src/harness-env.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 import { pickSettings, settingsPage } from './settings-nav.ts';
 import { secretLikeName } from '@polyforge/contract';
 
@@ -8,7 +9,6 @@ import { secretLikeName } from '@polyforge/contract';
 // it shows) against a scripted /api/settings/harness-env in the shapes of the host's harness-env.ts (its own test runs
 // them against a temporary HOME and state).
 
-const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const detail = settingsPage;
 const section = (page: Page) => detail(page).getByRole('region', { name: '环境变量', exact: true });
 
@@ -57,11 +57,7 @@ function host() {
 
 /** Harness › `harness` › 环境变量. */
 async function openEnv(page: Page, harness: 'Pi' | 'Claude Code') {
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await pickSettings(page, 'Harness', 'Pi');
   await pickSettings(page, 'Harness', harness);
