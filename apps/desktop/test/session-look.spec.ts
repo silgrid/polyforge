@@ -53,7 +53,7 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
 
 for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
   test.use({ deviceScaleFactor: screen.deviceScaleFactor });
-  test('a tool call is one grey line without a box, and tables take pi-web\'s rows', async ({ page, request }) => {
+  test('a tool call is one grey line without a box, and a table\'s rows share one ground', async ({ page, request }) => {
     await openLookSession(page, request);
     await scrollThread(page, 'top');
     await thread(page).locator('.session-process-toggle').first().click();
@@ -72,7 +72,7 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     expect(await style(cell, 'padding')).toBe('6px 10px');
     expect(await style(cell, 'border-right-width')).toBe('0px');
     expect(await style(cell, 'font-size')).toBe('13px');
-    expect(await style(table.locator('tbody tr').nth(1).locator('td').first(), 'background-color')).toBe('rgba(0, 0, 0, 0.03)');
+    for (const row of await table.locator('tbody tr').all()) expect(await style(row.locator('td').first(), 'background-color')).toBe('rgba(0, 0, 0, 0)');
   });
 });
 
