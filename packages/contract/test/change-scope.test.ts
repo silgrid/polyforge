@@ -1,6 +1,3 @@
-// Item 1 of a ticket's analysis, read into the paths and the two facts AIHub schedules by. A line that
-// does not state its part plainly is a problem, never a guess.
-
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { acceptanceProblems, changeScopeOf, checkableCriterion } from '../src/contract/index.ts';

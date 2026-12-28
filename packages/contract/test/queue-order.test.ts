@@ -29,14 +29,12 @@ test('in a section the priority decides, then the age; an unknown priority count
 test('a ticket shows after the tickets of its section it waits for, also through others, and the rest keep their place', () => {
   assert.deepEqual(order(row(1, 1, { priority: 'urgent', after: ['p#2'] }), row(2, 9, { priority: 'low', after: ['p#3'] }), row(3, 8, { priority: 'low' }),
     row(4, 5)), [4, 3, 2, 1]);
-  // One in another section, or not in the queue at all, holds nothing back.
   assert.deepEqual(order(row(1, 1, { status: 'queued', after: ['p#2', 'p#9'] }), row(2, 2), row(3, 3, { status: 'queued' })), [1, 3, 2]);
 });
 
 test('tickets that wait for each other go by age and hold up nobody', () => {
   assert.deepEqual(order(row(1, 3, { priority: 'urgent', after: ['p#2'] }), row(2, 1, { after: ['p#3'] }), row(3, 2, { priority: 'high', after: ['p#1'] })), [2, 3, 1]);
   assert.deepEqual(order(row(1, 1, { after: ['p#1'] }), row(2, 2)), [1, 2]);
-  // One behind the circle follows all of it, one the circle waits for precedes it.
   assert.deepEqual(order(row(1, 1, { after: ['p#2'] }), row(2, 4, { after: ['p#3', 'p#5'] }), row(3, 3, { after: ['p#2'] }), row(4, 5), row(5, 6)), [4, 5, 3, 2, 1]);
   // The same age twice in a circle still ends.
   assert.deepEqual(order(row(1, 1, { after: ['p#2'] }), row(2, 1, { after: ['p#1'] })), [1, 2]);

@@ -1,7 +1,4 @@
-// answers.ts — the decode of a pf op's answer: the ordered members the Go-style
-// JSON keeps (gojson's OrderedObject) read as the cli views pf answers (one
-// copy; the ops that answer them: workitem's file
-// and queue verbs, memory's recall and remember).
+// Reads a pf op's answer, whose ordered members gojson keeps, as the cli views pf answers.
 
 import { parseOrdered } from './gojson.ts';
 import { OrderedObject } from './gotype.ts';

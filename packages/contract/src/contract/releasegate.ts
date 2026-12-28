@@ -1,20 +1,13 @@
-// releasegate.ts — the release gate a release ticket passes in its prepare
-// phase, and the version-ticket rules around it: which batch a
-// release may take, whether the branch's known reds block it, whether a
-// ticket waits for a person, whether the rulings are settled and every manual
-// check has its record, and where a ticket
-// filed after a milestone's cutoff goes. Pure functions over hub records:
-// the station gathers them, decides nothing else, and writes the answer.
-//
-// conformance/tables/release-gate.json holds the batch and known-red vectors
-// the gate replays.
+// The release gate of a version ticket and the rules around it. Pure functions over hub records: the station gathers
+// them and writes the answer. conformance/tables/release-gate.json holds the batch and known-red vectors the gate
+// replays.
 
 import { acceptanceCriteria } from './acceptance.ts';
 import { trimSpace } from '../whitespace.ts';
 import { nonEmpty, objectAt, releasePlanOf, stampOf, type BatchChoice, type GateItem, type GateResult, type ReleasePlan } from './version-ticket.ts';
 import * as wistatus from './wistatus.ts';
 
-/** A batch's record and a fix ticket's known red: data-format names, read whatever lane wrote them. */
+/** Data-format names: read whatever lane wrote them. */
 export const BatchAttr = 'integration_batch';
 export const KnownRedAttr = 'known_red';
 export const LandingRecordAttr = 'integration';
@@ -29,7 +22,6 @@ export const RefuseBatchRunning = 'PF-RELEASE-BATCH_RUNNING';
 export const RefuseLatestNotGreen = 'PF-RELEASE-LATEST_NOT_GREEN';
 export const RefuseKnownRed = 'PF-RELEASE-KNOWN_RED';
 
-/** The hub fields the gate reads of a work item (list rows and details alike). */
 export interface GateWorkItem {
   id: string;
   slug?: string;
@@ -43,7 +35,6 @@ export interface GateWorkItem {
   content?: string;
 }
 
-/** A run note as the notes routes answer it (only the fields read here). */
 export interface GateNote {
   id: string;
   work_item_id: string;
@@ -78,12 +69,9 @@ export function cutoffDecision(
 }
 
 /**
- * The branch's latest finished batch, judged: refused while a batch
- * of the branch is still unfinished, when none ever finished, or when the
- * latest is red with a new red. A red batch with `new_red: false` (only
- * already-known reds failed) passes here and leaves the verdict to the
- * known-red list. Batches without a branch predate
- * branch lines and count for none.
+ * The branch's latest finished batch: refused while a batch of the branch is unfinished, when none ever finished, or
+ * when the latest is red with a new red. A red batch with `new_red: false` (only known reds failed) passes here and
+ * leaves the verdict to the known-red list. Batches without a branch count for none.
  */
 export function latestBatch(items: readonly GateWorkItem[], branch: string): BatchChoice {
   const none = { batch: '', result: '', main: {}, closed_at: '' };
@@ -175,8 +163,6 @@ export function knownRedVerdict(items: readonly GateWorkItem[], branch: string, 
   return { ok: blocking.length === 0, blocking: blocking.sort(byWi), waived: waived.sort(byWi) };
 }
 
-// ---------------------------------------------------------------- the batches' landings
-
 interface BatchLanding {
   sha: string;
   tickets: string[];
@@ -184,7 +170,7 @@ interface BatchLanding {
   at: string;
 }
 
-/** The finished batches of branch with their landings; landings null when the record keeps none. */
+/** `landings`: null when the record keeps none. */
 function finishedBatches(items: readonly GateWorkItem[], branch: string): { it: GateWorkItem; closedAt: number | null; landings: BatchLanding[] | null }[] {
   const out: { it: GateWorkItem; closedAt: number | null; landings: BatchLanding[] | null }[] = [];
   for (const it of items) {
@@ -260,8 +246,6 @@ export function frozenLandings(batches: readonly GateWorkItem[], branch: string,
   return out;
 }
 
-// ---------------------------------------------------------------- rulings
-
 const rulingsHeadingRe = /^##[\t\n\f\r ]+已定/;
 const listItemRe = /^ ?(?:[-*+]|[0-9]+[.)])[\t\n\f\r ]+([^\n]*)$/;
 const landedRe = /【已落地[\t ]*((?:[A-Za-z0-9._-]+)?#[0-9]+)】/;
@@ -324,32 +308,24 @@ export function rulingsProblems(content: string, milestone: string, statusOf: (r
   return problems;
 }
 
-// ---------------------------------------------------------------- manual checks
-
 const manualMarkRe = /\[人工核对/;
 const manualNoteRe = /^人工核对[\t ]+AC([0-9]+)\b/;
 
-/** The acceptance criteria of content marked for a manual check. */
 export function manualChecksOf(content: string): string[] {
   return (acceptanceCriteria(content).items ?? []).filter((c) => manualMarkRe.test(c.text)).map((c) => c.id);
 }
 
-// ---------------------------------------------------------------- the gate
-
 export interface GateInputs {
-  /** The version ticket (details: content and attrs). */
   release: GateWorkItem;
-  /** Every work item of the milestone; done ones with content. */
+  /** The done ones with content. */
   milestoneItems: readonly GateWorkItem[];
-  /** The work items carrying a batch record of the branch (any status). */
+  /** Those with a batch record of the branch, in any status. */
   batches: readonly GateWorkItem[];
-  /** The work items carrying a known red on the branch. */
   knownReds: readonly GateWorkItem[];
-  /** Every note of each done milestone ticket that has manual checks; null when unreadable. */
+  /** Every note of a done ticket that has manual checks; null when unreadable. */
   notesOf: ((wi: string) => readonly GateNote[] | null) | null;
   /** A ticket reference's status (null: no such ticket). */
   statusOf: (ref: string) => string | null;
-  /** The mainline the release ships from. */
   branch: string;
   now: number;
 }
@@ -363,7 +339,7 @@ export function evaluateReleaseGate(inp: GateInputs): GateResult {
   const milestone = plan?.milestone ?? '';
   const items: GateItem[] = [];
 
-  // 1 — the milestone's tickets are all terminal
+  // 1: the milestone's tickets are all terminal.
   const d1: string[] = [...problems];
   if (plan === null) d1.push('这张票不是版本票（没有 release attrs）');
   if (milestone !== '' && inp.release.milestone !== milestone) d1.push(`票的里程碑是 ${inp.release.milestone ?? '(空)'}，release attrs 写的是 ${milestone}`);
@@ -383,7 +359,7 @@ export function evaluateReleaseGate(inp: GateInputs): GateResult {
   const milestoneFinished = d1.length === 0;
   items.push({ id: '1', ok: d1.length === 0, title: '里程碑的票全部到终态', details: d1 });
 
-  // 2 — the release object: the latest batch is green, the known reds are cleared or waived
+  // 2: the latest batch is green, the known reds are cleared or waived.
   const d2: string[] = [];
   const batch = latestBatch(inp.batches, inp.branch);
   if (!batch.ok) d2.push(`${batch.code}：${batch.reason}`);
@@ -393,7 +369,7 @@ export function evaluateReleaseGate(inp: GateInputs): GateResult {
   if (plan?.frozen_at !== undefined) d2.push(...frozenLandings(inp.batches, inp.branch, stampOf(plan.frozen_at)!));
   items.push({ id: '2', ok: d2.length === 0, title: `${inp.branch} 最新一批是绿的，已知红为空或豁免有效`, details: d2 });
 
-  // 3 — no ticket of the milestone waits for a person
+  // 3: no ticket of the milestone waits for a person.
   const d3: string[] = [];
   for (const it of inp.milestoneItems) {
     if (it.id !== inp.release.id && WaitingStatuses.includes(it.status)) d3.push(`${label(it)}：${it.status}`);
@@ -401,7 +377,7 @@ export function evaluateReleaseGate(inp: GateInputs): GateResult {
   d3.sort();
   items.push({ id: '3', ok: d3.length === 0, title: '没有等你确认或搁置的票', details: d3 });
 
-  // 5 — every manual check of a done ticket has its record (what it found is written in the record)
+  // 5: every manual check of a done ticket has its record.
   const d5: string[] = [];
   for (const it of inp.milestoneItems) {
     if (it.id === inp.release.id || it.status !== DoneStatus) continue;
@@ -421,7 +397,7 @@ export function evaluateReleaseGate(inp: GateInputs): GateResult {
     }
   }
 
-  // 4 — the rulings
+  // 4: the rulings.
   const d4 = rulingsProblems(inp.release.content ?? '', milestone, inp.statusOf);
   items.push({ id: '4', ok: d4.length === 0, title: '已定全部对账', details: d4 });
 

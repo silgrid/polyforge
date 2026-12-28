@@ -1,10 +1,5 @@
-// The Go-style encoder against encoding/json itself: the vectors of
-// conformance/tables/gojson-vectors.json (Go's own output) for what the
-// encoder keeps, replayed byte for byte, plus the TS-only cases (Maps, OrderedObject, GoTyped, Date, lone
-// surrogates, errors) and the three things a bare JSON.stringify gets wrong
-// (int64 extremes, a Buffer, NaN). The vectors of the dropped Go-only cases
-// (omitzero, `,string`, fixed arrays) are not replayed: no descriptor uses
-// them.
+// The vectors are Go's own output, replayed byte for byte. Those of the dropped options (omitzero, `,string`, fixed
+// arrays) are not replayed: no descriptor uses them.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,7 +11,7 @@ import { repoRoot } from '../scripts/gen-contract.ts';
 
 const vectors = JSON.parse(readFileSync(join(repoRoot, 'conformance', 'tables', 'gojson-vectors.json'), 'utf8'));
 
-// the table's vecAll, field for field, without the fields of dropped options (f32, slz, tz, str, inz)
+// The table's vecAll, without the fields of dropped options.
 const DROPPED = new Set(['f32', 'slz', 'tz', 'str', 'inz']);
 const vecInner = go.struct('gojsonvec.vecInner', () => [go.field('a', go.string), go.field('b', go.int, 'omitempty')]);
 const vecAll = go.struct<Record<string, unknown>>('gojsonvec.vecAll', () => [
@@ -55,7 +50,6 @@ const vecAll = go.struct<Record<string, unknown>>('gojsonvec.vecAll', () => [
   go.field('-', go.string),
 ]);
 
-/** Go's text of a vecAll with the dropped fields' members taken out (re-encoded untyped: key order and bytes kept). */
 function withoutDropped(goText: string, opts: { escapeHTML?: boolean } = {}): OrderedObject {
   const o = parseOrdered(goText) as OrderedObject;
   assert.equal(marshal(go.any, o, opts), compact(goText, opts.escapeHTML ?? true), 'the untyped re-encode keeps Go’s bytes');
@@ -95,7 +89,6 @@ test('Go vectors: map keys sorted as Go sorts them', { timeout: 10_000 }, () => 
     const m = decode(go.map(go.int), v.in);
     assert.equal(marshal(go.map(go.int), m), v.html, v.in);
     assert.equal(marshal(go.map(go.int), m, { escapeHTML: false }), v.nohtml, v.in);
-    // a Map encodes like the object
     assert.equal(marshal(go.map(go.int), new Map(Object.entries(m!))), v.html);
   }
 });
@@ -127,7 +120,7 @@ test('Go vectors: structs (order, omitempty per kind, embedded) via Marshal, Mar
 
 test('an untyped plain object or Map is a Go map (sorted keys); an OrderedObject keeps its order; a GoTyped uses its type', { timeout: 10_000 }, () => {
   assert.equal(marshal(go.any, { b: 1, a: [true, null], c: undefined }), '{"a":[true,null],"b":1}');
-  // code point order: U+FFFF before U+1F600 (UTF-16 order would swap them); "10" before "9" (a JS object would not)
+  // Code point order: U+FFFF before U+1F600 (UTF-16 order would swap them); "10" before "9" (a JS object would not).
   assert.equal(marshal(go.any, new Map([['😀', 1], ['\uffff', 2], ['a', 3]])), '{"a":3,"\uffff":2,"😀":1}');
   assert.equal(marshal(go.map(go.int), { 9: 2, 10: 1, Z: 5 }), '{"10":1,"9":2,"Z":5}');
   assert.equal(marshal(go.any, new OrderedObject([['b', 1], ['a', 2]])), '{"b":1,"a":2}');
@@ -147,7 +140,7 @@ test('a lone UTF-16 surrogate is written \\ufffd (an invalid byte of a Go string
   assert.equal(quote('a\ud800b'), '"a\\ufffdb"');
   assert.equal(quote('\udc00'), '"\\ufffd"');
   assert.equal(quote('😀'), '"😀"');
-  // an escaped backslash before "ud800" is text, not a surrogate's escape
+  // An escaped backslash before "ud800" is text, not a surrogate's escape.
   assert.equal(quote('\\ud800'), '"\\\\ud800"');
   assert.equal(marshal(go.any, parseOrdered('"\\ud800x"')), '"\\ufffdx"');
 });
@@ -162,8 +155,6 @@ test('what Go cannot encode is an error, not a guess', { timeout: 10_000 }, () =
   assert.throws(() => decode(go.int, '"1"'), GoJSONError);
   assert.throws(() => decode(go.int, '{"a":1'), GoJSONError);
 });
-
-// ---- what a bare JSON.stringify / JSON.parse would get wrong ----------------
 
 test('int64 extremes stay exact both ways (a JS number would round them)', { timeout: 10_000 }, () => {
   assert.equal(marshal(go.int, 9223372036854775807n), '9223372036854775807');
@@ -221,8 +212,6 @@ test('the --json envelope is api.Error json.Marshal-ed on one line; exit codes f
   assert.equal(httpStatusOf('X-399'), 500);
 });
 
-// ---- decode strictness and floats by bits -----------------------------------
-
 const decXY = go.struct('gojsonvec.decXY', () => [go.field('x', go.int), go.field('y', go.int)]);
 const caseTypes: Record<string, GoType<any>> = {
   decMerge: go.struct('gojsonvec.decMerge', () => [
@@ -241,7 +230,7 @@ const caseTypes: Record<string, GoType<any>> = {
   decFold: go.struct('gojsonvec.decFold', () => [go.field('s', go.int), go.field('k', go.int), go.field('i', go.int)]),
   decBytes: go.struct('gojsonvec.decBytes', () => [go.field('b', go.bytes)]),
 };
-// the dropped options' cases (float32, `,string`, omitzero)
+// The dropped options' cases (float32, `,string`, omitzero).
 const NOT_REPLAYED = new Set(['vecStrOpt', 'decStr', 'decZT', 'decF32', 'float32-encode']);
 
 function outcome(fn: () => string): string {

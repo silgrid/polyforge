@@ -1,7 +1,6 @@
-// The Claude Code variables that sign in or pick a provider, and those that point it at other settings. 设置 › Harness ›
-// 环境变量 never sets, reveals or deletes them (harness-env.ts), and a gateway is not saved beside one (model-connections.ts).
-// A module of its own, without import.meta: station.ts reaches it through harness-env.ts, and the Playwright specs compile
-// what the station reaches as CommonJS.
+// The variables that sign in or pick a provider, and those that point Claude Code at other settings. 设置 › Harness ›
+// 环境变量 never sets, reveals or deletes them, and a gateway is not saved beside one.
+// A module of its own, without import.meta: the Playwright specs compile what the station reaches as CommonJS.
 export const claudeSignInEnv: readonly string[] = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY',
   'ANTHROPIC_CUSTOM_HEADERS', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_HOST_CREDS_FILE', 'CLAUDE_CODE_USE_BEDROCK',
   'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_USE_ANTHROPIC_AWS'];

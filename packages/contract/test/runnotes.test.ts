@@ -1,4 +1,4 @@
-// The run notes' host-side words agree with conformance/tables/run-notes.json (the Go side reads the same table).
+// The Go side reads the same table.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

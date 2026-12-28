@@ -12,7 +12,6 @@ function sources(dir: string): string[] {
     entry.isDirectory() ? sources(join(dir, entry.name)) : /\.[cm]?[jt]sx?$/.test(entry.name) ? [join(dir, entry.name)] : []);
 }
 
-/** What a source may not say, each with why. */
 const forbidden: [RegExp, string][] = [
   [/\bfrom\s*['"](?!\.{1,2}\/)[^'"]+['"]|\bimport\s*['"](?!\.{1,2}\/)[^'"]+['"]|\bimport\s*\(\s*['"](?!\.{1,2}\/)/, 'an import of a module outside the package (node:*, a package)'],
   [/['"]\.{1,2}\/[^'"]*contract\//, 'a host protocol import'],

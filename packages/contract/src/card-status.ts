@@ -15,7 +15,7 @@ export const cardStatuses = [
   { value: 'start_failed', label: '没跑起来', group: 'queue' }, { value: 'queued', label: '排队中', group: 'queue' },
   { value: 'ready', label: '就绪', group: 'queue' }, { value: 'draft', label: '草稿', group: 'queue' },
 ] as const satisfies readonly { value: CardStatusValue; label: string; group: CardGroupValue }[];
-/** The 队列 group's sections in the order they show, each with the statuses it holds. */
+/** In the order they show. */
 export const queueSections = [
   { value: 'line', label: '排队中', statuses: ['start_failed', 'queued', 'ready'] },
   { value: 'check', label: '等你核对', statuses: ['awaiting_check'] },
@@ -56,10 +56,10 @@ export type LocalRunFacts = {
 export type LocalManualFacts = { wi: string; project: string; slug?: string; state: string };
 /** A ticket this host is to run and has not opened: `reason` why it still waits, `failed` why its start failed. */
 export type LocalSubmittedFacts = { wi: string; project: string; slug?: string; waiting: boolean; reason?: string; failed?: string };
-/** A project's ready queue as this host last read it. */
+/** As this host last read it. */
 export type LocalQueueFacts = {
   project: string;
-  /** The host starts the project's ready tickets by itself (`butler.auto_run`). */
+  /** `butler.auto_run`: the host starts the project's ready tickets by itself. */
   auto: boolean;
   /** Why the host takes no ticket of the project at all: its settings cannot be used, say. */
   closed?: string;
@@ -71,17 +71,16 @@ export type LocalQueueFacts = {
    */
   tickets?: { wi: string; reason?: string }[];
 };
-/** What one Cell reports to the work-item service for state derivation. */
 export type LocalCardFacts = {
   runs: LocalRunFacts[]; manual: LocalManualFacts[]; submitted: LocalSubmittedFacts[];
   questions: string[];
-  /** The queues of the projects this host runs; absent: the host cannot say yet. */
+  /** Absent: the host cannot say yet. */
   queues?: LocalQueueFacts[];
 };
 export const emptyLocalCardFacts = (): LocalCardFacts => ({ runs: [], manual: [], submitted: [], questions: [] });
 export type CardStatusFacts = {
   aiStatus?: string; versionTicket?: boolean;
-  /** The main session works it by hand (session-lane.ts): the host never starts it. */
+  /** The host never starts it: the main session works it by hand. */
   bySession?: boolean;
   submitted?: Pick<LocalSubmittedFacts, 'waiting' | 'reason' | 'failed'>;
   /** A ready ticket: its workflow, its predecessors not done, and its place in the project's queue on this host. */
@@ -124,7 +123,7 @@ function readyState({ workflow, waitsOnOwner, auto, closed, blockers, read, list
   return { status: 'queued', group: 'queue', reason: held ?? (ran ? '它在这台主机上停过，不会自动开跑：在会话里提交一次就接着跑'
     : listed ? '轮到时自动开跑' : unread ?? '就绪队列里还没有它，主机每分钟看一次，轮到时自动开跑') };
 }
-/** The first matching row of the status table, or undefined when no row makes a card. */
+/** The first matching row of the status table; undefined when no row makes a card. */
 export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined {
   if (facts.versionTicket) return undefined;
   const run = facts.run;
@@ -165,7 +164,6 @@ export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined 
   if (facts.aiStatus === 'parked' && !local) return { status: 'parked', group: 'waiting' };
   return undefined;
 }
-/** A work item's display status and why: the card table first, then the AIHub status fallback. */
 export function deriveWorkItemState(facts: CardStatusFacts): { status: WorkItemDisplayStatus; reason?: string } {
   // A version ticket makes no card; ready, its page follows the cards' rule.
   const card = deriveCardStatus(facts) ?? (facts.ready && readyState(facts.ready));

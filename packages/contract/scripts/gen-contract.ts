@@ -1,17 +1,7 @@
-// gen-contract.ts — generates packages/contract/src/contract/gen/*.ts, the part
-// of the contract that mirrors the Go AIHub, from its exported contract
-// (the rest — cli, protocol, crash
-// points, PF_* names — is hand-maintained TS, the TS station its only
-// implementation):
-//
-//   conformance/schema/api/*.schema.json  (GO-REC R7)
-//   conformance/tables/go-layout.json   field order and tag options
-//   conformance/schema/error-codes.json  (internal/common/api/errors.go)
-//
-// Run from anywhere: `node packages/contract/scripts/gen-contract.ts`
-// (`--check`: write nothing, exit 1 when a generated file is stale).
-// test/contract-gen.test.ts is the guard. An input shape the generator does
-// not know is an error, not a guess.
+// Generates src/contract/gen/*.ts, the wire types of the Go AIHub, from conformance/schema/api/*.schema.json,
+// conformance/schema/error-codes.json (internal/common/api/errors.go) and conformance/tables/go-layout.json (field
+// order and tag options). `--check` writes nothing and exits 1 when a generated file is stale;
+// test/contract-gen.test.ts is the guard. An input shape the generator does not know is an error, not a guess.
 
 import { readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -33,7 +23,6 @@ interface LayoutField {
   inline?: LayoutField[];
 }
 
-/** The one schema group generated: the Go AIHub's wire types. */
 const GROUP = 'api';
 
 const HEADER = (sources: string) =>
@@ -66,7 +55,7 @@ interface Ctx {
   file: string; // e.g. "WorkItem.schema.json"
 }
 
-/** The TS name a $ref names: a sibling schema of the group (the AIHub's types name no other group). */
+/** A $ref names a sibling schema of the group; the AIHub's types name no other group. */
 function refName(ref: string, ctx: Ctx): string {
   const m = /^([^/]+\.schema\.json)$/.exec(ref);
   if (!m) throw new Error(`${GROUP}/${ctx.file}: unknown $ref ${ref}`);
@@ -235,7 +224,6 @@ export function generate(): Map<string, string> {
   return out;
 }
 
-/** The generated files whose content on disk differs from generate()'s. */
 export function stale(files = generate()): string[] {
   const bad: string[] = [];
   for (const [rel, body] of files) {

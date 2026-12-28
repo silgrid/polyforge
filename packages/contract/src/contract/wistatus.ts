@@ -1,7 +1,5 @@
-// wistatus.ts — the work-item main statuses, the TS side of
-// conformance/tables/wi-status.json (test/wi-status.test.ts holds the two equal; the Go hub judges every move,
-// internal/aihub/core/wistatus.go). The engine's own verdict words (a close's stop_reason, a capsule's
-// workflow_status) are another vocabulary.
+// The TS side of conformance/tables/wi-status.json; test/wi-status.test.ts holds the two equal. The engine's own
+// verdict words (a close's stop_reason, a capsule's workflow_status) are another vocabulary.
 
 export const StatusDraft = 'draft';
 export const StatusNeedsOwner = 'needs_owner';
@@ -14,16 +12,16 @@ export const StatusDone = 'done';
 export const StatusCanceled = 'canceled';
 export const StatusFailed = 'failed';
 
-/** Every main status in display order: preparation, run, wrap-up, then the terminal ones. */
+/** In display order: preparation, run, wrap-up, then the terminal ones. */
 export const Statuses = [StatusDraft, StatusNeedsOwner, StatusReady, StatusRunning, StatusPaused, StatusParked,
   StatusWrapping, StatusDone, StatusCanceled, StatusFailed] as const;
 export type Status = (typeof Statuses)[number];
 
 /** The statuses a live session holds. */
 export const HeldStatuses: readonly string[] = [StatusRunning, StatusPaused, StatusWrapping];
-/** The terminal statuses: the work item is read-only. */
+/** The work item is read-only. */
 export const TerminalStatuses: readonly string[] = [StatusDone, StatusCanceled, StatusFailed];
-/** The preparation statuses: the lane may still be bound or changed. */
+/** The lane may still be bound or changed. */
 export const PrepStatuses: readonly string[] = [StatusDraft, StatusNeedsOwner, StatusReady];
 
 export function isTerminal(s: string): boolean {
@@ -42,13 +40,15 @@ export const DependencyKinds = ['blocks', 'supersedes', 'related', 'fixes', 'fol
 
 /** The reserved attrs key of a held work item's current step, written only by the daemon holding its session. */
 export const CurrentStepKey = 'current_step';
-/** The reserved attrs key naming whose host should claim a work item ({user, reason: "fixes:<culprit>"}): a step whose hub.attrs lists it writes it, the claim clears it. */
+/**
+ * The reserved attrs key naming whose host should claim a work item ({user, reason: "fixes:<culprit>"}): a step whose
+ * hub.attrs lists it writes it, the claim clears it.
+ */
 export const ClaimForKey = 'claim_for';
 
 /**
- * Whether a person must approve the work item before it runs: an agent's filing, and the butler's save a fix a step
- * filed for what it found (it names whose host claims it). The butler's batch lane is filed ready and
- * never ask.
+ * Whether a person must approve the work item before it runs: an agent's filing, and the butler's unless it is a fix a
+ * step filed for what it found (it names whose host claims it).
  */
 export function approvalNeeded(source: string, attrs: Record<string, unknown> | null | undefined): boolean {
   if (source === SourceAI) return true;

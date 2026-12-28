@@ -29,13 +29,13 @@ export type HarnessInstallations =
     node?: HarnessNodeState }
   | { kind: 'expired' };
 /**
- * A session's authorization point as the host sends it (packages/session/src/access, normalized): autonomy × files ×
- * network × confirm/deny. The page never builds one; it posts back a point the host gave it.
+ * A session's authorization point: autonomy × files × network × confirm/deny. The page never builds one; it posts back
+ * a point the host gave it.
  */
 export type AccessPoint = { autonomy: string; files: string; network: string; confirm: readonly string[]; deny: readonly string[] };
 /**
- * A point worded by the host for one harness: its preset (`allow-all`, `ask`, `guard`) or `custom`, the name, the
- * strength tag (软约束; none on 全部放行) and what it lets the session do there.
+ * `id`: a preset (`allow-all`, `ask`, `guard`) or `custom`. `tag`: the strength (软约束; none on 全部放行). `description`:
+ * what it lets the session do on this harness.
  */
 export type PermissionChoice = { id: string; label: string; tag?: string; description: string; access: AccessPoint };
 /** A preset on one harness: whether this host can start it, why not, and how each dimension is enforced. */
@@ -75,11 +75,10 @@ export type Session = {
  * with background work running.
  */
 export type SessionList = { sessions: Session[]; running: string[]; awaiting: string[]; background: string[]; defaultCwd?: string };
-// Workspace registration (/api/workspaces…); the shared shapes are in @polyforge/contract's workspaces.ts.
 export type WorkspaceDeregistered = { deregistered: true; sessions: number };
 export type ProjectCandidates =
   | { candidates: { name: string; description?: string }[] }
-  /** `stopped`: the host's built-in AIHub is not running (packages/workspace/src/workspaces.ts). */
+  /** `stopped`: the host's built-in AIHub is not running. */
   | { candidates: null; reason: 'unavailable' | 'stopped' };
 /** `release`: the directories that give the requested projects up first (「从 A 解绑后绑到这里」). */
 export type WorkspaceBinding = { path: string; profile: string; projects: string[]; expectHash: string | null; release?: string[] };
@@ -92,21 +91,16 @@ export type BindingResult =
   | { kind: 'invalid'; error: string; projects: { name: string; ok: boolean }[] }
   | { kind: 'conflict'; error: string; code?: string; source?: 'pf'; conflicts?: BindingConflict[] };
 /**
- * `timestamp` is the native message time in epoch milliseconds, absent when the harness reported none. A reply carries
- * the model that wrote it (`model`, and the `provider` it was served by), absent when unknown.
- */
-/**
- * A picture of the history (packages/session/src/history-images.ts): kept by the host under its sha256 — its type, size in
- * bytes and pixel size when known — or left out over a limit, with the reason (`too-large`: over 5 MiB; `session-limit`:
- * the session's 100 MiB are taken).
+ * A picture of the history: kept by the host under its sha256, with its size in bytes and pixel size when known, or
+ * left out over a limit (`too-large`: over 5 MiB; `session-limit`: the session's 100 MiB are taken).
  */
 export type HistoryImage = { sha256: string; mimeType: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'; size: number; width?: number; height?: number }
   | { omitted: 'too-large' | 'session-limit' };
-/** `images`: a message's pictures the host kept (its text then holds no 「[图片]」 for them). */
 /**
- * `entryId`: the history row the host recorded the message under, on a live message as on a read one. `requestId`: on a
- * user message, the request ID of the page's send it echoes. `thinking`: a reply's thinking summary (its blocks joined),
- * and `thinkingMs` how long the model thought, when it said.
+ * `images`: the pictures the host kept (the text then holds no 「[图片]」 for them). `entryId`: the history row the host
+ * recorded the message under. `requestId`: the request ID of the page's send a user message echoes. `timestamp`: the
+ * native message time in epoch ms. `thinking`: a reply's thinking summary, `thinkingMs` how long the model thought.
+ * All, and a reply's `model` and `provider`, are absent when unknown.
  */
 export type Message = {
   role: 'user' | 'assistant'; text: string; images?: HistoryImage[]; entryId?: string; requestId?: string; timestamp?: number;
@@ -118,23 +112,20 @@ export type Message = {
  * notice in place. `error`: why the turn it ends in failed, the runtime's own error after the first line.
  */
 export type HistoryNotice = { entryId: string; source: 'background_task' | 'subagent' | 'compaction' | 'wake' | 'error' | 'account'; text: string; timestamp?: number };
-/** What an isolated sub-agent's worktree holds against the commit it started from (the host's live reading). */
+/** Against the commit it started from, by the host's live reading. */
 export type WorktreeChanges = { commits: number; dirty: number; untracked: number; files: number; insertions: number; deletions: number; stat: string };
-/**
- * A worktree as the host reads it now (`GET …/background/<agentId>/worktree`); after a removal also whether its branch
- * went (`branchDeleted`) or stays for its commits (`branchCommits`).
- */
+/** After a removal also whether its branch went (`branchDeleted`) or stays for its commits (`branchCommits`). */
 export type SubagentWorktreeState = {
   agentId: string; path: string; branch: string; base: string; state: 'active' | 'kept' | 'removed'; changes?: WorktreeChanges;
   branchDeleted?: boolean; branchCommits?: number;
 };
 /** A background task's log (`detail: 'output'`): bytes `startByte`–`endByte` of the `totalBytes` it has written. */
 export type BackgroundOutput = { text: string; startByte: number; endByte: number; totalBytes: number };
-/** A row of a background sub-agent's own session (`detail: 'transcript'`): a prompt or reply, or one of its tool calls. */
+/** A prompt or reply, or one of its tool calls. */
 export type TranscriptRow =
   | { kind: 'message'; message: Message }
   | { kind: 'tool'; name: string; args?: ToolArgs; status: 'running' | 'success' | 'error' | 'unknown' };
-/** The latest rows of a background sub-agent's session, read only; `hasMore` when earlier rows were left out. */
+/** The latest rows; `hasMore` when earlier rows were left out. */
 export type BackgroundTranscript = { subagentType?: string; rows: TranscriptRow[]; hasMore: boolean };
 /** `images`: the pictures of the call's result the host kept. */
 export type ToolDetail = { args?: ToolArgs; diff?: ToolDiff; agent?: SubagentRun; worktree?: SubagentWorktree; images?: HistoryImage[] };
@@ -146,7 +137,10 @@ export type HistoryTool = {
   ended?: true;
   result?: string;
 } & ToolDetail;
-/** `turns`: every turn of the session, loaded or not — a user message's row and the start of its text; only a read of the latest rows has it. */
+/**
+ * `turns`: every turn of the session, loaded or not, as a user message's row and the start of its text; only a read of
+ * the latest rows has it.
+ */
 export type History = { messages: Message[]; tools: HistoryTool[]; notices?: HistoryNotice[]; entryIds: string[]; hasMore: boolean; before?: string;
   turns?: HistoryTurn[];
   /** The notice, on an earlier page, that woke the round the first row is inside. */
@@ -166,7 +160,7 @@ export type Availability = 'available' | 'unavailable' | 'unknown';
 /** `claude`: whether Claude Code can run, by the harness snapshot read on connecting (`unknown` when that read failed). */
 export type Connection = { key: string; address: string; claude: Availability;
   harnesses?: readonly HarnessInstallation[]; list: SessionList; device?: boolean };
-/** One card of `GET /api/polyforge/cards`: a ticket, an analysis, or a running task. */
+/** A ticket, an analysis, or a running task. */
 export type CardRow = {
   key: string; wi?: string; taskId?: string; profile: string; workspace: string; project: string;
   slug?: string; goal?: string; status: CardStatusValue; group: CardGroupValue;
@@ -174,12 +168,10 @@ export type CardRow = {
   /** A running ticket that waits for an account's allowance. */
   quota?: QuotaWait;
 } & QueueCardFacts;
-/** What a card of the 队列 group also carries. */
 export type QueueCardFacts = {
   priority?: 'urgent' | 'high' | 'normal' | 'low'; createdAt?: string;
   /** The unfinished tickets a queued or ready ticket waits for, by slug. */
   waitingFor?: string[];
-  /** A butler filed it. */
   butlerMade?: true;
   brief?: TicketBrief; verdict?: ReviewVerdict;
   /** Its submit must send `approve`: an AI filed it. */
@@ -189,13 +181,11 @@ export type QueueCardFacts = {
 };
 /** A list of a project that the cards read only the latest 200 tickets of. */
 export type CardsTruncated = { profile: string; project: string; status: 'draft' | 'ready' };
-/** A Cell or project whose card read failed. */
 export type CardFailure = { profile: string; project?: string; reason: string };
-/** `GET /api/polyforge/cards`: the whole run panel in one read. */
 export type CardsReply = {
   cards: CardRow[] | null; error?: string; unconfigured?: true; failures: CardFailure[]; truncated?: CardsTruncated[];
 };
-/** One task of `GET /api/polyforge/tasks` (a one-off `pf task`); `goal` is the prompt summary, `summary` its report tail. */
+/** A one-off `pf task`; `goal` is the prompt summary, `summary` its report tail. */
 export type TaskRow = {
   id: string; profile: string; project: string; status: string; goal: string;
   summary?: string; model?: string; startedAt?: string; endedAt?: string; wallMs?: number;
@@ -203,11 +193,9 @@ export type TaskRow = {
   analysisOf?: string;
 };
 /**
- * Why the host could not read (part of) a list: `reason` is its one line (which AIHub·项目 and why, pf's code and words
- * included), `detail` what 「复制详情」 copies after it (each failed pf call, its exit and the end of its output, masked).
+ * Why the host could not read (part of) a list: `reason` is its one line, `detail` what 「复制详情」 copies after it, masked.
  */
 export type ListFailure = { reason: string; detail?: string };
-/** A run note's kind, as the step recorded it. */
 export type NoteKind = 'decision' | 'question' | 'notice' | 'out_of_scope' | 'risk';
 type JobEvent = { at: string; kind: string; step?: string };
 export type JobDetail = {
@@ -227,15 +215,14 @@ export type JobDetail = {
 /**
  * Where a run's members get their letters: each step's mailbox id and its ticket butler's. `woken`: the steps a letter
  * woke outside their round, `live` while at work. `quota`: the live steps, and the ticket butler as `butler`, that wait
- * for an account's allowance or did — `until` (ISO) when the host has one go on, only while it waits; `heldMs` how long
- * a step has waited in this round, which its time and budget leave out.
+ * for an account's allowance or did. `until` (ISO): when the host has one go on, only while it waits; `heldMs`: how
+ * long it has waited in this round, which its time and budget leave out.
  */
 export type RunMembers = {
   agents: Record<string, string>; butler: string; woken: Record<string, { session: string; live: boolean; model?: string }>;
   quota?: Record<string, { until?: string; heldMs: number }>;
 };
 export type JobCandidate = { harness: Harness; model: string; effort?: string };
-/** One step of `pf override <wi>`: the overlay aspects and what its next dispatch takes. */
 export type JobDispatchStep = {
   id: string; status?: string; skippable: boolean; canOverrideModels: boolean;
   models?: string[]; skip?: boolean; effective?: string[]; source?: string; modelOverrideReason?: string; pending?: boolean;
@@ -254,7 +241,7 @@ export type ToolEvent = { type: 'tool' } & ToolIdentity & (
 );
 /**
  * A streaming reply's identity: the harness stamps its message when the request starts (Pi; Claude's adapter when its
- * reply starts), with the model writing it. Tells the reply's tokens-per-second measurement apart (stream-token-rate.ts).
+ * reply starts). Tells the reply's tokens-per-second measurement apart.
  */
 export type ReplyStamp = { timestamp: number; provider?: string; model?: string };
 export type Event =
@@ -285,8 +272,8 @@ export type Event =
   | { type: 'delta' | 'text-end'; index: number; text: string }
   // A piece of the reply's thinking summary at its content index.
   | { type: 'thinking-delta'; index: number; text: string }
-  // What the reply is at while it shows no text (packages/session/src/adapters/call-progress.ts): a thinking block, or a
-  // call whose arguments are being written, `bytes` of them so far; `activity-end` when that part of the reply is done.
+  // What the reply is at while it shows no text: a thinking block, or a call whose arguments are being written, `bytes`
+  // of them so far; `activity-end` when that part of the reply is done.
   | { type: 'activity'; index: number; kind: 'thinking' }
   | { type: 'activity'; index: number; kind: 'toolcall'; toolName: string; id?: string; bytes: number }
   | { type: 'activity-end'; index: number }
@@ -308,17 +295,19 @@ type Operations = {
   connect: [Config, Connection];
   disconnect: [null, void];
   list: [{ key: string }, SessionList];
-  /** `GET /api/polyforge/cards`: the panel's and the top bar's cards from one host read. */
   jobs: [{ key: string }, CardsReply];
   jobDetail: [{ key: string; wi: string; profile: string }, JobDetail | null];
   jobDispatch: [{ key: string; wi: string; profile: string }, JobDispatchView];
   jobOverride: [{ key: string; wi: string; profile: string; step: string; change: JobDispatchChange }, JobDispatchResult];
-  /** `tail`: how many rows the page holds (the host's default without it); `from`: the page reaches back to that row instead. */
+  /**
+   * `tail`: how many rows the page holds (the host's default without it); `from`: the page reaches back to that row
+   * instead.
+   */
   history: [{ key: string; id: string; before?: string; tail?: number; from?: string }, History];
   create: [{ key: string; harness: Harness; cwd: string }, Session];
-  /** A ticket's butler session as GET /api/butler?wi= names it: left out of the session list, kept by the connection. */
+  /** Left out of the session list, kept by the connection. */
   butlerSession: [{ key: string; cell: string; project: string; wi: string }, Session];
-  /** Opens or continues the edit session of one workflow copy; the hidden row the session list leaves out. */
+  /** Opens or continues it: a hidden row the session list leaves out. */
   ensureWorkflowSession: [{ key: string; id: string; harness: Harness }, Session];
   /** Deletes a session nobody used (no message, nothing running); the workstation refuses any other. */
   deleteSession: [{ key: string; id: string }, void];
@@ -327,30 +316,29 @@ type Operations = {
   /** 归档 (true) or restores (false) a session; an archive stops what the session runs first. */
   archiveSession: [{ key: string; id: string; archived: boolean }, void];
   publishSession: [{ key: string; id: string; public: boolean }, void];
-  /** Records on the host that the owner has seen the session's messages up to `at` (its `lastMessageAt`). */
+  /** Seen up to `at` (its `lastMessageAt`); kept on the host. */
   markSessionSeen: [{ key: string; id: string; at: number }, void];
   /**
-   * Deletes a session for good: its history and the harness's own session file (Pi's session JSONL, Claude Code's
-   * transcript); its working directory stays. A running one is stopped first (pi-web's delete). `removeWorktrees`: the
-   * worktrees its Pi sub-agents kept (`sessionWorktrees`) go first; WriteRefused, nothing deleted, when one cannot.
+   * Deletes a session for good: its history and the harness's own session file; its working directory stays. A running
+   * one is stopped first. `removeWorktrees`: the worktrees its Pi sub-agents kept (`sessionWorktrees`) go first;
+   * WriteRefused, nothing deleted, when one cannot.
    */
   deleteSessionWithHistory: [{ key: string; id: string; removeWorktrees?: boolean }, void];
-  /** The worktrees a Pi session's sub-agents kept, still on the host, for its delete confirmation. */
+  /** Those still on the host, for the session's delete confirmation. */
   sessionWorktrees: [{ key: string; id: string }, SubagentWorktreeState[]];
   fork: [{ key: string; id: string; entryId: string }, Session];
   status: [{ key: string; id: string }, Lease];
   harnessOptions: [{ key: string; id: string; catalog?: boolean }, HarnessOptions];
   configureHarness: [{ key: string; id: string; change: HarnessPicks }, HarnessOptions];
   /**
-   * What the composer's 「/」 palette lists besides the page's own commands: the Harness's commands and skills for this
-   * session; `unavailable` says why it offers none (a hard point's restricted profile). A Pi session's own Pi answers,
-   * so the host starts it for the question.
+   * Besides the page's own commands; `unavailable` says why the Harness offers none (a hard point's restricted
+   * profile). A Pi session's own Pi answers, so the host starts it for the question.
    */
   sessionCommands: [{ key: string; id: string }, SessionCommands];
-  /** `editOf`: 「从此处编辑」, the history row id of the user message the session continues from before. */
   /**
-   * `requestId`: the send's request ID (the host runs one request ID once); `retry`: the send went before and its outcome
-   * is unknown, so it goes again with the same request ID without the state check (the host answers it as the first time).
+   * `editOf`: 「从此处编辑」, the history row id of the user message the session continues from before. `requestId`: the host
+   * runs one request ID once. `retry`: the send went before and its outcome is unknown, so it goes again with the same
+   * request ID without the state check.
    */
   send: [{ key: string; id: string; watch: string; text: string; images?: ImageAttachment[]; delivery?: DeliveryMode; editOf?: string;
     requestId?: string; retry?: true }, void];
@@ -369,9 +357,7 @@ type Operations = {
    * before its next model call. Resolves once the agent's Pi queued it; WriteRefused when it was not delivered.
    */
   steerBackground: [{ key: string; id: string; taskId: string; message: string }, void];
-  /** A background sub-agent's own session (`BackgroundTask.detail: 'transcript'`), its latest rows. */
   backgroundTranscript: [{ key: string; id: string; taskId: string }, BackgroundTranscript];
-  /** An isolated Pi sub-agent's worktree now (`SubagentWorktree`): where, its state and what it holds. */
   subagentWorktree: [{ key: string; id: string; taskId: string }, SubagentWorktreeState];
   /**
    * Removes the kept worktree of an ended isolated sub-agent, uncommitted changes included; its branch goes too unless
@@ -380,7 +366,7 @@ type Operations = {
   removeSubagentWorktree: [{ key: string; id: string; taskId: string }, SubagentWorktreeState];
   resume: [{ key: string; id: string; watch: string }, void];
   answer: [{ key: string; id: string; watch: string; requestId: string; answer: Answer }, void];
-  /** `resume`: the same token again after its watch was lost, to catch up from the last event it saw (README「Event stream」). */
+  /** `resume`: the same token again after its watch was lost, to catch up from the last event it saw. */
   watch: [{ key: string; id: string; watch: string; resume?: true }, void];
   unwatch: [{ key: string; watch: string }, void];
   /**
@@ -425,7 +411,7 @@ export class HostRefused extends Error {}
  * again with the same request ID, the host runs it at most once and answers as it did the first time.
  */
 export class AnswerLost extends CommandOutcomeUnknown {}
-/** A write the workstation refused (`outcome: 'refused'`): nothing was written; the message is its reason. */
+/** Nothing was written; the message is the workstation's reason. */
 export class WriteRefused extends Error {}
 /** A message the runtime takes no message into until its current turn ends (`afterTurn`): it can go once that turn ended. */
 export class TurnRefused extends WriteRefused {
@@ -449,7 +435,7 @@ export interface Transport {
   call<A extends Action>(action: A, input: Input<A>, signal?: AbortSignal): Promise<Reply<Output<A>>>;
   onEvent(listener: (packet: EventPacket) => void): () => void;
   harnessInstallations(key: string, signal: AbortSignal, harness?: Harness, action?: 'update'): Promise<HarnessInstallations>;
-  /** Chooses the host's npm registry (`npmmirror`, `npmjs` or an https address); rejects with the host's reason. */
+  /** `registry`: `npmmirror`, `npmjs` or an https address; rejects with the host's reason. */
   setHarnessRegistry(key: string, signal: AbortSignal, registry: string): Promise<HarnessInstallations>;
 }
 
@@ -459,13 +445,12 @@ export const harnessLabel = (harness: Session['harness']) =>
 /** A harness sessions can run on: installed, also while an update runs beside it (the host reports that as installing). */
 export const harnessUsable = (row: HarnessInstallation) => row.state === 'ready' || row.updateStatus === 'updating';
 
-/** Whether a harness can run, by the host's harness snapshot (GET /api/harnesses); `known` without its row. */
+/** By the host's harness snapshot; `known` without the harness's row. */
 export function effectiveHarness(harness: Harness, known: Availability, harnesses?: readonly HarnessInstallation[]): Availability {
   const row = harnesses?.find(item => item.id === harness);
   return row ? (harnessUsable(row) ? 'available' : 'unavailable') : known;
 }
 
-/** Whether Claude Code can run, by the host's harness snapshot (GET /api/harnesses); `known` without a Claude Code row. */
 export function effectiveClaude(known: Availability, harnesses?: readonly HarnessInstallation[]): Availability {
   return effectiveHarness('claude', known, harnesses);
 }

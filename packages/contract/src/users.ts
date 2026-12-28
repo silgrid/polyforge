@@ -1,5 +1,4 @@
-// 设置 → AIHub → 用户: the host's /api/settings/users routes (packages/hub/src/users.ts) and the page that reads and
-// changes them (ui/hub users-client.ts), with the input rules both check: the page before sending, the host before AIHub.
+// The input rules are checked by the page before sending and by the host before AIHub.
 
 export type UserKind = 'human' | 'machine';
 export type UserRole = 'writer' | 'admin';
@@ -27,14 +26,12 @@ export const userEmailChars = 254;
 export const userEmailPattern = /^[^\s@]+@[^\s@]+$/;
 const controls = /\p{Cc}/u;
 
-/** Why a display name is refused, or undefined: blank, longer than 64 characters, or with a control character. */
 export function displayNameIssue(value: string): 'blank' | 'long' | 'control' | undefined {
   if (!value.trim()) return 'blank';
   if (value.length > userNameChars) return 'long';
   if (controls.test(value)) return 'control';
 }
 
-/** Whether a value is a user kind or role AIHub accepts. */
 export function isUserKind(value: unknown): value is UserKind {
   return value === 'human' || value === 'machine';
 }
@@ -47,7 +44,6 @@ export function validUserEmail(value: string): boolean {
   return value.length <= userEmailChars && userEmailPattern.test(value);
 }
 
-/** Whether a user of `kind` must carry an email. */
 export function userEmailRequired(kind: string, email: string | undefined): boolean {
   return kind === 'human' && !email;
 }
