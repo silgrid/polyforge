@@ -1,4 +1,4 @@
-import type { RunExitFacts } from './dispatch.ts';
+import type { RunExitFacts } from './task/dispatch.ts';
 const FailExitModel = 'exit_model_class';
 const FailRateLimited = 'rate_limited';
 const FailUpstreamTransient = 'upstream_transient';

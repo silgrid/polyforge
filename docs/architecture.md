@@ -210,8 +210,8 @@ behavior remains for the isolated device check.
 
 ## Session input
 
-`packages/session/index.ts` is the one place that opens a turn: `admit`
-reserves a session's local opening slot synchronously, before any external
+`packages/session/src/service/turns.ts` is the one place that opens a turn:
+`admit` reserves a session's local opening slot synchronously, before any external
 I/O, and answers accepted (a local turn handle, not a persistent address),
 deferred with a structured reason, or refused. User input, Agent messages
 and workflow-system input all pass through it; `prompt`, `deliver`,

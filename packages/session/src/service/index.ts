@@ -1,0 +1,77 @@
+import { PfError } from '@polyforge/kernel';
+import { createHarnessRegistry } from '../harness/registry.ts';
+import { recordPage } from '../model/index.ts';
+import { SessionStore, type Harness, type Session } from '../store.ts';
+import { onAccountInUse, runTask, taskArgs, taskEnvironment } from '../task/dispatch.ts';
+import { createPages } from './pages.ts';
+import { createTurns, refusal, requireWorkflowHostSession, type Principal, type Ref, type SessionOptions, type Task } from './turns.ts';
+import { createWorkflowSessions } from './workflow-sessions.ts';
+
+export function sessions(options: SessionOptions) {
+  const store = new SessionStore(options.state);
+  store.onChange = () => options.onChange?.();
+  const harnessRegistry = createHarnessRegistry(options.adapters, options.stepAdapters, options.facts);
+  const turns = createTurns(options, store, harnessRegistry, id => pages.forgetSeen(id));
+  const pages = createPages(options, store, turns, harnessAvailable);
+  const workflows = createWorkflowSessions(options, store, turns, harnessAvailable);
+  const { session, active } = turns;
+
+  async function harnessAvailable(harness: Harness): Promise<boolean> {
+    if (options.available) return options.available(harness);
+    const adapter = options.adapters[harness];
+    if (!adapter) return false;
+    try { return await adapter.available(); }
+    catch { return false; }
+  }
+
+  function history(_principal: Principal, { id, tail = 100, before }: Ref & { tail?: number; before?: string }) {
+    requireWorkflowHostSession(_principal, session(id));
+    try { return recordPage(store.history(id, tail, before)); }
+    catch (error) { return refusal(error); }
+  }
+  async function run(_principal: Principal, input: Task, signal = new AbortController().signal) {
+    const { harness, cwd, requested, text, maxTokens = 0 } = input;
+    signal.throwIfAborted();
+    const resolved = harnessRegistry.resolve(harness, 'task');
+    if (!resolved.ok) throw new PfError('', resolved.refusal);
+    const launch = await resolved.adapter.taskLaunch?.();
+    if (!launch?.binary) throw new PfError('', 'Task harness unavailable.');
+    const model = requested?.model;
+    const candidate = { harness, model: model?.provider ? `${model.provider}/${model.id}` : model?.id ?? '', effort: requested?.effort ?? '' };
+    const env = taskEnvironment(candidate, process.env, input.env, input.secrets, launch.variables);
+    signal.throwIfAborted();
+    const { result, err, rows } = await runTask(signal, {
+      candidate, prompt: text, maxTokens, taskID: env.PF_TASK_ID ?? '', limits: {},
+    }, onAccountInUse(harness, options.state, { bin: launch.binary, args: taskArgs(candidate), cwd, env }));
+    signal.throwIfAborted();
+    if (err) return refusal(err);
+    return { text: result.report, tokens: result.tokens, tokenCapped: result.tokenCapped, rows: rows ?? [] };
+  }
+
+  return {
+    start: turns.start, stop: turns.stop, resume: turns.resume, history, turn: turns.turn, lifecycleTurn: turns.lifecycleTurn,
+    admit: turns.admit, onAvailable: turns.onAvailable, state: options.state, store, hosts: turns.hosts, hostFor: turns.hostFor,
+    deadlineCause: turns.deadlineCause, progress: turns.progress, quotaUntil: turns.quotaUntil, heldMs: turns.heldMs,
+    retryQuota: turns.retryQuota, endQuotaWait: turns.endQuotaWait, deliver: turns.deliver,
+    busy: turns.sessionBusy, close: turns.close, reconsider: turns.reconsider, promote: turns.promote,
+    tasks: { run: (...args: Parameters<typeof run>) => run(...args).catch(refusal) },
+    list: (_principal: Principal): Session[] => Array.from(store.sessions.values())
+      .filter(item => item.kind !== 'workflow' || _principal.kind === 'user').map(item => ({ ...item })),
+    busyHolds: pages.busyHolds, stopInside: pages.stopInside, rows: pages.rows, ensure: pages.ensure, removeUnused: pages.removeUnused,
+    patch: pages.patch, erase: pages.erase, background: pages.background, worktrees: pages.worktrees, command: pages.command,
+    ...workflows,
+    contextUsage: (_principal: Principal, { id }: Ref) => {
+      const item = session(id);
+      requireWorkflowHostSession(_principal, item);
+      return item.contextUsage;
+    },
+    subscribe: (_principal: Principal, { id }: Ref, listener: (event: Record<string, unknown>) => void) => {
+      const item = session(id);
+      requireWorkflowHostSession(_principal, item);
+      return active(id).subscribe(listener);
+    },
+    probe: (_principal: Principal, { harness }: { harness: Harness }) =>
+    options.adapters[harness]?.available().catch(refusal) ?? Promise.reject(new PfError('', `Harness adapter is unavailable: ${harness}`)),
+  };
+}
+export type Sessions = ReturnType<typeof sessions>;

@@ -24,7 +24,7 @@ var w256Allowlist = []string{
 	// The memory prompt's headings, as in skills/polyforge/verbs/remember.md; the full-width colon is part of the
 	// literal.
 	"做了什么", "关键决定", "遗留", "建议新增条目：",
-	// The failure classifier's patterns (packages/session/src/task/classify.ts): the machine's own errors,
+	// The failure classifier's patterns (packages/session/src/exit-cause.ts): the machine's own errors,
 	"权限不够", "权限被拒绝", "拒绝访问",
 	// allowance and auth,
 	"余额不足", "欠费", "额度", "配额", "用尽", "用完", "耗尽", "不足",

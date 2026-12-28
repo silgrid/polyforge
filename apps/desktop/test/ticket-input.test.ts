@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/ticket-input.ts, packages/session/src/supervise/contract.ts, packages/session/src/task/classify.ts, packages/session/index.ts, packages/execution/src/tools/start.ts, packages/execution/src/guard/index.ts, packages/execution/src/station/ticket-mail.ts, apps/station/src/services.ts
+// carries: packages/ui/src/session/ticket-input.ts, packages/session/src/supervise/contract.ts, packages/session/src/exit-cause.ts, packages/session/src/service/turns.ts, packages/execution/src/tools/start.ts, packages/execution/src/guard/index.ts, packages/execution/src/station/ticket-mail.ts, apps/station/src/services.ts
 // The texts are the ones the host writes (packages/execution start.ts and butler/index.ts, packages/messaging model.ts),
 // shortened.
 import assert from 'node:assert/strict';
@@ -117,8 +117,8 @@ test('every reason the host ends a step with reads in Chinese', () => {
   };
   const causes = new Set([
     ...written('packages/session/src/supervise/contract.ts', /const Cause\w+ = '([^']+)'/g),
-    ...written('packages/session/src/task/classify.ts', /const Fail\w+ = '([^']+)'/g, /'(exit_\w+)'/g),
-    ...written('packages/session/index.ts', /cause \?\? '([^']+)'/g, /\? '(aborted)'/g, /exitCause \?\? '([^']+)'/g),
+    ...written('packages/session/src/exit-cause.ts', /const Fail\w+ = '([^']+)'/g, /'(exit_\w+)'/g),
+    ...written('packages/session/src/service/turns.ts', /cause \?\? '([^']+)'/g, /\? '(aborted)'/g, /exitCause \?\? '([^']+)'/g),
     ...written('packages/execution/src/tools/start.ts', /cause: '([^']+)'/g, /startupExit \?\? '([^']+)'/g),
     ...written('packages/execution/src/guard/index.ts', /cause: '([^']+)'/g),
     ...written('packages/execution/src/station/ticket-mail.ts', /\.ended\([^']*'([^']+)'\)/g),

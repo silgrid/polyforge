@@ -595,3 +595,24 @@ test('an input whose session stops under it is refused as session-stopped; one t
   const refused = service.admit({ id, text: 'later' });
   assert.ok(!(refused instanceof Promise) && refused.outcome === 'refused' && refused.reason === 'not-running');
 });
+
+test('a letter waiting for a session stays through its stop and goes in once it runs again', { timeout: 30_000 }, async t => {
+  const { service } = await idleSession(t, { async start(input) {
+    return { async prompt(text) { if (text !== 'cut off') input.onEvent({ type: 'prompt_done' }); }, async abort() {}, close() { input.onExit(); } };
+  } });
+  const id = service.list(principal)[0]!.id;
+  const cut = service.admit({ id, text: 'cut off', source: 'user' });
+  assert.ok(!(cut instanceof Promise) && cut.outcome === 'accepted');
+  const answers: string[] = [];
+  const off = service.onAvailable(id, 'agent', () => {
+    const result = service.admit({ id, text: 'letter', source: 'agent' }) as { outcome: string };
+    answers.push(result.outcome);
+    if (result.outcome === 'accepted') off();
+  });
+  await service.stop(principal, { id });
+  await assert.rejects(cut.turn.done, /Session stopped/);
+  assert.ok(answers.length && answers.every(outcome => outcome === 'refused'), answers.join());
+  await service.resume(principal, { id });
+  await service.turn(principal, { id, text: 'again', source: 'user' });
+  assert.equal(answers.at(-1), 'accepted');
+});

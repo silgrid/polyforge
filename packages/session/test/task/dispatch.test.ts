@@ -18,7 +18,7 @@ import { TokenRegistry } from '@polyforge/identity';
 import {
   ExecRunner, RunFailure, StuckError, TaskClaudeTools, TaskPiTools, resolveBin, type ExecRunnerOptions, type RunExitFacts, type RunSpec,
 } from '../../src/task/index.ts';
-import { classifyExitFacts } from '../../src/task/classify.ts';
+import { classifyExitFacts } from '../../src/exit-cause.ts';
 import { sleep, tempDir, type TestContext } from './helpers.ts';
 import { claudeHome } from '../runtime-spawn/helpers.ts';
 
