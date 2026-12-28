@@ -1775,7 +1775,7 @@ func TestReleaseScriptSuffixVersion(t *testing.T) {
 			t.Fatalf("want version v0.2.1-fork.1: %v\n%s", err, out)
 		}
 		w.assertOldTagsUntouched(out)
-		// Between the line's own versions the absorption point no more limits the range.
+		// Between the line's own versions the absorption point does not limit the range.
 		body, nerr := os.ReadFile(filepath.Join(w.fakeRel, "v0.2.1-fork.1", ".body"))
 		if nerr != nil || !strings.Contains(string(body), "public v0.2.1") ||
 			strings.Contains(string(body), "second change") {
