@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { buildHostOpArgv, inspectHostOp, readHostRecords, startHostOp, type HostOpRequest, type HostOpTransport } from '../src/main/hostop-transport.ts';
 import { lifecycleRequestOffer, sendLifecycleRequest } from '../src/main/remote-install-lifecycle.ts';
 import { nativeProgress } from '../src/main/remote-install-native.ts';
-import { deletedReason, NativeRemote, type NativeDeps, type NativeIntent } from '../src/shared/native-remote.ts';
+import { deletedReason, NativeRemote } from '../src/main/native-remote.ts';
+import type { NativeDeps, NativeIntent } from '../src/shared/native-remote.ts';
 
 const hostDir = '/var/lib/polyforge/station/host';
 const from = '0.3.0-rc.5';

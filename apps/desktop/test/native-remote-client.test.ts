@@ -5,7 +5,8 @@ import type { HostOpResume } from '../src/main/hostop-transport.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import type { HostOpState, HostStartResult, HostStatus } from '@polyforge/host';
 import { nativeProgress } from '../src/main/remote-install-native.ts';
-import { NativeClientError, NativeRemote, accountCheck, nativeStart, nativeVersionCandidates, type NativeCheck, type NativeCheckProgress, type NativeDeps, type NativeIntent, type NativeOp, type NativePrepareProgress } from '../src/shared/native-remote.ts';
+import { NativeClientError, NativeRemote, accountCheck, nativeStart, nativeVersionCandidates } from '../src/main/native-remote.ts';
+import type { NativeCheck, NativeCheckProgress, NativeDeps, NativeIntent, NativeOp, NativePrepareProgress } from '../src/shared/native-remote.ts';
 import { RemoteInstaller } from '../src/main/remote-install.ts';
 import { selfSigned } from './self-signed.ts';
 

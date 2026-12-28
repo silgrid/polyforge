@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { nativeFailure } from '../src/main/remote-install.ts';
-import { NativeClientError, type NativeHostErrorCode } from '../src/shared/native-remote.ts';
+import { NativeClientError } from '../src/main/native-remote.ts';
+import type { NativeHostErrorCode } from '../src/shared/native-remote.ts';
 
 function capturing(run: () => void) {
   const logs: unknown[][] = [];

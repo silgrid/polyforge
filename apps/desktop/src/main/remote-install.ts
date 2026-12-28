@@ -10,8 +10,8 @@ import type { AihubArch, AihubCheck, AihubSource, AihubUpgradeJob } from '../sha
 import { CLIENT_REMOTE_INSTALL } from '../shared/client-app-bridge.ts';
 import { NATIVE_REMOTE_IPC } from '../shared/native-remote-bridge.ts';
 import type { NativeRemoteBridge } from '../shared/native-remote-bridge.ts';
-import { NativeClientError, nativeStart } from '../shared/native-remote.ts';
-import type { NativeManage, NativePrepared, NativePreflight, NativeProgress, NativeRecoverOutcome, NativeRemote, NativeRemoteProgress } from '../shared/native-remote.ts';
+import { NativeClientError, nativeStart, type NativeRemote } from './native-remote.ts';
+import type { NativeManage, NativePrepared, NativePreflight, NativeProgress, NativeRecoverOutcome, NativeRemoteProgress } from '../shared/native-remote.ts';
 import type { HostStartResult, HostStatus } from '@polyforge/host';
 import type {
   SshAuth, SshFailure, SshHostKey, SshIdentity, SshResult, SshTarget, WorkstationId, WorkstationResult,

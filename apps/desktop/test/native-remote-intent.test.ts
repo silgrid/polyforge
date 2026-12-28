@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { NativeRemote, type NativeDeps, type NativeIntent } from '../src/shared/native-remote.ts';
+import { NativeRemote } from '../src/main/native-remote.ts';
+import type { NativeDeps, NativeIntent } from '../src/shared/native-remote.ts';
 const source = { type: 'channel', sha256: 'a'.repeat(64) } as const;
 const intent: NativeIntent = { op: { id: 'op_saved', kind: 'install', to: '0.3.0-rc.5', client: 'desktop',
   address: '192.0.2.10:8443', port: 8443, aihubPort: 8420, releaseDir: '/opt/polyforge/releases/0.3.0-rc.5', releaseSource: source } };

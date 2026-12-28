@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import type { SshHostKey, SshTarget } from '../shared/client-app-bridge.ts';
-import { deletedReason, NATIVE_MIN_HOST, NativeClientError, nativeBusyOf, trimHostOpEvents, NativeRemote } from '../shared/native-remote.ts';
+import { deletedReason, NATIVE_MIN_HOST, NativeClientError, nativeBusyOf, trimHostOpEvents, NativeRemote } from './native-remote.ts';
 import type { NativeAdoptedOp, NativeAihubKind, NativeDeps, NativeIntent, NativeOp, NativeRequestAction, NativeRequestTarget, NativeStart, OrdinaryNativeAccount } from '../shared/native-remote.ts';
 import { isRecord } from '@polyforge/contract';
 import { newHostOpId, type HostOpState } from '@polyforge/host';

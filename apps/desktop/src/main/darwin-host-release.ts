@@ -6,7 +6,7 @@ import { isDevVersion, parseHostVersion } from '@polyforge/contract';
 import { spawnDetached, MAC_HOST_PORT, type DarwinHostPaths } from './darwin-host.ts';
 import { buildHostOpArgv, buildHostOpLaunch } from './hostop-transport.ts';
 import { newHostOpId, parseHostOpEvents, parseHostOpState, type HostOpSource, type HostRelease } from '@polyforge/host';
-import { pickOffer } from '../shared/native-remote.ts';
+import { pickOffer } from './native-remote.ts';
 
 /** '' before the first install. */
 export async function currentRelease(paths: DarwinHostPaths): Promise<string> {

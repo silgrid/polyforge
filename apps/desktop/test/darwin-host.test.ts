@@ -19,7 +19,7 @@ import { superviseDarwinHost } from '../src/main/darwin-supervisor.ts';
 import { darwinReaddress, localHostOffer, readDarwinOp, startDarwinOp, type OpChild } from '../src/main/darwin-host-release.ts';
 import { ErrDirSync } from '@polyforge/kernel';
 import { currentOwner, processOwner, type TailscaleCli } from '@polyforge/host';
-import { pickOffer } from '../src/shared/native-remote.ts';
+import { pickOffer } from '../src/main/native-remote.ts';
 
 const A = '0.3.0-rc.5', B = '0.3.0-rc.6';
 const sha = (c: string) => c.repeat(64);

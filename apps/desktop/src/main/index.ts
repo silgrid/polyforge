@@ -48,7 +48,7 @@ import { DEV_CLIENT_NAME, importFromPolyforge, importOffer, skipImport } from '.
 import { registerLinuxSandbox } from './linux-sandbox.ts';
 import { authFailure, failureStatus, netCall, netRequest, probe, signIn } from './remote-auth.ts';
 import { classifyVersionAnswer, connectionReportAfterProbe, hostVersionIssue, offlineReasonOf } from './offline-reason.ts';
-import { NATIVE_MIN_HOST, NativeClientError } from '../shared/native-remote.ts';
+import { NATIVE_MIN_HOST, NativeClientError } from './native-remote.ts';
 import { isRemoteId, LOCAL_ID, RemoteWorkstations } from './remote-workstations.ts';
 import type { RemoteRecord } from './remote-workstations.ts';
 import { themeSourceCache } from './theme-source-cache.ts';

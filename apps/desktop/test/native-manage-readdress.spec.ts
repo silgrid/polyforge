@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/settings/NativeManageWindow.tsx, apps/desktop/src/main/remote-install.ts, apps/desktop/src/main/remote-install-native.ts, apps/desktop/src/main/hostop-transport.ts, apps/desktop/src/shared/native-remote.ts, apps/hostop/**
+// carries: apps/desktop/src/renderer/settings/NativeManageWindow.tsx, apps/desktop/src/main/remote-install.ts, apps/desktop/src/main/remote-install-native.ts, apps/desktop/src/main/hostop-transport.ts, apps/desktop/src/main/native-remote.ts, apps/hostop/**
 // For real: the page's action reaches the app's SSH code, and a fake SSH server runs the host's own hostop in a
 // temporary home.
 import { X509Certificate } from 'node:crypto';
