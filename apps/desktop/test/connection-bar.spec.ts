@@ -106,6 +106,19 @@ test('a long drop shows the one bar at the top after 2 s; 「立即重试」 bri
   expect(trace.filter(entry => entry.type === 'prompt'), 'no message sent twice').toHaveLength(1);
 });
 
+test('「立即重试」 can be pressed while a run\'s details are open', async ({ page, request }) => {
+  await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { failures: [], cards: [{ key: 'task:default:task_open', taskId: 'task_open',
+    profile: 'default', workspace: '/fixture/work', project: 'polyforge', goal: '打开的任务', status: 'running', group: 'running' }] } }));
+  // The details lie over the whole bar at this width, the panel beside them open from the start.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await runningSession(page);
+  await page.getByRole('complementary', { name: '运行态', exact: true }).getByRole('button', { name: /^任务 task_open/ }).click();
+  await expect(page.getByRole('dialog', { name: '运行详情 task_open' })).toBeVisible();
+  await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 99 } });
+  await expect(bar(page)).toHaveText(new RegExp(`^${barText}`));
+  await retryNow(page, request);
+});
+
 test('the system going offline shows the bar; coming back online reconnects without a click', async ({ page, context, request }) => {
   await runningSession(page, `http://${remoteName}:${port}`);
   // The browser's own events, dispatched by hand: the suite's network namespace has only loopback, so navigator.onLine

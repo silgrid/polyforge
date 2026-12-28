@@ -235,8 +235,9 @@ test('a running session refused for the lost login has its live output back soon
   await prompt(page).getByRole('button', { name: '稍后', exact: true }).click();
   const refusal = page.locator('.session-notice').filter({ hasText: '登录已过期' });
   await expect(refusal).toBeVisible();
-  // The connection bar may lie over the notice's button: the stream is down too.
-  await page.getByRole('button', { name: '重新登录' }).dispatchEvent('click');
+  // The stream is down too: both notices show, neither over the other.
+  await expect(page.locator('.connection-bar')).toBeVisible();
+  await page.getByRole('button', { name: '重新登录' }).click({ timeout: 5_000 });
   await prompt(page).getByLabel('主机密钥').fill('fixture-secret');
   await prompt(page).getByRole('button', { name: '登录', exact: true }).click();
   await expect(prompt(page)).toHaveCount(0);
