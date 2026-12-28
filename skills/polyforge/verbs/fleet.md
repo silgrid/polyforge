@@ -70,8 +70,6 @@ pf fleet alerts config [--group G] [--machine-lost-minutes N] [--rate-limit-minu
 
 ## Refusals to relay word for word
 
-- `HTTP-404: fleet alerts: this AIHub has no alerts … — upgrade the
-  AIHub`: the AIHub is older than alerts.
 - `AUTH-403` on `alerts config` with a flag: only an AIHub admin writes
   the settings.
 - Inside a workflow step or a task agent the verb is refused `DAEMON-403`

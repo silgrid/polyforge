@@ -900,11 +900,8 @@ messages; AIHub takes only a group the writer is in. Machine-lost minutes
 are 3–1440, rate-limit minutes 1–120, and 0 turns a kind off (`CORE-400`
 otherwise). The group's name is answered only to its members.
 
-An AIHub that predates alerts answers the router's plain-text 404 and the
-verb fails `HTTP-404: fleet alerts: this AIHub has no alerts (its alert
-route answered 404: it predates them) — upgrade the AIHub`. Inside a
-workflow step or a task agent the verb is refused `DAEMON-403` like every
-data-plane verb. The ops are `alertsList` and `alertsConfig` in
+Inside a workflow step or a task agent the verb is refused `DAEMON-403`
+like every data-plane verb. The ops are `alertsList` and `alertsConfig` in
 `@polyforge/hub`.
 
 ## `pf file release` — version tickets, the release gate, the confirmation
@@ -1021,11 +1018,8 @@ A work item create may claim items in its own transaction
 unclaimed refuses the whole create. A workflow step reports through the
 station only (`POST /api/v1/work-items/{id}/followups`, signed by the
 machine holding the work item's session while it wraps up; `CORE-409`
-`NOT_SESSION_MACHINE` / `NOT_WRAPPING` otherwise). An AIHub that predates
-the ledger answers the router's 404 and the verb fails `HTTP-404: file
-followup <action>: this AIHub has no follow-up ledger (its route answered
-404: it predates it) — upgrade the AIHub`. Inside a workflow step or a task
-agent the verb is refused `DAEMON-403` like every data-plane verb.
+`NOT_SESSION_MACHINE` / `NOT_WRAPPING` otherwise). Inside a workflow step
+or a task agent the verb is refused `DAEMON-403` like every data-plane verb.
 
 ## `pf msg` — agent mailbox
 
