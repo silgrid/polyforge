@@ -59,15 +59,11 @@ func TestUnitLineRunsUnderAnOuterGoWork(t *testing.T) {
 	if err != nil || !strings.Contains(out, "ok  \texample.invalid/w115ws/a") || strings.Contains(out, "setup failed") {
 		t.Fatalf("the declared unit line fails under an outer go.work: %v\n%s", err, out)
 	}
-	// the control: without the inner GOWORK=off the same line breaks here
 	if out, err := run(strings.Replace(line, "$(GOWORK=off go list", "$(go list", 1)); err == nil {
 		t.Errorf("control: the line without the inner GOWORK=off unexpectedly passed:\n%s", out)
 	}
 }
 
-// TestRealHarnessE2ESkip drives the REAL test/e2e-parallel.sh: an
-// E2E_SKIP-excluded test does not run and the ok trailer counts it; an
-// invalid extended regexp is refused before anything builds.
 func TestRealHarnessE2ESkip(t *testing.T) {
 	script := filepath.Join(v1Root(t), "test", "e2e-parallel.sh")
 	run := func(env ...string) (string, error) {

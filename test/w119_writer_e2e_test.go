@@ -2,17 +2,6 @@ package test
 
 // carries: packages/hub/src/cells/proxy.ts, packages/execution/src/step/stepmem.ts, packages/execution/src/step/writerstamp.ts, apps/pf/src/verbs/step/verbs_step.ts
 
-// w119_writer_e2e_test.go — the end-to-end proof the
-// unit faces cannot give: a real aihub and a real `pf daemon`, one
-// project, one shared keyword, two writes — a human session's
-// `pf remember` (through the daemon's /aihub proxy) and a step agent's
-// `pf step remember` (the fakepi fix step runs it as a scripted command)
-// — land with DIFFERENT writer kinds, each with its daemon-stamped
-// detail object (session: the machine and the Cell; step: the work
-// item, step, attempt and model of the calling dispatch, the model
-// read back against the capsule's own execution record), and the human
-// CLI's --writer-kind filter returns exactly the one row it names.
-
 import (
 	"encoding/json"
 	"fmt"
@@ -27,27 +16,21 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
 
-// TestDaemonCLIWriterStampE2E is the AC4 scenario.
 func TestDaemonCLIWriterStampE2E(t *testing.T) {
 	inst := newV1Install(t)
-	// the step's scripted `pf step remember` needs the real pf binary on
-	// the step's command PATH
+	// The step's scripted `pf step remember` resolves on the step's command PATH.
 	commandPath := inst.binDir + string(os.PathListSeparator) + os.Getenv("PATH")
 	d := newSessionDaemon(t, inst)
 	optHostConfig(map[string]any{"command_path": filepath.SplitList(commandPath)})(d)
 	optHostChain()(d)
 	d.start()
 
-	// The human CLI's config: the daemon's workspace mapped to the
-	// project (the placement verbs' mapping check).
 	cliCfg := d.configPath()
 	pfHuman := func(args ...string) string {
 		t.Helper()
 		cmd := exec.Command(inst.pfPath, append([]string{"--config", cliCfg}, args...)...)
-		// NO PF_SERVER here: with it the harness would swap in the stand-in
-		// cell front and send /aihub/* straight to the hub, bypassing the
-		// real daemon whose writer stamp is the point; without it every
-		// business call dials the daemon socket itself.
+		// No PF_SERVER: with it the harness swaps in the stand-in cell front, which sends /aihub/* straight to
+		// the hub and bypasses the writer stamp under test.
 		cmd.Env = append(os.Environ(),
 			"PF_USER_ID=usr_root",
 			"PF_DAEMON_SOCKET="+d.sock,
@@ -61,7 +44,6 @@ func TestDaemonCLIWriterStampE2E(t *testing.T) {
 		return stdout.String()
 	}
 
-	// The session write: `pf remember` through the daemon's /aihub proxy.
 	const kw = "w119e2ewriter"
 	out := pfHuman("remember", "--project", v1Project, "--type", "fact.note",
 		"--title", "w119 session write", "the "+kw+" session row")
@@ -70,8 +52,6 @@ func TestDaemonCLIWriterStampE2E(t *testing.T) {
 		t.Fatalf("session remember answer carries no memory id: %q", out)
 	}
 
-	// The step write: a work item on the vehicle lane whose fix step runs
-	// `pf step remember` as its scripted command, then hands off.
 	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
 		Project:    v1Project,
 		Goal:       "w119: the step writer stamp end to end",
@@ -99,7 +79,6 @@ func TestDaemonCLIWriterStampE2E(t *testing.T) {
 	})
 	inst.trackWI(wi)
 	capsuleDir := filepath.Join(d.dataDir, "cells", "default", "capsules", wi)
-	// on failure: the daemon log and the capsule's own records say why
 	t.Cleanup(func() {
 		if t.Failed() {
 			t.Logf("daemon log tail:\n%s", d.logTail())
@@ -115,7 +94,6 @@ func TestDaemonCLIWriterStampE2E(t *testing.T) {
 	}
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 
-	// Both writes are on the hub under the shared keyword.
 	type hit struct {
 		ID            string          `json:"id"`
 		WriterKind    *string         `json:"writer_kind"`
@@ -148,7 +126,6 @@ func TestDaemonCLIWriterStampE2E(t *testing.T) {
 		t.Fatalf("the two rows are not the session %s and another one: %+v", sessionID, hits)
 	}
 
-	// The session row: kind session, the daemon's machine and Cell.
 	if sessionRow.WriterKind == nil || *sessionRow.WriterKind != "session" {
 		t.Fatalf("session row writer_kind = %v, want session", sessionRow.WriterKind)
 	}
@@ -160,9 +137,8 @@ func TestDaemonCLIWriterStampE2E(t *testing.T) {
 		t.Fatalf("session writer_details = %v, want machine %q cell default", sessDetails, d.machineID)
 	}
 
-	// The step row: kind step, the calling dispatch's identity. The model
-	// and attempt are checked against the start event and the completed
-	// session's hand-off, both independent of the memory write.
+	// The model and attempt are checked against the start event and the session's hand-off, both
+	// independent of the memory write.
 	if stepRow.WriterKind == nil || *stepRow.WriterKind != "step" {
 		t.Fatalf("step row writer_kind = %v, want step", stepRow.WriterKind)
 	}
@@ -214,8 +190,6 @@ func TestDaemonCLIWriterStampE2E(t *testing.T) {
 		t.Fatalf("no completed fix handoff for session %q and attempt %v", session, stepDetails["attempt"])
 	}
 
-	// The human CLI's filter, through the real daemon proxy: --writer-kind
-	// step returns only the step row, session only the session row.
 	stepOut := pfHuman("recall", "--project", v1Project, "--writer-kind", "step", kw)
 	if !strings.Contains(stepOut, "1 hit(s)") || !strings.Contains(stepOut, stepRow.ID) || strings.Contains(stepOut, sessionID) {
 		t.Fatalf("recall --writer-kind step = %q, want only %s", stepOut, stepRow.ID)

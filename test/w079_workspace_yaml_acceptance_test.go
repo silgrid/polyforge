@@ -39,8 +39,6 @@ type w079Env struct {
 	socket string
 }
 
-// w079Pf runs the real pf binary once with a working directory and
-// returns (combined output, exit code), asserting nothing.
 func w079Pf(t *testing.T, inst *v1Install, e w079Env, args ...string) (string, int) {
 	t.Helper()
 	pfPath := filepath.Join(v1Bins(t), "pf")
@@ -75,8 +73,7 @@ func w079Pf(t *testing.T, inst *v1Install, e w079Env, args ...string) (string, i
 	return runPfMixed(t, cmd)
 }
 
-// w079PfWant asserts one w079 CLI run's exit code and answers the
-// combined output (wantExit < 0 = must succeed).
+// wantExit < 0 means the run must succeed.
 func w079PfWant(t *testing.T, inst *v1Install, wantExit int, e w079Env, args ...string) string {
 	t.Helper()
 	out, code := w079Pf(t, inst, e, args...)
@@ -89,7 +86,6 @@ func w079PfWant(t *testing.T, inst *v1Install, wantExit int, e w079Env, args ...
 	return out
 }
 
-// w079CapsuleRaw answers the raw capsule.json bytes of one capsule.
 func w079CapsuleRaw(t *testing.T, capDir string) string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(capDir, "capsule.json"))
@@ -99,9 +95,7 @@ func w079CapsuleRaw(t *testing.T, capDir string) string {
 	return string(raw)
 }
 
-// w079Identity is the loose read of the capsule.json fields the
-// spec pins as unchanged (work_item_id / project / bundle_name / the
-// Repos name→SHA baselines).
+// Only the fields a configuration change must leave as they are.
 type w079Identity struct {
 	WorkItemID string            `json:"work_item_id"`
 	Project    string            `json:"project"`
@@ -109,7 +103,6 @@ type w079Identity struct {
 	Repos      map[string]string `json:"repos"`
 }
 
-// w079IdentityOf decodes one capsule.json's identity.
 func w079IdentityOf(t *testing.T, capDir string) *w079Identity {
 	t.Helper()
 	var id w079Identity
@@ -139,12 +132,7 @@ func w079Frozen(t *testing.T, dir string, defaults, fix, review []string) {
 	}
 }
 
-// w079Refused asserts one pre-claim refusal of wi: the `pf submit`
-// itself failed (the daemon's synchronous pre-check surfaces the typed
-// DAEMON-414 to the submitter) with every needle in its output, and the
-// outcome is STABLE — polled for a few seconds, the WI never leaves
-// queued at aihub (it is never claimed, not even transiently), no
-// capsule exists for it, and the daemon keeps serving.
+// The refusal is stable: wi is never claimed, not even briefly, and the daemon keeps serving.
 func w079Refused(t *testing.T, d *w113Daemon, inst *v1Install, wi, submitOut string, submitCode int, needles ...string) {
 	t.Helper()
 	w079RefusalOutput(t, wi, submitOut, submitCode, needles...)
@@ -152,9 +140,6 @@ func w079Refused(t *testing.T, d *w113Daemon, inst *v1Install, wi, submitOut str
 	d.pfWant(inst, -1, "watch", "--host")
 }
 
-// w079RefusalOutput asserts the synchronous half of a pre-claim
-// refusal: the `pf submit` of wi failed with DAEMON-414 and every
-// needle in its output.
 func w079RefusalOutput(t *testing.T, wi, submitOut string, submitCode int, needles ...string) {
 	t.Helper()
 	if submitCode == 0 {
@@ -167,24 +152,16 @@ func w079RefusalOutput(t *testing.T, wi, submitOut string, submitCode int, needl
 	}
 }
 
-// w079RefusedWI is one refused work item the stability window watches:
-// its id, the capsule dir a claim would materialize, and a case name
-// for the failure message ("" outside a table).
+// capDir is where a claim would put the capsule; name is "" outside a table.
 type w079RefusedWI struct {
 	name, wi, capDir string
 }
 
-// w079RefusalWindow is how long a refused work item is watched for a
-// (wrong) claim after its refusal.
+// How long a refused work item is watched for a wrong claim.
 const w079RefusalWindow = 3 * time.Second
 
-// w079StayQueued asserts the stable half of a pre-claim refusal over ONE
-// window of w079RefusalWindow starting now (every item was refused
-// before the call, so each is watched at least that long after its own
-// refusal): no item ever leaves queued at aihub and no capsule appears.
-// The last sweep starts after the window closes and also reads aihub's
-// durable event history, where any claim — however briefly held — left a
-// session_claimed event.
+// One window covers every item, as all were refused before the call. The last sweep starts after it closes
+// and also reads aihub's event history, where even a brief claim leaves a session_claimed event.
 func w079StayQueued(t *testing.T, d *w113Daemon, inst *v1Install, refused []w079RefusedWI) {
 	t.Helper()
 	deadline := time.Now().Add(w079RefusalWindow)
@@ -361,7 +338,6 @@ func TestFixYamlAndResubmitIsClean(t *testing.T) {
 	}
 }
 
-// Invalid settings of one project must not block another project.
 func TestInvalidYamlOfOneWorkspaceDoesNotBlockAnother(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "acme-ops")
@@ -553,19 +529,12 @@ func TestRestartReadsLiveYaml(t *testing.T) {
 	w079Run(t, d2, inst, "e2e", fresh, fixtureHostChain, next, nil)
 }
 
-// ---------------------------------------------------------------------------
-// pf file create — project inference from the config.toml mapping.
-// ---------------------------------------------------------------------------
-
 func w079FileEnv(t *testing.T, inst *v1Install, ws string, projects ...string) w079Env {
 	t.Helper()
 	d := w079Setup(t, inst, w113WS{key: ws, projects: projects})
 	return w079Env{config: d.config, socket: d.sock, cwd: ws}
 }
 
-// TestSingleProjectWorkspaceInfersDefault: a cwd inside a mapped
-// workspace that lists exactly ONE project gets that project as the
-// create's default.
 func TestSingleProjectWorkspaceInfersDefault(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
@@ -587,8 +556,6 @@ func TestSingleProjectWorkspaceInfersDefault(t *testing.T) {
 	t.Fatalf("the inferred create produced no work item in e2e (items %+v)", items)
 }
 
-// TestMultiProjectWorkspaceAsksForProject: a workspace mapping two
-// projects never silently picks one.
 func TestMultiProjectWorkspaceAsksForProject(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "w079second")

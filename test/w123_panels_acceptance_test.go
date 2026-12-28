@@ -1,31 +1,5 @@
 package test
 
-// w123_panels_acceptance_test.go: the e2e acceptance suite for
-// `pf recall` browse mode (human direct-to-aihub).
-//
-// Authored pre-code against the capsule's artifacts/spec.md (and the route
-// and field names the plan fixes). Every kept scenario is an
-// assertion-level RED on the pre-implementation tree: `--after`/`--sort`
-// do not exist yet (a flag-parse refusal, never a build error), an empty
-// query is refused as "a query is required", and the daemon list row has
-// no prompt_summary key. Everything runs through the REAL binaries this
-// repo's acceptance harness builds: the real aihub + real daemon on their
-// own sockets, the real on-disk aihub.db for created/updated ordering, and
-// the real `pf` CLI.
-//
-// Scenario map (document order is artifacts/e2e-scenarios.md):
-//   R1 First page: 20 rows, updated-desc, total + next_cursor
-//   R2 Cursor walk covers exactly total, no duplicate, no skipped id
-//   R3 sort=updated|created; any other sort is MEM-400
-//   R4 --limit defaults to 20; out-of-range refused before any request
-//   R5 keyword + --after/--sort is MEM-400; plain keyword recall unchanged
-//   R6 --any with no query is refused locally before any request
-//
-// Existing behaviour (regression only, no scenario authored): the daemon
-// proxies already refuse an empty q before forwarding and already drop
-// after/sort (internal/polyforge/daemon/stepmem_test.go, tasks_test.go);
-// `/task/list`+`/task/show` reachability is unchanged.
-
 import (
 	"encoding/json"
 	"os"
@@ -34,7 +8,6 @@ import (
 	"testing"
 )
 
-// w123Page is the browse answer's passthrough shape.
 type w123Page struct {
 	Items []struct {
 		ID string `json:"id"`
@@ -43,15 +16,12 @@ type w123Page struct {
 	NextCursor *string `json:"next_cursor"`
 }
 
-// w123Cfg writes the human-path config.toml mapping the CLI needs for a
-// mapped project (the human path refuses an unmapped project locally).
+// The CLI refuses an unmapped project before any request.
 func w123Cfg(t *testing.T) string {
 	t.Helper()
 	return mappingConfigPath(t, t.TempDir(), []string{v1Project})
 }
 
-// w123Run runs the REAL pf CLI once and answers combined output + exit
-// code (no assertion: several scenarios pin refusals by exit code/text).
 func w123Run(t *testing.T, inst *v1Install, cfg string, extraEnv []string, args ...string) (string, int) {
 	t.Helper()
 	cmd := exec.Command(inst.pfPath, append([]string{"--config", cfg}, args...)...)
@@ -69,7 +39,6 @@ func w123Run(t *testing.T, inst *v1Install, cfg string, extraEnv []string, args 
 	return runPfMixed(t, cmd)
 }
 
-// w123Browse runs `pf --json recall` and decodes the passthrough page.
 func w123Browse(t *testing.T, inst *v1Install, cfg string, args ...string) w123Page {
 	t.Helper()
 	out, code := w123Run(t, inst, cfg, nil, append([]string{"--json", "recall", "--project", v1Project}, args...)...)
@@ -101,7 +70,6 @@ func w123Seed(t *testing.T, inst *v1Install, n int) []string {
 	return ids
 }
 
-// TestRecallBrowseFirstPage: R1.
 func TestRecallBrowseFirstPage(t *testing.T) {
 	inst := newV1Install(t)
 	ids := w123Seed(t, inst, 25)
@@ -121,7 +89,6 @@ func TestRecallBrowseFirstPage(t *testing.T) {
 	}
 }
 
-// TestRecallBrowseWalkCursor: R2.
 func TestRecallBrowseWalkCursor(t *testing.T) {
 	inst := newV1Install(t)
 	ids := w123Seed(t, inst, 45)
@@ -154,7 +121,6 @@ func TestRecallBrowseWalkCursor(t *testing.T) {
 	}
 }
 
-// TestRecallBrowseSort: R3.
 func TestRecallBrowseSort(t *testing.T) {
 	inst := newV1Install(t)
 	m1 := w103Memory(t, inst, v1Project, "doc.note", "w123 sort one", "b1", nil, "project", nil)
@@ -177,7 +143,6 @@ func TestRecallBrowseSort(t *testing.T) {
 	}
 }
 
-// TestRecallBrowseLimit: R4.
 func TestRecallBrowseLimit(t *testing.T) {
 	inst := newV1Install(t)
 	w123Seed(t, inst, 25)
@@ -185,14 +150,10 @@ func TestRecallBrowseLimit(t *testing.T) {
 	if n := len(w123IDs(w123Browse(t, inst, cfg, "--limit", "3"))); n != 3 {
 		t.Fatalf("--limit 3 = %d rows, want 3", n)
 	}
-	// No --limit asks for 20 (R1 pins the value; this pins it again on a
-	// second, fresh call so the default is not request-order luck).
 	if n := len(w123IDs(w123Browse(t, inst, cfg))); n != 20 {
 		t.Fatalf("no --limit = %d rows, want 20", n)
 	}
-	// Out-of-range limits are refused LOCALLY: the server address is
-	// unreachable, so a request would fail with a connection error instead
-	// of the 1..200 refusal.
+	// The server is unreachable, so a request would end in a connection error, not the range refusal.
 	unreachable := []string{"PF_SERVER=http://127.0.0.1:1"}
 	for _, bad := range []string{"0", "201", "-4"} {
 		out, code := w123Run(t, inst, cfg, unreachable, "recall", "--project", v1Project, "--limit", bad)
@@ -208,7 +169,6 @@ func TestRecallBrowseLimit(t *testing.T) {
 	}
 }
 
-// TestKeywordMixRefused: R5.
 func TestKeywordMixRefused(t *testing.T) {
 	inst := newV1Install(t)
 	w103Memory(t, inst, v1Project, "experience.debug", "w123 needle", "the w123needle retry lesson", nil, "project", nil)
@@ -228,11 +188,9 @@ func TestKeywordMixRefused(t *testing.T) {
 	}
 }
 
-// TestRecallAnyBrowseRefused: R6.
 func TestRecallAnyBrowseRefused(t *testing.T) {
 	inst := newV1Install(t)
-	// The server is unreachable and no mapping exists: the refusal must
-	// happen at flag validation, before either the config read or a request.
+	// Unreachable server and no mapping: the refusal must come from flag validation, before either is used.
 	out, code := w123Run(t, inst, hermeticConfigPath(t), []string{"PF_SERVER=http://127.0.0.1:1"},
 		"recall", "--project", v1Project, "--any")
 	if code == 0 {
@@ -246,7 +204,6 @@ func TestRecallAnyBrowseRefused(t *testing.T) {
 	}
 }
 
-// w123TaskRow decodes one `/task/list` row by id.
 func w123TaskRow(t *testing.T, raw, id string) map[string]any {
 	t.Helper()
 	var doc struct {

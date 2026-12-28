@@ -2,32 +2,6 @@
 
 package test
 
-// w140_wi_kind_contract_acceptance_test.go: the
-// (split a: aihub side + design docs) acceptance suite — authored
-// against the SPEC (capsule artifacts/spec.md's Requirements /
-// Scenario / Acceptance-criteria blocks, mirrored 1:1 in
-// artifacts/e2e-scenarios.md) BEFORE the implementation lands. It
-// drives the spec'd behavior through the project's real e2e surfaces
-// only: the real aihub binary on a loopback port, its HTTP API via the
-// real aihubclient, the real `pf` CLI — plus (for the doc scenarios)
-// the real design-doc tree. It never references implementation
-// internals (no core/ symbols beyond the wire contract already
-// exported today).
-//
-// Suite posture (see artifacts/e2e-scenarios.md for the full mapping):
-//   - New-behavior bars are RED on the pre-implementation tree
-//     (e2e-author's baseline run): assertion-level reds, never build reds — this
-//     file compiles/vets against today's tree, and every failure is
-//     an HTTP-status / JSON-shape / typed-error-reason / filesystem
-//     assertion. They go green when the change lands the spec.
-//   - Kept-face guards are green BOTH before and after the change
-//     (NOT_CLAIMABLE claim gate, old queue/CLI shape, race invariants
-//     that already hold). The symmetric-rules
-//     scenarios state the current shape: the parent/bundle refusal
-//     gate is gone — a parent
-//     WITH children binds a bundle and a BOUND ticket accepts children —
-//     and the bind/create race scenario asserts both sides now land.
-//
 import (
 	"bytes"
 	"encoding/json"
@@ -39,12 +13,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// ---------------------------------------------------------------------------
-// Small helpers (all w140-prefixed; the shared v1-harness helpers —
-// newV1Install, sessionClaimReq, strPtr, w113JSONDocOf — are reused as-is).
-// ---------------------------------------------------------------------------
-
-// w140Setup boots the real aihub and one fresh scratch project.
 func w140Setup(t *testing.T, name string) *v1Install {
 	t.Helper()
 	inst := newV1Install(t)
@@ -56,7 +24,6 @@ func w140Setup(t *testing.T, name string) *v1Install {
 	return inst
 }
 
-// w140Create files one work item (bundle/parent optional) and returns id.
 func w140Create(t *testing.T, inst *v1Install, project, goal string, bundle, parent *string) string {
 	t.Helper()
 	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
@@ -78,7 +45,6 @@ func w140Create(t *testing.T, inst *v1Install, project, goal string, bundle, par
 	return wi.ID
 }
 
-// w140View fetches the WI detail record as a generic map.
 func w140View(t *testing.T, inst *v1Install, id string) map[string]any {
 	t.Helper()
 	raw, err := inst.client.GetWorkItemRaw(id)
@@ -92,7 +58,6 @@ func w140View(t *testing.T, inst *v1Install, id string) map[string]any {
 	return m
 }
 
-// w140Queue fetches the ready queue as a generic map.
 func w140Queue(t *testing.T, inst *v1Install, project string) map[string]any {
 	t.Helper()
 	raw, err := inst.client.ReadyQueueRaw(project)
@@ -106,8 +71,6 @@ func w140Queue(t *testing.T, inst *v1Install, project string) map[string]any {
 	return m
 }
 
-// w140ClaimEnd claims the WI with a fresh session and ends it with the
-// given terminal status (wrapped|failed).
 func w140ClaimEnd(t *testing.T, inst *v1Install, id, status string) {
 	t.Helper()
 	req := sessionClaimReq(id)
@@ -128,7 +91,6 @@ func w140ClaimEnd(t *testing.T, inst *v1Install, id, status string) {
 	}
 }
 
-// w140SegIDs lists the WI ids of one queue segment ("" entries skipped).
 func w140SegIDs(m map[string]any, key string) []string {
 	arr, ok := m[key].([]any)
 	if !ok {
@@ -145,11 +107,9 @@ func w140SegIDs(m map[string]any, key string) []string {
 	return ids
 }
 
-// w140Pf runs the real pf CLI (no daemon face) and returns output+code.
 func w140Pf(t *testing.T, inst *v1Install, args ...string) (string, int) {
 	t.Helper()
-	// the connection rides the data-plane proxy stand-in (v1BusinessEnv):
-	// the CLI refuses --server/--api-key
+	// The CLI refuses --server and --api-key: they go in as the environment of the proxy stand-in.
 	env := os.Environ()
 	var kept []string
 	for i := 0; i < len(args); i++ {
@@ -180,19 +140,11 @@ func w140Pf(t *testing.T, inst *v1Install, args ...string) (string, int) {
 	return "", 1
 }
 
-// ---------------------------------------------------------------------------
-// AC 11 (kept face): the old pf CLI verbs keep working against aihub.
-// ---------------------------------------------------------------------------
-
-// TestOldPfVerbsAgainstAihub: the pre-change aihub-facing pf verbs
-// (queue list / queue ready / help) run without error against the local
-// aihub and keep the old response shapes (additive-only afterwards).
 func TestOldPfVerbsAgainstAihub(t *testing.T) {
 	inst := w140Setup(t, "w140-cli")
 	w140Create(t, inst, "w140-cli", "w140 cli bound ticket", strPtr("w140-cli-b"), nil)
 	w140Create(t, inst, "w140-cli", "w140 cli unbound ticket", nil, nil)
 
-	// queue --ready (the ready-queue passthrough).
 	out, code := w140Pf(t, inst, "--json", "--server", inst.url, "--api-key", inst.adminKey,
 		"queue", "--ready", "--project", "w140-cli")
 	if code != 0 {
@@ -208,7 +160,6 @@ func TestOldPfVerbsAgainstAihub(t *testing.T) {
 		}
 	}
 
-	// queue list mode.
 	out, code = w140Pf(t, inst, "--json", "--server", inst.url, "--api-key", inst.adminKey,
 		"queue", "--project", "w140-cli")
 	if code != 0 {
@@ -224,7 +175,6 @@ func TestOldPfVerbsAgainstAihub(t *testing.T) {
 		}
 	}
 
-	// help (no wire call).
 	if _, code := w140Pf(t, inst, "help"); code != 0 {
 		t.Fatalf("pf help: exit %d, want 0", code)
 	}
