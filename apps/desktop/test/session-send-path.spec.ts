@@ -264,3 +264,50 @@ test('a message refused as the event stream goes waits in the 待发送 list, an
   await expect(undelivered(page)).toHaveCount(0);
   expect(sends).toEqual([sends[0], sends[0]]);
 });
+
+test('a turn that starts as a message goes: it waits for the turn\'s end, then goes once', async ({ page, request }) => {
+  await open(page);
+  const sends = watchSends(page);
+  let started = false;
+  // The status read before the send finds the turn that started since the page's own.
+  await page.route(lease, async route => {
+    if (!started) {
+      started = true;
+      await start(request);
+    }
+    return route.fallback();
+  });
+  await send(page, '撞上一轮的');
+  await expect(row(page, '撞上一轮的')).toHaveAttribute('data-state', 'held');
+  await expect(state(page)).toHaveText('运行中');
+  await page.waitForTimeout(1_000);
+  await expect(undelivered(page)).toHaveCount(0);
+  expect(sends).toEqual([]);
+  await release(request);
+  await expect.poll(() => order(sends)).toEqual([['撞上一轮的', 'prompt']]);
+  await expect(copies(page, '撞上一轮的')).toHaveCount(1);
+  await expect(list(page)).toHaveCount(0);
+});
+
+test('a turn that ends as a steer goes: it goes as the next message, once', async ({ page, request }) => {
+  await open(page);
+  await send(page, '先跑一轮');
+  await expect(state(page)).toHaveText('运行中');
+  const sends = watchSends(page);
+  const { promise: pressed, resolve: go } = Promise.withResolvers<void>();
+  let ended = false;
+  await page.route(lease, async route => {
+    await pressed;
+    if (!ended) {
+      ended = true;
+      await release(request);
+    }
+    return route.fallback();
+  });
+  await send(page, '撞上结束的', '引导');
+  go();
+  await expect.poll(() => order(sends)).toEqual([['撞上结束的', 'prompt']]);
+  await expect(copies(page, '撞上结束的')).toHaveCount(1);
+  await expect(undelivered(page)).toHaveCount(0);
+  await expect(list(page)).toHaveCount(0);
+});

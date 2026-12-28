@@ -472,7 +472,7 @@ export class Workstation {
             });
             // Subscribed anew meanwhile: nothing was sent either, and the queue sends it again.
             if (!watch.ready || !this.isCurrent(state, watch)) throw new HostUnavailable('当前会话的事件流已断开或切换。');
-            if (lease.awaiting || (delivery === undefined ? lease.running : !lease.running)) throw new Error('会话状态已变化，请先核对当前运行状态。');
+            if (lease.awaiting || (delivery === undefined ? lease.running : !lease.running)) throw new TurnRefused('会话状态已变化，请先核对当前运行状态。');
           }
           await state.api.command(session.id, {
             type: 'prompt', message: text, ...(attached.length ? { images: attached } : {}),
