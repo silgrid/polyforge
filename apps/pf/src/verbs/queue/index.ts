@@ -74,14 +74,11 @@ const queueVerb: Verb = {
     '(<filters>) and cannot be combined with --ready.\n\n' +
     '--summary reads aihub\'s summary list (GET /api/v1/work-items/summary):\n' +
     'the same rows and table without the ticket bodies — no content,\n' +
-    'attrs, labels or comments; each row\'s content_facts keep the marks.\n' +
-    'An AIHub that predates it answers CORE-404 and the verb fails (no\n' +
-    'fall back to the full list).\n\n' +
+    'attrs, labels or comments; each row\'s content_facts keep the marks.\n\n' +
     'A list answer is one page, newest first (created_at, then id), with\n' +
     'next_cursor: the next page\'s --after value, "" on the last page.\n' +
     '--after continues one project\'s list (--project required) or the\n' +
-    '--readable list, with the same filters, --limit and --summary; an\n' +
-    'AIHub that predates paging answers no next_cursor and the verb fails.\n\n' +
+    '--readable list, with the same filters, --limit and --summary.\n\n' +
     '--readable lists every project the routed Cell\'s AIHub key may read,\n' +
     'in one query that names no project: AIHub narrows it to the key (an\n' +
     'admin key reads all projects, a member\'s key its projects, a\n' +

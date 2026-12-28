@@ -47,8 +47,6 @@ group	G5	never	always
 item	G5	host-native	cmd	netns	bash tools/gate/host-native
 group	G6	tree-except:^(docs|tools/release|apps/android)/	always
 item	G6	entry	cmd	netns	bash tools/gate/lib/e2e.sh list entry
-group	G7	never	release
-item	G7	compat	cmd	netns	"$GATE_NODE" tools/gate/lib/compat.mjs
 group	G8	tree	always
 item	G8	verify	items	host	bash tools/gate/lib/g8.sh
 item	G8	typecheck-all	cmd	host	npm run typecheck --if-present $(ls apps/*/package.json packages/*/package.json | grep -vE '^apps/(desktop|station)/' | sed 's|^|-w |;s|/package.json$||')
@@ -58,7 +56,7 @@ group	SC	never	manual
 item	SC	replay	cmd	host	"$GATE_NODE" --conditions=source tools/scenario/run.mjs --scenario all --times 3
 queue	before	prep Q G0 AU
 lane	g2	G2
-lane	g365	G3 G6 G5 G7
+lane	g365	G3 G6 G5
 lane	g8	G8.verify G8.unit-packages
 lane	g8-release	G8.typecheck-all G8.release-selftest
 lane	scenario	SC

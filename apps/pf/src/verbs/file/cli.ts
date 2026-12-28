@@ -206,8 +206,7 @@ async function runEdit(cli: CliContext, args: string[]): Promise<void> {
       parseOrdered(source);
       decoded = JSON.parse(source);
       if (Array.isArray(decoded) || typeof decoded !== 'object') {
-        const kind = Array.isArray(decoded) ? 'array' : typeof decoded;
-        throw new Error(`json: cannot unmarshal ${kind} into Go value of kind map`);
+        throw new Error(`expected an object, got ${Array.isArray(decoded) ? 'an array' : `a ${typeof decoded}`}`);
       }
     } catch (e) {
       throw new WrappedError('stdin JSON: ', e);

@@ -72,16 +72,14 @@ test('fleet alerts config: no flag only reads; a flag writes the set fields over
   }
 });
 
-test('fleet alerts: an AIHub without the routes is named; a stray argument sends nothing; refused inside a step', T, async () => {
+test('fleet alerts: an AIHub refusal is shown as it is; a stray argument sends nothing; refused inside a step', T, async () => {
   const sc = await scratch();
   const st = await fakeStation({ 'GET /profiles': noIndex });
   try {
     const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
-    const old = await runPf(['fleet', 'alerts'], env);
-    assert.equal(old.code, 1);
-    assert.equal(old.stderr, 'pf: HTTP-404: fleet alerts: this AIHub has no alerts (its alert route answered 404: it predates them) — upgrade the AIHub\n');
-    const oldConfig = await runPf(['fleet', 'alerts', 'config'], env);
-    assert.match(oldConfig.stderr, /^pf: HTTP-404: fleet alerts config: this AIHub has no alerts /);
+    for (const argv of [['fleet', 'alerts'], ['fleet', 'alerts', 'config']]) {
+      assert.deepEqual(await runPf(argv, env), { code: 1, stdout: '', stderr: 'pf: HTTP-404: HTTP 404: 404 page not found\n\n' });
+    }
     st.seen.length = 0;
     assert.deepEqual(await runPf(['fleet', 'alerts', 'x'], env), { code: 1, stdout: '', stderr: 'pf: fleet alerts: unexpected arguments [x]\n' });
     const step = { ...env, PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_STEP_TOKEN: 'tok' };
