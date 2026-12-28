@@ -780,6 +780,17 @@ test('the attention count sits at the top right of the 运行态 button, the run
   await expectCountCorners(page);
 });
 
+test('the running count shows its title under the pointer and covers no part of 「重启票管家」', async ({ page }) => {
+  await openWorld(page, world({ wi: 'wi_a' }));
+  await tool(page).locator('.shell-tool-count').hover({ trial: true });
+  const restart = conversation(page).getByRole('button', { name: '重启票管家', exact: true });
+  await expect(restart).toBeEnabled();
+  const { width, height } = (await restart.boundingBox())!;
+  for (const [x, y] of [[width / 2, 1], [width / 2, height - 1], [1, height / 2], [width - 1, height / 2]] as const) {
+    await restart.hover({ trial: true, position: { x, y } });
+  }
+});
+
 const alpha: Ticket = { wi: 'wi_a', slug: 'polyforge#500', goal: '登录页修复' };
 const beta: Ticket = { wi: 'wi_b', slug: 'sandbox#600', goal: '备份提醒' };
 const gamma: Ticket = { wi: 'wi_c', slug: 'docs#700', goal: '安装说明分页', waiting: true };
@@ -903,6 +914,16 @@ test('a ticket butler is made public to teammates, and private again, in the men
   await more.click();
   await expect(toggle).toBeChecked();
   await themes(page, 'butler-public-menu');
+  await more.click();
+  const { origin } = new URL(page.url());
+  const elsewhere = (shared: boolean) => page.request.patch('/api/sessions/butler-wi_a', { data: { public: shared }, headers: { origin } });
+  expect((await elsewhere(false)).ok()).toBe(true);
+  await more.click();
+  await expect(toggle).not.toBeChecked();
+  await more.click();
+  expect((await elsewhere(true)).ok()).toBe(true);
+  await more.click();
+  await expect(toggle).toBeChecked();
 
   await page.route('**/api/sessions/butler-wi_a', route => route.request().method() === 'PATCH'
     ? route.fulfill({ status: 503, json: { error: '主机暂时写不了。' } }) : route.fallback());

@@ -346,8 +346,9 @@
 .shell-theme-popover .shell-icon:last-child:not(:first-child) { width: 13px; height: 13px; }
 .shell-side-tool[aria-expanded='true'] { color: var(--blue); border-color: var(--line); background: var(--nav-active); }
 .shell-side-tool:has(:is(.shell-tool-count, .shell-tool-attention-count)) { position: relative; }
-.shell-tool-count { position: absolute; pointer-events: none; inset: auto -4px -4px auto; min-width: 14px; height: 14px; padding-inline: 2px; border-radius: 999px; corner-shape: round;
+.shell-tool-count { position: absolute; inset: auto -4px -4px auto; min-width: 14px; height: 14px; padding-inline: 2px; border-radius: 999px; corner-shape: round;
   background: var(--blue-bg); color: var(--blue); font-size: max(var(--pf-ui-min-font, 0px), calc(9px * var(--pf-ui-scale, 1))); font-weight: var(--pf-ui-medium); line-height: 14px; text-align: center; }
+.app-shell[data-phone] .shell-tool-count { pointer-events: none; }
 .shell-mobile-nav, .shell-nav-scrim { display: none; }
 
 .shell-main { grid-column: 3; grid-row: 2; display: flex; position: relative; min-width: 0; min-height: 0; background: var(--surface); }
