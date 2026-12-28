@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { once } from 'node:events';
 import { promisify } from 'node:util';
 
-// Keep CLI identity and execution inside the isolated station namespace.
+// The CLI's identity must stay inside the isolated station namespace.
 export async function command({ pf, root, env }, argv) {
   const [verb, sub, file = 'LANE.md'] = argv;
   if (verb === 'read') {
@@ -16,7 +16,6 @@ export async function command({ pf, root, env }, argv) {
     const ticket = join(root, sub);
     const dir = file === 'LANE.md' ? join(ticket, 'lane') : ticket;
     const path = join(dir, file);
-    // A symlink at any of these levels could expose a file outside the ticket.
     if (!lstatSync(ticket, { throwIfNoEntry: false })?.isDirectory() ||
         !lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() || !lstatSync(path, { throwIfNoEntry: false })?.isFile()) {
       throw Error('No such frozen document');

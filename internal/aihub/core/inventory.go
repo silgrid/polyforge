@@ -1,11 +1,6 @@
 package core
 
-// The project repos one work item declares it works in, frozen at create: a
-// changed inventory means a new work item. Its claim clones only those.
-//
-// Only names are accepted. The claiming daemon clones with the machine's git
-// credentials, so every URL comes from projects.repos at claim time, never from
-// the filer; any other key is refused at create instead of being stored.
+// Names only: the claiming daemon clones with the machine's git credentials, so a URL must never come from the filer.
 
 import (
 	"database/sql"
@@ -20,14 +15,10 @@ type RepoDecl struct {
 	Name string `json:"name"`
 }
 
-// RepoInventoryInput keeps the entries raw, so a key other than name is refused
-// rather than silently dropped.
 type RepoInventoryInput []map[string]json.RawMessage
 
 const maxRepoInventory = 8
 
-// resolveRepoInventory answers the inventory to freeze, nil when none was
-// declared.
 func resolveRepoInventory(in RepoInventoryInput, projectRepos []api.ProjectRepo) ([]RepoDecl, error) {
 	if len(in) == 0 {
 		return nil, nil
@@ -105,9 +96,6 @@ func parseInventory(raw string) ([]RepoDecl, error) {
 	return inv, nil
 }
 
-// claimReposTx answers the claim's task repos: the declared ones, else every
-// repo of the project. A declared name the project does not have refuses the
-// claim and leaves the work item as it was.
 func claimReposTx(tx *sql.Tx, wiID, projectID string) ([]api.ProjectRepo, error) {
 	inv, err := repoInventoryOf(tx, wiID)
 	if err != nil {
@@ -133,9 +121,6 @@ func claimReposTx(tx *sql.Tx, wiID, projectID string) ([]api.ProjectRepo, error)
 	return repos, nil
 }
 
-// inventoryRepoGone reports whether the frozen inventory names a repo not in
-// inProject. Every claim of such a work item would only be refused
-// INVENTORY_REPO_GONE, so the ready queue leaves it out until the repo is back.
 func inventoryRepoGone(raw string, inProject map[string]bool) (bool, error) {
 	inv, err := parseInventory(raw)
 	if err != nil {

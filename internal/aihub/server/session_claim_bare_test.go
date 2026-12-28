@@ -1,7 +1,5 @@
 package server
 
-// A refused claim or attach must leave no empty bare repo.
-
 import (
 	"os"
 	"testing"

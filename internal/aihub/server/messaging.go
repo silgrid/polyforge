@@ -1,10 +1,5 @@
 package server
 
-// A conversation is read by its members; a global admin also reads a direct one it is
-// not in, never a group. Only members write, only a group's creator adds or removes
-// members or deletes it, and only its sender deletes an image. The strict decoders
-// refuse unknown fields, so no work item, machine or broadcast address exists.
-
 import (
 	"encoding/json"
 	"io"
@@ -15,8 +10,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// sendBodyMax bounds the send's body alone: its images' bytes take a third more as
-// base64.
 const sendBodyMax = 8 << 20
 
 func decodeBodyStrict(r *http.Request, v any) error { return decodeBodyWithin(r, 1<<20, v) }

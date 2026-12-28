@@ -1,11 +1,3 @@
-// Command affected-specs answers which of the desktop page's Playwright specs a change reaches; -run runs them. The changed paths
-// are the arguments, else git diff <rev> HEAD with -base, else the diff from the merge base with origin's default branch.
-//
-// A path reaches a spec by being it or a runner file, by its carries: declaration, by its import closure, or by name.
-//
-//   - The closure stops at the page's own entry, so a spec that opens the whole app reaches a shared file by its
-//     carries: or its name, never by the app's entry importing everything;
-//   - a name counts only when it is distinctive: a common word would match prose.
 package main
 
 import (
@@ -114,7 +106,6 @@ func runSpecs(root string, specs []string, stdout, stderr io.Writer) int {
 	if _, err := os.Stat(filepath.Join(root, "node_modules")); err != nil {
 		install := exec.Command("npm", "ci", "--prefer-offline")
 		install.Dir, install.Stdout, install.Stderr = root, stdout, stderr
-		// The specs drive the page in a browser, not in the desktop shell.
 		install.Env = append(os.Environ(), "ELECTRON_SKIP_BINARY_DOWNLOAD=1")
 		if err := install.Run(); err != nil {
 			fmt.Fprintln(stderr, "affected-specs: npm ci:", err)
@@ -229,8 +220,6 @@ func listSpecs(root string) ([]string, error) {
 	return specs, nil
 }
 
-// distinctiveStem answers a name that can stand for its file in prose: a PascalCase component or a hyphenated stem; "" for a
-// common word.
 func distinctiveStem(p string) string {
 	base := path.Base(p)
 	stem := strings.TrimSuffix(base, path.Ext(base))
@@ -248,7 +237,7 @@ func distinctiveStem(p string) string {
 
 var carriesLine = regexp.MustCompile(`^\s*(?://|#|\*)\s*carries:(.*)$`)
 
-// carries reads the declarations as the scope engine does (packages/execution/src/tools/scope.ts).
+// As the scope engine reads them (packages/execution/src/tools/scope.ts).
 func carries(text string) []string {
 	var globs []string
 	inBlock := false
@@ -272,7 +261,6 @@ func carries(text string) []string {
 	return globs
 }
 
-// globRegexp is the scope engine's shell-case glob: * crosses /.
 func globRegexp(glob string) *regexp.Regexp {
 	var b strings.Builder
 	b.WriteString("^")
@@ -418,7 +406,6 @@ func (g *graph) withExt(p string) string {
 			return n
 		}
 	}
-	// A TypeScript import may name the emitted .js for its .ts source.
 	if strings.HasSuffix(p, ".js") {
 		return g.file(strings.TrimSuffix(p, ".js") + ".ts")
 	}
@@ -465,7 +452,6 @@ func workspacePackages(root string) map[string]pkg {
 	return out
 }
 
-// exportTargets prefers a conditions object's "source".
 func exportTargets(raw json.RawMessage) map[string]string {
 	out := map[string]string{}
 	var s string

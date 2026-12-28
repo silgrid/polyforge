@@ -1,8 +1,5 @@
 package main
 
-// The prompt facts both personas journal. Paths and stamps make the text differ between runs, so prompts are compared by their
-// level-1 headings; the digest is for use within one run.
-
 import (
 	"crypto/sha256"
 	"encoding/hex"

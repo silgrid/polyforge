@@ -101,7 +101,6 @@ func TestAdoptCheckAssembleOnACheckout(t *testing.T) {
 	}
 }
 
-// The checkout itself is left as it was and the tree is removed.
 func TestComposedRunsTheCommandOnTheAssembledTree(t *testing.T) {
 	dir := t.TempDir()
 	tmp := t.TempDir()
@@ -118,7 +117,6 @@ func TestComposedRunsTheCommandOnTheAssembledTree(t *testing.T) {
 	git(t, dir, "add", "docs")
 	git(t, dir, "commit", "-q", "-m", "two")
 
-	// Green on the checkout, red once assembled: the fragment's path is gone.
 	readsFragment := "test -f docs/notes.d/12.md"
 	if rc, out := cli(t, "-C", dir, "composed", readsFragment); rc != 1 || !strings.Contains(out, "exit status 1") {
 		t.Fatalf("a reader of a fragment's path must be red in the composed tree: rc %d\n%s", rc, out)

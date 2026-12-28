@@ -60,7 +60,6 @@ func TestGroupCreateRefusalsWriteNothing(t *testing.T) {
 		t.Fatalf("refused creates wrote %d member row(s)", n)
 	}
 
-	// The bound counts the creator.
 	g, err := env.Messages.CreateGroup(u[0], api.CreateGroup{Name: " full ", Members: append([]string{u[0]}, many[:api.GroupMembersMax-1]...)})
 	if err != nil {
 		t.Fatalf("a group at the bound: %v", err)
@@ -288,7 +287,6 @@ func TestChatNewMember(t *testing.T) {
 		}
 		return strings.Join(texts, " ")
 	}
-	// sees checks the row, the list and the pages both ways.
 	sees := func(when, who string, unread int, want ...*api.Message) {
 		t.Helper()
 		var texts []string
@@ -350,8 +348,6 @@ func TestChatNewMember(t *testing.T) {
 	sees("a message after the return", carol, 1, send(api.SendMessage{Text: "m5"}))
 }
 
-// A member removed after the access check and before the read has no join to
-// read from.
 func TestGroupReadWithoutAMemberRowIsEmpty(t *testing.T) {
 	env := newEnv(t)
 	u := groupUsers(t, env, "gr-alice", "gr-bob", "gr-carol")
@@ -479,7 +475,6 @@ func TestGroupDeleteByCreatorOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A reply inside the group: the delete must take the referenced row too.
 	if _, err := env.Messages.Send(alice, api.SendMessage{ConversationID: g.ID, Text: "re", ReplyTo: first.ID}); err != nil {
 		t.Fatal(err)
 	}

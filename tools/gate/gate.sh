@@ -46,8 +46,7 @@ out=${out:-$SESSIONS/$(date -u +%Y%m%dT%H%M%SZ)-gate-${commit:0:12}}
 install -d -m 0700 "$out" || exit 2
 out=$(cd "$out" && pwd -P)
 
-# The gate host is a polyforge host itself: its station's settings never reach a test. PF_STATION_STATE names an empty directory
-# instead, so a station a suite starts does not write into the live state; anything found in it at the end fails the run.
+# The gate host is a polyforge host itself: its station's settings must never reach a test.
 while IFS= read -r name; do unset "$name"; done < <(compgen -e | grep -E '^(PF_STATION_.*|PF_DAEMON_SOCKET)$')
 inherited_state=$out/inherited-station-state
 install -d -m 0700 "$inherited_state" || exit 2
@@ -64,8 +63,6 @@ if [[ -n $only ]]; then
   for g in ${only//,/ }; do [[ " ${all[*]} " == *" $g "* ]] || { echo "gate.sh: no group $g in groups.tsv" >&2; exit 2; }; done
 fi
 
-# The record's toolchain lines are the release's, browsers path included, so the release's verify reuses G8's checks. The items
-# outside G8 (which sets it again) run with the host's own browsers.
 release_browsers=$PLAYWRIGHT_BROWSERS_PATH
 unset PLAYWRIGHT_BROWSERS_PATH
 GATE_NODE=$(node -e 'process.stdout.write(process.execPath)')
@@ -76,7 +73,6 @@ export PATH
 mkdir -p "$GATE_BIN"
 codes=$out/codes.tsv grouplines=$out/groups.tsv
 : > "$codes"; : > "$grouplines"
-# an earlier run into the same --out leaves nothing the reruns would read as this one's
 rm -rf -- "$out/flaky.tsv" "$out"/e2e-*.lane*.out "$out/results"; mkdir -p "$out/results"
 say "门禁 ${commit:0:12}（基准 ${base:0:12}）：prep ${groups[*]}；日志 $out"
 
@@ -122,6 +118,5 @@ fi
 if [[ -n $failed ]]; then say "门禁 ${commit:0:12}：失败 $failed"; exit 1; fi
 flaky=$(awk -F '\t' '$4 == "flaky" { printf "%s ", $1 }' "$codes")
 if (( release )) && [[ -n $flaky ]]; then say "门禁 ${commit:0:12}：--release 不收偶发 $flaky"; exit 1; fi
-# what is left to look into is a red or a newly flaky run's; a green one keeps its logs and results
 [[ -f $out/flaky.tsv ]] || rm -rf -- "$out"/g8/{source,desktop,precheck,verify/test-results} "$out"/e2e-*.shards "$out"/{cache,bin}
 say "门禁 ${commit:0:12}：全部 0（$(wc -l < "$codes") 项${flaky:+，其中偶发 ${flaky% }}）"

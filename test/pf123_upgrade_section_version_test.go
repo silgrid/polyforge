@@ -2,10 +2,6 @@ package test
 
 // carries: docs/upgrade.md, docs/upgrade.d/*, test/w254_docs_set_acceptance_test.go, test/pf123_upgrade_section_version_test.go
 
-// Sections appended to docs/upgrade.md after the latest tag share one heading version, the tag's next patch. The tag and the bytes
-// it carries are read from git at run time, so the check does not go stale after a release. A clone without tags and a tag
-// without the file fail instead of skipping.
-
 import (
 	"bytes"
 	"fmt"
@@ -17,9 +13,6 @@ import (
 	"github.com/silgrid/polyforge/internal/docfrag"
 )
 
-// pf123WantNextVersion overrides that version for the whole batch when a ticket names its release version; reset it to "" once the
-// v0.3.0 tag is cut.
-// to "" once the v0.3.0 tag is cut.
 const pf123WantNextVersion = "v0.3.0"
 
 var pf123TagRe = regexp.MustCompile(`^v([0-9]+)\.([0-9]+)\.([0-9]+)$`)
@@ -70,9 +63,7 @@ func TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion(t *testing.T) 
 		t.Fatal("the repository carries no vX.Y.Z tag — the released prefix of docs/upgrade.md cannot be known; a clone without tags fails loudly and never silently skips (polyforge#123, settled Q2)")
 	}
 
-	// The tagged bytes are the released prefix and never rewritten; an unreleased section may be corrected in place.
 	tagged := pf123Git(t, root, "show", latest+":docs/upgrade.md")
-	// A fragment's heading is judged as an appended one is.
 	assembled, err := docfrag.Compose(root, "docs/upgrade.md")
 	if err != nil {
 		t.Fatal(err)

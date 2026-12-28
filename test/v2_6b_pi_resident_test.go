@@ -11,7 +11,6 @@ import (
 	"time"
 )
 
-// v26bAgentPID reads the step process's pid off the agent's own journal, not the engine's.
 func v26bAgentPID(t *testing.T, capDir string, n int) int {
 	t.Helper()
 	pid := 0
@@ -28,7 +27,6 @@ func v26bAgentPID(t *testing.T, capDir string, n int) int {
 	return pid
 }
 
-// v26bAlive counts a zombie as gone.
 func v26bAlive(pid int) bool {
 	if syscall.Kill(pid, 0) != nil {
 		return false
@@ -37,7 +35,6 @@ func v26bAlive(pid int) bool {
 	if err != nil {
 		return false
 	}
-	// pid (comm) state …: the state is the first field after the last ')'
 	s := string(raw)
 	i := strings.LastIndexByte(s, ')')
 	if i < 0 || i+2 >= len(s) {
@@ -47,7 +44,7 @@ func v26bAlive(pid int) bool {
 	return state != 'Z' && state != 'X'
 }
 
-// fix's process must be gone while review still runs, so that the teardown is the hand-off's own and not the wrap's.
+// While review still runs, so that the teardown is the hand-off's own and not the wrap's.
 func TestPiStepProcessTornDownAtResult(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "6b: process torn down at the envelope",
@@ -58,7 +55,6 @@ func TestPiStepProcessTornDownAtResult(t *testing.T) { // suite: kill9
 	d := newSessionDaemon(t, inst)
 	capDir := submitSessionPlan(t, d, wi)
 	fix := v26bAgentPID(t, capDir, 1)
-	// The decision to advance also consumes a round.
 	review := v26bAgentPID(t, capDir, 3)
 	if fix == review {
 		t.Fatalf("review reused fix pid %d", fix)
@@ -83,7 +79,6 @@ func TestPiStepProcessTornDownAtResult(t *testing.T) { // suite: kill9
 	waitUntil(t, 10*time.Second, "a step process outlived the wrap", func() bool { return len(orphanPIDs(wi)) == 0 })
 }
 
-// A step process killed while its turn is open is retried on the same model as a resume, and the workflow completes.
 func TestPiKill9MidTurnIsExitOther(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "6b: killed mid-turn",
@@ -150,7 +145,6 @@ func TestPiKill9MidTurnIsExitOther(t *testing.T) { // suite: kill9
 	if spawns[1]["spawn_n"] != float64(2) || spawns[1]["pid"] == spawns[0]["pid"] || spawns[1]["session"] != transcript || spawns[1]["handle"] != starts[0].Session || spawns[2]["handle"] == starts[0].Session {
 		t.Fatalf("the mid-turn kill's retry was not a resume under dispatch 2: %v", spawns)
 	}
-	// Pi reopens the same native file by session id, not by a --resume flag.
 	var rounds []int
 	for _, r := range committedRows[struct {
 		T     string

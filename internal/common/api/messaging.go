@@ -1,23 +1,15 @@
 package api
 
-// Messages are append-only. A direct conversation is permanent; a group lives
-// until its creator deletes it.
-
-// In UTF-8 bytes, a person's message and an agent's letter alike; over it is CORE-413.
 const MessageTextMaxBytes = 16384
 
-// A person's message holds at most this many images, counted decoded; over a bound is CORE-413.
 const (
 	MessageImagesMax      = 4
 	MessageImageMaxBytes  = 2 << 20
 	MessageImagesMaxBytes = 4 << 20
 )
 
-// MessageImageTypes are read off the file's first bytes; another format, or one
-// that is not the declared mime, is CORE-400.
 var MessageImageTypes = []string{"image/png", "image/jpeg", "image/gif", "image/webp"}
 
-// extra.reason of an image refusal. ReasonImageDeleted answers the read of an image its sender deleted.
 const (
 	ReasonImageCount   = "IMAGE_COUNT"
 	ReasonImageSize    = "IMAGE_SIZE"
@@ -26,23 +18,17 @@ const (
 	ReasonImageDeleted = "IMAGE_DELETED"
 )
 
-// A direct conversation is the one history of a user pair. Only a group's
-// creator adds members or deletes it; any member may leave. An agent
-// conversation is one round of letters, which no chat face lists.
 const (
 	ConversationKindDirect = "direct"
 	ConversationKindGroup  = "group"
 	ConversationKindAgent  = "agent"
 )
 
-// Over either bound is CORE-413; the creator counts as a member.
 const (
 	GroupNameMaxBytes = 128
 	GroupMembersMax   = 64
 )
 
-// Conversation: MemberNames holds exactly the members, one without a display
-// name keeping its key with an empty value. Name and CreatedBy are a group's own.
 type Conversation struct {
 	ID          string            `json:"id"`
 	Kind        string            `json:"kind"`
@@ -55,12 +41,6 @@ type Conversation struct {
 	Unread      int               `json:"unread,omitempty"`
 }
 
-// Message: AIDrafted marks a person's message an AI drafted; Images are a
-// person's message's own. The fields after Images are an agent's letter's own:
-// the sending agent's address, its name ("" when this reader may see none: name
-// its owner), its owner's name (SenderID is the owner), whether the side that
-// started the round wrote it, and when the receiving host stored it or it was
-// given up as undelivered.
 type Message struct {
 	ID             string         `json:"id"`
 	Seq            int64          `json:"seq"`
@@ -80,7 +60,6 @@ type Message struct {
 	UndeliveredAt  string         `json:"undelivered_at,omitempty"`
 }
 
-// MessageImage carries no bytes. Deleted: its sender deleted it, the bytes are gone.
 type MessageImage struct {
 	ID      string `json:"id"`
 	Mime    string `json:"mime"`
@@ -93,9 +72,6 @@ type SendMessageImage struct {
 	Data []byte `json:"data"`
 }
 
-// SendMessage names exactly one address: To, a human user (the pair's direct
-// conversation), or ConversationID, a conversation the sender is a member of.
-// Text is never empty, images or not.
 type SendMessage struct {
 	To             string             `json:"to,omitempty"`
 	ConversationID string             `json:"conversation_id,omitempty"`
@@ -106,7 +82,6 @@ type SendMessage struct {
 	Images         []SendMessageImage `json:"images,omitempty"`
 }
 
-// CreateGroup: the creator is always a member and need not be listed.
 type CreateGroup struct {
 	Name    string   `json:"name"`
 	Members []string `json:"members"`
@@ -126,7 +101,6 @@ type ConversationsAnswer struct {
 	Conversations []Conversation `json:"conversations"`
 }
 
-// AckMessage moves the read cursor forward only; repeating it is safe.
 type AckMessage struct {
 	ConversationID string `json:"conversation_id"`
 	Seq            int64  `json:"seq"`

@@ -1,11 +1,5 @@
 package core
 
-// The alert records and the team-wide alert settings. AIHub judges no
-// condition: a host opens a record when it sees one and clears it when it is
-// gone. The partial unique index on an open key and a conditional clear let
-// only one of the hosts patrolling at once change a record, and only that
-// request posts its team message, in the same transaction.
-
 import (
 	"database/sql"
 	"errors"
@@ -46,7 +40,6 @@ func alertText(field, v string, maxBytes int, required bool) error {
 	return nil
 }
 
-// Open opens the record of req's key unless one is open; Changed tells which.
 func (m *AlertManager) Open(callerID string, req api.AlertOpen) (*api.AlertChange, error) {
 	if req.Kind != api.AlertKindMachineLost && req.Kind != api.AlertKindRateLimit {
 		return nil, Fail(api.ErrCoreBadInput, "", "kind %q is not one of %s, %s", req.Kind, api.AlertKindMachineLost, api.AlertKindRateLimit)
@@ -65,8 +58,6 @@ func (m *AlertManager) Open(callerID string, req api.AlertOpen) (*api.AlertChang
 		return nil, err
 	}
 	defer tx.Rollback()
-	// machine_lost is visible to the machine's operator as well as admins;
-	// the operator comes from the machines table, never from the caller.
 	var operator any
 	if req.Kind == api.AlertKindMachineLost {
 		var op sql.NullString
@@ -116,7 +107,6 @@ func (m *AlertManager) Open(callerID string, req api.AlertOpen) (*api.AlertChang
 	return out, nil
 }
 
-// Clear: Changed is false when the record was already cleared.
 func (m *AlertManager) Clear(callerID, id string, req api.AlertClear) (*api.AlertChange, error) {
 	if len(req.Message) > api.AlertMessageMaxBytes {
 		return nil, Fail(api.ErrCoreTooLarge, "", "message is %d bytes; the bound is %d", len(req.Message), api.AlertMessageMaxBytes)
@@ -154,8 +144,6 @@ func (m *AlertManager) Clear(callerID, id string, req api.AlertClear) (*api.Aler
 	return out, nil
 }
 
-// alertMessageTx posts text to the settings' group, or answers why it did not;
-// the record's change stands either way.
 func alertMessageTx(tx *sql.Tx, senderID, text, now string) (id, skipped string, err error) {
 	var group sql.NullString
 	err = tx.QueryRow(`SELECT group_id FROM alert_settings WHERE id=1`).Scan(&group)
@@ -192,8 +180,6 @@ func alertMessageTx(tx *sql.Tx, senderID, text, now string) (id, skipped string,
 	return id, "", nil
 }
 
-// List answers every rate_limit record, and a machine_lost one only to an
-// admin or the machine's operator.
 func (m *AlertManager) List(callerID string, isAdmin, all bool) ([]api.Alert, error) {
 	rows, err := m.db.Query(`SELECT `+alertColumns+` FROM alerts
 		WHERE (?1 OR cleared_at IS NULL) AND (?2 OR kind <> 'machine_lost' OR operator_id = ?3)
@@ -213,8 +199,6 @@ func (m *AlertManager) List(callerID string, isAdmin, all bool) ([]api.Alert, er
 	return out, rows.Err()
 }
 
-// Settings answers the defaults before any write, and the group's name only to
-// one of its members.
 func (m *AlertManager) Settings(callerID string) (*api.AlertSettings, error) {
 	s := &api.AlertSettings{MachineLostMinutes: api.DefaultMachineLostMinutes, RateLimitMinutes: api.DefaultRateLimitMinutes}
 	err := m.db.QueryRow(`SELECT COALESCE(s.group_id,''), COALESCE(c.name,''), s.machine_lost_minutes, s.rate_limit_minutes, s.updated_by, s.updated_at
@@ -239,8 +223,6 @@ func minutesInRange(field string, v, lo, hi int) error {
 	return nil
 }
 
-// PutSettings: the group must be one the writer is in, so the writer can see
-// what it names.
 func (m *AlertManager) PutSettings(callerID string, req api.AlertSettings) (*api.AlertSettings, error) {
 	if err := minutesInRange("machine_lost_minutes", req.MachineLostMinutes, api.MachineLostMinutesMin, api.MachineLostMinutesMax); err != nil {
 		return nil, err

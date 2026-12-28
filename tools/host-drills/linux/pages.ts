@@ -1,4 +1,3 @@
-// The host's own page in a real browser: a desktop window with the host's login, a phone's with a paired device's.
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { REPO, sleep } from './lib.ts';
@@ -22,7 +21,6 @@ export async function browser() {
         page, texts, streams, errors, card, nav, loads: () => loads, close: () => context.close(),
         async showCard(timeout = 25_000) { if (phone && await nav.getAttribute('aria-expanded') !== 'true') await nav.tap(); await card.waitFor({ state: 'visible', timeout }); return ((await card.innerText()) as string).replace(/\s+/g, ' '); },
         click: () => card.getByRole('button', { name: '更新', exact: true }).click(),
-        /** Every sentence the card shows, until `done`. */
         async follow(done: () => boolean) { while (!done()) { const t = await page.locator('.native-host-update-card [role=status]').first().innerText({ timeout: 200 }).catch(() => ''); if (t && t !== texts.at(-1)) texts.push(t); await sleep(80); } },
         shot: (file: string) => page.screenshot({ path: file, animations: 'disabled' }).catch(() => {}),
       };

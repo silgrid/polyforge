@@ -9,7 +9,6 @@ const [shell, runner] = process.argv.slice(2);
 const root = path => path.split('/').slice(0, 2).join('/');
 const item = path => `unit-${path.split('/')[1]}`;
 
-// Every module of a workspace counts: ui has several.
 const deps = new Map();
 for (const [name, { prefix, layer, allowed }] of rules) {
   const edges = new Set();
@@ -20,7 +19,6 @@ for (const [name, { prefix, layer, allowed }] of rules) {
   deps.set(name, edges);
 }
 
-// An unknown workspace may read any package; a shared fixture or runner outside packages affects every item.
 const byRoot = new Map();
 for (const [name, { prefix }] of rules) {
   const dir = root(prefix);
@@ -28,7 +26,6 @@ for (const [name, { prefix }] of rules) {
   byRoot.get(dir).push(name);
 }
 const tree = git('ls-tree', '-r', '-z', 'HEAD').split('\0').filter(Boolean);
-// Every workspace with a test:unit but the two whose units G8.verify runs.
 const workspaces = tree.map(entry => /\t((?:apps|packages)\/[^/]+)\/package\.json$/.exec(entry)?.[1])
   .filter(ws => ws && !['apps/desktop', 'apps/station'].includes(ws) && JSON.parse(read(`${ws}/package.json`)).scripts?.['test:unit']);
 const contract = 'packages/contract';
@@ -41,7 +38,6 @@ function fingerprint(workspace) {
   const hash = createHash('sha256').update(GATE_TOOLS);
   for (const entry of tree) {
     const path = entry.slice(entry.indexOf('\t') + 1);
-    // reach.test.ts lists the routes across every package's sources, not only what contract imports.
     const route = workspace === contract && hasReach && /^packages\/[^/]+\/src\/.*\.ts$/.test(path);
     if (!route && roots.size && path.startsWith('packages/') && byRoot.has(root(path)) && !roots.has(root(path))) continue;
     hash.update('\0').update(entry);

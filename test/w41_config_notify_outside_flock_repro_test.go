@@ -12,8 +12,6 @@ import (
 	"time"
 )
 
-// Keep the engine dispatch pending while a second process writes the same section.
-// The station's own settings service must release the file lock before notification.
 const w41Notify = `
 import { assembleCalls } from './apps/station/src/assemble.ts';
 import { createSettingsService } from './apps/station/src/settings/settings-service.ts';

@@ -51,7 +51,6 @@ if [[ \${1:-} == run ]]; then
 fi
 exit 3
 `);
-  // pf's list has two pages; its writes are logged, and fail when PF_FAILS is set
   executable(join(bin, 'pf'), `#!/usr/bin/env bash
 [[ $1 != --json ]] || shift
 if [[ $1 == queue ]]; then

@@ -72,7 +72,7 @@ class ShellPolicyTest {
         assertEquals(true, e.declared)
         e.set(48); e.set(0)
         assertEquals(listOf(48, 0), posted.map { Regex("\\d+").find(it)!!.value.toInt() })
-        e.hello() // a new document (a reload, an older host page) starts undeclared
+        e.hello()
         assertEquals(false, e.declared)
         e.set(24)
         assertEquals(2, posted.size)
@@ -96,7 +96,7 @@ class ShellPolicyTest {
         assertEquals(listOf(0, 300, 340, 0).map { """{"t":"keyboard","height":$it}""" }, posted)
         e.setKeyboard(300)
         posted.clear()
-        e.hello() // a new document (a reload, an older host page) starts undeclared
+        e.hello()
         assertEquals(WebBottom.ALL, e.web)
         e.setKeyboard(0)
         assertTrue(posted.isEmpty())
@@ -136,7 +136,7 @@ class ShellPolicyTest {
         assertTrue("no change, nothing posted", posted.isEmpty())
         c.set(true); c.set(true)
         assertEquals(listOf("""{"t":"connection","down":true}"""), posted)
-        c.hello() // a new document (a reload) learns the state it missed
+        c.hello()
         assertEquals("""{"t":"connection","down":true}""", posted.last())
         c.set(false)
         assertEquals(listOf(true, true, false), posted.map { it.contains("true") })
@@ -147,7 +147,6 @@ class ShellPolicyTest {
         assertEquals(0xFFECF3F0.toInt(), SystemBars.canvas("#ecf3f0"))
         assertEquals(0xFF1E1E20.toInt(), SystemBars.canvas("#1E1E20"))
         for (bad in listOf("ecf3f0", "#ecf3f", "#ecf3f00", "#ecf3fg", "", null, 7)) assertNull("$bad", SystemBars.canvas(bad))
-        // Three palettes' canvases (style.css --canvas), then the extremes and two mid colours.
         for ((hex, dark) in listOf("#ecf3f0" to true, "#f7f7f8" to true, "#1e1e20" to false, "#ffffff" to true, "#000000" to false,
             "#808080" to true, "#0000ff" to false)) assertEquals(hex, dark, SystemBars.darkIcons(SystemBars.canvas(hex)!!))
     }

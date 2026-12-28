@@ -1,8 +1,5 @@
 package test
 
-// No network: stub npm and govulncheck (test/testdata/audit/bin/) come first on PATH and replay recorded output.
-// w320_audit_e2e_test.go reads the real advisory sources.
-
 import (
 	"fmt"
 	"os"
@@ -30,9 +27,9 @@ func w320aFixture(t *testing.T, name string) string {
 
 type w320aRun struct {
 	npmOut, npmErr, npmRC          string
-	npmProdOut                     string // the production-tree audit's replayed report (--omit=dev)
+	npmProdOut                     string
 	govulnOut, govulnErr, govulnRC string
-	path                           string // PATH override; empty = stubs first, then the host PATH
+	path                           string
 	args                           []string
 }
 
@@ -142,7 +139,6 @@ func TestAuditNpmThreshold(t *testing.T) {
 	w320aWant(t, "moderate only", errb, code, 0, []string{"surface npm:web: audited, 0 finding(s)"}, []string{"finding:"})
 }
 
-// The fixture is a real case: next 16.4.4 with GHSA-mfr8-8qww-v76h, a moderate on a production dependency.
 func TestAuditDeclaredLevel(t *testing.T) {
 	dir := w320aTree(t)
 	err, code, args := w320aExec(t, dir, w320aRun{
@@ -170,7 +166,6 @@ func TestAuditDeclaredLevel(t *testing.T) {
 	})
 	w320aWant(t, "fixed tree", err, code, 0, []string{"surface npm:web: audited, 0 finding(s)"}, []string{"finding:"})
 
-	// Dev dependencies stay at the high threshold.
 	err, code, _ = w320aExec(t, dir, w320aRun{
 		npmOut: w320aFixture(t, "npm-next-moderate.json"),
 		args:   []string{"--npm", "web", "--npm-prod-level", "moderate"},
@@ -190,7 +185,6 @@ func TestAuditLedgerExempts(t *testing.T) {
 	errb, code, _ := w320aExec(t, dir, w320aRun{npmOut: w320aFixture(t, "npm-high.json"), npmRC: "1", args: []string{"--npm", "web", "--ledger", ledger}})
 	w320aWant(t, "valid row", errb, code, 0, nil, []string{"finding:", "stale:", "ledger-"})
 
-	// The default ledger is .polyforge/audit-exemptions.conf in the current directory.
 	errb, code, _ = w320aExec(t, dir, w320aRun{npmOut: w320aFixture(t, "npm-high.json"), npmRC: "1", args: []string{"--npm", "web"}})
 	w320aWant(t, "absent ledger", errb, code, 1, []string{"finding:"}, []string{"ledger-"})
 	if err := os.MkdirAll(filepath.Join(dir, ".polyforge"), 0o755); err != nil {
@@ -203,7 +197,6 @@ func TestAuditLedgerExempts(t *testing.T) {
 	errb, code, _ = w320aExec(t, dir, w320aRun{npmOut: w320aFixture(t, "npm-high.json"), npmRC: "1", args: []string{"--npm", "web"}})
 	w320aWant(t, "default ledger, 90-day window", errb, code, 0, nil, []string{"finding:", "ledger-"})
 
-	// The key is advisory plus package.
 	ledger = w320aLedger(t, w320aRow("GHSA-587h-7wmj-h5pm", "vite-other", w320aDay(-1), w320aDay(60)))
 	errb, code, _ = w320aExec(t, dir, w320aRun{npmOut: w320aFixture(t, "npm-high.json"), npmRC: "1", args: []string{"--npm", "web", "--ledger", ledger}})
 	w320aWant(t, "wrong package", errb, code, 1, []string{"finding: surface npm:web: GHSA-587h-7wmj-h5pm in vite", "stale:"}, nil)
@@ -215,7 +208,6 @@ func TestAuditLedgerExpired(t *testing.T) {
 	errb, code, _ := w320aExec(t, dir, w320aRun{npmOut: w320aFixture(t, "npm-high.json"), npmRC: "1", args: []string{"--npm", "web", "--ledger", ledger}})
 	w320aWant(t, "expired row", errb, code, 1, []string{"ledger-expired:", "finding: surface npm:web: GHSA-587h-7wmj-h5pm"}, []string{"ledger-invalid:"})
 
-	// An expired row alone is reported, never red.
 	errb, code, _ = w320aExec(t, dir, w320aRun{npmOut: w320aFixture(t, "npm-moderate.json"), args: []string{"--npm", "web", "--ledger", ledger}})
 	w320aWant(t, "expired row, no finding", errb, code, 0, []string{"ledger-expired:"}, []string{"finding:"})
 }
@@ -237,7 +229,6 @@ func TestAuditLedgerInvalid(t *testing.T) {
 		errb, code, _ := w320aExec(t, dir, w320aRun{npmOut: w320aFixture(t, "npm-high.json"), npmRC: "1", args: []string{"--npm", "web", "--ledger", ledger}})
 		w320aWant(t, label, errb, code, 1, []string{"ledger-invalid:", "finding: surface npm:web: GHSA-587h-7wmj-h5pm"}, nil)
 	}
-	// An invalid row is red even when nothing needs an exemption.
 	ledger := w320aLedger(t, w320aRow("GHSA-587h-7wmj-h5pm", "vite", w320aDay(-5), w320aDay(90)))
 	errb, code, _ := w320aExec(t, dir, w320aRun{npmOut: w320aFixture(t, "npm-moderate.json"), args: []string{"--npm", "web", "--ledger", ledger}})
 	w320aWant(t, "invalid row, no finding", errb, code, 1, []string{"ledger-invalid:"}, []string{"finding:"})
@@ -277,7 +268,6 @@ func TestAuditToolMissing(t *testing.T) {
 	w320aWant(t, "govulncheck absent", errb, code, 1,
 		[]string{"tool-missing: govulncheck", "go install golang.org/x/vuln/cmd/govulncheck@v1.10.0"},
 		[]string{"db-unreachable:", "finding:"})
-	// A valid row is not reported stale when a surface could not be audited.
 	ledger := w320aLedger(t, w320aRow("GHSA-587h-7wmj-h5pm", "vite", w320aDay(-1), w320aDay(30)))
 	errb, _, _ = w320aExec(t, dir, w320aRun{path: bin, args: []string{"--npm", "web", "--ledger", ledger}})
 	if strings.Contains(errb, "stale:") {
@@ -303,7 +293,6 @@ func TestAuditDBUnreachable(t *testing.T) {
 	w320aWant(t, "absent npm dir", errb, code, 1, []string{"audit-deps: surface npm:absent"}, nil)
 }
 
-// Symbol mode also reports module- and package-level findings; only a reachable symbol counts.
 func TestAuditGoReachability(t *testing.T) {
 	dir := w320aTree(t)
 	errb, code, args := w320aExec(t, dir, w320aRun{govulnOut: w320aFixture(t, "govulncheck-reachable.json"), args: []string{"--go"}})
@@ -325,8 +314,6 @@ func TestAuditGoReachability(t *testing.T) {
 	w320aWant(t, "two surfaces", errb, code, 1, []string{"surface go:.: audited", "finding: surface npm:web"}, nil)
 }
 
-// The source is the registry npm is configured for, and vuln.go.dev for Go. A surface that was not audited
-// prints no fetch line.
 func TestAuditFetchLine(t *testing.T) {
 	dir := w320aTree(t)
 	errb, code, _ := w320aExec(t, dir, w320aRun{npmOut: w320aFixture(t, "npm-moderate.json"), args: []string{"--npm", "web"}})
@@ -368,8 +355,7 @@ func TestAuditFetchLine(t *testing.T) {
 	}
 }
 
-// --npm-prod-level only tightens, so high, critical and garbage are refused. Each value comes with a surface
-// named: otherwise the no-surface error would hide a missing value check.
+// Each value comes with a surface named: otherwise the no-surface error would hide a missing value check.
 func TestAuditUsage(t *testing.T) {
 	dir := w320aTree(t)
 	for _, args := range [][]string{nil, {"--skip"}, {"--npm"}, {"--npm-prod-level"}} {

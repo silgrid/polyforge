@@ -1,11 +1,6 @@
 package tsbridge
 
-// Fetch dials through the node itself instead of the local proxy: Android's HttpURLConnection does not send a proxy
-// credential on an https CONNECT. The proxy's allowlist applies, TLS is verified here against the system roots.
-//
-// Right after the node (re)starts the path to a peer often needs a few seconds more (≈5 s), so a failed dial is tried
-// again with backoff until the request's own timeout, as the proxy's CONNECT does (proxy.go dialRetry). Only the dial is
-// retried: a request is sent once.
+// Not through the local proxy: Android's HttpURLConnection does not send a proxy credential on an https CONNECT.
 
 import (
 	"bytes"
@@ -23,13 +18,10 @@ import (
 	"time"
 )
 
-// fetchRoots overrides the system roots (tests only; nil = system roots, SSL_CERT_FILE via SetRootsFile on Redroid).
 var fetchRoots *x509.CertPool
 
-// fetchDial is the tailnet dialer (tests only replace it).
 var fetchDial dialFunc = dialTailnet
 
-// fetchRetryBase doubles, at most to fetchRetryMax.
 const fetchRetryBase, fetchRetryMax = 250 * time.Millisecond, 2 * time.Second
 
 const fetchMax = 64 << 10
@@ -38,13 +30,11 @@ type fetchReply struct {
 	Status  int                 `json:"status,omitempty"`
 	Headers map[string][]string `json:"headers,omitempty"`
 	Body    string              `json:"body,omitempty"`
-	// Kind of failure: "refused" (not allowed / bad URL), "tls", "timeout", "unreachable", "too-large".
-	Kind  string `json:"kind,omitempty"`
-	Error string `json:"error,omitempty"`
+	Kind    string              `json:"kind,omitempty"`
+	Error   string              `json:"error,omitempty"`
 }
 
-// Fetch sends one request to an allowlisted tailnet host:port; redirects are not followed. headersJSON is
-// {"Name":"value",…}. The result is fetchReply as JSON, never a Go error (gomobile).
+// Never a Go error (gomobile): the reply is JSON.
 func Fetch(method, rawURL, headersJSON string, body []byte, timeoutMs int64) string {
 	return fetch(method, rawURL, headersJSON, body, timeoutMs).json()
 }
@@ -91,7 +81,7 @@ func fetch(method, rawURL, headersJSON string, body []byte, timeoutMs int64) fet
 	for k, v := range hdr {
 		req.Header.Set(k, v)
 	}
-	var lastDial atomic.Value // string
+	var lastDial atomic.Value
 	tr := &http.Transport{
 		DialContext:       dialRetrying(ctx, &lastDial),
 		TLSClientConfig:   &tls.Config{RootCAs: fetchRoots, MinVersion: tls.VersionTLS12},
@@ -123,10 +113,6 @@ func fetch(method, rawURL, headersJSON string, body []byte, timeoutMs int64) fet
 	return fetchReply{Status: res.StatusCode, Headers: h, Body: string(b)}
 }
 
-// dialRetrying dials through fetchDial until a dial succeeds or `stop` (fetch's own context, with the request's timeout)
-// or the dial's ctx ends. net/http hands DialContext a context without the request's deadline (getConn:
-// context.WithoutCancel), so `stop` is what bounds the retrying. The last failed dial's error is kept in *last: a request
-// that times out meanwhile reports it besides the timeout, so 「复制诊断」 still says why the host was not reached.
 func dialRetrying(stop context.Context, last *atomic.Value) dialFunc {
 	return func(dialCtx context.Context, network, addr string) (net.Conn, error) {
 		ctx, cancel := context.WithCancel(dialCtx)

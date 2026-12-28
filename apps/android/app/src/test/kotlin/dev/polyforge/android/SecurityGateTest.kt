@@ -5,10 +5,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/**
- * A gate over the sources (e2e/check_apk_hooks.py checks the built APKs): the debug APK must not contain test hooks other
- * apps can reach or the test CA trust. Hook code lives only in src/redroid.
- */
 class SecurityGateTest {
     private val app = File(System.getProperty("user.dir")!!).let { if (File(it, "src/main").isDirectory) it else File(it, "app") }
     private fun files(set: String) = File(app, "src/$set").walkTopDown().filter { it.isFile && (it.extension == "kt" || it.extension == "xml") }.toList()

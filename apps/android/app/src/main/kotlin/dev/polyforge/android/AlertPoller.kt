@@ -13,10 +13,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/**
- * Runs in the foreground, and in the background while 「后台保持连接」 keeps the process. The app has no push service: a phone
- * whose process is gone hears nothing until it runs again. A host that cannot be read changes nothing in the shade.
- */
 class AlertPoller(
     private val hosts: () -> List<Host>,
     private val cookie: suspend (hostId: String, fresh: Boolean) -> String?,
@@ -28,11 +24,9 @@ class AlertPoller(
     interface Shade {
         fun shown(): Set<String>
         fun post(item: AlertWatch.Item)
-        /** The alert's notification goes, a quiet 「已恢复」 one takes its place. */
         fun recover(key: String)
     }
 
-    /** No read while muted with nothing in the shade: there is nothing to post or take away. */
     suspend fun look() {
         if (muted() && shade.shown().isEmpty()) return
         for (host in hosts().filter { !it.revoked }) {
@@ -126,5 +120,4 @@ class NotificationShade(private val ctx: Context) : AlertPoller.Shade {
     }
 }
 
-/** No secret in it: host ids, counts, failure classes. */
 internal fun alertLog(line: String) { Log.i(NotificationShade.TAG, line) }

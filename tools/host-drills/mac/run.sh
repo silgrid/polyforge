@@ -28,7 +28,7 @@ drills=("$@")
 (( $# )) || drills=(phonebad mainbad main oldclient phone forcequit rollback interrupted selfupdate)
 out=${DRILL_OUT:-$(mkdir -p "$RAW" && mktemp -d "$RAW/$(date -u +%Y-%m-%d-%H%M%S)-mac-drill-XXXXXX")}
 tag=polyforge-drill-mac-$$ image=polyforge-drill-mac
-# docker reads the machine's paths; this shell may itself be in a container, whose mounts name them.
+# docker reads the machine's paths; this shell may itself be in a container.
 outside() {
   local from to
   while read -r from to; do
@@ -58,7 +58,6 @@ for d in "${drills[@]}"; do
 done
 bad=0
 for d in "${drills[@]}"; do wait "${pids[$d]}" || { bad=1; say "$d 没有通过"; }; done
-# What only a Mac runs and these drills did not reach: for the reader, not a verdict.
 docker run --rm --name "$tag-cov" --network none -v "$(outside "$rig"):/rig:ro" -v "$tag:/work:ro" -v "$(outside "$out"):/out" \
   --entrypoint node "$image" /rig/coverage.mjs "$newv" > "$out/coverage.txt" 2>&1 || true
 for d in "${drills[@]}"; do find "$out/$d/cov" -name '*.json' -delete; done

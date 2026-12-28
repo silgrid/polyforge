@@ -3,12 +3,7 @@ package dev.polyforge.android
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** The page's host switcher (the bridge's listHosts / switchHost), pure for the JVM tests; MainActivity runs it. */
 object HostSwitch {
-    /**
-     * `status` is the host list's last probe, 'unchecked' when there was none since the app started; the page's own host is
-     * 'online' then: its page loaded.
-     */
     fun list(hosts: List<Host>, status: Map<String, HostStatus>, current: String?): JSONArray {
         val out = JSONArray()
         for (h in hosts) {
@@ -25,7 +20,6 @@ object HostSwitch {
         return out
     }
 
-    /** `holds`: the host's own login is still in the WebView (DeviceAuth.holds), so it shows without a request. */
     sealed class Plan {
         object Current : Plan()
         data class Refuse(val code: String, val message: String) : Plan() {

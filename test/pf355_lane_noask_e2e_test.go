@@ -33,8 +33,6 @@ func fixHandoffs(t *testing.T, dir string) []parkHandoff {
 	return out
 }
 
-// A park keeps the ticket claimed here, and the answer goes on in place. Once the claim is given up, the answer starts the
-// ticket again in a new capsule.
 func TestParkResumeAndCancel(t *testing.T) {
 	for _, claimed := range []bool{true, false} {
 		t.Run(map[bool]string{true: "claimed", false: "given up"}[claimed], func(t *testing.T) { parkResumeAndCancel(t, claimed) })

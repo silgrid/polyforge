@@ -1,8 +1,5 @@
 package server
 
-// A machine not registered yet is recorded by its name; until its first heartbeat a
-// progress query answers CORE-410.
-
 import (
 	"strings"
 	"testing"
@@ -10,7 +7,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// w74mSeedMachine: operatorID "" = a NULL operator.
 func w74mSeedMachine(t *testing.T, e *srvEnv, machine, operatorID string) {
 	t.Helper()
 	var op any

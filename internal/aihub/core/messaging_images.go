@@ -1,8 +1,6 @@
 package core
 
-// The images of people's messages. The files, chat-images/<image id> in the
-// data directory, are never rewritten once in place: `pf aihub snapshot`
-// hard-links them.
+// Never rewritten once in place: `pf aihub snapshot` hard-links them.
 
 import (
 	"database/sql"
@@ -19,7 +17,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/atomicfile"
 )
 
-// checkImages also refuses bytes that are not the declared format.
 func checkImages(images []api.SendMessageImage) error {
 	if len(images) > api.MessageImagesMax {
 		return Fail(api.ErrCoreTooLarge, api.ReasonImageCount, "message has %d images; the bound is %d", len(images), api.MessageImagesMax)
@@ -43,12 +40,10 @@ func checkImages(images []api.SendMessageImage) error {
 	return nil
 }
 
-// imageFile answers an image's file; "" answers their directory.
 func (m *MessageManager) imageFile(id string) string {
 	return filepath.Join(m.DataDir, "chat-images", id)
 }
 
-// removeImage: a file already gone is no error.
 func (m *MessageManager) removeImage(id string) error {
 	if err := os.Remove(m.imageFile(id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -64,8 +59,6 @@ func (m *MessageManager) dropImages(ids []string) {
 	}
 }
 
-// storeImages writes a send's images, before the rows that name them; on an
-// error it leaves no file.
 func (m *MessageManager) storeImages(images []api.SendMessageImage) ([]api.MessageImage, error) {
 	if len(images) == 0 {
 		return nil, nil
@@ -109,8 +102,7 @@ func insertImagesTx(tx *sql.Tx, messageID string, images []api.MessageImage) err
 	return nil
 }
 
-// addImages puts the images on the messages that carry some. The caller must
-// have closed its own rows: the store has one connection.
+// The caller must have closed its own rows: the store has one connection.
 func (m *MessageManager) addImages(messages []api.Message) error {
 	at := map[string]*api.Message{}
 	ids := []string{}
@@ -139,7 +131,6 @@ func (m *MessageManager) addImages(messages []api.Message) error {
 	return rows.Err()
 }
 
-// messageImage answers one image of a message the caller may see.
 func (m *MessageManager) messageImage(callerID, messageID, imageID string, isAdmin bool) (*api.Message, api.MessageImage, error) {
 	msg, err := m.Get(callerID, messageID, isAdmin)
 	if err != nil {
@@ -153,9 +144,6 @@ func (m *MessageManager) messageImage(callerID, messageID, imageID string, isAdm
 	return nil, api.MessageImage{}, Fail(api.ErrCoreNotFound, "", "message %s has no image %q", messageID, imageID)
 }
 
-// ReadImage distinguishes an image its sender deleted (ReasonImageDeleted)
-// from one whose file is missing, as when a database was restored without the
-// data directory.
 func (m *MessageManager) ReadImage(callerID, messageID, imageID string, isAdmin bool) (api.MessageImage, []byte, error) {
 	_, img, err := m.messageImage(callerID, messageID, imageID, isAdmin)
 	if err != nil {
@@ -171,9 +159,7 @@ func (m *MessageManager) ReadImage(callerID, messageID, imageID string, isAdmin 
 	return img, data, err
 }
 
-// DeleteImage deletes one image for good; only the message's sender may, not an
-// admin. The row is marked before the file goes, so a delete that stopped
-// between them is finished by the next one.
+// The row is marked before the file goes, so a delete that stopped between them is finished by the next one.
 func (m *MessageManager) DeleteImage(callerID, messageID, imageID string, isAdmin bool) error {
 	msg, img, err := m.messageImage(callerID, messageID, imageID, isAdmin)
 	if err != nil {

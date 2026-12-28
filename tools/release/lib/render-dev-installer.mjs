@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Renders the install-mac-dev.sh template with the pinned dev Mac envelope fields, public key and segfetch library.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 

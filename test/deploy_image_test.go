@@ -1,12 +1,8 @@
 // carries: .polyforge/deploy.sh
 package test
 
-// deploy.sh against stubs of gh, docker, ssh, scp, curl and pf on PATH: the "server" is a local temp tree, the registry a
-// directory. Nothing touches a real host, registry or GitHub.
-// A fake image file has four lines: image ID, version, repo digest and layout. The layouts are "aihub" (what deploy/Dockerfile
-// builds) and "junk" (/aihub prints a usage error on stdout).
-// An image can also be named by its ID, as with the real docker. FAKE_RUNIMG_VER changes the version such an image answers in
-// `docker run` alone: a container patched with docker cp differs from its image, and the rollback must not reuse that image.
+// Stubs of gh, docker, ssh, scp, curl and pf on PATH: the "server" is a local temp tree. A fake image file has four
+// lines: image ID, version, repo digest and layout.
 import (
 	"bytes"
 	"fmt"
@@ -256,8 +252,6 @@ esac
 echo "fake gh: unhandled: $*" >&2; exit 99
 `
 
-// fakeCurl answers 200 except to the HTTPS preflight's probes, which answer as FAKE_PROBE says: ok (from 203.0.113.7),
-// noresolve, refused80, refused443, other (another machine's page, from 198.51.100.77) or tls.
 const fakeCurl = `#!/bin/sh
 for url; do :; done
 case "$url" in */.well-known/polyforge-deploy-probe/*) ;; *) echo 200; exit 0 ;; esac
@@ -274,7 +268,6 @@ f="$FAKE_W/srv/compose/deploy-probe/$n"
 if [ -f "$f" ]; then cat "$f"; printf '\n200 203.0.113.7'; else printf '\n404 203.0.113.7'; fi
 `
 
-// fakePF keeps a pf installed on the machine running the tests out of reach.
 const fakePF = `#!/bin/sh
 echo "local pf $*" >> "$FAKE_W/log-pf"
 [ "$*" = "queue --limit 1" ] && { echo "fake pf: queue ok"; exit 0; }
@@ -285,8 +278,8 @@ type deployWorld struct {
 	t      *testing.T
 	w      string
 	path   string
-	repo   string // the deployer's throwaway git repo: the real deploy.sh + deploy/Dockerfile; release() tags it
-	script string // the deploy.sh under test (inside repo)
+	repo   string
+	script string
 	env    []string
 }
 
@@ -300,7 +293,6 @@ func wf(t *testing.T, path, body string, mode os.FileMode) {
 	}
 }
 
-// release: differing digests simulate a tampered image. The deployer never downloads the payload asset.
 func (d *deployWorld) release(tag string, withImage bool, digestInRelease, registryDigest string) {
 	t := d.t
 	rel := filepath.Join(d.w, "ghrel", tag)
@@ -320,7 +312,6 @@ func (d *deployWorld) release(tag string, withImage bool, digestInRelease, regis
 		t.Fatal(err)
 	}
 	wf(t, filepath.Join(rel, "SHA256SUMS"), string(out), 0o644)
-	// deploy.sh refuses a target tag missing from the local repo.
 	if d.git("tag", "-l", tag) == "" {
 		d.git("tag", tag)
 	}
@@ -353,7 +344,6 @@ func newDeployWorld(t *testing.T, oldVer string) *deployWorld {
 	wf(t, filepath.Join(bin, "gh"), fakeGH, 0o755)
 	wf(t, filepath.Join(bin, "curl"), fakeCurl, 0o755)
 	wf(t, filepath.Join(bin, "pf"), fakePF, 0o755)
-	// The "server": a container running the old image, a compose file and a real sqlite db.
 	sdk := filepath.Join(w, "dk-server")
 	wf(t, filepath.Join(sdk, "img", "aihub-app_aihub"), fmt.Sprintf("sha256:old%s\n%s\n\naihub\n", oldVer, oldVer), 0o644)
 	wf(t, filepath.Join(sdk, "container"), "aihub-app_aihub\n", 0o644)
@@ -374,10 +364,8 @@ c.commit()`
 	}
 	compose := filepath.Join(w, "srv", "compose", "docker-compose.yml")
 	wf(t, compose, "services:\n  aihub:\n    image: polyforge/aihub:"+oldVer+"\n    ports:\n      - \"8080:8080\"\n  other:\n    image: busybox\n", 0o644)
-	// The container's own record of its compose file; both deploy modes lock the .deploy.lock beside it.
 	wf(t, filepath.Join(sdk, "inspect.json"), `[{"Config":{"Labels":{"com.docker.compose.project.config_files":"`+compose+`"}}}]`, 0o644)
 	d.path = bin + ":" + os.Getenv("PATH")
-	// A throwaway repo keeps the local tag lookups hermetic.
 	d.repo = filepath.Join(w, "deployer")
 	for _, f := range []string{".polyforge/deploy.sh", "deploy/Dockerfile"} {
 		b, err := os.ReadFile(filepath.Join("..", f))
@@ -390,7 +378,6 @@ c.commit()`
 	d.git("add", "-A")
 	d.git("commit", "-q", "-m", "deployer")
 	d.script = filepath.Join(d.repo, ".polyforge", "deploy.sh")
-	// The Cell facts of the environment the tests run in must not leak into a deploy world.
 	d.env = append(withoutEnv(os.Environ(), "PF_CELL", "PF_CELL_SERVER", "PF_DEPLOY_ENV"),
 		"PATH="+d.path, "FAKE_W="+w, "TMPDIR="+w,
 		"HOME="+filepath.Join(w, "home"), "DOCKER_CONFIG="+filepath.Join(w, "home", ".docker"),
@@ -446,7 +433,6 @@ func (d *deployWorld) serverDockerMutations() []string {
 	return m
 }
 
-// The bare digest is the format release.sh writes; the registry reports it as imageRepoDigest.
 const digOld = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
 const digNew = "sha256:2222222222222222222222222222222222222222222222222222222222222222"
 
@@ -459,7 +445,7 @@ func repoDigestOf(d string) string {
 
 func TestReleaseDeployImagePullSwap(t *testing.T) {
 	d := newDeployWorld(t, "v2.2.1")
-	d.release("v2.2.1", true, digOld, digOld) // rollback target has a GHCR image too
+	d.release("v2.2.1", true, digOld, digOld)
 	d.release("v2.3.0", true, digNew, digNew)
 	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
 	if err != nil {
@@ -531,7 +517,7 @@ func TestReleaseDeployImagePullSwap(t *testing.T) {
 func TestReleaseDeployDigestMismatchStopsBeforeServerChange(t *testing.T) {
 	d := newDeployWorld(t, "v2.2.1")
 	d.release("v2.2.1", true, digOld, digOld)
-	d.release("v2.3.0", true, digNew, digOld) // registry image carries a different digest
+	d.release("v2.3.0", true, digNew, digOld)
 	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
 	if err == nil {
 		t.Fatalf("deploy must fail on a digest mismatch\n%s", out)
@@ -561,7 +547,6 @@ func TestReleaseDeployNoImageAssetFailsAtPreflight(t *testing.T) {
 	}
 }
 
-// The digest file that release.sh really writes must pass deploy.sh's preflight.
 func TestReleaseScriptDigestFileFeedsDeployPreflight(t *testing.T) {
 	rw := newRelWorld(t, []string{"v1.2.0"}, nil)
 	if out, err := rw.runPinned(nil); err != nil {
@@ -582,7 +567,7 @@ func TestReleaseScriptDigestFileFeedsDeployPreflight(t *testing.T) {
 	}
 	wf(t, filepath.Join(d.w, "registry", "ghcr.io_silgrid_polyforge-aihub_v1.2.1"),
 		fmt.Sprintf("sha256:idv1.2.1\nv1.2.1\n%s\naihub\n", imageRepoDigest(relFakeDigest)), 0o644)
-	d.git("tag", "v1.2.1") // the deployer has fetched the release's tag
+	d.git("tag", "v1.2.1")
 	out, err := d.run("", "v1.2.1", "--dry-run")
 	if err != nil {
 		t.Fatalf("deploy preflight rejected release.sh's own digest file: %v\n%s", err, out)

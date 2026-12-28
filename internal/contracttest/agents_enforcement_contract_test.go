@@ -2,9 +2,6 @@ package test
 
 // carries: AGENTS.md, internal/contracttest/agents_enforcement_contract_test.go
 
-// A rule without a row in AGENTS.md's "Rule → enforcement" table, or a row naming a path
-// or a test that is not there, is red.
-
 import (
 	"os"
 	"path/filepath"
@@ -19,7 +16,6 @@ var (
 	agentsTestNameRe = regexp.MustCompile(`^Test[A-Za-z0-9_]+$`)
 )
 
-// agentsEnforcementRows answers the table's rows: rule → the rest of the row.
 func agentsEnforcementRows(t *testing.T, agents string) map[string]string {
 	t.Helper()
 	at := strings.Index(agents, "## Rule → enforcement")

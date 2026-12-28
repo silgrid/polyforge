@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Builds everything a dev release ships from COMMIT, this checkout's clean HEAD, as the dev channel's next version of the day, into
-# a new directory under the release config's raw/. The last line is OUT-READY VERSION DIR. Usage: dev-packages.sh COMMIT
+# Usage: dev-packages.sh COMMIT. The last line is OUT-READY VERSION DIR.
 set -uo pipefail
 KIT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 # shellcheck source=lib/env-settings.sh
@@ -13,14 +12,13 @@ head=$(release_head) || exit 1
 commit=$(verify_release_commit "$1" "$head") || exit 1
 why=$(checkout_clean) || die "$why"
 cd "$REPO" || exit 1
-# A checkout made under another umask packs files with other modes.
 while read -r mode _ _ f; do
   [[ $(stat -c 100%a "$f") == "$mode" ]] || die "$f 的权限不是提交里的 $mode"
 done < <(git ls-files -s)
 
 mkdir -p "$RAW" && run=$(mktemp -d "$RAW/$(date -u +%Y-%m-%d-%H%M%S)-dev-packages-XXXXXX") && mkdir "$run/logs" "$run/out" || exit 1
 say "日志 $run/logs"
-step() {   # step NAME CMD...: CMD with its output in logs/NAME.log; a failure ends the script
+step() {
   local name=$1 began=$SECONDS
   shift
   "$@" > "$run/logs/$name.log" 2>&1 || { tail -n 15 "$run/logs/$name.log"; die "$name 失败：$run/logs/$name.log"; }
@@ -28,7 +26,6 @@ step() {   # step NAME CMD...: CMD with its output in logs/NAME.log; a failure e
 }
 android_env() (android_env_source; exec "$@")
 
-# The AIHub's deploy package lists every released version, from the tags.
 step tags git fetch --tags origin
 step npm-ci npm ci
 version=$(node "$LIB/dev-channel-version.mjs" "$LINE" "$(date -u +%Y%m%d)") || exit 1

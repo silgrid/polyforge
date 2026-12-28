@@ -1,9 +1,5 @@
 package test
 
-// deploy.sh's row check after the swap must accept a decrease that the migrating version declares in the optional file
-// deploy/sql/<ver>/expected_deltas: one "table: signed-delta" per line, blank lines and '#' comments ignored. A declared table
-// passes only when its delta is exactly the declared one; every other table may lose no rows.
-
 import (
 	"os"
 	"os/exec"
@@ -18,7 +14,6 @@ const (
 `
 	deltaUpgradeSQL = `DELETE FROM users WHERE email LIKE '%@machines.local';
 `
-	// The old binary must see the deleted rows again.
 	deltaRollbackSQL = `INSERT INTO users(id, email) VALUES
   (1, 'mac_1@machines.local'),
   (2, 'mac_2@machines.local');
@@ -28,8 +23,6 @@ users: -2
 `
 )
 
-// newDeltaWorld tags the SQL files, with deltas as expected_deltas when non-empty, and removes them from the working tree: the
-// deploy reads them with `git show <tag>:...`.
 func newDeltaWorld(t *testing.T, deltas string) *deployWorld {
 	t.Helper()
 	d := newDeployWorld(t, "v2.2.1")
@@ -50,7 +43,6 @@ func newDeltaWorld(t *testing.T, deltas string) *deployWorld {
 	return d
 }
 
-// seedUsers: ids 1..machine are the machine users, the human ones follow.
 func seedUsers(t *testing.T, d *deployWorld, machine, human int) {
 	t.Helper()
 	py := `import sqlite3, sys
@@ -67,7 +59,6 @@ c.commit()`
 	}
 }
 
-// usersShapes answers the machine and the human user count.
 func usersShapes(t *testing.T, dbPath string) (int, int) {
 	t.Helper()
 	py := `import sqlite3, sys
@@ -134,7 +125,7 @@ func TestDeployRefusesUndeclaredRowLoss(t *testing.T) {
 		t.Fatalf("an undeclared row loss must roll back (exit 10), got %v\n%s", err, out)
 	}
 	for _, want := range []string{
-		"row counts", // the guard is the reason it refused
+		"row counts",
 		"AUTOMATIC ROLLBACK",
 		"deployed=ROLLED_BACK previous=v2.2.1 attempted=v2.3.0",
 	} {
@@ -153,7 +144,6 @@ func TestDeployRefusesUndeclaredRowLoss(t *testing.T) {
 	}
 }
 
-// A declaration is a checklist, not an amnesty.
 func TestDeployRefusesMismatchedDeclaredRowDelta(t *testing.T) {
 	d := newDeltaWorld(t, "users: -1\n")
 	seedUsers(t, d, 2, 3)

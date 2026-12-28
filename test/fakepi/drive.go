@@ -1,5 +1,3 @@
-// The fake agent's scripted executor. Every action is journaled to logs/fakepi.jsonl inside the capsule, which the scenarios
-// assert on.
 package main
 
 import (
@@ -15,75 +13,50 @@ import (
 
 type planAction struct {
 	Do       string `json:"do"`
-	ID       string `json:"id"`                // step id / question id
-	Question string `json:"question"`          // ask: the question text
-	MS       int    `json:"ms"`                // sleep / ui_noise: milliseconds
-	Outcome  string `json:"outcome,omitempty"` // completed|gate_failed|incomplete, or a hand-off status
+	ID       string `json:"id"`
+	Question string `json:"question"`
+	MS       int    `json:"ms"`
+	Outcome  string `json:"outcome,omitempty"`
 
-	// Blocker is an incomplete's obstacle: its reason is the hand-off's body.
-	Blocker map[string]any `json:"blocker,omitempty"`
-	// Park opens a turn, then emits nothing, hands nothing off and never exits.
-	Park bool `json:"park,omitempty"` // park: silent live wedge, no envelope, no exit
-	// Crash "before" dies before the hand-off, "after" right after it.
-	Crash string `json:"crash,omitempty"` // "" | "before" | "after"
-	// CrashStderr is written just before a crash "before": a model-class text there makes the host treat the exit as the model's.
-	CrashStderr string `json:"crash_stderr,omitempty"`
-	// Output carries the hand-off's summary, verdict, fail_reason and back.
-	Output map[string]any `json:"output,omitempty"`
+	Blocker     map[string]any `json:"blocker,omitempty"`
+	Park        bool           `json:"park,omitempty"`
+	Crash       string         `json:"crash,omitempty"`
+	CrashStderr string         `json:"crash_stderr,omitempty"`
+	Output      map[string]any `json:"output,omitempty"`
 
-	// Run executes shell commands in the capsule before a park, a crash or the hand-off; a failing one does not stop the rest.
-	Run []string `json:"run,omitempty"`
-	// OpenTurn opens a turn before the hand-off and leaves it open.
-	OpenTurn bool `json:"open_turn,omitempty"`
-	// Noise streams UI or progress records while the MS delay runs.
-	Noise   string `json:"noise,omitempty"`    // "" | "ui" | "progress"
-	NoiseMS int    `json:"noise_ms,omitempty"` // the noise emitter interval (default 100ms)
+	Run      []string `json:"run,omitempty"`
+	OpenTurn bool     `json:"open_turn,omitempty"`
+	Noise    string   `json:"noise,omitempty"`
+	NoiseMS  int      `json:"noise_ms,omitempty"`
 
-	// Silent emits no work record at all, not even the greeting turn; with Noise "ui" it emits UI chatter only.
-	Silent bool `json:"silent,omitempty"`
-	// ErrorTurn ends the turn on this provider error, then parks without a hand-off.
+	Silent    bool   `json:"silent,omitempty"`
 	ErrorTurn string `json:"error_turn,omitempty"`
-	// EndTurn ends the turn normally, then parks without a hand-off.
-	EndTurn bool `json:"end_turn,omitempty"`
-	// ToolMS runs one tool execution of this length before the hand-off; ToolHang never ends it.
-	ToolMS   int    `json:"tool_ms,omitempty"`
-	ToolName string `json:"tool_name,omitempty"`
-	ToolHang bool   `json:"tool_hang,omitempty"`
+	EndTurn   bool   `json:"end_turn,omitempty"`
+	ToolMS    int    `json:"tool_ms,omitempty"`
+	ToolName  string `json:"tool_name,omitempty"`
+	ToolHang  bool   `json:"tool_hang,omitempty"`
 
-	// ClaudeError, ClaudeStatus, ClaudeTerminal and ClaudeMessage end the turn on a structured Claude Code API failure: an
-	// assistant message with the error category, then an error result.
 	ClaudeError    string `json:"claude_error,omitempty"`
 	ClaudeStatus   int    `json:"claude_status,omitempty"`
 	ClaudeTerminal string `json:"claude_terminal,omitempty"`
 	ClaudeMessage  string `json:"claude_message,omitempty"`
-	// ClaudeRetries emits that many system/api_retry records first.
-	ClaudeRetries int `json:"claude_retries,omitempty"`
+	ClaudeRetries  int    `json:"claude_retries,omitempty"`
 }
 
 type plan struct {
 	ProjectExitLimit int `json:"project_exit_limit,omitempty"`
-	// ProjectNotes: the butler persona hands an owner's reply to a step that already runs again. Only for a step that is
-	// held: one that ends meanwhile would be dispatched a second time.
+	// Only for a step that is held: one that ends meanwhile would be dispatched a second time.
 	ProjectNotes bool `json:"project_notes,omitempty"`
 
-	SessionTurn  bool         `json:"session_turn,omitempty"`
-	ProjectSteps []string     `json:"project_steps,omitempty"`
-	Actions      []planAction `json:"actions"`
-	// ResumeActions, when set, replace Actions for a resumed session, so one file scripts the crash and the continuation without a
-	// rewrite racing the resume.
-	ResumeActions []planAction `json:"resume_actions"`
-	// BadModels are pinned model ids this harness cannot resolve: such a start fails with the error on stderr.
-	BadModels []string `json:"bad_models,omitempty"`
-	// FailSpawnResume makes every resumed session's process die at birth, before it reads a prompt.
-	FailSpawnResume bool `json:"fail_spawn_resume"`
-	// FailSpawnFresh does the same to every fresh process after a step's first round (PF_ROUND > 1), so one file scripts a healthy
-	// first run and a failing retry.
-	FailSpawnFresh bool `json:"fail_spawn_fresh"`
-	// ByStep scripts dispatches by step instead of by spawn ordinal, for runs whose dispatch order is what the test observes: the
-	// Kth dispatch of step S runs ByStep[S][K-1], past the list StepDefaults[S], else a plain completed hand-off. With either
-	// map set, Actions and ResumeActions are ignored.
-	ByStep       map[string][]planAction `json:"by_step,omitempty"`
-	StepDefaults map[string]planAction   `json:"step_defaults,omitempty"`
+	SessionTurn     bool                    `json:"session_turn,omitempty"`
+	ProjectSteps    []string                `json:"project_steps,omitempty"`
+	Actions         []planAction            `json:"actions"`
+	ResumeActions   []planAction            `json:"resume_actions"`
+	BadModels       []string                `json:"bad_models,omitempty"`
+	FailSpawnResume bool                    `json:"fail_spawn_resume"`
+	FailSpawnFresh  bool                    `json:"fail_spawn_fresh"`
+	ByStep          map[string][]planAction `json:"by_step,omitempty"`
+	StepDefaults    map[string]planAction   `json:"step_defaults,omitempty"`
 }
 
 func (pl *plan) byStep() bool {
@@ -114,26 +87,18 @@ type driveEnv struct {
 	sessionArg string
 	resumed    bool
 
-	mu         sync.Mutex // guards journal, transcript
-	plan       *plan
-	transcript string
-	mustFail   bool
-	// promptTurnDone: the scripted turn was already emitted. Used by the stdin loop's goroutine alone, as is promptsSeen.
+	mu             sync.Mutex
+	plan           *plan
+	transcript     string
+	mustFail       bool
 	promptTurnDone bool
-	// promptsSeen: 1 is the dispatch's initial prompt, later ones are messages into the resident session.
-	promptsSeen int
-	// steers are the messages queued while a run is active (drainSteers); guarded by mu.
-	steers []queuedMessage
-	// msgs are the claude persona's later stdin messages. absorbed holds the uuids of those a running turn took in: the turn's
-	// result is followed by a `completed` for each.
-	msgs     <-chan claudeUserMessage
-	absorbed []string
-	// stepAct is this dispatch's action under a by-step plan, chosen once at the start; nil otherwise.
-	stepAct *planAction
+	promptsSeen    int
+	steers         []queuedMessage
+	msgs           <-chan claudeUserMessage
+	absorbed       []string
+	stepAct        *planAction
 }
 
-// newDriveEnv answers nil without a dispatch identity or a plan file: the agent then parks, and the scenario's own bounded wait
-// fails.
 func newDriveEnv() *driveEnv {
 	wi := os.Getenv("PF_WI_ID")
 	entry, ok := sessionDispatch(wi)
@@ -155,7 +120,6 @@ func newDriveEnv() *driveEnv {
 		resumed:    hasSessionArg(),
 		transcript: transcriptPathOf(entry),
 	}
-	// Pi reopens its native file by session id, without a resume switch.
 	if !d.resumed && claudeArg("--session-dir") != "" {
 		info, err := os.Stat(d.transcript)
 		d.resumed = err == nil && info.Mode().IsRegular() && info.Size() > 0
@@ -188,8 +152,6 @@ func hasSessionArg() bool {
 	return false
 }
 
-// loadPlan falls back to default.json. The file is re-read at every process start, so a scenario rewrites it to steer the next
-// process.
 func loadPlan(wi string) (*plan, string) {
 	dir := os.Getenv("FAKEPI_PLANS")
 	if dir == "" {
@@ -233,8 +195,6 @@ func (d *driveEnv) beginOpenTurn(journalKind string) {
 	emitOpenTurn()
 }
 
-// startNoise emits one record per interval: kind "ui" (the default) is what an extension's UI updates produce and proves no
-// work, "progress" is a delta of the open turn, which does.
 func (d *driveEnv) startNoise(kind string, intervalMS int) {
 	if kind == "" {
 		kind = "ui"
@@ -275,7 +235,6 @@ func (d *driveEnv) badModel() string {
 	return ""
 }
 
-// currentAction: the Nth envelope action fires for spawn N; a by-step plan names the step's own.
 func (d *driveEnv) currentAction() *planAction {
 	if d.stepAct != nil {
 		return d.stepAct
@@ -306,7 +265,6 @@ func (d *driveEnv) emitScriptedTurn(act planAction) {
 		emitAssistantTurn(d, "the provider connection dropped mid-reply", act.ErrorTurn)
 		return
 	}
-	// The scripted commands are the tool calls the turn makes before it ends.
 	d.runCommands(act.Run)
 	d.journal("end_turn", map[string]any{"step": act.ID, "spawn_n": d.spawnN})
 	emitAssistantTurn(d, "I have finished my reply.", "")
@@ -338,12 +296,9 @@ func (d *driveEnv) emitToolRun(name string, ms int, hang bool) {
 	emitRecord(map[string]any{"type": "tool_execution_end", "toolCallId": "call_1", "toolName": name, "result": map[string]any{}})
 	emitRecord(map[string]any{"type": "turn_end", "message": msg, "toolResults": []any{}})
 	d.journal("tool_end", map[string]any{"name": name})
-	// As in pi, a steering message reaches the model once the turn's tool calls are done.
 	d.drainSteers()
 }
 
-// appendTranscript also mirrors a fresh dispatch's line into $PI_CODING_AGENT_SESSION_DIR when that is set, where real pi
-// writes a fresh session; a resumed pi appends to its --session file alone.
 func (d *driveEnv) appendTranscript(rec map[string]any) {
 	d.mu.Lock()
 	path := d.transcript
@@ -381,8 +336,6 @@ func (d *driveEnv) appendTranscript(rec map[string]any) {
 	}
 }
 
-// journal appends one record to the capsule's assertion ledger. A butler runs at the
-// workspace root, so its journal goes beside the plans instead of creating logs/ there.
 func (d *driveEnv) journal(kind string, body map[string]any) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -397,8 +350,6 @@ func (d *driveEnv) journal(kind string, body map[string]any) {
 	appendJournalLine(path, withKind(body, kind))
 }
 
-// appendJournalLine appends body as one JSON line in a single write(2) under O_APPEND: a line is small, so the kernel
-// adds it whole or not at all, even when the daemon kills this process right after — never half a line.
 func appendJournalLine(path string, body map[string]any) {
 	raw, err := json.Marshal(body)
 	if err != nil {
@@ -434,7 +385,7 @@ func (d *driveEnv) pfStepIn(what, stdin string, args ...string) int {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
 	cmd.Dir = d.capsuleRoot()
-	cmd.Env = harnessEnv() // a bare pf is the binary under test
+	cmd.Env = harnessEnv()
 	d.journal("step_"+what, map[string]any{"args": args})
 	out, err := cmd.CombinedOutput()
 	if code := exitOf(err); code != 0 {
@@ -450,8 +401,6 @@ func str(m map[string]any, k string) string {
 
 func (d *driveEnv) runCommands(cmds []string) {
 	for i, c := range cmds {
-		// Each command is a tool execution in the record stream, as a real agent's bash call is: a running command is then judged by
-		// the tool window and not by the shorter silence bound.
 		callID := fmt.Sprintf("call_run_%d", i+1)
 		emitRecord(map[string]any{"type": "agent_start"})
 		emitRecord(map[string]any{"type": "turn_start"})
@@ -462,19 +411,16 @@ func (d *driveEnv) runCommands(cmds []string) {
 			"args": map[string]any{"command": c}})
 		cmd := exec.Command("sh", "-c", c)
 		cmd.Dir = d.capsuleRoot()
-		cmd.Env = harnessEnv() // a bare pf is the binary under test
-		// The daemon may end this process during a scripted ask or hand-off, before the "run" line below.
+		cmd.Env = harnessEnv()
 		d.journal("run_start", map[string]any{"cmd": c})
 		out, err := cmd.CombinedOutput()
 		emitRecord(map[string]any{"type": "tool_execution_end", "toolCallId": callID, "toolName": "bash", "result": map[string]any{}})
 		emitRecord(map[string]any{"type": "turn_end", "message": map[string]any{"role": "assistant", "stopReason": "toolUse", "content": []any{}}, "toolResults": []any{}})
 		d.journal("run", map[string]any{"cmd": c, "exit_code": exitOf(err), "output": string(out)})
-		// The call ended a turn: a queued message reaches the model here.
 		d.drainSteers()
 	}
 }
 
-// capsuleRoot is the cwd: a step agent starts in its capsule.
 func (d *driveEnv) capsuleRoot() string {
 	cwd, err := os.Getwd()
 	if err != nil {

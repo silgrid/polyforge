@@ -1,9 +1,5 @@
 package server
 
-// The work-item read gate runs before anything is enqueued, so the relay is no
-// existence oracle. The holder's answer is relayed byte for byte and nothing is
-// written to the database.
-
 import (
 	"net/http"
 	"time"
@@ -62,8 +58,6 @@ func (s *Server) relayQuery(w http.ResponseWriter, r *http.Request, idn *identit
 	if kind == "artifact" && req.ArtifactPath == "" {
 		return core.Fail(api.ErrCoreBadInput, "", "artifact_path is required")
 	}
-	// Every relayed query costs the holder a signed inbox wake and a signed answer:
-	// the budget bounds what any member can make it send.
 	if err := s.relay.admit(time.Now(), idn.UserID, holder.MachineID); err != nil {
 		return err
 	}

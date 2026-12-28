@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# verify: the core verification (lib/verify-items.sh) on the frozen commit, then build:web (W/web, the page the Bundles carry). All
-# checks run, then the step fails if any exit code is not 0. L/verify/exit-codes.tsv: a name's last line counts.
-#  - VERIFY_ONLY=a,b (--resume verify --only a,b) runs only those again and keeps this run's last result of the others, on the same
-#    snapshot under the same toolchain and environment;
-#  - else a check whose earlier gate result still holds is reused (verify_plan). A failed check, a changed input, another toolchain
-#    or a change that cannot be judged: it runs.
 set -uo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
@@ -24,7 +18,6 @@ if dry; then
   note "否则按项复用门禁记录 $GATE_RECORDS/*.txt：工具链与环境指纹相同、该项在那次是 0、那次提交以来改动的文件都不是该项的输入（lib/verify-items.sh）；其余照跑"
   plan_commit=${WANT_COMMIT:-$(release_head 2> /dev/null)}
   if [[ -n $plan_commit ]]; then
-    # dry run: the commit this run would freeze, with this checkout's toolchain
     tmp=$(mktemp -d)
     verify_plan "$plan_commit" "$REPO" "$tmp/plan.tsv"
     note "按项复用（提交 ${plan_commit:0:12}；工具链取本 checkout 的安装，实跑取冻结快照的）："

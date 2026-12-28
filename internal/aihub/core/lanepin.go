@@ -8,7 +8,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// The station verifies the content against the hash when it freezes the lane.
 func checkLanePinTx(_ queryRower, bundle any, pin *api.LanePin) error {
 	name, _ := bundle.(string)
 	if name == "" {
@@ -56,8 +55,6 @@ func parseLanePin(raw sql.NullString) *api.LanePin {
 	return &pin
 }
 
-// backfillLanePinTx writes pin on a work item's FIRST claim when it was filed
-// without one; otherwise it writes nothing.
 func backfillLanePinTx(tx *sql.Tx, wiID string, pin *api.LanePin, now string) error {
 	var bundle, current sql.NullString
 	var claims int

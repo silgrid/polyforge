@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// The scripted butler on Pi (pf479_butler_e2e_test.go): the Pi RPC the host's adapter reads, around brain.mjs. The
-// watcher's exit is Pi's bg-tasks wake: a turn of its own, with no prompt.
 
 import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,7 +9,6 @@ if (args.includes('--version')) {
   process.stdout.write('1.4.0\n');
   process.exit(0);
 }
-// The extension self-check: this Pi loads none, so the host goes without them.
 if (args.includes('-e')) process.exit(1);
 guard();
 const flag = name => args[args.indexOf(name) + 1];

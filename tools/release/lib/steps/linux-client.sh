@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# linux-client (client, full): the Linux client from the snapshot (package:linux: a user-local tar.gz with its .desktop entry), checked
-# and hard-linked into W/delivery.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"

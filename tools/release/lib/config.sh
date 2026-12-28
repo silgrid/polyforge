@@ -1,14 +1,9 @@
 # shellcheck shell=bash
-# lib/config.sh: this machine's release settings, from one file outside every repository, so that no credential, key path or host
-# name enters the code. File: $PF_RELEASE_CONFIG, default ${XDG_CONFIG_HOME:-~/.config}/polyforge-release/release.env; template:
-# config/release.env.example. KEY=value lines, # comments and blank lines; a value is literal (one pair of surrounding quotes is
-# dropped; no $, `, <, >, newline), a leading ~/ is $HOME/. Unknown or repeated keys, a missing required key, an invalid value or a
-# group/world-writable file stop with every problem listed. The values land in variables of the same names.
+# A value is literal: one pair of surrounding quotes is dropped, a leading ~/ is $HOME/, no $, `, <, > or newline.
 
 RELEASE_CONFIG_REQUIRED=(PF_RELEASE_SIGNING_KEY PF_RELEASE_PUBLIC_KEY
   PF_RELEASE_DATA_DIR PF_RELEASE_MIRROR PF_RELEASE_STATE_DIR PF_RELEASE_SCRATCH
   PF_RELEASE_DL_ORIGIN PF_RELEASE_SITE_ORIGIN PF_RELEASE_VM_HOST PF_RELEASE_VM_PUB_USER PF_RELEASE_VM_PUB_KEY)
-# Only vm/provision.sh needs these; it checks them itself.
 RELEASE_CONFIG_OPTIONAL=(PF_RELEASE_VM_ROOT_KEY PF_RELEASE_VM_HOSTKEY PF_RELEASE_VM_SSH_ALLOW_FROM)
 
 release_config_file() { printf '%s\n' "${PF_RELEASE_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/polyforge-release/release.env}"; }
@@ -25,7 +20,6 @@ release_config_check() {
   esac
 }
 
-# The file is the one source: PF_RELEASE_* already set in the environment are overwritten.
 release_config_load() {
   local file line key value n=0 problem known=" ${RELEASE_CONFIG_REQUIRED[*]} ${RELEASE_CONFIG_OPTIONAL[*]} "
   local -a problems=()

@@ -10,8 +10,6 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/pfstatus"
 )
 
-// A cancel that settles at AIHub must also release the record the holder keeps, without a restart: otherwise
-// `pf ops status` goes on showing the ticket paused.
 func TestDirectCancelStaleDaemonHold(t *testing.T) {
 	inst := newV1Install(t)
 	hold := t.TempDir()
@@ -41,14 +39,11 @@ func TestDirectCancelStaleDaemonHold(t *testing.T) {
 		t.Error("hub retained the canceled session")
 	}
 
-	// A cancel routed through the station settles at once; a holder that reconciles with AIHub needs its next sweep.
 	deadline := time.Now().Add(90 * time.Second)
 	for w217Hold(t, d, wi) != nil && time.Now().Before(deadline) {
 		time.Sleep(250 * time.Millisecond)
 	}
 	if h := w217Hold(t, d, wi); h != nil {
-		// Not released by itself: try the operator's doors. What they answer is only reported; the contract is that the
-		// hold goes.
 		resumeExit, resumeOut, resumeErr := w217CLI(d, "answer", wi, "--text", "continue")
 		endExit, endOut, endErr := w217CLI(d, "ops", "end-session", wi,
 			"--reason", "w217: release the stale terminal-held record")
@@ -66,7 +61,6 @@ func TestDirectCancelStaleDaemonHold(t *testing.T) {
 	}
 }
 
-// nil once the hold is released: a released record is dropped, not re-stated.
 func w217Hold(t *testing.T, d *v1Daemon, wi string) *pfstatus.StatusJob {
 	t.Helper()
 	st := d.status(t)
@@ -78,7 +72,6 @@ func w217Hold(t *testing.T, d *v1Daemon, wi string) *pfstatus.StatusJob {
 	return nil
 }
 
-// Any exit is allowed: the callers do not judge how a door refuses.
 func w217CLI(d *v1Daemon, args ...string) (int, string, string) {
 	cmd := pfCommand(d.t, d.inst, d.inst.adminKey, d.sock, args...)
 	var stdout, stderr strings.Builder

@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Redroid build type only (local E2E, never handed to anyone): RedroidApp (test CA for the private Headscale)
-     and TestHookActivity (E2E commands), not exported: the scripts start it as root (`adb shell su 0 am start -n …`). -->
+<!-- local E2E only, not exported: the scripts start it as root (`adb shell su 0 am start -n …`) -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <application

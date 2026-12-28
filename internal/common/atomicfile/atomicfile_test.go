@@ -41,7 +41,6 @@ func TestWriteReadonlyPerm(t *testing.T) {
 
 func TestWriteFailureLeavesNoTemp(t *testing.T) {
 	dir := t.TempDir()
-	// the target is a directory, so the rename must fail
 	p := filepath.Join(dir, "target")
 	if err := os.Mkdir(p, 0o755); err != nil {
 		t.Fatal(err)

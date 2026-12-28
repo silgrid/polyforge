@@ -1,7 +1,5 @@
 package tsbridge
 
-// Loopback only (run under `unshare -n` with lo up): a plain net.Dialer replaces the tailnet dialer.
-
 import (
 	"bufio"
 	"context"
@@ -88,7 +86,6 @@ func TestMissingOrWrongCredentialIs407(t *testing.T) {
 			t.Fatalf("%d %v", res.StatusCode, res.Header)
 		}
 	}
-	// a raw CONNECT without credentials, as another app on the phone would send it
 	conn, err := net.Dial("tcp", p.Addr())
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +130,7 @@ func TestConnectTunnelKeepsTLSEndToEnd(t *testing.T) {
 	defer up.Close()
 	p := testProxy(t)
 	hostport := strings.TrimPrefix(up.URL, "https://")
-	p.SetTargets([]string{strings.ToUpper(hostport)}) // case-insensitive
+	p.SetTargets([]string{strings.ToUpper(hostport)})
 	user, pass := p.Credential()
 	trusted := up.Client().Transport.(*http.Transport).TLSClientConfig
 	res, err := proxyClient(p, user, pass, trusted).Get(up.URL)
@@ -145,7 +142,6 @@ func TestConnectTunnelKeepsTLSEndToEnd(t *testing.T) {
 	if res.StatusCode != 200 || !strings.HasPrefix(string(body), "tls ") {
 		t.Fatalf("%d %q", res.StatusCode, body)
 	}
-	// the proxy does not terminate TLS: an untrusting client fails verification against the upstream's own cert
 	_, err = proxyClient(p, user, pass, &tls.Config{}).Get(up.URL)
 	if err == nil || !strings.Contains(err.Error(), "certificate") {
 		t.Fatalf("untrusted client: %v", err)

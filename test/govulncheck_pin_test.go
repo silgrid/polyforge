@@ -1,9 +1,5 @@
 package test
 
-// Every place that names a govulncheck release must agree with the pin in .polyforge/Dockerfile.verify, the scanner the gate runs.
-// The places in govulnMustName must keep naming one, so that dropping it is caught as well. conformance/golden/ is recorded output and
-// is not read.
-
 import (
 	"os"
 	"os/exec"
@@ -57,7 +53,7 @@ func TestGovulncheckPinsAgree(t *testing.T) {
 		body, err := os.ReadFile(filepath.Join(root, rel))
 		if err != nil {
 			if os.IsNotExist(err) {
-				continue // deleted in the work tree, not yet staged
+				continue
 			}
 			t.Fatalf("%s: %v", rel, err)
 		}

@@ -21,8 +21,6 @@ func deleteFixture(t *testing.T) *srvEnv {
 	return e
 }
 
-// deleteTerminalWI drives an execution ticket terminal through the real doors, so its
-// bare repo exists.
 func deleteTerminalWI(t *testing.T, e *srvEnv, project, goal string) string {
 	t.Helper()
 	var created map[string]any
@@ -111,8 +109,6 @@ func TestDeleteProjectAuthMatrix(t *testing.T) {
 	if code, _ := e.do(t, "GET", "/api/v1/projects/doomed", e.key, nil, nil); code != http.StatusOK {
 		t.Fatalf("a 403 deleted the project: GET %d", code)
 	}
-	// Scoped to the target itself: the scope check passes, and the caller's own
-	// unrevoked key refuses the delete.
 	targetKey, err := e.admin.CreateAPIKey(admin2.ID, "scoped to target", "doomed")
 	if err != nil {
 		t.Fatalf("target-scoped key: %v", err)
@@ -216,7 +212,6 @@ func TestDeleteProjectCrashReplay(t *testing.T) {
 	if _, err := os.Stat(repo); err != nil {
 		t.Fatalf("the claim did not create the bare repo: %v", err)
 	}
-	// The core delete commits and the process dies before the repo removal.
 	if _, _, err := e.admin.DeleteProject("doomed", "usr_root", false); err != nil {
 		t.Fatalf("core delete: %v", err)
 	}

@@ -8,8 +8,6 @@ import (
 
 func TestStepParamsReservedAtCreate(t *testing.T) {
 	env := newEnv(t)
-	// Top level only: nested under another key it is business data. An explicit
-	// null counts as setting it.
 	if _, _, err := env.WIs.CreateIdempotent(CreateRequest{
 		Project: "alpha", Goal: "planted params", Reporter: env.UserID,
 		Attrs: map[string]any{"step_params": map[string]any{"build": map[string]any{"image": "reg/x:1"}}},

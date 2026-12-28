@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
-# dummy-items.sh OUT CHANNEL VERSION SEED: a dummy release for the channel pipeline tests: OUT/items.json with a mac ZIP and DMG and a
-# Linux tar.gz, unique per version and SEED.
 set -euo pipefail
 out=$1 channel=$2 version=$3 seed=$4
 [[ $channel == test ]] || { echo "dummy-items.sh: only channel test" >&2; exit 2; }
 mkdir -p "$out"
-zipit() {   # zipit FILE NAME TEXT: a one-member ZIP with a fixed timestamp
+zipit() {
   python3 -I -c 'import sys, zipfile
 with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr(zipfile.ZipInfo(sys.argv[2], (2026, 1, 1, 0, 0, 0)), sys.argv[3])' "$1" "$2" "$3"

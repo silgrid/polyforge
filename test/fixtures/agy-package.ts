@@ -1,4 +1,3 @@
-// What the Antigravity installer's tests share: a package, its manifest and the download that serves it.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -13,7 +12,6 @@ import type { AgyManifest } from '@polyforge/host/host';
 const run = promisify(execFile);
 let serial = 0;
 
-/** An empty home and workspace beside each other, removed with the test. */
 export async function scratch(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'pf-agy-install-'));
   const home = join(root, 'home');
@@ -23,7 +21,6 @@ export async function scratch(t: TestContext) {
   return { root, home, workspace };
 }
 
-/** A package whose `agy` prints `output` (its version unless given) and exits with `exit`. */
 export async function packageBytes(root: string, version: string, options: { binary?: string; output?: string; exit?: number } = {}) {
   const dir = join(root, `pkg-${++serial}`);
   const binary = options.binary ?? 'agy';
@@ -45,7 +42,6 @@ export function manifestFor(version: string, bytes: Buffer, options: { key?: str
   };
 }
 
-/** A download of `bytes` in pieces of `chunk`; `hang` never ends it. */
 export function fakeFetch(bytes: Buffer, { chunk = bytes.length, hang = false, seen = [] as string[], status = 200 } = {}) {
   const parts: Buffer[] = [];
   for (let at = 0; at < bytes.length; at += Math.max(1, chunk)) parts.push(bytes.subarray(at, at + Math.max(1, chunk)));
@@ -66,7 +62,6 @@ export function fakeFetch(bytes: Buffer, { chunk = bytes.length, hang = false, s
   return { request, seen };
 }
 
-/** The StepFailure `promise` rejects with. */
 export const failures = async (promise: Promise<unknown>): Promise<StepFailure> => {
   try { await promise; } catch (error) {
     assert.ok(error instanceof StepFailure, String(error));

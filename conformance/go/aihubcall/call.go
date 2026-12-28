@@ -1,28 +1,3 @@
-// Package aihubcall drives the frozen Go AIHub client (the conformance
-// oracle, conformance/go/oracle/aihubclient) by name, so a TS port can be
-// held to it call for call (polyforge#286 dev.29 B3, plan-test S1): a call is
-// a method name and its arguments as JSON, a result is the method's answer
-// in a language-neutral shape.
-//
-//   - vectors_test.go records, for a fixed list of calls against a capture
-//     server with canned answers, every request the client put on the wire
-//     (method, request URI, headers, body bytes, machine signature) and the
-//     result it made of the answer:
-//     conformance/tables/aihubclient-vectors.json, written by
-//     `PF_WRITE_B3_VECTORS=1 go test ./conformance/go/aihubcall`; packages/
-//     packages/hub/test/aihub-client.test.ts replays it through the TS client.
-//   - runner/ is a command that runs a call list against a live AIHub; the
-//     pf-core live test runs the same list through the TS client against a
-//     second AIHub started the same way and compares the two.
-//
-// A result is {"ok": <answer>} or {"err": <error>}. An answer is
-// {"b64": base64} for a raw body (json.RawMessage, []byte; {"nil": true} for
-// a nil one), {"json": text} for a typed value (its json.Marshal), null for a
-// method that answers only an error, and {"status", "content_type", "b64"}
-// for Forward. An error is {"api": api.Error} for a typed refusal (the
-// server's envelope or the client's status-synthesized code) and
-// {"kind": "other"} for anything else (transport, decode): the TS and Go
-// texts of those differ by construction and are not compared.
 package aihubcall
 
 import (
@@ -37,19 +12,16 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// Call is one client method call.
 type Call struct {
 	Name string            `json:"call"`
 	Args []json.RawMessage `json:"args,omitempty"`
 }
 
-// Err is a call's error, as compared across implementations.
 type Err struct {
 	API  *api.Error `json:"api,omitempty"`
 	Kind string     `json:"kind,omitempty"`
 }
 
-// Result is a call's answer or error.
 type Result struct {
 	OK  json.RawMessage `json:"ok,omitempty"`
 	Err *Err            `json:"err,omitempty"`
@@ -96,8 +68,6 @@ func (a args) strs(i int) []string {
 	return s
 }
 
-// body is a generic body argument: JSON null is no body (nil), anything else
-// the JSON value itself (json.Marshal compacts a RawMessage).
 func (a args) body(i int) any {
 	if i >= len(a) || string(a[i]) == "null" {
 		return nil
@@ -151,8 +121,6 @@ func only(err error) Result {
 	return Result{OK: json.RawMessage("null")}
 }
 
-// Invoke runs one call on c. A call that names no client method, or whose
-// arguments do not decode, panics: the call list is the test's own.
 func Invoke(c *aihubclient.Client, call Call) Result {
 	a := args(call.Args)
 	ctx := context.Background()

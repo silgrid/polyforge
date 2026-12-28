@@ -76,7 +76,6 @@ func TestDependencyEndpointsBySlug(t *testing.T) {
 		t.Fatalf("list view lacks waiting_for for %s: %+v", b, list.Items)
 	}
 
-	// The dependencies endpoint is the one dependency read path.
 	if code, raw := e.do(t, "GET", "/api/v1/work-items/"+url.PathEscape(b)+"?include=deps", e.key, nil, nil); code != 400 {
 		t.Fatalf("include=deps: %d %s, want 400", code, raw)
 	}
@@ -125,7 +124,6 @@ func isWire(err error, code, reason string) bool {
 	return extra.Reason == reason
 }
 
-// Never a CORE-500 carrying raw SQLite text.
 func TestDependencyDuplicateEdgeIdempotent(t *testing.T) {
 	e := newSrvEnv(t)
 	c := aihubclient.New(e.ts.URL, e.key)
@@ -143,7 +141,6 @@ func TestDependencyDuplicateEdgeIdempotent(t *testing.T) {
 	}
 }
 
-// A registration ticket or an epic runs nothing that would release the edge.
 func TestDependencyBlockerMustBeExecutionTicket(t *testing.T) {
 	e := newSrvEnv(t)
 	c := aihubclient.New(e.ts.URL, e.key)
@@ -166,8 +163,6 @@ func TestDependencyBlockerMustBeExecutionTicket(t *testing.T) {
 	if _, err := c.AddDependency(epic.Slug, child.Slug, "blocks"); !isWire(err, "CORE-400", "BLOCKER_NOT_EXECUTABLE") {
 		t.Fatalf("child after epic: %v", err)
 	}
-	// A bundle-bound parent waits for its children, so ordering it before its own
-	// child is a cycle.
 	var bound, boundChild struct {
 		ID   string `json:"id"`
 		Slug string `json:"slug"`

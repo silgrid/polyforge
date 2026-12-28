@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Creates a minimal valid ASAR with file payloads for the named paths, for client-package-check tests.
 import { writeFileSync } from 'node:fs';
 
 const args = process.argv.slice(2);

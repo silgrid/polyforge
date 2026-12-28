@@ -18,7 +18,6 @@ func TestConcurrentTwoWI(t *testing.T) {
 	wiB := inst.newWI(t, "concurrent member B", nil, nil)
 	d := newSessionDaemon(t, inst)
 
-	// A serialized runner can never reach both markers before release.
 	hold := t.TempDir()
 	release := filepath.Join(hold, "release")
 	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o644) })
@@ -63,7 +62,6 @@ func TestConcurrentTwoWI(t *testing.T) {
 		})
 	}
 
-	// The public Hub audit block and the local step sessions are distinct identities.
 	sessA := inst.sessionOf(t, wiA)
 	sessB := inst.sessionOf(t, wiB)
 	if sessA.Fingerprint == "" || sessB.Fingerprint == "" {
@@ -103,7 +101,6 @@ func TestConcurrentTwoWI(t *testing.T) {
 			if _, exists := row["session_id"]; exists {
 				t.Fatal("the capsule must not carry a session_id in the spawn journal")
 			}
-			// The session in the hand-off must have received this ticket's step brief.
 			prompt, err := os.ReadFile(filepath.Join(hostCapsule(d, wi), "logs", fmt.Sprintf("fakepi-prompt-%.0f.txt", row["spawn_n"])))
 			prefix := fmt.Sprintf("Language: English.\n\n%s · %s@%.0f\n\n", wi, sessions[handle], row["spawn_n"])
 			if err != nil || !strings.HasPrefix(string(prompt), prefix) || strings.Contains(string(prompt), peer) {
@@ -126,7 +123,6 @@ func TestConcurrentTwoWI(t *testing.T) {
 	}
 }
 
-// The bounded wait frees even a waiter whose test process died.
 func s14HeldMicro(hold, wi string) []map[string]any {
 	held := shellQuote(filepath.Join(hold, wi+".held"))
 	release := shellQuote(filepath.Join(hold, "release"))

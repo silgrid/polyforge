@@ -1,8 +1,6 @@
 package core
 
-// Upgrade tests start from a database of the literal old DDL, filled through raw
-// SQL because the current code cannot write to it, and run the files of
-// deploy/sql/<version>/ that deploy.sh runs.
+// The literal old DDL, filled through raw SQL: the current code cannot write to it.
 
 import (
 	"database/sql"
@@ -15,8 +13,6 @@ import (
 	"github.com/silgrid/polyforge/internal/docfrag"
 )
 
-// preW149DDL is the oldest Core schema real databases started from. Do not edit
-// it.
 const preW149DDL = `
 CREATE TABLE IF NOT EXISTS core_meta (
   key   TEXT PRIMARY KEY,
@@ -299,8 +295,6 @@ const (
 	sqlVer0319 = "v0.3.19"
 )
 
-// sqlVers lists every deploy/sql version in the order an old database needs
-// them.
 var sqlVers = []string{sqlVer, sqlVer250, sqlVer2140, sqlVer2170, sqlVer2206, sqlVer2207, sqlVer2208, sqlVer021, sqlVer023, sqlVer024, sqlVer030, sqlVer031, sqlVer032, sqlVer033, sqlVer034, sqlVer035, sqlVer036, sqlVer0311, sqlVer0313, sqlVer0314, sqlVer0315, sqlVer0316, sqlVer0317, sqlVer0318, sqlVer0319}
 
 func loadSQLFileOf(t *testing.T, ver, name string) string {
@@ -315,9 +309,6 @@ func loadSQLFileOf(t *testing.T, ver, name string) string {
 	return string(raw)
 }
 
-// applyUpgradesAfter applies every version strictly AFTER afterVer, as the
-// current code needs the whole chain. One whose probe answers 0 is skipped, as
-// deploy.sh skips it: a fixture the current code opened already has its shape.
 func applyUpgradesAfter(t *testing.T, db *sql.DB, afterVer string) {
 	t.Helper()
 	seen := false
@@ -345,9 +336,6 @@ func sqlProbe(t *testing.T, db *sql.DB, v string) int64 {
 	return n
 }
 
-// rollbackThrough rolls back from the newest version down to AND INCLUDING
-// throughVer, deploy.sh's order. A version whose probe says it never ran is
-// skipped, as a dropped column has no IF EXISTS.
 func rollbackThrough(t *testing.T, db *sql.DB, throughVer string) {
 	t.Helper()
 	for i := len(sqlVers) - 1; i >= 0; i-- {
@@ -458,8 +446,6 @@ func oldSchemaDB(t *testing.T, populate bool) (string, *sql.DB) {
 
 func oldWIID(i int) string { return "wi_old" + string(rune('a'+i)) }
 
-// applySQLText executes a script statement by statement, where deploy.sh runs
-// the same statements in one transaction.
 func applySQLText(t *testing.T, db *sql.DB, sqlText string) {
 	t.Helper()
 	applied := 0
@@ -474,7 +460,6 @@ func applySQLText(t *testing.T, db *sql.DB, sqlText string) {
 	}
 }
 
-// w174ApplyTx applies a script as ONE transaction, as deploy.sh's runner does.
 func w174ApplyTx(t *testing.T, db *sql.DB, sqlText string) error {
 	t.Helper()
 	stmts := upgradeStatements(sqlText)
@@ -494,21 +479,15 @@ func w174ApplyTx(t *testing.T, db *sql.DB, sqlText string) error {
 	return tx.Commit()
 }
 
-// isMandatoryBlock answers whether one sql block of the doc is an upgrade, not a
-// query for the reader.
 func isMandatoryBlock(upper string) bool {
 	return strings.Contains(upper, "DROP") || strings.Contains(upper, "CREATE TABLE") ||
 		strings.Contains(upper, "ALTER TABLE")
 }
 
-// publicBaseSQL is the newest version a database of the public v0.1.x line
-// already carries, under another directory name; publicMissingSQL are the older
-// ones it lacks.
 const publicBaseSQL = sqlVer2208
 
 var publicMissingSQL = []string{sqlVer2207}
 
-// docSQLVers answers the versions docs/upgrade.md quotes, in order.
 func docSQLVers() []string {
 	out := append([]string{}, publicMissingSQL...)
 	for i, v := range sqlVers {
@@ -519,12 +498,8 @@ func docSQLVers() []string {
 	return out
 }
 
-// docSQLOrderedUpTo is the last version docs/upgrade.md quotes in version order.
-// The later ones arrive as fragments that assemble by work item.
 const docSQLOrderedUpTo = sqlVer031
 
-// deploy/sql/<version>/upgrade.sql is the source of truth; the doc must not
-// drift from it.
 func TestDocsQuoteTheWindowSQL(t *testing.T) {
 	norm := func(s string) string { return strings.Join(upgradeStatements(s), "\n") }
 	var mandatory []string

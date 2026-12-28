@@ -15,9 +15,8 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
 
-// Each project here belongs to the default hub.
 type w113WS struct {
-	key      string // section key exactly as written (~/… or absolute)
+	key      string
 	projects []string
 }
 
@@ -37,7 +36,6 @@ func w113ConfigFile(t *testing.T, path, server, apiKey, socket string, ws []w113
 	return fixtureConfig(t, path, host, map[string]map[string]any{"default": fixtureHub(server, apiKey)}, workspaces)
 }
 
-// Keep invalid path and duplicate table declarations intact for both real readers.
 func w113InvalidMapping(t *testing.T, workspaces ...w113WS) string {
 	t.Helper()
 	var b strings.Builder
@@ -51,19 +49,16 @@ func w113InvalidMapping(t *testing.T, workspaces ...w113WS) string {
 	return fixtureRawConfig(t, "", b.String())
 }
 
-// Every run gets a scratch HOME and XDG_CONFIG_HOME, so no ambient config leaks in.
 type w113Env struct {
 	home   string
-	config string // --config global flag; "" = none
-	socket string // PF_DAEMON_SOCKET; "" = none
-	json   bool   // --json global flag before the verb
-	noConn bool   // omit PF_SERVER/PF_API_KEY/PF_USER_ID
+	config string
+	socket string
+	json   bool
+	noConn bool
 	extra  []string
 	stdin  string
 }
 
-// pf doctor's "git identity" row warns on a HOME without an identity and names every clone that resolves none.
-// Runs that stand for a healthy machine, or judge another row by the clones it names, take this HOME.
 func w113IdentityHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
@@ -134,14 +129,14 @@ type w113Daemon struct {
 	cwd       string
 	workspace string
 	machineID string
-	config    string // --config value; "" = the standard XDG location
+	config    string
 	home      string
 	xdg       string
-	planDir   string // FAKEPI_PLANS ("" = none; refusal paths never spawn)
+	planDir   string
 	extraArgs []string
 	extraEnv  []string
-	entry     engineHost // the station this daemon runs instead of the run's underTest
-	noClaude  bool       // pass no --claude-bin: a flag would override the config's
+	entry     engineHost
+	noClaude  bool // pass no --claude-bin: a flag would override the config's
 }
 
 type w113DOpt func(*w113Daemon)
@@ -155,10 +150,9 @@ func w113DOptArgs(a ...string) w113DOpt {
 	return func(d *w113Daemon) { d.extraArgs = append(d.extraArgs, a...) }
 }
 
-// inst may be nil for refusal paths that never reach the hub.
 func w113NewDaemon(t *testing.T, inst *v1Install, opts ...w113DOpt) *w113Daemon {
 	t.Helper()
-	v1Bins(t) // its process sweep is registered before stop, so stop runs first
+	v1Bins(t)
 	d := &w113Daemon{
 		hostProc: hostProc{t: t, sock: filepath.Join(shortTmp(t, "w113sock"), "d.sock"), dataDir: t.TempDir(),
 			logPath: filepath.Join(t.TempDir(), "w113daemon.log")},
@@ -191,8 +185,6 @@ func (d *w113Daemon) start() {
 
 func (d *w113Daemon) processEnv() []string {
 	env := hostEnv(d.home, d.xdg,
-		// Its insteadOf lines map the harness's forge URLs (leaseableProjectRepos) to local bare repositories;
-		// without it a claim's clone dials https://forge.invalid.
 		"GIT_CONFIG_GLOBAL="+os.Getenv("GIT_CONFIG_GLOBAL"),
 		"GIT_CONFIG_NOSYSTEM=1")
 	if d.planDir != "" {
@@ -240,7 +232,6 @@ func (d *w113Daemon) pfWant(inst *v1Install, wantExit int, args ...string) strin
 func w113SessionDaemon(t *testing.T, inst *v1Install, opts ...w113DOpt) *w113Daemon {
 	t.Helper()
 	d := w113NewDaemon(t, inst, opts...)
-	// Headless sessions authorize cwd descendants. All mapped workspaces are under this test's temp root.
 	d.cwd = filepath.Dir(t.TempDir())
 	d.workspace = d.cwd
 	d.extraEnv = append(d.extraEnv, "PF_STATION_PI="+inst.fakepiPath,
@@ -279,7 +270,6 @@ func w113Claimed(t *testing.T, d *w113Daemon, wi, project, ws string) {
 	w113CheckRoute(t, d, wi, project, ws)
 }
 
-// The run's project alone cannot prove which workspace actually received the wake.
 func w113CheckRoute(t *testing.T, d *w113Daemon, wi, project, ws string) {
 	t.Helper()
 	dir := w113RunDir(d, wi)
@@ -299,13 +289,12 @@ func w113CheckRoute(t *testing.T, d *w113Daemon, wi, project, ws string) {
 	})
 }
 
-// A butler woken with another project, connection or directory fails the test.
 func w113Woken(t *testing.T, d *w113Daemon, wi, project, ws string) bool {
 	t.Helper()
 	root := filepath.Join(d.dataDir, "station", "sessions")
 	found := false
 	for _, id := range w113TopLevel(t, root) {
-		if strings.HasPrefix(id, ".") { // A session being made: renamed into place once it is whole.
+		if strings.HasPrefix(id, ".") {
 			continue
 		}
 		var meta struct {
@@ -320,7 +309,7 @@ func w113Woken(t *testing.T, d *w113Daemon, wi, project, ws string) bool {
 			continue
 		}
 		b, err = os.ReadFile(filepath.Join(root, id, "history.jsonl"))
-		if os.IsNotExist(err) { // A mapped project can be idle.
+		if os.IsNotExist(err) {
 			continue
 		}
 		if err != nil {
@@ -450,7 +439,6 @@ func TestMappingTildeExpansionAndRouting(t *testing.T) {
 	absWS := t.TempDir()
 	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"),
 		inst.url, inst.adminKey, "", []w113WS{{key: absWS, projects: []string{"acme-ops"}}})
-	// The settings writer expands ~ in its own HOME. Preserve the literal key for both readers.
 	fixtureRawConfig(t, cfg, w3Text(t, cfg)+`
 [workspace."~/w113home"]
 name = "w113home"
@@ -479,14 +467,13 @@ hub = "default"
 	w113PfWant(t, inst, -1, env, "watch", wiA, "--once")
 }
 
-// The first section is valid, so an error can only come from the key under test.
 func TestMappingInvalidKeysRejected(t *testing.T) {
 	inst := &v1Install{pfPath: filepath.Join(v1Bins(t), "pf")}
 	goodWS := t.TempDir()
 	cases := []struct {
 		name string
 		key  string
-		want string // the offending-key text the error must name
+		want string
 	}{
 		{"relative key", "rel/w113rel", "w113rel"},
 		{"trailing separator", t.TempDir() + "/w113trail/", "w113trail"},
@@ -571,7 +558,7 @@ func TestDaemonDefaultConfigLocation(t *testing.T) {
 	w113ConfigFile(t, std, inst.url, inst.adminKey, "",
 		[]w113WS{{key: defaultWS, projects: []string{"e2e"}}})
 
-	d := w113SessionDaemon(t, inst, w113DOptHome(home)) // NO --config
+	d := w113SessionDaemon(t, inst, w113DOptHome(home))
 	d.start()
 	wiA := w113SessionWI(t, inst, "e2e", "w113 default-config-location claim", envelopeVehicle())
 	d.pfWant(inst, 0, "submit", wiA)
@@ -591,7 +578,6 @@ func TestDaemonDefaultConfigLocation(t *testing.T) {
 	w113Claimed(t, d2, wiB, "e2e", otherWS)
 }
 
-// The host itself serves; only execution is closed, with the reason in its status.
 func TestDaemonWithoutAWorkspaceServesWithExecutionClosed(t *testing.T) {
 	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"),
 		"http://127.0.0.1:1", "w113key", "", nil)
@@ -632,7 +618,7 @@ func TestDaemonValidatesAllMappedWorkspaces(t *testing.T) {
 
 func TestUnmappedProjectClaimRefused(t *testing.T) {
 	inst := newV1Install(t)
-	w113EnsureProject(t, inst, "ghostproj") // exists on aihub, deliberately unmapped
+	w113EnsureProject(t, inst, "ghostproj")
 	wsA := filepath.Join(t.TempDir(), "w113wsA")
 	if err := os.MkdirAll(wsA, 0o755); err != nil {
 		t.Fatal(err)
@@ -676,7 +662,6 @@ func w113EmptyWorkspace(t *testing.T, ws string) {
 
 func w113WorkspaceHolds(t *testing.T, ws string, capsules ...string) {
 	t.Helper()
-	// The host's workflows are in its data dir: nothing is installed in a workspace.
 	if got := w113TopLevel(t, ws); len(got) != 1 || got[0] != "capsules" {
 		t.Fatalf("workspace %s top level = %v, want [capsules]", ws, got)
 	}
@@ -761,7 +746,6 @@ func TestInflightCapsulesKeepHomesAcrossRestart(t *testing.T) { // suite: kill9
 	wi, pid := w113CrashFix(t, inst, d, "e2e", "w113 in-flight capsule keeps its home")
 	capDir := w113RunDir(d, wi)
 
-	// Same socket, data, mapping and machine: recovery must find the capsule in place.
 	d2 := w113SessionDaemon(t, inst,
 		w113DOptConfig(cfg), w113DOptSock(sock), w113DOptDataDir(dataDir))
 	d2.workspace = wsA
@@ -798,7 +782,6 @@ func TestUnmappedMidflightWIBlocksThenResumes(t *testing.T) {
 	wi, pid := w113CrashFix(t, inst, d, "acme-ops", "w113 unmapped mid-flight work item")
 	capX := w113RunDir(d, wi)
 
-	// Without wsX's mapping the station must still start and block that work item alone.
 	section := map[string]string{"workspace": wsX}
 	original, cas := fixtureSection(t, fullCfgPath, section)
 	if err := fixtureUpdate(t, fullCfgPath, section, nil, cas); err != nil {
@@ -819,7 +802,6 @@ func TestUnmappedMidflightWIBlocksThenResumes(t *testing.T) {
 		st, _, err := engineStatus(d2.sock)
 		return err == nil && len(st.Jobs) == 0 && inst.sessionOf(t, wi).Fingerprint == "" && !v26bAlive(pid)
 	})
-	// Relinquishing the claim quarantines the old checkout beside where it was, in a workspace no project maps now.
 	name := wiPathName(t, inst, wi)
 	copies := asideScenes(t, filepath.Join(wsX, "capsules", name))
 	if len(copies) != 1 {
@@ -867,7 +849,6 @@ func TestUnmappedMidflightWIBlocksThenResumes(t *testing.T) {
 	w113CheckRoute(t, d3, wi, "acme-ops", wsX)
 }
 
-// remember and recall name only --project: the mapping is checked once a project is given.
 func TestPlacementVerbsRequireProject(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
@@ -905,7 +886,6 @@ func TestPlacementVerbsValidateProject(t *testing.T) {
 		inst.url, inst.adminKey, "",
 		[]w113WS{{key: ws, projects: []string{"e2e"}}})
 
-	// Even a project AIHub knows is refused when it is not mapped.
 	w113EnsureProject(t, inst, "w113offmap")
 	for _, argv := range [][]string{
 		{"file", "create", "--project", "w113offmap", "--goal", "w113 unmapped placement"},
@@ -985,7 +965,6 @@ func TestQueueMergedAllMapped(t *testing.T) {
 	}
 }
 
-// The mapping governs where work is placed, not what can be asked about: queue passes any project through.
 func TestQueueProjectPassThrough(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "extraproj")
@@ -996,7 +975,6 @@ func TestQueueProjectPassThrough(t *testing.T) {
 	if !strings.Contains(out, goal) {
 		t.Fatalf("pf queue --project extraproj (no config): the project's items are not shown (output %q)", out)
 	}
-	// Unknown to AIHub too: the answer is AIHub's own, never a local mapping refusal.
 	out2, code2 := w113Pf(t, inst, w113Env{}, "queue", "--project", "w113nothere")
 	if code2 != 0 && code2 != 1 {
 		t.Fatalf("pf queue --project w113nothere: exit %d, want aihub's own answer (0 or 1; output %q)", code2, out2)
@@ -1030,7 +1008,6 @@ func TestQueueNoMappingFailsLoudly(t *testing.T) {
 	}
 }
 
-// Auto-run must drain every mapped ready queue without individual submits.
 func TestDrainIteratesAllMappedProjects(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "acme-ops")
@@ -1054,7 +1031,7 @@ func TestDrainIteratesAllMappedProjects(t *testing.T) {
 	d.start()
 	defer d.stop()
 
-	// File after startup so its ready snapshot cannot stand in for live discovery.
+	// Filed after startup, so its ready snapshot cannot stand in for live discovery.
 	wiA := w113SessionWI(t, inst, "e2e", "w113 drain across workspaces alpha", envelopeVehicle())
 	wiB := w113SessionWI(t, inst, "acme-ops", "w113 drain across workspaces beta", envelopeVehicle())
 	w113MappedPair(t, d, wiA, wiB, wsA, wsB)
@@ -1062,8 +1039,6 @@ func TestDrainIteratesAllMappedProjects(t *testing.T) {
 
 func TestDoctorHealthyMachine(t *testing.T) {
 	inst := newV1Install(t)
-	// pf on the PATH the station inherits: a step's `pf step …` resolves there, which the
-	// `daemon command path` row checks.
 	t.Setenv("PATH", filepath.Dir(inst.pfPath)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	ws := t.TempDir()
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
@@ -1096,17 +1071,15 @@ func TestDoctorHealthyMachine(t *testing.T) {
 		switch c.Name {
 		case "claude statusline", "pi package",
 			"claude install layout", "pi install layout", "v1 harness leftovers", "retired chat state":
-			continue // the harness family: no harness in the scratch HOME
+			continue
 		case "harness diagram guidance", "harness concise guidance":
-			continue // skip when no harness is installed, as here
+			continue
 		case "daemon supervision":
-			// This test runs the station without a supervisor: a warn, never a fail.
 			if c.Status == "fail" {
 				t.Fatalf("daemon supervision failed: %s", c.Detail)
 			}
 			continue
 		case "disk watermark":
-			// The row reads the real host's filesystem, which may be above the watermark.
 			if c.Status == "warn" && strings.Contains(c.Detail, "above the 70% watermark") {
 				continue
 			}
@@ -1117,6 +1090,5 @@ func TestDoctorHealthyMachine(t *testing.T) {
 	}
 }
 
-// The exit code of a start only an operator can fix (config, workspace, mapping); must agree with
-// NEEDS_OPERATOR in apps/station/src/engine/host.ts.
+// Must agree with NEEDS_OPERATOR in apps/station/src/engine/host.ts.
 const w113ExitNeedsOperator = 78

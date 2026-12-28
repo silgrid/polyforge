@@ -17,7 +17,6 @@ func w107Write(t *testing.T, e *srvEnv, key string, body map[string]any) (int, [
 	return e.do(t, "POST", "/api/v1/memories", key, body, nil)
 }
 
-// w107RowOf answers one served row's writer_kind, writer_details and display name.
 func w107RowOf(t *testing.T, raw []byte) (kind, details any, name any) {
 	t.Helper()
 	var item map[string]any
@@ -86,8 +85,6 @@ func TestMemoryWriterDetailsOverHTTP(t *testing.T) {
 			t.Fatalf("the excerpt answer carries no content_excerpt: %s", raw)
 		}
 	}
-	// The name is joined at read time: a rename shows on every face and rewrites
-	// no row.
 	if code, raw := e.do(t, "PATCH", "/api/v1/users/"+writerID, e.key, map[string]any{"display_name": "Renamed Owner"}, nil); code != http.StatusOK {
 		t.Fatalf("rename: %d %s", code, raw)
 	}
@@ -242,8 +239,6 @@ func TestMemoryWriterFilterOverHTTP(t *testing.T) {
 		}
 	}
 
-	// match=any answers the daemon's claim-time recall, a long task description the
-	// default mode finds nothing for.
 	seedBeta(t, e)
 	mk("alpha", "experience.debug", "the provider retry ladder must back off exponentially")
 	mk("alpha", "experience.debug", "a daemon restart note")

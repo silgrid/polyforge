@@ -32,7 +32,6 @@ func mustSessionClaim(t *testing.T, m *SessionManager, env *testEnv, wiID, secre
 	return claim
 }
 
-// rowSession reads the raw session columns; a nil pointer is NULL.
 func rowSession(t *testing.T, env *testEnv, wiID string) (status string, hash, fp, machine, started *string, cleanPause bool) {
 	t.Helper()
 	var h, f, m, st sql.NullString
@@ -94,7 +93,6 @@ func TestSessionClaimCASRace(t *testing.T) {
 	if wins != 1 || winner == nil {
 		t.Fatalf("CAS race: %d winners, want exactly 1 (errs: %v)", wins, errs)
 	}
-	// The claim never exposes the winner's secret, so only the shape is checked.
 	status, hash, fp, _, _, _ := rowSession(t, env, id)
 	if status != api.StatusRunning || hash == nil || *hash == "" || fp == nil || *fp != winner.SessionFingerprint {
 		t.Fatalf("winner's write did not land: status=%s hash=%v fp=%v", status, *hash, *fp)
@@ -354,7 +352,6 @@ func TestOwnerDoorsOnBlockedWI(t *testing.T) {
 		t.Fatalf("a plain claim of a parked WI must still refuse: %v", err)
 	}
 
-	// TestResumeParkedTwoExits reads the row.
 	if _, err := env.WIs.ResumeParked(id, env.UserID, api.ResumeParkedRequest{To: api.StatusReady}); err != nil {
 		t.Fatalf("resume-blocked: %v", err)
 	}
@@ -405,8 +402,6 @@ func TestSessionClaimGates(t *testing.T) {
 	if _, err := m.Claim(rid, api.SessionClaimRequest{SessionID: "14141414141414141414141414141414"}, env.UserID); !IsCode(err, api.ErrCoreConflict) || ErrorReason(err) != "NOT_CLAIMABLE" {
 		t.Fatalf("registration claim allowed: %v", err)
 	}
-	// DEPENDENCY_BLOCKED wins over NOT_CLAIMABLE for a work item with both
-	// problems.
 	blocker := mustCreateExecWI(t, env, "blocker exec", nil, "")
 	blockedReg := mustCreateWI(t, env, "blocked registry", nil, "")
 	mustReady(t, env, blockedReg)
@@ -475,7 +470,6 @@ func TestSessionPauseCleanFlagDistinction(t *testing.T) {
 	if st != api.StatusPaused || cp || hash == nil || *hash != api.SessionHashHex(secret) {
 		t.Fatalf("shutdown pause wrong: status=%s clean=%v hash=%v", st, cp, hash)
 	}
-	// Attach back first: a paused work item cannot be paused again.
 	if _, err := m.Attach(id, api.SessionAttachRequest{SessionID: secret}, env.UserID); err != nil {
 		t.Fatalf("attach: %v", err)
 	}
@@ -538,14 +532,11 @@ func TestWorkItemCarriesPublicSessionBlockNeverHash(t *testing.T) {
 	}
 }
 
-// The single connection serializes the PATCH and the claim: the claim always
-// succeeds, and the PATCH succeeds only if it came first (the claim then froze
-// the renamed bundle).
 func TestRacePatchBundleVsClaim(t *testing.T) {
 	env, m := sessionEnv(t)
 	const original, renamed = "w140-race1-original", "w140-race1-renamed"
 	patchWins, claimFirst := 0, 0
-	rounds := 10 // every round's claim stays running: the project's cap must allow them all
+	rounds := 10
 	if _, err := env.Admin.PatchProject("alpha", ProjectPatchRequest{MaxRunning: &rounds}); err != nil {
 		t.Fatal(err)
 	}
@@ -604,7 +595,6 @@ func TestRacePatchBundleVsClaim(t *testing.T) {
 	t.Logf("w140 race1: PATCH serialized first %d, claim first %d of 10 rounds", patchWins, claimFirst)
 }
 
-// Failed and canceled blockers and removed edges are cascade_tx_test.go's.
 func TestDependencyOnlyWrappedBlockerReleases(t *testing.T) {
 	env, m := sessionEnv(t)
 	blocker := mustCreateExecWI(t, env, "blocker that wraps", nil, "")

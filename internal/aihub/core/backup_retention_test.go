@@ -22,7 +22,6 @@ func backupNames(t *testing.T, dataDir string) []string {
 	return names
 }
 
-// plantBackups: a name ending in "/" is a directory, any other an empty file.
 func plantBackups(t *testing.T, dataDir string, names ...string) {
 	t.Helper()
 	dir := filepath.Join(dataDir, "backups")
@@ -61,12 +60,12 @@ func TestBackupKeepsTheNewestThreeAndNothingElseMoves(t *testing.T) {
 	old := []string{"aihub-2026-10-22T03_04_05.123Z.db", "aihub-2026-10-22T04_00_00Z.db"}
 	foreign := []string{
 		"notes.txt",
-		"aihub-manual.db",                    // not a time
-		"aihub-2026-10-22T05_00_00Z.db.gz",   // another suffix
-		"other-2026-10-22T05_00_00Z.db",      // another prefix
-		"aihub-2019-01-01T00_00_00Z.db/",     // a directory, not a snapshot file
-		"aihub-2026-10-22T06_00_00Z.db-wal",  // not the snapshot itself
-		"aihub-2026-10-22T06_00_00+08_00.db", // not the UTC name Backup writes
+		"aihub-manual.db",
+		"aihub-2026-10-22T05_00_00Z.db.gz",
+		"other-2026-10-22T05_00_00Z.db",
+		"aihub-2019-01-01T00_00_00Z.db/",
+		"aihub-2026-10-22T06_00_00Z.db-wal",
+		"aihub-2026-10-22T06_00_00+08_00.db",
 	}
 	plantBackups(t, dir, append(append([]string{}, old...), foreign...)...)
 	foreignNames := make([]string, len(foreign))
@@ -82,7 +81,6 @@ func TestBackupKeepsTheNewestThreeAndNothingElseMoves(t *testing.T) {
 		}
 		made = append(made, name)
 		if i == 0 {
-			// one new + the two old: nothing over the bound yet
 			if got, want := backupNames(t, dir), sortedCopy(append(append([]string{name}, old...), foreignNames...)...); strings.Join(got, ",") != strings.Join(want, ",") {
 				t.Fatalf("after the first snapshot backups/ = %v, want %v (three snapshots are within the bound)", got, want)
 			}
@@ -107,7 +105,7 @@ func TestBackupFailedWriteRemovesNothing(t *testing.T) {
 		"aihub-2026-10-24T00_00_00Z.db",
 	}
 	plantBackups(t, dir, planted...)
-	db.Close() // the VACUUM INTO cannot run: the write fails
+	db.Close()
 	if name, err := m.Backup(dir); err == nil {
 		t.Fatalf("backup on a closed database answered %q, want an error", name)
 	}
@@ -116,7 +114,6 @@ func TestBackupFailedWriteRemovesNothing(t *testing.T) {
 	}
 }
 
-// A planted name carries a later time, as after a clock set back.
 func TestBackupKeepIsTheConfiguredCountAndTheNewSnapshotStays(t *testing.T) {
 	dir := t.TempDir()
 	db, err := Open(dir)

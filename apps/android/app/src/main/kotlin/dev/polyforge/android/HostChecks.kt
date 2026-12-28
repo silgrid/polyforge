@@ -5,14 +5,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/**
- * The host list's look at each host, pure for the JVM tests; MainActivity runs it in its lifecycle scope (main thread).
- * A probe without an answer is tried again for up to `windowMs` before the row says 离线: right after the embedded node
- * turns Running, the path to the host needs a few seconds more than one probe lasts (≈5.2 s in the tsbridge lab). Any
- * answer settles at once. A new look at a host replaces the one in flight, whose result never lands: probes finish out of
- * order, and an older failure must not overwrite a newer success. `blocked`: why the embedded node does not carry the
- * host now. `note` gets every attempt without an answer, for 「复制诊断」 (no secret).
- */
+// Tried again: right after the embedded node turns Running, the path to the host needs a few seconds more than one probe
+// lasts.
 class HostChecks(
     private val scope: CoroutineScope,
     private val now: () -> Long,
@@ -30,7 +24,6 @@ class HostChecks(
 
     fun checkAll(hosts: List<Host>) = hosts.forEach { check(it) }
 
-    /** Replaces a look in flight. */
     fun check(h: Host) {
         looks.remove(h.id)?.cancel()
         if (h.revoked) return
@@ -39,7 +32,6 @@ class HostChecks(
         looks[h.id] = scope.launch { publish(h.id, look(h)) }
     }
 
-    /** `hosts` are looked at once, when the changes have settled. */
     fun networkChanged(hosts: () -> List<Host>) {
         networkWait?.cancel()
         networkWait = scope.launch {
@@ -50,7 +42,7 @@ class HostChecks(
     }
 
     private suspend fun look(h: Host): HostStatus {
-        val t0 = now() // a look without an answer is bounded from here
+        val t0 = now()
         var pause = cfg.firstPauseMs
         var attempt = 0
         while (true) {

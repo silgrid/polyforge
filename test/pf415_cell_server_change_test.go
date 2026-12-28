@@ -2,10 +2,6 @@
 
 package test
 
-// A named Cell moves to another address of its AIHub, which a TCP forwarder provides, the way the host page does it: prepare the
-// server, rewrite the Cell file, apply. A busy Cell refuses new submits, finishes its job once and then switches; a station
-// killed halfway serves on the new address after its restart.
-
 import (
 	"encoding/json"
 	"io"
@@ -18,7 +14,6 @@ import (
 	"time"
 )
 
-// pf415Forward relays every connection to target: another address of it.
 func pf415Forward(t *testing.T, target string) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -71,7 +66,6 @@ func newPF415Rig(t *testing.T) *pf415Rig {
 func (r *pf415Rig) launch(t *testing.T) {
 	t.Helper()
 	w348LaunchWithPlans(t, r.h, r.plans, r.alpha.workflowsPath(), 30*time.Second)
-	// The Hub user is recorded at the first answered heartbeat; a change before it is refused.
 	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		var id struct {
@@ -92,7 +86,7 @@ func (r *pf415Rig) prepare(t *testing.T, server string) (int, string) {
 	return w348UDS(t, r.h.sock, "POST", "/profiles/alpha/prepare-server", nil, string(body))
 }
 
-// Only the address changes; the key, ceiling and project mappings must survive.
+// Only the address changes.
 func (r *pf415Rig) writeServer(t *testing.T, server string) {
 	t.Helper()
 	r.h.patch(map[string]string{"hub": "alpha"}, map[string]any{"server": server})
@@ -111,7 +105,6 @@ func (r *pf415Rig) move(t *testing.T, server string) string {
 	return out
 }
 
-// waitServing also wants the change gone and the mapping and ceiling kept.
 func (r *pf415Rig) waitServing(t *testing.T, server string, bound time.Duration) {
 	t.Helper()
 	w348WaitProfiles(t, r.h, "alpha serves on "+server, func(rows map[string]map[string]any) bool {
@@ -173,7 +166,7 @@ func TestBusyCellDrainsThenSwitches(t *testing.T) {
 	if out, code := r.h.pf("", "--profile", "alpha", "submit", second); code == 0 || !strings.Contains(out, "DAEMON-409") {
 		t.Fatalf("a submit while the address change drains: exit %d (%q), want DAEMON-409", code, out)
 	}
-	time.Sleep(time.Second) // the Cell holds the job: no switch meanwhile
+	time.Sleep(time.Second)
 	if rows := w348ProfilesRows(t, mustProfiles(t, r.h)); rows["alpha"]["server"] != r.alpha.url {
 		t.Fatalf("alpha switched while it held a job: %v", rows["alpha"])
 	}
@@ -194,14 +187,13 @@ func TestKill9AfterIdentityWrittenConverges(t *testing.T) { // suite: kill9
 		t.Fatalf("prepare-server: HTTP %d (%q)", code, out)
 	}
 	r.writeServer(t, r.newURL)
-	_, _ = engineReload(r.h.sock, "alpha") // the switch kills the station: the answer may not come
+	_, _ = engineReload(r.h.sock, "alpha")
 	select {
 	case <-r.h.exit:
 		r.h.cmd = nil
 	case <-time.After(30 * time.Second):
 		t.Fatalf("the station did not die at the crash point (log tail: %s)", r.h.logTail())
 	}
-	// Killed between the two writes: identity.json names the new address, the record still holds the change.
 	raw, _ := os.ReadFile(filepath.Join(r.h.dataDir, "cells", "alpha", "identity.json"))
 	if !strings.Contains(string(raw), r.newURL) {
 		t.Fatalf("the crash point was reached before identity.json named the new address: %s", raw)
@@ -223,7 +215,7 @@ func TestKill9BeforeApplyResumes(t *testing.T) { // suite: kill9
 		t.Fatalf("prepare-server: HTTP %d (%q)", code, out)
 	}
 	r.writeServer(t, r.newURL)
-	r.h.crash() // the file names the new address, the apply never came
+	r.h.crash()
 	r.launch(t)
 	r.waitServing(t, r.newURL, 30*time.Second)
 	r.runOne(t, "pf415 after the restart")

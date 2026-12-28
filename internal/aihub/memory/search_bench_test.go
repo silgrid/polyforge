@@ -12,12 +12,9 @@ import (
 
 const (
 	benchVocab     = 4000
-	benchRareEvery = 7 // every 7th entry carries the rare token
+	benchRareEvery = 7
 )
 
-// benchCorpus inserts n synthetic entries shaped like a real library straight
-// into memories + memory_fts, all ftsPage reads, and answers the store and an
-// any-mode query of maxAnyTerms corpus words.
 func benchCorpus(b testing.TB, n int) (*Store, string) {
 	b.Helper()
 	db, err := core.Open(b.TempDir())

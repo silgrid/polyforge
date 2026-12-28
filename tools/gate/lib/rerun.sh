@@ -1,11 +1,8 @@
 # shellcheck shell=bash
-# The red tests of a gate run, each rerun alone 20 times (lib/rerun.mjs) after every lane has ended.
 
-# All reruns of a gate together, in seconds: a workflow step's one command has about 29 minutes, the gate takes 11.
+# In seconds: a workflow step's one command has about 29 minutes, the gate takes 11.
 GATE_RERUN_LIMIT=900
 
-# An item whose red tests all pass every rerun becomes rc 0 and source `flaky` in codes.tsv, its tests in GATE_OUT/flaky.tsv
-# ("item<TAB>test<TAB>commit<TAB>log"). Any other keeps its failure, as does one not done within GATE_RERUN_LIMIT.
 gate_rerun_failed() {
   local commit=$1 until=$((SECONDS + GATE_RERUN_LIMIT)) item rc log iso name out tests=$GATE_OUT/rerun.tests flaky=$GATE_OUT/flaky.tsv
   while IFS=$'\t' read -r item rc log _; do

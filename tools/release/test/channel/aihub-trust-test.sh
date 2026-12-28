@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Gate 2's shared AIHub check (lib/gates/trust-chain.py --upload) on synthetic uploads. The envelopes carry a dummy signature:
-# envelopes.mjs verifies signatures, this gate checks what they say. No network, no Docker.
 set -uo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 LIB=$HERE/../../lib
@@ -10,7 +8,6 @@ pass=0 fail=0
 openssl genpkey -algorithm ed25519 -out "$T/key.pem" 2> /dev/null
 openssl pkey -in "$T/key.pem" -pubout -out "$T/pub.pem"
 KID=test-$(openssl pkey -pubin -in "$T/pub.pem" -outform DER | sha256sum | cut -c1-16)
-# checks NAME WANT TEXT DIR: trust-chain.py exits WANT (0 or 1) and, for 1, prints a FAIL line with TEXT
 checks() {
   local name=$1 want=$2 text=$3 dir=$4 rc
   python3 -I "$LIB/gates/trust-chain.py" --pubkey "$T/pub.pem" --key-id "$KID" --channel test --version 0.0.1-dev.1 \
@@ -22,7 +19,6 @@ checks() {
     fail=$((fail + 1)); printf 'FAIL %s（退出码 %s，要 %s）\n' "$name" "$rc" "$want"; sed 's/^/     /' "$T/out" | tail -n 8
   fi
 }
-# upload DIR [CASE]: an upload as stage.mjs lays it out; CASE tampers with one thing
 upload() {
   python3 -I - "$@" <<'PY'
 import base64, hashlib, io, json, os, subprocess, sys, tarfile

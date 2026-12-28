@@ -24,8 +24,6 @@ func embeddedSQLVersion(t *testing.T, name string) SQLVersion {
 	return v
 }
 
-// lineRank orders the release versions as they were applied: the retired v2.x
-// line first, then v0.2 and later. deploy.sh itself orders plain SemVer.
 func lineRank(t *testing.T, v string) [3]int {
 	t.Helper()
 	parts := strings.Split(strings.TrimPrefix(v, "v"), ".")
@@ -248,8 +246,6 @@ func TestMigrateVersionOneTransaction(t *testing.T) {
 	})
 
 	t.Run("a commit that errs leaves the version's presence unknown", func(t *testing.T) {
-		// a script that commits itself: the executor's own commit errs while the
-		// change is durable
 		dir := fresh(t)
 		_, err := MigrateVersion(dir, SQLVersion{Name: "v0.9.1", Probe: probe,
 			Upgrade: "ALTER TABLE users ADD COLUMN t_note TEXT;\nCOMMIT;\n"})

@@ -55,8 +55,6 @@ func TestExclusiveWorkItemCreate(t *testing.T) {
 		t.Fatalf("exclusive without a bundle is CORE-400: %v", err)
 	}
 
-	// The non-exclusive fix ticket above is also unfinished on the bundle:
-	// finish it so only the batch under test counts.
 	open, _, err := env.WIs.List(ListFilters{Project: "p"})
 	if err != nil {
 		t.Fatal(err)

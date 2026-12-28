@@ -2,9 +2,6 @@
 
 package test
 
-// The real pi that the subagent lifecycle test drives is pinned in .polyforge/Dockerfile.verify alone; the gate checks its host's pi
-// against that pin (G2.pi-pin) before the e2e tests run.
-
 import (
 	"os"
 	"path/filepath"

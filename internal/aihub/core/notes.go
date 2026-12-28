@@ -1,8 +1,5 @@
 package core
 
-// A work item's run notes (api/notes.go). AIHub judges nothing about a note's
-// content: the host holding the work item's session writes and marks notes.
-
 import (
 	"database/sql"
 	"errors"
@@ -16,8 +13,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/secretpat"
 )
 
-// noteSessionStatuses are the statuses in which the session holder may write and
-// mark notes: wrapping too, as the wrap marks them.
 var noteSessionStatuses = []string{api.StatusRunning, api.StatusPaused, api.StatusWrapping}
 
 var noteListMax = 500
@@ -57,8 +52,6 @@ func noteText(field, v string, max int) error {
 	return nil
 }
 
-// noteHolder refuses a machine that does not hold the work item's current
-// session, and answers the work item's project.
 func noteHolder(tx *sql.Tx, wiID, machine string) (string, error) {
 	var status, holder, project string
 	err := tx.QueryRow(`SELECT status, COALESCE(session_machine,''), project_id FROM work_items WHERE id=?1`, wiID).
@@ -78,7 +71,6 @@ func noteHolder(tx *sql.Tx, wiID, machine string) (string, error) {
 	return project, nil
 }
 
-// AddNote answers an earlier note of the same dedup instead of adding a second.
 func (m *WIManager) AddNote(wiID, machine string, req api.RunNoteAdd) (*api.RunNote, bool, error) {
 	if !slices.Contains(api.NoteKinds, req.Kind) {
 		return nil, false, Fail(api.ErrCoreBadInput, "", "kind %q is not one of %s", req.Kind, strings.Join(api.NoteKinds, ", "))
@@ -153,7 +145,6 @@ func (m *WIManager) AddNote(wiID, machine string, req api.RunNoteAdd) (*api.RunN
 	return &n, true, nil
 }
 
-// MarkNote with OnlyOpen answers a note that already carries a mark as it is.
 func (m *WIManager) MarkNote(wiID, noteID, machine string, req api.RunNoteMark) (*api.RunNote, error) {
 	if !slices.Contains(api.NoteMarks, req.State) {
 		return nil, Fail(api.ErrCoreBadInput, "", "state %q is not one of %s", req.State, strings.Join(api.NoteMarks, ", "))
@@ -218,14 +209,11 @@ func (m *WIManager) WorkItemNotes(wiID string) (*api.RunNotesList, error) {
 }
 
 type NoteFilter struct {
-	// ReadableProjects: nil = every project (an unscoped admin).
 	ReadableProjects []string
-	Project          string // project id
+	Project          string
 	Milestone        string
-	// State: "" = every note.
-	State string
-	// After is the id of the previous page's last note.
-	After string
+	State            string
+	After            string
 }
 
 func (m *WIManager) ListNotes(f NoteFilter) (*api.RunNotesList, error) {

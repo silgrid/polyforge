@@ -1,6 +1,4 @@
-// Release gate 2b: every staged envelope verifies with the channel's live public key, as hosts verify it.
 // Usage: node envelopes.mjs ENVELOPE_MJS PUBKEY KEY_ID CHANNEL VERSION UPLOAD_FILES_DIR
-//   every *.json under UPLOAD_FILES_DIR/dl; a payload that names a channel or version must name these. No envelope at all fails.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { createPublicKey } from 'node:crypto';
 import { join, relative } from 'node:path';

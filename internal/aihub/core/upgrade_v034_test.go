@@ -51,7 +51,6 @@ func TestV034ProbeUpgradeRollbackRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer fresh.Close()
-	// v0.3.16 rebuilds the table; the Core DDL is the shape after both.
 	applySQLText(t, raw, loadSQLFileOf(t, sqlVer0316, "upgrade.sql"))
 	got, want := v0316Shape(t, raw), v0316Shape(t, fresh.DB)
 	if got != want || strings.Count(want, "\n") != 1 {

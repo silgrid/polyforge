@@ -6,7 +6,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The other side of Tsbridge.fetch's contract is the Go test TestFetchThroughNode. */
 class HostApiTransportTest {
     data class Call(val method: String, val url: String, val headers: JSONObject, val body: String?)
 
@@ -68,7 +67,6 @@ class HostApiTransportTest {
         assertTrue(Tailnet.d2Hint(fl.message, "owner").contains("当前登录的账号是 owner"))
     }
 
-    /** The shell does not wait a Retry-After out. */
     @Test fun a503IsAServerErrorWithOrWithoutRetryAfter() {
         val cred = DeviceCredential("0123456789abcdef", "x".repeat(43))
         for (headers in listOf(arrayOf("retry-after" to "2"), emptyArray())) {

@@ -18,7 +18,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** The host page's tokens (desktop/src/renderer/style.css, :root and [data-theme='dark']) mapped onto Material 3. */
 @Immutable
 data class PfPalette(
     val canvas: Color, val surface: Color, val sub: Color, val hover: Color,
@@ -63,7 +62,6 @@ private fun scheme(p: PfPalette): ColorScheme {
     )
 }
 
-/** Sizes follow the host page. */
 object PfType {
     private val f = FontFamily.Default
     val typography = Typography(

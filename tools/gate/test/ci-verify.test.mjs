@@ -9,7 +9,6 @@ import { C1, C2, gateDir, keys, signed, tempDir } from './helpers.mjs';
 
 const k = keys();
 
-/** Answers comments[sha]; every request's authorization is kept. */
 async function fakeApi(t) {
   const api = { comments: {}, auth: [] };
   const server = createServer((req, res) => {

@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OriginsTest {
-    private val t = "A".repeat(20) + "b_-" + "9".repeat(20) // 43 base64url characters
+    private val t = "A".repeat(20) + "b_-" + "9".repeat(20)
 
     @Test fun origins() {
         assertEquals("http://203.0.113.10:30080", Origins.origin("http://203.0.113.10:30080/app/"))

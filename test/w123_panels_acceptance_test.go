@@ -16,7 +16,6 @@ type w123Page struct {
 	NextCursor *string `json:"next_cursor"`
 }
 
-// The CLI refuses an unmapped project before any request.
 func w123Cfg(t *testing.T) string {
 	t.Helper()
 	return mappingConfigPath(t, t.TempDir(), []string{v1Project})
@@ -153,7 +152,6 @@ func TestRecallBrowseLimit(t *testing.T) {
 	if n := len(w123IDs(w123Browse(t, inst, cfg))); n != 20 {
 		t.Fatalf("no --limit = %d rows, want 20", n)
 	}
-	// The server is unreachable, so a request would end in a connection error, not the range refusal.
 	unreachable := []string{"PF_SERVER=http://127.0.0.1:1"}
 	for _, bad := range []string{"0", "201", "-4"} {
 		out, code := w123Run(t, inst, cfg, unreachable, "recall", "--project", v1Project, "--limit", bad)
@@ -190,7 +188,7 @@ func TestKeywordMixRefused(t *testing.T) {
 
 func TestRecallAnyBrowseRefused(t *testing.T) {
 	inst := newV1Install(t)
-	// Unreachable server and no mapping: the refusal must come from flag validation, before either is used.
+	// Unreachable server and no mapping: the refusal must come from flag validation.
 	out, code := w123Run(t, inst, hermeticConfigPath(t), []string{"PF_SERVER=http://127.0.0.1:1"},
 		"recall", "--project", v1Project, "--any")
 	if code == 0 {

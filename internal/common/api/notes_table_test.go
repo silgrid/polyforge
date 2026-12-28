@@ -1,7 +1,5 @@
 package api
 
-// The host side reads the same table, conformance/tables/run-notes.json.
-
 import (
 	"encoding/json"
 	"os"

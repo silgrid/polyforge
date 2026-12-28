@@ -3,7 +3,7 @@
 
 package test
 
-// The snapshot keeps the station's key valid so recovery cannot depend on rotation.
+// The snapshot keeps the station's key valid, so recovery cannot depend on rotation.
 
 import (
 	"encoding/json"
@@ -17,8 +17,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// goneRig is one Host whose Cell alpha, with one slot, holds one parked job, and a copy of alpha's store from before that job's
-// work item was filed. The Cell's key is already in the copy.
 type goneRig struct {
 	*rotdrainRig
 	snapshot string
@@ -39,8 +37,7 @@ func newGoneRig(t *testing.T) *goneRig {
 	return &goneRig{rotdrainRig: r, snapshot: snapshot}
 }
 
-// dropIdleHubConns: a keep-alive connection to the stopped AIHub (the client shares http.DefaultTransport) would answer the
-// restarted one's first POST with a connection reset.
+// A keep-alive connection to the stopped AIHub would answer the restarted one's first POST with a connection reset.
 func dropIdleHubConns() {
 	if tr, ok := http.DefaultTransport.(*http.Transport); ok {
 		tr.CloseIdleConnections()
@@ -59,7 +56,6 @@ func (r *goneRig) restore(t *testing.T) {
 	}
 }
 
-// watchShowsGone polls only for the watch face's own latency: the release writes its event before it drops the job.
 func (r *goneRig) watchShowsGone(t *testing.T) {
 	t.Helper()
 	var out string
@@ -98,7 +94,7 @@ func (r *goneRig) slotFrees(t *testing.T) {
 	r.waitDone(t, wi2, 90*time.Second)
 }
 
-// relaunch keeps the log of the start before it, as a start truncates the file and the release may land in any of them.
+// A start truncates the log, and the release may land in any of them.
 func (r *rotdrainRig) relaunch(t *testing.T) {
 	t.Helper()
 	r.earlierLogs = r.stationLog()
@@ -120,7 +116,7 @@ func TestPausedJobGoneIsReleasedByTheRevalidation(t *testing.T) {
 	}
 	w348WaitJobStatus(t, r.h, "alpha", r.wi, "paused", 30*time.Second)
 	r.restore(t)
-	r.waitReleased(t, 75*time.Second) // the revalidation ticks every 30 s
+	r.waitReleased(t, 75*time.Second)
 	r.watchShowsGone(t)
 	r.slotFrees(t)
 }
@@ -130,7 +126,7 @@ func TestKill9WhileReleasingConverges(t *testing.T) { // suite: kill9
 	r.restore(t)
 	r.h.crash()
 	r.relaunch(t)
-	r.h.crash() // wherever the reconciliation was: verifying, releasing or done
+	r.h.crash()
 	r.relaunch(t)
 	r.waitReleased(t, 30*time.Second)
 	r.noPark(t)

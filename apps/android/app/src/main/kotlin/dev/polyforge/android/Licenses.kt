@@ -2,10 +2,6 @@ package dev.polyforge.android
 
 import org.json.JSONObject
 
-/**
- * assets/licenses: go.json from build-aar.sh's golicenses, maven.json from the Gradle task OpenSourceLicenses. Go modules
- * carry their license files verbatim; Maven modules the POM's license name, Apache-2.0 ones show the bundled text.
- */
 object Licenses {
     data class Item(val name: String, val version: String, val license: String, val source: String, val text: String)
 

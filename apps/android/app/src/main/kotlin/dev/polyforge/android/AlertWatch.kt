@@ -2,13 +2,8 @@ package dev.polyforge.android
 
 import org.json.JSONObject
 
-/**
- * Pure (JVM tests). A notification's key names its host, Cell and record, so what the notification shade shows is the
- * whole memory: a process restart neither loses nor repeats one.
- */
 object AlertWatch {
     data class Alert(val id: String, val kind: String, val subject: String, val detail: String)
-    /** `alerts`: null when the host could not say (an AIHub without alerts, a failed read). */
     data class Cell(val profile: String, val alerts: List<Alert>?)
     data class Item(val key: String, val title: String, val text: String)
     data class Plan(val post: List<Item>, val recovered: List<String>)
@@ -36,10 +31,6 @@ object AlertWatch {
         }
     }
 
-    /**
-     * `shown`: the keys the shade shows. Muted, nothing new is posted: once the mute ends the next read posts what is still
-     * open. A Cell that said nothing, or is not in the answer, keeps what it shows.
-     */
     fun plan(hostId: String, hostName: String, cells: List<Cell>, shown: Set<String>, muted: Boolean): Plan {
         val read = cells.filter { it.alerts != null }
         val open = read.flatMap { c -> c.alerts!!.map { a -> Item(key(hostId, c.profile, a.id), title(a.kind, a.subject), "${a.detail}（$hostName · ${c.profile}）") } }
@@ -49,6 +40,5 @@ object AlertWatch {
         return Plan(if (muted) emptyList() else open.filter { it.key !in shown }, recovered)
     }
 
-    /** On the phone's clock. */
     fun muted(on: Boolean, until: Long, now: Long) = !on || now < until
 }

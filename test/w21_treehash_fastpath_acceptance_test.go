@@ -8,8 +8,6 @@ import (
 	"time"
 )
 
-// Stamp the real task tree through the evidence tool before each interruption.
-// The run ledger identifies the interrupted session, not a reconstructed attempt.
 func treeAttempt(extra map[string]any) map[string]any {
 	a := w222Env("fix")
 	a["run"] = []string{"pf step run --label tree --repo demo-src -- git rev-parse 'HEAD^{tree}'"}

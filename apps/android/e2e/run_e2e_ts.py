@@ -36,7 +36,6 @@ ap.add_argument("--apk", default=os.path.join(ROOT, "app/build/outputs/apk/redro
 ap.add_argument("--skip-web-build", action="store_true")
 args = ap.parse_args()
 
-# run_e2e's helpers with this run's work dir
 sys.argv = [sys.argv[0], "--work", args.work, "--apk", args.apk] + (["--skip-web-build"] if args.skip_web_build else [])
 sys.path.insert(0, HERE)
 import run_e2e as E
@@ -49,7 +48,6 @@ NET = f"{E.PREFIX}-net"
 DOMAIN = "tse2e.test"
 CONTROL = f"https://{E.NET_BASE}.10"
 TS_ORIGIN = f"http://station.{DOMAIN}"
-# The forwarder containers' name prefix.
 _FWD = os.environ.get("PF_E2E_FWD_PREFIX", E.PREFIX)
 FWD = f"{_FWD}-fwd"
 check, log, adb, shot, find, wait_for, tap, tap_text, back, nodes = E.check, E.log, E.adb, E.shot, E.find, E.wait_for, E.tap, E.tap_text, E.back, E.nodes
@@ -224,7 +222,7 @@ def main():
             with open(os.path.join(E.OUT, f"{name}.log"), "w") as f:
                 f.write(fwd_log(name))
             subprocess.run(["docker", "rm", "-f", name], capture_output=True)
-        for n in hs_nodes(): # only the nodes this run registered (forwarders, the app): the lab's own stay
+        for n in hs_nodes(): # only the nodes this run registered: the lab's own stay
             if n["id"] not in before_nodes:
                 hs("nodes", "delete", "--identifier", str(n["id"]), "--force", check_rc=False)
         a.stop(); b.stop()
@@ -272,7 +270,6 @@ def steps(a, b):
     check("T02b 开源许可 lists tailscale.com with its BSD-3 text", ok)
     back_to_list()
 
-    # link → (Custom Tab; Redroid: a browser) → Headscale registration → back in the shell
     m0 = mark()
     tap_text("登录 Tailscale")
     registered = register_login(m0)
@@ -307,8 +304,6 @@ def steps(a, b):
           json.dumps({"hosts": d.get("proxyHosts"), "mode": d.get("proxyMode"), "targets": list(targets)}))
     shot("t05-page-ts")
 
-    # 「手动填写」 against the S0 test host (an https tsnet page, not a Polyforge host) must get as far as its reply: the native
-    # client goes through the embedded node (Tsbridge.fetch, TLS verified against the test CA)
     back_to_list()
     seen_before = subprocess.run(["docker", "logs", f"{E.PREFIX}-tshost"], capture_output=True, text=True).stderr.count("tailnet-https GET /api/web-auth")
     tap_text("手动填写")
@@ -347,7 +342,6 @@ def steps(a, b):
     st = E.wait_page(a.origin, 40)
     check("T07 switch back to the tailnet host: signed in", st and st.get("authenticated"))
 
-    # bgCloseSec overrides the 10 min setting: node closed, then recovery under the bar with the page kept
     E.cdp("window.__pfMarker = 'before-bg'; 1")
     m2 = mark()
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
@@ -404,7 +398,7 @@ def steps(a, b):
     tap_text("退出登录")
     wait_for(10, text="退出 Tailscale 登录？")
     confirm = [x for x in nodes() if x.get("text") == "退出登录"]
-    tap(confirm[-1])  # the dialog's button (drawn after the settings screen's)
+    tap(confirm[-1])
     out = wait_lc(r"state NeedsLogin", 30, m4)
     time.sleep(1)
     sn = wait_for(5, desc="ts-settings-state")

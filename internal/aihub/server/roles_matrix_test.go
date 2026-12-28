@@ -1,8 +1,5 @@
 package server
 
-// Every caller against every work-item door, read from conformance/tables/wi-roles.json
-// so the documented matrix and the hub cannot drift apart.
-
 import (
 	"encoding/json"
 	"errors"
@@ -78,8 +75,6 @@ func rolesErrVerdict(err error) string {
 	return err.Error()
 }
 
-// The transition doors are judged on the grant itself and over the route: an answer
-// and an approval leave needs_owner, a prep move leaves draft.
 var rolesGateDoors = map[string]struct {
 	from    string
 	approve bool
@@ -112,7 +107,6 @@ func TestWorkItemRolesMatrix(t *testing.T) {
 	tab := loadRolesTable(t)
 	e := newActorEnv(t)
 	alphaID := e.adminProjectID(t, "alpha")
-	// every claim cell leaves its work item running: the project's cap must not refuse one
 	maxRunning := core.MaxProjectRunning
 	if _, err := e.admin.PatchProject(alphaID, core.ProjectPatchRequest{MaxRunning: &maxRunning}); err != nil {
 		t.Fatal(err)
@@ -140,8 +134,6 @@ func TestWorkItemRolesMatrix(t *testing.T) {
 		keys[c], ids[c] = k.Plain, u.ID
 	}
 
-	// creatorOf is whose ticket a caller acts on: the ex-reporter's own, else the
-	// reporter's.
 	creatorOf := func(caller string) string {
 		if caller == "ex_reporter" {
 			return keys["ex_reporter"]
@@ -262,7 +254,6 @@ func TestWorkItemRolesMatrix(t *testing.T) {
 	}
 }
 
-// A reader of the event must never re-derive a role.
 func TestTransitionGateRecordsTheBasis(t *testing.T) {
 	for _, c := range []struct {
 		caller, from string

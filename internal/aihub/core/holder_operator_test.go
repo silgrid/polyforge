@@ -8,8 +8,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// holderEvent: a nil machine records JSON null, as a claim naming no owned
-// machine does.
 func holderEvent(t *testing.T, env *testEnv, wiID, typ string, machine any) {
 	t.Helper()
 	if _, err := env.DB.Exec(`INSERT INTO wi_events(work_item_id, created_at, actor, event_type, payload)
@@ -67,16 +65,12 @@ func TestHolderMachineResolution(t *testing.T) {
 	holderEvent(t, env, handed, "session_claimed", "m-a")
 	wantHolder(t, env, handed, "m-a", env.UserIDB)
 
-	// There is no liveness test: a long-silent machine keeps its operator's
-	// right.
 	if _, err := env.DB.Exec(`UPDATE machines SET last_heartbeat_at='2000-01-01T00:00:00Z' WHERE id='m-a'`); err != nil {
 		t.Fatal(err)
 	}
 	wantHolder(t, env, handed, "m-a", env.UserIDB)
 }
 
-// blockedHeld claims a fresh work item on m1 and closes it blocked, with head
-// as the seal when it is not empty.
 func blockedHeld(t *testing.T, env *testEnv, m *SessionManager, goal, head string) string {
 	t.Helper()
 	id := mustCreateExecWI(t, env, goal, nil, "")
@@ -119,7 +113,6 @@ func TestHolderBasisRidesOnlyTheSoleBasisEvents(t *testing.T) {
 		t.Fatalf("parked_seal_abandoned must keep its shape: %v", ab)
 	}
 
-	// An unset basis: an existing one admitted the caller.
 	plain := blockedHeld(t, env, m, "existing basis resume", "")
 	if _, err := env.WIs.ResumeParked(plain, env.UserID, api.ResumeParkedRequest{To: api.StatusReady}); err != nil {
 		t.Fatalf("plain resume: %v", err)
@@ -148,8 +141,6 @@ func TestHolderBasisRidesOnlyTheSoleBasisEvents(t *testing.T) {
 	}
 }
 
-// The server gate reads the status outside the transaction, so a concurrent
-// resume can move the work item between the two.
 func TestHolderBasisCancelRefusesAnUnblockedWorkItem(t *testing.T) {
 	env, m := sessionEnv(t)
 	id := blockedHeld(t, env, m, "resumed under the holder's cancel", "")

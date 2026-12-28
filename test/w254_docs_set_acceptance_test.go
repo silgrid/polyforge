@@ -31,14 +31,10 @@ var w254Pages = []string{
 	"docs/reference/release.md",
 }
 
-// Pages that quote none of the Chinese workflow vocabulary, so no CJK at all: the 25% ratio the other pages get
-// misses a stray insert.
 var w254PureEnglishPages = []string{
 	"docs/getting-started.md",
 }
 
-// The CJK blocks with their punctuation, the compatibility ideographs, the full- and half-width forms. An em
-// dash is not CJK.
 var w254CJKRe = regexp.MustCompile(`[\x{2e80}-\x{9fff}\x{f900}-\x{faff}\x{ff00}-\x{ffef}]`)
 
 func w254Root(t *testing.T) string {
@@ -71,22 +67,17 @@ func w254Page(t *testing.T, rel string) string {
 	return string(raw)
 }
 
-// A wrapped sentence must still match.
 func w254Norm(body string) string {
 	return regexp.MustCompile(`\s+`).ReplaceAllString(body, " ")
 }
 
-// docs/upgrade.md's frozen prefix. An append never moves it; it moves only when a section no tag includes yet is
-// corrected in place, in that same commit, re-pinned to the whole file as the commit leaves it.
 const (
 	w254UpgradePrefixLen    = 160723
 	w254UpgradePrefixSHA256 = "ba3a619ec9814e1fd08b691e5f8f056c61fd439bc69e9b3af0d5271518422af9"
 )
 
-// The version itself is the upgrade section version test's concern.
 var w254UpgradeSectionRe = regexp.MustCompile(`^## v[0-9]`)
 
-// Answers why raw is not the frozen prefix followed only by whole sections, "" when it is.
 func w254UpgradeAppendOnly(raw []byte) string {
 	if len(raw) < w254UpgradePrefixLen {
 		return fmt.Sprintf("docs/upgrade.md is %d bytes, shorter than its frozen %d-byte prefix — an existing byte was deleted (append-only: a change adds whole sections at the end and removes nothing)", len(raw), w254UpgradePrefixLen)
@@ -120,7 +111,6 @@ func w254UpgradeAppendOnly(raw []byte) string {
 }
 
 func TestDocSetUpgradeAppendOnly(t *testing.T) {
-	// The file as a release assembles it: its fragments are sections too.
 	assembled, err := docfrag.Compose(w254Root(t), "docs/upgrade.md")
 	if err != nil {
 		t.Fatal(err)

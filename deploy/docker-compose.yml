@@ -1,24 +1,16 @@
-# Production shape for aihub.
-# The volume carries SQLite, the per-work-item bare repos and the memory tree
-# together: back up and restore the whole volume only.
-# With AIHUB_DOMAIN in the deploy configuration, .polyforge/deploy.sh adds and
-# maintains an aihub-https service at the end of the services; see
-# docs/reference/release.md, "Domain and HTTPS".
+# The volume carries SQLite and the bare repos together: back up and restore the whole volume only.
 services:
   aihub:
-    # Never built by compose: a container recreate must not silently fall back
-    # to an older image. .polyforge/deploy.sh pulls or loads it, and production
-    # pins the literal tag; here it comes from the environment.
+    # Never built by compose: a recreate must not silently fall back to an older image.
     image: polyforge/aihub:${AIHUB_TAG:?set AIHUB_TAG to a built tag}
-    # Longer than aihub's own drain (up to 10s for in-flight HTTP after SIGTERM).
+    # Longer than aihub's own drain (up to 10s after SIGTERM).
     stop_grace_period: 15s
     container_name: aihub
     ports: ["8080:8080"]
     volumes: ["<your-data-dir>:/data"]
     restart: unless-stopped
     healthcheck:
-      # No unauthenticated health route: any HTTP answer, even a 401 or 404,
-      # proves the server is up; curl fails only on connect errors.
+      # No unauthenticated health route: any HTTP answer, even a 401, proves the server is up.
       test: ["CMD", "curl", "-s", "-o", "/dev/null", "http://127.0.0.1:8080/"]
       interval: 30s
       timeout: 3s

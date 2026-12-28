@@ -5,7 +5,6 @@ import { createServer } from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-// The binary logs its requested address, not the bound port for :0.
 async function loopback() {
   const server = createServer().listen(0, '127.0.0.1');
   await once(server, 'listening');

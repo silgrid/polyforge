@@ -6,8 +6,8 @@ import (
 )
 
 func TestDeriveTitle(t *testing.T) {
-	long := strings.Repeat("abcdefghij", 10) // 100 runes
-	cjkLong := strings.Repeat("记忆标题派生", 20)  // 120 runes
+	long := strings.Repeat("abcdefghij", 10)
+	cjkLong := strings.Repeat("记忆标题派生", 20)
 	cases := []struct {
 		name, body string
 		want       *string

@@ -17,7 +17,6 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/pfstatus"
 )
 
-// The input can be a task's stdin. Never inherit a connection or an agent identity.
 func w3PF(t *testing.T, inst *v1Install, e w113Env, stdin string, args ...string) (string, int) {
 	t.Helper()
 	e.stdin, e.noConn = stdin, true
@@ -128,7 +127,6 @@ func TestConfigSharedValidationRefusalRepairAndDaemon(t *testing.T) {
 	if err := fixtureUpdate(t, cfg, "host", map[string]any{"max_jobs": 0}, cas); err == nil || !strings.Contains(err.Error(), "max_jobs") || w3SHA(t, cfg) != sha {
 		t.Fatal("invalid limit not refused by name before writing")
 	}
-	// Invalid syntax cannot establish a CAS baseline. Repair the bad line before a service write.
 	valid := w3Text(t, cfg)
 	broken := strings.Replace(valid, `"http://127.0.0.1:1"`, "http://broken", 1)
 	if broken == valid {

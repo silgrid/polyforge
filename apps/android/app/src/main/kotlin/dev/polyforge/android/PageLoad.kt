@@ -4,21 +4,11 @@ import org.json.JSONObject
 import java.util.Locale
 import kotlin.math.roundToLong
 
-/**
- * What the native loading screen shows until the page's first screen, and when it gives up. Pure (PageLoadTest).
- * - Ready: <html data-pf-boot="ready">.
- *   Only a marker read in a document that started after the latest navigation counts (the bridge's hello): a load that a
- *   reload replaced reports its own finish.
- * - Failed: the page's fatal marker; no byte for `stallMs` where bytes are counted; a loaded page that did not start within
- *   `startMs`; `capMs` in the page phase. Clocks pause in the background: Android 15+ blocks a background app's network.
- */
+// Only a marker read in a document that started after the latest navigation counts: a load that a reload replaced
+// reports its own finish.
 class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
-    /**
-     * stallMs: Chromium gives a proxy tunnel 10 s to connect and the ConnectionWatch's recovery settles within about 50 s, so a
-     * minute without one byte is a dead link, while 12 KB/s delivers a byte every few milliseconds. capMs: a 1.8 MB page at
-     * 12–25 KB/s takes about 3 min; 10 min still lets a 6 MB page through at 10 KB/s. startMs: a loaded page renders its first
-     * screen in well under a second.
-     */
+    // Chromium gives a proxy tunnel 10 s and the ConnectionWatch's recovery settles within about 50 s, so a minute
+    // without one byte is a dead link.
     data class Config(val stallMs: Long = 60_000, val startMs: Long = 60_000, val capMs: Long = 10 * 60_000, val slowAfterMs: Long = 15_000)
 
     enum class Step(val key: String, val label: String) {
@@ -29,10 +19,8 @@ class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
     data class Row(val step: Step, val mark: Mark, val ms: Long?, val detail: String?)
     data class View(val rows: List<Row>, val elapsedMs: Long, val slow: Boolean)
 
-    /** `complete` = readyState. */
     data class Marker(val boot: String?, val fatal: String?, val message: String?, val complete: Boolean) {
         companion object {
-            /** evaluateJavascript's JSON of WebShell.BOOT_PROBE; null for anything else (no document, a script error). */
             fun parse(json: String?): Marker? = try {
                 val o = JSONObject(json ?: return null)
                 fun str(k: String) = if (o.isNull(k)) null else o.optString(k)
@@ -45,14 +33,11 @@ class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
         object Idle : Outcome()
         object Loading : Outcome()
         object Ready : Outcome()
-        /** `stop`: end the load in flight (a timeout); a fatal page stays loaded with its own screen under the error. */
         data class Failed(val title: String, val message: String, val stop: Boolean) : Outcome()
     }
 
     var outcome: Outcome = Outcome.Idle; private set
-    /** The page itself is on its way (navigation issued), not a step before it. */
     val inPagePhase get() = outcome == Outcome.Loading && pagePhase
-    /** For 「复制诊断」, oldest first. */
     val log = ArrayDeque<String>()
 
     private var steps = emptyList<Step>()
@@ -77,7 +62,6 @@ class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
         while (log.size > 40) log.removeFirst()
     }
 
-    /** Every clock starts from now; signals of the page before it do not count. */
     fun begin(steps: List<Step>) {
         this.steps = steps
         current = 0
@@ -101,7 +85,6 @@ class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
         record("step ${s.key}")
     }
 
-    /** A page that already showed loads again. */
     fun navigation(gen: Int) {
         if (outcome != Outcome.Loading) begin(listOf(Step.DOWNLOAD, Step.START))
         this.gen = gen
@@ -112,7 +95,6 @@ class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
         record("navigation $gen")
     }
 
-    /** The bridge's hello from the page's origin. */
     fun document(gen: Int) {
         if (outcome != Outcome.Loading || gen != this.gen) return
         docGen = gen
@@ -120,7 +102,6 @@ class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
         record("document $gen")
     }
 
-    /** The page registered the back button: the first thing main.tsx does. */
     fun script() {
         if (outcome != Outcome.Loading || docGen != gen) return
         step(Step.START)
@@ -137,7 +118,6 @@ class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
         return outcome
     }
 
-    /** `total` is cumulative; null: not counted, e.g. a direct or plain-http host. */
     fun bytes(total: Long?) {
         if (outcome != Outcome.Loading || !pagePhase) return
         if (total == null) { if (base == null) received = null; return }
@@ -158,7 +138,6 @@ class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
         record(if (on) "foreground" else "background")
     }
 
-    /** Call about twice a second while Loading. */
     fun tick(): Outcome {
         if (outcome != Outcome.Loading || !pagePhase || !fg) return outcome
         val t = now()
@@ -175,7 +154,6 @@ class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
         return outcome
     }
 
-    /** An error or a Tailscale gate is shown instead; other outcomes stay. */
     fun cancel() {
         if (outcome != Outcome.Loading) return
         record("cancel")

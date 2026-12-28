@@ -1,5 +1,3 @@
-// Written to REPEAT_TESTS_EVENTS as it happens: repeat.mjs stops a Playwright at the deadline and still counts its runs, names
-// the tests that finished none, and leaves the page's build out of the time (the first test's start).
 import { appendFileSync } from 'node:fs';
 import { relative } from 'node:path';
 

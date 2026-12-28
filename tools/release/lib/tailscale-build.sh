@@ -1,7 +1,5 @@
 # shellcheck shell=bash
-# tailscale_build VERSION DIR: the darwin/arm64 tailscale and tailscaled of module tailscale.com@VERSION plus its LICENSE, for
-# lib/common.sh and tools/dev-build.sh. The build module takes over tailscale.com's own go.mod and go.sum, so the inputs are that
-# release's own requirements. ts_omit_logtail: the shipped node sends no logs.
+# The build module takes over tailscale.com's own go.mod and go.sum. ts_omit_logtail: the shipped node sends no logs.
 tailscale_build() {
   local version=$1 out=$2 work src rc=0
   rm -rf -- "$out" && mkdir -p -- "$out" || return 1
@@ -9,12 +7,12 @@ tailscale_build() {
   (
     set -e
     cd "$work"
-    GOWORK=off go mod download "tailscale.com@v$version"   # module-less: fills the module cache
+    GOWORK=off go mod download "tailscale.com@v$version"
     src=$(GOWORK=off go list -m -f {{.Dir}} "tailscale.com@v$version")
     cp -- "$src/go.mod" go.mod && sed -i '1s/module tailscale.com/module pf.tailscale.build/' go.mod
     printf '\nrequire tailscale.com v%s\n' "$version" >> go.mod
     : > go.sum
-    GOWORK=off go mod download tailscale.com                 # in the module: records the module's own .mod/.zip hashes
+    GOWORK=off go mod download tailscale.com
     cp go.sum own.sum
     cp -- "$src/go.sum" go.sum && cat own.sum >> go.sum && sort -u go.sum -o go.sum
     cp -- "$src/LICENSE" "$out/LICENSE"

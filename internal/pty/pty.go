@@ -129,12 +129,12 @@ func relay(master int, wait <-chan int) (code int, reaped bool, err error) {
 			reaped, wait = true, nil
 		default:
 		}
-		// A last slave close can precede a waitable exit. Do not lose the exit status in that gap.
+		// A last slave close can precede a waitable exit: do not lose the exit status in that gap.
 		if !terminalEOF.IsZero() && (reaped || time.Since(terminalEOF) >= time.Second) {
 			return code, reaped, nil
 		}
 
-		// Poll both directions so an unread PTY or output pipe cannot prevent a stdin hangup.
+		// Poll both directions, so an unread PTY or output pipe cannot prevent a stdin hangup.
 		fds := [3]unix.PollFd{{Fd: 0, Events: unix.POLLIN}, {Fd: -1}, {Fd: -1}}
 		if terminalEOF.IsZero() {
 			if len(output) == 0 {

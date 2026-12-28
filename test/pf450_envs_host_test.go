@@ -2,9 +2,6 @@
 
 package test
 
-// A station killed in the middle of a deploy restarts with the run `interrupted`, the deploy's process group killed and the
-// environment free again; nothing reruns by itself.
-
 import (
 	"bytes"
 	"encoding/json"
@@ -22,8 +19,6 @@ import (
 
 const pf450Token = "pf450-cred-Hq7Lx2Vb9Rz4Kt6M"
 
-// pf450Remote declares the environment dev, whose deploy writes the credential's sha256 under $OUT_DIR, echoes the credential, and
-// waits while $OUT_DIR/hold exists.
 func pf450Remote(t *testing.T) taskRemote {
 	t.Helper()
 	dir := t.TempDir()
@@ -197,7 +192,6 @@ func TestEnvDeployKill9MarksInterruptedAndFreesTheLock(t *testing.T) { // suite:
 		t.Fatal("the interrupted deploy ran again by itself")
 	}
 
-	// The restarted station reads a fresh config dir, so the values are set again.
 	if err := os.Remove(filepath.Join(outDir, "hold")); err != nil {
 		t.Fatal(err)
 	}

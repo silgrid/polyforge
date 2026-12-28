@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
-# The release's own checks on an archive of HEAD, exactly as the release runs them: its snapshot (dependencies without install
-# scripts), its precheck.sh, then its verify checks (tools/release/lib/verify-items.sh), reused where an earlier record holds.
 set -uo pipefail
 : "${GATE_OUT:?}" "${GATE_ITEMS:?}"
 # this run's own heavy lock: the release's would queue the gate behind any release on the machine
 export RELEASE_HEAVY_LOCK=${RELEASE_HEAVY_LOCK:-$GATE_OUT/heavy.lock}
-# verify runs beside the other gate lanes: 1.5x the CPUs of load before it falls back to serial
 export VERIFY_PARALLEL_MAX_LOAD=${VERIFY_PARALLEL_MAX_LOAD:-$(( $(nproc) * 3 / 2 ))}
 # in that fallback Playwright would count the CPUs the other lanes leave idle, and take one worker
 export VERIFY_BROWSER_WORKERS=${VERIFY_BROWSER_WORKERS:-8}

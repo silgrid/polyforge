@@ -82,7 +82,6 @@ func TestWorkstationInit(t *testing.T) {
 			res.ProjectID, res.UserID).Scan(&role); err != nil || role != "maintainer" {
 			t.Fatalf("the membership = (%s, %v), want maintainer", role, err)
 		}
-		// Sha256Hex is the digest the HTTP auth path checks too.
 		var n int
 		if err := db.QueryRow(`SELECT COUNT(*) FROM api_keys WHERE user_id=?1 AND key_hash=?2 AND revoked_at IS NULL AND name=?3`,
 			res.UserID, Sha256Hex(res.PlainKey), wsInitReq.KeyName).Scan(&n); err != nil || n != 1 {
@@ -217,8 +216,6 @@ func TestWorkstationInit(t *testing.T) {
 		if projects+members != 0 {
 			t.Fatalf("no project was named: projects=%d members=%d, want none", projects, members)
 		}
-		// The email is the identity: another display name finds the same user
-		// and keeps the stored name.
 		req.DisplayName = "Renamed"
 		second, err := m.WorkstationInit(req)
 		if err != nil {

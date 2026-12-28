@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# secret-scan: the run's logs and scripts for the signing key, any PEM private key, a GitHub token or a password value. The files that
-# ship were scanned before the upload (lib/gates/secret-scan.py). Only file names are printed, never a match.
-# The key's body reaches grep -F only as its pattern list through a process substitution: no copy on disk, never printed.
 set -uo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
@@ -12,7 +9,8 @@ note "日志与脚本：grep -rl 签名私钥正文行与 'PRIVATE KEY-----'、g
 if dry; then exit 0; fi
 find "$W" "$L" \( -path '*/test-results/*' -o -path '*/desktop-smoke/*' -o -path "$W/tmp/*" \) \( -name key.pem -o -name ca-key.pem \) -delete
 key_patterns() { grep -v -- '-----' "$DIST_KEY"; echo 'PRIVATE KEY-----'; }
-# Skipped like bundle/: station/ (android-smoke's copy, whose code carries the PEM armor as a regex) and Playwright's raw trace resources (the page tests' fixture passwords). rehearsal-key/ is a throwaway key.
+# station/ is android-smoke's copy, whose code carries the PEM armor as a regex; Playwright's raw traces carry fixture
+# passwords.
 exclude=(--exclude-dir=source --exclude-dir=web --exclude-dir=release --exclude-dir=node_modules --exclude-dir=bundle
   --exclude-dir=bundle-check --exclude-dir=pf-artifact --exclude-dir=pf-src --exclude-dir=aihub --exclude-dir=desktop
   --exclude-dir=desktop-mac --exclude-dir=mac-verify --exclude-dir=mac-verify-asar --exclude-dir=station

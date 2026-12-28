@@ -1,8 +1,5 @@
 package test
 
-// Only the fixture repository supplies a procedure. The session must run it locally; the station grants admission and records
-// evidence.
-
 import (
 	"encoding/json"
 	"os"
@@ -13,8 +10,6 @@ import (
 	"time"
 )
 
-// v29ReleaseScript is the task repo's fake release procedure, keeping the lane's contract: `version=`, `commit=` and `notes=` lines
-// on a release, exit 0 on `--verify <v>`. It records each call in the capsule's artifacts.
 const v29ReleaseScript = `#!/usr/bin/env bash
 # fake release procedure (e2e): records each call with the environment the
 # step ran it under; publishes nothing. It declares the --pins convention
@@ -67,14 +62,10 @@ v=$(jq -er .version artifacts/release-record.json)
 pf step run --label release-verify --repo demo-src -- .polyforge/release.sh --verify "$v"
 jq --arg override "$override" 'if $override=="" then . else .version=$override end' artifacts/release-record.json > artifacts/verified-version.json`
 
-// v29DeployCheck compares the verified version with the release record. A mismatch fails the gate naming both; without a deploy
-// procedure in the capsule nothing is deployed.
 const v29DeployCheck = `rv=$(jq -r .version artifacts/release-record.json) && vv=$(jq -r .version artifacts/verified-version.json) && ` +
 	`if [ -n "$vv" ] && [ "$vv" = "$rv" ]; then printf '{"state":"none","summary":"no repo carries a deploy procedure: nothing deployed"}' > artifacts/deploy-out.json; ` +
 	`else printf '{"state":"not_changed","fail_reason":"verified version %s is not the version of the release record (%s): nothing deployed"}' "$vv" "$rv" > artifacts/deploy-out.json; fi`
 
-// v29ReleaseActions scripts release, verify and deploy. verifiedVersion "" is the released one; releaseDelay keeps the release
-// process alive after its procedure ran; extraDeploy is dispatched before the final deploy.
 func v29ReleaseActions(releaseDelay time.Duration, extraDeploy []map[string]any, verifiedVersion ...string) []map[string]any {
 	vv := ""
 	if len(verifiedVersion) > 0 {
@@ -102,7 +93,6 @@ func v29DeployPrompt(t *testing.T, capDir string, spawnN int) string {
 	return string(raw)
 }
 
-// The release record is a check for deploy, never the source of the version, and no step reads execution.json.
 func v29AssertDeployReadsFirst(t *testing.T, capDir string, spawnN int) {
 	t.Helper()
 	prompt := v29DeployPrompt(t, capDir, spawnN)
@@ -193,7 +183,6 @@ var v29WaiveAttempt = []map[string]any{
 	{"do": "envelope", "id": "deploy", "outcome": "waive"},
 }
 
-// v29PlantReleaseScript commits the procedure on the remote's main, so that the claim's clone carries it.
 func v29PlantReleaseScript(t *testing.T, remote taskRemote) {
 	t.Helper()
 	dir := filepath.Join(remote.dir, ".polyforge")
@@ -237,7 +226,6 @@ func TestReleaseLaneRunsTheProceduresItself(t *testing.T) {
 		v29ReleaseActions(0, v29WaiveAttempt))
 	t.Cleanup(func() { killOrphans(wi) })
 
-	// Every step process starts with command_path as its PATH.
 	commandPath := t.TempDir() + string(os.PathListSeparator) + os.Getenv("PATH")
 	d := newSessionDaemon(t, inst, optSupervision(supBounds{tool: v29Global}), optHostConfig(map[string]any{"command_path": filepath.SplitList(commandPath)}))
 	capDir := submitSessionPlan(t, d, wi)
@@ -257,7 +245,6 @@ func TestReleaseLaneRunsTheProceduresItself(t *testing.T) {
 	if st, _ := v29DeployOut(t, capDir)["state"].(string); st != "none" {
 		t.Fatalf("deploy without a procedure deploys nothing (state none), got %v", v29DeployOut(t, capDir))
 	}
-	// The resumed session, after the refused waiver, is reminded to hand off.
 	v29AssertDeployReadsFirst(t, capDir, 5)
 	if p := v29DeployPrompt(t, capDir, 6); !strings.Contains(p, "pf step handoff --status done") {
 		t.Errorf("the resumed deploy dispatch was not reminded to hand off:\n%s", p)
@@ -273,21 +260,16 @@ func TestReleaseLaneRunsTheProceduresItself(t *testing.T) {
 	if calls[1]["argv"] != "--verify "+v29Version || calls[1]["step"] != "verify" {
 		t.Errorf("the second call is not verify's `--verify V`: %v", calls[1])
 	}
-	// The clone goes when the ticket closes: only the capsule's own link can be resolved.
 	realDir, err := filepath.EvalSymlinks(capDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	wantCwd := filepath.Join(realDir, "repos", v29Repo)
-	// The station takes a step's pf from its own PATH as the link itself, never its target (apps/station/src/engine/station.ts);
-	// stationPath puts the pf under test first there.
 	pfDir, harnessDir := filepath.Dir(inst.pfPath), filepath.Dir(inst.fakepiPath)
 	for i, c := range calls {
 		if c["cwd"] != wantCwd {
 			t.Errorf("call %d ran in %q, want the owner repo %q", i, c["cwd"], wantCwd)
 		}
-		// The step's PATH is the pf directory, the harness binary's directory and the command PATH, each once. The harness binary is the
-		// per-launch wrapper of fakepi (tsHarnessWrappers), and fakepi puts its own bin dir first again for its commands.
 		stepHarnessDir := harnessDir
 		for _, d := range filepath.SplitList(c["path"]) {
 			if strings.HasPrefix(d, harnessDir+string(os.PathSeparator)+"ts-launch-") {
@@ -302,7 +284,6 @@ func TestReleaseLaneRunsTheProceduresItself(t *testing.T) {
 	if log, err := os.ReadFile(filepath.Join(capDir, "artifacts", "release.log")); err != nil || !strings.Contains(string(log), "version="+v29Version) {
 		t.Errorf("artifacts/release.log does not carry the procedure's output: %q (%v)", log, err)
 	}
-	// Evidence alone would not prove that the step process launched the commands.
 	var commands []string
 	for _, row := range fakeJournal(t, capDir) {
 		if row["type"] == "run_start" {
@@ -314,8 +295,6 @@ func TestReleaseLaneRunsTheProceduresItself(t *testing.T) {
 	}
 }
 
-// The station reserves a log before it waits for heavy admission. Only the admitted command can enter the procedure and write its
-// call log.
 func TestReleaseStepHoldsTheHeavyAdmission(t *testing.T) {
 	inst, remote := newV1InstallTaskRepo(t)
 	v29PlantReleaseScript(t, remote)
@@ -357,7 +336,6 @@ func TestReleaseStepHoldsTheHeavyAdmission(t *testing.T) {
 	}
 }
 
-// v29JoinPath keeps the lists' order, each directory once, without empty entries.
 func v29JoinPath(paths ...string) string {
 	var out []string
 	seen := map[string]bool{}

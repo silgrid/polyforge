@@ -1,5 +1,4 @@
 // carries: packages/execution/src/station/laneclaim.ts, test/session_dispatch_test.go, test/fakepi/project.go
-// What the e2e tests share to file a ticket on a workflow, run it and check the lane it froze and the pin the AIHub holds.
 
 package test
 
@@ -19,7 +18,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// Hash the bytes on disk independently of the service that produced the pin.
 func dirLaneHash(t *testing.T, dir string) string {
 	t.Helper()
 	files := map[string][]byte{}

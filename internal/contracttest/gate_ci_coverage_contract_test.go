@@ -2,9 +2,6 @@
 
 package test
 
-// The local gate (tools/gate/) holds every check; the GitHub CI runs none of them, only
-// the signed-result check.
-
 import (
 	"os"
 	"path/filepath"
@@ -16,7 +13,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// gateItems answers groups.tsv's items, "G.name" → command.
 func gateItems(t *testing.T, root string) map[string]string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(root, "tools", "gate", "groups.tsv"))
@@ -38,7 +34,6 @@ func gateItems(t *testing.T, root string) map[string]string {
 
 var gateLibScript = regexp.MustCompile(`tools/gate/lib/[A-Za-z0-9_.-]+\.sh`)
 
-// gateRuns answers the item's command and the text of the tools/gate/lib scripts it runs.
 func gateRuns(t *testing.T, root, cmd string) string {
 	t.Helper()
 	text := cmd

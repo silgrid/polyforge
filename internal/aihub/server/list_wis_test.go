@@ -1,8 +1,5 @@
 package server
 
-// The list filters by the caller's readable projects before the limit, so readable
-// items are never hidden behind newer unreadable ones.
-
 import (
 	"fmt"
 	"net/http"
@@ -37,7 +34,6 @@ func newWI(t *testing.T, e *srvEnv, project, goal string) string {
 	return wi.ID
 }
 
-// total is the returned count, for an admin and a member alike.
 func TestListReadablePageNeverEmptyAndTotalsAgree(t *testing.T) {
 	e := newCountingSrvEnv(t)
 	seedBeta(t, e)
@@ -55,7 +51,7 @@ func TestListReadablePageNeverEmptyAndTotalsAgree(t *testing.T) {
 	if len(ids) == 0 || ids[0] != readable {
 		t.Fatalf("member page = %v, want it to carry the readable item %s", ids, readable)
 	}
-	if total != len(ids) || len(ids) != 1 { // min(2, 1 readable) = 1
+	if total != len(ids) || len(ids) != 1 {
 		t.Fatalf("member page = %v total %d, want 1 item with total == len(items)", ids, total)
 	}
 	totalStmts, membership := counts.snapshot()

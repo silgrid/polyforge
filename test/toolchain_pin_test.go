@@ -1,9 +1,5 @@
 package test
 
-// The Go toolchain is pinned in two places that must agree: .polyforge/Dockerfile.verify, whose release the gate and govulncheck
-// judge, and go.mod's `toolchain` line, which the release binaries and CI are built with (GOTOOLCHAIN=auto switches an older go
-// to it). A bump of one alone would ship binaries the audit never judged.
-
 import (
 	"os"
 	"path/filepath"

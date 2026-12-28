@@ -26,7 +26,6 @@ func TestPatchContentExpectedUpdatedAt(t *testing.T) {
 
 	read1, content1 := w72Get(t, e, id)
 
-	// Someone else writes first.
 	if code, raw := e.do(t, "PATCH", "/api/v1/work-items/"+id, e.key,
 		map[string]any{"goal": "w72 content cas — bumped"}, nil); code != 200 {
 		t.Fatalf("the bumping patch: %d %s", code, raw)

@@ -12,13 +12,11 @@ type forceEndCase struct {
 	id     string
 	path   string
 	fp     string
-	holder string // the holding machine's operator key
-	writer string // another project writer's key
-	reader string // a project viewer's key
+	holder string
+	writer string
+	reader string
 }
 
-// newForceEndCase: a work item running on machine "mh", claimed by its operator (a
-// project writer), plus another writer and a viewer.
 func newForceEndCase(t *testing.T) *forceEndCase {
 	t.Helper()
 	e := newSrvEnv(t)
@@ -103,7 +101,6 @@ func TestForceEndHolderOfflineNeedsTheHubsOwnHeartbeatPastTheFloor(t *testing.T)
 	wantRefusal(t, code, raw, 403, "AUTH-403", "")
 	code, raw = c.e.do(t, "POST", c.path, c.reader, offlineBody("mh", c.fp), nil)
 	wantRefusal(t, code, raw, 403, "AUTH-403", "")
-	// a heartbeat 4 minutes old is under the 5-minute floor
 	c.heartbeatAgo(t, 4*time.Minute)
 	code, raw = c.e.do(t, "POST", c.path, c.writer, offlineBody("mh", c.fp), nil)
 	wantRefusal(t, code, raw, 409, "CORE-409", "HOLDER_NOT_OFFLINE")
@@ -131,7 +128,6 @@ func TestForceEndHolderOfflineNeedsTheHubsOwnHeartbeatPastTheFloor(t *testing.T)
 
 func TestForceEndByTheHoldingMachinesOperator(t *testing.T) {
 	c := newForceEndCase(t)
-	// the holder's own operator needs no evidence: its host ends its own session
 	if code, raw := c.e.do(t, "POST", c.path, c.holder, map[string]string{"reason": "stalled here"}, nil); code != 200 {
 		t.Fatalf("holder operator force-end: %d %s", code, raw)
 	}

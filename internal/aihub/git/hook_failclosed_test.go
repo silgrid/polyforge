@@ -9,19 +9,13 @@ import (
 	"testing"
 )
 
-// newHookFailEnv boots a gitEnv whose hook-context git fails any command whose
-// arguments contain failSubstr, unless they also contain spareSubstr. The
-// injection rides GIT_EXEC_PATH: git http-backend PREPENDS its exec path to PATH
-// inside the CGI, so a PATH-only wrapper is never reached from the hook. The
-// wrapper fails only under a bash parent with the proxy's GIT_PF_MAX_BLOB set,
-// so receive-pack, http-backend and the test's own git stay healthy.
 func newHookFailEnv(t *testing.T, failSubstr, spareSubstr string) *gitEnv {
 	t.Helper()
 	realGit, err := exec.LookPath("git")
 	if err != nil {
 		t.Skipf("git binary not found: %v", err)
 	}
-	out, err := exec.Command(realGit, "--exec-path").Output() // before GIT_EXEC_PATH is set below
+	out, err := exec.Command(realGit, "--exec-path").Output()
 	if err != nil {
 		t.Skipf("git --exec-path: %v", err)
 	}
@@ -64,8 +58,6 @@ exec %q "$@"
 	return newGitEnv(t)
 }
 
-// hookFailPush also asserts that the wrapper fired and that the rejection names
-// the check under test, so a case cannot pass on an earlier check's rejection.
 func hookFailPush(t *testing.T, e *gitEnv, failSubstr string, wantReason ...string) {
 	t.Helper()
 	wiID, secret := e.claimWI(t)
@@ -105,8 +97,6 @@ func TestHookGitlinkLsTreeFailureRejects(t *testing.T) {
 	hookFailPush(t, e, "ls-tree -r", "gitlink check failed for commit ", "(git ls-tree)")
 }
 
-// The blob check's `rev-list --objects` is spared, so the push reaches the
-// gitlink check.
 func TestHookGitlinkRevListFailureRejects(t *testing.T) {
 	e := newHookFailEnv(t, "rev-list", "--objects")
 	hookFailPush(t, e, "rev-list", "gitlink check failed for refs/heads/main (git rev-list)")

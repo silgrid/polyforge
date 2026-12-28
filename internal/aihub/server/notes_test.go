@@ -1,8 +1,5 @@
 package server
 
-// Nobody concludes a note: the resolve door is gone, and a create's resolves_note is
-// an unknown field it ignores.
-
 import (
 	"encoding/json"
 	"strings"
@@ -37,8 +34,6 @@ func TestNoteDoorsWriteMarkList(t *testing.T) {
 	if err := json.Unmarshal(raw, &n); err != nil || n.State != "open" || n.MachineID != "m_notes" {
 		t.Fatalf("stored: %v %s", err, raw)
 	}
-	// a host's retry carries a fresh nonce, so it signs new bytes even within the
-	// same second
 	if code, raw := e.doSignedNonce(t, "POST", path, e.key, "m_notes", priv, 0, machinesign.NewNonce(), note); code != 200 || !strings.Contains(string(raw), n.ID) {
 		t.Fatalf("the same dedup again: %d %s", code, raw)
 	}

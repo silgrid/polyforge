@@ -1,9 +1,7 @@
 #!/usr/bin/env node
-// pf CI's gate-verify job: the commit's newest signed gate result that verifies with the pinned key and is that commit's must
-// hold every group of the base's groups.tsv, every item 0. The gate host posts only after the push, so the job waits. Results
-// that do not verify are skipped and named.
-//   node ci-verify.mjs --repo OWNER/NAME --commit SHA [--api URL] [--public-key PEM] [--groups TSV] [--wait S] [--poll S] < TOKEN
-// The token comes on stdin, never argv. Exit 0 pass, 1 red, 2 usage.
+// node ci-verify.mjs --repo OWNER/NAME --commit SHA [--api URL] [--public-key PEM] [--groups TSV] [--wait S] [--poll S]
+// < TOKEN
+// The gate host posts only after the push, so the job waits.
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

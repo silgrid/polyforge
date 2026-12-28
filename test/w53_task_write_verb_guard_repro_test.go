@@ -1,8 +1,5 @@
 package test
 
-// The CLI recognizes task markers; the station checks the dispatch token
-// independently. A stale task and a live step must both be refused.
-
 import (
 	"context"
 	"fmt"
@@ -19,17 +16,12 @@ import (
 )
 
 const (
-	// The shape of a real id: `task_` and 16 lowercase hex characters.
-	w53TaskID       = "task_0123456789abcdef"
-	w53ProbeSockEnv = "W53_TASK_PROBE_SOCK"
-	// Empty when the probe presents no token.
-	w53ProbeTokenEnv = "W53_PROBE_TOKEN"
-	// The station's token shape, but issued for no dispatch.
-	w53StaleTaskToken = "pftk_" + "w53w53w53w53w53w53w53w53w53w53w53w53w53w53w" // 43 base64url characters
+	w53TaskID         = "task_0123456789abcdef"
+	w53ProbeSockEnv   = "W53_TASK_PROBE_SOCK"
+	w53ProbeTokenEnv  = "W53_PROBE_TOKEN"
+	w53StaleTaskToken = "pftk_" + "w53w53w53w53w53w53w53w53w53w53w53w53w53w53w"
 )
 
-// The ambient environment without any polyforge marker, since the test run itself may be a step or a task, plus the
-// two task markers.
 func w53TaskEnv(sock, daemonID string) []string {
 	out := make([]string, 0, len(os.Environ())+3)
 	for _, kv := range os.Environ() {
@@ -48,8 +40,6 @@ func w53TaskEnv(sock, daemonID string) []string {
 	)
 }
 
-// Only mounted writes exercise the intended boundary: the station can
-// reject an agent before it even looks up the route.
 type w53DaemonProbe struct {
 	method, path, body string
 }
@@ -76,7 +66,6 @@ func w53DaemonProbes() []w53DaemonProbe {
 	}
 }
 
-// A transport failure answers status 0 with the error text, so the probe still prints a line per request.
 func w53Do(sock, method, path, body, token string) (int, string) {
 	tr := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		var d net.Dialer
@@ -100,7 +89,6 @@ func w53Do(sock, method, path, body, token string) (int, string) {
 	return resp.StatusCode, strings.TrimSpace(string(raw))
 }
 
-// Not a test: the agent process of the two tests below, which re-execute this binary.
 func TestTaskPeerProbeHelper(t *testing.T) {
 	sock := os.Getenv(w53ProbeSockEnv)
 	if sock == "" {
@@ -145,7 +133,6 @@ func w53AssertAllRefused(t *testing.T, who string, lines map[string]string) {
 	}
 }
 
-// Straight to the socket, past the pf CLI: the station must refuse on its own.
 func TestTaskProcessRefusedAtDaemonFace(t *testing.T) { // suite: entry
 	d, _ := w3NewDaemon(t, nil, []w113WS{{key: t.TempDir(), projects: []string{v1Project}}})
 	d.start()
@@ -159,7 +146,6 @@ func TestTaskProcessRefusedAtDaemonFace(t *testing.T) { // suite: entry
 	w53AssertAllRefused(t, "task process", w53ProbeLines(string(out)))
 }
 
-// The probe runs inside a real dispatched step, with that step's own token, and talks straight to the socket.
 func TestStepProcessRefusedAtDaemonFace(t *testing.T) { // suite: entry
 	self, err := filepath.Abs(os.Args[0])
 	if err != nil {
@@ -167,7 +153,6 @@ func TestStepProcessRefusedAtDaemonFace(t *testing.T) { // suite: entry
 	}
 	inst := newV1Install(t)
 	d := newSessionDaemon(t, inst)
-	// The step's shell expands its token: the journal keeps this line unexpanded, so it never holds one.
 	probe := "env " + w53ProbeSockEnv + "=" + shellQuote(d.sock) +
 		` ` + w53ProbeTokenEnv + `="${PF_STEP_TOKEN-}" ` +
 		shellQuote(self) + " -test.run='^TestTaskPeerProbeHelper$' -test.count=1"
@@ -198,8 +183,6 @@ func TestStepProcessRefusedAtDaemonFace(t *testing.T) { // suite: entry
 }
 
 func TestTaskProcessWriteVerbsRefusedByCLI(t *testing.T) {
-	// The CLI rejects tasks before parsing subcommands. The same argv in
-	// its intended context must reach the wire, without performing a write.
 	sock := filepath.Join(shortTmp(t, "guard"), "pf.sock")
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
@@ -242,7 +225,6 @@ func TestTaskProcessWriteVerbsRefusedByCLI(t *testing.T) {
 		{"step", "handoff", "--status", "done", "--body", "-"},
 		{"task", "cancel", w53TaskID},
 		{"memory", "redact", "mem_x"},
-		// a task never passes a ticket's review or its owner's gate itself
 		{"file", "review", "wi_x", "--skip", "no review"},
 		{"file", "analysis", "confirm", "wi_x"},
 	}

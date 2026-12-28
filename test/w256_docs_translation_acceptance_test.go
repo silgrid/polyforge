@@ -19,27 +19,19 @@ var w256Docs = []string{
 	"v0-lessons-ledger.md",
 }
 
-// Chinese strings that code, a prompt or a test matches byte for byte, so the English docs keep them verbatim.
 var w256Allowlist = []string{
-	// The memory prompt's headings, as in skills/polyforge/verbs/remember.md; the full-width colon is part of the
-	// literal.
 	"做了什么", "关键决定", "遗留", "建议新增条目：",
-	// The failure classifier's patterns (packages/session/src/exit-cause.ts): the machine's own errors,
 	"权限不够", "权限被拒绝", "拒绝访问",
-	// allowance and auth,
 	"余额不足", "欠费", "额度", "配额", "用尽", "用完", "耗尽", "不足",
 	"超出", "超限", "超过", "账户", "停用", "禁用", "冻结", "鉴权失败",
 	"认证失败", "无效", "密钥", "令牌", "无权限", "没有权限", "权限不足",
 	"模型", "接口", "服务",
-	// rate limits.
 	"并发", "过高", "过大", "过多", "超限", "超出", "超过", "请求",
 	"过于", "太", "频繁", "请求频率", "请求过多", "并发超额", "限流",
 	"速率限制", "繁忙", "负载过高",
-	// A language name the docs may quote.
 	"`中文`",
 }
 
-// Full-width punctuation is not a Han rune and stays allowed.
 var w256HanRe = regexp.MustCompile(`\p{Han}`)
 
 func w256Root(t *testing.T) string {
@@ -73,7 +65,7 @@ func w256Strip(body string) string {
 }
 
 func TestTranslationHanBarOutsideAllowlist(t *testing.T) {
-	const perDoc = 3 // cap the evidence lines per doc
+	const perDoc = 3
 	var offenders []string
 	for _, name := range w256Docs {
 		rel := filepath.Join("docs", "design", "polyforge-vnext", name)
@@ -96,8 +88,6 @@ func TestTranslationHanBarOutsideAllowlist(t *testing.T) {
 
 var w256DocLinkRe = regexp.MustCompile(`\]\((docs/[^)\s]+)\)`)
 
-// Every docs link in the README's list, docs/zh.md's own included, is also in docs/zh.md, so a new page cannot
-// leave the routing page stale.
 func TestTranslationReadmeZhRoutingDriftBar(t *testing.T) {
 	var targets []string
 	firstLine := ""
@@ -105,7 +95,7 @@ func TestTranslationReadmeZhRoutingDriftBar(t *testing.T) {
 	for _, line := range strings.Split(w256Read(t, "README.md"), "\n") {
 		if strings.HasPrefix(line, "##") {
 			if inSection {
-				break // the next section heading ends the list
+				break
 			}
 			inSection = strings.HasPrefix(line, "## Documentation")
 			continue
@@ -113,7 +103,6 @@ func TestTranslationReadmeZhRoutingDriftBar(t *testing.T) {
 		if !inSection {
 			continue
 		}
-		// A README line may carry several links.
 		for _, m := range w256DocLinkRe.FindAllStringSubmatch(line, -1) {
 			if len(targets) == 0 {
 				firstLine = strings.TrimSpace(line)

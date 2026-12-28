@@ -14,7 +14,7 @@ import (
 	"testing"
 )
 
-// v032MarkerCorpus: the SQL must judge every entry as v032Unconfirmed does.
+// The SQL must judge every entry as v032Unconfirmed does.
 var v032MarkerCorpus = []string{
 	"## 分析\n<!-- pf:auto-analysis t1 unconfirmed -->\ntext",
 	"## 分析\n\n<!-- pf:auto-analysis t1 unconfirmed -->",
@@ -167,8 +167,6 @@ var (
 	v032Marker          = regexp.MustCompile(`^<!--\s*pf:auto-analysis\s+\S+\s+unconfirmed\s*-->`)
 )
 
-// v032Unconfirmed is the rule the shipped SQL was written to: content's first
-// analysis section carries an unconfirmed marker line.
 func v032Unconfirmed(content string) bool {
 	inAnalysis := false
 	for _, line := range strings.Split(content, "\n") {
@@ -274,7 +272,6 @@ func TestV032UpgradeRollbackRoundTrip(t *testing.T) {
 	v032CheckUpgraded(t, raw, before, beforeDeps)
 	upgraded := v032Rows(t, raw)
 
-	// The rollback drops the new-kind edge.
 	if _, err := raw.Exec(`INSERT INTO wi_dependencies(blocking_wi_id,blocked_wi_id,kind,created_at)
 		VALUES('wi_v32_wrapped','wi_v32_failed','fixes','2026-12-03T00:00:00Z')`); err != nil {
 		t.Fatalf("a fixes edge after the upgrade: %v", err)
@@ -291,8 +288,6 @@ func TestV032UpgradeRollbackRoundTrip(t *testing.T) {
 				continue
 			}
 			if c == "waiting_on" && id == "wi_v32_ownerwait" {
-				// The documented loss: the rollback cannot tell this owner wait
-				// from the upgrade's own.
 				if got[c] != nil {
 					t.Errorf("%s.waiting_on after the rollback %v, want cleared", id, got[c])
 				}

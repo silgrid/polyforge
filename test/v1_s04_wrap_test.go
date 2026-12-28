@@ -9,7 +9,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// Wrap seals the ticket, but only a delivery step may publish task changes.
 func TestWrap(t *testing.T) {
 	seed := newTaskRemote(t)
 	origin := filepath.Join(shortTmp(t, "pfv1origin"), "demo.git")

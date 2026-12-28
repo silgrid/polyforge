@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
-# android-pin.sh APK VERSION SHA256 [SRC_DIR]: archives the arm64 APK that release VERSION publishes, as ARTIFACTS/android/VERSION/
-# polyforge-android-VERSION+<versionCode>-arm64.apk plus android.json, whose fields are read from the APK itself (aapt2, apksigner).
-# SHA256 is what the APK's builder handed over. An existing record of another APK is refused.
-# SRC_DIR, the source tree the APK was built from, is archived beside it (android_snapshot): android-smoke must be able to rebuild
-# the APK from it, and a client release needs it. It also gives minHost, the oldest host Bundle the APK pairs with, which the
-# envelope carries and the home page shows.
+# android-pin.sh APK VERSION SHA256 [SRC_DIR]. SRC_DIR is the source tree the APK was built from: android-smoke rebuilds
+# from it.
 # Env: ANDROID_BUILD_TOOLS (default the newest ~/Android/Sdk/build-tools/*), JAVA_HOME (default ~/.local/jdk-21).
 set -euo pipefail
 # shellcheck source=common.sh

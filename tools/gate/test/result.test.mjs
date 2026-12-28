@@ -66,7 +66,6 @@ test('the type marker keeps the result and the release envelope apart, both ways
   assert.throws(() => check(`${payload}\nsignature ${env.signature}\n`), /does not verify|not a gate result/);
   const asResult = signPayload(`${payload}\n`, k.privatePem);
   assert.throws(() => check(asResult), /not a gate result/);
-  // a gate payload signed the way an envelope is, wrapped as one: the envelope reader refuses it
   const gatePayload = Buffer.from(payloadOf(record(C1)));
   assert.throws(() => createEnvelope(gatePayload, key, 'dev'), /not JSON/);
   const forged = JSON.stringify({ key: keyIdFor(k.publicPem, 'dev'), payload: gatePayload.toString('base64'), signature: sign(null, gatePayload, key).toString('base64') });

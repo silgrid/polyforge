@@ -2,16 +2,12 @@ package dev.polyforge.android
 
 import java.time.Instant
 
-/** Pure rules of the embedded Tailscale node in the shell (JVM unit tests). */
 object Tailnet {
-    /** A custom control server's console is `<control>/admin`. */
     const val ADMIN_DEFAULT = "https://login.tailscale.com/admin/machines"
-    /** Warn this long before the node key expires. */
     const val EXPIRY_WARN_MS = 7L * 24 * 3600 * 1000
 
     fun carries(mode: AppSettings.TsMode, origin: String): Boolean = mode == AppSettings.TsMode.EMBEDDED && Origins.isTailnet(origin)
 
-    /** `hosts`: only they go through the proxy (reverse bypass). null = no tailnet host: no override at all. */
     data class ProxyPlan(val proxy: String, val hosts: List<String>, val allowlist: String)
 
     fun proxyPlan(proxyAddr: String, origins: List<String>): ProxyPlan? {
@@ -29,7 +25,6 @@ object Tailnet {
         object Expired : Expiry()
     }
 
-    /** RFC 3339 from Tsbridge's nodeInfo ("" = the key does not expire). */
     fun expiry(nowMs: Long, keyExpiry: String?): Expiry {
         if (keyExpiry.isNullOrBlank()) return Expiry.None
         val at = try { Instant.parse(keyExpiry).toEpochMilli() } catch (_: Exception) { return Expiry.None }
@@ -50,7 +45,6 @@ object Tailnet {
     sealed class Gate {
         object Ready : Gate()
         object Starting : Gate()
-        /** `url`: the login link to open in a Custom Tab ("" = not there yet: ask for one). */
         data class NeedsLogin(val url: String, val expired: Boolean) : Gate()
         data class NeedsApproval(val adminUrl: String) : Gate()
         data class Failed(val message: String) : Gate()
@@ -81,14 +75,12 @@ object Tailnet {
         is Gate.Failed -> g.message
     }
 
-    /** A tailnet host (packages/identity/src/origins.ts) answers 403 when the phone's Tailscale account is not the host's. */
     fun d2Hint(hostSays: String, loginName: String?): String {
         val who = if (loginName.isNullOrBlank()) "" else "App 内置 Tailscale 当前登录的账号是 $loginName。"
         val base = hostSays.ifBlank { "主机拒绝了这台手机的 Tailscale 账号。" }
         return "$base\n\n${who}请在「设置 → Tailscale」退出登录，再用与主机相同的 Tailscale 账号登录；或在主机「设置 → 主机 → 对外访问」放宽为 tailnet 所有成员。"
     }
 
-    /** Lowercase letters, digits, hyphens, ≤ 63 (a DNS label); default `polyforge-<model>`. */
     fun nodeName(input: String?, model: String?): String {
         fun clean(s: String) = s.lowercase().replace(Regex("[^a-z0-9-]+"), "-").replace(Regex("-+"), "-").trim('-').take(63).trimEnd('-')
         val typed = clean(input.orEmpty())

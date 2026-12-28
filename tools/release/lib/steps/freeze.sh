@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# freeze: the release's one commit, this checkout's HEAD, archived into W/source.tar and W/source, which every later step reads
-# instead of the checkout. The checkout must be clean, detached, at --commit when given, with no fragment waiting. A resumed freeze
-# starts over: W/source is replaced, so every later step runs again.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"

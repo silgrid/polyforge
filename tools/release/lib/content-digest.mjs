@@ -1,11 +1,6 @@
 #!/usr/bin/env node
-// Content digests of the release artifacts, so that a new version with unchanged content has the same digest. Only paths, types, the
-// owner's executable bit, symlink targets and file bytes count; container metadata and the version stamps (release.json, version and
-// commit literals in pf.mjs/station.mjs, Mach-O signature tails, CodeResources) do not. An APK's manifest and dex embed the version,
-// so android digests the source snapshot and the signing certificate; aihub digests unstamped cmd/aihub builds, deploy/Dockerfile
-// and the deploy package without released-versions.
-// CLI: node content-digest.mjs native-host TAR | linux-client TAR.GZ | mac-app DMG [--dmg-tools DIR] |
-//                              android APK SNAPSHOT | aihub FILE [--source DIR]
+// Only paths, types, the owner's executable bit, symlink targets and file bytes count, version stamps left out:
+// unchanged content must keep its digest.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync } from 'node:fs';
@@ -151,7 +146,6 @@ function thinMachoPrefix(data) {
   return data;
 }
 
-/** Mach-O bytes up to LC_CODE_SIGNATURE's dataoff (thin or fat slices); other files are returned unchanged. */
 export function machoCodePrefix(data) {
   const hex = data.length >= 4 ? data.subarray(0, 4).toString('hex') : '';
   if (THIN.has(hex)) return thinMachoPrefix(data);

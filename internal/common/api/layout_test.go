@@ -1,9 +1,5 @@
 package api
 
-// gen-contract.ts generates the TS contract from the hand-kept go-layout.json. This
-// test holds the Go structs to their layout entries (JSON name, Go field, type and
-// omitempty, in encoding/json's field order).
-
 import (
 	"encoding/json"
 	"os"

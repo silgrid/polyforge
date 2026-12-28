@@ -8,10 +8,8 @@ import java.security.PrivateKey
 import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
 
-/** Throwaway certificates made with the JDK's keytool in a temporary directory; nothing is kept in the repository. */
 object TestPki {
     class Server(val leaf: X509Certificate, val key: PrivateKey) {
-        /** What the host sends: the one certificate, nothing else. */
         val chain get() = listOf(leaf)
     }
 
@@ -28,7 +26,6 @@ object TestPki {
         return out
     }
 
-    /** As the station's openssl req -x509 makes it: one certificate, the address in its SAN. */
     private fun selfSigned(store: String, alias: String, dn: String, san: String): Server {
         run(store, "-genkeypair", "-alias", alias, "-keyalg", "EC", "-groupname", "secp256r1", "-dname", dn,
             "-validity", "3650", "-startdate", "-1d", "-ext", "SAN=$san", "-ext", "KU=digitalSignature")

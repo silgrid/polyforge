@@ -8,7 +8,6 @@ import (
 	"testing"
 )
 
-// w107Create runs one create from its JSON body and answers the served JSON.
 func w107Create(t *testing.T, e *env, body string) (map[string]any, error) {
 	t.Helper()
 	var req CreateRequest
@@ -45,7 +44,6 @@ func w107ErrCode(t *testing.T, err error) string {
 func TestMemoryStoresWriterDetails(t *testing.T) {
 	e := newEnv(t)
 
-	// Every read face serves the same Entry, so a Get stands for them all.
 	served, err := w107Create(t, e, `{"project":"alpha","type":"experience.debug",
 		"visibility":"project","content":"w107 step write body",
 		"writer_kind":"step","writer_details":{"work_item":"wi_107","step":"build","attempt":1,"model":"glm-5.3"}}`)
@@ -148,7 +146,6 @@ func TestMemoryStoresWriterDetails(t *testing.T) {
 		t.Fatalf("idem replay writer = %v, want the stored step", replayed["writer_kind"])
 	}
 
-	// The writer is server-side metadata: the document never carries it.
 	content, err := e.store.Content(id)
 	if err != nil {
 		t.Fatalf("content: %v", err)

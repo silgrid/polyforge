@@ -9,14 +9,11 @@ import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import org.json.JSONObject
 
-/** Edge to edge: the colour behind the system bars is the page's canvas while the page shows and gave one, else the shell's. */
 object SystemBars {
     private val hex = Regex("^#[0-9a-fA-F]{6}$")
 
-    /** `#rrggbb` as an opaque ARGB colour; null for anything else. */
     fun canvas(value: Any?): Int? = (value as? String)?.takeIf { hex.matches(it) }?.let { (0xFF000000L or it.substring(1).toLong(16)).toInt() }
 
-    /** Black contrasts more with `argb` than white does (WCAG relative luminance). */
     fun darkIcons(argb: Int): Boolean {
         fun linear(shift: Int): Double {
             val c = ((argb shr shift) and 0xFF) / 255.0
@@ -30,7 +27,6 @@ object SystemBars {
 object BackPolicy {
     enum class Action { HANDLED_BY_PAGE, HOST_LIST, BACKGROUND }
 
-    /** `pageHandled`: the page's onBack answered true within 300 ms (false or no answer: the shell goes on). */
     fun afterPage(pageHandled: Boolean, hostCount: Int): Action = when {
         pageHandled -> Action.HANDLED_BY_PAGE
         hostCount > 1 -> Action.HOST_LIST
@@ -40,13 +36,12 @@ object BackPolicy {
     const val PAGE_TIMEOUT_MS = 300L
 }
 
-/** The host page uses URL.parse (Chrome 126); the bridge needs addWebMessageListener and document-start scripts. */
+// The host page uses URL.parse (Chrome 126); the bridge needs addWebMessageListener and document-start scripts.
 object WebViewGate {
     const val MIN_MAJOR = 126
 
     fun major(versionName: String?): Int = versionName?.substringBefore('.')?.trim()?.toIntOrNull() ?: 0
 
-    /** Null when usable, else the sentence to show. */
     fun refusal(versionName: String?, hasMessageListener: Boolean, hasStartScript: Boolean): String? {
         val m = major(versionName)
         if (m < MIN_MAJOR) {
@@ -57,7 +52,6 @@ object WebViewGate {
     }
 }
 
-/** Images go to the photo picker, anything else to the document picker. */
 object FileChooserPolicy {
     sealed class Kind {
         object Images : Kind()
@@ -83,7 +77,6 @@ object QrImage {
         DecodeHintType.TRY_HARDER to true,
     )
 
-    /** `argb`: width × height pixels; null when no QR code is found. */
     fun decode(width: Int, height: Int, argb: IntArray): String? {
         val reader = MultiFormatReader().apply { setHints(hints) }
         val source = RGBLuminanceSource(width, height, argb)
@@ -94,14 +87,6 @@ object QrImage {
     }
 }
 
-/**
- * window.polyforgeClient on the page: a document-start script for the active host's origin only. No credential ever crosses
- * it: `reauth` only answers true or false.
- * - The page reads a host route itself and hands over the bytes: the shell never sends a request with the page's cookie.
- * - Without ArrayBuffer messages (`binary` false) saveFile is left out, so the page keeps its <a download>.
- * - `onBottomInset` and `onKeyboard` are the page's word that it makes that room itself; one that never says so (an older
- *   host) keeps the padded WebView (PageEdge).
- */
 object Bridge {
     const val OBJECT = "polyforgeAndroid"
     const val CHUNK = 262_144
@@ -252,16 +237,11 @@ object Bridge {
         object Hello : Message()
         object OnBack : Message()
         data class Back(val id: Int, val handled: Boolean) : Message()
-        /** `method`: reauth (answers a boolean) or clipboard (answers the clipboard's text, ClipboardGate.MAX_CHARS at most). */
         data class Call(val id: Int, val method: String) : Message()
-        /** `canvas`: the page's --canvas for a palette it picked, opaque ARGB; null when none. */
         data class Theme(val value: String, val canvas: Int? = null) : Message()
         object Retry : Message()
-        /** The name and type as the page gave them (cleaned later, SaveNames). */
         data class Begin(val id: Int, val kind: Kind, val name: String, val mime: String) : Message()
-        /** `aborted`: the page could not read all the bytes. */
         data class End(val id: Int, val size: Long, val aborted: Boolean) : Message()
-        /** `host`: a saved host's id; an unknown one is answered 'not-found'. */
         data class Switch(val id: Int, val host: String) : Message()
         object HostList : Message()
         object Edge : Message()
@@ -270,7 +250,6 @@ object Bridge {
 
     private val callable = setOf("reauth", "clipboard", "hosts")
 
-    /** null for anything malformed or unknown. */
     fun parse(data: String?): Message? {
         if (data == null || data.length > 4096) return null
         val o = try { JSONObject(data) } catch (_: Exception) { return null }
@@ -298,13 +277,10 @@ object Bridge {
     fun reply(id: Int, value: Any?) = JSONObject().put("t", "reply").put("id", id).put("value", value ?: JSONObject.NULL).toString()
     fun backRequest(id: Int) = JSONObject().put("t", "back").put("id", id).toString()
     fun connection(down: Boolean) = """{"t":"connection","down":$down}"""
-    /** In CSS pixels. */
     fun bottomInset(px: Int) = """{"t":"inset","bottom":$px}"""
-    /** The height the keyboard ends at, in CSS pixels; 0 when it goes. */
     fun keyboard(px: Int) = """{"t":"keyboard","height":$px}"""
 }
 
-/** ConnectionWatch's recovery as the page's connection bar hears it: each change once, and a new document the current value. */
 class PageConnection(private val post: (String) -> Unit) {
     var down = false; private set
 
@@ -319,10 +295,6 @@ class PageConnection(private val post: (String) -> Unit) {
 
 enum class WebBottom { ALL, KEYBOARD, NONE }
 
-/**
- * What a page that pads its own bottom (onBottomInset) or makes room for the keyboard (onKeyboard) hears, each change once.
- * A new document is undeclared until it says so, and keeps the padded WebView.
- */
 class PageEdge(private val post: (String) -> Unit) {
     var declared = false; private set
     var keyboardDeclared = false; private set
@@ -360,10 +332,7 @@ class PageEdge(private val post: (String) -> Unit) {
     }
 
     companion object {
-        /**
-         * In dp, the page's CSS pixels: the part of the bar a keyboard that pads the WebView leaves; the whole bar for a page that
-         * covers it with the keyboard's height itself. `imePx` is not read then: it changes on every frame of the keyboard's way.
-         */
+        // `imePx` is not read for a page that covers the bar itself: it changes on every frame of the keyboard's way.
         fun pageBottom(web: WebBottom, navPx: Int, density: Float, imePx: () -> Int): Int =
             if (density <= 0f) 0 else Math.round((navPx - if (web == WebBottom.NONE) 0 else imePx()).coerceAtLeast(0) / density)
     }

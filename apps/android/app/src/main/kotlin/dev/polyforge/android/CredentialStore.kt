@@ -5,14 +5,12 @@ import java.io.File
 import java.io.FileOutputStream
 import java.security.GeneralSecurityException
 
-/** Authenticated encryption with associated data; on the phone KeystoreBox. */
 interface SecretBox {
     fun seal(aad: ByteArray, plain: ByteArray): ByteArray
-    /** Throws GeneralSecurityException when the bytes were not sealed by this key with this AAD. */
     fun open(aad: ByteArray, sealed: ByteArray): ByteArray
 }
 
-/** Write-to-temp, fsync, rename: a reader sees the old file or the new one, never half of one. */
+// Write-to-temp, fsync, rename: a reader sees the old file or the new one, never half of one.
 object Files {
     fun writeAtomic(file: File, bytes: ByteArray) {
         file.parentFile?.mkdirs()
@@ -22,16 +20,11 @@ object Files {
     }
 }
 
-/** Never in the WebView, never in a log. */
 data class DeviceCredential(val deviceId: String, val credential: String) {
     override fun toString() = "DeviceCredential($deviceId, credential=…)"
 }
 
-/**
- * One `cred-<hostId>.enc` per host under noBackupFilesDir, AAD = `<package>:cred:<hostId>`, so a file moved to another host
- * id does not open. A file that fails to open (key gone after a restore, corrupt) is deleted and reads as absent: the
- * host then needs a new scan.
- */
+// AAD = `<package>:cred:<hostId>`: a file moved to another host id does not open.
 class CredentialStore(private val dir: File, private val box: SecretBox, private val pkg: String) {
     private val idRe = Regex("^[a-z0-9]{1,32}$")
 

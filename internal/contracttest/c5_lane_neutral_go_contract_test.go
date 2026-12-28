@@ -1,12 +1,5 @@
 package test
 
-// integrate is a lane like any other, so the code that runs lanes and stores work items
-// names it nowhere, comments included: a comment naming it is the first step back to
-// special-casing it. Test files and testdata are not scanned.
-//
-// A pattern of c5IntegratAllowed no line matches any more is red too, so the list only
-// shrinks.
-
 import (
 	"io/fs"
 	"os"
@@ -32,7 +25,6 @@ var c5IntegratRoots = []string{
 	"internal/aihub",
 }
 
-// c5Allowed exempts a file's lines that match Line, for Why.
 type c5Allowed struct {
 	Line, Why string
 }
@@ -51,7 +43,7 @@ var c5Integrat = regexp.MustCompile(`(?i)integrat`)
 
 func TestProductionCodeDoesNotSelectTheBatchLane(t *testing.T) {
 	root := v1Root(t)
-	used := map[string]bool{} // file + "\x00" + pattern → matched a line
+	used := map[string]bool{}
 	var bad []string
 	for _, r := range c5IntegratRoots {
 		scanned := 0

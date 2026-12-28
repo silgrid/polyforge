@@ -67,7 +67,6 @@ fun PfTopBar(title: String, onBack: (() -> Unit)? = null, actions: @Composable R
     }
 }
 
-/** Found by its label (content description). */
 @Composable
 fun PfBarAction(icon: ImageVector, label: String, onClick: () -> Unit) {
     IconButton(onClick = onClick, modifier = Modifier.semantics { contentDescription = label }) { PfIcon(icon, LocalPf.current.dim, 24.dp) }

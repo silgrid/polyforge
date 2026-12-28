@@ -49,7 +49,6 @@ func TestClaudeKill9MidTurnStaysExitOther(t *testing.T) { // suite: kill9
 	t.Cleanup(func() { killOrphans(wi) })
 	capDir := boundarySubmit(t, d, wi)
 	var first map[string]any
-	// A kill before the first native write cannot exercise --resume.
 	waitUntil(t, 60*time.Second, "first Claude turn", func() bool {
 		cl := w159Spawns(t, capDir, "fakeclaude.jsonl")
 		if len(cl) == 0 {
@@ -75,7 +74,6 @@ func TestClaudeKill9MidTurnStaysExitOther(t *testing.T) { // suite: kill9
 	if causes := boundaryFailures(t, capDir); strings.Join(causes, ",") != "exit_other" {
 		t.Errorf("fix attempt causes %v, want exactly exit_other for the kill", causes)
 	}
-	// SIGKILL cannot leave an exit line; only the retry should have one.
 	checkClaudeTeardown(t, capDir, cl[1:])
 	waitUntil(t, 15*time.Second, "processes still alive after the run", func() bool {
 		return len(orphanPIDs(wi)) == 0

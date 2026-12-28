@@ -14,10 +14,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// Recovering a work item from a dead daemon needs no takeover machinery: an admin force-ends the stale session, which fences the
-// old secret, and any daemon claims the item normally, restoring progress from the capsule chain and the refs/pf-task carrier.
-// B therefore goes on after A's last completed step with A's task-repo commit, every late write with A's secret is refused, and
-// a restarted A releases the item instead of running it twice.
 func TestEndSessionRecovery(t *testing.T) { // suite: kill9
 	inst, remote := newV1InstallTaskRepo(t)
 	wi := inst.newWI(t, "m3: end-session + normal claim resumes from the chain",
@@ -53,7 +49,6 @@ func TestEndSessionRecovery(t *testing.T) { // suite: kill9
 		t.Fatalf("daemon A dispatched %d step processes, want 2", preSpawns)
 	}
 
-	// The takeover can recover only what the hub holds, so wait for the task carrier and A's complete records.
 	waitUntil(t, 60*time.Second, "A's work never fully reached aihub", func() bool {
 		ref := exec.Command("git", "--git-dir", inst.bareRepo(wi), "rev-parse", "--verify", "-q", "refs/pf-task/demo-src")
 		out, err := ref.Output()
@@ -72,7 +67,6 @@ func TestEndSessionRecovery(t *testing.T) { // suite: kill9
 		return true
 	})
 
-	// The fencing baseline, read while A still holds the session.
 	sessA := inst.sessionOf(t, wi)
 	oldSecret := persistedSecret(t, daemonA, wi)
 	if fp := api.SessionFingerprint(oldSecret); fp != sessA.Fingerprint {
@@ -83,7 +77,6 @@ func TestEndSessionRecovery(t *testing.T) { // suite: kill9
 		t.Fatalf("pre-end credential probe: HTTP %d: %s", code, body)
 	}
 
-	// A's step process dies with the machine.
 	daemonA.crash()
 	killOrphans(wi)
 
@@ -93,10 +86,8 @@ func TestEndSessionRecovery(t *testing.T) { // suite: kill9
 		t.Fatalf("force-end left a session behind: %+v", s)
 	}
 
-	// The item is queued, so the refusal names no holder.
 	assertStaleWritesRejected(t, inst, wi, oldSecret, "")
 
-	// Review stays parked on B while A restarts. The decision after fix consumed a round, so the third dispatch must be review@4.
 	inst.setPlan(t, wi, []map[string]any{
 		{"do": "envelope", "id": "fix", "outcome": "completed"},
 		{"do": "envelope", "id": "review", "park": true},
@@ -144,7 +135,7 @@ func TestEndSessionRecovery(t *testing.T) { // suite: kill9
 
 	assertStaleWritesRejected(t, inst, wi, oldSecret, sessB.Fingerprint)
 
-	// Both daemons share this kernel: A's cleanup goes by PF_WI_ID and PF_DAEMON_ID, so it must leave B's live process alone.
+	// Both daemons share this kernel: A's cleanup must leave B's live process alone.
 	stBefore := inst.wiStatus(t, wi)
 	stepPIDsBefore := daemonStepPIDs(wi, "m-e2e-b")
 	if len(stepPIDsBefore) == 0 {
@@ -183,7 +174,6 @@ func TestEndSessionRecovery(t *testing.T) { // suite: kill9
 	if _, err := os.Lstat(capA); len(asideScenes(t, daemonA.capsuleDir(wi))) != 1 || !os.IsNotExist(err) {
 		t.Fatal("A's stale capsule was not quarantined")
 	}
-	// No double run: B's dispatch count did not move.
 	time.Sleep(2 * time.Second)
 	if pids := daemonStepPIDs(wi, "m-e2e-a"); len(pids) != 0 {
 		t.Fatalf("released daemon A still has step processes: %v", pids)
@@ -293,7 +283,6 @@ func assertStaleWritesRejected(t *testing.T, inst *v1Install, wi, secret, holder
 	}
 }
 
-// daemonStepPIDs goes by the two marks the daemon's orphan sweep goes by.
 func daemonStepPIDs(wi, daemonID string) []int {
 	var out []int
 	for _, pid := range orphanPIDs(wi) {

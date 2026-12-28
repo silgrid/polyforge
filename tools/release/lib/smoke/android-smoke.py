@@ -48,14 +48,11 @@ import zipfile
 
 REDROID_IMAGE = "redroid/redroid:15.0.0_64only-latest@sha256:b51bde9cef80f7bd7581148192f2b2f4d41f23c6344cfe88eceeb8ddd67490ee"
 HERE = os.path.dirname(os.path.abspath(__file__))
-# The shell's own words and content descriptions (apps/android's Screens.kt): one place to follow a rename.
 UI = {
     "empty": ["还没有主机"], "scan": "扫码添加", "manual": "手动填写", "add": "添加", "continue": "继续",
     "cleartext": "明文连接", "revoked": "已被主机移除", "back_to_list": "返回主机列表",
     "manual_address": "manual-address", "manual_key": "manual-key", "badge_revoked": "badge-已被移除",
 }
-# The page's boot marker, read over CDP as apps/desktop/test/boot-marker.mjs readBoot() does: the page has the guard
-# (src/renderer/boot-guard.js, window.__pfBoot) and reaches data-pf-boot="ready" with no data-pf-fatal.
 BOOT_PROBE = """(() => {
   const d = document.documentElement.dataset;
   const f = window.__pfFatal;
@@ -84,8 +81,6 @@ def boot_verdict(marker):
         return False, "页面没有启动保护（window.__pfBoot）"
     return (marker.get("boot") == "ready"), f"data-pf-boot={marker.get('boot')}"
 
-
-# pure helpers (self-tested)
 
 def parse_badging(text):
     m = re.search(r"^package: name='([^']*)' versionCode='([^']*)' versionName='([^']*)'", text, re.M)
@@ -168,8 +163,6 @@ def center(n):
     return (a + c) // 2, (b + d) // 2
 
 
-# same source
-
 def tool(name):
     bt = os.environ.get("ANDROID_BUILD_TOOLS")
     if not bt:
@@ -242,8 +235,6 @@ def same_source(release, rebuilt, smoke):
           "（预期：lib/<abi>/、BuildConfig 所在的 classes*.dex：redroid 构建类型 = debug + x86_64 + S0_LOG_AUTH_URL）")
     return 0 if ok else 1
 
-
-# the run
 
 class Smoke:
     def __init__(self, a):
@@ -426,8 +417,7 @@ class Smoke:
             except subprocess.TimeoutExpired:
                 os.killpg(self.station.pid, signal.SIGKILL)
         self.station = None
-        # The throwaway host's state (its password hash, session tokens) is never evidence: the run's secret scan
-        # would flag it, and nothing reads it after the station stops.
+        # The host's state (its password hash, session tokens) would trip the run's secret scan.
         shutil.rmtree(os.path.join(self.work, "station-state"), ignore_errors=True)
 
     def save_logcat(self):
@@ -443,7 +433,7 @@ class Smoke:
         self.stop_station()
         subprocess.run(["adb", "-s", self.serial, "forward", "--remove", f"tcp:{self.cdp_port}"], capture_output=True)
         subprocess.run(["adb", "disconnect", self.serial], capture_output=True)
-        for kind, name in reversed(self.created):   # only what this run created
+        for kind, name in reversed(self.created):
             cmd = {"container": ["docker", "rm", "-fv", name], "network": ["docker", "network", "rm", name],
                    "volume": ["docker", "volume", "rm", name]}[kind]
             subprocess.run(cmd, capture_output=True, timeout=120)
@@ -475,14 +465,13 @@ class Smoke:
         if not self.pkg or not component:
             raise RuntimeError(f"aapt2 badging 读不出包名/launchable-activity：{apk}")
         pkg = self.pkg
-        self.adb("uninstall", pkg)   # a fresh install: no data of an earlier pass
+        self.adb("uninstall", pkg)
         self.adb("logcat", "-c")
         self.adb("logcat", "-b", "crash", "-c")
         r = self.sh(["adb", "-s", self.serial, "install", apk], timeout=180)
         abi = re.search(r"primaryCpuAbi=(\S+)", self.adb("shell", "pm", "dump", pkg))
         self.check("01a 全新安装", r.returncode == 0, f"{(r.stdout.strip().splitlines() or [''])[-1]} primaryCpuAbi={abi.group(1) if abi else '?'}")
-        # A fresh install with alerts on asks for notifications at its first start, a system dialog over the host list:
-        # granted beforehand, as a user would.
+        # A fresh install with alerts on asks for notifications at its first start, a system dialog over the host list.
         g = self.sh(["adb", "-s", self.serial, "shell", "pm", "grant", pkg, "android.permission.POST_NOTIFICATIONS"])
         self.check("01a 通知权限预先授予", g.returncode == 0 and not g.stdout.strip(), (g.stdout + g.stderr).strip()[:200])
         self.adb("shell", "am", "force-stop", pkg)
@@ -530,7 +519,7 @@ class Smoke:
         self.adb("shell", "am", "force-stop", pkg)
         self.adb("shell", "am", "start", "-W", "-n", component, timeout=60)
         dlg = self.wait_for(30, text=UI["revoked"])
-        if dlg is None:   # the shell did not reopen the last host by itself: open it from the list
+        if dlg is None:
             row = self.wait_for(10, desc=f"host-{self.origin}")
             if row is not None:
                 self.tap(row)
@@ -552,7 +541,7 @@ class Smoke:
         self.check("06a logcat 没有 App 崩溃/ANR", not bad, " | ".join(bad[:3])[:300])
         self.check("06b logcat 没有主机密钥", self.key not in main)
 
-    def need(self, **kw):   # an ElementTree node is falsy without children: never `wait_for(...) or …`
+    def need(self, **kw):
         n = self.wait_for(**kw)
         if n is None:
             raise RuntimeError(f"界面上没有 {kw}")
@@ -573,7 +562,7 @@ class Smoke:
         t0 = time.time()
         try:
             self.up()
-            self.one_pass("x86_64", self.a.apk)   # the same-source build, native
+            self.one_pass("x86_64", self.a.apk)
             if self.a.release_apk:
                 abis = self.adb("shell", "getprop", "ro.product.cpu.abilist").strip()
                 bridge = self.adb("shell", "getprop", "ro.dalvik.vm.native.bridge").strip()
@@ -598,8 +587,6 @@ class Smoke:
         print(f"{'PASS' if not failed else 'FAIL'} 冒烟用时 {took:.0f} s，{len(self.results) - len(failed)} 过 {len(failed)} 败；证据 {self.out}", flush=True)
         return 1 if failed or not self.results else 0
 
-
-# self-test
 
 def self_test():
     ok = True
@@ -686,7 +673,7 @@ def main():
         return same_source(a.release, a.rebuilt, a.smoke)
     if a.cmd == "same-source-arm64":
         return same_source_arm64(a.release, a.rebuilt)
-    # timeout(1) sends SIGTERM at the step's budget: clean up (containers, station) before leaving.
+    # timeout(1) sends SIGTERM at the step's budget: clean up before leaving.
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt("SIGTERM")))
     try:
         return Smoke(a).run()

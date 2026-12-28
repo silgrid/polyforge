@@ -236,7 +236,6 @@ func validateOwnerMailbox(rows relayRows, echoes []relayEcho, wi, fixed string) 
 	return msg, nil
 }
 
-// A delivered status alone cannot prove the queued message reached the model.
 func checkOwnerDelivery(t *testing.T, d *v1Daemon, wi, session string) {
 	t.Helper()
 	fixed := readWokenMembers(t, d, wi).Agents["fix"]
@@ -340,7 +339,6 @@ func TestPiCrashBetweenMessageAndDeliveryReplaysOnce(t *testing.T) { // suite: k
 	session := relaySession(t, capDir, wi)
 	fixed := readWokenMembers(t, d, wi).Agents["fix"]
 	path := relayMailbox(d, fixed)
-	// Stop the reader so the CLI is still awaiting admission when the station dies.
 	pid := int(first["pid"].(float64))
 	if pid <= 1 || first["wi"] != wi || first["spawn_n"] != float64(1) {
 		t.Fatal("missing first Pi dispatch identity")

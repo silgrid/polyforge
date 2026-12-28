@@ -2,8 +2,6 @@ package server
 
 // carries: internal/aihub/server/server.go, internal/aihub/server/machineface.go, internal/aihub/core/wistatus.go
 
-// The create's source is the station's stamp (a signed create), never the body's.
-
 import (
 	"net/http"
 	"strings"

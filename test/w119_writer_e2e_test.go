@@ -18,7 +18,6 @@ import (
 
 func TestDaemonCLIWriterStampE2E(t *testing.T) {
 	inst := newV1Install(t)
-	// The step's scripted `pf step remember` resolves on the step's command PATH.
 	commandPath := inst.binDir + string(os.PathListSeparator) + os.Getenv("PATH")
 	d := newSessionDaemon(t, inst)
 	optHostConfig(map[string]any{"command_path": filepath.SplitList(commandPath)})(d)
@@ -29,8 +28,6 @@ func TestDaemonCLIWriterStampE2E(t *testing.T) {
 	pfHuman := func(args ...string) string {
 		t.Helper()
 		cmd := exec.Command(inst.pfPath, append([]string{"--config", cliCfg}, args...)...)
-		// No PF_SERVER: with it the harness swaps in the stand-in cell front, which sends /aihub/* straight to
-		// the hub and bypasses the writer stamp under test.
 		cmd.Env = append(os.Environ(),
 			"PF_USER_ID=usr_root",
 			"PF_DAEMON_SOCKET="+d.sock,
@@ -137,8 +134,6 @@ func TestDaemonCLIWriterStampE2E(t *testing.T) {
 		t.Fatalf("session writer_details = %v, want machine %q cell default", sessDetails, d.machineID)
 	}
 
-	// The model and attempt are checked against the start event and the session's hand-off, both
-	// independent of the memory write.
 	if stepRow.WriterKind == nil || *stepRow.WriterKind != "step" {
 		t.Fatalf("step row writer_kind = %v, want step", stepRow.WriterKind)
 	}

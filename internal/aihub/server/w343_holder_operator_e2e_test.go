@@ -2,9 +2,6 @@
 
 package server
 
-// What the holder operator's resume and cancel record, and what a refused member is
-// told. Which roles may is roles_matrix_test.go's.
-
 import (
 	"encoding/json"
 	"strings"
@@ -13,9 +10,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// w343Held files the work item as the admin, so no other basis applies to the caller
-// under test, claims it on machine with its operator's key and parks it; head, when
-// set, is the parked seal.
 func w343Held(t *testing.T, e *srvEnv, goal, secret, machine, operator, key, head string) string {
 	t.Helper()
 	seedSessionMachine(t, e, machine, operator)
@@ -47,7 +41,6 @@ func w343Status(t *testing.T, e *srvEnv, id string) string {
 	return st
 }
 
-// w343Event answers the last event of typ.
 func w343Event(t *testing.T, e *srvEnv, id, typ string) map[string]any {
 	t.Helper()
 	_, events := wiEvents(t, e, id)
@@ -109,8 +102,6 @@ func TestMachineRightsHolderOnlyResumeAudit(t *testing.T) {
 		t.Errorf("wi_resumed actor is %v, want the caller %s", ev["actor"], op)
 	}
 
-	// With an overlapping reporter basis neither is recorded: holding the machine
-	// is not the sole basis.
 	overlap := w343Held(t, e, "s7 overlap resume", strings.Repeat("b2", 16), "m-s7-admin", e.adminID, e.key, "")
 	if code, raw := w343Resume(t, e, overlap, e.key, map[string]any{"to": "ready"}); code != 200 {
 		t.Fatalf("the reporter's own resume answered %d %s, want 200", code, raw)

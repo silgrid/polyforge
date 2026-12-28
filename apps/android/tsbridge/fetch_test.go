@@ -1,8 +1,5 @@
 package tsbridge
 
-// Loopback only (run under `unshare -n` with lo up): the dialer fails a few times first, as the path to a peer does right
-// after the node (re)started.
-
 import (
 	"context"
 	"errors"
@@ -82,17 +79,16 @@ func TestFetchGivesUpWithinItsTimeout(t *testing.T) {
 	if dials.Load() < 3 {
 		t.Fatalf("only %d dials within 1.2 s", dials.Load())
 	}
-	// The retrying must end with fetch's own timeout, not leave a dialer behind for every request that timed out.
 	time.Sleep(300 * time.Millisecond)
 	settled := dials.Load()
-	time.Sleep(2500 * time.Millisecond) // longer than the longest pause between dials
+	time.Sleep(2500 * time.Millisecond)
 	if after := dials.Load(); after != settled {
 		t.Fatalf("still dialing after fetch returned: %d dials, then %d", settled, after)
 	}
 }
 
-// net/http dials with a context detached from the request's (context.WithoutCancel, its getConn), so the retrying itself
-// must stop when fetch's own timeout (`stop`) ends.
+// net/http dials with a context detached from the request's, so the retrying itself must stop when fetch's own timeout
+// ends.
 func TestDialRetryingStopsWithFetchsTimeoutNotTheDialContext(t *testing.T) {
 	var dials atomic.Int32
 	oldDial := fetchDial

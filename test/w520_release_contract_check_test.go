@@ -2,10 +2,6 @@
 
 package test
 
-// LANE_FORMAT moves only on an incompatible change, by one and at most once per release; such a change is registered
-// in packages/contract/lane-pending.md when it merges. A previous release without lane.ts, or without a LANE_FORMAT
-// line in it, makes this the first release with a contract.
-
 import (
 	"fmt"
 	"path/filepath"
@@ -59,8 +55,6 @@ func w520RefusedNaming(t *testing.T, w *relWorld, out string, err error, wants .
 	}
 }
 
-// Re-cuts the world's only release on a commit with prevContract at lane.ts ("" removes the file), then restores the
-// contract at version head with the pending list, so HEAD is one PR past the release.
 func w520PrevWithout(w *relWorld, prevContract string, head int, pending string) {
 	w.t.Helper()
 	relGit(w.t, w.work, "checkout", "-q", "-b", "topic-old")

@@ -2,9 +2,6 @@ package test
 
 // carries: packages/execution/src/butler.ts, packages/execution/src/butler/*, apps/station/src/station.ts, packages/execution/src/station/projects.ts, packages/execution/src/station/ticket-butler-session.ts, apps/station/src/faces/butler.ts, packages/messaging/src/mailbox/*, packages/session/src/adapters/pi.ts, packages/session/src/adapters/claude.ts, workflows/_butler/*, apps/pf/src/verbs/file/create.ts, packages/workitem/src/verbs/file/ops.ts, test/fixtures/butler/*, test/pf479_butler_e2e.mjs
 
-// The page, bus, mailbox and session must share the release entry. Only model turns are scripted: both fixtures run real pf
-// commands as station children.
-
 import (
 	"encoding/json"
 	"fmt"
@@ -23,19 +20,17 @@ import (
 	"time"
 )
 
-// butlerHost is a station from the release entry, whose sessions' Pi is the scripted butler, with a client logged in to its pages.
 type butlerHost struct {
 	d       *v1Daemon
 	origin  string
 	state   string
 	control string
-	xdg     string // its config.toml: polyforge/config.toml in here
+	xdg     string
 	http    *http.Client
 }
 
 const butlerCell = "default"
 
-// butlerChains give the project a chain whose one candidate the scripted harness runs; steps keep fakepi.
 var butlerChains = map[string]map[string]any{"pi": butlerChain("pi:fixture/butler-model"), "claude": butlerChain("claude:opus")}
 
 func butlerChain(model string) map[string]any {
@@ -57,8 +52,6 @@ func freeLoopbackPort(t *testing.T) int {
 	return l.Addr().(*net.TCPAddr).Port
 }
 
-// scriptedHarnesses holds the scripted Pi and Claude. They name their node, as the station's PATH leaves out every directory that
-// holds a pf (stationPath), and that can be node's own.
 func scriptedHarnesses(t *testing.T, node, model string) string {
 	t.Helper()
 	dir, fixtures := t.TempDir(), filepath.Join(v1Root(t), "test", "fixtures", "butler")
@@ -79,7 +72,6 @@ func scriptedHarnesses(t *testing.T, node, model string) string {
 	return dir
 }
 
-// newPageHost's pages and engine read one config.toml, which the caller writes.
 func newPageHost(t *testing.T, inst *v1Install, node, fakes, claudeBin string, opts ...daemonOpt) *butlerHost {
 	t.Helper()
 	h := &butlerHost{state: t.TempDir(), control: t.TempDir(), xdg: t.TempDir()}
@@ -91,7 +83,6 @@ func newPageHost(t *testing.T, inst *v1Install, node, fakes, claudeBin string, o
 		"PF_STATION_STATE="+h.state,
 		"PF_STATION_WORKSPACE="+h.d.workspace,
 		"PF_STATION_PI="+filepath.Join(fakes, "fake-pi.mjs"),
-		// Never the machine's own claude.
 		"PF_STATION_CLAUDE="+claudeBin,
 		"PF_DAEMON_SOCKET="+h.d.sock,
 		"FAKE_BUTLER_CONTROL="+h.control,
@@ -105,7 +96,6 @@ func (h *butlerHost) writeConfig(t *testing.T, hubs map[string]map[string]any, w
 		map[string]any{"socket": h.d.sock}, hubs, map[string]map[string]any{h.d.workspace: workspace})
 }
 
-// start gives up a port that another process took between the probe and the station's bind, and tries the next.
 func (h *butlerHost) start(t *testing.T) {
 	t.Helper()
 	for attempt := 1; ; attempt++ {
@@ -121,7 +111,7 @@ func (h *butlerHost) start(t *testing.T) {
 		if !exited {
 			t.Fatalf("the station never answered (log tail: %s)", h.d.logTail())
 		}
-		h.d.cmd = nil // it ended by itself: nothing for the cleanup to stop
+		h.d.cmd = nil
 		if attempt == 5 || !strings.Contains(h.d.logTail(), "Could not listen on the configured workstation address") {
 			t.Fatalf("the station exited during startup: %v (log tail: %s)", err, h.d.logTail())
 		}
@@ -251,7 +241,6 @@ func (h *butlerHost) row(t *testing.T, wi string) butlerRow {
 	return rows[0]
 }
 
-// butlerSessions maps every stored butler session to its ticket, "" for one that serves no ticket.
 func butlerSessions(t *testing.T, state string) map[string]string {
 	t.Helper()
 	paths, err := filepath.Glob(filepath.Join(state, "sessions", "*", "meta.json"))
@@ -335,7 +324,6 @@ func TestButlerMainLine(t *testing.T) { butlerMainLine(t, "pi") }
 
 func TestButlerMainLineClaude(t *testing.T) { butlerMainLine(t, "claude") }
 
-// butlerLaunch is one start of the scripted Claude: --session-id for a new session, --resume for one it goes on with.
 type butlerLaunch struct {
 	Session string `json:"session"`
 	Mode    string `json:"mode"`
@@ -366,7 +354,6 @@ func butlerMainLine(t *testing.T, harness string) {
 	}
 	t.Cleanup(func() { killOrphans(wi) })
 	h := newButlerHost(t, inst, butlerChains[harness], claude, func(h *butlerHost) {
-		// The second fix waits here, so its butler can be watched while the step runs.
 		held := step("fix", "done", "fixed")
 		held["run"] = append([]string{fmt.Sprintf("while [ -e %q ]; do sleep 0.1; done", filepath.Join(h.control, "fix-hold"))}, held["run"].([]string)...)
 		if err := os.WriteFile(filepath.Join(h.control, "fix-hold"), nil, 0600); err != nil {
@@ -454,7 +441,6 @@ func butlerMainLine(t *testing.T, harness string) {
 	}
 	t.Log("The step handoff woke the butler; the owner question is on the host's row")
 
-	// Past the threshold the session writes its handover, and generation 2 opens from it.
 	waitTurnWhere := func(what string, match func(butlerTurn) bool) butlerTurn {
 		t.Helper()
 		var found *butlerTurn
@@ -539,7 +525,6 @@ func butlerMainLine(t *testing.T, harness string) {
 		t.Fatalf("the butler's answer: %+v", answer)
 	}
 
-	// A ticket butler killed while its step runs is started again after a backoff, in the same generation.
 	var pid int
 	var successor string
 	waitUntil(t, 30*time.Second, "generation 2 idle beside the running fix", func() bool {
@@ -604,7 +589,6 @@ func butlerMainLine(t *testing.T, harness string) {
 	if syscall.Kill(restart.PID, 0) != nil {
 		t.Fatal("restarted process is not live")
 	}
-	// A live PID alone does not establish that the subscription survived the restart.
 	if read := letter("confirm the ticket butler resumed"); read.PID != restart.PID ||
 		!strings.HasPrefix(read.Text, ticketHandbook) || strings.Count(read.Text, ticketHandbook) != 1 {
 		t.Fatalf("read by process %d, want the restarted %d with the handbook once: %.300q", read.PID, restart.PID, read.Text)
@@ -636,7 +620,6 @@ func butlerMainLine(t *testing.T, harness string) {
 			t.Fatalf("butler session %s serves %q, want the two generations of %s only", session, served, wi)
 		}
 	}
-	// Every wake of the run, by session; the letter above woke nobody but its reader.
 	wakes := map[string][]string{}
 	var ownerWake string
 	for _, turn := range turnsOf(h.turns(t), "prompt") {
@@ -728,7 +711,6 @@ func TestButlerSourceSparesOnlyBatchAndFixes(t *testing.T) {
 	t.Run("ready lanes", func(t *testing.T) {
 		runs := func() int { return strings.Count(v1ReadString(counted), "run") }
 		waitUntil(t, 60*time.Second, "the schedule to file its batch", func() bool { return len(batches()) == 1 })
-		// A host restart counts again and finds the same key filed.
 		d.stop()
 		d.start()
 		waitUntil(t, 60*time.Second, "the schedule's second count", func() bool { return runs() == 2 })
@@ -786,7 +768,6 @@ func TestButlerSourceSparesOnlyBatchAndFixes(t *testing.T) {
 		inst.trackWI(fmt.Sprint(item["id"]))
 		return item
 	}
-	// A butler files drafts only, on whatever lane.
 	for _, lane := range []string{"integrate", "develop"} {
 		body = `{"status":"ready","bundle_name":"` + lane + `","goal":"pf479: a change"}`
 		code, _, errText := butler(t, "file", "create", "--project", v1Project, "--stdin")
@@ -817,11 +798,9 @@ func TestButlerSourceSparesOnlyBatchAndFixes(t *testing.T) {
 	}
 	fmt.Println("PASS S2 any other lane: refused ready; its draft needs a person's approval, as an agent's")
 
-	// A fix filed for what a step found is the butler's, and needs no approval.
 	fix := created(t, "--bundle", "develop", "--goal", "pf479: fix the red the batch found", "--content", v1AcceptanceContent)
 	fixID := fmt.Sprint(fix["id"])
 	waitOwner(fixID)
-	// The holding daemon writes claim_for for a fix that a step files; this stands in for it.
 	db := w11DB(t, inst)
 	if _, err := db.Exec(`UPDATE work_items SET attrs=json_set(COALESCE(attrs,'{}'),'$.claim_for',json(?1)) WHERE id=?2`,
 		`{"user":"usr_root","reason":"fixes:culprit"}`, fixID); err != nil {

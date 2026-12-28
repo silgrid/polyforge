@@ -1,7 +1,5 @@
 package server
 
-// Core admits only the machine holding the ticket's live analysis lease.
-
 import (
 	"net/http"
 

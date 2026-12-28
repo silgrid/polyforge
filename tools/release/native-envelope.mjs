@@ -32,7 +32,6 @@ function main([command, ...args]) {
   const { tar, version, platform, channel } = o;
   const minClient = o['min-client'];
   if (!['release', 'rc', 'dev', 'test'].includes(channel)) throw new Error('Expected channel release, rc, dev or test');
-  // test is the release kit's rehearsal channel: its own throwaway key, under its own key name.
   const keyName = channel === 'test' ? 'test' : 'dev';
   if (!platforms.includes(platform)) throw new Error('Expected a supported native host platform');
   const versionKind = parseReleasePayloadVersion(version)?.kind;

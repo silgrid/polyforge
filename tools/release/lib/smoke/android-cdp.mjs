@@ -1,6 +1,4 @@
-// android-cdp.mjs: evaluates one expression in the Android shell's WebView page over the DevTools protocol (debuggable builds only) and
-// prints its JSON value. The caller first runs adb forward tcp:<port> localabstract:webview_devtools_remote_<pid>.
-//   node android-cdp.mjs <port> '<expression>'
+// node android-cdp.mjs <port> '<expression>'
 const [port, expression] = process.argv.slice(2);
 const pages = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
 const page = pages.find(p => p.type === 'page' && /^https?:/.test(p.url));

@@ -10,7 +10,6 @@ import (
 	"time"
 )
 
-// The session id joins the guard's dispatch, the station transcript and the native process.
 type boundaryChange struct {
 	Kind, Session, Step, Model, Cause, Action, Why string
 }

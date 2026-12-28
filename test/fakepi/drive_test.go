@@ -2,7 +2,6 @@ package main
 
 import "testing"
 
-// The choice must not depend on the work item's spawn ordinal: a scenario presumes nothing about the order of the steps.
 func TestByStepPlanPicksTheStepsKthAction(t *testing.T) {
 	pl := plan{
 		ByStep: map[string][]planAction{
@@ -21,9 +20,9 @@ func TestByStepPlanPicksTheStepsKthAction(t *testing.T) {
 	}{
 		{"review", 1, "gate_failed", false},
 		{"review", 2, "completed", false},
-		{"review", 3, "completed", false}, // past the list: a plain completed
-		{"merge", 1, "completed", true},   // the step's default
-		{"build", 1, "completed", false},  // a step the plan does not name
+		{"review", 3, "completed", false},
+		{"merge", 1, "completed", true},
+		{"build", 1, "completed", false},
 	}
 	for _, c := range cases {
 		act := pl.stepAction(c.step, c.n)
@@ -32,7 +31,6 @@ func TestByStepPlanPicksTheStepsKthAction(t *testing.T) {
 		}
 	}
 
-	// A repeated spawn line keeps its ordinal and counts once.
 	journal := []spawnJournalEntry{
 		{Step: "build", SpawnN: 1}, {Step: "review", SpawnN: 2}, {Step: "build", SpawnN: 3},
 		{Step: "review", SpawnN: 4}, {Step: "review", SpawnN: 4}, {Step: "review", SpawnN: 5},

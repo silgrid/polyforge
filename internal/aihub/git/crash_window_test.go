@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// A hub killed right after `git init --bare` leaves a repo with HEAD but without
-// receive.shallowUpdate, and every shallow push to it would be refused.
 func TestEnsureBareConvergesAfterCrashMidInit(t *testing.T) {
 	requireGitBin(t)
 	mgr, err := NewManager(t.TempDir(), nil)

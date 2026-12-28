@@ -10,7 +10,6 @@ import { select } from '../select.mjs';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 
-// change() writes more files (null: deletes) and commits them.
 function checkout(t, before) {
   const dir = mkdtempSync(join(tmpdir(), 'pf-repeat-test-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -58,7 +57,6 @@ test('changed', () => { if (!${value}) throw Error(); ${ran('unit-changed', '../
   assert.ok(runs('spec-changed') >= 10 && runs('unit-changed') >= 10);
   assert.throws(() => runs('spec-kept'), { code: 'ENOENT' });
   assert.throws(() => runs('unit-kept'), { code: 'ENOENT' });
-  // the 120 seconds may take 30 more to end; here as much in proportion
   assert.ok(used <= seconds * 1.25, `${used} s`);
 });
 

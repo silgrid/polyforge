@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# mac (client, full): the ad-hoc signed Mac app (no Developer ID) from the snapshot, checked, then the delivery directory: the zip (the
-# channel's mac/ file, which install-mac.sh downloads), the DMG for the home page's browser download, UPGRADE.md and SHA256SUMS.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
@@ -17,7 +15,7 @@ check '产品名 Polyforge' test "$(jq -r .build.productName "$client/package.js
 run rm -rf "$client/release" "$client/out"
 mac_env=(env -u PF_CLIENT_SIGN_IDENTITY -u APPLE_KEYCHAIN_PROFILE
   "PF_APP_RELEASE=$VERSION" "RCODESIGN=$RCODESIGN" "PF_DMG_TOOLS=$DMG_TOOLS")
-# Under the kit's umask: a shell's 077 would give the ZIP 0700 directories and 0600 files. verify-mac.py checks every entry.
+# Under the kit's umask: a shell's 077 would give the ZIP 0700 directories and 0600 files.
 run_in "$client" "$L/mac-preflight.log" flock "$HEAVY_LOCK" "${mac_env[@]}" npm run package:mac -- --preflight
 run_in "$client" "$L/mac-package.log" flock "$HEAVY_LOCK" "${mac_env[@]}" npm run package:mac
 check "$built_zip 已生成" test -s "$client/release/$built_zip"

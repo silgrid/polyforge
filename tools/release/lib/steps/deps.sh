@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# deps: the frozen commit's locked dependencies (common.sh snapshot_deps). node_modules is outside the fingerprint.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"

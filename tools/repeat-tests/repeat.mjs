@@ -1,8 +1,5 @@
 #!/usr/bin/env node
-// repeat.mjs BASE: runs only the tests BASE..HEAD adds or edits (select.mjs), over and over on a busy machine, so a test that
-// passes most of the time is red in the change that writes it. Every test runs once first, in a round capped at 10 minutes
-// (building aside) that counts towards the 120 seconds; the time left tops every test up to 10 runs, then towards 50. One red
-// run stops it. A test that finishes no run, in one of its Playwright projects even, is red too.
+// repeat.mjs BASE: runs the tests BASE..HEAD adds or edits, over and over.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { availableParallelism, loadavg, tmpdir } from 'node:os';
@@ -15,10 +12,8 @@ import { git, select } from './select.mjs';
 const cpus = availableParallelism();
 const reporter = fileURLToPath(new URL('playwright-reporter.mjs', import.meta.url));
 const running = new Set();
-const stop = (child, signal) => { try { process.kill(-child.pid, signal); } catch { /* it has ended */ } };
+const stop = (child, signal) => { try { process.kill(-child.pid, signal); } catch { } };
 
-// Ends the group after `seconds`, counted from the moment `started` answers. { code, output, before, killed, used }: a stopped
-// run has the time of the stop in killed and its output until then in before, as a test may fail of the stop.
 async function run(command, args, { cwd, env = {}, seconds = Infinity, started = () => Date.now(), signal = 'SIGTERM' }) {
   const child = spawn(command, args, {
     cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
@@ -48,7 +43,6 @@ async function run(command, args, { cwd, env = {}, seconds = Infinity, started =
   const used = began ? (Date.now() - began) / 1000 : 0;
   clearInterval(clock);
   clearTimeout(force);
-  // what the command left running holds its output open
   stop(child, 'SIGKILL');
   running.delete(child);
   await Promise.race([closed, sleep(2_000, undefined, { ref: false })]);
@@ -57,9 +51,6 @@ async function run(command, args, { cwd, env = {}, seconds = Infinity, started =
 
 const key = (path, { line, name }) => `${path}:${line} ${name}`;
 const count = (counts, name) => counts.set(name, (counts.get(name) ?? 0) + 1);
-
-// Each kind's more(times, seconds) runs its tests up to `times` more, for at most `seconds`, and answers the seconds it used and
-// the output of a red run.
 
 function browser(root, files, counts, scratch) {
   let dir = dirname(files[0].path);
@@ -72,7 +63,6 @@ function browser(root, files, counts, scratch) {
       ...files.flatMap(({ path, tests }) => tests.map(t => `${relative(dir, path)}:${t.line}`)),
       `--repeat-each=${times}`, '--max-failures=1', `--reporter=list,${reporter}`], {
       cwd: join(root, dir), seconds, signal: 'SIGINT', started: () => read().find(event => event.start)?.start,
-      // the config takes its workers from the load, which this run makes high
       env: { REPEAT_TESTS_EVENTS: events, CLIENT_BROWSER_WORKERS: process.env.CLIENT_BROWSER_WORKERS || String(Math.max(1, Math.min(8, cpus >> 2))) },
     });
     const all = read();
@@ -83,7 +73,6 @@ function browser(root, files, counts, scratch) {
   };
 }
 
-// Another round starts only while one as long as the last still fits.
 const rounds = once => async (times, seconds) => {
   let used = 0;
   for (let i = 0, last = 0; i < times && used < seconds && used + last <= seconds; i++) {
@@ -96,17 +85,16 @@ const rounds = once => async (times, seconds) => {
 
 function node(root, files, counts) {
   const runs = files.map(({ path, tests }) => {
-    // the workspace the file belongs to; a package.json without test:unit only says how its folder's modules load
+    // a package.json without test:unit only says how its folder's modules load
     const unit = at => existsSync(join(root, at, 'package.json')) ? JSON.parse(readFileSync(join(root, at, 'package.json'), 'utf8')).scripts?.['test:unit'] ?? '' : '';
     let dir = dirname(path);
     while (dir !== '.' && !unit(dir)) dir = dirname(dir);
     const script = unit(dir);
-    // the packages run from source, as no checkout builds them
     const flags = [...new Set(['--conditions=source', '--test', ...script.match(/--[\w-]+(?:=\S+)?/g) ?? []])];
     const file = relative(dir, path);
     return { path, file, tests, cwd: join(root, dir), args: [...flags, '--test-reporter=spec', ...tests.map(t => `--test-name-pattern=${t.pattern}`), file] };
   });
-  // files run side by side; a file never beside itself, as a test may hold a port or a path of its own
+  // a file never beside itself: a test may hold a port or a path of its own
   return rounds(async seconds => {
     const began = Date.now(), left = [...runs];
     let red, killed = false;
@@ -116,11 +104,9 @@ function node(root, files, counts) {
         if (red) continue;
         if (done.killed) {
           killed = true;
-          // a finished test's line; the stopped file's own comes after the stop
           if (/^ *✖ .* \([\d.]+ms\)$/m.test(done.before)) red = `${next.path}\n${done.output}`;
           continue;
         }
-        // the file itself passes when no name in it matched
         const none = done.output.includes(`✔ ${next.file} (`) || done.output.includes(`✔ ${join(next.cwd, next.file)} (`);
         if (done.code !== 0 || none) red = `${next.path}\n${none ? 'no test matched its name\n' : ''}${done.output}`;
         for (const t of next.tests) count(counts, key(next.path, t));
@@ -139,13 +125,11 @@ function acceptance(root, files, counts, scratch) {
     const done = await harness(`^(${names.join('|')})$`, seconds);
     if (!done.killed) for (const { path, tests } of files) for (const t of tests) count(counts, key(path, t));
     if (!done.killed) return { ...done, red: done.code !== 0 ? done.output : undefined };
-    // the harness names a red test at once and prints its log at the end, which a stopped one never reaches
     const failed = [...done.before.matchAll(/^FAIL (\S+)$/gm)].map(([line, name]) => `${line}\n${readFileSync(join(logs, `${name}.log`), 'utf8')}`);
     return { ...done, red: failed.length ? failed.join('\n') : undefined };
   });
   let built = false;
   return async (times, seconds) => {
-    // a run of no test compiles what the others find in the caches
     if (!built) await harness('^$');
     built = true;
     return once(times, seconds);
@@ -173,7 +157,6 @@ function go(root, files, counts) {
   };
 }
 
-// The Go files a build constraint keeps out here.
 async function ignored(root, dir) {
   const list = await run('go', ['list', '-e', '-f', '{{join .IgnoredGoFiles "\\n"}}', `./${dir}`], { cwd: root });
   return list.output.split('\n').map(name => join(dir, name));
@@ -181,7 +164,6 @@ async function ignored(root, dir) {
 
 const kinds = { browser, node, acceptance, go };
 
-// `spin`: how many threads keep the processors busy beside it.
 export async function repeat({ root, base, seconds = 120, once = 600, least = 10, most = 50, spin, log = console.log }) {
   const install = async () => {
     if (existsSync(join(root, 'node_modules'))) return;
@@ -212,7 +194,6 @@ export async function repeat({ root, base, seconds = 120, once = 600, least = 10
   let used = 0, red;
   try {
     const all = [...Map.groupBy(chosen, ({ kind }) => kind)].map(([kind, files]) => kinds[kind](root, files, counts, scratch));
-    // the first round has its own budget so a slow machine shortens the repeats instead of leaving tests unrun
     const phases = [
       { times: 1, cap: once, own: true },
       { times: least - 1, cap: seconds, own: false },
@@ -225,9 +206,7 @@ export async function repeat({ root, base, seconds = 120, once = 600, least = 10
       for (let i = 0; i < all.length && red === undefined; i++) {
         const left = own ? cap - (used - began) : cap - used;
         if (left <= 0) break;
-        // the first round hands each kind the whole remaining cap so a slow test beside others finishes its run
         const share = own ? left : left / (all.length - i);
-        // a share this small would go into starting the runner
         if (!own && share < cap / 24) continue;
         const done = await all[i](times, share);
         used += done.used;

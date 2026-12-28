@@ -9,8 +9,6 @@ import (
 	"tailscale.com/ipn/ipnstate"
 )
 
-// PathsJSON says how the node reaches each host of csv (host names or tailnet IPs, comma-separated, a ":port" ignored):
-// direct, a peer relay or DERP. For 「复制诊断」: whether an address is in use, never the address; no key.
 func PathsJSON(csv string) string {
 	mu.Lock()
 	s := srv

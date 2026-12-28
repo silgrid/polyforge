@@ -20,7 +20,6 @@ import unittest
 from unittest import mock
 
 KIT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-# No __pycache__ next to vm/files/pf-channel: provision.sh ships that directory to the VM.
 sys.dont_write_bytecode = True
 SCRIPT = os.path.join(KIT, 'vm', 'files', 'pf-channel')
 loader = importlib.machinery.SourceFileLoader('pf_channel', SCRIPT)
@@ -345,7 +344,7 @@ class Promote(unittest.TestCase):
         self.assertEqual(rc, 4, err)
         self.assertIn('FAILED AFTER CHANGES', err)
         self.assertTrue(os.path.exists(r.path('dl/channels/test/mac/manifest.json')))
-        promote(r, run, '0.0.1-dev.1')   # resuming completes it
+        promote(r, run, '0.0.1-dev.1')
         self.assertTrue(os.path.exists(r.path('dl/channels/test/index.json')))
 
     def test_lock(self):
@@ -425,7 +424,6 @@ class Prune(unittest.TestCase):
         r = self.r
         for n in range(1, 8):
             self.publish(n)
-        # Back to v2 (still published): current = v2, the one before it = v7.
         self.assertEqual(call('revert', CH, 'mac', '--to-version', '0.0.1-dev.2', '--confirm', '0.0.1-dev.2')[0], 0)
         plan = json.loads(call('prune', CH, '--dry-run')[1])
         self.assertEqual(plan['retained']['mac'], ['0.0.1-dev.7', '0.0.1-dev.6', '0.0.1-dev.5', '0.0.1-dev.4',
@@ -506,7 +504,6 @@ class Revert(unittest.TestCase):
         promote(r, r.run('0.0.1-dev.1', {**r.mac('0.0.1-dev.1'), 'site/install-mac.sh': b'v1'}), '0.0.1-dev.1')
         snap = call('status', '--json')[1].encode()
         promote(r, r.run('0.0.1-dev.2', {**r.mac('0.0.1-dev.2'), 'site/install-mac.sh': b'v2', 'site/verify/index.html': b'new'}), '0.0.1-dev.2')
-        # A root without the placeholder (the mirror): the unmanaged page in the snapshot is ignored, not an error.
         os.unlink(r.path('site/index.html'))
         rc, _, err = call('revert', CH, '--snapshot', '-', '--confirm', sha(snap), stdin=snap)
         self.assertEqual(rc, 0, err)
@@ -741,7 +738,6 @@ class Aliases(unittest.TestCase):
         self.assertIn({'alias': 'latest/test/mac.dmg', 'target': 'Polyforge-0.0.1-dev.1-arm64.dmg'}, report['aliases'])
         self.assertEqual(json.loads(call('status', '--json')[1])['aliases'], {
             'latest/test/mac': 'Polyforge-0.0.1-dev.1-arm64.zip', 'latest/test/mac.dmg': 'Polyforge-0.0.1-dev.1-arm64.dmg'})
-        # A release without a DMG (an older shape): no DMG alias rather than one pointing at the previous release.
         promote(r, r.run('0.0.1-dev.2', r.mac('0.0.1-dev.2')), '0.0.1-dev.2')
         self.assertEqual(self.alias('mac'), 'Polyforge-0.0.1-dev.2-arm64.zip')
         self.assertIsNone(self.alias('mac.dmg'))
@@ -764,7 +760,6 @@ class Aliases(unittest.TestCase):
     def test_new_version_replaces_the_alias_by_rename(self):
         r = self.r
         promote(r, r.run('0.0.1-dev.1', r.mac('0.0.1-dev.1')), '0.0.1-dev.1')
-        # rehearse.sh works on a hard-linked copy of the mirror: an alias must never be rewritten in place.
         os.link(r.path('latest/test/mac'), r.path('mac-alias-hardlink'))
         promote(r, r.run('0.0.1-dev.2', r.mac('0.0.1-dev.2')), '0.0.1-dev.2')
         self.assertEqual(self.alias('mac'), 'Polyforge-0.0.1-dev.2-arm64.zip')
@@ -797,7 +792,6 @@ class Aliases(unittest.TestCase):
         self.assertEqual(json.loads(out)['aliases'], [{'alias': 'latest/test/mac', 'target': 'Polyforge-0.0.1-dev.1-arm64.zip'}])
         self.assertEqual(call('revert', CH, 'mac', '--to-version', '0.0.1-dev.2', '--confirm', '0.0.1-dev.2')[0], 0)
         self.assertEqual(self.alias('mac'), 'Polyforge-0.0.1-dev.2-arm64.zip')
-        # Back to before the first release: no live pointer → no alias (Caddy answers 404).
         rc, _, err = call('revert', CH, '--snapshot', '-', '--confirm', sha(empty), stdin=empty)
         self.assertEqual(rc, 0, err)
         self.assertFalse(os.path.exists(r.path('dl/channels/test/mac/manifest.json')))
@@ -809,7 +803,7 @@ class Aliases(unittest.TestCase):
         os.unlink(r.path('latest/test/mac'))
         os.makedirs(r.path('latest/test'), exist_ok=True)
         with open(r.path('latest/test/android'), 'w') as f:
-            f.write('stale.apk')   # no android pointer: a stale alias goes
+            f.write('stale.apk')
         rc, out, err = call('refresh-aliases')
         self.assertEqual(rc, 0, err)
         self.assertEqual(sorted(json.loads(out)['changed'], key=lambda c: c['alias']), [
@@ -826,7 +820,6 @@ class Aliases(unittest.TestCase):
     def test_alias_only_names_a_file_the_ledger_has_with_the_pointer_sha256(self):
         r = self.r
         promote(r, r.run('0.0.1-dev.1', r.mac('0.0.1-dev.1')), '0.0.1-dev.1')
-        # A live pointer written behind pf-channel's back, naming a file that is on disk but not in the ledger.
         evil = b'not published'
         d = 'dl/channels/test/mac'
         with open(r.path(f'{d}/evil.zip'), 'wb') as f:
@@ -842,7 +835,6 @@ class Aliases(unittest.TestCase):
         self.assertIn('latest/test/mac', err)
         self.assertIn('ledger', err)
         self.assertIsNone(self.alias('mac'), 'no alias rather than one to an unpublished file')
-        # A pointer whose file has other bytes than the ledger records (same name, size differs) is refused too.
         good = r.mac('0.0.1-dev.1')
         for rel in (f'{d}/manifest.json',):
             os.chmod(r.path(rel), 0o644)

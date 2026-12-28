@@ -1,8 +1,6 @@
 package server
 
-// A work-item list is megabytes of JSON, so an /api/v1/ answer is compressed when the
-// request accepts gzip. Go's default transport asks for gzip and decompresses by
-// itself, so a proxy in between relays plain JSON and nothing is compressed twice.
+// Go's default transport asks for gzip and decompresses by itself.
 
 import (
 	"compress/gzip"
@@ -13,15 +11,12 @@ import (
 	"sync"
 )
 
-// gzipMinBytes: below it the gzip framing saves nothing worth the work.
 const gzipMinBytes = 1024
 
-// gzipExempt: the inbox long-poll holds its request open for up to 25 s.
 var gzipExempt = map[string]bool{"/api/v1/machines/inbox": true}
 
 var gzipPool = sync.Pool{New: func() any { return gzip.NewWriter(nil) }}
 
-// acceptsGzip needs gzip listed with a non-zero quality.
 func acceptsGzip(r *http.Request) bool {
 	for _, field := range r.Header.Values("Accept-Encoding") {
 		for _, part := range strings.Split(field, ",") {
@@ -42,7 +37,6 @@ func acceptsGzip(r *http.Request) bool {
 	return false
 }
 
-// compressible: JSON or text, no event stream, no encoding of its own.
 func compressible(h http.Header) bool {
 	if h.Get("Content-Encoding") != "" {
 		return false
@@ -54,14 +48,12 @@ func compressible(h http.Header) bool {
 	return mt == "application/json" || (strings.HasPrefix(mt, "text/") && mt != "text/event-stream")
 }
 
-// gzipWriter holds an answer back until it knows whether the body reaches
-// gzipMinBytes. A Flush sends what is held as it is.
 type gzipWriter struct {
 	w      http.ResponseWriter
 	status int
 	buf    []byte
 	gz     *gzip.Writer
-	plain  bool // the answer went out uncompressed
+	plain  bool
 }
 
 func (g *gzipWriter) Header() http.Header { return g.w.Header() }
@@ -91,8 +83,6 @@ func (g *gzipWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// send compresses when large says the body reached the threshold and the headers
-// allow it.
 func (g *gzipWriter) send(large bool) error {
 	h := g.w.Header()
 	data := g.buf
@@ -112,7 +102,6 @@ func (g *gzipWriter) send(large bool) error {
 	return err
 }
 
-// Flush: a stream that flushed before the threshold is never compressed.
 func (g *gzipWriter) Flush() {
 	if g.gz == nil && !g.plain {
 		if g.status == 0 {
@@ -128,10 +117,8 @@ func (g *gzipWriter) Flush() {
 	}
 }
 
-// Unwrap lets http.ResponseController reach the connection's writer.
 func (g *gzipWriter) Unwrap() http.ResponseWriter { return g.w }
 
-// close: a handler that wrote nothing leaves net/http's own answer.
 func (g *gzipWriter) close() {
 	switch {
 	case g.gz != nil:
@@ -144,7 +131,6 @@ func (g *gzipWriter) close() {
 	}
 }
 
-// serveCompressed names Accept-Encoding in Vary, compressed or not.
 func serveCompressed(w http.ResponseWriter, r *http.Request, next http.Handler) {
 	w.Header().Add("Vary", "Accept-Encoding")
 	if gzipExempt[r.URL.Path] || !acceptsGzip(r) {

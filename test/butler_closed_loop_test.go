@@ -1,9 +1,5 @@
 package test
 
-// The butler's closed loop without a model: a scripted butler calls the real `pf run` verbs against a real station and AIHub,
-// and each scenario is judged by its artifacts alone. One top-level test per scenario, as e2e-parallel.sh runs one process per
-// test.
-
 import (
 	"encoding/json"
 	"fmt"
@@ -16,9 +12,6 @@ import (
 
 	"github.com/silgrid/polyforge/internal/common/api"
 )
-
-// project_steps drives the butler persona, by_step the step persona. A `:tool` suffix names a tool step: `pf run <name>`
-// instead of `pf agent start --role step`.
 
 func butlerLoopPlan(t *testing.T, inst *v1Install, wi string, byStep map[string][]map[string]any, projectSteps ...string) {
 	t.Helper()
@@ -33,7 +26,6 @@ func butlerLoopDone(step string) map[string]any {
 	return map[string]any{"do": "envelope", "id": step, "outcome": "completed"}
 }
 
-// butlerLoopLane edits the vehicle lane's header; edits are old, new pairs.
 func butlerLoopLane(t *testing.T, inst *v1Install, edits ...string) {
 	t.Helper()
 	dir := copyWorkflowsTrees(t, nil, filepath.Join(inst.root, "workflows"))
@@ -70,8 +62,6 @@ func butlerLoopLedger(t *testing.T, dir string) []butlerLoopEntry {
 	return committedRows[butlerLoopEntry](t, filepath.Join(dir, "ledger.jsonl"))
 }
 
-// butlerLoopMoves renders the ledger as one move per entry. A hand-off entry names no step, so the current step is carried
-// along.
 func butlerLoopMoves(ledger []butlerLoopEntry) []string {
 	var out []string
 	step := ""
@@ -226,8 +216,6 @@ Run in order. Return to fix on review failure.
 	inst.strippedWF = dir
 }
 
-// butlerLoopFakeGH speaks the gh dialect of packages/execution/src/tools/forge.ts. `pr merge` performs a real --no-ff merge on
-// the origin, a local bare repo.
 const butlerLoopFakeGH = `#!/bin/sh
 echo "gh $*" >> "$FAKE_GH_STATE/calls.log"
 origin=$(git remote get-url origin 2>/dev/null) || { echo "fake gh: not in a repo with an origin" >&2; exit 2; }
@@ -483,7 +471,6 @@ func TestButlerClosedLoopAsksAndAutoCites(t *testing.T) {
 		parked.Handoff.Status != "ask" || !strings.Contains(parked.Handoff.Body, question) {
 		t.Fatalf("parked run: %d %s %s → %+v", code, out, errText, parked)
 	}
-	// A park without --question and a --question on another decision are both refused, with no ledger entry.
 	code, out, errText = pfAs(t, d, "--json", "run", "decide", wi, "--park", "--why", "probe", "--expect", "fix@2")
 	if code == 0 || !strings.Contains(errText+out, "Expected --question") {
 		t.Fatalf("a park without --question: %d %s %s", code, out, errText)
@@ -547,7 +534,6 @@ func TestButlerClosedLoopAsksAndAutoCites(t *testing.T) {
 		"resumed", "start:fix", "hand:fix",
 		"next:review", "start:review", "hand:review", "done:",
 	})
-	// The prompt file is named by the dispatch's round.
 	promptN := 0
 	for _, row := range fakeJournal(t, dir) {
 		if row["type"] == "by_step" && row["step"] == "fix" && row["step_n"] == float64(2) {
@@ -568,7 +554,6 @@ func TestButlerClosedLoopAsksAndAutoCites(t *testing.T) {
 	if answered == "" {
 		t.Fatalf("the butler never played the owner's answer (journal: %+v)", butlerJournal(t, d))
 	}
-	// The butler writes the ruling back as one line at the end of 已定 and leaves the rest of the body as it was.
 	told := false
 	for _, row := range butlerJournal(t, d) {
 		text, _ := row["text"].(string)
@@ -600,7 +585,6 @@ func TestButlerClosedLoopRefusedDoneRunsTheOwingStepAgain(t *testing.T) {
 	butlerLoopPlan(t, inst, wi, map[string][]map[string]any{
 		"fix": {prove, prove},
 		"review": {
-			// The commit leaves the evidence of fix behind.
 			{"do": "envelope", "id": "review", "outcome": "completed", "run": []string{"cd repos/demo-src && " +
 				"git -c user.name=fake-agent -c user.email=fake-agent@invalid commit -q --allow-empty -m 'after the evidence'"}},
 			butlerLoopDone("review"),
@@ -694,7 +678,6 @@ func butlerLoopCounts(t *testing.T, d *v1Daemon, dir string) [4]int {
 	return [4]int{len(butlerLoopLedger(t, dir)), len(w159Spawns(t, dir, "fakepi.jsonl")), len(butlerJournal(t, d)), len(butlerLoopOwnerBox(t, d))}
 }
 
-// Every wake writes a journal line, so unchanged counts past the wake window mean that nothing woke.
 func butlerLoopWantStill(t *testing.T, d *v1Daemon, dir string, before [4]int) {
 	t.Helper()
 	time.Sleep(5 * time.Second)

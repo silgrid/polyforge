@@ -60,9 +60,8 @@ class PinnedCaTest {
         }
     }
 
-    /** A readdress keeps the certificate, so its names can be old. */
     @Test(timeout = 60_000) fun theNamesInTheCertificateAreNeverAsked() {
-        serve(TestPki.serverB).use { s -> // its SAN names 192.0.2.7; the server is reached at 127.0.0.1
+        serve(TestPki.serverB).use { s ->
             assertEquals(200, get(URL("https://127.0.0.1:${s.port}/x"), PinnedCa.socketFactory(TestPki.serverB.leaf), ignoreNames = true))
         }
     }
@@ -91,7 +90,6 @@ class PinnedCaTest {
         return Served(server)
     }
 
-    /** `ignoreNames`: as HttpUrlTransport does for a pinned host. */
     private fun get(url: URL, factory: SSLSocketFactory?, ignoreNames: Boolean = false): Int {
         val c = url.openConnection(java.net.Proxy.NO_PROXY) as HttpsURLConnection
         if (factory != null) c.sslSocketFactory = factory

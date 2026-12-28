@@ -6,9 +6,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// hProjectMemberContacts answers the project's human members other than the caller.
-// include_caller=true keeps the caller's own row: the daemon resolves a task's
-// reporter with its own key, whose owner may be that reporter.
 func (s *Server) hProjectMemberContacts(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	projectID, err := s.projectIDOf(r.PathValue("id"))
 	if err != nil {

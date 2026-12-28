@@ -7,7 +7,6 @@ import (
 	"strconv"
 )
 
-// The test assembly knows the dispatch count; a replay has no driver spawn journal.
 func scenarioDrive(step string) (*driveEnv, error) {
 	wi := os.Getenv("PF_WI_ID")
 	n, err := strconv.Atoi(os.Getenv("FAKEPI_STEP_N"))
@@ -22,7 +21,6 @@ func scenarioDrive(step string) (*driveEnv, error) {
 		return nil, fmt.Errorf("no scenario action for %s step %s dispatch %d", wi, step, n)
 	}
 	act := pl.stepAction(step, n)
-	// Only a scripted command can hand off. An empty action finishes without one.
 	act.EndTurn = true
 	transcript := filepath.Join("session", fmt.Sprintf("%s-%d.jsonl", step, n))
 	d := &driveEnv{

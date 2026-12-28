@@ -1,21 +1,7 @@
 package git
 
-// The pre-receive hook installed into every bare repo; session fencing is the
-// proxy's.
-//
-// refs/pf-task/<repo> mirrors a task repo's local head, so a re-claim on a fresh
-// session can restore it. Its history is the task repo's own, which may hold
-// submodules: the gitlink rule does not apply. A re-executed step can rewrite a
-// commit already published there, so a non-fast-forward update is accepted; the
-// daemon's lease-guarded replace is the gate, not this hook. The daemon pushes
-// it shallow, but when it finds no upstream boundary to cut at, an oversize
-// upstream file can still refuse the push.
-//
-// refs/pf-wip/<repo> carries a task repo's UNCOMMITTED work across a re-claim.
-// Every close replaces or deletes it, so deletion, fast-forward and gitlink are
-// not checked; only the task-repo blob limit is.
-//
-// long-ok: which rule each ref namespace is exempt from, and why
+// refs/pf-task/<repo> mirrors a task repo's own history: it may hold submodules and be rewritten, so the gitlink and
+// non-fast-forward rules do not apply.
 
 import (
 	"fmt"
@@ -25,8 +11,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/atomicfile"
 )
 
-// hookTemplate is the hook body; the proxy's env can override the blob limits.
-// It fails closed: an inconclusive check never reads as "no violation found".
 func hookTemplate(defaultMaxBlob, defaultMaxTaskBlob int64) string {
 	return fmt.Sprintf(`#!/usr/bin/env bash
 # aihub pre-receive (v1). Rejects the WHOLE push on any violation.
@@ -111,6 +95,5 @@ func writeHook(path string, maxBlob, maxTaskBlob int64) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
 	}
-	// Atomic: neither a push running the hook nor a crash leaves a torn script.
 	return atomicfile.Write(path, []byte(body), 0o755)
 }

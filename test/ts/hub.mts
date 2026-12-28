@@ -21,7 +21,6 @@ export interface HubReply {
   body?: string | Buffer;
 }
 
-/** A missing reply holds the connection open for timeout and rotation tests. */
 export async function recordingHub(t: TestContext, reply: (r: HubSeen) => HubReply | undefined | Promise<HubReply | undefined>) {
   const seen: HubSeen[] = [];
   const srv = createServer(async (req, res) => {
@@ -53,7 +52,6 @@ export async function deadHubURL(): Promise<string> {
   return `http://127.0.0.1:${addr.port}`;
 }
 
-/** The CLI encodes slugs and the socket relay passes those bytes unchanged. */
 export async function proxySlug(socket: string, id: string, slug: string, body: string) {
   const cli = newProxyClient(socket, '');
   const goals = [];

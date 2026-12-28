@@ -1,8 +1,5 @@
 package core
 
-// The agent directory: the sessions each host reports, and the butlers of the
-// running tickets, which come from the work items themselves.
-
 import (
 	"database/sql"
 	"encoding/json"
@@ -14,8 +11,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/secretpat"
 )
 
-// agentNameSQL is the name the user ?1 may see of the agent addr. The head of a
-// session's first message shows only when it is public or the user's own.
 func agentNameSQL(addr string) string {
 	return `COALESCE(
 		(SELECT CASE WHEN a.name<>'' THEN a.name WHEN a.public=1 OR am.operator_id=?1 THEN a.auto_name ELSE '' END
@@ -25,16 +20,12 @@ func agentNameSQL(addr string) string {
 			WHERE ` + addr + ` LIKE 'butler:%' AND aw.id=substr(` + addr + `,8)), '')`
 }
 
-// agentMachineSQL is the machine the agent addr is registered on, or whose
-// host holds its ticket; NULL when there is none.
 func agentMachineSQL(addr string) string {
 	return `COALESCE(
 		(SELECT ma.machine_id FROM agents ma WHERE ` + addr + ` LIKE 'agent:%' AND ma.id=substr(` + addr + `,7)),
 		(SELECT mw.session_machine FROM work_items mw WHERE ` + addr + ` LIKE 'butler:%' AND mw.id=substr(` + addr + `,8)))`
 }
 
-// agentHostSQL is the machine that takes letters for the agent addr now: an
-// open session's, or the one running the ticket; NULL when none does.
 func agentHostSQL(addr string) string {
 	return `COALESCE(
 		(SELECT ha.machine_id FROM agents ha WHERE ` + addr + ` LIKE 'agent:%' AND ha.id=substr(` + addr + `,7) AND ha.closed_at IS NULL),
@@ -42,15 +33,13 @@ func agentHostSQL(addr string) string {
 			AND hw.status IN ('running','wrapping')))`
 }
 
-// agentGoneSQL is 1 when addr can take no more letters; a NULL addr counts. A
-// ticket that only stands still keeps its butler.
 func agentGoneSQL(addr string) string {
 	return `(CASE WHEN ` + addr + ` LIKE 'agent:%' THEN NOT EXISTS (SELECT 1 FROM agents ga WHERE ga.id=substr(` + addr + `,7) AND ga.closed_at IS NULL)
 		WHEN ` + addr + ` LIKE 'butler:%' THEN NOT EXISTS (SELECT 1 FROM work_items gw WHERE gw.id=substr(` + addr + `,8) AND gw.status NOT IN ` + terminalSQL + `)
 		ELSE 1 END)`
 }
 
-// machineName must agree with ListAgents' SQL, which searches by it.
+// Must agree with ListAgents' SQL, which searches by it.
 func machineName(id string) string { return strings.TrimPrefix(id, "m-") }
 
 func sharedProjectsSQL(projects, a, b string) string {
@@ -59,10 +48,6 @@ func sharedProjectsSQL(projects, a, b string) string {
 		JOIN project_members sb ON sb.project_id=sj.value AND sb.user_id=` + b
 }
 
-// ReportAgents replaces what the directory holds of machineID's sessions: one
-// missing from the report is closed, one registered on another machine of the
-// same operator moves here, and one on another person's machine is refused
-// without failing the rest.
 func (m *MessageManager) ReportAgents(machineID, operatorID string, req api.AgentsReport) (*api.AgentsReported, error) {
 	active := make([]string, len(req.Agents))
 	for i, a := range req.Agents {
@@ -73,7 +58,6 @@ func (m *MessageManager) ReportAgents(machineID, operatorID string, req api.Agen
 		if err != nil {
 			return nil, Fail(api.ErrCoreBadInput, "", "agent %s: last_active_at %q is not RFC3339", a.ID, a.LastActiveAt)
 		}
-		// UTC, as the column sorts and pages as text.
 		active[i] = at.UTC().Format(time.RFC3339Nano)
 	}
 	tx, err := m.db.Begin()
@@ -126,13 +110,13 @@ func (m *MessageManager) ReportAgents(machineID, operatorID string, req api.Agen
 type AgentFilter struct {
 	Project    string
 	Machine    string
-	NotMachine string // on any other machine
+	NotMachine string
 	WorkItem   string
-	Q          string // one word in the agent's, machine's, owner's or a project's name
-	Closed     bool   // closed sessions too
-	Scope      string // the project id the caller's key is scoped to: nothing outside it
+	Q          string
+	Closed     bool
+	Scope      string
 	Limit      int
-	After      string // the previous page's NextCursor
+	After      string
 }
 
 func (m *MessageManager) ListAgents(userID string, f AgentFilter) (*api.AgentsList, error) {

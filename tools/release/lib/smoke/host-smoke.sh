@@ -34,15 +34,14 @@ say() { printf 'host-smoke: %s\n' "$*"; }
 cleanup() {
   docker rm -f "${prefix}root" "${prefix}ordinary" > /dev/null 2>&1 || true
   docker rmi -f "$image" > /dev/null 2>&1 || true
-  rm -f "$work/key" "$work/key.pub"   # this run's only: the hosts that took them are gone
-  rm -rf "$work"/art-* "$work/bad"   # unpacked copies of the shipped pf/aihub/hostop (the artifact scan covers the originals)
+  rm -f "$work/key" "$work/key.pub"
+  rm -rf "$work"/art-* "$work/bad"
 }
 trap cleanup EXIT
 rm -rf "$work"
 mkdir -p "$work/builds" "$work/node"
 cp "$tailscale/tailscale" "$tailscale/tailscaled" "$tailscale/LICENSE" "$work/node/"
 
-# 1. the three test builds
 test_date=$(date -u +%Y%m%d)
 mapfile -t versions < <(cd "$src" && node --input-type=module -e '
   import { parseReleasePayloadVersion } from "./packages/contract/src/release-order.mjs";
@@ -76,11 +75,9 @@ printf 'process.exit(1);\n' > "$work/bad/station/station.mjs"
 (cd "$work/builds" && sha256sum "$bad" > "$bad.sha256")
 say "builds: ${versions[*]} (the last one's station exits at once)"
 
-# 2. the host image
 docker build -q -t "$image" "$here/host-smoke" > "$work/image.log" 2>&1 || { say "image build failed ($work/image.log)"; exit 1; }
 ssh-keygen -q -t ed25519 -N '' -C host-smoke -f "$work/key"
 
-# host NAME USER: a fresh host for one account; prints the driver's config path
 host() {
   local name=$prefix$1 user=$2 port home keys channel=/tmp/polyforge-dev-channel i up=''
   docker rm -f "$name" > /dev/null 2>&1 || true

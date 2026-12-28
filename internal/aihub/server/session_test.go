@@ -18,7 +18,6 @@ func seedSessionMachine(t *testing.T, e *srvEnv, machine, operatorID string) {
 	}
 }
 
-// sessClaim claims as the admin key, so the shared "m1" machine is seeded owned by it.
 func sessClaim(t *testing.T, e *srvEnv, wiID, secret, key string) (int, []byte, api.SessionClaimResponse) {
 	t.Helper()
 	seedSessionMachine(t, e, "m1", e.adminID)
@@ -115,11 +114,8 @@ func TestSessionVerifyOverHTTP(t *testing.T) {
 	}
 }
 
-// A parked verdict without a head (an abandoned claim) keeps the standing seal; every
-// other close clears it.
 func TestBlockedSealHeadRoundTrip(t *testing.T) {
 	e := newSrvEnv(t)
-	// a create cannot plant the seal: only the parked close writes it
 	if code, raw := e.do(t, "POST", "/api/v1/work-items", e.key, map[string]any{
 		"project": "alpha", "goal": "fake seal", "bundle_name": "demo-bundle",
 		"attrs": map[string]any{"parked_seal": map[string]any{"head": "abc123", "machine": "m9"}},
@@ -173,11 +169,9 @@ func TestBlockedSealHeadRoundTrip(t *testing.T) {
 	}
 }
 
-// The bare repo comes before the claim transaction, so the work item stays claimable.
 func TestClaimRefusedWithoutChainCommitsNothing(t *testing.T) {
 	e := newSrvEnv(t)
 	id := createExecWIOverHTTP(t, e, "no chain")
-	// a file where the bare repo must go: git init fails
 	if err := os.MkdirAll(e.srv.Git.Root, 0o755); err != nil {
 		t.Fatal(err)
 	}

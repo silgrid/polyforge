@@ -110,7 +110,6 @@ class LatestUrls(unittest.TestCase):
             shutil.rmtree(cls.work, True)
 
     def setUp(self):
-        # A fresh channel root per test, at the path Caddy serves.
         for name in os.listdir(self.root):
             full = os.path.join(self.root, name)
             shutil.rmtree(full) if os.path.isdir(full) else os.unlink(full)

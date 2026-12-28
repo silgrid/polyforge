@@ -40,9 +40,9 @@
 # Context variables are consumed by name (env_write, export of CONTEXT_VARS), not read here.
 # shellcheck disable=SC2034
 set -uo pipefail
-# Before this script's first command: NODE_ENV=production in the caller's session makes npm ci leave out devDependencies.
+# NODE_ENV=production in the caller's session makes npm ci leave out devDependencies.
 unset NODE_ENV
-# The repository's umask, whatever the caller's. What must stay private is made 0700 explicitly, not by the umask.
+# The repository's umask, whatever the caller's.
 # shellcheck source=lib/env-settings.sh
 . "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib/env-settings.sh"
 KIT=$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")
@@ -126,9 +126,8 @@ if [[ $MODE == dev-publish ]]; then
   fi
   cli_channel=dev
 fi
-if [[ $MODE == site ]]; then   # the run is named after the live index; site files carry no version
+if [[ $MODE == site ]]; then
   [[ $cli_channel != dev ]] || die 'site 模式拒绝 dev 频道（开发频道没有主页）'
-  # a resume names the channel too: its live index version names the run
   [[ " ${PUBLIC_CHANNELS[*]} test " == *" $cli_channel "* ]] ||
     die "--channel 必须给出（${PUBLIC_CHANNELS[*]}、test；得到 '${cli_channel}'）"
   live=$(live_index_version "$MIRROR_ROOT" "$cli_channel") || die '读不到镜像目录里线上 index 的版本'
@@ -168,13 +167,13 @@ if [[ -n $VERIFY_ONLY ]]; then
 fi
 TAG=$(version_tag "$VERSION")
 v=${VERSION//./-}
-[[ $MODE != site ]] || TAG=site-$cli_channel-${v,,}   # site runs: <UTC>-286-site-rc-0-3-0-rc-4-<hex>, never found by host/full --resume
+[[ $MODE != site ]] || TAG=site-$cli_channel-${v,,}
 [[ $MODE != dev-publish ]] || { TAG=dev-${VERSION#*-dev.}; TAG=${TAG//./-}; }
-(( ! REHEARSAL )) || TAG=rh-$TAG   # rehearsal runs: <UTC>-286-rh-rc2-<hex>, never found by a release's --resume
+(( ! REHEARSAL )) || TAG=rh-$TAG
 PFX=pf286-$TAG-
 if (( REHEARSAL )); then read -r -a PLAN <<< "$(rehearsal_plan "$MODE")"; else read -r -a PLAN <<< "$(plan_for "$MODE")"; fi
 if [[ -n $UNTIL && " ${PLAN[*]} " != *" $UNTIL "* ]]; then die "--until $UNTIL 不在 $MODE 计划里：${PLAN[*]}"; fi
-if ! dry; then   # one release at a time, taken before anything is created (a rehearsal shares the lock)
+if ! dry; then
   exec 9> "$RUN_LOCK"
   if [[ -n ${RELEASE_RUN_LOCK_WAIT:-} ]]; then
     [[ $RELEASE_RUN_LOCK_WAIT =~ ^[0-9]+$ ]] || die "RELEASE_RUN_LOCK_WAIT 要是秒数（得到 '$RELEASE_RUN_LOCK_WAIT'）"
@@ -184,7 +183,7 @@ if ! dry; then   # one release at a time, taken before anything is created (a re
   fi
 fi
 
-link_copy() {   # link_copy SRC DEST: SRC's tree under DEST (0700), hard links when they work, else a copy
+link_copy() {
   install -d -m 0700 "$2" || return 1
   [[ -d $1 ]] || return 0
   if can_hardlink "$1" "$2"; then cp -al "$1/." "$2/"; else cp -a --reflink=auto "$1/." "$2/"; fi && chmod 0700 "$2"
@@ -195,7 +194,6 @@ rehearsal_prepare() {
   openssl pkey -in "$W/rehearsal-key/private.pem" -pubout -out "$W/rehearsal-key/public.pem" 2> /dev/null || return 1
   link_copy "$STATE_DIR" "$W/state" && link_copy "$ARTIFACTS" "$W/artifacts"
 }
-# Whatever the outcome: Docker back to the baseline when its own step has not passed, and the throwaway private key gone.
 rehearsal_finish() {
   dry && return 0
   [[ -n ${W:-} && -d $W ]] || return 0
@@ -215,9 +213,9 @@ if [[ -n $RESUME ]]; then
   [[ -z $cli_min || $cli_min == "$MIN_CLIENT" ]] || die "续跑沿用该运行的 --min-client $MIN_CLIENT，不能换成 $cli_min"
   [[ ${REHEARSAL:-0} == 0 ]] || die "运行目录 $W 是演练：演练不续跑"
   [[ -z $cli_channel || $cli_channel == "$DIST_CHANNEL" ]] || die "续跑沿用该运行的频道 $DIST_CHANNEL，不能换成 $cli_channel"
-  WANT_COMMIT=${cli_want:-$WANT_COMMIT}   # a resume may name the commit it expects; else the run's own --commit
+  WANT_COMMIT=${cli_want:-$WANT_COMMIT}
   resume_check "$W/steps.tsv" "$RESUME" "${PLAN[@]}" || exit 1
-  # Past the freeze (site: the stage) HEAD must still be the frozen commit, or differ from it in the kit only.
+  # Past the freeze HEAD must still be the frozen commit, or differ from it in the kit only.
   freezer=freeze past=0
   [[ $MODE != site ]] || freezer=stage
   for s in "${PLAN[@]}"; do [[ $s == "$RESUME" ]] && break; [[ $s != "$freezer" ]] || past=1; done
@@ -236,12 +234,11 @@ else
   W=$SESSIONS/$name
   L=$RAW/$name
   CREATED=$(utc)
-  PUBLISHED=$CREATED   # every signed payload of this run (package.mjs, stage.mjs) carries it: reruns sign the same bytes
-  # The last release to any channel, as its last step recorded it (README: 发布状态).
+  PUBLISHED=$CREATED   # every signed payload of this run carries it: reruns sign the same bytes
   [[ $MODE == site || $MODE == dev-publish ]] || env_load "$STATE_DIR/last-release.env" || true
   if (( REHEARSAL )); then trap rehearsal_finish EXIT; fi
   if ! dry; then
-    install -d -m 0700 "$W" "$L" || die "建不了 $W 或 $L"   # parents as they are; the run's own two private
+    install -d -m 0700 "$W" "$L" || die "建不了 $W 或 $L"
     mkdir -p "$L/steps" || die "建不了 $L/steps"
     if (( REHEARSAL )); then rehearsal_prepare || die "演练准备失败（一次性密钥、发布状态与制品的副本）"; fi
     env_write "$W/release.env" "${CONTEXT_VARS[@]}"
@@ -251,8 +248,7 @@ else
 fi
 (( ! REHEARSAL )) || rehearsal_context
 DIST_KEY_NAME=$(dist_key_name "$DIST_CHANNEL")
-SMOKE_KEEP_GOING=$KEEP_GOING   # this invocation's choice (not the run's: a resume passes --keep-going again)
-# VERIFY_ONLY (--only) is this invocation's too: the verify step reruns only those checks.
+SMOKE_KEEP_GOING=$KEEP_GOING
 export DRY DIST_KEY_NAME SMOKE_KEEP_GOING VERIFY_ONLY "${CONTEXT_VARS[@]}"
 
 if [[ $MODE == site ]]; then
@@ -268,8 +264,7 @@ say "提交：$head$( [[ -z $WANT_COMMIT ]] || printf '（= --commit）')；$REP
 say "W=$W"
 say "L=$L"
 dry && say '（dry-run：只打印命令和参数，不执行、不写任何文件）'
-# A page is no release: this summary leaves the release state alone.
-site_handoff() {   # site_handoff STATUS
+site_handoff() {
   local cw=$W/channel run=- snap=-
   [[ -f $cw/run ]] && run=$(cat "$cw/run")
   [[ $run != - && -f $MIRROR/snapshots/$run.json ]] && snap=$MIRROR/snapshots/$run.json
@@ -285,7 +280,7 @@ site_handoff() {   # site_handoff STATUS
     fi
     printf '## 各步\n\n| 步骤 | rc | 日志 |\n|---|---|---|\n'
     awk -F '\t' '!/^#/ { printf "| %s | %s | `%s` |\n", $1, $2, $5 }' "$W/steps.tsv"
-    if [[ $snap != - ]]; then   # the commands verbatim; only the kit, snapshot and channel are filled in
+    if [[ $snap != - ]]; then
       sed -e "s#@KIT@#$KIT#" -e "s#@SNAP@#$snap#" -e "s#@CH@#$DIST_CHANNEL#g" <<'EOF'
 
 ## 回退（VM 与镜像目录都要做）
@@ -302,8 +297,8 @@ EOF
 }
 total=${#PLAN[@]}
 i=0 started_plan=0
-failed_checks=()   # --keep-going: "step rc log" of the checks that failed so far
-resume_hint() {   # STEP [KEEP-GOING]: the command that continues this mode's run from STEP
+failed_checks=()
+resume_hint() {
   local extra='' channel=''
   [[ $MODE != site ]] || channel=" --channel $DIST_CHANNEL"
   [[ -z ${2:-} ]] || extra=' --keep-going'
@@ -313,7 +308,7 @@ resume_hint() {   # STEP [KEEP-GOING]: the command that continues this mode's ru
     printf '%s/dev-release.sh %s%s --version %s --resume %s%s' "$KIT" "$MODE" "$channel" "$VERSION" "$1" "$extra"
   fi
 }
-keep_going_stop() {   # the checks that failed, all at once; the run stops here
+keep_going_stop() {
   local f first=''
   say "--keep-going：${#failed_checks[@]} 个检查步骤失败，停在这里（后面的步骤没有运行）："
   for f in "${failed_checks[@]}"; do
@@ -344,9 +339,8 @@ for step in "${PLAN[@]}"; do
   begun=$(utc)
   read -r limit_t limit_s <<< "$(step_limits "$step")"
   printf '[%d/%d] %-18s %s … ' "$i" "$total" "$step" "$(step_title "$step" "$MODE")"
-  # Under the watchdog, so that no step hangs unattended.
   : > "$log"
-  if [[ $MODE == site && $step != stage ]]; then   # nothing but site/ files may reach rehearse or the VM
+  if [[ $MODE == site && $step != stage ]]; then
     site_only_guard "$W/channel" >> "$log" 2>&1 &&
       run_watched "$log" "$limit_t" "$limit_s" bash "$LIB/steps/${script[0]}" "${script[@]:1}"
   else

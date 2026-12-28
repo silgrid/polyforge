@@ -2,9 +2,6 @@
 
 package test
 
-// A step deploys a declared personal environment through the station. The deploy's process gets the credential; the step's own
-// environment, the capsule, the station's data dir, the workspace and the AIHub must never carry it.
-
 import (
 	"crypto/sha256"
 	"encoding/hex"
@@ -82,8 +79,6 @@ func TestStepEnvDeployKeepsTheCredentialOutOfTheStep(t *testing.T) {
 	if strings.Contains(string(stepEnv), "DEPLOY_TOKEN") || strings.Contains(string(stepEnv), pf450Token) {
 		t.Fatal("the step process's environment carries the credential")
 	}
-	// Nowhere else: the capsule (the call ledger, the fake agent's journal), the station (sessions, transcripts, log), the
-	// workspace, the AIHub.
 	for _, root := range []string{capsule, d.dataDir, d.workspace, inst.dataDir} {
 		if hits := pf450Leaks(t, root, pf450Token); len(hits) > 0 {
 			t.Errorf("files carry the credential: %v", hits)

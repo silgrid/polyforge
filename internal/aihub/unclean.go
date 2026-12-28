@@ -13,14 +13,12 @@ import (
 )
 
 const (
-	// Only the native service opts in.
 	builtInEnv      = "PF_AIHUB_BUILTIN"
 	runningFile     = "running.json"
 	startupCheckMax = 10 * time.Minute
 )
 
-// service.lock covers the check, marker and server so a restore cannot swap
-// the checked files out before the server opens them.
+// service.lock covers the check, the marker and the server, so a restore cannot swap the checked files out in between.
 func markBuiltInRun(dataDir string, timeout time.Duration) error {
 	dbPath := filepath.Join(dataDir, dbFile)
 	marker := filepath.Join(dataDir, runningFile)
@@ -43,8 +41,6 @@ func markBuiltInRun(dataDir string, timeout time.Duration) error {
 	return atomicfile.Write(marker, []byte("{}\n"), 0o600)
 }
 
-// A failed drain or close is not a clean stop: the marker stays so the next
-// start checks the store.
 func endBuiltInRun(dataDir string, drainErr, closeErr error) error {
 	if err := errors.Join(drainErr, closeErr); err != nil {
 		log.Printf("aihub: unclean stop, running marker kept: %v", err)

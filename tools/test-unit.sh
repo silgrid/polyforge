@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# test-unit.sh [WORKSPACE...] (npm run test:unit): every workspace's test:unit at once, or the ones named by path. An output is
-# printed whole when its run ends. TEST_UNIT_SERIAL=1 or fewer than 8 CPUs runs them one after another.
-# Running at once is safe because the tests share nothing: every temporary directory is a mkdtemp and a server listens on a port
-# the system picks. A test that fixes a port or a path outside its own temporary directory breaks this.
+# test-unit.sh [WORKSPACE...]. TEST_UNIT_SERIAL=1 or fewer than 8 CPUs runs them one after another.
+# The workspaces run at once only because their tests share nothing: no fixed port and no fixed path.
 set -uo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root" || exit
@@ -20,7 +18,6 @@ done
 (( $# == 0 )) || all=("$@")
 together=1
 [[ ${TEST_UNIT_SERIAL:-0} == 1 || $(getconf _NPROCESSORS_ONLN) -lt 8 ]] && together=0
-# The gate keeps the logs and results beside its other items.
 keep=${TEST_UNIT_OUTPUT:-}
 unset TEST_UNIT_OUTPUT
 if [[ -n $keep ]]; then
@@ -34,13 +31,13 @@ fi
 jobs=()
 logname() { echo "${1//\//_}"; }
 # shellcheck disable=SC2317  # tree and stop run from the INT/TERM traps
-tree() {   # tree PID: PID and every process under it
+tree() {
   local child
   for child in $(pgrep -P "$1"); do tree "$child"; done
   echo "$1"
 }
 # shellcheck disable=SC2317
-stop() {   # stop RC: end the workspaces' runs and all they started, print what the unfinished ones said so far, exit RC
+stop() {
   trap '' INT TERM
   local pids=() job ws
   for job in "${jobs[@]}"; do mapfile -t -O "${#pids[@]}" pids < <(tree "$job"); done
@@ -59,7 +56,7 @@ stop() {   # stop RC: end the workspaces' runs and all they started, print what 
 }
 trap 'stop 130' INT
 trap 'stop 143' TERM
-unit() {   # unit WS: WS's test:unit; "WS RC SECONDS" into $out/results
+unit() {
   local ws=$1 rc=0 began=$SECONDS log
   log=$out/$(logname "$1").log
   if (( together )) || [[ -n $keep ]]; then
@@ -71,7 +68,7 @@ unit() {   # unit WS: WS's test:unit; "WS RC SECONDS" into $out/results
   fi
   echo "$ws $rc $((SECONDS - began))" >> "$out/results"
 }
-# the runs go to the background and this script waits: a signal is handled at once, not after the run in progress
+# the runs go to the background and this script waits: a signal is handled at once
 if (( together )); then
   for ws in "${all[@]}"; do unit "$ws" & jobs+=($!); done
 else
@@ -81,7 +78,6 @@ wait
 echo '== test:unit exit codes'
 failed=0
 for ws in "${all[@]}"; do
-  # a workspace with no result (its run died) fails
   read -r _ rc secs < <(grep "^$ws " "$out/results" 2> /dev/null) || { rc='?' secs='-'; }
   printf '%-26s %-3s %ss\n' "$ws" "$rc" "$secs"
   [[ $rc == 0 ]] || failed=1

@@ -1,5 +1,3 @@
-// What the drill is made of: source copies, throwaway containers, a stand-in channel, and the desktop app's own host management
-// over real SSH. Prints no key.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, cpSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -10,13 +8,11 @@ import { join } from 'node:path';
 import { networkInterfaces } from 'node:os';
 
 export const here = import.meta.dirname;
-export const REPO = join(here, '../../..'); // read only: its commits and node_modules
-/** Set by run.sh: this run's scratch directory, its name for containers, and the image and network of the container it runs in. */
+export const REPO = join(here, '../../..');
 export const { DRILL_TMP: TMP, DRILL_ID: ID, DRILL_IMAGE: IMAGE, DRILL_NET: NET } = process.env as Record<string, string>;
 export const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 export const pkgVersion = (tar: string) => JSON.parse(execFileSync('tar', ['-xOf', tar, '.release.json'], { encoding: 'utf8' })) as { version: string; commit: string; minClient: string };
 
-/** A copy of the source at `commit`, with links to this checkout's dependencies but its own workspace packages. */
 export function sourceOf(commit: string): string {
   const dir = join(TMP, 'src-' + commit.slice(0, 9)), mods = join(dir, 'node_modules');
   if (existsSync(join(dir, '.ready'))) return dir;
@@ -54,7 +50,7 @@ export function box(name: string, user: string) {
 export type Box = ReturnType<typeof box>;
 
 export function runBox(name: string, user: string) {
-  // The channel's real name leads back to the container: should the stand-in not be in place, the host reaches nothing, never the public one.
+  // The channel's real name leads back to the container: the host never reaches the public one.
   execFileSync('docker', ['run', '-d', '--rm', '--init', '--name', name, '--label', `polyforge-drill=${ID}`, '--network', NET, '--add-host', 'dl.polyforge.silgrid.ai:127.0.0.1',
     '--entrypoint', 'sleep', IMAGE, '14400']);
   const b = box(name, user);
@@ -65,7 +61,6 @@ export function runBox(name: string, user: string) {
 }
 
 type Behaviour = { mode: 'ok' | 'cut' | 'stall'; bytesPerSec?: number; at?: number };
-/** The stand-in channel, on this container's network address. `behaviour` says how a package is sent: whole, cut off or stalled half way. */
 export async function fakeChannel(newSrc: string) {
   const { updateChannel } = await import(join(newSrc, 'test/fixtures/update-channel.ts'));
   const keys = updateChannel(), files = new Map<string, string | Buffer>(), hits: { path: string; at: number }[] = [];
@@ -95,7 +90,6 @@ export async function fakeChannel(newSrc: string) {
   return {
     url, state, hits,
     redirect: (dir: string) => keys.redirect(dir, url) as void,
-    /** The package as it is, for the desktop app's list of versions. */
     plain(version: string, tar: string) { const p = `/plain/polyforge-host-${version}.tar`; files.set(p, tar); return url + p; },
     publish(version: string, tar: string) {
       const base = '/channels/dev/bundle/linux-amd64';
@@ -107,7 +101,6 @@ export async function fakeChannel(newSrc: string) {
 }
 export type Channel = Awaited<ReturnType<typeof fakeChannel>>;
 
-/** The new package as `version`, trusting the stand-in channel's key; `change` then breaks it. */
 export function stamp(tree: string, from: string, version: string, out: string, channel: Channel, change: (dir: string) => void = () => {}) {
   const dir = join(out, version), tar = dir + '.tar';
   execFileSync('cp', ['-al', tree, dir]);
@@ -133,7 +126,6 @@ export function https(origin: string, method: string, path: string, { cookie, bo
   });
 }
 
-/** Host management of the desktop app at one version: its own RemoteInstaller and SSH key, over real SSH. Every question is answered yes. */
 export async function desktop(src: string, clientVersion: string, userData: string, b: Box & { ip: string }, offer: () => { version: string; sha256: string; url: string } | null) {
   const { RemoteInstaller } = await import(join(src, 'apps/desktop/src/main/remote-install.ts'));
   mkdirSync(userData, { recursive: true, mode: 0o700 });
@@ -171,13 +163,11 @@ export function hostOf(b: Box & { ip: string }) {
     ops: () => b.sh(`ls ${H}/ops | grep jsonl || true`).split('\n').filter(Boolean).map(f => f.replace('.jsonl', '')),
     current: () => b.sh(`readlink ${install}/current`).replace('releases/', ''),
     releases: () => b.sh(`cd ${install}/releases && du -sm --apparent-size * .dl 2>/dev/null || true`).split('\n').map(l => l.replace('\t', 'M ')),
-    /** Milliseconds to stop the services, until they were up again, and in all. */
     times(id: string) { const e = events(id), at = (s: string, ev: string) => { const x = e.find(v => v.step === s && v.ev === ev); return x ? Date.parse(x.t) : NaN; };
       return { stopMs: at('stop', 'done') - at('stop', 'start'), downMs: at('start', 'done') - at('stop', 'start'), totalMs: Date.parse(e.at(-1)!.t) - Date.parse(e[0].t), end: e.at(-1)!.ev }; } };
 }
 export type Host = ReturnType<typeof hostOf>;
 
-/** Asks /api/version every 100 ms; the spans without an answer, in seconds. */
 export function watchOutage(origin: string) {
   let on = true, down = 0; const outages: number[] = [];
   const loop = (async () => { while (on) { const ok = await https(origin, 'GET', '/api/version', { timeout: 1500 }).then(r => r.status === 200, () => false), t = Date.now(); if (!ok && !down) down = t; if (ok && down) { outages.push((t - down) / 1000); down = 0; } await sleep(100); } if (down) outages.push(-1); })();

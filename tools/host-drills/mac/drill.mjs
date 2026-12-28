@@ -1,5 +1,4 @@
-// One drill in one container, as the Mac account: node drill.mjs <drill> <old host version> <new version>. Each check prints
-// PASS/FAIL with its time; a failure keeps the evidence (page picture, operation log) in /run/rig/out.
+// node drill.mjs <drill> <old host version> <new version>
 import { spawn, execFileSync } from 'node:child_process';
 import { appendFileSync, chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
@@ -10,7 +9,6 @@ import { join } from 'node:path';
 const [drill, OLD, NEW] = process.argv.slice(2), BROKEN = '0.3.0-dev.20991231.8', NEXT = '0.3.0-dev.20991231.9', LAST = '0.3.0-dev.20991231.10';
 const home = '/home/mac', install = join(home, '.local/lib/polyforge'), state = join(home, '.local/state/polyforge/station'), host = join(state, 'host');
 const RUN = '/run/rig', OUT = join(RUN, 'out'), PAGE = '127.0.0.1:30143', LAUNCHER = 'renderer/index.html';
-/** Where the app lives when it is to replace itself: a Mac app's folder, in one the account can write. */
 const APPS = join(home, 'Applications'), APP = join(APPS, 'Polyforge Dev.app'), APP_EXE = 'Contents/MacOS/polyforge-client';
 mkdirSync(OUT, { recursive: true });
 const began = Date.now(), at = () => `${((Date.now() - began) / 1000).toFixed(0).padStart(4)}s`;
@@ -38,7 +36,6 @@ async function until(what, seconds, probe, every = 250) {
   throw new Error(`stop: ${what}`);
 }
 
-// The app.
 let app;
 async function ask(body) {
   const answer = await (await fetch('http://127.0.0.1:39999', { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) })).json();
@@ -59,7 +56,6 @@ async function quit() {
   if (await Promise.race([app.gone.then(() => true), sleep(110_000, false)])) return;
   check('客户端正常退出', false); process.kill(-app.pid, 'SIGKILL');
 }
-/** The Mac loses power: the app, hostop and every service end at once; the next start has another boot id. */
 async function powerCut(reboot) {
   await main('globalThis.saveCoverage()').catch(() => {});
   for (let again = true; again;) {
@@ -84,7 +80,6 @@ async function openHost() {
   await until('主机页面载入', 60, () => page(`!!document.querySelector('.shell-session-list')`));
 }
 
-// The host, as another browser that signed in before the update sees it.
 let cookie;
 const get = (path, init = {}) => fetch(`http://${PAGE}${path}`, { ...init, headers: { origin: `http://${PAGE}`, ...cookie && { cookie }, ...init.headers }, signal: AbortSignal.timeout(5_000) });
 const version = async () => (await (await get('/api/version')).json()).version;
@@ -113,7 +108,6 @@ async function whole(when, want) {
   check(`${when}：current 指向 ${want}，没有留下进行中的操作和 hold`, current() === want && !existsSync(join(host, 'host-op.json')) && !existsSync(join(host, 'hold')), { current: current() });
 }
 const appLog = kind => read(join(RUN, 'app.jsonl')).split('\n').filter(Boolean).map(l => JSON.parse(l)).filter(l => l.kind === kind).map(l => l.value);
-/** Whether the host takes work, from its engine's own `host` topic. */
 const paused = () => new Promise((done, fail) => request({ socketPath: join(state, 'engine/daemon.sock'), path: '/events?topics=host&wait=0s' }, async res => {
   let body = ''; for await (const c of res.setEncoding('utf8')) body += c;
   const found = [...body.matchAll(/"paused":(true|false)/g)].at(-1)?.[1]; done(found === undefined ? body.slice(0, 200) : found === 'true');
@@ -131,7 +125,6 @@ async function firstInstall(which, v) {
   check(`首次安装 ${v}`, events(last().id).at(-1).ev === 'committed', events(last().id).at(-1));
   await openHost(); await seed(); await whole('安装后', v);
 }
-/** The card on the host's own page: offered, clicked, its words written down until the operation ends. */
 async function clickCard(v) {
   offer(v);
   await page(`location.reload()`); await sleep(1500); await openHost();
@@ -156,22 +149,17 @@ async function follow(ev, seconds = 240) {
 }
 const item = text => `const i = tray.find(i => i.label.startsWith(${JSON.stringify(text)})); if (!i) return false; i.click(); return i.label;`;
 const steps = id => events(id).filter(e => e.ev === 'start').map(e => e.step);
-/** The interrupted operation `was` (its record at that moment) was the one that ended, in another hostop process. */
 const tookOver = was => check('接着跑完的是被打断的那个操作', last().id === was.id && last().pid !== was.pid, `从 ${was.step} 接着跑`);
 async function reloaded(v) {
-  // The page refreshes itself once the update it followed committed: the app's version mark on it is the new one.
   await until('页面自己刷新，浮框收起', 60, async () => !await card() && await page(`!!document.querySelector('.shell-session-list')`));
   check('客户端页面的登录还在', await pageLogin() === true);
   await shot(`after-${v}`);
 }
 
-// The menu bar and the app's own dialogs.
 const heads = from => [...new Set(appLog('tray').slice(from).map(t => t.items[0]))];
 const mark = () => ({ tray: appLog('tray').length, notify: appLog('notify').length, dialog: appLog('dialog').length, op: last()?.id });
-/** 「检查更新…」 in the app's menu; `answer` is the button its next question gets. */
 const checkUpdates = answer => main(`${answer === undefined ? '' : `answers.push(${answer}); `}electron.Menu.getApplicationMenu().getMenuItemById("update-mac-client").click()`);
 const said = async (what, from, seconds = 30) => until(`弹框写「${what}」`, seconds, () => appLog('dialog').slice(from).find(d => d.message.includes(what)));
-/** The menu bar's 「更新本机主机到 v」, offered after 「检查更新…」 named it, followed to its end there. */
 async function menuUpdate(v, ev, told) {
   offer(v); let from = mark(); await checkUpdates();
   const answer = await said(`本机主机还可以更新到 ${v}`, from.dialog); note(`弹框：${answer.message.replace(/\n/g, ' ')}`);
@@ -179,24 +167,21 @@ async function menuUpdate(v, ev, told) {
   check(`点菜单栏「更新本机主机到 ${v}」`, await until(`菜单有 ${v}`, 20, () => main(item(`更新本机主机到 ${v}`))));
   await menuEnd(from, ev, told);
 }
-/** The operation begun after `from` ends as `ev`; the menu showed its steps, and one notification told of the end. */
 async function menuEnd(from, ev, told) {
   await until(`更新结束（${ev}）`, 240, () => last()?.id !== from.op && !record());
   const end = events(last().id).at(-1); check(`结果 ${ev}`, end.ev === ev, end);
   await until('菜单回到「本机主机运行中」', 60, () => appLog('tray').at(-1).items[0] === '本机主机运行中');
   const seen = heads(from.tray); note(`菜单第一行依次写：${seen.join(' → ')}`);
   check('菜单显示过步骤', seen.some(h => /^主机操作进行中：./.test(h)));
-  await sleep(4500); // two more looks of the app at the host's record: the same end is not told twice
+  await sleep(4500);
   const notes = appLog('notify').slice(from.notify).filter(n => !n.includes('正在退避重启')); check('结束只通知一次', notes.length === 1 && notes[0].startsWith(told), notes);
   return seen;
 }
-/** The app in a new process that the drill did not start (macOS 「open」 did): followed by its pid. */
 function takeApp() {
   const pid = Number(read(join(RUN, 'app.pid'))), there = () => { try { return !!readlinkSync(`/proc/${pid}/exe`); } catch { return false; } };
   app = { pid, exitCode: null, signalCode: null, gone: (async () => { while (there()) await sleep(200); })() };
 }
 
-/** 「更新」 from another login than the app's page: what that login sees, and what the app's menu shows meanwhile. */
 async function phoneUpdate(v, ev, told, now) {
   await firstInstall('new', NEW);
   note(`—— 手机的登录点更新：${v}`);
@@ -215,7 +200,6 @@ async function phoneUpdate(v, ev, told, now) {
 }
 
 const drills = {
-  /** The new client first, then the old host from the menu bar. */
   async main() {
     cpSync('/work/client-old', join(APP, 'Contents/MacOS'), { recursive: true });
     await firstInstall('app', OLD);
@@ -240,19 +224,16 @@ const drills = {
     await page(`location.reload()`); await sleep(1500); await openHost();
     check('应用里的页面有浮框', !!await until('浮框', 30, async () => (await card())?.text.includes(NEXT)));
   },
-  /** From the menu bar, a version that never comes up. */
   async mainbad() {
     await firstInstall('new', OLD); writeFileSync(join(RUN, 'app-offer'), NEW);
     note(`—— 新版起不来：${BROKEN}，从菜单栏点`);
     await menuUpdate(BROKEN, 'rolled-back', '本机主机更新失败，已回到原版本。'); await whole('退回后', OLD);
   },
-  /** The old client against the new host's page. */
   async oldclient() {
     await firstInstall('old', NEW);
     note(`—— 旧客户端 + 新主机页面，${NEW} → ${NEXT}`);
     await clickCard(NEXT); await follow('committed'); await reloaded(NEXT); await whole('更新后', NEXT);
   },
-  /** The new client and host; the download cut, a power cut in the middle, and 续跑 on the launcher. */
   async interrupted() {
     await firstInstall('new', NEW);
     note('—— 下载到一半断电');
@@ -272,7 +253,6 @@ const drills = {
     await start('new');
     const resumed = await until('重启后 hostop 接上', 60, () => { const r = record(); return r?.bootId === read(join(RUN, 'boot')).trim().toLowerCase() && r; }, 15);
     note(`再杀 hostop（步骤 ${resumed.step}）`); killHostop();
-    // The reopened app follows this update and starts hostop again when it is gone, without 「续跑」.
     await until('自己接着跑完', 200, () => !record() && last()?.to === LAST && events(last().id).at(-1).ev);
     check('结果 committed', events(last().id).at(-1).ev === 'committed', events(last().id).at(-1));
     tookOver(was);
@@ -281,7 +261,6 @@ const drills = {
     await until('卸载结束', 200, () => !existsSync(join(install, 'current')) && !record());
     check('卸载后数据还在，服务停了', existsSync(join(state, 'aihub/data/aihub.db')) && !await version().catch(() => false));
   },
-  /** Back to the version before by the menu: its page opens in the new app, and the menu brings the new version again. */
   async rollback() {
     await firstInstall('new', OLD); writeFileSync(join(RUN, 'app-offer'), NEW);
     await menuUpdate(NEW, 'committed', '本机主机已更新。'); await whole('更新后', NEW);
@@ -295,11 +274,8 @@ const drills = {
     await until('菜单回到「本机主机运行中」', 60, () => appLog('tray').at(-1).items[0] === '本机主机运行中');
     await menuUpdate(NEW, 'committed', '本机主机已更新。'); await whole('更新回来后', NEW);
   },
-  /** Another login than the app's page updates the host. */
   phone: () => phoneUpdate(NEXT, 'committed', '本机主机已更新。', NEXT),
-  /** The same to a version that never comes up. */
   phonebad: () => phoneUpdate(BROKEN, 'rolled-back', '本机主机更新失败，已回到原版本。', NEW),
-  /** ⌘Q in the middle of an update, 「强制退出」, and the app opened again within two minutes. */
   async forcequit() {
     await firstInstall('new', NEW); await clickCard(NEXT); const was = await atStep('snapshot'), told = mark().notify;
     note(`⌘Q（步骤 ${was.step}）`); await main('globalThis.saveCoverage(); setTimeout(() => electron.app.quit(), 0)');
@@ -313,7 +289,6 @@ const drills = {
     await openHost(); await whole('重开后', NEXT);
     await sleep(4500); const notes = appLog('notify').slice(told); check('结束只通知一次', notes.length === 1 && notes[0].startsWith('本机主机已更新。'), notes);
   },
-  /** The app replaces itself: nothing changes when it is put off, refused, cancelled or cannot be written; then the real one. */
   async selfupdate() {
     cpSync('/work/client-new', join(APP, 'Contents/MacOS'), { recursive: true });
     await firstInstall('app', NEW); writeFileSync(join(RUN, 'app-offer'), NEXT);

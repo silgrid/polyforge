@@ -18,7 +18,6 @@ func w41FakeClaude(t *testing.T, dir, name string) string {
 	return p
 }
 
-// The fact `pf doctor`'s harness claude row reads.
 func w41StatusClaudeBin(t *testing.T, sock string) string {
 	t.Helper()
 	hs, err := engineHarnesses(sock)
@@ -31,10 +30,7 @@ func w41StatusClaudeBin(t *testing.T, sock string) string {
 func w41StartDaemon(t *testing.T, cfg, ws string) *w113Daemon {
 	t.Helper()
 	d := w113NewDaemon(t, nil, w113DOptConfig(cfg))
-	// Without the guard flag: it would make the reload report "overridden by
-	// flag" instead of exercising the live path.
 	d.noClaude = true
-	// Only the production entry includes harness probes in GET /status.
 	d.entry = tsStationHost{argv: []string{"node", "--conditions=source", filepath.Join(v1Root(t), "apps/station/src/src.ts")}}
 	port := freeLoopbackPort(t)
 	d.extraEnv = []string{
@@ -58,7 +54,6 @@ func TestReloadedClaudeBinIsWhatTheDaemonReports(t *testing.T) {
 	cfg := fixtureConfig(t, "", map[string]any{"claude_bin": binA}, map[string]map[string]any{"default": fixtureHub("http://127.0.0.1:1", "w41key")}, map[string]map[string]any{ws: fixtureWorkspace("default", "e2e")})
 	d := w41StartDaemon(t, cfg, ws)
 
-	// Premise: the report follows the binary at startup, so a change shows through the same route.
 	if got := w41StatusClaudeBin(t, d.sock); got != binA {
 		t.Fatalf("premise broken: startup harness report names %q, want the configured %q", got, binA)
 	}

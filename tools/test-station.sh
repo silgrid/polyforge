@@ -1,15 +1,11 @@
 #!/usr/bin/env bash
-# test-station.sh [SUITE...] (npm run test:station): bundle, segfetch and site, by the commands of the release kit's verify
-# (tools/release/lib/verify-items.sh). An output is printed whole when its suite ends. TEST_STATION_SERIAL=1 or fewer than 8 CPUs
-# runs them one after another. bundle needs the root's npm ci: package.mjs builds the station with esbuild from the workspaces.
-# The lanes stay in this script's process group, so a group-wide SIGKILL (timeout -s KILL) ends them too.
-# Running at once is safe because the suites share nothing: HTTP is served in a namespace of its own or on a port the system
-# picks, and every temporary directory is a mkdtemp. A test that fixes a port or a path elsewhere breaks this.
+# test-station.sh [SUITE...]. TEST_STATION_SERIAL=1 or fewer than 8 CPUs runs them one after another.
+# The suites run at once only because they share nothing: no fixed port and no fixed path.
 set -uo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=release/lib/verify-items.sh
 . "$root/tools/release/lib/verify-items.sh"
-VERIFY_NETNS=("$root/tools/netns-run.sh")   # which PF_NETNS=0 turns off
+VERIFY_NETNS=("$root/tools/netns-run.sh")
 all=(bundle segfetch site)
 for name; do
   [[ " ${all[*]} " == *" $name "* ]] || { echo "test-station.sh: unknown suite $name (${all[*]})" >&2; exit 2; }
@@ -24,13 +20,13 @@ out=$(mktemp -d "${TMPDIR:-/tmp}/test-station-XXXXXX") || exit
 (( together )) && echo "== test:station: each suite's output also goes to $out/<suite>.log as it runs"
 lanes=()
 # shellcheck disable=SC2317  # tree and stop run from the INT/TERM traps
-tree() {   # tree PID: PID and every process under it
+tree() {
   local child
   for child in $(pgrep -P "$1"); do tree "$child"; done
   echo "$1"
 }
 # shellcheck disable=SC2317
-stop() {   # stop RC: end the lanes and all they started, print what the unfinished suites said so far, exit RC
+stop() {
   trap '' INT TERM
   local pids=() lane log name
   for lane in "${lanes[@]}"; do mapfile -t -O "${#pids[@]}" pids < <(tree "$lane"); done
@@ -52,7 +48,7 @@ stop() {   # stop RC: end the lanes and all they started, print what the unfinis
 trap 'rm -rf "$out"' EXIT
 trap 'stop 130' INT
 trap 'stop 143' TERM
-sub() {   # sub NAME-test DIR CMD...: verify_item's runner here; "NAME RC SECONDS" into $out/results
+sub() {
   local name=${1%-test} dir=$2 rc=0 began=$SECONDS
   shift 2
   if (( together )); then
@@ -65,7 +61,7 @@ sub() {   # sub NAME-test DIR CMD...: verify_item's runner here; "NAME RC SECOND
   echo "$name $rc $((SECONDS - began))" >> "$out/results"
 }
 suite() { [[ $wanted != *" $1 "* ]] || verify_item "$1-test" "$root" "$out"; }
-# the lanes run in the background and this script waits: a signal is handled at once, not after the suite running
+# the lanes run in the background and this script waits: a signal is handled at once
 if (( together )); then
   suite segfetch & lanes+=($!)
   { suite bundle; suite site; } & lanes+=($!)
@@ -77,7 +73,6 @@ echo '== test:station exit codes'
 failed=0
 for name in "${all[@]}"; do
   [[ $wanted == *" $name "* ]] || continue
-  # a suite asked for with no result (its lane died) fails
   read -r _ rc secs < <(grep "^$name " "$out/results" 2> /dev/null) || { rc='?' secs='-'; }
   printf '%-12s %-3s %ss\n' "$name" "$rc" "$secs"
   [[ $rc == 0 ]] || failed=1

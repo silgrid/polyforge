@@ -1,12 +1,5 @@
 #!/usr/bin/env node
-// The local gate's signed result: the payload, then one line "signature <base64 Ed25519 signature over the payload's bytes>".
-// The payload's first line is MARKER, so a result never passes as a release envelope nor an envelope as a result. It carries no
-// path of the gate host: the toolchain and environment lines are bound by their sha256 only.
-//   node result.mjs sign RECORD OUT < PRIVATE_KEY    the key on stdin only, never argv or a file path; OUT must not exist
-//   node result.mjs payload RECORD
-//   node result.mjs verify --public-key PEM --commit SHA [--groups TSV] [--release [--allow-flaky]] RESULT
-//   node result.mjs comment RESULT                   the commit comment that carries RESULT (tools/gate/post.sh)
-// Exit 0: done, or verified and every item 0; 1: refused; 2: usage.
+// The payload's first line is MARKER, so a result never passes as a release envelope nor an envelope as a result.
 import { createHash, createPrivateKey, createPublicKey, sign, verify as edVerify } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -57,7 +50,6 @@ export function requiredGroups(groupsTsv, release) {
     .filter((f) => f[0] === 'group' && f[1] !== 'prep' && (f[3] === 'always' || (release && f[3] === 'release'))).map((f) => f[1]);
 }
 
-/** Returns { pass, commit, groups, items, reason }; throws ResultError when the text is no valid result of that commit at all. */
 export function verifyResult(text, { publicKey, commit, required = [], release = false, allowFlaky = false }) {
   const at = text.lastIndexOf('\nsignature ');
   if (at < 0) fail('no signature line');

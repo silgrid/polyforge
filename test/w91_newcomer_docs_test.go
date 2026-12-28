@@ -29,7 +29,6 @@ func w91Read(t *testing.T, rel string) string {
 	return string(raw)
 }
 
-// A wrapped sentence must still match.
 func w91Norm(body string) string {
 	return regexp.MustCompile(`\s+`).ReplaceAllString(body, " ")
 }
@@ -44,7 +43,6 @@ func w91Headings(body string) []string {
 	return out
 }
 
-// kw matches a heading in any case; a missing section fails the test.
 func w91Section(t *testing.T, body, kw string) string {
 	t.Helper()
 	var sec []string
@@ -67,7 +65,6 @@ func w91Section(t *testing.T, body, kw string) string {
 	return strings.Join(sec, "\n")
 }
 
-// As the release notes and the home page publish it.
 const w91InstallLine = "curl -fsSL https://polyforge.silgrid.ai/install-mac.sh | sh"
 
 var w91CodeSpanRe = regexp.MustCompile("`([^`\n]+)`")
@@ -122,7 +119,6 @@ func TestGettingStartedChineseCounterpart(t *testing.T) {
 	}
 }
 
-// The H1 and the opening paragraphs, where a reader starts.
 func w91BeforeFirstH2(body string) string {
 	var out []string
 	for _, line := range strings.Split(body, "\n") {

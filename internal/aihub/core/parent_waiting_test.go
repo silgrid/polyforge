@@ -30,7 +30,6 @@ func pwSlug(t *testing.T, env *testEnv, id string) string {
 	return wi.Slug
 }
 
-// pwWaiting reads waiting_for through its JSON, so an absent via shows.
 func pwWaiting(t *testing.T, env *testEnv, id string) []map[string]string {
 	t.Helper()
 	wi, err := env.WIs.Get(id, GetOptions{})
@@ -70,8 +69,6 @@ func pwEnd(t *testing.T, m *SessionManager, env *testEnv, id, secret, status str
 	}
 }
 
-// pwWantWaiting: want maps slug to {status, via}; via "" means the key is
-// absent.
 func pwWantWaiting(t *testing.T, label string, got []map[string]string, want map[string][2]string) {
 	t.Helper()
 	if len(got) != len(want) {
@@ -219,12 +216,10 @@ func TestChildParentDependencyCycle(t *testing.T) {
 	})
 	cycle("create child --after its parent", err)
 
-	// A legal edge: x is not the parent's child.
 	x := mustCreateExecWI(t, env, "after the parent", nil, "")
 	if err := env.WIs.AddDependency(p, x, "blocks"); err != nil {
 		t.Fatalf("parent blocks an unrelated ticket: %v", err)
 	}
-	// A child filed after x would wait on x, which waits on the parent.
 	_, err = fileWI(env, CreateRequest{
 		Project: "alpha", Goal: "child after the parent's dependent", Reporter: env.UserID,
 		ParentID: strPtrTest(p), BundleName: strPtrTest("demo-bundle"), After: []string{x},
@@ -234,7 +229,6 @@ func TestChildParentDependencyCycle(t *testing.T) {
 		t.Fatalf("refused creates persisted rows: %d rows, want %d", n, before+1)
 	}
 	cycle("child after the parent's dependent", env.WIs.AddDependency(x, c, "blocks"))
-	// One more hop: y after x, the child after y.
 	y := mustCreateExecWI(t, env, "after x", nil, "")
 	if err := env.WIs.AddDependency(x, y, "blocks"); err != nil {
 		t.Fatalf("x blocks y: %v", err)

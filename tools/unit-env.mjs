@@ -1,9 +1,7 @@
-// The environment of every workspace's test:unit (--import): what the host has must not reach the tests. The test
-// runner loads it first and its test files inherit it; in them it changes nothing.
 import { lstatSync, mkdtempSync, rmSync } from 'node:fs';
 
-// A step session's TMPDIR can be a short symlink to a long capsule path: the tests get a short real directory instead,
-// because they compare their temporary paths with realpath and unix sockets have a path bound.
+// A step session's TMPDIR can be a short symlink to a long path: the tests compare temporary paths with realpath, and
+// unix sockets have a path bound.
 const { env } = process;
 if (env.TMPDIR && lstatSync(env.TMPDIR, { throwIfNoEntry: false })?.isSymbolicLink()) {
   const tmp = env.TMPDIR = mkdtempSync('/tmp/pf-test-unit-');

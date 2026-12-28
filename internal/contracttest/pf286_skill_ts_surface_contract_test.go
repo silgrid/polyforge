@@ -1,6 +1,4 @@
 // carries: skills/polyforge/SKILL.md, skills/polyforge/verbs/*.md, skills/output-format/SKILL.md, skills/lane-authoring/SKILL.md
-//
-// Every command a skill runs is one the pf of this tree accepts.
 
 package test
 
@@ -14,7 +12,6 @@ import (
 	"testing"
 )
 
-// pf286TSActions is the actions of the verbs that take one.
 var pf286TSActions = map[string]map[string]bool{
 	"run": {
 		"start": true, "step": true, "show": true, "evidence": true, "check": true, "decide": true,
@@ -56,8 +53,6 @@ func pf286SkillFiles(t *testing.T) []string {
 
 var pf286CodeSpan = regexp.MustCompile("(?s)```.*?```|`[^`\n]+`")
 
-// pf286Invocation matches the global flags before the verb (a value flag with its value),
-// the verb, and the word after it.
 var pf286Invocation = regexp.MustCompile(`(?:^|[\s;&|(` + "`" + `])pf((?:\s+--(?:json|version)|\s+--(?:config|socket|user|profile)(?:=|\s+)\S+)*)\s+([a-z][a-z-]*)(?:\s+([a-z][a-z-]*))?`)
 
 func TestSkillVerbListMatchesCommandTable(t *testing.T) {
@@ -82,7 +77,6 @@ func TestSkillCommandsAreTSVerbs(t *testing.T) {
 		body := string(raw)
 		for _, at := range pf286CodeSpan.FindAllStringIndex(body, -1) {
 			span := body[at[0]:at[1]]
-			// "There is no `pf ship` verb": the prose negates it
 			if strings.HasSuffix(body[:at[0]], "no ") {
 				continue
 			}
@@ -103,11 +97,8 @@ func TestSkillCommandsAreTSVerbs(t *testing.T) {
 func TestSkillRoutesTheReplacementPaths(t *testing.T) {
 	skill := w68Flat(t, "skills/polyforge/SKILL.md")
 	for _, want := range []string{
-		// the ticket list, then the question of the one that waits: the host's job list leaves a waiting run out
 		"| what needs me / anything waiting on me / 有什么要我处理的 / 有哪些在等我 | `verbs/watch.md` (「What needs the human」: `pf queue --status`, one status at a time, then `pf run show <wi>`) |",
-		// the session's own sub-agent, never a pf task
 		"a read-only errand runs in the session's own sub-agent",
-		// the host page, never the CLI or the agent
 		"Cells and their API keys are managed on the host page",
 		"the host's own supervisor (on Linux) or the Mac app keeps the station running",
 	} {

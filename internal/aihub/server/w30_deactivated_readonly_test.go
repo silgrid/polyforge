@@ -1,9 +1,5 @@
 package server
 
-// The frozen project carries one done work item and one ready one seeded through SQL: a
-// project with an open ticket cannot be deactivated, but the claim and verdict doors
-// need a live target to refuse.
-
 import (
 	"encoding/json"
 	"net/http"
@@ -14,8 +10,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// w30FrozenEnv answers the env, the ready work item's id, the done one's and the
-// memory's.
 func w30FrozenEnv(t *testing.T) (*srvEnv, string, string, string) {
 	t.Helper()
 	e := newSrvEnv(t)
@@ -57,7 +51,6 @@ func w30FrozenEnv(t *testing.T) (*srvEnv, string, string, string) {
 	if code != http.StatusOK {
 		t.Fatalf("deactivate frozen: %d %s", code, body)
 	}
-	// Through SQL: the API refuses to create it now.
 	frozen, err := e.admin.GetProject("frozen")
 	if err != nil {
 		t.Fatal(err)
@@ -160,7 +153,6 @@ func TestDeactivatedReadOnlyMatrix(t *testing.T) {
 	if code, body := e.do(t, "GET", "/api/v1/memories/"+memID, e.key, nil, nil); code != http.StatusOK {
 		t.Fatalf("memory read while deactivated: %d %s", code, body)
 	}
-	// A non-member's read stays the concealed 404, never the deactivation answer.
 	okey := w30NonMemberKey(t, e)
 	if code, _ := e.do(t, "GET", "/api/v1/work-items/"+wrapped, okey, nil, nil); code != http.StatusNotFound {
 		t.Fatalf("a non-member's read of a deactivated project answers %d, want the concealed 404", code)

@@ -1,5 +1,3 @@
-// Package server is the AIHub HTTP face. Every error is the typed api.Error
-// envelope; auth is the Bearer API key.
 package server
 
 import (
@@ -31,28 +29,19 @@ type Server struct {
 	Git      *git.Manager
 	DataDir  string
 
-	Leases *core.LeaseManager
-	// Repos normalizes a landing repository through the project's declaration
-	// and the alias table.
+	Leases       *core.LeaseManager
 	Repos        *core.RepoIdentities
 	Alerts       *core.AlertManager
 	Followups    *core.FollowupManager
 	RunSummaries *core.RunSummaryManager
 
-	// StaleAfter: a machine whose last heartbeat is older is reported stale.
-	// Zero keeps defaultMachinesStaleAfter.
 	StaleAfter time.Duration
 
-	// pending is the progress/artifact relay registry, relay its admission
-	// budget and replay the anti-replay cache, one bucket per machine id and
-	// signed-route lane. None of them persists anything.
 	pending *queryRegistry
 	relay   *relayBudget
 	replay  *machinesign.ReplayCache
-	// mail counts the inbox answers a machine got for its letters alone.
-	mail *mailWakes
-	// live is each machine's last heartbeat live summary, in memory only.
-	live *liveTable
+	mail    *mailWakes
+	live    *liveTable
 
 	mux *http.ServeMux
 }
@@ -87,21 +76,12 @@ func New(db *core.DB, dataDir string, gitMgr *git.Manager) *Server {
 func (s *Server) routes() {
 	m := http.NewServeMux()
 
-	// Reachability: a step agent reaches none of these routes directly. It holds
-	// no aihub key and no machine key, the station's /aihub proxy refuses a step
-	// or task agent, and the CLI refuses the data and management commands inside
-	// a step. What it does reach goes through its station, on the station's
-	// credentials: memories, work items (`pf step hub`), attrs, notes, follow-ups
-	// and a shared environment's lease. Notes and follow-ups are written for the
-	// step's own work item only; an attrs write may name another.
 	m.HandleFunc("POST /api/v1/work-items", s.auth(s.hCreateWI))
 	m.HandleFunc("GET /api/v1/work-items", s.auth(s.hListWIs))
 	m.HandleFunc("GET /api/v1/work-items/summary", s.auth(s.hListWISummaries))
 	m.HandleFunc("GET /api/v1/work-items/{id}", s.auth(s.hGetWI))
 	m.HandleFunc("PATCH /api/v1/work-items/{id}", s.auth(s.hPatchWI))
 	m.HandleFunc("POST /api/v1/work-items/{id}/cancel", s.auth(s.hCancelWI))
-	// Only for a work item with no bundle or a parked one: any other execution
-	// ticket is wrapped through its session end.
 	m.HandleFunc("POST /api/v1/work-items/{id}/wrap", s.auth(s.hWrapWI))
 	m.HandleFunc("POST /api/v1/work-items/{id}/claim", s.auth(s.hSessionClaim))
 	m.HandleFunc("POST /api/v1/work-items/{id}/session-verify", s.auth(s.hSessionVerify))
@@ -121,13 +101,10 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v1/machines", s.authAdmin(s.hListMachines))
 	m.HandleFunc("POST /api/v1/machines/{id}/rekey", s.authAdmin(s.hRekeyMachine))
 	m.HandleFunc("PUT /api/v1/machines/{id}/primary", s.auth(s.hPrimaryMachine))
-	// Signed routes: each records its signatures in its own replay lane.
 	m.HandleFunc("GET /api/v1/machines/inbox", s.signedMachine(laneInbox, s.hMachineInbox))
 	m.HandleFunc("POST /api/v1/queries/{qid}/answer", s.signedMachine(laneAnswer, s.hQueryAnswer))
 	m.HandleFunc("POST /api/v1/work-items/{id}/progress-query", s.signedMachine(laneQuery, s.hProgressQuery))
 	m.HandleFunc("POST /api/v1/work-items/{id}/artifact-query", s.signedMachine(laneQuery, s.hArtifactQuery))
-	// A step's `pf step hub attrs` write arrives here from its daemon, when the
-	// step's round hands off done.
 	m.HandleFunc("PATCH /api/v1/work-items/{id}/attrs", s.signedMachine(laneAttrs, s.hWriteAttrs))
 	m.HandleFunc("PUT /api/v1/work-items/{id}/analysis-facts", s.signedMachine(laneAnalysisFacts, s.hWriteAnalysisFacts))
 	m.HandleFunc("POST /api/v1/work-items/{id}/notes", s.signedMachine(laneNotes, s.hAddNote))
@@ -135,8 +112,6 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v1/work-items/{id}/notes", s.auth(s.hWorkItemNotes))
 	m.HandleFunc("GET /api/v1/notes", s.auth(s.hListNotes))
 	m.HandleFunc("GET /api/v1/notes/{nid}", s.auth(s.hGetNote))
-	// The first is a workflow step's report, signed by the machine that holds the
-	// work item's session while it wraps up.
 	m.HandleFunc("POST /api/v1/work-items/{id}/followups", s.signedMachine(laneFollowups, s.hStepAddFollowup))
 	m.HandleFunc("GET /api/v1/followups", s.auth(s.hListFollowups))
 	m.HandleFunc("POST /api/v1/followups", s.auth(s.hAddFollowup))
@@ -144,8 +119,6 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/v1/followups/{id}/dismiss", s.auth(s.hDismissFollowup))
 	m.HandleFunc("PUT /api/v1/work-items/{id}/run-summary", s.signedMachine(laneRunSummary, s.hWriteRunSummary))
 	m.HandleFunc("GET /api/v1/run-summaries", s.auth(s.hListRunSummaries))
-	// A kind that requires it (landing) needs the machine to hold the ticket's
-	// current session; the analysis kind serves an unclaimed ticket.
 	m.HandleFunc("POST /api/v1/leases/{kind}/acquire", s.signedMachineScoped(laneLeasePoll, leaseBodyScope, s.hLeaseAcquire))
 	m.HandleFunc("POST /api/v1/leases/{kind}/renew", s.signedMachineScoped(laneLeaseManage, leaseBodyScope, s.hLeaseRenew))
 	m.HandleFunc("POST /api/v1/leases/{kind}/release", s.signedMachineScoped(laneLeaseManage, leaseBodyScope, s.hLeaseRelease))
@@ -189,31 +162,25 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v1/projects/{id}", s.auth(s.hGetProject))
 	m.HandleFunc("PATCH /api/v1/projects/{id}", s.auth(s.hPatchProject))
 	m.HandleFunc("PUT /api/v1/projects/{id}/settings", s.auth(s.hPutProjectSettings))
-	// These two require a maintainer or admin in the handler.
 	m.HandleFunc("POST /api/v1/projects/{id}/deactivate", s.auth(s.hDeactivateProject))
 	m.HandleFunc("POST /api/v1/projects/{id}/restore", s.auth(s.hRestoreProject))
 	s.registryRoutes(m)
 	m.HandleFunc("GET /api/v1/projects/{id}/members", s.auth(s.hProjectMemberContacts))
-	// authAdmin, plus the key's project scope inside the handler.
 	m.HandleFunc("DELETE /api/v1/projects/{id}", s.authAdmin(s.hDeleteProject))
 	m.HandleFunc("POST /api/v1/admin/backup", s.authAdmin(s.hBackup))
 
-	// Own auth: a session-scoped Basic credential.
 	m.Handle("/git/", http.HandlerFunc(s.Git.HandleGit))
 
 	s.mux = m
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// The git mount streams its own protocol as it is.
 	if strings.HasPrefix(r.URL.Path, "/api/v1/") {
 		serveCompressed(w, r, s.mux)
 		return
 	}
 	s.mux.ServeHTTP(w, r)
 }
-
-// Errors and JSON
 
 func writeErr(w http.ResponseWriter, err error) {
 	switch e := err.(type) {
@@ -250,12 +217,10 @@ func decodeBody(r *http.Request, v any) error {
 	return nil
 }
 
-// Authentication and authorization
-
 type identity struct {
 	UserID   string
-	Role     string // admin|writer
-	UserType string // human|machine
+	Role     string
+	UserType string
 	KeyScope *string
 }
 
@@ -268,7 +233,6 @@ func (s *Server) authenticate(r *http.Request) (*identity, error) {
 	return s.keyIdentity(token)
 }
 
-// keyIdentity finds the key by its hash: only the hash is stored.
 func (s *Server) keyIdentity(token string) (*identity, error) {
 	var id identity
 	var scope sql.NullString
@@ -288,8 +252,6 @@ func (s *Server) keyIdentity(token string) (*identity, error) {
 	return &id, nil
 }
 
-// handler writes its answer and returns nil, or writes nothing and returns the
-// error its wrapper renders.
 type handler func(w http.ResponseWriter, r *http.Request, idn *identity) error
 
 func (s *Server) auth(next handler) http.HandlerFunc {
@@ -318,7 +280,6 @@ func reply(w http.ResponseWriter, status int, v any) error {
 	return nil
 }
 
-// memberRole answers "" for a caller who is not a member.
 func (s *Server) memberRole(projectID, userID string) (string, error) {
 	var role string
 	err := s.DB.QueryRow(`SELECT role FROM project_members WHERE project_id=?1 AND user_id=?2`,
@@ -345,7 +306,6 @@ func scopeCheck(idn *identity, projectID string) error {
 	return nil
 }
 
-// canRead: membership or global admin.
 func (s *Server) canRead(idn *identity, projectID string) (bool, error) {
 	if err := scopeCheck(idn, projectID); err != nil {
 		return false, err
@@ -357,7 +317,6 @@ func (s *Server) canRead(idn *identity, projectID string) (bool, error) {
 	return role != "", err
 }
 
-// canWrite: a writer or maintainer, or global admin.
 func (s *Server) canWrite(idn *identity, projectID string) (bool, error) {
 	if err := scopeCheck(idn, projectID); err != nil {
 		return false, err
@@ -377,10 +336,7 @@ func (s *Server) mustWrite(idn *identity, projectID string) error {
 	return err
 }
 
-// refuseDeactivated is the read-only refusal of a deactivated project: every write
-// that does work on it answers CORE-403 PROJECT_DEACTIVATED while the reads keep
-// answering. Call it after the route's own authorization, so a caller without
-// access keeps that route's refusal (the concealed 404, the membership 403).
+// Call it after the route's own authorization, so a caller without access keeps that route's refusal.
 func (s *Server) refuseDeactivated(projectID string) error {
 	var name, status string
 	if err := s.DB.QueryRow(`SELECT name, status FROM projects WHERE id=?1`, projectID).Scan(&name, &status); err != nil {
@@ -393,7 +349,6 @@ func (s *Server) refuseDeactivated(projectID string) error {
 	return nil
 }
 
-// mustRead hides the object behind the caller-supplied not-found detail on denial.
 func (s *Server) mustRead(idn *identity, projectID, notFound string, args ...any) error {
 	ok, err := s.canRead(idn, projectID)
 	if err == nil && !ok {
@@ -402,25 +357,19 @@ func (s *Server) mustRead(idn *identity, projectID, notFound string, args ...any
 	return err
 }
 
-// wiGrant is the resolved authorization of one work-item request. For a caller
-// without access its gates answer the missing-work-item CORE-404 before any body
-// decoding or state change, so the refusal is indistinguishable from a missing
-// reference. A member whose role is too low gets the route's AUTH-403.
 type wiGrant struct {
 	id         string
-	ref        string // the reference the caller sent (echoed in refusals)
+	ref        string
 	projectID  string
-	status     string // when the grant was resolved
-	bundle     string // when the grant was resolved ("" = none)
-	caller     string // the caller's user id
-	role       string // project role ("" = not a member)
+	status     string
+	bundle     string
+	caller     string
+	role       string
 	admin      bool
 	reporter   bool
 	scopedAway bool
 }
 
-// resolveWIGrant answers a missing reference with the same CORE-404, byte for byte,
-// as a concealed one.
 func (s *Server) resolveWIGrant(idn *identity, ref string) (*wiGrant, error) {
 	id, err := s.WIs.Resolve(ref)
 	var ae *api.Error
@@ -450,13 +399,11 @@ func (s *Server) resolveWIGrant(idn *identity, ref string) (*wiGrant, error) {
 	return g, nil
 }
 
-// hidden is exactly what the route answers for a reference that does not exist.
+// Exactly what the route answers for a reference that does not exist.
 func (g *wiGrant) hidden() error {
 	return core.Fail(api.ErrCoreNotFound, "", "work item %s", g.ref)
 }
 
-// requireRead conceals the work item from a non-member and from a key scoped to
-// another project.
 func (g *wiGrant) requireRead() error {
 	if g.scopedAway || (!g.admin && g.role == "") {
 		return g.hidden()
@@ -464,8 +411,6 @@ func (g *wiGrant) requireRead() error {
 	return nil
 }
 
-// requireWrite conceals the work item from a non-member; a member whose role is too
-// low gets AUTH-403.
 func (g *wiGrant) requireWrite() error {
 	if g.scopedAway {
 		return g.hidden()
@@ -483,9 +428,6 @@ func (g *wiGrant) requireWrite() error {
 	}
 }
 
-// requireOwnerDecision conceals the work item from a caller with no relationship to
-// it. A reporter keeps the cancel, wrap and resume-parked right even after losing
-// project membership.
 func (g *wiGrant) requireOwnerDecision() error {
 	if g.scopedAway {
 		return g.hidden()
@@ -496,18 +438,10 @@ func (g *wiGrant) requireOwnerDecision() error {
 	return g.hidden()
 }
 
-// ownerDecision is the verdict on the human decision doors (cancel, wrap,
-// resume-parked) after concealment.
 func (g *wiGrant) ownerDecision() bool {
 	return g.admin || g.reporter || g.role == "maintainer"
 }
 
-// parkedDecision is the verdict of cancel and resume-parked: ownerDecision, or, on
-// a parked work item only, the current operator of the machine that last held it
-// (no liveness test) while that operator is a project writer or maintainer. basis
-// and machine are set only when holding the machine is the caller's sole basis, for
-// the event's audit. A refused member of a parked work item is told the holding
-// machine's id, never its operator's user id.
 func (s *Server) parkedDecision(g *wiGrant, door, verb, refusal string) (basis, machine string, err error) {
 	if g.ownerDecision() {
 		return "", "", nil
@@ -530,10 +464,6 @@ func (s *Server) parkedDecision(g *wiGrant, door, verb, refusal string) (basis, 
 		door, machine, verb)
 }
 
-// forceEndGuard answers the basis the caller rests on: admin or project maintainer
-// outright; a project writer only as the holding machine's current operator, or with
-// holder_offline evidence, both judged in the force-end's transaction. Evidence a
-// caller sends is checked whatever its basis.
 func (g *wiGrant) forceEndGuard(req *api.ForceEndSessionRequest, floor time.Duration) (core.ForceEndGuard, error) {
 	if err := g.requireRead(); err != nil {
 		return core.ForceEndGuard{}, err
@@ -554,7 +484,6 @@ func (g *wiGrant) forceEndGuard(req *api.ForceEndSessionRequest, floor time.Dura
 	return fg, nil
 }
 
-// requireMaintainer does not admit a reporter; what names the action in the refusal.
 func (g *wiGrant) requireMaintainer(what string) error {
 	if err := g.requireRead(); err != nil {
 		return err
@@ -565,12 +494,7 @@ func (g *wiGrant) requireMaintainer(what string) error {
 	return core.Fail(api.ErrAuthForbidden, "", "%s requires admin or project maintainer", what)
 }
 
-// Work items
-
 func (s *Server) hCreateWI(w http.ResponseWriter, r *http.Request, idn *identity) error {
-	// The source is the station's stamp: trusted only on a create the station's
-	// machine key signed (checked before the body is read, as the signature covers
-	// it), else human whatever the body said.
 	signed := r.Header.Get(machinesign.HeaderMachineID) != ""
 	if signed {
 		if _, err := s.verifyMachine(r, idn, laneCreate, nil); err != nil {
@@ -579,8 +503,7 @@ func (s *Server) hCreateWI(w http.ResponseWriter, r *http.Request, idn *identity
 	}
 	var body struct {
 		core.CreateRequest
-		// A removed field, refused by name and never silently dropped (absent,
-		// null and [] mean "no bases").
+		// a removed field, refused by name rather than silently dropped
 		RepoInventoryBase json.RawMessage `json:"repo_inventory_base"`
 	}
 	if err := decodeBody(r, &body); err != nil {
@@ -623,8 +546,7 @@ func (s *Server) hCreateWI(w http.ResponseWriter, r *http.Request, idn *identity
 		return err
 	}
 	if req.IdempotencyKey != "" {
-		// tells the caller this AIHub kept the key: an older one ignores it and
-		// files every time
+		// tells the caller this AIHub kept the key: an older one ignores it and files every time
 		if !created {
 			w.Header().Set(api.HeaderIdempotency, api.IdempotencyReplayed)
 			return reply(w, http.StatusOK, wi)
@@ -634,8 +556,6 @@ func (s *Server) hCreateWI(w http.ResponseWriter, r *http.Request, idn *identity
 	return reply(w, http.StatusCreated, wi)
 }
 
-// visibleWI answers a work item in a project the caller cannot read exactly like an
-// unknown one, so dependency writes are no existence oracle across projects.
 func (s *Server) visibleWI(idn *identity, ref string) (string, error) {
 	notFound := core.Fail(api.ErrCoreNotFound, "", "work item %s", ref)
 	id, err := s.WIs.Resolve(ref)
@@ -655,7 +575,7 @@ func (s *Server) visibleWI(idn *identity, ref string) (string, error) {
 	}
 	ok, err := s.canRead(idn, projectID)
 	if err != nil && !errors.As(err, &ae) {
-		return "", err // a store failure stays a 5xx
+		return "", err
 	}
 	if err != nil || !ok {
 		return "", notFound
@@ -663,8 +583,6 @@ func (s *Server) visibleWI(idn *identity, ref string) (string, error) {
 	return id, nil
 }
 
-// replyWI answers the work item with its public session block, never the session
-// hash or the secret.
 func (s *Server) replyWI(w http.ResponseWriter, id string) error {
 	wi, err := s.WIs.Get(id, core.GetOptions{})
 	if err != nil {
@@ -673,9 +591,6 @@ func (s *Server) replyWI(w http.ResponseWriter, id string) error {
 	return reply(w, http.StatusOK, wi)
 }
 
-// hListWIs: next_cursor is always present, so a client knows this AIHub pages, and
-// "" on the last page. mine echoes the ?mine= applied: a client that asked and
-// finds none is talking to an AIHub that ignored it, and refuses.
 func (s *Server) hListWIs(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	items, next, err := s.listWIs(r, idn)
 	if err != nil {
@@ -689,7 +604,6 @@ func (s *Server) hListWIs(w http.ResponseWriter, r *http.Request, idn *identity)
 	}{Items: items, Total: len(items), NextCursor: next, Mine: r.URL.Query().Get("mine")})
 }
 
-// hListWISummaries answers hListWIs's page with the bodies cut out.
 func (s *Server) hListWISummaries(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	items, next, err := s.listWIs(r, idn)
 	if err != nil {
@@ -717,14 +631,11 @@ func (s *Server) hListWISummaries(w http.ResponseWriter, r *http.Request, idn *i
 
 func (s *Server) listWIs(r *http.Request, idn *identity) ([]core.WIView, string, error) {
 	q := r.URL.Query()
-	limit, _ := strconv.Atoi(q.Get("limit")) // 0/absent = the core's default; clamped there
-	// Narrowed inside the list SQL, so the page is filtered before the limit and
-	// no row costs a membership lookup.
+	limit, _ := strconv.Atoi(q.Get("limit"))
 	readable, err := s.readableProjects(idn)
 	if err != nil {
 		return nil, "", err
 	}
-	// attr=<path>:<value>, repeatable: the attr at path is that string.
 	attrs, err := core.ParseAttrFilters(q["attr"])
 	if err != nil {
 		return nil, "", err
@@ -805,7 +716,7 @@ func (s *Server) hPatchWI(w http.ResponseWriter, r *http.Request, idn *identity)
 			Approve bool `json:"approve"`
 		}
 		if moves {
-			_ = json.Unmarshal(raw, &move) // a malformed move is the core's CORE-400
+			_ = json.Unmarshal(raw, &move)
 		}
 		if basis, err = g.transitionGate(g.status, approve || move.Approve); err != nil {
 			return err
@@ -833,7 +744,6 @@ func (s *Server) hCancelWI(w http.ResponseWriter, r *http.Request, idn *identity
 	if err := s.refuseDeactivated(g.projectID); err != nil {
 		return err
 	}
-	// Optional body: the reason and the owner message it rests on ride the event.
 	var req api.CancelRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
 		return core.Fail(api.ErrCoreBadInput, "", "invalid JSON body: %v", err)
@@ -846,8 +756,6 @@ func (s *Server) hCancelWI(w http.ResponseWriter, r *http.Request, idn *identity
 	return reply(w, http.StatusOK, wi)
 }
 
-// hWrapWI refuses an unknown field, so a client asking for the removed failed
-// verdict never closes the work item done.
 func (s *Server) hWrapWI(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	g, err := s.resolveWIGrant(idn, r.PathValue("id"))
 	if err != nil {
@@ -875,17 +783,12 @@ func (s *Server) hWrapWI(w http.ResponseWriter, r *http.Request, idn *identity) 
 	return reply(w, http.StatusOK, wi)
 }
 
-// Session endpoints
-
-// sessionClaimEnvelope is api.SessionClaimResponse with the work item as its audit
-// view, which carries the public session block.
 type sessionClaimEnvelope struct {
 	Claim    api.SessionClaim `json:"claim"`
 	WorkItem core.WIView      `json:"work_item"`
 }
 
-// ensureBare runs before the session transaction: a claim or attach that commits
-// always finds its chain, and a failure here refuses the call with nothing committed.
+// Before the session transaction: a claim that commits always finds its chain.
 func (s *Server) ensureBare(id string) error {
 	if err := s.Git.EnsureBare(id); err != nil {
 		return core.Fail(api.ErrCoreInternal, "", "create bare repo: %v", err)
@@ -912,7 +815,6 @@ func (s *Server) hSessionClaim(w http.ResponseWriter, r *http.Request, idn *iden
 	if err := g.requireWrite(); err != nil {
 		return err
 	}
-	// Before the claim gate, so a refused claim creates no bare repo.
 	if err := s.refuseDeactivated(g.projectID); err != nil {
 		return err
 	}
@@ -921,7 +823,6 @@ func (s *Server) hSessionClaim(w http.ResponseWriter, r *http.Request, idn *iden
 		return err
 	}
 	req.WorkItemID = g.id
-	// the gate first: a refused claim never creates the bare repo
 	if err := s.Sessions.ClaimGate(g.id, req.SessionID, req.MachineID); err != nil {
 		return err
 	}
@@ -932,9 +833,6 @@ func (s *Server) hSessionClaim(w http.ResponseWriter, r *http.Request, idn *iden
 	return s.sessionClaimResponse(w, g.id, claim, err)
 }
 
-// hSessionVerify only compares: the hub stores the hash, and the secret is never
-// echoed. Read access is required, so the answer is no existence oracle and a leaked
-// secret changes nothing.
 func (s *Server) hSessionVerify(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	g, err := s.resolveWIGrant(idn, r.PathValue("id"))
 	if err != nil {
@@ -954,7 +852,6 @@ func (s *Server) hSessionVerify(w http.ResponseWriter, r *http.Request, idn *ide
 	return reply(w, http.StatusOK, resp)
 }
 
-// hSessionAttach resumes a paused work item under the same session.
 func (s *Server) hSessionAttach(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	g, err := s.resolveWIGrant(idn, r.PathValue("id"))
 	if err != nil {
@@ -981,9 +878,6 @@ func (s *Server) hSessionAttach(w http.ResponseWriter, r *http.Request, idn *ide
 	return s.sessionClaimResponse(w, g.id, claim, err)
 }
 
-// hForceEndSession clears a held session and fences its secret: a person's recovery
-// decision, a host ending its own stuck session, or a host returning a silent
-// holder's work item.
 func (s *Server) hForceEndSession(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	g, err := s.resolveWIGrant(idn, r.PathValue("id"))
 	if err != nil {
@@ -1009,9 +903,6 @@ func (s *Server) hForceEndSession(w http.ResponseWriter, r *http.Request, idn *i
 	return s.replyWI(w, g.id)
 }
 
-// hSessionEnd serves the session-fenced verdicts; "paused" keeps the session. Write
-// access is required: a leaked session secret does not lift the membership gate.
-// Reachability: only the daemon's close.
 func (s *Server) hSessionEnd(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	g, err := s.resolveWIGrant(idn, r.PathValue("id"))
 	if err != nil {
@@ -1055,8 +946,6 @@ func (s *Server) hWriteAttrs(w http.ResponseWriter, r *http.Request, idn *identi
 	return reply(w, http.StatusOK, wi)
 }
 
-// hResumeParkedWI is gated by parkedDecision, as a parked cancel is;
-// accept_lost_work clears the parked seal under the same gate.
 func (s *Server) hResumeParkedWI(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	g, err := s.resolveWIGrant(idn, r.PathValue("id"))
 	if err != nil {
@@ -1097,9 +986,6 @@ func (s *Server) hTransitionWI(w http.ResponseWriter, r *http.Request, idn *iden
 	if err != nil {
 		return err
 	}
-	// Judged on the row's current status (the compare-and-set on from refuses a
-	// stale one inside the write), and before the body is read, so a caller with
-	// no access learns nothing from a malformed one.
 	basis, err := g.transitionGate(g.status, false)
 	if err != nil {
 		return err
@@ -1127,8 +1013,6 @@ func (s *Server) hTransitionWI(w http.ResponseWriter, r *http.Request, idn *iden
 	}
 	return reply(w, http.StatusOK, wi)
 }
-
-// Dependencies
 
 func (s *Server) hAddDep(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	g, err := s.resolveWIGrant(idn, r.PathValue("id"))
@@ -1170,7 +1054,6 @@ func (s *Server) hDeps(w http.ResponseWriter, r *http.Request, idn *identity) er
 	return s.replyDeps(w, http.StatusOK, g.id)
 }
 
-// replyDeps answers a query failure as a 5xx, never as a false "no edges".
 func (s *Server) replyDeps(w http.ResponseWriter, status int, wiID string) error {
 	deps, err := s.WIs.Dependencies(wiID)
 	if err != nil {
@@ -1201,10 +1084,6 @@ func (s *Server) hDelDep(w http.ResponseWriter, r *http.Request, idn *identity) 
 	return s.replyDeps(w, http.StatusOK, blocked)
 }
 
-// Ready queue
-
-// hReadyQueue answers the three segments, or with ?view=items the executable one
-// alone, slimmed; &machine=<id> judges each held_by as that machine would claim.
 func (s *Server) hReadyQueue(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	project := r.PathValue("project")
 	projectID, err := s.projectIDOf(project)
@@ -1221,7 +1100,6 @@ func (s *Server) hReadyQueue(w http.ResponseWriter, r *http.Request, idn *identi
 			return core.Fail(api.ErrCoreBadInput, "", "machine is read only with view=%s", core.ReadyQueueViewItems)
 		}
 	case core.ReadyQueueViewItems:
-		// The auto-pull's poll.
 		q, err := s.WIs.ReadyQueueItems(project)
 		if forMachine {
 			q, err = s.WIs.ReadyQueueItemsFor(project, machine[0])
@@ -1244,13 +1122,9 @@ func (s *Server) hReadyQueue(w http.ResponseWriter, r *http.Request, idn *identi
 	return reply(w, http.StatusOK, q)
 }
 
-// Machines
-
-// defaultMachinesStaleAfter is five missed heartbeats (60s each).
 const defaultMachinesStaleAfter = 5 * time.Minute
 
-// hHeartbeat reads the body once: the bytes the signature covers are the bytes sent.
-// The caller must be the machine's operator, and an unsigned beat is refused.
+// The body is read once: the bytes the signature covers are the bytes sent.
 func (s *Server) hHeartbeat(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	body, err := io.ReadAll(io.LimitReader(r.Body, 16<<20))
 	if err != nil {
@@ -1260,9 +1134,8 @@ func (s *Server) hHeartbeat(w http.ResponseWriter, r *http.Request, idn *identit
 	if err := json.Unmarshal(body, &req); err != nil {
 		return core.Fail(api.ErrCoreBadInput, "", "invalid JSON body: %v", err)
 	}
-	// Refuse anyone but the operator here, before a signature they may not hold is
-	// checked, so a machine_id collision is AUTH-403 whatever the beat looks like.
-	// The message names no one.
+	// Before a signature the caller may not hold is checked, so a machine_id collision is AUTH-403 whatever the beat
+	// looks like.
 	if err := s.Admin.HeartbeatCallerCheck(req.MachineID, idn.UserID); err != nil {
 		return err
 	}
@@ -1270,8 +1143,6 @@ func (s *Server) hHeartbeat(w http.ResponseWriter, r *http.Request, idn *identit
 	if err != nil {
 		return err
 	}
-	// A live summary the table cannot keep refuses the whole beat before
-	// anything is written.
 	var liveAsOf time.Time
 	if req.Live != nil {
 		if liveAsOf, err = checkLive(req.Live); err != nil {
@@ -1282,7 +1153,6 @@ func (s *Server) hHeartbeat(w http.ResponseWriter, r *http.Request, idn *identit
 	if err != nil {
 		return err
 	}
-	// Only once the beat committed, and outside the store transaction.
 	if req.Live != nil {
 		s.live.put(req.MachineID, res.OperatorID, liveAsOf, *req.Live, s.machinesStaleAfter())
 	}
@@ -1290,7 +1160,6 @@ func (s *Server) hHeartbeat(w http.ResponseWriter, r *http.Request, idn *identit
 	return reply(w, http.StatusOK, res)
 }
 
-// hRekeyMachine keeps no key history: the old key simply stops verifying.
 func (s *Server) hRekeyMachine(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	var req api.RekeyRequest
 	if err := decodeBody(r, &req); err != nil {
@@ -1302,8 +1171,6 @@ func (s *Server) hRekeyMachine(w http.ResponseWriter, r *http.Request, idn *iden
 	return reply(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// hPrimaryMachine names the caller's primary machine, one they operate, and answers
-// their identity.
 func (s *Server) hPrimaryMachine(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	if err := s.Admin.SetPrimaryMachine(idn.UserID, r.PathValue("id")); err != nil {
 		return err
@@ -1318,7 +1185,6 @@ func (s *Server) machinesStaleAfter() time.Duration {
 	return s.StaleAfter
 }
 
-// An unparseable heartbeat carries neither an age nor a stale mark.
 func machineHeartbeat(lastHeartbeatAt string, now time.Time, staleAfter time.Duration) (age int64, stale, ok bool) {
 	hb, err := time.Parse(time.RFC3339, lastHeartbeatAt)
 	if err != nil {
@@ -1364,18 +1230,12 @@ func (s *Server) hListMachines(w http.ResponseWriter, r *http.Request, idn *iden
 	})
 }
 
-// Readable-project set
-
-// readableProjects answers the project ids the caller may read, in one query that
-// the multi-object reads narrow their SQL with. nil = no narrowing (a global admin
-// with an unscoped key); a non-nil empty slice = nothing readable.
+// nil = no narrowing, a non-nil empty slice = nothing.
 func (s *Server) readableProjects(idn *identity) ([]string, error) {
 	if idn.Role == "admin" {
 		if idn.KeyScope == nil {
 			return nil, nil
 		}
-		// The admin's membership is irrelevant, but a scoped key never reads
-		// past its scope.
 		return []string{*idn.KeyScope}, nil
 	}
 	rows, err := s.DB.Query(`SELECT project_id FROM project_members WHERE user_id=?1`, idn.UserID)
@@ -1383,7 +1243,7 @@ func (s *Server) readableProjects(idn *identity) ([]string, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	// Never nil from here on: nil would mean "no narrowing".
+	// never nil from here on: nil would mean "no narrowing"
 	projects := []string{}
 	for rows.Next() {
 		var p string
@@ -1397,10 +1257,6 @@ func (s *Server) readableProjects(idn *identity) ([]string, error) {
 	return projects, rows.Err()
 }
 
-// Memory
-
-// memVisible judges the visibility tier alone; project membership is enforced by
-// the readable-project set of a search, or by memAllowed for a single read.
 func (s *Server) memVisible(idn *identity) func(*memory.Entry) bool {
 	return func(e *memory.Entry) bool {
 		switch e.Visibility {
@@ -1408,13 +1264,12 @@ func (s *Server) memVisible(idn *identity) func(*memory.Entry) bool {
 			return idn.Role == "admin"
 		case "private":
 			return e.OwnerUserID == idn.UserID || idn.Role == "admin"
-		default: // project | team | public: any project reader
+		default:
 			return true
 		}
 	}
 }
 
-// memAllowed is memVisible plus the project gate, for reading one memory by id.
 func (s *Server) memAllowed(idn *identity) func(*memory.Entry) bool {
 	visible := s.memVisible(idn)
 	return func(e *memory.Entry) bool {
@@ -1429,9 +1284,6 @@ func (s *Server) memAllowed(idn *identity) func(*memory.Entry) bool {
 	}
 }
 
-// memReadAllowed answers a denied read as MEM-404 with the memory's own id, the
-// same as a missing memory and memRead's visibility 404: existence must not leak.
-// Only writes answer 403 (memWriteAllowed); real storage errors still propagate.
 func (s *Server) memReadAllowed(idn *identity, projectID, memID string) error {
 	if idn.Role == "admin" {
 		return nil
@@ -1464,10 +1316,7 @@ func (s *Server) hCreateMemory(w http.ResponseWriter, r *http.Request, idn *iden
 	if err := s.refuseDeactivated(projectID); err != nil {
 		return err
 	}
-	// The attributing work item may be an id or a slug and is stored as the id. An
-	// unreadable one (a non-member, or a key scoped to another project) answers
-	// like an unknown one, so the field is no existence oracle. One of another
-	// project is bad input, checked after the read gate for the same reason.
+	// An unreadable one answers like an unknown one, so the field is no existence oracle.
 	if req.WorkItemID != nil && *req.WorkItemID == "" {
 		req.WorkItemID = nil
 	}
@@ -1526,7 +1375,6 @@ func (s *Server) hGetMemory(w http.ResponseWriter, r *http.Request, idn *identit
 func (s *Server) memRead(idOrSlug string, idn *identity) (*memory.Entry, []byte, error) {
 	memID := idOrSlug
 	if !strings.HasPrefix(memID, "mem_") {
-		// Memories are addressed by id only.
 		return nil, nil, core.Fail(api.ErrMemNotFound, "", "memory %q", idOrSlug)
 	}
 	e, err := s.Mems.Get(memID)
@@ -1573,9 +1421,7 @@ func (s *Server) hSearchMemory(w http.ResponseWriter, r *http.Request, idn *iden
 	}
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	excerpt, _ := strconv.Atoi(q.Get("excerpt"))
-	// project= narrows the search in addition to, never instead of, the
-	// readable-set and visibility layers. An unresolvable and an inaccessible
-	// project answer identically.
+	// An unresolvable and an inaccessible project answer identically.
 	project := ""
 	if p := q.Get("project"); p != "" {
 		projectID, err := s.projectIDOf(p)
@@ -1587,12 +1433,6 @@ func (s *Server) hSearchMemory(w http.ResponseWriter, r *http.Request, idn *iden
 		}
 		project = projectID
 	}
-	// match= is "all" (the default: every token must match) or "any" (ranked, for
-	// the daemon's recall over a whole task description); an unknown mode is
-	// refused by the store, never silently ANDed.
-	//
-	// A blank q lists the caller's readable memories. Cursor and sort belong to
-	// that browse mode alone: beside a non-empty q even an empty one is refused.
 	if strings.TrimSpace(q.Get("q")) == "" {
 		return s.hBrowseMemory(w, r, tags, project, q.Get("writer_kind"), idn)
 	}
@@ -1603,22 +1443,17 @@ func (s *Server) hSearchMemory(w http.ResponseWriter, r *http.Request, idn *iden
 	return s.hSearchRun(w, q.Get("match"), q.Get("q"), q.Get("type"), q.Get("writer_kind"), tags, project, limit, excerpt, idn)
 }
 
-// The keyword path has its own limit, 50.
 const (
 	defaultBrowseLimit = 20
 	maxBrowseLimit     = 200
 )
 
-// browseResponse: Total counts the whole walk, not the page; NextCursor is omitted
-// on the last page.
 type browseResponse struct {
 	Items      []memory.Entry `json:"items"`
 	Total      int            `json:"total"`
 	NextCursor string         `json:"next_cursor,omitempty"`
 }
 
-// hBrowseMemory refuses a limit outside 1..200 and, through the store, a malformed or
-// sort-mismatched cursor: neither is silently replaced.
 func (s *Server) hBrowseMemory(w http.ResponseWriter, r *http.Request, tags []string, project, writerKind string, idn *identity) error {
 	q := r.URL.Query()
 	limit := defaultBrowseLimit
@@ -1635,7 +1470,6 @@ func (s *Server) hBrowseMemory(w http.ResponseWriter, r *http.Request, tags []st
 	}
 	projects := readable
 	if project != "" {
-		// The read gate above already proved this one readable.
 		projects = []string{project}
 	}
 	visible := s.memVisible(idn)
@@ -1650,10 +1484,8 @@ func (s *Server) hBrowseMemory(w http.ResponseWriter, r *http.Request, tags []st
 	return reply(w, http.StatusOK, browseResponse{Items: items, Total: total, NextCursor: next})
 }
 
-// maxMemoryExcerptRunes keeps a search from becoming a full-content dump.
 const maxMemoryExcerptRunes = 8192
 
-// memoryHit is served only to a caller that asked for an excerpt.
 type memoryHit struct {
 	memory.Entry
 	ContentExcerpt string `json:"content_excerpt,omitempty"`
@@ -1665,14 +1497,12 @@ type memoryHitList struct {
 }
 
 func (s *Server) hSearchRun(w http.ResponseWriter, match, query, memType, writerKind string, tags []string, project string, limit, excerpt int, idn *identity) error {
-	// nil = no narrowing; empty = answer the empty result without a query.
 	readable, err := s.readableProjects(idn)
 	if err != nil {
 		return err
 	}
 	projects := readable
 	if project != "" {
-		// hSearchMemory's read gate already proved this one readable.
 		projects = []string{project}
 	}
 	if projects != nil && len(projects) == 0 {
@@ -1702,8 +1532,6 @@ func (s *Server) hSearchRun(w http.ResponseWriter, match, query, memType, writer
 	return reply(w, http.StatusOK, api.ListResponse[memory.Entry]{Items: items, Total: len(items)})
 }
 
-// excerptBody skips the document's frontmatter, which the hit already carries as
-// fields.
 func excerptBody(doc string, n int) string {
 	return firstRunes(strings.TrimLeft(memory.Body([]byte(doc)), "\n"), n)
 }
@@ -1722,8 +1550,6 @@ func firstRunes(s string, n int) string {
 	return s
 }
 
-// Admin face
-
 func (s *Server) hCreateUser(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	var req api.UserCreateRequest
 	if err := decodeBody(r, &req); err != nil {
@@ -1737,7 +1563,6 @@ func (s *Server) hCreateUser(w http.ResponseWriter, r *http.Request, idn *identi
 }
 
 func (s *Server) hListUsers(w http.ResponseWriter, r *http.Request, idn *identity) error {
-	// one capped page (200, no cursor); total is the true count
 	users, total, err := s.Admin.ListUsers()
 	if err != nil {
 		return err
@@ -1758,7 +1583,7 @@ func (s *Server) hCreateAPIKey(w http.ResponseWriter, r *http.Request, idn *iden
 	if err != nil {
 		return err
 	}
-	return reply(w, http.StatusCreated, key) // the plaintext travels once, here
+	return reply(w, http.StatusCreated, key)
 }
 
 func (s *Server) hRevokeAPIKey(w http.ResponseWriter, r *http.Request, idn *identity) error {
@@ -1768,8 +1593,6 @@ func (s *Server) hRevokeAPIKey(w http.ResponseWriter, r *http.Request, idn *iden
 	return reply(w, http.StatusOK, map[string]string{"status": "revoked"})
 }
 
-// hCreateProject needs a global admin, or a human's unscoped key; the creator
-// becomes the first maintainer in the same transaction.
 func (s *Server) hCreateProject(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	if idn.Role != "admin" {
 		if idn.UserType != "human" {
@@ -1801,9 +1624,6 @@ func (s *Server) hMe(w http.ResponseWriter, r *http.Request, idn *identity) erro
 	return reply(w, http.StatusOK, me)
 }
 
-// hSearchUsers is the member picker's search over human users' display names. Only
-// someone who staffs a working project may: a global admin, or a human maintaining
-// an active project its key may reach.
 func (s *Server) hSearchUsers(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	if idn.Role != "admin" {
 		denied := core.Fail(api.ErrAuthForbidden, "", "user search requires admin or a human maintainer of an active project")
@@ -1833,13 +1653,11 @@ func (s *Server) hSearchUsers(w http.ResponseWriter, r *http.Request, idn *ident
 	return reply(w, http.StatusOK, api.ListResponse[api.UserSummary]{Items: users, Total: total})
 }
 
-// hListProjects answers the caller's readable projects, each without its settings.
 func (s *Server) hListProjects(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	readable, err := s.readableProjects(idn)
 	if err != nil {
 		return err
 	}
-	// one capped page (200, no cursor); total is the true count
 	projects, total, err := s.Admin.ListProjects(r.URL.Query().Get("include_deactivated") == "1", readable)
 	if err != nil {
 		return err
@@ -1883,7 +1701,6 @@ func (s *Server) hPatchUser(w http.ResponseWriter, r *http.Request, idn *identit
 }
 
 func (s *Server) hListAPIKeys(w http.ResponseWriter, r *http.Request, idn *identity) error {
-	// one capped page (500, no cursor); total is the true count
 	keys, total, err := s.Admin.ListAPIKeys()
 	if err != nil {
 		return err
@@ -1891,8 +1708,6 @@ func (s *Server) hListAPIKeys(w http.ResponseWriter, r *http.Request, idn *ident
 	return reply(w, http.StatusOK, api.ListResponse[core.APIKeyInfo]{Items: keys, Total: total})
 }
 
-// hPatchProject refuses a patch that would leave the project with no maintainer
-// (LAST_MAINTAINER).
 func (s *Server) hPatchProject(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	projectID, err := s.projectIDOf(r.PathValue("id"))
 	if err != nil {
@@ -1918,8 +1733,6 @@ func (s *Server) hPatchProject(w http.ResponseWriter, r *http.Request, idn *iden
 	return reply(w, http.StatusOK, p)
 }
 
-// hPutProjectSettings replaces the settings object under the revision the request
-// read; a stale revision answers CORE-409.
 func (s *Server) hPutProjectSettings(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	projectID, err := s.projectIDOf(r.PathValue("id"))
 	if err != nil {
@@ -1939,8 +1752,6 @@ func (s *Server) hPutProjectSettings(w http.ResponseWriter, r *http.Request, idn
 	return reply(w, http.StatusOK, p)
 }
 
-// requireProjectMaintainer lets a global admin or a maintainer of this project
-// through, both within the key's project scope.
 func (s *Server) requireProjectMaintainer(idn *identity, projectID, what string) error {
 	if err := scopeCheck(idn, projectID); err != nil {
 		return err
@@ -1955,8 +1766,6 @@ func (s *Server) requireProjectMaintainer(idn *identity, projectID, what string)
 	return nil
 }
 
-// hDeactivateProject deletes nothing. It is refused, naming them, while the project has
-// work items that are not terminal: the caller settles the work first.
 func (s *Server) hDeactivateProject(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	projectID, err := s.projectIDOf(r.PathValue("id"))
 	if err != nil {
@@ -1972,7 +1781,6 @@ func (s *Server) hDeactivateProject(w http.ResponseWriter, r *http.Request, idn 
 	return reply(w, http.StatusOK, p)
 }
 
-// hRestoreProject answers NOT_DEACTIVATED for an active project.
 func (s *Server) hRestoreProject(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	projectID, err := s.projectIDOf(r.PathValue("id"))
 	if err != nil {
@@ -1996,11 +1804,6 @@ func (s *Server) hBackup(w http.ResponseWriter, r *http.Request, idn *identity) 
 	return reply(w, http.StatusOK, map[string]string{"backup": name})
 }
 
-// Project hard delete
-
-// hDeleteProject deletes every project-owned row in one transaction, then the bare
-// repos from disk after the commit: no I/O while the store's single connection is
-// held. It takes no backup; the docs tell the admin to take one first.
 func (s *Server) hDeleteProject(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	projectID, err := s.projectIDOf(r.PathValue("id"))
 	if err != nil {
@@ -2015,8 +1818,6 @@ func (s *Server) hDeleteProject(w http.ResponseWriter, r *http.Request, idn *ide
 		return err
 	}
 	if !dryRun {
-		// Committed: a repo that cannot be removed answers CORE-500 naming it,
-		// and the next aihub start retries.
 		if failed := s.removeRepos(wiIDs); len(failed) > 0 {
 			return core.Fail(api.ErrCoreInternal, "",
 				"project %s deleted but removing its git repos failed: %s (the delete is complete; the next aihub start retries)",
@@ -2026,8 +1827,7 @@ func (s *Server) hDeleteProject(w http.ResponseWriter, r *http.Request, idn *ide
 	return reply(w, http.StatusOK, res)
 }
 
-// removeRepos runs only after the delete committed. A missing dir is no error, so a
-// retry is idempotent.
+// Only after the delete committed.
 func (s *Server) removeRepos(wiIDs []string) []string {
 	var failed []string
 	for _, id := range wiIDs {
@@ -2038,8 +1838,6 @@ func (s *Server) removeRepos(wiIDs []string) []string {
 	return failed
 }
 
-// ReplayDeletedRepos removes the bare repos of deletes that died between their commit
-// and the removal. Errors are logged; the next start retries.
 func (s *Server) ReplayDeletedRepos() {
 	ids, err := s.Admin.DeletedWorkItemIDs()
 	if err != nil {

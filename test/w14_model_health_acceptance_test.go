@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// The failure references its own session, not the step's current model. The
-// termination verdict itself must remain free of candidate fields.
 func TestEventCandidateIdentity(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "candidate identity on start and failure", []map[string]any{

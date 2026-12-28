@@ -1,8 +1,5 @@
 package test
 
-// The wrap step end to end. A station killed after the step's hand-off and before the close finishes it on restart with nothing
-// written twice; when that host stays dead, an admin ends the session and another host finishes it the same way.
-
 import (
 	"encoding/json"
 	"net/url"
@@ -11,7 +8,6 @@ import (
 	"time"
 )
 
-// Re-entry must use the original notes and summary, even on a different machine.
 const wrapStepCommands = `python3 - <<'PY'
 import json, subprocess
 notes = json.loads(subprocess.check_output(["pf", "--json", "step", "note", "list"]))["notes"]
@@ -120,7 +116,6 @@ func TestWrapStepKill9AfterItsHandOff(t *testing.T) { // suite: kill9
 	wrapStepChecks(t, inst, wi)
 }
 
-// Host A dies after it wrote the ledger, the marks and the summary; B runs the step again from the chain, and nothing may double.
 func TestWrapStepFinishedOnAnotherHost(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wi := wrapStepWI(t, inst, "a host dies in the wrap step")

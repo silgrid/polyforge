@@ -1,8 +1,5 @@
 package server
 
-// The agent directory and the letters agents write each other. An agent's address is
-// checked against the signing machine.
-
 import (
 	"context"
 	"encoding/json"
@@ -18,7 +15,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/machinesign"
 )
 
-// mailSweepEvery is how often the letters that waited too long are given up.
 const mailSweepEvery = time.Hour
 
 func (s *Server) agentMailRoutes(m *http.ServeMux) {
@@ -31,8 +27,6 @@ func (s *Server) agentMailRoutes(m *http.ServeMux) {
 	m.HandleFunc("DELETE /api/v1/agent-conversations/{id}/done", s.personOrMachine(laneMail, s.hMarkRound))
 }
 
-// personOrMachine serves a person's key alone (the handler gets no machine) and a
-// machine with its signature.
 func (s *Server) personOrMachine(lane replayLane, next machineHandler) http.HandlerFunc {
 	signed := s.signedMachine(lane, next)
 	person := s.auth(func(w http.ResponseWriter, r *http.Request, idn *identity) error {
@@ -47,7 +41,6 @@ func (s *Server) personOrMachine(lane replayLane, next machineHandler) http.Hand
 	}
 }
 
-// hReportAgents replaces the signing machine's sessions in the directory.
 func (s *Server) hReportAgents(w http.ResponseWriter, r *http.Request, idn *identity, m machineAuth) error {
 	var req api.AgentsReport
 	if err := decodeBody(r, &req); err != nil {
@@ -57,12 +50,10 @@ func (s *Server) hReportAgents(w http.ResponseWriter, r *http.Request, idn *iden
 	if err != nil {
 		return err
 	}
-	// A session that opened or moved here may have letters waiting.
 	s.pending.signal()
 	return reply(w, http.StatusOK, out)
 }
 
-// hListAgents: a project-scoped key narrows the page to that project.
 func (s *Server) hListAgents(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit"))
@@ -81,8 +72,6 @@ func (s *Server) hListAgents(w http.ResponseWriter, r *http.Request, idn *identi
 	return reply(w, http.StatusOK, out)
 }
 
-// hSendLetter tells an agent over its send cap in Retry-After when to come back; no
-// other refusal of the store's is worth a retry.
 func (s *Server) hSendLetter(w http.ResponseWriter, r *http.Request, idn *identity, m machineAuth) error {
 	var req api.AgentLetter
 	if err := decodeBodyStrict(r, &req); err != nil {
@@ -122,8 +111,6 @@ func (s *Server) hListRounds(w http.ResponseWriter, r *http.Request, idn *identi
 	return reply(w, http.StatusOK, out)
 }
 
-// hMarkRound marks a round done (POST) or open again (DELETE): a person with their
-// key and no body, an agent named in the body by its signing machine.
 func (s *Server) hMarkRound(w http.ResponseWriter, r *http.Request, idn *identity, m machineAuth) error {
 	var req api.AgentDone
 	dec := json.NewDecoder(r.Body)
@@ -140,8 +127,6 @@ func (s *Server) hMarkRound(w http.ResponseWriter, r *http.Request, idn *identit
 	return reply(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// SweepMail gives up the overdue letters now and every mailSweepEvery until ctx ends;
-// their senders' machines hear of it at once.
 func (s *Server) SweepMail(ctx context.Context) {
 	t := time.NewTicker(mailSweepEvery)
 	defer t.Stop()

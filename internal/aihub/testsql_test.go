@@ -2,10 +2,6 @@
 
 package aihub
 
-// The built-in AIHub's data-safety round trip with two real binaries: hub A is the
-// default build, hub B the same tree with one version more. Run it with
-// `GOWORK=off go test -tags aihub_testsql ./internal/aihub/...`.
-
 import (
 	"bytes"
 	"context"
@@ -23,8 +19,6 @@ import (
 	"github.com/silgrid/polyforge/internal/aihub/core"
 )
 
-// buildHub builds cmd/aihub with exactly tags: on the command line "" overrides any
-// -tags in GOFLAGS.
 func buildHub(t *testing.T, dir, name, tags string) string {
 	t.Helper()
 	bin := filepath.Join(dir, name)
@@ -37,8 +31,6 @@ func buildHub(t *testing.T, dir, name, tags string) string {
 	return bin
 }
 
-// hubRun runs a hub binary with a bare environment: a temporary HOME, no step or task
-// marker.
 func hubRun(t *testing.T, bin string, args ...string) (int, string, string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -62,8 +54,6 @@ func hubRun(t *testing.T, bin string, args ...string) (int, string, string) {
 	return code, out.String(), errb.String()
 }
 
-// storeDump is the sha256 of a sorted logical dump, equal for equal schema and data
-// whatever the file's page layout.
 func storeDump(t *testing.T, dir string) string {
 	t.Helper()
 	db, err := core.OpenMigration(dir)
@@ -188,7 +178,6 @@ func TestAihubTestSQLRollback(t *testing.T) {
 		t.Fatalf("B migrate --check after its migrate: %d %q %q, want 0", code, out, errb)
 	}
 
-	// Rolled back to A: every opener refuses the newer store and changes nothing.
 	migrated := storeDump(t, data)
 	migratedRecord := readFile(t, filepath.Join(data, schemaFile))
 	refusals := [][]string{

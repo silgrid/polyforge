@@ -2,9 +2,6 @@ package server
 
 // carries: internal/aihub/server/*, internal/aihub/core/*, internal/common/api/lease.go
 
-// Each ticket polls in its own (machine, lane, ticket) bucket, so a waiter that spends
-// its whole poll quota cannot refuse the holder's renew or another ticket's poll.
-
 import (
 	"fmt"
 	"net/http"
@@ -32,7 +29,6 @@ func TestLeaseQuotaIsolation(t *testing.T) {
 	}
 	now := time.Now().Unix()
 
-	// 1 holder + 5 waiting tickets, all on one machine.
 	code, holder, raw := leasePost(t, e, leaseKindPath+"/acquire", e.key, "m-lease", priv, now,
 		leaseAcquireBody(repo, branch, "r-hold", wis[0]))
 	if code != http.StatusOK || holder.Status != "granted" || holder.Token == "" {
@@ -47,7 +43,6 @@ func TestLeaseQuotaIsolation(t *testing.T) {
 		}
 	}
 
-	// Its setup poll is one live entry; 511 more signatures fill the bucket.
 	for i := 0; i < 511; i++ {
 		c, _, raw := leasePost(t, e, leaseKindPath+"/acquire", e.key, "m-lease", priv,
 			now-290+int64(i), leaseAcquireBody(repo, branch, "r-1", wis[1]))
@@ -62,7 +57,6 @@ func TestLeaseQuotaIsolation(t *testing.T) {
 		now+221, leaseAcquireBody(repo, branch, "r-1", wis[1])); c != http.StatusTooManyRequests {
 		t.Fatalf("513th signature of one ticket's bucket = %d %s, want CORE-429", c, raw)
 	}
-	// The renew rides the manage lane and the holder's own ticket bucket.
 	if c, g, raw := leasePost(t, e, leaseKindPath+"/renew", e.key, "m-lease", priv, 0,
 		map[string]any{"key": key, "request_id": "r-hold", "work_item": wis[0], "token": holder.Token}); c != http.StatusOK || g.Status != "granted" {
 		t.Fatalf("holder renew after a waiter's bucket filled = %d %+v %s", c, g, raw)
@@ -71,7 +65,6 @@ func TestLeaseQuotaIsolation(t *testing.T) {
 		leaseAcquireBody(repo, branch, "r-2", wis[2])); c != http.StatusOK || g.Status != "queued" {
 		t.Fatalf("another ticket's poll after a full bucket = %d %+v %s", c, g, raw)
 	}
-	// A withdrawal works from a full poll bucket: release rides the manage lane.
 	if c, g, raw := leasePost(t, e, leaseKindPath+"/release", e.key, "m-lease", priv, 0,
 		map[string]any{"key": key, "request_id": "r-1", "work_item": wis[1]}); c != http.StatusOK || g.Status != "released" {
 		t.Fatalf("withdraw from a full poll bucket = %d %+v %s", c, g, raw)

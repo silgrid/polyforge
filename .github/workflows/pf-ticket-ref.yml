@@ -1,9 +1,5 @@
-# Every pull request's title names a work item, by the "ticket" rules of .polyforge/comment-lint.conf. A workflow of its own:
-# editing the title must re-run this check, not every gate. The conf is read from the base branch's commit, so a pull request
-# cannot loosen the rule it is judged by and a conflicting one is still judged. The title reaches the shell through the
-# environment, never through an expression in run:, so it is data and not script.
-# The branch rules require the check by the job id; renaming it leaves the required check pending forever
-# (test/pf344_ticket_ref_ci_test.go pins it).
+# A workflow of its own: editing the title must re-run this check, not every gate. The conf is read from the base
+# branch, so a pull request cannot loosen the rule it is judged by.
 name: pf ticket-ref
 
 on:

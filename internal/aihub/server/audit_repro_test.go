@@ -14,7 +14,6 @@ func projectIDOfName(t *testing.T, e *srvEnv, name string) string {
 	return id
 }
 
-// A 403 would reveal that the memory exists.
 func TestReproB11NonMemberMemoryReadIs404(t *testing.T) {
 	e := newSrvEnv(t)
 
@@ -37,7 +36,6 @@ func TestReproB11NonMemberMemoryReadIs404(t *testing.T) {
 	}
 }
 
-// Never an empty 200 list.
 func TestReproB12DepsDBErrorReturns5xx(t *testing.T) {
 	e := newSrvEnv(t)
 

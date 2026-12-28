@@ -16,7 +16,6 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
 
-// The dashboard consumes the raw Hub operation. Heartbeat age is left out: it can advance between the two requests.
 func listedMachine(t *testing.T, inst *v1Install, stale bool) time.Time {
 	t.Helper()
 	raw := machineOperation(t, inst, inst.adminKey, "machinesList", "", false)
@@ -80,7 +79,6 @@ func TestMachinesListCLI(t *testing.T) {
 	listedMachine(t, inst, false)
 	checkPrimary(t, inst, inst.adminKey, "m-s24")
 
-	// Force expiry without changing the server's stale window or waiting on a timer.
 	stamp := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339Nano)
 	db := w11DB(t, inst)
 	defer db.Close()

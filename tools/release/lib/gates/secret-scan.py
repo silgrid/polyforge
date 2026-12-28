@@ -44,12 +44,12 @@ import zipfile
 
 SCANNER = hashlib.sha256(open(__file__, 'rb').read()).hexdigest()[:16]
 TMP = os.environ.get('SCAN_TMP') or tempfile.gettempdir()
-WINDOW = 64 << 20          # bytes read per window of a large leaf
-OVERLAP = 1 << 20          # carried into the next window (a match across the boundary)
-BLOCK = 64 << 10           # zero-skip granularity inside a window
-MARGIN = 4 << 10           # kept around every non-zero block
-CACHE_MIN = 16 << 10       # smaller leaves are scanned again (cheaper than an entry)
-MAX_DISTINCT = 20          # distinct matches recorded per category and leaf; more is itself a BLOCK ('overflow')
+WINDOW = 64 << 20
+OVERLAP = 1 << 20
+BLOCK = 64 << 10
+MARGIN = 4 << 10
+CACHE_MIN = 16 << 10
+MAX_DISTINCT = 20
 MAX_DEPTH = 8
 PROGRESS_EVERY = 10.0
 ZERO_BLOCK = bytes(BLOCK)
@@ -78,7 +78,7 @@ def at_line_start(data, m):
     return True
 
 
-# category -> [(regex, filter or None)]; every regex starts with a literal (fast skip) and is linear (fuzzed).
+# every regex must start with a literal (fast skip) and be linear
 PATTERNS = {
     'pem-private-key-block': [(re.compile(rb'-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----[A-Za-z0-9+/=\s\\]{48,16384}?'
                                           rb'-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----'), None)],
@@ -94,7 +94,7 @@ PATTERNS = {
     'polyforge-cli-key': [(re.compile(word + rb'[ \t]*=[ \t]*"[A-Za-z0-9._-]{20,}"'), at_line_start)
                           for word in (rb'api_key', rb'token', rb'secret')],
 }
-NAME_PATTERNS = {   # category -> regex on a member's basename
+NAME_PATTERNS = {
     'secret-file-kiri-workstation-secret': re.compile(r'^kiri-workstation-secret$'),
     'secret-file-cli-toml': re.compile(r'^cli[-_.].*\.toml$|^cli\.toml$'),
     'secret-file-private-key-name': re.compile(r'^(?:private\.pem|id_(?:rsa|ed25519|ecdsa)|.*\.key)$'),
@@ -212,7 +212,7 @@ class Cache:
                     try:
                         entry = json.loads(line)
                     except ValueError:
-                        continue   # a run killed mid-line
+                        continue
                     if isinstance(entry, dict) and isinstance(entry.get('k'), str) and isinstance(entry.get('h'), list) and \
                             all(isinstance(h, list) and len(h) == 3 and all(isinstance(x, str) for x in h) for h in entry['h']):
                         self.map[entry['k']] = entry['h']
@@ -239,7 +239,7 @@ class Cache:
 class Scanner:
     def __init__(self, needles, cache):
         self.needles, self.cache = needles, cache
-        self.hits = []   # (category, path, match)
+        self.hits = []
         self.counts = dict(files=0, leaves=0, archives=0, bytes=0, zero_skipped=0, cached_archives=0, cached_leaves=0)
         self.last_progress = time.monotonic()
 
@@ -337,7 +337,7 @@ class Scanner:
                             for cat, rx in NAME_PATTERNS.items():
                                 if rx.search(base):
                                     self.hit(cat + '(link)', f'{path}!{m.name}')
-        except Exception as e:   # one unreadable archive is a blocking hit, the scan goes on
+        except Exception as e:
             self.hit('ERROR-unreadable-archive', f'{path} ({type(e).__name__}: {str(e)[:200]})')
 
     def names(self, path):
@@ -509,7 +509,6 @@ def scan(argv):
     return 1 if blocked else 0
 
 
-# self-test and fuzz
 def self_test():
     ok = True
 
@@ -518,7 +517,7 @@ def self_test():
         ok &= bool(cond)
         print(f"{'PASS' if cond else 'FAIL'} {name}", flush=True)
 
-    # zero-skip ranges: margins reach into the neighbouring zero blocks, an all-zero buffer has none
+    # margins reach into the neighbouring zero blocks
     data = bytearray(4 * BLOCK)
     data[BLOCK - 3:BLOCK] = b'xyz'
     check('nonzero_ranges: margin into the next zero block', nonzero_ranges(bytes(data)) == [(0, BLOCK + MARGIN)])
@@ -547,7 +546,6 @@ def self_test():
             shutil.copyfileobj(src, dst)
         with zipfile.ZipFile(p('outer.zip'), 'w', zipfile.ZIP_DEFLATED) as z:
             z.write(p('mid.gz'), 'mid.gz')
-        # a sparse 130 MiB file (three windows): the DER in the zero region across the first window boundary
         with open(p('zeros.bin'), 'wb') as f:
             f.truncate(130 << 20)
             f.seek(WINDOW - 20)
@@ -603,7 +601,7 @@ def self_test():
 
 
 def fuzz(budget):
-    # CPU time (time.process_time), which a backtracking regex would blow up; wall time also counts other processes on a loaded machine.
+    # CPU time: wall time also counts other processes on a loaded machine.
     n = 8 << 20
     r = random.Random(286)
     inputs = {

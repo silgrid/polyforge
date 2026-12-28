@@ -2,9 +2,6 @@
 
 package test
 
-// Agents on different hosts write to each other over a real AIHub. Every letter is written by pf in the shell of the session it is
-// from; only the model behind a session is scripted (post_office.mjs).
-
 import (
 	"bytes"
 	"encoding/json"
@@ -41,7 +38,6 @@ func newPostSeat(t *testing.T, inst *v1Install, project, profile, name string) p
 	return postSeat{inst: inst, project: project, profile: profile, id: id, apiKey: key}
 }
 
-// postHost is one person's host; its one workspace has a project on each AIHub it is connected to.
 type postHost struct {
 	*butlerHost
 	seats []postSeat
@@ -91,13 +87,11 @@ func (h *postHost) must(t *testing.T, method, path string, body any) map[string]
 	return answer
 }
 
-// session waits until every AIHub of the host knows the new session.
 func (h *postHost) session(t *testing.T, name string) string {
 	t.Helper()
 	var id string
 	waitUntil(t, postWait, "a new session on "+h.d.machineID, func() bool {
 		code, answer := h.call(t, "POST", "/api/agent/new", map[string]any{"type": "ensure_session", "harness": "pi", "cwd": h.d.workspace})
-		// 503: a host that just started has not looked its harnesses over yet.
 		if code != 200 && code != 503 {
 			t.Fatalf("new session: %d %v", code, answer)
 		}
@@ -125,7 +119,6 @@ func postRows[T any](t *testing.T, h *postHost, name string) []T {
 	var rows []T
 	for line := range bytes.Lines(raw) {
 		var row T
-		// The last line may still be being written.
 		if json.Unmarshal(line, &row) == nil {
 			rows = append(rows, row)
 		}
@@ -149,7 +142,6 @@ func (h *postHost) say(t *testing.T, session, text string) {
 	t.Helper()
 	waitUntil(t, postWait, "the session to take its owner's message", func() bool {
 		code, answer := h.call(t, "POST", "/api/agent/"+session, map[string]any{"type": "prompt", "message": text})
-		// 409: the turn a letter began is just ending.
 		if code != 200 && code != 409 {
 			t.Fatalf("prompt: %d %v", code, answer)
 		}
@@ -157,7 +149,6 @@ func (h *postHost) say(t *testing.T, session, text string) {
 	})
 }
 
-// run is the next pf the session's model runs, once `do` got it to.
 func (h *postHost) run(t *testing.T, session string, do func()) postRun {
 	t.Helper()
 	before := len(h.ran(t, session))
@@ -210,7 +201,6 @@ func (h *postHost) reply(t *testing.T, session, id, text string) string {
 	return h.pf(t, session, "msg", "reply", id, "--text", text).sent(t)
 }
 
-// letters are the letters with these words that came to a session, "" for any on the host.
 func (h *postHost) letters(t *testing.T, session, words string) []string {
 	t.Helper()
 	var out []string
@@ -232,7 +222,6 @@ func (h *postHost) got(t *testing.T, session, words string) string {
 	return letters[0]
 }
 
-// onlyGot fails when a letter came more than once, or to another session of the host as well.
 func (h *postHost) onlyGot(t *testing.T, session, words string) {
 	t.Helper()
 	if here, all := len(h.letters(t, session, words)), len(h.letters(t, "", words)); here != 1 || all != 1 {
@@ -249,7 +238,6 @@ type postRound struct {
 	From, To                                postParty
 }
 
-// round waits for the round with this title in a group of the page's 「Agent」 list.
 func (h *postHost) round(t *testing.T, group, title string) postRound {
 	t.Helper()
 	var found postRound
@@ -285,7 +273,6 @@ func (h *postHost) writers(t *testing.T, round postRound) []string {
 	return out
 }
 
-// ticket starts the host's one ticket; its butler is a session on the scripted model.
 func (h *postHost) ticket(t *testing.T, goal string) string {
 	t.Helper()
 	inst := h.seats[0].inst
@@ -328,7 +315,6 @@ func TestPostOfficeLetterToATeammatesSessionAndItsAnswer(t *testing.T) {
 	if row := two.round(t, "away", "did the interface change?"); row.From.Person != "anna" || row.From.Name != "login 401" || !row.To.Mine || row.To.Session != b {
 		t.Fatalf("the round on the reader's page: %+v", row)
 	}
-	// Only the side that started a matter ends it, for both.
 	if done := two.pf(t, b, "msg", "done", id); done.Code == 0 || !strings.Contains(done.Err, "只有发起这件事的会话能标") {
 		t.Fatalf("done by the other side: %+v", done)
 	}
@@ -393,7 +379,6 @@ func TestPostOfficeLetterForADeletedSessionGoesBackToItsOwner(t *testing.T) {
 	if row.Gone != "deploy" || row.LastID != next {
 		t.Fatalf("the round whose session is gone: %+v", row)
 	}
-	// Whoever takes over reads what was written before.
 	if got, want := two.writers(t, row), []string{"login 401", "deploy", "login 401"}; !slices.Equal(got, want) {
 		t.Fatalf("the round's letters are from %q, want %q", got, want)
 	}
@@ -410,13 +395,11 @@ func TestPostOfficeKeepsTheSidesOfOnePersonsTwoHosts(t *testing.T) {
 	one, two := newPostHost(t, "one", anna), newPostHost(t, "two", anna)
 	a, b, c := one.session(t, "login 401"), two.session(t, "deploy"), two.session(t, "docs")
 
-	// Two letters before any answer: the second follows up the writer's own, and still goes to the other side.
 	first := one.write(t, a, "agent:"+b+"@aihub", "first question")
 	one.reply(t, a, first, "second question")
 	if letter := two.got(t, b, "second question"); !strings.Contains(letter, ` own=yes owner="anna" name="login 401" host="one"`) || !strings.Contains(letter, "主人的会话发来的信。") {
 		t.Fatalf("a letter from the owner's own session:\n%s", letter)
 	}
-	// A third session answers in place of the one that was written to.
 	mine := two.reply(t, c, first, "I answer for it")
 	back := letterID(t, one.got(t, a, "I answer for it"))
 	third := one.reply(t, a, back, "third question")
@@ -449,7 +432,6 @@ func TestPostOfficeTicketButlerAndASessionOnAnotherHost(t *testing.T) {
 	a, idle := one.session(t, "login 401"), one.session(t, "something else")
 	wi := two.ticket(t, "post office: a ticket somebody asks about")
 
-	// The butler answers, then begins a matter of its own; every answer finds the one who wrote.
 	one.write(t, a, "butler:"+wi+"@aihub", "how far is the ticket?\n"+postOrder("msg", "reply", "{id}", "--text", "in review"))
 	letter := one.got(t, a, "in review")
 	if !strings.Contains(letter, " from=butler:"+wi+"@aihub source=butler") {
@@ -482,7 +464,6 @@ func TestPostOfficeProfileNamesOneOfTwoAIHubs(t *testing.T) {
 	}
 	id := one.pf(t, a, "--profile", "second", "msg", "send", "--to", to, "--text", "over the second").sent(t)
 	two.got(t, b, "over the second")
-	// The answer goes back the way the letter came, nothing named.
 	two.reply(t, b, id, "and back over it")
 	one.got(t, a, "and back over it")
 	if n, m := w11Count(t, near, "messages"), w11Count(t, far, "messages"); n != 0 || m != 2 {
@@ -493,8 +474,6 @@ func TestPostOfficeProfileNamesOneOfTwoAIHubs(t *testing.T) {
 	}
 }
 
-// mention is the message the composer sends for `@name words`: the menu's row and the block after it come from the page's own
-// code, over what the page reads from this host.
 func (h *postHost) mention(t *testing.T, session, name, words string) string {
 	t.Helper()
 	local, _ := h.must(t, "GET", "/api/local-agents", nil)["agents"].([]any)
@@ -546,7 +525,6 @@ func TestPostOfficeSessionWritesToWhomItsOwnerMentions(t *testing.T) {
 	two.reply(t, b, id, "it did, yesterday")
 	one.got(t, a, "it did, yesterday")
 
-	// This host's own ticket butler, who never leaves it for AIHub.
 	letters := w11Count(t, one.seats[0].inst, "messages")
 	text = one.mention(t, a, butler, "ask how far it is\n"+postOrder("msg", "reply", "{id}", "--text", "still building"))
 	id = one.run(t, a, func() { one.say(t, a, text) }).sent(t)

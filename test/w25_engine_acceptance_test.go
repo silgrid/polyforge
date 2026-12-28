@@ -27,7 +27,6 @@ func w25e2eGit(t *testing.T, dir string, args ...string) string {
 	return w25e2eGitEnv(t, dir, nil, args...)
 }
 
-// extra goes last: the child sees the last duplicate key.
 func w25e2eGitEnv(t *testing.T, dir string, extra []string, args ...string) string {
 	t.Helper()
 	c := exec.Command("git", args...)
@@ -43,11 +42,9 @@ func w25e2eGitEnv(t *testing.T, dir string, extra []string, args ...string) stri
 	return strings.TrimSpace(string(out))
 }
 
-// Every fixture's base commit gets its own second, so two same-content fixtures never share a base SHA and a
-// scenario can tell a stale --base from its own. The epoch is fixed, so the SHAs do not depend on the clock.
 var w25e2eFixtureSeq atomic.Int64
 
-const w25e2eFixtureEpoch = 1767225600 // 2026-01-01T00:00:00Z
+const w25e2eFixtureEpoch = 1767225600
 
 func w25e2eFixtureDate() string {
 	return time.Unix(w25e2eFixtureEpoch+w25e2eFixtureSeq.Add(1), 0).UTC().Format("2006-01-02T15:04:05Z")
@@ -79,7 +76,6 @@ func w25e2eCommitAt(t *testing.T, dir, msg, date string) string {
 	return w25e2eGitEnv(t, dir, env, "rev-parse", "HEAD")
 }
 
-// A clone whose default base is a recorded origin/main.
 func w25e2eFixture(t *testing.T, files map[string]string) (dir, base string) {
 	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {

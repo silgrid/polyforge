@@ -8,10 +8,6 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/**
- * AES-256-GCM: output is the 12-byte IV followed by the ciphertext and tag. The key never leaves the keystore; a reinstall
- * or data clear loses it.
- */
 class KeystoreBox(private val alias: String) : SecretBox {
     private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }

@@ -1,8 +1,5 @@
 package aihub
 
-// A pf that does not embed a store's version must refuse it as aihub-schema-newer: a
-// host rollback reads that before it restores the snapshot taken before the upgrade.
-
 import (
 	"io/fs"
 	"slices"
@@ -14,7 +11,6 @@ import (
 	"github.com/silgrid/polyforge/internal/aihub/core"
 )
 
-// withoutVersion swaps the embedded tree for an older pf's, without the version.
 func withoutVersion(t *testing.T, version string) {
 	t.Helper()
 	m := fstest.MapFS{}
@@ -37,7 +33,6 @@ func withoutVersion(t *testing.T, version string) {
 }
 
 func TestV031BuiltinStoreMigratesAndAnOlderPfRefusesIt(t *testing.T) {
-	// a store an older pf initialized: the floor version recorded, no registry schema
 	dir := func() string {
 		withoutVersion(t, "v0.3.1")
 		dir := initStore(t)
@@ -81,7 +76,6 @@ func TestV031BuiltinStoreMigratesAndAnOlderPfRefusesIt(t *testing.T) {
 		t.Fatalf("registry on the migrated store: %d missing, %v", missing, err)
 	}
 
-	// the rollback
 	withoutVersion(t, "v0.3.1")
 	if err := schemaGate(dir); err == nil || !strings.Contains(err.Error(), "aihub-schema-newer") || !strings.Contains(err.Error(), "v0.3.1") {
 		t.Fatalf("an older pf's gate: %v, want aihub-schema-newer naming v0.3.1", err)

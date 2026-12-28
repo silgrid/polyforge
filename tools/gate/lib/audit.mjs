@@ -1,4 +1,4 @@
-// Release runs from a clean checkout before npm installs the workspace packages.
+// The release runs this from a clean checkout before npm installs the workspace packages.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname } from 'node:path';

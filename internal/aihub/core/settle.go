@@ -1,9 +1,6 @@
 package core
 
-// What a status change owes the work items around it, inside the transaction
-// that made the change: every caller sees one outcome, and two hosts closing at
-// once move a neighbour once (each move is guarded on the status it read). The
-// moves are written with no actor: no person made them.
+// Each move is guarded on the status it read, so two hosts closing at once move a neighbour once.
 
 import (
 	"database/sql"
@@ -18,10 +15,8 @@ import (
 
 const triggerPredecessor = "前置票取消或失败"
 
-// parentCloseNoteMax bounds the parent's close note: rows past it are counted.
 const parentCloseNoteMax = 8 * 1024
 
-// conclusionMax cuts a child's conclusion line (in runes).
 const conclusionMax = 200
 
 func settleClosedTx(tx *sql.Tx, id, status, actor, now string) error {
@@ -72,9 +67,6 @@ func settleReadyTx(tx *sql.Tx, id, actor, now string) error {
 
 type deadBlocker struct{ slug, status string }
 
-// cascadeTx moves id to needs_owner when it is ready and a `blocks` blocker of
-// it failed or was canceled: it can never start. The comment is the closer's: a
-// comment needs a user as its author, and none is written without one.
 func cascadeTx(tx *sql.Tx, id, actor, now string) (bool, error) {
 	var status, slug string
 	if err := tx.QueryRow(`SELECT w.status, p.name || '#' || w.seq FROM work_items w
@@ -145,9 +137,6 @@ type finishedChild struct {
 	conclusion         string
 }
 
-// closeFinishedParentTx closes pid done when it is a ready parent with no lane
-// whose children all finished. A failed child leaves it to a person; a
-// lane-bound parent is closed by the daemon running it.
 func closeFinishedParentTx(tx *sql.Tx, pid, now string) error {
 	var status string
 	var bundle, session sql.NullString

@@ -1,10 +1,4 @@
-// host-smoke's driver: the client's own headless code (nativeUIFlow over its SSH login) runs one account's lifecycle against
-// host-smoke.sh's throwaway container. A pf of another AIHub is planted in the account's home first: the host must come up on its own
-// state directories and never touch it.
-//   node --conditions=source host-smoke.ts CONFIG.json
-// CONFIG: {host, port, user, hostKey (raw public key, base64), privateKey (path), container, clientVersion, minClient, urlBase,
-// versions: {a, b, c}, hashes: {version: sha256}, work}; the tars come from the host's local dev channel at urlBase.
-// a < b are good builds of one commit; c is b's with a station that never becomes ready.
+// node --conditions=source host-smoke.ts CONFIG.json
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
@@ -66,13 +60,11 @@ async function open(userData: string, retryUntil = 0) {
   return { connection, remote, close: () => { connection.end(); return connection.closed; } };
 }
 
-// Polls until the operation ends: a poll resumes an interrupted operation itself.
 async function settle(session: Session, limit = 600_000): Promise<NativeProgress> {
   const deadline = Date.now() + limit;
   while (Date.now() < deadline) {
     const progress = await session.remote.poll();
     if (progress && terminal.has(progress.status)) return progress;
-    // A card blocked by the operation holding the host passes by itself once that ends.
     if (progress?.status === 'blocked' && !progress.busy) fail(`operation blocked: ${progress.reason ?? '?'}`);
     await sleep(2_000);
   }
@@ -209,7 +201,7 @@ async function restartContainer(session: Session, userData: string): Promise<Ses
   return reopened;
 }
 
-// Planted as the account itself: the directories belong to it, the way a pf it runs would leave them.
+// Planted as the account itself: the directories must belong to it.
 const accountHome = root ? '/root' : `/home/${user}`;
 const accountDirs = [`${accountHome}/.local/share/polyforge`, `${accountHome}/.config/polyforge`];
 const inContainerAs = (as: string, ...argv: string[]) =>
@@ -226,13 +218,12 @@ function plantAccountPf() {
 
 async function engineSocket(tries = 180): Promise<boolean> {
   for (let i = 0; i < tries; i++) {
-    try { inContainer('test', '-S', `${state}/engine/daemon.sock`); return true; } catch { /* not yet */ }
+    try { inContainer('test', '-S', `${state}/engine/daemon.sock`); return true; } catch { }
     await sleep(1_000);
   }
   return false;
 }
 
-// Until the operation has recorded a step, so that a kill lands inside it.
 async function underway(session: Session) {
   for (let i = 0; i < 60; i++) {
     const progress = await session.remote.poll();
@@ -255,7 +246,6 @@ async function main() {
   plantAccountPf();
   const foreignBefore = accountDigests();
 
-  // 1. first install of N-1
   await start(session, { kind: 'install', version: versions.a, address: 'pf-smoke' });
   expect(await settle(session), 'committed', 'install N-1');
   if (current() !== versions.a) fail(`after install current is ${current()}`);
@@ -266,19 +256,16 @@ async function main() {
   inContainer('sqlite3', `${state}/aihub/data/aihub.db`, `CREATE TABLE pf_smoke_marker(v TEXT); INSERT INTO pf_smoke_marker VALUES ('${token}')`);
   say(`installed ${versions.a}, AIHub marker written`);
 
-  // 2. upgrade to N
   await start(session, { kind: 'upgrade', version: versions.b });
   expect(await settle(session), 'committed', 'upgrade to N');
   if (current() !== versions.b || marker() !== token) fail('upgrade to N: wrong release or AIHub data lost');
   say(`upgraded to ${versions.b}`);
 
-  // 3. a bad candidate rolls back by itself
   await start(session, { kind: 'upgrade', version: versions.c });
   expect(await settle(session), 'rolled-back', 'bad candidate');
   if (current() !== versions.b || marker() !== token) fail('bad candidate: not back on N or AIHub data lost');
   say(`bad candidate ${versions.c} rolled back to ${versions.b}`);
 
-  // 4. manual rollback, with SSH dropped and the operation killed -9 at every step it reaches
   await start(session, await previous(session));
   const killed = await killAtEachStep(() => session.remote.poll(), kill9, async () => {
     session.connection.destroy();
@@ -288,7 +275,6 @@ async function main() {
   if (marker() !== token) fail('interrupted rollback lost the AIHub data');
   say(`manual rollback, killed at ${killed.length} step(s) (${killed.join(', ')}), ended on ${rolled}`);
 
-  // 5. two clients rerun the same interrupted operation at once: one attempt runs it
   const upTo = rolled === versions.a ? versions.b : versions.a;
   await start(session, upTo === versions.b ? { kind: 'upgrade', version: upTo } : await previous(session));
   await underway(session);
@@ -297,7 +283,7 @@ async function main() {
   const twin = join(work, 'twin');
   execFileSync('cp', ['-a', join(work, 'profile'), twin]);
   const [one, two] = await Promise.all([open(join(work, 'profile')), open(twin)]);
-  // Both polls decide to rerun; the host lets one attempt claim the operation, the other's launch is refused or finds it taken.
+  // Both polls decide to rerun; the host lets one attempt claim the operation.
   const reruns = await Promise.allSettled([one.remote.poll(), two.remote.poll()]);
   if (!reruns.some(rerun => rerun.status === 'fulfilled')) fail('concurrent rerun: neither client could rerun');
   const outcome = await settle(one);
@@ -313,7 +299,6 @@ async function main() {
   session = one;
   say(`concurrent rerun: one owner ran it (${outcome.status}; ${busy} rerun(s) refused as busy, ${reruns.filter(r => r.status === 'rejected').length} launch(es) refused), ended on ${current()}`);
 
-  // 6. uninstall keeping the data, then install again: the built-in AIHub's data is still there
   const version = current();
   if (!await session.remote.uninstall(version, async () => true)) fail('uninstall not started');
   expect(await settle(session), 'committed', 'uninstall');
@@ -326,7 +311,6 @@ async function main() {
   if (JSON.stringify(accountDigests()) !== JSON.stringify(foreignBefore)) fail('reinstall: the account pf directories changed');
   say(`uninstalled ${version} keeping data, reinstalled ${versions.a}: AIHub marker intact`);
 
-  // 7. supervision and recovery across process kills and a container restart
   await killStation(session);
   await killSupervisor(session);
   await concurrentStartHost(session, join(work, 'start-twin'));

@@ -10,7 +10,6 @@ import (
 	"github.com/silgrid/polyforge/internal/aihub/core"
 )
 
-// A store with schema.json is schemaGate's alone.
 func TestSharedStoreGateNeedsTheStateModel(t *testing.T) {
 	dir := t.TempDir()
 	if err := sharedStoreGate(dir); err != nil {

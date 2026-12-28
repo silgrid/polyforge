@@ -1,5 +1,3 @@
-// A gh release for the GitHub tests: the official cli/cli URLs answered in memory, with a tarball (a zip for macOS) that holds
-// fixtures/gh-fake.sh as gh_<version>_<target>/bin/gh, and that release's checksums file.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -8,14 +6,8 @@ import { join } from 'node:path';
 
 const releases = 'https://github.com/cli/cli/releases';
 
-/**
- * What the next requests meet: `offline` fails every request as an unresolvable github.com; `corrupt` gives the
- * checksums file another sha256 for the tarball; `missing` answers the tarball with 404; `hold` stops the tarball after
- * its first chunk until `release()`.
- */
 export type ReleaseMode = { offline?: boolean; corrupt?: boolean; missing?: boolean; hold?: boolean };
 
-/** `fakeGh`: fixtures/gh-fake.sh (callers name it: the Playwright spec loads this file without import.meta). */
 export function ghRelease(fakeGh: string, version = '2.106.0', target: 'linux_amd64' | 'macOS_arm64' = 'linux_amd64') {
   const folder = `gh_${version}_${target}`;
   const zip = target === 'macOS_arm64';
@@ -27,7 +19,6 @@ export function ghRelease(fakeGh: string, version = '2.106.0', target: 'linux_am
     mkdirSync(bin, { recursive: true });
     copyFileSync(fakeGh, join(bin, 'gh'));
     chmodSync(join(bin, 'gh'), 0o755);
-    // Big enough for several chunks, so a held download has shown progress before it stops.
     execFileSync('dd', ['if=/dev/urandom', `of=${join(build, folder, 'LICENSE')}`, 'bs=65536', 'count=4'], { stdio: 'ignore' });
     if (zip) execFileSync('python3', ['-I', '-m', 'zipfile', '-c', asset, folder], { cwd: build });
     else execFileSync('tar', ['-czf', join(build, asset), '-C', build, folder]);
@@ -80,7 +71,6 @@ export function ghRelease(fakeGh: string, version = '2.106.0', target: 'linux_am
 
   return {
     version, asset, sha256, size: tarball.length, mode, calls, request,
-    /** Lets a held download go on; the next hold waits again. */
     release() {
       release();
       held = new Promise<void>(resolve => { release = resolve; });

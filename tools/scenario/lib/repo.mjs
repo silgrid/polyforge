@@ -21,7 +21,6 @@ export function createRepo() {
     git('init', '-q', '-b', 'main');
     git('config', '--global', 'user.name', 'Scenario');
     git('config', '--global', 'user.email', 'fixture@example.invalid');
-    // A fresh clone must see the same switch without extra step environment variables.
     const path = red.replaceAll("'", "'\\''");
     writeFileSync(join(repo, 'check'), `#!/bin/sh\nif [ -f '${path}' ]; then\n  echo red\n  exit 1\nfi\necho green\n`, { mode: 0o755 });
     git('add', 'check');

@@ -2,16 +2,8 @@ package api
 
 import "encoding/json"
 
-// Machines register an Ed25519 identity through the heartbeat and exchange signed
-// progress and artifact queries and their agents' mail through aihub.
-
-// MachineFaceVersion is advertised in the heartbeat and answered in its result; a
-// daemon whose answer lacks it turns the cross-machine face off.
-// 1: the query relay. 2: the agent directory and agent mail, and in the chat
-// ai_drafted and the removal of a member. 3: images in a chat message.
 const MachineFaceVersion = 3
 
-// Every user has at most one interactive machine; every other one is a runner, which still answers queries.
 const (
 	MachineRoleInteractive = "interactive"
 	MachineRoleRunner      = "runner"
@@ -27,7 +19,6 @@ type CapabilityCard struct {
 	Version int      `json:"version"`
 }
 
-// FullCapability is the card a current daemon sends.
 func FullCapability() CapabilityCard {
 	return CapabilityCard{
 		Methods: []string{MethodProgressQuery, MethodArtifactRead},
@@ -47,7 +38,6 @@ func (c *CapabilityCard) Has(method string) bool {
 	return false
 }
 
-// ProgressQuery: WorkItem is an id or slug; ArtifactPath is set only for an artifact read.
 type ProgressQuery struct {
 	WorkItem     string `json:"work_item"`
 	ArtifactPath string `json:"artifact_path,omitempty"`
@@ -65,15 +55,11 @@ type ArtifactAnswer struct {
 
 type MachineQuery struct {
 	ID           string `json:"id"`
-	Kind         string `json:"kind"` // progress|artifact
+	Kind         string `json:"kind"`
 	WorkItem     string `json:"work_item"`
 	ArtifactPath string `json:"artifact_path,omitempty"`
 }
 
-// MachineInbox is the long-poll answer: the pending queries (faces=queries) and,
-// with faces=messages, oldest first, the letters to this machine's agents not yet
-// reported stored and its agents' own undelivered ones not yet reported told. A
-// letter is answered again until its MailReceipt arrives.
 type MachineInbox struct {
 	Queries     []MachineQuery `json:"queries"`
 	Messages    []AgentMail    `json:"messages"`

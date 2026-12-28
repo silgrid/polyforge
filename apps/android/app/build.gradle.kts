@@ -1,20 +1,13 @@
-// tsbridge.aar comes from ../build-aar.sh. Build types:
-//   debug   – arm64-v8a, for a phone (debug-signed).
-//   redroid – x86_64, for the local Redroid test device; trusts the throwaway test CA given by -Ppf.testCa=<pem>
-//             (NSC debug-overrides, generated into build/, never checked in).
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// Oldest host Bundle this app pairs with (its device API; HostApi.TooOld is the only version gate). The release kit reads
-// this one line (tools/release/lib/android-pin.sh) and the home page shows 「主机需 <minHost> 或更新」: keep it a single
-// top-level literal and raise it when the app needs a newer host.
+// tools/release/lib/android-pin.sh reads this one line: keep it a single top-level literal.
 val minHost = "0.3.0-dev.30"
 val testCa = providers.gradleProperty("pf.testCa").orNull
 
-// -Ppf.devVersion=<X.Y.Z-dev.YYYYMMDD.N> makes the dev-channel APK, installed beside the release one. versionCode =
-// YYMMDD*100+N needs N 1..99 to stay ordered within a day.
+// versionCode = YYMMDD*100+N needs N 1..99 to stay ordered within a day.
 data class DevBuild(val versionName: String, val versionCode: Int)
 val devBuild = providers.gradleProperty("pf.devVersion").orNull?.let { raw ->
     val m = Regex("""^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)-dev\.([0-9]{8})\.([0-9]+)$""")
@@ -35,7 +28,6 @@ android {
         targetSdk = 36
         versionCode = devBuild?.versionCode ?: 9
         versionName = devBuild?.versionName ?: "0.3.0-rc.2"
-        // The embedded Tailscale node is the default mode; 「使用手机上的 Tailscale App」 is the fallback setting.
         buildConfigField("boolean", "EMBEDDED_TS_ENABLED", "true")
     }
 
@@ -62,7 +54,6 @@ android {
     }
 
     packaging {
-        // Compressed in the APK (smaller download), extracted at install.
         jniLibs { useLegacyPackaging = true }
     }
 
@@ -100,11 +91,8 @@ if (testCa != null) {
     )
 }
 
-// 设置 → 开源许可: the Maven modules on the variant's runtime classpath, the Go modules linked into tsbridge.aar and the
-// Apache 2.0 text, as assets under licenses/. A module without a license fails the build: the list is complete or there is
-// no APK.
 abstract class OpenSourceLicenses : DefaultTask() {
-    @get:Input abstract val components: ListProperty<String> // group:name:version
+    @get:Input abstract val components: ListProperty<String>
     @get:Input abstract val gradleHome: Property<String>
     @get:InputFile abstract val goLicenses: RegularFileProperty
     @get:InputFile abstract val apacheText: RegularFileProperty
@@ -185,7 +173,6 @@ androidComponents {
     }
 }
 
-// LicensesTest.generatedListsAreComplete reads the debug variant's generated lists.
 tasks.matching { it.name == "testDebugUnitTest" }.configureEach {
     dependsOn("generateDebugOpenSourceLicenses")
     (this as Test).systemProperty("pf.licensesDir",
@@ -205,11 +192,9 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.12.4")
-    // ZXing needs no Google Play services.
     implementation("com.journeyapps:zxing-android-embedded:4.3.0") { isTransitive = false }
     implementation("com.google.zxing:core:3.5.4")
     testImplementation("junit:junit:4.13.2")
-    // The real org.json on the JVM (android.jar's is a stub there).
     testImplementation("org.json:json:20250517")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
 }

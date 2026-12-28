@@ -1,6 +1,4 @@
-// A host built from this tree carries the AIHub of the live release, updates from the page to one with the AIHub about to ship,
-// and puts the snapshot of that update back: restore.mjs OLD_HOST.tar NEW_HOST.tar (linux-amd64). The checks of every change
-// restore with a stand-in for the platform (apps/hostop/test/aihub-operations.test.mjs).
+// restore.mjs OLD_HOST.tar NEW_HOST.tar (linux-amd64)
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -19,7 +17,6 @@ const repo = fileURLToPath(new URL('../..', import.meta.url));
 const linux = join(repo, 'apps/hostop/linux.ts');
 const [installed, next] = [1, 2].map(n => `0.3.0-dev.20261226.${n}`);
 
-// Short: the engine's socket lies below it.
 const dir = mkdtempSync(join(tmpdir(), 'pu-')), home = join(dir, 'home');
 const install = join(home, '.local/lib/polyforge'), host = join(home, '.local/state/polyforge/station/host');
 const served = new Map(), channel = updateChannel();
@@ -31,24 +28,21 @@ const alive = pid => { try { process.kill(pid, 0); return true; } catch { return
 
 const takeAihub = (hostTar, tree) => writeFileSync(join(tree, 'bin/real-aihub'),
   execFileSync('tar', ['-xOf', hostTar, 'station/aihub/aihub'], { maxBuffer: Infinity }), { mode: 0o755 });
-/** Three consecutive free ports, below those the system hands out. */
 async function freePorts() {
   for (;;) {
     const port = 20_000 + 5 * Math.floor(Math.random() * 2_000);
     const three = [port, port + 1, port + 2].map(at => createServer().listen(at, '127.0.0.1'));
     try { await Promise.all(three.map(server => once(server, 'listening'))); return port; }
-    catch { /* try others */ }
+    catch { }
     finally { for (const server of three) server.close(); }
   }
 }
 
-/** The host package of `installed`, built from this tree. */
 async function build(tree) {
   for (const part of ['bin', 'runtime/bin', 'station', 'web', 'hostop', 'tailscale']) mkdirSync(join(tree, part), { recursive: true });
   copyFileSync(process.execPath, join(tree, 'runtime/bin/node'));
   execFileSync(process.execPath, [join(repo, 'apps/station/bundle/build-station.mjs'), '--out', join(tree, 'station'), '--version', installed]);
   execFileSync(process.execPath, [join(repo, 'apps/pf/scripts/build.mjs'), '--outfile', join(tree, 'bin/pf.mjs'), '--version', installed]);
-  // Only the account's home is redirected: every path of the host follows from it.
   await buildHostop(join(tree, 'hostop/hostop.mjs'), [{ name: 'fixture-account', setup(builder) {
     builder.onResolve({ filter: /^\.\/linux\.ts$/ }, () => ({ path: 'fixture', namespace: 'fixture' }));
     builder.onLoad({ filter: /./, namespace: 'fixture' }, () => ({ resolveDir: dir, contents: `
@@ -68,7 +62,6 @@ exec "$bin/../runtime/bin/node" "$bin/pf.mjs" "$@"
   for (const file of ['tailscale', 'tailscaled', 'LICENSE']) writeFileSync(join(tree, 'tailscale', file), '');
 }
 
-/** The tree of `installed` as `version`'s; the runtime is the same file. */
 function stamp(from, tree, version, release = {}) {
   const runtime = 'runtime/bin/node';
   cpSync(from, tree, { recursive: true, filter: path => path !== join(from, runtime) });
@@ -79,7 +72,6 @@ function stamp(from, tree, version, release = {}) {
   writeFileSync(join(tree, '.release.json'), JSON.stringify({ version, platform: `linux/amd64`, minClient: '0.3.0-rc.5', ...release }));
 }
 
-/** Puts `version` on the dev channel. */
 function publish(version, change = () => {}) {
   const tree = join(dir, version), tar = `${tree}.tar`, series = `/channels/dev/bundle/linux-amd64`;
   stamp(join(dir, 'built'), tree, version);
@@ -93,7 +85,6 @@ function publish(version, change = () => {}) {
 const call = (path, method = 'GET') => fetch(base + path, { method, headers: { cookie, origin: base } });
 const answer = async path => (await call(path)).json();
 
-/** Follows the update over HTTP as the page does, the station's restart included, to its end. */
 async function follow(signal) {
   const seen = [];
   for (;;) {
@@ -138,7 +129,6 @@ test('the snapshot of an update goes back into the AIHub', { timeout: 500_000 },
   assert.equal((await call('/api/host/update', 'POST')).status, 200);
   const end = (await follow(t.signal)).at(-1);
   assert.equal(end.status, 'committed', JSON.stringify(end));
-  // written after the snapshot, so the snapshot's data does not have it
   const later = join(host, '../aihub/data/later');
   writeFileSync(later, '');
   const release = join(install, 'releases', next);
@@ -150,7 +140,6 @@ test('the snapshot of an update goes back into the AIHub', { timeout: 500_000 },
   assert.equal(existsSync(join(host, 'host-op.json')), false, 'an operation is still open');
   assert.equal((await answer('/api/version')).version, next);
   assert.equal((await answer('/api/web-auth')).authenticated, true);
-  // it is up and asks for a login
   const aihub = new URL(base);
   aihub.port = Number(aihub.port) + 2;
   assert.equal((await fetch(new URL('/api/v1/me', aihub))).status, 401);

@@ -23,7 +23,7 @@ type ifaceJSON struct {
 	} `json:"addrs"`
 }
 
-// interfacesFromHost is registered with netmon: Android 11+ blocks the netlink dump Go's net.Interfaces uses.
+// Android 11+ blocks the netlink dump Go's net.Interfaces uses.
 func interfacesFromHost() ([]netmon.Interface, error) {
 	h := currentHost()
 	if h == nil {

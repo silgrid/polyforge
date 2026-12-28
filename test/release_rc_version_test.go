@@ -2,9 +2,6 @@
 
 package test
 
-// release.sh orders versions with release-order.mjs, deploy.sh with an awk port of it, as the server has no node. Both must agree
-// with the shared vectors in conformance/tables/release-versions.json.
-
 import (
 	"encoding/json"
 	"fmt"
@@ -140,7 +137,7 @@ func sign(n int) int {
 	return 0
 }
 
-// An rc must be possible above date-form development tags, so the same-commit and rank checks ignore those.
+// An rc must be possible above date-form development tags.
 func TestReleaseDevChannelTakesAnRcVersion(t *testing.T) {
 	const rc = "v0.3.0-rc.1"
 	build := `RELEASE_BUILD_CMD=mkdir -p artifacts/release-$TAG; echo aihub-bin > artifacts/release-$TAG/aihub`
@@ -222,7 +219,6 @@ func TestReleaseDevChannelTakesAnRcVersion(t *testing.T) {
 	}
 }
 
-// The rc's core dir deploy/sql/v0.3.0 lies outside the range (dev.30, rc.1], so its probe judges it, as for a dev target.
 func TestDeployRcTargetCoreSQLIsAProbedCandidate(t *testing.T) {
 	d := newDeployWorld(t, "v0.3.0-dev.30")
 	d.release("v0.3.0-dev.30", true, digNew, digNew)
@@ -243,7 +239,6 @@ func TestDeployRcTargetCoreSQLIsAProbedCandidate(t *testing.T) {
 	}
 }
 
-// A development build of the next rc sorts above the running rc and below its own anchor.
 func TestDeployDevelopmentBuildOrder(t *testing.T) {
 	const dev = "v0.3.0-rc.4.dev.1"
 	t.Run("over the previous rc", func(t *testing.T) {

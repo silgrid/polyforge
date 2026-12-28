@@ -1,41 +1,36 @@
 # shellcheck shell=bash
-# The shared AIHub's images and deploy package, for the kit's steps (lib/common.sh) and tools/dev-build.sh. Nothing here reads the
-# release config: paths, versions and revisions are arguments.
 
 # shellcheck source=entry.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/entry.sh"
 
-ARCHES=(arm64 amd64)                             # the shared AIHub's image architectures
+ARCHES=(arm64 amd64)
 
-# In a dry run (DRY=1) these print the command instead of running it.
 dry() { [[ ${DRY:-0} == 1 ]]; }
 shq() { local out='' a; for a in "$@"; do out+="$(printf '%q' "$a") "; done; printf '%s' "${out% }"; }
-note() { if dry; then printf '    # %s\n' "$*"; fi; }   # a dry-run explanation line
+note() { if dry; then printf '    # %s\n' "$*"; fi; }
 run() { if dry; then printf '    $ %s\n' "$(shq "$@")"; else "$@"; fi; }
-run_to() {   # run_to LOG CMD...: CMD's stdout and stderr into LOG (never a pipe); CMD's exit code
+run_to() {
   local log=$1
   shift
   if dry; then printf '    $ %s > %s 2>&1\n' "$(shq "$@")" "$log"; else "$@" > "$log" 2>&1; fi
 }
-run_in() {   # run_in DIR LOG CMD...: as run_to, in DIR
+run_in() {
   local dir=$1 log=$2
   shift 2
   if dry; then printf '    $ (cd %s && %s) > %s 2>&1\n' "$dir" "$(shq "$@")" "$log"; else (cd "$dir" && "$@") > "$log" 2>&1; fi
 }
-dryval() {   # dryval PLACEHOLDER CMD...: CMD's output, or PLACEHOLDER in a dry run
+dryval() {
   local placeholder=$1
   shift
   if dry; then printf '%s' "$placeholder"; else "$@"; fi
 }
 
-# Without the server mode the Mac app's 「升级…」 could not install the release's aihub series.
 aihub_deploy_ready() {
   grep -q -e '--on-server' "$1" 2> /dev/null && return 0
   echo "$1 没有服务器模式（--on-server）：Mac 应用的「升级…」在 AIHub 的服务器上用它装部署包，没有它这一版的 aihub 系列装不上（deploy.sh 的服务器模式）" >&2
   return 1
 }
-# SRC's deploy.sh, docker-compose.yml, sql/<version>/ sealed by sql/SHA256SUMS, and VERSIONS as released-versions. Sorted names,
-# owner 0, every mtime EPOCH and no gzip time: one snapshot and one VERSIONS make one set of bytes.
+# Sorted names, owner 0, every mtime EPOCH and no gzip time: the package must be reproducible.
 aihub_kit() {
   local src=$1 out=$2 epoch=$3 versions=$4 tmp d rc
   [[ -f $versions ]] || { echo "aihub_kit：没有版本清单 $versions" >&2; return 1; }
@@ -51,7 +46,6 @@ aihub_kit() {
     [[ -d $d ]] || continue
     cp -R "$d" "$tmp/kit/sql/" || { rm -rf "$tmp"; return 1; }
   done
-  # deploy.sh --on-server refuses a file the seal does not name, and a running pre-release that is not in released-versions
   (cd "$tmp/kit/sql" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | xargs -r sha256sum) > "$tmp/SHA256SUMS" &&
     mv "$tmp/SHA256SUMS" "$tmp/kit/sql/SHA256SUMS" && cp "$versions" "$tmp/kit/released-versions" || { rm -rf "$tmp"; return 1; }
   chmod -R u=rwX,go=rX "$tmp/kit" && chmod 755 "$tmp/kit/deploy.sh" &&
@@ -61,8 +55,7 @@ aihub_kit() {
   rm -rf "$tmp"
   return "$rc"
 }
-# shipped_revs REPO STATE_DIR: the revisions whose deploy/sql a shared AIHub may run: every v* tag, and the commit of every recorded
-# release (STATE_DIR/releases.tsv, column 6), as a Bundle channel release has no tag. released_versions: their versions.
+# Tags and recorded releases: a Bundle channel release has no tag.
 shipped_revs() {
   local repo=$1 state_dir=${2:-}
   git -C "$repo" tag -l 'v[0-9]*' || return
@@ -77,9 +70,8 @@ released_versions() {
       awk -F '\t' '$1 ~ /^[0-9]+\.[0-9]+\.[0-9]+/ { print "v" $1 }' "$state_dir/releases.tsv"
   } | LC_ALL=C sort -u
 }
-# sql_frozen REPO COMMIT REV...: every deploy/sql/<v> that a shipped revision also carries must be the same git tree, the retired
-# v2.x line excepted, as in deploy.sh. A server that took the old upgrade.sql reads an edited one as applied and never runs the
-# change, and deploy.sh --on-server has no git to compare: this check is the only one there. Prints each dir that differs.
+# deploy.sh --on-server has no git to compare: this check is the only one that an already shipped deploy/sql dir is
+# unchanged.
 sql_frozen() {
   local repo=$1 c=$2 v want rev got bad=0 dirs
   shift 2
@@ -96,8 +88,6 @@ sql_frozen() {
   done
   return "$bad"
 }
-# Checks a built image without Docker: INSPECT is the loaded image's docker inspect, TAR the archive of the same build, the rest
-# what the build read from the image. Prints the archive's manifest digest; a failed check says which on stderr.
 aihub_image_ok() {
   local arch=$1 v=$2 tar=$3 inspect=$4 want=$5 got=$6 version=$7 code=$8 id digest
   id=$(jq -r '.[0].Id // ""' "$inspect" 2> /dev/null)
@@ -115,8 +105,6 @@ aihub_image_ok() {
   [[ $code =~ ^[1-5][0-9][0-9]$ ]] || { echo "无网络、空 /data 起容器，120 秒内 127.0.0.1:8080 没有 HTTP 应答（「$code」）" >&2; return 1; }
   printf '%s\n' "$digest"
 }
-# stage.sh's aihub items (vm/lib/stage.mjs has their shape), one JSON line per arch; fails for a description that is not that arch's.
-# DIR: the files' directory, instead of W/aihub.
 aihub_items() {
   local v=$2 dir=${3:-$1/aihub} arch f
   for arch in "${ARCHES[@]}"; do
@@ -128,7 +116,6 @@ aihub_items() {
   done
 }
 
-# Cuts the package only when sql_frozen holds. VERSIONS_FILE receives released_versions.
 aihub_deploy_package() {
   local src=$1 out=$2 version=$3 repo=$4 commit=$5 state_dir=$6 versions_file=$7
   local kit=polyforge-aihub-deploy-$version.tar.gz frozen epoch
@@ -144,9 +131,6 @@ aihub_deploy_package() {
   printf '%s\n' "部署包 $kit $(stat -c %s "$out/$kit") B sha256 $(cut -d ' ' -f1 "$out/$kit.sha256")"
 }
 
-# Per arch: the image from SRC/deploy/Dockerfile with ARTIFACTS/linux-<arch>/aihub (checked against ARTIFACTS/SHA256SUMS), loaded and
-# written as BuildKit's own archive in the same build, checked with aihub_image_ok, then compressed into OUT. BUILDER is created and
-# removed here; LOCK serializes heavy builds; the loaded images are the caller's to remove.
 aihub_build_images() (
   local src=$1 out=$2 version=$3 artifacts=$4 logs=$5 prefix=$6 builder=$7 lock=$8
   local arch tag ctx file want got version_out probe answered code digest id created=0

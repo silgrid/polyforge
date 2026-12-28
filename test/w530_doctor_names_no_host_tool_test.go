@@ -2,13 +2,6 @@
 
 package test
 
-// Every host tool a repository needs comes from its own host_requires= declaration; the doctor only probes what the
-// scope engine lists. Comments count too: one that names a tool is the first step back to special-casing it.
-//
-// The words come from this tree's conf, so a later declaration is covered without editing this file. A name that is
-// also a common word would hit ordinary identifiers: name that prerequisite differently in the conf, there is no
-// exemption list here.
-
 import (
 	"io/fs"
 	"os"
@@ -53,7 +46,6 @@ func TestDoctorCodeNamesNoDeclaredHostTool(t *testing.T) {
 	}
 	t.Logf("declared host prerequisites: %q", words)
 
-	// The control: the matcher reports a mixed-case mention.
 	var synth []string
 	for _, w := range words {
 		mixed := []rune(strings.ToLower(w))

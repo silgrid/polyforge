@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# publish-vm: W/channel/upload onto the VM. Resuming is safe: a side that already serves the run is left alone.
-# long-ok: the order is the safety of a public publish, and the exit codes tell whether the VM went back.
-#  1. The VM's verified status is W/channel/vm-now.json. Its helpers must be the kit's, the ledger append-only, the disk roomy, and
-#     its channel the mirror's (no out-of-band change), or this run's while the mirror still is as before. Only then is it kept as
-#     vm-before.json, the restore point, which a resume never rewrites.
-#  2. rsync into incoming/<run>/, then promote --dry-run must cover the paths and bytes the rehearsal did.
-#  3. promote --confirm VERSION: exit 1 = refused, nothing changed; any other failure reverts to vm-before.json, exit 10.
-#  4. Over public HTTPS every new pointer, page and file must answer with the stage's bytes, a removed page with 404, and
-#     <series>/latest with a 302 to the file its signed pointer names. A failure reverts, exit 10.
-#  5. The mirror promotes the same upload; vm-before.json is kept as mirror/snapshots/<run>.json, a later revert's target. A
-#     dev-publish of the AIHub series tags vVERSION locally, never pushed. W/channel/published makes a rerun stop at once.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
@@ -43,7 +32,7 @@ if [[ -f $CW/published && $(cat "$CW/published") == "$published" ]]; then
   exit 0
 fi
 
-run_live() {   # run_live STATUS_JSON: that side serves all of this run, its removals done; pf-channel refuses to remove twice
+run_live() {
   jq -e --arg c "$ch" --slurpfile p "$CW/plan.json" '((.channels[$c].pointers // {} | map_values(.sha256)) + .site) as $live |
     (.channels[$c].files // {}) as $files | $p[0] | all(.pointers | to_entries[]; $live[.key] == .value) and
     all(.files | to_entries[]; $files[.key].sha256 == .value.sha256) and all(.site.remove // [] | .[]; $live["site/" + .] == null)' "$1" > /dev/null
@@ -53,7 +42,7 @@ mirror_promote() {
   mkdir -p "$MIRROR_ROOT/incoming" && rm -rf "$MIRROR_ROOT/incoming/$run_name" && cp -a "$CW/upload" "$MIRROR_ROOT/incoming/$run_name" &&
     pfc_at "$MIRROR_ROOT" promote "$run_name" --confirm "$VERSION" > "$CW/mirror-promote.json"
 }
-revert_vm() {   # back to vm-before.json; exit 10 when the pointers are back, 1 when not
+revert_vm() {
   local why=$1 snap_sha
   say "!! $why → 回退到 vm-before.json"
   snap_sha=$(sha256sum "$CW/vm-before.json" | cut -d ' ' -f1)
@@ -61,7 +50,6 @@ revert_vm() {   # back to vm-before.json; exit 10 when the pointers are back, 1 
   pub_ssh status --json --verify > "$CW/vm-reverted.json" || die '回退后取不到 VM 状态：需要人工处理'
   [[ $(channel_view "$CW/vm-reverted.json" "$ch" | jq -S .pointers) == "$(channel_view "$CW/vm-before.json" "$ch" | jq -S .pointers)" ]] ||
     die '回退后指针仍与发布前不同：需要人工处理（vm-revert.json、vm-reverted.json）'
-  # The mirror records the same history as the VM: the run's immutable files stay, the pointers go back.
   if mirror_promote &&
      pfc_at "$MIRROR_ROOT" revert "$ch" --snapshot - --confirm "$snap_sha" < "$CW/vm-before.json" > "$CW/mirror-revert.json"; then
     pfc_at "$MIRROR_ROOT" status --json --verify > "$CW/mirror-reverted.json"
@@ -75,7 +63,6 @@ revert_vm() {   # back to vm-before.json; exit 10 when the pointers are back, 1 
   exit 10
 }
 
-# 1. before
 pub_ssh status --json --verify > "$CW/vm-now.json" || die '取不到 VM 状态'
 pfc_at "$MIRROR_ROOT" status --json --verify > "$CW/mirror-before.json"
 helpers=$(vm_helpers_current "$CW/vm-now.json" 2>&1) || die "$helpers"
@@ -98,7 +85,6 @@ else
 fi
 [[ -f $CW/vm-before.json ]] || cp "$CW/vm-now.json" "$CW/vm-before.json"
 
-# 2. upload, 3. promote
 if run_live "$CW/vm-now.json"; then
   say '续跑：VM 已是本次的状态，不再上传和 promote'
 else
@@ -120,7 +106,6 @@ else
   esac
 fi
 
-# 4. public HTTPS post-check
 post=$CW/post
 rm -rf "$post"
 mkdir -p "$post"
@@ -142,7 +127,6 @@ post_check() {
     fi
     n=$((n + 1))
   done
-  # Home page files over SITE_ORIGIN, byte-identical to the stage.
   for rel in $(jq -r '.pointers | keys[] | select(startswith("site/"))' "$CW/plan.json"); do
     url=$SITE_ORIGIN/${rel#site/}
     curl --http1.1 -fsS --max-time 30 -o "$post/s" "$url" || { echo "取不到 $url"; return 1; }
@@ -166,7 +150,6 @@ post_check() {
 post_check > "$CW/post-check.txt" 2>&1 || { cat "$CW/post-check.txt"; revert_vm '公网后检查失败'; }
 cat "$CW/post-check.txt"
 
-# 5. mirror
 mirror_promote || die '镜像目录 promote 失败：VM 已发布；修好后从 publish-vm 续跑（VM 侧字节相同会跳过）'
 mkdir -p "$MIRROR/snapshots"
 cp "$CW/vm-before.json" "$MIRROR/snapshots/$run_name.json"

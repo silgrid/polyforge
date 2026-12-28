@@ -1,8 +1,5 @@
 package git
 
-// The typed JSON envelope is itself the proof that the CGI never ran:
-// http-backend never answers {"code":...,"detail":...}.
-
 import (
 	"encoding/base64"
 	"encoding/json"
@@ -16,9 +13,6 @@ func TestGitFaceMalformedRequestClasses(t *testing.T) {
 	e := newGitEnv(t)
 	wiID, secret := e.claimWI(t)
 
-	// http.ServeMux folds a literal ".." segment into a redirect before the
-	// proxy sees it, so those cases hit the handler mounted directly. The
-	// %-encoded case goes through the mux, which does not fold %2e.
 	raw := httptest.NewServer(http.HandlerFunc(e.mgr.HandleGit))
 	t.Cleanup(raw.Close)
 
@@ -29,7 +23,7 @@ func TestGitFaceMalformedRequestClasses(t *testing.T) {
 
 	type tc struct {
 		name        string
-		raw         bool // hit the unmuxed direct mount
+		raw         bool
 		method      string
 		path        string
 		noAuth      bool
@@ -40,7 +34,6 @@ func TestGitFaceMalformedRequestClasses(t *testing.T) {
 	}
 
 	cases := []tc{
-		// Valid credentials, so the rejection is provably the path shape.
 		{name: "missing .git suffix", method: "GET", path: "/git/" + wiID, basicUser: wiID, basicSecret: secret, wantStatus: 404, wantCode: "GIT-404"},
 		{name: "doubled .git suffix", method: "GET", path: "/git/" + wiID + ".git.git", basicUser: wiID, basicSecret: secret, wantStatus: 404, wantCode: "GIT-404"},
 		{name: "empty repo segment", method: "GET", path: "/git/", basicUser: wiID, basicSecret: secret, wantStatus: 404, wantCode: "GIT-404"},

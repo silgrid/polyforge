@@ -2,9 +2,6 @@
 
 package test
 
-// A ticket's way to its first claim: the plan review handed in with `pf file review`, the owner's `pf submit`, and the change scope
-// from the review holding a second ticket on the same component.
-
 import (
 	"encoding/json"
 	"reflect"
@@ -18,7 +15,6 @@ const (
 	reviewRejected = "审查方式：会话自查\n结论：退回\n\n- AC1 没有覆盖空输入\n"
 )
 
-// reviewableContent is a body every machine check of `pf file review` accepts.
 func reviewableContent(components string) string {
 	return "**做什么：** 给演示仓库加一个按钮。\n**为什么：** 现在没有入口。\n**做完后：** 点按钮就能看到结果。\n\n" +
 		"## 验收\n\n- AC1 按钮响应点击 (proof: `go test ./x`, run in demo; expect: PASS)\n\n" +
@@ -67,7 +63,6 @@ func TestTicketReviewToClaim(t *testing.T) {
 	d.start()
 	setFixtureProject(t, d, map[string]any{"default_workflow": vehicleLane})
 
-	// The body misses its 底层 line: the machine checks refuse it.
 	good := reviewableContent("1 个（core）")
 	wi := fileUnbound(t, d, "a ticket talked through", strings.Replace(good, "底层：否\n", "", 1), envelopeVehicle())
 	unchanged := func(what string, before reviewTicket) {
@@ -89,7 +84,6 @@ func TestTicketReviewToClaim(t *testing.T) {
 	}
 	unchanged("a refused review", filed)
 
-	// Sent back: the verdict is on the ticket, which stays an unbound draft.
 	dPf(t, d, 0, "file", "edit", wi, "--content", good)
 	dPf(t, d, 0, "file", "review", wi, "--content", reviewRejected)
 	got := readReviewTicket(t, inst, wi)
@@ -97,7 +91,6 @@ func TestTicketReviewToClaim(t *testing.T) {
 		t.Fatalf("after a review that sent it back: %+v", got)
 	}
 
-	// Changed and passed: bound to the project's default workflow, waiting on its owner.
 	dPf(t, d, 0, "file", "edit", wi, "--content", strings.Replace(got.Content, "按钮响应点击", "按钮响应点击，空输入时提示", 1))
 	dPf(t, d, 0, "file", "review", wi, "--content", reviewPassed)
 	got = readReviewTicket(t, inst, wi)
@@ -151,7 +144,6 @@ func TestReviewedFactsHoldTheSecondClaim(t *testing.T) {
 		t.Fatalf("the first is %s and the second %s, want running and ready", a, b)
 	}
 
-	// Once the first is done the second starts without another submit.
 	inst.waitWIStatus(t, first, "done", 180*time.Second)
 	inst.waitWIStatus(t, second, "done", 180*time.Second)
 }

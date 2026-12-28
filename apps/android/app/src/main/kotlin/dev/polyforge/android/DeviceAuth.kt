@@ -7,22 +7,14 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.security.cert.X509Certificate
 
-/** CookieManager + WebStorage on the phone. */
 interface CookieJar {
-    /** Stores the Set-Cookie value as is and returns once it is persisted (flush). */
     suspend fun put(origin: String, setCookie: String)
-    /** Cookies and site data. pi_web_session ignores ports: other ports lose it too; their own pi_web_session_<port> stays. */
+    // pi_web_session ignores ports: other ports lose it too.
     suspend fun clear(origin: String)
 }
 
-/**
- * Every exchange with a credential goes through here, one at a time per host name: a device login ends the device's
- * previous cookie, so two at once would log each other out, and two ports at one name share a cookie. A host that does not
- * answer holds up no host at another name. A login puts the cookie into the WebView's store before it returns, so a page
- * that waits for `reauth` can send its request again at once. WebView cookies ignore ports, so a login at an origin with
- * an explicit port is also stored as pi_web_session_<port> (HostApi.cookieNames), else two hosts at one address would log
- * each other out. `readCa`: the client that reads a host's certificate before pairing, its TLS unverified.
- */
+// One at a time per host name: a device login ends the device's previous cookie, and two ports at one name share a
+// cookie.
 class DeviceAuth(
     private val hosts: HostStore,
     private val creds: CredentialStore,
@@ -35,24 +27,18 @@ class DeviceAuth(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
-    /** By host name (the first of `places`). */
     private val locks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
     private fun lockAt(origin: String) = locks.computeIfAbsent(places(origin).first()) { Mutex() }
     private fun lockOf(hostId: String) = lockAt(hosts.get(hostId)?.origin ?: "")
 
-    /** `until`: the phone's clock, from the cookie's Max-Age. */
     private class Held(val hostId: String, val until: Long)
-    /** By the place a cookie takes in the WebView (places): another host's login there replaces it. In memory only. */
     private val held = java.util.concurrent.ConcurrentHashMap<String, Held>()
-    /** The latest login's cookie per host (name=value), which the shell's own reads send. In memory only. */
     private class Latest(val cookie: String, val until: Long)
     private val latest = java.util.concurrent.ConcurrentHashMap<String, Latest>()
 
     sealed class Outcome {
         data class Ok(val host: Host) : Outcome()
-        /** The host refused the credential (or it was unreadable): it is deleted, the host marked revoked. */
         data class Revoked(val host: Host, val message: String) : Outcome()
-        /** Anything else (offline, 429, refused, too old): the credential is kept. */
         data class Failed(val failure: HostApi.Failure) : Outcome()
     }
 
@@ -74,10 +60,6 @@ class DeviceAuth(
         }
     }
 
-    /**
-     * For the shell's own reads. `fresh`: the host answered 401. A new login goes to the WebView too, so the page and the
-     * shell never log each other out. null when no login is possible (revoked, offline).
-     */
     suspend fun cookie(hostId: String, fresh: Boolean = false): String? = lockOf(hostId).withLock {
         val l = latest[hostId]
         if (!fresh && l != null && l.until - now() > HOLD_MARGIN_MS) return@withLock l.cookie
@@ -98,10 +80,7 @@ class DeviceAuth(
         return Outcome.Revoked(h, message)
     }
 
-    /**
-     * The host name's plain cookie may have been another host's at that name (one without a port), which then logs in again
-     * too.
-     */
+    // The host name's plain cookie may have been another host's at that name, which then logs in again too.
     private suspend fun clearCookies(host: Host) {
         forget(host.id)
         latest.remove(host.id)
@@ -109,11 +88,6 @@ class DeviceAuth(
         for (p in places(host.origin)) held.remove(p)
     }
 
-    /**
-     * Whether the WebView still sends `host` its own login of this run, judged by the cookie the host reads first (its port's,
-     * else the host name's). Then opening it needs no login; one the host ended meanwhile is a 401, which the page's reauth
-     * answers.
-     */
     fun holds(host: Host): Boolean {
         val mine = places(host.origin).last()
         val h = held[mine] ?: return false
@@ -124,7 +98,6 @@ class DeviceAuth(
 
     fun forgetAll() = held.clear()
 
-    /** Nothing is held for a cookie without a Max-Age. */
     internal fun loggedIn(host: Host, setCookie: String) {
         val age = Regex(""";\s*max-age=(\d+)""", RegexOption.IGNORE_CASE).find(setCookie)?.groupValues?.get(1)?.toLongOrNull()
         if (age == null) latest.remove(host.id) else latest[host.id] = Latest(setCookie.substringBefore(';').trim(), now() + age * 1000)
@@ -138,10 +111,6 @@ class DeviceAuth(
         data class Failed(val failure: HostApi.Failure) : Paired()
     }
 
-    /**
-     * A known origin keeps its host entry and gets the new device. A code with a pin: first the host's certificate, kept only
-     * when its hash is the pin, then every exchange trusts that certificate alone; without a pin the system's roots decide.
-     */
     suspend fun pair(link: Origins.PairingLink): Paired = lockAt(link.origin).withLock {
         val ca = link.pin?.let { pin ->
             when (val r = withContext(io) { readCa(link.origin).hostCa(pin) }) {
@@ -170,11 +139,8 @@ class DeviceAuth(
         return Paired.Ok(host, known != null)
     }
 
-    /**
-     * 「手动填写」: the host key makes a ticket and is dropped. The host decides the ticket's origin; the claim goes there. No pin
-     * comes with a typed address, so a host signing its HTTPS itself fails here as Failure.Tls, whose sentence points to the
-     * QR code: there is no trust on first use.
-     */
+    // No trust on first use: a typed address brings no pin, so a host with its own certificate fails here as
+    // Failure.Tls.
     suspend fun pairWithKey(origin: String, key: String): Paired {
         val client = api(origin, null)
         when (val p = withContext(io) { client.probe() }) {
@@ -203,7 +169,6 @@ class DeviceAuth(
         }
     }
 
-    /** Tells the host when it can, then drops the credential, the cookie, the site data and the entry whatever it said. */
     suspend fun remove(hostId: String): Boolean = lockOf(hostId).withLock {
         val host = hosts.get(hostId) ?: return@withLock false
         var told = false
@@ -224,13 +189,9 @@ class DeviceAuth(
     }
 
     companion object {
-        /** A login with less left than this is not relied on: the next open logs in. */
         const val HOLD_MARGIN_MS = 5 * 60_000L
 
-        /**
-         * What a login's cookies replace in the WebView: the host name's pi_web_session (shared by every port and scheme there)
-         * and, at an origin with an explicit port, that origin's own pi_web_session_<port>.
-         */
+        // pi_web_session is shared by every port and scheme at the host name; pi_web_session_<port> is one origin's own.
         internal fun places(origin: String): List<String> {
             val name = try { java.net.URI(origin).host } catch (_: Exception) { null } ?: origin
             return listOf("name:$name") + if (HostApi.cookieNames(origin).size > 1) listOf("port:$origin") else emptyList()

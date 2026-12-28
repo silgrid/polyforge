@@ -28,7 +28,7 @@ class StateCryptoTest {
             assertFalse("${f.name} holds plaintext", raw.contains("privkey") || raw.contains("ControlURL"))
             assertTrue("file names kept", Regex("^s-[A-Za-z0-9_-]+\\.enc$").matches(f.name))
         }
-        assertNotNull(tmp.root.resolve("tsstate/s-X21hY2hpbmVrZXk.enc").takeIf { it.exists() }) // base64url("_machinekey")
+        assertNotNull(tmp.root.resolve("tsstate/s-X21hY2hpbmVrZXk.enc").takeIf { it.exists() })
         assertEquals(0, s.read("absent").size)
     }
 
@@ -37,7 +37,7 @@ class StateCryptoTest {
         s.write("profile-a", secret)
         val dir = tmp.root.resolve("tsstate")
         val a = dir.listFiles()!!.single()
-        a.copyTo(File(dir, "s-cHJvZmlsZS1i.enc")) // base64url("profile-b")
+        a.copyTo(File(dir, "s-cHJvZmlsZS1i.enc"))
         assertEquals("AAD binds the key id", 0, s.read("profile-b").size)
         assertFalse(File(dir, "s-cHJvZmlsZS1i.enc").exists())
         assertArrayEquals(secret, s.read("profile-a"))
@@ -55,7 +55,6 @@ class StateCryptoTest {
         assertEquals(0, s.read("x").size)
     }
 
-    /** Logout: tailscale drops the old profile by writing an empty value (null over gomobile). */
     @Test fun anEmptyValueDeletesTheKey() {
         val s = store()
         s.write("profile-a", secret)

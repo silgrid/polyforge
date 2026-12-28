@@ -1,8 +1,6 @@
 // carries: packages/hub/src/cells/heartbeat.ts, packages/execution/src/station/connect.ts, packages/execution/src/station/views.ts, packages/execution/src/station/watch.ts, internal/aihub/server/fleet.go
 package test
 
-// Measure from the local change, not from the submission or the claim: each change must reach the Hub in a debounced heartbeat.
-
 import (
 	"encoding/json"
 	"io"
@@ -13,7 +11,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// fleetLiveOf answers nil on any hiccup: the caller polls.
 func fleetLiveOf(inst *v1Install) *api.FleetLive {
 	req, err := http.NewRequest("GET", inst.url+"/api/v1/fleet/live", nil)
 	if err != nil {
@@ -61,7 +58,6 @@ func fleetJobOf(l *api.FleetLive, machine, wi string) *api.FleetLiveJob {
 	return nil
 }
 
-// fleetFollows wants the live view to show a change within 10 s of the station showing it.
 func fleetFollows(t *testing.T, inst *v1Install, what string, localBound time.Duration, local func() bool, view func(*api.FleetLive) bool) {
 	t.Helper()
 	waitUntil(t, localBound, "the station shows "+what, local)

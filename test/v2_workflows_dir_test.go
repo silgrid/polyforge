@@ -23,7 +23,6 @@ func (u *v1Install) workflowsPath() string {
 	return u.strippedWF
 }
 
-// Scripted sessions must not publish to the fixture remote.
 func writeVehicle(t testing.TB, root string, limit int, wrap, merge bool) {
 	t.Helper()
 	dir := filepath.Join(root, vehicleLane)

@@ -2,9 +2,6 @@
 
 package test
 
-// The live counterpart of w320_audit_deps_test.go: npm's registry and vuln.go.dev, no recorded output. A run
-// without network fails at the fixture build.
-
 import (
 	"encoding/json"
 	"fmt"
@@ -17,7 +14,6 @@ import (
 	"time"
 )
 
-// Keyed as a ledger row is: advisory id plus package.
 type w320EEdge struct {
 	ID      string
 	Package string
@@ -39,7 +35,6 @@ func w320EHelperPath(t *testing.T) string {
 	return p
 }
 
-// The overrides replace an existing key instead of shadowing it.
 func w320EEnv(overrides ...string) []string {
 	drop := map[string]bool{}
 	for _, kv := range overrides {
@@ -85,7 +80,6 @@ func w320EHelper(t *testing.T, dir string, env []string, args ...string) (string
 	return out.String(), errb.String(), code
 }
 
-// A PATH with a few named tools only, so one audit tool can be absent without the host's others.
 func w320EToolBin(t *testing.T, omit ...string) string {
 	t.Helper()
 	skip := map[string]bool{}
@@ -115,7 +109,6 @@ func w320EToolBin(t *testing.T, omit ...string) string {
 	return bin
 }
 
-// npm itself writes the lockfile, so the audit runs on the registry's real data.
 func w320ENpmFixture(t *testing.T) string {
 	t.Helper()
 	if _, err := exec.LookPath("npm"); err != nil {
@@ -129,7 +122,6 @@ func w320ENpmFixture(t *testing.T) string {
 	cmd.Env = w320EEnv("npm_config_cache=" + filepath.Join(dir, ".npm-cache"))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		if w320ENoNetwork.Match(out) {
-			// Fail, never skip, and say that this is not the gate's own verdict.
 			t.Fatalf("build the npm fixture lockfile: the npm registry is unreachable — these scenarios need network access (run them outside a network namespace) (%v):\n%s", err, out)
 		}
 		t.Fatalf("build the npm fixture lockfile with npm (%v):\n%s", err, out)
@@ -139,7 +131,6 @@ func w320ENpmFixture(t *testing.T) string {
 
 var w320ENoNetwork = regexp.MustCompile(`\b(EAI_AGAIN|ENOTFOUND|ENETUNREACH|ECONNREFUSED)\b`)
 
-// The oracle is the live advisory data, not a recording.
 func w320ENpmHighFindings(t *testing.T, dir string) []w320EEdge {
 	t.Helper()
 	cmd := exec.Command("npm", "audit", "--json", "--audit-level=high", "--package-lock-only")
@@ -168,7 +159,7 @@ func w320ENpmHighFindings(t *testing.T, dir string) []w320EEdge {
 				URL      string `json:"url"`
 			}
 			if json.Unmarshal(raw, &via) != nil {
-				continue // a string entry names a dependent package, not an advisory
+				continue
 			}
 			if via.Severity != "high" && via.Severity != "critical" {
 				continue
@@ -224,7 +215,6 @@ func w320ERequirePrefix(t *testing.T, label, errb, want string, absent ...string
 	}
 }
 
-// The rows come from the live advisory data, so a newly published advisory on the fixture gets one too.
 func TestDependencyAuditRequiresExemptionForFindings(t *testing.T) {
 	dir := w320ENpmFixture(t)
 	edges := w320ENpmHighFindings(t, dir)

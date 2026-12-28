@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// An Antigravity of a host with several accounts, for tests with a HOME of their own. As the real one does with
-// `--app_data_dir <name>` before the subcommand, it keeps its login and its conversations in ~/.gemini/<name>, and it
-// writes each run, prompt and exit to ~/agy.jsonl with the login it ran on.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -14,7 +11,6 @@ const [name, args] = argv[0] === '--app_data_dir' ? [argv[1], argv.slice(2)] : [
 const dir = join(home, '.gemini', name), login = join(dir, 'antigravity-oauth-token'), conversations = join(dir, 'conversations');
 const signIn = existsSync(login) ? readFileSync(login, 'utf8') : 'none';
 const log = row => appendFileSync(join(home, 'agy.jsonl'), `${JSON.stringify({ ...row, signIn, pid: process.pid })}\n`);
-/** Waits for the test to make ~/<name>. */
 const told = async name => { while (!existsSync(join(home, name))) await delay(10); };
 log({ event: 'run', args: argv, step: process.env.PF_STEP ?? null, actor: process.env.PF_ACTOR ?? null });
 
@@ -68,7 +64,6 @@ async function answer({ id, method, params }) {
   }
 }
 for await (const line of createInterface({ input: process.stdin })) void answer(JSON.parse(line));
-// The host closed its input: like the real one it takes a moment to go.
 await delay(100);
 log({ event: 'exit', session });
 process.exit(0);

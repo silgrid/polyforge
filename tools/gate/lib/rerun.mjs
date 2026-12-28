@@ -1,6 +1,5 @@
-// rerun.mjs ITEM LOG TESTS: each red test of ITEM alone, 20 times in a row, the way the item ran it; a Node test's whole file then
-// runs once more. Exit 0: every one passed every time, their names in TESTS. Exit 1: one was red again, or the log does not
-// account for every test of the item: what never ran cannot be called passed.
+// rerun.mjs ITEM LOG TESTS. Exit 1 also when the log does not account for every test: what never ran cannot be called
+// passed.
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
@@ -11,7 +10,6 @@ export const MOST = 5;
 
 const escape = (text) => text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
 
-/** The red tests of a Playwright run's log; null when some test did not run or the log names fewer than it counts. */
 export function browserReds(text) {
   const at = text.search(/^ {2}\d+ failed$/m);
   if (at < 0) return null;
@@ -26,14 +24,12 @@ export function browserReds(text) {
   return reds.length === Number(head.trim().split(' ')[0]) ? reds : null;
 }
 
-/** `text`: a `node --test` log of RUNS runs joined by &&; null when a run of them has no summary. */
 export function nodeReds(text, runs = 1) {
   if ((text.match(/^ℹ tests \d+$/gm) ?? []).length !== runs) return null;
   const at = text.lastIndexOf('\n✖ failing tests:\n');
   if (at < 0) return null;
   const tree = text.slice(0, at).split('\n');
   const reds = [...text.slice(at).matchAll(/^test at (.+):\d+:\d+\n(✖ (.+?)(?: \([\d.]+ms\))?)$/gm)].map(([, file, line, title]) => {
-    // a subtest runs only with the test around it, whose own line follows it in the tree at the left edge
     const from = tree.findIndex((l) => l.trimStart() === line);
     const top = /^✖ (.+?)(?: \([\d.]+ms\))?$/.exec(tree.slice(Math.max(from, 0)).find((l) => l.startsWith('✖ ')) ?? line)[1];
     return { name: title === file ? file : `${file} › ${title}`, file, title, top: from < 0 ? title : top };
@@ -41,7 +37,6 @@ export function nodeReds(text, runs = 1) {
   return reds.length > 0 ? reds : null;
 }
 
-/** Each output must hold its verdict. */
 export function acceptanceReds(texts) {
   const reds = [];
   for (const text of texts) {
@@ -56,7 +51,6 @@ export function acceptanceReds(texts) {
   return reds.length > 0 ? reds : null;
 }
 
-/** null when a package did not build or stopped before its last test. */
 export function goReds(text) {
   if (/^panic: /m.test(text)) return null;
   const reds = [];
@@ -67,7 +61,6 @@ export function goReds(text) {
     if (test) names.push(test[1]);
     const verdict = /^(?:ok|FAIL)[ \t]+(\S+)(.*)$/.exec(line);
     if (!verdict) continue;
-    // a package that ran to its end says FAIL itself; a crash or os.Exit leaves only go's own line
     const ended = /\nFAIL\n(exit status 1\n)?$/.test(`\n${lines.slice(Math.max(i - 2, 0), i).join('\n')}\n`);
     if (line.startsWith('FAIL') && (names.length === 0 || !ended || !/^\t[\d.]+s$/.test(verdict[2]))) return null;
     reds.push(...names.map((name) => ({ name: `${verdict[1]} ${name}`, pkg: verdict[1], test: name })));
@@ -79,16 +72,13 @@ export function goReds(text) {
 const commands = (reds, argv, passed, how) => [...Map.groupBy(reds, (red) => argv(red).join('\0')).values()]
   .map((group) => ({ names: group.map(({ name }) => name).join('、'), argv: argv(group[0]), runs: TIMES, passed: (out) => passed(out, group), ...how }));
 
-/** null as above. */
 function plan(item, log) {
   const { GATE_OUT } = process.env;
   const text = readFileSync(log, 'utf8');
   const nodeTests = (cwd) => {
     const script = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8')).scripts['test:unit'].split('&&');
-    // the runs stop at the first red one: with a summary for each, the last is the red one
     const node = [process.execPath, ...script.at(-1).match(/--\S+/g)];
     const reds = nodeReds(text, script.length);
-    // a file none of whose tests ran still passes, under the file's own name
     const passed = (out, group) => {
       const green = out.split('\n').flatMap((line) => /^\s*✔ (.+) \([\d.]+ms\)$/.exec(line)?.[1] ?? []);
       return group.every(({ title, file }) => green.some((name) => (title === file ? name !== file : name === title)));

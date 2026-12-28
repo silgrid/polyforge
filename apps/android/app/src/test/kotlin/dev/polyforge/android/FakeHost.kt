@@ -11,38 +11,25 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 
-/**
- * Answers the pairing and device API as specified; only what the shell sends is modelled.
- * `legacy`: a host without the device API (401 before any route). provenance-ok: the parameter's own name
- * `name`: the name its origin carries, `localhost` for a second host the phone tells apart from one at 127.0.0.1.
- */
 class FakeHost(val password: String = "host-key", val legacy: Boolean = false, val name: String = "127.0.0.1") : AutoCloseable {
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     val origin get() = "http://$name:${server.address.port}"
-    /** Header names lowercase. */
     data class Seen(val method: String, val path: String, val headers: Map<String, String>, val body: String)
     val seen = CopyOnWriteArrayList<Seen>()
     private val rnd = SecureRandom()
     private fun token(n: Int = 32) = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(n).also { rnd.nextBytes(it) })
     private fun sha(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 
-    /** ticket sha → origin it was made for (one use). */
     val tickets = HashMap<String, String>()
-    /** device id → sha(credential). */
     val devices = HashMap<String, String>()
-    /** session sha → device id ("" = host-key session). */
     val sessions = HashMap<String, String>()
     var failures = 0
     var full = false
-    /** The most device logins in flight at once. */
     val inFlight = AtomicInteger(0)
     @Volatile var maxInFlight = 0
     @Volatile var loginDelayMs = 0L
-    /** Set: a device login stays in flight until it opens. */
     @Volatile var loginGate: CountDownLatch? = null
-    /** The host's own certificate as PEM; null = a host without one (404 no-host-ca). */
     @Volatile var caPem: String? = null
-    /** null = a host without alerts (404). */
     @Volatile var alerts: JSONObject? = null
 
     init {
@@ -92,7 +79,7 @@ class FakeHost(val password: String = "host-key", val legacy: Boolean = false, v
     }
 
     private fun handle(ex: HttpExchange) {
-        // Device logins overlap here if the client sends them at once (the shell must not).
+        // Device logins overlap here if the client sends them at once.
         if (ex.requestURI.rawPath == "/api/devices/login") {
             val n = inFlight.incrementAndGet()
             synchronized(this) { if (n > maxInFlight) maxInFlight = n }

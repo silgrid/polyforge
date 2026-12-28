@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# gates: the security gates of a release on exactly the bytes this run uploads, after stage and before rehearse. One report,
-# W/gates/report.txt; any FAIL fails the step. long-ok: what each gate proves, and what a rehearsal leaves out.
-#  1. secrets: every uploaded file, nested archives included, for the signing key (stdin only) and generic secrets. The hits file
-#     holds categories, paths and match digests, never content.
-#  2. trust chain: the mirror's live public key is DIST_PUBKEY, every staged envelope verifies with it, the Mac app and the
-#     installers carry that key only, and the shared AIHub is the Bundles' built-in one. A rehearsal's channel has no published
-#     key, so DIST_PUBKEY itself is the anchor, and the Mac app must carry the dev key only.
-#  3. test knobs: the knob-audit step ended 0 and its report has no FAIL line.
-#  4. APK, when one is staged: its own source's check_apk_hooks.py --owner.
-#  5. VM exposure: vm/vm-check.sh, read only; SKIP in a rehearsal, which asks nothing online.
 set -uo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
@@ -25,7 +15,7 @@ jobs=$(nproc 2> /dev/null || echo 4)
 (( jobs <= 8 )) || jobs=8
 fails=0
 verdicts=()
-gate() {   # gate N NAME LOG CMD...: one gate, CMD's output in LOG; PASS when CMD exits 0
+gate() {
   local n=$1 name=$2 log=$3
   shift 3
   if dry; then printf '    # 门 %s %s\n' "$n" "$name"; "$@"; return 0; fi
@@ -44,18 +34,16 @@ else
   files=("$up/…")
 fi
 
-# 1. secrets
 secrets() {
   in_dry python3 -I "$LIB/gates/secret-scan.py" --self-test || { echo '扫描器自测失败'; return 1; }
   dry || [[ -f $DIST_KEY && ! -L $DIST_KEY ]] || { echo "签名私钥 $DIST_KEY 不是普通文件"; return 1; }
-  dry || install -d -m 0700 "$STATE_DIR" "$STATE_DIR/scan-cache"   # its entries name the hits
+  dry || install -d -m 0700 "$STATE_DIR" "$STATE_DIR/scan-cache"
   local log=$out/gate1-scan.log
   scan_with_key "$log" --cache "$STATE_DIR/scan-cache" --allow "$LIB/gates/secret-allow.tsv" --expect-key-id "$want_id" \
     --jobs "$jobs" --hits "$out/secret-hits.tsv" "${files[@]}"
 }
 gate 1 '密钥扫描（签名私钥 + 通用密钥，嵌套压缩包，缓存）' "$out/gate1.log" secrets
 
-# 2. trust chain
 trust() {
   local mac
   if ! dry; then
@@ -71,8 +59,6 @@ trust() {
     mac="$up/files/dl/channels/$DIST_CHANNEL/mac/Polyforge-$VERSION-arm64.zip"
     installs=("$up/files/site/install-mac.sh")
   fi
-  # --upload also checks the shared AIHub's archive and package against its envelope and the same upload's native Bundle; an upload
-  # without aihub manifests passes that part
   local args=(--pubkey "$live_key" --key-id "$want_id" --channel "$DIST_CHANNEL" --version "$VERSION" --upload "$up/files")
   [[ -z $mac || $REHEARSAL == 1 ]] || args+=(--mac-zip "$mac")
   local script
@@ -83,7 +69,6 @@ trust() {
 }
 gate 2 '信任链（线上公钥、信封验签、应用/安装脚本内嵌公钥、共享 AIHub 与 Bundle 同源）' "$out/gate2.log" trust
 
-# 3. knob-audit (its own step)
 knobs() {
   local rc
   rc=$(steps_last_rc "$W/steps.tsv" knob-audit)
@@ -94,7 +79,6 @@ knobs() {
 }
 if dry; then note "门 3 测试开关：knob-audit 步骤 rc 0，W/knob-audit/report.txt 没有 FAIL"; else gate 3 '测试开关（knob-audit 步骤）' "$out/gate3.log" knobs; fi
 
-# 4. APK
 apk=$(find "$up/files/dl/channels/$DIST_CHANNEL/android" -name '*.apk' 2> /dev/null | head -n 1)
 dry && stages_kind "$MODE" android && apk="$up/files/dl/channels/$DIST_CHANNEL/android/<本版本的 APK>"
 apk_gate() {
@@ -104,7 +88,6 @@ apk_gate() {
 }
 if [[ -n $apk ]]; then gate 4 'APK（无导出的测试钩子、无测试 CA）' "$out/gate4.log" apk_gate; else skip 4 APK '本次没有上传 APK'; fi
 
-# 5. VM exposure
 if [[ $REHEARSAL == 1 ]]; then
   if dry; then note '门 5 VM 暴露面：演练不连 VM，SKIP'; else skip 5 'VM 暴露面' '演练不连 VM'; fi
 else

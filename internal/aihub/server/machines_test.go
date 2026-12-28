@@ -42,7 +42,6 @@ func (e *srvEnv) registerSigned(t *testing.T, key, machineID, pub string, priv e
 	}
 }
 
-// memberUser: memberRole "" = no project_members row at all.
 func memberUser(t *testing.T, e *srvEnv, name, memberRole string) (userID, key string) {
 	t.Helper()
 	u, err := e.admin.CreateUser(name, name+"@example.com", "writer", "human")
@@ -63,7 +62,6 @@ func memberUser(t *testing.T, e *srvEnv, name, memberRole string) (userID, key s
 	return u.ID, k.Plain
 }
 
-// machineRow answers "" for NULL.
 func (e *srvEnv) machineRow(t *testing.T, id, column string) string {
 	t.Helper()
 	var v string
@@ -75,7 +73,7 @@ func (e *srvEnv) machineRow(t *testing.T, id, column string) string {
 
 func TestMachinesFaceOverHTTP(t *testing.T) {
 	e := newSrvEnv(t)
-	e.srv.StaleAfter = 2 * time.Second // production default 5m
+	e.srv.StaleAfter = 2 * time.Second
 
 	pubStale, privStale := machineKey(t)
 	if code, body := e.doSigned(t, "POST", hbPath, e.key, "m-stale", privStale, 0, map[string]any{
@@ -344,7 +342,6 @@ func TestHeartbeatRefreshMatrix(t *testing.T) {
 	}
 }
 
-// There is no version-gated unsigned transition.
 func TestHeartbeatUnsignedRefusedOverHTTP(t *testing.T) {
 	e := newSrvEnv(t)
 	pub, priv := machineKey(t)
@@ -465,13 +462,10 @@ func TestMachinesFaceUnparseableStamp(t *testing.T) {
 	}
 }
 
-// The cache is filled directly, saving 512 HTTP round trips, with exactly the entries
-// the heartbeat's commit would have recorded.
 func TestReplayQuotaIsPerMachinePerLane(t *testing.T) {
 	e := newSrvEnv(t)
 	pub, priv := machineKey(t)
 	e.registerSigned(t, e.key, "m-quota", pub, priv)
-	// Its registration recorded one entry already.
 	for i := 1; i < machinesign.ReplayQuota; i++ {
 		if got := e.srv.replay.Check(time.Now(), replayBucket("m-quota", laneHeartbeat), fmt.Sprintf("filler-%d", i)); got != machinesign.ReplayFresh {
 			t.Fatalf("filler %d = %d, want ReplayFresh", i, got)
@@ -504,9 +498,6 @@ func TestReplayQuotaIsPerMachinePerLane(t *testing.T) {
 	}
 }
 
-// A holder's relay answers are driven by other members' queries: made to answer until
-// that quota is full, it must still beat and poll its inbox, else a third party could
-// push it stale.
 func TestRelayAnswersCannotStarveHeartbeat(t *testing.T) {
 	e := newSrvEnv(t)
 	pub, priv := machineKey(t)
@@ -515,8 +506,6 @@ func TestRelayAnswersCannotStarveHeartbeat(t *testing.T) {
 		return e.doSignedNonce(t, "POST", fmt.Sprintf("/api/v1/queries/q_flood_%d/answer", i), e.key, "m-answers", priv, ts, nonce,
 			map[string]any{"holder_machine": "m-answers"})
 	}
-	// An answer is recorded at verification whatever its query id, so unknown ids
-	// cost what answered relays cost.
 	firstTS, firstNonce := time.Now().Unix(), machinesign.NewNonce()
 	full := false
 	for i := 0; i < 2*machinesign.ReplayQuota && !full; i++ {

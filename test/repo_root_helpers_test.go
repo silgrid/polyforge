@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// e2e344Root: go test runs in test/, a compiled test binary may run in the root.
 func e2e344Root(t *testing.T) string {
 	t.Helper()
 	wd, err := os.Getwd()

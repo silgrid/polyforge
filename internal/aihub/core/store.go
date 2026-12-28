@@ -1,6 +1,3 @@
-// Package core is the AIHub persistent layer: a SQLite store with a single
-// writer (WAL), the work items and their sessions, the ready queue, messaging
-// and administration.
 package core
 
 import (
@@ -15,14 +12,11 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// DB is the Core database handle; all access goes through one connection.
 type DB struct {
 	*sql.DB
 }
 
-// DDL is the Core schema. Open installs it as it is and migrates no column: a
-// new column needs a deploy/sql version, while a new index is created by the next
-// Open.
+// Open migrates no column: a new column needs a deploy/sql version, while a new index is created by the next Open.
 const DDL = `
 CREATE TABLE IF NOT EXISTS users (
   id           TEXT PRIMARY KEY,
@@ -614,8 +608,7 @@ CREATE INDEX IF NOT EXISTS idx_run_summaries_lane ON run_summaries(lane_name, se
 CREATE INDEX IF NOT EXISTS idx_run_summaries_wi ON run_summaries(work_item_id, capsule_id);
 `
 
-// mailIndexes are on columns deploy/sql/v0.3.18 adds: an older store opens
-// without them, and that migration creates them.
+// On columns deploy/sql/v0.3.18 adds: an older store opens without them.
 const mailIndexes = `
 CREATE INDEX IF NOT EXISTS idx_conversations_created_by ON conversations(created_by);
 CREATE INDEX IF NOT EXISTS idx_conversations_to_user ON conversations(to_user);
@@ -634,8 +627,6 @@ func Open(dataDir string) (*DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("core: open: %w", err)
 	}
-	// One connection serializes every write; WAL still serves concurrent
-	// external readers of the same file.
 	sqlDB.SetMaxOpenConns(1)
 	if _, err := sqlDB.Exec(DDL); err != nil {
 		sqlDB.Close()
@@ -653,7 +644,6 @@ func Open(dataDir string) (*DB, error) {
 	return &DB{DB: sqlDB}, nil
 }
 
-// Now is the timestamp format of every Core column.
 func Now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 
 func NewID(prefix string) (string, error) {

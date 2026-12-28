@@ -1,10 +1,5 @@
 package test
 
-// The documentation drift checks compare each page with the pf surface read from the TS
-// sources: the verb table and global flags in apps/pf/src/kernel, the flags the verbs
-// define or match, and the AIHub entry's own Go flags, as `pf aihub` hands its arguments
-// to it.
-
 import (
 	"fmt"
 	"io/fs"
@@ -17,19 +12,13 @@ import (
 )
 
 var (
-	guidePfRe   = regexp.MustCompile(`\bpf ([a-z][a-z-]*)`)
-	guideFlagRe = regexp.MustCompile(`(?:^|[\s\[(|"'=])(--[a-z][a-z-]*)`)
-	// guideSpanRe: the guide's authoring rule keeps commands out of bare prose.
-	guideSpanRe = regexp.MustCompile("`([^`\n]+)`")
-	// guideInlineRe captures an inline or image link's target; the capture stops at
-	// whitespace, so a title is left out.
+	guidePfRe     = regexp.MustCompile(`\bpf ([a-z][a-z-]*)`)
+	guideFlagRe   = regexp.MustCompile(`(?:^|[\s\[(|"'=])(--[a-z][a-z-]*)`)
+	guideSpanRe   = regexp.MustCompile("`([^`\n]+)`")
 	guideInlineRe = regexp.MustCompile(`!?\[[^\]]*\]\(\s*<?([^)\s>]*)`)
-	// guideRefDefRe captures a reference definition's target.
 	guideRefDefRe = regexp.MustCompile(`(?m)^[ \t]{0,3}\[[^\]]+\]:[ \t]*<?([^>\s]+)`)
 )
 
-// guideScanned answers the fenced lines and code spans, where the guide names commands,
-// each with its 1-based line number.
 func guideScanned(body string) [][2]string {
 	var out [][2]string
 	inFence := false
@@ -49,8 +38,6 @@ func guideScanned(body string) [][2]string {
 	return out
 }
 
-// guideVisible blanks fences and code spans, where a '](' is literal text and no link.
-// It keeps the line structure, so an offset still names the guide's own line.
 func guideVisible(body string) string {
 	lines := strings.Split(body, "\n")
 	inFence := false
@@ -69,13 +56,10 @@ func guideVisible(body string) string {
 	return strings.Join(lines, "\n")
 }
 
-// guideLine answers the 1-based line of an offset into guideVisible's text.
 func guideLine(text string, offset int) int {
 	return 1 + strings.Count(text[:offset], "\n")
 }
 
-// guideSlug answers a GitHub-style heading slug; the guide's headings are ASCII, so the
-// ASCII walk is exact.
 func guideSlug(heading string) string {
 	var b strings.Builder
 	for _, r := range strings.ToLower(strings.TrimSpace(heading)) {
@@ -100,8 +84,6 @@ var (
 	pfGlobalDefRe = regexp.MustCompile(`gfs\.\w+\('([a-z][a-z0-9-]*)'`)
 )
 
-// docDriftSets leaves verbFlags empty: the TS verbs build their flag sets when they run,
-// so a flag any verb defines (pkg) is allowed for all.
 func docDriftSets(t *testing.T) (knownVerbs, global, pkg map[string]bool, verbFlags map[string]map[string]bool) {
 	t.Helper()
 	root := v1Root(t)
@@ -159,7 +141,6 @@ func docDriftSets(t *testing.T) (knownVerbs, global, pkg map[string]bool, verbFl
 			t.Fatalf("scan %s: %v", dir, err)
 		}
 	}
-	// `pf aihub` hands its arguments to the AIHub binary, so these are its flags
 	aihubSrcs, err := filepath.Glob(filepath.Join(root, "internal", "aihub", "*.go"))
 	if err != nil {
 		t.Fatal(err)
@@ -182,10 +163,6 @@ func docDriftSets(t *testing.T) (knownVerbs, global, pkg map[string]bool, verbFl
 	return knownVerbs, global, pkg, map[string]map[string]bool{}
 }
 
-// docDriftCheck requires that every `pf <verb>` and `--flag` in a code span or fence is
-// known, and that every relative link resolves: a same-file #anchor to one of the page's
-// headings, a path under dir. Cross-file fragments are not checked, and neither are
-// sub-action names, which exist only as switch arms.
 func docDriftCheck(t *testing.T, name, dir, body string) (checkedVerbs, checkedFlags, checkedLinks, skippedLinks int, bad []string) {
 	t.Helper()
 	knownVerbs, global, pkg, verbFlags := docDriftSets(t)
@@ -205,7 +182,6 @@ func docDriftCheck(t *testing.T, name, dir, body string) (checkedVerbs, checkedF
 				end = locs[i+1][0]
 			}
 			seg := line[loc[1]:end]
-			// stop at a shell boundary: what follows |, ; or # is another word
 			if j := strings.IndexAny(seg, "|;#"); j >= 0 && !strings.Contains(seg[:j], "[") {
 				seg = seg[:j]
 			}
@@ -220,7 +196,6 @@ func docDriftCheck(t *testing.T, name, dir, body string) (checkedVerbs, checkedF
 		}
 	}
 
-	// A `#` line inside a fence is shell text, not a heading.
 	anchors := map[string]bool{}
 	inFence := false
 	for _, line := range strings.Split(body, "\n") {
@@ -235,8 +210,6 @@ func docDriftCheck(t *testing.T, name, dir, body string) (checkedVerbs, checkedF
 			anchors[guideSlug(strings.TrimSpace(strings.TrimLeft(h, "#")))] = true
 		}
 	}
-	// Links are scanned over the whole body: one whose [text] wraps onto the next line
-	// is still one link.
 	visible := guideVisible(body)
 	checkTarget := func(where, target string) {
 		if strings.HasPrefix(target, "#") {
@@ -259,7 +232,7 @@ func docDriftCheck(t *testing.T, name, dir, body string) (checkedVerbs, checkedF
 	for _, m := range guideInlineRe.FindAllStringSubmatchIndex(visible, -1) {
 		target := visible[m[2]:m[3]]
 		if strings.Contains(target, "://") || strings.HasPrefix(target, "mailto:") {
-			skippedLinks++ // absolute URL: not the page's business
+			skippedLinks++
 			continue
 		}
 		checkedLinks++
@@ -268,12 +241,10 @@ func docDriftCheck(t *testing.T, name, dir, body string) (checkedVerbs, checkedF
 	for _, m := range guideRefDefRe.FindAllStringSubmatchIndex(visible, -1) {
 		target := visible[m[2]:m[3]]
 		if strings.Contains(target, "://") || strings.HasPrefix(target, "mailto:") {
-			continue // absolute URL: not the page's business
+			continue
 		}
 		checkTarget(name+":"+strconv.Itoa(guideLine(visible, m[0]))+" (reference definition)", target)
 	}
-	// Exact, not a floor: a link shape the regex missed fails here instead of passing
-	// vacuously.
 	if n := strings.Count(visible, "]("); n != checkedLinks+skippedLinks {
 		bad = append(bad, fmt.Sprintf("%s carries %d '](' link shapes outside fences and code spans, but the scan examined %d (%d checked, %d skipped as absolute URLs) — the scan lost links", name, n, checkedLinks+skippedLinks, checkedLinks, skippedLinks))
 	}
@@ -376,8 +347,6 @@ func TestDocsSetCoversEveryDocsGuide(t *testing.T) {
 	for _, p := range docsSetPages {
 		listed[p] = true
 	}
-	// The upgrade history is pinned by TestDocSetUpgradeAppendOnly, zh.md is not an
-	// English page and the user guide has its own drift check.
 	excluded := map[string]bool{
 		"docs/upgrade.md":    true,
 		"docs/zh.md":         true,

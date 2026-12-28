@@ -1,30 +1,9 @@
-# The environment the daemon runs this repository's verification bar in
-# (docs/concepts.md, "The verification gate run by the daemon": a repository
-# whose merged tree carries this file runs its scope engine and every bar
-# command inside a container started from this image, one per run).
-#
-# The image is built from this file alone, with an empty build context, and
-# tagged with the hash of its bytes: it must be self-contained — FROM public
-# images, every tool installed by an exact pinned version, nothing to COPY.
-# A change to this file is the only thing that rebuilds it.
-#
-# Go is pinned to an exact patch release. go.mod states only the language
-# version (`go 1.26`), while the dependency-audit gate (tools/audit-deps,
-# govulncheck) reports the standard-library vulnerabilities of the toolchain
-# that runs it: a stale patch pin turns the audit gate red (a 1.26.4 image
-# failed it on a fixed stdlib advisory, a 1.26.10 one on GO-2026-6859). Bump
-# the golang tag below when a new 1.26.x ships; the audit gate is what flags a
-# stale one. go.mod's `toolchain` line names the same release, so a host build
-# (the release binaries, built by `make release` on the release host) switches
-# to it too: bump both together (test/toolchain_pin_test.go checks they agree).
 FROM golang:1.26.12-bookworm AS go
 FROM node:24.22.2-bookworm AS node
 
 FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
-# ubuntu sets no locale, and the container passes the host's LANG only when
-# the host has one: under C, Chromium saves a non-ASCII download name as
-# "download" and the desktop page's download specs fail.
+# ubuntu sets no locale: under C, Chromium saves a non-ASCII download name as "download".
 ENV LANG=C.UTF-8
 RUN apt-get update && apt-get install -y --no-install-recommends \
       bash binutils build-essential ca-certificates curl file git gh jq make \
@@ -33,31 +12,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY --from=go /usr/local/go/ /usr/local/go/
 COPY --from=node /usr/local/ /usr/local/
-# The deploy e2e suites run node with PATH=/usr/bin:/bin (a hostile shell).
 RUN ln -sf /usr/local/bin/node /usr/bin/node \
  && ln -sf /usr/local/bin/npm /usr/bin/npm \
  && ln -sf /usr/local/bin/npx /usr/bin/npx
-# The container's PATH is this one: the daemon's [daemon] command_path only
-# applies to a bar that runs on the host.
+# The daemon's command_path only applies to a bar that runs on the host: the container's PATH is this one.
 ENV PATH=/usr/local/go/bin:/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
 
-# The audit gate's Go surface: govulncheck, built with the pinned toolchain
-# (the version tools/audit-deps names in its install hint).
 RUN GOBIN=/usr/local/bin GOPATH=/tmp/gopath GOCACHE=/tmp/gocache \
       go install golang.org/x/vuln/cmd/govulncheck@v1.10.0 \
  && rm -rf /tmp/gopath /tmp/gocache
 
-# pi for the subagent lifecycle tests (polyforge#200): the wrapper tests
-# and the production AC3 proof drive the REAL pi — the extension's
-# dependency resolution walks the installed package's node_modules and the
-# production proof launches pi as the step harness. The pin is the exact
-# version the host's step environment runs (owner ruling 2026-11-21: the
-# gate tests what production runs, `pi --version` on the host — not the
-# ticket's 1.5.x reference).
 RUN npm install -g @earendil-works/pi-coding-agent@1.4.0 \
  && rm -rf /root/.npm
 
-# gitleaks for the public-baseline scanner test (it reads $GITLEAKS).
 ARG GITLEAKS_VERSION=8.30.1
 RUN set -e; arch="$(dpkg --print-architecture)"; \
     case "$arch" in \
@@ -70,19 +37,15 @@ RUN set -e; arch="$(dpkg --print-architecture)"; \
     tar -xzf /tmp/gitleaks.tgz -C /usr/local/bin gitleaks; \
     rm /tmp/gitleaks.tgz
 
-# Chromium must match the root lockfile's @playwright/test for apps/desktop.
+# Chromium must match the root lockfile's @playwright/test.
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright-browsers
 RUN npx --yes --package=playwright@1.61.1 playwright install --with-deps chromium \
  && rm -rf /root/.npm /var/lib/apt/lists/*
 
-# The repository is bind-mounted at its host path and owned by the host's
-# user: git must not refuse it as a dubious owner.
+# The repository is bind-mounted and owned by the host's user: git would refuse it as dubious.
 RUN git config --system --add safe.directory '*'
 
-# The caches live on the named volume mounted at /cache, one per repository,
-# image generation and clone path (this file's hash is the generation):
-# changing any byte of this file starts them empty, and two clones of one
-# repository at different paths never share one.
+# The caches on /cache are named by this file's hash: changing any byte starts them empty.
 ENV GOPATH=/cache/go \
     GOCACHE=/cache/go-build \
     npm_config_cache=/cache/npm \

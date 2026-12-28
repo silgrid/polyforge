@@ -28,7 +28,6 @@ test('quick.sh picks the same checks for each kind of change', () => {
   })) {
     assert.deepEqual(picked(path).map(line => line.split('\t')[0].slice(2)), want, path);
   }
-  // each check once, by the gate's own command
   assert.deepEqual(picked('.polyforge/arch.tsv', 'deploy/sql/v0.9.0/upgrade.sql', 'tools/release/lib/knobs.tsv', 'docs/install.md'),
     items.map(f => `Q.${f[2]}\t${f[5]}`));
 });
@@ -53,7 +52,6 @@ test('quick.sh runs every check a change reaches, and a red one fails it', t => 
   put('tools/gate/groups.tsv', table.join('\n').replace('exit 3', 'true') + '\n');
   assert.equal(quick().status, 0);
 
-  // a quick item with no paths row, or a row naming no quick item, stops it
   for (const [from, to, says] of [['paths\tQ.base\t*.ts\n', '', /no paths row for Q\.base/], ['paths\tQ.other', 'paths\tQ.othr', /paths row for Q\.othr/]]) {
     put('tools/gate/groups.tsv', table.join('\n').replace(from, to) + '\n');
     r = quick();

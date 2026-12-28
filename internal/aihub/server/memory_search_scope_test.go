@@ -43,7 +43,6 @@ func scopeSearch(t *testing.T, e *srvEnv, key, params string) (int, []string, []
 	return code, ids, projects
 }
 
-// seedBeta: alpha exists in every env.
 func seedBeta(t *testing.T, e *srvEnv) string {
 	t.Helper()
 	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, e.adminID); err != nil {
@@ -52,8 +51,7 @@ func seedBeta(t *testing.T, e *srvEnv) string {
 	return projectIDOfName(t, e, "beta")
 }
 
-// 300 unreadable matches is far past one 4×limit candidate window, so a cost per
-// window would show too.
+// 300 unreadable matches is far past one 4×limit candidate window.
 func TestSearchUnreadableMatchesCostNothingPerCandidate(t *testing.T) {
 	var perUnreadable [2]struct{ total, membership int }
 	for i, unreadable := range []int{3, 300} {
@@ -98,19 +96,17 @@ func TestSearchNoMembershipCallerGetsEmptyResult(t *testing.T) {
 	if membership != 1 {
 		t.Fatalf("%d project_members statements, want exactly 1", membership)
 	}
-	if total != 2 { // authenticate + the one membership query
+	if total != 2 {
 		t.Fatalf("%d statements, want 2 (auth + membership, no candidate query)", total)
 	}
 }
 
-// Every bm25 rank is tied, the shape that defeats any rank-based early stop.
 func TestSearchReadablePathBoundedToo(t *testing.T) {
 	var perReadable [2]struct{ total, membership, loads int }
-	for i, readable := range []int{6, 300} { // the second is far past one 4×limit=20 window
+	for i, readable := range []int{6, 300} {
 		e := newCountingSrvEnv(t)
 		_, member := memberUser(t, e, "member", "writer")
 		for j := 0; j < readable; j++ {
-			// identical length, one needle each: the same bm25 rank
 			scopeMem(t, e, "alpha", fmt.Sprintf("w81needle alpha match %03d", j))
 		}
 		counts.reset()
@@ -140,7 +136,6 @@ func TestMemberSearchOrderMatchesAdminReadableSubsequence(t *testing.T) {
 	e := newSrvEnv(t)
 	seedBeta(t, e)
 	_, member := memberUser(t, e, "member", "writer")
-	// Interleaved, so no insertion order can explain the answer.
 	for j := 0; j < 6; j++ {
 		scopeMem(t, e, "alpha", fmt.Sprintf("w81order alpha needle %d with body filler to vary rank", j))
 		scopeMem(t, e, "beta", fmt.Sprintf("w81order beta needle %d with body filler to vary rank", j))
@@ -194,7 +189,6 @@ func TestScopedAdminSearchDoesNotLeak(t *testing.T) {
 	if code != http.StatusOK || len(got) != 1 || got[0] != mine {
 		t.Fatalf("scoped admin search = %v (code %d), want exactly the in-scope memory %s", got, code, mine)
 	}
-	// The scope check fires before the not-found folding, so this is a 403.
 	if code, raw := e.do(t, "GET", "/api/v1/memories/search?q=w81leak&project=beta", issued.Plain, nil, nil); code != http.StatusForbidden {
 		t.Fatalf("scoped admin project=beta answered %d %s, want the out-of-scope 403 (the scope check fires before the not-found folding)", code, raw)
 	}

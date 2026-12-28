@@ -52,7 +52,6 @@ func TestRepoIdentityNormalize(t *testing.T) {
 	}
 }
 
-// The landing lock must take a file:// repository, as `pf projects patch` does.
 func TestRepoIdentityFileURL(t *testing.T) {
 	for _, raw := range []string{"file:///srv/git/team/app.git", "file://localhost/srv/git/team/app", "file:///srv/git/team/app/"} {
 		id, err := NormalizeRepoURL(raw)

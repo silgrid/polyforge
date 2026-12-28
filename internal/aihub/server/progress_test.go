@@ -152,9 +152,6 @@ func TestProgressQueryTypedHolderBranches(t *testing.T) {
 	}
 }
 
-// relayHolder answers every query to machineID straight from the registry, so the
-// holder's own signed lanes stay out of the admission test. It answers a count of the
-// queries it served.
 func relayHolder(t *testing.T, e *srvEnv, machineID string) func() int {
 	t.Helper()
 	pub, _, err := ed25519.GenerateKey(rand.Reader)
@@ -240,8 +237,6 @@ func TestRelayQueriesAreBoundedAtEnqueue(t *testing.T) {
 		priv, _ := signedMachineFor(t, e, "m-"+name, userID)
 		return requester{key: key, machine: "m-" + name, priv: priv}
 	}
-	// A distinct nonce keeps signatures sent within one second distinct, as a
-	// daemon's 2 s cadence does.
 	nonce := 0
 	ask := func(r requester) (int, []byte) {
 		nonce++

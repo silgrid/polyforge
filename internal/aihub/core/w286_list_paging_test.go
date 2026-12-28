@@ -59,7 +59,6 @@ func TestListPagingEdges(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		mustCreateWI(t, env, "row", nil, "")
 	}
-	// A page exactly full is the last one: no cursor.
 	if items, next, err = env.WIs.List(ListFilters{Project: "alpha", Limit: 3}); err != nil || len(items) != 3 || next != "" {
 		t.Fatalf("exactly full: %d rows, next %q, %v", len(items), next, err)
 	}
@@ -93,7 +92,6 @@ func TestListPagingConcurrentChanges(t *testing.T) {
 	var created []string
 	got, sizes := w286Walk(t, env, ListFilters{Project: "alpha"}, 2, func(page int) {
 		created = append(created, mustCreateWI(t, env, "created mid-walk", nil, ""))
-		// updated_at moves; created_at does not.
 		if _, err := env.WIs.Cancel(start[len(start)-1-page], env.UserID, api.CancelRequest{}); err != nil {
 			t.Fatalf("cancel: %v", err)
 		}
@@ -147,8 +145,6 @@ func TestListPagingFilters(t *testing.T) {
 		}
 	}
 
-	// A tie: three rows sharing one created_at list by id, and a page boundary
-	// falls inside it.
 	all := w286IDs(t, env, ListFilters{Project: "alpha"})
 	if _, err := env.DB.Exec(`UPDATE work_items SET created_at='2030-01-01T00:00:00Z' WHERE id IN (?,?,?)`, all[2], all[3], all[4]); err != nil {
 		t.Fatal(err)
@@ -169,11 +165,11 @@ func TestListPagingRefusesForeignCursors(t *testing.T) {
 	enc := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
 	for _, c := range []string{
 		"not-base64!",
-		enc("2|2026-01-01T00:00:00Z|3"),         // the console's work-item cursor
-		enc("2|updated|2026-01-01T00:00:00Z|7"), // the memory browse cursor
-		enc("wil1|yesterday|wi_x"),              // not a timestamp
-		enc("wil1|2026-01-01T00:00:00Z|mem_x"),  // not a work-item id
-		enc("wil0|2026-01-01T00:00:00Z|wi_x"),   // another version
+		enc("2|2026-01-01T00:00:00Z|3"),
+		enc("2|updated|2026-01-01T00:00:00Z|7"),
+		enc("wil1|yesterday|wi_x"),
+		enc("wil1|2026-01-01T00:00:00Z|mem_x"),
+		enc("wil0|2026-01-01T00:00:00Z|wi_x"),
 	} {
 		_, _, err := env.WIs.List(ListFilters{Project: "alpha", After: c})
 		var ae *api.Error

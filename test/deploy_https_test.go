@@ -1,9 +1,5 @@
 package test
 
-// AIHUB_DOMAIN puts a Caddy front before the shared AIHub. Step 0 checks from the deploying machine that the domain reaches this
-// server on 80 and 443, through a throwaway listener the first time and through the running front afterwards. Unset, the output
-// and the compose file must not change.
-
 import (
 	"os"
 	"path/filepath"
@@ -13,10 +9,8 @@ import (
 
 const httpsDomain = "aihub.example.com"
 
-// httpsCaddyRef is the image deploy.sh pins, the same as the host installer's.
 const httpsCaddyRef = "docker.io/library/caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d"
 
-// httpsWorld: v2.2.1 runs and v2.3.0 is released; probe is what the domain's probes answer (fakeCurl).
 func httpsWorld(t *testing.T, probe string, extra ...string) *deployWorld {
 	t.Helper()
 	d := newDeployWorld(t, "v2.2.1")
@@ -142,7 +136,6 @@ func TestDeployHTTPSPreflightRefuses(t *testing.T) {
 }
 
 func TestDeployHTTPSRunningFrontAndThePlainPort(t *testing.T) {
-	// A front already serves the domain: the probe goes through it over HTTPS.
 	front := func(t *testing.T, probe string, extra ...string) *deployWorld {
 		d := httpsWorld(t, probe, extra...)
 		wf(t, filepath.Join(d.w, "dk-server", "https-running"), "", 0o644)
@@ -214,7 +207,7 @@ func TestDeployWithoutDomainLeavesTheDeployAsItWas(t *testing.T) {
 	d := newDeployWorld(t, "v2.2.1")
 	d.release("v2.2.1", true, digOld, digOld)
 	d.release("v2.3.0", true, digNew, digNew)
-	d.env = append(d.env, "AIHUB_PLAIN_PORT=local") // read only with a domain
+	d.env = append(d.env, "AIHUB_PLAIN_PORT=local")
 	for _, args := range [][]string{{"v2.3.0", "--dry-run"}, {"v2.3.0", "--confirm", "v2.3.0"}} {
 		out, err := d.run("", args...)
 		if err != nil {

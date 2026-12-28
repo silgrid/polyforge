@@ -39,23 +39,17 @@ open class PolyforgeApp : Application() {
             .start(CoroutineScope(SupervisorJob() + Dispatchers.IO)) { TsLifecycle.inForeground || KeepAliveService.running }
     }
 
-    /**
-     * A host paired with its own certificate (`ca`) trusts that certificate alone; the embedded node's fetch verifies the
-     * system's roots only, so such a host carried by the node gets Failure.PinnedViaEmbedded.
-     */
     fun api(origin: String, ca: X509Certificate?): HostApi = when {
         ca != null && EmbeddedTs.carries(origin) -> HostApi(origin, pinnedViaEmbedded)
         ca != null -> HostApi(origin, HttpUrlTransport(HttpUrlTransport.Tls.Pinned(ca)))
         else -> EmbeddedTs.transportFor(origin)?.let { HostApi(origin, it) } ?: HostApi(origin)
     }
 
-    /** Reads a host's certificate before pairing: its TLS unverified, the pin checks it. */
     fun readCa(origin: String): HostApi =
         if (EmbeddedTs.carries(origin)) HostApi(origin, pinnedViaEmbedded) else HostApi(origin, HttpUrlTransport(HttpUrlTransport.Tls.Reading))
 
     private val pinnedViaEmbedded = Transport { _, _, _, _, _ -> throw PinnedTlsException(null) }
 
-    /** 1–64 characters, no control characters, as the host requires. */
     private fun deviceName(): String {
         val model = (Build.MODEL ?: "").trim()
         val maker = (Build.MANUFACTURER ?: "").trim()
@@ -69,18 +63,15 @@ class AppSettings(ctx: Context) {
 
     enum class TsMode(val key: String) { PHONE_APP("phone-app"), EMBEDDED("embedded") }
 
-    /** A build without the embedded node always uses the phone's app. */
     var tsMode: TsMode
         get() = if (!BuildConfig.EMBEDDED_TS_ENABLED) TsMode.PHONE_APP
             else TsMode.entries.firstOrNull { it.key == p.getString("tailscaleMode", null) } ?: TsMode.EMBEDDED
         set(v) { p.edit().putString("tailscaleMode", v.key).apply() }
 
-    /** A custom control server (Headscale, tests); "" = Tailscale's. */
     var tsControl: String
         get() = p.getString("tsControl", "")!!
         set(v) { p.edit().putString("tsControl", v.trim()).apply() }
 
-    /** "" = Tailnet.nodeName's default. */
     var tsNodeName: String
         get() = p.getString("tsNodeName", "")!!
         set(v) { p.edit().putString("tsNodeName", v.trim()).apply() }
@@ -97,12 +88,10 @@ class AppSettings(ctx: Context) {
         get() = p.getBoolean("alertsOn", true)
         set(v) { p.edit().putBoolean("alertsOn", v).apply() }
 
-    /** The phone's clock, ms; 0 = not muted. */
     var alertsMuteUntil: Long
         get() = p.getLong("alertsMuteUntil", 0)
         set(v) { p.edit().putLong("alertsMuteUntil", v).apply() }
 
-    /** The notification permission was asked once for the alerts (Android 13+): later the settings row asks. */
     var alertsAsked: Boolean
         get() = p.getBoolean("alertsAsked", false)
         set(v) { p.edit().putBoolean("alertsAsked", v).apply() }
@@ -122,7 +111,7 @@ object WebCookieJar : CookieJar {
         }
         val ok = done.await()
         withContext(Dispatchers.Main) { CookieManager.getInstance().flush() }
-        Log.i(TAG, "cookie stored for $origin ok=$ok") // the value never reaches the log
+        Log.i(TAG, "cookie stored for $origin ok=$ok")
     }
 
     override suspend fun clear(origin: String) {

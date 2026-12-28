@@ -1,6 +1,3 @@
-// Package memory is the memory store: one memories row per memory, whose content
-// column holds the stored document (a YAML frontmatter block, then the body
-// verbatim), and an FTS5-trigram index over the bodies.
 package memory
 
 import (
@@ -34,8 +31,7 @@ func errf(code, reason, format string, args ...any) *APIError {
 
 var visibilities = map[string]bool{"admin": true, "private": true, "project": true, "public": true, "team": true}
 
-// typeKinds is the memory type namespace: a type is kind or kind.name. The docs
-// that list the kinds must change with it.
+// The docs that list the kinds must change with it.
 var typeKinds = []string{"experience", "fact", "doc", "rule", "methodology"}
 
 func checkType(typ string) error {
@@ -52,8 +48,7 @@ func checkType(typ string) error {
 
 const maxContentBytes = 1 << 20
 
-// frontmatter mirrors the memories columns; it is serialized in this exact
-// order, so the document bytes are deterministic.
+// Serialized in this exact order, so the document bytes are deterministic.
 type frontmatter struct {
 	ID             string   `yaml:"id"`
 	Type           string   `yaml:"type"`
@@ -69,8 +64,6 @@ type frontmatter struct {
 	UpdatedAt      string   `yaml:"updated_at"`
 }
 
-// splitFrontmatter splits a stored document at its leading frontmatter block. A
-// leading "---" that never closes is a thematic break: the whole is the body.
 func splitFrontmatter(content string) (fmBlock, body string, ok bool) {
 	if !strings.HasPrefix(content, "---\n") {
 		return "", content, false
@@ -87,8 +80,6 @@ func splitFrontmatter(content string) (fmBlock, body string, ok bool) {
 	return content[4:end], rest, true
 }
 
-// Body answers the body of a stored document, verbatim: a "---" line inside it
-// is content.
 func Body(raw []byte) string {
 	_, body, ok := splitFrontmatter(string(raw))
 	if !ok {
@@ -125,8 +116,6 @@ func buildDocument(fm *frontmatter, body string) (string, error) {
 	return sb.String(), nil
 }
 
-// extractBody derives the searchable text: markdown markers are dropped, while
-// fenced and indented code blocks stay verbatim.
 func extractBody(content string) string {
 	_, body, _ := splitFrontmatter(content)
 	var sb strings.Builder

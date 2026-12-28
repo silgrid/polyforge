@@ -1,9 +1,5 @@
 package test
 
-// The release's dependency audit is the scope engine's own gate, run after the binaries
-// build and never skipped: the release runs no test gate. RELEASE_AUDIT_CMD replaces the
-// whole audit.
-
 import (
 	"os"
 	"path/filepath"

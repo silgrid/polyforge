@@ -19,7 +19,6 @@ func wiRawWithEvents(t *testing.T, inst *v1Install, wi string) string {
 	return string(out)
 }
 
-// A missing capsule must not strand the other ticket on this station.
 func TestRestartCapsuleMissingBlocksThenResumeFromCheckpoint(t *testing.T) { // suite: kill9
 	inst, remote := newV1InstallTaskRepo(t)
 	wi := inst.newWI(t, "restart: capsule missing -> blocked -> resume", []map[string]any{
@@ -97,7 +96,6 @@ func TestRestartCapsuleMissingBlocksThenResumeFromCheckpoint(t *testing.T) { // 
 	}
 }
 
-// Recovery may not silently repin a missing lane: the owner must get back the exact original snapshot, not a newer factory lane.
 func TestRestartSnapshotMissingBlocksThenResumeRematerializes(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "restart: snapshot missing -> blocked -> resume", []map[string]any{

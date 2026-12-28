@@ -19,7 +19,6 @@ func TestAutoPull(t *testing.T) {
 		hostSessionWI(t, inst, "pulled member C", envelopeVehicle()),
 	}
 
-	// Auto-run is off and nobody submitted them: discovery finds the three and starts none.
 	d.stop()
 	d.start()
 	waitUntil(t, 60*time.Second, "the station to see the three ready", func() bool {
@@ -34,7 +33,6 @@ func TestAutoPull(t *testing.T) {
 		inst.waitWIStatus(t, wi, "ready", 5*time.Second)
 	}
 
-	// With the setting on, the same discovery starts them with no submit.
 	setFixtureProject(t, d, map[string]any{"butler": map[string]any{"auto_run": true}})
 	d.stop()
 	d.start()
@@ -82,7 +80,6 @@ func TestAutoPull(t *testing.T) {
 	inst.pfExit(t, 1, d.sock, "ops", "auto", "off")
 }
 
-// readyWakes counts how often this station found each ticket ready; nobody may have submitted one.
 func readyWakes(t *testing.T, d *v1Daemon) map[string]int {
 	t.Helper()
 	ready := make(map[string]int)

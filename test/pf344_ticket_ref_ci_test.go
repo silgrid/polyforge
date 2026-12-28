@@ -2,8 +2,7 @@
 
 package test
 
-// The default branch's rules require a check named ticket-ref, and GitHub matches a required check by its check-run name only. A
-// renamed or filtered job would leave the check pending, or silently green on a pull request that loosened its own conf.
+// GitHub matches a required check by its check-run name only: a renamed or filtered job would leave ticket-ref pending.
 
 import (
 	"os"

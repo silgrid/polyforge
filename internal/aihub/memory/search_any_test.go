@@ -62,7 +62,6 @@ func TestSearchAnyFiltersAndLimit(t *testing.T) {
 	if err != nil || len(hits) != 1 || hits[0].ID != other.ID {
 		t.Fatalf("tag filter: %v %+v", err, hits)
 	}
-	// Paging fills the limit past refused candidates.
 	allowed := func(en *Entry) bool { return en.ID == ids[4] }
 	hits, err = e.store.SearchAny("retry ladder", "", nil, 1, allowed)
 	if err != nil || len(hits) != 1 || hits[0].ID != ids[4] {
@@ -114,14 +113,13 @@ func TestSearchAnyNoUsableTerm(t *testing.T) {
 
 func TestAnyTerms(t *testing.T) {
 	got := anyTerms("Fix the Retry-Ladder: retry ladder, https://x.io/a_b__c 42 ok 中文 trigram_index")
-	// Words come longest first (ties keep first appearance).
 	want := []string{"trigram_index", "ladder", "a_b__c", "retry", "fix"}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("anyTerms = %v, want %v", got, want)
 	}
 	var words []string
 	for i := 0; i < 50; i++ {
-		words = append(words, fmt.Sprintf("w%03d", i)) // 4 runes
+		words = append(words, fmt.Sprintf("w%03d", i))
 	}
 	words = append(words, "longestterm")
 	got = anyTerms(strings.Join(words, " "))
@@ -178,7 +176,6 @@ func TestSearchAnyDevanagariWordKept(t *testing.T) {
 
 func TestAnyTermsCJKShingles(t *testing.T) {
 	got := anyTerms("修复重试阶梯 retry 重试阶梯 中文")
-	// The repeated clause adds nothing, and a 2-rune run yields nothing.
 	want := []string{"retry", "修复重", "复重试", "重试阶", "试阶梯"}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("anyTerms = %v, want %v", got, want)
@@ -186,14 +183,13 @@ func TestAnyTermsCJKShingles(t *testing.T) {
 	if got := anyTerms("修复retry阶梯问题"); strings.Join(got, " ") != "retry 阶梯问 梯问题" {
 		t.Fatalf("script switch: %v", got)
 	}
-	// A long English text, a long Chinese clause and a short one share the cap.
 	var words []string
 	for i := 0; i < 40; i++ {
 		words = append(words, fmt.Sprintf("word%03d", i))
 	}
 	var han []rune
 	for i := 0; i < 40; i++ {
-		han = append(han, rune(0x4E00+i*7)) // 40 distinct Han runes
+		han = append(han, rune(0x4E00+i*7))
 	}
 	long := string(han)
 	got = anyTerms(strings.Join(words, " ") + " " + long + "，子丑寅卯")
@@ -226,11 +222,9 @@ func TestAnyTermsCJKParticles(t *testing.T) {
 	if join(got) != join(want) {
 		t.Fatalf("anyTerms = %v, want %v (复的是 / 的是在 / 是在重 dropped)", got, want)
 	}
-	// A multi-rune function word counts as particles: 进行 + 了.
 	if got := anyTerms("进行了重试"); join(got) != "了重试" {
 		t.Fatalf("function word: %v, want [了重试]", got)
 	}
-	// Real terms built on 中 上 下 对 将 一 等 survive.
 	for q, keys := range map[string][]string{
 		"修复守护进程中的重试阶梯问题": {"守护进", "重试阶", "试阶梯"},
 		"上下文":         {"上下文"},
@@ -276,8 +270,6 @@ func TestSearchModeProjectNarrowsCandidates(t *testing.T) {
 			t.Fatalf("%s scoped search: %v %+v, want the alpha memory", mode, err, hits)
 		}
 	}
-	// Unscoped, the AND mode pages to it; the any-term mode examines only its
-	// best-ranked window, which the beta entries fill.
 	if hits, err := e.store.SearchMode(MatchAll, nil, "needle", "", "", nil, 1, scoped); err != nil || len(hits) != 1 {
 		t.Fatalf("AND unscoped: %v %+v", err, hits)
 	}

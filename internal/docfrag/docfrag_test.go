@@ -68,14 +68,14 @@ func TestLoadConf(t *testing.T) {
 		t.Fatalf("missing conf: %+v %v", c, err)
 	}
 	for _, bad := range []string{
-		"doc=docs/notes.md\n",                     // no fragment dir
-		"doc=/abs.md d\nsection=x\n",              // absolute path
-		"nope=1\n",                                // unknown key
-		"doc=a.md a.d\n",                          // no section
-		"doc=a.md a.d\nsection=(\n",               // bad regexp
-		"doc=a.md a.d\nsection=x\nkey=no-group\n", // key without a group
-		"doc=a.md a.d\nsection=x\nsection=y\n",    // twice
-		"doc=a.md ../a.d\nsection=x\n",            // escapes the root
+		"doc=docs/notes.md\n",
+		"doc=/abs.md d\nsection=x\n",
+		"nope=1\n",
+		"doc=a.md a.d\n",
+		"doc=a.md a.d\nsection=(\n",
+		"doc=a.md a.d\nsection=x\nkey=no-group\n",
+		"doc=a.md a.d\nsection=x\nsection=y\n",
+		"doc=a.md ../a.d\nsection=x\n",
 	} {
 		root := fixture(t, map[string]string{ConfPath: bad})
 		if _, err := LoadConf(root); err == nil {
@@ -124,7 +124,6 @@ func TestFragmentShapeIsRefused(t *testing.T) {
 			t.Errorf("fragment %s %q must be refused", name, body)
 		}
 	}
-	// Anything in the directory that is not a fragment is refused, never skipped.
 	for _, rel := range []string{"docs/notes.d/README", "docs/notes.d/sub/1.md"} {
 		root := fixture(t, map[string]string{ConfPath: fixtureConf, "docs/notes.md": "h\n", rel: "## v1.0.1, x\n"})
 		if _, err := Compose(root, "docs/notes.md"); err == nil || !strings.Contains(err.Error(), "not a fragment") {

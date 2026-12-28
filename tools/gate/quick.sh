@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# quick.sh BASE: the local gate's quick items (groups.tsv, Q) that BASE..HEAD reaches by the table's paths rows. Each one runs; a
-# red one fails the whole. quick.sh --list PATH... prints what a change to PATH... would run.
+# quick.sh BASE: runs the quick items BASE..HEAD reaches. quick.sh --list PATH... prints what a change to PATH... would
+# run.
 set -uo pipefail
 GATE=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)
 # shellcheck source=lib/groups.sh

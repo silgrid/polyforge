@@ -46,7 +46,6 @@ export function assertions(repo, items) {
           assert.ok(decisions.length, `${label} not found`);
           return {
             cites(ids) {
-              // One decision must cite them all, not the union of several rounds.
               assert.ok(decisions.some(row => Array.isArray(row.evidence) && ids.every(id => row.evidence.includes(id))),
                 `${label} did not cite ${JSON.stringify(ids)}`);
             },

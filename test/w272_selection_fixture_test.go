@@ -2,9 +2,6 @@
 
 package test
 
-// What the light tier selects for a change to the files the claim-owner suite carries, judged against the
-// repository's real carries declarations and conf.
-
 import (
 	"go/ast"
 	"go/parser"
@@ -16,8 +13,6 @@ import (
 	"testing"
 )
 
-// Spelled as repository-relative paths so the engine's literal-reference rule selects this file's test when one
-// of them changes.
 const (
 	w111ConfFile = ".polyforge/verify-scope.conf"
 	w111Harness  = "test/e2e-parallel.sh"
@@ -32,7 +27,6 @@ func w111RealSource(t *testing.T, rel string) string {
 	return string(b)
 }
 
-// Every line before the first line of code, verbatim.
 func w111RealHead(t *testing.T, rel string) string {
 	t.Helper()
 	var head strings.Builder
@@ -46,7 +40,6 @@ func w111RealHead(t *testing.T, rel string) string {
 	return head.String()
 }
 
-// Read with go/parser, not with the engine's regular expression.
 func w111RealTestNames(t *testing.T, rel string) []string {
 	t.Helper()
 	f, err := parser.ParseFile(token.NewFileSet(), rel, w111RealSource(t, rel), parser.SkipObjectResolution)
@@ -74,7 +67,6 @@ func w111FixtureSuite(head string, names []string) string {
 	return b.String()
 }
 
-// The real conf's go_harness= and forced_full= lines, plus the harness command as the fixture's full command.
 func w111RealConf(t *testing.T) string {
 	t.Helper()
 	var keep []string

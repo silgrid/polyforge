@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# The forced command vm/files/pf-channel-ssh: every allowed command reaches pf-channel (or rrsync) with exactly the expected argv,
-# everything else exits 2 and reaches nothing. A copy with recorders as its two programs, under dash (Ubuntu's /bin/sh).
-# Single quotes are meant: the recorders and the refused commands must reach the forced command unexpanded.
 # shellcheck disable=SC2016
 set -uo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
@@ -16,12 +13,12 @@ SH=$(command -v dash || echo sh)
 pass=0 fail=0
 R=20261202T120000Z-test-0-0-1-dev-1
 S=$(printf '%064d' 0 | tr 0 a)
-allow() {   # allow COMMAND ARGV
+allow() {
   rm -f "$T/argv"
   if SSH_ORIGINAL_COMMAND=$1 "$SH" "$T/ssh-cmd" > /dev/null 2>&1 && [[ $(cat "$T/argv" 2> /dev/null) == "$2" ]]; then pass=$((pass + 1))
   else fail=$((fail + 1)); printf 'FAIL 应允许：%q → 要 %s 得 %s\n' "$1" "$2" "$(cat "$T/argv" 2> /dev/null)"; fi
 }
-deny() {   # deny COMMAND
+deny() {
   rm -f "$T/argv"
   SSH_ORIGINAL_COMMAND=$1 "$SH" "$T/ssh-cmd" > /dev/null 2>&1
   local rc=$?

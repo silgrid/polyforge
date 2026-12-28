@@ -1,7 +1,5 @@
 package test
 
-// Parked tickets have no terminate door: `pf wrap --fail` leaves one parked, and cancel still abandons it.
-
 import (
 	"encoding/json"
 	"os"
@@ -14,7 +12,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// Any name binds: AIHub stores the bundle name as a scalar.
 const w149Bundle = "autopilot"
 
 func w149Setup(t *testing.T, project string) *v1Install {
@@ -62,7 +59,6 @@ func w149Block(t *testing.T, inst *v1Install, id string) {
 	}
 }
 
-// No assertion on the code: the scenarios judge the effect at the hub, not the CLI's wording.
 func w149Pf(t *testing.T, d *v1Daemon, args ...string) (string, int) {
 	t.Helper()
 	cmd := exec.Command(d.inst.pfPath, append([]string{"--config", hermeticConfigPath(t)}, args...)...)

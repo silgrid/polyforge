@@ -8,21 +8,15 @@ import (
 
 var pf234ProhibitionRe = regexp.MustCompile(`(?i)\b(?:never|do not|don't)\b|不要|不得`)
 
-// pf234Guard is one allowed prohibition: its sentence and the positive goal that must
-// stand in the same paragraph.
 type pf234Guard struct {
 	sentence string
 	goal     string
 }
 
-// pf234Allow takes a hard guard that cannot be stated positively, with its goal.
 var pf234Allow = []pf234Guard{}
 
-// pf234StepHeaderWords is a `wc -w` count the file stays strictly below.
 const pf234StepHeaderWords = 1752
 
-// pf234Sentences keeps a trailing fragment as its own sentence. The Chinese full stop is
-// multi-byte, so it compares bytes.
 func pf234Sentences(flat string) []string {
 	var out []string
 	start := 0

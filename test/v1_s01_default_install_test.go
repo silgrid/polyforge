@@ -10,7 +10,6 @@ import (
 	"time"
 )
 
-// These callers need the actual submit reply, not only a successful exit.
 func submitAcceptedSession(t *testing.T, d *v1Daemon, wi string, fix map[string]any) string {
 	t.Helper()
 	writePlanExtra(t, d.inst, wi, nil, nil, map[string]any{
@@ -27,8 +26,6 @@ func submitAcceptedSession(t *testing.T, d *v1Daemon, wi string, fix map[string]
 	return filepath.Join(d.dataDir, "cells", "default", "capsules", wi)
 }
 
-// Decisions consume rounds too. Match both hand-offs to the dispatched sessions and the guard's ordered events, not just the last
-// one.
 func checkSealedSession(t *testing.T, d *v1Daemon, wi, dir string, bound time.Duration) []string {
 	t.Helper()
 	type sessionRun struct {
@@ -185,7 +182,7 @@ func TestDefaultInstallSmoke(t *testing.T) { // suite: kill9
 	}
 	d.crash()
 	d.start()
-	time.Sleep(5 * time.Second) // allow a duplicate dispatch to surface
+	time.Sleep(5 * time.Second)
 	if after := checkSealedSession(t, d, wi, capDir, 60*time.Second); !slices.Equal(after, sessions) {
 		t.Errorf("restart changed dispatches: %v -> %v", sessions, after)
 	}

@@ -2,9 +2,6 @@ package test
 
 // carries: packages/workitem/src/jobs/sessionclaim.ts, packages/execution/src/station/routes.ts, apps/pf/src/verbs/exec/verbs_daemon.ts, apps/pf/src/verbs/step/verbs_step.ts
 
-// `pf submit --session` claims a draft for the session without a capsule or a lane run. A kill -9 between wrapping and done
-// converges on done at the next start.
-
 import (
 	"encoding/json"
 	"os"
@@ -68,7 +65,6 @@ func TestSessionClaimToWrap(t *testing.T) {
 	if out := d.pf(t, "step", "note", "--wi", wi, "--kind", "decision", "--title", "kept the old flag", "the new one breaks the CLI"); !strings.Contains(out, "noted ") {
 		t.Fatalf("step note --wi answer: %q", out)
 	}
-	// An answer that is no JSON, or carries the v1 question id, is refused in the standard shape.
 	for _, body := range []string{"{not json", `{"question_id":"q_1","answer_text":"x","answered_by":"usr_root"}`} {
 		if code, got := w53Do(d.sock, "POST", "/jobs/"+wi+"/answer", body, ""); code != 400 || !strings.Contains(got, `"code":"DAEMON-400","detail":"`) {
 			t.Fatalf("answer %s: HTTP %d %s, want 400 with a code and a detail", body, code, got)

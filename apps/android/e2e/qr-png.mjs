@@ -1,6 +1,4 @@
-// The host page's QR code as a PNG (same encoder and options as packages/ui/src/kit/qr.ts), for
-// feeding the app's ZXing decoder on a device without a camera.
-//   node e2e/qr-png.mjs <out.png>   (the text is read from stdin, so a ticket never appears in a process list)
+// node e2e/qr-png.mjs <out.png>: the text is read from stdin, so a ticket never appears in a process list.
 import { writeFileSync, readFileSync } from 'node:fs';
 import { deflateSync, crc32 } from 'node:zlib';
 import { createRequire } from 'node:module';
@@ -13,7 +11,7 @@ const { size, data } = encode(text, { ecc: 'M', border: 2 });
 const scale = 10, margin = 40, width = size * scale + 2 * margin;
 const raw = Buffer.alloc((width + 1) * width, 255);
 for (let y = 0; y < width; y++) {
-  raw[y * (width + 1)] = 0; // filter: none
+  raw[y * (width + 1)] = 0;
   for (let x = 0; x < width; x++) {
     const mx = Math.floor((x - margin) / scale), my = Math.floor((y - margin) / scale);
     if (mx >= 0 && my >= 0 && mx < size && my < size && data[my][mx]) raw[y * (width + 1) + 1 + x] = 0;
@@ -26,7 +24,7 @@ const chunk = (type, body) => {
   return Buffer.concat([len, tb, crc]);
 };
 const ihdr = Buffer.alloc(13);
-ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(width, 4); ihdr[8] = 8; ihdr[9] = 0; // 8-bit greyscale
+ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(width, 4); ihdr[8] = 8; ihdr[9] = 0;
 writeFileSync(process.argv[2], Buffer.concat([
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
   chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0)),

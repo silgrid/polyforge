@@ -1,18 +1,13 @@
 #!/usr/bin/env bash
-# e2e.sh dev|network|list <suite>|rerun dev|network|<suite> <test>: the acceptance harness against this tree's binaries.
-#   dev       every test that runs nowhere else, against the development entry
-#   network   the two tests that read the live npm registry and vuln.go.dev, outside the network namespace
-#   list S    the tests marked `// suite: S` on their func line, against the release entry, in six parallel lanes; a suite
-#             without one fails. The split is balanced by $GATE_RECORDS/e2e-durations, which list only reads
-#   rerun M T one test T alone, against the entry its run M has
-# The release entry is a direct argv: the harness knows the engine process by its last element, src.ts.
+# e2e.sh dev|network|list <suite>|rerun dev|network|<suite> <test>
+# A suite is every test marked `// suite: <suite>` on its func line. The harness knows the engine process by its argv's
+# last element, src.ts.
 set -uo pipefail
 : "${GATE_BIN:?}" "${GATE_OUT:?}" "${GATE_NODE:?}" "${GATE_RECORDS:?}"
 net='^(TestDependencyAuditRequiresExemptionForFindings|TestDependencyAuditDistinguishesMissingToolFromUnreachableSource)$'
 mode=${1:-}
 tests() { grep -hE "^func Test[A-Za-z0-9_]*\(.*$1" test/*_test.go | sed -E 's/^func ([A-Za-z0-9_]+).*/\1/' | LC_ALL=C sort; }
 suite_tests() { tests "// suite: $1\$" | grep . || { echo "e2e.sh: no test is marked // suite: $1" >&2; return 1; }; }
-# By Q.docs-pins' own -run and -skip.
 docs_pins() {
   local row run skip
   row=$(awk -F'\t' '$1 == "item" && $2 == "Q" && $3 == "docs-pins" { print $6 }' tools/gate/groups.tsv)
@@ -29,7 +24,6 @@ load_durations() {
   mkdir -p "$(dirname "$cache")"
   cp "$durations" "$cache"
 }
-# Atomic: a gate beside this one may be reading it.
 save_durations() {
   [[ -f $cache ]] || return 0
   mkdir -p "$GATE_RECORDS"
@@ -61,8 +55,6 @@ case $mode in
     durs=(); [[ -f $known ]] && durs=("$known")
     shards=$GATE_OUT/e2e-$suite.shards
     rm -rf "$shards"; mkdir -p "$shards"
-    # the lightest lane next, the names the cache timed first; a station of one lane never shares a workspace, a log or a port
-    # with another
     awk -v n="$lanes" -v out="$shards" '
       FNR == NR { nm[++m] = $1; next }
       { d[$1] = $2 }

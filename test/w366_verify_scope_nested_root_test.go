@@ -18,8 +18,6 @@ full_command=npm run test:e2e:all
 smoke_suite=e2e/smoke.mjs
 `
 
-// The top is a Go module with this repository's shipped conf; the npm package below it has its own conf, whose
-// runner target is no suite and whose smoke suite carries nothing that exists.
 func w366Files(t *testing.T) map[string]string {
 	t.Helper()
 	return map[string]string{

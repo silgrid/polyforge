@@ -1,6 +1,4 @@
 # shellcheck shell=bash
-# Sourced by vm/provision.sh and vm/restore-from-mirror.sh. vm_root_ssh sets ssh_root, root's ssh to the VM, trusting only a key with
-# VM_HOSTKEY's fingerprint, in a known_hosts file of this run; the user's ~/.ssh is neither read nor written.
 # shellcheck source=../../lib/config.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../../lib/config.sh"
 release_config_load || exit 1

@@ -22,7 +22,6 @@ const (
 	webpHead = "RIFF\x00\x00\x00\x00WEBPVP8 "
 )
 
-// testImage answers an image of size bytes that begins with head.
 func testImage(t *testing.T, mime, head string, size int) api.SendMessageImage {
 	t.Helper()
 	data := make([]byte, size)
@@ -133,7 +132,6 @@ func TestMessageImageSendsAndReadsBackByteForByte(t *testing.T) {
 	if code, _, _ := refusal(t, e, "GET", imagePath(sent, 0), "", nil); code != http.StatusUnauthorized {
 		t.Fatalf("a read without a key: %d", code)
 	}
-	// An image is found under its own message only.
 	for _, path := range []string{"/api/v1/messages/" + small.ID + "/images/" + sent.Images[0].ID, "/api/v1/messages/" + sent.ID + "/images/img_none"} {
 		if code, got, reason := refusal(t, e, "GET", path, bob.key, nil); code != http.StatusNotFound || got != api.ErrCoreNotFound || reason != "" {
 			t.Fatalf("%s: %d %s %s", path, code, got, reason)
@@ -291,7 +289,6 @@ func TestMessageImageDeletedByItsSenderAlone(t *testing.T) {
 		t.Fatalf("the other image: %d", code)
 	}
 
-	// A delete that stopped before the file went is finished by the next one.
 	var first, second string
 	if err := e.db.QueryRow(`SELECT deleted_at FROM message_images WHERE id=?1`, sent.Images[0].ID).Scan(&first); err != nil {
 		t.Fatal(err)

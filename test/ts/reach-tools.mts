@@ -5,7 +5,6 @@ import type { ScenarioPorts } from '../../apps/station/src/faces/scenario.ts';
 import { assembleScenario } from '../../apps/station/src/assemble-scenario.ts';
 import { commit, git, save, world } from '../../packages/execution/test/tools/world.ts';
 
-/** Exercise each manager in a fresh run: deciding or wrapping changes the available next operations. */
 export async function reachTools(ports: Required<Pick<ScenarioPorts, 'bus' | 'mailbox' | 'workflow'>>) {
   const results = new Map<string, { kind: Principal['kind']; path: string }>();
   const cleanup: (() => void)[] = [];

@@ -1,9 +1,6 @@
 // carries: .polyforge/deploy.sh
 package test
 
-// One release deploys every Cell that has a deploy configuration file, its own Cell first and the rest by name. Each target runs
-// in a clean subprocess that reads only its own Cell's file. The per-target checks all run before any network work.
-
 import (
 	"fmt"
 	"os"
@@ -13,7 +10,6 @@ import (
 	"testing"
 )
 
-// cellTargetsVar is the daemon's PF_CELL_TARGETS: one line per serving Cell.
 func cellTargetsVar(rows ...[3]string) string {
 	var lines []string
 	for _, r := range rows {
@@ -22,8 +18,6 @@ func cellTargetsVar(rows ...[3]string) string {
 	return strings.Join(lines, "\n")
 }
 
-// secondTarget lays a second deploy target, the host fakehost2, which the ssh stub maps to FAKE_W2. Its images live under
-// polyforge/aihub2, so that the two targets' images and backups never collide.
 func (d *deployWorld) secondTarget(t *testing.T, old string) string {
 	t.Helper()
 	w2 := t.TempDir()
@@ -46,7 +40,6 @@ c.commit()`
 	}
 	compose := filepath.Join(w2, "srv", "compose", "docker-compose.yml")
 	wf(t, compose, "services:\n  aihub:\n    image: polyforge/aihub2:"+old+"\n    ports:\n      - \"8080:8080\"\n  other:\n    image: busybox\n", 0o644)
-	// The container's own record of its compose file; deploy.sh locks the .deploy.lock beside it.
 	wf(t, filepath.Join(sdk, "inspect.json"), `[{"Config":{"Labels":{"com.docker.compose.project.config_files":"`+compose+`"}}}]`, 0o644)
 	env := filepath.Join(d.w, "cfg", "deploy-public.env")
 	wf(t, env, "AIHUB_HOST=root@fakehost2\n"+
@@ -72,8 +65,6 @@ func (d *deployWorld) defaultCellDeployEnv(t *testing.T) string {
 	return env
 }
 
-// twoTargetEnv leaves no deploy variable in the environment: the topology lives only in the two Cells' files, so a child that
-// read another target's values would show.
 func (d *deployWorld) twoTargetEnv(t *testing.T, cell, cellServer string) *deployWorld {
 	t.Helper()
 	return d.twoTargetEnvAt(t, cell, cellServer, "v2.2.1")
@@ -218,7 +209,6 @@ func TestDeployTargetsCellNotInListRefused(t *testing.T) {
 	}
 }
 
-// A target's own subprocess would refuse too, but only after earlier targets had been deployed.
 func TestDeployTargetsWrongServerRefused(t *testing.T) {
 	for name, args := range map[string][]string{
 		"real deploy": {"v2.3.0", "--confirm", "v2.3.0"},
@@ -336,7 +326,6 @@ func TestDeployTargetsFailureStopsAndMarksRest(t *testing.T) {
 func TestDeployTargetsSuccessNotRolledBackOnLaterFailure(t *testing.T) {
 	d := newReadyWorld(t)
 	d.twoTargetEnv(t, "default", "http://fakehost:8080")
-	// Without its container the second target fails its preflight, before any change.
 	if err := os.Remove(filepath.Join(d.secondWorld(), "dk-server", "container")); err != nil {
 		t.Fatal(err)
 	}
@@ -368,8 +357,6 @@ func TestDeployTargetsAlreadyDeployedSkip(t *testing.T) {
 	}
 }
 
-// A running version with a suffix this repo has no tag for is another fork's build. Two suffixes, because the script must know
-// no name.
 func TestDeployForeignVersionLineRefused(t *testing.T) {
 	for _, running := range []string{"v2.2.1-gmi.1", "v2.2.0-acme.7"} {
 		for name, args := range map[string][]string{
@@ -410,7 +397,6 @@ func TestDeployTargetsForeignLineMarksNotChanged(t *testing.T) {
 	d.assertSecondUntouched("v2.2.1-gmi.1")
 }
 
-// Targets that share a backup root would mix and prune each other's backups.
 func TestDeployTargetsSameBackupRootRefused(t *testing.T) {
 	for name, args := range map[string][]string{
 		"real deploy": {"v2.3.0", "--confirm", "v2.3.0"},
@@ -446,7 +432,6 @@ func TestDeployTargetsSameBackupRootRefused(t *testing.T) {
 	}
 }
 
-// Found later, a missing AIHUB_HOST would leave the targets before it already deployed.
 func TestDeployTargetsMissingHostRefusedBeforeNetwork(t *testing.T) {
 	for name, args := range map[string][]string{
 		"real deploy": {"v2.3.0", "--confirm", "v2.3.0"},

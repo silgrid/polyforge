@@ -2,8 +2,6 @@ package test
 
 // carries: docs/upgrade.md, docs/upgrade.d/*, .polyforge/fragments.conf, internal/docfrag/*, tools/fragments/*, test/upgrade_fragments_test.go
 
-// A change writes its sections into docs/upgrade.d/<work item>.md, and a release assembles them into docs/upgrade.md.
-
 import (
 	"bytes"
 	"crypto/sha256"
@@ -56,8 +54,6 @@ func TestUpgradeFragmentsWaitBesideTheReleasedFile(t *testing.T) {
 	}
 }
 
-// The assembly is the append, byte for byte: the real file's sections past v0.2.4, cut into fragments and assembled again, must
-// give back the same bytes.
 func TestUpgradeFragmentsAssembleToTheAppendedFile(t *testing.T) {
 	root := e2e344Root(t)
 	cur := []byte(e2e344Read(t, root, "docs/upgrade.md"))

@@ -28,7 +28,6 @@ func w22Config(t *testing.T, ws string, maxJobs int) string {
 		map[string]map[string]any{ws: fixtureWorkspace("default", "e2e")})
 }
 
-// A reader cannot infer the reload class from a successful file write.
 func TestConfigListCarriesReloadClass(t *testing.T) {
 	ws := t.TempDir()
 	cfg := w22Config(t, ws, 5)
@@ -85,7 +84,6 @@ func TestConfigListCarriesReloadClass(t *testing.T) {
 	if len(want) != 0 {
 		t.Fatalf("missing reload outcomes: %v", want)
 	}
-	// Changing the default server in place must fail before any other edit takes effect.
 	w3Update(t, cfg, hub, map[string]any{"server": "http://127.0.0.1:2", "api_key": "w22-SENTINEL-KEY"})
 	w3Update(t, cfg, "host", map[string]any{"max_jobs": 8})
 	code, detail := engineReload(d.sock, "default")
@@ -114,7 +112,6 @@ func TestDaemonMaxConfiguredFact(t *testing.T) {
 		}
 	}
 	check(6, 6)
-	// A hub ceiling constrains execution without changing the configured host cap.
 	hub := map[string]string{"hub": "default"}
 	w3Update(t, cfg, hub, map[string]any{"max_jobs": 2})
 	w3Outcome(t, d.sock, "max_jobs", "live", "applied")

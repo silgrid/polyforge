@@ -15,8 +15,6 @@ func TestDaemonRestart(t *testing.T) { // suite: kill9
 		}, nil)
 	d := newSessionDaemon(t, inst)
 	capDir := submitSessionPlan(t, d, wi)
-	// The public tools start the first step; the ticket's butler owns the hand-off, the next dispatch and the recovery, with the normal
-	// wake window.
 	deadline := time.Now().Add(30 * time.Second)
 	d.pf(t, "run", "start", wi)
 	d.pf(t, "agent", "start", "--role", "step", wi, "fix")

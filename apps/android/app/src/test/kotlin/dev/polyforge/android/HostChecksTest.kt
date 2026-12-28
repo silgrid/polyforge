@@ -11,7 +11,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** On virtual time. */
 class HostChecksTest {
     private fun host(id: String, origin: String, revoked: Boolean = false) =
         Host(id, origin.substringAfter("://"), origin, "d$id", "phone", addedAt = 1, revoked = revoked)
@@ -37,7 +36,6 @@ class HostChecksTest {
         fun last(id: String) = shown[id]?.lastOrNull()
     }
 
-    /** Right after the node turns Running the path to the host needs ≈5.2 s more: a 5 s probe times out, the next one answers. */
     @Test(timeout = 10_000) fun aHostWhosePathIsStillComingUpEndsOnlineNotOffline() = runTest {
         val upAt = 5_200L
         val rig = Rig(this, { _, _ ->
@@ -50,7 +48,6 @@ class HostChecksTest {
         assertEquals("one timed-out probe, then the answer", 2, rig.calls[ts.id])
     }
 
-    /** The same with an immediate failure while the path comes up. */
     @Test(timeout = 10_000) fun anImmediateNetworkErrorWhileThePathComesUpIsTriedAgain() = runTest {
         val rig = Rig(this, { _, _ ->
             if (testScheduler.currentTime < 6_000) err(HostApi.Failure.Unreachable("网络错误", cause = "IOException: tailnet unreachable: dial tcp: no route")) else ok
@@ -120,7 +117,7 @@ class HostChecksTest {
         rig.checks.checkAll(listOf(ts, lan))
         advanceTimeBy(1_000)
         assertEquals(listOf("检查中…", "在线"), rig.lines(lan.id))
-        rig.checks.check(ts) // the user taps 刷新状态 on the ts host while its first probe hangs
+        rig.checks.check(ts)
         advanceUntilIdle()
         assertEquals(listOf("检查中…", "检查中…", "在线"), rig.lines(ts.id))
         assertEquals(2, rig.calls[ts.id])
@@ -152,7 +149,6 @@ class HostChecksTest {
     }
 }
 
-/** The whole sentence of Screens.kt's HostCard. */
 private fun line(s: HostStatus) = when (s) {
     HostStatus.Checking -> "检查中…"
     HostStatus.Online -> "在线"

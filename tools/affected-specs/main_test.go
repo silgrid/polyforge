@@ -54,18 +54,13 @@ func world(t *testing.T) string {
 	write(t, dir, "apps/desktop/src/renderer/format.ts", "export const f = 1;\n")
 	write(t, dir, "apps/desktop/src/renderer/main.tsx", "import './SessionView.tsx';\nimport './format.ts';\n")
 	write(t, dir, "apps/desktop/src/renderer/index.html", `<script type="module" src="./main.tsx"></script>`)
-	// a: imports a fixture that imports the component.
 	write(t, dir, "apps/desktop/test/a-fixture.ts", "import { SessionView } from '../src/renderer/SessionView.tsx';\nimport { w } from '@polyforge/core/wire';\n")
 	write(t, dir, "apps/desktop/test/a.spec.ts", "import { test } from '@playwright/test';\nimport { s } from './a-fixture.ts';\n")
-	// b: opens a fixture page whose script imports the shared package.
 	write(t, dir, "apps/desktop/test/b-fixture.html", `<script type="module" src="./b-fixture.tsx"></script>`)
 	write(t, dir, "apps/desktop/test/b-fixture.tsx", "import { x } from '@polyforge/contract';\n")
 	write(t, dir, "apps/desktop/test/b.spec.ts", "const url = `${origin}/test/b-fixture.html`;\n")
-	// c: declares what it carries.
 	write(t, dir, "apps/desktop/test/c.spec.ts", "// carries: apps/desktop/src/renderer/format.ts, apps/desktop/src/renderer/dash/*\n\nimport { test } from '@playwright/test';\n// carries: apps/desktop/src/renderer/other.ts\n")
-	// d: opens the whole app and only names the component.
 	write(t, dir, "apps/desktop/test/d.spec.ts", "// the JobsPane's rows, via the app's own index.html\nawait page.goto('/');\n")
-	// e: opens the whole app and mentions nothing.
 	write(t, dir, "apps/desktop/test/sub/e.spec.ts", "await page.goto('/');\n")
 	git(t, dir, "init", "-q", "-b", "main")
 	git(t, dir, "add", "-A")
@@ -75,7 +70,6 @@ func world(t *testing.T) string {
 
 func specs(out string) string { return strings.Join(strings.Fields(out), " ") }
 
-// A changed component selects the specs whose imports reach it and the specs that name it; a declared
 // carries: glob selects; the app's own entry does not drag every spec in.
 func TestSelectsBySpecImportCarriesAndName(t *testing.T) {
 	dir := world(t)
@@ -93,7 +87,6 @@ func TestSelectsBySpecImportCarriesAndName(t *testing.T) {
 		{[]string{"apps/desktop/test/sub/e.spec.ts"}, p + "sub/e.spec.ts"},
 		{[]string{"apps/desktop/test/b-fixture.tsx"}, p + "b.spec.ts"},
 		{[]string{"docs/x.md", "apps/desktop/src/renderer/main.tsx"}, ""},
-		// A carries: line past the first line of code declares nothing.
 		{[]string{"apps/desktop/src/renderer/other.ts"}, ""},
 		{[]string{"apps/desktop/playwright.config.ts"}, p + "a.spec.ts " + p + "b.spec.ts " + p + "c.spec.ts " + p + "d.spec.ts " + p + "sub/e.spec.ts"},
 	}

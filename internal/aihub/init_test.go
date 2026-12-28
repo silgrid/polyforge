@@ -18,7 +18,6 @@ func initRun(t *testing.T, dataDir, keyOut string) (int, string, string) {
 	return code, out.String(), errb.String()
 }
 
-// initStoreKeys reads the unrevoked key hashes of the store's one user.
 func initStoreKeys(t *testing.T, dataDir string) map[string]string {
 	t.Helper()
 	db, err := core.Open(dataDir)
@@ -69,7 +68,6 @@ func TestAihubInit(t *testing.T) {
 		if _, ok := keys[core.Sha256Hex(key)]; !ok {
 			t.Fatalf("the key file's plaintext must match the store's unrevoked key (store has %v)", keys)
 		}
-		// the plaintext must never reach stdout or the diagnostics
 		if strings.Contains(out, key) || strings.Contains(errb, key) {
 			t.Fatal("the issued plaintext must never reach stdout or stderr")
 		}
@@ -131,7 +129,6 @@ func TestAihubInit(t *testing.T) {
 
 	t.Run("bootstrap-admin.key is neither read nor written", func(t *testing.T) {
 		dir := t.TempDir()
-		// a decoy from an unrelated earlier action: init must not touch it
 		decoy := filepath.Join(dir, "bootstrap-admin.key")
 		if err := os.WriteFile(decoy, []byte("decoy-not-a-real-key\n"), 0o600); err != nil {
 			t.Fatal(err)
@@ -280,7 +277,6 @@ func TestAihubInitIdentityFlags(t *testing.T) {
 		if err != nil || fi.Mode().Perm() != 0o600 {
 			t.Fatalf("schema.json mode = %v (%v), want 0600", fi.Mode().Perm(), err)
 		}
-		// a re-run (a renamed owner) finds the same user and reissues its key
 		out.Reset()
 		errb.Reset()
 		if code := initMain(args("Renamed"), nil, &out, &errb); code != 0 {
@@ -317,9 +313,6 @@ func TestAihubInitIdentityFlags(t *testing.T) {
 	})
 
 	t.Run("a failed init on a new store leaves its schema set recorded", func(t *testing.T) {
-		// the identity transaction fails after core.Open created the database:
-		// without schema.json every later `migrate --check` would refuse the
-		// store as unrecorded
 		dir := t.TempDir()
 		var out, errb bytes.Buffer
 		if code := initMain([]string{"--data-dir", dir, "--key-out", filepath.Join(t.TempDir(), "k"), "--project", "Bad Name"}, nil, &out, &errb); code != 1 {
@@ -334,8 +327,6 @@ func TestAihubInitIdentityFlags(t *testing.T) {
 	})
 
 	t.Run("an orphan schema.json without a database is replaced by the embedded set", func(t *testing.T) {
-		// a killed init can leave schema.json without a database; a pf with
-		// another embedded set must still initialize
 		dir := t.TempDir()
 		if err := writeSchema(dir, []string{"v0.99.0"}); err != nil {
 			t.Fatal(err)
@@ -350,8 +341,7 @@ func TestAihubInitIdentityFlags(t *testing.T) {
 	})
 }
 
-// A new id for a known user would strand the daemon's binding, so a mismatch is
-// refused with nothing written.
+// A new id for a known user would strand the daemon's binding.
 func TestAihubInitUserID(t *testing.T) {
 	args := func(dir, email, id string) []string {
 		return []string{"--data-dir", dir, "--key-out", filepath.Join(t.TempDir(), "k"), "--email", email,
@@ -440,7 +430,6 @@ func TestAihubInitUserID(t *testing.T) {
 	})
 }
 
-// The role-only form: --role admin without --key-out and --user-id.
 func TestAihubInitEnsureAdmin(t *testing.T) {
 	t.Run("a writer becomes admin with keys and identity intact, and a repeat is the same", func(t *testing.T) {
 		dir := t.TempDir()

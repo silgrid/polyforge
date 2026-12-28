@@ -114,8 +114,6 @@ func TestV0311ProbeUpgradeRollbackRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The scoped workflow is everyone's now, and its old project install is not a
-	// lane install.
 	db, err := Open(dataDir)
 	if err != nil {
 		t.Fatal(err)

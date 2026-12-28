@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# The Electron smoke (npm run test:desktop) on Linux (xvfb) with the kit's own GTK libraries and certutil.
-# Usage: run-desktop-smoke.sh source CLIENT OUT    build a private copy of <root>/apps/desktop from the installed
-#                                                  snapshot (snapshot_deps), then smoke its out/
-#        run-desktop-smoke.sh packaged CLIENT OUT  the smoke in CLIENT itself, on the out/ package:mac built
-# OUT/desktop-smoke is the smoke's scratch (CLIENT_SESSION_SCRATCH). CLIENT itself is never written in source mode.
+# Usage: run-desktop-smoke.sh source|packaged CLIENT OUT. CLIENT is never written in source mode.
 set -euo pipefail
 # shellcheck source=common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/common.sh"
@@ -24,7 +20,7 @@ case $mode in
     for name in "${PRUNE_NAMES[@]}" release; do excludes+=(--exclude "$name"); done
     rsync -a "${excludes[@]}" "$client" "$out/source/apps/"
     cp -p "$root/tsconfig.base.json" "$out/source/"
-    # Keep relative imports and workspace imports on the same snapshot files.
+    # Relative imports and workspace imports must reach the same snapshot files.
     for path in node_modules packages apps/hostop/state apps/station/bundle/native-layout.mjs; do
       mkdir -p "$out/source/$(dirname -- "$path")"
       ln -s "$root/$path" "$out/source/$path"

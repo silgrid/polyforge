@@ -20,11 +20,10 @@ class PageLoadTest {
         load.begin(listOf(PageLoad.Step.TAILNET, PageLoad.Step.LOGIN, PageLoad.Step.DOWNLOAD, PageLoad.Step.START))
         pass(2_000); load.step(PageLoad.Step.LOGIN)
         pass(1_000); load.navigation(gen)
-        load.bytes(5_000_000) // the counter of earlier traffic is the base
+        load.bytes(5_000_000)
         pass(300); load.document(gen)
     }
 
-    /** The model decides on its tick. */
     private fun failure() = load.tick() as? PageLoad.Outcome.Failed
 
     @Test fun nothingLoadsBeforeBegin() {
@@ -35,7 +34,7 @@ class PageLoadTest {
     @Test fun aSlowDownloadThatKeepsMovingNeverTimesOut() {
         openTailnet()
         var total = 5_000_000L
-        repeat(60) { // 10 minutes minus a bit at 16 KB/s, one reading per 9.9 s
+        repeat(60) {
             pass(9_900); total += 160_000; load.bytes(total)
             assertEquals(PageLoad.Outcome.Loading, load.tick())
         }
@@ -61,7 +60,7 @@ class PageLoadTest {
         openTailnet()
         pass(30_000)
         load.foreground(false)
-        pass(5 * 60_000) // Android 15+ blocks a background app's network: no bytes, no verdict
+        pass(5 * 60_000)
         assertEquals(PageLoad.Outcome.Loading, load.tick())
         load.foreground(true)
         pass(59_000)
@@ -104,11 +103,10 @@ class PageLoadTest {
         assertFalse("the page's own fatal screen stays loaded", f.stop)
     }
 
-    /** The replaced load's finish and a marker read in the old document must not count for the new navigation. */
     @Test fun signalsOfAReplacedNavigationAreIgnored() {
         openTailnet()
         pass(95_000); load.bytes(6_500_000)
-        load.navigation(2) // a reload: the old document is still there until the new one exists
+        load.navigation(2)
         assertEquals(PageLoad.Outcome.Loading, load.marker(2, ready))
         assertEquals(PageLoad.Outcome.Loading, load.marker(1, ready))
         pass(56); load.document(2)
@@ -118,7 +116,6 @@ class PageLoadTest {
         assertEquals(PageLoad.Outcome.Ready, load.marker(2, ready))
     }
 
-    /** The WebView still shows the page before it until the new one's navigation. */
     @Test fun signalsOfThePageBeforeANewOpenAreIgnored() {
         openTailnet()
         assertEquals(PageLoad.Outcome.Ready, load.marker(1, ready))
@@ -186,7 +183,7 @@ class PageLoadTest {
 
     @Test fun beforeThePagePhaseNoTimeoutFromThisModel() {
         load.begin(listOf(PageLoad.Step.TAILNET, PageLoad.Step.LOGIN, PageLoad.Step.DOWNLOAD, PageLoad.Step.START))
-        pass(20 * 60_000) // Tailscale and login have their own limits (awaitReady 30 s, HostApi 10 s)
+        pass(20 * 60_000)
         assertEquals(PageLoad.Outcome.Loading, load.tick())
     }
 

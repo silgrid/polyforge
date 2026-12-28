@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// Layout "junk" is a container whose /aihub prints a usage error ending in "directory": the probe takes only a
-// word shaped like a release tag.
 func TestProbeReadFailureCarriesRawOutput(t *testing.T) {
 	d := newDeployWorld(t, "v2.2.1")
 	d.setRunningLayout("junk")

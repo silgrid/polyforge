@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# stage.mjs (vm/lib/stage.mjs) with a throwaway key: the client and aihub items, the page built in the same process, the reading rule of
-# the page and the site-only stage.
 # shellcheck disable=SC2016  # bash -c and node -e bodies expand their own $1…
 set -uo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
@@ -11,7 +9,7 @@ trap 'rm -rf "$T"' EXIT
 pass=0 fail=0
 ok() { local name=$1; shift; if ("$@") > "$T/out" 2>&1; then pass=$((pass + 1)); printf 'ok   %s\n' "$name"; else fail=$((fail + 1)); printf 'FAIL %s\n' "$name"; sed 's/^/     /' "$T/out" | tail -n 8; fi; }
 no() { local name=$1; shift; if ("$@") > "$T/out" 2>&1; then fail=$((fail + 1)); printf 'FAIL %s（应失败）\n' "$name"; else pass=$((pass + 1)); printf 'ok   %s\n' "$name"; fi; }
-refuses() {   # refuses NAME TEXT CMD...: CMD fails and says TEXT (this refusal, not any failure)
+refuses() {
   local name=$1 text=$2; shift 2
   if ("$@") > "$T/out" 2>&1; then fail=$((fail + 1)); printf 'FAIL %s（应失败）\n' "$name"
   elif grep -qF -- "$text" "$T/out"; then pass=$((pass + 1)); printf 'ok   %s\n' "$name"
@@ -25,12 +23,12 @@ head -c 2000 /dev/urandom > "$T/mac.zip"
 head -c 3000 /dev/urandom > "$T/linux.tar.gz"
 dmg=$T/Polyforge-0.3.0-dev.26-arm64.dmg
 head -c 3000 /dev/urandom > "$dmg"
-items() {   # items FILE: a mac-app and a linux-client item of 0.3.0-dev.26 on the test channel
+items() {
   jq -n --arg m "$T/mac.zip" --arg d "$dmg" --arg l "$T/linux.tar.gz" '{channel: "test", version: "0.3.0-dev.26", items: [
     {kind: "mac-app", file: $m, dmg: $d, name: "Polyforge-0.3.0-dev.26-arm64.zip", payload: {arch: "arm64", minMacOS: "14.0", signing: "adhoc"}},
     {kind: "linux-client", arch: "amd64", file: $l, name: "Polyforge-0.3.0-dev.26-linux-amd64.tar.gz", payload: {security: false}}]}' > "$1"
 }
-build() {   # build OUT ITEMS [extra]
+build() {
   local out=$1 items=$2
   shift 2
   node "$STAGE_MJS" build --input "$items" --mirror "$T/mirror" --out "$out" --run 20261202T000000Z-test-0-3-0-dev-26 \
@@ -55,7 +53,6 @@ for kind in bundle-envelope base installer deps key; do
   refuses "不再有的条目 $kind：拒绝" "unknown item kind $kind" build "$T/o-$kind" "$T/items-$kind.json"
 done
 
-# The page offers the DMG at mac/latest.dmg; install-mac.sh keeps the zip.
 ok 'DMG 与 zip 同在 mac/，payload 的 dmg 是它的 file、size、sha256；主页按钮指 latest.dmg，install-mac.sh 仍钉 zip' bash -c '
   d=$1/upload/files/dl/channels/test/mac; cmp "$2" "$d/Polyforge-0.3.0-dev.26-arm64.dmg" &&
   jq -e --arg s "$(sha256sum < "$2" | cut -c1-64)" --argjson n "$(stat -c %s "$2")" \
@@ -63,7 +60,6 @@ ok 'DMG 与 zip 同在 mac/，payload 的 dmg 是它的 file、size、sha256；�
   grep -q "/channels/test/mac/latest.dmg\" download>" "$1/upload/files/site/index.html" &&
   grep -q "^PF_FILE=.Polyforge-0.3.0-dev.26-arm64.zip.$" "$1/upload/files/site/install-mac.sh"' _ "$T/o1" "$dmg"
 
-# The reading rule on the public channels: the rc section shows a newer release-channel mac app, and install-mac.sh is rc's.
 mkdir -p "$T/mirror-pub/dl/channels/release/mac"
 jq -cn '{schema:2,kind:"mac-app",channel:"release",version:"0.3.1",published:"2026-12-02T00:00:00Z",arch:"arm64",
   file:"Polyforge-0.3.1-arm64.zip",size:1,sha256:("c"*64),dmg:{file:"Polyforge-0.3.1-arm64.dmg",size:1,sha256:("d"*64)},minMacOS:"14.0",signing:"adhoc"}' > "$T/rel-payload.json"
@@ -103,7 +99,7 @@ no 'mac 条目写 arch：拒绝（mac 的 arch 在 payload 里）' build "$T/o12
 head -c 4000 /dev/urandom > "$T/aihub-amd64.tar.zst"
 head -c 4100 /dev/urandom > "$T/aihub-arm64.tar.zst"
 mkdir -p "$T/kit"; head -c 500 /dev/urandom > "$T/kit/polyforge-aihub-deploy-0.3.0-dev.26.tar.gz"
-aihub_items() {   # aihub_items OUT JQ-FILTER: items.json plus both aihub items, then FILTER
+aihub_items() {
   jq --arg a "$T/aihub-amd64.tar.zst" --arg r "$T/aihub-arm64.tar.zst" --arg d "$T/kit/polyforge-aihub-deploy-0.3.0-dev.26.tar.gz" \
     --arg i "sha256:$(printf 'a%.0s' {1..64})" --arg m "sha256:$(printf 'b%.0s' {1..64})" --arg x "$(printf 'c%.0s' {1..64})" '
     .items += [
@@ -147,7 +143,6 @@ cp "$T/kit/polyforge-aihub-deploy-0.3.0-dev.26.tar.gz" "$T/other-deploy.tar.gz"
 aihub_items "$T/items-aihub-kitname.json" '(.items[] | select(.kind == "aihub" and .arch == "amd64")).deploy = "'"$T/other-deploy.tar.gz"'"'
 refuses 'aihub 部署包名不是 polyforge-aihub-deploy-<版本>.tar.gz：拒绝' 'deploy package other-deploy.tar.gz' build "$T/o26" "$T/items-aihub-kitname.json"
 
-# stage.mjs site: the live channel M is o1's upload promoted by pf-channel; SV is a copy of the page's sources that the cases edit.
 M=$T/live
 mkdir -p "$M/incoming"
 cp -a "$T/o1/upload" "$M/incoming/20261202T000000Z-test-0-3-0-dev-26"
@@ -176,7 +171,7 @@ ok 'versionCmp：共用版本向量，保持 stage 的既有版本语法' node -
   assert.deepEqual(ordinary.retained.mac, [...rc].reverse());
 ' _ "$STAGE_MJS" "$REPO/conformance/tables/release-versions.json"
 
-stage_order() (   # stage_order VERSION LIVE SERIES: mock only the locally mirrored signed pointer or index
+stage_order() (
   local version=$1 live=$2 series=$3
   local root=$T/order/$series-$version dir kind pointer
   if [[ $series == index ]]; then dir=$root/dl/channels/test; kind=channel-index; pointer=index.json
@@ -211,7 +206,7 @@ cp "$LIB/envelope.mjs" "$T/sv/tools/release/lib/"
 cp -a "$REPO/packages/contract/src" "$T/sv/packages/contract/"
 cp "$REPO/packages/contract/package.json" "$T/sv/packages/contract/"
 ln -s ../../packages/contract "$T/sv/node_modules/@polyforge/contract"
-site_only() {   # site_only OUT [MIRROR]: stage.mjs site with SV's builder, stdin closed (no key can be read)
+site_only() {
   node "$STAGE_MJS" site --mirror "${2:-$M}" --channel test --out "$1" --run 20261202T000001Z-test-site-0-3-0-dev-26 \
     --site-builder "$SV/site/build.mjs" --public-key "$T/pub.pem" < /dev/null
 }
@@ -233,8 +228,6 @@ pfc_at "$M" promote 20261202T000001Z-test-site-0-3-0-dev-26 --dry-run > "$T/s2-d
 ok 'site：pf-channel 接受这个 run（dry-run 只有 replace site/style.css）' bash -c '
   [[ $(jq -c "[.actions[] | [.action, .path]]" "$1") == "[[\"replace\",\"site/style.css\"]]" ]]' _ "$T/s2-dry.json"
 no 'site：输出目录已存在 → 拒绝' site_only "$T/s2"
-# Removed: a file pf-channel published that the build does not write. Kept: old/gone.html, put there by hand, and an export skill an
-# older page build published (older hosts still name it).
 OLD_KIT=export-v02/$(printf 'old kit\n' | sha256sum | cut -c1-64).tar
 mkdir -p "$M/incoming/20261202T000002Z-test-legacy/files/site/export-v02"
 printf 'legacy\n' > "$M/incoming/20261202T000002Z-test-legacy/files/site/legacy.html"
@@ -258,7 +251,6 @@ ok 'site：删完再跑 → 没有可删的，noop' bash -c '
   node "$1" site --mirror "$2" --channel test --out "$3" --run 20261202T000004Z-test-site-0-3-0-dev-26 --site-builder "$4" \
     --public-key "$5" < /dev/null && jq -e ".noop == true and .site.remove == []" "$3/plan.json" && test ! -e "$3/upload"' \
   _ "$STAGE_MJS" "$M" "$T/s6" "$SV/site/build.mjs" "$T/pub.pem"
-# The same in a release run's stage (stage.mjs build --site-builder).
 mkdir -p "$M/incoming/20261202T000005Z-test-legacy/files/site/old"
 printf 'legacy2\n' > "$M/incoming/20261202T000005Z-test-legacy/files/site/old/legacy2.html"
 jq -n --arg s "$(printf 'legacy2\n' | sha256sum | cut -c1-64)" '{schema: 1, run: "20261202T000005Z-test-legacy", channel: "test",
@@ -293,7 +285,6 @@ mkdir -p "$T/empty"
 no 'site：镜像目录没有 index.json（频道未上线）→ 拒绝' site_only "$T/s3" "$T/empty"
 no 'site：信封验签失败（换了公钥）→ 拒绝' node "$STAGE_MJS" site --mirror "$M" --channel test --out "$T/s4" \
   --run 20261202T000001Z-test-site-0-3-0-dev-26 --site-builder "$SV/site/build.mjs" --public-key "$PUBKEY"
-# Dev channel: mac-app carries only its DMG (payload file = the DMG, no dmg field).
 DEV_V=0.3.0-dev.20261217.1
 DEV_DMG=$T/Polyforge-$DEV_V-arm64.dmg
 head -c 3000 /dev/urandom > "$DEV_DMG"
@@ -365,7 +356,6 @@ refuses 'stage.mjs site：dev 频道没有主页 → 拒绝' 'channel dev has no
   node "$STAGE_MJS" site --mirror "$M" --channel dev --out "$T/s-dev" --run 20261202T000001Z-dev-site \
     --site-builder "$SV/site/build.mjs" --public-key "$T/pub.pem" < /dev/null
 
-# A client release's Mac item says the macOS the app itself asks for: the Info.plist of the package the mac step unpacked.
 RW=$T/client-run RV=0.3.0-rc.27
 mkdir -p "$RW/mac-verify/Polyforge.app/Contents" "$RW/delivery" "$RW/logs"
 ln -s "$(cd -- "$HERE/../../../.." && pwd -P)" "$RW/source"

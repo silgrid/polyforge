@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// dev-channel-version.mjs BASE YYYYMMDD: prints X.Y.Z-dev.YYYYMMDD.N, N one above the largest the public dev channel names for that
-// base and date, or 1 when the channel cannot be read. PF_DEV_CHANNEL_ORIGIN overrides the origin (tests).
+// dev-channel-version.mjs BASE YYYYMMDD. N is 1 when the channel cannot be read.
 import { parseReleasePayloadVersion } from '../../../packages/contract/src/release-order.mjs';
 
 const ORIGIN = process.env.PF_DEV_CHANNEL_ORIGIN || 'https://dl.polyforge.silgrid.ai';
@@ -30,6 +29,6 @@ for (const path of PATHS) {
     if (parseReleasePayloadVersion(version)?.kind !== 'dev' || !version.startsWith(prefix)) continue;
     const rest = version.slice(prefix.length);
     if (/^[1-9][0-9]*$/.test(rest)) max = Math.max(max, Number(rest));
-  } catch { /* a channel that cannot be read answers N = 1 */ }
+  } catch { }
 }
 process.stdout.write(`${prefix}${max + 1}\n`);

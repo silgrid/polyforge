@@ -1,13 +1,5 @@
 package core
 
-// The generic lease base: one holder per (kind, key) and a FIFO queue of
-// waiters. Every expiry and liveness decision is the server's clock; request
-// bodies carry no client time. A lease expires, and a waiter is evicted, when
-// its TTL has passed (>=): the two boundaries agree.
-//
-// The signed machine routes are the only network callers of the lease
-// operations; a step or task agent reaches them only through the daemon.
-
 import (
 	"database/sql"
 	"errors"
@@ -19,36 +11,18 @@ import (
 )
 
 type LeaseConfig struct {
-	TTL time.Duration
-	// WaiterTTL is how long a queued request may go unpolled before it leaves
-	// the queue (unused by an Exclusive kind, which never queues).
-	WaiterTTL time.Duration
-	// Exclusive refuses every other request while a live holder exists,
-	// naming the holder, instead of queueing it.
-	Exclusive bool
-	// WorkItemKey makes the server key the lease by the ticket's id, so a
-	// caller can neither pick another ticket's key nor spell one ticket two
-	// ways.
-	WorkItemKey bool
-	// RequireSession limits the kind to the machine holding the ticket's
-	// current session; a kind without it serves an unclaimed ticket too.
+	TTL            time.Duration
+	WaiterTTL      time.Duration
+	Exclusive      bool
+	WorkItemKey    bool
 	RequireSession bool
-	// ProjectKey makes the lease a project's: the server keys it by the id of
-	// a project the machine's operator writes and the caller's name, and the
-	// holder records the project in place of a ticket.
-	ProjectKey bool
+	ProjectKey     bool
 }
 
-// LeaseKindAnalysis is a ticket's analysis round: one per ticket across every
-// machine sharing this AIHub, whatever the ticket's status.
 const LeaseKindAnalysis = "analysis"
 
-// LeaseKindEnv is a shared environment's lease: one batch at a time deploys to
-// and tests against it, across every machine.
 const LeaseKindEnv = "env"
 
-// DefaultLeaseKinds: with a 300 s lease a machine that dies holding one blocks
-// the others for at most five minutes.
 func DefaultLeaseKinds() map[string]LeaseConfig {
 	return map[string]LeaseConfig{
 		"landing":         {TTL: 300 * time.Second, WaiterTTL: 60 * time.Second, RequireSession: true},
@@ -59,14 +33,11 @@ func DefaultLeaseKinds() map[string]LeaseConfig {
 
 const (
 	LeaseStatusGranted  = "granted"
-	LeaseStatusHeld     = "held"   // you already hold it; no token again
-	LeaseStatusQueued   = "queued" // waiters ahead of you (position >= 1)
+	LeaseStatusHeld     = "held"
+	LeaseStatusQueued   = "queued"
 	LeaseStatusReleased = "released"
 )
 
-// LeaseRequest: Kind and Key name the lease, RequestID is the caller's
-// idempotency key for one acquisition cycle, and the rest is the holder the
-// server authorizes and records.
 type LeaseRequest struct {
 	Kind       string
 	Key        string
@@ -81,9 +52,7 @@ type LeaseGrant struct {
 	Key       string `json:"key"`
 	RequestID string `json:"request_id"`
 	Status    string `json:"status"`
-	// Token is answered exactly once, on the poll that granted the lease.
-	Token string `json:"token,omitempty"`
-	// Position is the 1-based rank among the waiters when queued.
+	Token     string `json:"token,omitempty"`
 	Position  int    `json:"position,omitempty"`
 	HeldSince string `json:"held_since,omitempty"`
 	ExpiresAt string `json:"expires_at,omitempty"`
@@ -118,9 +87,6 @@ func (m *LeaseManager) KindConfig(kind string) (LeaseConfig, error) {
 	return m.config(kind)
 }
 
-// Acquire answers granted (with the one-time token), held (the retry of a
-// grant) or queued. The grant is made inside this request's own transaction,
-// so a release never pushes a grant to another caller.
 func (m *LeaseManager) Acquire(req LeaseRequest) (*LeaseGrant, error) {
 	cfg, err := m.config(req.Kind)
 	if err != nil {
@@ -138,7 +104,6 @@ func (m *LeaseManager) Acquire(req LeaseRequest) (*LeaseGrant, error) {
 	now := m.now().UnixNano()
 	cutoff := now - int64(cfg.WaiterTTL)
 
-	// Evict the waiters that stopped polling.
 	if _, err := tx.Exec(`DELETE FROM lease_waiters
 		WHERE kind=?1 AND key=?2 AND last_poll_at_ns<=?3`, req.Kind, req.Key, cutoff); err != nil {
 		return nil, err
@@ -149,8 +114,6 @@ func (m *LeaseManager) Acquire(req LeaseRequest) (*LeaseGrant, error) {
 		return nil, err
 	}
 	if holder != nil && holder.expiresAtNS <= now {
-		// Expired: the superseded holder's renew and release answer lost from
-		// here on.
 		if _, err := tx.Exec(`DELETE FROM leases WHERE kind=?1 AND key=?2`, req.Kind, req.Key); err != nil {
 			return nil, err
 		}
@@ -185,8 +148,6 @@ func (m *LeaseManager) Acquire(req LeaseRequest) (*LeaseGrant, error) {
 			Status: LeaseStatusQueued, Position: pos}, nil
 	}
 
-	// The key is free. A request id that already holds a lease (an expiry
-	// race) is answered instead of being queued a second time.
 	granted, err := loadLeaseByRequest(tx, req.RequestID)
 	if err != nil {
 		return nil, err
@@ -254,7 +215,6 @@ func (m *LeaseManager) grant(tx *sql.Tx, req LeaseRequest, cfg LeaseConfig, now,
 		QueuedMS: (now - requestedAtNS) / int64(time.Millisecond)}, nil
 }
 
-// leaseHeldError tells the caller who holds the key and until when.
 func leaseHeldError(h *leaseHolder) error {
 	return FailExtra(api.ErrCoreConflict, "LEASE_HELD", map[string]string{
 		"machine_id": h.machineID,
@@ -264,16 +224,12 @@ func leaseHeldError(h *leaseHolder) error {
 		h.kind, h.workItem, h.machineID, h.requestID, stamp(h.expiresAtNS))
 }
 
-// LeaseFence: a work item write lands only while the named request still holds
-// its lease on that very work item.
 type LeaseFence struct {
 	Kind      string `json:"kind"`
 	RequestID string `json:"request_id"`
 	Token     string `json:"token"`
 }
 
-// CheckFence judges f inside the caller's write transaction, so a lease that
-// expires or is taken over before the write commits refuses the write.
 func (m *LeaseManager) CheckFence(q leaseStmt, workItemID string, f LeaseFence) error {
 	if strings.TrimSpace(f.Kind) == "" || strings.TrimSpace(f.RequestID) == "" || f.Token == "" {
 		return Fail(api.ErrCoreBadInput, "LEASE_BAD_REQUEST",
@@ -298,8 +254,6 @@ func (m *LeaseManager) CheckFence(q leaseStmt, workItemID string, f LeaseFence) 
 	return nil
 }
 
-// Renew extends the lease by the kind's TTL; an expired one is lost and frees
-// the key.
 func (m *LeaseManager) Renew(req LeaseRequest, token string) (*LeaseGrant, error) {
 	cfg, err := m.config(req.Kind)
 	if err != nil {
@@ -349,9 +303,6 @@ func (m *LeaseManager) Renew(req LeaseRequest, token string) (*LeaseGrant, error
 		Status: LeaseStatusGranted, HeldSince: stamp(holder.acquiredAtNS), ExpiresAt: stamp(expires)}, nil
 }
 
-// Release takes the grant's token, or an empty one after a restart lost it:
-// that releases by request id, machine and work item, and can never free
-// another holder's lease.
 func (m *LeaseManager) Release(req LeaseRequest, token string) (*LeaseGrant, error) {
 	if _, err := m.config(req.Kind); err != nil {
 		return nil, err
@@ -373,8 +324,6 @@ func (m *LeaseManager) Release(req LeaseRequest, token string) (*LeaseGrant, err
 		return nil, err
 	}
 
-	// A queued request has no token: the request id, the machine and the
-	// ticket together are the caller's proof.
 	if waiter != nil && (holder == nil || holder.requestID != req.RequestID) {
 		if waiter.kind != req.Kind || waiter.key != req.Key ||
 			waiter.machineID != req.MachineID || waiter.workItem != req.WorkItemID {
@@ -428,8 +377,6 @@ func (m *LeaseManager) Release(req LeaseRequest, token string) (*LeaseGrant, err
 	return released, nil
 }
 
-// Lookup never returns the plaintext token: a recovered daemon releases by
-// request id.
 func (m *LeaseManager) Lookup(requestID, machineID, workItemID string) (*LeaseGrant, error) {
 	holder, err := loadLeaseByRequest(m.db, requestID)
 	if err != nil {
@@ -545,7 +492,6 @@ func loadLeaseWaiter(q leaseStmt, requestID string) (*leaseWaiter, error) {
 	return &w, nil
 }
 
-// ensureWaiter inserts the request's queue row or refreshes its poll stamp.
 func ensureWaiter(tx *sql.Tx, req LeaseRequest, now int64) (*leaseWaiter, error) {
 	w, err := loadLeaseWaiter(tx, req.RequestID)
 	if err != nil {
@@ -597,7 +543,6 @@ func waiterPosition(q leaseStmt, kind, key string, seq int64) (int, error) {
 	return n, err
 }
 
-// heldGrant never carries the plaintext token.
 func heldGrant(h *leaseHolder) *LeaseGrant {
 	return &LeaseGrant{Kind: h.kind, Key: h.key, RequestID: h.requestID,
 		Status: LeaseStatusHeld, HeldSince: stamp(h.acquiredAtNS), ExpiresAt: stamp(h.expiresAtNS)}
@@ -607,16 +552,13 @@ func stamp(ns int64) string {
 	return time.Unix(0, ns).UTC().Format(time.RFC3339Nano)
 }
 
-// leaseStmt is *DB or *sql.Tx.
 type leaseStmt interface {
 	Exec(query string, args ...any) (sql.Result, error)
 	Query(query string, args ...any) (*sql.Rows, error)
 	QueryRow(query string, args ...any) *sql.Row
 }
 
-// LandingSnapshots answers each ticket's live queue entries, for a whole list
-// page in one query. It only SELECTs: a GET never cleans an expired waiter,
-// grants a lease or changes the queue.
+// Only SELECTs: a GET never cleans a waiter, grants a lease or changes the queue.
 func (m *LeaseManager) LandingSnapshots(workItemIDs []string) (map[string]*api.LeaseProjection, error) {
 	out := map[string]*api.LeaseProjection{}
 	if len(workItemIDs) == 0 {

@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// The scripted butler on Claude (pf479_butler_e2e_test.go): the stream-json the host's Claude adapter reads, around
-// brain.mjs. The watcher's exit is a background command ending: its task_notification, then a turn Claude starts by
-// itself (an init with no prompt). The session's transcript is kept under ~/.claude/projects, so a restart resumes it.
 
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -35,12 +32,10 @@ let turns = 0;
 let queue = Promise.resolve();
 const serial = job => { queue = queue.then(job, job); return queue; };
 
-/** The transcript line of what the turn takes in, written first, as Claude does (a process killed mid-turn resumes). */
 function heard(user) {
   appendFileSync(transcript, `${JSON.stringify({ sessionId: id, type: 'user', message: { role: 'user', content: user } })}\n`);
 }
 
-/** A turn starts with its init: the host counts the session running from there. */
 function begin() {
   emit({ type: 'system', subtype: 'init', model, tools: ['Bash', 'Read', 'Write', 'Edit'] });
 }

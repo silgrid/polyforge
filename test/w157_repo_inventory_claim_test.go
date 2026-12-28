@@ -12,7 +12,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// The ticket names only one of the project's two repos, without repeating its URL.
 func TestClaimClonesOnlyDeclaredRepos(t *testing.T) {
 	demo, skypilot := newTaskRemote(t), newTaskRemote(t)
 	inst := newV1InstallRepos(t, []api.ProjectRepo{

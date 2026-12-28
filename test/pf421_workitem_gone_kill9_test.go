@@ -18,7 +18,6 @@ func TestKill9BetweenReleaseWritesKeepsWorkItemGone(t *testing.T) { // suite: ki
 	r.restore(t)
 	r.h.stop()
 	r.earlierLogs = r.stationLog()
-	// The event must survive a crash before the record is dropped. Replaying it is fine.
 	r.launchUntilCrash(t, "supersede.between", 60*time.Second)
 	r.relaunch(t)
 	r.waitReleased(t, 30*time.Second)

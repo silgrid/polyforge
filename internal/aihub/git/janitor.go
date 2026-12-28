@@ -1,9 +1,7 @@
 package git
 
-// Janitor: a periodic pass that gives every bare repo one full `git gc` a week.
-// `git gc --auto` never packed one: its loose-object threshold (gc.auto, 6700)
-// is far above what one work item's repo holds. It deletes no repository. gc
-// drops no reachable object, and a push during a gc runs under git's own locks.
+// `git gc --auto` never packs a bare repo here: its loose-object threshold (6700) is far above what one work item's repo
+// holds.
 
 import (
 	"context"
@@ -23,11 +21,8 @@ import (
 const (
 	FullGCEvery      = 7 * 24 * time.Hour
 	DefaultGCTimeout = 10 * time.Minute
-	// gcMarkerFile, inside a bare repo, holds the start time (RFC 3339, UTC) of
-	// the repo's last successful full gc; git ignores the file.
-	gcMarkerFile = "pf-last-full-gc"
-	// gcWaitDelay bounds the wait for a killed gc's output pipes.
-	gcWaitDelay = 10 * time.Second
+	gcMarkerFile     = "pf-last-full-gc"
+	gcWaitDelay      = 10 * time.Second
 )
 
 type Janitor struct {
@@ -35,13 +30,11 @@ type Janitor struct {
 	Period  time.Duration
 	Timeout time.Duration
 
-	ctx    context.Context // cancelled by Stop: kills an in-flight gc
+	ctx    context.Context
 	cancel context.CancelFunc
-	done   chan struct{} // closed when Start's loop has returned
+	done   chan struct{}
 
-	mu sync.Mutex // one pass at a time, so one gc at a time
-	// failed holds each repo's last failed gc, so that the queue puts it after
-	// the repos still waiting their turn. In memory only: a restart retries it.
+	mu     sync.Mutex
 	failed map[string]time.Time
 }
 
@@ -55,12 +48,10 @@ func NewJanitor(m *Manager, period time.Duration) *Janitor {
 
 type repoTurn struct {
 	name string
-	last time.Time // its last full gc (zero: never)
-	key  time.Time // queue order: the later of last and a failed attempt
+	last time.Time
+	key  time.Time
 }
 
-// GCOnce runs one pass: a full gc of each repo whose turn has come, oldest
-// first, up to the pass's share.
 func (j *Janitor) GCOnce() error {
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -80,7 +71,6 @@ func (j *Janitor) GCOnce() error {
 		}
 		present[e.Name()] = true
 		last := lastFullGC(filepath.Join(j.Manager.Root, e.Name()), now)
-		// due once the next pass would find it a week old
 		if !last.IsZero() && now.Sub(last) < FullGCEvery-j.Period {
 			continue
 		}
@@ -113,8 +103,6 @@ func (j *Janitor) GCOnce() error {
 	return nil
 }
 
-// passShare is a pass's share of the tree, rounded up, so every repo comes round
-// within FullGCEvery.
 func passShare(repos int, period time.Duration) int {
 	n := int(math.Ceil(float64(repos) * float64(period) / float64(FullGCEvery)))
 	if n < 1 {
@@ -123,8 +111,7 @@ func passShare(repos int, period time.Duration) int {
 	return n
 }
 
-// lastFullGC answers the marker's time, or zero when it is missing, unreadable
-// or in the future: a clock set back must not hold a repo's gc off.
+// A marker in the future reads as missing: a clock set back must not hold a repo's gc off.
 func lastFullGC(dir string, now time.Time) time.Time {
 	raw, err := os.ReadFile(filepath.Join(dir, gcMarkerFile))
 	if err != nil {
@@ -145,8 +132,7 @@ func (j *Janitor) fullGC(name string) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "gc", "--quiet")
 	cmd.Dir = dir
-	// git gc runs repack, prune and pack-refs as children: a timeout kills the
-	// whole group, never just the parent.
+	// git gc runs repack, prune and pack-refs as children: a timeout kills the whole group.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = gcWaitDelay
@@ -165,7 +151,6 @@ func (j *Janitor) fullGC(name string) {
 		return
 	}
 	if err := os.WriteFile(filepath.Join(dir, gcMarkerFile), []byte(start.UTC().Format(time.RFC3339)+"\n"), 0o640); err != nil {
-		// gc'd but unrecorded: due again, queued after the others
 		j.failed[name] = time.Now()
 		log.Printf("git janitor: full gc %s: record the gc time: %v", name, err)
 	} else {
@@ -174,8 +159,6 @@ func (j *Janitor) fullGC(name string) {
 	log.Printf("git janitor: full gc %s: %d -> %d bytes in %s", name, before, diskUsage(dir), time.Since(start).Round(time.Millisecond))
 }
 
-// diskUsage counts as du does: allocated blocks, or the apparent size where the
-// file system reports none. Entries that vanish mid-walk are skipped.
 func diskUsage(dir string) int64 {
 	var n int64
 	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
@@ -215,7 +198,6 @@ func (j *Janitor) Start() {
 	}()
 }
 
-// Stop kills an in-flight gc and returns once the loop has.
 func (j *Janitor) Stop() {
 	j.cancel()
 	if j.done != nil {

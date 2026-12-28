@@ -16,7 +16,6 @@ import (
 
 func TestMain(m *testing.M) { testenv.Main(m) }
 
-// The HTTP server's bounds are constants: no flag may change them.
 func TestRegisteredFlagsCarryNoHTTPBoundKnobs(t *testing.T) {
 	fs := flag.NewFlagSet("aihub", flag.ContinueOnError)
 	DefineFlags(fs)

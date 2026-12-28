@@ -31,10 +31,8 @@ var vecPath = filepath.Join("..", "..", "tables", "aihubclient-vectors.json")
 
 const regen = "PF_WRITE_B3_VECTORS=1 go test ./conformance/go/aihubcall (from the repository root)"
 
-// pair is one header line.
 type pair [2]string
 
-// body is bytes as text when they are UTF-8, base64 otherwise.
 type body struct {
 	Text *string `json:"text,omitempty"`
 	B64  *string `json:"b64,omitempty"`
@@ -81,8 +79,7 @@ type clientCfg struct {
 	Header    []pair `json:"header,omitempty"`
 	MachineID string `json:"machine_id,omitempty"`
 	SeedHex   string `json:"seed_hex,omitempty"`
-	// BasePath is appended to the capture server's origin for BaseURL.
-	BasePath string `json:"base_path,omitempty"`
+	BasePath  string `json:"base_path,omitempty"`
 }
 
 type vector struct {
@@ -108,14 +105,12 @@ type valuesVec struct {
 }
 
 type journalOp struct {
-	Op    string                         `json:"op"`
-	Entry *aihubclient.LeaseJournalEntry `json:"entry,omitempty"`
-	ID    string                         `json:"id,omitempty"`
-	Err   bool                           `json:"err"`
-	// After is the journal file after the op (absent: no file).
-	After *body `json:"after"`
-	// Entries is Entries()'s answer after the op, json.Marshal'd.
-	Entries string `json:"entries"`
+	Op      string                         `json:"op"`
+	Entry   *aihubclient.LeaseJournalEntry `json:"entry,omitempty"`
+	ID      string                         `json:"id,omitempty"`
+	Err     bool                           `json:"err"`
+	After   *body                          `json:"after"`
+	Entries string                         `json:"entries"`
 }
 
 type journalVec struct {
@@ -132,11 +127,6 @@ type file struct {
 	Journal []journalVec `json:"lease_journal"`
 }
 
-// capture is the canned-answer server. It speaks HTTP/1.1 over raw TCP so
-// what it records is what the client put on the wire — every header line,
-// Host and Content-Length: 0 included — not what a server library makes of
-// it. User-Agent and Connection are left out: the TS client is no
-// Go-http-client and Node manages its own connection header.
 type capture struct {
 	mu        sync.Mutex
 	queue     []canned
@@ -290,7 +280,6 @@ func vectors() []vector {
 	}
 	full := `{"project":"p","goal":"build <it> & ship","content":"body","parent_id":"wi_parent","priority":"high","milestone":"m1","labels":["x","y"],"attrs":{"b":2,"a":{"deep":[true,null,1e21]}},"bundle_name":"develop","repo_inventory":[ {"name": "polyforge"} ],"after":["p#1","wi_2"],"exclusive":true,"status":"ready","source":"butler","relations":[{"kind":"fixes","from":"p#7"},{"kind":"follows_up","from":"wi_3"}]}`
 	return []vector{
-		// the generic doors
 		v("Do GET", d, call("Do", "GET", "/api/v1/me", nil), ok(`{"id":"usr_1"}`)),
 		v("Do POST compacts and escapes the body", d, call("Do", "POST", "/api/v1/x", js(`{ "b" : "<&> ", "a": [1, 2.5e3, -0.0] }`)), ok("  {\"ok\": true}  \n")),
 		v("Do POST empty object", d, call("Do", "POST", "/api/v1/x", js(`{}`)), ok(`{}`)),
@@ -325,7 +314,6 @@ func vectors() []vector {
 		{Name: "SetAPIKey swaps the credential", Client: d, Calls: []Call{call("SetAPIKey", "pfk_rotated"), call("Me")}, Responses: []canned{ok(`{"id":"usr_1"}`)}},
 		{Name: "SetAPIKey to empty drops it", Client: d, Calls: []Call{call("SetAPIKey", ""), call("Me")}, Responses: []canned{ok(`{}`)}},
 
-		// redirects (Go's http.Client follows them)
 		v("302 turns POST into GET", d, call("Do", "POST", "/api/v1/x", js(`{"a":1}`)), redirect(302, "/next?q=1"), ok(`{"hop":2}`)),
 		v("301 GET", d, call("Do", "GET", "/api/v1/x", nil), redirect(301, "{{origin}}/abs"), ok(`{}`)),
 		v("303 PUT", d, call("Do", "PUT", "/api/v1/x", js(`{"a":1}`)), redirect(303, "/next"), ok(`{}`)),
@@ -338,7 +326,6 @@ func vectors() []vector {
 		v("bad Location", d, call("Do", "GET", "/api/v1/x", nil), redirect(302, "%zz")),
 		v("304 is not followed", d, call("Do", "GET", "/api/v1/x", nil), canned{Status: 304, Headers: []pair{{"Location", "/elsewhere"}}}),
 
-		// error mapping
 		v("envelope", d, call("GetWorkItemRaw", "wi_404"), jsonResp(404, `{"code":"CORE-404","detail":"no such work item"}`)),
 		v("envelope with extra", d, call("GetWorkItemRaw", "wi_1"), jsonResp(409, `{"code":"CORE-409","detail":"stale","extra":{ "current" : {"a": 1} },"other":1}`)),
 		v("envelope with array extra", d, call("GetWorkItemRaw", "wi_1"), jsonResp(400, ` {"code":"CORE-400","extra":[1, 2]} `)),
@@ -358,7 +345,6 @@ func vectors() []vector {
 		v("typed refusal", d, call("GetWorkItem", "wi_1"), jsonResp(404, `{"code":"CORE-404","detail":"gone"}`)),
 		v("599 status", d, call("Me"), canned{Status: 599, Headers: []pair{{"Content-Type", "text/plain"}}, Body: text("x")}),
 
-		// the machine face
 		v("Heartbeat", d, call("Heartbeat", js(`{"machine_id":"mach-1","runtime_version":"0.3.0-dev.29","live_wi_ids":[],"public_key":"cGs=","role":"interactive","capability":{"methods":["progress_query"]}}`)), ok(`{"registered":true,"machine_id":"mach-1","operator_id":"usr_1","machine_face_version":2,"role":"interactive","extra":1}`)),
 		v("Heartbeat nil live ids", d, call("Heartbeat", js(`{"machine_id":"mach-1"}`)), ok(`{"registered":false}`)),
 		v("WriteAttrs slug", d, call("WriteAttrs", "p#1", js(`{"key":"landing","value":{ "pr" : "https://x/1" },"if":{"landing":null},"owner_message":{"words":"ok","by":"usr_1","at":"t"}}`)), ok(wiJSON)),
@@ -376,7 +362,6 @@ func vectors() []vector {
 		v("ReleaseLease", d, call("ReleaseLease", "land ing", js(`{"key":"k","request_id":"req_1","work_item":"wi_1"}`)), ok(`{"status":"released"}`)),
 		v("LookupLease", d, call("LookupLease", "req/1", "p#1"), ok(`{"status":"queued","position":2,"queued_ms":1500}`)),
 
-		// every method once
 		v("GetWorkItem slug", d, call("GetWorkItem", "task#1"), ok(wiJSON)),
 		v("GetWorkItem pre-encoded", d, call("GetWorkItem", "workbench%231"), ok(`{}`)),
 		v("GetWorkItem malformed escape", d, call("GetWorkItem", "a%zz#1"), ok(`{}`)),
@@ -598,8 +583,6 @@ func newClient(cfg clientCfg, origin string) *aihubclient.Client {
 	return c
 }
 
-// normalize masks what differs on every run: the signing clock, the
-// signing nonce, the signature over them and the lease nonce.
 var (
 	reTS       = regexp.MustCompile(`("x-pf-timestamp",\s*)"[0-9]+"`)
 	reSig      = regexp.MustCompile(`("x-pf-signature",\s*)"[0-9a-f]+"`)

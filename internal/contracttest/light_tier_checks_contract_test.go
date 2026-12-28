@@ -2,10 +2,6 @@
 
 package test
 
-// The light tier runs, before the merge, what the gate alone would find
-// red: the rule checks a changed path reaches, and the changed tests over
-// and over.
-
 import (
 	"os"
 	"os/exec"
@@ -15,7 +11,6 @@ import (
 	"testing"
 )
 
-// scopedCommands answers the conf's scoped_command= lines a path selects.
 func scopedCommands(t *testing.T, root string) func(path string) []string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(root, ".polyforge", "verify-scope.conf"))
@@ -41,7 +36,6 @@ func scopedCommands(t *testing.T, root string) func(path string) []string {
 func TestLightTierRunsTheRuleChecksAPathReaches(t *testing.T) {
 	root := v1Root(t)
 	scoped := scopedCommands(t, root)
-	// The conf's lines, the one that runs the gate's quick group resolved to the group's commands.
 	selected := func(path string) []string {
 		out := scoped(path)
 		if slices.Contains(out, `bash tools/gate/quick.sh "$PF_CHANGE_BASE"`) {
@@ -92,7 +86,6 @@ func TestLightTierRunsTheRuleChecksAPathReaches(t *testing.T) {
 	}
 }
 
-// The checks run in checkouts that never installed the npm dependencies.
 func TestLightTierInstallsTheDependenciesFirst(t *testing.T) {
 	selected := scopedCommands(t, v1Root(t))
 	for _, path := range []string{"workflows/develop/steps/build.md", "internal/docfrag/docfrag.go", "tools/test-unit.sh", "tools/repeat-tests/repeat.mjs", "docs/reference/workflow-contract.md"} {

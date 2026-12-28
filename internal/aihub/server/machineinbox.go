@@ -1,8 +1,5 @@
 package server
 
-// The query relay and the machine inbox. A relayed query is never stored: it exists
-// only between its enqueue and its answer or deadline.
-
 import (
 	"net/http"
 	"strings"
@@ -19,13 +16,8 @@ const (
 	inboxLongPoll         = 25 * time.Second
 )
 
-// A relayed query costs its holder one signed inbox wake and one signed answer, at
-// most progressQueryDeadline after its admission, so counting admissions over
-// TTL + deadline bounds both lanes' entries by relayHolderQuota. The inbox lane has
-// one entry per answered poll: 416 queries (relayHolderQuota), 25 idle polls (one per
-// 25 s) and 71 letters (inboxMailQuota) make 512, machinesign.ReplayQuota.
-// relayMemberQuota is above the ≈303 queries one resident `pf watch` (2 s poll)
-// sends per window for one remote work item, and leaves 96 for every other member.
+// Queries admitted over TTL + deadline (416), idle polls (25) and letters (inboxMailQuota, 71) must fit machinesign's
+// 512 per bucket.
 const (
 	relayHolderQuota = 416
 	relayMemberQuota = 320
@@ -33,8 +25,6 @@ const (
 	inboxMailQuota   = 71
 )
 
-// mailWakes counts, per machine over a sliding window, the inbox polls answered for
-// letters alone.
 type mailWakes struct {
 	mu     sync.Mutex
 	quota  int
@@ -46,8 +36,6 @@ func newMailWakes(quota int, window time.Duration) *mailWakes {
 	return &mailWakes{quota: quota, window: window, at: map[string][]time.Time{}}
 }
 
-// admit records one more such answer, or answers false over the quota. It also drops
-// the machines whose answers all left the window.
 func (b *mailWakes) admit(now time.Time, machineID string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -65,9 +53,6 @@ func (b *mailWakes) admit(now time.Time, machineID string) bool {
 	return true
 }
 
-// relayBudget admits relayed queries per holder and per (member, holder) over a
-// sliding window. A refused query records nothing, and every admit sweeps every key,
-// so memory follows live admissions.
 type relayBudget struct {
 	mu          sync.Mutex
 	holderQuota int
@@ -94,8 +79,6 @@ func liveSince(ts []time.Time, cutoff time.Time) []time.Time {
 	return kept
 }
 
-// retryWithin answers the whole seconds (at least 1) until the oldest admission in ts
-// leaves the window.
 func (b *relayBudget) retryWithin(now time.Time, ts []time.Time) int {
 	oldest := ts[0]
 	for _, at := range ts[1:] {
@@ -147,7 +130,7 @@ func (b *relayBudget) admit(now time.Time, userID, holder string) error {
 
 type pendingQuery struct {
 	ID           string
-	Kind         string // progress|artifact
+	Kind         string
 	WorkItem     string
 	ArtifactPath string
 	Holder       string
@@ -155,14 +138,11 @@ type pendingQuery struct {
 	Delivered    bool
 	Waiter       chan *queryResult
 
-	// resMu and resSent let only the first result reach Waiter, the expiry
-	// notice or the holder's answer; the other is dropped.
 	resMu   sync.Mutex
 	resSent bool
 }
 
-// deliver never blocks: the gate allows one send per query, and the select's default
-// arm covers a full buffer. Call it without holding the registry's lock.
+// Never blocks: the gate allows one send per query, and the default arm covers a full buffer.
 func (p *pendingQuery) deliver(res *queryResult) {
 	if p == nil || p.Waiter == nil {
 		return
@@ -194,8 +174,8 @@ func newQueryRegistry() *queryRegistry {
 	return &queryRegistry{items: map[string]*pendingQuery{}, wake: make(chan struct{})}
 }
 
-// signal wakes every current long-poll waiter: a one-slot channel would hand the
-// item to one arbitrary machine's poll and leave the addressed holder asleep.
+// Wakes every waiter: a one-slot channel would hand the item to one arbitrary machine's poll and leave the addressed
+// holder asleep.
 func (q *queryRegistry) signal() {
 	q.mu.Lock()
 	ch := q.wake
@@ -204,8 +184,7 @@ func (q *queryRegistry) signal() {
 	close(ch)
 }
 
-// waitCh must be called before taking items: anything added after it closes this
-// channel, so no wakeup is lost between the check and the wait.
+// Must be called before taking items: anything added after it closes this channel, so no wakeup is lost.
 func (q *queryRegistry) waitCh() <-chan struct{} {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -239,7 +218,6 @@ func (q *queryRegistry) take(machineID string) []api.MachineQuery {
 		out = append(out, api.MachineQuery{ID: p.ID, Kind: p.Kind, WorkItem: p.WorkItem, ArtifactPath: p.ArtifactPath})
 	}
 	q.mu.Unlock()
-	// Only after q.mu is released.
 	for _, p := range expired {
 		p.deliver(&queryResult{Err: &api.Error{Code: api.ErrCoreUpstream, Detail: "holder did not answer within the deadline"}})
 	}
@@ -265,8 +243,6 @@ func (q *queryRegistry) remove(id string) {
 	q.mu.Unlock()
 }
 
-// hMachineInbox returns at once on a new item and otherwise holds up to `wait` (cap
-// 25 s); letters past the machine's quota ride the next answer.
 func (s *Server) hMachineInbox(w http.ResponseWriter, r *http.Request, idn *identity, m machineAuth) error {
 	faces := r.URL.Query().Get("faces")
 	if faces == "" {
@@ -284,8 +260,7 @@ func (s *Server) hMachineInbox(w http.ResponseWriter, r *http.Request, idn *iden
 	for {
 		wake := s.pending.waitCh()
 		inbox := api.MachineInbox{Queries: []api.MachineQuery{}, Messages: []api.AgentMail{}}
-		// The mail first: a query taken is handed out once, so nothing may
-		// fail after it.
+		// The mail first: a query taken is handed out once, so nothing may fail after it.
 		if wantMail {
 			var err error
 			if inbox.Messages, inbox.Undelivered, err = s.Messages.MachineMail(m.MachineID, m.OperatorID); err != nil {
@@ -317,7 +292,6 @@ func (s *Server) hMachineInbox(w http.ResponseWriter, r *http.Request, idn *iden
 	}
 }
 
-// hQueryAnswer lets only the addressed machine answer.
 func (s *Server) hQueryAnswer(w http.ResponseWriter, r *http.Request, idn *identity, m machineAuth) error {
 	var body api.QueryAnswerBody
 	if err := decodeBody(r, &body); err != nil {
@@ -332,8 +306,6 @@ func (s *Server) hQueryAnswer(w http.ResponseWriter, r *http.Request, idn *ident
 		return core.Fail(api.ErrAuthForbidden, "", "query %s is addressed to machine %s", qid, p.Holder)
 	}
 	s.pending.remove(qid)
-	// If the expiry notice already reached the waiter this answer is dropped, and
-	// the holder still gets its 200.
 	if body.Error != nil {
 		p.deliver(&queryResult{Err: body.Error})
 	} else {

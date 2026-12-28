@@ -14,11 +14,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 
-/**
- * 「后台保持连接」 (default off): keeps the process, and so the page's connections, the alert polling and the embedded node,
- * running in the background; TsLifecycle then never closes the node. Type specialUse: Android 14+ needs a type, none of
- * the fixed ones fits a userspace Tailscale node without VpnService, and unlike dataSync it has no daily time limit.
- */
+// Type specialUse: unlike dataSync it has no daily time limit.
 class KeepAliveService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -61,10 +57,8 @@ class KeepAliveService : Service() {
         const val NOTIFICATION_ID = 17
         const val ACTION_STOP = "dev.polyforge.android.KEEP_ALIVE_STOP"
         @Volatile var running = false; private set
-        /** Main thread. */
         @Volatile var onChanged: () -> Unit = {}
 
-        /** Call from the foreground only. */
         fun sync(ctx: Context, wanted: Boolean) {
             val i = Intent(ctx, KeepAliveService::class.java)
             if (wanted && !running) {
@@ -78,7 +72,7 @@ class KeepAliveService : Service() {
 
         fun notification(ctx: Context): Notification {
             val nm = ctx.getSystemService(NotificationManager::class.java)
-            if (Build.VERSION.SDK_INT >= 26) { // created again: an installed app's channel takes the text of today
+            if (Build.VERSION.SDK_INT >= 26) {
                 nm.createNotificationChannel(NotificationChannel(CHANNEL, "后台保持连接", NotificationManager.IMPORTANCE_LOW).apply {
                     description = "开启「后台保持连接」时常驻。"
                     setShowBadge(false)

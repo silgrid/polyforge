@@ -48,7 +48,6 @@ func (r stepPlan) diag(frags ...string) bool {
 }
 func (r stepPlan) full() bool { return len(r.phase("full")) != 0 }
 
-// A plan spans all roots of one repository. Inspect the commands for the requested cwd.
 func projectPlan(t *testing.T, dir, base, tier string) stepPlan {
 	t.Helper()
 	root := w25e2eGit(t, dir, "rev-parse", "--show-toplevel")

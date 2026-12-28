@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// Checks a delivered client package (Mac DMG, Linux tar.gz): a readable app.asar, and no .node module in it or beside it. Run by both
-// dev-build.sh and dev-publish --from, so that a polluted dependency tree cannot reach the dev channel.
+// A .node module beside or in app.asar means a polluted dependency tree.
 import { execFileSync } from 'node:child_process';
 import { closeSync, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

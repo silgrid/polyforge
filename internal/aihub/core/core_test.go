@@ -15,8 +15,8 @@ type testEnv struct {
 	WIs      *WIManager
 	Owners   *OwnerManager
 	UserID   string
-	UserIDB  string // second (writer) user id
-	Project  string // project id
+	UserIDB  string
+	Project  string
 }
 
 func newEnv(t *testing.T) *testEnv {
@@ -56,7 +56,6 @@ func newEnvAt(t *testing.T, dataDir string) *testEnv {
 	return env
 }
 
-// mustCreateWI creates a ticket with no workflow bundle: never claimable.
 func mustCreateWI(t *testing.T, env *testEnv, goal string, attrs map[string]any, priority string) string {
 	t.Helper()
 	if priority == "" {
@@ -75,7 +74,6 @@ func mustCreateWI(t *testing.T, env *testEnv, goal string, attrs map[string]any,
 	return wi.ID
 }
 
-// mustCreateExecWI creates a claimable ticket.
 func mustCreateExecWI(t *testing.T, env *testEnv, goal string, attrs map[string]any, priority string) string {
 	t.Helper()
 	if priority == "" {
@@ -103,8 +101,6 @@ func mustReady(t *testing.T, env *testEnv, id string) {
 	}
 }
 
-// fileWI creates a work item the way filing on a lane does: ready once a lane
-// is bound.
 func fileWI(env *testEnv, req CreateRequest) (*WIView, error) {
 	wi, _, err := env.WIs.CreateIdempotent(req)
 	if err != nil || wi.BundleName == nil {
@@ -113,7 +109,6 @@ func fileWI(env *testEnv, req CreateRequest) (*WIView, error) {
 	return env.WIs.Transition(wi.ID, req.Reporter, api.TransitionRequest{From: api.StatusDraft, To: api.StatusReady})
 }
 
-// endDone closes a session the way the engine does: wrapping, then done.
 func endDone(m *SessionManager, id string, req api.SessionEndRequest, actor string) error {
 	if err := m.End(id, api.SessionEndRequest{SessionID: req.SessionID, Status: api.StatusWrapping}, actor); err != nil {
 		return err
@@ -121,7 +116,6 @@ func endDone(m *SessionManager, id string, req api.SessionEndRequest, actor stri
 	return m.End(id, req, actor)
 }
 
-// endAs is m.End, through wrapping when the verdict is done.
 func endAs(m *SessionManager, id string, req api.SessionEndRequest, actor string) error {
 	if req.Status == api.StatusDone {
 		return endDone(m, id, req, actor)
@@ -154,8 +148,6 @@ func TestWorkItemCRUD(t *testing.T) {
 	if err != nil || got.ID != wi.ID {
 		t.Fatalf("get by slug: %v %v", got, err)
 	}
-	// The path-safe "<project>-<seq>" spelling (the capsule directory and
-	// delivery branch name) resolves too.
 	pathName := api.PathName(wi.Slug, wi.ID)
 	got, err = env.WIs.Get(pathName, GetOptions{})
 	if err != nil || got.ID != wi.ID {
@@ -176,8 +168,6 @@ func TestWorkItemCRUD(t *testing.T) {
 	if err != nil || len(items) != 1 {
 		t.Fatalf("list: %v %d", err, len(items))
 	}
-	// parked_seal is Core-written and current_step the holding daemon's: a
-	// create can plant neither.
 	if _, _, err := env.WIs.CreateIdempotent(CreateRequest{
 		Project: "alpha", Goal: "fake step", Reporter: env.UserID,
 		Attrs: map[string]any{api.CurrentStepKey: map[string]any{"step": "build"}},
@@ -190,16 +180,12 @@ func TestWorkItemCRUD(t *testing.T) {
 	}); !IsCode(err, api.ErrCoreBadInput) || ErrorReason(err) != "EXECUTION_STATE_REJECTED" {
 		t.Fatalf("a planted parked_seal not rejected: %v", err)
 	}
-	// Only the top-level reserved key is refused: a nested parked_seal is
-	// never read as a seal.
 	if _, _, err := env.WIs.CreateIdempotent(CreateRequest{
 		Project: "alpha", Goal: "free attrs", Reporter: env.UserID,
 		Attrs: map[string]any{"step": "x", "custom": map[string]any{"parked_seal": "y"}},
 	}); err != nil {
 		t.Fatalf("attrs without a top-level parked_seal refused: %v", err)
 	}
-	// The bundle freezes at the first claim; this ticket was never claimed, so
-	// the PATCH renames it.
 	exec, _, err := env.WIs.CreateIdempotent(CreateRequest{
 		Project: "alpha", Goal: "exec ticket", Reporter: env.UserID,
 		BundleName: strPtrTest("demo-bundle"),
@@ -268,7 +254,6 @@ func TestTerminalTransitions(t *testing.T) {
 func TestReadyQueueOrdering(t *testing.T) {
 	env := newEnv(t)
 	m := NewSessionManager(env.DB)
-	// Created in an order that is not the priority order.
 	mustCreateExecWI(t, env, "low", nil, api.PriorityLow)
 	urgID := mustCreateExecWI(t, env, "urgent", nil, api.PriorityUrgent)
 	normID := mustCreateExecWI(t, env, "normal", nil, api.PriorityNormal)
@@ -404,8 +389,6 @@ func TestPatchProjectAtomic(t *testing.T) {
 	}
 }
 
-// The HTTP faces resolve the reference first, so only a delete or a direct
-// caller reaches these answers.
 func TestUnknownIDsAnswerNotFound(t *testing.T) {
 	env := newEnv(t)
 	calls := map[string]func(ref string) error{

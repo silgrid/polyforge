@@ -62,7 +62,6 @@ func TestPatchBundleR2ThreeWay(t *testing.T) {
 		t.Fatalf("X→Y: bundle name = %v, want w140-y", got.BundleName)
 	}
 
-	// X→NULL: status stays ready (a plan without a lane).
 	got, err = patchBundle(t, env, id, nil)
 	if err != nil {
 		t.Fatalf("X→NULL (unbind) refused inside the R2 window: %v", err)
@@ -108,8 +107,6 @@ func TestPatchBundleWindowRefusals(t *testing.T) {
 		t.Fatalf("canceled: want CORE-410/TERMINAL_STATE, got %v", err)
 	}
 
-	// The force-end cleared the session row but the claim event remains, and
-	// with it the freeze.
 	requeued := mustCreateBound(t, env, "w140 force-end refusal", "w140-w-r3")
 	mustClaim(t, env, requeued)
 	if err := m.ForceEndGuarded(requeued, "w140 unit force-end", env.UserID, ForceEndGuard{}); err != nil {
@@ -359,7 +356,7 @@ func TestPatchWaitingOnValueDomain(t *testing.T) {
 
 func TestGoalLimitCountedInRunes(t *testing.T) {
 	env := newEnv(t)
-	cjk := strings.Repeat("目", 500) // 1500 bytes
+	cjk := strings.Repeat("目", 500)
 	wi, _, err := env.WIs.CreateIdempotent(CreateRequest{
 		Project: "alpha", Goal: cjk, Reporter: env.UserID,
 	})

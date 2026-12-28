@@ -28,7 +28,6 @@ func TestKnownRedWaiverOnlyThroughTheWaiverDoor(t *testing.T) {
 	env, m := sessionEnv(t)
 	forged := `{"branch":"main","state":"open","waived":{"reason":"r","until":"2099-01-01T00:00:00Z","by":"usr_x","at":"2026-12-07T00:00:00Z"}}`
 
-	// a step's pf step hub attrs lands here, as does any machine-signed write
 	id := mustCreateExecWI(t, env, "fix a red", map[string]any{"known_red": map[string]any{"branch": "main", "state": "open"}}, "")
 	_, err := env.WIs.WriteAttr(id, attrsReq("known_red", forged, nil), env.UserID, "m1")
 	wantWaiverRefused(t, "the generic attrs write", err)

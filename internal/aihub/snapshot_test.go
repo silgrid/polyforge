@@ -41,8 +41,6 @@ func countUsers(t *testing.T, dir string) int {
 	return n
 }
 
-// gitFixture writes a bare repo's shape: two immutable objects (a loose one, a pack and
-// its index) and mutable files.
 func gitFixture(t *testing.T, dir string) (immutable, mutable []string) {
 	t.Helper()
 	repo := filepath.Join("git", "wi_snap.git")
@@ -90,8 +88,6 @@ func TestAihubSnapshot(t *testing.T) {
 	t.Run("a killed server's WAL frames are carried", func(t *testing.T) {
 		dir := initStore(t)
 		base := countUsers(t, dir)
-		// the writer never checkpoints: its rows live only in the WAL when the crash
-		// image is taken
 		w, err := core.OpenMigration(dir)
 		if err != nil {
 			t.Fatal(err)
@@ -249,8 +245,6 @@ func TestAihubSnapshot(t *testing.T) {
 	})
 }
 
-// restoreWorld is a store with a snapshot S, then more users and a git object written
-// after S.
 type restoreWorld struct {
 	dir, snap, aside string
 	before, after    int
@@ -273,8 +267,6 @@ func newRestoreWorld(t *testing.T) *restoreWorld {
 	return w
 }
 
-// converged: D is the snapshot's data, the aside holds the later data, the snapshot is
-// intact and nothing is left half way.
 func (w *restoreWorld) converged(t *testing.T) {
 	t.Helper()
 	if n := countUsers(t, w.dir); n != w.before {
@@ -416,8 +408,6 @@ func TestAihubRestore(t *testing.T) {
 	})
 }
 
-// It also reads after its sender deleted it, file and all, after the snapshot; a file
-// half written is not linked.
 func TestSnapshotChatImagesAreLinkedAndReadAfterARestore(t *testing.T) {
 	dir := initStore(t)
 	addUsers(t, dir, "chat", 2)

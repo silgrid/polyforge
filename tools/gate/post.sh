@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# post.sh [--repo OWNER/NAME] [--records DIR] [--public-key PEM] COMMIT: puts the gate's signed result of COMMIT on GitHub, after
-# COMMIT is pushed (a comment or a status needs a commit GitHub has): the commit comment gate-verify reads, the status pf-gate,
-# then a re-run of the gate-verify jobs that gave up waiting. gh's own stored login only: no token in argv or the environment.
+# post.sh [--repo OWNER/NAME] [--records DIR] [--public-key PEM] COMMIT
+# After COMMIT is pushed: a comment or a status needs a commit GitHub has.
 set -euo pipefail
 GATE=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)
 gh=${GATE_GH:-gh}
@@ -25,7 +24,6 @@ fi
 [[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "post.sh: no GitHub repository ($repo)" >&2; exit 2; }
 result=$records/$commit.result
 [[ -f $result ]] || { echo "post.sh: no signed result $result (tools/gate/gate.sh first)" >&2; exit 1; }
-# the result must verify with the pinned key before it goes out
 if out=$(node "$GATE/result.mjs" verify --public-key "$pem" --commit "$commit" --groups "$GATE/groups.tsv" "$result" 2>&1); then
   state=success
 else

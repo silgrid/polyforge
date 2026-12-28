@@ -16,9 +16,7 @@ import (
 func newSessionDaemon(t *testing.T, inst *v1Install, opts ...daemonOpt) *v1Daemon {
 	t.Helper()
 	d := newV1Daemon(t, inst, opts...)
-	// The production entry's interactive workspace must match its execution mapping.
 	if host, ok := d.host().(tsStationHost); ok {
-		// Headless sessions authorize paths under the station process's cwd.
 		if len(host.argv) == 0 {
 			d.workspace = filepath.Join(d.dataDir, "workspace")
 			if err := os.Mkdir(d.workspace, 0o755); err != nil {
@@ -51,8 +49,6 @@ func sessionEnvironment(d *v1Daemon) []string {
 	return []string{"PF_STATION_PI=" + d.inst.fakepiPath, "PF_STATION_STATE=" + filepath.Join(d.dataDir, "station"), "PF_STATION_WORKSPACE=" + d.workspace}
 }
 
-// letClaimGo leaves a ticket that asks its owner as an older host's park without a question did: the claim given up, the run
-// still here. AIHub holds such tickets.
 func letClaimGo(t *testing.T, d *v1Daemon, wi string) {
 	t.Helper()
 	d.inst.waitWIStatus(t, wi, api.StatusPaused, 180*time.Second)
@@ -65,7 +61,6 @@ func letClaimGo(t *testing.T, d *v1Daemon, wi string) {
 	wantClaimGivenUp(t, d.inst, wi)
 }
 
-// wantClaimGivenUp checks a parked ticket at the hub: it waits for its owner, unclaimed and not claimable.
 func wantClaimGivenUp(t *testing.T, inst *v1Install, wi string) {
 	t.Helper()
 	item, err := inst.client.GetWorkItem(wi)

@@ -1,8 +1,6 @@
 package server
 
-// Every work-item route must conceal a work item from a caller without access. The
-// route list is parsed from routes() in server.go, so a new route without the gate
-// fails here.
+// The route list is parsed from routes() in server.go, so a new route without the gate fails here.
 
 import (
 	"crypto/ed25519"
@@ -21,7 +19,6 @@ type w74rRoute struct {
 	signed  bool
 }
 
-// w74rHandleFuncRe matches the literal registrations inside routes().
 var w74rHandleFuncRe = regexp.MustCompile(
 	`m\.HandleFunc\("([A-Z]+) (/api/v1/work-items/\{id\}[^"]*)", s\.(auth\(|signedMachine\(lane\w+, )s\.h\w+\)\)`)
 
@@ -59,11 +56,8 @@ func w74rPath(r w74rRoute, ref string) string {
 	return strings.ReplaceAll(p, "{kind}", "blocks")
 }
 
-// wiaNorm blanks the echoed reference, so two answers compare byte for byte.
 func wiaNorm(body []byte, ref string) string { return strings.ReplaceAll(string(body), ref, "<ref>") }
 
-// wiaConcealed requires a route's answer for an existing work item to be the one for a
-// missing reference, apart from the echoed reference.
 func wiaConcealed(t *testing.T, e *srvEnv, key, ref, missing, name, method, suffix string, body any) {
 	t.Helper()
 	sm, bm := e.do(t, method, "/api/v1/work-items/"+missing+suffix, key, body, nil)
@@ -145,15 +139,11 @@ func TestWorkItemRouteCoverageConceals(t *testing.T) {
 		}
 	}
 
-	// The PathName form of a work item that does not exist yet, so the very same
-	// reference is first missing and then resolves.
 	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "w74cov"}, e.adminID); err != nil {
 		t.Fatalf("project: %v", err)
 	}
 	ref := "w74cov-1"
-	// A non-member, and a member of the project whose key is scoped to another one.
-	// Each has two machines for the signed relay routes: the missing and the
-	// existing capture must not share a signature, or the second is a replay.
+	// Two machines each: the missing and the existing capture must not share a signature, or the second is a replay.
 	outID, outKey := memberUser(t, e, "w74r-nonmember", "")
 	scopedID, _ := memberUser(t, e, "w74r-scoped", "")
 	viewerID, viewerKey := memberUser(t, e, "w74r-viewer", "")
@@ -213,7 +203,6 @@ func TestWorkItemRouteCoverageConceals(t *testing.T) {
 		}
 		return e.do(t, r.method, path, c.key, bodyOf(r), nil)
 	}
-	// A memory's work_item_id is a reference too.
 	remember := func() (int, []byte) {
 		return e.do(t, "POST", "/api/v1/memories", scoped.Plain, map[string]any{
 			"project": "w74own", "type": "fact.note", "visibility": "project",

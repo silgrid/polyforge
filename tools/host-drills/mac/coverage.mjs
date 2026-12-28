@@ -1,4 +1,4 @@
-// What only a Mac runs, and which of it these drills did not reach: node coverage.mjs <new version>, over /out/*/cov.
+// node coverage.mjs <new version>, over /out/*/cov
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -36,7 +36,6 @@ function report(title, source, { hit, runs }, regions) {
     console.log(missed.length ? `${name}：没跑到 ${missed.length} 处\n  ${missed.join('\n  ')}` : `${name}：全部跑到`);
   }
 }
-/** Top-level functions by name, each to the line that closes it at its own indentation. */
 function functions(source, names) {
   return names.map(name => {
     const m = new RegExp(`^( *)(?:async )?(?:function\\*? ${name}\\b|(?:const|var|let) ${name} =|${name} = (?:async )?(?:\\(|function))`, 'm').exec(source);
@@ -46,7 +45,6 @@ function functions(source, names) {
     return [m.index, end, name];
   });
 }
-/** Lines outside those functions that ask whether this is the Mac's host. */
 function lines(source, pattern, but) {
   const found = []; let at = 0;
   for (const line of source.split('\n')) {

@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// w107SeedWriters seeds one memory per writer class and one without a writer.
 func w107SeedWriters(t *testing.T, e *env) (step, session, none string) {
 	t.Helper()
 	mk := func(kind, details string) string {
