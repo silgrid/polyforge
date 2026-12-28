@@ -3,7 +3,6 @@
  * step of a work item never gets these rules: it receives its lane brief. The paths they name must stay the ones the page
  * and the station open: file-link.ts (rule 1), preview-link.ts and preview.ts (rule 2), www.ts (rule 3).
  */
- */
 export const SESSION_RULES = [
   'Session rules from the Polyforge host:',
   '1. When you refer to a file outside the current workspace (the directory this session works in), write its absolute path,',

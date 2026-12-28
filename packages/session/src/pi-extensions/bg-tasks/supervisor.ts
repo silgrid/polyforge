@@ -41,9 +41,9 @@ export interface BgSupervisorTask {
 
 /**
  * The wrapper. It prints `R` once its SIGTERM handler is installed: a stop that lands earlier would hit node's default
- * disposition and lose the `stopped` report. It never writes the log past the byte cap, and kills its whole group past
- * the cap (`log-limit`), on a SIGTERM to itself (`stopped`) and when its parent is no longer the host pid it was told.
- * Before dying it prints one JSON result line to stdout.
+ * disposition and lose the `stopped` report. It never writes the log past the byte cap, and kills its whole group past the
+ * cap (`log-limit`), on a SIGTERM to itself (`stopped`) and once its parent is not the host pid it was told. Before dying
+ * it prints one JSON result line to stdout.
  */
 const WRAPPER_SOURCE = String.raw`
 const fs = require("node:fs");

@@ -2,13 +2,12 @@ import type { Writable } from 'node:stream';
 import { LineSplitter, groupAlive, sameProcess, spawnGroupLeader } from '../common.ts';
 
 /**
- * The guard process that runs one child Pi, detached as a process group leader like the background-task wrapper. The
- * child's stdout and stderr are pipes of its own that the guard relays: sharing the stream would make it non-blocking and
- * leave the guard's report glued to an unfinished last line. The guard's own lines are `{"type":"polyforge_guard",…}`.
- *
- * The child inherits the guard's stdin, which the guard never reads: closing it is the child's orderly shutdown (Pi's RPC
- * mode exits on EOF). A SIGTERM to the guard, or the host's death, sends SIGTERM to the child so that Pi ends its own tool
- * processes, then SIGKILLs the whole group after a grace period.
+ * The guard process that runs one child Pi, detached as a process group leader like the background-task wrapper. It relays
+ * the child's stdout and stderr through pipes of its own: a shared stream turns non-blocking under the child's Node, and a
+ * child that exits mid-line would leave the guard's report glued to its last line. The guard never reads the stdin the
+ * child inherits: closing it is the child's orderly shutdown (Pi's RPC mode exits on EOF). A SIGTERM to the guard, or the
+ * host's death, sends SIGTERM to the child so that Pi ends its own tool processes, then SIGKILLs the whole group after a
+ * grace period.
  */
 const GUARD_SOURCE = String.raw`
 const fs = require("node:fs");

@@ -223,7 +223,7 @@ export function createBgTasks(options: BgTasksOptions): BgTasks {
         try {
           const buffer = Buffer.alloc(totalBytes - startByte);
           const read = readSync(fd, buffer, 0, buffer.length, startByte);
-        // Skip a leading partial UTF-8 sequence.
+          // Skip a leading partial UTF-8 sequence.
           let skip = 0;
           while (skip < read && skip < 3) {
             const byte = buffer[skip];
