@@ -87,8 +87,10 @@ export type Dialog = { id: string; title: string; expiresAt?: number; agent?: st
   | { method: 'select'; options: string[] }
   | { method: 'input'; placeholder?: string }
   | { method: 'editor'; prefill?: string }
+  | { method: 'questions'; questions: AskedQuestion[] }
 );
-export type Answer = { confirmed: boolean } | { value: string } | { cancelled: true };
+export type AskedQuestion = { question: string; header?: string; multiSelect?: true; options: { label: string; description?: string }[] };
+export type Answer = { confirmed: boolean } | { value: string } | { answers: string[] } | { cancelled: true };
 export type Availability = 'available' | 'unavailable' | 'unknown';
 export type Connection = { key: string; address: string; claude: Availability;
   harnesses?: readonly HarnessInstallation[]; list: SessionList; device?: boolean };

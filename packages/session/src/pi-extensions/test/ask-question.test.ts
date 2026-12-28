@@ -1,6 +1,7 @@
-// carries: packages/session/src/pi-extensions/bg-tasks/index.ts packages/session/src/pi-extensions/bg-tasks/ask-question.ts packages/session/src/pi-extensions/common.ts
+// carries: packages/session/src/pi-extensions/bg-tasks/index.ts packages/session/src/pi-extensions/bg-tasks/ask-question.ts packages/session/src/pi-extensions/common.ts packages/session/src/pi-extensions.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { piQuestions } from '../../pi-extensions.ts';
 import bgTasks from '../bg-tasks/index.ts';
 import { fakePi } from './helpers.ts';
 
@@ -9,13 +10,6 @@ const questions = [
   { question: 'Pick several?', multiSelect: true, options: [{ label: 'X' }, { label: 'Y' }] },
   { question: 'Custom choice?', options: [{ label: 'Z' }] },
 ];
-const cards = [
-  { method: 'select', title: 'Choice: Pick one?', options: ['A — Alpha', '其他…'] },
-  { method: 'input', title: 'Pick several?\nX\nY', placeholder: '可选多项，用逗号分隔' },
-  { method: 'select', title: 'Custom choice?', options: ['Z', '其他…'] },
-  { method: 'input', title: 'Custom choice?', placeholder: '输入你的回答' },
-];
-
 async function ask(...answers: (string | undefined)[]) {
   const fake = fakePi();
   fake.answers = answers;
@@ -28,16 +22,17 @@ async function ask(...answers: (string | undefined)[]) {
   return { cards: fake.cards.map(({ signal: _signal, ...card }) => card), text: result.content[0].text };
 }
 
-test("asks with the cards Claude's questions show", async () => {
-  const asked = await ask('A — Alpha', 'X， Y', '其他…', ' W ');
-  assert.deepEqual(asked.cards, cards);
+test('asks everything in one card, as the host reads it, and gives each question its answer', async () => {
+  const asked = await ask(JSON.stringify(['A', 'X, Y', 'W']));
+  assert.deepEqual(asked.cards, [{ method: 'input', title: '', placeholder: JSON.stringify({ polyforgeQuestions: questions }) }]);
+  assert.deepEqual(piQuestions({ type: 'extension_ui_request', id: 'q', ...asked.cards[0] }), { type: 'extension_ui_request', id: 'q', title: '', method: 'questions', questions });
   assert.equal(asked.text, '"Pick one?" = "A"\n"Pick several?" = "X, Y"\n"Custom choice?" = "W"');
 });
 
-test('a dismissed question keeps the earlier answers', async () => {
-  const asked = await ask('A — Alpha', undefined);
-  assert.deepEqual(asked.cards, cards.slice(0, 2));
-  assert.equal(asked.text, '"Pick one?" = "A"\nThe user did not answer "Pick several?".');
+test('dismissed, no question has an answer', async () => {
+  const asked = await ask(undefined);
+  assert.equal(asked.cards.length, 1);
+  assert.equal(asked.text, 'The user did not answer.');
 });
 
 test('a ticket butler has no question tool', async t => {

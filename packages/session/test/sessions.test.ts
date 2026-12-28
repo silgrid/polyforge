@@ -180,6 +180,44 @@ test('simultaneous sources open in system, user, agent order once each and cance
   assert.equal(answers, 1);
 });
 
+test('a card of questions takes one answer for each question, and stays until it has them', async t => {
+  const state = mkdtempSync(join(tmpdir(), 'sessions-questions-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const dialog = Promise.withResolvers<string>();
+  const questions = ['Which?', 'How many?', 'When?'].map(question => ({ question, options: [{ label: 'A' }, { label: 'B' }] }));
+  const answered: unknown[] = [];
+  const adapter: Adapter = {
+    available: async () => true,
+    async start(input) {
+      return {
+        async prompt() {
+          input.onEvent({ type: 'agent_start' });
+          input.onEvent({ type: 'extension_ui_request', id: 'native-1', method: 'questions', title: '', questions });
+        },
+        async answer(id, value) { answered.push([id, value]); input.onEvent({ type: 'prompt_done' }); },
+        async abort() {},
+        close() {},
+      };
+    },
+  };
+  const service = sessions({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state });
+  let offDialog: (() => void) | undefined;
+  t.after(() => { offDialog?.(); service.stop(principal, { id }); });
+  offDialog = service.hosts.get(id)!.subscribe(event => {
+    if (event.type === 'extension_ui_request') { assert.deepEqual(event.questions, questions); dialog.resolve(String(event.id)); }
+  }, false);
+  const turn = service.turn(principal, { id, text: 'ask', source: 'user' });
+  const requestId = await dialog.promise;
+  for (const wrong of [{ answers: ['A', 'B'] }, { answers: ['A', 'B', 'A', 'B'] }, { answers: ['A', ' ', 'B'] }, { answers: ['A', 1, 'B'] }, { value: 'A' }, { confirmed: true }]) {
+    await assert.rejects(service.hosts.get(id)!.answer(requestId, wrong), (error: unknown) => error instanceof PfError && error.httpStatus === 400, JSON.stringify(wrong));
+  }
+  assert.deepEqual(answered, []);
+  await service.hosts.get(id)!.answer(requestId, { answers: ['A', 'A, B', '明天'] });
+  await turn;
+  assert.deepEqual(answered, [['native-1', { answers: ['A', 'A, B', '明天'] }]]);
+});
+
 test('busy admission is deferred structured and abort still reaches the running turn', async t => {
   const state = mkdtempSync(join(tmpdir(), 'sessions-defer-'));
   t.after(() => rmSync(state, { recursive: true, force: true }));

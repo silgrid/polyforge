@@ -1215,7 +1215,7 @@ export class SessionHost {
     if (expiresAt !== undefined && (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt) || expiresAt <= Date.now())) return;
     if (method === 'confirm' ? typeof event.message !== 'string'
       : method === 'select' ? !Array.isArray(event.options) || !event.options.every(option => typeof option === 'string')
-      : method !== 'input' && method !== 'editor') return;
+      : method !== 'input' && method !== 'editor' && method !== 'questions') return;
     for (const dialog of this.dialogs.values()) if (dialog.nativeId === id) return;
     // Public IDs belong to this request and must not address a later runtime generation.
     const publicId = randomUUID();
@@ -1231,11 +1231,15 @@ export class SessionHost {
 
   private validateAnswer(dialog: Dialog, input: Data): Data {
     if (input.cancelled === true) return { cancelled: true };
-    const { method, options } = dialog.event;
+    const { method, options, questions } = dialog.event;
     if (method === 'confirm' && typeof input.confirmed === 'boolean') return { confirmed: input.confirmed };
     if (typeof input.value === 'string' && input.value.length <= 100_000 &&
         (method === 'input' || method === 'editor' || (method === 'select' && Array.isArray(options) && options.includes(input.value)))) {
       return { value: input.value };
+    }
+    if (method === 'questions' && Array.isArray(input.answers) && input.answers.length === (questions as unknown[]).length &&
+        input.answers.every(answer => typeof answer === 'string' && answer.trim() && answer.length <= 100_000)) {
+      return { answers: input.answers };
     }
     throw failure(400, 'Input response does not match the pending request.');
   }

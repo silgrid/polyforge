@@ -2207,6 +2207,29 @@
   margin-block-start: -6px;
 }
 
+.session-dialog-last {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.session-dialog-option + .session-dialog-last {
+  margin-block-start: -6px;
+}
+
+.session-dialog-content .session-dialog-last .session-dialog-option {
+  margin-inline-end: 0;
+}
+
+.session-dialog-last > .session-dialog-option {
+  flex: 1 1 auto;
+}
+
+.session-dialog-last > .session-actions {
+  margin-inline-start: auto;
+}
+
 .session-dialog-option > i {
   display: grid;
   flex: none;
@@ -2248,6 +2271,11 @@ html[data-handheld] .session-dialog-content .session-dialog-option {
 
 html[data-handheld] .session-dialog-content .session-actions > button {
   min-height: var(--phone-button);
+}
+
+/* 44 to the touch, and none of it over the choice above. */
+html[data-handheld] .session-dialog-last:has(.session-dialog-option) [data-tap]::before {
+  inset-block: -3px -9px;
 }
 
 .session-dialog-content p[role='alert'] {

@@ -164,7 +164,7 @@ const send = async (page: Page, words: string) => {
 };
 const clear = 'rgba(0, 0, 0, 0)';
 
-test('question and approval cards look the same, the answers in rows and the buttons on a line of their own', async ({ page, request }) => {
+test('question and approval cards look the same, the answers in rows and the buttons at the end of the last', async ({ page, request }) => {
   await openLookSession(page, request);
   await send(page, '准备发布');
   const card = page.locator('.session-dialog');
@@ -191,7 +191,9 @@ test('question and approval cards look the same, the answers in rows and the but
       expect(await looks(button(options[index]!), 'border-top-width', 'text-align', 'background-color')).toEqual({ 'border-top-width': '0px', 'text-align': 'start', 'background-color': clear });
     }
     expect(await style(button('取消答复'), 'color')).not.toBe(await style(button('正式渠道'), 'color'));
-    expect((await endsAt('取消答复')).y).toBeGreaterThanOrEqual(rows[2]!.y + 28);
+    const cancel = await endsAt('取消答复');
+    expect(cancel.y + cancel.height / 2).toBe(rows[2]!.y + 14);
+    expect(cancel.x).toBeGreaterThanOrEqual(rows[2]!.x + rows[2]!.width);
 
     await approve();
     await expect(card).toHaveAttribute('data-method', 'confirm');

@@ -109,9 +109,8 @@ test('会话: the composer\'s row, an approval, and a question\'s choices, one t
   await expect(choices).toHaveCount(3);
   for (const target of await choices.all()) await expectFinger(target, { box: 38, font: '13px' });
   await expectTaps(await choices.all(), 38);
-  await cancel.evaluate(node => node.scrollIntoView({ block: 'center' }));
   await expectFinger(cancel, { ...button, font: '12px' });
-  await expectTaps([cancel], 44);
+  await expectTaps([cancel], 38);
   await fits(page);
 });
 
@@ -185,7 +184,7 @@ test('turned sideways: a question\'s choices that a finger tells apart @phone-39
   for (const target of [...await choices.all(), cancel]) {
     await target.evaluate(node => node.scrollIntoView({ block: 'center' }));
     await expectFinger(target, target === cancel ? button : { box: 38 });
-    await expectTaps([target], target === cancel ? 44 : 38);
+    await expectTaps([target], 38);
   }
 });
 

@@ -344,7 +344,7 @@ async function extensionHome(t: TestContext, reply: (body: Wire, reply: Reply) =
     const runtime = await createPiAdapter(undefined, extensions).start({ id, cwd, stateDir, access: undefined,
       onEvent: event => {
         events.push(event);
-        if (answer && event.type === 'extension_ui_request') void runtime.answer!(String(event.id), { value: answer(event) });
+        if (answer && event.type === 'extension_ui_request') void runtime.answer!(String(event.id), event.method === 'questions' ? { answers: [answer(event)] } : { value: answer(event) });
       }, onExit: error => exits.push(error) });
     runtimes.push(runtime);
     await runtime.prompt(prompt);
@@ -448,10 +448,10 @@ test('Pi CLI RPC: a native session asks the user and goes on with the answer, al
   });
   const extensions = bundled();
   const asks = async () => {
-    const run = await session(extensions, 'delete the file', card => (card.options as string[])[0]);
+    const run = await session(extensions, 'delete the file', card => (card.questions as Wire[])[0].options[0].label);
     await run.close();
     const cards = run.events.filter(event => event.type === 'extension_ui_request');
-    assert.deepEqual(cards.map(card => [card.method, card.title, card.options]), [['select', 'Delete it?', ['Yes — remove the file', 'No', '其他…']]]);
+    assert.deepEqual(cards.map(card => [card.method, card.questions]), [['questions', [{ question: 'Delete it?', options: [{ label: 'Yes', description: 'remove the file' }, { label: 'No' }] }]]]);
     assert.match(results.at(-1)!, /Delete it\?.* = .*Yes/);
     assert.equal(run.events.filter(event => event.type === 'agent_start').length, 1);
     assert.match(JSON.stringify(run.events.filter(event => event.type === 'message_end').at(-1)), /going on/);
@@ -465,6 +465,20 @@ test('Pi CLI RPC: a native session asks the user and goes on with the answer, al
     execute: async () => ({ content: [{ type: 'text', text: 'the operator\\'s own' }] }) });`);
   await asks();
   assert.equal(results.length, 2);
+});
+
+test('Pi CLI RPC: asks with an unreadable question', { skip: !real, timeout: 60_000 }, async t => {
+  const results: string[] = [];
+  const { session } = await extensionHome(t, (body, { say, call }) => {
+    const last = (body.messages as Wire[]).at(-1)!;
+    if (last.role === 'user') return call('ask_question', { questions: [{ question: 'Delete it?', options: [{ label: '' }] }] });
+    results.push(JSON.stringify(last.content));
+    say('going on');
+  });
+  const run = await session(bundled(), 'delete the file', () => 'x');
+  await run.close();
+  assert.equal(run.events.filter(event => event.type === 'extension_ui_request').length, 0);
+  assert.match(results.at(-1)!, /did not answer/);
 });
 
 test('Pi CLI RPC: the host stops a background command, the wake-up becomes a notice, a foreground Agent reports its sub-agent', {
