@@ -1,6 +1,4 @@
-// The session list's own state : the poll, a new session, the deletes with their
-// confirmation, archiving and the fork attempts — over the shell's connection and panes, which it reaches only
-// through the callbacks it is given.
+// It reaches the shell's connection and panes only through the callbacks it is given.
 import { useEffect, useRef, useState } from 'react';
 import type { Dispatch } from 'react';
 import type { Connection, Harness, HarnessPicks, Session, SessionList, SubagentWorktreeState, Transport } from '@polyforge/contract';
@@ -14,39 +12,32 @@ import { unread } from '../model/index.ts';
 import { isSessionTab } from '../pane-layout.ts';
 import type { Pane, PaneAction } from '../pane-layout.ts';
 
-/** How often the sidebar reads the session list while the page is visible. */
+/** While the page is visible. */
 const listPollMs = 5_000;
 
-/** What the shell gives the list: its connection and panes, and how a change reaches them. */
 export type SessionListInput = {
   transport: Transport;
   connection: Connection | undefined;
-  /** The panes as this render holds them: a deleted session's tabs close in them. */
+  /** A deleted session's tabs close in them. */
   panes: readonly Pane[];
-  /** The sessions whose messages are seen as they arrive (the shell's panes and page). */
   inView: ReadonlySet<string>;
-  /** The workstation root: a session created there is titled 新对话. */
+  /** A session created there is titled 新对话. */
   root: string;
-  /** The panes' reducer: rows refresh and close-tab follow the list. */
   dispatchPanes: Dispatch<PaneAction>;
-  /** Replaces the connection's list (a read, a rename, an archive, a delete). */
   patchConnection: (key: string, update: (current: Connection) => Connection) => void;
-  /** The shell's own refresh (the jobs count and the workspaces included), after a fork or a new session. */
+  /** It reads the jobs count and the workspaces too. */
   refresh: (key: string, workspacesChanged?: boolean) => Promise<void>;
-  /** The connection key as the shell holds it: a request that outlived its connection changes nothing. */
+  /** As the shell holds it: a request that outlived its connection changes nothing. */
   currentConnectionKey: { current: string | undefined };
-  /** A forked session opens in its pane (and the sidebar's search clears for it). */
   onForked: (row: Session, pane: number) => void;
-  /** A session was created: the sidebar's search clears so the new session shows. */
   onCreated: () => void;
-  /** A session was deleted for good: what the page holds of it goes too. */
+  /** The session was deleted for good: what the page holds of it goes too. */
   onErased: (id: string) => void;
 };
 
 /**
- * The session list's state: the 5 s poll and the reads the views ask for, a new session, the deletes with their
- * confirmation and kept worktrees, archiving and the fork attempts. The list itself stays in the shell's
- * connection (`connection.list`); every change writes back through `patchConnection`.
+ * The list itself stays in the shell's connection (`connection.list`); every change writes back through
+ * `patchConnection`.
  */
 export function useSessionList({ transport, connection, panes, inView, root, dispatchPanes, patchConnection,
   refresh, currentConnectionKey, onForked, onCreated, onErased }: SessionListInput) {
@@ -56,20 +47,17 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
   const [listError, setListError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [forkAttempts, setForkAttempts] = useState(() => new Map<string, ForkAttempt>());
-  // A session the owner chose to delete for good — from its 「⋯」 menu, or a deleted workspace's read-only one from its
-  // 「×」 — (its confirmation), and the 已归档 list in the sidebar.
-  // 「删除会话」 asks first; a refusal stays in its dialog (ui/ConfirmAction.tsx).
+  // A refusal stays in its dialog (ui/ConfirmAction.tsx).
   const erasure = useConfirmAction<Session>();
   const erasingSession = erasure.subject;
   const erasing = erasure.busy;
-  // The worktrees its Pi sub-agents kept, listed in the confirmation, and whether they go with it.
+  // The worktrees its Pi sub-agents kept, and whether they go with it.
   const [erasingWorktrees, setErasingWorktrees] = useState<{ id: string; rows: readonly SubagentWorktreeState[] }>();
   const [removeWorktrees, setRemoveWorktrees] = useState(false);
-  // 「归档」 asks first when it stops something: `stops` names it, empty when the page does not know what the session holds.
+  // `stops` is empty when the page does not know what the session holds.
   const archiving = useConfirmAction<{ row: Session; stops: string[]; timers: boolean }>();
   const request = useRef(0);
 
-  /** A session list read of connection `key`: the sidebar, the rows not listed yet and the open tabs follow it. */
   function takeList(key: string, result: SessionList) {
     const byId = new Map(result.sessions.map(row => [row.id, row]));
     patchConnection(key, current => ({ ...current, list: result }));
@@ -77,11 +65,9 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     dispatchPanes({ type: 'refresh', rows: byId });
   }
 
-  // Like pi's running poll (2.5 s), the sidebar reads the session list every 5 s while the page is visible, and at
-  // once when it shows again: a run another window started, its end and new messages show without a refresh. A session
-  // shown on this page reads it at once when it starts or stops running or waiting for an answer (SessionView
-  // onActivity), so a short reply's spinner shows too. A read that changed nothing changes nothing; a refresh started
-  // meanwhile wins.
+  // So a run another window started, its end and new messages show without a refresh. A session shown on this page
+  // reads the list at once when it starts or stops running or waiting for an answer (SessionView onActivity), so a
+  // short reply's spinner shows too. A refresh started meanwhile wins.
   const latestList = useRef<SessionList>(undefined);
   latestList.current = connection?.list;
   const takeListRef = useRef(takeList);
@@ -91,7 +77,6 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     try {
       const result = await call(transport, 'list', { key });
       if (signal?.aborted || request.current !== revision || currentConnectionKey.current !== key) return;
-      // The list reads again: a refresh's failure (the network, a host restarting) is cleared.
       setListError('');
       if (JSON.stringify(result) !== JSON.stringify(latestList.current)) takeListRef.current(key, result);
     } catch { /* the next read or a refresh tries again */ }
@@ -100,7 +85,7 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     if (connection?.key) await readList(connection.key, signal);
   }, connection?.key ? listPollMs : undefined, [connection?.key, transport], false);
 
-  /** The list part of the shell's refresh: the sidebar reads the sessions again; a refresh started meanwhile wins. */
+  /** A refresh started meanwhile wins. */
   async function refreshList(key: string) {
     const revision = ++request.current;
     setRefreshing(true);
@@ -113,7 +98,6 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     finally { if (request.current === revision) setRefreshing(false); }
   }
 
-  /** Changes one listed session in place (its name, its archive mark, how far it was seen); its open tabs follow. */
   function patchSession(key: string, id: string, change: Partial<Session>) {
     const update = (row: Session) => row.id === id ? { ...row, ...change } : row;
     patchConnection(key, current => ({ ...current, list: { ...current.list, sessions: current.list.sessions.map(update) } }));
@@ -122,8 +106,7 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     if (isSessionTab(tab) && !('seenAt' in change)) dispatchPanes({ type: 'refresh', rows: new Map([[id, update(tab)]]) });
   }
 
-  // The messages of a session in view are seen: the host records how far (`seenAt`), so the green dot stays off on
-  // every page of this login, and a later message in a session out of view turns it on.
+  // The host records how far they were seen (`seenAt`), so the green dot stays off on every page of this login.
   const seenSent = useRef(new Map<string, number>());
   const inViewKey = [...inView].join(' ');
   useEffect(() => {
@@ -140,9 +123,9 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
         if (seenSent.current.get(row.id) === at) seenSent.current.delete(row.id);
       });
     }
-  }, [connection?.key, connection?.list, inViewKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [connection?.key, connection?.list, inViewKey]);
 
-  /** 重命名 in place: the name the host lists shows at once; a refusal stays under the field (inline.tsx). */
+  /** A refusal stays under the field (inline.tsx). */
   async function renameSession(row: Session, name: string) {
     if (!connection) return;
     const key = connection.key;
@@ -150,7 +133,7 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     if (currentConnectionKey.current === key) patchSession(key, row.id, { title });
   }
 
-  /** 归档 (`archived`) or 恢复 a session; an open tab stays open, read only while archived. Throws what the host refuses. */
+  /** An open tab stays open, read only while archived. Throws what the host refuses. */
   async function setArchived(row: Session, archived: boolean) {
     if (!connection) return;
     const key = connection.key;
@@ -164,7 +147,7 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     if (currentConnectionKey.current === key) patchSession(key, row.id, { archived });
   }
 
-  /** setArchived without a dialog to hold a refusal: a toast says it. */
+  /** There is no dialog to hold a refusal. */
   async function archiveSession(row: Session, archived: boolean) {
     try {
       await setArchived(row, archived);
@@ -173,7 +156,7 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     }
   }
 
-  /** 「归档」 of a listed session: the host stops what it runs, so it asks first unless the session is known to run nothing. */
+  /** The host stops what the session runs, so it asks first unless the session is known to run nothing. */
   function askArchive(row: Session) {
     if (!connection) return;
     const { live, sessions } = hostBackground();
@@ -194,7 +177,6 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     else void archiveSession(row, true);
   }
 
-  /** 公开给队友, or not: whether teammates find the session in their address book. */
   async function publishSession(row: Session, shared: boolean) {
     if (!connection) return;
     const key = connection.key;
@@ -206,7 +188,6 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     }
   }
 
-  // The confirmation's worktrees: the Pi sub-agents the deleted session kept, listed while it asks.
   const erasingKey = erasingSession && erasingSession.harness === 'pi' && connection ? connection.key : undefined;
   useEffect(() => {
     setRemoveWorktrees(false);
@@ -221,7 +202,6 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
   const erasingRunning = Boolean(erasingSession && (connection?.list.running.includes(erasingSession.id) ||
     connection?.list.awaiting.includes(erasingSession.id)));
 
-  /** Deletes a session for good after its confirmation: its tabs close and it leaves the lists. */
   async function eraseSession(row: Session) {
     if (!connection) return;
     const key = connection.key;
@@ -249,7 +229,7 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     });
   }
 
-  /** 「新会话」 from a user message: a new session holding the history before it, opened in a new tab of the same pane. */
+  /** The new session holds the history before the message, in a new tab of the same pane. */
   async function forkFrom(session: Session, pane: number, entryId: string) {
     if (!connection) return;
     const key = connection.key;
@@ -283,10 +263,9 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
   }
 
   /**
-   * Starts a session of `harness` in `cwd`. The workstation creates a session when asked (POST /api/agent/new), so its
-   * first message can only go to that session's Harness. The next session can start once this one is placed; the list
-   * is read again when `run`'s follow-up (which never throws) is done. `picks`: its model and Effort, set once it is
-   * placed; a refusal leaves the session on the Harness's defaults.
+   * The session is created before its first message, which can then only go to that session's harness. The next session
+   * can start once this one is placed; the list is read again when `run`'s follow-up (which never throws) is done. A
+   * refused pick leaves the session on the harness's defaults.
    */
   async function startSession(cwd: string, harness: Harness, run: (row: Session, key: string) => void | Promise<void>, picks: HarnessPicks = {}) {
     if (!connection || createInFlight.current) return;
@@ -326,7 +305,7 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     if (currentConnectionKey.current === key) void refresh(key);
   }
 
-  /** Deletes a session nobody used. It leaves the lists at once; the next list read shows it again if it stayed. */
+  /** It leaves the lists at once; the next list read shows it again if it stayed. */
   async function deleteUnused(key: string, session: Session) {
     setCreated(current => current.filter(item => item.id !== session.id));
     patchConnection(key, current =>
@@ -338,7 +317,7 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     }
   }
 
-  /** Drops the list (a disconnect): its rows, the create under way, the reads' serial and the confirmation go. */
+  /** The reads' serial goes on, so a read under way changes nothing. */
   function reset() {
     ++request.current;
     setCreated([]);

@@ -15,11 +15,7 @@ type Props = {
   onCheck: () => void;
 };
 
-/**
- * The session's send queue above the composer, as pi-web's queued rows: one row a message, in the order sent — its kind,
- * its first line, its state where it needs saying, and what can still be done about it: 编辑 (back into the composer)
- * and 撤销 (not sent). One on its way shows them unavailable; a steer the turn took shows neither — the turn reads it.
- */
+/** One on its way shows 编辑 and 撤销 unavailable; a steer the turn took shows neither: the turn reads it. */
 export const SendQueueList = forwardRef<HTMLElement, Props>(function SendQueueList(
   { entries, context, elsewhere, canRefresh, onCancel, onRecall, onRetry, onCheck }, ref) {
   if (!entries.length && !elsewhere) return null;

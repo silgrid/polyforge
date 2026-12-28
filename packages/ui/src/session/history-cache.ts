@@ -1,11 +1,10 @@
 import type { History } from '@polyforge/contract';
 
-// The page's memory of the sessions it showed, so that a return to one shows it at once while a read brings it up to
-// date. Memory only, and a few sessions: a reload starts empty.
+// A return to a session shows it at once while a read brings it up to date. Memory only: a reload starts empty.
 const limit = 8;
 const kept = new Map<string, History>();
 
-/** The history last shown under `key` (`<connection key>:<session id>`), if any. */
+/** `key`: `<connection key>:<session id>`. */
 export function cachedHistory(key: string): History | undefined {
   const history = kept.get(key);
   if (history) {
@@ -15,7 +14,7 @@ export function cachedHistory(key: string): History | undefined {
   return history;
 }
 
-/** Keeps `history` as the one shown under `key`; the session shown longest ago goes past the limit. */
+/** The session shown longest ago goes past the limit. */
 export function keepHistory(key: string, history: History): void {
   kept.delete(key);
   kept.set(key, history);

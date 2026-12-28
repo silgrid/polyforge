@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
 
-// After this long the wait is worth a word: most histories have shown by then.
+// Most histories have shown by then.
 const slowAfterSeconds = 2;
 
-/** The conversation's shape while its history is read, and how long the read has taken once it is slow. */
 export function HistorySkeleton() {
   const [waited, setWaited] = useState(0);
   useEffect(() => {
@@ -22,10 +21,7 @@ export function HistorySkeleton() {
   </div>;
 }
 
-/**
- * The first read of the history failed and nothing is shown: why, and a retry. Without `reason` the connection is down,
- * which the connection bar says; the read goes again once it is back.
- */
+/** Without `reason` the connection is down, which the connection bar says; the read goes again once it is back. */
 export function HistoryFailure({ reason, onRetry }: { reason: string; onRetry: () => void }) {
   return <div className="history-failure" role="alert">
     <p>{reason ? `读取历史失败：${reason}` : '连接恢复后会自动重新读取历史。'}</p>

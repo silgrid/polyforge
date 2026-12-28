@@ -6,11 +6,9 @@ import { SessionIcon } from '../kit/SessionIcon.tsx';
 import { toast } from '../kit/ui/index.ts';
 import './session-permissions.css';
 
-// The host words every point for the session's harness (apps/station permissions.ts): the preset's name,
-// the strength tag (软约束), what it lets the session do there, and why a preset cannot start on this host. The
-// page keeps no text of its own about what a point allows.
+// The host words every point for the session's harness (apps/station permissions.ts); the page keeps no text of its own
+// about what a point allows.
 
-/** The chip's and the menu's name of a point: its label, then its strength tag. */
 const caption = (choice: PermissionChoice) => choice.tag ? `${choice.label} · ${choice.tag}` : choice.label;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -47,7 +45,7 @@ async function readPermissions(path: string, signal: AbortSignal, choice?: Permi
   return { requested: result.requested, active: result.active as PermissionChoice | null, presets: result.presets, reason };
 }
 
-/** The session's authorization point; read while `enabled` (a session that can still run). It applies at the next start. */
+/** A changed point applies at the next start. */
 export function useSessionPermissions(id: string, enabled: boolean, running: boolean) {
   const path = enabled ? `/api/sessions/${encodeURIComponent(id)}/permissions` : undefined;
   const [value, setValue] = useState<SessionPermissions>();
@@ -136,8 +134,8 @@ export function SessionPermissionPicker({ permissions, harness, running, blocked
     const anchor = chip.current;
     const pane = anchor?.closest('.session-view');
     if (!expanded || !popup || !anchor || !pane) return;
-    // As wide as its rows, up to 320px and the pane (desktop-surfaces.css .composer-choice-menu); as tall as the five
-    // presets with their lines where the pane has the room, else it scrolls.
+    // The width is desktop-surfaces.css's .composer-choice-menu; as tall as its rows where the pane has the room, else
+    // it scrolls.
     const place = () => {
       const bounds = pane.getBoundingClientRect();
       const button = anchor.getBoundingClientRect();

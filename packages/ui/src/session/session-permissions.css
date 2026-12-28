@@ -10,7 +10,6 @@
 
 .session-view .session-permission[aria-expanded='true'] { color: var(--text); }
 
-/* Same surface as the other composer menus (design desktop-surfaces.css .composer-choice-menu): max-content, up to 320px. */
 .session-permission-menu {
   position: fixed;
   inset: auto;
@@ -82,7 +81,7 @@
   overflow-wrap: anywhere;
 }
 
-/* The row under the composer (session-composer-bar) shows the label while it fits beside 添加附件, model, Effort and the use. */
+/* The label shows while it fits beside the row's other controls. */
 @container (max-width: 360px) {
   .session-view .session-permission[aria-haspopup='menu'] { min-width: 32px; }
   .session-permission[aria-haspopup='menu'] > span { display: none; }

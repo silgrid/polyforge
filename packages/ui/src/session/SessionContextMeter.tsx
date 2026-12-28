@@ -8,7 +8,7 @@ import { contextLevel } from './context-level.ts';
 const tokenCount = new Intl.NumberFormat('zh-CN');
 const usagePercent = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 2 });
 
-/** The composer's context meter: percent of the window, and used / window tokens; unknown parts read —. */
+/** Unknown parts read —. */
 function contextMeter(usage?: ContextUsage) {
   const { usedTokens, contextWindow } = usage ?? {};
   if (usedTokens === undefined && contextWindow === undefined) {
@@ -20,7 +20,7 @@ function contextMeter(usage?: ContextUsage) {
   return { ratio: Math.min(ratio ?? 0, 1), percent, tokens, hint: `上下文用量，${percent}，${tokens} tokens`, level: contextLevel(ratio), unknown: false };
 }
 
-/** The usage ring; it opens the usage detail. `showUnknown` lets embedded sessions spell out an unreported usage. */
+/** `showUnknown`: embedded sessions spell out an unreported usage. */
 export function ContextMeter({ usage, harness, showUnknown = false }: {
   usage?: ContextUsage; harness: Session['harness']; showUnknown?: boolean;
 }) {

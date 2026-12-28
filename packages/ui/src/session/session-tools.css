@@ -1,4 +1,4 @@
-/* The kinds of tool call. The line and its sheet are in session-view.css. */
+/* The line and its sheet are in session-view.css. */
 
 .session-tool-body code,
 .session-tool-args dd,
@@ -74,7 +74,6 @@
   color: var(--red);
 }
 
-/* A path in a call's name reads as its preview: mono in the muted colour, after the name. */
 .session-tool-path {
   color: var(--muted);
   font-size: calc(12px * var(--pf-ui-scale, 1));
@@ -165,7 +164,6 @@
   margin-block-start: 0;
 }
 
-/* Running sub-agents above the composer (pi-web's running list; design: spark icon, blue 运行中). */
 .session-running {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
@@ -210,7 +208,6 @@
   color: var(--muted);
 }
 
-/* A task, as against a sub-agent: a small badge after its terminal icon. */
 .session-running-kind {
   flex: none;
   padding: 0 5px;
@@ -262,7 +259,6 @@
   }
 }
 
-/* A refused completion check: what is missing, then what is there. */
 .session-check {
   min-width: 0;
   padding: 10px 12px;

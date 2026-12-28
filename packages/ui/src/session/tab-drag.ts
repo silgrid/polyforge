@@ -1,18 +1,16 @@
-// A tab of the panes' tab bars (SessionPanes.tsx) carried by the pointer to another place, in its pane or in another.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MouseEvent, PointerEvent } from 'react';
 import type { TabPlace } from './pane-layout.ts';
 
-/** A mouse moved this far drags; less is a click. */
+/** Less is a click. */
 const dragSlop = 5;
 /** A finger held this long, moving at most `holdSlop` px, takes the tab; one that moves sooner scrolls the tab bar. */
 const holdMs = 500;
 const holdSlop = 8;
-/** This near an end of a tab bar, each move scrolls it on. */
 const edge = 24;
 const edgeStep = 16;
 
-/** Where `tab` let go at the point goes; undefined outside the panes, over its own pane's content and where it is. */
+/** Undefined outside the panes, over its own pane's content and where it is. */
 function placeAt(x: number, y: number, tab: Element): TabPlace | undefined {
   const pane = document.elementFromPoint(x, y)?.closest('.conversation-pane');
   if (!pane) return undefined;
@@ -47,14 +45,13 @@ export function useTabDrag(onDrop: (id: string, to: TabPlace) => void) {
     press.current = undefined;
     setDrag(undefined);
   };
-  // On the document, which hears it for a tab that went while it was dragged too.
+  // The document hears it for a tab that went while it was dragged too.
   useEffect(() => {
     document.addEventListener('lostpointercapture', end);
     return () => document.removeEventListener('lostpointercapture', end);
   }, []);
   /** For a tab bar's own non-passive `touchmove` listener (React's are passive): else the browser scrolls and cancels the pointer. */
   const keepBar = useCallback((event: TouchEvent) => { if (press.current?.dragging) event.preventDefault(); }, []);
-  /** What the tab `id` is taken by. */
   const grip = (id: string) => ({
     onPointerDown(event: PointerEvent<HTMLElement>) {
       if (event.button !== 0) return;

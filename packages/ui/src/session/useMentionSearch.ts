@@ -13,8 +13,8 @@ type Local = { rows?: MentionRow[]; error?: string; at: number };
 type Others = { query?: string; rows: MentionRow[]; next?: string; error?: string; loading: boolean; at: number };
 
 /**
- * The sessions the 「@」 menu lists for `query` (undefined while it offers none): this host's, read whole and searched
- * here, and the other hosts', which the AIHub searches and pages.
+ * This host's sessions are read whole and searched here; the other hosts' are searched and paged by the AIHub. `query`
+ * is undefined while the menu offers none.
  */
 export function useMentionSearch(sessionId: string, query: string | undefined) {
   const open = query !== undefined;
@@ -71,7 +71,6 @@ export function useMentionSearch(sessionId: string, query: string | undefined) {
   return {
     local: { rows: localRows, error: local.error, loading: !local.rows && !local.error },
     others: { rows: otherRows, error: others.error, loading: others.loading || others.query !== query, next: others.query === query ? others.next : undefined },
-    /** The next page of the other hosts' sessions. */
     async more() {
       if (query === undefined || others.loading || others.query !== query || !others.next) return;
       paging.current = new AbortController();

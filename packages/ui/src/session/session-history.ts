@@ -1,9 +1,9 @@
 import type { History, HistoryTool, Message } from '@polyforge/contract';
 
 /**
- * A history read again (its tail) while the page also shows earlier pages: the shown rows before the tail's first row,
- * then the tail, under the shown cursor to earlier pages (`before`, `hasMore`). A tail that holds the whole session, or
- * one that neither starts inside the shown rows nor shares their cursor, replaces them and is returned as it is.
+ * A tail read again while the page also shows earlier pages: the shown rows before the tail's first row stay, with
+ * their cursor. A tail that holds the whole session, or one that neither starts inside the shown rows nor shares their
+ * cursor, replaces them.
  */
 export function keepLoadedHistory(previous: History, tail: History): History {
   if (!tail.hasMore) return tail;
@@ -21,10 +21,7 @@ export function keepLoadedHistory(previous: History, tail: History): History {
   };
 }
 
-/**
- * The page of rows before `before`, joined to the shown rows: whole while they still start at that cursor, else up to
- * their first row, which they reach back to after a longer read of the latest ones. Undefined when the two do not meet.
- */
+/** After a longer read of the latest rows the page may overlap the shown ones. Undefined when the two do not meet. */
 export function joinEarlier(page: History, shown: History, before: string): History | undefined {
   const overlap = page.entryIds.indexOf(shown.entryIds[0] ?? '');
   if (overlap < 0 && shown.before !== before) return;
@@ -39,14 +36,14 @@ export function joinEarlier(page: History, shown: History, before: string): Hist
   };
 }
 
-/** A row the page saw live since its last read, in order: the history will hold it as a message or a call. */
+/** In order: the history will hold it as a message or a call. */
 export type HeardRow = { message: Message & { entryId: string } } | { tool: Omit<HistoryTool, 'entryId'> };
 
 /**
- * A history read again while the page shows a turn that background work woke: a wake longer than the tail would push its
- * own notice and the answer before it off the page. The shown rows from that answer's round on stay (all of them with
- * `all`: the page has read earlier ones), then the rows heard live before the tail's first, then the tail. A tail that
- * holds all of it, or meets neither a shown nor a heard row (a session rewritten meanwhile), is returned as it is.
+ * For a turn that background work woke: a wake longer than the tail would push its own notice and the answer before it
+ * off the page. The shown rows from that answer's round on stay (all of them with `all`: the page has read earlier
+ * ones), then the rows heard live before the tail's first, then the tail. A tail that holds all of it, or meets neither
+ * a shown nor a heard row (a session rewritten meanwhile), is returned as it is.
  */
 export function keepWake(previous: History, heard: readonly HeardRow[], tail: History, all: boolean): History {
   const start = wakeStart(previous);
@@ -74,7 +71,7 @@ export function keepWake(previous: History, heard: readonly HeardRow[], tail: Hi
 
 type Heard = string | (Message & { entryId: string });
 
-/** The rows that came live since the history was last read, a call by its key, for keepWake to join to it. */
+/** For keepWake to join to it. */
 export class HeardRows {
   private rows: Heard[] = [];
   private losses = 0;
@@ -85,13 +82,12 @@ export class HeardRows {
     if (!this.rows.includes(row)) this.rows.push(row);
   }
 
-  /** Rows may have gone by unheard. */
   lose() {
     this.rows = [];
     this.losses++;
   }
 
-  /** The rows that follow the last read with none missing between. */
+  /** None missing between the last read and these. */
   get following(): readonly Heard[] {
     return this.losses === this.covered ? this.rows : [];
   }
@@ -107,7 +103,7 @@ export class HeardRows {
   }
 }
 
-/** Where the round opens whose answer the last wakes came after; undefined when no wake followed the last user message. */
+/** Undefined when no wake followed the last user message. */
 function wakeStart({ entryIds, messages, tools, notices = [] }: History): number | undefined {
   const rows = new Map<string, 'user' | 'reply' | 'call' | 'wake'>();
   for (const message of messages) {
@@ -129,7 +125,7 @@ function wakeStart({ entryIds, messages, tools, notices = [] }: History): number
   return start;
 }
 
-/** The history before row `entryId` (「从此处编辑」 shows the session as it continues); a message the host has not listed yet cuts no turn. */
+/** A message the host has not listed yet cuts no turn. */
 export function historyBefore(history: History, entryId: string): History {
   const at = history.entryIds.indexOf(entryId);
   if (at < 0) return history;
@@ -138,9 +134,8 @@ export function historyBefore(history: History, entryId: string): History {
 }
 
 /**
- * What a return to the session draws of `history`, from a question on: its last 100 rows, or more when the reader is
- * further up. `reading` is the first message under the thread's top; the calls that end the turn before may stand over
- * it, so the rows start at the turn of the row before. Earlier ones are read again when asked for.
+ * The last 100 rows, or more when the reader is further up. `reading` is the first message under the thread's top; the
+ * calls that end the turn before may stand over it, so the rows start at the turn of the row before.
  */
 export function recentHistory(history: History, reading?: string): History {
   const at = reading === undefined ? -1 : history.entryIds.indexOf(reading);
@@ -151,7 +146,7 @@ export function recentHistory(history: History, reading?: string): History {
   return { ...history, ...keepRows(history, history.entryIds.length, from), hasMore: true, before: history.entryIds[from], wake: undefined };
 }
 
-/** Rows `from` to `end` of `history`, each message, call and notice as its own object; a message without a row goes. */
+/** A message without a row goes. */
 function keepRows(history: History, end: number, from = 0): Pick<History, 'entryIds' | 'messages' | 'tools' | 'notices'> {
   const entryIds = history.entryIds.slice(from, end);
   const kept = new Set(entryIds);

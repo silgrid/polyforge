@@ -1,5 +1,3 @@
-/* The history's pictures (HistoryImages.tsx): thumbnails in a wrapping row, at most 160 px high, the picture's own
-   proportions; a left-out one's note in the muted type. A prompt's sit on its side (the right). */
 .history-images {
   display: flex;
   flex-wrap: wrap;
@@ -11,7 +9,7 @@
 }
 .session-message[data-role='user'] > .history-images { justify-content: flex-end; max-width: 85%; }
 .history-images > li { min-width: 0; max-width: 100%; }
-/* The trigger is the picture's own box: no control background (.session-view's buttons get one), hovered or not. */
+/* .session-view's buttons get a control background, hovered or not. */
 .history-images .history-image.image-zoom-trigger,
 .history-images .history-image.image-zoom-trigger:hover { background: none; }
 /* Fixed bounds only: a percentage there would size the trigger by the picture before the bound (a gap beside it). */

@@ -3,27 +3,21 @@ import type { KeyboardEvent, ReactNode } from 'react';
 import './session-running-detail.css';
 
 export type SessionPopoverProps = {
-  /** The trigger button's accessible name. */
   label: string;
-  /** The trigger button's classes; the caller keeps its own look. */
   buttonClassName?: string;
-  /** The trigger button's content. */
   buttonContent: ReactNode;
-  /** The popover's classes; defaults to the shared popover surface. */
   popoverClassName?: string;
-  /** Widest the popover grows inside the session pane; 420 by default. */
   maxWidth?: number;
-  /** Tallest the popover grows above the trigger; 360 by default. */
   maxHeight?: number;
-  /** Places the popover itself instead of above the trigger; the caller sets its position and size. */
+  /** Instead of above the trigger; the caller sets its position and size. */
   place?: (box: HTMLElement) => void;
-  /** As wide as the row the trigger stands in, at the row's edges, instead of as its content up to maxWidth. */
+  /** As wide as the row the trigger stands in, instead of as its content up to maxWidth. */
   wide?: boolean;
-  /** A selector of what it must not cover, over the trigger in the pane: it ends above that. */
+  /** A selector of what it must not cover, over the trigger in the pane. */
   above?: string;
   /** A selector of the panel its rows open over it: a press or the focus there leaves it open, elsewhere closes it. */
   under?: string;
-  /** Rendered only while open; close closes it, focusToggle puts focus back on the trigger. */
+  /** Rendered only while open. */
   children: (api: { close: () => void; focusToggle: () => void }) => ReactNode;
   /** Takes the focus the trigger or popover held when both unmount. */
   onGone?: () => void;
@@ -39,7 +33,6 @@ export function clipToPanes(box: HTMLElement) {
   box.style.clipPath = `inset(${cuts.join(' ')})`;
 }
 
-/** A trigger and its top-layer popover over the button, bounded by the session pane and the screen. */
 export function SessionPopover({ label, buttonClassName, buttonContent, popoverClassName = 'session-popover',
   maxWidth = 420, maxHeight = 360, place: placeCustom, wide, above, under, children, onGone }: SessionPopoverProps) {
   const [open, setOpen] = useState(false);
@@ -60,7 +53,7 @@ export function SessionPopover({ label, buttonClassName, buttonContent, popoverC
     if (!open || !box || !anchor) return;
     const pane = anchor.closest('.session-view');
     const kept = () => above ? pane?.querySelector(above) : undefined;
-    // In the top layer, out of the dock's scrolling: over the button, as wide as the pane allows, inside the screen.
+    // In the top layer, out of the dock's scrolling.
     const place = () => {
       if (placeCustom) { placeCustom(box); return; }
       const bounds = pane?.getBoundingClientRect() ?? { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };

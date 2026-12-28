@@ -1,13 +1,10 @@
-// The composer's 「@」 file menu , which
-// mirrors Pi's TUI: @ starts a token at the start of the text or after whitespace, entries rank on the TUI's ladder, and
-// a chosen entry writes `@relative/path `.
+// The 「@」 file menu mirrors Pi's TUI: how a token starts, how entries rank and what a chosen one writes
+// (`@relative/path `).
 
 export interface AtQuery {
-  /** Where the `@` is in the text. */
   start: number;
-  /** What follows the `@` (quotes stripped); may be empty. */
+  /** Quotes stripped; may be empty. */
   query: string;
-  /** The token uses the `@"…` form. */
   quoted: boolean;
 }
 
@@ -18,8 +15,8 @@ export interface FileEntry {
 }
 
 /**
- * The @ token just before the caret. The @ is at the start of the text or after whitespace, so an address like foo@bar
- * is none; `@"my dir/fi` keeps a path with spaces one token while it is being typed.
+ * The @ is at the start of the text or after whitespace, so an address like foo@bar is none; `@"my dir/fi` keeps a path
+ * with spaces one token while it is being typed.
  */
 export function extractAtQuery(beforeCaret: string): AtQuery | null {
   const quoted = /(?:^|\s)@"([^"\n]*)$/.exec(beforeCaret);
@@ -30,7 +27,7 @@ export function extractAtQuery(beforeCaret: string): AtQuery | null {
 
 const depth = (path: string) => path.split('/').length - 1;
 
-/** The entries of the host's file list (files only), their folders added: shallow first, then by name — an empty @'s list. */
+/** Shallow first, then by name: the order of an empty @'s list. */
 export function buildEntriesFromFiles(files: readonly string[]): FileEntry[] {
   const folders = new Set<string>();
   for (const file of files) {
@@ -46,9 +43,9 @@ function subsequence(needle: string, haystack: string): boolean {
   return found === needle.length;
 }
 
-// The TUI's ladder (exact 100, prefix 80, substring 50, path substring 30; a folder +10) and a low score for letters in
-// order, so "chinp" finds components/ChatInput.tsx. A query with a slash ranks the whole path, which is what drills
-// down: after `@src/` the query prefix-matches every entry in src/ and not the folder itself.
+// As the TUI ranks, plus a low score for letters in order, so "chinp" finds components/ChatInput.tsx. A query with a
+// slash ranks the whole path, which is what drills down: after `@src/` the query prefix-matches every entry in src/ and
+// not the folder itself.
 function score(entry: FileEntry, query: string): number {
   const path = entry.path.toLowerCase();
   const name = query.includes('/') ? path : path.slice(path.lastIndexOf('/') + 1);
@@ -57,7 +54,7 @@ function score(entry: FileEntry, query: string): number {
   return value && entry.isDir ? value + 10 : value;
 }
 
-/** The entries that match what follows the @, the best (`limit`) first; the index's own order for an empty query. */
+/** The best (`limit`) first; the index's own order for an empty query. */
 export function filterFileEntries(entries: readonly FileEntry[], query: string, limit?: number): FileEntry[] {
   const lower = query.toLowerCase();
   if (!lower) return entries.slice(0, limit);
@@ -67,9 +64,8 @@ export function filterFileEntries(entries: readonly FileEntry[], query: string, 
 }
 
 /**
- * What replaces the @ token when an entry is chosen, and where the caret goes in it. A file closes the token: `@path `
- * (quoted when the path has a space). A folder stays open to drill down: `@dir/`; a quoted one is written closed,
- * `@"my dir/"`, with the caret before the closing quote.
+ * `cursorOffset` is into `text`. A file closes the token: `@path `. A folder stays open to drill down: `@dir/`; a
+ * quoted one is written closed, `@"my dir/"`, with the caret before the closing quote.
  */
 export function buildAtInsertText(path: string, isDir: boolean, forceQuotes = false): { text: string; cursorOffset: number } {
   const target = isDir ? `${path}/` : path;
