@@ -4,6 +4,8 @@ import type { Session } from '@polyforge/contract';
 import { ShowThinking } from './SessionMessage.tsx';
 import '../kit/pull-refresh.css';
 import './session-view.css';
+import { SessionIcon } from '../kit/SessionIcon.tsx';
+import { EmptyState } from '../kit/ui/index.ts';
 import { SessionList } from './SessionList.tsx';
 import { Composer } from './Composer.tsx';
 import { emptyComposer, type ComposerState } from './composer-state.ts';
@@ -23,7 +25,7 @@ export function SessionPanel({ sessionId, session: given, composer, updateCompos
   if (!session) {
     const Root = props.landmark === 'main' ? 'main' : 'section';
     return <Root className="session-view" aria-label={props.label ?? '当前会话'}>
-      <p className="session-empty-note" role="status">会话不在主机会话列表中。</p>
+      <EmptyState className="session-empty-note" icon={<SessionIcon name="prompt" />}>会话不在主机会话列表中。</EmptyState>
     </Root>;
   }
   const key = `${props.connection.key}:${session.id}`;

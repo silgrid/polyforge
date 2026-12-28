@@ -148,9 +148,9 @@ function SendActions({ pane }: { pane: Pane }) {
   return <div className="session-send-group">
     <div className="session-actions">
       {!session.archived && status.running && !status.awaiting && !onAnswer && <>
-        <button type="button" className="session-turn session-steer" data-tap title={keyed('在当前回复及其工具调用完成后送达', sendShortcut)}
+        <button type="button" className="session-turn" data-tap title={keyed('在当前回复及其工具调用完成后送达', sendShortcut)}
           aria-keyshortcuts={sendKeys} disabled={!canDeliver || !hasDraft} onClick={() => void submit('steer')}>引导</button>
-        <button type="button" className="session-turn session-followup" data-tap aria-keyshortcuts={followUpKeys}
+        <button type="button" className="session-turn" data-tap aria-keyshortcuts={followUpKeys}
           title={keyed('这一轮结束后发送', followUpKeys)}
           disabled={!canDeliver || !hasDraft} onClick={() => void submit('followUp')}>排队</button>
       </>}

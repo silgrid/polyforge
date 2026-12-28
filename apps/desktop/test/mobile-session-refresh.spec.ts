@@ -537,14 +537,16 @@ test('正在刷新…: its bar sits close over the row below, and moves nothing 
         const still = measure();
         note.style.transform = '';
         const bar = at(note.querySelector('.shell-pull-bar')), badge = at(document.querySelector('.session-background'));
+        const frame = getComputedStyle(document.querySelector('.session-transcript-frame')!);
         const hit = document.elementFromPoint(badge.left + badge.width / 2, bar.top + 1);
-        return { now, still, gap: badge.top - bar.bottom, under: hit?.closest('.session-dock, .session-transcript-frame')?.className, others: [...document.querySelectorAll('.shell-pull:not([data-edge])')].map(pull => getComputedStyle(pull).transform) };
+        return { now, still, gap: badge.top - bar.bottom, cut: [frame.overflow, frame.overflowClipMargin], under: hit?.closest('.session-dock, .session-transcript-frame')?.className, others: [...document.querySelectorAll('.shell-pull:not([data-edge])')].map(pull => getComputedStyle(pull).transform) };
       });
       await expectNoteTakesRoom(page);
       expect(look.gap).toBeGreaterThanOrEqual(5);
       expect(look.gap).toBeLessThanOrEqual(7);
       expect(look.now).toEqual({ ...look.still, bar: look.still.bar + 10 });
       expect(look.under).toBe('session-dock');
+      expect(look.cut, 'the bar is drawn past the frame').toEqual(['clip', '12px']);
       expect(look.others).toEqual(['none']);
     }
     await page.screenshot({ path: test.info().outputPath('mobile-refreshing.png') });

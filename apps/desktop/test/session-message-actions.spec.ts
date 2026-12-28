@@ -146,7 +146,7 @@ test('从此处编辑 stages the message in the composer and continues the same 
   const notice = page.getByRole('status').filter({ hasText: '从此处编辑：发送后替换这条消息及之后的对话。' });
   await expect(notice).toBeVisible();
   await expect(prompt(page, '历史提问')).toHaveAttribute('data-editing', 'true');
-  await prompt(page, '历史提问').hover();
+  await page.mouse.move(1, 1);
   await asked.getByRole('button', { name: '取消' }).click();
   await expect(notice).toHaveCount(0);
   await expect(prompt(page, '历史提问')).not.toHaveAttribute('data-editing', 'true');

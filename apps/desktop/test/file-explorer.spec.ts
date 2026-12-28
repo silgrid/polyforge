@@ -87,14 +87,14 @@ test('the selected split owns the tree, its file tabs and draft insertion', asyn
 test('a 260px tree reads file names whole, and shows 「下载」 and ⋯ on the row under the pointer', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { clientState: { rightSidebarWidth: 900, fileTreeWidth: 260 } } })).ok()).toBe(true);
   const code = 'const one = 1;\nconst two = 2;\n';
-  await routeFiles(page, async ({ endpoint, path }) => endpoint === 'files' && path === '' ? listing('', ['README.md', 'package.json', 'app.ts'].map(file))
+  await routeFiles(page, async ({ endpoint, path }) => endpoint === 'files' && path === '' ? listing('', ['README.md', 'package.json', 'release-checklist-for-hosts.md', 'app.ts'].map(file))
     : endpoint === 'file-preview' && path === 'app.ts' ? preview(path, code) : undefined);
   await page.reload();
   await openSession(page, 'Pi 历史');
   await filesTool(page).click();
   await expect(explorer(page).locator('.file-ide-tree')).toHaveCSS('width', '260px');
   const item = (name: string) => explorer(page).locator('.file-explorer-item').filter({ has: page.getByRole('button', { name, exact: true }) });
-  for (const name of ['README.md', 'package.json']) {
+  for (const name of ['README.md', 'package.json', 'release-checklist-for-hosts.md']) {
     expect(await item(name).locator('.file-explorer-row > span:last-child').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     for (const kind of ['.file-explorer-download', '.file-explorer-more']) await expect(item(name).locator(kind)).toHaveCSS('opacity', '0');
   }

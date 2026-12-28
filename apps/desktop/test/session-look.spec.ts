@@ -231,6 +231,13 @@ test('menus and popovers look the same: one grey for what is picked, no coloured
   expect(slash.head).toBe('0px');
   expect(slash.picked).toMatchObject({ height: '30px', 'border-top-width': '0px' });
   expect(slash.other['background-color']).toBe(clear);
+  expect(slash.picked['background-color']).toBe(await menu.evaluate(el => {
+    const probe = Object.assign(document.createElement('i'), { style: 'background: var(--hover)' });
+    el.append(probe);
+    const hover = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return hover;
+  }));
   expect(await seen('@s')).toEqual(slash);
   await input.fill('');
 

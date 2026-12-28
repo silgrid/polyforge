@@ -467,7 +467,9 @@
 }
 
 .session-message-actions .session-plain:is([data-active], [data-copied]) {
+  background: var(--surface);
   opacity: 1;
+  pointer-events: auto;
 }
 
 .session-message-actions .session-plain:is(:not(:disabled):hover, [data-active], [data-copied]) {
