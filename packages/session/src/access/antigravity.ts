@@ -1,8 +1,6 @@
-// antigravity.ts — the Antigravity access policy: the agy ACP permission point (auth-model §1.2, §2.3).
-// It evaluates each session/request_permission at the actual tool call: command actions through matchCommand, write
-// file scope through the real argument path. network: off cannot be enforced because search_web does not request a
-// permission (0c device probe), so session admission and start refuse it; an undeclared Step defaults to network: off
-// and is refused too. Interactive requests that need approval go to the human; unattended surfaces refuse them.
+// Judges each session/request_permission of agy at the tool call itself. network: off cannot be enforced, because
+// search_web does not request a permission (seen on a device), so a session or a step with it is refused — an
+// undeclared step too, whose default is network: off.
 
 import { posix } from 'node:path';
 import { expandActions, matchCommand } from './actions.ts';
@@ -13,18 +11,15 @@ import { agyManagedEnv } from '../runtime/proc/env.ts';
 const str = (v: unknown): string => typeof v === 'string' ? v : '';
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-/** Why agy cannot run a point: network off has no request point to intercept (search_web is silent). */
 export function agyNetworkRefusal(network: 'open' | 'off' | undefined): string | undefined {
   return network === 'open' ? undefined
     : 'Antigravity cannot enforce network: off: search_web does not request permission, so it cannot be blocked';
 }
 
-/** Session refusal: every point except network off is offered to the permission evaluator. */
 export function agySessionRefusal(access: Access): string | undefined {
   return agyNetworkRefusal(access.network);
 }
 
-/** Step refusal: an undeclared Step keeps network: off and is refused; explicit open is the isolated test lane. */
 export function agyStepRefusal(access: StepAccess | undefined): string | undefined {
   return agyNetworkRefusal(access?.network ?? 'off');
 }
@@ -77,7 +72,6 @@ function insideWorkspace(cwd: string, target: string): boolean {
   return within(posix.resolve(cwd), posix.resolve(cwd, target));
 }
 
-/** How a tool call classifies: read, write, execute, web or unknown. */
 export function agyToolClass(toolCall: Record<string, unknown>): 'read' | 'write' | 'execute' | 'web' | 'unknown' {
   const kind = toolKind(toolCall);
   if (/(search_web|web_search|web_fetch|fetch|web)/.test(kind)) return 'web';
@@ -92,7 +86,6 @@ function hit(command: string, actions: readonly Action[]) {
   return matchCommand(command, expandActions(actions))[0];
 }
 
-/** Evaluate one permission request against the effective session point or Step declaration. */
 export function agyPermission(ctx: AcpPermissionContext): AcpPermissionDecision {
   if (ctx.step && (ctx.step.network ?? 'off') !== 'open') return 'deny';
   const ask = (): AcpPermissionDecision => ctx.unattended ? 'deny' : 'confirm';

@@ -1,8 +1,5 @@
-// prohibited.ts — the prohibited-actions
-// prompt section every task-lane run carries. Only the task's own prompt may require a
-// listed action; the section names the directory the session works in.
+// Every task-lane run carries this section; only the task's own prompt may require a listed action.
 
-/** Go: TaskProhibitedActions — the section a task-lane run carries (only its own prompt may require one). */
 export function taskProhibitedActions(workDir: string): string {
   return prohibitedActions('your task', workDir);
 }

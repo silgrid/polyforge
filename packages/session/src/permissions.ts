@@ -3,13 +3,10 @@ import type { Access, AccessHarness, AccessStrengths, Action, PresetId } from '.
 import type { AccessCapability } from './adapters/types.ts';
 import { failure } from '@polyforge/kernel';
 
-// ---------------------------------------------------------------------------------------------------------------------
-// What the pages show of a point (GET/POST /api/sessions/<id>/permissions, /api/settings/session-defaults): the host
-// words each point for its harness — the client keeps no text of its own (auth-model §2.5).
+// The host words each point for its harness: the client keeps no text of its own.
 
-/** A point as a page shows it: its preset (or 自定义), the strength tag, what it lets the session do here, the point. */
 export type PermissionChoice = { id: PresetId | 'custom'; label: string; tag?: '软约束'; description: string; access: Access };
-/** A preset on one harness: whether this host can start it, why not, and how each dimension is enforced. */
+/** `available`: this host can start it; `reason`: why not. */
 export type PermissionPreset = PermissionChoice & { available: boolean; reason?: string; strengths: AccessStrengths };
 
 const labels: Readonly<Record<PresetId | 'custom', string>> = { 'allow-all': '全部放行', ask: '按需确认', guard: '防误操作', custom: '自定义' };
@@ -17,7 +14,6 @@ const actionNames: Readonly<Record<string, string>> = { push: 'push', destructiv
 const actions = (list: readonly Action[]) => list.map(action => actionNames[action] ?? `「${action.slice('cmd:'.length)}」`).join('、');
 const noCapability = '运行时未报告可选的权限。';
 
-/** What `access` lets a session do on `harness`, in one or two sentences. */
 function describe(harness: AccessHarness, access: Access): string {
   const { autonomy, files, network, confirm, deny } = access;
   const web = harness === 'claude' && network === 'open';
@@ -35,22 +31,17 @@ function describe(harness: AccessHarness, access: Access): string {
   return `${parts.join('；')}。`;
 }
 
-/** A point as a page shows it on `harness`. */
 export function permissionChoice(harness: AccessHarness, access: Access): PermissionChoice {
   const id = presetOf(access);
   return { id, label: labels[id], ...(id === 'allow-all' ? {} : { tag: '软约束' as const }), description: describe(harness, access), access };
 }
 
-/**
- * Why `access` cannot start here, worded; undefined when it can: the host's word (`capability`, the adapter's
- * accessCapability; none: only 全部放行).
- */
+/** undefined when `access` can start here; without a `capability` only 全部放行 can. */
 export function permissionRefusal(access: Access, capability: AccessCapability | undefined): string | undefined {
   if (sameAccess(access, allowAll)) return;
   return capability ? capability.refusal(access) : noCapability;
 }
 
-/** The presets on `harness`, each with whether this host can start it. */
 export function permissionPresets(harness: AccessHarness, capability: AccessCapability | undefined): PermissionPreset[] {
   return presetIds.map(id => {
     const reason = permissionRefusal(presets[id], capability);
@@ -60,8 +51,8 @@ export function permissionPresets(harness: AccessHarness, capability: AccessCapa
 }
 
 /**
- * A posted point (`{access: <point> | null}`): normalized, null as 全部放行. Throws 400 with what does not read. Only the
- * host login cookie reaches the routes that take one; a step agent holds no cookie.
+ * null reads as 全部放行; what does not read is a 400. Only the host login cookie reaches the routes that take a point,
+ * and a step agent holds no cookie.
  */
 export function postedAccess(input: Record<string, unknown>, keys: readonly string[]): Access {
   if (Object.keys(input).length !== keys.length || !keys.every(key => Object.hasOwn(input, key))) {

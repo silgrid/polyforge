@@ -21,7 +21,7 @@ export function createAgyAccountDir(id: string): void {
   for (const name of [...sharedDirs, ...sharedFiles]) symlinkSync(join(shared, name), join(own, name));
 }
 
-/** What goes before the subcommand to run it on this account. agy does not document the option (1.6.1, 1.6.4). */
+/** What goes before the subcommand to run it on this account. agy does not document the option (seen in 1.6.1 and 1.6.4). */
 export const agyAccountArgs = (id: string): string[] => id === firstAccount ? [] : ['--app_data_dir', dataDir(id)];
 
 /** Read at every launch: the account in use now, the default one until another is picked. `state`: the host's state directory. */

@@ -1,38 +1,32 @@
-// The frame layer sits on the stdio of a process the caller already spawned: the caller owns the binary path (so a
-// test injects fakepi), argv, environment, cwd, setsid and the teardown; the frames own reading, writing and the
-// exit report. attachStdio is the harness-neutral core under attachPi, attachClaude and attachOnce:
+// Frames on the stdio of a process the caller already spawned; the caller owns the binary path (a test injects fakepi),
+// argv, environment, cwd, setsid and the teardown.
 //
-//   - stdout: bounded lines (LineReader) handed to onLine in order; a blank line is not handed on;
-//   - stderr: a bounded copy (the last bytes for a resident step harness, the first for a one-shot task);
-//   - stdin: one line per write, in order; closeInput ends it (pi reads EOF as its orderly shutdown request, claude
-//     exits on it once idle), and every later write fails;
-//   - exit: once the process is reaped, the stdout reader and the stderr copy each get their own bound to catch up
-//     with what the dead process left in its pipe (a descendant merely holding a pipe open costs nothing), then
-//     onExit runs, done() turns true and exited settles.
+// closeInput ends stdin: pi reads EOF as its orderly shutdown request, claude exits on it once idle. After the reap the
+// stdout reader and the stderr copy each get their own bound to catch up with what the dead process left in its pipe; a
+// descendant merely holding a pipe open costs nothing.
 
 import type { Readable, Writable } from 'node:stream';
 import { LineReader, MaxLineBytes } from './lines.ts';
 
-/** ExitInfo describes how a derived process ended. */
 export interface ExitInfo {
-  /** the exit status (-1 when the process was killed by a signal) */
+  /** -1: killed by a signal */
   code: number;
-  /** names the terminating signal, "" when it exited normally */
+  /** "": exited normally */
   signal: string;
-  /** the tail of the process's stderr (bounded), as it stands when the ExitInfo is read */
+  /** the kept part of stderr (StdioOptions.stderrKeep) */
   stderrTail: string;
 }
 
-/** Go stdoutDrainBound: how long the exit report waits, after the reap, for the stdout reader to catch up. */
+/** How long the exit report waits, after the reap, for the stdout reader to catch up. */
 export const StdoutDrainMs = 5000;
-/** Go stderrDrainBound: the stderr copy's own catch-up bound. */
+/** The same for the stderr copy. */
 export const StderrDrainMs = 5000;
-/** Go stderrTailBytes: the bytes of a resident harness's stderr kept (its last ones). */
+/** Of a resident harness's stderr the last bytes are kept. */
 export const StderrTailBytes = 4096;
 
 /**
- * The spawned process the frames read and write: a node:child_process ChildProcess spawned with stdio pipes
- * satisfies it. Attach right after the spawn (before the event loop turns), so no exit is missed.
+ * A ChildProcess spawned with stdio pipes satisfies it. Attach right after the spawn, before the event loop turns, or
+ * the exit can be missed.
  */
 export interface HarnessProcess {
   readonly pid?: number | undefined;
@@ -45,52 +39,35 @@ export interface HarnessProcess {
   once(event: 'error', listener: (err: Error) => void): unknown;
 }
 
-/** Options of every attach (all optional). */
 export interface StdioOptions {
-  /** The longest stdout line kept, in bytes (MaxLineBytes); a longer one is dropped and logged. */
+  /** Default MaxLineBytes; a longer line is dropped and logged. */
   maxLineBytes?: number;
-  /** The stderr bytes kept (StderrTailBytes; attachOnce: TaskStderrBytes). */
+  /** Default StderrTailBytes. */
   stderrBytes?: number;
-  /** Which stderr bytes are kept: the last ones ('tail', a resident harness) or the first ('head', attachOnce). */
+  /** The last bytes (a resident harness) or the first (attachOnce). */
   stderrKeep?: 'tail' | 'head';
-  /** The stdout catch-up bound after the reap (StdoutDrainMs). */
   stdoutDrainMs?: number;
-  /** The stderr catch-up bound after the reap (StderrDrainMs). */
   stderrDrainMs?: number;
-  /**
-   * Called exactly once when the process is gone — after the stdout reader (every line through the sink) and the
-   * stderr copy each caught up or passed its bound — before done() turns true and exited settles (spawn.Params
-   * onExit).
-   */
+  /** Called exactly once, after stdout and stderr caught up or passed their bounds, before done() turns true and exited settles. */
   onExit?: ((info: ExitInfo) => void) | null;
-  /** Diagnostics (an overlong line, a refused fire-and-forget command, a sink that threw); default: process.stderr. */
+  /** Diagnostics; default: process.stderr. */
   log?: (text: string) => void;
-  /** Called after an overlong stdout line was dropped (V fails its session on one). */
   onOverlong?: (() => void) | null;
 }
 
-/** The harness-neutral face of an attached process. */
 export interface Stdio {
-  /** The process id (0 when the spawn failed). */
+  /** 0 when the spawn failed. */
   pid(): number;
-  /**
-   * Writes text and a newline on stdin; settles once the bytes are handed to the pipe. Rejects with
-   * "runtime: agent stdio closed" after closeInput, "runtime: agent not accepting commands: <cause>" when the pipe
-   * refuses them.
-   */
+  /** Settles once the bytes are handed to the pipe; rejects after closeInput or when the pipe refuses them. */
   writeLine(text: string): Promise<void>;
-  /** Ends stdin (idempotent): written lines still reach the process, then EOF. */
+  /** Idempotent; written lines still reach the process, then EOF. */
   closeInput(): void;
-  /** Whether closeInput ran (or stdin failed). */
+  /** Also true once stdin failed. */
   inputClosed(): boolean;
-  /** Settles with the exit report once the process is gone (see StdioOptions.onExit); never rejects. */
+  /** Never rejects. */
   readonly exited: Promise<ExitInfo>;
-  /** Whether the exit was reported. */
   done(): boolean;
-  /**
-   * The exit as it stands now (spawn.ExitReporter): the stderr bytes kept and both catch-ups re-read at each call;
-   * before the exit, code -1 and nothing else.
-   */
+  /** Before the exit: code -1 and nothing else. */
   exitInfo(): ExitInfo;
 }
 
@@ -99,10 +76,9 @@ const goSpace = '\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2
 const goTrim = new RegExp(`^[${goSpace}]+|[${goSpace}]+$`, 'g');
 const goBlank = new RegExp(`^[${goSpace}]*$`);
 
-/** The poll interval of a catch-up. */
 const quietMs = 20;
 
-/** One pipe's catch-up state (Go pipeReader): chunks seen, and whether a read after the reap found the pipe empty. */
+/** `caught`: a read after the reap found the pipe empty. */
 interface Pipe {
   seq: number;
   caught: boolean;
@@ -121,13 +97,10 @@ function markCaught(p: Pipe): void {
 }
 
 /**
- * Waits for p to catch up, from the reap: resolves true once it did, false once boundMs passed first. A pipe that
- * has not caught up by then is still watched, so a later exitInfo() sees a late catch-up (Go: the reader keeps going).
- *
- * Go declares the catch-up at the first read after the reap that finds the pipe empty. Node reads a pipe in the
- * event loop's poll phase whenever it is readable, so the equivalent is a poll phase after the reap that delivered
- * nothing: each probe waits quietMs (a timer), then compares in the check phase (setImmediate), which runs right
- * after the poll phase of the same loop turn — never before it, however late a busy loop runs the timer.
+ * Resolves true once p caught up from the reap, false when boundMs passed first. Node reads a readable pipe in the event
+ * loop's poll phase, so caught up means a poll phase after the reap that delivered nothing: each probe waits quietMs (a
+ * timer), then compares in the check phase (setImmediate), which runs right after the poll phase of the same loop turn,
+ * however late a busy loop runs the timer.
  */
 function catchUp(p: Pipe, boundMs: number): Promise<boolean> {
   if (p.caught) return Promise.resolve(true);
@@ -172,10 +145,8 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-/** The log a frame writes to when StdioOptions.log is not given: one line on stderr. */
 export const stderrLog = (text: string): void => void process.stderr.write(text + '\n');
 
-/** Attaches the harness-neutral frames to proc; every complete non-blank stdout line goes to onLine. */
 export function attachStdio(proc: HarnessProcess, onLine: (line: string) => void, o: StdioOptions = {}): Stdio {
   const log = o.log ?? stderrLog;
   const maxLine = o.maxLineBytes ?? MaxLineBytes;
@@ -183,7 +154,6 @@ export function attachStdio(proc: HarnessProcess, onLine: (line: string) => void
   const stderrMax = o.stderrBytes ?? StderrTailBytes;
   const pid = proc.pid ?? 0;
 
-  // stdin: the command channel
   const stdin = proc.stdin;
   let closed = stdin === null;
   let broken: Error | null = null;
@@ -207,7 +177,6 @@ export function attachStdio(proc: HarnessProcess, onLine: (line: string) => void
     stdin?.end();
   }
 
-  // stdout: bounded lines, in order
   const out = newPipe(proc.stdout !== null);
   const lines = new LineReader(maxLine);
   const deliver = (line: string) => {
@@ -254,7 +223,6 @@ export function attachStdio(proc: HarnessProcess, onLine: (line: string) => void
     });
   }
 
-  // stderr: a bounded copy
   const errPipe = newPipe(proc.stderr !== null);
   let kept = Buffer.alloc(0);
   if (proc.stderr !== null) {
@@ -278,7 +246,6 @@ export function attachStdio(proc: HarnessProcess, onLine: (line: string) => void
     });
   }
 
-  // exit: the reap, both catch-ups, then the report
   let reaped = false;
   let done = false;
   let code: number | null = null;
@@ -290,7 +257,6 @@ export function attachStdio(proc: HarnessProcess, onLine: (line: string) => void
     return report();
   }
 
-  // The exit as it stands now: the stderr bytes kept and both catch-ups re-read (Go exitInfo).
   function report(): ExitInfo {
     return {
       code: code ?? -1,
@@ -346,7 +312,7 @@ export function attachStdio(proc: HarnessProcess, onLine: (line: string) => void
   };
 }
 
-/** attachStdio for a harness whose stdout lines decode to records: each record (decode's null = none) goes to onRecord with its line. */
+/** A line for which decode answers null is dropped. */
 export function attachRecords<R>(proc: HarnessProcess, decode: (line: string) => R | null, onRecord: (record: R, line: string) => void, o: StdioOptions = {}): Stdio {
   return attachStdio(proc, (line) => {
     const record = decode(line);

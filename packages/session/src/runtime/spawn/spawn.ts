@@ -13,10 +13,9 @@ export interface Derivation<F extends Stdio> {
   readonly pid: number;
   readonly frames: F;
   /**
-   * Go: proc.Terminate — closes stdin first (the harness's orderly shutdown request), then kills the whole
-   * group TERM → bounded wait → KILL — directly, also after node reaped the child (its pid, and so its pgid,
-   * may by then carry a stranger: the accepted tiny reuse window); rejects (PfError) when the group
-   * survives boundMs.
+   * Closes stdin first (the harness's orderly shutdown request), then kills the whole group, also after node reaped the
+   * child: its pid, and so its pgid, may by then carry a stranger, an accepted tiny window. Rejects when the group survives
+   * boundMs.
    */
   terminate(boundMs: number): Promise<void>;
 }
@@ -50,7 +49,6 @@ export async function startHarness<F extends Stdio>(
     pid,
     frames,
     async terminate(boundMs: number): Promise<void> {
-      // the command channel first: pi reads the EOF as its orderly shutdown, an idle claude exits on it
       frames.closeInput();
       // setsid: the child leads a new session, so it IS the group leader
       return killGroup(pid, boundMs);

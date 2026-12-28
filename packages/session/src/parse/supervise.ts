@@ -1,74 +1,49 @@
 import { goShapeFits, type GoShape } from './gojson.ts';
 
 /**
- * How finely a harness reports model output. It drives the default silence
- * bound X (2.4): token-level harnesses emit output while the model thinks, so
- * a short bound is safe; message-level ones stay silent for the whole reply
- * and need a long one.
+ * It drives the default silence bound: a token-level harness emits output while the model thinks, so a short bound is
+ * safe; a message-level one stays silent for the whole reply and needs a long one.
  */
 export type Granularity = 'token' | 'message';
 
-/** One piece of model output. */
 export type OutputKind = 'thinking' | 'text' | 'toolcall';
 
-/**
- * The process-exit signal: the exit code and the last error text the process
- * left behind (stderr tail), when known. An absent field is Go's zero value
- * ('').
- */
+/** `lastError`: the last error text the process left behind (its stderr tail). */
 export interface ExitInfo {
   code: number;
   signal?: string;
   lastError?: string;
 }
 
-/**
- * Sink receives the standard signals. The Tracker implements it; tests use
- * recording sinks. Every method must be cheap and non-blocking: it runs on the
- * harness stdout reader.
- */
+/** Every method must be cheap and non-blocking: it runs on the harness stdout reader. */
 export interface Sink {
-  /** A work-class record arrived. UI refreshes are NOT work (F15) and arrive through noise instead. */
+  /** A work-class record arrived; a UI refresh is not work and arrives through noise. */
   alive(): void;
-  /** A non-work record (extension UI chatter, an echo, anything unclassified). It never counts as life. */
+  /** Extension UI chatter, an echo, anything unclassified: it never counts as life. */
   noise(): void;
   /** A model call started; the model owes a reply. */
   waitingModel(): void;
-  /** The model produced output. */
   modelOutput(kind: OutputKind): void;
-  /** toolStart / toolEnd bracket one tool execution. */
   toolStart(id: string, name: string, args: string): void;
   toolEnd(id: string, name: string): void;
   /**
-   * The running tool call id reported inner activity — a sub-agent working
-   * inside it (Claude: a record whose parent_tool_use_id names the Agent call;
-   * pi: the subagent tool's tool_execution_update). It is life, and it
-   * restarts that call's rule-3 clock: a sub-agent call is judged on its
-   * silence, not on its whole run.
+   * A sub-agent works inside the running tool call `id`. It is life, and it restarts that call's clock: a sub-agent call
+   * is judged on its silence, not on its whole run.
    */
   toolActive(id: string): void;
-  /** The agent turn ended, ok or with an error text. */
   turnEnded(ok: boolean, errText: string): void;
-  /** Records the latest error text without ending the turn. */
+  /** Does not end the turn. */
   errorSeen(text: string): void;
-  /** The process is gone. */
   processExit(info: ExitInfo): void;
-  /**
-   * The harness reported the context window of a model it used (claude's
-   * `result.modelUsage[<model>].contextWindow`); window > 0.
-   */
+  /** A model it used (claude's `result.modelUsage[<model>].contextWindow`); window > 0. */
   contextWindow(model: string, window: number): void;
 }
 
-/** Translator folds one harness's native records into Sink signals. */
 export interface Translator {
-  /** The harness id ("pi"). */
   name(): string;
-  /** The output granularity of the harness. */
   granularity(): Granularity;
-  /** Consumes ONE native stdout record (one line, already decoded from UTF-8). */
+  /** One line, already decoded from UTF-8. */
   feed(line: string): void;
-  /** Reports the process exit (code + last error text). */
   exit(info: ExitInfo): void;
 }
 
@@ -80,10 +55,7 @@ export const OutputToolCall: OutputKind = 'toolcall';
 /** Pi's sub-agent tool, as its extension names it: its updates are the sub-agent's inner activity. */
 export const PiSubagentTool = 'Agent';
 
-/**
- * The record a translator acts on: null for a line that decodes to none; null after sink.noise() for one Go's
- * json.Unmarshal into the record struct rejects (not JSON, no type, a field that does not fit shape).
- */
+/** null for a line that decodes to none, and after sink.noise() for one that is not JSON, has no type or does not fit `shape`. */
 export function fedRecord<R extends { json: boolean; type: string; raw: unknown }>(rec: R | null, shape: GoShape, sink: Sink): R | null {
   if (rec === null) return null;
   if (!rec.json || rec.type === '' || !goShapeFits(rec.raw, shape)) {

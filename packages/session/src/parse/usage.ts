@@ -1,13 +1,8 @@
-// usage.ts — the token-usage accumulator and text capture of a one-shot task's harness stream. The budget counts FRESH tokens
-// only — what a call newly adds to the conversation (uncached input, output, newly written cache); the re-sent prefix
-// the provider serves from its cache was paid for once already.
-//
-//   - claude (stream-json): an assistant record's message.usage, counted once per message id; the final result's
-//     aggregate usage only when no assistant usage was seen.
-//   - pi: a call's message_end message.usage is authoritative; a message_update's top-level usage stands in only when
-//     the call's message_end carried none. The fresh part is added at the message/turn boundary.
-//
-// Tokens are numbers (Go int64; exact up to 2^53).
+// The budget counts fresh tokens only, what a call newly adds to the conversation (uncached input, output, newly written
+// cache): the prefix the provider serves from its cache was paid for once already.
+// - claude: an assistant record's message.usage, once per message id; the final result's aggregate only when no assistant
+//   usage was seen.
+// - pi: a call's message_end usage is authoritative; a message_update's stands in only when message_end carried none.
 
 import { harnessFacts, type HarnessFacts } from '@polyforge/contract';
 import { goFits, goShapeFits, goTrimSpace, type GoKind, type GoShape } from './gojson.ts';
@@ -24,17 +19,15 @@ type Obj = Record<string, unknown>;
 const num = (value: unknown): number => typeof value === 'number' ? value : 0;
 const str = (value: unknown): string => typeof value === 'string' ? value : '';
 
-/** Go SupportsUsage: whether a harness reports token usage on its streamed output. */
 export function supportsUsage(h: string, facts: Readonly<Record<string, HarnessFacts>> = harnessFacts): boolean {
   if (h === harnessAcp || h === harnessAntigravity) return true;
   return Object.hasOwn(facts, h) && facts[h]?.features.usage === true;
 }
 
-// Go piUsage: pi reports the per-call components; the fresh part is uncached input, output and newly written cache.
 const piUsageShape: GoShape = { input: 'int', output: 'int', cacheRead: 'int', cacheWrite: 'int' };
 const piFresh = (u: Obj): number => num(u.input) + num(u.output) + num(u.cacheWrite);
 
-// Go claudeUsage: cache_creation is fresh work; cache_read is the re-sent prefix of earlier calls.
+// cache_read is the re-sent prefix of earlier calls: not counted.
 const claudeUsageShape: GoShape = {
   input_tokens: 'int', output_tokens: 'int', cache_creation_input_tokens: 'int', cache_read_input_tokens: 'int',
 };
@@ -50,7 +43,7 @@ const textBlocks: GoKind = { slice: { struct: { type: 'string', text: 'string' }
 
 const isObject = (value: unknown): value is Obj => value !== null && typeof value === 'object' && !Array.isArray(value);
 
-/** Go StreamParser: one harness stdout record at a time; one runner owns one parser. */
+/** One runner owns one parser. */
 export class StreamParser {
   readonly #harness: string;
   #total = 0; // flushed turns (pi) / accumulated messages (claude)
@@ -70,7 +63,7 @@ export class StreamParser {
     this.#harness = harness;
   }
 
-  /** The usage seen so far (pi includes the unflushed turn). */
+  /** pi includes the unflushed turn. */
   tokens(): number {
     if (this.#harness === harnessPi) return this.#total + this.#turnMax;
     if (this.#harness === harnessClaude || this.#harness === harnessAcp) return this.#total;
@@ -78,10 +71,9 @@ export class StreamParser {
     return 0;
   }
 
-  /** The harness's reported failure (agy headless result); empty for the other protocols. */
+  /** Reported by agy only. */
   error(): string { return this.#agy?.error() ?? ''; }
 
-  /** The captured assistant text so far. */
   text(): string {
     switch (this.#harness) {
       case harnessPi:
@@ -99,7 +91,7 @@ export class StreamParser {
     }
   }
 
-  /** Consumes one JSONL record (a malformed one is ignored). */
+  /** A malformed record is ignored. */
   feed(line: string): void {
     if (this.#agy) { this.#agy.feed(line); return; }
     const text = goTrimSpace(line);
@@ -124,7 +116,7 @@ export class StreamParser {
     }
     if (message.kind === 'response' && !message.error) {
       const usage = acpResultUsage(message.result);
-      // The fresh part is uncached input, output and newly written cache; replayed cache prefixes are not counted.
+      // A replayed cache prefix (cacheRead) is not counted.
       if (usage) this.#total += usage.input + usage.output + usage.cacheWrite;
     }
   }
@@ -195,8 +187,7 @@ export class StreamParser {
 }
 
 
-// Go piAssistantUsage: a finished assistant message's usage when it is a valid call record — an assistant message
-// whose call did not end aborted or in error.
+// Only of an assistant message whose call did not end aborted or in error.
 function piAssistantUsage(message: unknown): Obj | undefined {
   if (message === undefined) return undefined;
   if (!goShapeFits(message, { role: 'string', stopReason: 'string', usage: { struct: piUsageShape } })) return undefined;
@@ -206,7 +197,6 @@ function piAssistantUsage(message: unknown): Obj | undefined {
   return m.usage;
 }
 
-// Go messageText: the concatenated text blocks of an assistant message object; undefined when it carries none.
 function messageText(message: unknown): string | undefined {
   if (message === undefined) return undefined;
   if (!goShapeFits(message, { role: 'string', content: 'raw' })) return undefined;
@@ -215,7 +205,7 @@ function messageText(message: unknown): string | undefined {
   return contentText(m, 'content');
 }
 
-// Go contentText: the text blocks of a content array (or a plain string content); undefined when there are none.
+// undefined when there is no text.
 function contentText(holder: Obj, key: string): string | undefined {
   if (!Object.hasOwn(holder, key)) return undefined;
   const content = holder[key];

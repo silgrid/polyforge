@@ -1,32 +1,17 @@
-// claude.ts — Claude Code's headless stream parser.
-//
-// Claude Code's headless stream (`claude -p --input-format stream-json --output-format stream-json --verbose
-// --include-partial-messages`): one JSON record per line. Two layers, both pure:
-//
-//   - decodeClaude: one line in, one normalized record out (ClaudeRecord). It reads the fields the workstation's
-//     adapter (packages/session/src/adapters/claude.ts, the reference parser, cut-list O3) and the engine's
-//     supervision read, with V's tolerance: a field of the wrong JSON type reads as its zero value. The record's own
-//     object stays in `raw` for the fields this view does not lift (control requests, task_* records, …).
-//   - ClaudeTranslator: the supervision Sink adapter on top of it, signal for signal Go's NewClaude,
-//     including the D7 rewrite of a structured failure into the canonical text (claudeCanonicalError).
-//
-// The record kinds (Go claude.go:5-19, V claude.ts frame()):
-//
-//	{"type":"system","subtype":"init",...}            session ready, first model call
-//	{"type":"stream_event","event":{"type":...}}       token-level partial messages
-//	{"type":"assistant","message":{"content":[...tool_use...]},"error":"<category>"?}
-//	{"type":"user","message":{"content":[...tool_result...]}}
-//	{"type":"system","subtype":"api_retry","attempt","max_retries","retry_delay_ms","error_status","error"}
-//	{"type":"result","subtype":"success"|...,"is_error","result","api_error_status","terminal_reason","errors":[...],
-//	 "modelUsage":{"<model>":{"contextWindow":N,...}}}
-//	{"type":"command_lifecycle","command_uuid","state":"queued"|"started"|"completed"}
-//	{"type":"control_request"|"control_response"|"control_cancel_request",...}   the host protocol (HX2)
+// `claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages`: one JSON
+// record per line. decodeClaude is what the workstation's adapter and the engine's supervision read; what its view does
+// not lift (control requests, task_* records, …) stays in `raw`.
+
+// system/init: session ready, the first model call; system/api_retry: attempt, max_retries, retry_delay_ms, error_status,
+// error; stream_event: token-level partial messages; assistant: `message.content` with tool_use blocks, and `error` when
+// the API failed; user: tool_result blocks; result: the end, with is_error, result, api_error_status, terminal_reason,
+// errors and `modelUsage: {"<model>": {contextWindow, …}}`; command_lifecycle: a command_uuid queued, started or
+// completed; control_request / control_response / control_cancel_request: the host protocol.
 
 import type { ExitInfo, Granularity, Sink, Translator } from './supervise.ts';
 import { GranularityToken, OutputText, OutputThinking, OutputToolCall, fedRecord } from './supervise.ts';
 import { goTrimSpace, goTruncateBytes, rawElements, rawMember, type GoShape } from './gojson.ts';
 
-/** A JSON object as parsed. */
 export type Frame = Record<string, unknown>;
 
 const isObject = (value: unknown): value is Frame => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -34,112 +19,90 @@ const obj = (value: unknown): Frame => isObject(value) ? value : {};
 const str = (value: unknown): string => typeof value === 'string' ? value : '';
 const int = (value: unknown): number => typeof value === 'number' && Number.isInteger(value) ? value : 0;
 
-/** One content block of an assistant or user message (Go claudeBlock). */
+/**
+ * A field that is absent or of the wrong JSON type reads as its zero value. `id`, `name` and `input` are a tool_use's;
+ * `toolUseId`, `isError` and `content` a tool_result's.
+ */
 export interface ClaudeBlock {
-  /** The block's own object ({} when the array element is not an object). */
   raw: Frame;
-  /** '' when absent or not a string; the same for every string field below. */
   type: string;
-  /** tool_use: the call id. */
   id: string;
-  /** tool_use: the tool name. */
   name: string;
-  /** tool_use: the arguments as parsed (undefined when absent). */
   input: unknown;
-  /**
-   * tool_use: the arguments' JSON text exactly as the line carries it ('' when absent) — Go's json.RawMessage, what
-   * the translator hands on as the tool args.
-   */
+  /** The arguments' JSON text exactly as the line carries it: what the translator hands on as the tool args. */
   inputText: string;
-  /** tool_result: the call it answers. */
   toolUseId: string;
-  /** text: its text. */
   text: string;
-  /** tool_result: `is_error === true`. */
   isError: boolean;
-  /** tool_result: its content as parsed (a string or a block array). */
   content: unknown;
 }
 
-/** A stream_event's `event` (the token-level partial message). */
+/** Absent or mistyped fields read as their zero value; most belong to one type of event, named below. */
 export interface ClaudeStreamEvent {
-  /** The event object ({} when absent or not an object). */
   raw: Frame;
-  /** message_start / content_block_start / content_block_delta / content_block_stop / message_delta / message_stop / ping. */
   type: string;
-  /** The content block index; undefined unless a safe integer. */
+  /** undefined unless a safe integer. */
   index: number | undefined;
-  /** content_block_delta: delta.type (thinking_delta / text_delta / input_json_delta …). */
+  /** content_block_delta: thinking_delta, text_delta, input_json_delta, … */
   deltaType: string;
-  /** content_block_delta text_delta: delta.text. */
+  /** content_block_delta of a text_delta */
   deltaText: string;
-  /** content_block_start: content_block ({} when absent). */
+  /** content_block_start */
   contentBlock: Frame;
-  /** message_start: event.message ({} when absent). */
+  /** message_start */
   message: Frame;
-  /** message_delta: event.usage (undefined when absent or not an object). */
+  /** message_delta */
   usage: Frame | undefined;
 }
 
-/** An assistant/user record's `message`. */
 export interface ClaudeMessage {
-  /** The message object ({} when absent or not an object). */
   raw: Frame;
   id: string;
   model: string;
   role: string;
-  /** message.usage (undefined when absent or not an object). */
   usage: Frame | undefined;
-  /** message.content as parsed (a string or a block array). */
   content: unknown;
-  /** message.content's blocks when it is an array (else []). */
+  /** [] when `content` is no array. */
   blocks: ClaudeBlock[];
 }
 
-/** The error field of an assistant or api_retry record: a category string, or an object carrying one. */
+/** A category string, or an object carrying one. */
 export interface ClaudeErrorField {
-  /** The category: the string itself, or the object's `type`, trimmed ('' when none). */
+  /** The string itself, or the object's `type`. */
   category: string;
-  /** The object's `message`, trimmed ('' when none or the field is a string). */
   message: string;
 }
 
-/** One stdout line of claude, normalized. */
+/** One stdout line; a field that is absent or of the wrong JSON type reads as its zero value. */
 export interface ClaudeRecord {
-  /** The record object ({} when the line is not a JSON object). */
   raw: Frame;
-  /** False when the line is not a JSON object (a startup notice, garbage). */
+  /** False when the line is no JSON object (a startup notice, garbage). */
   json: boolean;
   type: string;
   subtype: string;
   session_id: string;
-  /** parent_tool_use_id: '' at the top level (absent, null, empty or not a string). */
+  /** '' at the top level. */
   parentToolUseId: string;
-  /** stream_event: the event. */
   event: ClaudeStreamEvent;
-  /** assistant / user: the message. */
+  /** assistant, user */
   message: ClaudeMessage;
-  /** assistant / api_retry: the error field (an assistant without one reads category ''). */
+  /** assistant, api_retry */
   error: ClaudeErrorField;
-  /** api_retry: error_status (0 when absent). */
+  /** api_retry */
   errorStatus: number;
-  /** result: is_error === true. */
+  /** This and the fields down to modelUsage: result. */
   isError: boolean;
-  /** result: the result text. */
   result: string;
-  /** result: api_error_status (0 when absent). */
   apiErrorStatus: number;
-  /** result: terminal_reason. */
   terminalReason: string;
-  /** result: the string entries of errors. */
   errors: string[];
-  /** result: modelUsage ({} when absent or not an object): the session's running totals per model. */
+  /** The session's running totals per model. */
   modelUsage: Frame;
-  /** user: isReplay === true (an echo of an earlier input, never work of this turn). */
+  /** user: an echo of an earlier input, never work of this turn. */
   isReplay: boolean;
 }
 
-/** Decodes one stdout line; null for a blank line (nothing to read). */
+/** null for a blank line. */
 export function decodeClaude(line: string): ClaudeRecord | null {
   const text = goTrimSpace(line);
   if (text === '') return null;
@@ -192,7 +155,7 @@ export function decodeClaude(line: string): ClaudeRecord | null {
   };
 }
 
-// The blocks of message.content (an array), each tool_use's arguments with their raw text from the line.
+// Each tool_use's arguments keep their raw text from the line.
 function claudeBlocks(line: string, content: unknown[]): ClaudeBlock[] {
   const inputs = content.some(item => isObject(item) && Object.hasOwn(item, 'input'))
     ? rawElements(rawMember(rawMember(line, 'message'), 'content')) : undefined;
@@ -213,14 +176,13 @@ function claudeBlocks(line: string, content: unknown[]): ClaudeBlock[] {
   });
 }
 
-// Go claudeRecord's field types: a record whose fields do not fit them is one Go's json.Unmarshal rejects (noise).
+// A record whose fields do not fit is noise.
 const claudeRecordShape: GoShape = {
   type: 'string', subtype: 'string', parent_tool_use_id: 'string', event: 'raw', message: { struct: { content: 'raw' } },
   error: 'raw', error_status: 'int', is_error: 'bool', result: 'string', api_error_status: 'int',
   terminal_reason: 'string', errors: { slice: 'string' }, modelUsage: { map: 'raw' },
 };
 
-/** The Claude Code stream-json translator (Go ClaudeTranslator). */
 export class ClaudeTranslator implements Translator {
   readonly #sink: Sink;
   // lastCategory / lastText: the newest API-error assistant message, the result record's fallback when it carries no
@@ -232,12 +194,11 @@ export class ClaudeTranslator implements Translator {
     this.#sink = sink;
   }
 
-  /** "claude". */
   name(): string {
     return 'claude';
   }
 
-  /** Token: --include-partial-messages streams token deltas. */
+  /** --include-partial-messages streams token deltas. */
   granularity(): Granularity {
     return GranularityToken;
   }
@@ -265,8 +226,8 @@ export class ClaudeTranslator implements Translator {
           sink.alive();
           sink.waitingModel();
         } else if (rec.subtype === 'api_retry') {
-          // Claude's own bounded retry: a NEW request starts (the wait clock restarts — never a model_hung), the
-          // error is evidence only; D7 takes over once Claude gives up (the result record).
+          // Claude's own bounded retry: a new request starts (the wait clock restarts — never a model_hung), and the error is
+          // evidence only until Claude gives up (the result record).
           sink.alive();
           sink.waitingModel();
           sink.errorSeen(claudeCanonicalError(rec.error.category, rec.errorStatus, '', rec.error.message));
@@ -324,7 +285,7 @@ export class ClaudeTranslator implements Translator {
           sink.turnEnded(true, '');
           return;
         }
-        // Go reads errors as []string: a null entry is ''.
+        // A null entry of `errors` counts as ''.
         const errors = Array.isArray(rec.raw.errors) ? rec.raw.errors.map(item => str(item)) : [];
         let msg = goTrimSpace(rec.result);
         if (errors.length > 0) msg = goTrimSpace([msg, ...errors].join(' '));
@@ -346,10 +307,8 @@ export class ClaudeTranslator implements Translator {
 }
 
 /**
- * Go ClaudeCanonicalError: one Claude failure as the canonical D7 text
- * `claude-code <phrase> (HTTP <status>, terminal_reason=<r>): <message>` — the phrase chosen from the structured
- * fields so the driver's text classifier lands it in the intended class. `status` 0 = none; the message is cut at
- * 400 UTF-8 bytes.
+ * `claude-code <phrase> (HTTP <status>, terminal_reason=<r>): <message>`. The driver's text classifier reads the phrase,
+ * so it is chosen to land the failure in the intended class. `status` 0 = none; the message is cut at 400 UTF-8 bytes.
  */
 export function claudeCanonicalError(category: string, status: number, terminalReason: string, message: string): string {
   const phrase = claudePhrase(category, status, terminalReason, message);
@@ -381,11 +340,10 @@ function claudePhrase(category: string, status: number, terminalReason: string, 
   return 'error';
 }
 
-// maxToolArgsBytes bounds the raw tool arguments a translator hands on (the tracker parses them for the live-progress
-// summary and the changed file paths; an oversized payload is cut and simply not parsed). Go pi.go:160.
+// The tracker parses the arguments for the live-progress summary and the changed file paths; an oversized payload is cut
+// and so not parsed.
 const maxToolArgsBytes = 8 << 10;
 
-/** Go boundedArgs: tool args as JSON text, trimmed and bounded. */
 export function boundedArgs(raw: string): string {
   return goTruncateBytes(goTrimSpace(raw), maxToolArgsBytes);
 }

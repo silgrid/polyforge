@@ -1,19 +1,7 @@
-// stepenv.ts — the environment of every step and task process: the daemon-owned
-// step env and the sanitize point
-// (envSanitizer.childEnv), joined with supervisor/env.go's allow-list (env.ts).
-//
-// stepEnv is the ONE place a step or task process's environment is built, in this order:
-//   1. the station's own environment passes the allow-list (env.ts daemonEnvAllowed) — in Go the
-//      daemon's environment was already that list (`pf daemon ensure`/`pf supervise`); the station
-//      is started with more (PF_STATION_PASSWORD, the launcher's own variables), so the list moves
-//      here;
-//   2. every PF_* and POLYFORGE_* name is stripped, and any entry whose VALUE equals a configured
-//      secret, so even a renamed variable cannot smuggle it; a name the additions set is dropped too
-//      (the additions' value replaces it);
-//   3. the additions are appended. A PF_* or POLYFORGE_* name in them must be one the contract
-//      names (STEP_ENV_PF_NAMES), a PF_PARAM_<NAME>, or a dispatch token — never a PF_* glob: the
-//      station's own environment carries PF_STATION_PASSWORD (A1 H3). Any other name (PATH, TMPDIR,
-//      the harness's own switches) is the spawner's to set.
+// stepEnv is the one place a step or task process's environment is built. The station's own environment passes the
+// allow-list (env.ts); every PF_* and POLYFORGE_* name, and every entry whose value equals a configured secret, is
+// dropped, so even a renamed variable cannot smuggle it; then the additions are appended. A PF_* or POLYFORGE_* name in
+// them must be one the contract names, never a PF_* glob: the station's own environment carries PF_STATION_PASSWORD.
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { lstat, mkdir, readdir, readlink, rename, rm, stat, symlink } from 'node:fs/promises';
@@ -30,22 +18,10 @@ import { EnvStepToken, EnvTaskToken } from '@polyforge/identity';
 import { agyManagedEnv, daemonEnvAllowed, envNameRe } from './env.ts';
 
 /**
- * The PF_* names a step or task process may carry — closed, never a glob:
- * - docs/reference/workflow-contract.md "The step interface" → Environment and "Scripts":
- *   PF_WI_ID … PF_CONTAINER_ENGINE (PF_PARAM_<NAME> is the upper-cased name);
- * - the task agent's identity PF_TASK_ID (docs/reference/uds-routes.md:8, task/dispatch.go taskEnv) and its scratch
- *   pair PF_SCRATCH_DIR / PF_SCRATCH_RAW_DIR (task/dispatch.go taskEnv);
- * - the dispatch tokens PF_STEP_TOKEN / PF_TASK_TOKEN (plan-arch §3, TS-SPLIT F4);
- * - a pi step's compiled access PF_STEP_ACCESS (workflow-contract.md "Environment"): the step
- *   guard's input, not a credential.
- * - a step's commit signature line PF_COMMIT_TRAILER (workflow-contract.md "Environment"): the model's name, not a
- *   credential.
- * - the registered workspace paths PF_STATION_WORKSPACES (JSON array): sub-agent worktree isolation needs them, and
- *   they name no credential.
- * - the station's own POLYFORGE_CONFIG_DIR: a step's `pf step …` loads the configuration (kernel run.ts) and the
- *   caller identity falls back to config.hub[profile].user_id, so the dispatch hands the station's value over — without
- *   it a step's pf would read the account's ~/.config/polyforge/config.toml, which the host never reads.
- * The names K0's spawn and token modules declare are taken from there.
+ * Closed, never a glob, and documented in docs/reference/workflow-contract.md "The step interface". PF_STEP_ACCESS (a pi
+ * step's compiled access), PF_COMMIT_TRAILER (the model's name) and PF_STATION_WORKSPACES (the workspace paths sub-agent
+ * worktree isolation needs) hold no credential. POLYFORGE_CONFIG_DIR is the station's own: without it a step's
+ * `pf step …` would read the account's ~/.config/polyforge/config.toml, which the host never reads.
  */
 export const STEP_ENV_PF_NAMES: readonly string[] = Object.freeze([
   'PF_WI_ID', 'PF_DAEMON_ID', 'PF_DAEMON_SOCKET', EnvRound, EnvStep, EnvSpawn, EnvToolWindow,
@@ -56,29 +32,24 @@ export const STEP_ENV_PF_NAMES: readonly string[] = Object.freeze([
   'PF_STEP_WORKSPACE_RULES',
 ]);
 
-/**
- * The shape of a step param's variable: PF_PARAM_ + an upper-cased workflow.ParamName
- * (registry.go:147 `^[a-z][a-z0-9_]{0,63}$`).
- */
+/** PF_PARAM_ and an upper-cased workflow param name (`^[a-z][a-z0-9_]{0,63}$`). */
 export const envParamNameRe = /^PF_PARAM_[A-Z][A-Z0-9_]{0,63}$/;
 
-/** Whether an addition may carry the PF_* or POLYFORGE_* name: STEP_ENV_PF_NAMES or a PF_PARAM_<NAME>. */
 export function isStepEnvPfName(name: string): boolean {
   return pfNames.has(name) || envParamNameRe.test(name);
 }
 
 const pfNames: ReadonlySet<string> = new Set(STEP_ENV_PF_NAMES);
 
-/** The families the sanitize point strips from the base and admits from the additions only by name. */
+/** Stripped from the base, admitted from the additions only by name. */
 function isPolyforgeName(name: string): boolean {
   return name.startsWith('PF_') || name.startsWith('POLYFORGE_');
 }
 
 /**
- * The owner's Pi variables a pi step or task carries (设置 › Harness › 环境变量, the station's piEnv):
- * each shell-safe name that is not polyforge's own (PF_*, POLYFORGE_*), as additions under the ones the station sets
- * itself — a caller spreads them first. The allow-list's rule against credentials is the station's own environment's;
- * these are the operator's explicit choice for every Pi it starts, a secret included.
+ * The owner's Pi variables a pi step or task carries (设置 › Harness › 环境变量); a caller spreads them first, so what the
+ * station sets itself wins. The allow-list's rule against credentials is for the station's own environment: these are the
+ * operator's explicit choice for every Pi it starts, a secret included.
  */
 export function ownerEnv(vars: Readonly<Record<string, string>> | null | undefined): Record<string, string> {
   const out: Record<string, string> = {};
@@ -88,21 +59,14 @@ export function ownerEnv(vars: Readonly<Record<string, string>> | null | undefin
   return out;
 }
 
-/** The input of stepEnv. */
 export interface StepEnvInput {
-  /** The station's own environment (process.env's shape); an undefined value is an unset name. */
   base: Readonly<Record<string, string | undefined>>;
-  /**
-   * What the spawner sets, appended in insertion order after the filtered base; a name here replaces
-   * the base's copy. A PF_* / POLYFORGE_* name must pass isStepEnvPfName, else stepEnv throws a PfError (no
-   * code: a programming error).
-   */
+  /** They replace the base's copy. A PF_* / POLYFORGE_* name must pass isStepEnvPfName, else stepEnv throws. */
   additions: Readonly<Record<string, string>>;
   /** Configured secret values (the aihub api key, a push credential …); "" entries are ignored. */
   secrets: readonly string[];
 }
 
-/** The step or task process's environment (see the file comment for the three stages). */
 export function stepEnv(input: StepEnvInput): Record<string, string> {
   const { base, additions } = input;
   for (const name of Object.keys(additions)) {
@@ -122,16 +86,12 @@ export function stepEnv(input: StepEnvInput): Record<string, string> {
   return Object.assign(out, additions);
 }
 
-/**
- * The environment of a managed Antigravity step or task: the ordinary sanitized step environment plus the two
- * managed agy switches appended last. It adds no inherited names and no AIHub credential; the step still holds
- * only its dispatch's Station capability.
- */
+/** The ordinary step environment plus the managed agy switches: no other inherited name, no AIHub credential. */
 export function agyStepEnv(input: StepEnvInput): Record<string, string> {
   return stepEnv({ ...input, additions: { ...input.additions, ...agyManagedEnv } });
 }
 
-/** Whether value equals one of the secrets, compared in constant time per secret (crypto/subtle in Go). */
+/** Compared in constant time per secret. */
 function equalsASecret(value: string, secrets: readonly Buffer[]): boolean {
   const v = Buffer.from(value);
   let leak = false;
@@ -139,41 +99,30 @@ function equalsASecret(value: string, secrets: readonly Buffer[]): boolean {
   return leak;
 }
 
-// ---------------------------------------------------------------------------
-// The daemon-owned step env (stepenv.go:164-343)
-
-/** One serving Cell's target facts (stepenv.go:170 CellTarget). */
 export interface HubTarget {
   profile: string;
   server: string;
   deployEnv: string;
 }
 
-/** The daemon-owned step environment (stepenv.go:177 StepEnv); Config.stepEnv answers it live. */
+/** Config.stepEnv answers it live. */
 export interface StepEnv {
-  /** The live [daemon] command_path ("" = unset: a step keeps the PATH it inherits). */
+  /** "" = unset: a step keeps the PATH it inherits. */
   commandPath: string;
   /** The directory of the station's own pf executable, symlinks resolved ("" = unknown). */
   pfDir: string;
-  /** The interpreter a step's scripts run under (PF_PYTHON). */
   python: string;
-  /** The Cell the step's work item belongs to (PF_CELL). */
   hub: string;
-  /** That Cell's AIHub base URL as configured (PF_CELL_SERVER). */
+  /** As configured. */
   hubServer: string;
-  /** That Cell's deploy configuration file (PF_DEPLOY_ENV). */
   deployEnv: string;
-  /** Every serving Cell's target facts, default first (PF_CELL_TARGETS); null = none. */
+  /** Every serving Cell, default first; null = none. */
   hubTargets: readonly HubTarget[] | null;
-  /** The resolved [daemon] container_engine ("" = unstated: PF_CONTAINER_ENGINE stays unset). */
+  /** "" = unstated: PF_CONTAINER_ENGINE stays unset. */
   containerEngine: string;
 }
 
-/**
- * The harness-neutral entries of the step env (stepenv.go:236 Vars): PF_PYTHON, PF_CELL,
- * PF_CELL_SERVER, PF_DEPLOY_ENV, PF_CELL_TARGETS (empty values included), then PF_CONTAINER_ENGINE
- * only when stated.
- */
+/** Empty values are included, but PF_CONTAINER_ENGINE only when stated. */
 export function stepEnvVars(e: StepEnv): Record<string, string> {
   const lines = (e.hubTargets ?? []).map((t) => `${t.profile}\t${t.server}\t${t.deployEnv}`);
   const vars: Record<string, string> = {
@@ -187,33 +136,25 @@ export function stepEnvVars(e: StepEnv): Record<string, string> {
   return vars;
 }
 
-/**
- * The PATH a step process of the harness binary harnessBin starts with (stepenv.go:261 StepPath):
- * "" when commandPath is unset, else pfDir, the harness binary's directory (harnessDir) and
- * commandPath, each entry once. `path` is the PATH harnessBin resolves on (the station's own).
- */
+/** "" when commandPath is unset. `path`: the PATH harnessBin resolves on (the station's own). */
 export async function stepPath(e: Pick<StepEnv, 'pfDir' | 'commandPath'>, harnessBin: string, path?: string): Promise<string> {
   if (e.commandPath === '') return '';
   return joinPath(e.pfDir, await harnessDir(harnessBin, path), e.commandPath);
 }
 
-/**
- * The directory of the harness binary bin as the station starts it (stepenv.go:271 HarnessDir):
- * resolved on `path` like Go's exec.LookPath, symlinks kept, made absolute; "" when it does not
- * resolve. `path` defaults to process.env.PATH.
- */
+/** Symlinks are kept; "" when `bin` does not resolve. */
 export async function harnessDir(bin: string, path: string = process.env.PATH ?? ''): Promise<string> {
   if (bin === '') return '';
   const p = await lookPath(bin, path);
   return p === null ? '' : dirname(resolve(p));
 }
 
-/** PATH values joined into one, each entry once (first kept, order kept, empty dropped) — stepenv.go:287. */
+/** Each entry once: the first kept, in order, empty ones dropped. */
 export function joinPath(...paths: string[]): string {
   const out: string[] = [];
   const seen = new Set<string>();
   for (const p of paths) {
-    if (p === '') continue; // filepath.SplitList("") is empty
+    if (p === '') continue;
     for (const dir of p.split(delimiter)) {
       if (dir === '' || seen.has(dir)) continue;
       seen.add(dir);
@@ -223,7 +164,6 @@ export function joinPath(...paths: string[]): string {
   return out.join(delimiter);
 }
 
-/** Where a step's temporary files live: <capsule>/artifacts/downloads/tmp. */
 export function stepTMPDir(capsuleDir: string): string {
   return join(capsuleDir, 'artifacts', 'downloads', 'tmp');
 }

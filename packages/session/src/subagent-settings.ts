@@ -1,6 +1,5 @@
-// subagent-settings.ts — the 设置 → Harness → 子代理 service: each harness's subagent switches and limit, and the
-// custom agent types, read from the settings package's files and published where the Pi extensions and Claude starts
-// read them. HttpError became PfError when this moved from the station (placement P7): the route maps by code.
+// The settings package's files hold the subagent settings; what is read from them is published where the Pi extensions
+// and Claude starts read it.
 
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { isCandidateHarness as isHarness, type Catalog, type Harness } from '@polyforge/contract';
@@ -116,10 +115,7 @@ export function createSubagentSettings({ state, dataRoot, file, catalog, claudeC
     };
   }
 
-  /**
-   * Publishes everything the extension and Claude starts read, from `rows` and the types on disk; the snapshot.
-   * `force`: write Pi's (or Claude's) file even with nothing saved. Throws what a write throws.
-   */
+  /** `force`: write Pi's (or Claude's) file even with nothing saved. publishAll throws what a write throws. */
   async function resolveAndPublish(rows: Stored['rows'], force: { pi?: boolean; claude?: boolean }, verify?: () => void) {
     const types = readTypes(dataRoot);
     const { chain, models, claudeModels } = await context(piValues(rows.pi).model, rows.claude, types);
@@ -138,7 +134,6 @@ export function createSubagentSettings({ state, dataRoot, file, catalog, claudeC
     return { chain, effective, claudeEffective, publishAll, types: typesSnapshot(types, piType ?? null, claudeChain) };
   }
 
-  /** Reads, resolves and republishes; the snapshot the page shows. */
   async function current() {
     const { rows } = loadSubagentSettings(state);
     const { chain, effective, claudeEffective, publishAll, types } = await resolveAndPublish(rows, {});

@@ -1,27 +1,10 @@
-// pi.ts — the `pi --mode rpc` stdout parser.
-//
-// `pi --mode rpc` stdout: one JSON record per line. Two layers, both pure:
-//
-//   - decodePi: one line in, one normalized record out (PiRecord), reading the fields the workstation's adapter
-//     (packages/session/src/adapters/pi.ts, the reference parser, cut-list O3) and the engine read, with V's
-//     tolerance (a field of the wrong JSON type reads as its zero value); the record object stays in `raw`.
-//   - PiTranslator: the supervision Sink adapter, signal for signal Go's NewPi.
-//
-// The record shapes (Go pi.go:5-26):
-//
-//	{"type":"agent_start"}                         agent loop begins
-//	{"type":"turn_start"}                          a model call is about to start
-//	{"type":"message_start","message":{...}}       a message begins (user/assistant)
-//	{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta"|"text_delta"|...}}
-//	{"type":"message_end","message":{...}}
-//	{"type":"tool_execution_start","toolCallId","toolName","args"}
-//	{"type":"tool_execution_update","toolCallId","toolName","partialResult"}
-//	{"type":"tool_execution_end","toolCallId","toolName",...}
-//	{"type":"turn_end","message":{...},"toolResults":[...]}
-//	{"type":"agent_end","messages":[...],"willRetry":false}
-//	{"type":"response"|"extension_ui_request"|"agent_settled"|...}   the RPC host protocol (HX2): never work
-//
-// A provider failure rides the ordinary records as message.stopReason == "error" + message.errorMessage.
+// `pi --mode rpc` stdout: one JSON record per line. A provider failure rides the ordinary records as
+// message.stopReason == "error" with message.errorMessage.
+
+// agent_start; turn_start: a model call is about to start; message_start: a message (user or assistant) begins;
+// message_update: assistantMessageEvent {type: thinking_delta | text_delta | …}; message_end; tool_execution_start:
+// toolCallId, toolName, args; tool_execution_update: partialResult; tool_execution_end; turn_end: message, toolResults;
+// agent_end: messages, willRetry; response, extension_ui_request, agent_settled, …: the RPC host protocol, never work.
 
 import type { ExitInfo, Granularity, Sink, Translator } from './supervise.ts';
 import { GranularityToken, OutputText, OutputThinking, OutputToolCall, PiSubagentTool, fedRecord } from './supervise.ts';
@@ -32,60 +15,51 @@ const isObject = (value: unknown): value is Frame => value !== null && typeof va
 const obj = (value: unknown): Frame => isObject(value) ? value : {};
 const str = (value: unknown): string => typeof value === 'string' ? value : '';
 
-/** A pi message object (message_start / message_end / turn_end `message`, an agent_end `messages` entry). */
 export interface PiMessage {
-  /** The message as parsed (undefined when absent). */
   raw: unknown;
-  /** '' when absent or not a string; the same for every string field below. */
   role: string;
   stopReason: string;
   errorMessage: string;
   model: string;
   provider: string;
-  /** message.usage (undefined when absent or not an object). */
   usage: Frame | undefined;
-  /** message.content as parsed. */
   content: unknown;
 }
 
-/** message_update's assistantMessageEvent. */
 export interface PiAssistantEvent {
-  /** The event object ({} when absent or not an object). */
   raw: Frame;
-  /** thinking_delta / text_delta / toolcall_delta / … */
   type: string;
-  /** text_delta: its delta. */
+  /** text_delta */
   delta: string;
 }
 
-/** One stdout line of pi, normalized. */
+/** One stdout line; a field that is absent or of the wrong JSON type reads as its zero value. */
 export interface PiRecord {
-  /** The record object ({} when the line is not a JSON object). */
   raw: Frame;
-  /** False when the line is not a JSON object. */
+  /** False when the line is no JSON object. */
   json: boolean;
   type: string;
-  /** message_start / message_end / turn_end: the message (an all-zero view when absent). */
+  /** message_start, message_end, turn_end */
   message: PiMessage;
-  /** agent_end: its messages ([] when absent or not an array). */
+  /** agent_end */
   messages: PiMessage[];
-  /** agent_end: willRetry === true. */
+  /** agent_end */
   willRetry: boolean;
-  /** message_update: the assistant event. */
+  /** message_update */
   assistantEvent: PiAssistantEvent;
-  /** message_update: the top-level in-flight usage (undefined when absent or not an object). */
+  /** message_update: the in-flight usage */
   usage: Frame | undefined;
-  /** tool_execution_*: the call id. */
+  /** tool_execution_* */
   toolCallId: string;
-  /** tool_execution_*: the tool name. */
+  /** tool_execution_* */
   toolName: string;
-  /** tool_execution_start: the arguments as parsed. */
+  /** tool_execution_start */
   args: unknown;
-  /** tool_execution_start: the arguments' JSON text exactly as the line carries it ('' when absent). */
+  /** The arguments' JSON text exactly as the line carries it. */
   argsText: string;
 }
 
-/** Decodes one stdout line; null for a blank line. */
+/** null for a blank line. */
 export function decodePi(line: string): PiRecord | null {
   const text = goTrimSpace(line);
   if (text === '') return null;
@@ -123,13 +97,12 @@ function piMessage(value: unknown): PiMessage {
   };
 }
 
-// Go piRecord's field types (a record that does not fit them is one Go's json.Unmarshal rejects: noise).
+// A record whose fields do not fit is noise.
 const piRecordShape: GoShape = {
   type: 'string', message: 'raw', messages: { slice: 'raw' }, willRetry: 'bool',
   assistantMessageEvent: { struct: { type: 'string' } }, toolCallId: 'string', toolName: 'string', args: 'raw',
 };
 
-/** The pi --mode rpc translator (Go PiTranslator). */
 export class PiTranslator implements Translator {
   readonly #sink: Sink;
 
@@ -137,12 +110,10 @@ export class PiTranslator implements Translator {
     this.#sink = sink;
   }
 
-  /** "pi". */
   name(): string {
     return 'pi';
   }
 
-  /** Token: pi streams thinking_delta and text_delta tokens. */
   granularity(): Granularity {
     return GranularityToken;
   }

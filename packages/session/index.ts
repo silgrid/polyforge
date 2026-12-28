@@ -103,7 +103,7 @@ export type SessionOptions = {
   state: string;
   workspace: string | (() => string);
   adapters: Partial<Record<Harness, Adapter>> & { pi: Adapter; claude: Adapter };
-  /** Station-injected lookup of the next input for a live Step dispatch at a continuable response boundary. */
+  /** The next input for a live Step dispatch at a continuable response boundary. */
   takeNextForDispatch?(input: { id: string; token: string; dispatch?: string }): Promise<NextDispatchInput | undefined>;
   stepAdapters?: Partial<Record<Harness, Adapter>>;
   limits?: TurnLimits | ((id: string) => TurnLimits);
@@ -115,7 +115,7 @@ export type SessionOptions = {
   publish?(topic: `session/${string}`, kind: 'session.row' | WatchEvent, data: Record<string, unknown>): void;
   /** Test-injected harness facts table; the production table is the closed set from @polyforge/contract. */
   facts?: HarnessFactsTable;
-  /** The workspace registry facts the session routes check (placement P17; the station passes its registry). */
+  /** The workspace registry facts the session routes check. */
   workspaces?: {
     of(cwd: string): string | undefined;
     protectedPath(root: string): boolean;
@@ -126,13 +126,10 @@ export type SessionOptions = {
   };
   /** What else holds a workspace back besides its sessions (its open terminals); its count names them. */
   busyOutside?(path: string): number;
-  /** A new session's saved defaults (the settings page's). */
   initialOptions?(harness: Harness): SessionInitialOptions | undefined;
-  /** Whether a harness can start now; unavailable ones refuse the create. */
+  /** An unavailable harness refuses the create. */
   available?(harness: Harness): Promise<boolean>;
-  /** A session was added, changed or removed. */
   onChange?(): void;
-  /** A session's streams end (the station's event streams). */
   onEnd?(id: string): void;
   /** A fork in flight, for whoever awaits outstanding work at close. */
   onFork?(fork: Promise<Session>): void;
@@ -144,7 +141,6 @@ type Principal = { readonly kind: string };
 type Ref = { id: string };
 export type LifecycleRound = {
   id: string; token: string; source: InputSource; sendId?: string; dispatch?: string; text: string; error?: string;
-  /** The round's asynchronous usage refresh, when the adapter exposes one. */
   usage?: Promise<void>;
 };
 /** Text prepared for the first accepted business input; non-butler workflow-system input skips handbooks. */
@@ -852,17 +848,14 @@ export function sessions(options: SessionOptions) {
     return { text: result.report, tokens: result.tokens, tokenCapped: result.tokenCapped, rows: rows ?? [] };
   }
 
-  // ---- the station's session routes (placement P17) ------------------------------------------------------------
-  // The workspace registry facts and the station-only hooks arrive as options. The refusals carry the page's exact
-  // shape ({ok, outcome} for the write routes, {accepted: false} for the agent commands) as PfError extras; the
-  // station's route maps them to its HTTP answers.
+  // The write routes' refusals carry {ok, outcome} and the agent commands' {accepted: false}, the page's exact shape, as
+  // PfError extras; the station's route maps them to its HTTP answers.
 
   const workspaceRoot = () => (typeof options.workspace === 'function' ? options.workspace() : options.workspace);
   const registry = options.workspaces;
   const worktreeRoots = () => registry?.roots?.() ?? workspaceRoot();
   const removedText = '工作空间已注销，此会话只读：可以查看、复制，或另起新会话继续。';
 
-  /** Why a workspace cannot be deregistered now: a session of it still runs (its open terminals add the rest). */
   function busyHolds(path: string): string[] {
     const lines = [...store.sessions.values()].filter(session => matchWorkspace([{ path }], session.cwd) !== undefined).flatMap(session => {
       const host = live.get(session.id);
@@ -879,14 +872,12 @@ export function sessions(options: SessionOptions) {
    * message time when this service first listed it, so only messages after that read as unread (nothing is written). */
   const seenSince = new Map<string, number>();
 
-  /** Whether something holds session `id` now: a turn, an input request, a start, a fork or background work. */
   function sessionBusy(id: string): boolean {
     const host = live.get(id);
     const status = host?.status();
     return Boolean(status?.running || status?.awaitingInput || host?.held || host?.backgroundRunning);
   }
 
-  /** Drops a session the checks let go: its host (closing a runtime it still has), its streams and its seen mark. */
   function drop(id: string): void {
     live.get(id)?.close();
     live.delete(id);
@@ -902,7 +893,6 @@ export function sessions(options: SessionOptions) {
     store.remove(id);
   }
 
-  /** The list the page reads: every row with its status flags, grouped by its workspace. */
   function rows(_principal: Principal) {
     const root = workspaceRoot();
     // Each lookup reads config.toml, and the sessions share a few directories.
@@ -925,8 +915,7 @@ export function sessions(options: SessionOptions) {
         id: session.id, cwd: session.cwd, harness: session.harness, createdAt: session.createdAt, modified: store.modified(session),
         name: session.title ?? session.firstMessage ?? '新会话', archived: session.archived === true,
         ...(session.public && { public: true }), lastMessageAt, messageCount: store.messageCount(session), seenAt: session.seenAt ?? seenSince.get(session.id), interrupted: status?.interrupted ?? session.inFlight,
-        // Grouping follows the registry only: a registered workspace, the root itself (general), or neither; outside
-        // them, a deleted workspace's name marks read-only history.
+        // Outside the registered workspaces and the root, a deleted workspace's name marks read-only history.
         workspace, general: session.cwd === root,
         ...(deleted && { deletedWorkspace: deleted }),
       };
@@ -934,7 +923,6 @@ export function sessions(options: SessionOptions) {
     return { sessions, runningSessionIds, awaitingSessionIds, backgroundSessionIds, defaultCwd: root };
   }
 
-  /** Whether a harness can start now. */
   async function harnessAvailable(harness: Harness): Promise<boolean> {
     if (options.available) return options.available(harness);
     const adapter = options.adapters[harness];
@@ -943,7 +931,7 @@ export function sessions(options: SessionOptions) {
     catch { return false; }
   }
 
-  /** POST /api/agent/new (`ensure_session`): a session in the root or a registered workspace, on an available harness. */
+  /** POST /api/agent/new (`ensure_session`). */
   async function ensure(_principal: Principal, input: Record<string, unknown>) {
     if (!isHarness(input.harness)) throw refused(400, 'Expected ensure_session and a supported harness.');
     const cwd = authorizedCwd('/', input.cwd);
@@ -1014,7 +1002,6 @@ export function sessions(options: SessionOptions) {
     return workflowInfo(created);
   }
 
-  /** Session views for the hidden workflow list; archived rows stay out unless asked for. */
   function workflowSessions(principal: Principal, input: Record<string, unknown> = {}): WorkflowSessionView[] {
     requireWorkflowHost(principal);
     const id = typeof input.id === 'string' && input.id ? input.id : undefined;
@@ -1024,7 +1011,6 @@ export function sessions(options: SessionOptions) {
       .map(workflowView);
   }
 
-  /** The active workflow bindings, for reconciliation and the workflow service port. */
   function workflowBindings(principal: Principal) {
     requireWorkflowHost(principal);
     return [...store.sessions.values()]
@@ -1033,7 +1019,7 @@ export function sessions(options: SessionOptions) {
       .map(item => ({ id: item.workflow!.id, sessionId: item.id }));
   }
 
-  /** Archive the session of a deleted or discarded workflow copy; a busy one refuses and a missing binding is 404. */
+  /** For a deleted or discarded workflow copy. */
   async function archiveWorkflowSession(principal: Principal, input: Record<string, unknown>) {
     requireWorkflowHost(principal);
     const item = typeof input.sessionId === 'string' ? store.sessions.get(input.sessionId)
@@ -1065,9 +1051,8 @@ export function sessions(options: SessionOptions) {
     return { ok: true, sessionId: id };
   }
 
-  /** PATCH /api/sessions/<id>, with exactly one of: `{name}` renames it, `{archived}` archives or restores it (an
-   * archive stops what it runs first, as a delete does; a restore starts nothing), `{public}` lists it in the teammates' agent directory or not, `{seenAt}` records the latest message time the owner has seen (it only moves
-   * forward and never past now). */
+  /** PATCH /api/sessions/<id> with exactly one key. An archive stops what the session runs first, as a delete does; a
+   * restore starts nothing. `seenAt` only moves forward and never past now. */
   async function patch(_principal: Principal, input: Record<string, unknown> & Ref) {
     const keys = Object.keys(input).filter(key => key !== 'id');
     if (keys.length !== 1 || !['name', 'archived', 'public', 'seenAt'].includes(keys[0]!)) {
@@ -1107,12 +1092,10 @@ export function sessions(options: SessionOptions) {
       ...(item.public && { public: true }), ...(item.seenAt !== undefined && { seenAt: item.seenAt }) };
   }
 
-  /** POST /api/sessions/<id>/delete: deletes a session for good — its `sessions/<uuid>/` directory (metadata, history
-   * projection and the runtime directory holding Pi's own session JSONL), for a Claude session Claude Code's own
-   * transcript, for a Pi session what the Bundle's extensions kept of its background work. The working directory is
-   * not touched. A runtime still there, running or idle, is stopped first and awaited (SessionHost.stopFor,
-   * at most 10 s); after that the checks and the removal run without awaiting, so a prompt that started meanwhile
-   * refuses the delete. */
+  /** POST /api/sessions/<id>/delete: its `sessions/<uuid>/` directory goes, with it Claude Code's own transcript or what
+   * the Bundle's extensions kept of a Pi session's background work; the working directory is not touched. After stopFor
+   * (at most 10 s) the checks and the removal run without awaiting, so a prompt that started meanwhile refuses the
+   * delete. */
   async function erase(_principal: Principal, { id, removeWorktrees }: Ref & { removeWorktrees: boolean }) {
     const item = store.sessions.get(id);
     if (!item) throw refused(404, 'Session not found.', { ok: false, outcome: 'refused' });
@@ -1226,7 +1209,7 @@ export function sessions(options: SessionOptions) {
     return result;
   }
 
-  /** GET /api/sessions/<id>/worktrees: a Pi session's kept sub-agent worktrees. */
+  /** GET /api/sessions/<id>/worktrees. */
   async function worktrees(_principal: Principal, { session }: { session: Session }, verify: () => void) {
     requireWorkflowHostSession(_principal, session);
     const rows = session.harness === 'pi' ? await piSessionWorktrees(session.id, worktreeRoots()) : [];
@@ -1234,8 +1217,7 @@ export function sessions(options: SessionOptions) {
     return { worktrees: rows };
   }
 
-  /** POST /api/agent/<id>: the session commands (the 「/」 palette, options, fork, prompt, resume, abort, a
-   * step's UI request). `verify` is the login recheck, `admitWrite` the maintenance gate. */
+  /** POST /api/agent/<id>. `verify` is the login recheck, `admitWrite` the maintenance gate. */
   async function command(_principal: Principal, call: {
     session: Session; input: Record<string, unknown> & { type?: unknown }; images: readonly ImageAttachment[];
     sendId?: string; verify(): void; admitWrite(): void;

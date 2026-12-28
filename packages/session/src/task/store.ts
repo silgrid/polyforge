@@ -1,7 +1,5 @@
-// store.ts — the local, atomic, bounded report store: one task's metadata and report is one JSON document
-// <dataDir>/task-reports/<id>.json (0600), written through the shared atomic primitive (temp file + fsync + rename),
-// so a reader sees no report or a complete one. Pruned oldest-first to the newest RetentionMaxEntries and the last
-// RetentionAgeMs. Nothing is uploaded. The bytes are Go's encoding/json of task.Task (task.ts descriptors).
+// One task's metadata and report is one JSON document, <dataDir>/task-reports/<id>.json (0600), written atomically, so a
+// reader sees no report or a complete one. Nothing is uploaded.
 
 import { readFile, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -10,27 +8,23 @@ import { instantNanos } from '../record-time.ts';
 import { decode, marshal } from '../../../contract/index.ts';
 import { RetentionAgeMs, RetentionMaxEntries, Task } from './task.ts';
 
-/** The report store root under the station's data dir. */
 export const ReportsDirName = 'task-reports';
 
-/** Go's zero time.Time as Unix nanoseconds: an absent or unparsable created_at sorts as it. */
+/** 0001-01-01 as Unix nanoseconds: an absent or unparsable created_at sorts as it. */
 const zeroTimeNs = -62135596800n * 1_000_000_000n;
 
-/** A record's created_at as Unix nanoseconds (Go compares time.Time instants, never the text). */
+/** Instants are compared, never their text. */
 export function createdNs(t: Task): bigint {
   return (t.created_at ? instantNanos(t.created_at) : null) ?? zeroTimeNs;
 }
 
-/** Go Store: the task report store. */
 export class Store {
   readonly #dir: string;
 
-  /** Go NewStore: the store under <dataDir>/task-reports. */
   constructor(dataDir: string) {
     this.#dir = join(dataDir, ReportsDirName);
   }
 
-  /** The store's root path. */
   dir(): string {
     return this.#dir;
   }
@@ -39,7 +33,6 @@ export class Store {
     return join(this.#dir, id + '.json');
   }
 
-  /** Go Save: writes t atomically at <dir>/<id>.json (0600); rejects (PfError, no code) on an empty id or a write failure. */
   async save(t: Task): Promise<void> {
     if (t.id === '') throw new PfError('', 'task report: empty id');
     let raw: string;
@@ -55,7 +48,7 @@ export class Store {
     }
   }
 
-  /** Go Load: one stored task, null when no report exists (never written, or pruned); an unreadable one rejects. */
+  /** null: never written, or pruned. An unreadable report rejects. */
   async load(id: string): Promise<Task | null> {
     let raw: string;
     try {
@@ -71,7 +64,7 @@ export class Store {
     }
   }
 
-  /** Go List: every stored task, oldest first (created_at, then id); a missing store is empty; temp and non-JSON entries are skipped. */
+  /** Oldest first (created_at, then id). */
   async list(): Promise<Task[]> {
     let ents;
     try {
@@ -80,7 +73,6 @@ export class Store {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
       throw err;
     }
-    // Go's os.ReadDir answers the entries sorted by name
     const names = ents
       .filter((e) => !e.isDirectory() && e.name.endsWith('.json') && !e.name.startsWith('.'))
       .map((e) => e.name)
@@ -98,7 +90,7 @@ export class Store {
     });
   }
 
-  /** Go Prune: removes reports beyond the newest 50 and the last 7 days (a zero created_at is the oldest); answers how many went. */
+  /** Keeps the newest RetentionMaxEntries of the last RetentionAgeMs; a zero created_at is the oldest. Answers how many went. */
   async prune(now: Date): Promise<number> {
     const tasks = (await this.list()).reverse(); // newest first: the rank is the count bound
     const nowNs = BigInt(now.getTime()) * 1_000_000n;

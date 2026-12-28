@@ -25,7 +25,6 @@ export type Dispatch = {
   secrets?: readonly string[];
 };
 export type EnvPolicy = Dispatch | { kind: 'interactive'; env?: Readonly<Record<string, string>> };
-/** The launch harnesses. */
 export type LaunchHarness = Harness;
 export { agyCommandEnv, agyManagedEnv };
 

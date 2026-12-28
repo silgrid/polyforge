@@ -1,11 +1,5 @@
-// pi.ts — the Pi compilers (auth-model §2.2, §2.3).
-//
-// A session: the built-in `--tools` list (the native list; read-only drops edit and write) and the policy extension's
-// input for any point other than allow-all — allow-all loads no policy extension, so its argv is the native one.
-//
-// A step: the PF_STEP_ACCESS value the step guard reads (an environment value, not a credential and not an entry
-// point); nothing when the step changes nothing. network open has no Pi form: Pi has no web tool and its shell
-// reaches the network either way, so it changes nothing.
+// Allow-all loads no policy extension, so its argv is the native one. A step's network: open changes nothing: Pi has no
+// web tool and its shell reaches the network either way.
 
 import { posix } from 'node:path';
 import { actionsVersion, expandActions } from './actions.ts';
@@ -15,18 +9,16 @@ import type {
   StepContext,
 } from './types.ts';
 
-/** The environment variable a Pi step's guard reads its compiled access from. */
 export const EnvStepAccess = 'PF_STEP_ACCESS';
 
-/** A native Pi session's built-in tools (the Bundle extensions' tools come on top). */
+/** The Bundle extensions' tools come on top. */
 export const piSessionTools: readonly string[] = Object.freeze(['read', 'bash', 'grep', 'find', 'ls', 'edit', 'write', 'ask_question']);
 
-/** The built-in tools that never change a file or run a command: they pass the policy unchecked. */
+/** These never change a file or run a command: they pass the policy unchecked. */
 export const piReadOnlyTools: readonly string[] = Object.freeze(['read', 'grep', 'find', 'ls', 'ask_question']);
 
 const piWriteTools: readonly string[] = Object.freeze(['edit', 'write']);
 
-/** A session point → the Pi tool list and the policy extension's input. */
 export function compilePiSession(access: Access, ctx: PiSessionContext): PiSessionCompiled {
   const tools = access.files === 'read-only' ? piSessionTools.filter(t => !piWriteTools.includes(t)) : piSessionTools;
   const allowAll = access.autonomy === 'full' && access.files === 'any' && access.network === 'open' &&
@@ -48,7 +40,7 @@ export function compilePiSession(access: Access, ctx: PiSessionContext): PiSessi
   return { tools, policy };
 }
 
-/** A step's access → the PF_STEP_ACCESS value. undefined or nothing to enforce: no variable. */
+/** No `env`: nothing to enforce. */
 export function compilePiStep(access: StepAccess | undefined, ctx: StepContext): PiStepCompiled {
   if (access === undefined) return { harness: 'pi' };
   const files = access.files ?? 'any';
