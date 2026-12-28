@@ -61,6 +61,8 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
   const reveals = new Set<(session: string) => void>();
   // By request ID, in memory only: an attachment's pictures are large, so they go with their message.
   const drafts = new Map<string, PendingDraft>();
+  // By request ID, in memory only: one read back after a reload may have gone before, so it waits for the history.
+  const directs = new Set<string>();
   let revealed: string | undefined;
   try {
     const saved: unknown = JSON.parse(storage?.getItem(storageKey) ?? '[]');
@@ -98,9 +100,12 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
     all: () => [...messages],
     /** None after a reload. */
     draft: (requestId: string) => drafts.get(requestId),
+    /** It goes at once, to the end of the conversation; false once it had to wait. */
+    direct: (requestId: string) => directs.has(requestId),
     /** `first`: before the rest, for one sent before them that could not go. */
-    add(message: Omit<QueuedMessage, 'seq' | 'queuedAt'>, first = false, draft?: PendingDraft) {
+    add(message: Omit<QueuedMessage, 'seq' | 'queuedAt'>, first = false, draft?: PendingDraft, direct = false) {
       if (draft) drafts.set(message.requestId, draft);
+      if (direct) directs.add(message.requestId);
       const order = messages.map(item => item.seq);
       const added = { ...message, queuedAt: Date.now(), seq: first ? Math.min(1, ...order) - 1 : Math.max(0, ...order) + 1 };
       messages = first ? [added, ...messages] : [...messages, added];
@@ -116,6 +121,7 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
         return next as QueuedMessage;
       });
       if (!found) return;
+      if (change.state === 'held') directs.delete(requestId);
       const draft = drafts.get(requestId);
       if (draft && change.requestId) {
         drafts.delete(requestId);
@@ -128,6 +134,7 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
       if (left.length === messages.length) return;
       messages = left;
       drafts.delete(requestId);
+      directs.delete(requestId);
       changed();
     },
     subscribe(listener: () => void) {
