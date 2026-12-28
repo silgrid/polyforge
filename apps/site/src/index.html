@@ -61,11 +61,12 @@
             <p class="wi-meta"><span class="chip">内置 AIHub · web</span><span>web#42 · develop</span></p>
             <p class="wi-title">登录页在 Safari 上会跳转两次</p>
             <ol class="wi-steps">
-              <li class="done"><span class="st"></span>analysis<em>你确认</em><span class="tag">完成</span></li>
               <li class="done"><span class="st"></span>build<em>Pi</em><span class="tag">完成</span></li>
               <li class="done"><span class="st"></span>review<em>Claude Code</em><span class="tag">通过</span></li>
-              <li class="run"><span class="st"></span>verification<em>Pi</em><span class="tag">运行中</span></li>
+              <li class="done"><span class="st"></span>sync<em>主机</em><span class="tag">完成</span></li>
+              <li class="run"><span class="st"></span>verify<em>Pi</em><span class="tag">运行中</span></li>
               <li><span class="st"></span>publish<em></em></li>
+              <li><span class="st"></span>merge<em></em></li>
             </ol>
             <div class="wi-ask"><span>api#17 · build 停下等你决定</span><span class="btn">答复</span></div>
           </div>
@@ -130,11 +131,11 @@
     <p class="section-lead">智能体完成每一步，需要人判断时，工作流会停下来问你。</p>
     <figure class="workflow">
 {{workflowSvg}}
-      <figcaption class="sr-only">工作流示意：工单依次经过分析、构建、评审、验证、发布五步。人在分析后确认、在构建遇到问题时答复、在验证遇到无法归因的失败时裁定；每一步由 Pi 或 Claude Code 等智能体执行；每一步都读写团队记忆。</figcaption>
+      <figcaption class="sr-only">工作流示意：工单依次经过构建、审查、同步、验证、发布 PR、合并六步。人在构建前确认方案、在构建遇到问题时答复、在验证遇到无法归因的失败时裁定；构建、审查、验证由 Pi 或 Claude Code 等智能体执行，同步、发布 PR、合并由主机完成；每一步都读写团队记忆。</figcaption>
     </figure>
     <ul class="how-points">
       <li><strong>同一套流程</strong>步骤和验收门槛人人一致</li>
-      <li><strong>人只做判断</strong>确认分析、答复、裁定异常</li>
+      <li><strong>人只做判断</strong>确认方案、答复、裁定异常</li>
       <li><strong>可中断、可追溯</strong>重启后从停下的那步继续</li>
     </ul>
   </div>
@@ -159,7 +160,7 @@
         </div>
         <div class="b-sum"><span><b>3</b>排队中</span><span><b>2</b>运行中</span><span><b>1</b>搁置</span><span><b>24</b>已完成</span></div>
         <ul class="b-list">
-          <li><span class="pill run">运行中</span><span class="b-main"><b>web#42</b>登录页在 Safari 上会跳转两次</span><span class="b-who">verification · Pi</span></li>
+          <li><span class="pill run">运行中</span><span class="b-main"><b>web#42</b>登录页在 Safari 上会跳转两次</span><span class="b-who">verify · Pi</span></li>
           <li><span class="pill ask">搁置</span><span class="b-main"><b>api#17</b>订单导出按月分片</span><span class="b-who">build 停下 · 等你决定</span></li>
           <li><span class="pill run">运行中</span><span class="b-main"><b>docs#8</b>更新新手入门</span><span class="b-who">review · Claude Code</span></li>
           <li><span class="pill queue">排队中</span><span class="b-main"><b>web#45</b>设置页加深色模式开关</span><span class="b-who">develop · 待认领</span></li>
@@ -193,7 +194,7 @@
           <svg class="f-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="6" r="2.6"/><circle cx="5.5" cy="17.5" r="2.6"/><circle cx="18.5" cy="17.5" r="2.6"/><path d="M10.6 8.3l-3.7 6.9M13.4 8.3l3.7 6.9M8.1 17.5h7.8"/></svg>
           <h3>多种 Harness</h3>
         </div>
-        <p>每一步可选 Pi 或 Claude Code 执行；评审另开上下文，不受实现过程影响。</p>
+        <p>每一步可选 Pi 或 Claude Code 执行；审查另开上下文，不受实现过程影响。</p>
       </article>
       <article class="feature">
         <div class="f-head">

@@ -123,7 +123,7 @@ test('meta.json keeps the point alone; 全部放行 is no point', async t => {
       const written = await meta(state, session.id);
       const kept = access === allowAll ? undefined : access;
       assert.deepEqual([written.access, session.access], [kept, kept], `${harness} ${JSON.stringify(access)}`);
-      assert.deepEqual(Object.keys(written).filter(key => !['id', 'harness', 'cwd', 'createdAt', 'inFlight'].includes(key)), kept ? ['access'] : []);
+      assert.deepEqual(Object.keys(written).filter(key => !['id', 'harness', 'cwd', 'createdAt', 'inFlight'].includes(key)), ['public', ...(kept ? ['access'] : [])]);
     }
   }
   const session = store.create('claude', '/work', { access: presets.guard });

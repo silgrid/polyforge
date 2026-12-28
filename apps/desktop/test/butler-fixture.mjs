@@ -92,7 +92,7 @@ export function createButler(options, sessions, publish) {
     if (row.ticket?.sessionId) {
       sessions.set(row.ticket.sessionId, { id: row.ticket.sessionId, kind: 'butler', harness: row.ticket.harness ?? 'pi', cwd: row.ticket.cwd ?? '/fixture/work',
         context: [user('开场：读项目手册，接手这张票。'), assistant('票管家正在推进。')], running: false, lastMessageAt: now, counted: 0,
-        seenAt: now, archived: false, ...(usage[row.ticket.sessionId] ? { contextUsage: usage[row.ticket.sessionId], usageStats: { model: 'fixture' } } : {}) });
+        seenAt: now, archived: false, public: row.ticket.public, ...(usage[row.ticket.sessionId] ? { contextUsage: usage[row.ticket.sessionId], usageStats: { model: 'fixture' } } : {}) });
     }
   }
   const view = row => ({ cwd: '/fixture/work', ...row });
@@ -183,7 +183,7 @@ export function createButler(options, sessions, publish) {
       return send(response, { rows: state.rows.map(row => {
         if (!wanted) return view(row);
         return view({ ...row, ended: (row.ended ?? []).filter(item => item.wi === wanted),
-          ...(row.ticket?.wi === wanted ? { ticket: row.ticket } : { ticket: undefined }) });
+          ...(row.ticket?.wi === wanted ? { ticket: { ...row.ticket, public: sessions.get(row.ticket.sessionId)?.public === true } } : { ticket: undefined }) });
       }), handoverThreshold: state.handoverThreshold });
     }
     if (pathname === '/api/butler/settings' && method === 'PUT') {

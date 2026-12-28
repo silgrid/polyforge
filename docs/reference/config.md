@@ -319,8 +319,7 @@ built-in AIHub). Host installation metadata in `host.json` also stays
 separate. Session defaults,
 harness environments and registration, subagent settings, client state,
 GitHub login and model connections keep their own files. Repository
-`.polyforge/*.conf` and environment declarations remain in their repositories.
-Environment values remain host-local, outside the public settings read.
+`.polyforge/*.conf` files remain in their repositories.
 The deploy configuration file is named `deploy.env` for the default Cell and
 `deploy-<profile>.env` for a named one. `PF_CELL` is the Cell's name and
 `PF_DEPLOY_ENV` is the deploy configuration file that Cell's deploys read.
@@ -586,104 +585,3 @@ ticket butler files a ready work item, on any lane.
 `#` lines and blank lines are ignored, and so is any other key. The check
 is a guard against slips, not a boundary: AIHub files a
 `butler` create `ready` on any lane.
-
-## `.polyforge/envs/<name>.json` — environment declarations
-
-A repository says here how each environment it can be deployed to is
-deployed, checked and torn down — and nothing else. The declaration is
-one of three layers: the repository holds only *how*; *where* (a host, a
-path, a person's own values) is configuration local to the host and never
-committed; the *keys* stay in the host's own credential store. An address
-counts as sensitive even in a public repository, so a declaration names
-the variable that will carry it, never the value.
-
-The file name is the environment's name (`^[a-z][a-z0-9-]{0,39}$`, the
-capability id rule) followed by `.json`; the file is JSON,
-`"format": "pf-env/1"`:
-
-| Key | Value |
-|---|---|
-| `format` | required, `"pf-env/1"` |
-| `kind` | required: `personal` (one per developer), `shared` (one per project, one batch at a time) or `production` (declared and checked only; never deployed through a declaration) |
-| `deploy` | required, `{run, timeout_minutes}`: the command (1–4000 characters) and its bound (a whole number of minutes, 1–1440) |
-| `health` | optional, `{run, timeout_minutes}`: the check after a deploy |
-| `teardown` | optional, `{run}` |
-| `e2e` | optional, `{run, timeout_minutes}`, only in a `shared` environment |
-| `vars` | required list (at most 100) of `{name, purpose}`: the values the host supplies (a target, a path) |
-| `credentials` | required list (at most 100) of `{name, purpose}`: the keys the host supplies; never a value |
-| `requires` | optional list of capability ids (`.polyforge/capabilities.json`) the deploying host must hold |
-
-A `name` is `^[A-Z][A-Z0-9_]{1,63}$`, and `vars` and `credentials`
-share one name space (a name declared twice refuses the file); a
-`purpose` is one line of 1–200 characters. A key or a value pf-env/1 does
-not know refuses the whole file, naming the field (fail closed). Every
-string in the file — keys included — is scanned for a secret-shaped
-literal (the same shapes a step's kept output is masked for; a
-`sha256:<digest>` names content, not a key, and is skipped): one refuses
-the file. An address-shaped literal — an IPv4 or IPv6 address, a URL's
-host, a `user@host`, a `/home/…` or `/Users/…` path — only warns,
-since a command may need one; loopback (`localhost`, the `127.` block,
-`[::1]`) and the IPv4 any-address never count. Neither message repeats the literal it found.
-
-`pf doctor` checks declarations without executing them. Resolve invalid
-fields and remove secret literals from tracked declarations. Keep private
-values on the host.
-
-An example (a project with nothing to deploy declares none):
-
-```json
-{
-  "format": "pf-env/1",
-  "kind": "personal",
-  "deploy": {"run": "./deploy/personal.sh \"$TARGET_HOST\"", "timeout_minutes": 10},
-  "health": {"run": "curl -fsS \"https://$TARGET_HOST/healthz\"", "timeout_minutes": 2},
-  "vars": [{"name": "TARGET_HOST", "purpose": "the developer's own test host"}],
-  "credentials": [{"name": "DEPLOY_TOKEN", "purpose": "the deploy API token"}]
-}
-```
-
-### This host's values — `envs/<project>.<env>.vars` and `.credentials`
-
-*Where* and the *keys* of a declared environment live beside `config.toml`,
-in its directory's `envs/` (`~/.config/polyforge/envs/` by default), one
-pair of files per project and environment: `<project>.<env>.vars` (the
-values of the declared `vars`) and `<project>.<env>.credentials` (the
-values of the declared `credentials`). Each is a JSON object of
-`NAME → value`, mode `0600`, owned by the user the station runs as;
-a file another user could read (any group or other bit) or another
-user's is refused, never read, and a deploy needing it does not run. They
-are written only by `pf ops envs set <env> NAME=VALUE` and `pf ops envs
-credential set <env> NAME` (the value from stdin, a no-echo prompt on a
-terminal) — not by hand or through the settings editor — and never leave the host: not
-committed, not sent to the AIHub, not in a migration package (the next
-host sets them again). A value is at most 16384 bytes.
-
-`pf ops envs deploy <env>` runs a `personal` environment on this host (a
-`shared` one deploys only from a workflow step that runs `pf step env
-deploy`, which no built-in lane does, a `production` one from neither): the station reads the declaration at the
-commit (default: the default branch's head) from its bare copy of the
-project's repositories, refuses it naming every missing variable and
-credential, checks the commit out in a temporary worktree and runs
-`deploy`, then `health` when declared, each under `/bin/sh` in its own
-process group, killed at its `timeout_minutes`. The processes get the
-capability checks' allowlist (`PATH`, `HOME`, `LANG`, `LC_ALL`, `TMPDIR`,
-`USER`, `TZ`), the declared variables and credentials, and `PF_ENV`,
-`PF_ENV_KIND`, `PF_ENV_PROJECT`, `PF_ENV_COMMIT` and `PF_ENV_RUN` —
-never a step or task token or an AIHub key. Their output is redacted
-(every credential value, then every secret shape) before it is kept or
-answered. With `--wi`, the outcome is appended to the work item's attrs
-`env_deploy` (the newest 20: `env`, `kind`, `commit`, `result`, `at`,
-`machine` — no value, address or log path).
-
-### In the lanes — a step's deploy
-
-A step deploys through the station with `pf step env deploy <env>`
-([commands.md](commands.md#pf-step--a-steps-one-entry-to-the-daemon)): the
-same runner, the same values of the host the work item is claimed on,
-the calling work item's commits, the outcome recorded on that work item.
-A host without the environment's values skips it (`skipped`, the missing
-names said, nothing run): the deploy is evidence, never a gate. A `shared` environment runs `deploy`, `health`, then `e2e`
-under the project's AIHub lease of kind `env` (300 s, renewed while the
-run lasts, one holder across every host; a second run finds it held and
-waits), then `teardown` whatever came of the run. A `production`
-environment is refused there too.

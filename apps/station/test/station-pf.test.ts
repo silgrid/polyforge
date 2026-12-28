@@ -157,7 +157,7 @@ test('no engine: a Cell\'s engine face and its AIHub both refuse DAEMON-410 with
     const down = await refusal(call);
     assert.deepEqual([down.code, down.detail, down.declined], ['DAEMON-410', sentence, true]);
   }
-  const service = createSettingsService({ pf: s.pf, cwd: s.root, selectPi: () => undefined });
+  const service = createSettingsService({ pf: s.pf, cwd: s.root, state: s.root, selectPi: () => undefined });
   await assert.rejects(service.write({ kind: 'cell-add', id: 'second', server: 'https://hub-2.example.test', apiKey: 'k-new' }, () => {}),
     { status: 409, message: /已写入/ });
   const file = join(s.configDir, 'config.toml');

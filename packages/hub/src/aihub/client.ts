@@ -816,13 +816,6 @@ export class AihubClient {
   alertsRaw(all: boolean): Promise<Buffer | null> {
     return this.#raw('GET', '/api/v1/alerts' + (all ? '?state=all' : ''));
   }
-  alertSettings(): Promise<api.AlertSettings> {
-    return this.#typed(api.AlertSettings, 'GET', '/api/v1/alerts/settings');
-  }
-  putAlertSettings(req: api.AlertSettings): Promise<api.AlertSettings> {
-    const body: api.AlertSettings = { group_id: req.group_id, machine_lost_minutes: req.machine_lost_minutes, rate_limit_minutes: req.rate_limit_minutes };
-    return this.#typed(api.AlertSettings, 'PUT', '/api/v1/alerts/settings', new GoTypedBody(api.AlertSettings, body));
-  }
 
   addNote(id: string, req: api.RunNoteAdd): Promise<api.RunNote> {
     return this.#signedTyped(api.RunNote, 'POST', '/api/v1/work-items/' + wi(id) + '/notes', new GoTypedBody(api.RunNoteAdd, req));

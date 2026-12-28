@@ -5,5 +5,6 @@ export * from './src/config.ts';
 export * from './src/harness-env.ts';
 export * from './src/model-connections.ts';
 export * from './src/session-defaults.ts';
+export * from './src/session-sharing.ts';
 export * from './src/pi-probe.ts';
 export * from './src/subagent-model.ts';

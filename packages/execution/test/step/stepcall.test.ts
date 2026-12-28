@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { mkdirSync, renameSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { generateKeyPairSync } from 'node:crypto';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { Fixture, T } from './fixtures.ts';
 
 test('TestStepCallOutsideAStepIsRefusedAndUnrecorded: no step token, DAEMON-403, nothing recorded', T, async (t) => {
@@ -156,12 +155,6 @@ test('a woken member before its turn may run commands, notes and reads but canno
     assert.match(a.body, /还没轮到 wrap/);
   }
   assert.equal(f.pending().length, 0);
-  let deployed = 0;
-  (f.cell as unknown as { envDeploy?: unknown }).envDeploy = async () => { deployed++; return {}; };
-  const env = await f.call('env.deploy', { env: 'dev' }, 'w0');
-  assert.equal(env.code, 403, env.body);
-  assert.match(env.body, /还没轮到 wrap/);
-  assert.equal(deployed, 0);
   const follow = await f.call('followup.add', { title: 'later' }, 'w0');
   assert.equal(follow.code, 403, follow.body);
   assert.match(follow.body, /还没轮到 wrap/);
@@ -199,28 +192,4 @@ test('a woken member remember is refused like other writes and records no memory
   assert.equal(line.round, 0);
   assert.equal(line.step, 'wrap');
   assert.equal(f.guard.members(f.wi).woken.wrap?.model, 'claude:opus');
-});
-
-test('the owner pauses while a deploy runs and the deploy still ends', { timeout: 20_000 }, async t => {
-  const f = new Fixture('wi_deploy');
-  t.after(() => f.cleanup());
-  const began = Promise.withResolvers<void>(), deployed = Promise.withResolvers<void>();
-  Object.assign(f.cell, { async envDeploy({ env }: { env: string }) {
-    began.resolve();
-    await deployed.promise;
-    return { env, kind: 'personal', repo: 'r', commit: 'c', result: 'ok', exit: 0 };
-  } });
-  const deploy = f.call('env.deploy', { env: 'dev' });
-  await began.promise;
-  const paused = await Promise.race([f.tools.pause(f.wi).then(run => run.status), sleep(2000, 'blocked')]);
-  deployed.resolve();
-  assert.equal(paused, 'needs_owner');
-  const answer = await deploy;
-  assert.equal(answer.code, 200, answer.body);
-  assert.deepEqual(JSON.parse(answer.body), { env: 'dev', kind: 'personal', repo: 'r', commit: 'c', result: 'ok', exit: 0 });
-  const [call, result, ...more] = f.ledger();
-  assert.deepEqual([call!.kind, call!.verb, call!.step, call!.round, more], ['call', 'env.deploy', 'build', 1, []]);
-  assert.deepEqual([result!.kind, result!.call, result!.verb, result!.step, result!.round, result!.outcome], ['result', call!.seq, 'env.deploy', 'build', 1, 'ok']);
-  assert.equal((await f.call('env.deploy', { env: 'dev' })).code, 403);
-  assert.equal(f.ledger().length, 2);
 });

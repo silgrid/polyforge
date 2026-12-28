@@ -36,7 +36,7 @@ async function setup(context: TestContext) {
   await copyFile(new URL('../fixtures/pi-settings.mjs', import.meta.url), bin);
   await chmod(bin, 0o700);
   const station = settingsStation(cwd, configHome);
-  const service = createSettingsService({ pf: station.pf, cwd, selectPi: () => bin });
+  const service = createSettingsService({ pf: station.pf, cwd, state: cwd, selectPi: () => bin });
   const trace = () => station.seen;
   const hostFile = () => readFile(join(configDir, 'config.toml'), 'utf8');
   return { cwd, configDir, service, trace, station, hostFile, bin };
@@ -101,8 +101,8 @@ test('projects the native catalog and pf settings without secrets and checks aut
 
 test('keeps unavailable and empty catalogs distinct and does not create or repair Pi auth storage', async context => {
   const { cwd } = await setup(context);
-  const unavailable = createSettingsService({ pf: offlinePf(), cwd, selectPi: () => undefined, catalogClaude: async () => { throw new Error('fixture-secret'); } });
-  const empty = createSettingsService({ pf: offlinePf(), cwd, selectPi: () => undefined, catalogClaude: async () => ({ models: [] }) });
+  const unavailable = createSettingsService({ pf: offlinePf(), cwd, state: cwd, selectPi: () => undefined, catalogClaude: async () => { throw new Error('fixture-secret'); } });
+  const empty = createSettingsService({ pf: offlinePf(), cwd, state: cwd, selectPi: () => undefined, catalogClaude: async () => ({ models: [] }) });
   const dir = join(cwd, '.pi', 'agent');
   const path = join(dir, 'auth.json');
   const missing = await unavailable.read(verify);
@@ -121,7 +121,7 @@ test('keeps unavailable and empty catalogs distinct and does not create or repai
 
 test('projects Claude effort metadata while keeping internal catalog fields private', async context => {
   const { cwd } = await setup(context);
-  const service = createSettingsService({ pf: offlinePf(), cwd, selectPi: () => undefined, catalogClaude: async () => ({ models: [
+  const service = createSettingsService({ pf: offlinePf(), cwd, state: cwd, selectPi: () => undefined, catalogClaude: async () => ({ models: [
     { id: 'reported', name: 'Reported', efforts: ['low'], resolvedModel: 'fixture-secret' },
     { id: 'disabled', name: 'Disabled', efforts: [] },
     { id: 'unknown', name: 'Unknown' },
@@ -136,7 +136,7 @@ test('projects Claude effort metadata while keeping internal catalog fields priv
 
 test('projects the Antigravity model catalog in the same public shape without secrets', async context => {
   const { cwd } = await setup(context);
-  const service = createSettingsService({ pf: offlinePf(), cwd, selectPi: () => undefined, catalogAgy: async () => ({ models: [
+  const service = createSettingsService({ pf: offlinePf(), cwd, state: cwd, selectPi: () => undefined, catalogAgy: async () => ({ models: [
     { id: 'gemini-4-neon-low', name: 'Gemini 4 Neon Low', resolvedModel: 'fixture-secret' },
     { id: 'gemini-4-neon-high', name: 'Gemini 4 Neon High', efforts: [] },
   ], defaultModel: { id: 'gemini-4-neon-low' } }) });
@@ -191,7 +191,7 @@ test('finds the host default chain and lane steps that name each Pi model, by pr
   station.state({ limit: 2, tiers: { default: ['claude:swift', 'pi:swift:low'] } });
   assert.deepEqual(await service.modelReferences('polyforge-gateway', ['swift']), new Map([['swift', ['主机默认回退链']]]));
   assert.deepEqual(await service.modelReferences('fixture', ['other']), new Map([['other', []]]));
-  const unconfigured = createSettingsService({ pf: offlinePf(), cwd, selectPi: () => undefined });
+  const unconfigured = createSettingsService({ pf: offlinePf(), cwd, state: cwd, selectPi: () => undefined });
   assert.equal(await unconfigured.modelReferences('fixture', ['swift']), undefined);
 });
 
@@ -219,7 +219,7 @@ test('a read pf could not answer names pf\'s cause and what 「复制详情」 c
   assert.equal(data.failures?.cells?.reason, 'AIHub 列表：pf 返回 DAEMON-503：fixture-daemon-diagnostic。');
   assert.match(data.failures?.cells?.detail ?? '',
     /^AIHub 列表\n步骤：读取 AIHub 列表\n调用：进程内调用 GET \/profiles（目录 .+）\n时限：10 秒\n原因：pf 返回 DAEMON-503：fixture-daemon-diagnostic\n错误码：DAEMON-503\n信息：fixture-daemon-diagnostic$/);
-  const unconfigured = await createSettingsService({ pf: offlinePf(), cwd, selectPi: () => undefined }).read(verify);
+  const unconfigured = await createSettingsService({ pf: offlinePf(), cwd, state: cwd, selectPi: () => undefined }).read(verify);
   assert.deepEqual(Object.fromEntries(Object.entries(unconfigured.failures ?? {}).map(([key, value]) => [key, value.reason])), {
     cells: 'AIHub 列表：pf 返回 DAEMON-410：the station engine is not running。',
     version: 'Polyforge 版本：pf 返回 DAEMON-410：the station engine is not running。',
@@ -608,7 +608,7 @@ test('passes pf\'s refusal of a Cell removal on as is', async context => {
 test('a Cell add, token rotation or removal, refused or not, tells the workspace index to read the Cells again', async context => {
   const { cwd, station, bin } = await setup(context);
   let changed = 0;
-  const service = createSettingsService({ pf: station.pf, cwd, selectPi: () => bin, onCellsChanged: () => { changed++; } });
+  const service = createSettingsService({ pf: station.pf, cwd, state: cwd, selectPi: () => bin, onCellsChanged: () => { changed++; } });
   await service.write(rotate, verify);
   assert.equal(changed, 1);
   await assert.rejects(service.write({ ...rotate, apiKey: 'fixture-other-user' }, verify), { status: 409 });
@@ -624,7 +624,7 @@ test('names a managed connection\'s Pi models by the connection, never by its in
   const managed = 'polyforge-303e0d39-c89f-47b2-82b9-303985308626';
   await writeFile(join(cwd, 'managed-model'), managed);
   const project = async (names?: Map<string, string>) => {
-    const data = await createSettingsService({ pf: station.pf, cwd, selectPi: () => bin, ...(names && { piConnectionNames: () => names }) }).read(verify);
+    const data = await createSettingsService({ pf: station.pf, cwd, state: cwd, selectPi: () => bin, ...(names && { piConnectionNames: () => names }) }).read(verify);
     return {
       catalog: data.harnessCatalogs?.pi?.map(({ provider, providerName, id }) => ({ provider, providerName, id })),
       option: data.harnessDefaults?.[0]?.modelOptions.find(option => option.value === `${managed} / team-chat`)?.label,

@@ -8,6 +8,7 @@ import type { Locator, Page } from '@playwright/test';
 import { fakeAndroidApp, pressBack } from './fake-bridges.ts';
 import { button, expectFinger, iconButton, missed } from './finger-target.ts';
 import { signIn } from './page-fixture.ts';
+import { shot } from './run-world.ts';
 import { createServer as createVite } from 'vite';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';
@@ -118,6 +119,22 @@ test.describe('in the page, a phone browser', () => {
     await expect(settings(page).getByRole('region', { name: '自动运行', exact: true })).toBeVisible();
     await expect(settings(page).getByRole('region', { name: '工作空间映射', exact: true })).toBeVisible();
     await expect(settings(page).getByText('主主机', { exact: true })).toHaveCount(0);
+  });
+
+  test('此主机 has 「会话公开给队友」 under the address', async ({ page }) => {
+    await signInWith(page, { settings: { cells: [], publicSessions: true } });
+    await page.route('**/api/settings/config', route => route.fulfill({ json: { kind: 'session-sharing' } }));
+    await open(page);
+    await go(page, '此主机');
+    const sharing = settings(page).getByRole('switch', { name: '会话公开给队友', exact: true });
+    await expect(sharing).toBeChecked();
+    await expect(sharing).toBeInViewport();
+    await fitsWidth(page);
+    await shot(page, 'host-overview');
+    const posted = page.waitForRequest('**/api/settings/config');
+    await sharing.tap();
+    expect((await posted).postDataJSON()).toEqual({ kind: 'session-sharing', public: false });
+    await expect(sharing).not.toBeChecked();
   });
 
   test('a row keeps a switch on its label\'s line; fields, drop-downs, sliders and segments sit in the row; a finger hits every control over 44px', async ({ page }) => {

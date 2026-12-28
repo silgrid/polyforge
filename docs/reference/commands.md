@@ -172,7 +172,6 @@ pf step handoff --status <done|fail|ask> --body @file
 pf step recall [--type T] [--tags a,b] [--limit N] [--any] <query>
 pf step memory show <id>
 pf step remember --type experience.wrap --title S [--tags a,b] <content | - | @file>
-pf step env deploy <env>
 pf step hub get <wi>
 pf step hub list [--status S] [--bundle L] [--attr <path>=<value>]... [--limit N]
 pf step hub file --key K --lane L --goal G --content <text | @file> [--priority P] [--label X]... [--relation KIND:ID]...
@@ -243,29 +242,6 @@ that does not answer is `DAEMON-503`.
 later dispatch of the same step (a retry, a restart, another machine's
 re-claim) gets the stored summary back, and a different body is refused
 `DAEMON-409`.
-
-`pf step env deploy <env>` (`env.deploy`) has the daemon deploy one
-environment the project's repositories declare (`.polyforge/envs/<env>.json`,
-[config.md](config.md#polyforgeenvsnamejson--environment-declarations)) at the calling work
-item's commits — each capsule clone's HEAD, a repository the capsule does
-not hold at its default branch's head — and record the outcome on the work
-item (attrs `env_deploy`). The work item is the token's; the step names the
-environment and nothing else, and gets back the outcome and the redacted
-tail of the output: never a variable's or a credential's value, an address
-or a host path (the values stay in this host's files and reach only the
-deploy's own processes). A `personal` environment runs deploy and health; a
-`shared` one runs deploy, health and e2e under the project's AIHub lease of
-kind `env` — one run at a time across every host — and then its teardown,
-whatever came of the run (a teardown's failure is noted in the detail, never
-the result). A `production` environment is refused `DAEMON-409`. It prints
-`env <env> (<kind>) at <commit>: <result>: <detail>`, the evidence line and
-the tail. Exit **0** on `ok` and on `skipped` (this host holds no values for
-the environment: the detail names the missing ones, nothing ran, nothing is
-recorded), **1** on `failed` or `timeout`; a shared environment another run
-holds (`busy`, the holder named) is asked again every 10 s until half the
-step's shell-call bound, then exit **75**, and the same line run again asks
-anew. Reach: step agents only — a step deploys only for its own work item
-and never reads or sets a value (`pf ops envs` is the operator's face).
 
 Except for a session claim's `note --wi`, these commands require a step
 context (`PF_WI_ID` and `PF_DAEMON_ID`). The station identifies the

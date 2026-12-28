@@ -64,6 +64,13 @@ test('票管家对话: the head\'s buttons, the answers in two rows, the compose
   const head = [name(conversation(page), '返回卡片列表'), name(conversation(page), '重启票管家')];
   for (const target of head) await expectFinger(target, iconButton);
   await expectFinger(name(conversation(page), '打开工单'), { ...button, font: '12px' });
+  const more = conversation(page).locator('.run-conv-tools summary');
+  await expectFinger(more, iconButton);
+  await more.tap();
+  await page.screenshot({ path: test.info().outputPath('butler-menu.png') });
+  await expectFinger(conversation(page).getByRole('menuitemcheckbox', { name: '公开给队友', exact: true }), { box: 44 });
+  await fits(page);
+  await more.tap();
   for (const target of await answers.all()) await expectFinger(target, { ...button, font: '12px' });
   await twoRows(await answers.all());
   await expectTaps([...await answers.all(), ...head], 44);

@@ -39,9 +39,6 @@ export function guardRefusal(method: string, path: string, identity: Identity, r
     const reason = agentRefusal(method, path, identity);
     return row?.path === '/aihub/{path...}' ? reason + ' (agents hold no AIHub access)' : reason;
   }
-  if ((method === 'GET' || method === 'HEAD') && path.startsWith('/ops/envs')) {
-    return `${method} ${path} refused: an agent neither reads nor drives this host's environments; only a human session may`;
-  }
   if (row?.path.startsWith('/task/memories/')) return `${path}: serves task agents only (the caller is no task process of this daemon)`;
   return taskOriginRefusal(method, path, identity) || stepOriginRefusal(method, path, identity) || agentRefusal(method, path, identity);
 }

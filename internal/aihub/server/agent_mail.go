@@ -65,6 +65,7 @@ func (s *Server) hListAgents(w http.ResponseWriter, r *http.Request, idn *identi
 	out, err := s.Messages.ListAgents(idn.UserID, core.AgentFilter{
 		Project: q.Get("project"), Machine: q.Get("machine"), NotMachine: q.Get("not_machine"),
 		WorkItem: q.Get("wi"), Q: q.Get("q"), Closed: closed, Limit: limit, After: q.Get("after"), Scope: scope,
+		PublicButlers: s.live.publicButlers(s.machinesStaleAfter()),
 	})
 	if err != nil {
 		return err

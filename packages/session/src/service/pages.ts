@@ -10,10 +10,12 @@ import { piBackgroundOutput, piBackgroundTranscript, piOutputLimit, piTranscript
 import { steerMessage, steerPiSubagent } from '../pi-steer.ts';
 import { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from '../pi-worktree.ts';
 import { forkSession, rewindSession } from '../fork.ts';
+import { mayBePublic, type Sharing } from './sharing.ts';
 import { admissionDeferredFailure, admissionFailure, requireWorkflowHostSession, type Principal, type Ref, type SessionOptions, type Turns } from './turns.ts';
 
 export function createPages(options: SessionOptions, store: SessionStore,
   { admit, drop, hostFor, hostOf, sessionBusy }: Pick<Turns, 'admit' | 'drop' | 'hostFor' | 'hostOf' | 'sessionBusy'>,
+  { publicByDefault, publicSessions }: Sharing,
   harnessAvailable: (harness: Harness) => Promise<boolean>) {
   const harnessFact = (harness: Harness) => options.facts?.[harness] ?? harnessFacts[harness];
   const workspaceRoot = () => (typeof options.workspace === 'function' ? options.workspace() : options.workspace);
@@ -41,7 +43,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   const seenSince = new Map<string, number>();
 
   function rows(_principal: Principal) {
-    const root = workspaceRoot();
+    const root = workspaceRoot(), isPublic = publicSessions();
     const places = new Map<string, { workspace: string | null; deleted?: string }>();
     const runningSessionIds: string[] = [];
     const awaitingSessionIds: string[] = [];
@@ -59,7 +61,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
       return {
         id: session.id, cwd: session.cwd, harness: session.harness, createdAt: session.createdAt, modified: store.modified(session),
         name: session.title ?? session.firstMessage ?? '新会话', archived: session.archived === true,
-        ...(session.public && { public: true }), lastMessageAt, messageCount: store.messageCount(session), seenAt: session.seenAt ?? seenSince.get(session.id), interrupted: status?.interrupted ?? session.inFlight,
+        ...(isPublic(session) && { public: true }), lastMessageAt, messageCount: store.messageCount(session), seenAt: session.seenAt ?? seenSince.get(session.id), interrupted: status?.interrupted ?? session.inFlight,
         workspace, general: session.cwd === root,
         ...(deleted && { deletedWorkspace: deleted }),
       };
@@ -77,7 +79,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
     }
     if (registry?.disabledAt(cwd)) throw refused(409, '工作空间已停用，请先在「设置 → 工作空间」启用。');
     if (!await harnessAvailable(input.harness)) throw refused(503, 'Session harness is unavailable.');
-    const created = store.create(input.harness, cwd, options.initialOptions?.(input.harness));
+    const replaced = validId(input.replaces) ? store.sessions.get(input.replaces) : undefined;
+    const created = store.create(input.harness, cwd, { ...options.initialOptions?.(input.harness), ...(replaced && { public: replaced.public ?? false }) });
     return { success: true, sessionId: created.id, harness: created.harness, cwd };
   }
 
@@ -121,8 +124,9 @@ export function createPages(options: SessionOptions, store: SessionStore,
       } else if (!input.archived && item.archived) store.update(item, { archived: undefined });
     } else if (key === 'public') {
       if (typeof input.public !== 'boolean') throw refused(400, '公开状态无效。', { ok: false, outcome: 'refused' });
-      if (input.public && (item.kind || item.dispatch)) throw refused(409, '只有普通会话能公开给队友。', { ok: false, outcome: 'refused' });
-      if (input.public !== (item.public === true)) store.update(item, { public: input.public || undefined });
+      if (!mayBePublic(item)) throw refused(409, '步骤会话和工作流会话不能公开。', { ok: false, outcome: 'refused' });
+      const next = input.public === publicByDefault() ? 'host' : input.public;
+      if (next !== item.public) store.update(item, { public: next });
     } else {
       const at = input.seenAt;
       if (typeof at !== 'number' || !Number.isSafeInteger(at) || at <= 0) throw refused(400, '已读位置无效。', { ok: false, outcome: 'refused' });
@@ -130,7 +134,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
       if (seenAt > (item.seenAt ?? 0)) store.update(item, { seenAt });
     }
     return { ok: true, sessionId: item.id, name: item.title ?? item.firstMessage ?? '新会话', archived: item.archived === true,
-      ...(item.public && { public: true }), ...(item.seenAt !== undefined && { seenAt: item.seenAt }) };
+      ...(publicSessions()(item) && { public: true }), ...(item.seenAt !== undefined && { seenAt: item.seenAt }) };
   }
 
   /** The checks and the removal run without awaiting, so a prompt that started meanwhile refuses the delete. */

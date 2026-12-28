@@ -37,13 +37,6 @@ export function truncate(s: string, max: number): string {
 export function noteLine(n: api.RunNote): string {
   return `${n.id}  ${n.kind}  ${n.state}  ${n.title}\n`;
 }
-export function deployText(d: { env: string; of?: string; commit?: string; result?: string; detail?: string; evidence?: string; log?: string; log_tail?: string }): string {
-  let b = `env ${d.env} (${d.of ?? ''}) at ${(d.commit ?? '').slice(0, 12)}: ${d.result ?? ''}${d.detail ? ': ' + d.detail : ''}\n`;
-  if (d.evidence) b += `evidence ${d.evidence}\n`;
-  if (d.log !== undefined) b += `log: ${d.log}\n`;
-  if (d.log_tail) b += `--- output (tail, redacted)\n${d.log_tail}${d.log_tail.endsWith('\n') ? '' : '\n'}`;
-  return b;
-}
 export function nullable(v: string | null | undefined): string {
   return v === null || v === undefined ? '-' : v;
 }

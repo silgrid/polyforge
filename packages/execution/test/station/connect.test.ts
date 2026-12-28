@@ -75,7 +75,7 @@ async function connected(t: TestContext, client: object) {
   await writeFile(join(configDir, 'config.toml'), `[workspace."${root}"]\nname = "ws"\nproject.demo.hub = "default"\n`, { mode: 0o600 });
   const bus = createBus();
   const sessions = {
-    store: { history: () => ({ messages: [] }), sessions: new Map() },
+    store: { history: () => ({ messages: [] }), sessions: new Map() }, butlerPublic: () => false,
     deadlineCause: () => undefined, quotaUntil: () => undefined, heldMs: () => 0,
     progress: () => undefined,
     start: async () => { throw Error('no sessions in this fixture'); },
@@ -108,7 +108,7 @@ async function connected(t: TestContext, client: object) {
     execDisabledRefusal: () => null, sessionVerify: async () => ({ matches: false, status: 'ready' }) } as never;
   const taskSlots = { setMax: () => {}, max: () => 1, snapshot: () => ({}) } as never;
   const connection = connect(c, station as never, new TokenRegistry(), taskSlots,
-    { env: { HOME: root, PATH: process.env.PATH }, now: () => new Date() }, (async () => undefined) as never);
+    { env: { HOME: root, PATH: process.env.PATH }, now: () => new Date() });
   t.after(async () => {
     await connection.stop().catch(() => {});
     await rm(root, { recursive: true, force: true });

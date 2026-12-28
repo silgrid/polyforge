@@ -48,30 +48,3 @@ export const alertsList: Op<{ all: boolean }, AlertsListResult> = async (ctx, in
   const list = decode(api.AlertsList, text(body)) ?? { alerts: [] };
   return { raw: body, list };
 };
-
-export interface AlertsConfigInput {
-  group?: string;
-  machineLostMinutes?: number;
-  rateLimitMinutes?: number;
-}
-
-export const alertsConfig: Op<AlertsConfigInput, api.AlertSettings> = async (ctx, input) => {
-  const cur = await ctx.hub.alertSettings();
-  if (input.group === undefined && input.machineLostMinutes === undefined && input.rateLimitMinutes === undefined) return cur;
-  const group = input.group === undefined ? cur.group_id : await groupID(ctx.hub, input.group);
-  return ctx.hub.putAlertSettings({
-    group_id: group,
-    machine_lost_minutes: input.machineLostMinutes ?? cur.machine_lost_minutes,
-    rate_limit_minutes: input.rateLimitMinutes ?? cur.rate_limit_minutes,
-  });
-};
-
-async function groupID(hub: { listConversations(): Promise<Buffer | null> }, group: string): Promise<string> {
-  if (group === '' || group.startsWith('conv_')) return group;
-  const answer = decode(api.ConversationsAnswer, text(await hub.listConversations())) ?? { conversations: [] };
-  const hits = (answer.conversations ?? []).filter((c) => c.kind === 'group' && c.name === group);
-  if (hits.length === 1) return hits[0]!.id;
-  throw new Error(hits.length === 0
-    ? `fleet alerts config: no group named ${diagnosticString(group)} among your conversations`
-    : `fleet alerts config: ${hits.length} groups are named ${diagnosticString(group)}; give the conversation id (conv_…) instead`);
-}

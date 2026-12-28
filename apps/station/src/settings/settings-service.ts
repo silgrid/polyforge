@@ -7,7 +7,7 @@ import { engineTextPrefix } from '@polyforge/execution';
 import { cellSettings, cellsAddIssue, cellsFrom, configUnavailable, hubs } from '@polyforge/hub';
 import { readRegistry, registryTimeoutMs } from '@polyforge/hub/host';
 import { capacityFrom, configFile, conflict, defaultConfigPath, hostWrites, projectSettings, save, text, valueOrUndefined } from '@polyforge/settings';
-import { readPi } from '@polyforge/settings/host';
+import { readPi, readPublicSessions, savePublicSessions } from '@polyforge/settings/host';
 import { versionJSON } from '@polyforge/host';
 import { defaultHubFacts, defaultHubIdentity } from '@polyforge/hub/host';
 import { PfError } from '@polyforge/kernel';
@@ -65,13 +65,14 @@ async function readPiAuthorizations(): Promise<PiAuthorization[] | undefined> {
   }
 }
 
-export function createSettingsService({ pf, cwd, selectPi, catalogClaude, catalogAgy, piConnectionNames, engineIssue, onCellsChanged }: {
-  pf: Pf; cwd: string; selectPi: () => string | undefined;
+export function createSettingsService({ pf, cwd, state, selectPi, catalogClaude, catalogAgy, piConnectionNames, engineIssue, onCellsChanged, onSharingChanged }: {
+  pf: Pf; cwd: string; state: string; selectPi: () => string | undefined;
   catalogClaude?: (cwd: string) => Promise<Catalog | null> | undefined;
   catalogAgy?: (cwd: string) => Promise<Catalog | null> | undefined;
   piConnectionNames?: () => ReadonlyMap<string, string>;
   engineIssue?: () => string | undefined;
   onCellsChanged?: () => void;
+  onSharingChanged?: () => void;
 }) {
   const path = pf.configPath || defaultConfigPath();
   const file = configFile(path);
@@ -146,6 +147,7 @@ export function createSettingsService({ pf, cwd, selectPi, catalogClaude, catalo
       ...(!version && { version: failure('Polyforge 版本', versionRead, 'version', readTimeoutMs, '版本号（version）') }),
     };
     return { config, cells, tiers, capacity, stepTimeout: host?.step_timeout ?? null, stallWindow: host?.stall_window ?? null, version, issues,
+      publicSessions: readPublicSessions(state),
       ...(Object.keys(failures).length && { failures }), canWriteTiers: !!tiers, canWriteCapacity: !!capacity,
       canWriteCells: !!cells && !!config, canAddCells: !issues.cellAdd, ...piSettings(catalog, piResult?.state), harnessCatalogs, piAuthorizations };
   }
@@ -184,7 +186,12 @@ export function createSettingsService({ pf, cwd, selectPi, catalogClaude, catalo
         if (kind === 'tier' || kind === 'host-capacity' || kind === 'host-timeout') result = await writes.writeHost(input);
         else if (kind === 'host') result = await writes.editHost(input);
         else if (kind === 'hub') result = await editSection(input);
-        else if (kind === 'cell-limit') result = await cellWrites.writeLimit(input, verify);
+        else if (kind === 'session-sharing') {
+          if (typeof input.public !== 'boolean') throw new HttpError(400, '配置字段或值无效。');
+          savePublicSessions(state, input.public);
+          onSharingChanged?.();
+          result = { kind: 'session-sharing' } as const;
+        } else if (kind === 'cell-limit') result = await cellWrites.writeLimit(input, verify);
         else if (kind === 'cell-add' || kind === 'cell-rotate-key' || kind === 'cell-server' || kind === 'cell-remove') {
           try { result = await cellWrites.changeConnection(input, verify, signal); }
           finally { onCellsChanged?.(); }

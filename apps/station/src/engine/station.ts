@@ -8,7 +8,7 @@ import {
 } from '@polyforge/settings';
 import { checkLayout, initLayout } from '@polyforge/workspace';
 import { HUBS_ROUTES, HubRegistry, hubStarted, machineIDConflict, reinstallHub, WorkItemsCreatePath } from '@polyforge/hub/host';
-import { ANALYSIS_ROUTES, registerAnalysis, REVIEW_ROUTES, registerReview, ENVS_ROUTES, deployForStep, recoverDeploys, registerEnvs, type EnvsContext } from '@polyforge/execution';
+import { ANALYSIS_ROUTES, registerAnalysis, REVIEW_ROUTES, registerReview } from '@polyforge/execution';
 import { TaskSlots } from '@polyforge/session/host';
 import { activity, checkCreate, connect, readyWrite, type Connection } from '@polyforge/execution';
 import { executionRoutes } from './routes.ts';
@@ -26,7 +26,7 @@ import { ENGINE_EXIT, EngineRefusal, type EngineHost, type EngineOptions } from 
 import type { EngineLaunch } from './launch.ts';
 import { ENGINE_ROUTES, type HarnessProvider, type HostView } from './status.ts';
 
-export const STATION_ROUTES: readonly RoutePattern[] = Object.freeze([...HUBS_ROUTES, ...ANALYSIS_ROUTES, ...REVIEW_ROUTES, ...executionRoutes, ...ENVS_ROUTES, ...ENGINE_ROUTES]);
+export const STATION_ROUTES: readonly RoutePattern[] = Object.freeze([...HUBS_ROUTES, ...ANALYSIS_ROUTES, ...REVIEW_ROUTES, ...executionRoutes, ...ENGINE_ROUTES]);
 
 export const hubStartBoundMs = 60_000;
 
@@ -106,29 +106,8 @@ class Station implements EngineHost {
     for (const row of executionRoutes) r.registerRoute(row.method, row.path, row.scope, row.handler({
       services: this.#services, connection: c => this.#connection(c),
     }));
-    registerEnvs(r, { context: (c) => this.#envsContext(c) });
     const view = this.#view();
     for (const row of ENGINE_ROUTES) r.registerRoute(row.method, row.path, row.scope, row.handler(view));
-  }
-
-  #envsContext(c: unknown): EnvsContext {
-    const e = engineOf(c);
-    return {
-      dataDir: this.dataDir,
-      configDir: dirname(this.#path),
-      hub: e.hub,
-      projects: () => {
-        try {
-          return e.plan().projects();
-        } catch {
-          return [];
-        }
-      },
-      machineID: () => e.cfg.machineID,
-      env: this.#opts.env,
-      log: (line: string) => this.#opts.log(line),
-      now: () => this.#now(),
-    };
   }
 
   #view(): HostView {
@@ -233,8 +212,7 @@ class Station implements EngineHost {
     const bound = new Promise<'bound'>((r) => (timer = setTimeout(() => r('bound'), hubStartBoundMs)));
     try {
       const running = c.run(async () => {
-        const connection = connect(c, this.#services, this.#tokens, this.#taskSlots, this.#opts,
-          req => deployForStep(this.#envsContext(c), req));
+        const connection = connect(c, this.#services, this.#tokens, this.#taskSlots, this.#opts);
         this.#services.bindExecutionCell(c.profile, connection);
         this.#connections.set(c.profile, connection);
         try { await connection.recover(); }
@@ -263,7 +241,6 @@ class Station implements EngineHost {
     } catch (err) {
       throw new EngineRefusal((err as Error).message, ENGINE_EXIT.FAILURE, { cause: err });
     }
-    await recoverDeploys(this.dataDir, this.#now(), log).catch((err: unknown) => log(`station: the interrupted environment deploys were not recovered: ${(err as Error).message}`));
     try {
       if (this.#opts.hostPausedOnStart?.()) this.#services.slots.pause();
       const eachHub = async (run: (c: HubEngine) => Promise<void>) => {

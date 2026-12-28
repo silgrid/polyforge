@@ -367,7 +367,7 @@ test('one set-models write reads pf once however many models it removes, and a r
     if (configHome === undefined) delete process.env.XDG_CONFIG_HOME;
     else process.env.XDG_CONFIG_HOME = configHome;
   });
-  const settings = createSettingsService({ pf: station.pf, cwd: fx.cwd, selectPi: () => undefined });
+  const settings = createSettingsService({ pf: station.pf, cwd: fx.cwd, state: fx.cwd, selectPi: () => undefined });
   const service = createModelConnections({ ...fx, modelReferences: (provider, modelIds) => settings.modelReferences(provider, modelIds) });
   const pfCalls = async () => [...station.seen].sort();
   const removed = Array.from({ length: 20 }, (_, index) => `fixture/m${index}`);

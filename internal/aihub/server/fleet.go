@@ -66,6 +66,19 @@ func (t *liveTable) snapshot(dropAfter time.Duration) (map[string]liveEntry, tim
 	return out, now
 }
 
+func (t *liveTable) publicButlers(dropAfter time.Duration) []string {
+	entries, _ := t.snapshot(dropAfter)
+	var wis []string
+	for _, e := range entries {
+		for _, j := range e.live.Jobs {
+			if j.Public {
+				wis = append(wis, j.WI)
+			}
+		}
+	}
+	return wis
+}
+
 func checkLive(live *api.MachineLive) (time.Time, error) {
 	asOf, err := time.Parse(time.RFC3339, live.AsOf)
 	if err != nil {

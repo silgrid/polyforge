@@ -116,6 +116,8 @@ export type SettingsViewProps = {
   onRenameWorkspace?: (path: string, name: string) => Promise<void>;
   onSetWorkspaceDisabled?: (path: string, disabled: boolean) => Promise<void>;
   onSetHostCapacity?: SettingsAction<{ key: SettingsCapacityKey; value: number | null; expected: number | null }>;
+  publicSessions?: boolean;
+  onSetPublicSessions?: SettingsAction<boolean>;
   renderHandbook?: (props: { cell: string; project: string }) => ReactNode;
   renderLaneGraph?: (props: { steps: LaneStep[]; marked: boolean[]; selected?: number; onSelect: (index: number) => void }) => ReactNode;
   stepUsesSession?: (step: LaneStep) => boolean;

@@ -13,6 +13,7 @@ import type { Adapter, ImageAttachment, InputSource, NextDispatchInput } from '.
 import type { Dispatch, EnvPolicy } from '../driver.ts';
 import { classifyExitFacts } from '../exit-cause.ts';
 import type { createHarnessRegistry, HarnessFactsTable } from '../harness/registry.ts';
+import type { Sharing } from './sharing.ts';
 import { watchTurn, type TurnLimits, type WatchEvent } from './watch.ts';
 
 export type SessionOptions = {
@@ -37,6 +38,7 @@ export type SessionOptions = {
   };
   busyOutside?(path: string): number;
   initialOptions?(harness: Harness): SessionInitialOptions | undefined;
+  publicByDefault?(): boolean;
   available?(harness: Harness): Promise<boolean>;
   onChange?(): void;
   onEnd?(id: string): void;
@@ -113,7 +115,7 @@ const goOnText = '订阅额度恢复了，从停下的地方接着做；已经�
 const resetSlackMs = 60_000;
 
 export function createTurns(options: SessionOptions, store: SessionStore, harnessRegistry: ReturnType<typeof createHarnessRegistry>,
-  forgetSeen: (id: string) => void) {
+  lastButler: Sharing['lastButler'], forgetSeen: (id: string) => void) {
   const live = new Map<string, SessionHost>();
   const stopping = new Map<string, { closed: Promise<void>; cause?: string }>();
   const watches = new Map<string, ReturnType<typeof watchTurn>>();
@@ -485,7 +487,8 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     const dispatch = input.profile?.kind === 'interactive' ? undefined : input.profile?.kind;
     if (dispatch && input.butler) throw new PfError('', 'A step cannot be a butler.');
     const kind = input.butler && { kind: 'butler' as const, butler: input.butler };
-    const staged = store.stage(input.harness, input.cwd, { requested: input.requested, access: dispatch ? undefined : input.access }, kind, dispatch);
+    const staged = store.stage(input.harness, input.cwd, { requested: input.requested, access: dispatch ? undefined : input.access,
+      public: input.butler && lastButler(input.butler)?.public }, kind, dispatch);
     try { staged.publish(); } catch (error) { staged.discard(); throw error; }
     try { return await resume(principal, { id: staged.id, profile: input.profile, ...(input.lifecycle ? { lifecycle: input.lifecycle } : {}) }, signal); }
     catch (error) { store.remove(staged.id); throw error; }
