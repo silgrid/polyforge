@@ -16,9 +16,7 @@ export async function readProject(profile: string, project: string, signal?: Abo
 }
 
 export async function searchUsers(profile: string, q: string, signal?: AbortSignal): Promise<{ users: ProjectUser[]; total: number }> {
-  const body = await hostJson(`${projectsApi}/users?${new URLSearchParams({ profile, q })}`, { signal });
-  if (!Array.isArray(body.users)) throw new Error('主机返回了无法识别的用户列表。');
-  return body as { users: ProjectUser[]; total: number };
+  return await hostJson(`${projectsApi}/users?${new URLSearchParams({ profile, q })}`, { signal }) as { users: ProjectUser[]; total: number };
 }
 
 /** The detail is the project after the write, absent when the host could not derive it: read again. */

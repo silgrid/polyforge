@@ -6,7 +6,7 @@
 import type { Parent, PhrasingContent, Root, RootContent } from 'mdast';
 
 export type PortOwner = { kind: 'session'; id: string } | { kind: 'terminal' } | { kind: 'work-item'; id: string };
-/** A row of the 「端口」 list (GET /api/preview/ports). `owner` null: unknown, also from a host that names no owner. */
+/** A row of the 「端口」 list (GET /api/preview/ports). `owner` null: unknown. */
 export type PreviewPort = { port: number; process: string | null; cwd: string | null; owner: PortOwner | null };
 
 const portOf = (digits: string | undefined) => {
@@ -161,34 +161,10 @@ export function pageName(pathname: string): string | undefined {
   return base ? baseName(base) : undefined;
 }
 
-const ownerId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
-
-/** Null for none, or for one this page does not know. */
-function portOwner(value: unknown): PortOwner | null {
-  if (typeof value !== 'object' || value === null) return null;
-  const { kind, id } = value as Record<string, unknown>;
-  if (kind === 'terminal') return { kind };
-  return (kind === 'session' || kind === 'work-item') && ownerId(id) ? { kind, id } : null;
-}
-
 /**
- * `origin`: the host's preview origin, where the 网页 tab loads a port (the host's name on another port, so another
- * origin than the page: packages/identity/src/origins.ts); null when the host names none. Undefined when it is not such
- * an answer.
+ * GET /api/preview/ports. `origin`: the host's preview origin, where the 网页 tab loads a port (the host's name on
+ * another port, so another origin than the page: packages/identity/src/origins.ts); null when the host names none.
  */
-export function previewList(value: Record<string, unknown>): { ports: PreviewPort[]; origin: string | null } | undefined {
-  const { ports, origin } = value;
-  if (!Array.isArray(ports)) return;
-  const named = typeof origin === 'string' ? URL.parse(origin) : null;
-  if (origin !== null && origin !== undefined && (!named || named.origin !== origin || !/^https?:$/.test(named.protocol))) return;
-  const rows: PreviewPort[] = [];
-  for (const row of ports as unknown[]) {
-    if (typeof row !== 'object' || row === null) return;
-    const { port, process, cwd, owner } = row as Record<string, unknown>;
-    if (typeof port !== 'number' || !portOf(String(port)) || (process !== null && typeof process !== 'string') || (cwd !== null && typeof cwd !== 'string')) return;
-    rows.push({ port, process, cwd, owner: portOwner(owner) });
-  }
-  return { ports: rows, origin: named ? named.origin : null };
-}
+export const previewList = (value: Record<string, unknown>) => value as { ports: PreviewPort[]; origin: string | null };
 
 export const atPreviewOrigin = (href: string, origin: string | null | undefined) => origin ? `${origin}${href}` : href;

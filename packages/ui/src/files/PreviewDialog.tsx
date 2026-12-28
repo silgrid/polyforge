@@ -28,8 +28,7 @@ function usePorts(everyMs?: number, off = false) {
     setRead(previous => ({ ...previous, loading: true }));
     hostJson('/api/preview/ports', { signal: reading.signal, timeoutMs: 8_000 }).then(value => {
       if (reading.signal.aborted) return;
-      const list = previewList(value);
-      setRead(list ? { ...list, loading: false } : { error: '主机返回了无效的端口列表。', loading: false });
+      setRead({ ...previewList(value), loading: false });
     }, (error: unknown) => {
       if (reading.signal.aborted) return;
       setRead({ error: error instanceof Error ? error.message : '无法读取端口列表。', loading: false });
