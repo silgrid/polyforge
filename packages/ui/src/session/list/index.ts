@@ -7,7 +7,6 @@ import { call, hostBackground, invalidateSessionOptions, placeError } from '@pol
 import { usePoll } from '@polyforge/ui/kit/browser';
 import { toast, useConfirmAction } from '@polyforge/ui/kit/components';
 import type { ForkAttempt } from '@polyforge/ui/session/pane';
-import { forkUnknownText } from '@polyforge/ui/session/pane';
 import { unread } from '../model/index.ts';
 import { isSessionTab } from '../pane-layout.ts';
 import type { Pane, PaneAction } from '../pane-layout.ts';
@@ -238,15 +237,7 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     recordFork(source, { phase: 'submitting', entryId });
     let row: Session;
     try {
-      // A rejected IPC call can also lose a reply after the POST was sent.
-      const reply = await transport.call('fork', { key, id: session.id, entryId }).catch(cause => {
-        throw new CommandOutcomeUnknown(forkUnknownText, { cause });
-      });
-      if (!reply.ok) {
-        if (reply.outcome === 'unknown') throw new CommandOutcomeUnknown(reply.error);
-        throw new Error(reply.error);
-      }
-      row = reply.value;
+      row = await call(transport, 'fork', { key, id: session.id, entryId });
     } catch (error) {
       if (error instanceof CommandOutcomeUnknown) {
         recordFork(source, { phase: 'unknown', entryId });

@@ -16,6 +16,7 @@ import { createStation } from '../../station/src/station.ts';
 import type { EventPacket } from '@polyforge/contract';
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import { Workstation } from '@polyforge/ui/session/connection';
+import { replying } from './station-reply.ts';
 
 const password = 'connection-resume-fixture';
 
@@ -95,7 +96,7 @@ async function fixture(t: TestContext) {
   stationPort = (station.server.address() as { port: number }).port;
   const origin = `http://127.0.0.1:${proxy.port}`;
   const packets: EventPacket[] = [];
-  const ws = new Workstation(address => new PageTransport(address, false), packet => packets.push(packet));
+  const ws = replying(new Workstation(address => new PageTransport(address, false), packet => packets.push(packet)));
   t.after(async () => {
     ws.close();
     await station.close();

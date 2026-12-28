@@ -6,8 +6,8 @@ import { noteWorkstation, type WorkstationDebug } from '@polyforge/ui/kit/reques
 import { onHostNotice, PageStream, terminalEvent } from '@polyforge/ui/kit/browser';
 import type { ChannelListener } from '@polyforge/ui/kit/browser';
 import type { Cursor as TopicCursor, Message } from '@polyforge/events';
-import { AnswerLost, CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, HostUnavailable, HttpError, runtimeCapability, TimedOut, TurnRefused, WriteRefused } from '@polyforge/contract';
-import type { Action, Answer, Config, Dialog, Event, EventPacket, Harness, HarnessInstallation, HarnessInstallations, ImageAttachment, Input, Session, TerminalCommand, WorkspaceBinding } from '@polyforge/contract';
+import { effectiveClaude, errorText, harnessLabel, harnessUsable, HostRefused, HostUnavailable, HttpError, runtimeCapability, TimedOut, WriteRefused } from '@polyforge/contract';
+import type { Action, Answer, Config, Dialog, Event, EventPacket, Harness, HarnessInstallation, HarnessInstallations, ImageAttachment, Input, Output, Session, TerminalCommand, WorkspaceBinding } from '@polyforge/contract';
 import { agentEvent, jobDispatchChange, randomUuid, record } from '@polyforge/contract';
 import type { PageConnection } from '@polyforge/contract';
 
@@ -55,7 +55,7 @@ type Active = {
   reopenDueAt?: number;
 };
 
-const denied = (error: unknown) => error instanceof HttpError && error.status >= 400 && error.status < 500;
+const denied = (error: unknown): error is HttpError => error instanceof HttpError && error.status >= 400 && error.status < 500;
 
 /** A Step session whose host is not live yet; an unknown id is a 404. */
 function notRunning(error: unknown): boolean {
@@ -190,17 +190,14 @@ export class Workstation {
   }
 
   /** `signal` stops the workspace reads that take one. */
-  async call<A extends Action>(action: A, input: Input<A>, signal?: AbortSignal) {
+  async call<A extends Action>(action: A, input: Input<A>, signal?: AbortSignal): Promise<Output<A>> {
     try {
-      return { ok: true as const, value: await this.perform(action, record(input), signal) };
+      return await this.perform(action, record(input), signal) as Output<A>;
     } catch (error) {
-      return { ok: false as const, error: errorText(error), ...(error instanceof CommandOutcomeUnknown ? { outcome: 'unknown' as const } : {}),
-        ...(error instanceof AnswerLost ? { answerLost: true as const } : {}),
-        ...(error instanceof WriteRefused ? { outcome: 'refused' as const } : {}),
-        ...(error instanceof TurnRefused ? { afterTurn: true as const, ...(error.waitAvailability ? { waitAvailability: true as const } : {}) } : {}),
-        // A read whose own time ran out got no answer either: the page tells both apart from the host's refusals.
-        ...(error instanceof HostUnavailable || error instanceof TimedOut ? { unavailable: true as const } : {}),
-        ...(denied(error) ? { denied: true as const } : {}) };
+      if (denied(error)) throw new HostRefused(error.message, { cause: error });
+      // A read whose own time ran out got no answer either: the page tells both apart from the host's refusals.
+      if (error instanceof TimedOut) throw new HostUnavailable(error.message, { cause: error });
+      throw error;
     }
   }
 

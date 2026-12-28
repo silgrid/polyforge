@@ -8,6 +8,7 @@ import { call } from '@polyforge/ui/kit/browser';
 import { workstationTransport } from '../src/renderer/workstation-transport.ts';
 import { bindingResult, initResult, projectCandidates, workspaceIndex } from '@polyforge/contract';
 import { Workstation } from '@polyforge/ui/session/connection';
+import { replying } from './station-reply.ts';
 
 const index = {
   root: '/workspace',
@@ -78,7 +79,7 @@ test('the transport maps workspace refusals to results', async () => {
     const [status, body] = replies.shift() ?? [200, {}];
     return Response.json(body, { status });
   };
-  const workstation = new Workstation(origin => new PageTransport(origin, true, fetch as typeof globalThis.fetch), () => {});
+  const workstation = replying(new Workstation(origin => new PageTransport(origin, true, fetch as typeof globalThis.fetch), () => {}));
   replies.push([200, { enabled: false, authenticated: true }], [200, { sessions: [{ id: 's1', cwd: '/workspace/polyforge/sub', workspace: '/workspace/polyforge',
     general: false, createdAt: 3, modified: 5 }, { id: 's2', cwd: '/workspace', general: true },
     { id: 's3', cwd: '/workspace/gone', workspace: null, general: false, deletedWorkspace: 'gone' }], defaultCwd: '/workspace' }], [200, { available: true }]);
@@ -112,7 +113,7 @@ test('a failure between the page and the host service is told from the host\'s o
     if (reply === 'drop') throw new TypeError('fetch failed');
     return new Response(reply[1] || null, { status: reply[0], headers: { 'content-type': reply[2] } });
   };
-  const workstation = new Workstation(origin => new PageTransport(origin, true, fetch as typeof globalThis.fetch), () => {});
+  const workstation = replying(new Workstation(origin => new PageTransport(origin, true, fetch as typeof globalThis.fetch), () => {}));
   replies.push([200, JSON.stringify({ enabled: false, authenticated: true }), 'application/json'],
     [200, JSON.stringify({ sessions: [], defaultCwd: '/workspace' }), 'application/json'], [200, JSON.stringify({ harnesses: [] }), 'application/json']);
   const connected = await workstation.call('connect', { address: 'https://station.test', auth: 'none', password: '' });
@@ -182,7 +183,7 @@ test('workspace writes use only the owner page routes and preserve refusal and u
     }
     return Response.json({});
   };
-  const workstation = new Workstation(addr => new PageTransport(addr, 'browser', fetch), () => {});
+  const workstation = replying(new Workstation(addr => new PageTransport(addr, 'browser', fetch), () => {}));
   const connected = await workstation.call('connect', { address: origin, auth: 'none', password: '' });
   assert.ok(connected.ok);
   const { key } = connected.value as Connection;
@@ -222,7 +223,7 @@ test('workspace browse and folder actions send their routes and headers and read
     const [status, body] = replies.shift() ?? [200, {}];
     return Response.json(body, { status });
   };
-  const workstation = new Workstation(addr => new PageTransport(addr, 'browser', fetch), () => {});
+  const workstation = replying(new Workstation(addr => new PageTransport(addr, 'browser', fetch), () => {}));
   const connected = await workstation.call('connect', { address: origin, auth: 'none', password: '' });
   assert.ok(connected.ok);
   const { key } = connected.value as Connection;

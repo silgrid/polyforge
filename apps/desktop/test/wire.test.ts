@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { effectiveClaude, runtimeCapability, TurnRefused, WriteRefused } from '@polyforge/contract';
+import { effectiveClaude, runtimeCapability, TurnRefused } from '@polyforge/contract';
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import { agentEvent, historyNotice, historyTool, message, randomUuid, sse } from '@polyforge/contract';
 import { Workstation } from '@polyforge/ui/session/connection';
-import { call } from '@polyforge/ui/kit/browser';
-import type { Input, Transport } from '@polyforge/contract';
+import type { Input } from '@polyforge/contract';
+import { replying } from './station-reply.ts';
 
 test('capability defaults', () => {
   assert.equal(runtimeCapability('pi', 'unknown'), null);
@@ -141,7 +141,7 @@ test('transport binds authentication, disables redirects and rejects an incomple
     if (path === '/api/sessions') return Response.json({ sessions: [{ id: 'test-session', harness: 'pi' }] });
     return Response.json({ available: true });
   };
-  const ws = new Workstation(url => new PageTransport(url, false, fetchImpl), () => undefined);
+  const ws = replying(new Workstation(url => new PageTransport(url, false, fetchImpl), () => undefined));
   const connection = await ws.call('connect', { address: 'https://host.local', auth: 'cookie', password: 'secret' });
   assert.ok(connection.ok && connection.value && typeof connection.value === 'object' && 'key' in connection.value);
   const { key, list } = connection.value;
@@ -186,17 +186,6 @@ test('a steer the runtime or the host refuses until its turn ends reads as such,
       (error: Error) => error instanceof TurnRefused && error.message === text
         && error.waitAvailability === (reason === 'session-busy' || reason === 'lifecycle'));
   }
-});
-
-test('a temporary availability refusal keeps its waiting flag through the transport reply', async () => {
-  const replying = (reply: object) => ({ call: async () => reply }) as unknown as Transport;
-  const send = { key: 'k', id: 's1', watch: 'w', text: '插话', images: [] };
-  await assert.rejects(call(replying({ ok: false, error: '等可用', outcome: 'refused', afterTurn: true, waitAvailability: true }), 'send', send),
-    (error: Error) => error instanceof TurnRefused && error.message === '等可用' && error.waitAvailability);
-  await assert.rejects(call(replying({ ok: false, error: '等这一轮', outcome: 'refused', afterTurn: true }), 'send', send),
-    (error: Error) => error instanceof TurnRefused && error.message === '等这一轮' && !error.waitAvailability);
-  await assert.rejects(call(replying({ ok: false, error: '拒绝', outcome: 'refused' }), 'send', send),
-    (error: Error) => error instanceof WriteRefused && !(error instanceof TurnRefused));
 });
 
 test('a message keeps the history row it names, and a user message the send it echoes; a malformed id is dropped', { timeout: 5_000 }, () => {

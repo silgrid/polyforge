@@ -1,4 +1,4 @@
-import type { Reply, Transport } from '@polyforge/contract';
+import type { Transport } from '@polyforge/contract';
 import { Workstation } from '@polyforge/ui/session/connection';
 
 export function workstationTransport(makeApi: ConstructorParameters<typeof Workstation>[0]): Transport & Pick<Workstation, 'subscribeTopic'> {
@@ -8,7 +8,7 @@ export function workstationTransport(makeApi: ConstructorParameters<typeof Works
   });
   return {
     subscribeTopic: workstation.subscribeTopic,
-    call: (action, input, signal) => workstation.call(action, input, signal) as Promise<Reply<never>>,
+    call: (action, input, signal) => workstation.call(action, input, signal),
     harnessInstallations: (key, signal, harness, action) => workstation.harnessInstallations(key, signal, harness, action),
     setHarnessRegistry: (key, signal, registry) => workstation.setHarnessRegistry(key, signal, registry),
     onEvent(listener) {

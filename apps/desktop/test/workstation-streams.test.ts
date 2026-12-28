@@ -5,6 +5,7 @@ import type { EventPacket, Session, SessionList } from '@polyforge/contract';
 import { connectionSnapshot, retryConnections } from '@polyforge/ui/kit/browser';
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import { Workstation } from '@polyforge/ui/session/connection';
+import { replying, type StationReply } from './station-reply.ts';
 
 // One more than a page may watch.
 const sessionIds = ['pi-a', 'claude-b', 'pi-c', ...Array.from({ length: 14 }, (_, index) => `pi-${index + 4}`)];
@@ -108,7 +109,7 @@ function fixture() {
     keys.push(new Headers(init.headers).get('idempotency-key'));
     return await mock.command() ?? Response.json({ success: true });
   };
-  const ws = new Workstation(origin => new PageTransport(origin, false, fetchImpl), packet => packets.push(packet));
+  const ws = replying(new Workstation(origin => new PageTransport(origin, false, fetchImpl), packet => packets.push(packet)));
   async function connect(origin = address) {
     const reply = await ws.call('connect', { address: origin, auth: 'none', password: '' });
     assert.ok(reply.ok && reply.value && typeof reply.value === 'object' && 'key' in reply.value);
@@ -162,7 +163,7 @@ test('views of one topic share a channel beside the session and resume on the ne
 const connected = (sessionId: string, isStreaming = true) => ({ type: 'connected', sessionId, isStreaming });
 const answer = { requestId: 'shared', answer: { confirmed: true } };
 
-function rejected(reply: Awaited<ReturnType<Workstation['call']>>, pattern: RegExp) {
+function rejected(reply: StationReply<unknown>, pattern: RegExp) {
   assert.ok(!reply.ok);
   assert.match(reply.error, pattern);
 }
@@ -658,7 +659,7 @@ test('a Step session outside the list allows history, status, watch and reading 
     'stopBackground', 'detachAgent', 'steerBackground', 'subagentWorktree', 'removeSubagentWorktree', 'openTerminal'];
   for (const action of actions) {
     const input = { key, id, watch: 'step-view', taskId: 'task', text: 'x', terminal: 'term', cols: 80, rows: 24 };
-    const reply = await (ws.call as (action: string, input: unknown) => ReturnType<Workstation['call']>)(action, input);
+    const reply = await (ws.call as (action: string, input: unknown) => Promise<StationReply<unknown>>)(action, input);
     rejected(reply, /会话不在当前主机的列表中/);
   }
   assert.equal(commands.length, before);

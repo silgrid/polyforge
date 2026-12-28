@@ -9,6 +9,7 @@ import type { JobDispatchChange } from '@polyforge/contract';
 import { isCandidateParts } from '@polyforge/contract';
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import { Workstation } from '@polyforge/ui/session/connection';
+import { replying, type StationReply } from './station-reply.ts';
 
 const wi = 'wi_A1';
 const askedAt = '2026-11-10T10:00:00.000001Z';
@@ -51,7 +52,7 @@ function mockStation() {
       default: throw new Error('Unexpected mock path');
     }
   };
-  const ws = new Workstation(address => new PageTransport(address, false, fetchImpl), () => undefined);
+  const ws = replying(new Workstation(address => new PageTransport(address, false, fetchImpl), () => undefined));
   const connect = async () => {
     const reply = await ws.call('connect', opts);
     assert.ok(reply.ok && reply.value && typeof reply.value === 'object' && 'key' in reply.value);
@@ -60,7 +61,7 @@ function mockStation() {
   return { calls, mock, ws, connect };
 }
 
-function kind(reply: Awaited<ReturnType<Workstation['call']>>) {
+function kind(reply: StationReply<unknown>) {
   assert.ok(reply.ok && reply.value && typeof reply.value === 'object' && 'kind' in reply.value);
   return reply.value.kind;
 }

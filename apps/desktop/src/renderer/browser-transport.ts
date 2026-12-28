@@ -46,9 +46,9 @@ export function browserTransport(): BrowserTransport & {
     ...transport,
     // The page's own sign-in is a new login too: whatever waited for one goes on.
     async call(action, input, signal) {
-      const reply = await transport.call(action, input, signal);
-      if (action === 'connect' && reply.ok) renewal.reset();
-      return reply;
+      const value = await transport.call(action, input, signal);
+      if (action === 'connect') renewal.reset();
+      return value;
     },
     // Expires the connection: the page shows its own sign-in, and the renewal's prompt and notice give way to it.
     async harnessInstallations(...args) {
