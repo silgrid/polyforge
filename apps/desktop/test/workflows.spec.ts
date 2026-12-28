@@ -370,6 +370,30 @@ test('工作流的列表和详情断网时打开，恢复后自己接着读', as
   await expect(detail(page).getByRole('region', { name: '工作流说明' })).toBeVisible({ timeout: 20_000 });
 });
 
+test('删除和保存没等到回执时写结果未知，不写失败', async ({ page }) => {
+  const { bodies } = await fakeHost(page);
+  await page.goto(url);
+  const cut = (path: string) => page.route(target => target.pathname === path, route => route.abort('internetdisconnected'));
+  const unknown = '没有收到主机的回执，结果未知，请刷新核对后再操作。';
+  await group(page).getByRole('button', { name: /^team-review/ }).click();
+  await cut('/api/lanes/remove');
+  await detail(page).getByRole('button', { name: '删除', exact: true }).click();
+  const remove = page.getByRole('dialog', { name: /^删除 team-review/ });
+  await remove.getByRole('button', { name: '删除', exact: true }).click();
+  await expect(remove.getByRole('alert')).toHaveText(unknown);
+  await remove.getByRole('button', { name: '取消', exact: true }).click();
+
+  await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
+  const editor = page.getByRole('region', { name: '副本编辑' });
+  await editor.getByRole('textbox', { name: '工作流说明' }).fill('新检查');
+  await expect.poll(() => bodies.filter(item => item.method === 'PUT').length).toBe(1);
+  await page.route(target => /^\/api\/lanes\/copies\/[^/]+\/save$/.test(target.pathname), route => route.abort('internetdisconnected'));
+  await editor.getByRole('button', { name: '保存', exact: true }).click();
+  const save = page.getByRole('dialog', { name: /^保存 team-review/ });
+  await save.getByRole('button', { name: '确认保存', exact: true }).click();
+  await expect(save.getByRole('alert')).toHaveText(unknown);
+});
+
 test('search, in-place detail without a model chain, built-in without delete, ifHash delete confirmation', async ({ page }) => {
   const { bodies, requests } = await fakeHost(page, { removeConflictOnce: true, workspaces: [bound('polyforge', ['polyforge'])] });
   await page.goto(url);

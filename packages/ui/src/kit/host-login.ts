@@ -288,6 +288,10 @@ export const writeRefused = (error: unknown): error is Error =>
 export const outcomeUnknown = (error: unknown): error is Error =>
   error instanceof CommandOutcomeUnknown || (error instanceof HostError && error.outcome === 'unknown');
 
+/** A write's failure under its own words; an unknown outcome is no failure, so it stands alone. */
+export const failedText = (what: string, error: unknown): string =>
+  outcomeUnknown(error) ? error.message : `${what}：${errorText(error)}`;
+
 /**
  * A read that got no answer from the host service: no connection, its own time ran out, or a proxy in front of the host
  * that could not reach it. The page's one connection bar says that (connection-status.ts), so the place that read shows
@@ -391,14 +395,18 @@ export async function sceneRequest({ face, method, path, body, signal }: CallReq
   const headers = new Headers();
   if (body !== undefined) headers.set('content-type', 'application/json');
   if (method !== 'GET') headers.set('idempotency-key', randomUuid());
+  const lost = (cause: unknown, detail?: string) => {
+    const read = unanswered(cause, detail);
+    return method === 'GET' ? read : new HostError(hostText.unknown, { outcome: 'unknown', cause });
+  };
   const response = await authenticated(path, { method, signal, headers, body: JSON.stringify(body),
     credentials: 'same-origin', redirect: 'error', cache: 'no-store' })
-    .catch((cause: unknown) => { throw method !== 'GET' || signal?.aborted ? cause : unanswered(cause); });
+    .catch((cause: unknown) => { throw signal?.aborted ? cause : lost(cause); });
   const { status } = response;
   const value: unknown = await response.json().catch((cause: unknown) => { if (response.ok) throw cause; });
   const said = nonempty(record(value).error);
   // As hostJsonFrom: a proxy that could not reach the host service.
-  if (method === 'GET' && !said && (status === 502 || status === 503 || status === 504)) throw unanswered(undefined, hostUnavailableText(status));
+  if (!said && (status === 502 || status === 503 || status === 504)) throw lost(undefined, hostUnavailableText(status));
   if (!response.ok) throw new HttpError(said ?? hostText.failed(status), status, record(value));
   return value;
 }

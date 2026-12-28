@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneRead, type LaneVersionContentView, type LaneVersionView } from '@polyforge/contract';
 import { briefFiles, diffContent, laneBody, latestVersionRows, runText, shortHash, versionText, type ContentDiff } from '@polyforge/ui';
+import { failedText } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, ErrorDetail, SafeSessionMarkdown } from '@polyforge/ui/kit/components';
 import type { WorkflowEditorPlace } from './workflow-editor.tsx';
 
@@ -67,7 +68,7 @@ export function WorkflowHistory({ client, entry, current, copies, copiesLoading,
       const opened = await client.startFromVersion(entry.name, version.label);
       if (alive.current) onEditCopy({ copyId: opened.id, title: opened.name ?? opened.lastSavedName ?? entry.name, harness: 'pi' });
     } catch (error) {
-      if (alive.current) setActionError(`无法以此版本开始编辑：${errorText(error)}`);
+      if (alive.current) setActionError(failedText('无法以此版本开始编辑', error));
     } finally { if (alive.current) setStarting(''); }
   }
   function askStartFrom(version: LaneVersionView) {
