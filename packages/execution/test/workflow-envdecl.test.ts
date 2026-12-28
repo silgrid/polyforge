@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { checkEnvDecl, envNameOf } from '../../contract/index.ts';
+import { checkEnvDecl, envNameOf } from '@polyforge/contract/host';
 
 interface Vec {
   desc: string;

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { parseCapabilities, readyOrder } from '../../contract/index.ts';
+import { parseCapabilities, readyOrder } from '@polyforge/contract/host';
 
 const repo = resolve(import.meta.dirname, '..', '..', '..');
 

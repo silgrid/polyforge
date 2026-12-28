@@ -3,7 +3,7 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { checkEnvDecl, EnvDeclDir, EnvDeclMaxBytes, envNameOf } from '../../../../contract/index.ts';
+import { checkEnvDecl, EnvDeclDir, EnvDeclMaxBytes, envNameOf } from '@polyforge/contract/host';
 import { errorText } from '@polyforge/kernel';
 import { mappedClones } from './clones.ts';
 import { missing, readDir } from './gofs.ts';

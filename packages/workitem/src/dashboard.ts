@@ -1,5 +1,5 @@
 import { object as record, validWorkItem, type Service } from '@polyforge/contract';
-import type { api } from '../../contract/index.ts';
+import type { api } from '@polyforge/contract/host';
 import { hubRows, count, projectOf, whoamiOf, type DefaultHub } from '@polyforge/hub/host';
 import type {
   AttentionReason, AttentionRow, DashboardActive, DashboardGap, DashboardIssue, DashboardItem, DashboardLens, DashboardLive, DashboardLiveJob,

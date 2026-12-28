@@ -5,7 +5,7 @@
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import * as os from 'node:os';
-import { ERROR_CODES, protocol } from '../../../../contract/index.ts';
+import { ERROR_CODES, protocol } from '@polyforge/contract/host';
 import { PfError, withHomebrewBin } from '@polyforge/kernel';
 import * as fb from '../../feedback/index.ts';
 import { ghEnv } from '../../github.ts';

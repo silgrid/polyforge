@@ -9,8 +9,8 @@ import { cellOutOfScope, cellsOf, isProfile, isProject, mapLimited, noPairs, pai
   workspaceParam, type Cell, type Pair, type WorkspaceScope } from '@polyforge/workspace';
 import { refused, type Data, type ReadAt, type WorkReads } from './service.ts';
 import { failureReport, jsonOf, pfStatus, PfRefusal, readFailure, type ReadFailure } from '@polyforge/contract/host';
-import { wistatus } from '../../contract/index.ts';
-import { afterDependenciesOf, briefOf, parkedPredecessors, queueOrder, releasePlanOf, renderGateSection, ticketReviewOf } from '../../contract/index.ts';
+import { wistatus } from '@polyforge/contract/host';
+import { afterDependenciesOf, briefOf, parkedPredecessors, queueOrder, releasePlanOf, renderGateSection, ticketReviewOf } from '@polyforge/contract/host';
 import { asPfError, errorText, failure, line, PfError, utf8Prefix } from '@polyforge/kernel';
 import { errorReason, fileAnalysisConfirm, fileCreate, fileReadyExempt, pageWords, worded } from './verbs/file/ops.ts';
 import { fileReleaseConfirm } from './verbs/file/release.ts';

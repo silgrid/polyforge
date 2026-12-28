@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cli, decode, marshal } from '../../../contract/index.ts';
+import { cli, decode, marshal } from '@polyforge/contract/host';
 import {
   DefaultMaxDurationMs, DefaultMaxTokens, MaxDurationMs, MaxTokens, ReportTailRunes, Spec, StateCapped, StateCompleted,
   StateFailed, StateInterrupted, StateRunning, Task, cloneTask, newID, promptSummary, reportTail, terminal, validID,

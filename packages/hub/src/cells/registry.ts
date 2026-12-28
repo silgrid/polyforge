@@ -3,7 +3,7 @@ import { DefaultProfile, conflicts, unknownProfileDetail, mappedWorkspaces, type
 import { diagnosticString } from '@polyforge/kernel';
 
 export const compareNames = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.from(b));
-import { ERROR_CODES, type cli } from '../../../contract/index.ts';
+import { ERROR_CODES, type cli } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
 import type { Hub, HubResolver } from '@polyforge/contract/host';
 import type { HubCore } from './core.ts';

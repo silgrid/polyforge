@@ -9,6 +9,7 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./model": "./src/model/index.ts",
     "./service": "./index.ts"
   },
   "dependencies": {

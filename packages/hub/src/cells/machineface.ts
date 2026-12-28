@@ -1,4 +1,4 @@
-import type { api } from '../../../contract/index.ts';
+import type { api } from '@polyforge/contract/host';
 import type { HubCore } from './core.ts';
 
 export const MachineRoleInteractive = 'interactive';

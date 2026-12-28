@@ -2,7 +2,7 @@ import { claudeIsolationEnv } from '@polyforge/contract/host';
 // The task protocol is one prompt through EOF, not a resident session. The caller owns the attempt's token.
 
 import { realpath } from 'node:fs/promises';
-import type { protocol } from '../../../contract/index.ts';
+import type { protocol } from '@polyforge/contract/host';
 import { PfError, lookPath, startErrorText } from '@polyforge/kernel';
 import { harnessFacts, isCandidateHarness, type CandidateHarness } from '@polyforge/contract';
 import { useRefusal, type HarnessFactsTable } from '../harness/registry.ts';

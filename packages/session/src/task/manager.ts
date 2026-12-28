@@ -6,7 +6,7 @@
 // `done` have finished, so no write lands after it.
 
 import { instantNanos as parseRFC3339Nano } from '../record-time.ts';
-import { cli, formatTime } from '../../../contract/index.ts';
+import { cli, formatTime } from '@polyforge/contract/host';
 import { PfError, errorText, abortableSleep } from '@polyforge/kernel';
 import { conciseRule, parseCandidate, taskProhibitedActions } from '../harness/index.ts';
 import type { Candidate } from '../harness/index.ts';

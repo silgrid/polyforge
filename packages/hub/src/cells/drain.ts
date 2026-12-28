@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { DefaultProfile, normalizeServer } from '@polyforge/settings';
 import { connection } from '../config/connection.ts';
 import { at as crashAt, PfError, errorText } from '@polyforge/kernel';
-import { ERROR_CODES } from '../../../contract/index.ts';
+import { ERROR_CODES } from '@polyforge/contract/host';
 import type { HubCore } from './core.ts';
 import { readIdentity, writeEffective, writeIdentity } from './files.ts';
 import { heartbeatRequest } from './heartbeat.ts';

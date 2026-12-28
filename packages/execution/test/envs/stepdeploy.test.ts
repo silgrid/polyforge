@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { GoRawJSON } from '@polyforge/kernel';
-import { type api } from '../../../contract/index.ts';
+import { type api } from '@polyforge/contract/host';
 import { PfError, asPfError } from '@polyforge/kernel';
 import { EnvDeployAttr, EnvLeaseKind, deployForStep, setHostValue, type EnvsContext } from '../../src/envs/index.ts';
 import { capsuleCommits, envVerb } from '../../src/step/stepenvdeploy.ts';
