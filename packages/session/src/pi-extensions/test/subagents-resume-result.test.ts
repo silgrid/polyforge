@@ -1,6 +1,5 @@
 // carries: packages/session/src/pi-extensions/subagents/{runtime,index,limit,records,resume,result}.ts packages/session/src/pi-extensions/test/fixtures/fake-pi-rpc.mjs
-// SA2 of Pi subagent v2: Agent{resume}, get_subagent_result and the per-session subagent limit, with a fake `pi` and the
-// fake Pi RPC peer (fixtures/fake-pi-rpc.mjs, its `sa2:` scripts) behind the real guard. No Pi needed.
+// The fake Pi RPC peer (its `sa2:` scripts) runs behind the real guard.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -34,7 +33,7 @@ async function setup(t: Context, root?: string) {
   });
   await fake.emit('session_start', ctx);
   let calls = 0;
-  // In the foreground unless the test asks for the background.
+  // The tool's default is the background.
   const call = (params: Record<string, unknown>, at: PiContext = ctx) =>
     fake.tools.get('Agent')!.execute(`tool-${++calls}`, { run_in_background: false, ...params }, undefined, undefined, at);
   const result = (params: Record<string, unknown>, at: PiContext = ctx) =>
@@ -51,7 +50,7 @@ test('Agent{resume} continues an ended agent: same id, same session file, the ne
   const first = await call({ description: 'first', prompt: 'sa2:history one', subagent_type: 'explore' });
   assert.equal(textOf(first), 'history=["sa2:history one"]');
   const { agentId, sessionFile } = detailsOf(first);
-  // A foreground run writes its record too (SA1), which is what a resume reads.
+  // A foreground run writes its record too: a resume reads it.
   const record = JSON.parse(readFileSync(join(root, 'subagents', 'session-1', agentId, 'agent.json'), 'utf8'));
   assert.equal(record.background, false);
 
@@ -63,11 +62,10 @@ test('Agent{resume} continues an ended agent: same id, same session file, the ne
   assert.deepEqual(readdirSync(join(root, 'subagents', 'session-1', agentId)).filter(name => name.endsWith(`_${agentId}.jsonl`)), [sessionFile.split('/').pop()]);
   const argv = JSON.parse(readFileSync(join(root, 'subagents', 'session-1', agentId, 'argv.json'), 'utf8')) as string[];
   assert.equal(argv[argv.indexOf('--session-id') + 1], agentId);
-  // The explore profile's tools, and the parent's current model (the fake context's).
   assert.equal(argv[argv.indexOf('--tools') + 1], 'read,grep,find,ls,bash');
   assert.equal(argv[argv.indexOf('--model') + 1], 'fixture/station-fixture');
 
-  // In the background: the entries of the same agent id go running → completed again, under the new call.
+  // The same agent id goes running → completed again, under the new call.
   const bg = await call({ description: 'third', prompt: 'sa2:history three', resume: agentId, run_in_background: true });
   assert.equal(detailsOf(bg).agentId, agentId);
   await pollUntil(() => notifications(fake).length === 1, 'the resumed agent\'s notification');
@@ -81,20 +79,18 @@ test('Agent{resume} refuses unknown, malformed, foreign, unrecorded and running 
   await assert.rejects(call({ description: 'd', prompt: 'p', resume: randomUUID() }), /no agent [0-9a-f-]+ was started in this session/);
   await assert.rejects(call({ description: 'd', prompt: 'p', resume: '../x' }), /resume must be the id of an agent this session started/);
   await assert.rejects(call({ description: 'd', prompt: 'p', resume: 7 }), /resume must be the id/);
-  // Another session's agent.
   const other = await call({ description: 'other', prompt: 'ok' }, fake.ctx('session-2', root));
   await assert.rejects(call({ description: 'd', prompt: 'p', resume: detailsOf(other).agentId }), /belongs to another session/);
-  // A v1 foreground agent: its directory and session file, no record.
+  // A v1 foreground agent has a session file and no record.
   const v1 = randomUUID();
   mkdirSync(join(root, 'subagents', 'session-1', v1), { recursive: true });
   await assert.rejects(call({ description: 'd', prompt: 'p', resume: v1 }), /has no record/);
-  // Still running in this process.
   const running = await call({ description: 'long', prompt: 'sa2:wait 1500', run_in_background: true });
   const id = detailsOf(running).agentId;
   await assert.rejects(call({ description: 'd', prompt: 'p', resume: id }), /is still running; steer it with steer_subagent/);
   await agents.settled();
   await assert.rejects(call({ description: 'd', prompt: 'p', resume: id, subagent_type: 'explore' }), /ran as general-purpose; omit subagent_type/);
-  // Running in another live Pi process on this session (its guard is alive: this test process stands in for it).
+  // Its guard is alive in another Pi process: this test process stands in for it.
   const elsewhere = randomUUID();
   const dir = join(root, 'subagents', 'session-1', elsewhere);
   mkdirSync(dir, { recursive: true });
@@ -104,7 +100,7 @@ test('Agent{resume} refuses unknown, malformed, foreign, unrecorded and running 
     subagentType: 'general-purpose', background: true, status: 'running', startedAt: 1, endedAt: null, sessionFile: null,
     childPid: process.pid, childStart: start, error: null }));
   await assert.rejects(call({ description: 'd', prompt: 'p', resume: elsewhere }), /still running in another Pi process/);
-  // An interrupted one (its guard is gone) can be resumed.
+  // Its guard is gone: interrupted.
   writeFileSync(join(dir, 'agent.json'), JSON.stringify({ agentId: elsewhere, sessionId: 'session-1', toolCallId: 't', description: 'x',
     subagentType: 'general-purpose', background: true, status: 'running', startedAt: 1, endedAt: null, sessionFile: null,
     childPid: 999_999_999, childStart: 1, error: null }));
@@ -120,7 +116,7 @@ test('get_subagent_result answers at once: progress while running, the result af
   assert.match(textOf(now), new RegExp(`^Agent ${agentId} \\(general-purpose, background\\) running: slow work`));
   assert.match(textOf(now), /running for \d+\.\ds/);
   assert.match(textOf(now), /This session is notified with its result when it ends; do not wait or poll for it\./);
-  // It ends while the session is busy (Pi's isIdle() is false during a turn): the wake waits, the result is there to read.
+  // It ends while the session is busy: the wake waits, the result is there to read.
   fake.idle = false;
   await pollUntil(() => fake.entriesOf(SUBAGENT_ENTRY_TYPE).some(entry => entry.agentId === agentId && entry.status === 'completed'), 'its end');
   const done = await result({ agent_id: agentId });
@@ -128,15 +124,13 @@ test('get_subagent_result answers at once: progress while running, the result af
   assert.equal(detailsOf(done).status, 'completed');
   assert.match(textOf(done), /Result:\nwaited 1600/);
   assert.match(textOf(done), /transcript: .*\.jsonl — 1 user \/ 1 assistant messages, 0 tool calls/);
-  // The model has the result: the completion notification is dropped.
   await agents.settled();
   assert.equal(notifications(fake).length, 0);
 
-  // Without a get_subagent_result, the notification comes as before.
   const other = await call({ description: 'quick', prompt: 'ok', run_in_background: true });
   await agents.settled();
   assert.equal(notifications(fake).length, 1);
-  // Asked afterwards, it is still answered (from memory).
+  // Asked afterwards, it is still answered from memory.
   assert.match(textOf(await result({ agent_id: detailsOf(other).agentId })), /completed: quick[\s\S]*Result:\nchild result for ok/);
 });
 
@@ -156,7 +150,6 @@ test('get_subagent_result after a restart reads the record and the transcript; u
   const agentId = detailsOf(done).agentId;
   await first.agents.settled();
   await first.fake.emit('session_shutdown', first.ctx);
-  // A new Pi process on the same session.
   const second = await setup(t, root);
   const answer = await second.result({ agent_id: agentId });
   assert.equal(detailsOf(answer).status, 'completed');
@@ -172,19 +165,15 @@ test('the subagent limit counts every run of the session, is read on each call, 
   const { root, call, agents, fake } = await setup(t);
   writeFileSync(join(root, 'settings.json'), JSON.stringify({ subagents: { limit: 2 } }));
   await call({ description: 'one', prompt: 'sa2:wait 1500', run_in_background: true });
-  // A foreground run counts too.
   const foreground = call({ description: 'two', prompt: 'sa2:wait 1500' });
   await assert.rejects(call({ description: 'three', prompt: 'ok', run_in_background: true }),
     /This session already runs 2 subagents \(limit 2, set in Polyforge's Harness settings\)/);
-  // Another session has its own count.
   await call({ description: 'elsewhere', prompt: 'ok' }, fake.ctx('session-2', root));
-  // A changed setting applies to the next call.
   writeFileSync(join(root, 'settings.json'), JSON.stringify({ subagents: { limit: 3 } }));
   await call({ description: 'three', prompt: 'sa2:wait 1500', run_in_background: true });
   await assert.rejects(call({ description: 'four', prompt: 'ok' }), /limit 3/);
   await foreground;
   await agents.settled();
-  // Parallel calls: exactly as many start as the limit allows.
   writeFileSync(join(root, 'settings.json'), JSON.stringify({ subagents: { limit: 1 } }));
   const outcomes = await Promise.allSettled([1, 2, 3].map(index => call({ description: `p${index}`, prompt: 'sa2:wait 300', run_in_background: true })));
   assert.deepEqual(outcomes.map(outcome => outcome.status).sort(), ['fulfilled', 'rejected', 'rejected']);
@@ -200,12 +189,11 @@ test('the published settings file: each missing, unreadable or invalid field has
       [{ limit: 5 }, { ...defaults, limit: 5 }], [{ limit: 32 }, { ...defaults, limit: 32 }], [{ limit: 33 }, defaults],
       [{ limit: 0 }, defaults], [{ limit: '5' }, defaults], [{ limit: 2.5 }, defaults],
       [{ enabled: false }, { ...defaults, enabled: false }], [{ enabled: 'no' }, defaults],
-      // An older release's `tier` field is not read.
+      // An unknown field is not read.
       [{ model: { model: 'fixture/swift', thinking: 'high', tier: 'cheap' } }, { ...defaults, model: { model: 'fixture/swift', thinking: 'high' } }],
       [{ model: { model: 'swift', thinking: 'HIGH!' } }, { ...defaults, model: { model: 'swift' } }],
       [{ model: { model: '--evil' } }, defaults], [{ model: { model: 'a b' } }, defaults], [{ model: 'fixture/swift' }, defaults],
-      // SA3: the host default chain for the custom types that name it; null (no usable Pi model) is kept, a bad one
-      // dropped; an older release's per-tier map is not read.
+      // null (no usable Pi model) is kept.
       [{ default: { model: 'fixture/swift', thinking: 'low' } }, { ...defaults, default: { model: 'fixture/swift', thinking: 'low' } }],
       [{ default: null }, { ...defaults, default: null }], [{ default: { model: '--x' } }, defaults], [{ default: 'fixture/swift' }, defaults],
       [{ tiers: { cheap: { model: 'fixture/swift' } } }, defaults],
@@ -232,11 +220,10 @@ test('turned off, Agent calls are refused; a published default-chain model repla
   writeFileSync(join(root, 'settings.json'), JSON.stringify({ subagents: { model: { model: 'tiered/model-a', thinking: 'high' } } }));
   const tiered = detailsOf(await call({ description: 'd', prompt: 'ok' })).agentId;
   assert.deepEqual([flag(argvOf(tiered), '--model'), flag(argvOf(tiered), '--thinking')], ['tiered/model-a', 'high']);
-  // A chain candidate without an effort: no --thinking (the model's own default), not the parent's level.
+  // A chain candidate without an effort: the model's own default, not the parent's level.
   writeFileSync(join(root, 'settings.json'), JSON.stringify({ subagents: { model: { model: 'tiered/model-b' } } }));
   await call({ description: 'd', prompt: 'ok', resume: tiered });
   assert.deepEqual([flag(argvOf(tiered), '--model'), flag(argvOf(tiered), '--thinking')], ['tiered/model-b', undefined]);
-  // Back to the parent's model and thinking level.
   writeFileSync(join(root, 'settings.json'), JSON.stringify({ subagents: { model: null } }));
   const parent = detailsOf(await call({ description: 'd', prompt: 'ok' })).agentId;
   assert.deepEqual([flag(argvOf(parent), '--model'), flag(argvOf(parent), '--thinking')], ['fixture/station-fixture', 'off']);

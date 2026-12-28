@@ -26,7 +26,7 @@ const say = (id: string, role: 'user' | 'assistant', text: string, extra: Record
 const call = (id: string, toolKey: string, ended?: { output: string }): Row =>
   ({ id, tool: { type: 'tool', toolKey, toolName: 'Bash', args: { command: `run ${toolKey}` }, ...(ended && { ended: true, isError: false, ...ended }) } });
 
-/** A history page as the store answered it before it read from the end: every row parsed, the page cut from them. */
+/** The page cut from every row parsed. */
 function reference(rows: Row[], tail: number, before?: string) {
   const end = before === undefined ? rows.length : rows.findIndex(row => row.id === before);
   const start = Math.max(0, end - tail);
@@ -50,7 +50,6 @@ function reference(rows: Row[], tail: number, before?: string) {
   };
 }
 
-/** The bytes `read` takes from files through node:fs while it runs. */
 function bytesRead(t: TestContext, read: () => void): number {
   let bytes = 0;
   const whole = fs.readFileSync;
@@ -99,15 +98,15 @@ test('every page reads as when the store parsed every row: outcomes after a page
   for (let n = 0; n < 40; n++) {
     rows.push(say(`u${n}`, 'user', `问题 ${n}`, { at: 1_700_000_000_000 + n, ...(n % 3 ? {} : { requestId: `req-${n}` }) }));
     rows.push(call(`s${n}`, `key-${n}`));
-    // Some calls end several rows later, beyond the page their start falls in.
+    // Some calls end beyond the page their start falls in.
     if (n % 4 !== 3) rows.push(call(`e${n}`, `key-${n}`, { output: `结果 ${n}` }));
     if (n % 5 === 0) rows.push({ id: `notice-${n}`, message: { role: 'notice', source: 'background_task', content: [{ type: 'text', text: '后台完成' }] } });
     rows.push(say(`a${n}`, 'assistant', `答复 ${n} ${'长'.repeat(n * 900)}`));
     if (n % 4 === 3 && n > 0) rows.push(call(`late${n}`, `key-${n}`, { output: `迟到的结果 ${n}` }));
   }
-  // A key ended twice: the later outcome is the one shown.
+  // A key ended twice shows the later outcome.
   rows.push(call('again', 'key-0', { output: '第二次结果' }));
-  // A row whose id is not its first key is still a cursor.
+  // Its id is not its first key.
   rows.splice(30, 0, { message: { role: 'user', content: [{ type: 'text', text: '键序不同' }] }, id: 'odd-order' } as Row);
   await writeFile(file, rows.map(line).join(''));
 
@@ -158,14 +157,12 @@ test('turns lists every user message and nothing else', async t => {
 test('a page reads back to a given row', async t => {
   const { store, id, file } = await fixture(t);
   const rows = Array.from({ length: 300 }, (_, n) => n % 3 === 1 ? call(`row-${n}`, `key-${n}`) : say(`row-${n}`, n % 3 ? 'assistant' : 'user', `${n}`));
-  // The outcome of a call on the page, written after it.
   rows[290] = call('row-290', 'key-31', { output: '结果' });
   await writeFile(file, rows.map(line).join(''));
   assert.deepEqual(store.history(id, 1, 'row-280', 'row-30'), reference(rows, 250, 'row-280'));
   assert.deepEqual(store.history(id, 1, 'row-280', 'row-279'), reference(rows, 1, 'row-280'));
   const whole = store.history(id, 1, 'row-280', 'row-0');
   assert.deepEqual([whole.entryIds.length, whole.hasMore], [280, false]);
-  // Not a row, or one that is not before the cursor.
   for (const from of ['not-a-row', 'row-281']) assert.throws(() => store.history(id, 1, 'row-280', from), /History cursor was not found/);
 });
 
@@ -218,7 +215,6 @@ test('a page that begins inside a wake names the notice that woke it; one a mess
   assert.deepEqual([wakeOf('b-0', 1), wakeOf('a-3', 2), wakeOf('e-3', 2), wakeOf('e-0', 1), wakeOf(undefined, 2), wakeOf(undefined, 5), wakeOf(undefined, 200)],
     Array(7).fill(undefined));
   assert.deepEqual(store.history(id, 1, 'b-3').wake, { entryId: 'w1', message: rows.find(row => row.id === 'w1')!.message });
-  // Read back to a given row.
   assert.equal(store.history(id, 1, 'c-3', 'b-1').wake?.entryId, 'w1');
   assert.equal(store.history(id, 1, 'c-3', 'a-1').wake, undefined);
 });

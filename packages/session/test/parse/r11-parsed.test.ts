@@ -1,9 +1,5 @@
-// r11-parsed.test.ts — the parsed.json conformance of every harness stream.
-//
-// Every harness stream under Go supervise's testdata (kept in conformance/corpus/dev28/go-testdata) goes
-// through the TS translators line by line; the signals of each line and of the process exit (code 0) must equal the
-// ones Go wrote to <stream>.parsed.json. The same signals also feed the
-// Tracker, whose countable facts after the stream must equal the files' `tracker` object.
+// Every recorded harness stream goes through the translators: the signals of each line and of the exit, and the Tracker's
+// facts after the stream, must equal those in <stream>.parsed.json.
 
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
@@ -15,7 +11,6 @@ import { RecSink, readFixtureLines, readParsed, superviseTestdata, type ParsedLi
 
 const opts = { timeout: 30_000 };
 
-/** Go fanSink: every signal to each sink. */
 function fan(...sinks: Sink[]): Sink {
   return {
     alive: () => sinks.forEach(s => s.alive()),
@@ -32,7 +27,7 @@ function fan(...sinks: Sink[]): Sink {
   };
 }
 
-/** Go parsed_export_test.go factsOf: the Tracker's countable facts, in the parsed.json shape. */
+/** In the parsed.json shape. */
 function factsOf(tr: Tracker, at: Date): unknown {
   const s = tr.snapshot(at);
   return {
@@ -44,7 +39,7 @@ function factsOf(tr: Tracker, at: Date): unknown {
   };
 }
 
-/** The parsed.json tracker facts with the retired wait-call and live-progress counters dropped. */
+/** Without the counters the Tracker no longer keeps; provenance-ok: the recorded files still carry them. */
 function recordedTracker(parsed: { tracker: unknown }): unknown {
   const { tool_calls, recent_files, wait_calls, wait_seconds, wait_call_list, ...rest } = parsed.tracker as Record<string, unknown>;
   void tool_calls; void recent_files; void wait_calls; void wait_seconds; void wait_call_list;
@@ -63,7 +58,7 @@ for (const name of streams) {
   test(`${name}: every line's signals, the exit signals and the Tracker's facts equal Go's parsed.json`, opts, () => {
     const want = readParsed(name) as ReturnType<typeof readParsed> & { tracker: unknown };
     const rec = new RecSink();
-    // Go newTrackerAt: a fixed clock at Unix 1000, token-granularity X, the default Y and T.
+    // As the files were recorded: Unix 1000, token granularity, the default Y and T.
     const clock = new Date(1_000_000);
     const def = fillDefaults({});
     const tr = new Tracker(1, () => clock);

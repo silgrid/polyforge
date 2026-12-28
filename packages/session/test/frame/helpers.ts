@@ -1,7 +1,5 @@
-// Test helpers of the frame layer: the Go test double test/fakepi (the pi persona, and
-// the fake claude when argv[1] is -p) built once per test process with GOWORK=off, a capsule for it, and small
-// Node stand-ins for the shapes the Go double never produces. Every process a test starts leads its own process
-// group and is killed with it when the test ends; nothing else is ever signalled.
+// The Go test double test/fakepi (the pi persona, and the fake claude when argv[1] is -p) and small Node stand-ins for the
+// shapes it never produces. Every process a test starts leads its own group and is killed with it when the test ends.
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -13,7 +11,7 @@ export const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
 
 let built: { dir: string; bin: string } | undefined;
 
-/** The Go fakepi binary (built once per test process; removed at exit). */
+/** Built once per test process, removed at exit. */
 export function fakepiBin(): string {
   if (built) return built.bin;
   const dir = spawnSync('mktemp', ['-d', join(tmpdir(), 'hx2-fakepi-XXXXXX')], { encoding: 'utf8' }).stdout.trim();
@@ -32,11 +30,9 @@ export interface Capsule {
   wi: string;
   home: string;
   env: NodeJS.ProcessEnv;
-  /** The fakes started in it. */
   pids: number[];
 }
 
-/** A capsule the fake runs in, with its plan (FAKEPI_PLANS/<wi>.json) and a private HOME. */
 export async function capsule(t: TestContext, plan: object = { actions: [] }): Promise<Capsule> {
   const dir = await mkdtemp(join(tmpdir(), 'hx2-capsule-'));
   const pids: number[] = [];
@@ -58,7 +54,7 @@ export async function capsule(t: TestContext, plan: object = { actions: [] }): P
   return { dir, wi, home, env, pids };
 }
 
-/** Starts a process in its own group (killed with the group when the test ends). */
+/** In its own group, killed with it when the test ends. */
 export function start(t: TestContext, bin: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv): ChildProcessWithoutNullStreams {
   const child = spawn(bin, args, { cwd, env, stdio: 'pipe', detached: true });
   t.after(() => killGroup(child.pid));
@@ -84,20 +80,18 @@ export async function startFake(t: TestContext, c: Capsule, persona: 'pi' | 'cla
   return child;
 }
 
-/** The fake's own journal lines (logs/fakepi.jsonl or logs/fakeclaude.jsonl). */
 export async function journal(c: Capsule, persona: 'pi' | 'claude'): Promise<Record<string, unknown>[]> {
   const text = await readFile(join(c.dir, 'logs', persona === 'pi' ? 'fakepi.jsonl' : 'fakeclaude.jsonl'), 'utf8').catch(() => '');
   return text.split('\n').filter(Boolean).map(line => JSON.parse(line) as Record<string, unknown>);
 }
 
-/** A Node stand-in: script runs with `node -e` (its own group), stdin/stdout piped. */
+/** `script` runs with `node -e`. */
 export function node(t: TestContext, script: string, env: NodeJS.ProcessEnv = {}): ChildProcessWithoutNullStreams {
   const e = { ...process.env, ...env };
   delete e.NODE_ENV;
   return start(t, process.execPath, ['-e', script], tmpdir(), e);
 }
 
-/** Polls cond every 10 ms until it holds (or throws after boundMs). */
 export async function until(what: string, cond: () => boolean, boundMs = 5000): Promise<void> {
   const deadline = Date.now() + boundMs;
   while (!cond()) {
@@ -106,7 +100,6 @@ export async function until(what: string, cond: () => boolean, boundMs = 5000): 
   }
 }
 
-/** Polls an async probe every 20 ms until it answers a non-empty list (or throws after boundMs). */
 export async function eventually<T>(what: string, probe: () => Promise<T[]>, boundMs = 5000): Promise<T[]> {
   const deadline = Date.now() + boundMs;
   for (;;) {
@@ -117,7 +110,6 @@ export async function eventually<T>(what: string, probe: () => Promise<T[]>, bou
   }
 }
 
-/** A log sink for StdioOptions.log. */
 export function logLines(): { log: (text: string) => void; lines: string[] } {
   const lines: string[] = [];
   return { log: text => void lines.push(text), lines };

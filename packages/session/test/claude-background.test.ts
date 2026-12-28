@@ -24,7 +24,7 @@ async function root(t: TestContext) {
   return { dir, workspace };
 }
 
-/** A runtime whose events the test speaks; it reads task output, stops tasks and moves agents as the Claude adapter's do. */
+/** Its events are the test's; it reads task output, stops tasks and moves agents as the Claude adapter's do. */
 function stubAdapter(calls: string[]) {
   let input: RuntimeInput | undefined;
   const adapter: Adapter = {
@@ -60,7 +60,7 @@ function stubAdapter(calls: string[]) {
   return { adapter, emit: (event: Event) => input!.onEvent(event) };
 }
 
-/** Claude's sidecar of one sub-agent beside the session's transcript, under `config`. */
+/** Beside the session's transcript, under `config`. */
 async function sidecar(config: string, sessionId: string, rows: object[], meta: object | undefined = { agentType: 'general-purpose', toolUseId: 'toolu_late' }) {
   const project = join(config, 'projects', '-work');
   const dir = join(project, sessionId, 'subagents');
@@ -104,23 +104,20 @@ test('a background sub-agent reporting after its turn: its card is saved with ho
   emit({ type: 'agent_settled', aborted: false });
   assert.equal(host.status().running, false);
 
-  // Between turns: its progress and its end still reach its card.
   emit(agent('running', { toolCount: 1, tools: [{ name: 'Read', status: 'success' }] }));
   emit(agent('completed', { toolCount: 3, tools: [{ name: 'Read', status: 'success' }], result: '复核完成' }));
-  // Snapshots within coalesceMs of the last one sent go out as the latest of them (host.ts publish).
+  // Within coalesceMs of the last one sent only the latest goes out (host.ts publish).
   await delay(coalesceMs + 50);
   const published = events.filter(event => event.type === 'subagent_update').map(event => event.agent.status);
   assert.deepEqual(published, ['running', 'completed']);
   const toolKey = events.find(event => event.type === 'subagent_update')!.toolKey;
   assert.ok(events.filter(event => event.type === 'subagent_update').every(event => event.toolKey === toolKey));
-  // The card's rows (its start, its end, its final report) all read as its last saved state.
   const saved = store.history(id, 50).messages.filter((row: any) => row.type === 'tool');
   assert.equal(saved.length, 3);
   assert.deepEqual([...new Set(saved.map((row: any) => JSON.stringify([row.toolKey, row.agent?.status, row.agent?.agentId, row.agent?.result])))],
     [JSON.stringify([toolKey, 'completed', agentId, '复核完成'])]);
 
-  // The main agent wakes it in a later turn (Claude's SendMessage): the woken run reports on the same card and the same
-  // background task, back to running, and its new end is saved.
+  // Claude's SendMessage in a later turn: the woken run reports on the same card and the same background task.
   const woken = events.length;
   host.prompt('再看一遍');
   while (!events.slice(woken).some(event => event.type === 'message_end')) await setImmediate();
@@ -144,7 +141,7 @@ test('an agent woken after its runtime was replaced: its saved card found by its
   const { dir, workspace } = await root(t);
   const store = new SessionStore(join(dir, 'state'));
   const { id } = store.create('claude', workspace);
-  // An earlier runtime (a service before a restart, say) saved the agent's card with its end.
+  // As a service before a restart did.
   const first = stubAdapter([]);
   const before = new SessionHost(store, store.sessions.get(id)!, first.adapter, workspace);
   const seen: Event[] = [];
@@ -169,7 +166,6 @@ test('an agent woken after its runtime was replaced: its saved card found by its
   host.prompt('再看一遍');
   while (!events.some(event => event.type === 'message_end')) await setImmediate();
   emit({ type: 'tool_execution_start', toolCallId: 'toolu_send', toolName: 'SendMessage', args: { to: agentId } });
-  // The runtime knows the agent by its id only, and names the call that woke it.
   emit(agent('toolu_send', 'Agent', 'running'));
   emit({ type: 'background_task', taskId: agentId, kind: 'agent', label: '夜间复核', status: 'running', toolCallId: 'toolu_send', detail: 'transcript' });
   emit({ type: 'tool_execution_end', toolCallId: 'toolu_send', toolName: 'SendMessage', result: { content: [{ type: 'text', text: 'Resuming' }] }, isError: false });
@@ -212,7 +208,6 @@ test('a Claude background command: its output tail and its stop go through the l
   await assert.rejects(host.stopBackground('shell-1'), { httpStatus: 409 });
 });
 
-/** Starts a foreground Agent call `toolCallId` whose agent is `id`. */
 function foregroundAgent(emit: (event: Event) => void, toolCallId: string, id: string) {
   emit({ type: 'tool_execution_start', toolCallId, toolName: 'Agent', args: { description: '长任务' } });
   emit({ type: 'subagent_update', toolCallId, toolName: 'Agent', agent: { status: 'running', toolCount: 0, tools: [], agentId: id } });
@@ -240,7 +235,6 @@ test('a Claude sub-agent running in the foreground moves to the background throu
   await host.detachAgent(agentId);
   await delay(coalesceMs * 2);
   assert.equal(events.findLast(event => event.type === 'subagent_update' && event.toolCallId === 'toolu_fg')?.agent.background, true);
-  // Already in the background: nothing to move, the relay may go.
   await host.detachAgent(agentId);
   assert.deepEqual(calls, ['detach toolu_kept', 'detach toolu_lost', 'detach toolu_fg']);
 });
@@ -258,15 +252,13 @@ test('a Claude sub-agent\'s own session from its sidecar: prompt, words and call
     { type: 'tool', toolName: 'Bash', args: { command: 'npm test' }, ended: true, isError: true },
     { role: 'assistant', content: [{ type: 'text', text: '复核完成：没有问题' }] },
   ] } });
-  // The latest rows only.
   const tail = await claudeBackgroundTranscript(sessionId, agentId, 2, config);
   assert.equal(tail.context.messages.length, 2);
   assert.equal(tail.context.hasMore, true);
-  // A sidecar not written yet is an empty session; no meta, no type.
+  // A sidecar not written yet.
   await rm(join(subagents, `agent-${agentId}.jsonl`));
   await rm(join(subagents, `agent-${agentId}.meta.json`));
   assert.deepEqual(await claudeBackgroundTranscript(sessionId, agentId, undefined, config), { agentId, context: { messages: [], hasMore: false } });
-  // Ids that are no path segment and a session without a transcript: not found.
   for (const bad of ['..', '../x', '.hidden', '']) {
     await assert.rejects(claudeBackgroundTranscript(sessionId, bad, undefined, config), { httpStatus: 404 }, bad);
   }

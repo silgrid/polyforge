@@ -1,4 +1,3 @@
-// The authorization point's canonical form, the presets and presetOf (auth-model §1.1–§1.2): table-driven.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
@@ -66,7 +65,7 @@ test('normalizeAction: a class as is, cmd: canonical', T, () => {
 test('presetOf names a preset point and answers custom for any other', T, () => {
   for (const id of presetIds) assert.equal(presetOf(presets[id]), id);
   const cases: [Access, PresetId | 'custom'][] = [
-    [normalize({ autonomy: 'full', files: 'workspace', confirm: ['destructive', 'push'] }), 'guard'], // list order aside
+    [normalize({ autonomy: 'full', files: 'workspace', confirm: ['destructive', 'push'] }), 'guard'],
     [normalize({ files: 'workspace', confirm: ['push'] }), 'custom'],
     [normalize({ autonomy: 'ask', files: 'workspace', network: 'off' }), 'custom'],
     [normalize({ autonomy: 'edits' }), 'custom'],

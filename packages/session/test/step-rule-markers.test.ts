@@ -68,7 +68,7 @@ function assertNoContextExclusion(argv: string[]) {
   for (const flag of ['--no-extensions', '--no-skills', '--offline']) assert.ok(argv.includes(flag), flag);
 }
 
-/** The text Pi would use as context: native ancestor markers plus appended system prompt sources. */
+/** Native ancestor markers plus the appended system prompt sources. */
 function contextText(launch: ProbeLaunch): string {
   const native = Object.values(launch.markers).filter((value): value is string => typeof value === 'string').join('\n');
   const appended = launch.appendSystemPrompt.map(entry => entry.content ?? entry.value ?? '').join('\n');

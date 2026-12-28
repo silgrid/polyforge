@@ -1,6 +1,5 @@
 // carries: packages/session/src/pi-extensions/bg-tasks/supervisor.ts packages/session/src/pi-extensions/common.ts
-// The wrapper with a real /bin/sh: process groups, stop, the log cap, the host's death. Ported from pi-web
-// lib/bg-supervisor.test.mjs (MIT, see ../SOURCE.md).
+// The wrapper with a real /bin/sh; adapted from an MIT source (../SOURCE.md).
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
@@ -71,7 +70,6 @@ test('stop() leaves a recycled pid alone: it signals the wrapper only while the 
   const task = await spawnTask(t, 'true');
   await task.done;
   await pollUntil(() => procStartTime(task.pgid) === null, 'the wrapper to be reaped');
-  // Nothing to signal and nothing thrown: the group and the wrapper are gone.
   await task.stop();
 });
 
@@ -81,7 +79,7 @@ test('the wrapper kills the whole group when its host process is SIGKILLed', asy
   const hostPath = join(dir, 'host.mts');
   const lib = fileURLToPath(new URL('../bg-tasks/supervisor.ts', import.meta.url));
   await mkdir(join(dir, 'task'));
-  // A stand-in for the Pi process: it starts the task and lives until the test kills it.
+  // A stand-in for the Pi process.
   await writeFile(hostPath, `import { spawnBgSupervisedTask } from ${JSON.stringify(lib)};
 const task = spawnBgSupervisedTask({ command: 'sleep 300 & sleep 300', cwd: ${JSON.stringify(join(dir, 'task'))}, env: process.env, logPath: ${JSON.stringify(join(dir, 'task', 'log'))} });
 await task.ready;

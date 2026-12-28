@@ -15,7 +15,7 @@ async function stateDir(t: TestContext) {
   return state;
 }
 
-/** Starts a store on `state` and returns it with the lines it wrote to stderr. */
+/** `lines` is what it wrote to stderr. */
 function start(t: TestContext, state: string) {
   const stderr = t.mock.method(process.stderr, 'write', () => true);
   try { return { store: new SessionStore(state), reports: stderr.mock.calls.map(call => String(call.arguments[0])) }; }
@@ -48,9 +48,8 @@ test('a reply keeps its thinking summary in the history, up to 64 KB, and a repl
   store.append(id, { role: 'assistant', content: [{ type: 'thinking', thinking: '先看清单。', durationMs: 2400, signature: 'c2ln' },
     { type: 'text', text: '先读清单。' }] });
   store.append(id, { role: 'assistant', content: [{ type: 'thinking', thinking: '要读 checklist.md。', thinkingSignature: 'x' }] });
-  // Only its signature (Claude's omitted display): nothing to keep, as before.
+  // Only its signature (Claude's omitted display).
   store.append(id, { role: 'assistant', content: [{ type: 'thinking', thinking: '', signature: 'c2ln' }] });
-  // A user's message never carries thinking.
   store.append(id, { role: 'user', content: [{ type: 'thinking', thinking: '不算' }, { type: 'text', text: '好' }] });
   const long = `${'想'.repeat(30_000)}`;
   store.append(id, { role: 'assistant', content: [{ type: 'thinking', thinking: long }, { type: 'text', text: '完' }] });
@@ -77,7 +76,7 @@ test('a fork matches its history by what the replies say, whether the harness ke
   store.append(id, say('user', '第二问'));
   const anchor = (message: { content: unknown[] }) => JSON.stringify(message.content).includes('第二问');
   const kept = (rows: object[]) => rows.map(row => JSON.stringify(row));
-  // Claude's native prefix: text only. Pi's: the thinking with its text, and a reply of thinking alone.
+  // Claude's native prefix is text only; Pi's has the thinking.
   const claudeLike = store.forkHistory(id, [say('user', '第一问'), say('assistant', '第一答')], anchor);
   const piLike = store.forkHistory(id, [say('user', '第一问'),
     { role: 'assistant', content: [{ type: 'thinking', thinking: '想想' }, { type: 'text', text: '第一答' }] },
@@ -97,7 +96,7 @@ test('a session a newer version saved with a value this one does not know stays 
   const meta = join(state, 'sessions', newer.id, 'meta.json');
   const written = JSON.stringify({ ...newer, kind: 'future' });
   await writeFile(meta, written);
-  // A crash inside remove() left its trash directory: the start removes it and nothing else.
+  // A crash inside remove() leaves its trash directory.
   await mkdir(join(state, 'sessions', '.removed-abc123'));
 
   const { store, reports } = start(t, state);
@@ -109,13 +108,10 @@ test('a session a newer version saved with a value this one does not know stays 
   assert.deepEqual((await readdir(join(state, 'sessions'))).sort(), [other.id, created.id, newer.id].sort());
   assert.equal(await readFile(meta, 'utf8'), written);
 
-  // Started again, by this version or the newer one, the directory is still there as that version wrote it.
   assert.deepEqual([...start(t, state).store.sessions.keys()].sort(), [other.id, created.id].sort());
   assert.equal(await readFile(meta, 'utf8'), written);
 });
 
-// ---------------------------------------------------------------------------------------------------------------------
-// The authorization point
 
 const meta = async (state: string, id: string) => JSON.parse(await readFile(join(state, 'sessions', id, 'meta.json'), 'utf8'));
 
@@ -160,7 +156,6 @@ test('a stored point this version cannot read — a removed key or value, a newe
     assert.deepEqual(again.sessions.get(id)?.access, presets.ask, written);
     assert.equal(await readFile(join(state, 'sessions', id, 'meta.json'), 'utf8'), written);
   }
-  // The next write keeps what the session now runs.
   again.update(again.sessions.get(files[0][0])!, { title: 'x' });
   assert.deepEqual((await meta(state, files[0][0])).access, presets.ask);
 });
@@ -201,7 +196,6 @@ test('a workflow session keeps its binding and locks its file and network point 
   store.update(loaded, { access: allowAll });
   assert.deepEqual(loaded.access, workflowAccess('full'));
 
-  // A stored point with a wider file or network scope still runs locked.
   const metaFile = join(state, 'sessions', created.id, 'meta.json');
   await writeFile(metaFile, JSON.stringify({ ...written, access: allowAll }));
   const second = new SessionStore(state);

@@ -1,6 +1,5 @@
 // carries: packages/session/src/pi-extensions/subagents/{runtime,index,resume,worktree,input}.ts packages/session/src/pi-extensions/test/fixtures/fake-pi-rpc.mjs
-// SA4 of Pi subagent v2: Agent{isolation: "worktree"} and Agent{input_files} with a fake `pi`, the fake Pi RPC peer (its
-// `sa4:` scripts) behind the real guard, and temporary git repositories. No Pi needed.
+// The fake Pi RPC peer (its `sa4:` scripts) runs behind the real guard, in temporary git repositories.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -34,7 +33,7 @@ async function setup(t: Context) {
   });
   await fake.emit('session_start', ctx);
   let calls = 0;
-  // In the foreground unless the test asks for the background.
+  // The tool's default is the background.
   const call = (params: Record<string, unknown>, at: PiContext = ctx) =>
     fake.tools.get('Agent')!.execute(`tool-${++calls}`, { run_in_background: false, ...params }, undefined, undefined, at);
   const agentDir = (agentId: string) => join(data, 'subagents', 'session-1', agentId);
@@ -71,13 +70,11 @@ test('an isolated agent edits only its worktree; the parent checkout stays untou
   const details = detailsOf(result);
   const { agentId } = details;
   const path = join(root, WORKTREES_DIR, `repo-${agentId.replace(/-/g, '').slice(0, 8)}`);
-  // The child ran in the worktree's copy of the parent's cwd (repo/src).
   assert.match(textOf(result), new RegExp(`^wrote child\\.txt in ${path}/src`));
   assert.equal(readFileSync(join(path, 'src', 'child.txt'), 'utf8'), 'hello from the child\n');
   assert.equal(existsSync(join(repo, 'src', 'child.txt')), false);
   assert.equal(gitIn(repo, 'status', '--porcelain'), '');
   assert.equal(gitIn(repo, 'rev-parse', 'HEAD'), head);
-  // Result, details, record and entry name the branch, the path and what changed.
   assert.match(textOf(result), /Its git worktree was kept: .*\(branch polyforge\/agent-[0-9a-f]{8}, from [0-9a-f]{12}\)/);
   assert.match(textOf(result), /Changes: 1 untracked file\./);
   assert.match(textOf(result), /untracked: src\/child\.txt/);
@@ -89,7 +86,6 @@ test('an isolated agent edits only its worktree; the parent checkout stays untou
   assert.equal(record.worktree.state, 'kept');
   const entries = fake.entriesOf(SUBAGENT_ENTRY_TYPE).filter(entry => entry.agentId === agentId);
   assert.deepEqual(entries.map(entry => [entry.status, entry.worktree?.state]), [['running', 'active'], ['completed', 'kept']]);
-  // The child's first prompt says where it works.
   const [prompt] = prompts(agentId);
   assert.match(prompt, new RegExp(`^You work in an isolated git worktree of ${repo}: ${path}, on branch`));
   assert.match(prompt, /never edit .* itself/);
@@ -133,17 +129,15 @@ test('isolation is refused before any agent starts when the cwd is no git checko
 test('the subagent limit holds across parallel isolated calls (counted again after git), and a refused call takes its worktree back', async t => {
   const { call, data, repo } = await setup(t);
   writeFileSync(join(data, 'settings.json'), JSON.stringify({ subagents: { limit: 1 } }));
-  // Both pass the first count (nothing runs yet), both make a worktree; the second to finish git is refused.
+  // Both pass the first count, and both make a worktree: the second to finish git is refused.
   const outcomes = await Promise.allSettled([
     call({ description: 'a', prompt: 'sa4:hold 300', isolation: 'worktree' }),
     call({ description: 'b', prompt: 'sa4:hold 300', isolation: 'worktree' }),
   ]);
   assert.deepEqual(outcomes.map(outcome => outcome.status).sort(), ['fulfilled', 'rejected']);
   assert.match(String((outcomes.find(outcome => outcome.status === 'rejected') as PromiseRejectedResult).reason), /limit 1/);
-  // The run changed nothing (its worktree went at its end) and the refused call's worktree was taken back.
   assert.equal(gitIn(repo, 'branch', '--list', 'polyforge/*'), '');
   assert.equal(gitIn(repo, 'worktree', 'list').split('\n').length, 1);
-  // A plain call past the limit is refused before any worktree is made.
   const holding = await call({ description: 'hold', prompt: 'sa4:hold 1500', run_in_background: true });
   assert.ok(detailsOf(holding).agentId);
   await assert.rejects(call({ description: 'd', prompt: 'sa4:look', isolation: 'worktree' }), /limit 1/);
@@ -161,7 +155,7 @@ test('a resumed isolated agent continues in its worktree; a removed worktree can
   assert.equal(detailsOf(again).worktree.path, worktree.path);
   assert.match(textOf(again), /Changes: 2 untracked files\./);
 
-  // The owner removed it (the host's route does this with removeWorktree).
+  // As the host's route does with removeWorktree.
   gitIn(repo, 'worktree', 'remove', '--force', worktree.path);
   await assert.rejects(call({ description: 'again', prompt: 'sa4:look', resume: agentId }), /its worktree .* was removed; start a new agent/);
 });
@@ -176,7 +170,6 @@ test('input_files are read from the parent cwd and put in front of the prompt; b
   writeFileSync(join(repo, 'src', 'logo.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff]));
   await assert.rejects(call({ description: 'd', prompt: 'sa4:look', input_files: ['logo.png'] }), /binary files are refused\): logo\.png/);
   await assert.rejects(call({ description: 'd', prompt: 'sa4:look', input_files: ['../../../etc/passwd'] }), /outside the session's directory|does not exist/);
-  // With isolation the files still come from the parent's directory, before the isolation note.
   const both = await call({ description: 'both', prompt: 'sa4:look', input_files: ['notes.md'], isolation: 'worktree' });
   const [isolated] = prompts(detailsOf(both).agentId);
   assert.match(isolated, /^You work in an isolated git worktree[\s\S]*<document path="notes\.md">[\s\S]*\n\nsa4:look$/);
@@ -191,19 +184,16 @@ test('a custom type with `isolation: worktree` isolates by default; an explicit 
   type('plain-writer', '');
   const worktrees = join(root, WORKTREES_DIR);
 
-  // The type's default: the child writes in a new worktree, the parent checkout is untouched.
   const byType = await call({ description: 'type default', prompt: 'sa4:write t1.txt one', subagent_type: 'isolated-writer' });
   assert.equal(detailsOf(byType).worktree.state, 'kept');
   assert.ok(detailsOf(byType).worktree.path.startsWith(`${worktrees}/`));
   assert.equal(readFileSync(join(detailsOf(byType).worktree.cwd, 't1.txt'), 'utf8'), 'one\n');
   assert.equal(existsSync(join(repo, 'src', 't1.txt')), false);
 
-  // Explicit `none` beats the type: the child runs in the parent's directory, no worktree.
   const optedOut = await call({ description: 'no isolation', prompt: 'sa4:write t2.txt two', subagent_type: 'isolated-writer', isolation: 'none' });
   assert.equal(detailsOf(optedOut).worktree, undefined);
   assert.equal(readFileSync(join(repo, 'src', 't2.txt'), 'utf8'), 'two\n');
 
-  // A type without the key does not isolate; an explicit `worktree` isolates it.
   gitIn(repo, 'add', 'src/t2.txt');
   gitIn(repo, 'commit', '-qm', 't2');
   const plain = await call({ description: 'plain', prompt: 'sa4:look', subagent_type: 'plain-writer' });
@@ -212,7 +202,7 @@ test('a custom type with `isolation: worktree` isolates by default; an explicit 
   assert.equal(detailsOf(forced).worktree.state, 'kept');
   assert.equal(existsSync(join(repo, 'src', 't3.txt')), false);
 
-  // A type's isolation never moves a resume: an agent that ran in place continues in place.
+  // A type's isolation never moves a resume.
   const resumed = await call({ description: 'resume', prompt: 'sa4:look', resume: detailsOf(optedOut).agentId });
   assert.equal(detailsOf(resumed).worktree, undefined);
   assert.match(textOf(resumed), new RegExp(`^cwd=${repo}/src`));

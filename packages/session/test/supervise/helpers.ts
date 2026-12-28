@@ -1,6 +1,3 @@
-// Shared fixtures of the supervise tests: the fixed clock, newTrackerAt, the signal replayer that feeds a parsed.json
-// signal list into a Sink, and replaySignal (session-storage records to signals, a test-side mapping, not a translator).
-
 import { readFileSync } from 'node:fs';
 import type { OutputKind, Sink } from '../../src/parse/index.ts';
 import { type Thresholds, Tracker, judge, type StepDead } from '../../src/supervise/index.ts';
@@ -9,14 +6,13 @@ export const SEC = 1_000;
 export const MIN = 60 * SEC;
 export const HOUR = 60 * MIN;
 
-/** Go supervise testdata (the R11 assets), kept under conformance/corpus/dev28/go-testdata. */
+/** The recorded streams and their parsed.json. */
 export const testdata = new URL('../../../../conformance/corpus/dev28/go-testdata/supervise/testdata/', import.meta.url);
 
 export function unix(s: number): Date {
   return new Date(s * 1000);
 }
 
-/** Go: fixClock. */
 export class FixClock {
   now: Date;
   constructor(now: Date) {
@@ -31,14 +27,14 @@ export class FixClock {
   get = (): Date => this.now;
 }
 
-/** Go: newTrackerAt — a begun tracker of spawn 1 on the fixed clock. */
+/** Begun, spawn 1. */
 export function newTrackerAt(c: FixClock, th: Thresholds): Tracker {
   const tr = new Tracker(1, c.get);
   tr.begin({ kind: 'step_started', step: 's', spawnN: 1, harness: '', startedAt: c.now, thresholds: th });
   return tr;
 }
 
-/** Go: judge(c, tr) — Judge at the clock's instant with a 1m grace. */
+/** With a 1m grace. */
 export function judgeNow(c: FixClock, tr: Tracker): StepDead | null {
   return judge(tr.snapshot(c.now), c.now, MIN);
 }
@@ -47,7 +43,7 @@ export function judgeAt(tr: Tracker, at: Date): StepDead | null {
   return judge(tr.snapshot(at), at, MIN);
 }
 
-/** Go: splitJSONLines — a JSONL fixture's non-empty lines (space, tab and CR trimmed). */
+/** The non-empty lines, trimmed. */
 export function readFixtureLines(name: string): string[] {
   const raw = readFileSync(new URL(name, testdata), 'utf8');
   return raw
@@ -60,13 +56,7 @@ export function readParsed(name: string): any {
   return JSON.parse(readFileSync(new URL(name.replace(/\.jsonl$/, '.parsed.json'), testdata), 'utf8'));
 }
 
-// --- the parsed.json signal replayer -------------------------------------------------------------------
-
-/**
- * The tool call ids of one native record. The R11 vocabulary records tool_start/tool_end without the id, so the replayer recovers it from the same line: a Claude tool_use block's id or
- * tool_result block's tool_use_id, a pi record's toolCallId. A lookup of two keys, not a translation: the
- * signals themselves come from parsed.json.
- */
+/** parsed.json records tool_start and tool_end without the call's id: it is recovered from the native line. */
 function lineToolIds(line: string): { starts: { name: string; id: string }[]; ends: { name: string; id: string }[] } {
   const starts: { name: string; id: string }[] = [];
   const ends: { name: string; id: string }[] = [];
@@ -94,7 +84,7 @@ function lineToolIds(line: string): { starts: { name: string; id: string }[]; en
   return { starts, ends };
 }
 
-/** Feeds one parsed.json signal list (one native line's signals) into sink; line recovers the tool ids. */
+/** `line` recovers the tool ids. */
 export function feedSignals(sink: Sink, signals: readonly string[], line = ''): void {
   const ids = lineToolIds(line);
   const take = (list: { name: string; id: string }[], name: string, what: string): string => {
@@ -153,13 +143,12 @@ export function feedSignals(sink: Sink, signals: readonly string[], line = ''): 
   }
 }
 
-/** One recorded stream: each native line with the signals the Go translator produced for it. */
+/** `signals` are the recorded ones. */
 export interface RecordedLine {
   raw: string;
   signals: string[];
 }
 
-/** The recorded RPC/stream-json stream of parsed.json, line by line, beside its native lines. */
 export function recordedStream(name: string): { lines: RecordedLine[]; exitSignals: string[]; parsed: any } {
   const raw = readFixtureLines(name);
   const parsed = readParsed(name);
@@ -167,9 +156,6 @@ export function recordedStream(name: string): { lines: RecordedLine[]; exitSigna
   return { lines, exitSignals: parsed.exit_signals, parsed };
 }
 
-// --- the D15 replay (Go replay_test.go) ------------------------------------------------------------------
-
-/** Go: recordTime — one session record's RFC3339 timestamp. */
 export function recordTime(line: string): Date {
   const ts = (JSON.parse(line) as { timestamp?: string }).timestamp;
   if (!ts) throw new Error(`replay record carries no RFC3339 timestamp: ${line}`);
@@ -179,9 +165,8 @@ export function recordTime(line: string): Date {
 }
 
 /**
- * Go: replaySignal — the standard Sink signals of one REAL session-storage record: model replies produce
- * output, toolUse replies start their tool calls, toolResult records end them, a normally ended turn closes
- * the turn, user prompts open the next model wait; session metadata and non-work records are noise.
+ * One session-storage record as signals: a model reply is output, a toolUse reply starts its tool calls, a toolResult ends
+ * them, a normally ended turn closes the turn, a user prompt opens the next model wait, all else is noise.
  */
 export function replaySignal(s: Sink, raw: string): void {
   const rec = JSON.parse(raw) as { type?: string; message?: any };

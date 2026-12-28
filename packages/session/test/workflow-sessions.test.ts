@@ -105,7 +105,6 @@ test('ensure opens one workflow session per copy, with the locked point, hidden 
   const base = service.store.create('pi', workspace);
   assert.deepEqual(service.rows(owner).sessions.map(row => row.id), [base.id]);
 
-  // Renaming the copy's metadata does not move or replace the session; the conversation continues.
   await service.resume(owner, { id: made.sessionId });
   await service.deliver(owner, { id: made.sessionId, text: 'first' });
   await new Promise(resolve => setImmediate(resolve));
@@ -143,7 +142,7 @@ test('ensure rechecks the binding after the harness wait, so a concurrent ensure
   assert.equal(a.sessionId, b.sessionId);
   assert.equal(service.workflowBindings(owner).length, 1);
 
-  // The copy existed when ensure began and was removed while the harness check waited.
+  // The copy was removed while the harness check waited.
   const gate2 = Promise.withResolvers<void>();
   waits = 0;
   const withGate = await fixture(t, {
@@ -181,7 +180,6 @@ test('ensure, the hidden list, bindings and archive are host-only: steps, tasks,
       (error: unknown) => error instanceof PfError && error.httpStatus === 403);
   }
   assert.throws(() => service.history({ kind: 'device' }, { id: made.sessionId }), /仅限主机用户/);
-  // Missing/invalid inputs and unavailable harnesses are refused with their own status.
   await assert.rejects(service.ensureWorkflowSession(owner, { id: 'wf_bad', harness: 'pi' }),
     (error: unknown) => error instanceof PfError && error.httpStatus === 400);
   await assert.rejects(service.ensureWorkflowSession(owner, { id: idB, harness: 'nope' }),
@@ -206,7 +204,7 @@ test('ensure returns 503 for an unavailable harness; a supplied binding check is
   await assert.rejects(g.service.ensureWorkflowSession(owner, { id: idB, harness: 'pi' }),
     (error: unknown) => error instanceof PfError && error.httpStatus === 409);
 
-  // The binding turned false while the harness check waited, so the post-wait recheck refuses the create.
+  // The binding turned false while the harness check waited.
   const gate = Promise.withResolvers<void>();
   const answers = [true, false];
   const h = await fixture(t, {
@@ -220,7 +218,6 @@ test('ensure returns 503 for an unavailable harness; a supplied binding check is
   await assert.rejects(waiting, (error: unknown) => error instanceof PfError && error.httpStatus === 409);
   assert.equal(h.service.store.sessions.size, 0);
 
-  // A copy whose directory is missing refuses the create.
   const missing = await fixture(t);
   await assert.rejects(missing.service.ensureWorkflowSession(owner, { id: idB, harness: 'pi' }),
     (error: unknown) => error instanceof PfError && error.httpStatus === 409);
@@ -256,7 +253,7 @@ test('workflow permissions stay locked in the host, fork is refused, and edit-fr
   await assert.rejects(command(service, owner, session, { type: 'fork', entryId: 'row-1' }),
     (error: unknown) => error instanceof PfError && error.httpStatus === 400 && error.detail === '工作流会话不能分叉。');
   assert.equal(service.store.sessions.size, 1);
-  // editOf is not blocked by the workflow fork refusal; it reaches the edit validation.
+  // editOf reaches the edit validation, past the workflow fork refusal.
   await assert.rejects(command(service, owner, session, { type: 'prompt', message: 'edit', editOf: 'bad/id' }),
     (error: unknown) => error instanceof PfError && error.httpStatus === 400 && /Invalid message to edit from/.test(error.detail));
 });
@@ -270,7 +267,6 @@ test('archiving keeps the session read-only and cannot be undone once the copy b
   assert.deepEqual(service.workflowBindings(owner), []);
   assert.deepEqual(service.workflowSessions(owner), []);
   assert.equal(service.workflowSessions(owner, { includeArchived: true }).length, 1);
-  // Restoring an archive whose copy is still bound keeps the session.
   assert.deepEqual(await service.patch(owner, { id: made.sessionId, archived: false }), {
     ok: true, sessionId: made.sessionId, name: '新会话', archived: false,
   });
@@ -319,7 +315,7 @@ test('archive rechecks the session after awaiting close, so a turn restarted mea
   const archiving = service.archiveWorkflowSession(owner, { id: idA });
   for (let i = 0; i < 20 && !closing; i++) await new Promise(resolve => setTimeout(resolve, 5));
   assert.ok(closing);
-  // During the close wait, another request opens a new host and starts a running turn.
+  // During the close wait.
   const session = service.store.sessions.get(made.sessionId)!;
   await command(service, owner, session, { type: 'resume' });
   const running = service.turn(owner, { id: made.sessionId, text: 'hold' });

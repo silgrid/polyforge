@@ -1,6 +1,3 @@
-// usage.test.ts — the task budget's fresh-token
-// fold and text capture, case for case.
-
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -9,8 +6,7 @@ import { repoRoot } from './helpers.ts';
 
 const opts = { timeout: 10_000 };
 
-// Go fixtureLines: the non-empty lines of one task testdata stream (bytes.TrimSpace decides emptiness; the line itself
-// goes in untrimmed).
+// The line itself stays untrimmed.
 function fixtureLines(name: string): string[] {
   return readFileSync(`${repoRoot}conformance/corpus/dev28/go-testdata/task/testdata/${name}`, 'utf8').split('\n').filter(line => line.trim() !== '');
 }

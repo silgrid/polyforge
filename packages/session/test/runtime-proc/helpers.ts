@@ -1,6 +1,5 @@
-// Shared fixtures of the process-layer tests. Every process a test starts is tracked and
-// killed at the test's end: its own process group while node has not reaped it (each is started detached, its own
-// session) and every process carrying the test's unique markers — never anything else.
+// Every process a test starts is killed at its end: its own process group while node has not reaped it, and every process
+// carrying the test's unique markers. Never anything else.
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -14,18 +13,17 @@ import { darwinPs } from '../../src/runtime/proc/procinfo_darwin.ts';
 import { procStat } from '../../src/runtime/proc/procinfo_linux.ts';
 import { scanEnvMarker } from '../../src/runtime/proc/cleanup.ts';
 
-/** A marker value unique to this test run (the scan reads the whole host's /proc). */
+/** Unique to this run: the scan reads the whole host's /proc. */
 export function runMarker(base: string): string {
   return `${base}-${process.pid}-${randomBytes(4).toString('hex')}`;
 }
 
-/** The processes one test owns, and its teardown. */
 export class Owned {
   #children: ChildProcess[] = [];
   #markers: [string, string][] = [];
   #dirs: string[] = [];
 
-  /** Starts cmd in its own session (setsid, `detached: true`), stdio ignored. */
+  /** In its own session. */
   start(cmd: string, args: string[], opts: SpawnOptions = {}): ChildProcess {
     const c = spawn(cmd, args, { stdio: 'ignore', detached: true, ...opts });
     c.on('error', () => {});
@@ -34,7 +32,7 @@ export class Owned {
     return c;
   }
 
-  /** Tracks a marker pair: every live process carrying both is killed at teardown. */
+  /** Every live process carrying both markers is killed at teardown. */
   marker(wi: string, daemonID = ''): void {
     this.#markers.push([wi, daemonID]);
   }
@@ -47,8 +45,7 @@ export class Owned {
 
   async teardown(): Promise<void> {
     for (const c of this.#children) {
-      // a child node has already reaped may have handed its pid (and group number) on: only a child not yet
-      // reaped is signaled by number; its orphans carry the test's markers
+      // A child node has reaped may have handed its pid and group number on; its orphans carry the test's markers.
       if (c.exitCode !== null || c.signalCode !== null) continue;
       for (const target of [-c.pid!, c.pid!]) {
         try {
@@ -67,7 +64,7 @@ export class Owned {
   }
 }
 
-/** Runs body with an Owned whose processes never outlive the test. */
+/** Its processes never outlive `body`. */
 export async function owning(body: (o: Owned) => Promise<void>): Promise<void> {
   const o = new Owned();
   try {
@@ -77,12 +74,11 @@ export async function owning(body: (o: Owned) => Promise<void>): Promise<void> {
   }
 }
 
-/** The environment of a marked test process. */
 export function marked(wi: string, daemonID = '', extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   return { ...process.env, PF_WI_ID: wi, PF_DAEMON_ID: daemonID, ...extra };
 }
 
-/** Live (non-zombie) members of process group pgid. */
+/** Without zombies. */
 export async function groupMembers(pgid: number): Promise<number[]> {
   const out: number[] = [];
   for (const name of await readdir('/proc')) {
@@ -93,13 +89,13 @@ export async function groupMembers(pgid: number): Promise<number[]> {
   return out;
 }
 
-/** Whether pid is a live, non-zombie process. */
+/** A zombie is not alive. */
 export async function alive(pid: number): Promise<boolean> {
   const st = await procStat(pid);
   return st !== null && st.state !== 'Z';
 }
 
-/** Polls until cond holds or boundMs passes; answers whether it held. */
+/** Answers whether it held within boundMs. */
 export async function until(cond: () => Promise<boolean>, boundMs = 5_000): Promise<boolean> {
   const end = Date.now() + boundMs;
   for (;;) {
@@ -109,10 +105,7 @@ export async function until(cond: () => Promise<boolean>, boundMs = 5_000): Prom
   }
 }
 
-/**
- * `sh -c "sleep 300 & exec sleep 300"` as its own session leader: a parent with one grandchild in the same
- * group (cleanup_test.go startTree), both carrying the run's markers.
- */
+/** Its own session leader with one child in the same group, both carrying the run's markers. */
 export async function startTree(o: Owned, wi: string, daemonID = ''): Promise<{ pid: number }> {
   const c = o.start('sh', ['-c', 'sleep 300 & exec sleep 300'], wi === '' ? {} : { env: marked(wi, daemonID) });
   const pid = c.pid!;
@@ -122,7 +115,7 @@ export async function startTree(o: Owned, wi: string, daemonID = ''): Promise<{ 
   return { pid };
 }
 
-/** Reads a pid a fixture wrote to file, waiting for it. */
+/** Waits for the fixture to write it. */
 export async function readPid(file: string, boundMs = 10_000): Promise<number> {
   let pid = 0;
   const ok = await until(async () => {
@@ -133,10 +126,7 @@ export async function readPid(file: string, boundMs = 10_000): Promise<number> {
   return pid;
 }
 
-/**
- * This test's process as if on a Mac: ps answers in macOS's format about the machine's real processes, and hides the
- * environment of all but Node, as macOS hides that of its own programs.
- */
+/** ps answers in macOS's format about the real processes, and hides the environment of all but Node, as macOS does of its own programs. */
 export function onMac(t: TestContext): void {
   const ps = (args: readonly string[]) => {
     const environment = args.includes('-E');

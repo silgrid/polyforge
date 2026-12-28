@@ -19,7 +19,7 @@ test('a multi-file patch counts hunk lines only, never the next file\'s headers'
     '\\ No newline at end of file',
   ].join('\n');
   assert.deepEqual(counts(patch), { added: 2, removed: 2 });
-  // Pi's edit patch: one file, a trailing newline.
+  // As Pi's edit gives it, with a trailing newline.
   assert.deepEqual(counts('--- notes.md\n+++ notes.md\n@@ -1,2 +1,2 @@\n # Notes\n-old line\n+new line\n'), { added: 1, removed: 1 });
   assert.equal(toolDiff('--- notes.md\n+++ notes.md'), undefined);
 });
@@ -32,7 +32,7 @@ test('a write reports its lines without a removed count; an edit built from argu
 
   const edit = argumentDiff('Edit', { file_path: 'notes.md', old_string: '# Notes\nold line\ntail', new_string: '# Notes\nnew line\ntail' });
   assert.deepEqual(counts(edit!), { added: 1, removed: 1 });
-  // An insertion still names what it replaced or kept, so it never reads as a write.
+  // An insertion never reads as a write.
   assert.deepEqual(counts(argumentDiff('Edit', { old_string: '', new_string: 'added' })!), { added: 1, removed: 1 });
   assert.deepEqual(counts(argumentDiff('Edit', { old_string: 'a', new_string: 'a\nb' })!), { added: 1, removed: 0 });
   const edits = argumentDiff('MultiEdit', { edits: [{ old_string: 'a', new_string: 'b' }, { old_string: 'c', new_string: 'd\ne' }] });

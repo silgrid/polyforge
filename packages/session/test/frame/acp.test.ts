@@ -1,4 +1,3 @@
-// The ACP JSON-RPC frames: classification, chunked and batched lines, pending calls bounded by time, abort and exit.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { attachAcp, decodeAcp } from '../../src/frame/index.ts';

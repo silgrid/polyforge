@@ -1,6 +1,5 @@
 // carries: packages/session/src/harness/quota/*.ts packages/session/src/harness/account/*.ts
-// How Claude Code and Antigravity answer for their quota: commands that exist only here, printing the documented
-// structure (Claude Code) and a real answer with the account taken out (Antigravity).
+// The answers are the documented structure (Claude Code) and a real one with the account taken out (Antigravity).
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -19,7 +18,7 @@ const T = { timeout: 60_000 };
 const account: AccountEntry = { id: 'default', state: 'signed-in', credential: 'login' };
 const sample = () => readFile(new URL('./fixtures/agy-usage.json', import.meta.url), 'utf8');
 
-/** What `claude -p /usage` prints: the report beside the text of an assistant message, between other messages. */
+/** As `claude -p /usage` prints it: beside the text of an assistant message, between other messages. */
 const answer = (report?: unknown) => [
   { type: 'system', subtype: 'init', tools: [] },
   { type: 'assistant', message: { model: '<synthetic>', content: [{ type: 'text', text: 'Total cost: $0.00' }] },
@@ -89,7 +88,7 @@ test('Antigravity: a window without its share is unknown, not 0, and an answer o
   }
 });
 
-/** `script` as both commands, in a HOME of its own; it logs what it was run with. */
+/** `script` stands for both commands and logs what it was run with. */
 async function commands(t: TestContext, script: string) {
   const root = await mkdtemp(join(tmpdir(), 'pf-quota-provider-'));
   const [home, tmp, log, binary] = ['home', 'tmp', 'calls.jsonl', "a harness ' $binary.mjs"].map(name => join(root, name)) as [string, string, string, string];

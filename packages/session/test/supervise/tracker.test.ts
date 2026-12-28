@@ -1,7 +1,4 @@
-// The per-dispatch Tracker. Where a case once drove a
-// translator, the TS test drives the Tracker with the signals that translator produced: recorded in the R11
-// parsed.json for a fixture stream, or, for an inline record, the signals claude.go / pi.go map it to (named
-// beside each). The translator half of those tests is HX1's.
+// The Tracker is driven by the signals recorded in parsed.json, or by those the translators map an inline record to.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -50,9 +47,8 @@ test('TestClaudeResultReportsContextWindow (Tracker half)', { timeout: 5_000 }, 
   assert.deepEqual(tr.snapshot(c.now).contextWindows, new Map([['claude-model-x', 1000000]]));
 });
 
-// --- sub-agent calls (subagent_test.go) ---
 
-/** Go: lifeOnly — the negative control folds a sub-agent's inner activity into plain life. */
+/** The negative control: a sub-agent's inner activity is plain life only. */
 function lifeOnly(tr: Tracker): Sink {
   return new Proxy(tr, {
     get(target, prop) {
@@ -156,13 +152,7 @@ test('TestToolActiveMovesOnlyASubagentCall', { timeout: 5_000 }, () => {
   assert.equal(judgeNow(c, tr)?.cause, CauseToolHung);
 });
 
-/**
- * Go: parallelCalls — a turn that starts a plain tool and a sub-agent call side by side, as the signals each
- * translator maps the records to (claude.go: an assistant record is alive + its tool_use starts; a tool_result
- * user record is tool_end(id, "") + waiting; a record whose parent_tool_use_id names the call is tool_active.
- * pi.go: tool_execution_start/end/update(subagent); message_end and turn_end are alive; turn_start is alive +
- * waiting).
- */
+/** A plain tool and a sub-agent call side by side, as the signals each translator maps the records to. */
 const parallelCalls = [
   {
     name: 'claude',

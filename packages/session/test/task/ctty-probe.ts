@@ -1,6 +1,5 @@
-// The station-on-a-terminal half of TestTaskAgentHasNoControllingTerminal (Go agent_ctty_linux_test.go's helper):
-// dispatch.test.ts runs this under `script` (a pty as its controlling terminal); it runs one task agent the way the
-// station does — a fake pi that reports its own tty number as its text — and prints both tty numbers.
+// dispatch.test.ts runs this under `script`, a pty as its controlling terminal: one task agent, run as the station does,
+// reports its own tty number, and both numbers are printed.
 import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

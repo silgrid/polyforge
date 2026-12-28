@@ -428,7 +428,7 @@ test('a Pi step whose reply left sub-agents running stays, takes a letter at onc
   const { state, service, prompts, causes, settle, frame, wake, nativeSettle } = fixture(t, { stayRound: () => false });
   const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
   const running = () => service.hosts.get(id)?.status().running === true;
-  // The step's Pi: the Bundle's own extension, its entries and wakes reaching the host as Pi's events do.
+  // The Bundle's own extension: its entries and wakes reach the host as Pi's events do.
   const fake = fakePi();
   const causesAtWake: number[] = [];
   const child = fileURLToPath(new URL('../src/pi-extensions/test/fixtures/fake-pi-rpc.mjs', import.meta.url));

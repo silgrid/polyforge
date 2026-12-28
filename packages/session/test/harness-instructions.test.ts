@@ -10,7 +10,7 @@ import { PfError } from '@polyforge/kernel';
 
 const status = (expected: number) => (error: unknown) => error instanceof PfError && error.httpStatus === expected;
 
-/** A HOME of the test's own: the files are `<home>/.claude/AGENTS.md` (with the `CLAUDE.md` that imports it) and `<home>/.pi/agent/<name>`. */
+/** The `CLAUDE.md` imports `AGENTS.md`. */
 async function isolated(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'pf-harness-instructions-'));
   const home = join(root, 'home');
@@ -43,7 +43,6 @@ test('each Harness reads and writes its own file; a missing one reads blank and 
   assert.equal(afterClaude.claude.exists, true);
   assert.equal(afterClaude.claude.content, '# Claude 的规则\n');
   assert.notEqual(afterClaude.claude.version, blank.claude.version);
-  // Pi's side is untouched by a Claude save, and the other way round.
   await assert.rejects(lstat(fx.piFile));
   assert.deepEqual(afterClaude.pi, blank.pi);
 
@@ -53,7 +52,6 @@ test('each Harness reads and writes its own file; a missing one reads blank and 
   assert.equal(await readFile(fx.claudeFile, 'utf8'), '# Claude 的规则\n');
   assert.equal(afterPi.pi.content, 'Pi rules');
   assert.deepEqual(afterPi.claude, afterClaude.claude);
-  // No temporary file is left beside either.
   assert.deepEqual((await readdir(fx.claudeDir)).sort(), ['AGENTS.md', 'CLAUDE.md']);
   assert.deepEqual(await readdir(fx.piDir), ['AGENTS.md']);
 });
@@ -62,19 +60,18 @@ test('Pi edits the one file Pi reads in its agent directory, in Pi\'s own order'
   const fx = await isolated(t);
   await mkdir(fx.piDir, { recursive: true });
   const service = createHarnessInstructions();
-  // Only a CLAUDE.md: Pi reads it, so the tab edits it (a new AGENTS.md would hide it from Pi).
+  // Pi reads a lone CLAUDE.md, and a new AGENTS.md would hide it from Pi.
   await writeFile(join(fx.piDir, 'CLAUDE.md'), 'from claude.md');
   assert.deepEqual([service.read().pi.file, service.read().pi.content], ['~/.pi/agent/CLAUDE.md', 'from claude.md']);
   service.write({ harness: 'pi', content: 'edited', version: service.read().pi.version });
   assert.equal(await readFile(join(fx.piDir, 'CLAUDE.md'), 'utf8'), 'edited');
   assert.deepEqual((await readdir(fx.piDir)).sort(), ['CLAUDE.md']);
-  // A directory named AGENTS.md is not a file Pi reads: skipped like Pi skips it.
+  // Pi skips a directory of that name.
   await mkdir(join(fx.piDir, 'AGENTS.md'));
   assert.equal(service.read().pi.file, '~/.pi/agent/CLAUDE.md');
   await rm(join(fx.piDir, 'AGENTS.md'), { recursive: true });
   await writeFile(join(fx.piDir, 'AGENTS.md'), 'from agents.md');
   assert.equal(service.read().pi.file, '~/.pi/agent/AGENTS.md');
-  // AGENTS.override.md comes first.
   await writeFile(join(fx.piDir, 'AGENTS.override.md'), 'override');
   assert.deepEqual([service.read().pi.file, service.read().pi.content], ['~/.pi/agent/AGENTS.override.md', 'override']);
 });
@@ -85,17 +82,17 @@ test('a save carrying a stale version is refused and overwrites nothing; so is o
   const first = service.read();
   service.write({ harness: 'claude', content: 'v1', version: first.claude.version });
   const read = service.read();
-  // Edited elsewhere (a terminal, another window) after the page read it.
+  // After the page read it.
   await writeFile(fx.claudeFile, 'edited elsewhere');
   assert.throws(() => service.write({ harness: 'claude', content: 'from the page', version: read.claude.version }),
     (error: unknown) => status(409)(error) && /别处/.test((error as Error).message));
   assert.equal(await readFile(fx.claudeFile, 'utf8'), 'edited elsewhere');
-  // Created elsewhere while the page showed it missing.
+  // While the page showed it missing.
   await mkdir(fx.piDir, { recursive: true });
   await writeFile(fx.piFile, 'created elsewhere');
   assert.throws(() => service.write({ harness: 'pi', content: 'x', version: first.pi.version }), status(409));
   assert.equal(await readFile(fx.piFile, 'utf8'), 'created elsewhere');
-  // An AGENTS.override.md appearing changes which file Pi reads: the old one stops being it.
+  // It changes which file Pi reads.
   const pi = service.read().pi;
   await writeFile(join(fx.piDir, 'AGENTS.override.md'), 'created elsewhere');
   assert.throws(() => service.write({ harness: 'pi', content: 'x', version: pi.version }), status(409));
@@ -126,7 +123,7 @@ test('a Claude Code save makes CLAUDE.md import AGENTS.md once and changes nothi
   const fx = await isolated(t);
   await mkdir(fx.claudeDir, { recursive: true });
   const service = createHarnessInstructions();
-  // Without a CLAUDE.md the save creates it, private, holding only the import.
+  // Without a CLAUDE.md the save creates it, private.
   saveClaude(service, 'v1');
   assert.equal(await readFile(fx.claudeMd, 'utf8'), '@AGENTS.md\n');
   assert.equal((await stat(fx.claudeMd)).mode & 0o777, 0o600);
@@ -201,14 +198,12 @@ test('links that leave AGENTS.md beside CLAUDE.md keep the plain import', { time
   const dotfiles = join(fx.root, 'dotfiles');
   await mkdir(dotfiles);
   const service = createHarnessInstructions();
-  // The whole directory is a link.
   await symlink(dotfiles, fx.claudeDir);
   await writeFile(join(dotfiles, 'CLAUDE.md'), '规则甲\n');
   for (const content of ['first', 'second']) {
     saveClaude(service, content);
     assert.equal(await readFile(join(dotfiles, 'CLAUDE.md'), 'utf8'), '规则甲\n\n@AGENTS.md\n');
   }
-  // Each file is a link into one directory.
   await rm(fx.claudeDir);
   await mkdir(fx.claudeDir);
   for (const name of ['AGENTS.md', 'CLAUDE.md']) await symlink(join(dotfiles, name), join(fx.claudeDir, name));
@@ -241,7 +236,7 @@ test('a CLAUDE.md that cannot take the import fails the save before AGENTS.md ch
     await rm(fx.claudeMd, { recursive: true });
   }
   assert.equal(await readFile(unwritable, 'utf8'), '规则甲');
-  // Edited elsewhere between the read and the replacement: that edit stays.
+  // Edited elsewhere between the read and the replacement.
   let checks = 0;
   assert.throws(() => service.write({ harness: 'claude', content: 'new', version }, () => {
     if (++checks === 2) writeFileSync(fx.claudeMd, 'edited elsewhere');
@@ -276,7 +271,7 @@ test('what cannot be edited here is said and left alone; a malformed save is ref
   }
   await assert.rejects(lstat(fx.claudeFile));
   await assert.rejects(lstat(fx.claudeMd));
-  // Too large or not UTF-8: the page shows why and nothing overwrites it.
+  // The page shows why, and nothing overwrites it.
   await writeFile(fx.claudeFile, Buffer.from([0xff, 0xfe, 0x41]));
   const broken = service.read().claude;
   assert.equal(typeof broken.error, 'string');

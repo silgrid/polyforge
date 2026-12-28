@@ -54,10 +54,8 @@ test("read-only: an edit or write under repos/ is blocked, artifacts/ and the ca
 	for (const [tool, p] of [["write", "artifacts/review.md"], ["edit", "workflows/notes.md"], ["write", path.join(cap, "reposx", "a")]] as const) {
 		assert.equal(await call(h, tool, { path: p }, cap), undefined, `${tool} ${p} passes`);
 	}
-	// a symlink out of artifacts/ into repos/ is judged where it lands
 	fs.symlinkSync(path.join(cap, "repos", "app"), path.join(cap, "artifacts", "app-link"));
 	assert.ok((await call(h, "write", { path: "artifacts/app-link/src/y.ts" }, cap))?.block, "a symlinked parent is resolved");
-	// other tools are not the access's: read stays open, bash without a deny hit passes
 	assert.equal(await call(h, "read", { path: "repos/app/README.md" }, cap), undefined);
 	assert.equal(await call(h, "bash", { command: "git -C repos/app status" }, cap), undefined);
 });
@@ -94,7 +92,6 @@ test("deny: a command a denied action matches is blocked with its action, segmen
 	for (const command of ["git status", "git log --oneline -3", "echo git push", "docker build .", "git pushy"]) {
 		assert.equal(await call(h, "bash", { command }, cap), undefined, command);
 	}
-	// no files value: every write passes
 	assert.equal(await call(h, "write", { path: "/tmp/elsewhere.txt" }, cap), undefined);
  });
 

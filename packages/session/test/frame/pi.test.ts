@@ -1,6 +1,4 @@
-// The pi RPC frames against the test double test/fakepi — the pi persona the Go e2e suites
-// injected with --pi-bin — and small Node stand-ins for the shapes it never produces (silence, an
-// early exit).
+// Judged against the test double test/fakepi, and small Node stand-ins for the shapes it never produces.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { attachPi, PiCommandError } from '../../src/frame/index.ts';
@@ -9,7 +7,6 @@ import { capsule, eventually, journal, logLines, node, startFake, until } from '
 
 const T = { timeout: 60_000 };
 
-/** Every record the sink saw, in order. */
 function recorder() {
   const records: PiRecord[] = [];
   const lines: string[] = [];
@@ -33,11 +30,10 @@ test('fakepi round trip: prompt → turn → settle; the process stays resident 
   assert.deepEqual(seen.records[2]!.raw, { type: 'message_start', message });
   assert.deepEqual(seen.records[3]!.raw, { type: 'message_end', message });
   assert.deepEqual(seen.records[1]!.raw, { id: 'pf-init', type: 'response', command: 'prompt', success: true, data: { disposition: 'started' } });
-  // the fake took it as the dispatch's first prompt, verbatim
   const prompt = await eventually('the prompt was not journaled', async () => (await journal(c, 'pi')).filter(e => e.type === 'prompt'));
   assert.deepEqual([prompt[0]!.n_in_session, prompt[0]!.prompt_bytes], [1, 'begin the step'.length]);
   assert.equal(pi.done(), false);
-  // fakepi parks on stdin EOF (it outlives a daemon crash); the station's teardown kills it
+  // fakepi parks on stdin EOF: the teardown kills it.
   pi.closeInput();
   process.kill(-child.pid!, 'SIGKILL');
   const exit = await pi.exited;
@@ -59,7 +55,7 @@ test('a bare prompt mid-run is refused with pi\'s words (Go TestPiSendMessageMid
   assert.match(refused.message, /^Agent is already processing\. Specify streamingBehavior/);
 });
 
-/** A Node stand-in for pi --mode rpc: answers each command with answer(command) (a JSON value, or null for silence). */
+/** `answer(command)` gives a JSON value, or null for silence. */
 function piStandIn(t: Parameters<typeof node>[0], answer: string) {
   return node(t, `
     const answer = ${answer};
@@ -93,7 +89,7 @@ test('no response within the signal: the wait ends unanswered; an exit ends it t
 });
 
 test('the response settles at its place in the stream, before the records after it reach the sink', T, async t => {
-  // one write carries the response and the run's first record (pi's wire order)
+  // One write carries both, in pi's wire order.
   const child = piStandIn(t, `c => JSON.stringify({ id: '1', type: 'response', command: 'prompt', success: true, data: { disposition: 'started' } }) + '\\n' + JSON.stringify({ type: 'agent_start' }) + '\\n'`);
   const seen: string[] = [];
   const pi = attachPi(child, r => seen.push(r.type));

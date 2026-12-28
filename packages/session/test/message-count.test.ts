@@ -20,12 +20,12 @@ async function fixture(t: TestContext) {
 
 const say = (id: string, role: 'user' | 'assistant', text: string) =>
   `${JSON.stringify({ id, message: { role, content: [{ type: 'text', text }] } })}\n`;
-/** `count` messages of `bytes` characters each, a tool row between two of them. */
+/** With a tool row between two messages. */
 const talk = (count: number, bytes = 10) => Array.from({ length: count }, (_, n) =>
   say(`m${n}`, n % 2 ? 'assistant' : 'user', 'x'.repeat(bytes))
     + `${JSON.stringify({ id: `t${n}`, tool: { type: 'tool', toolKey: `k${n}`, toolName: 'Bash', args: { command: '{"message":{"role":"user"' } } })}\n`).join('');
 
-/** Reads the count until the store has it (the first count of a history runs behind the answers). */
+/** The first count of a history runs behind the answers. */
 async function counted(store: SessionStore, id: string) {
   const until = Date.now() + 20_000;
   while (Date.now() < until) {
@@ -36,7 +36,6 @@ async function counted(store: SessionStore, id: string) {
   throw new Error('the history was not counted within 20 s');
 }
 
-/** The bytes `read` takes from files while it runs. */
 function bytesRead(t: TestContext, read: () => void): number {
   let bytes = 0;
   const original = fs.readSync;
@@ -64,10 +63,8 @@ test('a session counts what the user and the AI said: no tool call, no notice, n
   store.append(session.id, { role: 'custom', customType: 'polyforge.wake-notification', content: '自行开始的一轮' });
   store.append(session.id, { role: 'assistant', content: [{ type: 'thinking', thinking: '够了。' }, { type: 'text', text: '清单有三项。' }] });
   assert.equal(store.messageCount(session), 2);
-  // A new message counts in the next answer.
   store.append(session.id, { role: 'user', content: [{ type: 'image', mimeType: 'image/png', data: '' }] });
   assert.equal(store.messageCount(session), 3);
-  // A restarted host counts the same.
   assert.equal(await counted(new SessionStore(state), session.id), 3);
 });
 
@@ -78,7 +75,7 @@ test('a counted history is not read again while its file stays the same, and the
   assert.equal(bytesRead(t, () => assert.equal(store.messageCount(session), 4_000)), 0);
   const added = say('new-1', 'user', '再来') + say('new-2', 'assistant', '好');
   await appendFile(file, added);
-  // A row an append left unfinished counts once it is whole.
+  // An unfinished append counts once it is whole.
   const [half, rest] = [say('new-3', 'user', '半行').slice(0, 30), say('new-3', 'user', '半行').slice(30)];
   await appendFile(file, half);
   const read = bytesRead(t, () => assert.equal(store.messageCount(session), 4_002));
@@ -89,7 +86,7 @@ test('a counted history is not read again while its file stays the same, and the
 
 test('the first count of a long history runs behind the answers, which leave the count out until it is there', { timeout: 60_000 }, async t => {
   const { store, session, file } = await fixture(t);
-  // One row longer than any block it is read by, too.
+  // One row is longer than any block it is read by.
   await writeFile(file, talk(20_000, 1_000) + say('long', 'user', 'y'.repeat(3_000_000)));
   assert.ok((await stat(file)).size > 20_000_000);
   const short = store.create('pi', '/work');
@@ -139,7 +136,7 @@ test('a history that could not be read is read again with the next list, one wit
   }) as typeof open);
   syncBuiltinESMExports();
   t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
-  // The first count, then the few new rows of a counted history: each fails once, its file unchanged after it.
+  // The first count, then the few new rows of a counted history: each fails once.
   refusals = 1;
   assert.equal(store.messageCount(session), undefined);
   while (!opens) await sleep(5);

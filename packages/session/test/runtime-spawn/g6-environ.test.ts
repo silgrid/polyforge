@@ -12,7 +12,6 @@ for (const binary of ['script', 'fakepi', 'fakeclaude']) test(`the ${binary} age
   const tag = `g6-${process.pid}-${Date.now()}`;
   const aihubKey = `fake-aihub-${tag}`;
   const pushCred = `fake-push-${tag}`;
-  // the station's own environment: its password, provider and aihub keys, a renamed copy of a configured secret
   setEnv(t, {
     PF_STATION_PASSWORD: `fake-password-${tag}`, PF_STATION_WORKSPACE: '/workspace', PF_API_KEY: aihubKey,
     POLYFORGE_API_KEY: aihubKey, AIHUB_API_KEY: aihubKey, ANTHROPIC_API_KEY: `fake-anthropic-${tag}`,
@@ -45,7 +44,7 @@ for (const binary of ['script', 'fakepi', 'fakeclaude']) test(`the ${binary} age
       assert.equal(value, claudeFlags[name]);
       continue;
     }
-    // FAKEPI_PLANS / FAKEPI_TEST_PID: the test's wrapper sets them itself, after the station's environment
+    // The test's wrapper sets FAKEPI_* itself, after the station's environment.
     const ok = name.startsWith('PF_') || name.startsWith('POLYFORGE_') ? isStepEnvPfName(name)
       : daemonEnvAllowed(name) || ['PI_CODING_AGENT_DIR', 'PI_CODING_AGENT_SESSION_DIR', 'NODE_COMPILE_CACHE',
         'FAKEPI_PLANS', 'FAKEPI_TEST_PID'].includes(name);
@@ -54,7 +53,6 @@ for (const binary of ['script', 'fakepi', 'fakeclaude']) test(`the ${binary} age
     if (name !== 'PF_STEP_TOKEN') assert.equal(/TOKEN$/.test(name), false, name);
   }
 
-  // a whole round trip: the fake takes the prompt and settles, writing its logs and session
   await until('fakepi journaled the prompt', async () => (await filesContaining(join(c.dir, 'logs'), 'begin the step')).length > 0
     || (await filesContaining(c.dir, '"prompt"')).length > 0, 20_000);
   h.stop();

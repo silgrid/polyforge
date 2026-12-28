@@ -1,4 +1,3 @@
-// The policy's command segmenter runs inside a step agent on its own and in the harness.
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -20,7 +19,6 @@ async function sources(dir: string): Promise<string[]> {
 }
 
 async function harnessSources(): Promise<string[]> {
-  // The engine-facing harness stays independent of the step driver that consumes it.
   const files = [join(src, 'index.ts')];
   for (const dir of ['access', 'frame', 'parse']) files.push(...await sources(join(src, dir)));
   return files;
