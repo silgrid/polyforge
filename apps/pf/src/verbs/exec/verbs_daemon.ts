@@ -20,7 +20,7 @@ import { holdExclusive } from '../../transport/index.ts';
 import { renderStatus } from './render.ts';
 import { envsUsage, opsEnvs } from './envs.ts';
 import { displayName } from '../../shared/wi.ts';
-import { closeName, objectOf, replyFields, stringField, text } from '../../shared/response.ts';
+import { closeName, objectOf, replyFields, stringField } from '../../shared/response.ts';
 
 const laneRule = (cli: CliContext): LaneRequires => (...lane) => cli.requiresAcceptance(...lane);
 

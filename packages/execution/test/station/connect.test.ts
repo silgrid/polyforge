@@ -372,6 +372,7 @@ async function held(t: TestContext) {
       return { matches: true, status, clean_pause: clean };
     },
     async sessionAttach() { hub.calls.push('attach'); hub.status = 'running'; },
+    async patchWorkItem() {},
     async workItemNotes() { return { notes: [] }; }, async writeRunSummary() {},
     async writeAttrs() {}, async listWorkItems() { return []; },
   });
@@ -400,6 +401,18 @@ test('a butler that asks after its step crashed keeps the claim', T, async t => 
   await open('wi2', ...crashed);
   await guard.apply('wi2', { kind: 'decision', action: 'park', why: 'stuck: 叫醒过一次，仍没有进展' }, guard.get('wi2'));
   assert.deepEqual([hub.calls, claim('wi2')], [['paused'], 'sess-1']);
+});
+
+test('a paused ticket goes on only once AIHub has released its session', T, async t => {
+  const { connection, guard, hub, open } = await held(t);
+  await open('wi1', ...crashed);
+  await guard.apply('wi1', { kind: 'decision', action: 'park', why: 'owner 暂停' }, guard.get('wi1'));
+  assert.equal(hub.clean, true);
+  await assert.rejects(connection.resumePaused('wi1'), { code: 'DAEMON-409', detail: 'The paused session has not been released for resume' });
+  assert.deepEqual([guard.get('wi1').status, hub.calls], ['needs_owner', ['paused']]);
+  hub.clean = false;
+  assert.deepEqual(await connection.resumePaused('wi1'), { resumed: true, work_item_id: 'wi1', outcome: 'attached' });
+  assert.deepEqual([guard.get('wi1').status, hub.calls], ['active', ['paused', 'attach']]);
 });
 
 test('a ticket whose project has no workspace here is stopped, and AIHub is told parked and why', T, async t => {

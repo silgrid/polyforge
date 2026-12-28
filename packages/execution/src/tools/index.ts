@@ -59,7 +59,7 @@ export type ToolInputs = {
 /** Every replan block's reason opens with it: the runtime closes such a blocked workflow to draft, not parked. */
 export const ReplanReasonPrefix = 'replan: ';
 
-export function isReplanBlock(reason: string | null | undefined): boolean {
+function isReplanBlock(reason: string | null | undefined): boolean {
   return (reason ?? '').startsWith(ReplanReasonPrefix);
 }
 
