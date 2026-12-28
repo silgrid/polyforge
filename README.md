@@ -39,7 +39,7 @@ and the `pf` CLI that drives it.
   (`artifacts/`, `repos/`, `runtime-state/`), committed to the revision
   chain and restored on resume, so no interruption loses work.
 - **Workflow lane** — the ordered steps a claimed work item runs, for
-  example build → review → sync → verification → publish → merge,
+  example build → review → sync → verify → publish → merge,
   declared by the bundle the work item was filed with.
 - **Memory** — durable, searchable project notes (designs, decisions,
   reviews, pitfalls, experience), written with `pf remember` and

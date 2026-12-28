@@ -90,7 +90,7 @@ verify_item() {
       sub segfetch-test "$apps" "${VERIFY_NETNS[@]}" bash -c 'site/test/segfetch.test.sh' ;;
     # smoke.mjs opens the built pages under the CSP of the VM's Caddyfile.
     site-test) inputs 'apps/site/*' tools/release/lib/envelope.mjs 'packages/contract/src/*' conformance/tables/release-versions.json \
-        apps/desktop/package.json 'apps/brand/*' 'docs/*' \
+        apps/desktop/package.json 'apps/brand/*' 'docs/*' workflows/develop/LANE.md \
         tools/release/vm/files/Caddyfile.tmpl "${GATE_STATION[@]}" "${GATE_NETNS[@]}" \
         --not "${SITE_SEGFETCH_TESTS[@]}" &&
       sub site-test "$apps" "${VERIFY_NETNS[@]}" bash -c 'node --test site/test/build.test.mjs && site/test/install-mac.test.sh && SITE_CADDYFILE=../tools/release/vm/files/Caddyfile.tmpl node site/test/smoke.mjs' ;;

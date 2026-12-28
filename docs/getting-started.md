@@ -167,7 +167,7 @@ run, tries them, and shows you the result before it commits anything.
 
 A **work item** is one ticket in an AIHub project: a title, a goal and,
 for work the system runs, a lane — `develop`, say — whose steps (build,
-review, verification, publish, merge) run one by one as harness sessions
+review, sync, verify, publish, merge) run one by one as harness sessions
 on the host, in the workspace the project is bound to. Its page shows its
 status, the current step and, when a step parks it on a decision that is
 yours, the question and its recommendation.
